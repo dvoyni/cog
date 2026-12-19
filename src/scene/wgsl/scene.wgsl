@@ -4,7 +4,9 @@
 //     @group(0) @binding(2) var<storage> instances: array<MyInstance>;
 // the helpers finding an instance's data in the mirror, and the time into an entity's animation and its fade, which a
 // shader reads its animation data by. Pass @builtin(instance_index) to the helpers, and index instances with its slot,
-// as instances[cog_slot(instance)]: each draw's indices start at index 0 of the range bound.
+// as instances[cog_slot(instance)]: each draw's indices start at index 0 of the range bound. cog_clip discards a
+// fragment outside its entity's cog_clip, which the built-in sprite and text shaders call, and a custom text or mesh
+// shader calls with the fragment's position in its entity's local space.
 
 // The pass's view and the scene's own data.
 struct CogScene {
@@ -34,6 +36,14 @@ struct CogAnimations {
     fade_length: f32, // seconds; 0 = no fade
 }
 
+// An entity's row of the mirror: the corners of its cog_clip's rectangle in its local space, lowest first, past every
+// position for none; what it plays; and its layers.
+struct CogEntity {
+    clip: vec4f,
+    animations: CogAnimations,
+    layers: u32,
+}
+
 // A light visible to the pass's view, in world space, with its defaults applied. It lights only entities whose layers
 // share a bit with its own.
 struct CogLight {
@@ -55,8 +65,7 @@ struct CogLight {
 @group(0) @binding(4) var<storage> animation_data: array<u32>;
 // The mirror, by slot.
 @group(0) @binding(5) var<storage> world_transforms: array<mat4x4f>;
-@group(0) @binding(6) var<storage> layers: array<u32>;
-@group(0) @binding(7) var<storage> animations: array<CogAnimations>;
+@group(0) @binding(6) var<storage> entities: array<CogEntity>;
 
 // The slot in the mirror of the draw's instance, where instances holds its material instance data.
 fn cog_slot(instance: u32) -> u32 {
@@ -70,12 +79,19 @@ fn cog_world(instance: u32) -> mat4x4f {
 
 // The layers of the draw's instance.
 fn cog_layers(instance: u32) -> u32 {
-    return layers[indices[instance]];
+    return entities[indices[instance]].layers;
 }
 
 // What the draw's instance plays.
 fn cog_animations(instance: u32) -> CogAnimations {
-    return animations[indices[instance]];
+    return entities[indices[instance]].animations;
+}
+
+// Discards the fragment where position, in the draw's instance's local space, lies outside its entity's cog_clip. The
+// fragment stage's, called after anything taking derivatives.
+fn cog_clip(instance: u32, position: vec2f) {
+    let clip = entities[indices[instance]].clip;
+    if any(position < clip.xy) || any(position > clip.zw) { discard; }
 }
 
 // The seconds into animation at the scene's time, as cog_animation_get_time gives it: wrapped at its duration

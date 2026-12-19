@@ -1,8 +1,8 @@
 // The web's keyboard and typed text (architecture.md, Input): the page's keydown and keyup events read as cog_keys into
 // the input snapshot by their KeyboardEvent.code, the key's place, never by their key, which follows the layout; each
-// key's label from the browser's keyboard layout map where it has one; and text from a hidden input element that cog.js
-// focuses while text input is on. cog.js's keyboard part, keyboard.js, listens; this file holds the table of codes and
-// hands what it hears to the shared input code.
+// key's label from the browser's keyboard layout map where it has one; and text and the composition from a hidden input
+// element that cog.js focuses while text input is on, placed at the candidate area's caret. cog.js's keyboard part,
+// keyboard.js, listens; this file holds the table of codes and hands what it hears to the shared input code.
 //
 // A keydown the browser marks as a repeat is the system's repeat, never a press, and a code with no cog_key is
 // ignored. The codes are the UI Events KeyboardEvent code values, as SDL's and sokol_app's Emscripten backends map
@@ -65,7 +65,8 @@ COG_JS("watch_keyboard") void cog_web_watch_keyboard_events(const key_of_code *e
 // them, leaving the others as they are.
 COG_JS("read_key_labels") void cog_web_read_key_labels(cog_key_label *labels);
 
-// cog.js's: copies the text the hidden input committed, the length bytes cog_web_text_typed was told, to destination.
+// cog.js's: copies the text the hidden input committed, or its composition, the length bytes cog_web_text_typed or
+// cog_web_composition_changed was told, to destination.
 COG_JS("copy_typed_text") void cog_web_copy_typed_text(char *destination);
 
 void cog_web_watch_keyboard(void) {
@@ -94,5 +95,16 @@ void cog_web_watch_keyboard(void) {
     cog_web_copy_typed_text(text);
     text[length] = 0;
     cog_input_text(text);
+    cog_free(text);
+}
+
+// cog.js's, at each input event inside a composition and as one ends: the composition, length bytes of UTF-8, which
+// cog_web_copy_typed_text copies, and its caret or range in bytes, clamped by the shared input code.
+[[clang::export_name("cog_web_composition_changed")]] void cog_web_composition_changed(size_t length, uint32_t start,
+                                                                                        uint32_t end) {
+    char *text = cog_alloc(length + 1);
+    cog_web_copy_typed_text(text);
+    text[length] = 0;
+    cog_input_composition(text, start, end);
     cog_free(text);
 }

@@ -299,8 +299,9 @@ TEST(a_window_set_not_resizable_before_it_opens_opens_without_the_sizing_border_
 // The cursor's shapes: the system's IDC_ cursor for each, the arrow until set, a shape set before the window opens
 // shown as it opens, and none while hidden, the shape kept for when it shows again.
 
-static LPCWSTR const system_cursors[COG_CURSOR_WAIT + 1] = {IDC_ARROW,  IDC_IBEAM,  IDC_HAND, IDC_CROSS,
-                                                            IDC_SIZEWE, IDC_SIZENS, IDC_NO,   IDC_WAIT};
+static LPCWSTR const system_cursors[COG_CURSOR_MOVE + 1] = {IDC_ARROW,    IDC_IBEAM,    IDC_HAND,   IDC_CROSS,
+                                                            IDC_SIZEWE,   IDC_SIZENS,   IDC_NO,     IDC_WAIT,
+                                                            IDC_SIZENWSE, IDC_SIZENESW, IDC_SIZEALL};
 
 static cog_windows_cursor_info read_cursor(void) {
     cog_windows_cursor_info info;
@@ -308,12 +309,12 @@ static cog_windows_cursor_info read_cursor(void) {
     return info;
 }
 
-static cog_windows_cursor_info as_opened, shapes_shown[COG_CURSOR_WAIT + 1], hidden, hidden_with_a_new_shape,
+static cog_windows_cursor_info as_opened, shapes_shown[COG_CURSOR_MOVE + 1], hidden, hidden_with_a_new_shape,
     shown_again;
 
 static int body_setting_each_shape(void *) {
     as_opened = read_cursor();
-    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_WAIT; shape++) {
+    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_MOVE; shape++) {
         cog_set_cursor(shape);
         cog_test_step();
         shapes_shown[shape] = read_cursor();
@@ -336,12 +337,12 @@ TEST_CHILD(win32_shows_each_shape) {
     CHECK_EQ_INT(0, run_windowed(body_setting_each_shape));
     CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, as_opened.shape);
     CHECK_EQ_PTR(LoadCursorW(nullptr, IDC_CROSS), as_opened.shown);
-    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_WAIT; shape++) {
+    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_MOVE; shape++) {
         CHECK_EQ_INT(shape, shapes_shown[shape].shape);
         CHECK_EQ_PTR(LoadCursorW(nullptr, system_cursors[shape]), shapes_shown[shape].shown);
     }
     CHECK_EQ_PTR(nullptr, hidden.shown);
-    CHECK_EQ_INT(COG_CURSOR_WAIT, hidden.shape);
+    CHECK_EQ_INT(COG_CURSOR_MOVE, hidden.shape);
     CHECK_EQ_PTR(nullptr, hidden_with_a_new_shape.shown);
     CHECK_EQ_INT(COG_CURSOR_HAND, hidden_with_a_new_shape.shape);
     CHECK_EQ_PTR(LoadCursorW(nullptr, IDC_HAND), shown_again.shown);
@@ -740,18 +741,18 @@ static bool move_pointer_to(POINT client_point) {
     return false;
 }
 
-static HCURSOR showing_by_shape[COG_CURSOR_WAIT + 1], showing_hidden;
+static HCURSOR showing_by_shape[COG_CURSOR_MOVE + 1], showing_hidden;
 
 // The client points the pointer moves to: one for each shape, each another so Windows asks WM_SETCURSOR again, then the
 // hidden cursor's.
-constexpr int real_cursor_point_count = COG_CURSOR_WAIT + 2;
+constexpr int real_cursor_point_count = COG_CURSOR_MOVE + 2;
 
 static int body_showing_the_real_cursor(void *) {
     POINT points[real_cursor_point_count];
     for (int i = 0; i < real_cursor_point_count; i++) points[i] = (POINT){100 + i * 10, 120};
     place_where_uncovered(cog_window(), points, real_cursor_point_count);
     cog_test_step();
-    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_WAIT; shape++) {
+    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_MOVE; shape++) {
         cog_set_cursor(shape);
         cog_test_step();
         if (!move_pointer_to(points[shape])) return 2;
@@ -759,7 +760,7 @@ static int body_showing_the_real_cursor(void *) {
     }
     cog_set_cursor_visible(false);
     cog_test_step();
-    if (!move_pointer_to(points[COG_CURSOR_WAIT + 1])) return 2;
+    if (!move_pointer_to(points[COG_CURSOR_MOVE + 1])) return 2;
     showing_hidden = step_until_showing(nullptr);
     cog_set_cursor_visible(true);
     cog_test_step();
@@ -770,7 +771,7 @@ TEST_CHILD(win32_shows_the_real_cursor) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
     CHECK_EQ_INT(0, run_windowed(body_showing_the_real_cursor));
-    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_WAIT; shape++)
+    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_MOVE; shape++)
         CHECK_EQ_PTR(LoadCursorW(nullptr, system_cursors[shape]), showing_by_shape[shape]);
     CHECK_EQ_PTR(nullptr, showing_hidden);
 }

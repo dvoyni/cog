@@ -59,6 +59,7 @@ static struct {
     bool cursor_locked;
     cog_size display_size;
     float refresh_rate;
+    cog_rect keyboard_area;
 } read_in_update;
 
 static void update_reading(void *) {
@@ -72,6 +73,7 @@ static void update_reading(void *) {
     read_in_update.cursor_locked = cog_is_cursor_locked();
     read_in_update.display_size = cog_get_display_size();
     read_in_update.refresh_rate = cog_get_display_refresh_rate();
+    read_in_update.keyboard_area = cog_get_window_keyboard_area();
 }
 
 static cog_gfx_texture acquire_fake(void) {
@@ -182,6 +184,55 @@ TEST(on_the_web_at_a_device_pixel_ratio_of_2_the_scale_is_2_and_the_size_twice_t
     SKIP_WITHOUT_WEBGPU();
     struct test_child child;
     SPAWN(web_window_at_a_ratio_of_2, &child);
+    check_child(&child);
+}
+
+// The on-screen keyboard's area: none on a desktop; navigator.virtualKeyboard's rectangle where it tells one, else the
+// strip the visual viewport loses at the bottom, each in the canvas's pixels and cut to it, both stood in for by the
+// body's scripts, the browser's own given back after.
+
+#define CHECK_KEYBOARD_AREA(x_expected, y_expected, w_expected, h_expected)                                          \
+    do {                                                                                                               \
+        CHECK_EQ_FLOAT(x_expected, read_in_update.keyboard_area.x, 0);                                                 \
+        CHECK_EQ_FLOAT(y_expected, read_in_update.keyboard_area.y, 0);                                                 \
+        CHECK_EQ_FLOAT(w_expected, read_in_update.keyboard_area.w, 0);                                                 \
+        CHECK_EQ_FLOAT(h_expected, read_in_update.keyboard_area.h, 0);                                                 \
+    } while (0)
+
+static void check_the_keyboard_area(void) {
+    cog_test_step();
+    CHECK_KEYBOARD_AREA(0, 0, 0, 0);
+    // The canvas's top in the viewport, kept for the stand-ins.
+    test_web_run_script("window.cogCanvasTop = document.querySelector('canvas').getBoundingClientRect().top;"
+                        "window.cogVisualViewport = Object.getOwnPropertyDescriptor(window, 'visualViewport');");
+    // A keyboard across the viewport from 140 pixels into the canvas, reaching past its bottom.
+    test_web_run_script("Object.defineProperty(navigator, 'virtualKeyboard', {configurable: true, value: "
+                        "{boundingRect: new DOMRect(0, window.cogCanvasTop + 140, 4000, 4000)}});");
+    cog_test_step();
+    CHECK_KEYBOARD_AREA(0, 140, 320, 100);
+    // Without it, the visual viewport ending 200 pixels into the canvas.
+    test_web_run_script("Object.defineProperty(navigator, 'virtualKeyboard', {configurable: true, value: undefined});"
+                        "Object.defineProperty(window, 'visualViewport', {configurable: true, value: "
+                        "{offsetTop: 0, height: window.cogCanvasTop + 200}});");
+    cog_test_step();
+    CHECK_KEYBOARD_AREA(0, 200, 320, 40);
+    test_web_run_script("delete navigator.virtualKeyboard;"
+                        "if (window.cogVisualViewport)"
+                        "    Object.defineProperty(window, 'visualViewport', window.cogVisualViewport);"
+                        "else"
+                        "    delete window.visualViewport;");
+    cog_test_step();
+    CHECK_KEYBOARD_AREA(0, 0, 0, 0);
+}
+
+TEST_CHILD(web_window_reads_the_keyboard_area) {
+    CHECK_EQ_INT(0, run_windowed(check_the_keyboard_area));
+}
+
+TEST(on_the_web_the_keyboard_area_is_the_virtual_keyboards_rectangle_else_what_the_visual_viewport_loses_cut_to_the_canvas) {
+    SKIP_WITHOUT_WEBGPU();
+    struct test_child child;
+    SPAWN(web_window_reads_the_keyboard_area, &child);
     check_child(&child);
 }
 
@@ -458,8 +509,9 @@ TEST(on_the_web_fullscreen_or_a_lock_the_browser_refuses_stays_off_and_is_logged
 // The cursor: the arrow's CSS cursor until set, each shape's from the step after it is set, none while hidden, and
 // a shape set while hidden shown once visible again.
 
-static const char *const css_cursors[] = {"default",   "text",      "pointer",     "crosshair",
-                                          "ew-resize", "ns-resize", "not-allowed", "wait"};
+static const char *const css_cursors[] = {"default",   "text",        "pointer",     "crosshair",
+                                          "ew-resize", "ns-resize",   "not-allowed", "wait",
+                                          "nwse-resize", "nesw-resize", "move"};
 
 static bool canvas_cursor_is(const char *css) {
     char script[128];
@@ -470,7 +522,7 @@ static bool canvas_cursor_is(const char *css) {
 static void check_setting_the_cursor(void) {
     cog_test_step();
     CHECK(canvas_cursor_is("default"));
-    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_WAIT; shape++) {
+    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_MOVE; shape++) {
         cog_set_cursor(shape);
         CHECK(canvas_cursor_is(css_cursors[shape ? shape - 1 : 0]));
         cog_test_step();

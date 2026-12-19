@@ -16,8 +16,9 @@
 // entity's bounds again. Otherwise only the bounds of entities whose mesh, animation or sprite data chunk was stamped,
 // and those below a change, are derived again, so an update of a still world derives nothing.
 //
-// The update writes the derived columns through their chunks and stamps them, never cog_transform, cog_node or
-// cog_visibility, so its own writes are no change it sees.
+// The update writes the derived columns through their chunks and stamps them where a value changed, so an entity
+// derived again as it was, such as one sharing a chunk with one that moved, uploads nothing; never cog_transform,
+// cog_node or cog_visibility, so its own writes are no change it sees.
 
 #include "core/core.h"
 #include "ecs/ecs.h"
@@ -75,25 +76,28 @@ struct scene_derived {
     uint32_t stack_capacity;
 };
 
-static const cog_term terms[QUERY_COUNT][5] = {
-    [UNDERIVED] = {{COG_TRANSFORM, COG_TERM_READONLY}, {COG_WORLD_TRANSFORM, COG_TERM_WITHOUT}},
-    [STRAY] = {{COG_WORLD_TRANSFORM, COG_TERM_READONLY}, {COG_TRANSFORM, COG_TERM_WITHOUT}},
-    [UNMESHED] = {{COG_BOUNDS, COG_TERM_READONLY}, {COG_MESH, COG_TERM_WITHOUT}},
-    [UNPLACED] = {{COG_BOUNDS, COG_TERM_READONLY}, {COG_TRANSFORM, COG_TERM_WITHOUT}},
-    [MOVED] = {{COG_TRANSFORM, COG_TERM_READONLY | COG_TERM_CHANGED}},
-    [LINKED] = {{COG_NODE, COG_TERM_READONLY | COG_TERM_CHANGED}},
-    [HIDDEN] = {{COG_VISIBILITY, COG_TERM_READONLY | COG_TERM_CHANGED}},
-    [MESHES_CHANGED] = {{COG_MESH, COG_TERM_READONLY | COG_TERM_CHANGED},
-                        {COG_TRANSFORM, COG_TERM_READONLY},
-                        {COG_BOUNDS, COG_TERM_READONLY | COG_TERM_OPTIONAL},
-                        {COG_ANIMATION_STATE, COG_TERM_READONLY | COG_TERM_OPTIONAL | COG_TERM_CHANGED},
-                        {COG_SPRITE_DATA, COG_TERM_READONLY | COG_TERM_OPTIONAL | COG_TERM_CHANGED}},
-    [MESHES] = {{COG_MESH, COG_TERM_READONLY},
-                {COG_TRANSFORM, COG_TERM_READONLY},
-                {COG_BOUNDS, COG_TERM_READONLY | COG_TERM_OPTIONAL}},
-};
-
 scene_derived *scene_derived_make(cog_world world) {
+    const cog_term terms[QUERY_COUNT][5] = {
+        [UNDERIVED] = {{scene_components.transform, COG_TERM_READONLY},
+                       {scene_components.world_transform, COG_TERM_WITHOUT}},
+        [STRAY] = {{scene_components.world_transform, COG_TERM_READONLY},
+                   {scene_components.transform, COG_TERM_WITHOUT}},
+        [UNMESHED] = {{scene_components.bounds, COG_TERM_READONLY}, {scene_components.mesh, COG_TERM_WITHOUT}},
+        [UNPLACED] = {{scene_components.bounds, COG_TERM_READONLY}, {scene_components.transform, COG_TERM_WITHOUT}},
+        [MOVED] = {{scene_components.transform, COG_TERM_READONLY | COG_TERM_CHANGED}},
+        [LINKED] = {{scene_components.node, COG_TERM_READONLY | COG_TERM_CHANGED}},
+        [HIDDEN] = {{scene_components.visibility, COG_TERM_READONLY | COG_TERM_CHANGED}},
+        [MESHES_CHANGED] = {{scene_components.mesh, COG_TERM_READONLY | COG_TERM_CHANGED},
+                            {scene_components.transform, COG_TERM_READONLY},
+                            {scene_components.bounds, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+                            {scene_components.animation_state,
+                             COG_TERM_READONLY | COG_TERM_OPTIONAL | COG_TERM_CHANGED},
+                            {scene_components.sprite_data, COG_TERM_READONLY | COG_TERM_OPTIONAL | COG_TERM_CHANGED}},
+        [MESHES] = {{scene_components.mesh, COG_TERM_READONLY},
+                    {scene_components.transform, COG_TERM_READONLY},
+                    {scene_components.bounds, COG_TERM_READONLY | COG_TERM_OPTIONAL}},
+    };
+
     scene_derived *d = cog_alloc_zero(sizeof *d);
     d->world = world;
     for (query_kind kind = 0; kind < QUERY_COUNT; kind++) {
@@ -174,14 +178,13 @@ static void *value_of(const ecs_record *row, cog_component component) {
 
 // Stamps row's chunk's column of component, which its table has, with version.
 static void stamp(const ecs_record *row, cog_component component, uint64_t version) {
-    uint32_t column = 0;
-    while (row->table->components[column] != component) column++;
+    uint32_t column = ecs_column_of(row->table, component);
     if (row->chunk->versions[column] < version) row->chunk->versions[column] = version;
 }
 
 // The links of the entity row holds, NULL for one outside the tree.
 static const cog_node *links_at(const ecs_record *row) {
-    return value_of(row, COG_NODE);
+    return value_of(row, scene_components.node);
 }
 
 // An alive entity's row, NULL for a stale one.
@@ -192,28 +195,30 @@ static const ecs_record *row_of(ecs_world *world, cog_entity entity) {
 
 // Derives the bounds of row's entity under matrix, where it has cog_bounds and its mesh is ready.
 static void derive_bounds(const ecs_record *row, cog_mat4 matrix, uint64_t version) {
-    cog_bounds *bounds = value_of(row, COG_BOUNDS);
-    const cog_mesh *mesh = value_of(row, COG_MESH);
+    cog_bounds *bounds = value_of(row, scene_components.bounds);
+    const cog_mesh *mesh = value_of(row, scene_components.mesh);
     cog_box box;
     if (!bounds || !mesh || !scene_mesh_bounds(*mesh, &box)) return;
-    const cog_sprite_data *sprite = value_of(row, COG_SPRITE_DATA);
-    if (sprite) box = scene_sprite_bounds(sprite, value_of(row, COG_ANIMATION_STATE), box, call);
-    bounds->box = scene_box_transform(box, matrix);
-    stamp(row, COG_BOUNDS, version);
+    const cog_sprite_data *sprite = value_of(row, scene_components.sprite_data);
+    if (sprite) box = scene_sprite_bounds(sprite, value_of(row, scene_components.animation_state), box, call);
+    box = scene_box_transform(box, matrix);
+    if (!memcmp(&bounds->box, &box, sizeof box)) return;
+    bounds->box = box;
+    stamp(row, scene_components.bounds, version);
 }
 
 // Derives row's entity under its parent's placement, giving its own, for its children.
 static placement derive(const ecs_record *row, placement parent, uint64_t version) {
-    const cog_transform *t = value_of(row, COG_TRANSFORM);
-    const cog_visibility *v = value_of(row, COG_VISIBILITY);
+    const cog_transform *t = value_of(row, scene_components.transform);
+    const cog_visibility *v = value_of(row, scene_components.visibility);
     placement own = {
         .matrix = t ? cog_mat4_mul(parent.matrix, cog_mat4_trs(t->position, t->rotation, t->scale)) : parent.matrix,
         .shown = parent.shown && (!v || v->visible),
     };
-    cog_world_transform *world = value_of(row, COG_WORLD_TRANSFORM);
-    if (world) {
+    cog_world_transform *world = value_of(row, scene_components.world_transform);
+    if (world && (memcmp(&world->matrix, &own.matrix, sizeof own.matrix) || world->shown != own.shown)) {
         *world = (cog_world_transform){own.matrix, own.shown};
-        stamp(row, COG_WORLD_TRANSFORM, version);
+        stamp(row, scene_components.world_transform, version);
     }
     derive_bounds(row, own.matrix, version);
     return own;
@@ -227,9 +232,9 @@ static placement placement_above(ecs_world *world, const ecs_record *row) {
     for (cog_entity above = links ? links->parent : (cog_entity){}; above.index;) {
         const ecs_record *at = row_of(world, above);
         if (!at) break;
-        const cog_world_transform *derived = value_of(at, COG_WORLD_TRANSFORM);
+        const cog_world_transform *derived = value_of(at, scene_components.world_transform);
         if (derived) return (placement){derived->matrix, derived->shown && shown};
-        const cog_visibility *v = value_of(at, COG_VISIBILITY);
+        const cog_visibility *v = value_of(at, scene_components.visibility);
         if (v && !v->visible) shown = false;
         links = links_at(at);
         above = links ? links->parent : (cog_entity){};
@@ -291,10 +296,10 @@ void scene_derived_update(scene_derived *d, cog_command_buffer buffer) {
     sort_meshes(d, d->queries[MESHES_CHANGED]);
     if (changes != d->bounds_changes) sort_meshes(d, d->queries[MESHES]);
     d->bounds_changes = changes;
-    bool moved = record(buffer, &d->drop_world, COG_WORLD_TRANSFORM, false);
-    moved |= record(buffer, &d->drop_bounds, COG_BOUNDS, false);
-    moved |= record(buffer, &d->add_world, COG_WORLD_TRANSFORM, true);
-    moved |= record(buffer, &d->add_bounds, COG_BOUNDS, true);
+    bool moved = record(buffer, &d->drop_world, scene_components.world_transform, false);
+    moved |= record(buffer, &d->drop_bounds, scene_components.bounds, false);
+    moved |= record(buffer, &d->add_world, scene_components.world_transform, true);
+    moved |= record(buffer, &d->add_bounds, scene_components.bounds, true);
     if (moved) ecs_command_buffer_apply(buffer, call);
 
     // Rows the changes moved are stamped, so these find them.
@@ -324,7 +329,7 @@ void scene_derived_update(scene_derived *d, cog_command_buffer buffer) {
         // A walk derived its bounds already.
         if (d->found[d->bounded.items[i].index] == d->updates * 2 + 1) continue;
         const ecs_record *row = row_of(world, d->bounded.items[i]);
-        const cog_world_transform *derived = row ? value_of(row, COG_WORLD_TRANSFORM) : nullptr;
+        const cog_world_transform *derived = row ? value_of(row, scene_components.world_transform) : nullptr;
         if (derived) derive_bounds(row, derived->matrix, version);
     }
 }
@@ -333,7 +338,7 @@ cog_mat4 cog_entity_world_transform(cog_world world_handle, cog_entity entity) {
     ecs_world *world = ecs_world_use(world_handle, __func__);
     cog_mat4 matrix = cog_mat4_identity();
     for (const ecs_record *row = world ? row_of(world, entity) : nullptr; row;) {
-        const cog_transform *t = value_of(row, COG_TRANSFORM);
+        const cog_transform *t = value_of(row, scene_components.transform);
         if (t) matrix = cog_mat4_mul(cog_mat4_trs(t->position, t->rotation, t->scale), matrix);
         const cog_node *links = links_at(row);
         row = links && links->parent.index ? row_of(world, links->parent) : nullptr;

@@ -300,7 +300,7 @@ TEST(inserting_pixels_of_the_wrong_length_or_a_sprite_larger_than_the_page_retur
     EXPECT_ERROR("cog_gfx_atlas_insert: {64, 4} with its padding is larger than the atlas's page of 64");
     EXPECT_ERROR("cog_gfx_atlas_insert: pixels.ptr is NULL");
     EXPECT_ERROR("cog_gfx_atlas_insert: {0, 4}: a side is 0 or less");
-    EXPECT_ERROR("cog_gfx_atlas_insert: desc->flags 0x4 has flags no cog_gfx_sprite_flags names");
+    EXPECT_ERROR("cog_gfx_atlas_insert: desc->flags 0x4 has flags no COG_GFX_SPRITE_* names");
     cog_gfx_atlas atlas = rgba8_atlas(64);
     CHECK(atlas.id != 0);
     check_insert_refused(atlas, COG_BYTES(pixels_4x4), (cog_size){16, 16},
@@ -314,7 +314,7 @@ TEST(inserting_pixels_of_the_wrong_length_or_a_sprite_larger_than_the_page_retur
     CHECK_EQ_UINT(0, cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels_4x4), (cog_size){4, 4},
                                           &(cog_gfx_sprite_desc){.flags = 4})
                          .id);
-    CHECK_EQ_STR("cog_gfx_atlas_insert: desc->flags 0x4 has flags no cog_gfx_sprite_flags names", cog_get_last_error());
+    CHECK_EQ_STR("cog_gfx_atlas_insert: desc->flags 0x4 has flags no COG_GFX_SPRITE_* names", cog_get_last_error());
     cog_gfx_atlas_destroy(atlas);
 }
 

@@ -295,7 +295,9 @@ TEST(a_text_mixing_three_scripts_lays_out_from_the_three_fonts_of_the_chain_ever
         advances += cog_gfx_face_advance(cog_gfx_font_get_face(*mixed[i].from).face, placed.glyph);
     }
     // The line is as wide as the advances of the three fonts, each its own.
-    CHECK_EQ_FLOAT(advances * style.size, cog_gfx_font_measure_text(chain.latin, mixed_text, &style).x, 1e-4);
+    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), chain.latin, mixed_text, &style);
+    CHECK_EQ_FLOAT(advances * style.size, cog_gfx_text_get_info(text).size.x, 1e-4);
+    cog_gfx_text_destroy(text);
     destroy_chain();
 }
 

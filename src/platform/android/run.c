@@ -214,7 +214,7 @@ static void report_window(bool always) {
         state.safe_area = (cog_rect){0, 0, read.size.w, read.size.h};
         cog_window_report(&state);
     }
-    cog_android_report_safe_area();
+    cog_android_report_insets();
 }
 
 // cog's thread's: drops the surface and lets go of the native window it is on, waking onNativeWindowDestroyed.
@@ -317,7 +317,7 @@ static void apply_window_changes(const cog_window_changes *changes) {
     cog_android_window_ask(changes);
     if (changes->fullscreen_set) fullscreen_asked = changes->fullscreen;
     cog_android_apply_text_input(changes);
-    if (changes->text_input_set) cog_android_set_key_typing(changes->text_input);
+    if (changes->text_input_set) cog_android_set_key_typing(changes->text_input != COG_TEXT_INPUT_OFF);
 }
 
 // Opening the window asks nothing more of Android.

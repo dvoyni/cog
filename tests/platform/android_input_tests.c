@@ -1,7 +1,8 @@
-// Android's touches and keys, read through the platform's private header as the input queue's events give them:
-// pointer downs, moves, ups and a cancel as touches with fresh ids, never reused; keys placed by their scan code
-// through the evdev table, else by their key code at its US place, a repeat never a press, and keys cog names none
-// for, such as the volume's, left to the phone (api.md, Input; architecture.md, Input and Platform code).
+// Android's touches and keys, read through the platform's private header as the input queue's events give them: pointer
+// downs, moves, ups and a cancel as touches with fresh ids, never reused, listed in the ordered events, a cancel as
+// cancels; keys placed by their scan code through the evdev table, else by their key code at its US place, a repeat
+// never a press, and keys cog names none for, such as the volume's, left to the phone (api.md, Input; architecture.md,
+// Input and Platform code).
 //
 // A real queue, the labels and typed text need an app and the VM, so they are checked by hand on a device. The input
 // state is the process's, so each reading test runs in a child.
@@ -9,6 +10,7 @@
 #include "platform/platform.h"
 #include "cog.h"
 #include "test.h"
+#include "input_events.h"
 
 #if defined(__ANDROID__)
 
@@ -154,13 +156,15 @@ static void read_touches(char *listed, size_t size, uint64_t ids[4]) {
 }
 
 TEST_CHILD(android_input_touches) {
-    char listed[256];
+    char listed[256], events[512];
     uint64_t ids[4] = {};
     // adb's input tap 100 200: a down and an up of pointer 0 at one place, a touch pressed and released, and a click.
     read_motion(AMOTION_EVENT_ACTION_DOWN, 0, 1, (int32_t[]){0}, (cog_vec2[]){{100, 200}});
     read_motion(AMOTION_EVENT_ACTION_UP, 0, 1, (int32_t[]){0}, (cog_vec2[]){{100, 200}});
     read_touches(listed, sizeof listed, ids);
     CHECK_EQ_STR("1 100,200 pressed released", listed);
+    describe_input_events(events, sizeof events);
+    CHECK_EQ_STR("press #1 100,200 mouse | release #1 100,200 mouse", events);
     CHECK(cog_is_mouse_button_pressed(COG_MOUSE_LEFT));
     CHECK(cog_is_mouse_button_released(COG_MOUSE_LEFT));
     CHECK_EQ_FLOAT(100, cog_get_mouse_position().x, 0);
@@ -191,20 +195,24 @@ TEST_CHILD(android_input_touches) {
     read_touches(listed, sizeof listed, ids);
     CHECK_EQ_STR("3 31,41 | 4 50,60", listed);
 
-    // A cancel lifts every finger down, and the mouse's button with the first.
+    // A cancel lifts every finger down, and the mouse's button with the first, each listed as a cancel, by pointer id.
     read_motion(AMOTION_EVENT_ACTION_CANCEL, 0, 2, (int32_t[]){0, 1}, (cog_vec2[]){{50, 60}, {31, 41}});
     read_touches(listed, sizeof listed, ids);
     CHECK_EQ_STR("3 31,41 released | 4 50,60 released", listed);
+    describe_input_events(events, sizeof events);
+    CHECK_EQ_STR("cancel #4 50,60 | cancel #3 31,41", events);
     read_touches(listed, sizeof listed, ids);
     CHECK_EQ_STR("", listed);
     CHECK(!cog_is_mouse_button_down(COG_MOUSE_LEFT));
 
-    // A down whose gesture's end never came lifts what is left down first.
+    // A down whose gesture's end never came cancels what is left down first.
     read_motion(AMOTION_EVENT_ACTION_DOWN, 0, 1, (int32_t[]){0}, (cog_vec2[]){{1, 2}});
     read_touches(listed, sizeof listed, ids);
     read_motion(AMOTION_EVENT_ACTION_DOWN, 0, 1, (int32_t[]){0}, (cog_vec2[]){{3, 4}});
     read_touches(listed, sizeof listed, ids);
     CHECK_EQ_STR("5 1,2 released | 6 3,4 pressed", listed);
+    describe_input_events(events, sizeof events);
+    CHECK_EQ_STR("cancel #5 1,2 mouse | press #6 3,4 mouse", events);
 }
 
 TEST(android_pointers_read_as_touches_with_fresh_ids_never_reused_and_a_cancel_lifts_every_one) {

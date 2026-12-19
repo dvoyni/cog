@@ -127,7 +127,7 @@ TEST(an_image_into_an_atlas_of_other_than_8_bit_channels_or_with_flags_unnamed_r
     static const char refused[] = "cog_gfx_atlas_insert_image: the atlas is RGBA16F, and images go only into R8, RG8, "
                                   "RGBA8, RGBA8_SRGB, BGRA8 and BGRA8_SRGB atlases";
     EXPECT_ERROR(refused);
-    EXPECT_ERROR("cog_gfx_atlas_insert_image: desc->flags 0x4 has flags no cog_gfx_sprite_flags names");
+    EXPECT_ERROR("cog_gfx_atlas_insert_image: desc->flags 0x4 has flags no COG_GFX_SPRITE_* names");
     cog_gfx_atlas floats = atlas_of(COG_GFX_FORMAT_RGBA16F);
     CHECK_EQ_UINT(0, insert_image(floats, COG_BYTES(rgba_png)).id);
     CHECK_EQ_STR(refused, cog_get_last_error());
@@ -136,7 +136,7 @@ TEST(an_image_into_an_atlas_of_other_than_8_bit_channels_or_with_flags_unnamed_r
     CHECK_EQ_UINT(0, cog_gfx_atlas_insert_image(cog_new_resource_id(), atlas, COG_BYTES(rgba_png),
                                                 &(cog_gfx_sprite_desc){.flags = 4})
                          .id);
-    CHECK_EQ_STR("cog_gfx_atlas_insert_image: desc->flags 0x4 has flags no cog_gfx_sprite_flags names",
+    CHECK_EQ_STR("cog_gfx_atlas_insert_image: desc->flags 0x4 has flags no COG_GFX_SPRITE_* names",
                  cog_get_last_error());
     cog_gfx_atlas_destroy(atlas);
 }

@@ -73,7 +73,7 @@ static cog_material unlit(void) {
 
 // An entity drawing mesh at x, y, turned by rotation and scaled by scale, with material.
 static void draw_turned(cog_mesh mesh, float x, float y, cog_quat rotation, float scale, cog_material material) {
-    make_entity((const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL},
+    make_entity((const cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component()},
                 (const void *const[]){&(cog_transform){{x, y, 0}, rotation, {scale, scale, scale}}, &mesh, &material},
                 3);
 }

@@ -45,7 +45,7 @@ static void check_none(scene_column column) {
 }
 
 // Each column's slot size, as cog:wgsl/scene and cog:wgsl/sprite read it.
-static const uint32_t slot_sizes[SCENE_COLUMN_COUNT] = {64, 4, 48, 64};
+static const uint32_t slot_sizes[SCENE_COLUMN_COUNT] = {64, 80, 64};
 
 // The columns every chunk that draws copies; the sprite column only chunks of sprites do.
 constexpr int every_chunks_columns = SCENE_COLUMN_SPRITE_OR_TEXT;
@@ -68,7 +68,8 @@ static void create_quads(const cog_transform *transforms, uint32_t count, cog_ma
         materials[i] = material;
         visibilities[i] = (cog_visibility){.visible = true, .layers = 1};
     }
-    const cog_component components[] = {COG_TRANSFORM, COG_MESH, COG_MATERIAL, COG_VISIBILITY};
+    const cog_component components[] = {cog_transform_component(), cog_mesh_component(), cog_material_component(),
+                                        cog_visibility_component()};
     const void *values[] = {transforms, meshes, materials, visibilities};
     cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
     cog_command_buffer_create_entities(buffer, count, components, values, visible ? 4 : 3, entities);
@@ -145,7 +146,7 @@ static void sprite_staying_still(void) {
     cog_entity still = sprite_entity(scene_world, white, (cog_vec2){40, 40}, -100, 0),
                tinted = sprite_entity(scene_world, white, (cog_vec2){40, 40}, 100, 0);
     // Apart from the still one, in a table of its own.
-    change_component(scene_world, tinted, COG_VISIBILITY, &(cog_visibility){true, 1}, true);
+    change_component(scene_world, tinted, cog_visibility_component(), &(cog_visibility){true, 1}, true);
     reset_uploads();
     CHECK(settle_sprite(white));
     PROBE({AT(-100, 0), WHITE}, {AT(100, 0), WHITE});
@@ -162,7 +163,7 @@ static void sprite_staying_still(void) {
     CHECK_EQ_UINT(1, summed[SCENE_COLUMN_SPRITE_OR_TEXT].chunks);
     CHECK_EQ_UINT(1, summed[SCENE_COLUMN_SPRITE_OR_TEXT].entities);
     check_none(SCENE_COLUMN_WORLD);
-    check_none(SCENE_COLUMN_ANIMATION);
+    check_none(SCENE_COLUMN_ENTITY);
 }
 
 BODY(sprite_staying_still)
@@ -212,15 +213,14 @@ static void moving_one_of_a_thousand(void) {
     for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
 
     // Out of the frustum: culled, by the bounds its update derived.
-    cog_transform *moved = cog_entity_write(scene_world, cells[0], COG_TRANSFORM);
+    cog_transform *moved = cog_entity_write(scene_world, cells[0], cog_transform_component());
     moved->position.x = -1000;
     reset_uploads();
     PROBE({AT(CELL_X(0), CELL_Y(0)), BLACK}, {AT(CELL_X(1), CELL_Y(0)), WHITE});
     CHECK_EQ_UINT(1, summed[SCENE_COLUMN_WORLD].chunks);
     CHECK_EQ_UINT(count, summed[SCENE_COLUMN_WORLD].entities);
     CHECK_EQ_UINT(count * 64, summed[SCENE_COLUMN_WORLD].bytes);
-    check_none(SCENE_COLUMN_LAYERS);
-    check_none(SCENE_COLUMN_ANIMATION);
+    check_none(SCENE_COLUMN_ENTITY);
     const scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->culled_count);

@@ -11,8 +11,10 @@
 // - The wheel's axes add up until the frame that closes them: each axis gives its value120 over 120, else its discrete
 //   steps, else its continuous value over 10, as SDL counts them. The vertical axis is positive toward the user, so it
 //   is turned for cog's +Y; the horizontal one is already +X to the right. An axis whose relative direction is
-//   inverted, as natural scrolling inverts it, is turned back to the device's own direction. A pointer older than
-//   version 5 sends no frames, so each of its axis events counts at once.
+//   inverted, as natural scrolling inverts it, is turned back to the device's own direction. A frame whose axis
+//   source is a finger or a continuous device, as a trackpad, is listed precise; a pointer older than version 5 tells
+//   no source, and sends no frames, so each of its axis events counts at once, precise where it turns a fraction of a
+//   notch.
 //
 // The seat's pointer is taken as the window opens, and followed as the seat's capabilities change; the cursor is
 // wayland_cursor.c's, set at each enter with its serial. A focus loss releases the buttons through the shared code,
@@ -44,6 +46,8 @@ static struct {
     bool unframed;       // the pointer sends no frames, being older than version 5
     uint32_t buttons_down; // each bit a cog_mouse_button
     axis_events axes[2];   // by WL_POINTER_AXIS_
+    bool source_heard;     // since the last frame
+    uint32_t source;       // WL_POINTER_AXIS_SOURCE_, where heard
 } mouse;
 
 static cog_vec2 scale_to_pixels(double x, double y) {
@@ -135,6 +139,12 @@ void cog_wayland_hear_pointer_axis_relative_direction(uint32_t axis, uint32_t di
     if (events) events->inverted = direction == WL_POINTER_AXIS_RELATIVE_DIRECTION_INVERTED;
 }
 
+void cog_wayland_hear_pointer_axis_source(uint32_t source) {
+    if (!mouse.inside) return;
+    mouse.source = source;
+    mouse.source_heard = true;
+}
+
 // The notches an axis's events give, in the axis's own direction.
 static float count_notches(const axis_events *events) {
     float notches = events->value120_heard   ? events->value120 / 120.0f
@@ -146,8 +156,12 @@ static float count_notches(const axis_events *events) {
 void cog_wayland_hear_pointer_frame(void) {
     cog_vec2 notches = {count_notches(&mouse.axes[WL_POINTER_AXIS_HORIZONTAL_SCROLL]),
                         -count_notches(&mouse.axes[WL_POINTER_AXIS_VERTICAL_SCROLL])};
+    bool precise = mouse.source_heard ? mouse.source == WL_POINTER_AXIS_SOURCE_FINGER ||
+                                            mouse.source == WL_POINTER_AXIS_SOURCE_CONTINUOUS
+                                      : cog_input_wheel_turned_a_fraction(notches);
     mouse.axes[0] = mouse.axes[1] = (axis_events){};
-    if (notches.x != 0 || notches.y != 0) cog_input_mouse_wheel(notches);
+    mouse.source_heard = false;
+    if (notches.x != 0 || notches.y != 0) cog_input_mouse_wheel(notches, precise);
 }
 
 void cog_wayland_hear_relative_motion(double unaccelerated_x, double unaccelerated_y) {
@@ -195,7 +209,9 @@ static void hear_frame(void *, struct wl_pointer *) {
     cog_wayland_hear_pointer_frame();
 }
 
-static void hear_axis_source(void *, struct wl_pointer *, uint32_t) {}
+static void hear_axis_source(void *, struct wl_pointer *, uint32_t source) {
+    cog_wayland_hear_pointer_axis_source(source);
+}
 
 static void hear_axis_stop(void *, struct wl_pointer *, uint32_t, uint32_t) {}
 
@@ -259,6 +275,7 @@ void cog_wayland_follow_pointer_capability(bool has_pointer) {
     cog_wayland_pointer = nullptr;
     mouse.inside = false;
     mouse.axes[0] = mouse.axes[1] = (axis_events){};
+    mouse.source_heard = false;
     release_buttons();
 }
 

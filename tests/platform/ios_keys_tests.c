@@ -1,16 +1,18 @@
-// iOS's keys and typed text, handed to the platform's private header as the window's view and the text view hand
-// UIKit's presses and the keyboard's edits: each HID usage read as its cog_key by its place, an unmapped usage as
-// nothing, each key's label learnt as it goes down, and the keyboard's newline and deletion read as Enter and Backspace
-// pressed and released, once even where a hardware key typed them (api.md, Input; architecture.md, Input). These are
-// macOS's posted-key and text checks, in keys_tests.c and text_tests.c, for iOS.
+// iOS's keys and typed text, handed to the platform's private header as the window's view and the hidden text field
+// hand UIKit's presses and the keyboard's edits: each HID usage read as its cog_key by its place, an unmapped usage
+// as nothing, each key's label learnt as it goes down, the field's text diffed into typed text and Backspaces and
+// its marked text read as the composition, Return and a deletion read as Enter and Backspace pressed and released,
+// once even where a hardware key typed them, and each kind's traits (api.md, Input; architecture.md, Input). These
+// are macOS's posted-key and text checks, in keys_tests.c and text_tests.c, for iOS.
 //
-// A real UIPress, and the keyboard's own edits, need an app and the Simulator's window, so the views' methods, the first
-// responder and the keyboard's showing and hiding are checked by hand there and on the iPhone. The input state is the
-// process's, and cog_test_run runs once per process, so each engine test runs in a child.
+// A real UIPress, and the keyboard's own edits, need an app and the Simulator's window, so the views' and the field's
+// methods, the first responder and the keyboard's showing and hiding are checked by hand there and on the iPhone. The
+// input state is the process's, and cog_test_run runs once per process, so each engine test runs in a child.
 
 #include "platform/platform.h"
 #include "cog.h"
 #include "cog_test.h"
+#include "input_events.h"
 #include "run.h"
 #include "test.h"
 
@@ -213,106 +215,123 @@ TEST(on_ios_a_key_s_label_is_what_it_typed_going_down_from_the_next_update_and_i
     check_child(&child);
 }
 
-// The text view's edits: committed text typed without controls; a newline Enter and a deletion Backspace, each pressed
-// and released, adding no text. Where a hardware key typed them, the text system's edit after the key was read: the
-// key's own, read once, and so are its repeats while it is held, which type nothing more while text does.
+// The field's edits: its text diffed against what C was last told, each code point deleted a Backspace pressed and
+// released and the rest typed, a character differing in a later byte differing whole; its marked text the composition,
+// its selection's UTF-16 units moved to the start of the characters they end inside, and unmarking ending it and
+// typing what it committed. Return and the delete key in the empty field, which edit no text, read as Enter and
+// Backspace. Where a hardware key made the edit, after it was read: the key's own, read once, and so are its repeats
+// while it is held, which type nothing more while text does. Each kind empties the field, which deletes nothing.
 
-typedef struct edit_reading {
-    char text[64], enter[48], keypad_enter[48], backspace[48], a[48];
-} edit_reading;
-
-constexpr uint32_t edit_readings = 8;
-static edit_reading edits[edit_readings];
-
-static void read_edits(edit_reading *read) {
-    snprintf(read->text, sizeof read->text, "%s", cog_get_text_input());
-    describe(read->enter, COG_KEY_ENTER);
-    describe(read->keypad_enter, COG_KEY_KP_ENTER);
-    describe(read->backspace, COG_KEY_BACKSPACE);
-    describe(read->a, COG_KEY_A);
-}
+constexpr uint32_t edit_readings = 9;
+static char edits[edit_readings][512];
 
 static int body_editing(void *) {
+    cog_ios_field_emptied();
     // The on-screen keyboard's.
-    cog_ios_insert_text("a");
-    cog_ios_insert_text("é");
-    cog_ios_insert_text("漢😀");
-    cog_ios_insert_text("\t\x1b\x7f\xc2\x85");
+    cog_ios_field_edited("a", nullptr, 0, 0);
+    cog_ios_field_edited("aé", "", 0, 0);
+    cog_ios_field_edited("aé漢😀", nullptr, 0, 0);
     cog_test_step();
-    read_edits(&edits[0]);
-    cog_ios_insert_text("x\ny");
-    cog_ios_delete_backward();
+    describe_input_events(edits[0], sizeof edits[0]);
+    cog_ios_field_edited("aé漢", nullptr, 0, 0);
+    cog_ios_field_edited("aé字", nullptr, 0, 0);
+    cog_ios_field_edited("aè", nullptr, 0, 0);
     cog_test_step();
-    read_edits(&edits[1]);
+    describe_input_events(edits[1], sizeof edits[1]);
+
+    // An input method's: the marked text, whatever the field's text, then committed.
+    cog_ios_field_edited("aèni", "ni", 2, 2);
+    cog_ios_field_edited("aèにほ", "にほ", 0, 2);
+    cog_ios_field_edited("aè😀x", "😀x", 1, 3);
+    cog_ios_field_edited("aè日本", nullptr, 0, 0);
+    cog_test_step();
+    describe_input_events(edits[2], sizeof edits[2]);
+
+    // Return, which inserts nothing, and the delete key once the field is empty.
     cog_ios_insert_text("\n");
-    cog_ios_insert_text("\n");
-    cog_ios_delete_backward();
+    cog_ios_field_edited("", nullptr, 0, 0);
     cog_ios_delete_backward();
     cog_test_step();
-    read_edits(&edits[2]);
+    describe_input_events(edits[3], sizeof edits[3]);
 
     // A hardware keyboard's: Return and Backspace read going down, then the edits they make, and their repeats.
+    cog_ios_field_edited("xy", nullptr, 0, 0);
+    cog_test_step();
     cog_ios_read_press(usage_return, true, "\r");
     cog_ios_insert_text("\n");
     cog_ios_read_press(usage_backspace, true, "\b");
-    cog_ios_delete_backward();
+    cog_ios_field_edited("x", nullptr, 0, 0);
     cog_test_step();
-    read_edits(&edits[3]);
+    describe_input_events(edits[4], sizeof edits[4]);
     cog_ios_insert_text("\n");
+    cog_ios_field_edited("", nullptr, 0, 0);
     cog_ios_delete_backward();
     cog_test_step();
-    read_edits(&edits[4]);
+    describe_input_events(edits[5], sizeof edits[5]);
     cog_ios_read_press(usage_return, false, nullptr);
     cog_ios_read_press(usage_backspace, false, nullptr);
     cog_ios_read_press(usage_keypad_enter, true, "\r");
     cog_ios_insert_text("\n");
-    cog_test_step();
-    read_edits(&edits[5]);
     cog_ios_read_press(usage_keypad_enter, false, nullptr);
+    cog_test_step();
+    describe_input_events(edits[6], sizeof edits[6]);
     // A held letter: the text system types it again, a repeat UIKit tells of no other way.
     cog_ios_read_press(usage_a, true, "a");
-    cog_ios_insert_text("a");
+    cog_ios_field_edited("a", nullptr, 0, 0);
+    cog_ios_field_edited("aa", nullptr, 0, 0);
     cog_test_step();
-    read_edits(&edits[6]);
-    cog_ios_insert_text("a");
-    cog_ios_insert_text("a");
+    describe_input_events(edits[7], sizeof edits[7]);
+
+    // Another kind empties the field.
+    cog_ios_field_emptied();
+    cog_ios_field_edited("b", nullptr, 0, 0);
     cog_test_step();
-    read_edits(&edits[7]);
+    describe_input_events(edits[8], sizeof edits[8]);
     return 0;
 }
 
 TEST_CHILD(ios_edits) {
     CHECK_EQ_INT(0, run_offscreen(body_editing));
-    CHECK_EQ_STR("aé漢😀", edits[0].text);
-    CHECK_EQ_STR("", edits[0].enter);
-    CHECK_EQ_STR("", edits[0].backspace);
-    CHECK_EQ_STR("xy", edits[1].text);
-    CHECK_EQ_STR("pressed released", edits[1].enter);
-    CHECK_EQ_STR("pressed released", edits[1].backspace);
-    CHECK_EQ_STR("", edits[2].text);
-    CHECK_EQ_STR("pressed released", edits[2].enter);
-    CHECK_EQ_STR("pressed released", edits[2].backspace);
-
-    CHECK_EQ_STR("", edits[3].text);
-    CHECK_EQ_STR("down pressed", edits[3].enter);
-    CHECK_EQ_STR("down pressed", edits[3].backspace);
-    CHECK_EQ_STR("", edits[4].text);
-    CHECK_EQ_STR("down", edits[4].enter);
-    CHECK_EQ_STR("down", edits[4].backspace);
-    CHECK_EQ_STR("", edits[5].text);
-    CHECK_EQ_STR("released", edits[5].enter);
-    CHECK_EQ_STR("released", edits[5].backspace);
-    CHECK_EQ_STR("down pressed", edits[5].keypad_enter);
-    CHECK_EQ_STR("a", edits[6].text);
-    CHECK_EQ_STR("down pressed", edits[6].a);
-    CHECK_EQ_STR("aa", edits[7].text);
-    CHECK_EQ_STR("down", edits[7].a);
+    CHECK_EQ_STR("text \"a\" | text \"é\" | text \"漢😀\"", edits[0]);
+    CHECK_EQ_STR("key-press Backspace | key-release Backspace | key-press Backspace | key-release Backspace | text "
+                 "\"字\" | key-press Backspace | key-release Backspace | key-press Backspace | key-release Backspace | "
+                 "text \"è\"",
+                 edits[1]);
+    CHECK_EQ_STR("composition \"ni\" 2-2 | composition \"にほ\" 0-6 | composition \"😀x\" 0-5 | composition \"\" 0-0 | "
+                 "text \"日本\"",
+                 edits[2]);
+    CHECK_EQ_STR("key-press Enter | key-release Enter | key-press Backspace | key-release Backspace | key-press "
+                 "Backspace | key-release Backspace | key-press Backspace | key-release Backspace | key-press "
+                 "Backspace | key-release Backspace | key-press Backspace | key-release Backspace",
+                 edits[3]);
+    CHECK_EQ_STR("key-press Enter | key-press Backspace", edits[4]);
+    CHECK_EQ_STR("", edits[5]);
+    CHECK_EQ_STR("key-release Enter | key-release Backspace | key-press Keypad Enter | key-release Keypad Enter",
+                 edits[6]);
+    CHECK_EQ_STR("key-press A | text \"a\" | text \"a\"", edits[7]);
+    CHECK_EQ_STR("text \"b\"", edits[8]);
 }
 
-TEST(on_ios_typed_text_reads_without_controls_a_newline_as_enter_a_deletion_as_backspace_and_a_held_key_s_once) {
+TEST(on_ios_the_field_s_edits_type_and_delete_its_marked_text_composes_and_a_hardware_key_s_edit_reads_once) {
     struct test_child child;
     SPAWN(ios_edits, &child);
     check_child(&child);
+}
+
+TEST(on_ios_each_kind_gives_the_field_its_keyboard_type_and_a_password_secure_entry) {
+    // UIKeyboardType's values: default, URL, number pad, email address and decimal pad.
+    static const struct {
+        cog_text_input kind;
+        uint32_t keyboard_type;
+    } expected[] = {
+        {COG_TEXT_INPUT_TEXT, 0},  {COG_TEXT_INPUT_NUMBER, 4}, {COG_TEXT_INPUT_DECIMAL, 8},
+        {COG_TEXT_INPUT_EMAIL, 7}, {COG_TEXT_INPUT_URL, 3},    {COG_TEXT_INPUT_PASSWORD, 0},
+    };
+    for (size_t i = 0; i < sizeof expected / sizeof expected[0]; i++) {
+        cog_ios_text_traits traits = cog_ios_text_traits_of(expected[i].kind);
+        CHECK_EQ_UINT(expected[i].keyboard_type, traits.keyboard_type);
+        CHECK_EQ_INT(expected[i].kind == COG_TEXT_INPUT_PASSWORD, traits.secure);
+    }
 }
 
 #endif
