@@ -99,6 +99,6 @@ static void load_music(void *, cog_resource res, const char *, cog_bytes file, b
 }
 
 cog_sound music_get(void) {
-    cog_on_resource_request(MUSIC, true, load_music, nullptr);
+    cog_plugin_register_loader(MUSIC, true, load_music, nullptr);
     return cog_sound_get(MUSIC);
 }

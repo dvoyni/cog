@@ -111,7 +111,7 @@ static void settle_handle(uint64_t handle, const cog_resource_type *type) {
 
 // Loads the picture and makes the numbers, each settled READY, and gives the picture's GPU texture in texture.
 static void load_and_make(void **texture) {
-    cog_on_resource_request("web_loss/picture", false, load_web_picture, nullptr);
+    cog_plugin_register_loader("web_loss/picture", false, load_web_picture, nullptr);
     web_picture.texture = cog_gfx_texture_get("web_loss/picture");
     settle_handle(web_picture.texture.id, &cog_gfx_texture_resource);
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(web_picture.texture));

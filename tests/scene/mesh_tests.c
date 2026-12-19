@@ -575,7 +575,7 @@ static void managing(void) {
 BODY(managing)
 
 TEST_CHILD(mesh_manages) {
-    cog_on_resource_request("held/*.mesh", true, load_managed, nullptr);
+    cog_plugin_register_loader("held/*.mesh", true, load_managed, nullptr);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_managing);
 }

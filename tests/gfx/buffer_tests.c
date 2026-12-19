@@ -464,8 +464,8 @@ static void getting(void) {
 BODY(getting)
 
 TEST_CHILD(gets_a_buffer) {
-    cog_on_resource_request(colour_id, true, load_colour, nullptr);
-    cog_on_resource_request(sampler_id, false, load_sampler, nullptr);
+    cog_plugin_register_loader(colour_id, true, load_colour, nullptr);
+    cog_plugin_register_loader(sampler_id, false, load_sampler, nullptr);
     cog_on_render(render, nullptr);
     run_offscreen(body_getting);
 }
@@ -560,7 +560,7 @@ static void holding(void) {
 BODY(holding)
 
 TEST_CHILD(updates_a_loading_buffer) {
-    cog_on_resource_request(held_id, true, load_held, nullptr);
+    cog_plugin_register_loader(held_id, true, load_held, nullptr);
     cog_on_render(render, nullptr);
     run_offscreen(body_holding);
 }

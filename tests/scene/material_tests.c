@@ -324,7 +324,7 @@ static void binding_a_loading_texture(void) {
 BODY(binding_a_loading_texture)
 
 TEST_CHILD(binds_a_loading_texture) {
-    cog_on_resource_request("held/*.tex", true, load_green_texel, nullptr);
+    cog_plugin_register_loader("held/*.tex", true, load_green_texel, nullptr);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_binding_a_loading_texture);
 }
@@ -378,8 +378,8 @@ static void managing(void) {
 BODY(managing)
 
 TEST_CHILD(material_manages) {
-    cog_on_resource_request("materials/*.mat", false, load_unlit, nullptr);
-    cog_on_resource_request("held/*.mat", true, load_tinted, nullptr);
+    cog_plugin_register_loader("materials/*.mat", false, load_unlit, nullptr);
+    cog_plugin_register_loader("held/*.mat", true, load_tinted, nullptr);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_managing);
 }

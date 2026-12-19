@@ -184,7 +184,7 @@ static void draw_sprite(cog_gfx_sprite sprite, uint32_t i, float level) {
 static void show(cog_gfx_atlas atlas, cog_gfx_filter filter) {
     drawn.pages = cog_gfx_atlas_get_texture(atlas);
     drawn.filter = filter;
-    cog_on_resource_request(drawn_id, false, load_drawn, nullptr);
+    cog_plugin_register_loader(drawn_id, false, load_drawn, nullptr);
     const char *id = drawn_id;
     cog_resources_load(&id, 1);
     settle_id(drawn_id);
@@ -267,7 +267,7 @@ static void load_kept(void *, cog_resource res, const char *, cog_bytes, bool re
 
 static void keeping_atlases(void) {
     memset(pixels_16x16, 200, sizeof pixels_16x16);
-    cog_on_resource_request("loss/kept", false, load_kept, nullptr);
+    cog_plugin_register_loader("loss/kept", false, load_kept, nullptr);
     const char *id = "loss/kept";
     cog_resources_load(&id, 1);
     cog_gfx_atlas managed = {cog_resource_id(id).id};
@@ -357,8 +357,8 @@ static void load_picture(void *, cog_resource res, const char *, cog_bytes, bool
 }
 
 static void drawing_managed_sprites_again(void) {
-    cog_on_resource_request("loss/sheet", false, load_sheet, nullptr);
-    cog_on_resource_request("loss/picture", false, load_picture, nullptr);
+    cog_plugin_register_loader("loss/sheet", false, load_sheet, nullptr);
+    cog_plugin_register_loader("loss/picture", false, load_picture, nullptr);
     const char *ids[] = {"loss/sheet", "loss/picture"};
     cog_resources_load(ids, 2);
     cog_gfx_sprite sprites[] = {cog_gfx_sprite_get("loss/sheet#frame/0"), cog_gfx_sprite_get("loss/sheet#frame/1"),
@@ -432,8 +432,8 @@ static void failing_resized_sprites(void) {
     cog_on_log(hear, nullptr);
     growing_atlas = cog_gfx_atlas_create(cog_new_resource_id(),
                                          &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64});
-    cog_on_resource_request("loss/growing", false, load_growing, nullptr);
-    cog_on_resource_request("loss/growing.png", false, load_growing_image, nullptr);
+    cog_plugin_register_loader("loss/growing", false, load_growing, nullptr);
+    cog_plugin_register_loader("loss/growing.png", false, load_growing_image, nullptr);
     const char *ids[] = {"loss/growing", "loss/growing.png"};
     cog_resources_load(ids, 2);
     for (int i = 0; i < 2; i++) settle_id(ids[i]);
