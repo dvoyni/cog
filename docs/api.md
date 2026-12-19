@@ -1777,7 +1777,8 @@ void     cog_tween_unmark(cog_timeline timeline, uint64_t id);   // one not yet 
 
 // Sequences: a plain struct the game holds, storing nothing in cog; what it places are ordinary overrides and markers,
 // scheduled as it places them. A tween or a marker is placed after everything placed so far, the waits after it
-// included; a with is placed alongside what was placed last, or at the sequence's start when nothing was.
+// included; a with is placed alongside what was placed last, or at the sequence's start when nothing was. One refused,
+// as its call on the timeline would refuse it, places nothing and leaves the sequence as it was.
 typedef struct cog_tween_sequence {
     cog_timeline timeline;
     double       previous_start;   // the start of what was placed last, or the sequence's start before anything is
