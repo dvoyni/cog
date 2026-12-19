@@ -1,11 +1,10 @@
-=== cog/core.h
+=== cog/plugin.h
 @@
-+// cog/core.h: core's part of the Cog API: basic types, handles, memory, jobs, sync, time, logging, errors, the version
-+// and resources. Transcribed from docs/api.md, core; a change here changes api.md in the same commit.
-+#ifndef COG_PUBLIC_CORE_H
-+#define COG_PUBLIC_CORE_H
-+#include <stdbool.h>
-+#include <stddef.h>
++// cog/plugin.h: the registry, where the apis live: a plugin constructor is given to it under an api's name, and the
++// game and plugins get an api from it by name and version. Transcribed from docs/api.md, registry; a change here
++// changes api.md in the same commit.
++#ifndef COG_PUBLIC_PLUGIN_H
++#define COG_PUBLIC_PLUGIN_H
 +#include <stdint.h>
 +#ifdef __cplusplus
 +extern "C" {
@@ -17,6 +16,24 @@
 +#define COG_API __attribute__((visibility("default")))
 +#else
 +#define COG_API
++#endif
+@@
++#ifdef __cplusplus
++}
++#endif
++#endif // COG_PUBLIC_PLUGIN_H
+=== cog/core.h
+@@
++// cog/core.h: core's part of the Cog API: basic types, handles, memory, jobs, sync, time, logging, errors, the version
++// and resources. Transcribed from docs/api.md, core; a change here changes api.md in the same commit.
++#ifndef COG_PUBLIC_CORE_H
++#define COG_PUBLIC_CORE_H
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++#include "plugin.h"
++#ifdef __cplusplus
++extern "C" {
 +#endif
 @@
 +#ifndef __cplusplus
