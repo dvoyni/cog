@@ -10,9 +10,6 @@ double cog_timeline_get_last_end(cog_timeline) { return 0; }
 bool cog_timeline_is_idle(cog_timeline) { return false; }
 bool cog_timeline_next_marker(cog_timeline, uint64_t *, double *) { return false; }
 
-// Easings
-void cog_tween_register_easing(uint16_t, cog_easing_fn) {}
-
 // Overrides
 void cog_tween_vec2(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec2, cog_vec2, double, double, uint16_t) {}
 void cog_tween_vec3(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec3, cog_vec3, double, double, uint16_t) {}
