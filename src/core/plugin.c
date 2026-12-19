@@ -82,7 +82,8 @@ const void *cog_plugin_get(const char *name, uint32_t version) {
 }
 
 void cog_plugin_register_builtins(void) {
-    // No module is a builtin yet: each registers its plugin constructor here as it becomes an api.
+    // Each module registers its plugin constructor here as it becomes an api, in dependency order.
+    cog_plugin_register(COG_TWEEN_API, cog_tween_plugin);
 }
 
 // ---- loaders

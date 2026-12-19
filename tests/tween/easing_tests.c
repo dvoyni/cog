@@ -44,41 +44,41 @@ static const float penner_reference[][3] = {
 
 TEST(every_built_in_curve_starts_at_0_ends_at_1_and_follows_penner_between) {
     CHECK_EQ_UINT(COG_EASE_BOUNCE_IN_OUT + 1, sizeof penner_reference / sizeof *penner_reference);
-    uint64_t value = cog_tween_path("value");
+    uint64_t value = tween_api->path("value");
     for (uint16_t easing = 0; easing <= COG_EASE_BOUNCE_IN_OUT; easing++) {
-        cog_timeline timeline = cog_timeline_create();
-        cog_tween_float(timeline, value, nullptr, 0, 0, 1, 0, 1, easing);
-        CHECK(cog_tween_get_float(timeline, value, nullptr, 0, 42) == 0);
+        cog_timeline timeline = tween_api->timeline_create();
+        tween_api->f32(timeline, value, nullptr, 0, 0, 1, 0, 1, easing);
+        CHECK(tween_api->get_float(timeline, value, nullptr, 0, 42) == 0);
         for (int quarter = 0; quarter < 3; quarter++) {
-            cog_timeline_step(timeline, 0.25);
-            CHECK_EQ_FLOAT(penner_reference[easing][quarter], cog_tween_get_float(timeline, value, nullptr, 0, 42),
+            tween_api->timeline_step(timeline, 0.25);
+            CHECK_EQ_FLOAT(penner_reference[easing][quarter], tween_api->get_float(timeline, value, nullptr, 0, 42),
                            1e-6);
         }
-        cog_timeline_step(timeline, 0.25);
-        CHECK(cog_tween_get_float(timeline, value, nullptr, 0, 42) == 1);
-        cog_timeline_destroy(timeline);
+        tween_api->timeline_step(timeline, 0.25);
+        CHECK(tween_api->get_float(timeline, value, nullptr, 0, 42) == 1);
+        tween_api->timeline_destroy(timeline);
     }
 }
 
 TEST(a_tween_eased_by_quad_in_reads_a_quarter_of_the_way_at_its_midpoint) {
-    cog_timeline timeline = cog_timeline_create();
-    uint64_t health = cog_tween_path("health");
-    cog_tween_float(timeline, health, nullptr, 0, 2, 6, 0, 1, COG_EASE_QUAD_IN);
-    cog_timeline_step(timeline, 0.5);
-    CHECK(cog_tween_get_float(timeline, health, nullptr, 0, 42) == 3);
-    cog_timeline_destroy(timeline);
+    cog_timeline timeline = tween_api->timeline_create();
+    uint64_t health = tween_api->path("health");
+    tween_api->f32(timeline, health, nullptr, 0, 2, 6, 0, 1, COG_EASE_QUAD_IN);
+    tween_api->timeline_step(timeline, 0.5);
+    CHECK(tween_api->get_float(timeline, health, nullptr, 0, 42) == 3);
+    tween_api->timeline_destroy(timeline);
 }
 
 TEST(a_hold_is_exact_under_any_easing) {
-    uint64_t value = cog_tween_path("value");
+    uint64_t value = tween_api->path("value");
     for (uint16_t easing = 0; easing <= COG_EASE_BOUNCE_IN_OUT; easing++) {
-        cog_timeline timeline = cog_timeline_create();
-        cog_tween_float(timeline, value, nullptr, 0, 0.1f, 0.1f, 0, 1, easing);
+        cog_timeline timeline = tween_api->timeline_create();
+        tween_api->f32(timeline, value, nullptr, 0, 0.1f, 0.1f, 0, 1, easing);
         for (int quarter = 0; quarter < 4; quarter++) {
-            cog_timeline_step(timeline, 0.25);
-            CHECK(cog_tween_get_float(timeline, value, nullptr, 0, 42) == 0.1f);
+            tween_api->timeline_step(timeline, 0.25);
+            CHECK(tween_api->get_float(timeline, value, nullptr, 0, 42) == 0.1f);
         }
-        cog_timeline_destroy(timeline);
+        tween_api->timeline_destroy(timeline);
     }
 }
 
@@ -91,61 +91,61 @@ static float jump_at_start(float) {
 }
 
 TEST(a_registered_curve_eases_a_tween) {
-    cog_tween_register_easing(256, jump_halfway);
-    cog_timeline timeline = cog_timeline_create();
-    uint64_t health = cog_tween_path("health");
-    cog_tween_float(timeline, health, nullptr, 0, 2, 6, 0, 1, 256);
-    cog_timeline_step(timeline, 0.25);
-    CHECK(cog_tween_get_float(timeline, health, nullptr, 0, 42) == 2);
-    cog_timeline_step(timeline, 0.25);
-    CHECK(cog_tween_get_float(timeline, health, nullptr, 0, 42) == 6);
-    cog_timeline_destroy(timeline);
+    tween_api->register_easing(256, jump_halfway);
+    cog_timeline timeline = tween_api->timeline_create();
+    uint64_t health = tween_api->path("health");
+    tween_api->f32(timeline, health, nullptr, 0, 2, 6, 0, 1, 256);
+    tween_api->timeline_step(timeline, 0.25);
+    CHECK(tween_api->get_float(timeline, health, nullptr, 0, 42) == 2);
+    tween_api->timeline_step(timeline, 0.25);
+    CHECK(tween_api->get_float(timeline, health, nullptr, 0, 42) == 6);
+    tween_api->timeline_destroy(timeline);
 }
 
 TEST(curves_register_at_numbers_of_their_own_in_any_order) {
-    cog_tween_register_easing(1000, jump_at_start);
-    cog_tween_register_easing(999, jump_halfway);
-    cog_timeline timeline = cog_timeline_create();
-    uint64_t first = cog_tween_path("first"), second = cog_tween_path("second");
-    cog_tween_float(timeline, first, nullptr, 0, 2, 6, 0, 1, 1000);
-    cog_tween_float(timeline, second, nullptr, 0, 2, 6, 0, 1, 999);
-    cog_timeline_step(timeline, 0.25);
-    CHECK(cog_tween_get_float(timeline, first, nullptr, 0, 42) == 6);
-    CHECK(cog_tween_get_float(timeline, second, nullptr, 0, 42) == 2);
-    cog_timeline_destroy(timeline);
+    tween_api->register_easing(1000, jump_at_start);
+    tween_api->register_easing(999, jump_halfway);
+    cog_timeline timeline = tween_api->timeline_create();
+    uint64_t first = tween_api->path("first"), second = tween_api->path("second");
+    tween_api->f32(timeline, first, nullptr, 0, 2, 6, 0, 1, 1000);
+    tween_api->f32(timeline, second, nullptr, 0, 2, 6, 0, 1, 999);
+    tween_api->timeline_step(timeline, 0.25);
+    CHECK(tween_api->get_float(timeline, first, nullptr, 0, 42) == 6);
+    CHECK(tween_api->get_float(timeline, second, nullptr, 0, 42) == 2);
+    tween_api->timeline_destroy(timeline);
 }
 
 TEST(registering_below_256_twice_or_null_does_nothing_and_logs) {
-    EXPECT_ERROR("cog_tween_register_easing: easing 255 is below 256, which are cog's");
-    cog_tween_register_easing(255, jump_at_start);
-    EXPECT_ERROR("cog_tween_register_easing: easing 0 is below 256, which are cog's");
-    cog_tween_register_easing(COG_EASE_LINEAR, jump_at_start);
-    cog_tween_register_easing(257, jump_halfway);
-    EXPECT_ERROR("cog_tween_register_easing: easing 257 is registered already");
-    cog_tween_register_easing(257, jump_at_start);
-    EXPECT_ERROR("cog_tween_register_easing: easing 258 is given a NULL curve");
-    cog_tween_register_easing(258, nullptr);
+    EXPECT_ERROR("tween_api->register_easing: easing 255 is below 256, which are cog's");
+    tween_api->register_easing(255, jump_at_start);
+    EXPECT_ERROR("tween_api->register_easing: easing 0 is below 256, which are cog's");
+    tween_api->register_easing(COG_EASE_LINEAR, jump_at_start);
+    tween_api->register_easing(257, jump_halfway);
+    EXPECT_ERROR("tween_api->register_easing: easing 257 is registered already");
+    tween_api->register_easing(257, jump_at_start);
+    EXPECT_ERROR("tween_api->register_easing: easing 258 is given a NULL curve");
+    tween_api->register_easing(258, nullptr);
 
-    cog_timeline timeline = cog_timeline_create();
-    uint64_t health = cog_tween_path("health");
-    cog_tween_float(timeline, health, nullptr, 0, 2, 6, 0, 1, COG_EASE_LINEAR); // Linear is still cog's
-    cog_tween_float(timeline, health, nullptr, 0, 2, 6, 1, 1, 257);             // the first curve kept
-    cog_timeline_step(timeline, 0.5);
-    CHECK(cog_tween_get_float(timeline, health, nullptr, 0, 42) == 4);
-    cog_timeline_step(timeline, 0.75);
-    CHECK(cog_tween_get_float(timeline, health, nullptr, 0, 42) == 2);
-    EXPECT_ERROR("cog_tween_float: easing 258 has no curve");
-    cog_tween_float(timeline, health, nullptr, 0, 2, 6, 0, 1, 258);
-    cog_timeline_destroy(timeline);
+    cog_timeline timeline = tween_api->timeline_create();
+    uint64_t health = tween_api->path("health");
+    tween_api->f32(timeline, health, nullptr, 0, 2, 6, 0, 1, COG_EASE_LINEAR); // Linear is still cog's
+    tween_api->f32(timeline, health, nullptr, 0, 2, 6, 1, 1, 257);             // the first curve kept
+    tween_api->timeline_step(timeline, 0.5);
+    CHECK(tween_api->get_float(timeline, health, nullptr, 0, 42) == 4);
+    tween_api->timeline_step(timeline, 0.75);
+    CHECK(tween_api->get_float(timeline, health, nullptr, 0, 42) == 2);
+    EXPECT_ERROR("tween_api->f32: easing 258 has no curve");
+    tween_api->f32(timeline, health, nullptr, 0, 2, 6, 0, 1, 258);
+    tween_api->timeline_destroy(timeline);
 }
 
 TEST(a_tween_naming_a_number_with_nothing_registered_schedules_nothing_and_logs) {
-    cog_timeline timeline = cog_timeline_create();
-    uint64_t health = cog_tween_path("health");
-    EXPECT_ERROR("cog_tween_float: easing 300 has no curve");
-    cog_tween_float(timeline, health, nullptr, 0, 0, 10, 0, 1, 300);
-    EXPECT_ERROR("cog_tween_float: easing 31 has no curve");
-    cog_tween_float(timeline, health, nullptr, 0, 0, 10, 0, 1, 31);
-    CHECK(cog_tween_get_float(timeline, health, nullptr, 0, 42) == 42);
-    cog_timeline_destroy(timeline);
+    cog_timeline timeline = tween_api->timeline_create();
+    uint64_t health = tween_api->path("health");
+    EXPECT_ERROR("tween_api->f32: easing 300 has no curve");
+    tween_api->f32(timeline, health, nullptr, 0, 0, 10, 0, 1, 300);
+    EXPECT_ERROR("tween_api->f32: easing 31 has no curve");
+    tween_api->f32(timeline, health, nullptr, 0, 0, 10, 0, 1, 31);
+    CHECK(tween_api->get_float(timeline, health, nullptr, 0, 42) == 42);
+    tween_api->timeline_destroy(timeline);
 }
