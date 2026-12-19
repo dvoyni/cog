@@ -1,19 +1,22 @@
 // Wickwalk's own tests (architecture.md, Testing): the release game driven offscreen through cog_test.h with no audio
 // device, its update at its own rate, one step of 1/60 s each. Each runs in a child of its own, since cog_test_run runs
-// once a process: a held D walks the lamplighter exactly its speed times the steps' time; its cloak is drawn where it
-// stands; a wisp's touch is the first sound in the mix but the music's; the walk shows the frame its table names at
-// each time; the camera shows the whole yard after each resize; a click throws a spark that lights the lantern under
-// the cursor; the help's two lines are drawn in the walls, crisp at every zoom, and nowhere on the yard's floor; the
-// next level loads while the music plays on, and unloads the one before with what only it held; a level missing from
-// the pack fails, and the game says so and goes on; the score appears whole; a cube's face toward the moon is the
-// brighter; two fingers walk and throw at once on the touch controls, which sit in the safe area as it changes; a
-// gamepad walks and throws, and leaving pauses; losing focus pauses; a save made as the app suspends reads back and a
-// new run starts from it; a close asks whether to save, and confirming saves and quits; the debug key and the touch
-// gesture lose the device, and the game comes back under its loading screen drawing as before; and a low memory
-// warning unloads the level loaded ahead. The game's data reaches it through a file system the tests provide, holding
-// its files embedded, and its saves go to a home of the tests' own, so they read and write no folder of anyone's; on
-// the web, to the page's IndexedDB database, which each child starting anew deletes, and on Android to the program's
-// own folder, from which each child starting anew removes the save.
+// once a process, from the title, where each clicks Play but the menus' own: a held D walks the lamplighter exactly
+// its speed times the steps' time; its cloak is drawn where it stands; a wisp's touch is the first sound in the mix but
+// the music's; the walk shows the frame its table names at each time; the camera shows the whole yard after each
+// resize; a click throws a spark that lights the lantern under the cursor; the help's two lines are drawn in the walls,
+// crisp at every zoom, and nowhere on the yard's floor; the next level loads while the music plays on, and unloads the
+// one before with what only it held; a level missing from the pack fails, and the game says so and goes on; the score
+// appears whole; a cube's face toward the moon is the brighter; two fingers walk and throw at once on the touch
+// controls, which sit in the safe area as it changes; a gamepad walks and throws, and leaving pauses; losing focus
+// pauses; a save made as the app suspends reads back and a new run starts from it; a close asks whether to save, and
+// confirming saves and quits; the debug key and the touch gesture lose the device, and the game comes back under its
+// loading screen drawing as before; a low memory warning unloads the level loaded ahead; the title, pause and settings
+// menus open and close by cog_test_ui_click and by a gamepad's presses; Resume by Enter or south does nothing in the
+// yard; and the settings' sliders move by a click on the track and a drag of the thumb, and a tap on a menu is a click.
+// The game's data reaches it through a file system the tests provide, holding its files embedded, and its saves go to a
+// home of the tests' own, so they read and write no folder of anyone's; on the web, to the page's IndexedDB database,
+// which each child starting anew deletes, and on Android to the program's own folder, from which each child starting
+// anew removes the save.
 
 // setenv, unsetenv and mkdtemp, for the saves' home, which glibc declares only when asked.
 #define _DEFAULT_SOURCE
@@ -293,10 +296,9 @@ static bool rasterized(cog_gfx_font font, const char *text, const cog_gfx_text_s
     return count > 0 || !text[0];
 }
 
-// Steps until every sprite, the walk, both fonts and the glyphs of the text shown, the effects and the music are
-// ready, the first level is laid out with its materials and the music plays, then while the variants of the shaders a
-// render asked for compile, so the next render draws the yard whole. False if the game quit first.
-static bool settle(void) {
+// Steps under the title, which the game starts on, until every sprite, the walk, both fonts and the music are ready,
+// and the first level is laid out with its materials and the music plays. False if the game quit first.
+static bool load_under_title(void) {
     static const char *const ids[] = {WALK_SHEET,  "art/wall",  "art/floor", "art/life",   "art/lantern",
                                       "art/lantern-lit", "art/wisp", "art/spark", "art/stick", "art/knob",
                                       "art/button", HELP_FONT, MUSIC};
@@ -305,6 +307,17 @@ static bool settle(void) {
             if (!cog_test_step()) return false;
     while (game.level_index < 0 || game.loading_index >= 0 || game.resources_loading || !game.music_voice.id)
         if (!cog_test_step()) return false;
+    return true;
+}
+
+// Loads under the title, clicks Play, which plays from that step, and steps until the glyphs of the text shown and the
+// effects are ready, then while the variants of the shaders a render asked for compile, so the next render draws the
+// yard whole. False if the game quit first, or Play played nothing.
+static bool settle(void) {
+    if (!load_under_title()) return false;
+    if (game.menu == MENU_TITLE &&
+        (!cog_test_ui_click(game.ui, game.menus.play) || !cog_test_step() || game.menu != MENU_NONE))
+        return false;
     while (!rasterized(game.font, goal_text, &help_style) || !rasterized(game.font, game.controls_line, &help_style) ||
            !rasterized(game.hud_font, game.level.name, &score_style) ||
            !rasterized(game.hud_font, game.score_line, &score_style) ||
@@ -810,6 +823,8 @@ TEST(a_level_missing_from_the_pack_fails_and_the_game_shows_it_and_goes_on_to_th
 enum { SCORE_ROWS = HUD_SIZE * 2 + 4 };
 
 static void score_whole(void) {
+    // The title away from the start, so that it dims nothing.
+    menus_show(MENU_NONE);
     // Every step from the first, the rows the score lies in kept, until its glyphs are all rasterized and a few
     // steps after.
     size_t row_bytes = (size_t)width * 4, frame_bytes = row_bytes * SCORE_ROWS;
@@ -968,7 +983,7 @@ static void closes(void) {
     CHECK(cog_test_step());
     cog_test_key_up(COG_KEY_ESCAPE);
     CHECK(!game.closing);
-    CHECK(!game.paused);
+    CHECK_EQ_INT(MENU_NONE, game.menu);
     // Closed again, Y saves and quits: the step quitting returns false once the save is written.
     cog_test_window_close();
     CHECK(cog_test_step());
@@ -1152,16 +1167,17 @@ static void gamepad(void) {
     cog_test_gamepad_button_down(0, COG_GAMEPAD_START);
     CHECK(cog_test_step());
     cog_test_gamepad_button_up(0, COG_GAMEPAD_START);
-    CHECK(game.paused);
-    CHECK_EQ_STR("Paused\nMenu: play on", game.message_line);
+    CHECK_EQ_INT(MENU_PAUSE, game.menu);
+    // The menu's from here, start released for a step before it is pressed again.
+    CHECK(cog_test_step());
     cog_test_gamepad_button_down(0, COG_GAMEPAD_START);
     CHECK(cog_test_step());
     cog_test_gamepad_button_up(0, COG_GAMEPAD_START);
-    CHECK(!game.paused);
+    CHECK_EQ_INT(MENU_NONE, game.menu);
     // The pad leaving pauses the game.
     cog_test_gamepad_disconnect(0);
     CHECK(cog_test_step());
-    CHECK(game.paused);
+    CHECK_EQ_INT(MENU_PAUSE, game.menu);
 }
 
 TEST_CHILD(wickwalk_gamepad) {
@@ -1180,20 +1196,21 @@ static void unfocused(void) {
     CHECK(settle());
     cog_test_window_focus(false);
     CHECK(cog_test_step());
-    CHECK(game.paused);
-    CHECK_EQ_STR("Paused\nEsc: play on", game.message_line);
+    CHECK_EQ_INT(MENU_PAUSE, game.menu);
     // Paused, the yard holds still, and focus coming back leaves it paused.
     cog_test_window_focus(true);
     cog_vec2 from = player_at();
     cog_test_key_down(COG_KEY_D);
     CHECK(cog_test_step());
-    CHECK(game.paused);
+    CHECK_EQ_INT(MENU_PAUSE, game.menu);
     CHECK_EQ_FLOAT(from.x, player_at().x, 0);
-    // Esc plays on.
+    // Esc plays on, the keys the menu's for that step, and D walks from the next.
     cog_test_key_down(COG_KEY_ESCAPE);
     CHECK(cog_test_step());
     cog_test_key_up(COG_KEY_ESCAPE);
-    CHECK(!game.paused);
+    CHECK_EQ_INT(MENU_NONE, game.menu);
+    CHECK_EQ_FLOAT(from.x, player_at().x, 0);
+    CHECK(cog_test_step());
     CHECK_EQ_FLOAT(from.x + WALK_SPEED / RATE, player_at().x, 0);
 }
 
@@ -1228,8 +1245,7 @@ static void saves(void) {
     CHECK(cog_test_step());
     cog_test_app_resume();
     CHECK(cog_test_step());
-    CHECK(game.paused);
-    CHECK_EQ_STR("Paused\nEsc: play on", game.message_line);
+    CHECK_EQ_INT(MENU_PAUSE, game.menu);
     cog_file save = cog_file_read(SAVE_PATH);
     while (cog_file_poll(save) == COG_FILE_PENDING) CHECK(cog_test_step());
     CHECK_EQ_INT(COG_FILE_READY, cog_file_poll(save));
@@ -1429,5 +1445,281 @@ TEST_CHILD(wickwalk_low_memory) {
 TEST(a_low_memory_warning_unloads_the_level_loaded_ahead_and_what_only_it_holds) {
     struct test_child child;
     SPAWN(wickwalk_low_memory, &child);
+    check_child(&child);
+}
+
+// ---- the menus
+
+static bool same_entity(cog_entity one, cog_entity other) {
+    return one.index == other.index && one.generation == other.generation;
+}
+
+// Whether a menu's element is in sight, as the last layout left it.
+static bool in_sight(cog_entity entity) {
+    cog_rect rect = cog_ui_get_window_rect(game.ui, entity);
+    return rect.w > 0 && rect.h > 0;
+}
+
+// Clicks a menu's element by cog_test_ui_click, taken at the next step.
+static void click(cog_entity entity) {
+    CHECK(cog_test_ui_click(game.ui, entity));
+    CHECK(cog_test_step());
+}
+
+// A window pixel's click, taken at the next step.
+static void click_at(cog_vec2 pixel) {
+    cog_test_mouse_move(pixel);
+    cog_test_mouse_button_down(COG_MOUSE_LEFT);
+    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    CHECK(cog_test_step());
+}
+
+// A key pressed for a step, then let go for one.
+static void tap_key(cog_key key) {
+    cog_test_key_down(key);
+    CHECK(cog_test_step());
+    cog_test_key_up(key);
+    CHECK(cog_test_step());
+}
+
+// A button of the pad in slot 0 pressed for a step, then let go for one.
+static void press(cog_gamepad_button button) {
+    cog_test_gamepad_button_down(0, button);
+    CHECK(cog_test_step());
+    cog_test_gamepad_button_up(0, button);
+    CHECK(cog_test_step());
+}
+
+static bool has_focus(cog_entity entity) {
+    return same_entity(entity, cog_ui_get_focus(game.ui));
+}
+
+// Whether a game quits here: everywhere but iOS and the web, where the title hides Quit.
+static bool quits_here(void) {
+    cog_platform platform = cog_get_platform_info().platform;
+    return platform != COG_PLATFORM_IOS && platform != COG_PLATFORM_WEB;
+}
+
+static void menus_clicked(void) {
+    CHECK(load_under_title());
+    // The game starts on the title, the yard held still under it.
+    CHECK_EQ_INT(MENU_TITLE, game.menu);
+    CHECK(in_sight(game.menus.play));
+    CHECK(!in_sight(game.menus.resume));
+    CHECK_EQ_INT(quits_here(), in_sight(game.menus.quit));
+    cog_vec2 from = player_at();
+    tap_key(COG_KEY_D);
+    CHECK_EQ_FLOAT(from.x, player_at().x, 0);
+    // Settings lists the keys' controls, and Back goes back.
+    click(game.menus.open_settings);
+    CHECK_EQ_INT(MENU_SETTINGS, game.menu);
+    CHECK(in_sight(game.menus.back));
+    CHECK(!in_sight(game.menus.play));
+    CHECK_EQ_STR(controls_list(), game.menus.controls_list);
+    CHECK(!strncmp("WASD", game.menus.controls_list, 4));
+    click(game.menus.back);
+    CHECK_EQ_INT(MENU_TITLE, game.menu);
+    // Play plays.
+    click(game.menus.play);
+    CHECK_EQ_INT(MENU_NONE, game.menu);
+    CHECK(!in_sight(game.menus.play));
+    // Esc pauses, and a click on Resume plays on, throwing no spark at the cursor.
+    tap_key(COG_KEY_ESCAPE);
+    CHECK_EQ_INT(MENU_PAUSE, game.menu);
+    CHECK(in_sight(game.menus.resume));
+    click(game.menus.resume);
+    CHECK_EQ_INT(MENU_NONE, game.menu);
+    CHECK_EQ_INT(0, game.spark_left);
+    // Restart lays the yard out again: the lamplighter, walked away, is back in its middle.
+    cog_test_key_down(COG_KEY_D);
+    for (int i = 0; i < 10; i++) CHECK(cog_test_step());
+    cog_test_key_up(COG_KEY_D);
+    CHECK(player_at().x > 0);
+    tap_key(COG_KEY_ESCAPE);
+    click(game.menus.restart);
+    CHECK_EQ_INT(MENU_NONE, game.menu);
+    CHECK_EQ_FLOAT(0, player_at().x, 0);
+    // Quit to title shows the title, and saves the yard as it began, read once Quit has quit, waiting for the write.
+    tap_key(COG_KEY_ESCAPE);
+    click(game.menus.quit_to_title);
+    CHECK_EQ_INT(MENU_TITLE, game.menu);
+    if (!quits_here()) return;
+    CHECK(cog_test_ui_click(game.ui, game.menus.quit));
+    CHECK(!cog_test_step());
+#if !defined(__wasm__)
+    char paths[4][PATH_SIZE];
+    save_paths(saves_home, paths);
+    FILE *save = fopen(paths[0], "rb");
+    CHECK(save != nullptr);
+    char text[64] = "";
+    fread(text, 1, sizeof text - 1, save);
+    fclose(save);
+    CHECK_EQ_STR("wickwalk 1\nlevel 0\nyard 1\nscore 0\n", text);
+#endif
+}
+
+TEST_CHILD(wickwalk_menus_clicked) {
+    run_game(menus_clicked);
+}
+
+TEST(the_title_pause_and_settings_menus_open_and_close_by_clicks) {
+    struct test_child child;
+    SPAWN(wickwalk_menus_clicked, &child);
+    check_child(&child);
+}
+
+static void menus_by_gamepad(void) {
+    CHECK(load_under_title());
+    cog_test_gamepad_connect(0);
+    CHECK(cog_test_step());
+    // Play has focus from the start, its look hidden until the pad is used: the first press only shows it.
+    CHECK(has_focus(game.menus.play));
+    CHECK(!cog_ui_is_focus_shown(game.ui));
+    press(COG_GAMEPAD_DPAD_DOWN);
+    CHECK(has_focus(game.menus.play));
+    CHECK(cog_ui_is_focus_shown(game.ui));
+    press(COG_GAMEPAD_DPAD_DOWN);
+    CHECK(has_focus(game.menus.open_settings));
+    // South opens the settings, listing the pad's controls, whose sliders left and right move a step at a time.
+    press(COG_GAMEPAD_SOUTH);
+    CHECK_EQ_INT(MENU_SETTINGS, game.menu);
+    CHECK(has_focus(game.menus.music.row));
+    CHECK_EQ_STR("Stick or D-pad: walk\nA: throw spark\nMenu: pause\nB: back", game.menus.controls_list);
+    press(COG_GAMEPAD_DPAD_LEFT);
+    CHECK_EQ_FLOAT(0.9f, game.menus.music.value, 1e-6f);
+    press(COG_GAMEPAD_DPAD_DOWN);
+    CHECK(has_focus(game.menus.sound.row));
+    press(COG_GAMEPAD_DPAD_LEFT);
+    press(COG_GAMEPAD_DPAD_LEFT);
+    CHECK_EQ_FLOAT(0.8f, game.menus.sound.value, 1e-6f);
+    CHECK_EQ_FLOAT(0.9f, game.menus.music.value, 1e-6f);
+    // East goes back, the title's focus on its first button again; Play plays.
+    press(COG_GAMEPAD_EAST);
+    CHECK_EQ_INT(MENU_TITLE, game.menu);
+    CHECK(has_focus(game.menus.play));
+    press(COG_GAMEPAD_SOUTH);
+    CHECK_EQ_INT(MENU_NONE, game.menu);
+    // Start pauses, and start or east plays on.
+    press(COG_GAMEPAD_START);
+    CHECK_EQ_INT(MENU_PAUSE, game.menu);
+    press(COG_GAMEPAD_START);
+    CHECK_EQ_INT(MENU_NONE, game.menu);
+    press(COG_GAMEPAD_START);
+    CHECK_EQ_INT(MENU_PAUSE, game.menu);
+    press(COG_GAMEPAD_EAST);
+    CHECK_EQ_INT(MENU_NONE, game.menu);
+    // Restart, the lamplighter walked away, lays the yard out again.
+    cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, 1);
+    for (int i = 0; i < 10; i++) CHECK(cog_test_step());
+    cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, 0);
+    CHECK(player_at().x > 0);
+    press(COG_GAMEPAD_START);
+    CHECK(has_focus(game.menus.resume));
+    press(COG_GAMEPAD_DPAD_DOWN);
+    CHECK(has_focus(game.menus.restart));
+    press(COG_GAMEPAD_SOUTH);
+    CHECK_EQ_INT(MENU_NONE, game.menu);
+    CHECK_EQ_FLOAT(0, player_at().x, 0);
+    // Quit to title.
+    press(COG_GAMEPAD_START);
+    press(COG_GAMEPAD_DPAD_DOWN);
+    press(COG_GAMEPAD_DPAD_DOWN);
+    CHECK(has_focus(game.menus.quit_to_title));
+    press(COG_GAMEPAD_SOUTH);
+    CHECK_EQ_INT(MENU_TITLE, game.menu);
+    CHECK(has_focus(game.menus.play));
+}
+
+TEST_CHILD(wickwalk_menus_by_gamepad) {
+    run_game(menus_by_gamepad);
+}
+
+TEST(the_title_pause_and_settings_menus_open_and_close_by_gamepad_presses) {
+    struct test_child child;
+    SPAWN(wickwalk_menus_by_gamepad, &child);
+    check_child(&child);
+}
+
+static void resumes_without_acting(void) {
+    CHECK(settle());
+    cog_test_gamepad_connect(0);
+    CHECK(cog_test_step());
+    // Paused by Esc, focus is on Resume, its look hidden: the first Enter shows it, the second plays on.
+    tap_key(COG_KEY_ESCAPE);
+    CHECK_EQ_INT(MENU_PAUSE, game.menu);
+    CHECK(has_focus(game.menus.resume));
+    CHECK(!cog_ui_is_focus_shown(game.ui));
+    tap_key(COG_KEY_ENTER);
+    CHECK_EQ_INT(MENU_PAUSE, game.menu);
+    tap_key(COG_KEY_ENTER);
+    CHECK_EQ_INT(MENU_NONE, game.menu);
+    CHECK(!game.closing);
+    CHECK(!cog_is_window_fullscreen());
+    CHECK_EQ_INT(0, game.spark_left);
+    // Paused by start, south on Resume plays on, and throws no spark, though south throws one in play.
+    press(COG_GAMEPAD_START);
+    CHECK_EQ_INT(MENU_PAUSE, game.menu);
+    CHECK(has_focus(game.menus.resume));
+    CHECK(cog_ui_is_focus_shown(game.ui));
+    press(COG_GAMEPAD_SOUTH);
+    CHECK_EQ_INT(MENU_NONE, game.menu);
+    CHECK_EQ_INT(0, game.spark_left);
+    CHECK(cog_test_step());
+    CHECK_EQ_INT(0, game.spark_left);
+    press(COG_GAMEPAD_SOUTH);
+    CHECK(game.spark_left > 0);
+}
+
+TEST_CHILD(wickwalk_resumes_without_acting) {
+    run_game(resumes_without_acting);
+}
+
+TEST(resume_by_enter_or_the_south_button_does_not_also_act_in_play) {
+    struct test_child child;
+    SPAWN(wickwalk_resumes_without_acting, &child);
+    check_child(&child);
+}
+
+static void sliders_and_taps(void) {
+    CHECK(load_under_title());
+    click(game.menus.open_settings);
+    // A click at the music's track's left end silences it, and at its right end makes it whole.
+    cog_rect track = cog_ui_get_window_rect(game.ui, game.menus.music.track);
+    CHECK(track.w > 0);
+    click_at((cog_vec2){track.x + 1, track.y + track.h / 2});
+    CHECK_EQ_FLOAT(0, game.menus.music.value, 0);
+    click_at((cog_vec2){track.x + track.w - 1, track.y + track.h / 2});
+    CHECK_EQ_FLOAT(1, game.menus.music.value, 0);
+    // Its thumb dragged left by a quarter of the room it moves in: three quarters.
+    cog_rect thumb = cog_ui_get_window_rect(game.ui, game.menus.music.thumb);
+    cog_vec2 grab = {thumb.x + thumb.w / 2, thumb.y + thumb.h / 2};
+    float quarter = (track.w - thumb.w) / 4;
+    cog_test_mouse_move(grab);
+    cog_test_mouse_button_down(COG_MOUSE_LEFT);
+    CHECK(cog_test_step());
+    cog_test_mouse_move((cog_vec2){grab.x - quarter, grab.y});
+    CHECK(cog_test_step());
+    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    CHECK(cog_test_step());
+    CHECK_EQ_FLOAT(0.75f, game.menus.music.value, 1e-5f);
+    // A tap on a menu is a click: Back, then Play.
+    const cog_entity tapped[] = {game.menus.back, game.menus.play};
+    for (size_t i = 0; i < sizeof tapped / sizeof tapped[0]; i++) {
+        cog_rect rect = cog_ui_get_window_rect(game.ui, tapped[i]);
+        cog_test_touch_down(1, (cog_vec2){rect.x + rect.w / 2, rect.y + rect.h / 2});
+        CHECK(cog_test_step());
+        cog_test_touch_up(1);
+        CHECK(cog_test_step());
+    }
+    CHECK_EQ_INT(MENU_NONE, game.menu);
+}
+
+TEST_CHILD(wickwalk_sliders_and_taps) {
+    run_game(sliders_and_taps);
+}
+
+TEST(the_settings_sliders_move_by_a_click_on_the_track_and_a_drag_of_the_thumb_and_a_tap_clicks_a_menu) {
+    struct test_child child;
+    SPAWN(wickwalk_sliders_and_taps, &child);
     check_child(&child);
 }
