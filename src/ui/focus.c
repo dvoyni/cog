@@ -686,6 +686,7 @@ static uint32_t first_inside(const ui_object *u, uint32_t keeper) {
 void ui_focus_settle(ui_object *u) {
     ui_focus *f = &u->focus;
     bool taken = settle_keepers(u);
+    f->asked = false;
     if (!f->entity.index) return;
     uint32_t keeper = innermost(u);
     uint32_t item = ui_find_item(u, f->entity, f->item);
@@ -699,7 +700,6 @@ void ui_focus_settle(ui_object *u) {
         place(u, to);
     }
     if (taken && f->entity.index) cog_ui_scroll_into_view(u->handle, f->entity);
-    f->asked = false;
 }
 
 // Whether entity is keeper or inside it, by the world's nodes.
@@ -732,7 +732,7 @@ void cog_ui_focus(cog_ui id, cog_entity entity) {
     // Outside a keeper it has focus once the keeper goes.
     uint32_t k = f->keeper_count;
     while (k > 0 && !(entity.index && kept_by(u->world, entity, f->keepers[k - 1].entity))) k--;
-    if (k == f->keeper_count && !f->asked) {
+    if (!f->asked) {
         f->asked_from = outside_of(f, k);
         f->asked = true;
     }
