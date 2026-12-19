@@ -4,20 +4,6 @@
 #include "core/core.h"
 #include "cog.h"
 
-// Overrides
-void cog_tween_vec2(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec2, cog_vec2, double, double, uint16_t) {}
-void cog_tween_vec3(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec3, cog_vec3, double, double, uint16_t) {}
-void cog_tween_vec4(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec4, cog_vec4, double, double, uint16_t) {}
-void cog_tween_color(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_color, cog_color, double, double, uint16_t) {}
-void cog_tween_quat(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_quat, cog_quat, double, double, uint16_t) {}
-
-// Reads
-cog_vec2 cog_tween_get_vec2(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec2) { return (cog_vec2){}; }
-cog_vec3 cog_tween_get_vec3(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec3) { return (cog_vec3){}; }
-cog_vec4 cog_tween_get_vec4(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec4) { return (cog_vec4){}; }
-cog_color cog_tween_get_color(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_color) { return (cog_color){}; }
-cog_quat cog_tween_get_quat(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_quat) { return (cog_quat){}; }
-
 // Sequences
 cog_tween_sequence cog_tween_sequence_make(cog_timeline, double) { return (cog_tween_sequence){}; }
 void cog_tween_sequence_float(cog_tween_sequence *, uint64_t, const uint64_t *, uint32_t, float, float, double, uint16_t) {}
