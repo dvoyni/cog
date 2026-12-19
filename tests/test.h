@@ -147,6 +147,22 @@ struct test_child {
 // i-th from 0, or NULL past the last.
 const char *test_arg(int i);
 
+// The apis the tests call through, one X(module) each as its module becomes an
+// api, in cog.h's order: X(tween) declares `tween_api`, a `const struct
+// cog_tween_api *`, which test_get_apis fills with cog_tween_api_get(). No
+// module is an api yet.
+#define TEST_APIS(X)
+
+#define TEST_API_DECLARE(module) extern const struct cog_##module##_api *module##_api;
+TEST_APIS(TEST_API_DECLARE)
+
+// Fills each `<module>_api` from the registry, NULL where it misses. The
+// harness's main registers the builtins once, after starting the forker, and
+// calls it, for the tests run in its own process. A child starts with an empty
+// registry and composes its own, the builtins then any fake of its own, and
+// calls it after (architecture.md, Testing).
+void test_get_apis(void);
+
 #if defined(__wasm__)
 // The test's page on the web, where SPAWN runs a child in a page of its own.
 //

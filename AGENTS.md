@@ -26,7 +26,7 @@ Where code and the docs disagree, the docs win: change the code, or change the d
 ## Working in the code
 
 - `build.zig`'s `sources` names each source file under `src/`, `test_programs` each test file under `tests/<module>/`, and `cogtool_tests` each under `tests/cogtool/`: a new file is added there, or it is not built. `cogtool`'s own files under `tools/cogtool/` are named in `addCogtool`, which its tests' program shares, all but `main.c`.
-- A module adds a `stubs.c` while it has unimplemented functions: each a one-line stub, one per line at column 0, since `check-headers` parses that file, and `build.zig`'s `sources` names it. Implementing a function moves it out of `stubs.c` into a real source, and the last one out deletes the file. A function some systems implement before others stays stubbed for the rest in an OS directory's `stubs.c`, such as `src/platform/windows/stubs.c`, which `check-headers` reads only for its targets.
+- A module adds a `stubs.c` while it has unimplemented functions: each a one-line stub, one per line at column 0, since `check-headers` parses that file, and `build.zig`'s `sources` names it. Once the module is an api, its plugin constructor puts each stub in its struct, so no field is NULL, and a stub is named so that its field's name ends it, `tween_timeline_skip` for `timeline_skip`, which `check-headers` calls it through. Implementing a function moves it out of `stubs.c` into a real source, and the last one out deletes the file. A function some systems implement before others stays stubbed for the rest in an OS directory's `stubs.c`, such as `src/platform/windows/stubs.c`, which `check-headers` reads only for its targets.
 
 ## Commands
 

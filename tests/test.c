@@ -665,6 +665,14 @@ const char *test_arg(int i) {
     return i >= 0 && i < arg_count ? args[i] : nullptr;
 }
 
+#define TEST_API_DEFINE(module) const struct cog_##module##_api *module##_api;
+TEST_APIS(TEST_API_DEFINE)
+
+void test_get_apis(void) {
+#define TEST_API_GET(module) module##_api = cog_##module##_api_get();
+    TEST_APIS(TEST_API_GET)
+}
+
 // The program's name without its directories, for the counts' line.
 static const char *program_name(const char *path) {
     const char *name = path;
@@ -712,6 +720,9 @@ int main(int argc, char **argv) {
         fprintf(stderr, "%s: its children cannot be forked: %s\n", program_name(program), strerror(errno));
         return 1;
     }
+    // After the forker starts, so that a forked child, as one started anew, composes its own registry.
+    cog_plugin_register_builtins();
+    test_get_apis();
     const char *filter = argc > 1 ? argv[1] : nullptr;
     if (argc > 2) args = argv + 2, arg_count = argc - 2;
 #if !defined(__wasm__)

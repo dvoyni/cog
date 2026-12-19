@@ -7,9 +7,14 @@
 //       as `cog/<name>.h`, before its first code block: less the bodies of its inline functions, ignoring COG_API,
 //       `static inline`, whitespace and blank lines. The sections and the headers must map one to one. Fails unless
 //       the diff is the expected one; --update writes it instead.
-//   api_check calls <include dir> <output .c> <stubs.c>...
-//       Writes a program that takes the address of every function in the headers, calls every function the stub
-//       files still define with zero arguments, and fails unless each returns its zero value.
+//   api_check calls <include dir> <output .c> [<module> <stubs.c>]...
+//       Writes a program that takes the address of every function in the headers, composes the builtins, and gets
+//       every api a header declares as `typedef struct cog_<module>_api { ... } cog_<module>_api;`, beside its
+//       COG_<MODULE>_API, COG_<MODULE>_API_VERSION and cog_<module>_api_get. It fails unless each is registered at
+//       exactly its header's version, its getter returns it, and every field is non-NULL. It calls every function a
+//       module's stub file still defines with zero arguments, directly where a header declares it, else through the
+//       field of the module's api it fills, the field whose name ends the stub's, and fails unless each returns its
+//       zero value.
 //   api_check exports <symbols> <include dir> [--macho <wgpu-native's symbols>] [--entry <symbol>]...
 //       Fails unless the symbols, one per line as nm prints them, are exactly the headers' functions,
 //       and each --entry symbol, which the system's loader calls, such as Android's ANativeActivity_onCreate.
@@ -310,10 +315,20 @@ typedef struct {
     list params;    // parameter types, "..." for a variadic function's rest
 } function;
 
+// An api: the module it is named for and its struct's fields, each a function pointer, parsed as a function.
+typedef struct {
+    char *module;
+    function *fields;
+    size_t field_count;
+} api;
+
 typedef struct {
     function *items;
     size_t count;
     list names;
+    api *apis;
+    size_t api_count;
+    list versions;   // the modules whose COG_<MODULE>_API_VERSION a header defines, lowercase
 } functions;
 
 static char *trim(char *s) {
@@ -372,9 +387,66 @@ static function parse_declaration(char *decl) {
     return f;
 }
 
-// The functions a header declares at file scope, every one of which but an inline one must carry COG_API.
+// Parses the statement, collapsed, as an api's struct, `typedef struct cog_<module>_api { <fields> } cog_<module>_api`,
+// each field a function pointer, `ret (*name)(params)`; false if it is no api's.
+static bool parse_api(const char *path, char *statement, functions *fs) {
+    if (!starts_with(statement, "typedef struct cog_") || !strchr(statement, '{')) return false;
+    char *tag = statement + strlen("typedef struct "), *open = strchr(tag, '{'), *close = strrchr(statement, '}');
+    char *tag_end = tag;
+    while (is_ident(*tag_end)) tag_end++;
+    if (tag_end - tag <= (long)strlen("cog__api") || !starts_with(tag_end - strlen("_api"), "_api")) return false;
+    char *module = dup_range(tag + strlen("cog_"), (size_t)(tag_end - tag) - strlen("cog_") - strlen("_api"));
+    if (strcmp(trim(close + 1), dup_range(tag, (size_t)(tag_end - tag))) != 0) {
+        fprintf(stderr, "%s: cog_%s_api is written as typedef struct cog_%s_api { ... } cog_%s_api\n", path, module,
+                module, module);
+        exit(1);
+    }
+    api parsed = {.module = module};
+    *close = 0;
+    // Split by hand: parse_declaration's strtok would lose this one's place.
+    for (char *field = open + 1, *next; field; field = next) {
+        next = strchr(field, ';');
+        if (next) *next++ = 0;
+        field = trim(field);
+        if (!*field) continue;
+        char *pointer = strstr(field, "(*"), *name_end = pointer ? strchr(pointer, ')') : nullptr;
+        if (!name_end) {
+            fprintf(stderr, "%s: cog_%s_api holds a field that is no function pointer: %s\n", path, module, field);
+            exit(1);
+        }
+        // `ret name(params)`, as a declaration reads.
+        buffer declaration = {};
+        append(&declaration, "%.*s%.*s%s", (int)(pointer - field), field, (int)(name_end - pointer - 2), pointer + 2,
+               name_end + 1);
+        parsed.fields = realloc(parsed.fields, (parsed.field_count + 1) * sizeof *parsed.fields);
+        parsed.fields[parsed.field_count++] = parse_declaration(declaration.text);
+    }
+    fs->apis = realloc(fs->apis, (fs->api_count + 1) * sizeof *fs->apis);
+    fs->apis[fs->api_count++] = parsed;
+    return true;
+}
+
+// The modules whose COG_<MODULE>_API_VERSION the header's text defines, lowercase.
+static void api_versions(const char *text, list *versions) {
+    list lines = lines_of(strdup(text));
+    for (size_t i = 0; i < lines.count; i++) {
+        char *line = collapse(lines.items[i]);
+        if (!starts_with(line, "#define COG_")) continue;
+        char *name = line + strlen("#define COG_"), *end = name;
+        while (is_ident(*end)) end++;
+        *end = 0;
+        if (strlen(name) <= strlen("_API_VERSION") || !ends_with(name, "_API_VERSION")) continue;
+        name[strlen(name) - strlen("_API_VERSION")] = 0;
+        for (char *letter = name; *letter; letter++) *letter = (char)tolower((unsigned char)*letter);
+        push(versions, name);
+    }
+}
+
+// The functions a header declares at file scope, every one of which but an inline one must carry COG_API, and its
+// apis.
 static void parse_functions(const char *path, functions *fs) {
     char *text = read_file(path);
+    api_versions(text, &fs->versions);
     strip_comments(text);
     int depth = 0;
     char *start = text;   // of the current file-scope statement
@@ -390,6 +462,7 @@ static void parse_functions(const char *path, functions *fs) {
         } else if (*s == ';' && depth == 0) {
             char *statement = collapse(dup_range(start, (size_t)(s - start)));
             start = s + 1;
+            if (parse_api(path, statement, fs)) continue;
             // An inline function is the header's own, never exported or stubbed, and a layout's static assert declares
             // nothing.
             if (!strchr(statement, '(') || starts_with(statement, "typedef") || starts_with(statement, "static inline ") ||
@@ -410,6 +483,15 @@ static functions api_functions(const char *include_dir) {
     functions fs = {};
     list headers = cog_headers(include_dir);
     for (size_t i = 0; i < headers.count; i++) parse_functions(path_join(include_dir, headers.items[i]), &fs);
+    for (size_t i = 0; i < fs.versions.count; i++) {
+        size_t a = 0;
+        while (a < fs.api_count && strcmp(fs.apis[a].module, fs.versions.items[i]) != 0) a++;
+        if (a == fs.api_count) {
+            fprintf(stderr, "a header defines the version of cog_%s_api but no typedef struct cog_%s_api { ... }\n",
+                    fs.versions.items[i], fs.versions.items[i]);
+            exit(1);
+        }
+    }
     return fs;
 }
 
@@ -426,13 +508,51 @@ static void stub_names(const char *path, list *names) {
     }
 }
 
+// A call of f, by callee, with each parameter's zero value, as a statement checking its return.
+static void write_call(FILE *out, const char *callee, const function *f) {
+    buffer call = {};
+    append(&call, "%s(", callee);
+    bool first = true;
+    for (size_t p = 0; p < f->params.count; p++) {
+        if (strcmp(f->params.items[p], "...") == 0) continue;
+        append(&call, "%s(%s){}", first ? "" : ", ", f->params.items[p]);
+        first = false;
+    }
+    append(&call, ")");
+    if (strcmp(f->ret, "void") == 0)
+        fprintf(out, "    %s;\n", call.text);
+    else if (strcmp(f->ret, "const char *") == 0)
+        fprintf(out, "    check_empty(\"%s\", %s);\n", callee, call.text);
+    else
+        fprintf(out, "    { typeof(%s) r = %s; check_zero(\"%s\", &r, sizeof r); }\n", call.text, call.text, callee);
+    free(call.text);
+}
+
+// The field of module_api whose name ends the stub's name after a '_', or is it, the longest such; NULL for none.
+static const function *stubbed_field(const api *module_api, const char *stub) {
+    const function *found = nullptr;
+    size_t stub_length = strlen(stub);
+    for (size_t i = 0; i < module_api->field_count; i++) {
+        const char *name = module_api->fields[i].name;
+        size_t length = strlen(name);
+        const char *tail = stub + stub_length - length;
+        bool ends = strcmp(stub, name) == 0 || (stub_length > length && tail[-1] == '_' && strcmp(tail, name) == 0);
+        if (ends && (!found || length > strlen(found->name))) found = &module_api->fields[i];
+    }
+    return found;
+}
+
 static int run_calls(int argc, char **argv) {
-    if (argc < 4) return 2;
+    if (argc < 4 || (argc - 4) % 2) return 2;
     functions fs = api_functions(argv[2]);
-    list stubs = {};
-    for (int i = 4; i < argc; i++) stub_names(argv[i], &stubs);
+    list stubs = {}, stub_modules = {};
+    for (int i = 4; i < argc; i += 2) {
+        stub_names(argv[i + 1], &stubs);
+        while (stub_modules.count < stubs.count) push(&stub_modules, argv[i]);
+    }
     FILE *out = fopen(argv[3], "wb");
-    fputs("// Written by api_check calls: every function of the headers, linked, and every stub called.\n\n"
+    fputs("// Written by api_check calls: every function of the headers, linked; every api, composed, at its header's\n"
+          "// version with every field filled; and every stub called.\n\n"
           "#include <stdio.h>\n#include <string.h>\n\n#include \"cog.h\"\n\n"
           "typedef void (*any_fn)(void);\n\n"
           "// Linking this, which has external linkage so it stays, links every function.\n"
@@ -454,33 +574,76 @@ static int run_calls(int argc, char **argv) {
           "        failures++;\n"
           "    }\n"
           "}\n\n"
+          "// What the builtins registered under a name, which a plugin constructor keeping it is given.\n"
+          "static const void *registered;\n"
+          "static uint32_t registered_version;\n\n"
+          "static void *keep(const void *current, uint32_t *out_version) {\n"
+          "    registered = current;\n"
+          "    registered_version = *out_version;\n"
+          "    return (void *)current;\n"
+          "}\n\n"
+          "// Fails unless what is registered under name is there, at version, and is what get returns.\n"
+          "static bool check_registered(const char *name, uint32_t version, const void *got) {\n"
+          "    cog_plugin_register(name, keep);\n"
+          "    if (!registered) {\n"
+          "        fprintf(stderr, \"%s: cog_plugin_register_builtins registers nothing under it\\n\", name);\n"
+          "        failures++;\n"
+          "        return false;\n"
+          "    }\n"
+          "    if (registered_version != version) {\n"
+          "        fprintf(stderr, \"%s: registered at version %u, its header's is %u\\n\", name,\n"
+          "                (unsigned)registered_version, (unsigned)version);\n"
+          "        failures++;\n"
+          "    } else if (got != registered) {\n"
+          "        fprintf(stderr, \"%s: its typed getter does not return what is registered\\n\", name);\n"
+          "        failures++;\n"
+          "    }\n"
+          "    return true;\n"
+          "}\n\n"
+          "static void check_field(const char *name, bool filled) {\n"
+          "    if (!filled) {\n"
+          "        fprintf(stderr, \"%s: NULL\\n\", name);\n"
+          "        failures++;\n"
+          "    }\n"
+          "}\n\n"
           "int main(void) {\n",
           out);
-    for (size_t i = 0; i < fs.count; i++) {
-        function *f = &fs.items[i];
-        if (!contains(&stubs, f->name)) continue;
-        buffer call = {};
-        append(&call, "%s(", f->name);
-        bool first = true;
-        for (size_t p = 0; p < f->params.count; p++) {
-            if (strcmp(f->params.items[p], "...") == 0) continue;
-            append(&call, "%s(%s){}", first ? "" : ", ", f->params.items[p]);
-            first = false;
+    if (fs.api_count) fputs("    cog_plugin_register_builtins();\n", out);
+    for (size_t a = 0; a < fs.api_count; a++) {
+        const api *module_api = &fs.apis[a];
+        const char *module = module_api->module;
+        char *upper = strdup(module);
+        for (char *letter = upper; *letter; letter++) *letter = (char)toupper((unsigned char)*letter);
+        fprintf(out, "    if (check_registered(COG_%s_API, COG_%s_API_VERSION, cog_%s_api_get())) {\n", upper, upper,
+                module);
+        fprintf(out, "    const cog_%s_api *%s_api = registered;\n", module, module);
+        for (size_t i = 0; i < module_api->field_count; i++)
+            fprintf(out, "    check_field(\"%s_api->%s\", %s_api->%s);\n", module, module_api->fields[i].name, module,
+                    module_api->fields[i].name);
+        for (size_t i = 0; i < stubs.count; i++) {
+            if (strcmp(stub_modules.items[i], module) != 0 || contains(&fs.names, stubs.items[i])) continue;
+            const function *field = stubbed_field(module_api, stubs.items[i]);
+            if (!field) continue;
+            buffer callee = {};
+            append(&callee, "%s_api->%s", module, field->name);
+            write_call(out, callee.text, field);
+            free(callee.text);
         }
-        append(&call, ")");
-        if (strcmp(f->ret, "void") == 0)
-            fprintf(out, "    %s;\n", call.text);
-        else if (strcmp(f->ret, "const char *") == 0)
-            fprintf(out, "    check_empty(\"%s\", %s);\n", f->name, call.text);
-        else
-            fprintf(out, "    { typeof(%s) r = %s; check_zero(\"%s\", &r, sizeof r); }\n", call.text, call.text, f->name);
-        free(call.text);
+        fputs("    }\n", out);
+        free(upper);
     }
+    for (size_t i = 0; i < fs.count; i++)
+        if (contains(&stubs, fs.items[i].name)) write_call(out, fs.items[i].name, &fs.items[i]);
     fputs("    return failures != 0;\n}\n", out);
     fclose(out);
     for (size_t i = 0; i < stubs.count; i++) {
-        if (!contains(&fs.names, stubs.items[i])) {
-            fprintf(stderr, "%s is stubbed but no header declares it\n", stubs.items[i]);
+        if (contains(&fs.names, stubs.items[i])) continue;
+        const api *module_api = nullptr;
+        for (size_t a = 0; a < fs.api_count; a++)
+            if (strcmp(fs.apis[a].module, stub_modules.items[i]) == 0) module_api = &fs.apis[a];
+        if (!module_api || !stubbed_field(module_api, stubs.items[i])) {
+            fprintf(stderr, "%s is stubbed but no header declares it, nor a field of %s's api\n", stubs.items[i],
+                    stub_modules.items[i]);
             return 1;
         }
     }
