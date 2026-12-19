@@ -7,7 +7,6 @@
 #include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "gfx/resources.h"
 #include "run.h"
 #include "test.h"
@@ -416,7 +415,7 @@ TEST(preloading_malformed_utf8_asks_for_the_replacement_characters_glyph_and_goe
     cog_gfx_font_destroy(font);
 }
 
-// ---- through cog_test.h
+// ---- through cog/test.h
 
 // Steps until every sprite of sprites reads READY, with no limit: the glyphs rasterize in the background and upload.
 static void step_until_ready(const cog_gfx_sprite *sprites, size_t count) {

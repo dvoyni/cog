@@ -23,7 +23,6 @@
 // them from there to lifecycle.txt in its save folder: the count of losses and of seconds run.
 
 #include <cog.h>
-#include <cog_test.h>
 
 #include <stdarg.h>
 #include <stdio.h>

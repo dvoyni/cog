@@ -957,6 +957,12 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 
     // The headers compile as a C11 game's, alone for math, and as a C++ game's, math alone with every body called.
     const strict = [_][]const u8{ "-Wall", "-Wextra", "-Wpedantic", "-Werror" };
+    // Each header compiles alone, the first one c11.c and cxx.cpp include, as C11 and as C++.
+    for (module_headers) |m| {
+        const alone = b.fmt("-DCOG_ALONE=\"cog/{s}.h\"", .{m});
+        step.dependOn(&headerObject(b, o, b.fmt("c11_{s}", .{m}), b.path("tests/headers/c11.c"), &(.{ "-std=c11", alone } ++ strict)).step);
+        step.dependOn(&headerObject(b, o, b.fmt("cxx_{s}", .{m}), b.path("tests/headers/cxx.cpp"), &(.{ "-std=c++11", alone } ++ strict)).step);
+    }
     step.dependOn(&headerProgram(b, o, "c11", b.path("tests/headers/c11.c"), &(.{"-std=c11"} ++ strict), .{ .static = static }).step);
     step.dependOn(&headerProgram(b, o, "math_alone", b.path("tests/headers/math_alone.c"), &(.{"-std=c11"} ++ strict), .none).step);
     step.dependOn(&headerProgram(b, o, "cxx", b.path("tests/headers/cxx.cpp"), &(.{"-std=c++11"} ++ strict), .{ .static = static }).step);
@@ -1008,7 +1014,16 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     step.dependOn(&exports.step);
 }
 
-const public_headers = [_][]const u8{ "include/cog.h", "include/cog_math.h", "include/cog_test.h" };
+/// The headers under include/cog/, in cog.h's order, each a section of api.md's.
+const module_headers = [_][]const u8{ "core", "math", "platform", "gfx", "audio", "ecs", "scene", "ui", "tween", "test" };
+
+/// cog.h and the headers it includes, which the zips carry.
+const public_headers = blk: {
+    var paths: [module_headers.len + 1][]const u8 = undefined;
+    paths[0] = "include/cog.h";
+    for (module_headers, paths[1..]) |m, *p| p.* = "include/cog/" ++ m ++ ".h";
+    break :blk paths;
+};
 
 /// tests/headers/api_check.c, built for the host.
 fn apiCheck(b: *std.Build) *std.Build.Step.Compile {
@@ -1043,6 +1058,13 @@ fn gameModule(b: *std.Build, o: Options, file: std.Build.LazyPath, flags: []cons
         .dynamic => |l| mod.linkLibrary(l),
     }
     return mod;
+}
+
+/// Compiles a check program's file against the headers alone, to an object that nothing links.
+fn headerObject(b: *std.Build, o: Options, name: []const u8, file: std.Build.LazyPath, flags: []const []const u8) *std.Build.Step.Compile {
+    const object = b.addObject(.{ .name = name, .root_module = gameModule(b, o, file, flags, .none) });
+    useNdk(o, object);
+    return object;
 }
 
 /// Builds a check program against the headers, linked against a cog library if one is given, and runs it on the
@@ -1428,7 +1450,7 @@ const LinkLine = struct {
 /// The line linking `game.c` against `library` for `t` with `toolchain`, the
 /// static one unless the game ships the dynamic library `beside` it: the
 /// library, then for the static one wgpu-native's and miniaudio's needs, then
-/// libm on Linux and Android, where cog_math.h calls it.
+/// libm on Linux and Android, where cog/math.h calls it.
 fn linkLine(b: *std.Build, t: std.Target, toolchain: Toolchain, library: []const u8, beside: ?[]const u8) LinkLine {
     const static = beside == null;
     var args: std.ArrayList([]const u8) = .empty;
@@ -1473,7 +1495,7 @@ fn readme(b: *std.Build, t: std.Target, version: []const u8, target: []const u8,
     text.print(a,
         \\# cog {s} for {s}, {s} build
         \\
-        \\- `include/`: `cog.h`, `cog_math.h` and `cog_test.h`.
+        \\- `include/`: `cog.h`, which includes `include/cog/`'s headers, one per module, each of which a game may include alone.
         \\- `lib/`: the libraries, each holding cog and its vendored libraries{s}.
         \\- `NOTICES.txt`: the licences of everything inside them, which a game ships beside its files.
         \\{s}{s}
@@ -1669,14 +1691,14 @@ fn releaseMode(t: std.Target) std.builtin.Optimize {
     return if (OsDir.web.builds(t)) .small else .fast;
 }
 
-/// cog's version, as cog.h's `COG_VERSION_*` give it.
+/// cog's version, as cog/core.h's `COG_VERSION_*` give it.
 fn cogVersion(b: *std.Build) []const u8 {
-    const header = readRoot(b, "include/cog.h");
+    const header = readRoot(b, "include/cog/core.h");
     var parts: [3][]const u8 = undefined;
     inline for (.{ "MAJOR", "MINOR", "PATCH" }, &parts) |part, *number| {
         const define = "#define COG_VERSION_" ++ part ++ " ";
         const at = std.mem.indexOf(u8, header, define) orelse
-            std.process.fatal("include/cog.h defines no COG_VERSION_{s}", .{part});
+            std.process.fatal("include/cog/core.h defines no COG_VERSION_{s}", .{part});
         const rest = header[at + define.len ..];
         number.* = std.mem.trim(u8, rest[0 .. std.mem.indexOfScalar(u8, rest, '\n') orelse rest.len], " ");
     }
@@ -2155,7 +2177,7 @@ fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
     const step = b.step("check-web", "Check the web's libcog.a for WASI imports and left-out code, and cog.js's join");
     const nm = b.findProgramLazy(.{ .names = &.{ "llvm-nm", "nm" } });
 
-    // The table of every function in cog.h and cog_test.h. With no stubs to
+    // The table of every function in the headers. With no stubs to
     // call, its main is empty, so the reactor's own code imports nothing.
     const calls = b.addRunArtifact(apiCheck(b));
     calls.addArg("calls");

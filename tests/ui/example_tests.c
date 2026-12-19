@@ -1,5 +1,5 @@
 // The ui example's tests (architecture.md, Testing): the example, examples/ui, built with its files but its main.c and
-// driven offscreen through cog_test.h as a player drives it, at 1280 by 720, where its screen's unit is a pixel. Each
+// driven offscreen through cog/test.h as a player drives it, at 1280 by 720, where its screen's unit is a pixel. Each
 // runs in a child of its own, since cog_test_run runs once a process. A click on Add adds a row tied to its new item,
 // the rows kept for theirs; a click on a row asks in a dialog that takes focus, which Escape, a gamepad's east button
 // and the window's close, as Android's Back, dismiss, and which throws the item away; Tab and the arrows move focus and
@@ -8,7 +8,6 @@
 // a slider's thumb dragged moves its value; and the screen in a viewport and the panel in 3D take clicks.
 
 #include "cog.h"
-#include "cog_test.h"
 #include "example.h"
 #include "run.h"
 #include "test.h"

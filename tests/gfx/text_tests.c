@@ -1,9 +1,9 @@
 // Text layout (api.md, Fonts; architecture.md, Graphics, Fonts): kerning and letter spacing, lines broken at line
 // breaks and at spaces within max_width, a word too wide for its line broken between its characters, aligned within the
 // block, spaced by line_height and placed by the pivot, a pixel font's glyphs on whole design pixels throughout, and
-// each glyph's sprite, place and byte offset; through gfx.h with no adapter, and through cog_test.h, the same from a
+// each glyph's sprite, place and byte offset; through gfx.h with no adapter, and through cog/test.h, the same from a
 // job as from the update, right after the font's create. Texts as resources: refused and ignored with no adapter;
-// through cog_test.h, ready once their glyphs are uploaded, laid out as cog_gfx_font_layout_text lays them out, kept
+// through cog/test.h, ready once their glyphs are uploaded, laid out as cog_gfx_font_layout_text lays them out, kept
 // until an update is whole, waiting for a font id still loading, and created and updated from a background job;
 // measured by cog_gfx_text_get_info as layout gives it, wrapped and not, its revision moved by changes alone, a NULL
 // string or style keeping its own, and measuring 0 on any thread while its font id loads. Strings are measured through
@@ -12,7 +12,6 @@
 #include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "gfx/resources.h"
 #include "gfx/served.h"
 #include "run.h"
@@ -458,7 +457,7 @@ TEST(hello_measured_from_a_background_job_is_its_five_advances_by_the_line_heigh
     CHECK_EQ_FLOAT(cog_gfx_font_get_metrics(font).line_height * 32, measured.size.y, 1e-4);
 }
 
-// ---- through cog_test.h
+// ---- through cog/test.h
 
 // A text laid out in full: its block and its glyphs.
 typedef struct laid_out {
@@ -674,7 +673,7 @@ TEST(a_null_string_keeps_the_texts_string_and_a_null_style_its_style_and_its_own
     cog_gfx_font_destroy(font);
 }
 
-// ---- texts as resources, through cog_test.h
+// ---- texts as resources, through cog/test.h
 
 static const unsigned char noto_sans_sc_for_texts[] = {
 #embed "../../vendor/test_fonts/NotoSansSC-Subset.otf"

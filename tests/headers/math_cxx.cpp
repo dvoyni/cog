@@ -1,7 +1,7 @@
-// cog_math.h included alone, as a C++ game's, calling every function so that every inline body compiles as C++:
+// cog/math.h included alone, as a C++ game's, calling every function so that every inline body compiles as C++:
 // built with zig c++ -std=c++11 -Wall -Wextra -Wpedantic -Werror.
 
-#include "cog_math.h"
+#include "cog/math.h"
 
 int main() {
     cog_vec2 a2 = {1.0f, 2.0f}, b2 = {3.0f, 4.0f};

@@ -4,7 +4,6 @@
 
 #include "core/core.h"
 #include "cog.h"
-#include "cog_test.h"
 
 // The state of handle, read through its type.
 static inline cog_resource_state state_of(uint64_t handle, const cog_resource_type *type) {

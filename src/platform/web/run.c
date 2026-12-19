@@ -7,7 +7,6 @@
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 
 // cog.js's: once main returns, it runs a frame of the loop on every animation frame, rather than ending the game with
 // main's exit code.

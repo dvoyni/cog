@@ -6,7 +6,7 @@ Read and follow `AGENT-RULES.md`, beside this file: this folder's rules.
 
 ## What this is
 
-cog is a C game engine for standalone games on desktop, mobile and the web. A game includes its three public headers, `include/cog.h`, `include/cog_math.h` and `include/cog_test.h`, and links one of its libraries, static or dynamic, with its own toolchain. Zig builds the libraries for six platforms: Windows, Linux, macOS, iOS, Android and the web. Its modules are core, math, platform, gfx, audio and scene, under `src/<module>/`.
+cog is a C game engine for standalone games on desktop, mobile and the web. A game includes its public header, `include/cog.h`, which includes one header per module under `include/cog/`, or those of them it uses, and links one of its libraries, static or dynamic, with its own toolchain. Zig builds the libraries for six platforms: Windows, Linux, macOS, iOS, Android and the web. Its modules are core, math, platform, gfx, audio and scene, under `src/<module>/`.
 
 Prior art, read when a design or a port needs it:
 
@@ -18,7 +18,7 @@ Prior art, read when a design or a port needs it:
 Three docs under `docs/` are the contract the code is built to:
 
 - `spec-v0.1.0.md` frames the build: the order, the test seams and the release gate. It restates no decision: where it and the other two disagree, they win and the spec is corrected.
-- `api.md` is the three headers, written by hand in its order. A change to `cog.h`, `cog_math.h` or `cog_test.h` changes `api.md` in the same commit, and a change to `api.md` changes the headers in the same commit. `zig build check-headers` compares them; when their difference changes on purpose, `zig build check-headers -Dupdate-api-diff` rewrites `tests/headers/api.diff`, which that commit carries too.
+- `api.md` is the headers under `include/cog/`, a section each, written by hand in its order. A change to a header changes `api.md` in the same commit, and a change to `api.md` changes the headers in the same commit. `zig build check-headers` compares each section with its own header; when their difference changes on purpose, `zig build check-headers -Dupdate-api-diff` rewrites `tests/headers/api.diff`, which that commit carries too.
 - `architecture.md` is the behaviour the tests check. Before adding a file, read its Repository section, where each kind of code goes; before changing the build, its Build section.
 
 Where code and the docs disagree, the docs win: change the code, or change the doc in the same commit as the code.

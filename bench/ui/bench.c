@@ -14,7 +14,6 @@
 #include "uploads.h"
 
 #include <cog.h>
-#include <cog_test.h>
 
 #include <stdio.h>
 #include <stdlib.h>

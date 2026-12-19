@@ -10,7 +10,6 @@
 #include "core/core.h"
 #include "scene/scene.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 
