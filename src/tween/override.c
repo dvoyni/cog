@@ -11,6 +11,10 @@ uint64_t tween_allocation_count(void) {
     return cog_atomic_load(&allocations);
 }
 
+void tween_count_allocation(void) {
+    cog_atomic_add(&allocations, 1);
+}
+
 // ---- addresses
 
 // The path's hash with its holes folded in, one at a time.
@@ -111,6 +115,14 @@ void tween_overrides_leave(tween_timeline *timeline) {
         if (address->first) slot++;
         else address_remove(timeline, slot);
     }
+}
+
+double tween_overrides_last_end(const tween_timeline *timeline) {
+    double last_end = timeline->now;
+    for (uint32_t slot = 0; slot < timeline->address_capacity; slot++)
+        for (uint32_t link = timeline->addresses[slot].first; link; link = timeline->overrides[link - 1].next)
+            if (timeline->overrides[link - 1].end > last_end) last_end = timeline->overrides[link - 1].end;
+    return last_end;
 }
 
 void tween_overrides_free(tween_timeline *timeline) {

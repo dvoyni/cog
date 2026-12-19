@@ -4,12 +4,6 @@
 #include "core/core.h"
 #include "cog.h"
 
-// Timelines
-void cog_timeline_skip(cog_timeline) {}
-double cog_timeline_get_last_end(cog_timeline) { return 0; }
-bool cog_timeline_is_idle(cog_timeline) { return false; }
-bool cog_timeline_next_marker(cog_timeline, uint64_t *, double *) { return false; }
-
 // Easings
 void cog_tween_register_easing(uint16_t, cog_easing_fn) {}
 
@@ -29,10 +23,6 @@ cog_vec3 cog_tween_get_vec3(cog_timeline, uint64_t, const uint64_t *, uint32_t, 
 cog_vec4 cog_tween_get_vec4(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec4) { return (cog_vec4){}; }
 cog_color cog_tween_get_color(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_color) { return (cog_color){}; }
 cog_quat cog_tween_get_quat(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_quat) { return (cog_quat){}; }
-
-// Markers
-uint64_t cog_tween_mark(cog_timeline, double, uint64_t) { return 0; }
-void cog_tween_unmark(cog_timeline, uint64_t) {}
 
 // Sequences
 cog_tween_sequence cog_tween_sequence_make(cog_timeline, double) { return (cog_tween_sequence){}; }
