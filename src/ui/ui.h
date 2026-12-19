@@ -127,6 +127,9 @@ extern void (*ui_text_update)(cog_gfx_text text, const char *string, const cog_g
 // How a field turns platform's text input on and off: platform's own call, unless a test puts a stand-in in place.
 extern void (*ui_set_text_input)(cog_text_input kind);
 
+// How a field gives platform the candidates' place: platform's own call, unless a test puts a stand-in in place.
+extern void (*ui_set_text_input_area)(cog_rect area, float caret_x);
+
 // Lays out the subtree of items[0], a root, its items[0].length items, in area, the root's area in its own units, +Y
 // down from the top left of its viewport, with pixels to a unit: gives each its box, in the space area is in, on whole
 // pixels counted from that top left, area cut inward to them, and the block of the text it shows. A text on an element
@@ -348,8 +351,13 @@ typedef struct ui_glide {
 // far it last was past the text's side, right where positive, or a multi-line field's top, up where positive, with
 // where the drag had got to then, in the text's units; how far a field of one line slides its text to the left to keep
 // the caret in view, in its root's units, and whether the caret moved since the last cog_ui_update, which brings a
-// multi-line field's caret into view; and what the game asked of fields with cog_ui_insert_text and
-// cog_ui_delete_backward, in order, each text at its offset in request_text, which the next cog_ui_input does.
+// multi-line field's caret into view; what the game asked of fields with cog_ui_insert_text and
+// cog_ui_delete_backward, in order, each text at its offset in request_text, which the next cog_ui_input does; the
+// field left mid-composition, which the commit coming as typed text while none is edited goes to, {0} once another
+// starts or the composition changes while none is edited; and the IME's
+// composition in the field edited, its UTF-8 in composition, "" or NULL for none, the end of its caret or range in it
+// in bytes, where the caret stands,
+// and the text it was last shown in, {0} for none, which it is taken off as it ends or moves to another.
 typedef struct ui_field_request {
     cog_entity entity;
     uint32_t text; // an offset into request_text, UINT32_MAX for a deletion
@@ -382,6 +390,11 @@ typedef struct ui_editing {
     uint32_t request_count, request_capacity;
     char *request_text;
     uint32_t request_text_size, request_text_capacity;
+    cog_entity last;
+    char *composition;
+    uint32_t composition_capacity;
+    uint32_t composition_end;
+    cog_gfx_text composed;
 } ui_editing;
 
 // The habits a text field's keys follow, by the system: Linux's, which any other system has, Windows', whose move
@@ -550,8 +563,13 @@ void ui_field_begin(ui_object *u);
 // Takes a key's event of the update's ordered ones, now: whether the field edited takes it, which focus then does not.
 bool ui_field_key(ui_object *u, const cog_input_event *event, double now);
 
-// Takes typed text of the update's ordered events, now, into the field edited.
+// Takes typed text of the update's ordered events, now, into the field edited, or where none is, into the field left
+// mid-composition, at the selection it kept.
 void ui_field_text(ui_object *u, const cog_input_event *event, double now);
+
+// Takes a change of the IME's composition of the update's ordered events, now, into the field edited: one starting over
+// a selection deletes the selection first. While none is edited, the field left mid-composition takes no more.
+void ui_field_composition(ui_object *u, const cog_input_event *event, double now);
 
 // A press of button where the pointer is, on the target at item, UINT32_MAX for none or a disabled one, just told, the
 // last of clicks clicks, with modifiers held, now: a press anywhere but on the field edited ends editing, and the left
@@ -578,7 +596,8 @@ bool ui_field_act(ui_object *u, cog_ui_action action, bool repeat);
 // Focus moving onto the item at i, UINT32_MAX for nothing: editing ends unless i is the field edited.
 void ui_field_focus_moves(ui_object *u, uint32_t i);
 
-// Ends cog_ui_input's editing: writes the selection where it changed. Whether a field was edited during it.
+// Ends cog_ui_input's editing: shows the composition in the field edited, at its caret, and writes the selection where
+// it changed. Whether a field was edited during it.
 bool ui_field_end(ui_object *u);
 
 // Settles editing once the flat array is laid out, before focus is passed on: editing ends where the field is gone, no
@@ -587,11 +606,14 @@ bool ui_field_end(ui_object *u);
 // text as it is, a later update's settling doing it until then.
 void ui_field_settle(ui_object *u);
 
-// Places the fields once nothing lays the flat array out again in this update, now: slides the text of a field of one
-// line edited just far enough to keep its caret in view, places the caret children, of COG_UI_CARET, of the field
-// edited at its caret, and hides the others and those of its blinking off, and the selection children, of
-// COG_UI_SELECTION, of the field edited on its selection, in order, hiding the rest. Records into u's buffer the
-// selection where it changed: whether it recorded it.
+// Places the fields once nothing else lays the flat array out again in this update, now: keeps the field edited clear
+// of the on-screen keyboard, its scroll areas scrolling it above the keyboard's top and its root, under an orthographic
+// camera and not covering the screen, laid out again higher by what still reaches below it; slides the text of a field
+// of one line edited just far enough to keep its caret in view; places the caret children, of COG_UI_CARET, of the
+// field edited at its caret, the composition's where it is composing, and hides the others and those of its blinking
+// off, the selection children, of COG_UI_SELECTION, of the field edited on its selection, and the composition children,
+// of COG_UI_COMPOSITION, on its composition, in order, hiding the rest; and gives platform the field's line and caret
+// in window pixels. Records into u's buffer the selection where it changed: whether it recorded it.
 bool ui_field_place(ui_object *u, double now);
 
 // Whether item, a field, has its text stick out of its box, which then cuts it.
@@ -652,6 +674,11 @@ void ui_settle_into_view(ui_object *u);
 // Records into u's buffer the cog_ui_scroll of the item at i, a scroll area, where it changed, and settles ui's moves of
 // it, those that have arrived ending: whether it recorded any.
 bool ui_write_scroll(ui_object *u, uint32_t i);
+
+// Moves each scroll area around the item at target just far enough for it to show above edge, in its root's units, +Y
+// down, which INFINITY leaves out, as cog_ui_scroll_into_view does, laying out again the root of an area that moved at
+// once. Where it will then show, cut to the areas, into *shown.
+void ui_bring_into_view(ui_object *u, uint32_t target, float edge, cog_rect *shown);
 
 // The drag threshold in window pixels.
 float ui_drag_threshold(const ui_object *u);
