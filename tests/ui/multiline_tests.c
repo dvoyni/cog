@@ -9,8 +9,9 @@
 // they are ported, with where cog changed. Throughout: an element is its entity, and a field's string is the game's
 // text, which ui rewrites itself, read once the update is done; heights and places are gfx's lines and carets in the
 // default font at 20 units an em, where Go's stand-in made each line 20 high and each character 10 wide, so a field's
-// maximum is counted in lines; and the scroll is the field's cog_ui_scroll, its position and range in the root's
-// units.
+// maximum is counted in lines; the scroll is the field's cog_ui_scroll, its position and range in the root's units;
+// and the keys are Linux's habits on every system, ui made on a stand-in Linux, since caret_tests.c checks each
+// system's own.
 
 #include "ui/ui.h"
 #include "cog.h"
@@ -40,6 +41,11 @@ static const float step_time = 0.125f;
 
 static void ignore_text_input(cog_text_input) {}
 
+// Linux, whose habits the tests' keys are, whatever system runs them.
+static cog_platform_info on_linux(void) {
+    return (cog_platform_info){.platform = COG_PLATFORM_LINUX};
+}
+
 // A node of scene_world under parent with count more components of values, drained at once.
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
@@ -56,11 +62,12 @@ static cog_entity element(cog_entity parent, cog_ui_element e) {
 
 static const cog_transform at_origin = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
 
-// The scene and its ui under an orthographic camera of one unit a pixel, with a root as large as the target, which
-// shows nothing: a root's space is the window's. Nothing glides.
+// The scene and its ui, created on Linux's habits, under an orthographic camera of one unit a pixel, with a root as
+// large as the target, which shows nothing: a root's space is the window's. Nothing glides.
 static cog_entity make_ui(void) {
     scene_world = cog_world_create();
     scene = cog_scene_create(scene_world);
+    ui_platform_info = on_linux;
     ui = cog_ui_create(scene);
     ui_set_text_input = ignore_text_input;
     cog_ui_set_settings(ui, &(cog_ui_settings){.instant = true});
