@@ -3,11 +3,14 @@
 // a count, with a tooltip under one, rebuilt as cog elements in the default font; the same screen with 1000 rows, its
 // list a scroll area, still; and that list scrolled by the wheel. Each runs offscreen, one frame at a time, the game's
 // update making the calls an update with UI makes, then FRAMES frames are measured: the calls into cog an update makes,
-// cog_ui_update's time, which gathers, lays out and writes back the whole tree each update, its mean and its least, what
-// each frame uploads to scene's mirror, the entities whose transforms it copies, their most, and the bytes over every
-// column, and the whole frame's time, rendering included. Prints a row a scenario. Go's layout alone, of its
-// stand-in text, took 56 µs for its 408 elements and 602 µs for 4008.
+// cog_ui_update's time, which gathers, lays out and writes back the whole tree each update, its mean and its least,
+// layout's time alone, as Go's is measured, ui_layout over the items each update gathered, its mean and its least, and
+// its least with each text's info stood in, as Go's text was, what each frame uploads to scene's mirror, the entities
+// whose transforms it copies, their most, and the bytes over every column, and the whole frame's time, rendering
+// included, but for layout's timing. Prints a row a scenario. Go's layout alone, of its stand-in text, took 56 µs for
+// its 408 elements and 602 µs for 4008.
 
+#include "layout.h"
 #include "uploads.h"
 
 #include <cog.h>
@@ -63,6 +66,8 @@ static struct {
     uint64_t calls;
     uint32_t most;
     double ui_seconds, ui_least;
+    double layout_seconds, layout_least, stood_in_least;
+    double probing; // the seconds timing layout took, which the frames' time leaves out
 } measured;
 
 // An update with UI, as cog.h orders it: the input, the game reacting to its interactions and draining its buffers,
@@ -82,6 +87,13 @@ static void update(void *payload) {
     if (seconds < measured.ui_least) measured.ui_least = seconds;
     measured.calls += calls;
     if (calls > measured.most) measured.most = calls;
+    // Layout alone, timed again over what cog_ui_update gathered: no call of the game's.
+    double probe = now();
+    layout_times layout = layout_measure(ui);
+    measured.probing += now() - probe;
+    measured.layout_seconds += layout.real;
+    if (layout.real < measured.layout_least) measured.layout_least = layout.real;
+    if (layout.stood_in < measured.stood_in_least) measured.stood_in_least = layout.stood_in;
 }
 
 // Go's Words: a text of exactly characters runes, of short words, into out.
@@ -182,8 +194,9 @@ static int body(void *payload) {
                                 NULL);
     font = cog_gfx_font_get("cog:fonts/default");
 
-    printf("%-6s %-12s %8s %14s %6s %12s %10s %15s %6s %10s %10s\n", "side", "scenario", "elements", "calls a frame",
-           "most", "ui update us", "least us", "uploaded a frame", "most", "KiB", "frame ms");
+    printf("%-6s %-12s %8s %14s %6s %12s %10s %10s %10s %14s %15s %6s %10s %10s\n", "side", "scenario", "elements",
+           "calls a frame", "most", "ui update us", "least us", "layout us", "least us", "stood in least",
+           "uploaded a frame", "most", "KiB", "frame ms");
     for (size_t i = 0; i < sizeof scenarios / sizeof *scenarios; i++) {
         const scenario *current = &scenarios[i];
         screen_start(current->rows, current->scrolls);
@@ -196,6 +209,8 @@ static int body(void *payload) {
         measured.calls = measured.most = 0;
         measured.ui_seconds = 0;
         measured.ui_least = 1e9;
+        measured.layout_seconds = measured.probing = 0;
+        measured.layout_least = measured.stood_in_least = 1e9;
         uploads uploaded = {0};
         uint64_t uploaded_most = 0;
         uploads_take();
@@ -208,13 +223,15 @@ static int body(void *payload) {
             uploaded.bytes += taken.bytes;
             if (taken.entities > uploaded_most) uploaded_most = taken.entities;
         }
-        double frames = now() - start;
+        double frames = now() - start - measured.probing;
         uploads_count((cog_scene){0});
         cog_on_update(NULL, NULL);
         screen_end();
-        printf("%-6s %-12s %8u %14.1f %6u %12.1f %10.1f %15.1f %6llu %10.1f %10.3f\n", "C", current->name, element_count,
-               (double)measured.calls / FRAMES, measured.most, 1e6 * measured.ui_seconds / FRAMES,
-               1e6 * measured.ui_least, (double)uploaded.entities / FRAMES, (unsigned long long)uploaded_most,
+        printf("%-6s %-12s %8u %14.1f %6u %12.1f %10.1f %10.1f %10.1f %14.1f %15.1f %6llu %10.1f %10.3f\n", "C",
+               current->name, element_count, (double)measured.calls / FRAMES, measured.most,
+               1e6 * measured.ui_seconds / FRAMES, 1e6 * measured.ui_least, 1e6 * measured.layout_seconds / FRAMES,
+               1e6 * measured.layout_least, 1e6 * measured.stood_in_least, (double)uploaded.entities / FRAMES,
+               (unsigned long long)uploaded_most,
                (double)uploaded.bytes / 1024 / FRAMES, 1e3 * frames / FRAMES);
         fflush(stdout);
     }
