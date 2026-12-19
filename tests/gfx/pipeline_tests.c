@@ -597,8 +597,8 @@ static void getting(void) {
 BODY(getting)
 
 TEST_CHILD(gets_pipelines) {
-    cog_on_resource_request("pipes/*.pipe", false, load_pipeline, nullptr);
-    cog_on_resource_request("pipes/*.wgsl", false, load_shader, nullptr);
+    cog_plugin_register_loader("pipes/*.pipe", false, load_pipeline, nullptr);
+    cog_plugin_register_loader("pipes/*.wgsl", false, load_shader, nullptr);
     run_offscreen(body_getting);
 }
 

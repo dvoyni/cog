@@ -14,8 +14,6 @@
 extern "C" {
 #endif
 
-typedef struct cog_bytes { const void *ptr; size_t size; } cog_bytes;   // a view of memory owned elsewhere
-
 #ifndef __cplusplus
 #define COG_BYTES(x)  ((cog_bytes){ &(x), sizeof(x) })
 #else
@@ -149,8 +147,6 @@ COG_API COG_THREADSAFE const char *cog_get_last_error(void);
 
 COG_API COG_THREADSAFE int cog_get_version(void);   // the linked library's, as COG_VERSION_NUM gives it
 
-typedef struct cog_resource { uint64_t id; } cog_resource;   // a handle a resource of any type is created into
-
 typedef enum cog_resource_state {
     COG_RESOURCE_PENDING,   // still loading
     COG_RESOURCE_READY,     // loaded
@@ -160,18 +156,6 @@ typedef enum cog_resource_state {
 COG_API COG_THREADSAFE cog_resource cog_resource_id(const char *id);   // the id's handle, reserved on first use; loads nothing
 COG_API COG_THREADSAFE cog_resource cog_new_resource_id(void);         // a handle for an unmanaged resource
 
-// A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
-// cog_resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
-// loader and every read it started (cog_resource_read) have returned, and ready once everything it created is.
-// file: the bytes of the file at path id, valid during the call, when the loader was registered with read_file; otherwise empty.
-// reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,
-// loads and unloads then change no reference counts.
-// Ids it gets or loads are its dependencies, held until it is unloaded or unloads them; it never waits for them.
-// Its own sub-ids are not: they load, unload and fail with its id, so getting one only gives its handle. A dependency
-// that would close a cycle, its own id included, fails its id, and the cycle is logged.
-typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resource res, const char *id, cog_bytes file,
-                                                      bool reload);
-
 COG_API COG_THREADSAFE void cog_resource_fail(cog_resource res, const char *fmt, ...);   // fails the id; the reason is logged with it
 
 // Event: overall progress of everything in flight, dependencies included, 0..1: the ids done loading, ready or failed,
@@ -179,15 +163,6 @@ COG_API COG_THREADSAFE void cog_resource_fail(cog_resource res, const char *fmt,
 // when done.
 typedef void (*cog_resource_progress_fn)(void *payload, bool loading, float progress);
 
-// Registers the loader for ids matching pattern: a path where * matches any characters, including '/'
-// (e.g. "*.png", "levels/*.json", "ui/logo.png"). The most specific match wins: the most literal characters.
-// Replaces a previous loader for the same pattern, built-in ones included; NULL fn removes it.
-// An id no pattern matches fails, and is logged.
-// Built-in, each reading its file: "*.png" and "*.jpg" make textures (sRGB, full mip chain), "*.ogg", "*.mp3" and
-// "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin" buffers of every usage, and "*" CPU data.
-// read_file: the engine reads the file at path id first; false for generated resources. A file not found or failed,
-// or an id that is no valid path, fails the id without calling the loader.
-COG_API COG_THREADSAFE void cog_on_resource_request(const char *pattern, bool read_file, cog_resource_loader_fn fn, void *payload);
 COG_API COG_THREADSAFE void cog_on_resource_progress(cog_resource_progress_fn fn, void *payload);
 
 // Preloading: gets load on first use by themselves, holding the id as one load would.

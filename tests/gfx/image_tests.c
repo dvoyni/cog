@@ -512,7 +512,7 @@ static void check_failing(void) {
 BODY(check_failing)
 
 TEST_CHILD(fails_images) {
-    cog_on_resource_request("gen/*.png", false, load_failing, nullptr);
+    cog_plugin_register_loader("gen/*.png", false, load_failing, nullptr);
     run_shown(body_check_failing);
 }
 

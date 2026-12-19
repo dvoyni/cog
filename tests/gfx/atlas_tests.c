@@ -1016,7 +1016,7 @@ static int body_managed_and_unmanaged(void *) {
 }
 
 TEST_CHILD(inserts_managed_and_unmanaged_sprites) {
-    cog_on_resource_request(sprites_id, false, load_sprite, nullptr);
+    cog_plugin_register_loader(sprites_id, false, load_sprite, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_managed_and_unmanaged, nullptr));
 }
 
@@ -1088,7 +1088,7 @@ static int body_waiting_for_the_atlas(void *) {
 }
 
 TEST_CHILD(inserts_into_an_atlas_still_loading) {
-    cog_on_resource_request("held/*.atlas", true, load_atlas, nullptr);
+    cog_plugin_register_loader("held/*.atlas", true, load_atlas, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_waiting_for_the_atlas, nullptr));
 }
 

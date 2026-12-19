@@ -1,19 +1,19 @@
-// Resources: handles reserved by id for life, sub-ids, loaders registered by pattern, requests run as background job
-// items, gets that load on first use, creates into handles, an id's readiness and failure, reference counts,
-// dependencies between ids, the progress event, reloads, and the reads of loaders' files (api.md, Resources and Files;
-// architecture.md, Resources).
+// Resources: handles reserved by id for life, sub-ids, loaders matched by pattern in the registry, requests run as
+// background job items, gets that load on first use, creates into handles, an id's readiness and failure, reference
+// counts, dependencies between ids, the progress event, reloads, and the reads of loaders' files (api.md, Resources and
+// Files; architecture.md, Resources).
 //
-// One lock guards the patterns, the ids, their requests and what every handle holds. Each handle of the table holds
-// a holder: the resource put into it, and the id whose handle it is, or none for an unmanaged one. An id's entry,
-// made with its handle on its first use, is found by name; a sub-id's entry links to its id's, its root, which
-// keeps the count, the state and the request of both. A request lives from its load until its work ends: it starts
-// with one piece of work open, the loader's, and each hold opens one more. Unloading the id to 0 drops its request,
-// which is then no longer the id's active one: it only waits for its work to end, changing nothing of the id. The
-// ids a request's work gets or loads are its id's dependencies, each holding one reference for it until it is
-// unloaded; they form no cycle. An embedded "cog:" id is loaded once, for good, its request run at once by the loader
-// it was embedded with, which its reloads run too; gets, loads and unloads of it do nothing. A reload is a request
-// too, flagged so its work holds nothing; it marks each handle of its id holding a resource as awaiting its create,
-// and the work's end fails the id if one still awaits. An id is in flight, for progress, while it is loaded and
+// One lock guards the ids, their requests and what every handle holds; the loaders are the registry's, under its own.
+// Each handle of the table holds a holder: the resource put into it, and the id whose handle it is, or none for an
+// unmanaged one. An id's entry, made with its handle on its first use, is found by name; a sub-id's entry links to its
+// id's, its root, which keeps the count, the state and the request of both. A request lives from its load until its
+// work ends: it starts with one piece of work open, the loader's, and each hold opens one more. Unloading the id to 0
+// drops its request, which is then no longer the id's active one: it only waits for its work to end, changing nothing
+// of the id. The ids a request's work gets or loads are its id's dependencies, each holding one reference for it until
+// it is unloaded; they form no cycle. An embedded "cog:" id is loaded once, for good, its request run at once by the
+// loader it was embedded with, which its reloads run too; gets, loads and unloads of it do nothing. A reload is a
+// request too, flagged so its work holds nothing; it marks each handle of its id holding a resource as awaiting its
+// create, and the work's end fails the id if one still awaits. An id is in flight, for progress, while it is loaded and
 // PENDING; unloaded, it reads FAILED. Messages are logged, and resources destroyed, once the lock is given up, since
 // the game's log callback and a module's destroy may call back in.
 //
@@ -34,15 +34,6 @@
 
 // The longest message logged, terminator included; a longer one is cut to fit.
 constexpr size_t message_size = 1024;
-
-typedef struct pattern {
-    char *text;
-    uint32_t literals; // its characters but the stars, how specific it is
-    uint64_t order;    // when it was last registered; the later of two equally specific ones wins
-    bool read_file;    // the id's file is read for its loader
-    cog_resource_loader_fn fn;
-    void *payload;
-} pattern;
 
 typedef struct entry entry;
 
@@ -111,9 +102,6 @@ typedef struct after {
 
 static struct {
     cog_mutex lock;
-    pattern *patterns;
-    uint32_t pattern_count, pattern_capacity;
-    uint64_t registrations;
     entry **by_name; // open addressing, a power of 2 long
     uint32_t name_count, name_capacity;
     uint32_t searches; // cycle searches made, each marking the entries it passes
@@ -133,67 +121,6 @@ static bool dropped(const cog_resource_request *r) {
     return r->entry->active != r;
 }
 
-// ---- patterns
-
-static uint32_t literals_of(const char *text) {
-    uint32_t n = 0;
-    for (const char *c = text; *c; c++) n += *c != '*';
-    return n;
-}
-
-// Whether id matches text, where * matches any characters, '/' included: on a mismatch, the last star takes one
-// more character.
-static bool matches(const char *text, const char *id) {
-    const char *star = nullptr, *resume = nullptr;
-    while (*id) {
-        if (*text == '*') {
-            star = text++;
-            resume = id;
-        } else if (*text == *id) {
-            text++;
-            id++;
-        } else if (star) {
-            text = star + 1;
-            id = ++resume;
-        } else {
-            return false;
-        }
-    }
-    while (*text == '*') text++;
-    return !*text;
-}
-
-static pattern *find_pattern(const char *text) {
-    for (uint32_t i = 0; i < registry.pattern_count; i++)
-        if (strcmp(registry.patterns[i].text, text) == 0) return &registry.patterns[i];
-    return nullptr;
-}
-
-// Whether a loads ids before b: more literal characters, then registered later.
-static bool beats(const pattern *a, const pattern *b) {
-    return a->literals != b->literals ? a->literals > b->literals : a->order > b->order;
-}
-
-// The pattern that loads id, or NULL, writing into tie what to log when two match it equally well. Under the lock.
-static pattern *match(const char *id, char *tie) {
-    pattern *best = nullptr, *tied = nullptr; // tied: the best of those as specific as best, best aside
-    for (uint32_t i = 0; i < registry.pattern_count; i++) {
-        pattern *p = &registry.patterns[i];
-        if (!matches(p->text, id)) continue;
-        if (!best || beats(p, best)) {
-            tied = best && best->literals == p->literals ? best : nullptr;
-            best = p;
-        } else if (p->literals == best->literals && (!tied || p->order > tied->order)) {
-            tied = p;
-        }
-    }
-    if (tied)
-        snprintf(tie, message_size,
-                 "\"%s\": loader patterns \"%s\" and \"%s\" match it equally well; \"%s\", registered later, loads it",
-                 id, tied->text, best->text, best->text);
-    return best;
-}
-
 // A copy of text's first length characters, terminated.
 static char *copy_string(const char *text, size_t length) {
     char *copy = memcpy(cog_alloc(length + 1), text, length);
@@ -201,29 +128,7 @@ static char *copy_string(const char *text, size_t length) {
     return copy;
 }
 
-// Registers fn for pattern_text, as cog_on_resource_request does. Under the lock.
-static void put_pattern(const char *pattern_text, bool read_file, cog_resource_loader_fn fn, void *payload) {
-    pattern *p = find_pattern(pattern_text);
-    if (!fn && p) {
-        cog_free(p->text);
-        *p = registry.patterns[--registry.pattern_count];
-    } else if (fn) {
-        if (!p) {
-            if (registry.pattern_count == registry.pattern_capacity) {
-                registry.pattern_capacity = registry.pattern_capacity ? registry.pattern_capacity * 2 : 16;
-                registry.patterns =
-                    cog_realloc(registry.patterns, registry.pattern_capacity * sizeof *registry.patterns);
-            }
-            p = &registry.patterns[registry.pattern_count++];
-            *p = (pattern){.text = copy_string(pattern_text, strlen(pattern_text)),
-                           .literals = literals_of(pattern_text)};
-        }
-        p->order = ++registry.registrations;
-        p->read_file = read_file;
-        p->fn = fn;
-        p->payload = payload;
-    }
-}
+// ---- built-in loaders, which the registry registers until each module's plugin constructor registers its own
 
 // The built-in sound loader: a sound, streamed when its file is larger than COG_SOUND_STREAM_SIZE.
 static void load_sound(void *, cog_resource res, const char *, cog_bytes file, bool) {
@@ -252,32 +157,12 @@ static void load_buffer(void *, cog_resource res, const char *, cog_bytes file, 
     cog_gfx_buffer_create(res, COG_GFX_BUFFER_ALL, file);
 }
 
-// Registers the built-in loaders, ordinary registrations made before the game's first: the "*" loader making CPU data,
-// sounds', and gfx's images, shaders, fonts and buffers. Under the lock.
-static void register_builtins(void) {
-    if (registry.registrations) return;
-    put_pattern("*", true, cog_data_load, nullptr);
-    put_pattern("*.ogg", true, load_sound, nullptr);
-    put_pattern("*.mp3", true, load_sound, nullptr);
-    put_pattern("*.wav", true, load_sound, nullptr);
-    put_pattern("*.png", true, load_image, nullptr);
-    put_pattern("*.jpg", true, load_image, nullptr);
-    put_pattern("*.wgsl", true, load_shader, nullptr);
-    put_pattern("*.ttf", true, load_font, nullptr);
-    put_pattern("*.otf", true, load_font, nullptr);
-    put_pattern("*.bin", true, load_buffer, nullptr);
-}
-
-void cog_on_resource_request(const char *pattern_text, bool read_file, cog_resource_loader_fn fn, void *payload) {
-    if (!pattern_text) {
-        cog_fail_at_call(__func__, "pattern is NULL");
-        return;
-    }
-    cog_mutex_lock(&registry.lock);
-    register_builtins();
-    put_pattern(pattern_text, read_file, fn, payload);
-    cog_mutex_unlock(&registry.lock);
-}
+const cog_builtin_loader cog_builtin_loaders[] = {
+    {"*", cog_data_load},     {"*.ogg", load_sound},  {"*.mp3", load_sound},  {"*.wav", load_sound},
+    {"*.png", load_image},    {"*.jpg", load_image},  {"*.wgsl", load_shader}, {"*.ttf", load_font},
+    {"*.otf", load_font},     {"*.bin", load_buffer},
+};
+const uint32_t cog_builtin_loader_count = sizeof cog_builtin_loaders / sizeof *cog_builtin_loaders;
 
 // ---- ids
 
@@ -483,12 +368,8 @@ cog_resource cog_new_resource_id(void) {
 // the lock is given up; with no loader matching, or one reading its file for an id that is no path, fails root
 // instead. Under the lock.
 static cog_resource_request *start_request(entry *root, bool reload, after *a) {
-    pattern embedded = {.fn = root->embed, .payload = root->embed_payload}, *p = &embedded;
-    if (!p->fn) {
-        register_builtins();
-        p = match(root->id, a->tie);
-    }
-    if (!p) {
+    cog_plugin_loader loader = {.fn = root->embed, .payload = root->embed_payload}, *p = &loader;
+    if (!p->fn && !cog_plugin_match_loader(root->id, p, a->tie, sizeof a->tie)) {
         fail_root(root, a, "\"%s\": no loader's pattern matches it", root->id);
         return nullptr;
     }

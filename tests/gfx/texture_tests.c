@@ -664,7 +664,7 @@ static void check_held(void) {
 BODY(check_held)
 
 TEST_CHILD(updates_a_loading_texture) {
-    cog_on_resource_request(held_id, true, load_held, nullptr);
+    cog_plugin_register_loader(held_id, true, load_held, nullptr);
     cog_on_render(render_reading, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {4, 4}}, body_check_held, nullptr));
 }

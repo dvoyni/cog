@@ -834,7 +834,7 @@ void game_start(cog_fs data) {
 
     // The game's data, mounted over the disk before anything reads it.
     cog_fs_mount_read_only(data, "", 10);
-    cog_on_resource_request(HELP_FONT, true, load_font, nullptr);
+    cog_plugin_register_loader(HELP_FONT, true, load_font, nullptr);
     game.font = cog_gfx_font_get(HELP_FONT);
     game.hud_font = cog_gfx_font_get(HUD_FONT);
     levels_register();

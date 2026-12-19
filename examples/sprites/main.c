@@ -457,7 +457,7 @@ int main(void) {
     cog_gfx_sprite critter = make_critter(), panel = make_panel(), ground = make_ground();
 
     // The sheet's loader, then its first frame and its animation by id, while they still load.
-    cog_on_resource_request(RUN_SHEET, false, load_run_sheet, nullptr);
+    cog_plugin_register_loader(RUN_SHEET, false, load_run_sheet, nullptr);
     cog_gfx_sprite standing = cog_gfx_sprite_get(RUN_SHEET "#frame/0");
     run = cog_animation_get(RUN_SHEET);
 
