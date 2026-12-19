@@ -1005,3 +1005,136 @@ static void showing_the_text_shape(void) {
 }
 
 FIELD_TEST(ui_shows_the_text_shape_over_a_field_without_its_own_cursor, showing_the_text_shape)
+
+// ---- a password field logs nothing, and two clicks select all of it
+// Go's TestAMaskedFieldShowsEachCharacterAsOneRune and TestTheSelectionOfAMaskedFieldIsOfWhatItShows. Changed: the
+// mask is the text's style's, which gfx lays out for each character, never the real ones, so nothing of the password
+// reaches the log, here of characters the default font lacks, heard at every level; and two clicks select all of it,
+// as cog decided, where Go's selected the word of what it shows.
+
+// Ideographs the default font lacks: "password" in Chinese.
+#define SECRET "\xE5\xAF\x86\xE7\xA0\x81"
+
+static void hearing_no_password(void) {
+    make_screen("", (cog_ui_field){});
+    heard.text = SECRET;
+    cog_on_log(hear, nullptr);
+    cog_set_log_level(COG_LOG_TRACE);
+    cog_gfx_text text = element_of(fields[0])->text;
+    cog_gfx_text_update(text, SECRET, &(cog_gfx_text_style){.size = 20, .mask = '*'});
+    CHECK(cog_test_step());
+    press_at_end();
+    cog_test_text(SECRET);
+    STEP_TOLD("start 1, edit 1");
+    CHECK_EQ_INT(COG_TEXT_INPUT_PASSWORD, text_input);
+    CHECK_EQ_STR(SECRET SECRET, string_in(fields[0]));
+    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    for (int i = 0; i < 6; i++) CHECK(cog_test_step());
+    click_at(20, 10);
+    press_at(20, 10);
+    CHECK(cog_test_step());
+    CHECK_EQ_UINT(0, selection_of(fields[0]).anchor);
+    CHECK_EQ_UINT(12, selection_of(fields[0]).caret);
+    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    CHECK_EQ_UINT(0, heard.count);
+}
+
+FIELD_TEST(ui_logs_nothing_of_a_password_and_selects_all_of_it_by_two_clicks, hearing_no_password)
+
+// ---- the game inserts and deletes as typing does
+// Go's TestTheGameInsertsAndDeletesInAFieldEdited, TestTheGameInsertsAndDeletesAtTheEndOfAFieldNeverEdited,
+// TestAChangeTheGameAsksForIsToldOfTheField, TestTheGameInsertsWhereTheCaretOfAFieldEditedEarlierIs and
+// TestAFieldDisabledKeepsItsCaret. Changed: a field keeps the selection its cog_ui_selection holds, which the game
+// writes, where Go's SetSelection asked for it; editing resumes where it was, as cog decided, where Go's started at the
+// end; and a call on what is no field fails, where Go's asked of an ID found in no tree.
+
+static void driving_by_the_game(void) {
+    make_screen("ab", (cog_ui_field){.max_length = 8});
+    // At the end of a field never edited, which keeps no selection.
+    cog_ui_insert_text(ui, fields[0], "c");
+    cog_ui_insert_text(ui, fields[0], "d");
+    cog_ui_delete_backward(ui, fields[0]);
+    STEP_TOLD("edit 1, edit 1, edit 1");
+    CHECK_EQ_STR("abc", string_in(fields[0]));
+    CHECK_EQ_UINT(UINT32_MAX, selection_of(fields[0]).caret);
+    CHECK_EDITING((cog_entity){});
+    // The press finds its place once gfx has laid the text out anew.
+    cog_gfx_text text = element_of(fields[0])->text;
+    while (cog_gfx_text_get_line(text, 3).last != 3) CHECK(cog_test_step());
+
+    // At the caret of the field edited, before what the player types in the same update.
+    press_at_end();
+    STEP_TOLD("start 1");
+    release_elsewhere();
+    STEP_TOLD("");
+    cog_test_text("e");
+    cog_ui_insert_text(ui, fields[0], "d");
+    STEP_TOLD("edit 1, edit 1");
+    CHECK_EQ_STR("abcde", string_in(fields[0]));
+
+    // Limits applied, in the order asked.
+    select_in(fields[0], 1, 1);
+    CHECK(cog_test_step());
+    cog_ui_insert_text(ui, fields[0], "xy");
+    cog_ui_delete_backward(ui, fields[0]);
+    cog_ui_insert_text(ui, fields[0], "z\x01w\nvu");
+    STEP_TOLD("edit 1, edit 1, edit 1");
+    CHECK_EQ_STR("axzwbcde", string_in(fields[0]));
+    CHECK_EQ_UINT(4, selection_of(fields[0]).caret);
+    // Each told of the field and no button.
+    for (uint32_t i = 0; i < told_count; i++) {
+        CHECK(same_entity(fields[0], told[i].entity));
+        CHECK_EQ_UINT(0, told[i].button);
+    }
+    // Over the selection.
+    select_in(fields[0], 1, 4);
+    CHECK(cog_test_step());
+    cog_ui_delete_backward(ui, fields[0]);
+    STEP_TOLD("edit 1");
+    CHECK_EQ_STR("abcde", string_in(fields[0]));
+    CHECK_EQ_UINT(1, selection_of(fields[0]).caret);
+
+    // At the caret of a field edited before, which it moves.
+    tap(COG_KEY_ENTER);
+    STEP_TOLD("submit 1, end 1");
+    cog_ui_insert_text(ui, fields[0], "xy");
+    STEP_TOLD("edit 1");
+    CHECK_EQ_STR("axybcde", string_in(fields[0]));
+    CHECK_EQ_UINT(3, selection_of(fields[0]).caret);
+    cog_ui_delete_backward(ui, fields[0]);
+    cog_ui_delete_backward(ui, fields[0]);
+    STEP_TOLD("edit 1, edit 1");
+    CHECK_EQ_STR("abcde", string_in(fields[0]));
+    // Its place is kept while the game's text is shorter.
+    set_string(fields[0], "");
+    cog_ui_delete_backward(ui, fields[0]);
+    STEP_TOLD("");
+    set_string(fields[0], "pq");
+    cog_ui_insert_text(ui, fields[0], "r");
+    STEP_TOLD("edit 1");
+    CHECK_EQ_STR("prq", string_in(fields[0]));
+
+    // A disabled field takes none, and keeps its caret.
+    element_of(fields[0])->states = COG_UI_DISABLED;
+    CHECK(cog_test_step());
+    cog_ui_insert_text(ui, fields[0], "x");
+    cog_ui_delete_backward(ui, fields[0]);
+    STEP_TOLD("");
+    CHECK_EQ_STR("prq", string_in(fields[0]));
+    element_of(fields[0])->states = 0;
+    CHECK(cog_test_step());
+    cog_ui_insert_text(ui, fields[0], "y");
+    STEP_TOLD("edit 1");
+    CHECK_EQ_STR("pryq", string_in(fields[0]));
+
+    // What is no field fails the call.
+    heard.text = "is no element with cog_ui_field";
+    cog_on_log(hear, nullptr);
+    cog_ui_insert_text(ui, button, "x");
+    cog_ui_delete_backward(ui, button);
+    CHECK_EQ_UINT(2, heard.count);
+    STEP_TOLD("");
+}
+
+FIELD_TEST(ui_inserts_and_deletes_as_the_game_asks_at_the_next_input, driving_by_the_game)

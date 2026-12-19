@@ -90,7 +90,8 @@ typedef struct ui_item {
     cog_vec2 slid;
     uint32_t flags;
     bool shows, disabled;
-    bool field; // whether it carries cog_ui_field
+    bool field;     // whether it carries cog_ui_field, which gather reads, as layout needs it
+    bool multiline; // whether that has COG_UI_FIELD_MULTILINE, which wraps it and scrolls it along Y
     int32_t draw_order;
     uint32_t root;
     uint32_t ui_states;
@@ -107,7 +108,9 @@ extern void (*ui_set_text_input)(cog_text_input kind);
 // Lays out the subtree of items[0], a root, its items[0].length items, in area, the root's area in its own units, +Y
 // down from the top left of its viewport, with pixels to a unit: gives each its box, in the space area is in, on whole
 // pixels counted from that top left, area cut inward to them, and the block of the text it shows. A text on an element
-// with COG_UI_WRAP is wrapped at its content box's width, written as its style's max_width where that differs. pixels 0
+// with COG_UI_WRAP, or on a multi-line field, is wrapped at its content box's width, written as its style's max_width
+// where that differs. A field's text sets no width, and sits in the middle of its content box, or at the top of a
+// multi-line field's, which is a scroll area along Y. pixels 0
 // lays out a free root, at its own size from the origin, its own box its area, rounding nothing, where area does
 // nothing. A value that is not finite counts as 0, and the first is logged with its entity unless *logged says one was
 // already, which it then does. Allocates nothing.
@@ -276,6 +279,12 @@ typedef struct ui_focus {
 #define UI_SCROLLS (COG_UI_SCROLL_X | COG_UI_SCROLL_Y)
 #define UI_TRACKS (COG_UI_TRACK_X | COG_UI_TRACK_Y)
 
+// The flags layout reads of item: its element's, with a multi-line field's, which wraps as COG_UI_WRAP does and is a
+// scroll area along Y.
+static inline uint32_t ui_layout_flags(const ui_item *item) {
+    return item->element->flags | (item->multiline ? COG_UI_WRAP | COG_UI_SCROLL_Y : 0);
+}
+
 // Whether item, laid out in this update, is a scrollbar's track: a part of one with a track's flag.
 static inline bool ui_is_track(const ui_item *item) {
     return item->part && (item->element->flags & UI_TRACKS);
@@ -313,8 +322,16 @@ typedef struct ui_glide {
 // units, the first of several moves up or down started, which the next goes by, while has_column says the last move
 // was one; and the left button's drag selecting in the field: how many clicks its press is the last of, 0 for no drag,
 // what the press selected, or where what it extended is selected from, whether the pointer has moved since, and how
-// far it last was past the text's side, right where positive, with where the drag had got to then, in the text's
-// units.
+// far it last was past the text's side, right where positive, or a multi-line field's top, up where positive, with
+// where the drag had got to then, in the text's units; how far a field of one line slides its text to the left to keep
+// the caret in view, in its root's units, and whether the caret moved since the last cog_ui_update, which brings a
+// multi-line field's caret into view; and what the game asked of fields with cog_ui_insert_text and
+// cog_ui_delete_backward, in order, each text at its offset in request_text, which the next cog_ui_input does.
+typedef struct ui_field_request {
+    cog_entity entity;
+    uint32_t text; // an offset into request_text, UINT32_MAX for a deletion
+} ui_field_request;
+
 typedef struct ui_editing {
     cog_entity entity;
     uint32_t item;
@@ -336,6 +353,12 @@ typedef struct ui_editing {
     cog_ui_selection pressed;
     bool drag_moved;
     float past, reached;
+    float slide;
+    bool caret_moved;
+    ui_field_request *requests;
+    uint32_t request_count, request_capacity;
+    char *request_text;
+    uint32_t request_text_size, request_text_capacity;
 } ui_editing;
 
 // The habits a text field's keys follow, by the system: Linux's, which any other system has, Windows', whose move
@@ -485,12 +508,16 @@ bool ui_focus_can_keep(const ui_object *u, uint32_t i);
 // Registers cog_ui_field and cog_ui_selection, once: false where a name is taken.
 bool ui_field_register(void);
 
-// Lets go of what editing holds as u is destroyed: text input turned off where a field is edited, and the scratch
-// strings.
+// Reads into item, just gathered, whether it is a field, and a multi-line one.
+void ui_field_read(const ui_object *u, ui_item *item);
+
+// Lets go of what editing holds as u is destroyed: text input turned off where a field is edited, the scratch
+// strings and what the game asked of fields.
 void ui_field_destroy(ui_object *u);
 
 // Begins cog_ui_input's editing: tells of what the game started and stopped since the last, ends editing where
-// the game or a layout moved focus off the field, and reads the selection the game may have written.
+// the game or a layout moved focus off the field, reads the selection the game may have written, and does what the
+// game asked of fields since, in order, now, telling COG_UI_EDIT of each change.
 void ui_field_begin(ui_object *u);
 
 // Takes a key's event of the update's ordered ones, now: whether the field edited takes it, which focus then does not.
@@ -527,12 +554,21 @@ void ui_field_focus_moves(ui_object *u, uint32_t i);
 // Ends cog_ui_input's editing: writes the selection where it changed. Whether a field was edited during it.
 bool ui_field_end(ui_object *u);
 
-// Settles editing once the flat array is laid out, now, before focus is passed on: editing ends where the field is
-// gone, no field, disabled or out of sight, focus going back where a click gave it the field. Places the caret
-// children, of COG_UI_CARET, of the field edited at its caret, and hides the others and those of its blinking off, and
-// the selection children, of COG_UI_SELECTION, of the field edited on its selection, in order, hiding the rest.
-// Records into u's buffer the selection where it changed: whether it recorded it.
-bool ui_field_settle(ui_object *u, double now);
+// Settles editing once the flat array is laid out, before focus is passed on: editing ends where the field is gone, no
+// field, disabled or out of sight, focus going back where a click gave it the field; and a multi-line field edited
+// whose caret moved since scrolls at once just far enough to show it, its root placed anew, once gfx has laid out the
+// text as it is, a later update's settling doing it until then.
+void ui_field_settle(ui_object *u);
+
+// Places the fields once nothing lays the flat array out again in this update, now: slides the text of a field of one
+// line edited just far enough to keep its caret in view, places the caret children, of COG_UI_CARET, of the field
+// edited at its caret, and hides the others and those of its blinking off, and the selection children, of
+// COG_UI_SELECTION, of the field edited on its selection, in order, hiding the rest. Records into u's buffer the
+// selection where it changed: whether it recorded it.
+bool ui_field_place(ui_object *u, double now);
+
+// Whether item, a field, has its text stick out of its box, which then cuts it.
+bool ui_field_cuts_text(const ui_item *item);
 
 // Whether the field edited is entity.
 bool ui_field_edits(const ui_object *u, cog_entity entity);

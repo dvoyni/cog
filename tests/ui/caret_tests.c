@@ -843,9 +843,9 @@ CARET_TEST(ui_selects_a_word_by_two_clicks_and_a_line_by_three, clicking)
 
 // ---- a drag past the field's side selects on as time passes
 // Go's TestADragPastTheFieldsSideScrollsItsLineOn, TestADragReachesTheFurtherPastTheSideTheFurtherThePointerIs and the
-// plugin's TestADragPastAFieldsSideSelectsOnAsTimePasses. Changed: the text does not move to keep the caret in view,
-// which another ticket's line does, so the caret is checked against where the drag has got to in the text, gfx's
-// nearest place there, at eight updates a second.
+// plugin's TestADragPastAFieldsSideSelectsOnAsTimePasses. Changed: the caret is checked against where the drag has
+// got to in the text, gfx's nearest place there, at eight updates a second, the other side's start found where the line
+// slid to, where Go's counted characters ten units wide.
 
 // The place of field's text nearest x across from its origin.
 static uint32_t place_at(float x) {
@@ -868,10 +868,15 @@ static void dragging_past_the_side(void) {
         CHECK(cog_test_step());
         CHECK_SELECTED("past the right side", 0, place_at(200 - origin + 25.0f * (float)i));
     }
-    // Past the other side it starts from that, however long it was past this one.
+    // Past the other side it starts from that, where the line has slid to, however long it was past this one.
+    float slid = ((const cog_transform *)cog_entity_read(scene_world, field, cog_transform_component()))->position.x;
+    CHECK(slid < origin);
     cog_test_mouse_move((cog_vec2){-50, point_of(0, 0).y});
     CHECK(cog_test_step());
-    CHECK_SELECTED("past the left side", 0, place_at(-origin - 25));
+    CHECK_SELECTED("past the left side", 0, place_at(-slid - 25));
+    // On to the start, where the line slides back.
+    for (int i = 0; i < 40; i++) CHECK(cog_test_step());
+    CHECK_SELECTED("to the start", 0, 0);
     // Inside it stands where the pointer is.
     point_to(2);
     CHECK(cog_test_step());
