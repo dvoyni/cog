@@ -56,6 +56,9 @@ struct ecs_table {
     cog_component *components; // ascending
     uint32_t *offsets;         // each component's column from its chunk's start, in components' order; 0 for a tag
     uint32_t component_count;
+    uint16_t *columns;         // by component id, up to its last component's: its index in components plus 1, 0 for
+                               // none
+
     uint32_t capacity;         // rows per chunk
     ecs_chunk **chunks;
     uint32_t chunk_count, chunk_capacity;
@@ -69,6 +72,12 @@ struct ecs_table {
 
 static inline cog_entity *ecs_chunk_ids(ecs_chunk *chunk) {
     return (cog_entity *)((char *)chunk + ECS_CHUNK_HEADER_SIZE);
+}
+
+// The index of component in table's components, UINT32_MAX where the table lacks it.
+static inline uint32_t ecs_column_of(const ecs_table *table, cog_component component) {
+    bool within = table->component_count && component <= table->components[table->component_count - 1];
+    return within && table->columns[component] ? table->columns[component] - 1u : UINT32_MAX;
 }
 
 // Whether a row of these components fits a chunk beside its id.
@@ -248,5 +257,12 @@ void ecs_entity_free(ecs_world *world, cog_entity entity);
 
 // The record of a reserved or alive entity; NULL for {0}, a stale id or another world's.
 ecs_record *ecs_entity_record(ecs_world *world, cog_entity entity);
+
+// cog_entity_read in a world already got, with no lookup of its handle: for a caller reading many entities in a row.
+const void *ecs_entity_read(ecs_world *world, cog_entity entity, cog_component component);
+
+// The component of the entity whose record this is, as cog_entity_read reads it, for a caller reading several of one
+// entity's: NULL where it lacks it, and for a NULL record.
+const void *ecs_record_read(const ecs_record *record, cog_component component);
 
 #endif

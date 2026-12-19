@@ -16,12 +16,26 @@ typedef struct ui_ratio {
     float room, width;
 } ui_ratio;
 
+// An element's values along one axis, as layout reads them once a layout, each finite and known.
+typedef struct ui_axis {
+    bool automatic, start, end, keep; // AUTO, its edges at the start and the end set, and KEEP
+    bool scrolls;                     // whether it is a scroll area along it
+    bool whole;                       // whether its lengths are rounded to whole pixels, all in pixels then
+    float exact, share, least, least_share, most, most_share;
+    float padding_start, padding_end; // no less than 0
+    float edge_start, edge_end, edge_share_start, edge_share_end, pivot;
+    float gap, stretch;                // stretch no less than 0
+    uint8_t align, align_self;         // its children's and its own, 0 where it is not set
+} ui_axis;
+
 // An element of the flat array: the tree under a root depth first, each element with its children's count and its
 // subtree's length, so a(b(d), c(e, f)) is [a(2), b(1), d, c(2), e, f], a's length 6. An element's first child is the
 // item after it, and each next child the item after its previous sibling's subtree.
 typedef struct ui_item {
     cog_entity entity;
     const cog_ui_element *element; // what the game wrote, read for the layout alone
+    cog_entity next_sibling;       // its node's, from which gathering goes on
+    const struct ecs_record *record; // its entity's in the world, found as it is gathered, read until the update ends
     uint32_t children;             // its children's count
     uint32_t length;               // its subtree's, itself included
     cog_ui_box box;                // what the layout gives it
@@ -58,7 +72,12 @@ typedef struct ui_item {
     bool part;              // a scrollbar's part: a track, a child with COG_UI_TRACK_X or _TRACK_Y, or a track's child
                             // with COG_UI_THUMB, its thumb; out of its parent's lines, as what floats is, and sized and
                             // placed by the bar's rules
+    bool floats;            // out of its parent's line, as ui_floats says
     float pixels;           // the pixels to a unit its root is laid out at, 0 where nothing is rounded
+    ui_axis axes[2];        // its element's values along x and y, read once its pixels and in_line are known
+    uint8_t layout;         // its element's layout, read with them, COG_UI_OVERLAY for one that is none of cog's
+    bool counts_unwrapped;  // whether its height with nothing wrapped is counted along X, where it or an element around
+                            // it reads it (layout.c)
     float height_known;     // the height it has known before any width, which a ratio takes a width from; -1 for none
     bool left_out;          // past the last cell of a grid with columns and rows set, or inside such: not laid out
     bool starts_line;       // the first of a line after the first, in a wrapping horizontal or vertical
@@ -74,6 +93,9 @@ typedef struct ui_item {
     // fitted: its length, the least it can be, and where it starts in the grid's content box. As the first child of a
     // line of a wrapping horizontal or vertical, the line's length across it and its least, while the lines are laid.
     float strip_length, strip_least, strip_start;
+    // The info of the text it shows as layout last read it, and how many texts layout had updated then (layout.c).
+    cog_gfx_text_info text_info;
+    uint64_t text_read;
     // What ui.c derives once the root is laid out, a parent's before its children's: the colour its own tint and its
     // ancestors' multiply to, the point, in its root's space, its transform lies at, the states it is in, its own, ui's
     // and its parent's, and the indices of the items nearest at or above it that set a material and a text material,
@@ -290,9 +312,10 @@ static inline bool ui_is_track(const ui_item *item) {
     return item->part && (item->element->flags & UI_TRACKS);
 }
 
-// Whether item is out of its parent's line, as Go's IgnoreLayout: floating, staying on screen, or a scrollbar's part.
+// Whether item, laid out in this update, is out of its parent's line, as Go's IgnoreLayout: floating, staying on
+// screen, or a scrollbar's part.
 static inline bool ui_floats(const ui_item *item) {
-    return (item->element->flags & (COG_UI_FLOATING | COG_UI_STAY_ON_SCREEN)) || item->part;
+    return item->floats;
 }
 
 // vector's component along axis, 0 for X and 1 for Y.
@@ -393,6 +416,7 @@ typedef struct ui_object {
     cog_ui handle;
     cog_scene scene;
     cog_world world;
+    struct ecs_world *ecs; // the world's own, which an update reads entities through once it found the world alive
     cog_command_buffer buffer;
     cog_query cameras;  // cog_camera and cog_node, read-only
     cog_query removed;  // the rows that lost cog_ui_element
@@ -436,6 +460,9 @@ typedef struct ui_object {
 
 // The object id names, with its scene usable: NULL otherwise, silently for 0, and failing call for a stale one.
 ui_object *ui_usable(cog_ui id, const char *call);
+
+// cog_entity_read in u's world during cog_ui_update, with no lookup of the world's handle.
+const void *ui_read(const ui_object *u, cog_entity entity, cog_component component);
 
 // Grows an array of capacity items of size to hold count, counting the allocation.
 void *ui_grow(void *items, uint32_t *capacity, uint32_t count, size_t size);

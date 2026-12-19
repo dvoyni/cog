@@ -48,7 +48,7 @@ bool ui_field_register(void) {
 }
 
 void ui_field_read(const ui_object *u, ui_item *item) {
-    const cog_ui_field *field = cog_entity_read(u->world, item->entity, field_component);
+    const cog_ui_field *field = ui_read(u, item->entity, field_component);
     item->field = field;
     item->multiline = field && field->flags & COG_UI_FIELD_MULTILINE;
 }
