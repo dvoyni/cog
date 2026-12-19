@@ -151,7 +151,7 @@ static axis axis_of(const ui_item *item, uint32_t axis_index, bool *logged) {
         .start = !item->in_line && (element->flags & start),
         .end = !item->in_line && (element->flags & end),
         .keep = element->flags & (axis_index == X ? COG_UI_KEEP_WIDTH : COG_UI_KEEP_HEIGHT),
-        .scrolls = element->flags & (axis_index == X ? COG_UI_SCROLL_X : COG_UI_SCROLL_Y),
+        .scrolls = ui_layout_flags(item) & (axis_index == X ? COG_UI_SCROLL_X : COG_UI_SCROLL_Y),
         .exact = value[EXACT],
         .share = value[SHARE],
         .least = positive(value[LEAST]),
@@ -979,7 +979,7 @@ static float kept_ratio(const ui_item *item, bool *whole_box, bool *logged) {
 static float ratio_content(const ui_item *item, uint32_t axis_index, float other, bool *logged) {
     uint32_t flags = item->element->flags & COG_UI_AUTO_SIZE;
     if (other < 0 || item->part || flags != (axis_index == X ? COG_UI_AUTO_WIDTH : COG_UI_AUTO_HEIGHT)) return -1;
-    if (item->element->text.id && (item->element->flags & COG_UI_WRAP)) return -1;
+    if (item->element->text.id && (ui_layout_flags(item) & COG_UI_WRAP)) return -1;
     bool whole_box;
     float ratio = kept_ratio(item, &whole_box, logged);
     if (ratio == 0) return -1;
@@ -1042,8 +1042,9 @@ static cog_gfx_text text_of(const ui_item *item) {
     return item->element->sprite.id ? (cog_gfx_text){} : item->element->text;
 }
 
+// Whether item wraps its text: with COG_UI_WRAP, or as a multi-line field.
 static bool wraps(const ui_item *item) {
-    return item->element->flags & COG_UI_WRAP;
+    return ui_layout_flags(item) & COG_UI_WRAP;
 }
 
 // The ratio item wraps its text to, width to height, or 0 where it wraps none to one: its aspect, on a wrapping text
@@ -1119,7 +1120,7 @@ static float wrap_width(const ui_item *item) {
 // wrapping its whole line or the width its ratio chose, at least its widest word; along Y its height at its content
 // box's width, which it is wrapped at first, written only where that is new, or where unwrapped says no width is final
 // yet its height with nothing wrapped, writing nothing. Its block's size too, and along Y the baseline it has at length,
-// the height it counts, sitting in its content box by its alignment.
+// the height it counts, sitting in its content box by its alignment. A field's text adds nothing along X.
 static void count_text(ui_item *item, const axis *along, uint32_t axis_index, bool unwrapped, float *content,
                        float *least, bool *logged) {
     cog_gfx_text text = text_of(item);
@@ -1156,15 +1157,19 @@ static void count_text(ui_item *item, const axis *along, uint32_t axis_index, bo
         item->baseline = info.size.y > 0 ? round_up(info.baseline * scale, along->whole) : -1;
     }
     item->text_size[axis_index] = length;
+    // A field's text never sets its width.
+    if (axis_index == X && item->field) return;
     *content = fmaxf(*content, length);
     *least = fmaxf(*least, at_least);
 }
 
 // How far into a content box room long the block of item's text lies along the axis at axis_index, by the element's
-// alignment there, a block with no room to spare at the start.
+// alignment there, but a field's along Y, a block with no room to spare at the start.
 static float text_before(const ui_item *item, const axis *along, uint32_t axis_index, float room) {
     float before, between;
-    spread(along->align, fmaxf(room - item->text_size[axis_index], 0), 1, &before, &between);
+    // A field's single line sits in the middle, and a multi-line field's text at the top.
+    uint8_t align = axis_index == Y && item->field ? (item->multiline ? COG_UI_START : COG_UI_CENTER) : along->align;
+    spread(align, fmaxf(room - item->text_size[axis_index], 0), 1, &before, &between);
     return round_down(before, along->whole);
 }
 
@@ -1245,7 +1250,7 @@ static float content_reach(const ui_item *items, uint32_t i, uint32_t axis_index
     if (item->element->flags & COG_UI_IGNORE_SPRITE) return reach;
     float visual = (axis_index == X ? item->visual.x : item->visual.y) * (item->pixels > 0 ? item->pixels : 1);
     uint32_t across = axis_index == X ? COG_UI_SCROLL_Y : COG_UI_SCROLL_X;
-    if (item->visual_ratio > 0 && !(item->element->flags & across)) {
+    if (item->visual_ratio > 0 && !(ui_layout_flags(item) & across)) {
         // Along X the height is not final yet: the one known before any width, else the content's.
         axis along_y = axis_of(item, Y, logged);
         float padding = along_y.padding_start + along_y.padding_end;
@@ -1491,7 +1496,8 @@ void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged) {
             EACH_CHILD(items, i, child) items[child].room[axis_index] = ui_floats(&items[child]) ? known : inside;
         }
         // A child of an area scrolling along Y is not shrunk into it, but into a line its wrapping horizontal breaks.
-        bool unshrunk = (element->flags & COG_UI_SCROLL_Y) && !(layout == COG_UI_HORIZONTAL && (element->flags & COG_UI_WRAP));
+        bool unshrunk = (ui_layout_flags(&items[i]) & COG_UI_SCROLL_Y) &&
+                        !(layout == COG_UI_HORIZONTAL && (element->flags & COG_UI_WRAP));
         EACH_CHILD(items, i, child)
             items[child].height_known = height_before_widths(&items[child], layout, unshrunk, logged);
     }
@@ -1526,10 +1532,10 @@ void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged) {
             if (axis_index == X) {
                 items[i].range = items[i].scrolled = (cog_vec2){0, 0};
                 // Along an axis it does not scroll, it is at its start.
-                if (!(items[i].element->flags & COG_UI_SCROLL_X)) items[i].scroll.x = 0;
-                if (!(items[i].element->flags & COG_UI_SCROLL_Y)) items[i].scroll.y = 0;
+                if (!(ui_layout_flags(&items[i]) & COG_UI_SCROLL_X)) items[i].scroll.x = 0;
+                if (!(ui_layout_flags(&items[i]) & COG_UI_SCROLL_Y)) items[i].scroll.y = 0;
             }
-            if (!items[i].left_out && (items[i].children > 0 || (items[i].element->flags & scrolling)))
+            if (!items[i].left_out && (items[i].children > 0 || (ui_layout_flags(&items[i]) & scrolling)))
                 lay_children(items, i, axis_index, area, logged);
         }
     }

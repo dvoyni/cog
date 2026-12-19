@@ -1827,9 +1827,18 @@ COG_API void            cog_ui_set_settings(cog_ui ui, const cog_ui_settings *se
 // cog_gfx_text_get_info's string, applies an edit, writes the result back with cog_gfx_text_update(text, new, NULL)
 // and tells COG_UI_EDIT, so typing costs the game no calls; the game reads the string when it cares and may set it
 // at any time. Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it;
-// control characters and line and paragraph separators are never typed.
+// control characters and line and paragraph separators are never typed. The text never sets its width, but sets its
+// height: a single line sits in the middle of its content box and, while it is edited, slides across just far enough
+// to keep the caret in view; a multi-line field's text sits at the top and wraps, as COG_UI_WRAP has it, and the field
+// is a scroll area along Y, as COG_UI_SCROLL_Y has it, growing up to its maximum height and then scrolling, at once,
+// just far enough to keep the caret in view as it is typed at or moved.
+enum {
+    COG_UI_FIELD_MULTILINE       = 1 << 0,   // many lines, wrapping and scrolling along Y; Enter breaks a line, a line break counting as a character
+    COG_UI_FIELD_SUBMIT_ON_ENTER = 1 << 1,   // a multi-line field submits on Enter, and Shift+Enter breaks a line
+};
+
 typedef struct cog_ui_field {
-    uint32_t flags;        // its flags; 0 for one line
+    uint32_t flags;        // its COG_UI_FIELD_* flags; 0 for one line
     uint32_t max_length;   // in characters; 0 = none. An insert takes the whole characters that fit once the selection is gone; where none fit nothing changes
     uint8_t  kind;         // the cog_text_input turned on while it is edited; COG_TEXT_INPUT_OFF = text, or password where its text's style has a mask
     bool   (*allow)(void *payload, uint32_t code_point);   // asked of each code point typed, before ui writes; NULL allows everything
@@ -1846,12 +1855,21 @@ typedef struct cog_ui_selection {
 // Editing is apart from focus, one field at a time. A left press on a field starts it, placing the caret, and the
 // press action on a focused one at its release, the caret at the end. A press anywhere else, focus moving, dismiss,
 // and the field disabled, gone or out of sight end it; Enter, or the press action on the field edited, submits and
-// ends it, and a key held as it starts types nothing until it is released. Focus a click gave the field goes back as
-// editing ends. ui turns platform's text input on, of the field's kind, as editing starts, and off as it ends.
+// ends it, but in a multi-line field, where Enter breaks the line and the press action ends it unsubmitted, unless it
+// has COG_UI_FIELD_SUBMIT_ON_ENTER; a repeat never submits. A key held as it starts types nothing until it is
+// released. Focus a click gave the field goes back as editing ends. ui turns platform's text input on, of the field's
+// kind, as editing starts, and off as it ends.
 // cog_ui_start_editing and cog_ui_stop_editing move no focus, and what they do is told at the next cog_ui_input.
 COG_API void       cog_ui_start_editing(cog_ui ui, cog_entity entity);   // a field the last cog_ui_update laid out in sight; nothing for a disabled one; fails for what is no field
 COG_API void       cog_ui_stop_editing(cog_ui ui);
 COG_API cog_entity cog_ui_get_editing(cog_ui ui);   // the field edited, {0} for none
+
+// The game driving a field, as an on-screen keyboard of its own does: what typing and Backspace do, limits included, at
+// the caret of the field edited, the selection a field kept, or the end of one never edited, in the order called, at
+// the next cog_ui_input, before the player's input, which tells each COG_UI_EDIT. A disabled field takes none. Each
+// fails for what is no field.
+COG_API void cog_ui_insert_text(cog_ui ui, cog_entity entity, const char *utf8);
+COG_API void cog_ui_delete_backward(cog_ui ui, cog_entity entity);
 
 COG_STATIC_ASSERT(sizeof(cog_ui_element) == 200 && offsetof(cog_ui_element, color) == 16 &&
                   offsetof(cog_ui_element, flags) == 20 && offsetof(cog_ui_element, states) == 24 &&

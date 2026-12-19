@@ -195,7 +195,7 @@ void ui_wheel(ui_object *u, const cog_input_event *event) {
 
 void ui_read_scroll(ui_object *u, ui_item *item) {
     item->scroll = (cog_vec2){};
-    if (!(item->element->flags & UI_SCROLLS)) return;
+    if (!(ui_layout_flags(item) & UI_SCROLLS)) return;
     const cog_ui_scroll *at = cog_entity_read(u->world, item->entity, cog_ui_scroll_component());
     cog_vec2 position = at ? at->position : (cog_vec2){};
     for (uint8_t axis = 0; axis < 2; axis++) {

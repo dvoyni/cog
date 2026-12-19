@@ -1,10 +1,12 @@
 // Text fields (api.md, ui; architecture.md, UI, Text fields): editing apart from focus, typing, Backspace and Delete
 // into the game's own cog_gfx_text, the limits, the selection, platform's text input, the caret and selection children,
-// and the caret and selection moved by keys, by the system's habits, by words and lines, and by the pointer's presses,
-// clicks and drags.
+// the caret and selection moved by keys, by the system's habits, by words, lines and pages, and by the pointer's presses,
+// clicks and drags, a single line sliding to keep the caret in view, a multi-line field scrolling to, Enter breaking its
+// lines or submitting, and the game inserting and deleting as typing does.
 //
-// Go's rules at 6986f91c (libs/ui/textfield.go, editedtext.go, textdrag.go, textselection.go, the plugin's
-// editedtextfieldteller.go and editingaction.go, and the drags in interface.go), with entities
+// Go's rules at 6986f91c (libs/ui/textfield.go, editedtext.go, textdrag.go, textselection.go, the settling of edits
+// in declaredelement.go, tree.go's InsertText and DeleteBackward, the plugin's editedtextfieldteller.go and
+// editingaction.go, and the drags in interface.go), with entities
 // in place of its IDs and the game's text in place of the string Go's game held and answered edits to: ui writes the
 // edit into the text itself, so typing costs the game no calls. A character is gfx's, cog_gfx_next_character's. What
 // cog_ui_input does to editing is told at once, among the pointer's and focus's interactions in the order it happened;
@@ -45,10 +47,18 @@ bool ui_field_register(void) {
     return field_component && selection_component;
 }
 
+void ui_field_read(const ui_object *u, ui_item *item) {
+    const cog_ui_field *field = cog_entity_read(u->world, item->entity, field_component);
+    item->field = field;
+    item->multiline = field && field->flags & COG_UI_FIELD_MULTILINE;
+}
+
 void ui_field_destroy(ui_object *u) {
     if (u->editing.entity.index) ui_set_text_input(COG_TEXT_INPUT_OFF);
     cog_free(u->editing.typed);
     cog_free(u->editing.result);
+    cog_free(u->editing.requests);
+    cog_free(u->editing.request_text);
 }
 
 bool ui_field_edits(const ui_object *u, cog_entity entity) {
@@ -290,10 +300,12 @@ static bool take_recorded(ui_editing *e) {
     return recorded;
 }
 
+// Sets the selection of the field edited, which moves its caret.
 static void set_selection(ui_editing *e, cog_ui_selection selection) {
     e->selection = selection;
     e->written = e->entity;
     e->dirty = true;
+    e->caret_moved = true;
 }
 
 // Starts editing the field at item, ending another's, its selection as given, now: the keys held then type nothing
@@ -316,6 +328,7 @@ static void start(ui_object *u, uint32_t item, cog_ui_selection selection, doubl
     e->taken = true;
     e->drag_clicks = 0;
     e->has_column = false;
+    e->slide = 0;
     memcpy(e->used, e->held, sizeof e->used);
     set_selection(e, selection);
     const cog_ui_field *declared = cog_entity_read(u->world, field, field_component);
@@ -346,45 +359,43 @@ static const char *spliced(ui_editing *e, const char *string, uint32_t from, uin
     return e->result;
 }
 
-// Replaces the bytes of string, the field edited's text's, from from up to to, with count bytes of inserted, now:
-// writes the result into the text, puts the caret after what was inserted, and tells COG_UI_EDIT.
-static void replace(ui_object *u, cog_gfx_text text, const char *string, uint32_t from, uint32_t to,
-                    const char *inserted, uint32_t count, double now) {
-    ui_editing *e = &u->editing;
-    ui_text_update(text, spliced(e, string, from, to, inserted, count), nullptr);
-    set_selection(e, caret_at(from + count));
-    e->typed_at = now;
-    e->drag_clicks = 0;
-    e->has_column = false;
-    tell(u, e->entity, COG_UI_EDIT);
+// Replaces the bytes of string, text's, the field entity's, from from up to to, with count bytes of inserted: writes
+// the result into the text, and tells COG_UI_EDIT of entity.
+static void replace(ui_object *u, cog_entity entity, cog_gfx_text text, const char *string, uint32_t from, uint32_t to,
+                    const char *inserted, uint32_t count) {
+    ui_text_update(text, spliced(&u->editing, string, from, to, inserted, count), nullptr);
+    tell(u, entity, COG_UI_EDIT);
 }
 
-// The selection of the field edited in string, its start in *from and its end in *to, each snapped to a character's
-// start.
-static void selected(const ui_editing *e, const char *string, uint32_t *from, uint32_t *to) {
-    uint32_t anchor = snap(string, e->selection.anchor), caret = snap(string, e->selection.caret);
+// selection in string, its start in *from and its end in *to, each snapped to a character's start.
+static void selected(cog_ui_selection selection, const char *string, uint32_t *from, uint32_t *to) {
+    uint32_t anchor = snap(string, selection.anchor), caret = snap(string, selection.caret);
     *from = anchor < caret ? anchor : caret;
     *to = anchor < caret ? caret : anchor;
 }
 
-// Types utf8 into the field edited over its selection, now: each code point the field allows that is ever typed, as
-// many as fit within its maximum length. Where none is left, nothing changes and the selection stays.
-static void insert(ui_object *u, const char *utf8, double now) {
+// Types utf8 into the field entity over *selection: each code point the field allows that is ever typed, or a line
+// break in a multi-line field, as many as fit within its maximum length. Whether anything changed, *selection then a
+// caret after what was typed; where none is left, nothing changes and the selection stays.
+static bool insert_into(ui_object *u, cog_entity entity, cog_ui_selection *selection, const char *utf8) {
     ui_editing *e = &u->editing;
-    cog_gfx_text text = text_of(u, e->entity);
-    const cog_ui_field *field = cog_entity_read(u->world, e->entity, field_component);
-    if (!text.id || !field) return;
+    cog_gfx_text text = text_of(u, entity);
+    const cog_ui_field *field = cog_entity_read(u->world, entity, field_component);
+    if (!text.id || !field) return false;
+    bool multiline = field->flags & COG_UI_FIELD_MULTILINE;
     // What is typed, re-encoded, so a byte that starts no code point is U+FFFD.
     uint32_t count = 0;
     e->typed = ui_grow(e->typed, &e->typed_capacity, (uint32_t)strlen(utf8) * 3 + 1, 1);
     for (const char *at = utf8; *at;) {
         uint32_t code_point = cog_gfx_next_codepoint(&at);
-        if (is_never_typed(code_point) || (field->allow && !field->allow(field->allow_payload, code_point))) continue;
+        if ((is_never_typed(code_point) && !(multiline && code_point == '\n')) ||
+            (field->allow && !field->allow(field->allow_payload, code_point)))
+            continue;
         count += encode(code_point, e->typed + count);
     }
     const char *string = string_of(text);
     uint32_t from, to;
-    selected(e, string, &from, &to);
+    selected(*selection, string, &from, &to);
     // The longest start of what is typed the maximum length leaves room for, shortened a code point at a time: a mark
     // is of the character before it, so it adds none.
     while (count && field->max_length) {
@@ -392,7 +403,27 @@ static void insert(ui_object *u, const char *utf8, double now) {
         do count--;
         while (count && (e->typed[count] & 0xC0) == 0x80);
     }
-    if (count) replace(u, text, string, from, to, e->typed, count, now);
+    if (!count) return false;
+    replace(u, entity, text, string, from, to, e->typed, count);
+    *selection = caret_at(from + count);
+    return true;
+}
+
+// The field edited changed by an edit, now, its selection then selection: the caret shows solid, and a drag that
+// selects and the column moves up and down keep end.
+static void edited(ui_object *u, cog_ui_selection selection, double now) {
+    ui_editing *e = &u->editing;
+    set_selection(e, selection);
+    e->typed_at = now;
+    e->drag_clicks = 0;
+    e->has_column = false;
+}
+
+// Types utf8 into the field edited over its selection, now, as insert_into does.
+static void insert(ui_object *u, const char *utf8, double now) {
+    ui_editing *e = &u->editing;
+    cog_ui_selection selection = e->selection;
+    if (insert_into(u, e->entity, &selection, utf8)) edited(u, selection, now);
 }
 
 // ---- the keys
@@ -410,7 +441,8 @@ typedef enum edit_action {
     EDIT_WORD_RIGHT,
     EDIT_UP,
     EDIT_DOWN,
-    EDIT_PAGE,
+    EDIT_PAGE_UP,
+    EDIT_PAGE_DOWN,
     EDIT_LINE_START,
     EDIT_LINE_END,
     EDIT_TEXT_START,
@@ -435,7 +467,7 @@ typedef struct edit_key {
 static const edit_key common_keys[] = {
     {COG_KEY_LEFT, 0, EDIT_LEFT},           {COG_KEY_RIGHT, 0, EDIT_RIGHT},
     {COG_KEY_UP, 0, EDIT_UP},               {COG_KEY_DOWN, 0, EDIT_DOWN},
-    {COG_KEY_PAGE_UP, 0, EDIT_PAGE},        {COG_KEY_PAGE_DOWN, 0, EDIT_PAGE},
+    {COG_KEY_PAGE_UP, 0, EDIT_PAGE_UP},     {COG_KEY_PAGE_DOWN, 0, EDIT_PAGE_DOWN},
     {COG_KEY_HOME, 0, EDIT_LINE_START},     {COG_KEY_END, 0, EDIT_LINE_END},
     {COG_KEY_BACKSPACE, 0, EDIT_DELETE_BACKWARD}, {COG_KEY_DELETE, 0, EDIT_DELETE_FORWARD},
 };
@@ -517,39 +549,64 @@ static uint32_t destination_of(edit_action action, cog_gfx_text text, const char
     }
 }
 
-// Where a move up or down, by action, goes from the caret at offset in string, text's, to the place nearest across to
-// where the first of several such moves started, never past the last character of a line that wraps with no space,
-// whose next place is the next line's first: from the first line and the last nowhere, or on macOS to the text's ends.
+// How high the content box of the field edited is, in its text's units, which are its root's: 0 where it is not laid
+// out.
+static float shown_height(const ui_object *u) {
+    uint32_t item = ui_find_item(u, u->editing.entity, u->editing.item);
+    return item == UINT32_MAX ? 0 : u->items[item].box.content.h;
+}
+
+// Where a move up or down by a line or a page, by action, goes from the caret at offset in string, text's, to the place
+// nearest across to where the first of several such moves started, never past the last character of a line that wraps
+// with no space, whose next place is the next line's first: a page by as many lines as show whole in the field's
+// content box, at least one, no further than the first line or the last, and from those nowhere; a line from the first
+// line and the last nowhere, or on macOS to the text's ends. Go's moveByLines.
 static uint32_t move_by_line(ui_object *u, edit_action action, cog_gfx_text text, const char *string,
                              uint32_t offset) {
     ui_editing *e = &u->editing;
     cog_rect caret = cog_gfx_text_get_caret(text, offset);
     if (!e->has_column) e->column = caret.x;
     e->has_column = true;
-    bool down = action == EDIT_DOWN;
+    bool down = action == EDIT_DOWN || action == EDIT_PAGE_DOWN;
+    bool page = action == EDIT_PAGE_UP || action == EDIT_PAGE_DOWN;
+    float distance = caret.h;
+    // A line that fits exactly counts, whatever arithmetic leaves of its height.
+    if (page && caret.h > 0) distance *= fmaxf(floorf(shown_height(u) / caret.h + 1.0f / 64), 1);
     uint32_t length = (uint32_t)strlen(string);
-    uint32_t line = cog_gfx_text_get_line(text, offset).index;
-    if (down ? line == cog_gfx_text_get_line(text, length).index : line == 0)
-        return u->habits != UI_HABITS_MACOS ? offset : down ? length : 0;
-    // A text's units are +Y up, so the line below is lower.
-    float y = caret.y + caret.h / 2 + (down ? -caret.h : caret.h);
-    uint32_t place = cog_gfx_text_get_offset_at(text, (cog_vec2){e->column, y});
-    return cog_gfx_text_get_line(text, place).index == (down ? line + 1 : line - 1) ? place
-                                                                                    : character_before(string, place);
+    // A text's units are +Y up, so the line below is lower, and the first line is the highest.
+    float top = cog_gfx_text_get_caret(text, 0).y + caret.h, bottom = cog_gfx_text_get_caret(text, length).y;
+    float y = caret.y + caret.h / 2 + (down ? -distance : distance);
+    if (page) y = cog_clamp(y, bottom + caret.h / 2, top - caret.h / 2);
+    if (y > caret.y && y < caret.y + caret.h) return offset;
+    if (y > bottom && y < top) {
+        uint32_t place = cog_gfx_text_get_offset_at(text, (cog_vec2){e->column, y});
+        cog_rect at = cog_gfx_text_get_caret(text, place);
+        return at.y + at.h < y ? character_before(string, place) : place;
+    }
+    return u->habits != UI_HABITS_MACOS ? offset : down ? length : 0;
+}
+
+// Whether the field edited is a multi-line one.
+static bool edits_multiline(const ui_object *u) {
+    const cog_ui_field *field = cog_entity_read(u->world, u->editing.entity, field_component);
+    return field && field->flags & COG_UI_FIELD_MULTILINE;
 }
 
 // Moves the caret of the field edited by action, selecting from where it was where selects says, now: without it, a
 // move by a character leaves a selection at its side that way, and any other goes on from the caret. Ends a drag that
-// selects. A move by a page does nothing in a field of one line.
+// selects, and brings the caret into view, though it goes nowhere. A move by a page does nothing in a field of one
+// line.
 static void move(ui_object *u, edit_action action, bool selects, double now) {
     ui_editing *e = &u->editing;
     cog_gfx_text text = text_of(u, e->entity);
-    if (!text.id || action == EDIT_PAGE) return;
+    bool page = action == EDIT_PAGE_UP || action == EDIT_PAGE_DOWN;
+    if (!text.id || (page && !edits_multiline(u))) return;
     const char *string = string_of(text);
     cog_ui_selection from = {snap(string, e->selection.anchor), snap(string, e->selection.caret)};
     e->drag_clicks = 0;
     e->typed_at = now;
-    bool by_line = action == EDIT_UP || action == EDIT_DOWN;
+    e->caret_moved = true;
+    bool by_line = action == EDIT_UP || action == EDIT_DOWN || page;
     if (!by_line) e->has_column = false;
     if (action == EDIT_SELECT_ALL) {
         set_selection(e, (cog_ui_selection){0, (uint32_t)strlen(string)});
@@ -568,22 +625,41 @@ static void move(ui_object *u, edit_action action, bool selects, double now) {
     }
 }
 
-// Deletes the selection of the field edited, or where it is a bare caret, what lies between the caret and where action
-// moves it, now.
-static void delete(ui_object *u, edit_action action, double now) {
-    ui_editing *e = &u->editing;
-    cog_gfx_text text = text_of(u, e->entity);
-    if (!text.id) return;
+// Deletes from the field entity *selection, or where it is a bare caret, what lies between the caret and where action
+// moves it. Whether anything changed, *selection then a caret where it was.
+static bool delete_in(ui_object *u, cog_entity entity, cog_ui_selection *selection, edit_action action) {
+    cog_gfx_text text = text_of(u, entity);
+    if (!text.id) return false;
     const char *string = string_of(text);
     uint32_t from, to;
-    selected(e, string, &from, &to);
-    e->typed_at = now;
+    selected(*selection, string, &from, &to);
     if (from == to) {
         uint32_t destination = destination_of(action, text, string, from, u->habits);
         if (destination < from) from = destination;
         else to = destination;
     }
-    if (from != to) replace(u, text, string, from, to, "", 0, now);
+    if (from == to) return false;
+    replace(u, entity, text, string, from, to, "", 0);
+    *selection = caret_at(from);
+    return true;
+}
+
+// Deletes from the field edited as delete_in does, now, bringing the caret into view, though nothing changes.
+static void delete(ui_object *u, edit_action action, double now) {
+    ui_editing *e = &u->editing;
+    cog_ui_selection selection = e->selection;
+    e->typed_at = now;
+    e->caret_moved = true;
+    if (delete_in(u, e->entity, &selection, action)) edited(u, selection, now);
+}
+
+// Whether Enter, with modifiers held, submits the field edited: on one line, and in a multi-line one with
+// COG_UI_FIELD_SUBMIT_ON_ENTER but with Shift, where it breaks the line otherwise.
+static bool enter_submits(const ui_object *u, uint8_t modifiers) {
+    const cog_ui_field *field = cog_entity_read(u->world, u->editing.entity, field_component);
+    uint32_t flags = field ? field->flags : 0;
+    if (!(flags & COG_UI_FIELD_MULTILINE)) return true;
+    return flags & COG_UI_FIELD_SUBMIT_ON_ENTER && !(modifiers & COG_MODIFIER_SHIFT);
 }
 
 // ---- cog_ui_input
@@ -595,6 +671,43 @@ static bool has_key(const uint64_t *keys, uint16_t key) {
 static void set_key(uint64_t *keys, uint16_t key, bool down) {
     if (down) keys[key / 64] |= 1ull << (key % 64);
     else keys[key / 64] &= ~(1ull << (key % 64));
+}
+
+// Whether the field entity, of element, is disabled: as the last layout had it, or by its own states where that did
+// not lay it out.
+static bool disabled_field(const ui_object *u, cog_entity entity, const cog_ui_element *element) {
+    uint32_t item = ui_find_item(u, entity, UINT32_MAX);
+    return item == UINT32_MAX ? element->states & COG_UI_DISABLED : u->items[item].disabled;
+}
+
+// Does what the game asked of fields since the last cog_ui_input, in order, now: each insertion and deletion as typing
+// does, at the caret of the field edited, or the selection a field not edited kept, or the end of one never edited,
+// which keeps none. A field gone, or disabled, takes none.
+static void do_requests(ui_object *u, double now) {
+    ui_editing *e = &u->editing;
+    for (uint32_t i = 0; i < e->request_count; i++) {
+        const ui_field_request *request = &e->requests[i];
+        cog_entity entity = request->entity;
+        const cog_ui_element *element = cog_entity_read(u->world, entity, cog_ui_element_component());
+        if (!element || !cog_entity_read(u->world, entity, field_component) || disabled_field(u, entity, element))
+            continue;
+        bool edits = ui_field_edits(u, entity);
+        const cog_ui_selection *kept = edits ? &e->selection : cog_entity_read(u->world, entity, selection_component);
+        cog_ui_selection selection = kept ? *kept : caret_at(UINT32_MAX);
+        bool changed = request->text == UINT32_MAX
+                           ? delete_in(u, entity, &selection, EDIT_DELETE_BACKWARD)
+                           : insert_into(u, entity, &selection, e->request_text + request->text);
+        if (edits) {
+            e->typed_at = now;
+            e->caret_moved = true;
+            if (changed) edited(u, selection, now);
+        } else if (changed && kept) {
+            // Written at once, so the next request reads it.
+            cog_command_buffer_set(u->buffer, &entity, 1, selection_component, &selection);
+            ecs_command_buffer_apply(u->buffer, "cog_ui_input");
+        }
+    }
+    e->request_count = e->request_text_size = 0;
 }
 
 void ui_field_begin(ui_object *u) {
@@ -611,13 +724,19 @@ void ui_field_begin(ui_object *u) {
     const ui_focus *f = &u->focus;
     if (e->entity.index && !scene_same_entity(f->told, f->entity) && !scene_same_entity(f->entity, e->entity))
         stop(u, false);
-    if (!e->entity.index || e->dirty) return;
-    const cog_ui_selection *selection = cog_entity_read(u->world, e->entity, selection_component);
-    if (!selection || !memcmp(selection, &e->selection, sizeof *selection)) return;
-    // A selection the game set ends a drag that selects, and the column moves up and down keep.
-    e->selection = *selection;
-    e->drag_clicks = 0;
-    e->has_column = false;
+    double now = cog_hooks.clock();
+    const cog_ui_selection *selection =
+        e->entity.index && !e->dirty ? cog_entity_read(u->world, e->entity, selection_component) : nullptr;
+    if (selection && memcmp(selection, &e->selection, sizeof *selection)) {
+        // A selection the game set ends a drag that selects, and the column moves up and down keep, and brings the
+        // caret into view, showing it solid.
+        e->selection = *selection;
+        e->drag_clicks = 0;
+        e->has_column = false;
+        e->caret_moved = true;
+        e->typed_at = now;
+    }
+    do_requests(u, now);
 }
 
 bool ui_field_key(ui_object *u, const cog_input_event *event, double now) {
@@ -653,8 +772,9 @@ bool ui_field_key(ui_object *u, const cog_input_event *event, double now) {
     } else if (edits_by_key(key)) {
         // Held with what makes it do nothing, it still edits, so it acts on nothing else.
     } else if (key == COG_KEY_ENTER || key == COG_KEY_KP_ENTER) {
-        // A repeat never submits.
-        if (pressed) stop(u, true);
+        // A repeat never submits, and breaks a line as a press does.
+        if (!enter_submits(u, event->modifiers)) insert(u, "\n", now);
+        else if (pressed) stop(u, true);
     } else if (ui_binds_key(&actions[COG_UI_ACTION_DISMISS], key)) {
         // The first cancel ends editing and is used up; the next reaches a keeper.
         if (pressed) stop(u, false);
@@ -740,9 +860,10 @@ void ui_field_pressed(ui_object *u, uint32_t item, uint8_t button, uint32_t clic
     e->past = 0;
 }
 
-// Where a drag gets to along the line, in the text's units, with the pointer at place along it, of which from start on
-// as much as length shows, passed seconds later: while the pointer is past either end of that, the drag goes on by
-// itself from there, as far as it is past it in time seconds. Go's textDrag.reach.
+// Where a drag gets to along the line, or up and down a multi-line field, in the text's units, with the pointer at
+// place along it, of which from start on as much as length shows, passed seconds later: while the pointer is past
+// either end of that, the drag goes on by itself from there, as far as it is past it in time seconds. Go's
+// textDrag.reach.
 static float reach(ui_editing *e, float place, float start, float length, float passed, float time) {
     float inside = cog_clamp(place, start, start + length);
     float past = place - inside;
@@ -765,7 +886,11 @@ void ui_field_drag(ui_object *u, const ui_hold *hold, float passed, double now) 
     cog_vec2 origin = ui_pivot_in(field->text, ui_text_get_info(text).style.pivot);
     cog_vec2 point = text_point(u, item);
     float time = u->settings.text_drag_scroll_time ? u->settings.text_drag_scroll_time : default_text_drag_scroll_time;
-    point.x = reach(e, point.x, field->box.content.x - origin.x, field->box.content.w, passed, time);
+    // A multi-line field's text is not slid across, so past a side the drag stays on its line; past its top or its
+    // bottom it goes on, the text's units being +Y up.
+    const cog_rect *content = &field->box.content;
+    if (field->multiline) point.y = reach(e, point.y, origin.y - content->y - content->h, content->h, passed, time);
+    else point.x = reach(e, point.x, content->x - origin.x, content->w, passed, time);
     const char *string = string_of(text);
     cog_ui_selection pressed = {snap(string, e->pressed.anchor), snap(string, e->pressed.caret)};
     cog_ui_selection selection = extended(pressed, selection_at(text, point, e->drag_clicks));
@@ -790,9 +915,10 @@ bool ui_field_act(ui_object *u, cog_ui_action action, bool repeat) {
     ui_editing *e = &u->editing;
     if (!e->entity.index) return false;
     if (action == COG_UI_ACTION_PRESS) {
-        // The press action presses what has focus, unless that is the field edited.
+        // The press action presses what has focus, unless that is the field edited, which it ends, submitting where
+        // Enter would.
         if (!scene_same_entity(u->focus.entity, e->entity)) return false;
-        if (!repeat) stop(u, true);
+        if (!repeat) stop(u, enter_submits(u, 0));
         return true;
     }
     if (action != COG_UI_ACTION_DISMISS) return false;
@@ -855,7 +981,7 @@ static uint32_t selection_rects(const ui_object *u, uint32_t field, cog_rect rec
     cog_gfx_text text = text_of(u, u->items[field].entity);
     if (!text.id) return 0;
     uint32_t from, to;
-    selected(e, string_of(text), &from, &to);
+    selected(e->selection, string_of(text), &from, &to);
     if (from == to) return 0;
     cog_rect start = cog_gfx_text_get_caret(text, from), end = cog_gfx_text_get_caret(text, to);
     cog_gfx_text_line first = cog_gfx_text_get_line(text, from), last = cog_gfx_text_get_line(text, to);
@@ -877,13 +1003,98 @@ static uint32_t selection_rects(const ui_object *u, uint32_t field, cog_rect rec
     return 3;
 }
 
-bool ui_field_settle(ui_object *u, double now) {
-    ui_editing *e = &u->editing;
-    if (e->entity.index) {
-        uint32_t item = ui_find_item(u, e->entity, e->item);
-        if (item == UINT32_MAX || !editable(u, item)) stop(u, false);
-        else e->item = item;
+// Scrolls the multi-line field at i, edited, at once just far enough to show its caret's line, on whole pixels, ending
+// any glide or coast of it, and places its root anew where it moved: no area around it moves. Go's scrollToCaret.
+static void scroll_to_caret(ui_object *u, uint32_t i) {
+    ui_item *field = &u->items[i];
+    cog_gfx_text text = text_of(u, field->entity);
+    cog_rect line = in_root(u, i, text, cog_gfx_text_get_caret(text, snap(string_of(text), u->editing.selection.caret)));
+    // The line on whole pixels.
+    if (field->pixels > 0) {
+        float top = roundf(line.y * field->pixels) / field->pixels;
+        line.h = roundf((line.y + line.h) * field->pixels) / field->pixels - top;
+        line.y = top;
     }
+    float shown = field->box.content.h, earlier = field->scroll.y;
+    // Where the line lies in the content, from its start.
+    float start = line.y - field->box.content.y + field->scrolled.y, destination = earlier;
+    if (line.h > shown || start < earlier) destination = start;
+    else if (start + line.h > earlier + shown) destination = start + line.h - shown;
+    ui_scroll_jump(u, i, 1, destination);
+    destination = ui_scroll_position(u, i, 1);
+    if (destination == earlier) return;
+    field->scroll.y = destination;
+    ui_place_root(u, field->root);
+}
+
+// Whether text's carets answer of its string and style as they are: gfx lays a text out apart, so they answer of what
+// it had until its layout of the last change is made.
+static bool carets_settled(cog_gfx_text text) {
+    bool settled = false;
+    cog_gfx_text_layout_drop(cog_gfx_text_hold_layout(text, "cog_ui_update", &settled));
+    return settled;
+}
+
+void ui_field_settle(ui_object *u) {
+    ui_editing *e = &u->editing;
+    bool moved = e->caret_moved;
+    e->caret_moved = false;
+    if (!e->entity.index) return;
+    uint32_t item = ui_find_item(u, e->entity, e->item);
+    if (item == UINT32_MAX || !editable(u, item)) {
+        stop(u, false);
+        return;
+    }
+    e->item = item;
+    if (!moved || !u->items[item].multiline) return;
+    // A caret moved by an edit is brought into view once gfx has laid out the text it is in.
+    if (carets_settled(text_of(u, e->entity))) scroll_to_caret(u, item);
+    else e->caret_moved = true;
+}
+
+// How a field's text may lie past its content box and still fit, as Go's stickOutTolerance allows.
+static const float tolerance = 0.01f;
+
+bool ui_field_cuts_text(const ui_item *item) {
+    // A sprite shows in a text's place.
+    if (!item->element->text.id || item->element->sprite.id) return false;
+    cog_rect text = item->text, box = item->box.rect;
+    return text.x < box.x - tolerance || text.y < box.y - tolerance || text.x + text.w > box.x + box.w + tolerance ||
+           text.y + text.h > box.y + box.h + tolerance;
+}
+
+// The width of the first caret child of the field at i, as the game set it: 0 for none.
+static float caret_width(const ui_object *u, uint32_t i) {
+    for (uint32_t child = i + 1; child < i + u->items[i].length; child += u->items[child].length)
+        if (u->items[child].flags & COG_UI_CARET) return u->items[child].box.rect.w;
+    return 0;
+}
+
+// Slides the text of the field edited at i, of one line, to the left just far enough from where it was to keep the
+// caret in view, with room for the caret behind the text's end, on whole pixels: a text that fits is not slid. Go's
+// settleEdit.
+static void slide_line(ui_object *u, uint32_t i) {
+    ui_editing *e = &u->editing;
+    ui_item *field = &u->items[i];
+    cog_gfx_text text = text_of(u, field->entity);
+    cog_rect content = field->box.content;
+    // Across from the content box's left, in the root's units.
+    float origin = ui_pivot_in(field->text, ui_text_get_info(text).style.pivot).x - content.x;
+    float caret = origin + cog_gfx_text_get_caret(text, snap(string_of(text), e->selection.caret)).x;
+    float left = field->text.x - content.x, width = field->text.w, furthest = content.w - caret_width(u, i);
+    float slide = 0;
+    if (width > content.w + tolerance) {
+        slide = cog_clamp(e->slide, fminf(left, 0), fmaxf(left + width - furthest, 0));
+        slide = fminf(fmaxf(slide, caret - furthest), caret);
+        if (field->pixels > 0) slide = roundf(slide * field->pixels) / field->pixels;
+    }
+    e->slide = slide;
+    field->text.x -= slide;
+}
+
+bool ui_field_place(ui_object *u, double now) {
+    ui_editing *e = &u->editing;
+    if (e->entity.index && !u->items[e->item].multiline) slide_line(u, e->item);
     bool shown = e->entity.index && caret_shown(u, now);
     // The selection's rectangles, found at its first child.
     cog_rect rects[3];
@@ -902,10 +1113,14 @@ bool ui_field_settle(ui_object *u, double now) {
             place_child(u, i, field, nullptr);
             continue;
         }
-        // As wide as the game set it, and as high as its line.
+        // As wide as the game set it, and as high as its line, inside the content box where it fits across, at its
+        // left where it does not.
         cog_gfx_text text = text_of(u, u->items[field].entity);
         cog_rect at = cog_gfx_text_get_caret(text, snap(string_of(text), e->selection.caret));
-        cog_rect caret = in_root(u, field, text, (cog_rect){at.x, at.y, u->items[i].box.rect.w, at.h});
+        float width = u->items[i].box.rect.w;
+        cog_rect caret = in_root(u, field, text, (cog_rect){at.x, at.y, width, at.h});
+        const cog_rect *content = &u->items[field].box.content;
+        caret.x = fmaxf(fminf(caret.x, content->x + content->w - width), content->x);
         place_child(u, i, field, &caret);
     }
     write_selection(u);
@@ -914,14 +1129,19 @@ bool ui_field_settle(ui_object *u, double now) {
 
 // ---- the calls
 
+// Whether entity is an element with cog_ui_field, failing the call named function where it is not.
+static bool is_field(const ui_object *u, cog_entity entity, const char *function) {
+    if (cog_entity_read(u->world, entity, cog_ui_element_component()) &&
+        cog_entity_read(u->world, entity, field_component))
+        return true;
+    cog_fail_at_call(function, "entity %u is no element with cog_ui_field", entity.index);
+    return false;
+}
+
 void cog_ui_start_editing(cog_ui id, cog_entity entity) {
     ui_object *u = ui_usable(id, __func__);
     if (!u) return;
-    if (!cog_entity_read(u->world, entity, cog_ui_element_component()) ||
-        !cog_entity_read(u->world, entity, field_component)) {
-        cog_fail_at_call(__func__, "entity %u is no element with cog_ui_field", entity.index);
-        return;
-    }
+    if (!is_field(u, entity, __func__)) return;
     uint32_t item = ui_find_item(u, entity, UINT32_MAX);
     if (item == UINT32_MAX || !editable(u, item) || ui_field_edits(u, entity)) return;
     const cog_ui_selection *selection = cog_entity_read(u->world, entity, selection_component);
@@ -938,4 +1158,35 @@ void cog_ui_stop_editing(cog_ui id) {
 cog_entity cog_ui_get_editing(cog_ui id) {
     ui_object *u = ui_usable(id, __func__);
     return u ? u->editing.entity : (cog_entity){};
+}
+
+// Keeps what the game asks of the field entity for the next cog_ui_input: utf8 inserted, or a deletion where it is
+// NULL.
+static void ask(ui_object *u, cog_entity entity, const char *utf8) {
+    ui_editing *e = &u->editing;
+    uint32_t text = UINT32_MAX;
+    if (utf8) {
+        uint32_t size = (uint32_t)strlen(utf8) + 1;
+        e->request_text = ui_grow(e->request_text, &e->request_text_capacity, e->request_text_size + size, 1);
+        memcpy(e->request_text + e->request_text_size, utf8, size);
+        text = e->request_text_size;
+        e->request_text_size += size;
+    }
+    e->requests = ui_grow(e->requests, &e->request_capacity, e->request_count + 1, sizeof *e->requests);
+    e->requests[e->request_count++] = (ui_field_request){entity, text};
+}
+
+void cog_ui_insert_text(cog_ui id, cog_entity entity, const char *utf8) {
+    ui_object *u = ui_usable(id, __func__);
+    if (!u) return;
+    if (!utf8) {
+        cog_fail_at_call(__func__, "utf8 is NULL");
+        return;
+    }
+    if (is_field(u, entity, __func__)) ask(u, entity, utf8);
+}
+
+void cog_ui_delete_backward(cog_ui id, cog_entity entity) {
+    ui_object *u = ui_usable(id, __func__);
+    if (u && is_field(u, entity, __func__)) ask(u, entity, nullptr);
 }
