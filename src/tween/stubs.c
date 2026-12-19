@@ -4,9 +4,6 @@
 #include "core/core.h"
 #include "cog.h"
 
-// Easings
-void cog_tween_register_easing(uint16_t, cog_easing_fn) {}
-
 // Overrides
 void cog_tween_vec2(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec2, cog_vec2, double, double, uint16_t) {}
 void cog_tween_vec3(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec3, cog_vec3, double, double, uint16_t) {}

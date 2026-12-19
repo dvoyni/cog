@@ -6,11 +6,12 @@
 
 #include "cog.h"
 
-// An override (architecture.md, Tween, Overrides): a float from one value to another over [start, end), Linear. One
+// An override (architecture.md, Tween, Overrides): a float from one value to another over [start, end), eased. One
 // in the store's free list holds only its next.
 typedef struct tween_override {
     double start, end;
     float from, to;
+    uint16_t easing;
     uint32_t next; // the address's next override's index plus 1, in the order scheduled, or the next free one's; 0 for none
 } tween_override;
 
@@ -72,6 +73,12 @@ void tween_markers_free(tween_timeline *timeline);
 
 // Counts one growth of a store toward tween_allocation_count.
 void tween_count_allocation(void);
+
+// Whether easing names a curve: one of cog's, or one the game registered.
+bool tween_easing_has_curve(uint16_t easing);
+
+// The eased value of progress t, from 0 to 1, by easing, which must name a curve.
+double tween_ease(uint16_t easing, double t);
 
 // How many times tween has allocated, for every timeline, since the process began: each store's growth counts once.
 uint64_t tween_allocation_count(void);
