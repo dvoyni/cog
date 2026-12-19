@@ -61,18 +61,21 @@ const char *controls_help(void) {
     return controls_text;
 }
 
-const char *controls_pause_message(void) {
-    static char message[sizeof game.message_line];
+const char *controls_list(void) {
+    static char list[sizeof game.menus.controls_list];
     switch (game.input) {
     case INPUT_KEYS:
-        return "Paused\nEsc: play on";
-    case INPUT_GAMEPAD:
-        snprintf(message, sizeof message, "Paused\n%s: play on", gamepad_names()->start);
-        return message;
-    case INPUT_TOUCH:
-        return "Paused\nTap to play on";
+        return "WASD or arrows: walk\nClick: throw spark\nEsc or P: pause\nH: hitboxes\nF11 or Alt+Enter: fullscreen";
+    case INPUT_GAMEPAD: {
+        const button_names *buttons = gamepad_names();
+        snprintf(list, sizeof list, "Stick or D-pad: walk\n%s: throw spark\n%s: pause\n%s: back", buttons->south,
+                 buttons->start, buttons->east);
+        return list;
     }
-    return "Paused";
+    case INPUT_TOUCH:
+        return "Left stick: walk\nRight button: throw spark";
+    }
+    return "";
 }
 
 const char *controls_close_message(void) {
@@ -124,8 +127,6 @@ void controls_create(cog_command_buffer buffer) {
     game.touch.stick = control_entity(buffer, "art/stick", game.touch.shown);
     game.touch.knob = control_entity(buffer, "art/knob", game.touch.shown);
     game.touch.button = control_entity(buffer, "art/button", game.touch.shown);
-    // A finger on the touch controls is no click: it would throw a spark at the stick.
-    cog_set_touch_drives_mouse(false);
 }
 
 // Draws a control's sprite at scale window pixels an art pixel, its art art_pixels square.
@@ -185,8 +186,8 @@ static cog_vec2 stick_way(cog_vec2 pixel) {
     return cog_vec2_length(offset) < STICK_DEAD_ZONE ? (cog_vec2){0, 0} : cog_vec2_normalize(offset);
 }
 
-// Reads the fingers by their ids: the stick's and the button's, the taps that answer the pause menu and the close
-// prompt, and three fingers down at once.
+// Reads the fingers by their ids: the stick's and the button's, the taps that answer the close prompt, and three
+// fingers down at once. Over a menu a finger is the mouse's, and takes no control.
 static void read_touches(controls *c) {
     touch_controls *on_screen = &game.touch;
     uint32_t count;
@@ -213,8 +214,8 @@ static void read_touches(controls *c) {
                 bool left = touch->position.x < (float)cog_get_window_size().w / 2;
                 c->save |= left;
                 c->back |= !left;
-            } else if (game.paused) {
-                c->pause = true;
+            } else if (game.menu != MENU_NONE) {
+                continue;
             } else if (!on_screen->stick_held && reaches(touch->position, on_screen->stick_at)) {
                 on_screen->stick_held = true;
                 on_screen->stick_finger = touch->id;
@@ -291,7 +292,7 @@ static void read_keys(controls *c) {
         c->back |= escape;
     } else {
         c->pause |= escape;
-        if (click) {
+        if (click && !cog_ui_is_pointer_taken(game.ui)) {
             c->act = c->aimed = true;
             c->target = cog_get_mouse_position();
         }
@@ -305,6 +306,8 @@ controls controls_read(void) {
     controls c = {};
     read_keys(&c);
     read_gamepads(&c);
+    // What ui read this update is the menus', though it still says which input was used last.
+    if (cog_ui_is_navigation_taken(game.ui)) c = (controls){.lose_device = c.lose_device};
     read_touches(&c);
     if (c.way.x || c.way.y) c.way = cog_vec2_normalize(c.way);
     return c;

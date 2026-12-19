@@ -1,9 +1,9 @@
 // Wickwalk's rules: the yard, the lamplighter, the lanterns, the wisps and the spark, moved by fixed steps of 1/RATE
 // seconds by what the controls ask; its levels, each loaded ahead of its yard and shown under a loading screen while
-// one still loads, as the music plays; the lifecycle, the pause menu, the close prompt, the save and the reload after a
-// device loss; the help on its walls and the text over its floor; and the world that holds them, its things walked by
-// the game's own queries and spawned through command buffers, which its scene draws, its stones lit in 3D under its
-// sprites, by the default render.
+// one still loads, as the music plays; the lifecycle, what the menus choose, the close prompt, the save and the reload
+// after a device loss; the help on its walls and the text over its floor; and the world that holds them, its things
+// walked by the game's own queries and spawned through command buffers, which its scene draws, its stones lit in 3D
+// under its sprites, by the default render.
 
 #include "game.h"
 
@@ -598,6 +598,7 @@ static void fit_view(void) {
     int fits = (int)fminf((float)window.w / YARD_WIDTH, (float)window.h / YARD_HEIGHT);
     if (fits < 1) fits = 1;
     game.zoom = fits;
+    menus_fit();
     float zoom = (float)fits;
     cog_transform *stage = cog_entity_write(game.world, game.stage, cog_transform_component());
     stage->scale = (cog_vec3){zoom, zoom, zoom};
@@ -667,21 +668,49 @@ static bool read_save(void) {
     return true;
 }
 
-// Pauses, or plays on. The effects pause while the yard holds still; the music plays on.
-static void set_paused(bool paused) {
-    game.paused = paused;
-    cog_bus_set_paused(game.effects, game.paused || game.closing);
+// Pauses while a yard is played: the pause menu shows, and the yard holds still. Over another menu, nothing changes.
+static void pause_play(void) {
+    if (game.menu == MENU_NONE) menus_show(MENU_PAUSE);
 }
 
-// Closing asks whether to save before quitting. A second close quits without saving, as Back pressed twice does on
-// phones.
+// Lays the yard out again as it began, its score with it.
+static void restart_yard(void) {
+    if (game.level_index < 0) return;
+    game.score = game.yard_score;
+    tint_player(WHITE);
+    lay_out_yard(game.yard);
+}
+
+// Does what a menu chose: false once the game quits.
+static bool choose(menu_choice choice) {
+    switch (choice) {
+    case CHOICE_NONE:
+        break;
+    case CHOICE_RESTART:
+        restart_yard();
+        menus_show(MENU_NONE);
+        break;
+    case CHOICE_QUIT_TO_TITLE:
+        save_progress();
+        restart_yard();
+        menus_show(MENU_TITLE);
+        break;
+    case CHOICE_QUIT:
+        cog_quit();
+        return false;
+    }
+    return true;
+}
+
+// Closing asks whether to save before quitting, every menu hidden. A second close quits without saving, as Back
+// pressed twice does on phones.
 static void on_close(void *) {
     if (game.closing) {
         cog_quit();
         return;
     }
     game.closing = true;
-    cog_bus_set_paused(game.effects, true);
+    menus_show(game.menu);
 }
 
 static void answer_close(const controls *c) {
@@ -690,12 +719,12 @@ static void answer_close(const controls *c) {
         cog_quit();
     } else if (c->back) {
         game.closing = false;
-        set_paused(game.paused);
+        menus_show(game.menu);
     }
 }
 
 static void on_focus(void *, bool focused) {
-    if (!focused) set_paused(true);
+    if (!focused) pause_play();
 }
 
 static void on_suspend(void *) {
@@ -703,7 +732,7 @@ static void on_suspend(void *) {
 }
 
 static void on_resume(void *) {
-    set_paused(true);
+    pause_play();
 }
 
 // Memory is low: the level loaded ahead goes, with what only it holds; it loads again once its yard comes.
@@ -712,7 +741,7 @@ static void on_low_memory(void *) {
 }
 
 static void on_gamepad(void *, uint32_t, bool connected) {
-    if (!connected) set_paused(true);
+    if (!connected) pause_play();
 }
 
 // The device was lost and made again: every id holding GPU objects is loading again, the atlas's sprites among them,
@@ -726,6 +755,8 @@ static void on_gfx_lost(void *) {
 // Moves the game on a step, but where something holds the yard still.
 static void step(void) {
     fit_view();
+    // The menus first: what they took this update, the controls leave.
+    menu_choice choice = menus_react();
     controls c = controls_read();
     if (cog_is_key_pressed(COG_KEY_H)) game.hitboxes = !game.hitboxes;
     bool alt = cog_is_key_down(COG_KEY_LEFT_ALT) || cog_is_key_down(COG_KEY_RIGHT_ALT);
@@ -736,15 +767,18 @@ static void step(void) {
     show_score();
     show_controls_line();
     if (!read_save()) return;
-    // The close prompt, the pause menu and the loading screen of a reload hold the yard still, in that order.
+    // The close prompt, the menus and the loading screen of a reload hold the yard still, in that order; the level goes
+    // on loading under a menu, but for a reload's.
     if (game.closing) {
         show_message(controls_close_message());
         answer_close(&c);
         return;
     }
-    if (c.pause) set_paused(!game.paused);
-    if (game.paused) {
-        show_message(controls_pause_message());
+    if (!choose(choice)) return;
+    if (c.pause) pause_play();
+    if (game.menu != MENU_NONE) {
+        if (!game.recovering) wait_for_level();
+        show_message("");
         return;
     }
     // The reload's loading screen shows until the update whose progress event says it is done, that one included.
@@ -774,10 +808,13 @@ static void step(void) {
     if (game.hitboxes) draw_hitboxes();
 }
 
-// Each update: the step, then every thing placed where it now is, and the scene updated to show it.
+// Each update: the update's input taken by the menus, the step, then every thing placed where it now is, the menus
+// laid out, and the scene updated to show it all.
 static void update(void *) {
+    cog_ui_input(game.ui);
     step();
     place_things();
+    cog_ui_update(game.ui);
     cog_scene_update(game.scene);
 }
 
@@ -824,6 +861,7 @@ void game_start(cog_fs data) {
     game.components.stone = cog_component_register("wickwalk.stone", sizeof(stone));
     game.world = cog_world_create();
     game.scene = cog_scene_create(game.world);
+    game.ui = cog_ui_create(game.scene);
     const cog_term thing_read = {game.components.thing, COG_TERM_READONLY},
                    hitbox_read = {game.components.hitbox, COG_TERM_READONLY};
     game.queries.placed =
@@ -896,8 +934,10 @@ void game_start(cog_fs data) {
     game.score_text = hud_text(buffer, score_at, &score_style);
     game.message = hud_text(buffer, message_at, &message_style);
     controls_create(buffer);
+    menus_create(buffer);
     apply(buffer);
     cog_scene_set_listener(game.scene, game.camera);
+    menus_show(MENU_TITLE);
 
     cog_on_window_close(on_close, nullptr);
     cog_on_window_focus(on_focus, nullptr);
