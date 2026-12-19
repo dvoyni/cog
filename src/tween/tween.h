@@ -6,20 +6,25 @@
 
 #include "cog.h"
 
-// An override (architecture.md, Tween, Overrides): a float from one value to another over [start, end), eased. One
-// in the store's free list holds only its next.
+// An address's value type (architecture.md, Tween, Values), fixed by its first override while it has any.
+typedef enum tween_type { TWEEN_FLOAT, TWEEN_VEC2, TWEEN_VEC3, TWEEN_VEC4, TWEEN_COLOR, TWEEN_QUAT } tween_type;
+
+// An override (architecture.md, Tween, Overrides): a value from one end to another over [start, end), eased. Its ends
+// fill as many components as its address's type has, the rest 0: a colour's linear, its alpha from 0 to 1, and a
+// quaternion's x, y, z and w. One in the store's free list holds only its next.
 typedef struct tween_override {
     double start, end;
-    float from, to;
+    cog_vec4 from, to;
     uint16_t easing;
     uint32_t next; // the address's next override's index plus 1, in the order scheduled, or the next free one's; 0 for none
 } tween_override;
 
 // One slot of a timeline's map of addresses, by open addressing with linear probing: an address's key, the path's hash
-// with its holes folded in, and its first override.
+// with its holes folded in, its first override and its overrides' type.
 typedef struct tween_address {
     uint64_t key;
     uint32_t first; // its first override's index plus 1, or 0 for an empty slot
+    tween_type type;
 } tween_address;
 
 // A marker (architecture.md, Tween, Markers): the game's number, due at a moment of the timeline. Its id, which grows
