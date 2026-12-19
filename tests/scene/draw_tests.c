@@ -211,7 +211,7 @@ static void skipping_what_is_not_there(void) {
 BODY(skipping_what_is_not_there)
 
 TEST_CHILD(skips_what_is_not_there) {
-    cog_on_resource_request("held/*.mesh", true, load_mesh, nullptr);
+    cog_plugin_register_loader("held/*.mesh", true, load_mesh, nullptr);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_skipping_what_is_not_there);
 }

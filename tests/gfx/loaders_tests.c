@@ -291,8 +291,8 @@ BODY(overriding)
 
 TEST_CHILD(overrides_the_built_ins) {
     // As a game's main() registers them, before cog_run.
-    cog_on_resource_request("*.png", true, load_png, nullptr);
-    cog_on_resource_request("fonts/pixel/*.ttf", true, load_pixel_font, nullptr);
+    cog_plugin_register_loader("*.png", true, load_png, nullptr);
+    cog_plugin_register_loader("fonts/pixel/*.ttf", true, load_pixel_font, nullptr);
     run_offscreen(body_overriding);
 }
 

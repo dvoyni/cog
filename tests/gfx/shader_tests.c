@@ -575,7 +575,7 @@ static void including_files(void) {
 BODY(including_files)
 
 TEST_CHILD(includes_files) {
-    cog_on_resource_request("shaders/tinted.wgsl", false, load_tinted, nullptr);
+    cog_plugin_register_loader("shaders/tinted.wgsl", false, load_tinted, nullptr);
     run_offscreen(body_including_files);
 }
 
@@ -626,7 +626,7 @@ static void making_variants(void) {
 BODY(making_variants)
 
 TEST_CHILD(makes_variants) {
-    cog_on_resource_request("variants.wgsl", false, load_variants, nullptr);
+    cog_plugin_register_loader("variants.wgsl", false, load_variants, nullptr);
     run_offscreen(body_making_variants);
 }
 
@@ -700,7 +700,7 @@ static void failing_in_an_include(void) {
 BODY(failing_in_an_include)
 
 TEST_CHILD(fails_in_an_include) {
-    cog_on_resource_request("broken.wgsl", false, load_including_broken, nullptr);
+    cog_plugin_register_loader("broken.wgsl", false, load_including_broken, nullptr);
     run_offscreen(body_failing_in_an_include);
 }
 
@@ -736,7 +736,7 @@ static void failing_to_preprocess(void) {
 BODY(failing_to_preprocess)
 
 TEST_CHILD(fails_to_preprocess) {
-    cog_on_resource_request("misplaced.wgsl", false, load_misplaced, nullptr);
+    cog_plugin_register_loader("misplaced.wgsl", false, load_misplaced, nullptr);
     run_offscreen(body_failing_to_preprocess);
 }
 

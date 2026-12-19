@@ -270,4 +270,25 @@ void cog_resource_embed(const char *id, cog_resource_loader_fn fn, void *payload
 // The built-in "*" loader, data.c's: the file's bytes as CPU data.
 void cog_data_load(void *payload, cog_resource res, const char *id, cog_bytes file, bool reload);
 
+// A built-in loader, reading its file. Resources' table of them, which the registry registers, before the game's first
+// registration, until each module's plugin constructor registers its own.
+typedef struct cog_builtin_loader {
+    const char *pattern;
+    cog_resource_loader_fn fn;
+} cog_builtin_loader;
+extern const cog_builtin_loader cog_builtin_loaders[];
+extern const uint32_t cog_builtin_loader_count;
+
+// What cog_plugin_register_loader registered for a pattern.
+typedef struct cog_plugin_loader {
+    cog_resource_loader_fn fn;
+    void *payload;
+    bool read_file;
+} cog_plugin_loader;
+
+// The loader whose pattern matches id best, by Resources' rules, into *out: false with none. Two matching equally well
+// write into tie, tie_size long, what to log, the later one winning; otherwise tie is left as it was. Takes the
+// loaders' lock, never Resources', so Resources calls it under its own.
+bool cog_plugin_match_loader(const char *id, cog_plugin_loader *out, char *tie, size_t tie_size);
+
 #endif // COG_CORE_H

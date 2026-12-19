@@ -302,7 +302,7 @@ static int body_loading(void *) {
 }
 
 TEST_CHILD(loads_a_texture_and_a_sampler) {
-    cog_on_resource_request(checker, false, load_checker, nullptr);
+    cog_plugin_register_loader(checker, false, load_checker, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_loading, nullptr));
 }
 
