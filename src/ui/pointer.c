@@ -417,6 +417,7 @@ void cog_ui_input(cog_ui id) {
         if (event->kind >= COG_INPUT_KEY_PRESS && event->kind <= COG_INPUT_KEY_CANCEL && !ui_field_key(u, event, now))
             ui_focus_key(u, event, now);
         if (event->kind == COG_INPUT_TEXT) ui_field_text(u, event, now);
+        if (event->kind == COG_INPUT_COMPOSITION) ui_field_composition(u, event, now);
         if (!event->mouse) continue;
         switch (event->kind) {
         case COG_INPUT_POINTER_MOVE:

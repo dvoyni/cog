@@ -1586,6 +1586,7 @@ enum {
     COG_UI_THUMB           = 1 << 29,   // a child of a track: its thumb, a target ui sizes and places, dragged by the left button
     COG_UI_SELECTION       = 1 << 30,   // a child of a text field: a rectangle of its selection, the first, the block of whole lines or the last, in order, while it is edited; hidden otherwise. Drawn over the text, so translucent
 };
+#define COG_UI_COMPOSITION 0x80000000u   // a child of a text field: a rectangle of the IME's composition, the first, the block of whole lines or the last, in order, while it is edited and composing; hidden otherwise. Its underline
 
 // An element's states, rising: of two, the higher is later here, and the game's own are above them all. The game's are
 // in cog_ui_element's states, ui's in cog_ui_state; an element is in its own, ui's and its parent's, a COG_UI_FLOATING

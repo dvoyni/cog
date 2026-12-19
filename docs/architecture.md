@@ -1009,8 +1009,8 @@ Composition in a field:
 
 - An IME's composition (see Input) is drawn in place by gfx: ui sets it on the field's text with `cog_gfx_text_set_composition` at the caret, so the game's string never holds half-typed text and no `COG_UI_EDIT` is told for it. The composition's underline is the `COG_UI_COMPOSITION` children, and the caret child stands at the composition's caret.
 - A composition that starts over a selection deletes the selection first, told as `COG_UI_EDIT`.
-- Leaving a field commits its composition. Committed text that comes while no field is edited goes to the field edited last, as typing would, with its `COG_UI_EDIT`, until another field starts editing.
-- **The on-screen keyboard.** ui keeps the edited field clear of `cog_get_window_keyboard_area` (see Window), by Go's rule: the scroll areas around the field scroll it above the keyboard first, and what still reaches into it moves the field's root up, until editing ends or the keyboard goes. A `COG_UI_COVER_SCREEN` root never moves. A field in a viewport or a 3D panel is mapped through its camera.
+- Leaving a field commits its composition. The committed text, coming while no field is edited, goes to the field left mid-composition, as typing would, with its `COG_UI_EDIT`, until another field starts editing or the composition changes again; other text typed while no field is edited goes nowhere.
+- **The on-screen keyboard.** ui keeps the edited field clear of `cog_get_window_keyboard_area` (see Window), by Go's rule: the scroll areas around the field scroll it above the keyboard first, and what still reaches into it moves the field's root up, on whole pixels, until editing ends or the keyboard goes. A `COG_UI_COVER_SCREEN` root never moves, nor does a free root, which the game places. A field in a viewport or a 3D panel is mapped through its camera.
 
 Ready-made behaviour:
 
