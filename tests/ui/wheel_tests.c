@@ -1261,3 +1261,41 @@ static void costing(void) {
 }
 
 WHEEL_TEST(ui_rewrites_only_the_rows_in_sight_and_at_the_edges_as_a_list_scrolls, costing)
+
+// The same with rows that draw nothing themselves, as Go's rows, each of three that do, as Go's icon, name and count,
+// under a header of three more: the rows, the header and the elements around them draw nothing, so they share a chunk,
+// and a row that moves in sight stamps it, but neither the header nor a row out of sight, nor what any of them holds,
+// uploads anything.
+static void costing_rows_that_draw_nothing(void) {
+    cog_entity column = element(make_ui(), (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_VERTICAL});
+    cog_entity header = element(column, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_HORIZONTAL});
+    for (int i = 0; i < 3; i++) box(header, 20, 20, 0);
+    cog_entity list = element(
+        column, (cog_ui_element){.flags = COG_UI_AUTO_WIDTH | COG_UI_SCROLL_Y, .layout = COG_UI_VERTICAL, .height = 100});
+    cog_entity rows[100], shown[300];
+    for (int i = 0; i < 100; i++) {
+        rows[i] = element(list, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_HORIZONTAL});
+        for (int j = 0; j < 3; j++) shown[3 * i + j] = box(rows[i], 20, 20, 0);
+    }
+    cog_on_render(render_counting, nullptr);
+    for (int i = 0; i < 3; i++) step();
+    CHECK(ecs_entity_record(ecs_world_get(scene_world, "test"), header)->chunk ==
+          ecs_entity_record(ecs_world_get(scene_world, "test"), rows[0])->chunk);
+    const cog_transform far = *(const cog_transform *)cog_entity_read(scene_world, rows[99], cog_transform_component());
+    uploaded_world = 0;
+    // Row 0 goes out of sight, row 1 is cut at the top, row 6 comes to touch the bottom.
+    scroll_to(list, 0, 20);
+    step();
+    CHECK_EQ_FLOAT(0, rect_of(rows[0]).y, 0);
+    CHECK_EQ_FLOAT(1980, rect_of(rows[99]).y, 0);
+    CHECK(!memcmp(&far, cog_entity_read(scene_world, rows[99], cog_transform_component()), sizeof far));
+    uint32_t moved = chunk_rows(shown, 0, 3 * 6 + 2);
+    CHECK(moved < 300);
+    CHECK(uploaded_world <= moved);
+    uploaded_world = 0;
+    for (int i = 0; i < 3; i++) step();
+    CHECK_EQ_UINT(0, uploaded_world);
+}
+
+WHEEL_TEST(ui_uploads_only_the_rows_in_sight_and_at_the_edges_as_a_list_of_rows_drawing_nothing_scrolls,
+           costing_rows_that_draw_nothing)

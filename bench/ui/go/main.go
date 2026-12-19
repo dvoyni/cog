@@ -1,14 +1,15 @@
 // UI's proof from Go through cgo: the screens bench.c builds from C, offscreen, one frame at a time, measured alike and
 // printing the same rows. zig build bench-ui builds this folder beside cog's headers in include/ and, in lib/, the
-// static libraries of uploads.c, which counts what a frame uploads, and of cog. Go reads every measure as bench.c does,
-// cog_ui_update's time from either side of its call. Every call into cog an update makes is
+// static libraries of the probes, uploads.c, which counts what a frame uploads, and layout.c, which times layout alone,
+// and of cog. Go reads every measure as bench.c does, cog_ui_update's time from either side of its call, and layout's
+// from layout.c's, in C. Every call into cog an update makes is
 // counted, as each crossing of cgo's border costs; what cog reads, the elements and the component lists, is in C's
 // memory, as cgo requires.
 package main
 
 /*
 #cgo CFLAGS: -I${SRCDIR}/include
-#cgo LDFLAGS: ${SRCDIR}/lib/libuploads.a ${SRCDIR}/lib/libcog.a -lm
+#cgo LDFLAGS: ${SRCDIR}/lib/libprobes.a ${SRCDIR}/lib/libcog.a -lm
 #cgo linux LDFLAGS: -lgcc_s -lpthread -ldl
 #cgo darwin LDFLAGS: -framework Metal -framework QuartzCore -framework Foundation -framework CoreAudio -framework AudioToolbox -framework AppKit -framework CoreVideo -framework IOKit -framework CoreGraphics -framework Carbon -framework GameController -framework CoreHaptics
 #include <cog_test.h>
@@ -21,6 +22,10 @@ typedef struct uploads {
 } uploads;
 void uploads_count(cog_scene scene);
 uploads uploads_take(void);
+typedef struct layout_times {
+    double real, stood_in;
+} layout_times;
+layout_times layout_measure(cog_ui ui);
 */
 import "C"
 
@@ -73,9 +78,11 @@ var (
 )
 
 var measured struct {
-	calls              uint64
-	most               uint32
-	uiSeconds, uiLeast float64
+	calls                                    uint64
+	most                                     uint32
+	uiSeconds, uiLeast                       float64
+	layoutSeconds, layoutLeast, stoodInLeast float64
+	probing                                  float64 // the seconds timing layout took, which the frames' time leaves out
 }
 
 //export benchUpdate
@@ -98,6 +105,13 @@ func benchUpdate(unsafe.Pointer) {
 	measured.uiLeast = min(measured.uiLeast, seconds)
 	measured.calls += uint64(calls)
 	measured.most = max(measured.most, calls)
+	// Layout alone, timed again over what cog_ui_update gathered: no call of the game's.
+	probe := time.Now()
+	layout := C.layout_measure(ui)
+	measured.probing += time.Since(probe).Seconds()
+	measured.layoutSeconds += float64(layout.real)
+	measured.layoutLeast = min(measured.layoutLeast, float64(layout.real))
+	measured.stoodInLeast = min(measured.stoodInLeast, float64(layout.stood_in))
 }
 
 // words is Go's Words: a text of exactly characters runes, of short words.
@@ -233,8 +247,9 @@ func benchBody(unsafe.Pointer) C.int {
 	font = C.cog_gfx_font_get(fontID)
 	C.free(unsafe.Pointer(fontID))
 
-	fmt.Printf("%-6s %-12s %8s %14s %6s %12s %10s %15s %6s %10s %10s\n", "side", "scenario", "elements", "calls a frame",
-		"most", "ui update us", "least us", "uploaded a frame", "most", "KiB", "frame ms")
+	fmt.Printf("%-6s %-12s %8s %14s %6s %12s %10s %10s %10s %14s %15s %6s %10s %10s\n", "side", "scenario", "elements",
+		"calls a frame", "most", "ui update us", "least us", "layout us", "least us", "stood in least",
+		"uploaded a frame", "most", "KiB", "frame ms")
 	for _, current := range scenarios {
 		screenStart(current.rows, current.scrolls)
 		C.cog_on_update(C.cog_update_fn(C.benchUpdate), nil)
@@ -250,6 +265,7 @@ func benchBody(unsafe.Pointer) C.int {
 			C.cog_test_mouse_move(C.cog_vec2{100, 300})
 		}
 		measured.calls, measured.most, measured.uiSeconds, measured.uiLeast = 0, 0, 0, 1e9
+		measured.layoutSeconds, measured.probing, measured.layoutLeast, measured.stoodInLeast = 0, 0, 1e9, 1e9
 		var uploaded C.uploads
 		var uploadedMost C.uint64_t
 		C.uploads_take()
@@ -264,12 +280,13 @@ func benchBody(unsafe.Pointer) C.int {
 			uploaded.bytes += taken.bytes
 			uploadedMost = max(uploadedMost, taken.entities)
 		}
-		elapsed := time.Since(start).Seconds()
+		elapsed := time.Since(start).Seconds() - measured.probing
 		C.uploads_count(C.cog_scene{})
 		C.cog_on_update(nil, nil)
 		screenEnd()
-		fmt.Printf("%-6s %-12s %8d %14.1f %6d %12.1f %10.1f %15.1f %6d %10.1f %10.3f\n", "Go", current.name, elementCount,
-			float64(measured.calls)/frames, measured.most, 1e6*measured.uiSeconds/frames, 1e6*measured.uiLeast,
+		fmt.Printf("%-6s %-12s %8d %14.1f %6d %12.1f %10.1f %10.1f %10.1f %14.1f %15.1f %6d %10.1f %10.3f\n", "Go",
+			current.name, elementCount, float64(measured.calls)/frames, measured.most, 1e6*measured.uiSeconds/frames,
+			1e6*measured.uiLeast, 1e6*measured.layoutSeconds/frames, 1e6*measured.layoutLeast, 1e6*measured.stoodInLeast,
 			float64(uploaded.entities)/frames, uploadedMost, float64(uploaded.bytes)/1024/frames, 1e3*elapsed/frames)
 	}
 	C.cog_gfx_atlas_destroy(atlas)

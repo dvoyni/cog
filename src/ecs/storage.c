@@ -69,6 +69,8 @@ static ecs_table *table_make(ecs_world *world, const cog_component *components, 
     memcpy(table->components, components, count * sizeof *components);
     table->offsets = cog_alloc(count * sizeof *table->offsets);
     table->component_count = count;
+    table->columns = cog_alloc_zero(((count ? components[count - 1] : 0) + 1) * sizeof *table->columns);
+    for (uint32_t i = 0; i < count; i++) table->columns[components[i]] = (uint16_t)(i + 1);
     table->capacity = ecs_chunk_layout(components, count, table->offsets);
     table->hash = hash;
 
@@ -193,9 +195,11 @@ static ecs_edge *edge(ecs_table *table, cog_component component) {
 
 // component's index in table's components, or where it would go, with found telling which.
 static uint32_t component_at(const ecs_table *table, cog_component component, bool *found) {
-    uint32_t at = 0;
+    uint32_t at = ecs_column_of(table, component);
+    *found = at != UINT32_MAX;
+    if (*found) return at;
+    at = 0;
     while (at < table->component_count && table->components[at] < component) at++;
-    *found = at < table->component_count && table->components[at] == component;
     return at;
 }
 
@@ -282,6 +286,7 @@ static void table_free(ecs_table *table) {
     for (uint32_t chunk = 0; chunk < table->chunk_count; chunk++) ecs_chunk_free(table->chunks[chunk]);
     cog_free(table->chunks);
     cog_free(table->components);
+    cog_free(table->columns);
     cog_free(table->offsets);
     cog_free(table->edges);
     cog_free(table->watchers);

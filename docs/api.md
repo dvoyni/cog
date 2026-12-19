@@ -1680,7 +1680,8 @@ cog_entity cog_world_first_root(cog_world world);
 cog_entity cog_world_last_root(cog_world world);
 
 // Derived by cog_scene_update below what changed, which the game reads but never writes: cog_world_transform on each
-// entity carrying cog_transform, and cog_bounds on each of those whose mesh is ready.
+// entity carrying cog_transform, and cog_bounds on each of those whose mesh is ready. Each is stamped only where its
+// value changed.
 typedef struct cog_world_transform {
     cog_mat4 matrix;
     bool     shown;   // visible, and every node above it visible
