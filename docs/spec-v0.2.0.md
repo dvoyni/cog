@@ -1,9 +1,9 @@
 # cog v0.2.0 spec
 
 What v0.2.0 builds, framed for implementation.
-- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [Tween](architecture.md#tween) sections above all.
+- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Scene](architecture.md#scene), [UI](architecture.md#ui), [Tween](architecture.md#tween) and [Plugins](architecture.md#plugins) sections above all.
 - The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. Until a ticket lands, the [API surface](#the-api-surface) below says what api.md will hold.
-- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween. The first is built and merged; this spec now frames the second and the third, and keeps the first's parts as the record of what was built.
+- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween, and so is every decision of the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806), which makes each module a plugin. The first is built and merged; this spec now frames the others, and keeps the first's parts as the record of what was built.
 - This spec restates none of it. It adds:
   - the user stories;
   - the API surface api.md is built to;
@@ -31,6 +31,12 @@ A game whose state changes in steps, a turn-based or a strategy game, still smoo
 - Each animation is its own code, so "walk, then attack, then drain the health" becomes a tangle of timers.
 - The Go engine's mux solved it, but through reflection over the game's structs, typed generic paths and the runtime's own map access, none of which C has, and a binding could not cross into it cheaply.
 
+`cog.h` is one flat API of some 1900 lines, and the modules behind it reach into each other's private headers.
+- A game cannot swap or wrap a part of cog: a silent audio for a server, a recording gfx for a test, an allocator of its own, a logger, each needs a seam cog built for that one purpose (`cog_set_allocator`, ui's swappable text calls) or none exists.
+- A game's own renderer cannot do what scene does, since scene uses gfx through private calls no game has.
+- Every module is linked into every game, whatever it uses: the modules call each other directly, and `cog_run` calls audio and gfx by name.
+- The Go engine had plugins, composed by the game, each binding what it offered; cog lost them in the port to C.
+
 ## Solution
 
 cog v0.2.0: scene as a simple ECS.
@@ -47,6 +53,7 @@ cog v0.2.0: scene as a simple ECS.
 - **Scene and platform grow for it,** in ways any game uses: clips, a draw order, materials free of atlases; an ordered list of input events, the composition, the on-screen keyboard's area, kinds of text input.
 - **Shown** by a `ui` example and the release game's menus, and measured by a benchmark of its own.
 - **Tweens on the game's own model.** The game keeps its true state as it likes and changes it at once; the tween module holds timed overrides on it, tweens, holds, sequences and markers on timelines the game steps, named by string paths cog only hashes. A view hands each value in and gets the shown one back, so cog never reads the model and calls back into the game for nothing but its own easings.
+- **Plugins.** Each module but math publishes one api, a versioned struct of functions, held in a registry. The game composes its plugins first in `main()`, cog's builtins and its own; a plugin constructor is handed what is there and wraps it, keeps it or replaces it. A game calls `scene_api->sprite_component(world)` through the struct it got. Modules reach each other only through the registry and only by what is public, so a game's plugin can do what a builtin does, and a module a game leaves out is not linked.
 
 ## User Stories
 
@@ -255,6 +262,27 @@ Tweens:
 150. As cog's owner, I want a step, its reads and its drain shown to allocate nothing once the stores have grown, so that tweens cost nothing on the frame's path.
 151. As a game developer, I want a `tween` example of units moving by sequences, blending and fading out, so that I start from working code.
 
+Plugins:
+
+152. As a game developer, I want to compose cog's plugins at the top of `main()` with one call, so that a game that wants everything writes one line.
+153. As a game developer, I want to register only the builtins I use, so that a server leaves gfx and audio out and runs headless, and its binary holds neither.
+154. As a game developer, I want to wrap one of cog's apis with a plugin of my own that is handed the one it wraps, so that I log, record or change a few calls and pass the rest on.
+155. As a game developer, I want to replace one of cog's apis whole, so that a silent audio or a platform of my own takes its place with nothing of the builtin left.
+156. As a game developer, I want to replace cog's allocator by wrapping core's api, so that every allocation of cog's and of its C libraries goes through mine.
+157. As a game developer, I want to see every log line by wrapping one function, so that my logger misses nothing, cog's or mine.
+158. As a game developer, I want to publish apis of my own in the same registry, so that my game's plugins find each other the way cog's do.
+159. As a game developer, I want to get an api by a typed getter that answers NULL when it is missing, so that an optional plugin is a check, not a crash.
+160. As a game developer, I want an api's version to tell me whether the struct I compiled against fits the one registered, so that a mismatch is a NULL, never a call past a struct's end.
+161. As a game developer, I want to call cog through structs I got once, so that my code names what it uses and a wrapper registered first sees it.
+162. As a game developer writing my own renderer, I want gfx to give me what scene uses of it, so that my renderer does what scene does.
+163. As a game developer, I want one header per api, so that a file includes only what it uses.
+164. As a binding author, I want a struct of functions with a fixed layout and a version, so that C#'s function pointers, LuaJIT's FFI and Zig's import call it directly and cgo needs one trampoline a function.
+165. As a game developer, I want to fake cog's apis in my tests by registering a plugin, so that a test swaps a clock or a gfx through the seam my game uses.
+166. As a game developer, I want my file types' loaders registered by the plugins that make them, so that leaving a module out leaves its loaders out.
+167. As cog's owner, I want every reach between modules to go through the registry and only by what is public, so that a builtin is replaceable and cog can later ship as several libraries.
+168. As cog's owner, I want per-entity reads to stay inline, so that going through structs costs the frame nothing measurable.
+169. As cog's owner, I want a build step to prove that a module left out is not linked, so that the composition's promise is checked, not claimed.
+
 ## Implementation Decisions
 
 architecture.md holds every decision. The list below frames the build and says where to read.
@@ -307,6 +335,19 @@ architecture.md holds every decision. The list below frames the build and says w
 - **Tween** is [Tween](architecture.md#tween), from the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), whose one decision ticket is [the module's shape](https://github.com/dvoyni/cog/issues/1796).
 - **tween is a module,** `src/tween/`, depending on core alone. It names no world, scene or ui, and none of them knows of it, so a game on scene time passes the scene's delta to its step. It holds overrides alone, never the model, and reads the model through nothing: the view hands each value in.
 - **Go's mux** is its prior art, not its source: its words, its blending, its easings and its sequence's placement carry over where architecture.md says so, as `plugins/mux/docs/specs/mux.md` at `6986f91c` has them. Its reflection, typed paths, map access, callbacks, cues and saving do not.
+
+- **Plugins** are [Plugins](architecture.md#plugins), from the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806):
+  - [the registry's life](https://github.com/dvoyni/cog/issues/1809): a plugin is only functions; one registry of cog's; plugin constructors run at once, overriding never an error; the game composes first;
+  - [how a game calls an api](https://github.com/dvoyni/cog/issues/1810): through the struct it got, one header per api;
+  - [what stays plain C](https://github.com/dvoyni/cog/issues/1811): the plain exports, types, math, inline readers, callbacks; core an api, `cog_set_allocator` gone;
+  - [versions](https://github.com/dvoyni/cog/issues/1813);
+  - [what modules reach of each other](https://github.com/dvoyni/cog/issues/1814): no privileged reaches, what goes public module by module, `cog_run`'s requirements, loaders through the registry;
+  - [tests](https://github.com/dvoyni/cog/issues/1815);
+  - [api.md, check-headers, exports and stubs](https://github.com/dvoyni/cog/issues/1816);
+  - [migration](https://github.com/dvoyni/cog/issues/1817).
+
+  The research behind it is [how C api registries version, match and wrap](https://github.com/dvoyni/cog/issues/1808), in `docs/research/plugin-registries.md` on `research/plugin-registries`, and [the cost of a call through an api's pointer](https://github.com/dvoyni/cog/issues/1812), on `prototype/plugin-call-cost`. The words are [CONTEXT.md](../CONTEXT.md)'s.
+- **Each module moves whole:** the ticket that makes a module an api removes its flat names, switches every caller, the other modules, the tests, the examples and `bench/`, and renames its functions in architecture.md and api.md to its api's fields, so main is green between modules and never carries both forms. Until a module moves, the docs keep its flat names.
 
 ### The API surface
 
@@ -411,6 +452,15 @@ Tween adds, in the same way:
 
 Exact signatures are settled by the ticket that adds each function, in api.md's style, within the decisions above.
 
+Plugins change the surface's form, not what it does:
+
+- **Added, plain exports:** `cog_plugin_register(name, constructor)`, `cog_plugin_register_builtins(void)`, `cog_plugin_get(name, version)` and `cog_plugin_register_loader(pattern, read_file, fn, payload)`, in `cog/plugin.h`; the type `cog_plugin_constructor`; each builtin's `cog_core_plugin`, `cog_platform_plugin`, `cog_gfx_plugin`, `cog_audio_plugin`, `cog_ecs_plugin`, `cog_scene_plugin`, `cog_ui_plugin` and `cog_tween_plugin`. `cog_run` and `cog_test_run` stay plain exports.
+- **Per api:** the struct `cog_<module>_api`, its name `COG_<MODULE>_API`, its version `COG_<MODULE>_API_VERSION` at 1.0.0, and `cog_<module>_api_get()`. Every other function becomes a field of its module's api, named without `cog_` and the module's prefix.
+- **Made public by the move,** in their apis: core's error reporting, handle tables and resource types; ecs's chunk, record and table readers, stamps, removals and apply-now, and `cog_entity_equal`; gfx's renderer calls and readers; platform's queue, loop time and frames, clock, window size, size check, events, path check and system log; scene's world, tree, settle, viewport and material description; `log`'s `vlog`; what `cog_run` calls in gfx, audio and scene. Their exact names and signatures are the moving ticket's.
+- **Moved:** `cog_on_update`, `cog_on_render`, `cog_quit` and `cog_set_update_rate` into platform's api; `cog_test.h`'s step, device loss and injected events into platform's, `cog_test_audio_render` into audio's and `cog_test_ui_click` into ui's.
+- **Removed:** `cog_set_allocator`, for wrapping core's api; `cog_on_resource_request`, for `cog_plugin_register_loader`; the flat names, module by module.
+- **Headers:** `cog.h` includes `include/cog/`'s `plugin.h`, `core.h`, `platform.h`, `gfx.h`, `audio.h`, `ecs.h`, `scene.h`, `ui.h`, `tween.h`, `math.h` and `test.h`, which replace `cog_math.h` and `cog_test.h`.
+
 ### Build order
 
 The order is [Testing and migration](https://github.com/dvoyni/cog/issues/1691)'s three stages. The tickets' blocking edges follow it.
@@ -447,6 +497,14 @@ Tween's order, beside UI's, on `main`, needing nothing of UI's:
 2. **The values and overrides:** the other types, colours in linear space and quaternions by slerp; easings, built in and registered; blending; cancel, end and state; the allocation counter.
 3. **Markers, idle, last end and skip,** then **sequences** over tweens, waits and markers.
 4. **Shown:** the `tween` example, on scene's sprites.
+
+Plugins' order, on `main`, after tween's and UI's, which are merged, as [migration](https://github.com/dvoyni/cog/issues/1817) decided:
+
+1. **The registry and the frame,** with no module moved: `cog/plugin.h` and the registry's calls and tests, the headers under `include/cog/` with `cog.h` including them, api.md's sections one per header and the diff per header, `cog_plugin_register_loader` in `cog_on_resource_request`'s place, and the harness composing.
+2. **tween,** which needs core alone and has the fewest callers, proving the pattern.
+3. **core, platform, gfx, audio, ecs, scene and ui,** in that order, each moving whole with the reaches [what modules reach of each other](https://github.com/dvoyni/cog/issues/1814) made public in it, its inline readers, its loaders and a wrapping test per boundary it is called across.
+4. **Last:** `cog_run` and `cog_test_run` reaching the modules only through the registry and running headless without gfx, `cog/test.h`'s calls in their modules, `cog_plugin_register_builtins` in an object file of its own, and `zig build check-plugins`.
+5. **The benchmarks re-run** and their figures recorded, and the docs' last pass.
 
 ### The proof
 
@@ -499,6 +557,13 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
 - **The composition** is tested at each system's seam: Chromium's real composition through DevTools' `Input.imeSetComposition` in `tests/web/runner.js`'s session; the IBus stand-in sending the preedit and recording the area; Wayland's listener calls and recorded requests; macOS's client methods; a replaceable IMM32 reader on Windows; Android's C side. The checklist takes Japanese, for clauses, and Korean, for leaving a field, by hand, with candidates beside the field and no second composition drawn.
 - **Shown:** `examples/ui` runs in `run-ui`, `test-web` and `test-apk`, and a test drives it offscreen; `tests/wickwalk/` drives the menus with `cog_test_ui_click` and gamepad presses.
 - **Threads:** command buffers recorded and submitted from several threads at once are tested natively. In single-thread mode the same tests run inline. The web build is single-threaded, so those tests skip there and say why.
+- **Plugins' seams,** highest first, as [tests](https://github.com/dvoyni/cog/issues/1815) and the handover settled:
+  1. **The suite as it is,** every module's tests calling through `<module>_api`, which the harness fills: a module's move is green when its tests pass as before.
+  2. **The registry's own tests** in `tests/core/`, each in a `SPAWN`ed child: register, get, override and drop, versions and `out_version`, a miss, growth, loaders by pattern, gets from jobs after `cog_test_run`.
+  3. **A wrapping test per boundary,** landed with the module's move: a child wraps the api a builtin calls and sees its calls arrive, a wrapped audio seeing scene's emitters move voices, a wrapped core seeing the vendored libraries allocate.
+  4. **check-headers:** the diff per header, every api's fields filled and its version the header's, and exports exactly the plain exports and the entry points.
+  5. **`zig build check-plugins`,** a step of its own: a program composed without audio, linked against `libcog.a`, holds none of audio's or miniaudio's symbols.
+  6. **The smoke runs and the benchmarks,** as now; the benchmarks measured, not asserted.
 - **CI** runs as on v0.1.0, with `tests/ecs/` in every job that runs unit tests.
 - **Before the release:** the full suite runs natively on the owner's machines, and `docs/checklist.md` runs per platform, as on v0.1.0.
 - **Prior art:**
@@ -534,6 +599,13 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - reading the model by reflection or through callbacks, Go's cues, and callbacks at a moment;
   - a benchmark of its own.
 
+- **For plugins,** as the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806) rules out:
+  - sockets, Go's typed connection points between plugins;
+  - more than one api per module;
+  - language bindings, which come later with their own glue;
+  - cog as several libraries, core with the apis and then one per module, which the registry keeps open;
+  - a lifecycle the registry runs, serving two majors of an api at once, and a reset of the registry.
+
 ## Further Notes
 
 - **Prior art:**
@@ -541,5 +613,6 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - Unity's Entities, whose chunk model and change versions cog follows;
   - Flecs.NET, whose one call per table is the binding shape cog's one call per query improves on;
   - the Go engine's UI at `6986f91c`, `libs/ui/` and `plugins/ui/`, whose rules and tests UI ports;
-  - the Go engine's mux at `6986f91c`, `plugins/mux/`, whose words, blending, easings and sequences tween takes.
-- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way.
+  - the Go engine's mux at `6986f91c`, `plugins/mux/`, whose words, blending, easings and sequences tween takes;
+  - the Go engine's kernel at `6986f91c`, `kernel/plugin.go` and its ADRs 0006–0008, whose composition and chained bindings plugins take, without sockets.
+- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way, and so does **the plugins map**.
