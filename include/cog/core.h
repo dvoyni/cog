@@ -8,20 +8,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "plugin.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-// Exports a function from cog's dynamic library, which builds with COG_EXPORTS; nothing in a game.
-#if defined(COG_EXPORTS) && defined(_WIN32)
-#define COG_API __declspec(dllexport)
-#elif defined(COG_EXPORTS)
-#define COG_API __attribute__((visibility("default")))
-#else
-#define COG_API
-#endif
-
-#define COG_THREADSAFE
 
 typedef struct cog_bytes { const void *ptr; size_t size; } cog_bytes;   // a view of memory owned elsewhere
 
@@ -154,7 +145,6 @@ COG_API COG_THREADSAFE const char *cog_get_last_error(void);
 #define COG_VERSION_MAJOR 0
 #define COG_VERSION_MINOR 1
 #define COG_VERSION_PATCH 0
-#define COG_VERSION_NUM(major, minor, patch) ((major) * 1000000 + (minor) * 1000 + (patch))
 #define COG_VERSION COG_VERSION_NUM(COG_VERSION_MAJOR, COG_VERSION_MINOR, COG_VERSION_PATCH)   // this header's
 
 COG_API COG_THREADSAFE int cog_get_version(void);   // the linked library's, as COG_VERSION_NUM gives it
