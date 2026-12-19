@@ -113,7 +113,7 @@ const test_programs = [_]Sources{
     .{ .dir = "ui", .files = &.{ "adjust_tests.c", "clip_tests.c", "drag_scroll_tests.c", "draw_tests.c", "field_tests.c", "focus_tests.c", "keeper_tests.c", "layout_tests.c", "pointer_tests.c", "scroll_tests.c", "scrollbar_tests.c", "state_tests.c", "text_tests.c", "update_tests.c", "wheel_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "bus_tests.c", "decode_tests.c", "output_tests.c", "render_tests.c", "sound_tests.c", "spatial_tests.c", "stream_tests.c", "voice_tests.c", "webaudio_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
-    .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "sounds.c" } },
+    .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "menus.c", "sounds.c" } },
 };
 
 /// cogtool's test program, built only for a desktop host, with cogtool's own
