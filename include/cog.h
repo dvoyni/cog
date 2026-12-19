@@ -1583,6 +1583,7 @@ enum {
     COG_UI_TRACK_X         = 1 << 27,   // a child of a scroll area: its scrollbar's track along X, at its bottom, a target ui sizes, places and hides
     COG_UI_TRACK_Y         = 1 << 28,   // its track along Y, at its right
     COG_UI_THUMB           = 1 << 29,   // a child of a track: its thumb, a target ui sizes and places, dragged by the left button
+    COG_UI_SELECTION       = 1 << 30,   // a child of a text field: a rectangle of its selection, the first, the block of whole lines or the last, in order, while it is edited; hidden otherwise. Drawn over the text, so translucent
 };
 
 // An element's states, rising: of two, the higher is later here, and the game's own are above them all. The game's are
@@ -1814,6 +1815,7 @@ typedef struct cog_ui_settings {
     bool  steady_caret;            // the caret never blinks
     float stick_scroll_speed;      // units a second the scroll stick scrolls at, pushed to its end; 0 = 800
     float scroll_coast;            // seconds content dragged by COG_UI_DRAG_SCROLL coasts for once released, slowing evenly; 0 = 0.5
+    float text_drag_scroll_time;   // seconds a drag past a text field's side takes to select on as far as the pointer is past it; 0 = 0.2
 } cog_ui_settings;
 
 COG_API cog_ui_settings cog_ui_get_settings(cog_ui ui);
@@ -1872,11 +1874,12 @@ COG_STATIC_ASSERT(sizeof(cog_ui_neighbours) == 32 && sizeof(cog_ui_binding) == 1
                   offsetof(cog_ui_bindings, move_stick) == 120 && offsetof(cog_ui_bindings, gamepad) == 124,
                   "cog_ui_neighbours' and cog_ui_bindings' layout");
 COG_STATIC_ASSERT(sizeof(cog_ui_scroll) == 16 && offsetof(cog_ui_scroll, range) == 8, "cog_ui_scroll's layout");
-COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 60 && offsetof(cog_ui_settings, always_show_focus) == 28 &&
+COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 64 && offsetof(cog_ui_settings, always_show_focus) == 28 &&
                   offsetof(cog_ui_settings, scroll_step) == 32 && offsetof(cog_ui_settings, instant) == 40 &&
                   offsetof(cog_ui_settings, caret_blink_time) == 44 && offsetof(cog_ui_settings, steady_caret) == 48 &&
                   offsetof(cog_ui_settings, stick_scroll_speed) == 52 &&
-                  offsetof(cog_ui_settings, scroll_coast) == 56,
+                  offsetof(cog_ui_settings, scroll_coast) == 56 &&
+                  offsetof(cog_ui_settings, text_drag_scroll_time) == 60,
                   "cog_ui_settings' layout");
 COG_STATIC_ASSERT(offsetof(cog_ui_field, max_length) == 4 && offsetof(cog_ui_field, kind) == 8 &&
                   sizeof(cog_ui_selection) == 8, "cog_ui_field's and cog_ui_selection's layout");
