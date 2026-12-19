@@ -1459,7 +1459,7 @@ COG_API void cog_tween_register_easing(uint16_t number, cog_easing_fn easing);
 // the past or the future, with an easing; a hold is one whose two ends are alike, exact under any easing. A length of
 // zero or less, an easing with no curve, or a value type other than the one the address's overrides have does nothing
 // and logs. A colour lerps in linear space, a quaternion slerps the shorter way round. Overrides on one address that
-// overlap blend; each leaves at the first step at or past its end.
+// overlap blend; each leaves at the first step taken at or past its end, a read until then showing its end.
 COG_API void cog_tween_float(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, float from, float to, double start, double length, uint16_t easing);
 COG_API void cog_tween_vec2(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec2 from, cog_vec2 to, double start, double length, uint16_t easing);
 COG_API void cog_tween_vec3(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec3 from, cog_vec3 to, double start, double length, uint16_t easing);

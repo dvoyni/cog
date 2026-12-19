@@ -14,7 +14,6 @@ bool cog_timeline_next_marker(cog_timeline, uint64_t *, double *) { return false
 void cog_tween_register_easing(uint16_t, cog_easing_fn) {}
 
 // Overrides
-void cog_tween_float(cog_timeline, uint64_t, const uint64_t *, uint32_t, float, float, double, double, uint16_t) {}
 void cog_tween_vec2(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec2, cog_vec2, double, double, uint16_t) {}
 void cog_tween_vec3(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec3, cog_vec3, double, double, uint16_t) {}
 void cog_tween_vec4(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec4, cog_vec4, double, double, uint16_t) {}
@@ -25,7 +24,6 @@ double cog_tween_get_end(cog_timeline, uint64_t, const uint64_t *, uint32_t) { r
 cog_tween_state cog_tween_get_state(cog_timeline, uint64_t, const uint64_t *, uint32_t) { return COG_TWEEN_NONE; }
 
 // Reads
-float cog_tween_get_float(cog_timeline, uint64_t, const uint64_t *, uint32_t, float) { return 0; }
 cog_vec2 cog_tween_get_vec2(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec2) { return (cog_vec2){}; }
 cog_vec3 cog_tween_get_vec3(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec3) { return (cog_vec3){}; }
 cog_vec4 cog_tween_get_vec4(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec4) { return (cog_vec4){}; }
