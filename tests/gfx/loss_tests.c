@@ -224,7 +224,7 @@ static bool settle_id(const char *id) {
 }
 
 static void reloading_a_loaders_resources(void) {
-    cog_on_resource_request("loss/quad", false, load_quad, nullptr);
+    cog_plugin_register_loader("loss/quad", false, load_quad, nullptr);
     cog_on_resource_progress(heard_progress, nullptr);
     const char *id = "loss/quad";
     cog_resources_load(&id, 1);
@@ -458,7 +458,7 @@ static void load_data(void *, cog_resource res, const char *, cog_bytes, bool) {
 }
 
 static void keeping_cpu_data(void) {
-    cog_on_resource_request("loss/data", false, load_data, nullptr);
+    cog_plugin_register_loader("loss/data", false, load_data, nullptr);
     const char *id = "loss/data";
     cog_resources_load(&id, 1);
     CHECK(settle_id(id));
@@ -530,7 +530,7 @@ static void update_green(void) {
 
 static void updating_a_reloading_texture(void) {
     serve(FILES({"loss/picture", "-"}), false);
-    cog_on_resource_request("loss/picture", true, load_picture, nullptr);
+    cog_plugin_register_loader("loss/picture", true, load_picture, nullptr);
     picture.texture = cog_gfx_texture_get("loss/picture");
     CHECK(settle_id("loss/picture"));
     CHECK(picture_reads(texels));
@@ -812,7 +812,7 @@ static probe_point right_half(void) {
 
 static void drawing_strips_again(void) {
     strip_draws_indirect = makes_indirect_buffers();
-    cog_on_resource_request("loss/strip", false, load_strip, nullptr);
+    cog_plugin_register_loader("loss/strip", false, load_strip, nullptr);
     const char *id = "loss/strip";
     cog_resources_load(&id, 1);
     CHECK(settle_id(id));
@@ -911,7 +911,7 @@ static void update_numbers_in_lost(void) {
 
 static void updating_a_reloading_buffer(void) {
     serve(FILES({"loss/numbers", "-"}), false);
-    cog_on_resource_request("loss/numbers", true, load_numbers, nullptr);
+    cog_plugin_register_loader("loss/numbers", true, load_numbers, nullptr);
     numbers.buffer = cog_gfx_buffer_get("loss/numbers");
     CHECK(settle_id("loss/numbers"));
     CHECK(numbers_read(loaded));

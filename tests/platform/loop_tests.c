@@ -440,7 +440,7 @@ TEST_CHILD(delivers_resource_progress) {
     use_fakes();
     cog_on_resource_progress(see_progress, nullptr);
     const char *id = "held";
-    cog_on_resource_request(id, false, create_and_hold, nullptr);
+    cog_plugin_register_loader(id, false, create_and_hold, nullptr);
     cog_resources_load(&id, 1);
     cog_loop_start();
     run_frames(1, 1.0 / 60);

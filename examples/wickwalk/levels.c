@@ -198,6 +198,6 @@ static void load_level(void *, cog_resource res, const char *id, cog_bytes file,
 }
 
 void levels_register(void) {
-    cog_on_resource_request("levels/*.level", true, load_level, nullptr);
-    cog_on_resource_request("materials/*", false, load_material, nullptr);
+    cog_plugin_register_loader("levels/*.level", true, load_level, nullptr);
+    cog_plugin_register_loader("materials/*", false, load_material, nullptr);
 }

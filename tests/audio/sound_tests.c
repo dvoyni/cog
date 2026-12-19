@@ -243,7 +243,7 @@ static void check_playing_a_failed_id(void) {
 
 TEST_CHILD(plays_a_failed_id) {
     hear_errors();
-    cog_on_resource_request("audio/*.wav", false, load_no_wav, nullptr);
+    cog_plugin_register_loader("audio/*.wav", false, load_no_wav, nullptr);
     run_without_device(nullptr, check_playing_a_failed_id);
 }
 
@@ -318,7 +318,7 @@ static void check_playing_while_pending(void) {
 }
 
 TEST_CHILD(plays_while_pending) {
-    cog_on_resource_request("audio/*.wav", false, load_when_let, nullptr);
+    cog_plugin_register_loader("audio/*.wav", false, load_when_let, nullptr);
     run_without_device(nullptr, check_playing_while_pending);
 }
 

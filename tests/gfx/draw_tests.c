@@ -387,8 +387,8 @@ static void waiting_for_loads(void) {
 BODY(waiting_for_loads)
 
 TEST_CHILD(draws_what_still_loads) {
-    cog_on_resource_request("held/*.wgsl", true, load_shader, nullptr);
-    cog_on_resource_request("held/*.tex", true, load_texture, nullptr);
+    cog_plugin_register_loader("held/*.wgsl", true, load_shader, nullptr);
+    cog_plugin_register_loader("held/*.tex", true, load_texture, nullptr);
     cog_on_render(render_quad, nullptr);
     run_offscreen(body_waiting_for_loads);
 }

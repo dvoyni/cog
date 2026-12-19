@@ -315,7 +315,7 @@ static void making_pipelines_once(void) {
 BODY(making_pipelines_once)
 
 TEST_CHILD(makes_pipelines_once) {
-    cog_on_resource_request("held/*.shader", true, load_late, nullptr);
+    cog_plugin_register_loader("held/*.shader", true, load_late, nullptr);
     cog_on_render(render_asking, nullptr);
     run_offscreen(body_making_pipelines_once);
 }

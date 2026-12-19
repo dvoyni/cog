@@ -511,8 +511,8 @@ static void drawing_what_loads(void) {
 BODY(drawing_what_loads)
 
 TEST_CHILD(draws_what_loads) {
-    cog_on_resource_request("held/*.mesh", true, load_mesh, nullptr);
-    cog_on_resource_request("materials/*.mat", false, load_material, nullptr);
+    cog_plugin_register_loader("held/*.mesh", true, load_mesh, nullptr);
+    cog_plugin_register_loader("materials/*.mat", false, load_material, nullptr);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_what_loads);
 }

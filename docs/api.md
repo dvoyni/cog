@@ -8,11 +8,13 @@ Every function in the headers is declared with `COG_API`, which exports it from 
 
 ## registry
 
-In `cog/plugin.h`, which includes no other header. `cog/core.h` includes it, and so every header but math's, for `COG_API`, `COG_THREADSAFE` and `COG_VERSION_NUM`.
+In `cog/plugin.h`, which includes no other of cog's headers. `cog/core.h` includes it, and so every header but math's, for `COG_API`, `COG_THREADSAFE` and `COG_VERSION_NUM`, and for core's `cog_bytes`, `cog_resource` and `cog_resource_loader_fn`, which sit here since `cog_plugin_register_loader` names them.
 
 The registry is where the apis live: a plugin constructor is given to it under an api's name, and the game and plugins get an api from it by name and version. There is one, cog's own, for the whole process, empty when it starts. See architecture.md, Plugins.
 
 The game composes first, at the top of `main()`, before any other call of cog's: `cog_plugin_register_builtins()`, or the builtins it wants one by one, then its own plugins, in the order they wrap each other in. `cog_plugin_register` is called only on the thread running `main()`, before `cog_run` or `cog_test_run`; the registry then never changes, so `cog_plugin_get` works from any thread at any time, and what it returns stays valid until the process ends, through later overrides too. The registry runs nothing but the plugin constructors: no start, no stop.
+
+Loaders are registered through the registry too, by core's Resources' rules: the most specific pattern wins, the same pattern replaces, a NULL `fn` removes. Unlike the apis, they are registered from any thread at any time, before `cog_run` or after, so their table has a lock of its own.
 
 An api's version is packed by `COG_VERSION_NUM`. Appending a function at the struct's end bumps the minor; removing, reordering or changing one bumps the major; a fix bumps the patch or nothing. A wrapper reports no higher than its own header's version, and no higher than `current`'s unless it fills the newer functions itself; given a `current` of another major, it keeps it with `*out_version` as given, or replaces it whole.
 
@@ -35,12 +37,40 @@ void cog_plugin_register(const char *name, cog_plugin_constructor constructor);
 // otherwise NULL, a miss, which logs nothing. Valid until the process ends, through later overrides too.
 COG_THREADSAFE const void *cog_plugin_get(const char *name, uint32_t version);
 
+// Loaders: the types they take are core's, here so that the registry names them.
+typedef struct cog_bytes { const void *ptr; size_t size; } cog_bytes;   // a view of memory owned elsewhere
+
+typedef struct cog_resource { uint64_t id; } cog_resource;   // a handle a resource of any type is created into
+
+// A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
+// cog_resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
+// loader and every read it started (cog_resource_read) have returned, and ready once everything it created is.
+// file: the bytes of the file at path id, valid during the call, when the loader was registered with read_file; otherwise empty.
+// reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,
+// loads and unloads then change no reference counts.
+// Ids it gets or loads are its dependencies, held until it is unloaded or unloads them; it never waits for them.
+// Its own sub-ids are not: they load, unload and fail with its id, so getting one only gives its handle. A dependency
+// that would close a cycle, its own id included, fails its id, and the cycle is logged.
+typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resource res, const char *id, cog_bytes file,
+                                                      bool reload);
+
+// Registers the loader for ids matching pattern: a path where * matches any characters, including '/'
+// (e.g. "*.png", "levels/*.json", "ui/logo.png"). The most specific match wins: the most literal characters.
+// Replaces a previous loader for the same pattern, built-in ones included; NULL fn removes it.
+// An id no pattern matches fails, and is logged.
+// Built-in, each reading its file: "*.png" and "*.jpg" make textures (sRGB, full mip chain), "*.ogg", "*.mp3" and
+// "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin" buffers of every usage, and "*" CPU data.
+// read_file: the engine reads the file at path id first; false for generated resources. A file not found or failed,
+// or an id that is no valid path, fails the id without calling the loader.
+// Called from any thread, before cog_run or after; the pattern is copied.
+COG_THREADSAFE void cog_plugin_register_loader(const char *pattern, bool read_file, cog_resource_loader_fn fn, void *payload);
+
 // Registers every builtin in dependency order, and nothing more: the game's first call in main(), or it registers the
 // builtins it wants one by one.
 void cog_plugin_register_builtins(void);
 ```
 
-No module is a builtin yet, so `cog_plugin_register_builtins` registers nothing. A NULL name or constructor does nothing and sets the last error (see core, Errors and version).
+No module is a builtin yet, so `cog_plugin_register_builtins` registers nothing, and the built-in loaders are registered as core's, before the game's first loader, until each module's plugin constructor registers its own. A NULL name, constructor or pattern does nothing and sets the last error (see core, Errors and version).
 
 ## core
 
@@ -59,8 +89,6 @@ The same macro marks callbacks the game implements. A marked callback may be cal
 ### Types
 
 ```c
-typedef struct cog_bytes { const void *ptr; size_t size; } cog_bytes;   // a view of memory owned elsewhere
-
 #define COG_BYTES(x)  ((cog_bytes){ &(x), sizeof(x) })
 // COG_BYTES and COG_GFX_SET_GROUP work in C and in C++, MSVC included: under __cplusplus, their headers give them forms C++ accepts.
 #define COG_STATIC_ASSERT(condition, message)   // _Static_assert in C, static_assert in C++: locks scene's components' layouts
@@ -229,8 +257,6 @@ Until 1.0, a minor release may break the API; a patch release never does.
 Every resource is created into a handle that exists before it does. An id, a name the game chooses, usually a path, gets its handle the first time it is used and keeps it for the life of the process: gets return it at once and load the id on first use, and the id's loader creates into it, and a container's loader into its sub-ids', `"<id>#<label>"`, each belonging to the id before its first `#`. An unmanaged resource is created into a handle from `cog_new_resource_id`. A create into any other handle, or into one holding a resource already, fails at the call, as does a get of an id holding a resource of another type, which gives 0. Using a resource before it is ready is never an error: draws skip it, creates that take it wait for it, and updates to it are held until it exists. See architecture.md.
 
 ```c
-typedef struct cog_resource { uint64_t id; } cog_resource;   // a handle a resource of any type is created into
-
 typedef enum cog_resource_state {
     COG_RESOURCE_PENDING,   // still loading
     COG_RESOURCE_READY,     // loaded
@@ -240,18 +266,6 @@ typedef enum cog_resource_state {
 COG_THREADSAFE cog_resource cog_resource_id(const char *id);   // the id's handle, reserved on first use; loads nothing
 COG_THREADSAFE cog_resource cog_new_resource_id(void);         // a handle for an unmanaged resource
 
-// A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
-// cog_resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
-// loader and every read it started (cog_resource_read) have returned, and ready once everything it created is.
-// file: the bytes of the file at path id, valid during the call, when the loader was registered with read_file; otherwise empty.
-// reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,
-// loads and unloads then change no reference counts.
-// Ids it gets or loads are its dependencies, held until it is unloaded or unloads them; it never waits for them.
-// Its own sub-ids are not: they load, unload and fail with its id, so getting one only gives its handle. A dependency
-// that would close a cycle, its own id included, fails its id, and the cycle is logged.
-typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resource res, const char *id, cog_bytes file,
-                                                      bool reload);
-
 COG_THREADSAFE void cog_resource_fail(cog_resource res, const char *fmt, ...);   // fails the id; the reason is logged with it
 
 // Event: overall progress of everything in flight, dependencies included, 0..1: the ids done loading, ready or failed,
@@ -259,15 +273,6 @@ COG_THREADSAFE void cog_resource_fail(cog_resource res, const char *fmt, ...);  
 // when done.
 typedef void (*cog_resource_progress_fn)(void *payload, bool loading, float progress);
 
-// Registers the loader for ids matching pattern: a path where * matches any characters, including '/'
-// (e.g. "*.png", "levels/*.json", "ui/logo.png"). The most specific match wins: the most literal characters.
-// Replaces a previous loader for the same pattern, built-in ones included; NULL fn removes it.
-// An id no pattern matches fails, and is logged.
-// Built-in, each reading its file: "*.png" and "*.jpg" make textures (sRGB, full mip chain), "*.ogg", "*.mp3" and
-// "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin" buffers of every usage, and "*" CPU data.
-// read_file: the engine reads the file at path id first; false for generated resources. A file not found or failed,
-// or an id that is no valid path, fails the id without calling the loader.
-COG_THREADSAFE void cog_on_resource_request(const char *pattern, bool read_file, cog_resource_loader_fn fn, void *payload);
 COG_THREADSAFE void cog_on_resource_progress(cog_resource_progress_fn fn, void *payload);
 
 // Preloading: gets load on first use by themselves, holding the id as one load would.
