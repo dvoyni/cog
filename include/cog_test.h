@@ -35,9 +35,11 @@ COG_API COG_THREADSAFE void cog_test_lose_device(void);   // the device is lost 
 COG_API void cog_test_key_down(cog_key key);                        // of a key already down: the system's repeat
 COG_API void cog_test_key_up(cog_key key);
 COG_API void cog_test_text(const char *utf8);                       // typed text, as an IME commits it
+COG_API void cog_test_composition(const char *utf8, uint32_t start, uint32_t end);   // the IME's composition, whole, its caret or range in bytes; "" ends it
 COG_API void cog_test_mouse_move(cog_vec2 position);                // window pixels; the delta is the move from the last
 COG_API void cog_test_mouse_button_down(cog_mouse_button button);
 COG_API void cog_test_mouse_button_up(cog_mouse_button button);
+// A wheel's turn of a fraction of a notch on either axis is listed precise, as on a system that does not tell.
 COG_API void cog_test_mouse_wheel(cog_vec2 notches);                // +Y = away from the user, +X = right
 COG_API void cog_test_touch_down(uint64_t id, cog_vec2 position);
 COG_API void cog_test_touch_move(uint64_t id, cog_vec2 position);
@@ -53,9 +55,15 @@ COG_API void cog_test_window_close(void);                           // the user 
 COG_API void cog_test_window_minimize(bool minimized);
 COG_API void cog_test_window_scale(float scale);
 COG_API void cog_test_window_safe_area(cog_rect area);
+COG_API void cog_test_window_keyboard_area(cog_rect area);
 COG_API void cog_test_app_suspend(void);
 COG_API void cog_test_app_resume(void);
 COG_API void cog_test_app_low_memory(void);
+
+// Clicks entity's centre with the left button, as cog_ui_get_window_rect gives it from the last layout: injects a mouse
+// move there, a press and a release, which the next step's cog_ui_input takes as a click in one update. False, failing,
+// injecting nothing, where entity is out of sight, or the pointer would hit another target or none there.
+COG_API bool cog_test_ui_click(cog_ui ui, cog_entity entity);
 
 // With no_audio: renders the next frames of the mix into samples, interleaved stereo at 48 kHz.
 // Silence while the app is suspended, its voices holding their places. Returns the frames written.

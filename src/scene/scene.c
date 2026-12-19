@@ -16,53 +16,114 @@
 #include <inttypes.h>
 #include <string.h>
 
-// Scene's components (architecture.md, ECS, Components), registered before main() in the order of their public ids,
-// so before any of the game's.
+// Scene's components (architecture.md, ECS, Components), registered at the first cog_scene_create in the process, in
+// this order, its own last: 0 before.
+scene_component_ids scene_components;
+
 static const struct {
-    cog_component id;
+    cog_component *id;
     const char *name;
     uint32_t size;
 } components[] = {
-    {COG_TRANSFORM, "cog_transform", sizeof(cog_transform)},
-    {COG_NODE, "cog_node", sizeof(cog_node)},
-    {COG_VISIBILITY, "cog_visibility", sizeof(cog_visibility)},
-    {COG_MESH, "cog_mesh", sizeof(cog_mesh)},
-    {COG_MATERIAL, "cog_material", sizeof(cog_material)},
-    {COG_CAMERA, "cog_camera", sizeof(cog_camera)},
-    {COG_LIGHT, "cog_light", sizeof(cog_light)},
-    {COG_SPRITE, "cog_sprite", sizeof(cog_sprite)},
-    {COG_TEXT, "cog_text", sizeof(cog_text)},
-    {COG_SOUND_EMITTER, "cog_sound_emitter", sizeof(cog_sound_emitter)},
-    {COG_ANIMATION_STATE, "cog_animation_state", sizeof(cog_animation_state)},
-    {COG_WORLD_TRANSFORM, "cog_world_transform", sizeof(cog_world_transform)},
-    {COG_BOUNDS, "cog_bounds", sizeof(cog_bounds)},
-    {COG_SPRITE_DATA, "cog_sprite_data", sizeof(cog_sprite_data)},
-    {COG_TEXT_DATA, "cog_text_data", sizeof(cog_text_data)},
+    {&scene_components.transform, "cog_transform", sizeof(cog_transform)},
+    {&scene_components.node, "cog_node", sizeof(cog_node)},
+    {&scene_components.visibility, "cog_visibility", sizeof(cog_visibility)},
+    {&scene_components.draw_order, "cog_draw_order", sizeof(cog_draw_order)},
+    {&scene_components.mesh, "cog_mesh", sizeof(cog_mesh)},
+    {&scene_components.material, "cog_material", sizeof(cog_material)},
+    {&scene_components.camera, "cog_camera", sizeof(cog_camera)},
+    {&scene_components.light, "cog_light", sizeof(cog_light)},
+    {&scene_components.sprite, "cog_sprite", sizeof(cog_sprite)},
+    {&scene_components.text, "cog_text", sizeof(cog_text)},
+    {&scene_components.sound_emitter, "cog_sound_emitter", sizeof(cog_sound_emitter)},
+    {&scene_components.animation_state, "cog_animation_state", sizeof(cog_animation_state)},
+    {&scene_components.world_transform, "cog_world_transform", sizeof(cog_world_transform)},
+    {&scene_components.bounds, "cog_bounds", sizeof(cog_bounds)},
+    {&scene_components.sprite_data, "cog_sprite_data", sizeof(cog_sprite_data)},
+    {&scene_components.text_data, "cog_text_data", sizeof(cog_text_data)},
+    {&scene_components.clip, "cog_clip", sizeof(cog_clip)},
+    {&scene_components.entity, "cog_scene_entity", sizeof(scene_gpu_entity)},
+    {&scene_components.atlas, "cog_scene_atlas", sizeof(scene_atlas)},
 };
 
-// This file holds cog_scene_create, and scene_render_default, which cog_run's loop calls, so a static link of any game
-// brings this along.
-[[gnu::constructor]] static void register_components(void) {
-    for (size_t i = 0; i < sizeof components / sizeof *components; i++) {
-        cog_component id = cog_component_register(components[i].name, components[i].size);
-        if (id != components[i].id)
-            cog_fail_later("%s is component %u, not %u: a component was registered before scene's", components[i].name,
-                           id, components[i].id);
-    }
+cog_component cog_transform_component(void) {
+    return scene_components.transform;
 }
 
-// The terms of the queries cameras, lights and picking keep.
-static const struct {
-    cog_term terms[3];
-    uint32_t count;
-} query_terms[SCENE_QUERY_COUNT] = {
-    [SCENE_QUERY_CAMERAS] = {{{COG_CAMERA, COG_TERM_READONLY}}, 1},
-    [SCENE_QUERY_LIGHTS] = {{{COG_LIGHT, COG_TERM_READONLY}, {COG_WORLD_TRANSFORM, COG_TERM_READONLY}}, 2},
-    [SCENE_QUERY_PICKS] = {{{COG_BOUNDS, COG_TERM_READONLY},
-                            {COG_WORLD_TRANSFORM, COG_TERM_READONLY},
-                            {COG_VISIBILITY, COG_TERM_READONLY | COG_TERM_OPTIONAL}},
-                           3},
-};
+cog_component cog_node_component(void) {
+    return scene_components.node;
+}
+
+cog_component cog_visibility_component(void) {
+    return scene_components.visibility;
+}
+
+cog_component cog_draw_order_component(void) {
+    return scene_components.draw_order;
+}
+
+cog_component cog_mesh_component(void) {
+    return scene_components.mesh;
+}
+
+cog_component cog_material_component(void) {
+    return scene_components.material;
+}
+
+cog_component cog_camera_component(void) {
+    return scene_components.camera;
+}
+
+cog_component cog_light_component(void) {
+    return scene_components.light;
+}
+
+cog_component cog_sprite_component(void) {
+    return scene_components.sprite;
+}
+
+cog_component cog_text_component(void) {
+    return scene_components.text;
+}
+
+cog_component cog_sound_emitter_component(void) {
+    return scene_components.sound_emitter;
+}
+
+cog_component cog_animation_state_component(void) {
+    return scene_components.animation_state;
+}
+
+cog_component cog_world_transform_component(void) {
+    return scene_components.world_transform;
+}
+
+cog_component cog_bounds_component(void) {
+    return scene_components.bounds;
+}
+
+cog_component cog_sprite_data_component(void) {
+    return scene_components.sprite_data;
+}
+
+cog_component cog_text_data_component(void) {
+    return scene_components.text_data;
+}
+
+cog_component cog_clip_component(void) {
+    return scene_components.clip;
+}
+
+// Registers scene's components, once: false, failing call, where a name is taken.
+static bool register_components(const char *call) {
+    bool registered = true;
+    for (size_t i = 0; i < sizeof components / sizeof *components; i++) {
+        if (!*components[i].id) *components[i].id = cog_component_register(components[i].name, components[i].size);
+        registered &= *components[i].id != 0;
+    }
+    if (!registered) cog_fail_at_call(call, "a name of scene's components is a component's name already");
+    return registered;
+}
 
 typedef struct scene {
     cog_scene handle;
@@ -70,6 +131,7 @@ typedef struct scene {
     cog_command_buffer buffer;
     scene_tree tree;
     scene_derived *derived;
+    scene_entities *entities;
     scene_sprites *sprites;
     scene_texts *texts;
     scene_sounds *sounds;
@@ -144,6 +206,7 @@ cog_scene cog_scene_create(cog_world world) {
                          over->handle.id);
         return (cog_scene){};
     }
+    if (!register_components(__func__)) return (cog_scene){};
     scene_embed();
     scene *s = cog_alloc_zero(sizeof *s);
     s->handle = (cog_scene){cog_handle_make(&scenes, s)};
@@ -151,9 +214,24 @@ cog_scene cog_scene_create(cog_world world) {
     s->buffer = cog_world_get_command_buffer(world);
     scene_tree_make(&s->tree, world);
     s->derived = scene_derived_make(world);
+    s->entities = scene_entities_make(world);
     s->sprites = scene_sprites_make(world);
     s->texts = scene_texts_make(world);
     s->sounds = scene_sounds_make(world);
+    // The terms of the queries cameras, lights and picking keep.
+    const struct {
+        cog_term terms[3];
+        uint32_t count;
+    } query_terms[SCENE_QUERY_COUNT] = {
+        [SCENE_QUERY_CAMERAS] = {{{scene_components.camera, COG_TERM_READONLY}}, 1},
+        [SCENE_QUERY_LIGHTS] = {{{scene_components.light, COG_TERM_READONLY},
+                                 {scene_components.world_transform, COG_TERM_READONLY}},
+                                2},
+        [SCENE_QUERY_PICKS] = {{{scene_components.bounds, COG_TERM_READONLY},
+                                {scene_components.world_transform, COG_TERM_READONLY},
+                                {scene_components.visibility, COG_TERM_READONLY | COG_TERM_OPTIONAL}},
+                               3},
+    };
     for (scene_query which = 0; which < SCENE_QUERY_COUNT; which++)
         s->queries[which] = cog_query_create(world, query_terms[which].terms, query_terms[which].count);
     s->render = scene_render_make(world);
@@ -177,6 +255,7 @@ void cog_scene_destroy(cog_scene id) {
     if (world_of(s, nullptr)) cog_command_buffer_discard(s->buffer);
     scene_tree_free(&s->tree, s->world);
     scene_derived_free(s->derived);
+    scene_entities_free(s->entities);
     scene_sprites_free(s->sprites);
     scene_texts_free(s->texts);
     scene_sounds_free(s->sounds);
@@ -215,6 +294,16 @@ void scene_texts_derive(cog_scene id, const char *call) {
 void scene_derive(cog_scene id, const char *call) {
     scene *s = find_scene(id, call);
     if (s) scene_derived_update(s->derived, s->buffer);
+}
+
+void scene_entities_settle(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    if (s) scene_entities_place(s->entities, s->buffer);
+}
+
+void scene_entities_derive(cog_scene id, const scene_animation_data *data, const char *call) {
+    scene *s = find_scene(id, call);
+    if (s) scene_entities_update(s->entities, data);
 }
 
 void scene_sounds_follow(cog_scene id, const char *call) {

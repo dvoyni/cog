@@ -155,25 +155,62 @@ TEST(without_a_setter_no_window_opens_and_the_first_opens_it_at_1280_by_720_resi
 }
 
 TEST_CHILD(records_text_input_without_asking_for_the_window) {
-    cog_set_text_input_enabled(true);
+    cog_set_text_input(COG_TEXT_INPUT_EMAIL);
     begin_frame();
     CHECK_EQ_UINT(0, opens);
     cog_set_window_title("cog");
     begin_frame();
     CHECK_EQ_UINT(1, opens);
-    CHECK(opened_with.text_input_set && opened_with.text_input);
+    CHECK(opened_with.text_input_set);
+    CHECK_EQ_INT(COG_TEXT_INPUT_EMAIL, opened_with.text_input);
     begin_frame();
     CHECK_EQ_UINT(0, applies);
-    cog_set_text_input_enabled(false);
+    cog_set_text_input(COG_TEXT_INPUT_OFF);
     begin_frame();
     CHECK_EQ_UINT(1, applies);
-    CHECK(applied_with.text_input_set && !applied_with.text_input);
+    CHECK(applied_with.text_input_set);
+    CHECK_EQ_INT(COG_TEXT_INPUT_OFF, applied_with.text_input);
     CHECK(!applied_with.title && !applied_with.cursor_set);
 }
 
 TEST(text_input_asked_opens_no_window_and_reaches_the_window_as_it_opens_then_as_a_change) {
     struct test_child child;
     SPAWN(records_text_input_without_asking_for_the_window, &child);
+    check_quiet_child(&child);
+}
+
+TEST_CHILD(records_the_text_input_area_only_where_it_changed) {
+    cog_set_window_title("cog");
+    begin_frame();
+    cog_set_text_input_area((cog_rect){0, 0, 0, 0}, 0);
+    begin_frame();
+    CHECK_EQ_UINT(0, applies);
+    cog_set_text_input_area((cog_rect){10, 20, 200, 30}, 50);
+    begin_frame();
+    CHECK_EQ_UINT(1, applies);
+    CHECK(applied_with.text_input_area_set);
+    CHECK_EQ_FLOAT(10, applied_with.text_input_area.x, 0);
+    CHECK_EQ_FLOAT(20, applied_with.text_input_area.y, 0);
+    CHECK_EQ_FLOAT(200, applied_with.text_input_area.w, 0);
+    CHECK_EQ_FLOAT(30, applied_with.text_input_area.h, 0);
+    CHECK_EQ_FLOAT(50, applied_with.text_input_caret_x, 0);
+    cog_set_text_input_area((cog_rect){10, 20, 200, 30}, 50);
+    begin_frame();
+    CHECK_EQ_UINT(1, applies);
+    cog_set_text_input_area((cog_rect){10, 20, 200, 30}, 60);
+    cog_set_text_input_area((cog_rect){10, 20, 200, 30}, 50);
+    begin_frame();
+    CHECK_EQ_UINT(2, applies);
+    CHECK_EQ_FLOAT(50, applied_with.text_input_caret_x, 0);
+    cog_set_text_input(COG_TEXT_INPUT_TEXT);
+    begin_frame();
+    CHECK_EQ_UINT(3, applies);
+    CHECK(!applied_with.text_input_area_set);
+}
+
+TEST(the_text_input_area_reaches_the_window_at_the_next_frame_only_where_it_changed) {
+    struct test_child child;
+    SPAWN(records_the_text_input_area_only_where_it_changed, &child);
     check_quiet_child(&child);
 }
 
@@ -186,6 +223,8 @@ TEST_CHILD(changes_nothing_for_bad_arguments) {
     CHECK_EQ_STR("cog_set_window_title: title is NULL", cog_get_last_error());
     cog_set_window_orientation((cog_orientation)3);
     CHECK_EQ_STR("cog_set_window_orientation: orientation 3 is not a cog_orientation", cog_get_last_error());
+    cog_set_text_input((cog_text_input)(COG_TEXT_INPUT_PASSWORD + 1));
+    CHECK_EQ_STR("cog_set_text_input: kind 7 is not a cog_text_input", cog_get_last_error());
     begin_frame();
     CHECK_EQ_UINT(0, opens);
     cog_set_window_title("cog");
@@ -196,7 +235,7 @@ TEST_CHILD(changes_nothing_for_bad_arguments) {
     CHECK_EQ_UINT(0, applies);
 }
 
-TEST(a_size_or_minimum_size_with_a_side_of_0_or_less_a_null_title_or_no_cog_orientation_changes_nothing_and_sets_the_last_error) {
+TEST(a_size_or_minimum_size_with_a_side_of_0_or_less_a_null_title_or_no_cog_orientation_or_text_input_changes_nothing_and_sets_the_last_error) {
     struct test_child child;
     SPAWN(changes_nothing_for_bad_arguments, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -204,6 +243,7 @@ TEST(a_size_or_minimum_size_with_a_side_of_0_or_less_a_null_title_or_no_cog_orie
     CHECK(strstr(child.output, "cog_set_window_min_size: {320, -1}: a side is 0 or less\n"));
     CHECK(strstr(child.output, "cog_set_window_title: title is NULL\n"));
     CHECK(strstr(child.output, "cog_set_window_orientation: orientation 3 is not a cog_orientation\n"));
+    CHECK(strstr(child.output, "cog_set_text_input: kind 7 is not a cog_text_input\n"));
     CHECK(strstr(child.output, "cog_set_window_size: {-1, 600}: a side is 0 or less\n"));
 }
 
@@ -386,9 +426,11 @@ TEST(setters_called_from_several_threads_before_one_frame_open_the_window_read_c
 
 // Renders with the window open, on the fake surface's target, reading the display's refresh rate on the main thread.
 // On Linux the display is RandR's, read from X11 under Wayland too, whose rate is 0 where the display's mode gives none,
-// as Xvfb's (api.md, Window; architecture.md, Display), and x11_tests.c checks it is the rate xrandr computes.
+// as Xvfb's (api.md, Window; architecture.md, Display), and x11_tests.c checks it is the rate xrandr computes. The
+// window, with text input off, has no on-screen keyboard over it, on a desktop with none or a phone alike.
 static uint64_t renders;
 static double refresh_rate;
+static cog_rect keyboard_area;
 
 static void render_reading_the_refresh_rate(void *, cog_gfx_texture) {
     refresh_rate = cog_get_display_refresh_rate();
@@ -398,7 +440,10 @@ static void render_reading_the_refresh_rate(void *, cog_gfx_texture) {
 static void update_until_rendered(void *) {
     updates++;
     if (updates == 1) cog_set_window_title("cog");
-    if (__atomic_load_n(&renders, __ATOMIC_ACQUIRE)) cog_quit();
+    if (__atomic_load_n(&renders, __ATOMIC_ACQUIRE)) {
+        keyboard_area = cog_get_window_keyboard_area();
+        cog_quit();
+    }
 }
 
 TEST_CHILD(renders_reading_the_refresh_rate) {
@@ -410,13 +455,44 @@ TEST_CHILD(renders_reading_the_refresh_rate) {
 #else
     CHECK(refresh_rate > 0);
 #endif
+    CHECK_EQ_FLOAT(0, keyboard_area.x, 0);
+    CHECK_EQ_FLOAT(0, keyboard_area.y, 0);
+    CHECK_EQ_FLOAT(0, keyboard_area.w, 0);
+    CHECK_EQ_FLOAT(0, keyboard_area.h, 0);
 }
 
-TEST(with_the_window_open_frames_render_and_read_the_displays_refresh_rate) {
+TEST(with_the_window_open_frames_render_and_read_the_displays_refresh_rate_and_no_keyboard_area) {
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
     SPAWN(renders_reading_the_refresh_rate, &child);
     check_child(&child);
+}
+
+// A rectangle cut to the window, as each system's on-screen keyboard's area is: its edges rounded to whole pixels.
+
+static void check_rect(cog_rect expected, cog_rect rect) {
+    CHECK_EQ_FLOAT(expected.x, rect.x, 0);
+    CHECK_EQ_FLOAT(expected.y, rect.y, 0);
+    CHECK_EQ_FLOAT(expected.w, rect.w, 0);
+    CHECK_EQ_FLOAT(expected.h, rect.h, 0);
+}
+
+TEST(a_rectangle_cut_to_the_window_keeps_what_lies_inside_it_in_whole_pixels) {
+    // An iPhone 17's keyboard, 336 points high at scale 3, across its portrait window.
+    check_rect((cog_rect){0, 2622 - 1008, 1206, 1008},
+               cog_window_cut_rect((cog_size){1206, 2622}, (cog_rect){0, (874 - 336) * 3, 402 * 3, 336 * 3}));
+    // 216 points at 2.608 are 563.328 pixels, from 1356.672 to the bottom.
+    check_rect((cog_rect){0, 1920 - 563, 1080, 563},
+               cog_window_cut_rect((cog_size){1080, 1920}, (cog_rect){0, 1356.672f, 1079.712f, 563.328f}));
+    // Wider than the window and reaching past its bottom, as a keyboard across the screen is in Split View.
+    check_rect((cog_rect){0, 300, 640, 180},
+               cog_window_cut_rect((cog_size){640, 480}, (cog_rect){-200, 300, 1200, 400}));
+}
+
+TEST(a_rectangle_cut_to_the_window_is_empty_where_none_of_it_lies_inside) {
+    check_rect((cog_rect){}, cog_window_cut_rect((cog_size){640, 480}, (cog_rect){0, 480, 640, 200}));
+    check_rect((cog_rect){}, cog_window_cut_rect((cog_size){640, 480}, (cog_rect){-300, 0, 300, 480}));
+    check_rect((cog_rect){}, cog_window_cut_rect((cog_size){640, 480}, (cog_rect){100, 100, 0, 0}));
 }
 
 TEST_CHILD(fails_to_make_the_window) {

@@ -18,7 +18,7 @@
 #include "cog.h"
 
 static struct {
-    HCURSOR shapes[COG_CURSOR_WAIT + 1]; // each loaded at its first use
+    HCURSOR shapes[COG_CURSOR_MOVE + 1]; // each loaded at its first use
     cog_cursor shape;
     bool hidden;     // as asked
     bool lock_asked; // asked, and not let go by a focus loss since
@@ -47,10 +47,12 @@ void (*cog_windows_clip_cursor)(const void *rect) = clip_cursor_system;
 void (*cog_windows_set_cursor)(void *cursor) = set_cursor_system;
 
 static HCURSOR shape_cursor(cog_cursor shape) {
-    static const LPCWSTR system_cursors[COG_CURSOR_WAIT + 1] = {
+    static const LPCWSTR system_cursors[COG_CURSOR_MOVE + 1] = {
         [COG_CURSOR_ARROW] = IDC_ARROW,       [COG_CURSOR_TEXT] = IDC_IBEAM,     [COG_CURSOR_HAND] = IDC_HAND,
         [COG_CURSOR_CROSSHAIR] = IDC_CROSS,   [COG_CURSOR_RESIZE_H] = IDC_SIZEWE, [COG_CURSOR_RESIZE_V] = IDC_SIZENS,
         [COG_CURSOR_NOT_ALLOWED] = IDC_NO,    [COG_CURSOR_WAIT] = IDC_WAIT,
+        [COG_CURSOR_RESIZE_NORTHWEST_SOUTHEAST] = IDC_SIZENWSE, [COG_CURSOR_RESIZE_NORTHEAST_SOUTHWEST] = IDC_SIZENESW,
+        [COG_CURSOR_MOVE] = IDC_SIZEALL,
     };
     if (!cursor.shapes[shape]) cursor.shapes[shape] = LoadCursorW(nullptr, system_cursors[shape]);
     return cursor.shapes[shape];

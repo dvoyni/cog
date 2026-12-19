@@ -81,8 +81,9 @@ static cog_entity mesh_entity(cog_command_buffer buffer, const char *mesh, cog_v
     cog_mesh shape = cog_mesh_get(mesh);
     cog_material material = lit(color);
     cog_entity entity;
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL},
-                                       (const void *[]){&transform, &shape, &material}, 3, &entity);
+    cog_command_buffer_create_entities(
+        buffer, 1, (cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component()},
+        (const void *[]){&transform, &shape, &material}, 3, &entity);
     return entity;
 }
 
@@ -149,7 +150,7 @@ static void update(void *payload) {
     const char *nearest = "nothing";
     if (count) {
         nearest = ((const name *)cog_entity_read(world, hits[0].entity, name_component))->text;
-        const cog_bounds *hit_bounds = cog_entity_read(world, hits[0].entity, COG_BOUNDS);
+        const cog_bounds *hit_bounds = cog_entity_read(world, hits[0].entity, cog_bounds_component());
         cog_scene_debug_box(scene, hit_bounds->box, cog_mat4_identity(), YELLOW, 0);
     }
 
@@ -184,7 +185,7 @@ int main(void) {
     scene = cog_scene_create(world);
     cog_scene_set_ambient_light(scene, (cog_vec3){0.08f, 0.09f, 0.11f});
     name_component = cog_component_register("name", sizeof(name));
-    labelled = cog_query_create(world, (cog_term[]){{COG_BOUNDS, COG_TERM_READONLY},
+    labelled = cog_query_create(world, (cog_term[]){{cog_bounds_component(), COG_TERM_READONLY},
                                                     {name_component, COG_TERM_READONLY}}, 2);
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
     const cog_vec3 one = {1, 1, 1};
@@ -193,20 +194,21 @@ int main(void) {
     cog_transform eye = {{0, 4, 9}, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, cog_deg_to_rad(-22)), one};
     cog_camera view = {.projection = COG_CAMERA_PERSPECTIVE, .fov_y = cog_deg_to_rad(50), .layers = PICKED | GROUND,
                        .clear_color = {14, 16, 24, 255}};
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_TRANSFORM, COG_CAMERA},
+    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){cog_transform_component(), cog_camera_component()},
                                        (const void *[]){&eye, &view}, 2, NULL);
 
     // A directional light slanting from the front left, lighting both layers.
     cog_transform sun_transform = {{0}, cog_quat_from_euler(cog_deg_to_rad(-50), cog_deg_to_rad(-35), 0), one};
     cog_light sun = {.type = COG_LIGHT_DIRECTIONAL, .intensity = 2, .layers = PICKED | GROUND};
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_TRANSFORM, COG_LIGHT},
+    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){cog_transform_component(), cog_light_component()},
                                        (const void *[]){&sun_transform, &sun}, 2, NULL);
 
     // The ground: the plane stretched to 40 by 30, in the layer the ray leaves out, a little below the axes, so they
     // are not lost in it. It has no name, so no label or box.
     cog_entity ground = mesh_entity(buffer, "cog:meshes/plane", (cog_vec3){0.3f, 0.3f, 0.33f},
                                     (cog_vec3){0, -0.02f, -5}, (cog_vec3){40, 1, 30});
-    cog_command_buffer_add(buffer, &ground, 1, COG_VISIBILITY, &(cog_visibility){.visible = true, .layers = GROUND});
+    cog_command_buffer_add(buffer, &ground, 1, cog_visibility_component(),
+                           &(cog_visibility){.visible = true, .layers = GROUND});
 
     // The meshes, each named, on layer 1, the one the ray picks, as an entity without cog_visibility is.
     for (int i = 0; i < MESHES; i++) {

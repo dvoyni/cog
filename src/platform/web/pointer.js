@@ -10,14 +10,21 @@
 const mouseButtons = [0, 2, 1, 3, 4];
 const mouseButtonBits = [1, 4, 2, 8, 16];
 
+// The canvas's content box's top left corner in the viewport, in CSS pixels.
+function canvasContentCorner() {
+  const box = page.canvas.getBoundingClientRect();
+  const style = getComputedStyle(page.canvas);
+  return {
+    left: box.left + (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.paddingLeft) || 0),
+    top: box.top + (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.paddingTop) || 0),
+  };
+}
+
 // The event's position in window pixels, its offset from the canvas's content box times the device pixel ratio, and
 // the ratio, which turns its movement into window pixels too.
 function measureInWindowPixels(event) {
   const ratio = window.devicePixelRatio;
-  const box = page.canvas.getBoundingClientRect();
-  const style = getComputedStyle(page.canvas);
-  const left = box.left + (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.paddingLeft) || 0);
-  const top = box.top + (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.paddingTop) || 0);
+  const { left, top } = canvasContentCorner();
   return { ratio, x: (event.clientX - left) * ratio, y: (event.clientY - top) * ratio };
 }
 
@@ -28,7 +35,8 @@ const tellInput = (call) =>
     return true;
   });
 
-// Wheel deltas in notches by their delta mode, as SDL counts them: 100 pixels, 3 lines or an 80th of a page each.
+// Wheel deltas in notches by their delta mode, as SDL counts them: 100 pixels, 3 lines or an 80th of a page each. A
+// delta in pixels is precise.
 const notchesPerDelta = [1 / 100, 1 / 3, 80];
 
 // Once, as the window opens.
@@ -75,15 +83,16 @@ cogImports.watch_canvas_pointer = () => {
     moveMouse(event);
     setMouseButton(event, false);
   });
-  // A cancelled finger is lifted.
+  // A cancelled finger is lifted as cancelled.
   canvas.addEventListener("pointercancel", (event) => {
-    if (isTouch(event)) liftFinger(event);
+    if (isTouch(event)) tellInput(() => game.exports.cog_web_touch_cancel(event.pointerId));
   });
 
   canvas.addEventListener("wheel", (event) => {
     event.preventDefault();
     const notches = notchesPerDelta[event.deltaMode] ?? notchesPerDelta[0];
-    tellInput(() => game.exports.cog_web_mouse_wheel(event.deltaX * notches, -event.deltaY * notches));
+    const precise = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL;
+    tellInput(() => game.exports.cog_web_mouse_wheel(event.deltaX * notches, -event.deltaY * notches, precise));
   }, { passive: false });
 
   // The right button opens no context menu, nor does a long touch; the middle button starts no autoscroll, and back

@@ -2,7 +2,8 @@
 // times the device pixel ratio, measured as each frame begins, which keeps the canvas's own size at them, so a change
 // of the page's layout or of the ratio is a resize; the window's size sizes the box; the scale is the ratio; the title
 // is the page's; focus is the page's, as its focus and blur events tell. The minimum size, resizability and
-// orientation are ignored, and the safe area is the whole canvas. Fullscreen is the canvas's, asked of the browser at
+// orientation are ignored, and the safe area is the whole canvas. The on-screen keyboard's area is measured with the
+// canvas. Fullscreen is the canvas's, asked of the browser at
 // the next input giving user activation and left at once, and read from the browser as each frame begins, so the
 // user's Escape reads windowed. The cursor and the display are reported as each frame begins too.
 
@@ -22,6 +23,9 @@ COG_JS("page_has_focus") bool cog_web_page_has_focus(void);
 // and height set to it; gives the ratio.
 COG_JS("measure_canvas") double cog_web_measure_canvas(cog_size *pixels);
 
+// cog.js's: the on-screen keyboard's area over the canvas now, in its pixels, empty where none shows.
+COG_JS("measure_keyboard") void cog_web_measure_keyboard(cog_rect *area);
+
 // cog.js's: sizes the canvas's box to w by h pixels at the device pixel ratio now.
 COG_JS("size_canvas") void cog_web_size_canvas(int32_t w, int32_t h);
 
@@ -37,12 +41,15 @@ COG_JS("ask_fullscreen") void cog_web_ask_fullscreen(bool fullscreen);
 static void report_canvas(bool focused) {
     cog_size pixels;
     float scale = (float)cog_web_measure_canvas(&pixels);
+    cog_rect keyboard_area;
+    cog_web_measure_keyboard(&keyboard_area);
     cog_window_report(&(cog_window_state){
         .size = pixels,
         .fullscreen = cog_web_canvas_is_fullscreen(),
         .focused = focused,
         .scale = scale,
         .safe_area = {0, 0, (float)pixels.w, (float)pixels.h},
+        .keyboard_area = keyboard_area,
     });
 }
 
@@ -52,6 +59,10 @@ static void apply_window_changes(const cog_window_changes *changes) {
     if (changes->fullscreen_set) cog_web_ask_fullscreen(changes->fullscreen);
     cog_web_apply_cursor(changes);
     if (changes->text_input_set) cog_web_set_text_input(changes->text_input);
+    if (changes->text_input_area_set) {
+        cog_rect area = changes->text_input_area;
+        cog_web_place_text_input(area.x, area.y, area.w, area.h, changes->text_input_caret_x);
+    }
 }
 
 // Without WebGPU the canvas cannot be drawn to. Once open, gfx asks for its device, unless a test put its own frames

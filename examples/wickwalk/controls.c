@@ -61,18 +61,21 @@ const char *controls_help(void) {
     return controls_text;
 }
 
-const char *controls_pause_message(void) {
-    static char message[sizeof game.message_line];
+const char *controls_list(void) {
+    static char list[sizeof game.menus.controls_list];
     switch (game.input) {
     case INPUT_KEYS:
-        return "Paused\nEsc: play on";
-    case INPUT_GAMEPAD:
-        snprintf(message, sizeof message, "Paused\n%s: play on", gamepad_names()->start);
-        return message;
-    case INPUT_TOUCH:
-        return "Paused\nTap to play on";
+        return "WASD or arrows: walk\nClick: throw spark\nEsc or P: pause\nH: hitboxes\nF11 or Alt+Enter: fullscreen";
+    case INPUT_GAMEPAD: {
+        const button_names *buttons = gamepad_names();
+        snprintf(list, sizeof list, "Stick or D-pad: walk\n%s: throw spark\n%s: pause\n%s: back", buttons->south,
+                 buttons->start, buttons->east);
+        return list;
     }
-    return "Paused";
+    case INPUT_TOUCH:
+        return "Left stick: walk\nRight button: throw spark";
+    }
+    return "";
 }
 
 const char *controls_close_message(void) {
@@ -102,8 +105,10 @@ static cog_entity control_entity(cog_command_buffer buffer, const char *sprite, 
     cog_sprite drawn = {cog_gfx_sprite_get(sprite), {0, 0}, {255, 255, 255, 255}};
     cog_visibility visibility = {shown, LAYER_SPRITES};
     cog_entity entity;
-    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_SPRITE, COG_VISIBILITY},
-                                       (const void *const[]){&transform, &drawn, &visibility}, 3, &entity);
+    cog_command_buffer_create_entities(
+        buffer, 1,
+        (const cog_component[]){cog_transform_component(), cog_sprite_component(), cog_visibility_component()},
+        (const void *const[]){&transform, &drawn, &visibility}, 3, &entity);
     return entity;
 }
 
@@ -111,7 +116,7 @@ void controls_show_touch(bool shown) {
     game.touch.shown = shown;
     const cog_entity controls[] = {game.touch.stick, game.touch.knob, game.touch.button};
     for (size_t i = 0; i < sizeof controls / sizeof controls[0]; i++) {
-        cog_visibility *visibility = cog_entity_write(game.world, controls[i], COG_VISIBILITY);
+        cog_visibility *visibility = cog_entity_write(game.world, controls[i], cog_visibility_component());
         visibility->visible = shown;
     }
 }
@@ -122,20 +127,18 @@ void controls_create(cog_command_buffer buffer) {
     game.touch.stick = control_entity(buffer, "art/stick", game.touch.shown);
     game.touch.knob = control_entity(buffer, "art/knob", game.touch.shown);
     game.touch.button = control_entity(buffer, "art/button", game.touch.shown);
-    // A finger on the touch controls is no click: it would throw a spark at the stick.
-    cog_set_touch_drives_mouse(false);
 }
 
 // Draws a control's sprite at scale window pixels an art pixel, its art art_pixels square.
 static void size_control(cog_entity control, float art_pixels, float scale) {
-    cog_sprite *sprite = cog_entity_write(game.world, control, COG_SPRITE);
+    cog_sprite *sprite = cog_entity_write(game.world, control, cog_sprite_component());
     sprite->size = (cog_vec2){art_pixels * scale, art_pixels * scale};
 }
 
 // Places a control's middle at a window pixel, rounded to a whole one so its art pixels stay crisp.
 static void place_control(cog_entity control, cog_vec2 pixel) {
     cog_size window = cog_get_window_size();
-    cog_transform *transform = cog_entity_write(game.world, control, COG_TRANSFORM);
+    cog_transform *transform = cog_entity_write(game.world, control, cog_transform_component());
     transform->position = (cog_vec3){roundf(pixel.x) - (float)window.w / 2, (float)window.h / 2 - roundf(pixel.y), 0};
 }
 
@@ -183,8 +186,8 @@ static cog_vec2 stick_way(cog_vec2 pixel) {
     return cog_vec2_length(offset) < STICK_DEAD_ZONE ? (cog_vec2){0, 0} : cog_vec2_normalize(offset);
 }
 
-// Reads the fingers by their ids: the stick's and the button's, the taps that answer the pause menu and the close
-// prompt, and three fingers down at once.
+// Reads the fingers by their ids: the stick's and the button's, the taps that answer the close prompt, and three
+// fingers down at once. Over a menu a finger is the mouse's, and takes no control.
 static void read_touches(controls *c) {
     touch_controls *on_screen = &game.touch;
     uint32_t count;
@@ -211,8 +214,8 @@ static void read_touches(controls *c) {
                 bool left = touch->position.x < (float)cog_get_window_size().w / 2;
                 c->save |= left;
                 c->back |= !left;
-            } else if (game.paused) {
-                c->pause = true;
+            } else if (game.menu != MENU_NONE) {
+                continue;
             } else if (!on_screen->stick_held && reaches(touch->position, on_screen->stick_at)) {
                 on_screen->stick_held = true;
                 on_screen->stick_finger = touch->id;
@@ -289,7 +292,7 @@ static void read_keys(controls *c) {
         c->back |= escape;
     } else {
         c->pause |= escape;
-        if (click) {
+        if (click && !cog_ui_is_pointer_taken(game.ui)) {
             c->act = c->aimed = true;
             c->target = cog_get_mouse_position();
         }
@@ -303,6 +306,8 @@ controls controls_read(void) {
     controls c = {};
     read_keys(&c);
     read_gamepads(&c);
+    // What ui read this update is the menus', though it still says which input was used last.
+    if (cog_ui_is_navigation_taken(game.ui)) c = (controls){.lose_device = c.lose_device};
     read_touches(&c);
     if (c.way.x || c.way.y) c.way = cog_vec2_normalize(c.way);
     return c;

@@ -16,7 +16,7 @@ const cog_resource_type cog_gfx_buffer_resource = {.name = "buffer", .destroy = 
 cog_gfx_buffer cog_gfx_buffer_create(cog_resource res, uint32_t usage, cog_bytes data) {
     if (!res.id) return (cog_gfx_buffer){};
     if (usage & ~every_usage) {
-        cog_fail_at_call(__func__, "usage 0x%x has flags no cog_gfx_buffer_usage names", usage);
+        cog_fail_at_call(__func__, "usage 0x%x has flags no COG_GFX_BUFFER_* names", usage);
         return (cog_gfx_buffer){};
     }
     if (!data.size) {

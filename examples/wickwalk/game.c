@@ -1,9 +1,9 @@
 // Wickwalk's rules: the yard, the lamplighter, the lanterns, the wisps and the spark, moved by fixed steps of 1/RATE
 // seconds by what the controls ask; its levels, each loaded ahead of its yard and shown under a loading screen while
-// one still loads, as the music plays; the lifecycle, the pause menu, the close prompt, the save and the reload after a
-// device loss; the help on its walls and the text over its floor; and the world that holds them, its things walked by
-// the game's own queries and spawned through command buffers, which its scene draws, its stones lit in 3D under its
-// sprites, by the default render.
+// one still loads, as the music plays; the lifecycle, what the menus choose, the close prompt, the save and the reload
+// after a device loss; the help on its walls and the text over its floor; and the world that holds them, its things
+// walked by the game's own queries and spawned through command buffers, which its scene draws, its stones lit in 3D
+// under its sprites, by the default render.
 
 #include "game.h"
 
@@ -74,7 +74,7 @@ static void spawn(cog_command_buffer buffer, uint32_t count, cog_entity parent, 
     memcpy(all_values, values, component_count * sizeof *values);
     if (parent.index) {
         for (uint32_t i = 0; i < count; i++) nodes[i] = (cog_node){.parent = parent};
-        all[component_count] = COG_NODE;
+        all[component_count] = cog_node_component();
         all_values[component_count++] = nodes;
     }
     cog_command_buffer_create_entities(buffer, count, all, all_values, component_count, entities);
@@ -86,7 +86,7 @@ static cog_entity sprite_at(cog_command_buffer buffer, cog_entity parent, cog_gf
     cog_transform transform = placed_at(at);
     cog_sprite shown = {sprite, size, WHITE};
     cog_entity entity;
-    spawn(buffer, 1, parent, (const cog_component[]){COG_TRANSFORM, COG_SPRITE},
+    spawn(buffer, 1, parent, (const cog_component[]){cog_transform_component(), cog_sprite_component()},
           (const void *const[]){&transform, &shown}, 2, &entity);
     return entity;
 }
@@ -94,7 +94,7 @@ static cog_entity sprite_at(cog_command_buffer buffer, cog_entity parent, cog_gf
 // Records into buffer a bare node under the stage, the parent of what is spawned into it.
 static cog_entity node_under_stage(cog_command_buffer buffer) {
     cog_entity node;
-    cog_command_buffer_create_entities(buffer, 1, &(cog_component){COG_NODE},
+    cog_command_buffer_create_entities(buffer, 1, &(cog_component){cog_node_component()},
                                        (const void *const[]){&(cog_node){.parent = game.stage}}, 1, &node);
     return node;
 }
@@ -115,7 +115,7 @@ static void apply(cog_command_buffer buffer) {
 
 // Sets an entity's cog_visibility, its layers kept.
 static void set_visible(cog_entity entity, bool visible) {
-    cog_visibility *visibility = cog_entity_write(game.world, entity, COG_VISIBILITY);
+    cog_visibility *visibility = cog_entity_write(game.world, entity, cog_visibility_component());
     if (visibility) visibility->visible = visible;
 }
 
@@ -174,7 +174,7 @@ static void show_controls_line(void) {
 // Records into buffer a node under the stage at at showing shown: a text, laid out once its font has loaded.
 static void text_at(cog_command_buffer buffer, cog_vec2 at, cog_text shown) {
     cog_transform transform = placed_at(at);
-    spawn(buffer, 1, game.stage, (const cog_component[]){COG_TRANSFORM, COG_TEXT},
+    spawn(buffer, 1, game.stage, (const cog_component[]){cog_transform_component(), cog_text_component()},
           (const void *const[]){&transform, &shown}, 2, nullptr);
 }
 
@@ -258,8 +258,8 @@ static void throw_spark(cog_vec2 target) {
     cog_sprite shown = {cog_gfx_sprite_get("art/spark"), {0, 0}, WHITE};
     cog_command_buffer buffer = cog_world_get_command_buffer(game.world);
     spawn(buffer, 1, game.sparks,
-          (const cog_component[]){COG_TRANSFORM, COG_SPRITE, COG_SOUND_EMITTER, game.components.thing,
-                                  game.components.hitbox},
+          (const cog_component[]){cog_transform_component(), cog_sprite_component(), cog_sound_emitter_component(),
+                                  game.components.thing, game.components.hitbox},
           (const void *const[]){&transform, &shown, &(cog_sound_emitter){game.crackle}, &spark, &SPARK_HITBOX}, 5,
           &game.spark);
     apply(buffer);
@@ -335,7 +335,8 @@ static void spawn_stones(cog_command_buffer buffer) {
         cog_visibility on_layer = {true, LAYER_STONES};
         cog_mesh mesh = cog_mesh_get(meshes[s->shape]);
         spawn(buffer, 1, game.stage,
-              (const cog_component[]){COG_TRANSFORM, COG_VISIBILITY, COG_MESH, COG_MATERIAL, game.components.stone},
+              (const cog_component[]){cog_transform_component(), cog_visibility_component(), cog_mesh_component(),
+                                      cog_material_component(), game.components.stone},
               (const void *const[]){&transform, &on_layer, &mesh, &game.level.materials[s->shape], s}, 5, nullptr);
     }
 }
@@ -370,8 +371,8 @@ static void lay_out_yard(uint32_t n) {
         boxes[i] = LANTERN_HITBOX;
     }
     spawn(buffer, LANTERNS, game.lanterns,
-          (const cog_component[]){COG_TRANSFORM, game.components.thing, game.components.hitbox, game.components.lantern,
-                                  COG_SPRITE},
+          (const cog_component[]){cog_transform_component(), game.components.thing, game.components.hitbox,
+                                  game.components.lantern, cog_sprite_component()},
           (const void *const[]){transforms, things, boxes, nullptr, sprites}, 5, nullptr);
 
     int round = (int)(n - 1) / LEVEL_COUNT;
@@ -385,8 +386,8 @@ static void lay_out_yard(uint32_t n) {
         boxes[i] = WISP_HITBOX;
     }
     spawn(buffer, (uint32_t)wisps, game.wisps,
-          (const cog_component[]){COG_TRANSFORM, game.components.thing, game.components.wisp, game.components.hitbox,
-                                  COG_SPRITE},
+          (const cog_component[]){cog_transform_component(), game.components.thing, game.components.wisp,
+                                  game.components.hitbox, cog_sprite_component()},
           (const void *const[]){transforms, things, nullptr, boxes, sprites}, 5, nullptr);
     spawn_stones(buffer);
     apply(buffer);
@@ -541,13 +542,13 @@ static void walk(cog_vec2 way) {
     }
     if (way.x != 0 && (way.x < 0) != game.facing_left) {
         game.facing_left = way.x < 0;
-        cog_transform *transform = cog_entity_write(game.world, game.player, COG_TRANSFORM);
+        cog_transform *transform = cog_entity_write(game.world, game.player, cog_transform_component());
         transform->scale.x = game.facing_left ? -1 : 1;
     }
 }
 
 static void tint_player(cog_color color) {
-    cog_sprite *sprite = cog_entity_write(game.world, game.player, COG_SPRITE);
+    cog_sprite *sprite = cog_entity_write(game.world, game.player, cog_sprite_component());
     sprite->color = color;
 }
 
@@ -597,16 +598,17 @@ static void fit_view(void) {
     int fits = (int)fminf((float)window.w / YARD_WIDTH, (float)window.h / YARD_HEIGHT);
     if (fits < 1) fits = 1;
     game.zoom = fits;
+    menus_fit();
     float zoom = (float)fits;
-    cog_transform *stage = cog_entity_write(game.world, game.stage, COG_TRANSFORM);
+    cog_transform *stage = cog_entity_write(game.world, game.stage, cog_transform_component());
     stage->scale = (cog_vec3){zoom, zoom, zoom};
     float distance = (float)window.h / 2 / tanf(STONE_FOV / 2);
-    cog_transform *stone_camera = cog_entity_write(game.world, game.stone_camera, COG_TRANSFORM);
+    cog_transform *stone_camera = cog_entity_write(game.world, game.stone_camera, cog_transform_component());
     stone_camera->position = (cog_vec3){0, 0, distance};
-    *(cog_camera *)cog_entity_write(game.world, game.stone_camera, COG_CAMERA) = (cog_camera){
+    *(cog_camera *)cog_entity_write(game.world, game.stone_camera, cog_camera_component()) = (cog_camera){
         .projection = COG_CAMERA_PERSPECTIVE, .fov_y = STONE_FOV, .near_plane = distance / 2, .far_plane = 2 * distance,
         .layers = LAYER_STONES, .order = 1, .keep_color = true};
-    *(cog_light *)cog_entity_write(game.world, game.lantern_light, COG_LIGHT) = (cog_light){
+    *(cog_light *)cog_entity_write(game.world, game.lantern_light, cog_light_component()) = (cog_light){
         .type = COG_LIGHT_POINT, .color = LANTERN_COLOR, .intensity = LANTERN_INTENSITY * zoom * zoom,
         .range = LANTERN_REACH * zoom, .layers = LAYER_STONES};
 }
@@ -666,21 +668,49 @@ static bool read_save(void) {
     return true;
 }
 
-// Pauses, or plays on. The effects pause while the yard holds still; the music plays on.
-static void set_paused(bool paused) {
-    game.paused = paused;
-    cog_bus_set_paused(game.effects, game.paused || game.closing);
+// Pauses while a yard is played: the pause menu shows, and the yard holds still. Over another menu, nothing changes.
+static void pause_play(void) {
+    if (game.menu == MENU_NONE) menus_show(MENU_PAUSE);
 }
 
-// Closing asks whether to save before quitting. A second close quits without saving, as Back pressed twice does on
-// phones.
+// Lays the yard out again as it began, its score with it.
+static void restart_yard(void) {
+    if (game.level_index < 0) return;
+    game.score = game.yard_score;
+    tint_player(WHITE);
+    lay_out_yard(game.yard);
+}
+
+// Does what a menu chose: false once the game quits.
+static bool choose(menu_choice choice) {
+    switch (choice) {
+    case CHOICE_NONE:
+        break;
+    case CHOICE_RESTART:
+        restart_yard();
+        menus_show(MENU_NONE);
+        break;
+    case CHOICE_QUIT_TO_TITLE:
+        save_progress();
+        restart_yard();
+        menus_show(MENU_TITLE);
+        break;
+    case CHOICE_QUIT:
+        cog_quit();
+        return false;
+    }
+    return true;
+}
+
+// Closing asks whether to save before quitting, every menu hidden. A second close quits without saving, as Back
+// pressed twice does on phones.
 static void on_close(void *) {
     if (game.closing) {
         cog_quit();
         return;
     }
     game.closing = true;
-    cog_bus_set_paused(game.effects, true);
+    menus_show(game.menu);
 }
 
 static void answer_close(const controls *c) {
@@ -689,12 +719,12 @@ static void answer_close(const controls *c) {
         cog_quit();
     } else if (c->back) {
         game.closing = false;
-        set_paused(game.paused);
+        menus_show(game.menu);
     }
 }
 
 static void on_focus(void *, bool focused) {
-    if (!focused) set_paused(true);
+    if (!focused) pause_play();
 }
 
 static void on_suspend(void *) {
@@ -702,7 +732,7 @@ static void on_suspend(void *) {
 }
 
 static void on_resume(void *) {
-    set_paused(true);
+    pause_play();
 }
 
 // Memory is low: the level loaded ahead goes, with what only it holds; it loads again once its yard comes.
@@ -711,7 +741,7 @@ static void on_low_memory(void *) {
 }
 
 static void on_gamepad(void *, uint32_t, bool connected) {
-    if (!connected) set_paused(true);
+    if (!connected) pause_play();
 }
 
 // The device was lost and made again: every id holding GPU objects is loading again, the atlas's sprites among them,
@@ -725,6 +755,8 @@ static void on_gfx_lost(void *) {
 // Moves the game on a step, but where something holds the yard still.
 static void step(void) {
     fit_view();
+    // The menus first: what they took this update, the controls leave.
+    menu_choice choice = menus_react();
     controls c = controls_read();
     if (cog_is_key_pressed(COG_KEY_H)) game.hitboxes = !game.hitboxes;
     bool alt = cog_is_key_down(COG_KEY_LEFT_ALT) || cog_is_key_down(COG_KEY_RIGHT_ALT);
@@ -735,15 +767,18 @@ static void step(void) {
     show_score();
     show_controls_line();
     if (!read_save()) return;
-    // The close prompt, the pause menu and the loading screen of a reload hold the yard still, in that order.
+    // The close prompt, the menus and the loading screen of a reload hold the yard still, in that order; the level goes
+    // on loading under a menu, but for a reload's.
     if (game.closing) {
         show_message(controls_close_message());
         answer_close(&c);
         return;
     }
-    if (c.pause) set_paused(!game.paused);
-    if (game.paused) {
-        show_message(controls_pause_message());
+    if (!choose(choice)) return;
+    if (c.pause) pause_play();
+    if (game.menu != MENU_NONE) {
+        if (!game.recovering) wait_for_level();
+        show_message("");
         return;
     }
     // The reload's loading screen shows until the update whose progress event says it is done, that one included.
@@ -763,7 +798,7 @@ static void step(void) {
     if (!game.walked) prompt_walk();
     else show_message("");
     cog_vec2 at = thing_of(game.player)->at;
-    cog_transform *light = cog_entity_write(game.world, game.lantern_light, COG_TRANSFORM);
+    cog_transform *light = cog_entity_write(game.world, game.lantern_light, cog_transform_component());
     light->position = (cog_vec3){at.x, at.y, LANTERN_HEIGHT};
     if (c.act && !game.spark_left) throw_spark(c.aimed ? to_yard(c.target) : cog_vec2_add(at, game.facing));
     fly_spark();
@@ -773,10 +808,13 @@ static void step(void) {
     if (game.hitboxes) draw_hitboxes();
 }
 
-// Each update: the step, then every thing placed where it now is, and the scene updated to show it.
+// Each update: the update's input taken by the menus, the step, then every thing placed where it now is, the menus
+// laid out, and the scene updated to show it all.
 static void update(void *) {
+    cog_ui_input(game.ui);
     step();
     place_things();
+    cog_ui_update(game.ui);
     cog_scene_update(game.scene);
 }
 
@@ -823,13 +861,16 @@ void game_start(cog_fs data) {
     game.components.stone = cog_component_register("wickwalk.stone", sizeof(stone));
     game.world = cog_world_create();
     game.scene = cog_scene_create(game.world);
+    game.ui = cog_ui_create(game.scene);
     const cog_term thing_read = {game.components.thing, COG_TERM_READONLY},
                    hitbox_read = {game.components.hitbox, COG_TERM_READONLY};
-    game.queries.placed = cog_query_create(game.world, (const cog_term[]){{COG_TRANSFORM, 0}, thing_read}, 2);
+    game.queries.placed =
+        cog_query_create(game.world, (const cog_term[]){{cog_transform_component(), 0}, thing_read}, 2);
     game.queries.wisps = cog_query_create(
         game.world, (const cog_term[]){{game.components.thing, 0}, {game.components.wisp, 0}, hitbox_read}, 3);
     game.queries.lanterns = cog_query_create(
-        game.world, (const cog_term[]){thing_read, hitbox_read, {game.components.lantern, 0}, {COG_SPRITE, 0}}, 4);
+        game.world,
+        (const cog_term[]){thing_read, hitbox_read, {game.components.lantern, 0}, {cog_sprite_component(), 0}}, 4);
     game.queries.stones =
         cog_query_create(game.world, (const cog_term[]){{game.components.stone, COG_TERM_READONLY}}, 1);
     game.queries.hitboxes = cog_query_create(game.world, (const cog_term[]){thing_read, hitbox_read}, 2);
@@ -842,16 +883,18 @@ void game_start(cog_fs data) {
     cog_scene_set_debug_layers(game.scene, LAYER_SPRITES);
     cog_command_buffer buffer = cog_world_get_command_buffer(game.world);
     cog_transform origin = placed_at((cog_vec2){0, 0});
-    const cog_component camera_components[] = {COG_TRANSFORM, COG_CAMERA};
-    cog_camera floor_camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .layers = LAYER_FLOOR, .clear_color = night_color},
-               camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .layers = LAYER_SPRITES, .order = 2,
-                         .keep_color = true};
+    const cog_component camera_components[] = {cog_transform_component(), cog_camera_component()};
+    cog_camera floor_camera = {.projection = COG_CAMERA_ORTHOGRAPHIC,
+                               .layers = LAYER_FLOOR,
+                               .clear_color = night_color},
+               camera = {
+                   .projection = COG_CAMERA_ORTHOGRAPHIC, .layers = LAYER_SPRITES, .order = 2, .keep_color = true};
     spawn(buffer, 1, (cog_entity){}, camera_components, (const void *const[]){&origin, &floor_camera}, 2,
           &game.floor_camera);
     spawn(buffer, 1, (cog_entity){}, camera_components, (const void *const[]){&origin, &(cog_camera){}}, 2,
           &game.stone_camera);
     spawn(buffer, 1, (cog_entity){}, camera_components, (const void *const[]){&origin, &camera}, 2, &game.camera);
-    spawn(buffer, 1, (cog_entity){}, (const cog_component[]){COG_TRANSFORM, COG_NODE},
+    spawn(buffer, 1, (cog_entity){}, (const cog_component[]){cog_transform_component(), cog_node_component()},
           (const void *const[]){&origin, &(cog_node){}}, 2, &game.stage);
 
     // The moon shines down its entity's -Z axis, turned toward the lower right and away from the camera.
@@ -859,9 +902,9 @@ void game_start(cog_fs data) {
     moon.rotation = cog_quat_from_axis_angle((cog_vec3){-1, -1, 0}, acosf(1 / sqrtf(3)));
     cog_light moonlight = {.type = COG_LIGHT_DIRECTIONAL, .color = MOON_COLOR, .intensity = MOON_INTENSITY,
                            .layers = LAYER_STONES};
-    spawn(buffer, 1, (cog_entity){}, (const cog_component[]){COG_TRANSFORM, COG_LIGHT},
+    spawn(buffer, 1, (cog_entity){}, (const cog_component[]){cog_transform_component(), cog_light_component()},
           (const void *const[]){&moon, &moonlight}, 2, &game.moon);
-    spawn(buffer, 1, game.stage, (const cog_component[]){COG_TRANSFORM, COG_LIGHT},
+    spawn(buffer, 1, game.stage, (const cog_component[]){cog_transform_component(), cog_light_component()},
           (const void *const[]){&origin, &(cog_light){}}, 2, &game.lantern_light);
 
     // Nodes at one depth draw in the order they were made: the yard and the help on its walls, then what is in it,
@@ -869,14 +912,16 @@ void game_start(cog_fs data) {
     // floor last.
     cog_entity floor = sprite_at(buffer, game.stage, cog_gfx_sprite_get("art/floor"),
                                  (cog_vec2){2 * INSIDE.x, 2 * INSIDE.y}, (cog_vec2){0, 0});
-    cog_command_buffer_add(buffer, &floor, 1, COG_VISIBILITY, &(cog_visibility){true, LAYER_FLOOR});
-    sprite_at(buffer, game.stage, cog_gfx_sprite_get("art/wall"), (cog_vec2){YARD_WIDTH, YARD_HEIGHT}, (cog_vec2){0, 0});
+    cog_command_buffer_add(buffer, &floor, 1, cog_visibility_component(), &(cog_visibility){true, LAYER_FLOOR});
+    sprite_at(buffer, game.stage, cog_gfx_sprite_get("art/wall"), (cog_vec2){YARD_WIDTH, YARD_HEIGHT},
+              (cog_vec2){0, 0});
     help_line(buffer, goal_text, goal_at, goal_color);
     game.controls = help_line(buffer, controls_text, controls_at, controls_color);
     for (int i = 0; i < LIVES; i++) {
         game.life_icons[i] = sprite_at(buffer, game.stage, cog_gfx_sprite_get("art/life"), (cog_vec2){0, 0},
                                        (cog_vec2){-INSIDE.x + 4 + 8 * (float)i, INSIDE.y + WALL / 2});
-        cog_command_buffer_add(buffer, &game.life_icons[i], 1, COG_VISIBILITY, &(cog_visibility){true, LAYER_SPRITES});
+        cog_command_buffer_add(buffer, &game.life_icons[i], 1, cog_visibility_component(),
+                               &(cog_visibility){true, LAYER_SPRITES});
     }
     game.lanterns = node_under_stage(buffer);
     game.player = sprite_at(buffer, game.stage, cog_gfx_sprite_get(WALK_SHEET "#walk/0"), (cog_vec2){0, 0},
@@ -889,8 +934,10 @@ void game_start(cog_fs data) {
     game.score_text = hud_text(buffer, score_at, &score_style);
     game.message = hud_text(buffer, message_at, &message_style);
     controls_create(buffer);
+    menus_create(buffer);
     apply(buffer);
     cog_scene_set_listener(game.scene, game.camera);
+    menus_show(MENU_TITLE);
 
     cog_on_window_close(on_close, nullptr);
     cog_on_window_focus(on_focus, nullptr);

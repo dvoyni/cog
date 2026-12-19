@@ -1,25 +1,24 @@
-// iOS's keyboard: the window's view reading UIKit's key presses, and a hidden text view adopting UIKeyInput taking the
-// on-screen keyboard's text while the game asks for it (api.md, Input; architecture.md, Input and Platform code).
+// iOS's keyboard: the window's view reading UIKit's key presses, and a hidden UITextField taking the on-screen
+// keyboard's text and composition while the game asks for it (api.md, Input; architecture.md, Input and Platform code).
 //
-// A first responder adopting UIKeyInput brings up the on-screen keyboard, so while text input is off the window's view,
-// which adopts none, is the first responder: UIKit gives it each key's presses, and no keyboard shows. On, a hidden view
-// of its own adopting UIKeyInput is, as SDL's UIKit backend keeps a hidden text field: the on-screen keyboard shows,
-// where no hardware keyboard is attached, and the presses come to that view first. Whichever is the first responder
-// reads each press with a UIKey through keys.c; the text view then hands it on up the responder chain to UIKit's text
-// system, which types it into the text view, so a key is read before the text it types. Off makes the window's view
-// the first responder again, hiding the keyboard; what the keyboard commits as the text view resigns, a composition
-// included, is dropped.
+// A first responder adopting UIKeyInput brings up the on-screen keyboard, so while text input is off the window's
+// view, which adopts none, is the first responder: UIKit gives it each key's presses, and no keyboard shows. On, a
+// hidden UITextField inside it is, as SDL's UIKit backend keeps one, since Apple offers only a few keyboards and
+// languages to a view adopting UIKeyInput alone: the on-screen keyboard shows, where no hardware keyboard is
+// attached, and the presses come to the field first. Whichever is the first responder reads each press with a UIKey
+// through keys.c; the field then hands it on up the responder chain to UIKit's text system, which types it into the
+// field, so a key is read before the text it types.
 //
-// The text view keeps no text and adopts no UITextInput, so the keyboard offers it no suggestions or autocorrection,
-// which work on the text a view keeps, and what an input method composes stays in the keyboard until it commits it.
+// At each change of the field's text, keys.c is handed it with its marked text and selection: the composition while
+// text is marked, else the edit since it was last told. Each kind, on turning on included, empties the field and sets
+// its keyboard type and secure entry, with autocorrection, spell checking and autocapitalization off; UIKit reads them
+// as the field becomes the first responder, so a change of kind while on has it resign and become it again. Off
+// commits the marked text, then makes the window's view the first responder again, hiding the keyboard.
 
 #import <UIKit/UIKit.h>
 
 #include "platform/ios/ios.h"
 #include "platform/platform.h"
-
-// Whether text input is on, as the last change applied set it.
-static bool on;
 
 // The modifiers that change what a key types, which Caps Lock and the keypad's flag do not.
 static const UIKeyModifierFlags typing_modifiers =
@@ -36,7 +35,7 @@ static void read_presses(NSSet<UIPress *> *presses, bool down) {
 }
 
 // The window's view reads the presses while it is the first responder, and leaves every other press to the responder
-// chain: those the text view has read, on their way to the text system.
+// chain: those the field has read, on their way to the text system.
 @implementation CogView (CogKeys)
 
 - (BOOL)canBecomeFirstResponder {
@@ -70,27 +69,51 @@ static void read_presses(NSSet<UIPress *> *presses, bool down) {
 
 @end
 
-// The hidden text view, inside the window's view.
-@interface CogTextView : UIView <UIKeyInput>
+// The hidden text field, inside the window's view, its own delegate for Return.
+@interface CogTextField : UITextField <UITextFieldDelegate>
 @end
 
-@implementation CogTextView
-
-- (BOOL)canBecomeFirstResponder {
-    return YES;
+// Hands keys.c the field's text, its marked text and the selection from the marked text's start.
+static void hand_edit(UITextField *field) {
+    UITextRange *marked = field.markedTextRange;
+    if (!marked || marked.empty) {
+        cog_ios_field_edited(field.text.UTF8String, nullptr, 0, 0);
+        return;
+    }
+    UITextRange *selected = field.selectedTextRange;
+    NSInteger start = [field offsetFromPosition:marked.start toPosition:selected.start];
+    NSInteger end = [field offsetFromPosition:marked.start toPosition:selected.end];
+    cog_ios_field_edited(field.text.UTF8String, [field textInRange:marked].UTF8String, (uint32_t)MAX(start, 0),
+                         (uint32_t)MAX(end, 0));
 }
 
-// Always, so the keyboard's delete key always deletes, which reads as Backspace.
-- (BOOL)hasText {
-    return YES;
+@implementation CogTextField
+
+- (instancetype)init {
+    self = [super init];
+    self.hidden = YES;
+    self.delegate = self;
+    self.autocorrectionType = UITextAutocorrectionTypeNo;
+    self.spellCheckingType = UITextSpellCheckingTypeNo;
+    self.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    [self addTarget:self action:@selector(edited) forControlEvents:UIControlEventEditingChanged];
+    return self;
 }
 
-- (void)insertText:(NSString *)text {
-    if (on) cog_ios_insert_text(text.UTF8String);
+- (void)edited {
+    hand_edit(self);
 }
 
+// The keyboard's Return, which types nothing into a field of one line.
+- (BOOL)textFieldShouldReturn:(UITextField *)field {
+    cog_ios_insert_text("\n");
+    return NO;
+}
+
+// The keyboard's delete key with nothing to delete, which changes no text, still reads as Backspace.
 - (void)deleteBackward {
-    if (on) cog_ios_delete_backward();
+    if (!self.hasText) cog_ios_delete_backward();
+    [super deleteBackward];
 }
 
 - (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
@@ -110,23 +133,44 @@ static void read_presses(NSSet<UIPress *> *presses, bool down) {
 
 @end
 
-// The text view, made inside the window's view as text input first turns on; the window never closes on iOS.
-static CogTextView *text_view;
+// The field, made inside the window's view as text input first turns on; the window never closes on iOS.
+static CogTextField *field;
+
+// Text input's kind, as the last change applied set it.
+static cog_text_input kind;
 
 void cog_ios_take_keys(void) {
-    CogView *view = cog_ios_view();
-    if (on && !text_view) {
-        text_view = [CogTextView new];
-        text_view.hidden = YES;
-        [view addSubview:text_view];
-    }
-    UIResponder *responder = on ? text_view : view;
+    UIResponder *responder = kind != COG_TEXT_INPUT_OFF ? field : cog_ios_view();
     if (!responder.isFirstResponder) [responder becomeFirstResponder];
+}
+
+// Commits the field's marked text, read as the edit it makes.
+static void commit_marked(void) {
+    if (!field.markedTextRange) return;
+    [field unmarkText];
+    hand_edit(field);
 }
 
 void cog_ios_apply_text_input(const cog_window_changes *changes) {
     if (!changes->text_input_set) return;
-    on = changes->text_input;
+    cog_text_input was = kind;
+    kind = changes->text_input;
+    if (kind != was) {
+        commit_marked();
+        if (kind != COG_TEXT_INPUT_OFF) {
+            if (!field) {
+                field = [CogTextField new];
+                [cog_ios_view() addSubview:field];
+            }
+            // Emptied for each kind, which a secure field would empty as it is edited again.
+            field.text = @"";
+            cog_ios_field_emptied();
+            cog_ios_text_traits traits = cog_ios_text_traits_of(kind);
+            field.keyboardType = (UIKeyboardType)traits.keyboard_type;
+            field.secureTextEntry = traits.secure;
+            [field resignFirstResponder];
+        }
+    }
     // Asked on again, as the game's field is tapped once more, it shows the keyboard the user hid.
     cog_ios_take_keys();
 }

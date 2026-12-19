@@ -3,9 +3,10 @@
 // material is made from is lost and requested again; and a scene of every kind of entity, each in a child stepping an
 // offscreen cog_test_run, draws the same pixels and the same draws once everything reads ready again after a loss, and
 // after a second loss taken during the recovery from the first: meshes under the default material, a lit and an unlit
-// entity, an entity of a custom material whose fields the game wrote, sprites from two atlases, one tinted, a text
-// entity, a camera rendering to a texture another entity shows, and debug lines and text. Its text entity never draws
-// part of its glyphs meanwhile, its glyph mesh made again in its handle once they are back, and nothing is logged.
+// entity, an entity of a custom material whose fields the game wrote, sprites from two atlases, one tinted, the
+// built-in white sprite in red, a text entity, a camera rendering to a texture another entity shows, and debug lines
+// and text. Its text entity never draws part of its glyphs meanwhile, its glyph mesh made again in its handle once they
+// are back, and nothing is logged.
 
 #include "gfx/gfx.h"
 #include "scene/scene.h"
@@ -22,27 +23,27 @@
 static const uint8_t tint[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
 
 static void keeping_what_scene_holds(void) {
-    cog_gfx_shader sprite = cog_gfx_shader_get("cog:shaders/sprite");
+    cog_gfx_shader unlit = cog_gfx_shader_get("cog:shaders/unlit");
     cog_material material =
-        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = sprite,
+        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = unlit,
                                                                         .instance_component = sized_component(16)});
     cog_gfx_texture texture = {cog_new_resource_id().id};
-    scene_material_set_binding(material, "atlas_texture", (cog_gfx_bind){.texture = texture}, "test");
+    scene_material_set_binding(material, "base_color_texture", (cog_gfx_bind){.texture = texture}, "test");
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    cog_entity entity = make_entity((const cog_component[]){COG_MATERIAL, sized_component(16)},
+    cog_entity entity = make_entity((const cog_component[]){cog_material_component(), sized_component(16)},
                                     (const void *const[]){&material, tint}, 2);
-    CHECK(settle_shader(sprite));
+    CHECK(settle_shader(unlit));
 
     // The embedded shader is lost with the device, and requested again: at the next step natively, once the new device
     // has come on the web.
     cog_test_lose_device();
-    while (cog_gfx_shader_get_state(sprite) == COG_RESOURCE_READY) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_shader_get_state(sprite));
-    CHECK(settle_shader(sprite));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_shader_get_state(sprite));
+    while (cog_gfx_shader_get_state(unlit) == COG_RESOURCE_READY) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_shader_get_state(unlit));
+    CHECK(settle_shader(unlit));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_shader_get_state(unlit));
 
     CHECK_EQ_UINT(material.id, material_of(scene_world, entity).id);
-    CHECK_EQ_UINT(texture.id, scene_material_binding(material, "atlas_texture", "test").texture.id);
+    CHECK_EQ_UINT(texture.id, scene_material_binding(material, "base_color_texture", "test").texture.id);
     CHECK(memcmp(cog_entity_read(scene_world, entity, sized_component(16)), tint, sizeof tint) == 0);
 }
 
@@ -69,7 +70,7 @@ static const char *const embedded_ids[] = {
     "cog:meshes/quad",          "cog:meshes/cube",           "cog:meshes/sphere",   "cog:materials/default",
     "cog:shaders/lit",          "cog:shaders/unlit",         "cog:shaders/sprite",  "cog:shaders/text",
     "cog:shaders/debug",        "cog:fonts/default",         "cog:textures/white",  "cog:textures/normal",
-    "cog:samplers/linear_clamp", "cog:samplers/nearest_clamp", "cog:samplers/linear_repeat",
+    "cog:samplers/linear_clamp", "cog:samplers/nearest_clamp", "cog:samplers/linear_repeat", "cog:sprites/white",
 };
 
 // A sheet: an sRGB atlas of the payload's filter, and 4×4 frames of solid colours in its sub-ids, white and green for
@@ -119,7 +120,7 @@ static void lost(void *) {
 
 // The entities the scene draws, as the inspection hook counts them: those of the main camera, and the one of the camera
 // rendering into the texture.
-constexpr uint32_t drawn_entities = 10;
+constexpr uint32_t drawn_entities = 11;
 
 // The yellow text entity, its string and style, the tinted sprite's entity, and the custom material's entity and the
 // fields its instance component holds.
@@ -133,13 +134,13 @@ static const float custom_fields[4] = {0.25f, 0.5f, 1, 1};
 static cog_entity quad(float x, float y, float side, uint32_t layers, cog_material material) {
     cog_entity entity = square((cog_entity){}, x, y, material);
     transform_of(scene_world, entity)->scale = (cog_vec3){side, side, 1};
-    put(scene_world, entity, COG_VISIBILITY, &(cog_visibility){true, layers});
+    put(scene_world, entity, cog_visibility_component(), &(cog_visibility){true, layers});
     return entity;
 }
 
 // An entity outside the tree drawing mesh at transform, with material, the default for {0}.
 static void solid(cog_mesh mesh, cog_transform transform, cog_material material) {
-    make_entity((const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL},
+    make_entity((const cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component()},
                 (const void *const[]){&transform, &mesh, &material}, material.id ? 3 : 2);
 }
 
@@ -159,7 +160,8 @@ static void build_scene(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     const cog_transform at_origin = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_light light = {.type = COG_LIGHT_DIRECTIONAL};
-    make_entity((const cog_component[]){COG_TRANSFORM, COG_LIGHT}, (const void *const[]){&at_origin, &light}, 2);
+    make_entity((const cog_component[]){cog_transform_component(), cog_light_component()},
+                (const void *const[]){&at_origin, &light}, 2);
     cog_quat turned = cog_quat_from_axis_angle(cog_vec3_normalize((cog_vec3){1, 1, 0}), 0.6f);
     // A cube under the default material, and a sphere under a lit material of the game's.
     solid(cog_mesh_get("cog:meshes/cube"), (cog_transform){{-260, 40, 0}, turned, {60, 60, 60}}, (cog_material){});
@@ -175,7 +177,8 @@ static void build_scene(void) {
                                .layers = 2,
                                .order = -1,
                                .clear_color = {0, 0, 0, 255}};
-    make_entity((const cog_component[]){COG_TRANSFORM, COG_CAMERA}, (const void *const[]){&at_origin, &second}, 2);
+    make_entity((const cog_component[]){cog_transform_component(), cog_camera_component()},
+                (const void *const[]){&at_origin, &second}, 2);
     quad(0, 0, 32, 2, unlit(1, 1, 0, (cog_gfx_texture){}));
     quad(-20, 40, 60, 1, unlit(1, 1, 1, mirror));
     // A custom material's entity, its fields its colour.
@@ -190,6 +193,10 @@ static void build_scene(void) {
     write_sprite_color(scene_world, tinted, (cog_color){255, 0, 255, 255});
     sprite_entity(scene_world, cog_gfx_sprite_get("loss/linear#green"), (cog_vec2){40, 40}, 200, 40);
     sprite_entity(scene_world, cog_gfx_sprite_get("loss/nearest#blue"), (cog_vec2){40, 40}, 260, 40);
+    // The built-in white sprite, red.
+    cog_entity red =
+        sprite_entity(scene_world, cog_gfx_sprite_get("cog:sprites/white"), (cog_vec2){30, 20}, -120, -60);
+    write_sprite_color(scene_world, red, (cog_color){255, 0, 0, 255});
     // A yellow text, an entity outside the tree.
     yellow_text = text_entity(
         scene_world,
@@ -222,7 +229,7 @@ static bool pending(void) {
     uint32_t count = text_glyphs(glyphs);
     for (uint32_t i = 0; i < count; i++)
         if (glyphs[i].sprite.id && cog_gfx_sprite_get_state(glyphs[i].sprite) == COG_RESOURCE_PENDING) return true;
-    const cog_mesh *mesh = cog_entity_read(scene_world, yellow_text, COG_MESH);
+    const cog_mesh *mesh = cog_entity_read(scene_world, yellow_text, cog_mesh_component());
     return !mesh || !scene_mesh_ready(*mesh, "test");
 }
 
@@ -299,10 +306,11 @@ static void drawing_again(bool twice) {
     CHECK(read_whole_target(before));
     // The tinted sprite magenta, and the custom material's entity its fields' colour, in BGRA order.
     CHECK(probe_near(pixel_in(before, AT(140, 40)), (uint8_t[])MAGENTA, 0));
+    CHECK(probe_near(pixel_in(before, AT(-120, -60)), (uint8_t[])RED, 0));
     CHECK(probe_near(pixel_in(before, AT(60, 40)),
                      (uint8_t[]){255, srgb_byte(custom_fields[1]), srgb_byte(custom_fields[0]), 255}, 1));
     // The tinted sprite's cog_sprite_data, its colour among it.
-    const cog_sprite_data *data = cog_entity_read(scene_world, tinted, COG_SPRITE_DATA);
+    const cog_sprite_data *data = cog_entity_read(scene_world, tinted, cog_sprite_data_component());
     CHECK(data);
     cog_sprite_data sprite_data = *data;
 
@@ -324,7 +332,7 @@ static void drawing_again(bool twice) {
     CHECK(same_pixels(before, after));
     describe_draws(draws_after, sizeof draws_after, &instances);
     CHECK_EQ_STR(draws_before, draws_after);
-    data = cog_entity_read(scene_world, tinted, COG_SPRITE_DATA);
+    data = cog_entity_read(scene_world, tinted, cog_sprite_data_component());
     CHECK(data && memcmp(data, &sprite_data, sizeof sprite_data) == 0);
     CHECK(!memcmp(cog_entity_read(scene_world, custom, sized_component(16)), custom_fields, sizeof custom_fields));
     CHECK_EQ_STR("", cog_get_last_error());

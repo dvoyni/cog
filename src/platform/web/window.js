@@ -1,7 +1,7 @@
 // platform's window part of cog.js: the page's canvas as the window, and the page's focus and visibility as the
 // window's focus and the app's lifecycle (architecture.md, Window, Window events and lifecycle). The canvas's pixels
 // are its box times the device pixel ratio, measured as each frame begins; the window's size sizes its box in CSS
-// pixels; the title is the page's. The page's focus and blur events tell the game at once, and so does a hidden page,
+// pixels; the title is the page's; the on-screen keyboard's area is measured over the canvas. The page's focus and blur events tell the game at once, and so does a hidden page,
 // whose frame running the last update runs inside the visibility change, since animation frames stop once it is
 // hidden.
 
@@ -42,6 +42,31 @@ cogImports.size_canvas = (width, height) => {
 
 cogImports.set_page_title = (pointer, length) => {
   document.title = readText(pointer, length);
+};
+
+// The on-screen keyboard's area over the canvas now, in window pixels, cut to the canvas, written as the x, y, width and
+// height of a cog_rect at area, empty where none shows: navigator.virtualKeyboard's boundingRect, which Chromium alone
+// has and tells only where the page has it overlay the content, else the strip the visual viewport loses below the
+// layout viewport's.
+cogImports.measure_keyboard = (area) => {
+  let keyboard = navigator.virtualKeyboard?.boundingRect;
+  if (!(keyboard?.width > 0 && keyboard?.height > 0) && window.visualViewport) {
+    const visibleBottom = window.visualViewport.offsetTop + window.visualViewport.height;
+    keyboard = { left: 0, top: visibleBottom, right: window.innerWidth, bottom: window.innerHeight };
+  }
+  let left = 0, top = 0, right = 0, bottom = 0;
+  if (keyboard && keyboard.right > keyboard.left && keyboard.bottom > keyboard.top) {
+    const start = measureInWindowPixels({ clientX: keyboard.left, clientY: keyboard.top });
+    const cut = (value, end) => Math.min(Math.max(Math.round(value), 0), end);
+    left = cut(start.x, page.canvas.width);
+    top = cut(start.y, page.canvas.height);
+    right = cut(start.x + (keyboard.right - keyboard.left) * start.ratio, page.canvas.width);
+    bottom = cut(start.y + (keyboard.bottom - keyboard.top) * start.ratio, page.canvas.height);
+  }
+  const shown = right > left && bottom > top;
+  const view = new DataView(memoryBytes().buffer);
+  [left, top, right - left, bottom - top].forEach((value, index) =>
+    view.setFloat32(area + 4 * index, shown ? value : 0, true));
 };
 
 cogImports.has_webgpu = () => navigator.gpu !== undefined;

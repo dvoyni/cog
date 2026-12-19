@@ -246,13 +246,14 @@ void cog_command_buffer_set_or_add(cog_command_buffer buffer, const cog_entity *
 
 static const char drain_call[] = "cog_world_drain_buffers";
 
-// Writes value over an alive entity's component in place, where it has it with data, stamping its chunk.
+// Writes value over an alive entity's component in place, where it has it with data, stamping its chunk's column of it
+// alone, as a query's term stamps, so a set marks no other component of the chunk changed.
 static void value_set(ecs_world *world, ecs_record *record, cog_component component, const uint8_t *value,
                       uint32_t size) {
     uint8_t *column = ecs_chunk_column(record->table, record->chunk, component);
     if (!column) return;
     memcpy(column + record->row * size, value, size);
-    ecs_chunk_stamp(world, record->table, record->chunk);
+    ecs_chunk_stamp_component(world, record->table, record->chunk, component);
 }
 
 // Applies a destruction, an addition, a removal, a setting or a setting or adding to each of its entities alive: a destroyed one's row is
