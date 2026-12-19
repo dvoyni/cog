@@ -704,7 +704,11 @@ void ui_place_root(ui_object *u, uint32_t root) {
     slide(u, start, free_root);
     ui_clip(&u->items[start]);
     if (free_root) u->items[start].anchor = free_root_anchor(u, &u->items[start]);
-    // Out of sight, from the last item up: wholly clipped away with each child.
+    ui_find_out_of_sight(u, start);
+}
+
+void ui_find_out_of_sight(ui_object *u, uint32_t start) {
+    // From the last item up: wholly clipped away with each child.
     for (uint32_t i = start + u->items[start].length; i-- > start;) {
         ui_item *item = &u->items[i];
         item->out_of_sight = clipped_away(item);

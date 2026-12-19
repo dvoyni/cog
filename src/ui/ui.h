@@ -141,10 +141,18 @@ extern void (*ui_set_text_input_area)(cog_rect area, float caret_x);
 // already, which it then does. Allocates nothing.
 void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged);
 
+// Lays out the subtree of items[0], an element of a root laid out, as ui_layout would have, had items[0] been given
+// box, in its root's units: box is its box, and what is inside it is laid out in it, rounding nothing, as box is
+// unrounded, and what stays on screen slid back into it.
+void ui_layout_within(ui_item *items, cog_rect box, bool *logged);
+
 // Gives each item of the subtree of items[0], a root laid out, its clip: one whose box sticks out of the boxes of
 // those around it, the intersection of theirs, is cut to it, and a COG_UI_FLOATING one is cut by none of them. The root
 // is cut by nothing.
 void ui_clip(ui_item *items);
+
+// Gives each item inside items[0], laid out, its clip as ui_clip does, cut first to items[0]'s own clip.
+void ui_clip_inside(ui_item *items);
 
 // Where a and b overlap: a rectangle of no area where they do not.
 cog_rect ui_intersection(cog_rect a, cog_rect b);
@@ -646,6 +654,9 @@ uint32_t ui_wheel_hit(ui_object *u, cog_vec2 point);
 
 // Lays out the root at index root of the flat array again where it is, slid and cut, for a scroll moved at once.
 void ui_place_root(ui_object *u, uint32_t root);
+
+// Marks each item of the subtree at start, cut, out of sight where it is wholly clipped away with all inside it.
+void ui_find_out_of_sight(ui_object *u, uint32_t start);
 
 // Scroll areas (scroll.c). Steps the glides to now, the clock of this cog_ui_input, those the player set off on an area
 // the last layout has disabled stopping, and those of an area gone or whose position the game wrote ending.

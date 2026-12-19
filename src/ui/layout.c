@@ -1481,7 +1481,9 @@ static bool reads_children_unwrapped(const ui_item *item) {
     return item->layout == COG_UI_GRID || (item->layout == COG_UI_VERTICAL && (ui_layout_flags(item) & COG_UI_WRAP));
 }
 
-void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged) {
+// Lays out the subtree of items[0] as ui_layout says, or, where given, as ui_layout_within says, area then items[0]'s
+// own box.
+static void lay_out(ui_item *items, cog_rect area, float pixels, bool given, bool *logged) {
     uint32_t length = items[0].length;
     bool free_root = !(pixels > 0);
     for (uint32_t i = 0; i < length; i++) items[i].pixels = free_root ? 0 : pixels;
@@ -1494,9 +1496,9 @@ void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged) {
     // Rooms known before layout, parents first: a root's is its area, and a free root's none, where its edges do
     // nothing; a grid's cells are not known before layout, and what floats has its parent's whole box. A grid with
     // columns and rows set leaves out the children in its cells past its last, and all inside them. With the rooms,
-    // the height each has before any width.
-    items[0].room[X] = free_root ? -1 : area.w;
-    items[0].room[Y] = free_root ? -1 : area.h;
+    // the height each has before any width. A given box is known, whatever its element says.
+    items[0].room[X] = free_root && !given ? -1 : area.w;
+    items[0].room[Y] = free_root && !given ? -1 : area.h;
     items[0].in_line = free_root;
     read_axes(&items[0], logged);
     items[0].left_out = items[0].starts_line = items[0].part = false;
@@ -1529,7 +1531,7 @@ void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged) {
         if (items[i].left_out) continue;
         for (uint32_t axis_index = X; axis_index <= Y; axis_index++) {
             const axis *values = axis_of(&items[i], axis_index);
-            float known = known_length(values, items[i].room[axis_index]);
+            float known = i == 0 && given ? items[0].room[axis_index] : known_length(values, items[i].room[axis_index]);
             float inside = known < 0 ? -1 : positive(known - values->padding_start - values->padding_end);
             if (layout == COG_UI_GRID) inside = -1;
             EACH_CHILD(items, i, child) items[child].room[axis_index] = ui_floats(&items[child]) ? known : inside;
@@ -1551,7 +1553,10 @@ void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged) {
             if (axis_index == X && items[i].counts_unwrapped) count_item(items, i, Y, true, counted, logged);
         }
         float origin = axis_index == X ? area.x : area.y, room = axis_index == X ? area.w : area.h;
-        if (free_root) {
+        if (given) {
+            *rect_start(&items[0].box.rect, axis_index) = origin;
+            *rect_length(&items[0].box.rect, axis_index) = room;
+        } else if (free_root) {
             const axis *along = axis_of(&items[0], axis_index);
             float least;
             *rect_start(&items[0].box.rect, axis_index) = 0;
@@ -1589,4 +1594,12 @@ void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged) {
             *rects[r] = (cog_rect){rects[r]->x / pixels, rects[r]->y / pixels, rects[r]->w / pixels,
                                    rects[r]->h / pixels};
     }
+}
+
+void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged) {
+    lay_out(items, area, pixels, false, logged);
+}
+
+void ui_layout_within(ui_item *items, cog_rect box, bool *logged) {
+    lay_out(items, box, 0, true, logged);
 }
