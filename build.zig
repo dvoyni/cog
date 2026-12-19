@@ -50,6 +50,7 @@ const sources = [_]Sources{
     .{ .dir = "ecs", .files = &.{ "command.c", "component.c", "query.c", "storage.c", "world.c" } },
     .{ .dir = "scene", .files = &.{ "animation.c", "camera.c", "debug.c", "embedded.c", "entity.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
     .{ .dir = "ui", .files = &.{ "clip.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
+    .{ .dir = "tween", .files = &.{ "easing.c", "marker.c", "override.c", "path.c", "sequence.c", "timeline.c" } },
 };
 
 /// The systems whose libraries embed SDL_GameControllerDB (architecture.md, Input).
@@ -112,6 +113,7 @@ const test_programs = [_]Sources{
     .{ .dir = "ecs", .files = &.{ "change_tests.c", "command_tests.c", "command_thread_tests.c", "component_tests.c", "destroy_tests.c", "query_tests.c", "removal_tests.c", "stamp_tests.c", "storage_tests.c", "world_tests.c" } },
     .{ .dir = "scene", .files = &.{ "animation_tests.c", "batch_tests.c", "camera_tests.c", "clip_tests.c", "clock_tests.c", "component_tests.c", "debug_tests.c", "debug_text_tests.c", "draw_tests.c", "flipbook_tests.c", "forward_tests.c", "light_tests.c", "lit_tests.c", "loss_tests.c", "material_tests.c", "mesh_tests.c", "mirror_tests.c", "pass_tests.c", "pick_tests.c", "sound_tests.c", "sprite_slice_tests.c", "sprite_tests.c", "text_tests.c", "tree_tests.c", "unlit_tests.c", "update_tests.c", "world_tests.c" } },
     .{ .dir = "ui", .files = &.{ "adjust_tests.c", "caret_tests.c", "clip_tests.c", "composition_tests.c", "drag_scroll_tests.c", "draw_tests.c", "field_tests.c", "focus_tests.c", "keeper_tests.c", "layout_tests.c", "multiline_tests.c", "pointer_tests.c", "scroll_tests.c", "scrollbar_tests.c", "state_tests.c", "text_tests.c", "update_tests.c", "wheel_tests.c", "example_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
+    .{ .dir = "tween", .files = &.{ "address_tests.c", "easing_tests.c", "marker_tests.c", "override_tests.c", "path_tests.c", "sequence_tests.c", "timeline_tests.c", "value_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "bus_tests.c", "decode_tests.c", "output_tests.c", "render_tests.c", "sound_tests.c", "spatial_tests.c", "stream_tests.c", "voice_tests.c", "webaudio_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "menus.c", "sounds.c" } },

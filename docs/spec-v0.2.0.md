@@ -1,9 +1,9 @@
 # cog v0.2.0 spec
 
 What v0.2.0 builds, framed for implementation.
-- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Scene](architecture.md#scene) and [UI](architecture.md#ui) sections above all.
+- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [Tween](architecture.md#tween) sections above all.
 - The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. Until a ticket lands, the [API surface](#the-api-surface) below says what api.md will hold.
-- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0. The first is built and merged; this spec now frames the second, and keeps the first's parts as the record of what was built.
+- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween. The first is built and merged; this spec now frames the second and the third, and keeps the first's parts as the record of what was built.
 - This spec restates none of it. It adds:
   - the user stories;
   - the API surface api.md is built to;
@@ -26,6 +26,11 @@ Once scene is a world, a game still has no interface: no layout, no buttons, no 
 - cog's text input gives committed text only. A Japanese or Chinese player composes in a window away from the game's field, and on iOS most input methods are not offered at all.
 - The Go engine had a full UI, which its games relied on; v0.1.0's Roadmap planned one as a separate library with elements of its own, beside a world it could not share.
 
+A game whose state changes in steps, a turn-based or a strategy game, still smooths what it shows by hand.
+- A unit walks a tile over a second, a health bar drains, a dead unit fades. Written by hand, that smoothing lives in the game's state: positions between tiles, fade timers, "is animating" flags. The state stops being the truth: the AI cannot be handed it mid-animation, and a save taken during a walk records a unit between tiles.
+- Each animation is its own code, so "walk, then attack, then drain the health" becomes a tangle of timers.
+- The Go engine's mux solved it, but through reflection over the game's structs, typed generic paths and the runtime's own map access, none of which C has, and a binding could not cross into it cheaply.
+
 ## Solution
 
 cog v0.2.0: scene as a simple ECS.
@@ -41,6 +46,7 @@ cog v0.2.0: scene as a simple ECS.
 - **What the Go engine's UI had,** in C: Go's layout rules, clips, looks for states, the pointer and touch, scroll areas, focus driven by a gamepad and the keyboard, dialogs, and text fields, with an IME's composition drawn in the field and its candidates placed beside it.
 - **Scene and platform grow for it,** in ways any game uses: clips, a draw order, materials free of atlases; an ordered list of input events, the composition, the on-screen keyboard's area, kinds of text input.
 - **Shown** by a `ui` example and the release game's menus, and measured by a benchmark of its own.
+- **Tweens on the game's own model.** The game keeps its true state as it likes and changes it at once; the tween module holds timed overrides on it, tweens, holds, sequences and markers on timelines the game steps, named by string paths cog only hashes. A view hands each value in and gets the shown one back, so cog never reads the model and calls back into the game for nothing but its own easings.
 
 ## User Stories
 
@@ -223,6 +229,32 @@ Proved and shown:
 127. As a game developer, I want a `ui` example with every feature and the helpers I copy, so that I start from working code.
 128. As a player of the release game, I want a title screen, a pause menu and settings driven by mouse, touch, gamepad and keyboard, so that the release is proven on a real game.
 
+Tweens:
+
+129. As a game developer, I want to keep my game's state wherever I like, plain structs or my own components, with nothing of tween's in it, so that it stays the truth I hand to the AI, a save or the network mid-animation.
+130. As a game developer, I want to change my model at once and schedule what shows the change, so that the true state and its presentation never disagree about what happened.
+131. As a game developer, I want to name a value by a string such as `"units[].position"`, with holes for a unit's index or id, so that I write no accessor and register nothing.
+132. As a binding author, I want a path hashed once into a number I keep, and holes passed as a pointer and a count, so that no call copies a string or crosses as a variadic call.
+133. As a game developer, I want to read a shown value by handing in my model's own, so that cog never reaches into my memory and a removed unit is mine to know.
+134. As a binding author, I want no callback into my language on a read or a step, so that drawing a thousand units costs a thousand cheap calls and nothing more.
+135. As a game developer, I want floats, vectors, colours and quaternions to tween with nothing registered, a colour in linear space and a rotation the shorter way round, so that the common cases are free and look right.
+136. As a game developer, I want to show integer health as a float draining from 3 to 2, so that a bar drains smoothly while my model keeps an integer.
+137. As a game developer, I want to schedule a tween from one value to another over a length, with an easing, at a start I choose, in the past or the future, so that a whole turn's animation is laid out up front.
+138. As a game developer, I want to hold a value over a span, so that the old health stays shown until the hit lands and a new unit stays hidden until its entrance.
+139. As a game developer, I want to cancel every override on an address, so that a plan that changed stops showing.
+140. As a game developer, I want to ask when an address is next free, so that another move queues after the one playing.
+141. As a game developer, I want to ask whether something is active, pending or absent on an address, so that I can draw a unit otherwise while it moves or waits.
+142. As a game developer, I want a quick second move to blend into the first, so that a unit never jumps, and a lone override shown exactly as it is, so that blending never dilutes it.
+143. As a game developer, I want the standard easing curves by number, Linear as 0, and my own registered at a number I choose, so that most tweens need nothing and a curve of mine is one function.
+144. As a game developer, I want a sequence that places tweens one after another, alongside each other and after waits, so that "walk, then attack while turning, then drain the health" reads as it plays.
+145. As a game developer, I want a marker of my own number at a moment of the timeline, drained after the step in time order, each exactly once, with when it was due, so that a dead unit is purged when its fade ends, even when a skip jumps past it, and a sound a skip passed is not played late.
+146. As a game developer, I want several timelines, each stepped by my update with the seconds I choose, so that the game's animations pause while the menu's play and a test or a replay repeats exactly.
+147. As a game developer, I want to pause, resume, speed up and skip a timeline, so that the AI's turn plays four times faster and "skip animations" finishes everything at once.
+148. As a game developer, I want to ask whether a timeline is idle and when everything on it ends, so that input or the AI's turn waits until a move has been shown, and a second move queues behind the first.
+149. As a game developer, I want reads to run on several jobs at once between writes, so that a view over many units splits across threads.
+150. As cog's owner, I want a step, its reads and its drain shown to allocate nothing once the stores have grown, so that tweens cost nothing on the frame's path.
+151. As a game developer, I want a `tween` example of units moving by sequences, blending and fading out, so that I start from working code.
+
 ## Implementation Decisions
 
 architecture.md holds every decision. The list below frames the build and says where to read.
@@ -271,6 +303,10 @@ architecture.md holds every decision. The list below frames the build and says w
   The research behind it is [the port's](https://github.com/dvoyni/cog/issues/1726) and [the IME's](https://github.com/dvoyni/cog/issues/1727), the latter in `docs/research/ime-composition.md` on `research/ime-composition`.
 - **ui is a module,** `src/ui/`, after scene, calling scene, gfx and platform directly. It has no elements of its own, no strings, no clipboard and no undo. Scene, gfx and platform know nothing of it: what they gain, clips, draw order, atlas-free materials, the text's measures and carets, ordered input, the composition and the keyboard's area, is general and tested on its own.
 - **Go's rules** carry over where the tickets say so, as `plugins/ui/docs/design.md` at `6986f91c` has them, with entities for its IDs.
+
+- **Tween** is [Tween](architecture.md#tween), from the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), whose one decision ticket is [the module's shape](https://github.com/dvoyni/cog/issues/1796).
+- **tween is a module,** `src/tween/`, depending on core alone. It names no world, scene or ui, and none of them knows of it, so a game on scene time passes the scene's delta to its step. It holds overrides alone, never the model, and reads the model through nothing: the view hands each value in.
+- **Go's mux** is its prior art, not its source: its words, its blending, its easings and its sequence's placement carry over where architecture.md says so, as `plugins/mux/docs/specs/mux.md` at `6986f91c` has them. Its reflection, typed paths, map access, callbacks, cues and saving do not.
 
 ### The API surface
 
@@ -362,6 +398,17 @@ UI adds, in the same way:
   - `cog_ui_start_editing`, `cog_ui_stop_editing`, `cog_ui_get_editing`, `cog_ui_insert_text`, `cog_ui_delete_backward`.
 - **Tests:** `cog_test_ui_click`, `cog_test_composition` and `cog_test_window_keyboard_area`.
 
+Tween adds, in the same way:
+
+- **tween:**
+  - **Timelines:** `cog_timeline`; `cog_timeline_create(void)`, `cog_timeline_destroy`, `cog_timeline_step(timeline, seconds)`, `cog_timeline_pause`, `cog_timeline_resume`, `cog_timeline_set_speed`, `cog_timeline_skip`, `cog_timeline_get_now`, `cog_timeline_get_last_end`, `cog_timeline_is_idle`.
+  - **Paths:** `cog_tween_path(string)`, returning a `uint64_t`, pure and thread-safe; holes as `const uint64_t *holes, uint32_t count` in every call naming an address.
+  - **Overrides:** `cog_tween_float`, `_vec2`, `_vec3`, `_vec4`, `_color` and `_quat`, each `(timeline, path, holes, count, from, to, start, length, easing)`; `cog_tween_cancel`; `cog_tween_get_end`; `cog_tween_get_state`, answering `COG_TWEEN_NONE`, `COG_TWEEN_PENDING` or `COG_TWEEN_ACTIVE`.
+  - **Reads:** `cog_tween_get_float`, `_vec2`, `_vec3`, `_vec4`, `_color` and `_quat`, each `(timeline, path, holes, count, model_value)`.
+  - **Easings:** `COG_EASE_LINEAR` = 0 and the 30 other Penner curves through 30; `cog_tween_register_easing(number, easing)`, from 256.
+  - **Sequences:** `cog_tween_sequence`, a plain struct; `cog_tween_sequence_make(timeline, start)`; `cog_tween_sequence_<type>` and `cog_tween_sequence_with_<type>` for the six types, each `(&sequence, path, holes, count, from, to, length, easing)`; `cog_tween_sequence_wait`; `cog_tween_sequence_mark`, answering the marker's id.
+  - **Markers:** `cog_tween_mark(timeline, at, value)`, answering an id; `cog_tween_unmark(timeline, id)`; `cog_timeline_next_marker(timeline, &value, &due)`.
+
 Exact signatures are settled by the ticket that adds each function, in api.md's style, within the decisions above.
 
 ### Build order
@@ -393,6 +440,13 @@ UI's order, a fourth stage, built on `main` once the first three were merged:
 5. **Text fields,** then the composition and the on-screen keyboard, platform by platform; iOS's hidden `UITextField` is the largest piece.
 6. **Shown:** the `ui` example, `bench-ui`, and `wickwalk`'s menus with their tests.
 7. **The docs' last pass** and `checklist.md`.
+
+Tween's order, beside UI's, on `main`, needing nothing of UI's:
+
+1. **The module and its timelines:** `src/tween/`, its section of `cog.h` and api.md, a timeline's time, step, pause, speed and now, and one float tween read back, Linear.
+2. **The values and overrides:** the other types, colours in linear space and quaternions by slerp; easings, built in and registered; blending; cancel, end and state; the allocation counter.
+3. **Markers, idle, last end and skip,** then **sequences** over tweens, waits and markers.
+4. **Shown:** the `tween` example, on scene's sprites.
 
 ### The proof
 
@@ -440,6 +494,7 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - a smaller set through `cog.h` offscreen, with a real font: boxes, wrapping, and what is drawn through scene's inspection hook;
   - Go's 404 interaction tests, and its focus, scrolling and text field tests, on entities, driven by injected events, `cog_test_ui_click` among them;
   - a still screen, after its first frame, allocating nothing in ui by a counter in its private header, stamping nothing by ecs's versions, and uploading nothing by the mirror's per-column counts; a scroll uploading only the rows in sight and at the edges.
+- **tween's tests,** new in `tests/tween/`, need no window, no device and no engine: each creates a timeline, schedules, steps it by its own seconds and reads values back through `cog.h`, deterministic on every runner, the web, the phones and the Simulator included. They check each type's lerp, Go's blending, every easing at its ends and a registered one, sequences' placement, markers' order, exactly-once draining and skips, pause, speed, idle and the last end, and every logged refusal. Through tween's private header, `src/tween/tween.h`, they read its allocation counter: a step, its reads and its drain allocate nothing once the stores have grown. `examples/tween` runs in `run-tween`, `test-web` and `test-apk`; no test drives it further, and tween has no benchmark.
 - **What ui needs of the modules below** is tested in theirs first: scene's clips, order and atlas-free materials; gfx's text info, carets, mask logging nothing, and composition; platform's ordered events, cancels, cursors, wheel, text input's kinds, composition and keyboard area on every platform.
 - **The composition** is tested at each system's seam: Chromium's real composition through DevTools' `Input.imeSetComposition` in `tests/web/runner.js`'s session; the IBus stand-in sending the preedit and recording the area; Wayland's listener calls and recorded requests; macOS's client methods; a replaceable IMM32 reader on Windows; Android's C side. The checklist takes Japanese, for clauses, and Korean, for leaving a field, by hand, with candidates beside the field and no second composition drawn.
 - **Shown:** `examples/ui` runs in `run-ui`, `test-web` and `test-apk`, and a test drives it offscreen; `tests/wickwalk/` drives the menus with `cog_test_ui_click` and gamepad presses.
@@ -470,7 +525,14 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - groups sorting a subtree as one, and an order on the element;
   - right-to-left layout and shaping, which are localization's;
   - a platform query for a gamepad's own labels;
-  - matching nodes to a tree declared anew each update, and Go's mux.
+  - matching nodes to a tree declared anew each update; tweens of elements are a game's, through tween (below).
+
+- **For tween,** as the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795) rules out:
+  - saving a timeline, with its paths by string;
+  - tweens of ui elements as a feature of ui's: a game tweens an element's values through tween;
+  - holds on other types than the six, and interpolators of the game's;
+  - reading the model by reflection or through callbacks, Go's cues, and callbacks at a moment;
+  - a benchmark of its own.
 
 ## Further Notes
 
@@ -478,5 +540,6 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - the Go engine's ecs at `6986f91c`, `plugins/ecs/docs/design.md`;
   - Unity's Entities, whose chunk model and change versions cog follows;
   - Flecs.NET, whose one call per table is the binding shape cog's one call per query improves on;
-  - the Go engine's UI at `6986f91c`, `libs/ui/` and `plugins/ui/`, whose rules and tests UI ports.
-- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed.
+  - the Go engine's UI at `6986f91c`, `libs/ui/` and `plugins/ui/`, whose rules and tests UI ports;
+  - the Go engine's mux at `6986f91c`, `plugins/mux/`, whose words, blending, easings and sequences tween takes.
+- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way.
