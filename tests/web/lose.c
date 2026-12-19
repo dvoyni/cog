@@ -4,7 +4,6 @@
 // as its four bytes once read.
 
 #include <cog.h>
-#include <cog_test.h>
 
 static int updates, renders;
 static cog_gfx_readback pixel;

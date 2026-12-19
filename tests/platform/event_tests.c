@@ -1,13 +1,12 @@
 // Window events and state: events delivered on the update's thread at the start of the next update, in order, close's
 // default quitting, callbacks replaced and removed, and the snapshot's focus, minimised state, scale and safe area,
-// injected with cog_test.h's calls offscreen, and on macOS from the real window (api.md, Window events and lifecycle,
+// injected with cog/test.h's calls offscreen, and on macOS from the real window (api.md, Window events and lifecycle,
 // Tests; architecture.md, Window events and lifecycle, Testing). cog_test_run runs once per process, so each engine
 // test runs its body in a child.
 
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 

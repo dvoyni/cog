@@ -8,7 +8,6 @@
 #include "test.h"
 
 #include "cog.h"
-#include "cog_test.h"
 
 #include <stdio.h>
 #include <string.h>

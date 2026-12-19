@@ -17,7 +17,6 @@
 #include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "test.h"
 
 #include "scene/offscreen.h"

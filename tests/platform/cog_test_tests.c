@@ -1,11 +1,10 @@
-// cog_test.h's driver: cog_test_run offscreen and windowed, steps on a fixed frame time, quitting, and the calls
+// cog/test.h's driver: cog_test_run offscreen and windowed, steps on a fixed frame time, quitting, and the calls
 // refused (api.md, Tests; architecture.md, Testing). cog_test_run runs once per process, so each engine test runs its
 // body in a child.
 
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "probe.h"
 #include "run.h"
 #include "test.h"

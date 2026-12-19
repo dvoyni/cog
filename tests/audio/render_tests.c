@@ -6,7 +6,6 @@
 // cog_test_run runs once per process, and on a fake surface, making no GPU device.
 
 #include "cog.h"
-#include "cog_test.h"
 #include "mix.h"
 #include "run.h"
 #include "test.h"

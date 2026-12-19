@@ -3,7 +3,7 @@
 // their names and sizes, and the game's next one comes after scene's components, its own private ones included, which
 // it does not count. It prints what differs and exits with 1.
 
-#include "cog_test.h"
+#include "cog.h"
 
 #include <stdio.h>
 #include <string.h>

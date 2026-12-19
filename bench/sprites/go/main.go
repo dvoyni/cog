@@ -9,7 +9,10 @@ package main
 #cgo LDFLAGS: ${SRCDIR}/lib/libcog.a -lm
 #cgo linux LDFLAGS: -lgcc_s -lpthread -ldl
 #cgo darwin LDFLAGS: -framework Metal -framework QuartzCore -framework Foundation -framework CoreAudio -framework AudioToolbox -framework AppKit -framework CoreVideo -framework IOKit -framework CoreGraphics -framework Carbon -framework GameController -framework CoreHaptics
+#include <cog.h>
+#if __has_include(<cog_test.h>)
 #include <cog_test.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 extern int benchBody(void *payload);
