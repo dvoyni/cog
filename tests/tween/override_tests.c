@@ -94,18 +94,6 @@ TEST(timelines_keep_their_overrides_apart) {
     cog_timeline_destroy(menu);
 }
 
-TEST(of_overrides_started_the_latest_start_shows_until_blending) {
-    cog_timeline timeline = cog_timeline_create();
-    uint64_t health = cog_tween_path("health");
-    cog_tween_float(timeline, health, nullptr, 0, 0, 10, 0, 2, COG_EASE_LINEAR);
-    cog_tween_float(timeline, health, nullptr, 0, 100, 200, 1, 1, COG_EASE_LINEAR);
-    cog_timeline_step(timeline, 0.5);
-    CHECK(cog_tween_get_float(timeline, health, nullptr, 0, 42) == 2.5f);
-    cog_timeline_step(timeline, 1);
-    CHECK(cog_tween_get_float(timeline, health, nullptr, 0, 42) == 150);
-    cog_timeline_destroy(timeline);
-}
-
 TEST(a_length_of_zero_or_less_schedules_nothing_and_logs) {
     cog_timeline timeline = cog_timeline_create();
     uint64_t health = cog_tween_path("health");

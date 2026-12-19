@@ -1,0 +1,180 @@
+// An address's overrides as a whole: Go's blend of those that overlap, on its own spans and numbers, a lone override
+// shown as it is, the latest start winning while none weighs anything, a cancel, when the address is next free, and its
+// state, with their logged refusals. Every time is a sum of halves and quarters, so each value is exact.
+
+#include "test.h"
+
+#include "cog.h"
+#include "tween/tween.h"
+
+#include <stdio.h>
+
+static float read_health(cog_timeline timeline) {
+    return cog_tween_get_float(timeline, cog_tween_path("health"), nullptr, 0, 42);
+}
+
+static void tween_health(cog_timeline timeline, float from, float to, double start, double length) {
+    cog_tween_float(timeline, cog_tween_path("health"), nullptr, 0, from, to, start, length, COG_EASE_LINEAR);
+}
+
+// Go's TestOverlappingOverridesBlendByTriangleWeight, its QuadIn tween from 0 to 16 a Linear one from 0 to 4, which is
+// at 1 a quarter through as QuadIn's was.
+TEST(overlapping_overrides_blend_by_their_weights_as_go_did) {
+    cog_timeline timeline = cog_timeline_create();
+    tween_health(timeline, 0, 8, 0, 4);
+    tween_health(timeline, 0, 4, 0.75, 1);
+    tween_health(timeline, 20, 20, 0.5, 1); // a hold
+    cog_timeline_step(timeline, 0.25);
+    CHECK(read_health(timeline) == 0.5f); // the first alone, shown as it is though it weighs less than 1
+    cog_timeline_step(timeline, 0.75);
+    // A quarter through, weighing 0.5, at 2; a quarter through, weighing 0.5, at 1; the hold halfway, weighing 1, at 20.
+    CHECK(read_health(timeline) == 10.75f);
+    cog_timeline_step(timeline, 0.75);
+    CHECK(read_health(timeline) == 3.5f); // the others at or past their ends, weighing nothing
+    cog_timeline_destroy(timeline);
+}
+
+// Go's TestOverridesThatAllWeighNothingShowTheOneStartedLast.
+TEST(overrides_that_all_weigh_nothing_show_the_one_started_last_as_go_did) {
+    cog_timeline timeline = cog_timeline_create();
+    cog_timeline_step(timeline, 1);
+    // A tween so near its end that its progress rounds to 1 weighs nothing, as do a tween and a hold starting now. Of
+    // those two, started last, the hold was scheduled last.
+    tween_health(timeline, 30, 9, 0, 1 + 1e-9);
+    tween_health(timeline, 5, 50, 1, 1);
+    tween_health(timeline, 7, 7, 1, 1);
+    CHECK(read_health(timeline) == 7);
+    // Once they weigh something, the two left blend, the first tween having ended.
+    cog_timeline_step(timeline, 0.25);
+    CHECK(read_health(timeline) == 11.625f);
+    cog_timeline_step(timeline, 0.25);
+    CHECK(read_health(timeline) == 17.25f);
+    cog_timeline_destroy(timeline);
+}
+
+TEST(two_tweens_halfway_through_each_other_blend_evenly) {
+    cog_timeline timeline = cog_timeline_create();
+    tween_health(timeline, 0, 10, 0, 2);
+    tween_health(timeline, 20, 30, 1, 2);
+    cog_timeline_step(timeline, 1.5); // 7.5 and 22.5, each weighing 0.5
+    CHECK(read_health(timeline) == 15);
+    cog_timeline_destroy(timeline);
+}
+
+TEST(while_every_weight_is_0_the_latest_start_wins_then_the_last_scheduled) {
+    cog_timeline timeline = cog_timeline_create();
+    cog_timeline_step(timeline, 1);
+    tween_health(timeline, 30, 40, 1, 1);
+    tween_health(timeline, 20, 40, 1, 1);
+    tween_health(timeline, 0, 10, 0, 1); // at its end, not yet left: scheduled last, but started first
+    CHECK(read_health(timeline) == 20);
+    cog_timeline_destroy(timeline);
+}
+
+TEST(a_cancel_shows_the_model_at_once_and_its_pending_overrides_never) {
+    cog_timeline timeline = cog_timeline_create();
+    uint64_t units = cog_tween_path("units[].health");
+    uint64_t one[] = {1}, two[] = {2};
+    cog_tween_float(timeline, units, one, 1, 0, 10, 0, 2, COG_EASE_LINEAR);
+    cog_tween_float(timeline, units, one, 1, 50, 60, 1, 1, COG_EASE_LINEAR);
+    cog_tween_float(timeline, units, two, 1, 0, 20, 0, 2, COG_EASE_LINEAR);
+    cog_timeline_step(timeline, 0.5);
+    cog_tween_cancel(timeline, units, one, 1);
+    CHECK(cog_tween_get_float(timeline, units, one, 1, 42) == 42);
+    CHECK(cog_tween_get_state(timeline, units, one, 1) == COG_TWEEN_NONE);
+    CHECK(cog_tween_get_end(timeline, units, one, 1) == 0.5);
+    cog_timeline_step(timeline, 1);
+    CHECK(cog_tween_get_float(timeline, units, one, 1, 42) == 42);
+    CHECK(cog_tween_get_float(timeline, units, two, 1, 42) == 15); // another address keeps its own
+    cog_tween_cancel(timeline, units, one, 1);                     // nothing left to cancel
+    cog_timeline_destroy(timeline);
+}
+
+TEST(overrides_scheduled_after_a_cancel_reuse_its_slots) {
+    cog_timeline timeline = cog_timeline_create();
+    uint64_t units = cog_tween_path("units[].health");
+    for (uint64_t unit = 0; unit < 100; unit++)
+        cog_tween_float(timeline, units, &unit, 1, 0, 10, 0, 1, COG_EASE_LINEAR);
+    for (uint64_t unit = 0; unit < 100; unit++) cog_tween_cancel(timeline, units, &unit, 1);
+    uint64_t grown = tween_allocation_count();
+    for (uint64_t unit = 100; unit < 200; unit++)
+        cog_tween_float(timeline, units, &unit, 1, 0, (float)unit, 0, 1, COG_EASE_LINEAR);
+    CHECK_EQ_UINT(grown, tween_allocation_count());
+    cog_timeline_step(timeline, 0.5);
+    for (uint64_t unit = 0; unit < 200; unit++)
+        CHECK(cog_tween_get_float(timeline, units, &unit, 1, -1) == (unit < 100 ? -1 : (float)unit / 2));
+    cog_timeline_destroy(timeline);
+}
+
+TEST(the_end_is_the_last_overrides_then_now) {
+    cog_timeline timeline = cog_timeline_create();
+    uint64_t health = cog_tween_path("health");
+    CHECK(cog_tween_get_end(timeline, health, nullptr, 0) == 0); // none
+    tween_health(timeline, 0, 10, 1, 2);                         // ends at 3, scheduled first
+    tween_health(timeline, 0, 10, 0, 2);                         // ends at 2
+    CHECK(cog_tween_get_end(timeline, health, nullptr, 0) == 3);
+    cog_timeline_step(timeline, 2.5);
+    CHECK(cog_tween_get_end(timeline, health, nullptr, 0) == 3);
+    cog_timeline_step(timeline, 1);
+    CHECK(cog_tween_get_end(timeline, health, nullptr, 0) == 3.5); // ended, not yet left
+    cog_timeline_step(timeline, 0.25);
+    CHECK(cog_tween_get_end(timeline, health, nullptr, 0) == 3.75); // left
+    cog_timeline_destroy(timeline);
+}
+
+TEST(the_state_is_pending_before_a_start_active_until_it_leaves_then_none) {
+    cog_timeline timeline = cog_timeline_create();
+    uint64_t health = cog_tween_path("health");
+    CHECK(cog_tween_get_state(timeline, health, nullptr, 0) == COG_TWEEN_NONE);
+    tween_health(timeline, 0, 10, 1, 1);
+    CHECK(cog_tween_get_state(timeline, health, nullptr, 0) == COG_TWEEN_PENDING);
+    cog_timeline_step(timeline, 1);
+    CHECK(cog_tween_get_state(timeline, health, nullptr, 0) == COG_TWEEN_ACTIVE);
+    cog_timeline_step(timeline, 1);
+    CHECK(cog_tween_get_state(timeline, health, nullptr, 0) == COG_TWEEN_ACTIVE); // at its end, still shown
+    tween_health(timeline, 0, 10, 3, 1);
+    CHECK(cog_tween_get_state(timeline, health, nullptr, 0) == COG_TWEEN_ACTIVE); // one shown, one to come
+    cog_timeline_step(timeline, 0.5);
+    CHECK(cog_tween_get_state(timeline, health, nullptr, 0) == COG_TWEEN_PENDING); // the first left
+    cog_timeline_step(timeline, 1.5);
+    CHECK(cog_tween_get_state(timeline, health, nullptr, 0) == COG_TWEEN_ACTIVE);
+    cog_timeline_step(timeline, 0.25);
+    CHECK(cog_tween_get_state(timeline, health, nullptr, 0) == COG_TWEEN_NONE);
+    cog_timeline_destroy(timeline);
+}
+
+TEST(holes_null_with_a_count_do_nothing_and_log_for_an_address_as_a_whole) {
+    cog_timeline timeline = cog_timeline_create();
+    uint64_t units = cog_tween_path("units[].health");
+    cog_tween_float(timeline, units, nullptr, 0, 0, 10, 0, 2, COG_EASE_LINEAR);
+    cog_timeline_step(timeline, 1);
+    EXPECT_ERROR("cog_tween_cancel: holes is NULL with a count of 1");
+    cog_tween_cancel(timeline, units, nullptr, 1);
+    EXPECT_ERROR("cog_tween_get_end: holes is NULL with a count of 1");
+    CHECK(cog_tween_get_end(timeline, units, nullptr, 1) == 1);
+    EXPECT_ERROR("cog_tween_get_state: holes is NULL with a count of 1");
+    CHECK(cog_tween_get_state(timeline, units, nullptr, 1) == COG_TWEEN_NONE);
+    CHECK(cog_tween_get_float(timeline, units, nullptr, 0, 42) == 5); // the address without holes stays
+    cog_timeline_destroy(timeline);
+}
+
+TEST(no_timeline_or_a_stale_one_answers_zero_values_for_an_address_as_a_whole) {
+    uint64_t health = cog_tween_path("health");
+    cog_tween_cancel((cog_timeline){}, health, nullptr, 0);
+    CHECK(cog_tween_get_end((cog_timeline){}, health, nullptr, 0) == 0);
+    CHECK(cog_tween_get_state((cog_timeline){}, health, nullptr, 0) == COG_TWEEN_NONE);
+    cog_timeline timeline = cog_timeline_create();
+    cog_timeline_step(timeline, 1);
+    tween_health(timeline, 0, 10, 0, 2);
+    cog_timeline_destroy(timeline);
+    static const char *const calls[] = {"cog_tween_cancel", "cog_tween_get_end", "cog_tween_get_state"};
+    char messages[3][128];
+    for (int i = 0; i < 3; i++) {
+        snprintf(messages[i], sizeof messages[i], "%s: timeline 0x%016llx is stale", calls[i],
+                 (unsigned long long)timeline.id);
+        EXPECT_ERROR(messages[i]);
+    }
+    cog_tween_cancel(timeline, health, nullptr, 0);
+    CHECK(cog_tween_get_end(timeline, health, nullptr, 0) == 0);
+    CHECK(cog_tween_get_state(timeline, health, nullptr, 0) == COG_TWEEN_NONE);
+}

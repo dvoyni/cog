@@ -19,9 +19,6 @@ void cog_tween_vec3(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec3
 void cog_tween_vec4(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec4, cog_vec4, double, double, uint16_t) {}
 void cog_tween_color(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_color, cog_color, double, double, uint16_t) {}
 void cog_tween_quat(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_quat, cog_quat, double, double, uint16_t) {}
-void cog_tween_cancel(cog_timeline, uint64_t, const uint64_t *, uint32_t) {}
-double cog_tween_get_end(cog_timeline, uint64_t, const uint64_t *, uint32_t) { return 0; }
-cog_tween_state cog_tween_get_state(cog_timeline, uint64_t, const uint64_t *, uint32_t) { return COG_TWEEN_NONE; }
 
 // Reads
 cog_vec2 cog_tween_get_vec2(cog_timeline, uint64_t, const uint64_t *, uint32_t, cog_vec2) { return (cog_vec2){}; }

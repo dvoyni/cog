@@ -1,9 +1,12 @@
 // Overrides and reads (architecture.md, Tween, Overrides and Reading): a timeline's overrides kept by address, in a map
 // by open addressing whose slots each lead to the address's overrides in the order scheduled, drawn from one store with
-// a free list, so once both have grown nothing allocates. A read evaluates the address's overrides at now.
+// a free list, so once both have grown nothing allocates. A read blends the address's overrides at now, by Go's rule;
+// a cancel lets go of them all.
 
 #include "core/core.h"
 #include "tween/tween.h"
+
+#include <math.h>
 
 static volatile uint64_t allocations;
 
@@ -125,6 +128,13 @@ static bool holes_given(const uint64_t *holes, uint32_t count, const char *call)
     return false;
 }
 
+// The slot of the address holes fill on path, or UINT32_MAX for none, and for holes NULL with a count, failing call.
+static uint32_t address_slot(const tween_timeline *timeline, uint64_t path, const uint64_t *holes, uint32_t count,
+                             const char *call) {
+    if (!holes_given(holes, count, call)) return UINT32_MAX;
+    return address_find(timeline, address_key(path, holes, count));
+}
+
 // ---- floats
 
 void cog_tween_float(cog_timeline handle, uint64_t path, const uint64_t *holes, uint32_t count, float from, float to,
@@ -155,21 +165,81 @@ void cog_tween_float(cog_timeline handle, uint64_t path, const uint64_t *holes, 
     *link = index + 1;
 }
 
+// An override's progress through its span at now, 1 at and past its end, as a float as Go's was, so that one a hair
+// from its end weighs nothing.
+static float override_progress(const tween_override *override, double now) {
+    return fminf((float)((now - override->start) / (override->end - override->start)), 1);
+}
+
 float cog_tween_get_float(cog_timeline handle, uint64_t path, const uint64_t *holes, uint32_t count,
                           float model_value) {
     static const char call[] = "cog_tween_get_float";
     const tween_timeline *timeline = tween_timeline_get(handle, call);
-    if (!timeline || !holes_given(holes, count, call)) return model_value;
-    uint32_t slot = address_find(timeline, address_key(path, holes, count));
+    if (!timeline) return model_value;
+    uint32_t slot = address_slot(timeline, path, holes, count, call);
     if (slot == UINT32_MAX) return model_value;
-    // Of the overrides started, the latest start shows; of those starting together, the one scheduled last.
-    const tween_override *shown = nullptr;
+    // Go's blend, over the overrides started in the order scheduled: each weighs 1 - |2p - 1|, written to keep its
+    // precision near its start, and moves the value toward its own by its share of the weight so far. While none
+    // weighs anything, the latest start shows; of those starting together, the one scheduled last.
+    bool shown = false;
+    float value = 0, weight_sum = 0;
+    double shown_start = 0;
     for (uint32_t link = timeline->addresses[slot].first; link; link = timeline->overrides[link - 1].next) {
         const tween_override *override = &timeline->overrides[link - 1];
-        if (override->start <= timeline->now && (!shown || override->start >= shown->start)) shown = override;
+        if (override->start > timeline->now) continue;
+        float progress = override_progress(override, timeline->now);
+        float weight = 2 * fminf(progress, 1 - progress);
+        float own = override->from * (1 - progress) + override->to * progress;
+        if (shown && weight_sum != 0) {
+            weight_sum += weight;
+            value += (own - value) * (weight / weight_sum);
+        } else if (!shown || weight > 0 || override->start >= shown_start) {
+            shown = true;
+            value = own;
+            weight_sum = weight;
+            shown_start = override->start;
+        }
     }
-    if (!shown) return model_value;
-    double progress = (timeline->now - shown->start) / (shown->end - shown->start);
-    if (progress > 1) progress = 1;
-    return (float)(shown->from * (1 - progress) + shown->to * progress);
+    return shown ? value : model_value;
+}
+
+// ---- an address's overrides as a whole
+
+void cog_tween_cancel(cog_timeline handle, uint64_t path, const uint64_t *holes, uint32_t count) {
+    static const char call[] = "cog_tween_cancel";
+    tween_timeline *timeline = tween_timeline_get(handle, call);
+    if (!timeline) return;
+    uint32_t slot = address_slot(timeline, path, holes, count, call);
+    if (slot == UINT32_MAX) return;
+    // Its overrides, linked already, go to the free list's head whole.
+    uint32_t *link = &timeline->addresses[slot].first;
+    while (*link) link = &timeline->overrides[*link - 1].next;
+    *link = timeline->free;
+    timeline->free = timeline->addresses[slot].first;
+    address_remove(timeline, slot);
+}
+
+double cog_tween_get_end(cog_timeline handle, uint64_t path, const uint64_t *holes, uint32_t count) {
+    static const char call[] = "cog_tween_get_end";
+    const tween_timeline *timeline = tween_timeline_get(handle, call);
+    if (!timeline) return 0;
+    double end = timeline->now;
+    uint32_t slot = address_slot(timeline, path, holes, count, call);
+    if (slot == UINT32_MAX) return end;
+    for (uint32_t link = timeline->addresses[slot].first; link; link = timeline->overrides[link - 1].next)
+        if (timeline->overrides[link - 1].end > end) end = timeline->overrides[link - 1].end;
+    return end;
+}
+
+cog_tween_state cog_tween_get_state(cog_timeline handle, uint64_t path, const uint64_t *holes, uint32_t count) {
+    static const char call[] = "cog_tween_get_state";
+    const tween_timeline *timeline = tween_timeline_get(handle, call);
+    if (!timeline) return COG_TWEEN_NONE;
+    uint32_t slot = address_slot(timeline, path, holes, count, call);
+    if (slot == UINT32_MAX) return COG_TWEEN_NONE;
+    // An address is in the map while it has overrides, so one not started is pending. One past its end that has not
+    // left yet still shows, so it is active.
+    for (uint32_t link = timeline->addresses[slot].first; link; link = timeline->overrides[link - 1].next)
+        if (timeline->overrides[link - 1].start <= timeline->now) return COG_TWEEN_ACTIVE;
+    return COG_TWEEN_PENDING;
 }
