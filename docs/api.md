@@ -2203,6 +2203,114 @@ Scroll areas: an element with `COG_UI_SCROLL_X` or `COG_UI_SCROLL_Y` shows its c
 
 Text fields: a text field is an element that also carries the game's `cog_ui_field`, focusable as though it had `COG_UI_FOCUSABLE`. Its string is the game's own `cog_gfx_text` the element shows: `cog_ui_input` reads it through `cog_gfx_text_get_info`'s `string`, applies each edit of the update's ordered key and text events in their order, writes the result back with `cog_gfx_text_update(text, new, NULL)` and tells `COG_UI_EDIT`, so typing costs the game no calls; the game reads the string when it cares, usually on `COG_UI_EDIT` or `COG_UI_SUBMIT`, and may set it at any time, the caret's place kept until the text reaches it. Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it, over the selection, `cog_ui_selection` in bytes, which ui adds as editing starts, writes as it edits and keeps once editing ends, and the game writes to set it. Control characters and line and paragraph separators are never typed; `allow`, where set, is asked of each code point typed, and `max_length` takes the whole characters that fit once the selection is gone, where none fit changing nothing and keeping the selection, so a text the game set longer takes nothing new. Editing is apart from focus, one field at a time: a left press on a field starts it, `COG_UI_EDIT_START`, placing the caret at the nearest place, and the press action on a focused field at its release, the caret at the end; a click on a field moves focus onto it though nothing has it, and that focus goes back to what had it as editing ends. Enter, or the press action on the field edited, submits and ends it, `COG_UI_SUBMIT` then `COG_UI_EDIT_END`, a repeat never submitting, but in a field with `COG_UI_FIELD_MULTILINE`, where Enter breaks the line, held or not, and the press action ends editing unsubmitted, unless it has `COG_UI_FIELD_SUBMIT_ON_ENTER`, where Shift+Enter breaks it; dismiss, a press anywhere else, focus moving, and the field disabled, gone or out of sight end it without submitting. While a field is edited its keys are its own, so they move no focus, but for next and previous, which end editing and move focus, and a key held as editing starts types nothing until it is released; `cog_ui_is_navigation_taken` is true. ui turns platform's text input on as editing starts, of the field's `kind`, a masked text's a password's where it is `COG_TEXT_INPUT_OFF`, and off as it ends, and gives the field edited `COG_UI_EDITING`. `cog_ui_start_editing` and `cog_ui_stop_editing` move no focus, and what they do is told at the next `cog_ui_input`. A child of a field with `COG_UI_CARET` stands at the caret, from gfx's caret calls on the layout the text draws, as high as its line and as wide as the game set it, cut to the field's box, while the field is edited, blinking each `caret_blink_time` and solid while typing unless `steady_caret`; otherwise ui hides it with an empty `cog_clip`. While a field is edited its keys follow the system's habits, Go's table, picked by `cog_get_platform_info()` as the ui object is created, and on the web by the browser's OS: macOS's on macOS and iOS, Windows' on Windows and Linux's elsewhere. The arrows move the caret by characters, and Up and Down by lines, keeping the column the first of several started from, Home and End to the line's ends; Ctrl on Windows and Linux, or Option and Cmd on macOS, moves by words and to the text's ends, deletes by words, and with A, by its key's place, selects all; Shift selects from where the caret was. Up from the first line and down from the last go nowhere, but to the text's ends on macOS, a word forward ends where the next one starts on Windows and where it ends elsewhere, and words split at spaces and punctuation, each ideograph one of its own. Nothing typed with Ctrl or Cmd held types, but with Ctrl and Alt, as AltGr; there is no clipboard, so copy, cut and paste change nothing. The left button places the caret at the nearest place on the line under it, a drag selects at once, by words after two clicks and by lines after three, two clicks select all of a masked field, Shift and a press on the field edited extend the selection, and a drag past the content box's side selects on by itself, as far in `text_drag_scroll_time` as the pointer is past it; a key that moves the caret or edits, or the game's `cog_ui_selection`, ends the drag. Children of a field with `COG_UI_SELECTION` cover its selection while it is edited, used in order, at most three: the rest of its first line, the block of whole lines between, as wide as the text's block, and the start of its last; ui hides the rest, and all of them for a bare caret. They draw over the text, as the tree draws a child after its parent, so the game gives them a translucent colour: an opaque one hides the text it selects. The text never sets the field's width, but sets its height, and is cut to the field's box where it sticks out. A single line sits in the middle of the content box and, while it is edited, slides across on whole pixels just far enough to keep the caret in view, with room for the caret behind its end. A multi-line field wraps, as `COG_UI_WRAP` has it, its text at the top, and is a scroll area along Y, as `COG_UI_SCROLL_Y` has it, growing up to its maximum height and then scrolling through `cog_ui_scroll`; typing, moving the caret, the game's selection and a press bring the caret into view at once, moving no area around the field, while the wheel and scrollbars move it freely until the caret moves. Page Up and Page Down move its caret by as many lines as show whole, at least one, no further than its first line or its last, and do nothing in a field of one line; a line break counts as a character and is put to `allow`; a drag past its top or bottom selects on by itself, scrolling it, and past a side stays on its line. A masked field, its text's style's `mask` set, shows a mask glyph for each character, which gfx alone lays out, so no password reaches the log. `cog_ui_insert_text` and `cog_ui_delete_backward` act as typing and Backspace do, limits included, at the next `cog_ui_input` before the player's input, in the order called, telling `COG_UI_EDIT` in its interactions: at the caret of the field edited, at the selection a field edited before kept, which they then write, or at the end of a field with no `cog_ui_selection`, which they leave without one; a disabled field takes none. An IME's composition is set on the text of the field edited, at its caret, with `cog_gfx_text_set_composition`, so the string never holds it and no `COG_UI_EDIT` is told for it; children with `COG_UI_COMPOSITION` underline it, in order, at most three as the selection's are, and the caret child stands at the composition's caret, at the end of its range. A caret, selection or composition child's own children are laid out within the box ui gives it and hidden with it, so a game draws an underline as a thin child, as wide as its composition child and at its bottom. A composition starting over a selection deletes the selection first, told as `COG_UI_EDIT`. Leaving a field mid-composition turns text input off, which commits the composition, and the committed text, coming while no field is edited, goes to the field left, at the selection it kept, told as `COG_UI_EDIT`, until another field starts editing or the composition changes again; other text typed while no field is edited goes nowhere. Each update ui gives platform the line of the field edited, across its content box, and its caret within it, in window pixels, through `cog_set_text_input_area`. While a field is edited and `cog_get_window_keyboard_area` covers part of it across, the scroll areas around it scroll it above the keyboard's top as `cog_ui_scroll_into_view` would, and what still reaches below that top moves its root up by the rest, on whole pixels, until editing ends or the keyboard goes; a `COG_UI_COVER_SCREEN` root and a free root never move. See architecture.md, UI, Text fields.
 
+## tween
+
+Timed overrides on the game's own model: tweens and holds of its values, sequences placing them, and markers coming due, on timelines the game steps, named by string paths cog only hashes. cog never sees the model: a view hands each value in and gets the shown one back. tween depends on core alone and names no other module. A timeline is not thread-safe: its reads, `cog_tween_get_*`, `cog_tween_get_state`, `cog_tween_get_end`, `cog_timeline_get_now`, `cog_timeline_get_last_end` and `cog_timeline_is_idle`, may run on several threads at once while nothing writes it, and every other call on it runs on one thread at a time, ordered by the game. Every call given a stale timeline does nothing and logs, answering its zero value, or a read its model value. Nothing on a frame's path, a step, its reads and draining markers, allocates once a timeline's stores have grown. See architecture.md, Tween.
+
+```c
+typedef struct cog_timeline { uint64_t id; } cog_timeline;
+
+// Timelines: whoever creates one destroys it. Each keeps its own time in seconds, from 0 when made, moved only by
+// its steps: it reads no clock.
+cog_timeline cog_timeline_create(void);
+void         cog_timeline_destroy(cog_timeline timeline);   // and everything scheduled on it; its handle goes stale
+void         cog_timeline_step(cog_timeline timeline, double seconds);   // advances now by seconds times its speed; nothing while paused
+void         cog_timeline_pause(cog_timeline timeline);    // its steps advance nothing and bring no marker due
+void         cog_timeline_resume(cog_timeline timeline);   // from where it was
+void         cog_timeline_set_speed(cog_timeline timeline, double speed);   // 1 by default; 0 holds time; a negative speed does nothing and logs
+void         cog_timeline_skip(cog_timeline timeline);   // now moves to its last end: every override ends and every marker comes due
+double       cog_timeline_get_now(cog_timeline timeline);   // the moment every read evaluates at, and an update schedules from
+double       cog_timeline_get_last_end(cog_timeline timeline);   // the latest end of an override or due time of a marker not drained, or now when that is earlier
+bool         cog_timeline_is_idle(cog_timeline timeline);   // no override active or yet to start, and no marker waiting to come due or to be drained
+// The markers come due, one per call, false when none is left: in time order, those due together in the order
+// scheduled, each once, those a skip passed included. value and due, when not NULL, get its value and when it was due.
+bool         cog_timeline_next_marker(cog_timeline timeline, uint64_t *value, double *due);
+
+// Paths: a path's string names one value of the model, with a hole, "[]", for each index or key on the way, such as
+// "units[].position". cog only hashes it: the same string gives the same number in every run, on every platform.
+// Every call naming an address takes the path's number and its holes, which fill the path's holes in order: an index,
+// an entity, an id of the game's. Nothing checks their count against the string.
+COG_THREADSAFE uint64_t cog_tween_path(const char *path);   // 0 for NULL, logged
+
+// Easings: a number naming a curve from t in 0..1 to its eased value. 0 to 255 are cog's: Penner's curves.
+enum {
+    COG_EASE_LINEAR,
+    COG_EASE_QUAD_IN, COG_EASE_QUAD_OUT, COG_EASE_QUAD_IN_OUT,
+    COG_EASE_CUBIC_IN, COG_EASE_CUBIC_OUT, COG_EASE_CUBIC_IN_OUT,
+    COG_EASE_QUART_IN, COG_EASE_QUART_OUT, COG_EASE_QUART_IN_OUT,
+    COG_EASE_QUINT_IN, COG_EASE_QUINT_OUT, COG_EASE_QUINT_IN_OUT,
+    COG_EASE_SINE_IN, COG_EASE_SINE_OUT, COG_EASE_SINE_IN_OUT,
+    COG_EASE_EXPO_IN, COG_EASE_EXPO_OUT, COG_EASE_EXPO_IN_OUT,
+    COG_EASE_CIRC_IN, COG_EASE_CIRC_OUT, COG_EASE_CIRC_IN_OUT,
+    COG_EASE_BACK_IN, COG_EASE_BACK_OUT, COG_EASE_BACK_IN_OUT,
+    COG_EASE_ELASTIC_IN, COG_EASE_ELASTIC_OUT, COG_EASE_ELASTIC_IN_OUT,
+    COG_EASE_BOUNCE_IN, COG_EASE_BOUNCE_OUT, COG_EASE_BOUNCE_IN_OUT,   // 30
+};
+
+typedef COG_THREADSAFE float (*cog_easing_fn)(float t);   // called from whatever thread reads or steps
+// A game's curve at a number from 256, for every timeline, before any tween uses it, and not while another thread
+// reads or steps. A number below 256, one registered already, or a NULL curve does nothing and logs.
+void cog_tween_register_easing(uint16_t number, cog_easing_fn easing);
+
+// Overrides: a tween from one value to another over a span starting at start, absolute on the timeline's time, in
+// the past or the future, with an easing; a hold is one whose two ends are alike, exact under any easing. A length of
+// zero or less, an easing with no curve, or a value type other than the one the address's overrides have does nothing
+// and logs. A colour lerps in linear space, a quaternion slerps the shorter way round. Overrides on one address that
+// overlap blend; each leaves at the first step taken at or past its end, a read until then showing its end.
+void cog_tween_float(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, float from, float to, double start, double length, uint16_t easing);
+void cog_tween_vec2(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec2 from, cog_vec2 to, double start, double length, uint16_t easing);
+void cog_tween_vec3(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec3 from, cog_vec3 to, double start, double length, uint16_t easing);
+void cog_tween_vec4(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec4 from, cog_vec4 to, double start, double length, uint16_t easing);
+void cog_tween_color(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_color from, cog_color to, double start, double length, uint16_t easing);
+void cog_tween_quat(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_quat from, cog_quat to, double start, double length, uint16_t easing);
+void cog_tween_cancel(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count);   // every override on the address, at once: the next read answers the model's value
+double cog_tween_get_end(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count);   // when the address is next free: its last override's end, or now
+
+typedef enum cog_tween_state { COG_TWEEN_NONE, COG_TWEEN_PENDING, COG_TWEEN_ACTIVE } cog_tween_state;
+cog_tween_state cog_tween_get_state(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count);   // ACTIVE while an override plays at now, or is past its end and not yet left, else PENDING while one is yet to start
+
+// Reads: the address's shown value at the timeline's now, its active overrides blended, or model_value, the model's
+// value handed in, when none is. A read of another type than the address's overrides answers model_value and logs.
+float     cog_tween_get_float(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, float model_value);
+cog_vec2  cog_tween_get_vec2(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec2 model_value);
+cog_vec3  cog_tween_get_vec3(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec3 model_value);
+cog_vec4  cog_tween_get_vec4(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec4 model_value);
+cog_color cog_tween_get_color(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_color model_value);
+cog_quat  cog_tween_get_quat(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_quat model_value);
+
+// Markers: a number of the game's coming due at the first step reaching at, or at the next step for one at or before
+// now, drained by cog_timeline_next_marker. It keeps its timeline from idle, and counts toward its last end, until
+// drained.
+uint64_t cog_tween_mark(cog_timeline timeline, double at, uint64_t value);   // its id, unique on its timeline; 0 when refused
+void     cog_tween_unmark(cog_timeline timeline, uint64_t id);   // one not yet due; an id drained, cancelled or unknown does nothing
+
+// Sequences: a plain struct the game holds, storing nothing in cog; what it places are ordinary overrides and markers,
+// scheduled as it places them. A tween or a marker is placed after everything placed so far, the waits after it
+// included; a with is placed alongside what was placed last, or at the sequence's start when nothing was. One refused,
+// as its call on the timeline would refuse it, places nothing and leaves the sequence as it was.
+typedef struct cog_tween_sequence {
+    cog_timeline timeline;
+    double       previous_start;   // the start of what was placed last, or the sequence's start before anything is
+    double       end;              // when everything placed so far has ended, the waits after it included
+} cog_tween_sequence;
+
+cog_tween_sequence cog_tween_sequence_make(cog_timeline timeline, double start);
+void cog_tween_sequence_float(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, float from, float to, double length, uint16_t easing);
+void cog_tween_sequence_vec2(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec2 from, cog_vec2 to, double length, uint16_t easing);
+void cog_tween_sequence_vec3(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec3 from, cog_vec3 to, double length, uint16_t easing);
+void cog_tween_sequence_vec4(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec4 from, cog_vec4 to, double length, uint16_t easing);
+void cog_tween_sequence_color(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_color from, cog_color to, double length, uint16_t easing);
+void cog_tween_sequence_quat(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_quat from, cog_quat to, double length, uint16_t easing);
+void cog_tween_sequence_with_float(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, float from, float to, double length, uint16_t easing);
+void cog_tween_sequence_with_vec2(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec2 from, cog_vec2 to, double length, uint16_t easing);
+void cog_tween_sequence_with_vec3(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec3 from, cog_vec3 to, double length, uint16_t easing);
+void cog_tween_sequence_with_vec4(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec4 from, cog_vec4 to, double length, uint16_t easing);
+void cog_tween_sequence_with_color(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_color from, cog_color to, double length, uint16_t easing);
+void cog_tween_sequence_with_quat(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_quat from, cog_quat to, double length, uint16_t easing);
+void     cog_tween_sequence_wait(cog_tween_sequence *sequence, double seconds);   // a gap before what is placed next; a negative one does nothing and logs
+uint64_t cog_tween_sequence_mark(cog_tween_sequence *sequence, uint64_t value);   // the marker's id; it has no length, so a with after it starts with it
+```
+
 ## Tests
 
 Declared in `cog_test.h`, which includes `cog.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these calls, so games may test their own code with them. On Android, a plain executable run through `adb shell` runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs on cog's thread. Some Android GPU drivers, Mali's among them, crash in their static destructors when a process exits normally with its device alive, so a test program run there ends with `_Exit` once its output is flushed, as cog's harness does. On iOS, a plain executable, as `xcrun simctl spawn` runs one in the Simulator, runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs inside UIKit's launch, each step pumping the main run loop; there `cog_quit` does nothing, so `cog_test_step` never returns false. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137: each step waits for the browser's next animation frame, and `cog_test_audio_render` for the browser to render the mix, and in a browser without JSPI the first of them traps. All are called from the test's body, on the thread `cog_test_run` calls it on, except `cog_test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key.
