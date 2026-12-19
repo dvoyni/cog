@@ -22,15 +22,15 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/input.h>
+#include <linux/netlink.h>
 #include <linux/uinput.h>
 #include <pthread.h>
-#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 static void set_bit(uint8_t *bits, uint32_t bit) {
@@ -180,17 +180,43 @@ typedef struct virtual_kind {
 
 static const virtual_kind virtual_xbox_360 = {xbox_360_name, xbox_360_id, false};
 
-extern char **environ;
+// A socket hearing udev's events, each sent once udev has run its rules on a device, the mode of its node among them:
+// -1 where none opens.
+static int hear_udev(void) {
+    int events = socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_KOBJECT_UEVENT);
+    // udev's group; the kernel's own, 1, hears a device before udev's rules have run.
+    struct sockaddr_nl address = {.nl_family = AF_NETLINK, .nl_groups = 2};
+    if (events >= 0 && bind(events, (const struct sockaddr *)&address, sizeof address)) {
+        close(events);
+        return -1;
+    }
+    return events;
+}
 
-// Waits until node can be opened read-write, as udev's rules make it after the kernel made it, through
-// `udevadm settle`: whether it can.
-static bool wait_until_usable(const char *node) {
-    if (!access(node, R_OK | W_OK)) return true;
-    pid_t pid;
-    char *argv[] = {"udevadm", "settle", nullptr};
-    int status;
-    if (posix_spawnp(&pid, "udevadm", nullptr, nullptr, argv, environ) || waitpid(pid, &status, 0) != pid) return false;
-    return !access(node, R_OK | W_OK);
+// Waits on events, heard from before node was made, for udev's event adding node, the end of its rules for it: whether
+// node then opens read-write. An event is libudev's: a header, "libudev" first, whose words at 16 and 20 bytes give
+// where its properties lie and their length, each property a NUL-terminated KEY=value.
+static bool wait_until_usable(int events, const char *node) {
+    char named[96];
+    snprintf(named, sizeof named, "DEVNAME=%s", node);
+    static char event[8192 + 1];
+    for (;;) {
+        ssize_t size = recv(events, event, sizeof event - 1, 0);
+        if (size < 0 && errno == EINTR) continue;
+        if (size < 0) return false;
+        event[size] = '\0';
+        uint32_t at, length;
+        if (size < 24 || memcmp(event, "libudev", 8) != 0) continue;
+        memcpy(&at, event + 16, sizeof at);
+        memcpy(&length, event + 20, sizeof length);
+        if (at > (size_t)size || length > (size_t)size - at) continue;
+        bool added = false, node_named = false;
+        for (const char *property = event + at; property < event + at + length; property += strlen(property) + 1) {
+            added = added || !strcmp(property, "ACTION=add");
+            node_named = node_named || !strcmp(property, named);
+        }
+        if (added && node_named) return !access(node, R_OK | W_OK);
+    }
 }
 
 // Makes a device of kind through /dev/uinput, its node found under /dev/input: "", or why it could not.
@@ -219,10 +245,20 @@ static const char *make_virtual(virtual_device *device, const virtual_kind *kind
             made = made && !ioctl(fd, UI_SET_ABSBIT, axis.code) && !ioctl(fd, UI_ABS_SETUP, &axis);
         }
     }
-    char input[64] = "";
-    made = made && !ioctl(fd, UI_DEV_SETUP, &setup) && !ioctl(fd, UI_DEV_CREATE) &&
-           ioctl(fd, UI_GET_SYSNAME(sizeof input), input) >= 0;
     if (!made) return "uinput refused the device";
+    // Heard from before the device is made, so its node's event is among those heard.
+    int events = hear_udev();
+    if (events < 0) {
+        snprintf(reason, sizeof reason, "udev's events cannot be heard: %s", strerror(errno));
+        return reason;
+    }
+    char input[64] = "";
+    made = !ioctl(fd, UI_DEV_SETUP, &setup) && !ioctl(fd, UI_DEV_CREATE) &&
+           ioctl(fd, UI_GET_SYSNAME(sizeof input), input) >= 0;
+    if (!made) {
+        close(events);
+        return "uinput refused the device";
+    }
     char sysfs_folder[128];
     snprintf(sysfs_folder, sizeof sysfs_folder, "/sys/devices/virtual/input/%s", input);
     DIR *entries = opendir(sysfs_folder);
@@ -230,8 +266,10 @@ static const char *make_virtual(virtual_device *device, const virtual_kind *kind
         if (!strncmp(entry->d_name, "event", 5))
             snprintf(device->node, sizeof device->node, "/dev/input/%s", entry->d_name);
     if (entries) closedir(entries);
+    bool usable = device->node[0] && wait_until_usable(events, device->node);
+    close(events);
     if (!device->node[0]) return "the device's event node was not found in sysfs";
-    if (!wait_until_usable(device->node)) return "the event nodes uinput makes do not open read-write";
+    if (!usable) return "the event nodes uinput makes do not open read-write";
     return "";
 }
 
