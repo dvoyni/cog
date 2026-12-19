@@ -12,7 +12,6 @@
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "gfx/images.h"
 #include "gfx/resources.h"
 #include "probe.h"

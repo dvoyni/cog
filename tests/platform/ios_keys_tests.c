@@ -11,7 +11,6 @@
 
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "input_events.h"
 #include "run.h"
 #include "test.h"

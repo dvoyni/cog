@@ -1,5 +1,5 @@
 // The input snapshot: keys and mouse buttons down, pressed, released and repeated, the mouse's position, delta and
-// wheel, typed text, and touches with the first finger driving the mouse, injected with cog_test.h's calls and read by
+// wheel, typed text, and touches with the first finger driving the mouse, injected with cog/test.h's calls and read by
 // each update and the high-priority jobs it waits for, with everything down released when focus is lost; and the
 // ordered events beside them, the pointer's, the keys' and typed text with the modifiers in force, a focus loss
 // cancelling what it holds (api.md, Input, Tests; architecture.md, Input, Testing).
@@ -7,7 +7,6 @@
 
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 #include "input_events.h"

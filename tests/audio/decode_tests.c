@@ -7,7 +7,6 @@
 
 #include "audio/audio.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "gfx/served.h"
 #include "mix.h"
 #include "run.h"

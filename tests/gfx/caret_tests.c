@@ -1,5 +1,5 @@
 // Carets (api.md, Fonts; architecture.md, Graphics, Fonts): a character is a code point with the combining marks after
-// it, laid out together with letter spacing after the last, and no caret place between them. Through cog_test.h, on a
+// it, laid out together with letter spacing after the last, and no caret place between them. Through cog/test.h, on a
 // ready text of the default font, monospaced: carets at the pen between characters, a line high, on their lines;
 // cog_gfx_text_get_offset_at giving each place back from its caret and a line's last past its end; each line's first
 // and last offsets and index, wrapped, broken at '\n' and broken inside a word, a mark kept with its code point; and
@@ -11,7 +11,6 @@
 #include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 
@@ -53,7 +52,7 @@ TEST(a_mark_is_laid_out_after_its_code_point_and_letter_spacing_follows_the_last
     CHECK_EQ_FLOAT(plain[1].rect.x + mark * 10, glyphs[2].rect.x, 1e-4);
 }
 
-// ---- carets on a text, through cog_test.h
+// ---- carets on a text, through cog/test.h
 
 // The default font's advance and line height, in ems.
 static float advance, line_height;
@@ -360,7 +359,7 @@ TEST(carets_stand_between_characters_on_their_lines_round_trip_through_points_si
     check_child(&child);
 }
 
-// ---- a masked text, through cog_test.h
+// ---- a masked text, through cog/test.h
 
 // 日 with U+0301, its acute accent, then 本, a line break and 語: four characters the default font lacks, at offsets 0,
 // 5, 8 and 9, and the end at 12.

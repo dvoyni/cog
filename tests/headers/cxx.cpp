@@ -1,7 +1,11 @@
-// cog_test.h, and with it cog.h and cog_math.h, as a C++ game sees them, using COG_BYTES, COG_GFX_SET_GROUP and the
-// arena macros: built with zig c++ -std=c++11 -Wall -Wextra -Wpedantic -Werror, and linked against libcog.a.
+// cog.h, and with it every header under include/cog/, as a C++ game sees them, using COG_BYTES, COG_GFX_SET_GROUP and
+// the arena macros: built with zig c++ -std=c++11 -Wall -Wextra -Wpedantic -Werror, and linked against libcog.a. Built
+// with COG_ALONE naming one of those headers, it includes that one first, so that it compiles with nothing before it.
 
-#include "cog_test.h"
+#ifdef COG_ALONE
+#include COG_ALONE
+#endif
+#include "cog.h"
 
 // Binding calls are valid only in the render callback, which the body steps none of.
 static void render(void *payload, cog_gfx_texture) {

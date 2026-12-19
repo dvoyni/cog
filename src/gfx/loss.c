@@ -10,7 +10,6 @@
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 
 // The listed entries, a ring through this head.
 static cog_gfx_made listed = {.prev = &listed, .next = &listed};

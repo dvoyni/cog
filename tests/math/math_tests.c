@@ -1,6 +1,6 @@
-// math's tests: cog_math.h alone, without cog.h, against hand-worked values and the rules api.md writes onto each call.
+// math's tests: cog/math.h alone, without cog.h, against hand-worked values and the rules api.md writes onto each call.
 
-#include "cog_math.h"
+#include "cog/math.h"
 #include "test.h"
 
 #define PI 3.14159265358979323846

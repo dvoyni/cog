@@ -1,8 +1,8 @@
-// cog_math.h: cog's vectors, quaternions and matrices, which cog.h includes. It compiles alone.
+// cog/math.h: cog's vectors, quaternions and matrices, which cog.h includes. It compiles alone.
 // Transcribed from docs/api.md, math; a change here changes api.md in the same commit.
 
-#ifndef COG_MATH_H
-#define COG_MATH_H
+#ifndef COG_PUBLIC_MATH_H
+#define COG_PUBLIC_MATH_H
 
 #include <math.h>
 #include <stdint.h>
@@ -11,7 +11,7 @@
 extern "C" {
 #endif
 
-#ifndef COG_THREADSAFE   // as cog.h defines it, for when this header is included alone
+#ifndef COG_THREADSAFE   // as cog/core.h defines it, for when this header is included alone
 #define COG_THREADSAFE
 #endif
 
@@ -397,4 +397,4 @@ static inline cog_vec3 cog_mat4_transform_direction(cog_mat4 m, cog_vec3 directi
 }
 #endif
 
-#endif // COG_MATH_H
+#endif // COG_PUBLIC_MATH_H

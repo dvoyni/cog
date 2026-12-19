@@ -1,7 +1,11 @@
-// cog_test.h, and with it cog.h and cog_math.h, as a C11 game sees them: built with -std=c11 -Wall -Wextra
-// -Wpedantic -Werror, using every macro.
+// cog.h, and with it every header under include/cog/, as a C11 game sees them: built with -std=c11 -Wall -Wextra
+// -Wpedantic -Werror, using every macro. Built with COG_ALONE naming one of those headers, it includes that one first,
+// so that it compiles with nothing before it.
 
-#include "cog_test.h"
+#ifdef COG_ALONE
+#include COG_ALONE
+#endif
+#include "cog.h"
 
 #if COG_VERSION != COG_VERSION_NUM(0, 1, 0)
 #error "COG_VERSION is not 0.1.0"

@@ -7,7 +7,6 @@
 #include "audio/audio.h"
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "test.h"
 
 #include <math.h>

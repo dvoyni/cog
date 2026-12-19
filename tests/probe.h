@@ -5,7 +5,6 @@
 #pragma once
 
 #include "cog.h"
-#include "cog_test.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "run.h"

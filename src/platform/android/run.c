@@ -56,7 +56,6 @@
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 
 #include <android/choreographer.h>
 #include <android/looper.h>
