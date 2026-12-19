@@ -119,8 +119,8 @@ double tween_ease(uint16_t easing, double t) {
     return t;
 }
 
-void cog_tween_register_easing(uint16_t number, cog_easing_fn easing) {
-    static const char call[] = "cog_tween_register_easing";
+void tween_register_easing(uint16_t number, cog_easing_fn easing) {
+    static const char call[] = "tween_api->register_easing";
     if (number < FIRST_GAME_EASING) {
         cog_fail_at_call(call, "easing %u is below %u, which are cog's", number, FIRST_GAME_EASING);
         return;

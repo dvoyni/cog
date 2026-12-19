@@ -15,6 +15,9 @@
 //       module's stub file still defines with zero arguments, directly where a header declares it, else through the
 //       field of the module's api it fills, the field whose name ends the stub's, and fails unless each returns its
 //       zero value.
+//   api_check table <include dir> <output .c>
+//       Writes the table alone, the address of every function in the headers in `functions`, with no main: a web
+//       reactor exporting it keeps every function, and calls nothing that would import from WASI.
 //   api_check exports <symbols> <include dir> [--macho <wgpu-native's symbols>] [--entry <symbol>]...
 //       Fails unless the symbols, one per line as nm prints them, are exactly the headers' functions,
 //       and each --entry symbol, which the system's loader calls, such as Android's ANativeActivity_onCreate.
@@ -542,6 +545,16 @@ static const function *stubbed_field(const api *module_api, const char *stub) {
     return found;
 }
 
+// The table of every function in the headers, `functions`.
+static void write_table(FILE *out, const functions *fs) {
+    fputs("typedef void (*any_fn)(void);\n\n"
+          "// Linking this, which has external linkage so it stays, links every function.\n"
+          "any_fn const functions[] = {\n",
+          out);
+    for (size_t i = 0; i < fs->count; i++) fprintf(out, "    (any_fn)%s,\n", fs->items[i].name);
+    fputs("};\n", out);
+}
+
 static int run_calls(int argc, char **argv) {
     if (argc < 4 || (argc - 4) % 2) return 2;
     functions fs = api_functions(argv[2]);
@@ -553,14 +566,10 @@ static int run_calls(int argc, char **argv) {
     FILE *out = fopen(argv[3], "wb");
     fputs("// Written by api_check calls: every function of the headers, linked; every api, composed, at its header's\n"
           "// version with every field filled; and every stub called.\n\n"
-          "#include <stdio.h>\n#include <string.h>\n\n#include \"cog.h\"\n\n"
-          "typedef void (*any_fn)(void);\n\n"
-          "// Linking this, which has external linkage so it stays, links every function.\n"
-          "any_fn const functions[] = {\n",
+          "#include <stdio.h>\n#include <string.h>\n\n#include \"cog.h\"\n\n",
           out);
-    for (size_t i = 0; i < fs.count; i++) fprintf(out, "    (any_fn)%s,\n", fs.items[i].name);
-    fputs("};\n\n"
-          "static int failures;\n\n"
+    write_table(out, &fs);
+    fputs("\nstatic int failures;\n\n"
           "static void check_zero(const char *name, const void *value, size_t size) {\n"
           "    static const unsigned char zero[4096];\n"
           "    if (memcmp(value, zero, size) != 0) {\n"
@@ -703,10 +712,22 @@ static int run_exports(int argc, char **argv) {
     return failures != 0;
 }
 
+// The table of every function in the headers, for check-web's reactor.
+static int run_table(int argc, char **argv) {
+    if (argc != 4) return 2;
+    functions fs = api_functions(argv[2]);
+    FILE *out = fopen(argv[3], "wb");
+    fputs("// Written by api_check table: every function of the headers, linked.\n\n#include \"cog.h\"\n\n", out);
+    write_table(out, &fs);
+    fclose(out);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     int result = 2;
     if (argc > 1 && strcmp(argv[1], "diff") == 0) result = run_diff(argc, argv);
     else if (argc > 1 && strcmp(argv[1], "calls") == 0) result = run_calls(argc, argv);
+    else if (argc > 1 && strcmp(argv[1], "table") == 0) result = run_table(argc, argv);
     else if (argc > 1 && strcmp(argv[1], "exports") == 0) result = run_exports(argc, argv);
     if (result == 2) fprintf(stderr, "usage: see the top of api_check.c\n");
     return result;
