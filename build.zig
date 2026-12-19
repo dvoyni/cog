@@ -2260,23 +2260,31 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
     addApkTest(b, t, libraries.items, packer);
 }
 
-/// `zig build bench-sprites`: v0.2.0's proof (spec-v0.2.0.md, The proof),
-/// outside the suite. `bench/sprites/` is built for the host in ReleaseFast
-/// from C and from Go through cgo, each on the world, against this tree's
-/// libcog.a, and on v0.1.0's node API, against the library its tag builds:
-/// `git archive` takes the tag's tree from this repository and its own build
-/// builds it. The four run one after another, so none times another's work,
-/// each printing a row a count of sprites. Go comes from PATH.
+/// The proofs' benchmarks (spec-v0.2.0.md, The proof), outside the suite,
+/// built for the host in ReleaseFast against this tree's libcog.a, which they
+/// share: `bench-sprites` and `bench-ui`.
 fn addBench(b: *std.Build, o: Options) void {
-    const step = b.step("bench-sprites", "Build the sprites benchmark for the host and run it, on the world and on v0.1.0, from C and Go");
+    const sprites = b.step("bench-sprites", "Build the sprites benchmark for the host and run it, on the world and on v0.1.0, from C and Go");
+    const ui = b.step("bench-ui", "Build the UI benchmark for the host and run it, from C and Go");
     if (!o.target.query.isNative()) {
-        step.dependOn(&b.addFail("bench-sprites runs on the host: leave out -Dtarget").step);
+        sprites.dependOn(&b.addFail("bench-sprites runs on the host: leave out -Dtarget").step);
+        ui.dependOn(&b.addFail("bench-ui runs on the host: leave out -Dtarget").step);
         return;
     }
     var fast = o;
     fast.optimize = .fast;
     const libcog = staticLibcog(b, fast, cogLibrary(b, fast, .static));
+    addSpritesBench(b, fast, sprites, libcog);
+    addUiBench(b, fast, ui, libcog);
+}
 
+/// `zig build bench-sprites`: v0.2.0's proof. `bench/sprites/` from C and
+/// from Go through cgo, each on the world, against this tree's `libcog`, and
+/// on v0.1.0's node API, against the library its tag builds: `git archive`
+/// takes the tag's tree from this repository and its own build builds it.
+/// The four run one after another, so none times another's work, each
+/// printing a row a count of sprites. Go comes from PATH.
+fn addSpritesBench(b: *std.Build, fast: Options, step: *std.Build.Step, libcog: std.Build.LazyPath) void {
     const archive = b.addSystemCommand(&.{ "git", "archive", "--format=tar" });
     archive.setCwd(b.path("."));
     const tar = archive.addPrefixedOutputFileArg("--output=", "v0.1.0.tar");
@@ -2295,12 +2303,40 @@ fn addBench(b: *std.Build, o: Options) void {
     const programs = [_]std.Build.LazyPath{
         benchExe(b, fast, "world", b.path("include"), libcog),
         benchExe(b, fast, "nodes", tree.path(b, "include"), libcog_v010),
-        goBench(b, "world", b.path("include"), libcog),
-        goBench(b, "nodes", tree.path(b, "include"), libcog_v010),
+        goBench(b, "sprites", "world", b.path("include"), &.{.{ .name = "libcog.a", .path = libcog }}),
+        goBench(b, "sprites", "nodes", tree.path(b, "include"), &.{.{ .name = "libcog.a", .path = libcog_v010 }}),
     };
+    runInTurn(b, step, &programs, "run the sprites benchmark");
+}
+
+/// `zig build bench-ui`: UI's proof. `bench/ui/` from C and from Go through
+/// cgo, one after the other, each printing a row a scenario. Both link
+/// `uploads.c`, which reads what a frame uploads through scene's private
+/// header, as a static library of its own before `libcog`. Go comes from PATH.
+fn addUiBench(b: *std.Build, fast: Options, step: *std.Build.Step, libcog: std.Build.LazyPath) void {
+    const uploads_mod = b.createModule(.{ .target = fast.target, .optimize = fast.optimize, .link_libc = true });
+    for (include_dirs) |dir| uploads_mod.addIncludePath(b.path(dir));
+    uploads_mod.addCSourceFile(.{ .file = b.path("bench/ui/uploads.c"), .flags = &example_flags });
+    const uploads = b.addLibrary(.{ .name = "uploads", .linkage = .static, .root_module = uploads_mod }).getEmittedBin();
+
+    const mod = b.createModule(.{ .target = fast.target, .optimize = fast.optimize, .link_libc = true });
+    mod.addIncludePath(b.path("include"));
+    mod.addCSourceFile(.{ .file = b.path("bench/ui/bench.c"), .flags = &example_flags });
+    mod.addObjectFile(uploads);
+    mod.addObjectFile(libcog);
+    linkWgpuNeeds(mod, fast.target.result);
+    const programs = [_]std.Build.LazyPath{
+        b.addExecutable(.{ .name = "ui", .root_module = mod }).getEmittedBin(),
+        goBench(b, "ui", null, b.path("include"), &.{ .{ .name = "libuploads.a", .path = uploads }, .{ .name = "libcog.a", .path = libcog } }),
+    };
+    runInTurn(b, step, &programs, "run the UI benchmark");
+}
+
+/// Runs programs one after another under step, so none times another's work.
+fn runInTurn(b: *std.Build, step: *std.Build.Step, programs: []const std.Build.LazyPath, name: []const u8) void {
     var last: ?*std.Build.Step = null;
     for (programs) |program| {
-        const run = std.Build.Step.Run.create(b, "run the sprites benchmark");
+        const run = std.Build.Step.Run.create(b, name);
         run.addFileArg(program);
         run.stdio = .inherit;
         if (last) |before| run.step.dependOn(before);
@@ -2320,17 +2356,23 @@ fn benchExe(b: *std.Build, o: Options, side: []const u8, include: std.Build.Lazy
     return b.addExecutable(.{ .name = b.fmt("sprites-{s}", .{side}), .root_module = mod }).getEmittedBin();
 }
 
-/// The Go side of the sprites benchmark, built by `go build` from a copy of
-/// `bench/sprites/go/` beside `include` and `libcog`, which its cgo lines
-/// name, with `side` its tag: `nodes` builds v0.1.0's.
-fn goBench(b: *std.Build, side: []const u8, include: std.Build.LazyPath, libcog: std.Build.LazyPath) std.Build.LazyPath {
+/// A static library a Go benchmark links: its file's name in `lib/`, which
+/// the benchmark's cgo lines name, and the file.
+const GoLibrary = struct { name: []const u8, path: std.Build.LazyPath };
+
+/// The Go side of benchmark `name`, built by `go build` from a copy of
+/// `bench/<name>/go/` beside `include` and `libraries` in `lib/`, with `tag`,
+/// where there is one, its build tag: the sprites' `nodes` builds v0.1.0's.
+fn goBench(b: *std.Build, name: []const u8, tag: ?[]const u8, include: std.Build.LazyPath, libraries: []const GoLibrary) std.Build.LazyPath {
     const folder = b.addWriteFiles();
-    _ = folder.addCopyDirectory(b.path("bench/sprites/go"), "", .{});
+    _ = folder.addCopyDirectory(b.path(b.fmt("bench/{s}/go", .{name})), "", .{});
     _ = folder.addCopyDirectory(include, "include", .{});
-    _ = folder.addCopyFile(libcog, "lib/libcog.a");
-    const go = b.addSystemCommand(&.{ "go", "build", b.fmt("-tags={s}", .{side}), "-o" });
+    for (libraries) |library| _ = folder.addCopyFile(library.path, b.fmt("lib/{s}", .{library.name}));
+    const go = b.addSystemCommand(&.{ "go", "build" });
+    if (tag) |build_tag| go.addArg(b.fmt("-tags={s}", .{build_tag}));
+    go.addArg("-o");
     go.setCwd(folder.getDirectory());
-    return go.addOutputFileArg(b.fmt("sprites-go-{s}", .{side}));
+    return go.addOutputFileArg(if (tag) |build_tag| b.fmt("{s}-go-{s}", .{ name, build_tag }) else b.fmt("{s}-go", .{name}));
 }
 
 /// The examples: the folders under `examples/` with C files, by name, read
