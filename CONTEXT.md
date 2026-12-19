@@ -12,6 +12,14 @@ _Avoid_: interface, socket, service
 Code that implements one or more APIs; each module of cog's is one, and a game may add its own.
 _Avoid_: extension, add-on
 
+**Builtin**:
+One of cog's own plugins, one per module, which a game registers like any other.
+_Avoid_: default plugin, core plugin
+
+**Composition**:
+The plugins a game registers, in the order it registers them, which is the order they wrap each other in.
+_Avoid_: setup, configuration
+
 **Plugin constructor**:
 What a plugin gives the registry for an API: given the implementation already there, if any, it returns the one that takes its place, wrapping or replacing it.
 _Avoid_: factory, ctor, binding
