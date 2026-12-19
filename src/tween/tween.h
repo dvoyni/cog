@@ -21,7 +21,16 @@ typedef struct tween_address {
     uint32_t first; // its first override's index plus 1, or 0 for an empty slot
 } tween_address;
 
-// A timeline: its own time, and its overrides kept by address. An address is in the map while it has overrides, so
+// A marker (architecture.md, Tween, Markers): the game's number, due at a moment of the timeline. Its id, which grows
+// with each scheduled, orders those due together.
+typedef struct tween_marker {
+    double at;
+    uint64_t value;
+    uint64_t id;
+    bool due; // brought due by a step, waiting to be drained
+} tween_marker;
+
+// A timeline: its own time, its overrides kept by address, and its markers. An address is in the map while it has overrides, so
 // one whose overrides have all left is forgotten. The stores only grow, until the timeline is destroyed.
 typedef struct tween_timeline {
     double now;   // seconds since it was made, on its own time
@@ -34,6 +43,10 @@ typedef struct tween_timeline {
     uint32_t override_capacity;
     uint32_t override_count; // the slots ever used, free or not
     uint32_t free;           // the first free override's index plus 1, or 0 for none
+    tween_marker *markers;   // those not yet drained or cancelled, in no order
+    uint32_t marker_capacity;
+    uint32_t marker_count;
+    uint64_t last_marker_id; // the id given last, or 0 before the first marker
 } tween_timeline;
 
 // The live timeline a handle holds: NULL for 0, and for a stale one, failing call.
@@ -42,8 +55,23 @@ tween_timeline *tween_timeline_get(cog_timeline timeline, const char *call);
 // Lets go of every override whose end is at or before the timeline's now: those a read could already show at their end.
 void tween_overrides_leave(tween_timeline *timeline);
 
-// Frees the timeline's stores.
+// Frees the timeline's stores of overrides.
 void tween_overrides_free(tween_timeline *timeline);
+
+// The latest end of the timeline's overrides, or now when that is earlier.
+double tween_overrides_last_end(const tween_timeline *timeline);
+
+// Brings due every marker whose time is at or before the timeline's now.
+void tween_markers_come_due(tween_timeline *timeline);
+
+// The latest time of the timeline's markers not yet drained, or now when that is earlier.
+double tween_markers_last_end(const tween_timeline *timeline);
+
+// Frees the timeline's store of markers.
+void tween_markers_free(tween_timeline *timeline);
+
+// Counts one growth of a store toward tween_allocation_count.
+void tween_count_allocation(void);
 
 // How many times tween has allocated, for every timeline, since the process began: each store's growth counts once.
 uint64_t tween_allocation_count(void);

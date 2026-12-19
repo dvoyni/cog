@@ -1,5 +1,6 @@
 // Timelines (architecture.md, Tween, Timelines): a handle to a timeline keeping its own time, moved only by its steps,
-// each of which first lets go of the overrides that have ended.
+// each of which first lets go of the overrides that have ended and then, unless paused, brings due the markers it
+// reaches, and by a skip to its last end.
 
 #include "core/core.h"
 #include "tween/tween.h"
@@ -20,6 +21,7 @@ void cog_timeline_destroy(cog_timeline timeline) {
     tween_timeline *retired = cog_handle_retire(&timelines, timeline.id, "cog_timeline_destroy");
     if (!retired) return;
     tween_overrides_free(retired);
+    tween_markers_free(retired);
     cog_free(retired);
 }
 
@@ -27,7 +29,9 @@ void cog_timeline_step(cog_timeline handle, double seconds) {
     tween_timeline *timeline = tween_timeline_get(handle, "cog_timeline_step");
     if (!timeline) return;
     tween_overrides_leave(timeline);
-    if (!timeline->paused) timeline->now += seconds * timeline->speed;
+    if (timeline->paused) return;
+    timeline->now += seconds * timeline->speed;
+    tween_markers_come_due(timeline);
 }
 
 void cog_timeline_pause(cog_timeline handle) {
@@ -53,4 +57,28 @@ void cog_timeline_set_speed(cog_timeline handle, double speed) {
 double cog_timeline_get_now(cog_timeline handle) {
     tween_timeline *timeline = tween_timeline_get(handle, "cog_timeline_get_now");
     return timeline ? timeline->now : 0;
+}
+
+// The later of the timeline's overrides' last end and its markers'.
+static double last_end(const tween_timeline *timeline) {
+    double overrides = tween_overrides_last_end(timeline), markers = tween_markers_last_end(timeline);
+    return overrides > markers ? overrides : markers;
+}
+
+void cog_timeline_skip(cog_timeline handle) {
+    tween_timeline *timeline = tween_timeline_get(handle, "cog_timeline_skip");
+    if (!timeline) return;
+    timeline->now = last_end(timeline);
+    tween_overrides_leave(timeline);
+    tween_markers_come_due(timeline);
+}
+
+double cog_timeline_get_last_end(cog_timeline handle) {
+    tween_timeline *timeline = tween_timeline_get(handle, "cog_timeline_get_last_end");
+    return timeline ? last_end(timeline) : 0;
+}
+
+bool cog_timeline_is_idle(cog_timeline handle) {
+    tween_timeline *timeline = tween_timeline_get(handle, "cog_timeline_is_idle");
+    return timeline && !timeline->address_count && !timeline->marker_count;
 }
