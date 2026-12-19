@@ -1811,7 +1811,7 @@ void                cog_scene_set_debug_layers(cog_scene scene, uint32_t layers)
 
 ## ui
 
-Layout and interaction for a game's interface on scene's tree. An element is an entity carrying `cog_ui_element` beside its `cog_node`, made, changed and destroyed through the game's own command buffers: ui has no elements, strings or creation calls of its own. Each update `cog_ui_update` lays the tree out and derives, through a command buffer of ui's own that it applies itself, what changed alone, so a still screen writes, stamps and uploads nothing. ui's calls are not thread-safe: the game calls them from its update, as scene's, never beside a walk or a render. See architecture.md, UI.
+Layout and interaction for a game's interface on scene's tree. An element is an entity carrying `cog_ui_element` beside its `cog_node`, made, changed and destroyed through the game's own command buffers: ui has no elements, strings or creation calls of its own. An element hidden through `cog_visibility`, its own or a node's above it, is left out with all inside it: it takes no room, no pointer and no focus, and a focus keeper inside it goes, until it shows again. Each update `cog_ui_update` lays the tree out and derives, through a command buffer of ui's own that it applies itself, what changed alone, so a still screen writes, stamps and uploads nothing. ui's calls are not thread-safe: the game calls them from its update, as scene's, never beside a walk or a render. See architecture.md, UI.
 
 ```c
 typedef struct cog_ui { uint64_t id; } cog_ui;
@@ -1859,7 +1859,7 @@ enum {
     COG_UI_TARGET          = 1 << 14,   // gets interactions; what is inside it and no target gives it its presses
     COG_UI_PASS_POINTER    = 1 << 15,   // lets the pointer through to what lies beneath, though it draws, with what is inside it and no target
     COG_UI_FOCUSABLE       = 1 << 16,   // takes focus, and is a target
-    COG_UI_DRAGGABLE       = 1 << 17,   // a target dragged past the drag threshold: COG_UI_DRAG_START, _DRAG and _DRAG_END, never a click
+    COG_UI_DRAGGABLE       = 1 << 17,   // is dragged, and is a target: past the drag threshold COG_UI_DRAG_START, _DRAG and _DRAG_END, never a click
     COG_UI_OWN_CURSOR      = 1 << 18,   // the pointer has its cursor's shape over it and what is inside it; without, its parent's
     COG_UI_SCROLL_X        = 1 << 19,   // a scroll area along X, its content moved by its cog_ui_scroll
     COG_UI_SCROLL_Y        = 1 << 20,

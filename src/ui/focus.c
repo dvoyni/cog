@@ -523,19 +523,21 @@ static bool pushed(float x, float y, cog_ui_action action, float threshold) {
     }
 }
 
-// Whether the bound gamepads hold action, by a button or the move stick, and whether a button of it was pressed since
-// the last update.
-static void read_gamepads(const ui_object *u, cog_ui_action action, bool *down, bool *pressed) {
+// Whether the bound gamepads hold action, by a button or the move stick, whether a button of it was pressed since the
+// last update, and whether one was both released and pressed since, a press made anew.
+static void read_gamepads(const ui_object *u, cog_ui_action action, bool *down, bool *pressed, bool *again) {
     const cog_ui_bindings *bindings = &u->focus.bindings;
     float threshold = u->settings.stick_threshold ? u->settings.stick_threshold : default_stick_threshold;
-    *down = *pressed = false;
+    *down = *pressed = *again = false;
     for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) {
         if (bindings->gamepad != COG_UI_ANY_GAMEPAD && bindings->gamepad != slot) continue;
         if (!cog_is_gamepad_connected(slot)) continue;
         for (uint32_t button = 0; button < COG_GAMEPAD_BUTTON_COUNT; button++) {
             if (!(bindings->actions[action].buttons & 1u << button)) continue;
             *down |= cog_is_gamepad_button_down(slot, button);
-            *pressed |= cog_is_gamepad_button_pressed(slot, button);
+            bool button_pressed = cog_is_gamepad_button_pressed(slot, button);
+            *pressed |= button_pressed;
+            *again |= button_pressed && cog_is_gamepad_button_released(slot, button);
         }
         if (bindings->move_stick == COG_UI_STICK_NONE) continue;
         bool left = bindings->move_stick == COG_UI_STICK_LEFT;
@@ -551,12 +553,14 @@ void ui_focus_end(ui_object *u, double now) {
     float interval = u->settings.focus_repeat_interval ? u->settings.focus_repeat_interval : default_interval;
     for (uint32_t a = 0; a < COG_UI_ACTION_COUNT; a++) {
         ui_action_hold *hold = &f->actions[a];
-        bool down, pressed;
-        read_gamepads(u, a, &down, &pressed);
-        if (hold->held && !down) {
+        bool down, pressed, again;
+        read_gamepads(u, a, &down, &pressed, &again);
+        // A press made anew lets go of the hold first.
+        if (hold->held && (!down || again)) {
             hold->held = false;
             if (a == COG_UI_ACTION_PRESS && hold->live) release_press(u);
-        } else if (!hold->held && (down || pressed)) {
+        }
+        if (!hold->held && (down || pressed)) {
             // Pressed, and released already where it is not down: a tap between two updates.
             *hold = (ui_action_hold){.held = down, .live = f->entity.index || u->editing.entity.index,
                                      .due = now + delay};
@@ -686,6 +690,7 @@ static uint32_t first_inside(const ui_object *u, uint32_t keeper) {
 void ui_focus_settle(ui_object *u) {
     ui_focus *f = &u->focus;
     bool taken = settle_keepers(u);
+    f->asked = false;
     if (!f->entity.index) return;
     uint32_t keeper = innermost(u);
     uint32_t item = ui_find_item(u, f->entity, f->item);
@@ -699,7 +704,6 @@ void ui_focus_settle(ui_object *u) {
         place(u, to);
     }
     if (taken && f->entity.index) cog_ui_scroll_into_view(u->handle, f->entity);
-    f->asked = false;
 }
 
 // Whether entity is keeper or inside it, by the world's nodes.
@@ -732,7 +736,7 @@ void cog_ui_focus(cog_ui id, cog_entity entity) {
     // Outside a keeper it has focus once the keeper goes.
     uint32_t k = f->keeper_count;
     while (k > 0 && !(entity.index && kept_by(u->world, entity, f->keepers[k - 1].entity))) k--;
-    if (k == f->keeper_count && !f->asked) {
+    if (!f->asked) {
         f->asked_from = outside_of(f, k);
         f->asked = true;
     }
