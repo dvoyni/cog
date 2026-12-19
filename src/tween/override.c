@@ -167,7 +167,7 @@ static uint8_t color_srgb(float linear) {
     return color_byte(linear <= 0.0031308f ? linear * 12.92 : 1.055 * pow(linear, 1 / 2.4) - 0.055);
 }
 
-static cog_vec4 color_to_linear(cog_color color) {
+cog_vec4 tween_color_to_linear(cog_color color) {
     return (cog_vec4){color_linear(color.r), color_linear(color.g), color_linear(color.b), color.a / 255.0f};
 }
 
@@ -208,23 +208,21 @@ static bool address_has_type(const tween_timeline *timeline, uint32_t slot, twee
     return false;
 }
 
-// Schedules an override of type on the address holes fill on path, its ends as tween_override keeps them, refusing
-// what the address's overrides' type, its length or its easing forbids, failing call.
-static void schedule(cog_timeline handle, uint64_t path, const uint64_t *holes, uint32_t count, tween_type type,
-                     cog_vec4 from, cog_vec4 to, double start, double length, uint16_t easing, const char *call) {
+bool tween_schedule(cog_timeline handle, uint64_t path, const uint64_t *holes, uint32_t count, tween_type type,
+                    cog_vec4 from, cog_vec4 to, double start, double length, uint16_t easing, const char *call) {
     tween_timeline *timeline = tween_timeline_get(handle, call);
-    if (!timeline || !holes_given(holes, count, call)) return;
+    if (!timeline || !holes_given(holes, count, call)) return false;
     if (!(length > 0)) {
         cog_fail_at_call(call, "length %g is not more than 0", length);
-        return;
+        return false;
     }
     if (!tween_easing_has_curve(easing)) {
         cog_fail_at_call(call, "easing %u has no curve", easing);
-        return;
+        return false;
     }
     uint64_t key = address_key(path, holes, count);
     uint32_t slot = address_find(timeline, key);
-    if (slot != UINT32_MAX && !address_has_type(timeline, slot, type, call)) return;
+    if (slot != UINT32_MAX && !address_has_type(timeline, slot, type, call)) return false;
     uint32_t index = override_take(timeline);
     timeline->overrides[index] = (tween_override){
         .start = start, .end = start + length, .from = from, .to = to, .easing = easing};
@@ -232,11 +230,12 @@ static void schedule(cog_timeline handle, uint64_t path, const uint64_t *holes, 
         addresses_reserve_one(timeline);
         timeline->addresses[address_empty_slot(timeline, key)] = (tween_address){key, index + 1, type};
         timeline->address_count++;
-        return;
+        return true;
     }
     uint32_t *link = &timeline->addresses[slot].first;
     while (*link) link = &timeline->overrides[*link - 1].next;
     *link = index + 1;
+    return true;
 }
 
 // An override's progress through its span at now, 1 at and past its end, as a float as Go's was, so that one a hair
@@ -286,37 +285,37 @@ static bool shown_value(cog_timeline handle, uint64_t path, const uint64_t *hole
 
 void cog_tween_float(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, float from, float to,
                      double start, double length, uint16_t easing) {
-    schedule(timeline, path, holes, count, TWEEN_FLOAT, (cog_vec4){from}, (cog_vec4){to}, start, length, easing,
-             "cog_tween_float");
+    tween_schedule(timeline, path, holes, count, TWEEN_FLOAT, (cog_vec4){from}, (cog_vec4){to}, start, length, easing,
+                   "cog_tween_float");
 }
 
 void cog_tween_vec2(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec2 from,
                     cog_vec2 to, double start, double length, uint16_t easing) {
-    schedule(timeline, path, holes, count, TWEEN_VEC2, (cog_vec4){from.x, from.y}, (cog_vec4){to.x, to.y}, start,
-             length, easing, "cog_tween_vec2");
+    tween_schedule(timeline, path, holes, count, TWEEN_VEC2, (cog_vec4){from.x, from.y}, (cog_vec4){to.x, to.y}, start,
+                   length, easing, "cog_tween_vec2");
 }
 
 void cog_tween_vec3(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec3 from,
                     cog_vec3 to, double start, double length, uint16_t easing) {
-    schedule(timeline, path, holes, count, TWEEN_VEC3, (cog_vec4){from.x, from.y, from.z}, (cog_vec4){to.x, to.y, to.z},
-             start, length, easing, "cog_tween_vec3");
+    tween_schedule(timeline, path, holes, count, TWEEN_VEC3, (cog_vec4){from.x, from.y, from.z},
+                   (cog_vec4){to.x, to.y, to.z}, start, length, easing, "cog_tween_vec3");
 }
 
 void cog_tween_vec4(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec4 from,
                     cog_vec4 to, double start, double length, uint16_t easing) {
-    schedule(timeline, path, holes, count, TWEEN_VEC4, from, to, start, length, easing, "cog_tween_vec4");
+    tween_schedule(timeline, path, holes, count, TWEEN_VEC4, from, to, start, length, easing, "cog_tween_vec4");
 }
 
 void cog_tween_color(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_color from,
                      cog_color to, double start, double length, uint16_t easing) {
-    schedule(timeline, path, holes, count, TWEEN_COLOR, color_to_linear(from), color_to_linear(to), start, length,
-             easing, "cog_tween_color");
+    tween_schedule(timeline, path, holes, count, TWEEN_COLOR, tween_color_to_linear(from), tween_color_to_linear(to),
+                   start, length, easing, "cog_tween_color");
 }
 
 void cog_tween_quat(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_quat from,
                     cog_quat to, double start, double length, uint16_t easing) {
-    schedule(timeline, path, holes, count, TWEEN_QUAT, (cog_vec4){from.x, from.y, from.z, from.w},
-             (cog_vec4){to.x, to.y, to.z, to.w}, start, length, easing, "cog_tween_quat");
+    tween_schedule(timeline, path, holes, count, TWEEN_QUAT, (cog_vec4){from.x, from.y, from.z, from.w},
+                   (cog_vec4){to.x, to.y, to.z, to.w}, start, length, easing, "cog_tween_quat");
 }
 
 float cog_tween_get_float(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count,

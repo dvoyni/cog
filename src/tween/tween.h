@@ -58,6 +58,14 @@ typedef struct tween_timeline {
 // The live timeline a handle holds: NULL for 0, and for a stale one, failing call.
 tween_timeline *tween_timeline_get(cog_timeline timeline, const char *call);
 
+// Schedules an override of type on the address holes fill on path, its ends as tween_override keeps them, refusing
+// what the address's overrides' type, its length or its easing forbids, failing call; whether it was scheduled.
+bool tween_schedule(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, tween_type type,
+                    cog_vec4 from, cog_vec4 to, double start, double length, uint16_t easing, const char *call);
+
+// A colour as a colour override keeps its ends: its channels in linear space and its alpha from 0 to 1.
+cog_vec4 tween_color_to_linear(cog_color color);
+
 // Lets go of every override whose end is at or before the timeline's now: those a read could already show at their end.
 void tween_overrides_leave(tween_timeline *timeline);
 
