@@ -1058,7 +1058,7 @@ Overrides:
 - `cog_tween_cancel(timeline, path, holes, count)` removes every override on an address, running or yet to start, at once: the next read answers the model's value, which may jump.
 - `cog_tween_get_end(timeline, path, holes, count)` answers when an address is next free: the end of its last override, or now when none is left or the last has ended. A sequence started there never starts in the past.
 - `cog_tween_get_state(timeline, path, holes, count)` answers `COG_TWEEN_ACTIVE`, `COG_TWEEN_PENDING` or `COG_TWEEN_NONE`, so a view draws a unit otherwise while something plays or is queued on it.
-- An override leaves at the first step at or past its end, where its weight is 0.
+- An override leaves at the first step taken at or past its end, where its weight is 0: until that step, a read at or past its end shows its end.
 
 Blending, Go's *Blending and leaving*:
 
