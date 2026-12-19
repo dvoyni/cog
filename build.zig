@@ -16,7 +16,7 @@ comptime {
 /// cog's C sources, by directory under `src/`. A directory named after an
 /// `OsDir` compiles only for that OS or group; any other, for every target.
 const sources = [_]Sources{
-    .{ .dir = "core", .files = &.{ "arena.c", "data.c", "error.c", "handle.c", "job.c", "log.c", "memory.c", "random.c", "resource.c", "sync.c" } },
+    .{ .dir = "core", .files = &.{ "arena.c", "data.c", "error.c", "handle.c", "job.c", "log.c", "memory.c", "plugin.c", "random.c", "resource.c", "sync.c" } },
     .{ .dir = "core/posix", .files = &.{ "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/apple", .files = &.{"wait.c"} },
     .{ .dir = "core/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },
@@ -105,7 +105,7 @@ const c_flags = [_][]const u8{ "-std=c23", "-fvisibility=hidden", "-fobjc-arc" }
 /// Testing).
 const test_programs = [_]Sources{
     .{ .dir = "harness", .files = &.{ "harness_tests.c", "web_tests.c" } },
-    .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
+    .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "plugin_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     // On the web, its disks read what is served beside its page.
     .{ .dir = "platform", .web_files = "platform/served", .files = &.{ "android_activity_tests.c", "android_assets_tests.c", "android_gamepad_tests.c", "android_input_tests.c", "android_insets_tests.c", "android_lifecycle_tests.c", "android_log_tests.c", "android_text_tests.c", "android_window_tests.c", "cog_test_tests.c", "compose_tests.c", "cursor_tests.c", "device_tests.c", "dinput_tests.c", "disk_tests.c", "display_tests.c", "evdev_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "ibus_tests.c", "input_tests.c", "ios_keys_tests.c", "ios_touch_tests.c", "ios_window_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "text_tests.c", "wayland_keys_tests.c", "wayland_mouse_tests.c", "wayland_tests.c", "web_audio_tests.c", "web_device_tests.c", "web_disk_tests.c", "web_gamepad_tests.c", "web_keyboard_tests.c", "web_pointer_tests.c", "web_window_tests.c", "win32_keys_tests.c", "win32_mouse_tests.c", "win32_tests.c", "win32_window_tests.c", "window_tests.c", "x11_keys_tests.c", "x11_mouse_tests.c", "x11_tests.c", "xinput_tests.c" } },
@@ -1015,7 +1015,7 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 }
 
 /// The headers under include/cog/, in cog.h's order, each a section of api.md's.
-const module_headers = [_][]const u8{ "core", "math", "platform", "gfx", "audio", "ecs", "scene", "ui", "tween", "test" };
+const module_headers = [_][]const u8{ "plugin", "core", "math", "platform", "gfx", "audio", "ecs", "scene", "ui", "tween", "test" };
 
 /// cog.h and the headers it includes, which the zips carry.
 const public_headers = blk: {

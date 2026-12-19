@@ -4,6 +4,7 @@
 #ifndef COG_H
 #define COG_H
 
+#include "cog/plugin.h"
 #include "cog/core.h"
 #include "cog/math.h"
 #include "cog/platform.h"

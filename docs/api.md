@@ -1,24 +1,56 @@
 # Cog API
 
-The public contract: everything games use, in `cog.h`, which includes one header per module under `include/cog/`, each transcribed from its section below in its order: core, math, platform, gfx, audio, ecs, scene, ui, tween, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, in `cog.h`, which includes one header per module under `include/cog/`, each transcribed from its section below in its order: registry, core, math, platform, gfx, audio, ecs, scene, ui, tween, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
 
 Every function in the headers is declared with `COG_API`, which exports it from cog's dynamic library and expands to nothing in a game. The declarations below leave it out.
 
+## registry
+
+In `cog/plugin.h`, which includes no other header. `cog/core.h` includes it, and so every header but math's, for `COG_API`, `COG_THREADSAFE` and `COG_VERSION_NUM`.
+
+The registry is where the apis live: a plugin constructor is given to it under an api's name, and the game and plugins get an api from it by name and version. There is one, cog's own, for the whole process, empty when it starts. See architecture.md, Plugins.
+
+The game composes first, at the top of `main()`, before any other call of cog's: `cog_plugin_register_builtins()`, or the builtins it wants one by one, then its own plugins, in the order they wrap each other in. `cog_plugin_register` is called only on the thread running `main()`, before `cog_run` or `cog_test_run`; the registry then never changes, so `cog_plugin_get` works from any thread at any time, and what it returns stays valid until the process ends, through later overrides too. The registry runs nothing but the plugin constructors: no start, no stop.
+
+An api's version is packed by `COG_VERSION_NUM`. Appending a function at the struct's end bumps the minor; removing, reordering or changing one bumps the major; a fix bumps the patch or nothing. A wrapper reports no higher than its own header's version, and no higher than `current`'s unless it fills the newer functions itself; given a `current` of another major, it keeps it with `*out_version` as given, or replaces it whole.
+
+```c
+#define COG_THREADSAFE   // see core, Thread safety
+
+// An api's version, and cog's: 1.2.3 is 1002003.
+#define COG_VERSION_NUM(major, minor, patch) ((major) * 1000000 + (minor) * 1000 + (patch))
+
+// Given the api registered under the name, or NULL, with its version in *out_version, 0 for none, returns what takes
+// its place: current to keep it, a struct of its own calling into current to wrap it, one ignoring it to replace it,
+// or NULL to drop it, setting *out_version to the version of what it returns.
+typedef void *(*cog_plugin_constructor)(const void *current, uint32_t *out_version);
+
+// Runs constructor at once with the api registered under name, and registers what it returns in its place.
+// Overriding is never an error. Called only on main()'s thread, before cog_run or cog_test_run; the name is copied.
+void cog_plugin_register(const char *name, cog_plugin_constructor constructor);
+
+// The api registered under name when its major is version's and its minor at least version's, the patch ignored;
+// otherwise NULL, a miss, which logs nothing. Valid until the process ends, through later overrides too.
+COG_THREADSAFE const void *cog_plugin_get(const char *name, uint32_t version);
+
+// Registers every builtin in dependency order, and nothing more: the game's first call in main(), or it registers the
+// builtins it wants one by one.
+void cog_plugin_register_builtins(void);
+```
+
+No module is a builtin yet, so `cog_plugin_register_builtins` registers nothing. A NULL name or constructor does nothing and sets the last error (see core, Errors and version).
+
 ## core
 
-In `cog/core.h`, which includes no other header.
+In `cog/core.h`, which includes only `cog/plugin.h`.
 
 Basic types, handles, memory, jobs, sync primitives, time, random numbers, logging, errors, the version and resources. Time and log output have one backend per platform.
 
 ### Thread safety
 
-Functions marked `COG_THREADSAFE` may be called from any thread, including several threads at once on the same object. The macro expands to nothing; it only documents the guarantee.
-
-```c
-#define COG_THREADSAFE
-```
+Functions marked `COG_THREADSAFE` may be called from any thread, including several threads at once on the same object. The macro, in `cog/plugin.h`, expands to nothing; it only documents the guarantee.
 
 Unmarked functions work from any thread, but the caller must make sure no two threads use the same object at once (an arena, a random generator). `cog_run` is the exception: it is called once, from `main()`.
 
@@ -185,7 +217,6 @@ COG_THREADSAFE const char *cog_get_last_error(void);
 #define COG_VERSION_MAJOR 0
 #define COG_VERSION_MINOR 1
 #define COG_VERSION_PATCH 0
-#define COG_VERSION_NUM(major, minor, patch) ((major) * 1000000 + (minor) * 1000 + (patch))
 #define COG_VERSION COG_VERSION_NUM(COG_VERSION_MAJOR, COG_VERSION_MINOR, COG_VERSION_PATCH)   // this header's
 
 COG_THREADSAFE int cog_get_version(void);   // the linked library's, as COG_VERSION_NUM gives it
