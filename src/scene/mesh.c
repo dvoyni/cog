@@ -10,9 +10,11 @@
 // it yet, is held, its data copied, until a create puts into that handle. Creates, updates and the settling take one
 // lock, so a held update is made after the create's version, and an update made at once after the one before it.
 //
-// A mesh drawn is listed for a device loss, which takes its parts: it is lost, its versions not drawn yet dropped, so
-// its id's reload, or a create into its handle, puts a new mesh in its place. An update to a lost mesh is held, as for
-// any mesh, while its id reloads, and otherwise does nothing: changes made before the loss go with it.
+// A mesh is listed for a device loss from its create, on the main thread ahead of its parts' building, so a loss that
+// takes the parts of its create's version, not drawn yet, finds it too, and that version is not left to wait for them
+// for good. A loss takes its parts: it is lost, its versions not drawn yet dropped, so its id's reload, or a create
+// into its handle, puts a new mesh in its place. An update to a lost mesh is held, as for any mesh, while its id
+// reloads, and otherwise does nothing: changes made before the loss go with it.
 //
 // A mesh has holds, each let go on the main thread under the lock: its resource's, which its type's destroy lets go
 // by queueing the release, and its settling's while one is queued. So the settling never runs on a freed mesh, a mesh
@@ -49,7 +51,7 @@ typedef struct mesh {
     bool lost;      // its parts went with the device
     // Written under the lock on the main thread, and read there.
     scene_mesh drawn;     // what is drawn: no vertices until the create's version is
-    cog_gfx_made made;    // listed from when the create's version is drawn until it is lost or freed
+    cog_gfx_made made;    // listed from its create, on the main thread, until it is lost or freed
 } mesh;
 
 static cog_mutex lock;
@@ -142,9 +144,7 @@ static bool settle(mesh *m) {
         m->drawn = v.drawn;
         m->bounds = v.bounds;
         scene_bounds_changed();
-        if (!first) continue;
-        cog_gfx_made_add(&m->made, m->handle, m, lose);
-        cog_resource_ready(m->handle, m);
+        if (first) cog_resource_ready(m->handle, m);
     }
     return true;
 }
@@ -161,6 +161,16 @@ static void settle_queued(void *data) {
         return;
     }
     let_go(m);
+}
+
+// Lists m for a device loss, unless it went first. The main thread's.
+static void list(mesh *m) {
+    if (!__atomic_load_n(&m->destroyed, __ATOMIC_ACQUIRE)) cog_gfx_made_add(&m->made, m->handle, m, lose);
+}
+
+// The queued listing, which the settling queued after it holds m for.
+static void list_queued(void *data) {
+    list(*(mesh **)data);
 }
 
 // Settles m on the main thread: at once inside the render callback, else at step 2 of the next frame.
@@ -490,6 +500,11 @@ cog_mesh cog_mesh_create(cog_resource res, cog_mesh_layout layout, cog_bytes ver
     m->shape = shape;
     m->holds = 2;
     m->settling = true;
+    // Listed before its parts are made, at once inside the render callback, else queued ahead of their building.
+    if (cog_gfx_rendering())
+        list(m);
+    else
+        cog_loop_queue(list_queued, &m, sizeof m);
     add_version(m, drawn, vertices, indices, call);
     // Refused or dropped, m was destroyed, and the settling only lets go of it. Once queued, m may be gone.
     cog_mutex_lock(&lock);

@@ -3,8 +3,9 @@
 // Chromium, headless and muted. Time is Playwright's clock, paused before each page loads and run forward by the test,
 // so performance.now() repeats exactly, and the frames from requestAnimationFrame come every 16 ms on it. Where they
 // fall in its grid of 16 ms depends on the real time between the clock's install and its pause, which it replays into
-// the page, so a check that counts updates runs the clock to a time whose last 16 ms holds no update's slot: the last
-// frame, somewhere in those 16 ms, then sees the same updates due wherever the grid falls. A game that needs a GPU
+// the page in whole milliseconds, so a check that counts updates runs the clock to a time whose last 16 ms holds no
+// update's slot: the last frame, somewhere in those 16 ms, then sees the same updates due wherever the grid falls. It
+// is a whole millisecond, since Playwright runs its clock to the next whole one. A game that needs a GPU
 // device runs in a second Chromium, launched as runner.js launches it for the test programs, where it has one. Then the
 // test programs in programs/, built into program-<name> folders with the harness's page, run through runner.js, as
 // `zig build test` runs each module's on the web, to check what the runner makes of their outcomes. Last, the bundles
@@ -55,10 +56,11 @@ function serve(folder) {
 }
 
 // The times a check runs the clock to, from the loop's start, as the page loads: each one's last 16 ms holds no slot of
-// its rate, 1/60 s or 1/30 s, so the updates due by its last frame are those due by it. 1016.25 ms at 60 a second
-// takes slots 0 to 60, past 1000 ms and short of 1016.67; 2016.25 ms slots 0 to 120; and 2025 ms at 30 a second slots 0
-// to 60, past 2000 ms and short of 2033.33.
-const past1sAt60 = 1016.25, past2sAt60 = 2016.25, past2sAt30 = 2025;
+// its rate, 1/60 s or 1/30 s, so the updates due by its last frame are those due by it. Each is a whole millisecond,
+// since Playwright runs its clock to the next whole one, which past 1016 would reach the slot at 1016.67. 1016 ms at
+// 60 a second takes slots 0 to 60, past 1000 ms and short of 1016.67; 2016 ms slots 0 to 120; and 2025 ms at 30 a
+// second slots 0 to 60, past 2000 ms and short of 2033.33.
+const past1sAt60 = 1016, past2sAt60 = 2016, past2sAt30 = 2025;
 
 // The seconds of real time a scenario may take before it fails as hanging, as runner.js's test timeout.
 const scenarioTimeout = 120;
