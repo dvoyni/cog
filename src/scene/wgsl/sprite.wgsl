@@ -19,7 +19,7 @@ struct CogSprite {
     size: vec2f,       // world units: the 1 by 1 quad scaled to it
     pivot: vec2f,      // from its centre, in sprite sizes, +Y up
     page: u32,         // its page: the layer of its atlas's texture
-    flags: u32,        // cog_gfx_sprite_flags, and COG_SPRITE_PIXEL_SIZE
+    flags: u32,        // COG_GFX_SPRITE_*, and COG_SPRITE_PIXEL_SIZE
     color: u32,        // multiplies it: sRGB-encoded R, G, B with linear alpha, one byte each from the lowest, as
                        // unpack4x8unorm reads them
     reserved: u32,
