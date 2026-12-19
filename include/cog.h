@@ -1579,6 +1579,10 @@ enum {
     COG_UI_KEEP_FOCUS_INSIDE = 1 << 23, // a focus keeper, such as a dialog: navigation stays inside, and cancel dismisses it
     COG_UI_ADJUSTABLE_X    = 1 << 24,   // takes left and right as COG_UI_ADJUST while focused, not focusable by itself
     COG_UI_ADJUSTABLE_Y    = 1 << 25,   // takes up and down so
+    COG_UI_DRAG_SCROLL     = 1 << 26,   // on a scroll area: the left button drags its content past the drag threshold, which then coasts
+    COG_UI_TRACK_X         = 1 << 27,   // a child of a scroll area: its scrollbar's track along X, at its bottom, a target ui sizes, places and hides
+    COG_UI_TRACK_Y         = 1 << 28,   // its track along Y, at its right
+    COG_UI_THUMB           = 1 << 29,   // a child of a track: its thumb, a target ui sizes and places, dragged by the left button
 };
 
 // An element's states, rising: of two, the higher is later here, and the game's own are above them all. The game's are
@@ -1683,7 +1687,7 @@ typedef struct cog_ui_neighbours {
 } cog_ui_neighbours;
 // On a scroll area, an element with COG_UI_SCROLL_X or _SCROLL_Y, added by cog_ui_update as cog_ui_box is: how far its
 // content is scrolled from its start, in its root's units, and how far it can go, which ui writes. The game writes
-// position to jump, ending any glide along that axis; ui holds it within range, a position past the end meaning the
+// position to jump, ending any glide or coast along that axis; ui holds it within range, a position past the end meaning the
 // end, so FLT_MAX follows a log's end, and one not finite counts as 0, logged. Stamped only where it changed.
 typedef struct cog_ui_scroll {
     cog_vec2 position;
@@ -1699,7 +1703,7 @@ typedef enum cog_ui_interaction_kind {
     COG_UI_LONG_PRESS,     // a press held within the drag threshold for the long-press time
     COG_UI_IN,             // the pointer coming onto it
     COG_UI_OUT,            // the pointer leaving it, or it being disabled or gone under the pointer
-    COG_UI_CANCEL,         // a press lost without a release: cancelled by platform, the target disabled or gone, or the button pressed again
+    COG_UI_CANCEL,         // a press lost without a release: cancelled by platform, the target disabled or gone, the button pressed again, or a COG_UI_DRAG_SCROLL area's content dragged
     COG_UI_DWELL,          // once, when the pointer has rested on it for the dwell time
     COG_UI_FOCUS_IN,       // focus coming onto it
     COG_UI_FOCUS_OUT,      // focus leaving it
@@ -1805,10 +1809,11 @@ typedef struct cog_ui_settings {
     bool  always_show_focus;       // the focused look shows while the pointer is in use too
     float scroll_step;             // units a notch of the wheel scrolls; 0 = 60
     float scroll_glide;            // seconds a notch or cog_ui_scroll_into_view glides for, slowing by the square of the time left; 0 = 0.1
-    bool  instant;                 // nothing glides: a scroll is where it is headed at once
+    bool  instant;                 // nothing glides or coasts: a scroll is where it is headed at once
     float caret_blink_time;        // seconds a text field's caret shows, then hides, solid while typing; 0 = 0.53
     bool  steady_caret;            // the caret never blinks
     float stick_scroll_speed;      // units a second the scroll stick scrolls at, pushed to its end; 0 = 800
+    float scroll_coast;            // seconds content dragged by COG_UI_DRAG_SCROLL coasts for once released, slowing evenly; 0 = 0.5
 } cog_ui_settings;
 
 COG_API cog_ui_settings cog_ui_get_settings(cog_ui ui);
@@ -1867,10 +1872,11 @@ COG_STATIC_ASSERT(sizeof(cog_ui_neighbours) == 32 && sizeof(cog_ui_binding) == 1
                   offsetof(cog_ui_bindings, move_stick) == 120 && offsetof(cog_ui_bindings, gamepad) == 124,
                   "cog_ui_neighbours' and cog_ui_bindings' layout");
 COG_STATIC_ASSERT(sizeof(cog_ui_scroll) == 16 && offsetof(cog_ui_scroll, range) == 8, "cog_ui_scroll's layout");
-COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 56 && offsetof(cog_ui_settings, always_show_focus) == 28 &&
+COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 60 && offsetof(cog_ui_settings, always_show_focus) == 28 &&
                   offsetof(cog_ui_settings, scroll_step) == 32 && offsetof(cog_ui_settings, instant) == 40 &&
                   offsetof(cog_ui_settings, caret_blink_time) == 44 && offsetof(cog_ui_settings, steady_caret) == 48 &&
-                  offsetof(cog_ui_settings, stick_scroll_speed) == 52,
+                  offsetof(cog_ui_settings, stick_scroll_speed) == 52 &&
+                  offsetof(cog_ui_settings, scroll_coast) == 56,
                   "cog_ui_settings' layout");
 COG_STATIC_ASSERT(offsetof(cog_ui_field, max_length) == 4 && offsetof(cog_ui_field, kind) == 8 &&
                   sizeof(cog_ui_selection) == 8, "cog_ui_field's and cog_ui_selection's layout");
