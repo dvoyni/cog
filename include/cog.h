@@ -1470,7 +1470,7 @@ COG_API void cog_tween_cancel(cog_timeline timeline, uint64_t path, const uint64
 COG_API double cog_tween_get_end(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count);   // when the address is next free: its last override's end, or now
 
 typedef enum cog_tween_state { COG_TWEEN_NONE, COG_TWEEN_PENDING, COG_TWEEN_ACTIVE } cog_tween_state;
-COG_API cog_tween_state cog_tween_get_state(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count);   // ACTIVE while an override plays at now, else PENDING while one is yet to start
+COG_API cog_tween_state cog_tween_get_state(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count);   // ACTIVE while an override plays at now, or is past its end and not yet left, else PENDING while one is yet to start
 
 // Reads: the address's shown value at the timeline's now, its active overrides blended, or model_value, the model's
 // value handed in, when none is. A read of another type than the address's overrides answers model_value and logs.
