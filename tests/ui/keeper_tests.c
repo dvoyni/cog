@@ -1008,6 +1008,52 @@ static void not_being_there(void) {
 
 KEEPER_TEST(ui_has_no_keeper_out_of_sight, not_being_there)
 
+// ---- hidden through cog_visibility: a keeper keeps nothing, what is inside takes no pointer and no focus
+// New in cog: what is hidden is left out of the layout, a keeper inside going as one out of sight does, and focus on
+// what is hidden passing on; shown again, it is back.
+
+// Shows or hides entity through its cog_visibility, on layer 1.
+static void show(cog_entity entity, bool visible) {
+    put(scene_world, entity, cog_visibility_component(), &(cog_visibility){.visible = visible, .layers = 1});
+}
+
+static void hiding(void) {
+    menu m = make_menu();
+    CHECK(cog_test_step());
+    navigate_from(m.boxes[1]);
+    // A keeper hidden as it is made never appears.
+    cog_entity holder = row_at(m.root, 0, 20, 0);
+    show(holder, false);
+    dialog d = dialog_of_two(holder, 0);
+    CHECK(cog_test_step());
+    CHECK_FOCUS(m.boxes[1]);
+    CHECK(!cog_ui_get_target_at(ui, (cog_vec2){25, 25}).index);
+    CHECK_EQ_FLOAT(0, cog_ui_get_window_rect(ui, d.boxes[0]).w, 0);
+    // Shown, it takes focus; hidden again, it gives it back.
+    show(holder, true);
+    CHECK(cog_test_step());
+    CHECK_FOCUS(d.boxes[0]);
+    CHECK(same_entity(d.boxes[0], cog_ui_get_target_at(ui, (cog_vec2){5, 25})));
+    show(holder, false);
+    CHECK(cog_test_step());
+    CHECK_FOCUS(m.boxes[1]);
+    CHECK_NOT_DISMISSED();
+    // Focus on what is hidden passes to the nearest; a box hidden takes no room in its row.
+    show(m.boxes[0], false);
+    navigate_from(m.boxes[0]);
+    CHECK_FOCUS(m.boxes[1]);
+    CHECK(same_entity(m.boxes[1], cog_ui_get_target_at(ui, (cog_vec2){5, 5})));
+    show(m.boxes[1], false);
+    CHECK(cog_test_step());
+    CHECK(!cog_ui_get_focus(ui).index);
+    show(m.boxes[0], true);
+    show(m.boxes[1], true);
+    CHECK(cog_test_step());
+    CHECK(same_entity(m.boxes[1], cog_ui_get_target_at(ui, (cog_vec2){15, 5})));
+}
+
+KEEPER_TEST(ui_leaves_out_what_is_hidden_keeping_no_keeper_and_taking_no_pointer_or_focus, hiding)
+
 // ---- a dismissed dialog is gone in the same update
 // The plugin's TestADismissedDialogIsGoneInTheSameUpdate: the game destroys it as it is told, and focus is back by the
 // update's end.

@@ -1811,7 +1811,7 @@ void                cog_scene_set_debug_layers(cog_scene scene, uint32_t layers)
 
 ## ui
 
-Layout and interaction for a game's interface on scene's tree. An element is an entity carrying `cog_ui_element` beside its `cog_node`, made, changed and destroyed through the game's own command buffers: ui has no elements, strings or creation calls of its own. Each update `cog_ui_update` lays the tree out and derives, through a command buffer of ui's own that it applies itself, what changed alone, so a still screen writes, stamps and uploads nothing. ui's calls are not thread-safe: the game calls them from its update, as scene's, never beside a walk or a render. See architecture.md, UI.
+Layout and interaction for a game's interface on scene's tree. An element is an entity carrying `cog_ui_element` beside its `cog_node`, made, changed and destroyed through the game's own command buffers: ui has no elements, strings or creation calls of its own. An element hidden through `cog_visibility`, its own or a node's above it, is left out with all inside it: it takes no room, no pointer and no focus, and a focus keeper inside it goes, until it shows again. Each update `cog_ui_update` lays the tree out and derives, through a command buffer of ui's own that it applies itself, what changed alone, so a still screen writes, stamps and uploads nothing. ui's calls are not thread-safe: the game calls them from its update, as scene's, never beside a walk or a render. See architecture.md, UI.
 
 ```c
 typedef struct cog_ui { uint64_t id; } cog_ui;
