@@ -426,9 +426,10 @@ TEST(a_focus_loss_releases_every_mouse_button_still_down_listed_as_cancels) {
 // The real mouse, on CI's disposable runner alone: SendInput's moves, buttons and wheel reach the window as a mouse's
 // would, and with the foreground, the lock's relative motion reads in the delta and focus moving to another window
 // releases a button held. SendInput's input reaches the window's queue in its own time, so each read steps until what
-// it waits for arrives, with no limit. Each body first takes the foreground for the window, since shown without
-// activation it can open behind the window in front, which then takes the pointer's moves and clicks; and moves it
-// where no shell surface covers the points it uses (win32_real_input.h).
+// it waits for arrives, with no limit, or, where the body took the foreground, until another window takes it, which
+// the input may then go to, failing the test and naming that window. Each body first takes the foreground for the
+// window, since shown without activation it can open behind the window in front, which then takes the pointer's moves
+// and clicks; and moves it where no shell surface covers the points it uses (win32_real_input.h).
 
 #define SKIP_OFF_CI()                                                                                                  \
     do {                                                                                                               \
@@ -440,11 +441,26 @@ TEST(a_focus_loss_releases_every_mouse_button_still_down_listed_as_cancels) {
 static const char foreground_refused[] = "Windows refuses the foreground to this process, so its windows cannot be "
                                          "activated";
 
+// Whether the body took the foreground for the window, and whether another window has taken it since.
+static bool foreground_taken, foreground_lost;
+
 // Takes the foreground for the window: whether Windows gave it.
 static bool take_foreground(void) {
     ask_foreground(cog_window());
     cog_test_step();
-    return GetForegroundWindow() == cog_window();
+    foreground_taken = GetForegroundWindow() == cog_window();
+    return foreground_taken;
+}
+
+// Whether the window still has the foreground the body took, or the body took none: false once another window has
+// taken it, printing that window the first time, so a wait for input that may have gone to that window ends at once
+// and the test fails saying what took it.
+static bool keeps_foreground(void) {
+    if (foreground_lost) return false;
+    if (!foreground_taken || GetForegroundWindow() == cog_window()) return true;
+    foreground_lost = true;
+    print_window("another window took the foreground", GetForegroundWindow());
+    return false;
 }
 
 // Sends the mouse's input with SendInput: false, saying why, where it refuses it, so the test fails rather than waits
@@ -490,9 +506,9 @@ static bool is_near(cog_vec2 a, cog_vec2 b) {
     return fabsf(a.x - b.x) < 1e-4f && fabsf(a.y - b.y) < 1e-4f;
 }
 
-// Steps until the position reads expected; what it read last, the engine quitting first.
+// Steps until the position reads expected; what it read last, the engine quitting or the foreground going first.
 static cog_vec2 step_until_position(cog_vec2 expected) {
-    while (!is_near(cog_get_mouse_position(), expected) && cog_test_step()) {}
+    while (!is_near(cog_get_mouse_position(), expected) && keeps_foreground() && cog_test_step()) {}
     return cog_get_mouse_position();
 }
 
@@ -507,17 +523,17 @@ static bool has_reached(cog_vec2 total, cog_vec2 expected) {
     return has_reached_along(total.x, expected.x) && has_reached_along(total.y, expected.y);
 }
 
-// Steps, adding up the deltas or the wheels read, until they reach expected; the total.
+// Steps, adding up the deltas or the wheels read, until they reach expected, or the foreground goes; the total.
 static cog_vec2 step_until_total(cog_vec2 (*read)(void), cog_vec2 expected) {
     cog_vec2 total = {};
-    while (!has_reached(total, expected) && cog_test_step()) total = cog_vec2_add(total, read());
+    while (!has_reached(total, expected) && keeps_foreground() && cog_test_step()) total = cog_vec2_add(total, read());
     return total;
 }
 
-// Steps until button reads down, or up; whether it was pressed, or released, meanwhile.
+// Steps until button reads down, or up, or the foreground goes; whether it was pressed, or released, meanwhile.
 static bool step_until_button(cog_mouse_button button, bool down) {
     bool seen = false;
-    while (cog_is_mouse_button_down(button) != down && cog_test_step())
+    while (cog_is_mouse_button_down(button) != down && keeps_foreground() && cog_test_step())
         seen |= down ? cog_is_mouse_button_pressed(button) : cog_is_mouse_button_released(button);
     return seen && cog_is_mouse_button_down(button) == down;
 }
@@ -570,12 +586,12 @@ static int body_moving_the_real_mouse_locked(void *) {
     real_before_lock = step_until_position((cog_vec2){40, 30});
     lock_in_update = true;
     // The lock holds once the activation's focus has reached the window, in its own time.
-    while (!cog_is_cursor_locked() && cog_test_step()) {}
+    while (!cog_is_cursor_locked() && keeps_foreground() && cog_test_step()) {}
     real_locked = cog_is_cursor_locked();
     if (!send_input(MOUSEEVENTF_MOVE, 15, -7, 0) || !send_input(MOUSEEVENTF_MOVE, 5, 0, 0)) return 2;
     real_locked_delta = step_until_total(cog_get_mouse_delta, (cog_vec2){20, -7});
     real_locked_position = cog_get_mouse_position();
-    return 0;
+    return keeps_foreground() ? 0 : 2;
 }
 
 TEST_CHILD(win32_mouse_moves_the_real_mouse_locked) {
@@ -678,7 +694,7 @@ static int body_scrolling_the_real_wheel(void *) {
     real_wheel_toward = step_until_total(cog_get_mouse_wheel, (cog_vec2){0, -0.5f});
     if (!send_input(MOUSEEVENTF_HWHEEL, 0, 0, 120)) return 2;
     real_wheel_right = step_until_total(cog_get_mouse_wheel, (cog_vec2){1, 0});
-    return 0;
+    return keeps_foreground() ? 0 : 2;
 }
 
 TEST_CHILD(win32_mouse_scrolls_the_real_wheel) {
@@ -719,13 +735,18 @@ static int body_moving_focus_with_a_button_down(void *) {
     step_until_position((cog_vec2){40, 30});
     if (!send_input(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0)) return 2;
     real_held = step_until_button(COG_MOUSE_RIGHT, true);
-    SetForegroundWindow(own);
-    real_released_by_focus = step_until_button(COG_MOUSE_RIGHT, false);
+    bool kept = keeps_foreground();
+    if (kept) {
+        // Given up on purpose, so the wait for the release goes on without it.
+        foreground_taken = false;
+        SetForegroundWindow(own);
+        real_released_by_focus = step_until_button(COG_MOUSE_RIGHT, false);
+    }
     // The button the runner's mouse holds goes up again.
     send_input(MOUSEEVENTF_RIGHTUP, 0, 0, 0);
     cog_test_step();
     DestroyWindow(own);
-    return 0;
+    return kept ? 0 : 2;
 }
 
 TEST_CHILD(win32_mouse_releases_the_real_button_on_a_focus_move) {

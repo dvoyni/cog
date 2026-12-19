@@ -170,17 +170,18 @@ static bool lose_and_wait(void) {
 // ---- a loader's resources requested again into their handles
 
 // The loader's calls, and the work its reload holds open until the body lets it go, so the reload is seen in flight.
+// A worker writes them while the body steps, so each is atomic.
 static struct {
     uint32_t calls;
-    cog_resource res;
+    uint64_t res;
     bool reload;
     cog_resource_request *held;
 } loader;
 
 static void load_quad(void *, cog_resource res, const char *, cog_bytes, bool reload) {
-    loader.calls++;
-    loader.res = res;
-    loader.reload = reload;
+    __atomic_fetch_add(&loader.calls, 1, __ATOMIC_RELAXED);
+    __atomic_store_n(&loader.res, res.id, __ATOMIC_RELAXED);
+    __atomic_store_n(&loader.reload, reload, __ATOMIC_RELAXED);
     if (reload) __atomic_store_n(&loader.held, cog_resource_work_hold(), __ATOMIC_RELEASE);
     cog_gfx_shader shader = cog_gfx_shader_create(cog_resource_id("loss/quad#shader"), quad_wgsl, nullptr, 0);
     cog_gfx_texture_create(cog_resource_id("loss/quad#texture"), &texels_desc);
@@ -192,11 +193,14 @@ static void load_quad(void *, cog_resource res, const char *, cog_bytes, bool re
     cog_gfx_pipeline_create(cog_resource_id("loss/quad#compute"), &compute);
 }
 
-// The progress events heard: L for loading, D for done.
+// The progress events heard: L for loading, D for done, a run of loading events heard as one L. Each update while an id
+// loads sends one, however many steps the device takes to answer, so a letter each would fill the string and the next
+// done event would go unheard.
 static char progress[64];
 
 static void heard_progress(void *, bool loading, float) {
-    hear(progress, loading ? 'L' : 'D');
+    size_t length = strlen(progress);
+    if (!loading || !length || progress[length - 1] != 'L') hear(progress, loading ? 'L' : 'D');
 }
 
 // How many done events were heard.
@@ -209,9 +213,8 @@ static int heard_done(void) {
 // Whether heard is loading then done, count times over.
 static bool loaded_then_done(const char *heard, int count) {
     for (int i = 0; i < count; i++) {
-        size_t loading = strspn(heard, "L");
-        if (!loading || heard[loading] != 'D') return false;
-        heard += loading + 1;
+        if (heard[0] != 'L' || heard[1] != 'D') return false;
+        heard += 2;
     }
     return !*heard;
 }
@@ -236,14 +239,16 @@ static void reloading_a_loaders_resources(void) {
     CHECK(settle_id(id));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(id));
     PROBE(QUAD_DRAWN);
-    CHECK_EQ_UINT(1, loader.calls);
-    CHECK(!loader.reload);
+    CHECK_EQ_UINT(1, __atomic_load_n(&loader.calls, __ATOMIC_RELAXED));
+    CHECK(!__atomic_load_n(&loader.reload, __ATOMIC_RELAXED));
 
     // The done event is heard at the next update. Whether a loading event came before it depends on whether an update
     // ran while the first load was in flight, so only the reload's events, which the held read makes certain, are read.
     while (heard_done() < 1) CHECK(cog_test_step());
     size_t first_load = strlen(progress);
-    cog_test_lose_device();
+    // The lost event comes after the loss has asked for the reload, which then reads PENDING until it is let go.
+    CHECK(lose_and_wait());
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state(id));
     while (!__atomic_load_n(&loader.held, __ATOMIC_ACQUIRE)) CHECK(cog_test_step());
     // An update sees the reload in flight before it is let go.
     CHECK(cog_test_step());
@@ -251,9 +256,9 @@ static void reloading_a_loaders_resources(void) {
     CHECK(settle_id(id));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(id));
     PROBE(QUAD_DRAWN);
-    CHECK_EQ_UINT(2, loader.calls);
-    CHECK(loader.reload);
-    CHECK_EQ_UINT(quad.pipeline.id, loader.res.id);
+    CHECK_EQ_UINT(2, __atomic_load_n(&loader.calls, __ATOMIC_RELAXED));
+    CHECK(__atomic_load_n(&loader.reload, __ATOMIC_RELAXED));
+    CHECK_EQ_UINT(quad.pipeline.id, __atomic_load_n(&loader.res, __ATOMIC_RELAXED));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_shader_get_state(quad.shader));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(quad.texture));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(cog_gfx_pipeline_get("loss/quad#compute")));

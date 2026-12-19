@@ -1278,6 +1278,7 @@ Logging:
 
 - Every error is logged at `COG_LOG_ERROR`, in every build. A message is one line of plain English. It starts with the call that failed and names what it was given, such as `cog_file_read: "../save.dat": paths may not contain ".."`; a failure found later starts with the id or path, such as `"ui/logo.png": texture: not a PNG or JPEG`.
 - On iOS each line goes to stderr and to the unified log, which cuts a line past its limit of about 1 KB, so a longer one is whole on stderr alone (api.md, Logging). The unified log reads each entry's format from the executable's `__TEXT,__oslogstring` section, which Zig 0.17.1's linker merges into `__cstring`, so an executable it links, as `zig build examples` links cog's, gets no line into the unified log: only one linked by Apple's toolchain, as the zip's README line links a game, does.
+- On Windows the console's line is written holding stdout's lock as well as stderr's. Windows' C runtime writes a stream with no buffer, as stderr is, and stdout where it is no console, in pieces, so without it a line and a game's `printf` on another thread, reaching one console or pipe, could split each other, as they cannot elsewhere.
 - Each distinct error message is logged at most once a second. Repeats in between are counted and reported with the next one, as `(repeated 59 times)`. The last error is still set every time.
 - These mistakes are caught in every build:
   - using a stale resource handle, or a destroyed bus; a stale voice is not logged, since voices end by themselves;
