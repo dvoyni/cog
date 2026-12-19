@@ -13,11 +13,16 @@
 //   left walks while a button in its lower right throws, each read by its finger, so both work at once; they move with
 //   the safe area and the window's size. A hit rumbles the pads and vibrates the phone. The help and the prompts name
 //   the controls of the input last used, a pad's buttons as its maker labels them, by its name.
-// - Esc or P pauses, and so does losing focus or coming back from the background. Closing the window asks whether to
-//   save first: Y saves and quits, N quits, Esc plays on, and closing again quits.
-// - Progress, the level, the yard and the score as it began, is saved as the app goes to the background and on a quit
-//   that saves, into the game's own folder in the user's data folder, and the next run starts from it. It plays in
-//   landscape on phones. A low memory warning unloads the level loaded ahead.
+// - It starts on a title screen over the yard: Play, Settings, and Quit but on iOS and the web. The settings set the
+//   music's and the effects' volumes on sliders and list the controls of the input last used.
+// - Esc or P, or a pad's start, pauses, and so does losing focus or coming back from the background: the pause menu
+//   offers Resume, Restart, which lays the yard out again with the score it began with, and Quit to title, which saves
+//   first. Every menu works by the mouse, touch, a gamepad and the keys: the arrows, the D-pad or the left stick move
+//   between its buttons, Enter or south presses one, and Esc, P, east or start go back. Closing the window asks whether
+//   to save first: Y saves and quits, N quits, Esc plays on, and closing again quits.
+// - Progress, the level, the yard and the score as it began, is saved as the app goes to the background, on a quit
+//   that saves and on Quit to title, into the game's own folder in the user's data folder, and the next run starts
+//   from it. It plays in landscape on phones. A low memory warning unloads the level loaded ahead.
 // - F9, or three fingers down at once, loses the GPU device, a debug control the checklist uses: the game carries on,
 //   its resources and the atlas's sprites coming back by their ids under the loading screen.
 // - H draws every hitbox. F11, or Alt+Enter, toggles fullscreen.
