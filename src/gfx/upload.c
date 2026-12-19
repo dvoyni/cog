@@ -16,10 +16,11 @@
 //
 // A texture's or a buffer's update into a handle holding none yet while its id loads, or whose id reloads and has not
 // created into it yet, is held, under the held lock, until a create puts into that handle; the put takes the same lock,
-// so an update either finds its object, and its write queues after the upload, or is held and queued by the put after
-// it. An image texture's updates are held the same way while its file decodes, and queued once it has, after its
-// upload and its mips. A generation of mips is queued and held as an update is. The layers layer_mips writes land on
-// have their mips generated once a frame, however many writes land on each.
+// so an update either finds its object, and its write queues after the upload, or is held and queued by the put with
+// it, as one piece of the main thread's work, so the step that makes the object READY runs it too. An image texture's
+// updates are held the same way while its file decodes, and queued once it has with its upload, after it and its
+// mips. A generation of mips is queued and held as an update is. The layers layer_mips writes land on have their mips
+// generated once a frame, however many writes land on each.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -36,11 +37,22 @@ typedef struct work {
     cog_gfx_write *write;
 } work;
 
-// The uploads and writes waiting for the device, in order: the main thread's.
-static struct {
+// Uploads and writes, in order.
+typedef struct works {
     work *items;
     uint32_t count, capacity;
-} waiting;
+} works;
+
+static void works_add(works *list, work w) {
+    if (list->count == list->capacity) {
+        list->capacity = list->capacity ? list->capacity * 2 : 16;
+        list->items = cog_realloc(list->items, list->capacity * sizeof *list->items);
+    }
+    list->items[list->count++] = w;
+}
+
+// The uploads and writes waiting for the device: the main thread's.
+static works waiting;
 
 cog_gfx_object *cog_gfx_object_new(cog_gfx_kind kind, const void *data, size_t size) {
     cog_gfx_object *object = cog_alloc(sizeof *object);
@@ -201,11 +213,14 @@ static void run_or_wait(work w) {
         run(w);
         return;
     }
-    if (waiting.count == waiting.capacity) {
-        waiting.capacity = waiting.capacity ? waiting.capacity * 2 : 16;
-        waiting.items = cog_realloc(waiting.items, waiting.capacity * sizeof *waiting.items);
-    }
-    waiting.items[waiting.count++] = w;
+    works_add(&waiting, w);
+}
+
+// Runs list's work in order, each as soon as the device can, and frees the list. The main thread's.
+static void run_all_or_wait(works *list) {
+    for (uint32_t i = 0; i < list->count; i++) run_or_wait(list->items[i]);
+    cog_free(list->items);
+    *list = (works){};
 }
 
 // The pointer on_main was given, from the bytes it copied.
@@ -226,8 +241,7 @@ static void write_queued(void *data) {
 void cog_gfx_upload_waiting(void) {
     for (uint32_t i = 0; i < waiting.count; i++) run(waiting.items[i]);
     cog_free(waiting.items);
-    waiting.items = nullptr;
-    waiting.count = waiting.capacity = 0;
+    waiting = (works){};
 }
 
 // Runs fn with pointer on the main thread: at once inside the render callback, else at step 2 of the next frame, after
@@ -292,13 +306,17 @@ static void mips_made(void *payload, bool ok, const char *why) {
     updated(payload, true, ok, why);
 }
 
-// Queues write, holding its object, with a copy of its data, or its data itself when not copy.
-static void queue(const cog_gfx_write *write, bool copy) {
+// write, holding its object, with a copy of its data, or its data itself when not copy, to be queued.
+static cog_gfx_write *queued_write(const cog_gfx_write *write, bool copy) {
     cog_gfx_write *queued = cog_alloc(sizeof *queued);
     *queued = *write;
     if (write->data && copy) queued->data = memcpy(cog_alloc(write->bytes), write->data, write->bytes);
     cog_gfx_object_hold(write->object);
-    on_main(write_queued, queued);
+    return queued;
+}
+
+static void queue(const cog_gfx_write *write, bool copy) {
+    on_main(write_queued, queued_write(write, copy));
 }
 
 // Resolves to, of bytes, into object's write: false, with why, where it does not fit. A buffer's must end inside it; a
@@ -319,20 +337,20 @@ static bool resolve(const cog_gfx_object *object, const update *to, size_t bytes
     return true;
 }
 
-// Queues write, resolved, of data, which it takes, or of mips, into object.
-static void queue_update(cog_gfx_object *object, cog_gfx_write *write, void *data, size_t bytes) {
+// write, resolved, of data, which it takes, or of mips, into object, to be queued.
+static cog_gfx_write *update_write(cog_gfx_object *object, cog_gfx_write *write, void *data, size_t bytes) {
     write->object = object;
     write->data = data;
     write->bytes = bytes;
     write->done = write->mips ? mips_made : data_written;
     write->payload = object;
-    queue(write, false);
+    return queued_write(write, false);
 }
 
-// Queues the updates held for handle, which now holds what a create put, after its upload, or drops them where it
-// holds none of their kind; logs those its object refuses. An image texture still decoding keeps them. Under the held
-// lock.
-static void queue_held(uint64_t handle) {
+// Adds the updates held for handle, which now holds what a create put, to into, to run after its upload, or drops
+// them where it holds none of their kind; logs those its object refuses. An image texture still decoding keeps them.
+// Under the held lock.
+static void take_held(uint64_t handle, works *into) {
     uint32_t kept = 0;
     for (uint32_t i = 0; i < holding.count; i++) {
         held *h = &holding.items[i];
@@ -346,7 +364,7 @@ static void queue_held(uint64_t handle) {
         cog_gfx_write write = {};
         char why[cog_gfx_why_size];
         if (object && resolve(object, &h->to, h->bytes, &write, why)) {
-            queue_update(object, &write, h->data, h->bytes);
+            works_add(into, (work){.write = update_write(object, &write, h->data, h->bytes)});
             continue;
         }
         if (object) fail_later(object, h->to.mips, why);
@@ -425,7 +443,7 @@ static void queue_or_hold(uint64_t handle, const update *to, cog_bytes data, con
     cog_mutex_unlock(&holding.lock);
     if (now) {
         // Its upload was queued under the lock before the object could be found, so the write follows it.
-        queue_update(object, &write, copy, data.size);
+        on_main(write_queued, update_write(object, &write, copy, data.size));
         cog_gfx_object_drop(object);
     }
     if (!taken) cog_free(copy);
@@ -445,7 +463,21 @@ void cog_gfx_queue_buffer_update(uint64_t handle, uint64_t offset, cog_bytes dat
     queue_or_hold(handle, &(update){.kind = COG_GFX_KIND_BUFFER, .offset = offset}, data, call);
 }
 
-// Puts object into res with put, and queues its upload, then the updates held for res.
+// An object's upload, if any, and the writes of the updates held for its handle, which follow it.
+typedef struct put_work {
+    cog_gfx_object *upload;
+    works held;
+} put_work;
+
+static void put_queued(void *data) {
+    put_work *p = pointer_at(data);
+    if (p->upload) run_or_wait((work){.upload = p->upload});
+    run_all_or_wait(&p->held);
+    cog_free(p);
+}
+
+// Puts object into res with put, and queues its upload, then the updates held for res, as one piece of the main
+// thread's work: queued apart, from a loader's thread, a step could run the upload alone.
 static uint64_t put_with(uint64_t (*put)(cog_resource, const cog_resource_type *, void *, cog_resource_state,
                                          const char *),
                          cog_resource res, const cog_resource_type *type, cog_gfx_object *object, const char *call) {
@@ -453,8 +485,16 @@ static uint64_t put_with(uint64_t (*put)(cog_resource, const cog_resource_type *
     cog_mutex_lock(&holding.lock);
     uint64_t handle = put(res, type, object, COG_RESOURCE_PENDING, call);
     // An image's upload is queued once it has decoded.
-    if (handle && !object->decoding) on_main(upload_queued, object);
-    queue_held(res.id);
+    cog_gfx_object *upload = handle && !object->decoding ? object : nullptr;
+    works held = {};
+    take_held(res.id, &held);
+    if (held.count) {
+        put_work *p = cog_alloc(sizeof *p);
+        *p = (put_work){upload, held};
+        on_main(put_queued, p);
+    } else if (upload) {
+        on_main(upload_queued, upload);
+    }
     cog_mutex_unlock(&holding.lock);
     // Refused: the object's release is under way already, and no upload follows it.
     if (!handle) cog_gfx_object_drop(object);
@@ -473,6 +513,7 @@ uint64_t cog_gfx_put_part(cog_resource res, const cog_resource_type *type, cog_g
 typedef struct landed {
     cog_gfx_object *texture;
     cog_gfx_image image;
+    works held; // the writes of its updates held while it decoded
 } landed;
 
 // An image texture's bitmap has been written: logged where the device refused it.
@@ -484,20 +525,16 @@ static void bitmap_written(void *payload, bool ok, const char *why) {
 
 // Queues write into texture, holding it, to run as soon as the device can.
 static void run_held_or_wait(cog_gfx_object *texture, cog_gfx_write write) {
-    cog_gfx_write *queued = cog_alloc(sizeof *queued);
-    *queued = write;
-    queued->object = texture;
-    cog_gfx_object_hold(texture);
-    run_or_wait((work){.write = queued});
+    write.object = texture;
+    run_or_wait((work){.write = queued_write(&write, false)});
 }
 
 // Uploads an image texture with its pixels, or its browser image written after it, then generates its mips, if it has
-// more than one, each as soon as the device can.
+// more than one, then runs its held updates' writes, each as soon as the device can.
 static void image_queued(void *data) {
     landed *l = pointer_at(data);
     cog_gfx_object *texture = l->texture;
     cog_gfx_image image = l->image;
-    cog_free(l);
     texture->data = image.pixels;
     if (image.pixels) texture->size = (size_t)image.size.w * (size_t)image.size.h * 4;
     run_or_wait((work){.upload = texture});
@@ -508,21 +545,21 @@ static void image_queued(void *data) {
                                                   .payload = texture});
     if (texture->texture.mips > 1)
         run_held_or_wait(texture, (cog_gfx_write){.mips = true, .done = mips_made, .payload = texture});
+    run_all_or_wait(&l->held);
+    cog_free(l);
 }
 
 void cog_gfx_image_decoded(cog_gfx_object *texture, cog_gfx_image image) {
     landed *l = cog_alloc(sizeof *l);
     *l = (landed){texture, image};
-    // Held until its updates are queued: its upload's reference goes to the main thread, which may let it go first.
-    cog_gfx_object_hold(texture);
     cog_mutex_lock(&holding.lock);
     texture->texture.size = image.size;
     texture->texture.mips = cog_gfx_full_chain((uint32_t)(image.size.w > image.size.h ? image.size.w : image.size.h));
     texture->decoding = false;
+    // Taken before its upload's reference goes to the main thread, which may let it go, and run with the upload.
+    take_held(texture->handle, &l->held);
     on_main(image_queued, l);
-    queue_held(texture->handle);
     cog_mutex_unlock(&holding.lock);
-    cog_gfx_object_drop(texture);
 }
 
 void cog_gfx_image_failed(cog_gfx_object *texture, const char *why) {
