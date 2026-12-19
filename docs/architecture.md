@@ -1038,7 +1038,7 @@ Timelines:
 
 Paths, holes and addresses:
 
-- `cog_tween_path(string)` hashes a path's string into a `uint64_t`. It is pure: nothing is registered or kept, and the same string gives the same number in every run, on every platform. A C game may call it inline at each call; a binding hashes once and keeps the number, since its string would be copied into C at every call.
+- `cog_tween_path(string)` hashes a path's string into a `uint64_t`. It is pure: nothing is registered or kept, and the same string gives the same number in every run, on every platform; a NULL string gives 0, and logs. A C game may call it inline at each call; a binding hashes once and keeps the number, since its string would be copied into C at every call.
 - Holes are `uint64_t`s, passed as a pointer and a count, never as variadic arguments, which cgo cannot call: an index, a `cog_entity`, an id the game interns itself. Nothing checks a count against the `[]` in the string, or the string against the model: cog sees neither.
 - An address is one 64-bit key, the path's hash with its holes folded in, the key of the timeline's hash map. There is no cap on holes, and two addresses sharing a key is accepted as vanishingly rare.
 - An address's value type is fixed by its first override while it has any. An override or a read of another type on it does nothing, a read answering the model's value, and logs. An address whose overrides have all left forgets its type.
