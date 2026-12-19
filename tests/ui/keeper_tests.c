@@ -1054,6 +1054,43 @@ static void hiding(void) {
 
 KEEPER_TEST(ui_leaves_out_what_is_hidden_keeping_no_keeper_and_taking_no_pointer_or_focus, hiding)
 
+// ---- focus asked for outside a keeper is kept by the keeper that appears around it as the first goes
+// New in cog, as wickwalk's settings went back to its title: the game focuses the title's button while the settings
+// keeper is up, then hides the settings and shows the title in one update.
+
+static void going_back_to_a_keeper(void) {
+    cog_entity root = make_ui();
+    dialog title = dialog_of_two(root, 0);
+    dialog settings = dialog_of_two(root, 20);
+    show(settings.entity, false);
+    CHECK(cog_test_step());
+    CHECK_FOCUS(title.boxes[0]);
+    cog_ui_focus(ui, title.boxes[1]);
+    CHECK(cog_test_step());
+    show(title.entity, false);
+    show(settings.entity, true);
+    CHECK(cog_test_step());
+    CHECK_FOCUS(settings.boxes[0]);
+    cog_ui_focus(ui, title.boxes[1]);
+    show(settings.entity, false);
+    show(title.entity, true);
+    CHECK(cog_test_step());
+    CHECK_FOCUS(title.boxes[1]);
+    // And with no step between the request and the swap, nor one shown before.
+    show(title.entity, false);
+    show(settings.entity, true);
+    CHECK(cog_test_step());
+    CHECK_FOCUS(settings.boxes[0]);
+    cog_ui_focus(ui, title.boxes[0]);
+    CHECK_FOCUS(settings.boxes[0]);
+    show(settings.entity, false);
+    show(title.entity, true);
+    CHECK(cog_test_step());
+    CHECK_FOCUS(title.boxes[0]);
+}
+
+KEEPER_TEST(ui_keeps_focus_asked_for_outside_a_keeper_in_the_keeper_appearing_as_it_goes, going_back_to_a_keeper)
+
 // ---- a dismissed dialog is gone in the same update
 // The plugin's TestADismissedDialogIsGoneInTheSameUpdate: the game destroys it as it is told, and focus is back by the
 // update's end.
