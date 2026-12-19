@@ -283,87 +283,87 @@ static bool shown_value(cog_timeline handle, uint64_t path, const uint64_t *hole
     return shown;
 }
 
-void cog_tween_float(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, float from, float to,
+void tween_f32(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, float from, float to,
                      double start, double length, uint16_t easing) {
     tween_schedule(timeline, path, holes, count, TWEEN_FLOAT, (cog_vec4){from}, (cog_vec4){to}, start, length, easing,
-                   "cog_tween_float");
+                   "tween_api->f32");
 }
 
-void cog_tween_vec2(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec2 from,
+void tween_vec2(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec2 from,
                     cog_vec2 to, double start, double length, uint16_t easing) {
     tween_schedule(timeline, path, holes, count, TWEEN_VEC2, (cog_vec4){from.x, from.y}, (cog_vec4){to.x, to.y}, start,
-                   length, easing, "cog_tween_vec2");
+                   length, easing, "tween_api->vec2");
 }
 
-void cog_tween_vec3(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec3 from,
+void tween_vec3(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec3 from,
                     cog_vec3 to, double start, double length, uint16_t easing) {
     tween_schedule(timeline, path, holes, count, TWEEN_VEC3, (cog_vec4){from.x, from.y, from.z},
-                   (cog_vec4){to.x, to.y, to.z}, start, length, easing, "cog_tween_vec3");
+                   (cog_vec4){to.x, to.y, to.z}, start, length, easing, "tween_api->vec3");
 }
 
-void cog_tween_vec4(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec4 from,
+void tween_vec4(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec4 from,
                     cog_vec4 to, double start, double length, uint16_t easing) {
-    tween_schedule(timeline, path, holes, count, TWEEN_VEC4, from, to, start, length, easing, "cog_tween_vec4");
+    tween_schedule(timeline, path, holes, count, TWEEN_VEC4, from, to, start, length, easing, "tween_api->vec4");
 }
 
-void cog_tween_color(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_color from,
+void tween_color(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_color from,
                      cog_color to, double start, double length, uint16_t easing) {
     tween_schedule(timeline, path, holes, count, TWEEN_COLOR, tween_color_to_linear(from), tween_color_to_linear(to),
-                   start, length, easing, "cog_tween_color");
+                   start, length, easing, "tween_api->color");
 }
 
-void cog_tween_quat(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_quat from,
+void tween_quat(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_quat from,
                     cog_quat to, double start, double length, uint16_t easing) {
     tween_schedule(timeline, path, holes, count, TWEEN_QUAT, (cog_vec4){from.x, from.y, from.z, from.w},
-                   (cog_vec4){to.x, to.y, to.z, to.w}, start, length, easing, "cog_tween_quat");
+                   (cog_vec4){to.x, to.y, to.z, to.w}, start, length, easing, "tween_api->quat");
 }
 
-float cog_tween_get_float(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count,
+float tween_get_float(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count,
                           float model_value) {
     cog_vec4 value;
-    if (!shown_value(timeline, path, holes, count, TWEEN_FLOAT, "cog_tween_get_float", &value)) return model_value;
+    if (!shown_value(timeline, path, holes, count, TWEEN_FLOAT, "tween_api->get_float", &value)) return model_value;
     return value.x;
 }
 
-cog_vec2 cog_tween_get_vec2(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count,
+cog_vec2 tween_get_vec2(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count,
                             cog_vec2 model_value) {
     cog_vec4 value;
-    if (!shown_value(timeline, path, holes, count, TWEEN_VEC2, "cog_tween_get_vec2", &value)) return model_value;
+    if (!shown_value(timeline, path, holes, count, TWEEN_VEC2, "tween_api->get_vec2", &value)) return model_value;
     return (cog_vec2){value.x, value.y};
 }
 
-cog_vec3 cog_tween_get_vec3(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count,
+cog_vec3 tween_get_vec3(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count,
                             cog_vec3 model_value) {
     cog_vec4 value;
-    if (!shown_value(timeline, path, holes, count, TWEEN_VEC3, "cog_tween_get_vec3", &value)) return model_value;
+    if (!shown_value(timeline, path, holes, count, TWEEN_VEC3, "tween_api->get_vec3", &value)) return model_value;
     return (cog_vec3){value.x, value.y, value.z};
 }
 
-cog_vec4 cog_tween_get_vec4(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count,
+cog_vec4 tween_get_vec4(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count,
                             cog_vec4 model_value) {
     cog_vec4 value;
-    if (!shown_value(timeline, path, holes, count, TWEEN_VEC4, "cog_tween_get_vec4", &value)) return model_value;
+    if (!shown_value(timeline, path, holes, count, TWEEN_VEC4, "tween_api->get_vec4", &value)) return model_value;
     return value;
 }
 
-cog_color cog_tween_get_color(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count,
+cog_color tween_get_color(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count,
                               cog_color model_value) {
     cog_vec4 value;
-    if (!shown_value(timeline, path, holes, count, TWEEN_COLOR, "cog_tween_get_color", &value)) return model_value;
+    if (!shown_value(timeline, path, holes, count, TWEEN_COLOR, "tween_api->get_color", &value)) return model_value;
     return color_from_linear(value);
 }
 
-cog_quat cog_tween_get_quat(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count,
+cog_quat tween_get_quat(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count,
                             cog_quat model_value) {
     cog_vec4 value;
-    if (!shown_value(timeline, path, holes, count, TWEEN_QUAT, "cog_tween_get_quat", &value)) return model_value;
+    if (!shown_value(timeline, path, holes, count, TWEEN_QUAT, "tween_api->get_quat", &value)) return model_value;
     return (cog_quat){value.x, value.y, value.z, value.w};
 }
 
 // ---- an address's overrides as a whole
 
-void cog_tween_cancel(cog_timeline handle, uint64_t path, const uint64_t *holes, uint32_t count) {
-    static const char call[] = "cog_tween_cancel";
+void tween_cancel(cog_timeline handle, uint64_t path, const uint64_t *holes, uint32_t count) {
+    static const char call[] = "tween_api->cancel";
     tween_timeline *timeline = tween_timeline_get(handle, call);
     if (!timeline) return;
     uint32_t slot = address_slot(timeline, path, holes, count, call);
@@ -376,8 +376,8 @@ void cog_tween_cancel(cog_timeline handle, uint64_t path, const uint64_t *holes,
     address_remove(timeline, slot);
 }
 
-double cog_tween_get_end(cog_timeline handle, uint64_t path, const uint64_t *holes, uint32_t count) {
-    static const char call[] = "cog_tween_get_end";
+double tween_get_end(cog_timeline handle, uint64_t path, const uint64_t *holes, uint32_t count) {
+    static const char call[] = "tween_api->get_end";
     const tween_timeline *timeline = tween_timeline_get(handle, call);
     if (!timeline) return 0;
     double end = timeline->now;
@@ -388,8 +388,8 @@ double cog_tween_get_end(cog_timeline handle, uint64_t path, const uint64_t *hol
     return end;
 }
 
-cog_tween_state cog_tween_get_state(cog_timeline handle, uint64_t path, const uint64_t *holes, uint32_t count) {
-    static const char call[] = "cog_tween_get_state";
+cog_tween_state tween_get_state(cog_timeline handle, uint64_t path, const uint64_t *holes, uint32_t count) {
+    static const char call[] = "tween_api->get_state";
     const tween_timeline *timeline = tween_timeline_get(handle, call);
     if (!timeline) return COG_TWEEN_NONE;
     uint32_t slot = address_slot(timeline, path, holes, count, call);
