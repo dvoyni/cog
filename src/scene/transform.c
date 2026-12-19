@@ -16,8 +16,9 @@
 // entity's bounds again. Otherwise only the bounds of entities whose mesh, animation or sprite data chunk was stamped,
 // and those below a change, are derived again, so an update of a still world derives nothing.
 //
-// The update writes the derived columns through their chunks and stamps them, never cog_transform, cog_node or
-// cog_visibility, so its own writes are no change it sees.
+// The update writes the derived columns through their chunks and stamps them where a value changed, so an entity
+// derived again as it was, such as one sharing a chunk with one that moved, uploads nothing; never cog_transform,
+// cog_node or cog_visibility, so its own writes are no change it sees.
 
 #include "core/core.h"
 #include "ecs/ecs.h"
@@ -177,8 +178,7 @@ static void *value_of(const ecs_record *row, cog_component component) {
 
 // Stamps row's chunk's column of component, which its table has, with version.
 static void stamp(const ecs_record *row, cog_component component, uint64_t version) {
-    uint32_t column = 0;
-    while (row->table->components[column] != component) column++;
+    uint32_t column = ecs_column_of(row->table, component);
     if (row->chunk->versions[column] < version) row->chunk->versions[column] = version;
 }
 
@@ -201,7 +201,9 @@ static void derive_bounds(const ecs_record *row, cog_mat4 matrix, uint64_t versi
     if (!bounds || !mesh || !scene_mesh_bounds(*mesh, &box)) return;
     const cog_sprite_data *sprite = value_of(row, scene_components.sprite_data);
     if (sprite) box = scene_sprite_bounds(sprite, value_of(row, scene_components.animation_state), box, call);
-    bounds->box = scene_box_transform(box, matrix);
+    box = scene_box_transform(box, matrix);
+    if (!memcmp(&bounds->box, &box, sizeof box)) return;
+    bounds->box = box;
     stamp(row, scene_components.bounds, version);
 }
 
@@ -214,7 +216,7 @@ static placement derive(const ecs_record *row, placement parent, uint64_t versio
         .shown = parent.shown && (!v || v->visible),
     };
     cog_world_transform *world = value_of(row, scene_components.world_transform);
-    if (world) {
+    if (world && (memcmp(&world->matrix, &own.matrix, sizeof own.matrix) || world->shown != own.shown)) {
         *world = (cog_world_transform){own.matrix, own.shown};
         stamp(row, scene_components.world_transform, version);
     }

@@ -31,17 +31,6 @@ struct ecs_query {
     ecs_removals *removals; // for a query of a REMOVED term, NULL otherwise
 };
 
-// The column of component in table, or UINT32_MAX where the table lacks it.
-static uint32_t column_of(const ecs_table *table, cog_component component) {
-    uint32_t low = 0, high = table->component_count;
-    while (low < high) {
-        uint32_t middle = (low + high) / 2;
-        if (table->components[middle] < component) low = middle + 1;
-        else high = middle;
-    }
-    return low < table->component_count && table->components[low] == component ? low : UINT32_MAX;
-}
-
 // ---- removal buffers
 
 // The group of query's buffer holding rows with these columns of its terms, made on first use.
@@ -149,7 +138,8 @@ static ecs_chunk *group_room(ecs_removal_group *group, uint32_t capacity) {
 static bool loses_removed(const ecs_query *query, const ecs_table *target) {
     if (!target) return true;
     for (uint32_t i = 0; i < query->term_count; i++) {
-        if ((query->terms[i].flags & COG_TERM_REMOVED) && column_of(target, query->terms[i].component) == UINT32_MAX) {
+        if ((query->terms[i].flags & COG_TERM_REMOVED) &&
+            ecs_column_of(target, query->terms[i].component) == UINT32_MAX) {
             return true;
         }
     }
@@ -170,7 +160,7 @@ void ecs_removals_buffer(ecs_table *table, ecs_chunk *chunk, uint32_t row, const
             uint32_t offset = group->offsets[term + 1];
             uint32_t size = ecs_component_size(query->terms[term].component);
             if (offset == COG_NO_COLUMN || !size) continue;
-            uint32_t column = column_of(table, query->terms[term].component);
+            uint32_t column = ecs_column_of(table, query->terms[term].component);
             memcpy((char *)buffered + offset + to * size, (char *)chunk + table->offsets[column] + row * size, size);
         }
     }
@@ -221,7 +211,7 @@ static void match(ecs_query *query, ecs_table *table) {
     uint32_t *columns = query->columns + (size_t)query->table_count * query->term_count;
     offsets[0] = ECS_CHUNK_HEADER_SIZE;
     for (uint32_t i = 0; i < query->term_count; i++) {
-        uint32_t column = column_of(table, query->terms[i].component);
+        uint32_t column = ecs_column_of(table, query->terms[i].component);
         uint32_t flags = query->terms[i].flags;
         bool has = column != UINT32_MAX;
         if ((flags & COG_TERM_WITHOUT) ? has : !has && !(flags & COG_TERM_OPTIONAL)) return;
@@ -411,7 +401,7 @@ cog_chunk *cog_query_chunks(cog_query handle, uint32_t *count) {
 static ecs_record *record_with(ecs_world *world, cog_entity entity, cog_component component, uint32_t *column) {
     ecs_record *record = ecs_entity_record(world, entity);
     if (!record || !record->table) return nullptr;
-    *column = column_of(record->table, component);
+    *column = ecs_column_of(record->table, component);
     return *column == UINT32_MAX ? nullptr : record;
 }
 
@@ -419,11 +409,18 @@ static void *value_at(const ecs_record *record, uint32_t column, cog_component c
     return (char *)record->chunk + record->table->offsets[column] + record->row * ecs_component_size(component);
 }
 
+const void *ecs_record_read(const ecs_record *record, cog_component component) {
+    uint32_t column = record && record->table ? ecs_column_of(record->table, component) : UINT32_MAX;
+    return column == UINT32_MAX ? nullptr : value_at(record, column, component);
+}
+
+const void *ecs_entity_read(ecs_world *world, cog_entity entity, cog_component component) {
+    return ecs_record_read(ecs_entity_record(world, entity), component);
+}
+
 const void *cog_entity_read(cog_world world_handle, cog_entity entity, cog_component component) {
     ecs_world *world = ecs_world_use(world_handle, "cog_entity_read");
-    uint32_t column;
-    ecs_record *record = world ? record_with(world, entity, component, &column) : nullptr;
-    return record ? value_at(record, column, component) : nullptr;
+    return world ? ecs_entity_read(world, entity, component) : nullptr;
 }
 
 void *cog_entity_write(cog_world world_handle, cog_entity entity, cog_component component) {

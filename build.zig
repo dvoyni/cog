@@ -2310,24 +2310,25 @@ fn addSpritesBench(b: *std.Build, fast: Options, step: *std.Build.Step, libcog: 
 }
 
 /// `zig build bench-ui`: UI's proof. `bench/ui/` from C and from Go through
-/// cgo, one after the other, each printing a row a scenario. Both link
-/// `uploads.c`, which reads what a frame uploads through scene's private
-/// header, as a static library of its own before `libcog`. Go comes from PATH.
+/// cgo, one after the other, each printing a row a scenario. Both link the
+/// probes, `uploads.c`, which reads what a frame uploads through scene's
+/// private header, and `layout.c`, which times layout alone through ui's, as
+/// a static library of their own before `libcog`. Go comes from PATH.
 fn addUiBench(b: *std.Build, fast: Options, step: *std.Build.Step, libcog: std.Build.LazyPath) void {
-    const uploads_mod = b.createModule(.{ .target = fast.target, .optimize = fast.optimize, .link_libc = true });
-    for (include_dirs) |dir| uploads_mod.addIncludePath(b.path(dir));
-    uploads_mod.addCSourceFile(.{ .file = b.path("bench/ui/uploads.c"), .flags = &example_flags });
-    const uploads = b.addLibrary(.{ .name = "uploads", .linkage = .static, .root_module = uploads_mod }).getEmittedBin();
+    const probes_mod = b.createModule(.{ .target = fast.target, .optimize = fast.optimize, .link_libc = true });
+    for (include_dirs) |dir| probes_mod.addIncludePath(b.path(dir));
+    probes_mod.addCSourceFiles(.{ .root = b.path("bench/ui"), .files = &.{ "uploads.c", "layout.c" }, .flags = &example_flags });
+    const probes = b.addLibrary(.{ .name = "probes", .linkage = .static, .root_module = probes_mod }).getEmittedBin();
 
     const mod = b.createModule(.{ .target = fast.target, .optimize = fast.optimize, .link_libc = true });
     mod.addIncludePath(b.path("include"));
     mod.addCSourceFile(.{ .file = b.path("bench/ui/bench.c"), .flags = &example_flags });
-    mod.addObjectFile(uploads);
+    mod.addObjectFile(probes);
     mod.addObjectFile(libcog);
     linkWgpuNeeds(mod, fast.target.result);
     const programs = [_]std.Build.LazyPath{
         b.addExecutable(.{ .name = "ui", .root_module = mod }).getEmittedBin(),
-        goBench(b, "ui", null, b.path("include"), &.{ .{ .name = "libuploads.a", .path = uploads }, .{ .name = "libcog.a", .path = libcog } }),
+        goBench(b, "ui", null, b.path("include"), &.{ .{ .name = "libprobes.a", .path = probes }, .{ .name = "libcog.a", .path = libcog } }),
     };
     runInTurn(b, step, &programs, "run the UI benchmark");
 }

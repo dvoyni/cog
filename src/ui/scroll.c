@@ -83,7 +83,7 @@ static ui_glide *glide_of(ui_object *u, uint32_t i, uint8_t axis) {
     uint32_t index = find_glide(u, item->entity, axis);
     if (index < u->glide_count) return &u->glides[index];
     u->glides = ui_grow(u->glides, &u->glide_capacity, u->glide_count + 1, sizeof *u->glides);
-    const cog_ui_scroll *at = cog_entity_read(u->world, item->entity, cog_ui_scroll_component());
+    const cog_ui_scroll *at = ui_read(u, item->entity, cog_ui_scroll_component());
     cog_vec2 written = at ? at->position : item->scroll;
     float position = *ui_along(&item->scroll, axis);
     u->glides[u->glide_count] = (ui_glide){.entity = item->entity,
@@ -196,7 +196,7 @@ void ui_wheel(ui_object *u, const cog_input_event *event) {
 void ui_read_scroll(ui_object *u, ui_item *item) {
     item->scroll = (cog_vec2){};
     if (!(ui_layout_flags(item) & UI_SCROLLS)) return;
-    const cog_ui_scroll *at = cog_entity_read(u->world, item->entity, cog_ui_scroll_component());
+    const cog_ui_scroll *at = ui_read(u, item->entity, cog_ui_scroll_component());
     cog_vec2 position = at ? at->position : (cog_vec2){};
     for (uint8_t axis = 0; axis < 2; axis++) {
         uint32_t index = find_glide(u, item->entity, axis);
@@ -276,7 +276,7 @@ bool ui_write_scroll(ui_object *u, uint32_t i) {
         if (glide->time_left <= 0 || ended) drop_glide(u, index);
     }
     const cog_ui_scroll scroll = {item->scroll, item->range};
-    const cog_ui_scroll *at = cog_entity_read(u->world, item->entity, cog_ui_scroll_component());
+    const cog_ui_scroll *at = ui_read(u, item->entity, cog_ui_scroll_component());
     if (at && !memcmp(at, &scroll, sizeof scroll)) return false;
     cog_command_buffer_set_or_add(u->buffer, &item->entity, 1, cog_ui_scroll_component(), &scroll);
     return true;
