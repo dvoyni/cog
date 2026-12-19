@@ -1,10 +1,11 @@
 // Linux's Wayland mouse and cursor, as wayland_mouse.c and wayland_cursor.c read and set them: positions in pixels at
-// scale 2 and their change as the delta, the five buttons with the leave releasing those still down, the wheel's
-// value120, discrete and continuous axes closed by frames, the lock's locked and unlocked with relative motion as the
-// delta, the cursor's shapes through cursor-shape-v1 with the last enter's serial, hiding, and the theme's image
-// without it; then locking and changing shapes with the compositor's own requests, with no protocol error (api.md,
-// Input and Window: Cursor; architecture.md, Input, Window and Testing). cog_test_run runs once per process, so each
-// test runs its body in a child, on a Wayland window under the compositor WAYLAND_DISPLAY names.
+// scale 2 and their change as the delta, the five buttons with the leave releasing those still down, each listed in the
+// ordered events, the wheel's value120, discrete and continuous axes closed by frames, listed precise by their source,
+// the lock's locked and unlocked with relative motion as the delta, the cursor's shapes through cursor-shape-v1 with
+// the last enter's serial, hiding, and the theme's image without it; then locking and changing shapes with the
+// compositor's own requests, with no protocol error (api.md, Input and Window: Cursor; architecture.md, Input, Window
+// and Testing). cog_test_run runs once per process, so each test runs its body in a child, on a Wayland window under
+// the compositor WAYLAND_DISPLAY names.
 //
 // No client can move another's pointer on Wayland, and a compositor without a seat, as headless weston is, has no
 // pointer at all, so the tests hand the pointer's, relative-pointer's and pointer-constraints' events on through the
@@ -20,6 +21,7 @@
 #include "cog_test.h"
 #include "run.h"
 #include "test.h"
+#include "input_events.h"
 
 #if defined(__linux__) && !defined(__ANDROID__)
 
@@ -97,6 +99,7 @@ static void activate_window(void) {
 
 static struct {
     cog_vec2 entered, entered_delta, moved, moved_delta, moved_again_delta, after_leave;
+    char entered_events[128], moved_events[128], moved_again_events[128], after_leave_events[128];
 } positions_read;
 
 static int body_moving(void *) {
@@ -107,19 +110,23 @@ static int body_moving(void *) {
     cog_input_snapshot();
     positions_read.entered = cog_get_mouse_position();
     positions_read.entered_delta = cog_get_mouse_delta();
+    describe_input_events(positions_read.entered_events, sizeof positions_read.entered_events);
     cog_wayland_hear_pointer_motion(30.5, 40.25);
     cog_input_snapshot();
     positions_read.moved = cog_get_mouse_position();
     positions_read.moved_delta = cog_get_mouse_delta();
+    describe_input_events(positions_read.moved_events, sizeof positions_read.moved_events);
     cog_wayland_hear_pointer_motion(32, 41);
     cog_wayland_hear_pointer_motion(35, 40);
     cog_input_snapshot();
     positions_read.moved_again_delta = cog_get_mouse_delta();
+    describe_input_events(positions_read.moved_again_events, sizeof positions_read.moved_again_events);
     // Over a libdecor frame's decorations, or elsewhere, the pointer's motion is not the window's.
     cog_wayland_hear_pointer_leave();
     cog_wayland_hear_pointer_motion(1, 1);
     cog_input_snapshot();
     positions_read.after_leave = cog_get_mouse_position();
+    describe_input_events(positions_read.after_leave_events, sizeof positions_read.after_leave_events);
     return 0;
 }
 
@@ -131,6 +138,10 @@ TEST_CHILD(wayland_mouse_moves_at_scale_2) {
     check_vec2((cog_vec2){41, 40.5f}, positions_read.moved_delta);
     check_vec2((cog_vec2){9, -0.5f}, positions_read.moved_again_delta);
     check_vec2((cog_vec2){70, 80}, positions_read.after_leave);
+    CHECK_EQ_STR("move left 20,40 mouse", positions_read.entered_events);
+    CHECK_EQ_STR("move left 61,80.5 mouse", positions_read.moved_events);
+    CHECK_EQ_STR("move left 64,82 mouse | move left 70,80 mouse", positions_read.moved_again_events);
+    CHECK_EQ_STR("", positions_read.after_leave_events);
 }
 
 TEST(at_scale_2_a_wayland_pointers_enter_and_motion_give_the_position_in_pixels_and_its_change_as_the_delta) {
@@ -145,6 +156,8 @@ TEST(at_scale_2_a_wayland_pointers_enter_and_motion_give_the_position_in_pixels_
 static struct {
     bool down[COG_MOUSE_BUTTON_COUNT], pressed[COG_MOUSE_BUTTON_COUNT], released[COG_MOUSE_BUTTON_COUNT];
     bool down_after_leave[COG_MOUSE_BUTTON_COUNT], released_by_leave[COG_MOUSE_BUTTON_COUNT];
+    cog_vec2 position;
+    char pressed_events[512], leave_events[256];
 } buttons_read;
 
 static void press(uint32_t button, bool down) {
@@ -169,12 +182,15 @@ static int body_pressing(void *) {
         buttons_read.pressed[i] = cog_is_mouse_button_pressed((cog_mouse_button)i);
         buttons_read.released[i] = cog_is_mouse_button_released((cog_mouse_button)i);
     }
+    buttons_read.position = cog_get_mouse_position();
+    describe_input_events(buttons_read.pressed_events, sizeof buttons_read.pressed_events);
     cog_wayland_hear_pointer_leave();
     cog_input_snapshot();
     for (int i = 0; i < COG_MOUSE_BUTTON_COUNT; i++) {
         buttons_read.down_after_leave[i] = cog_is_mouse_button_down((cog_mouse_button)i);
         buttons_read.released_by_leave[i] = cog_is_mouse_button_released((cog_mouse_button)i);
     }
+    describe_input_events(buttons_read.leave_events, sizeof buttons_read.leave_events);
     return 0;
 }
 
@@ -189,6 +205,18 @@ TEST_CHILD(wayland_mouse_presses_five_buttons) {
         CHECK(!buttons_read.down_after_leave[i]);
         CHECK(buttons_read.released_by_leave[i] == down[i]);
     }
+    // Each listed in order at the pointer, the leave's as releases.
+    char expected[512];
+    snprintf(expected, sizeof expected,
+             "press left %1$g,%2$g mouse | press right %1$g,%2$g mouse | press middle %1$g,%2$g mouse | "
+             "release middle %1$g,%2$g mouse | press back %1$g,%2$g mouse | press forward %1$g,%2$g mouse | "
+             "release forward %1$g,%2$g mouse",
+             (double)buttons_read.position.x, (double)buttons_read.position.y);
+    CHECK_EQ_STR(expected, buttons_read.pressed_events);
+    snprintf(expected, sizeof expected,
+             "release left %1$g,%2$g mouse | release right %1$g,%2$g mouse | release back %1$g,%2$g mouse",
+             (double)buttons_read.position.x, (double)buttons_read.position.y);
+    CHECK_EQ_STR(expected, buttons_read.leave_events);
 }
 
 TEST(wayland_pointer_buttons_read_as_the_five_buttons_and_its_leave_releases_those_still_down) {
@@ -254,6 +282,51 @@ TEST(a_wayland_axis_value120_of_minus_120_gives_a_notch_on_y_and_discrete_and_co
     SKIP_WITHOUT_WAYLAND_COMPOSITOR();
     struct test_child child;
     SPAWN(wayland_mouse_scrolls, &child);
+    check_wayland_child(&child);
+}
+
+// Each frame's turn listed, precise where its axis source is a finger or a continuous device, and where no source is
+// told, as by a pointer older than version 5, where it turns a fraction of a notch; a wheel's or a tilted wheel's is
+// not.
+
+static char precise_events[512];
+
+static int body_scrolling_precisely(void *) {
+    cog_test_step();
+    cog_wayland_hear_pointer_enter(1, 5, 6);
+    cog_wayland_hear_pointer_axis_source(WL_POINTER_AXIS_SOURCE_WHEEL);
+    cog_wayland_hear_pointer_axis_value120(WL_POINTER_AXIS_VERTICAL_SCROLL, -120);
+    cog_wayland_hear_pointer_frame();
+    cog_wayland_hear_pointer_axis_source(WL_POINTER_AXIS_SOURCE_FINGER);
+    cog_wayland_hear_pointer_axis(WL_POINTER_AXIS_VERTICAL_SCROLL, 10);
+    cog_wayland_hear_pointer_frame();
+    cog_wayland_hear_pointer_axis_source(WL_POINTER_AXIS_SOURCE_CONTINUOUS);
+    cog_wayland_hear_pointer_axis(WL_POINTER_AXIS_HORIZONTAL_SCROLL, 20);
+    cog_wayland_hear_pointer_frame();
+    cog_wayland_hear_pointer_axis_source(WL_POINTER_AXIS_SOURCE_WHEEL_TILT);
+    cog_wayland_hear_pointer_axis_discrete(WL_POINTER_AXIS_HORIZONTAL_SCROLL, 1);
+    cog_wayland_hear_pointer_frame();
+    cog_wayland_hear_pointer_axis(WL_POINTER_AXIS_VERTICAL_SCROLL, 5);
+    cog_wayland_hear_pointer_frame();
+    cog_wayland_hear_pointer_axis_discrete(WL_POINTER_AXIS_VERTICAL_SCROLL, 1);
+    cog_wayland_hear_pointer_frame();
+    cog_input_snapshot();
+    describe_input_events(precise_events, sizeof precise_events);
+    return 0;
+}
+
+TEST_CHILD(wayland_mouse_scrolls_precisely) {
+    run_on_wayland(body_scrolling_precisely);
+    CHECK_EQ_STR("move left 5,6 mouse | wheel 0,1 at 5,6 mouse | wheel 0,-1 at 5,6 mouse precise | "
+                 "wheel 2,0 at 5,6 mouse precise | wheel 1,0 at 5,6 mouse | wheel 0,-0.5 at 5,6 mouse precise | "
+                 "wheel 0,-1 at 5,6 mouse",
+                 precise_events);
+}
+
+TEST(a_wayland_frame_from_a_finger_or_continuous_source_lists_its_turn_precise_and_a_wheels_or_a_whole_notch_not) {
+    SKIP_WITHOUT_WAYLAND_COMPOSITOR();
+    struct test_child child;
+    SPAWN(wayland_mouse_scrolls_precisely, &child);
     check_wayland_child(&child);
 }
 
@@ -455,7 +528,7 @@ static int body_shaping(void *) {
     heard[0] = '\0';
     // The arrow at the enter, and each shape set after with its serial.
     cog_wayland_hear_pointer_enter(21, 10, 10);
-    for (cog_cursor shape = COG_CURSOR_TEXT; shape <= COG_CURSOR_WAIT; shape++) {
+    for (cog_cursor shape = COG_CURSOR_TEXT; shape <= COG_CURSOR_MOVE; shape++) {
         cog_set_cursor(shape);
         cog_test_step();
     }
@@ -481,7 +554,7 @@ static int body_shaping(void *) {
 TEST_CHILD(wayland_cursor_sets_shapes) {
     run_on_wayland(body_shaping);
     CHECK_EQ_STR("device shape 21 1 shape 21 9 shape 21 4 shape 21 8 shape 21 26 shape 21 27 shape 21 15 shape 21 6 "
-                 "shape 21 4 shape 22 4 cursor 22 none shape 22 9 shape 23 6 ",
+                 "shape 21 29 shape 21 28 shape 21 13 shape 21 4 shape 22 4 cursor 22 none shape 22 9 shape 23 6 ",
                  shapes_heard);
 }
 
@@ -535,7 +608,7 @@ static int body_locking_and_shaping(void *) {
     cog_test_step();
     cog_set_cursor_locked(true);
     cog_test_step();
-    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_WAIT; shape++) {
+    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_MOVE; shape++) {
         cog_set_cursor(shape);
         cog_test_step();
     }

@@ -1,7 +1,8 @@
 // The input snapshot: keys and mouse buttons down, pressed, released and repeated, the mouse's position, delta and
 // wheel, typed text, and touches with the first finger driving the mouse, injected with cog_test.h's calls and read by
-// each update and the high-priority jobs it waits for, with everything down released when focus is lost (api.md,
-// Input, Tests; architecture.md, Input, Testing).
+// each update and the high-priority jobs it waits for, with everything down released when focus is lost; and the
+// ordered events beside them, the pointer's, the keys' and typed text with the modifiers in force, a focus loss
+// cancelling what it holds (api.md, Input, Tests; architecture.md, Input, Testing).
 // cog_test_run runs once per process, so each engine test runs its body in a child.
 
 #include "platform/platform.h"
@@ -9,6 +10,7 @@
 #include "cog_test.h"
 #include "run.h"
 #include "test.h"
+#include "input_events.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -546,5 +548,386 @@ TEST_CHILD(loses_focus_while_touching) {
 TEST(a_focus_loss_while_two_fingers_are_down_lists_both_released_and_reads_the_left_button_released) {
     struct test_child child;
     SPAWN(loses_focus_while_touching, &child);
+    check_child(&child);
+}
+
+// The ordered events, as each update listed them.
+
+static char event_readings[most_readings][512];
+
+static void read_events(void *) {
+    if (updates_read < most_readings) describe_input_events(event_readings[updates_read], sizeof *event_readings);
+    updates_read++;
+}
+
+TEST_CHILD(reads_events_into_null) {
+    CHECK(!cog_get_input_events(nullptr));
+    CHECK_EQ_STR("cog_get_input_events: count is NULL", cog_get_last_error());
+    uint32_t count = 1;
+    CHECK(!cog_get_input_events(&count));
+    CHECK_EQ_UINT(0, count);
+}
+
+TEST(cog_get_input_events_with_a_null_count_returns_null_and_sets_the_last_error) {
+    struct test_child child;
+    SPAWN(reads_events_into_null, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_STR("ERROR: cog_get_input_events: count is NULL\n", child.output);
+}
+
+// Two clicks within one step are two press and release pairs, in order, at their positions, while the snapshot reads
+// the left button pressed and released once; the next update lists nothing.
+
+static int body_clicking_twice(void *) {
+    cog_test_mouse_move((cog_vec2){10, 20});
+    cog_test_mouse_button_down(COG_MOUSE_LEFT);
+    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    cog_test_mouse_move((cog_vec2){30, 40});
+    cog_test_mouse_move((cog_vec2){30, 40});
+    cog_test_mouse_button_down(COG_MOUSE_RIGHT);
+    cog_test_mouse_button_down(COG_MOUSE_LEFT);
+    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    cog_test_mouse_button_up(COG_MOUSE_RIGHT);
+    cog_test_step();
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(clicks_twice) {
+    RUN_OFFSCREEN(read_events, body_clicking_twice);
+    CHECK_EQ_UINT(2, updates_read);
+    CHECK_EQ_STR("move left 10,20 mouse | press left 10,20 mouse | release left 10,20 mouse | move left 30,40 mouse | "
+                 "press right 30,40 mouse | press left 30,40 mouse | release left 30,40 mouse | "
+                 "release right 30,40 mouse",
+                 event_readings[0]);
+    CHECK_EQ_STR("", event_readings[1]);
+}
+
+TEST(two_clicks_within_one_update_list_two_press_and_release_pairs_in_order_at_their_positions) {
+    struct test_child child;
+    SPAWN(clicks_twice, &child);
+    check_child(&child);
+}
+
+// A focus loss while the left button is down lists it cancelled, and its up after that lists nothing.
+
+static int body_losing_focus_while_clicking(void *) {
+    cog_test_mouse_move((cog_vec2){5, 6});
+    cog_test_mouse_button_down(COG_MOUSE_LEFT);
+    cog_test_step();
+    cog_test_window_focus(false);
+    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(loses_focus_while_clicking) {
+    RUN_OFFSCREEN(read_events, body_losing_focus_while_clicking);
+    CHECK_EQ_UINT(2, updates_read);
+    CHECK_EQ_STR("move left 5,6 mouse | press left 5,6 mouse", event_readings[0]);
+    CHECK_EQ_STR("cancel left 5,6 mouse", event_readings[1]);
+}
+
+TEST(a_focus_loss_while_the_left_button_is_down_lists_a_cancel_and_no_release) {
+    struct test_child child;
+    SPAWN(loses_focus_while_clicking, &child);
+    check_child(&child);
+}
+
+// Fingers are listed by their touch ids, the first, driving the mouse, as the mouse's too and once; a down with the id
+// of a finger down is a move, and a move to where it is lists nothing.
+
+static int body_listing_fingers(void *) {
+    cog_test_touch_down(7, (cog_vec2){10, 20});
+    cog_test_touch_down(3, (cog_vec2){30, 40});
+    cog_test_touch_move(7, (cog_vec2){11, 21});
+    cog_test_touch_move(3, (cog_vec2){30, 40});
+    cog_test_touch_down(3, (cog_vec2){31, 41});
+    cog_test_touch_up(7);
+    cog_test_touch_up(3);
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(lists_fingers) {
+    RUN_OFFSCREEN(read_events, body_listing_fingers);
+    CHECK_EQ_UINT(1, updates_read);
+    CHECK_EQ_STR("press #1 10,20 mouse | press #2 30,40 | move #1 11,21 mouse | move #2 31,41 | "
+                 "release #1 11,21 mouse | release #2 31,41",
+                 event_readings[0]);
+}
+
+TEST(fingers_are_listed_by_their_touch_ids_in_order_the_first_once_and_as_the_mouses_and_still_moves_list_nothing) {
+    struct test_child child;
+    SPAWN(lists_fingers, &child);
+    check_child(&child);
+}
+
+// A focus loss while two fingers are down lists both cancelled, the first as the mouse's too; touch driving the mouse
+// turned off while a finger drives it cancels the mouse's left button alone, the finger going on without it.
+
+static int body_cancelling_fingers(void *) {
+    cog_test_touch_down(1, (cog_vec2){5, 5});
+    cog_test_touch_down(2, (cog_vec2){8, 8});
+    cog_test_window_focus(false);
+    cog_test_step();
+    cog_test_window_focus(true);
+    cog_test_touch_down(3, (cog_vec2){9, 9});
+    cog_set_touch_drives_mouse(false);
+    cog_test_touch_move(3, (cog_vec2){10, 10});
+    cog_test_touch_up(3);
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(cancels_fingers) {
+    RUN_OFFSCREEN(read_events, body_cancelling_fingers);
+    CHECK_EQ_UINT(2, updates_read);
+    CHECK_EQ_STR("press #1 5,5 mouse | press #2 8,8 | cancel #1 5,5 mouse | cancel #2 8,8", event_readings[0]);
+    CHECK_EQ_STR("press #3 9,9 mouse | cancel left 9,9 mouse | move #3 10,10 | release #3 10,10", event_readings[1]);
+}
+
+TEST(a_focus_loss_cancels_every_finger_and_touch_driving_off_cancels_the_mouses_left_button_alone) {
+    struct test_child child;
+    SPAWN(cancels_fingers, &child);
+    check_child(&child);
+}
+
+// a, Backspace and b typed within one step are listed in that order, each key's text between its press and release,
+// while the snapshot's text reads "ab".
+
+static char text_read[16];
+
+static void read_events_and_text(void *payload) {
+    read_events(payload);
+    snprintf(text_read, sizeof text_read, "%s", cog_get_text_input());
+}
+
+static int body_typing_a_backspace_b(void *) {
+    cog_test_key_down(COG_KEY_A);
+    cog_test_text("a");
+    cog_test_key_up(COG_KEY_A);
+    cog_test_key_down(COG_KEY_BACKSPACE);
+    cog_test_text("\b");
+    cog_test_key_up(COG_KEY_BACKSPACE);
+    cog_test_key_down(COG_KEY_B);
+    cog_test_text("b");
+    cog_test_key_up(COG_KEY_B);
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(types_a_backspace_b) {
+    RUN_OFFSCREEN(read_events_and_text, body_typing_a_backspace_b);
+    CHECK_EQ_UINT(1, updates_read);
+    CHECK_EQ_STR("key-press A | text \"a\" | key-release A | key-press Backspace | key-release Backspace | "
+                 "key-press B | text \"b\" | key-release B",
+                 event_readings[0]);
+    CHECK_EQ_STR("ab", text_read);
+}
+
+TEST(a_backspace_and_b_typed_within_one_update_are_listed_in_that_order_with_their_text) {
+    struct test_child child;
+    SPAWN(types_a_backspace_b, &child);
+    check_child(&child);
+}
+
+// A held key lists its press, each repeat, the system's downs while down and those it marks, with the text each types,
+// and its release in a later update; an up of a key up lists nothing.
+
+static int body_holding_a_key(void *) {
+    cog_test_key_down(COG_KEY_X);
+    cog_test_text("x");
+    cog_test_step();
+    cog_test_key_down(COG_KEY_X);
+    cog_test_text("x");
+    cog_input_key_repeat(COG_KEY_X);
+    cog_test_text("x");
+    cog_test_step();
+    cog_test_key_up(COG_KEY_X);
+    cog_test_key_up(COG_KEY_X);
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(holds_a_key) {
+    RUN_OFFSCREEN(read_events, body_holding_a_key);
+    CHECK_EQ_UINT(3, updates_read);
+    CHECK_EQ_STR("key-press X | text \"x\"", event_readings[0]);
+    CHECK_EQ_STR("key-repeat X | text \"x\" | key-repeat X | text \"x\"", event_readings[1]);
+    CHECK_EQ_STR("key-release X", event_readings[2]);
+}
+
+TEST(a_held_key_lists_its_press_its_repeats_and_its_release) {
+    struct test_child child;
+    SPAWN(holds_a_key, &child);
+    check_child(&child);
+}
+
+// Each event carries the modifiers in force as it happened, either side's key, a modifier's own press with it and its
+// release without; the pointer's events too. A focus loss cancels the keys held, each listed with those still held.
+
+static int body_typing_with_modifiers(void *) {
+    cog_test_key_down(COG_KEY_LEFT_SHIFT);
+    cog_test_key_down(COG_KEY_A);
+    cog_test_text("A");
+    cog_test_key_up(COG_KEY_A);
+    cog_test_key_down(COG_KEY_RIGHT_CTRL);
+    cog_test_key_down(COG_KEY_LEFT_ALT);
+    cog_test_key_down(COG_KEY_RIGHT_SUPER);
+    cog_test_mouse_button_down(COG_MOUSE_LEFT);
+    cog_test_key_up(COG_KEY_LEFT_SHIFT);
+    cog_test_key_up(COG_KEY_RIGHT_SUPER);
+    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    cog_test_step();
+    cog_test_window_focus(false);
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(types_with_modifiers) {
+    RUN_OFFSCREEN(read_events, body_typing_with_modifiers);
+    CHECK_EQ_UINT(2, updates_read);
+    CHECK_EQ_STR("key-press Left Shift +shift | key-press A +shift | text \"A\" +shift | key-release A +shift | "
+                 "key-press Right Ctrl +shift +ctrl | key-press Left Alt +shift +ctrl +alt | "
+                 "key-press Right Super +shift +ctrl +alt +super | press left 0,0 mouse +shift +ctrl +alt +super | "
+                 "key-release Left Shift +ctrl +alt +super | key-release Right Super +ctrl +alt | "
+                 "release left 0,0 mouse +ctrl +alt",
+                 event_readings[0]);
+    CHECK_EQ_STR("key-cancel Right Ctrl +alt | key-cancel Left Alt", event_readings[1]);
+}
+
+TEST(each_event_carries_the_modifiers_in_force_and_a_focus_loss_cancels_the_keys_held) {
+    struct test_child child;
+    SPAWN(types_with_modifiers, &child);
+    check_child(&child);
+}
+
+// An injected notch lists one turn at the pointer's position, not precise, and a fraction of a notch one precise, each
+// in order with the presses around it and with the modifiers in force at its moment.
+
+static int body_scrolling_between_presses(void *) {
+    cog_test_mouse_move((cog_vec2){10, 20});
+    cog_test_mouse_button_down(COG_MOUSE_LEFT);
+    cog_test_mouse_wheel((cog_vec2){0, 1});
+    cog_test_key_down(COG_KEY_RIGHT_SHIFT);
+    cog_test_key_down(COG_KEY_LEFT_CTRL);
+    cog_test_mouse_wheel((cog_vec2){-0.5f, 0});
+    cog_test_key_up(COG_KEY_RIGHT_SHIFT);
+    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    cog_test_key_up(COG_KEY_LEFT_CTRL);
+    cog_test_mouse_move((cog_vec2){30, 40});
+    cog_test_mouse_wheel((cog_vec2){0, -2});
+    cog_test_step();
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(scrolls_between_presses) {
+    RUN_OFFSCREEN(read_events, body_scrolling_between_presses);
+    CHECK_EQ_UINT(2, updates_read);
+    CHECK_EQ_STR("move left 10,20 mouse | press left 10,20 mouse | wheel 0,1 at 10,20 mouse | "
+                 "key-press Right Shift +shift | key-press Left Ctrl +shift +ctrl | "
+                 "wheel -0.5,0 at 10,20 mouse precise +shift +ctrl | key-release Right Shift +ctrl | "
+                 "release left 10,20 mouse +ctrl | key-release Left Ctrl | move left 30,40 mouse | "
+                 "wheel 0,-2 at 30,40 mouse",
+                 event_readings[0]);
+    CHECK_EQ_STR("", event_readings[1]);
+}
+
+TEST(an_injected_notch_lists_one_turn_at_the_pointer_not_precise_a_fraction_one_precise_in_order_with_presses) {
+    struct test_child child;
+    SPAWN(scrolls_between_presses, &child);
+    check_child(&child);
+}
+
+// A composition is listed at each change, in order with the text committed around it, and read whole from each update
+// until it changes: the same again lists nothing, and committing types its text and ends it with "".
+
+static char composition_read[most_readings][64];
+
+static void read_events_and_composition(void *payload) {
+    if (updates_read < most_readings) {
+        cog_text_composition composition = cog_get_text_composition();
+        snprintf(composition_read[updates_read], sizeof *composition_read, "\"%s\" %u-%u", composition.text,
+                 composition.selection_start, composition.selection_end);
+    }
+    read_events(payload);
+}
+
+static int body_composing(void *) {
+    cog_test_text("a");
+    cog_test_composition("に", 3, 3);
+    cog_test_composition("にほ", 6, 6);
+    cog_test_composition("にほ", 6, 6);
+    cog_test_step();
+    cog_test_composition("日本", 0, 6);
+    cog_test_step();
+    cog_test_step();
+    cog_test_text("日本");
+    cog_test_composition("", 0, 0);
+    cog_test_text("b");
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(composes) {
+    RUN_OFFSCREEN(read_events_and_composition, body_composing);
+    CHECK_EQ_UINT(4, updates_read);
+    CHECK_EQ_STR("text \"a\" | composition \"に\" 3-3 | composition \"にほ\" 6-6", event_readings[0]);
+    CHECK_EQ_STR("\"にほ\" 6-6", composition_read[0]);
+    CHECK_EQ_STR("composition \"日本\" 0-6", event_readings[1]);
+    CHECK_EQ_STR("\"日本\" 0-6", composition_read[1]);
+    CHECK_EQ_STR("", event_readings[2]);
+    CHECK_EQ_STR("\"日本\" 0-6", composition_read[2]);
+    CHECK_EQ_STR("text \"日本\" | composition \"\" 0-0 | text \"b\"", event_readings[3]);
+    CHECK_EQ_STR("\"\" 0-0", composition_read[3]);
+}
+
+TEST(a_composition_is_listed_at_each_change_in_order_with_committed_text_and_read_whole_until_it_changes) {
+    struct test_child child;
+    SPAWN(composes, &child);
+    check_child(&child);
+}
+
+// A composition's offsets are clamped to its text and moved back to the start of the character they fall in, the
+// start to the end at most.
+
+static int body_composing_out_of_range(void *) {
+    cog_test_composition("😀a", 2, 9);
+    cog_test_composition("ab", 2, 1);
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(composes_out_of_range) {
+    RUN_OFFSCREEN(read_events_and_composition, body_composing_out_of_range);
+    CHECK_EQ_UINT(1, updates_read);
+    CHECK_EQ_STR("composition \"😀a\" 0-5 | composition \"ab\" 1-1", event_readings[0]);
+    CHECK_EQ_STR("\"ab\" 1-1", composition_read[0]);
+}
+
+TEST(a_compositions_offsets_are_clamped_to_its_text_and_moved_back_to_a_characters_start) {
+    struct test_child child;
+    SPAWN(composes_out_of_range, &child);
+    check_child(&child);
+}
+
+// Before any composition, the update reads "" with a caret at 0.
+
+static int body_reading_no_composition(void *) {
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(reads_no_composition) {
+    RUN_OFFSCREEN(read_events_and_composition, body_reading_no_composition);
+    CHECK_EQ_UINT(1, updates_read);
+    CHECK_EQ_STR("\"\" 0-0", composition_read[0]);
+}
+
+TEST(without_a_composition_the_update_reads_an_empty_one) {
+    struct test_child child;
+    SPAWN(reads_no_composition, &child);
     check_child(&child);
 }

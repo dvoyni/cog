@@ -82,7 +82,7 @@ TEST(debug_text_with_seconds_not_a_finite_number_at_least_0_is_refused) {
 
 static void set_camera(cog_camera camera) {
     camera.clear_color = (cog_color){0, 0, 0, 255};
-    put(scene_world, scene_camera, COG_CAMERA, &camera);
+    put(scene_world, scene_camera, cog_camera_component(), &camera);
 }
 
 static void make_debug_scene(cog_camera camera) {
@@ -344,7 +344,8 @@ static void drawing_hidden_text(void) {
     const cog_material material = cog_material_create(
         cog_new_resource_id(), &(cog_material_desc){.shader = shader, .instance_component = sized_component(16)});
     const float black[4] = {0, 0, 0, 1};
-    make_entity((const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL, sized_component(16)},
+    make_entity((const cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component(),
+                                        sized_component(16)},
                 (const void *const[]){&transform, &cube, &material, black}, 4);
     CHECK(settle_text("HHH"));
     CHECK(settle_shader(shader));

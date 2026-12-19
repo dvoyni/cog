@@ -84,7 +84,7 @@ static const cog_vec3 one = {1, 1, 1};
 
 // A node under parent, {0} for a root, at transform, drawing mesh where it is not {0}, drained at once.
 static cog_entity make(cog_entity parent, cog_transform transform, cog_mesh mesh) {
-    static const cog_component components[] = {COG_NODE, COG_TRANSFORM, COG_MESH};
+    const cog_component components[] = {cog_node_component(), cog_transform_component(), cog_mesh_component()};
     cog_node links = {.parent = parent};
     const void *values[] = {&links, &transform, &mesh};
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
@@ -175,28 +175,28 @@ static void left_out(void) {
     cog_scene_hit hits[4];
     // Hidden, and under a hidden parent whose own bounds lie off the ray.
     cog_entity hidden = cube((cog_entity){}, (cog_vec3){10, 0, 0});
-    put(world, hidden, COG_VISIBILITY, &(cog_visibility){.visible = false, .layers = 1});
+    put(world, hidden, cog_visibility_component(), &(cog_visibility){.visible = false, .layers = 1});
     cog_entity parent = cube((cog_entity){}, (cog_vec3){0, 50, 0});
-    put(world, parent, COG_VISIBILITY, &(cog_visibility){.visible = false, .layers = 1});
+    put(world, parent, cog_visibility_component(), &(cog_visibility){.visible = false, .layers = 1});
     cog_entity child = cube(parent, (cog_vec3){10, -25, 0}); // at 20, 0, 0 in the world, its parent scaling it by 2
     // A mesh taken away, and layers sharing no bit.
     cog_entity meshless = cube((cog_entity){}, (cog_vec3){30, 0, 0});
-    put(world, meshless, COG_MESH, nullptr);
+    put(world, meshless, cog_mesh_component(), nullptr);
     cog_entity layered = cube((cog_entity){}, (cog_vec3){40, 0, 0});
-    put(world, layered, COG_VISIBILITY, &(cog_visibility){.visible = true, .layers = 6});
+    put(world, layered, cog_visibility_component(), &(cog_visibility){.visible = true, .layers = 6});
     cog_scene_update(scene);
     CHECK_EQ_UINT(0, cog_scene_raycast_all(scene, ray, 1, hits, 4));
     CHECK_EQ_UINT(0, cog_scene_raycast_all(scene, ray, 0, hits, 4));
     // Each counts once what it was left out for is gone, and the scene updated.
     CHECK_EQ_UINT(1, cog_scene_raycast_all(scene, ray, 4, hits, 4));
     check_hit(hits[0], layered, 39, (cog_vec3){39, 0, 0});
-    put(world, parent, COG_VISIBILITY, &(cog_visibility){.visible = true, .layers = 1});
+    put(world, parent, cog_visibility_component(), &(cog_visibility){.visible = true, .layers = 1});
     CHECK_EQ_UINT(0, cog_scene_raycast_all(scene, ray, 1, hits, 4));
     cog_scene_update(scene);
     CHECK_EQ_UINT(1, cog_scene_raycast_all(scene, ray, 1, hits, 4));
     check_hit(hits[0], child, 18, (cog_vec3){18, 0, 0});
-    put(world, hidden, COG_VISIBILITY, nullptr);
-    put(world, meshless, COG_MESH, &(cog_mesh){cog_mesh_get("cog:meshes/cube").id});
+    put(world, hidden, cog_visibility_component(), nullptr);
+    put(world, meshless, cog_mesh_component(), &(cog_mesh){cog_mesh_get("cog:meshes/cube").id});
     cog_scene_update(scene);
     CHECK_EQ_UINT(4, cog_scene_raycast_all(scene, ray, 3, hits, 4));
     check_hit(hits[0], hidden, 9, (cog_vec3){9, 0, 0});

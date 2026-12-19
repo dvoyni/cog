@@ -292,19 +292,19 @@ TEST(a_resize_to_the_same_size_or_focus_kept_records_no_event_and_scale_and_mini
     check_child(&child);
 }
 
-// The snapshot: offscreen, the target as a focused window at scale 1, all safe; then what the injections report,
-// read from the next step's update.
+// The snapshot: offscreen, the target as a focused window at scale 1, all safe, with no on-screen keyboard; then what
+// the injections report, read from the next step's update.
 
 typedef struct window_read {
     cog_size size;
-    cog_rect safe_area;
+    cog_rect safe_area, keyboard_area;
     bool focused, minimized;
     float scale;
 } window_read;
 
 static window_read read_now(void) {
-    return (window_read){cog_get_window_size(), cog_get_window_safe_area(), cog_has_window_focus(),
-                         cog_is_window_minimized(), cog_get_window_scale()};
+    return (window_read){cog_get_window_size(),    cog_get_window_safe_area(), cog_get_window_keyboard_area(),
+                         cog_has_window_focus(),   cog_is_window_minimized(), cog_get_window_scale()};
 }
 
 static window_read read_in_update;
@@ -314,7 +314,7 @@ static void update_reading(void *) {
     read_in_update = read_now();
 }
 
-static window_read at_start, injected, before_step, resized;
+static window_read at_start, injected, before_step, resized, keyboard_hidden;
 
 static int body_injecting_state(void *) {
     cog_test_step();
@@ -322,12 +322,16 @@ static int body_injecting_state(void *) {
     cog_test_window_focus(false);
     cog_test_window_scale(2);
     cog_test_window_safe_area((cog_rect){10, 20, 300, 200});
+    cog_test_window_keyboard_area((cog_rect){0, 200, 640, 160});
     before_step = read_now();
     cog_test_step();
     injected = read_in_update;
     cog_test_window_resize((cog_size){400, 300});
     cog_test_step();
     resized = read_in_update;
+    cog_test_window_keyboard_area((cog_rect){});
+    cog_test_step();
+    keyboard_hidden = read_in_update;
     return 0;
 }
 
@@ -348,22 +352,26 @@ TEST_CHILD(reads_the_injected_state) {
     CHECK_EQ_INT(640, at_start.size.w);
     CHECK_EQ_INT(360, at_start.size.h);
     CHECK_RECT(0, 0, 640, 360, at_start.safe_area);
+    CHECK_RECT(0, 0, 0, 0, at_start.keyboard_area);
     CHECK(at_start.focused);
     CHECK(!at_start.minimized);
     CHECK_EQ_FLOAT(1, at_start.scale, 0);
     // Until the next step, the body reads the snapshot its last update read.
     CHECK(before_step.focused);
     CHECK_EQ_FLOAT(1, before_step.scale, 0);
+    CHECK_RECT(0, 0, 0, 0, before_step.keyboard_area);
     CHECK(!injected.focused);
     CHECK_EQ_FLOAT(2, injected.scale, 0);
     CHECK_RECT(10, 20, 300, 200, injected.safe_area);
+    CHECK_RECT(0, 200, 640, 160, injected.keyboard_area);
     CHECK_EQ_INT(400, resized.size.w);
     CHECK_EQ_INT(300, resized.size.h);
     CHECK_RECT(0, 0, 400, 300, resized.safe_area);
     CHECK_EQ_FLOAT(2, resized.scale, 0);
+    CHECK_RECT(0, 0, 0, 0, keyboard_hidden.keyboard_area);
 }
 
-TEST(offscreen_the_target_reads_as_a_focused_window_at_scale_1_all_safe_and_injections_show_from_the_next_update) {
+TEST(offscreen_the_target_reads_as_a_focused_window_at_scale_1_all_safe_with_no_keyboard_and_injections_show_from_the_next_update) {
     struct test_child child;
     SPAWN(reads_the_injected_state, &child);
     check_child(&child);

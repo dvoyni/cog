@@ -25,6 +25,7 @@ typedef struct DBusMessageIter {
 enum {
     DBUS_TYPE_INVALID = 0,
     DBUS_TYPE_BOOLEAN = 'b',
+    DBUS_TYPE_INT32 = 'i',
     DBUS_TYPE_UINT32 = 'u',
     DBUS_TYPE_STRING = 's',
     DBUS_TYPE_OBJECT_PATH = 'o',
@@ -68,6 +69,11 @@ int dbus_message_iter_get_arg_type(DBusMessageIter *iter);
 void dbus_message_iter_recurse(DBusMessageIter *iter, DBusMessageIter *sub);
 dbus_bool_t dbus_message_iter_next(DBusMessageIter *iter);
 void dbus_message_iter_get_basic(DBusMessageIter *iter, void *value);
+void dbus_message_iter_init_append(DBusMessage *message, DBusMessageIter *iter);
+dbus_bool_t dbus_message_iter_open_container(DBusMessageIter *iter, int type, const char *contained_signature,
+                                             DBusMessageIter *sub);
+dbus_bool_t dbus_message_iter_close_container(DBusMessageIter *iter, DBusMessageIter *sub);
+dbus_bool_t dbus_message_iter_append_basic(DBusMessageIter *iter, int type, const void *value);
 
 #define COG_DBUS_FUNCTIONS(X)                                                                                          \
     X(dbus_connection_close)                                                                                           \
@@ -84,10 +90,14 @@ void dbus_message_iter_get_basic(DBusMessageIter *iter, void *value);
     X(dbus_message_get_type)                                                                                           \
     X(dbus_message_has_path)                                                                                           \
     X(dbus_message_is_signal)                                                                                          \
+    X(dbus_message_iter_append_basic)                                                                                  \
+    X(dbus_message_iter_close_container)                                                                               \
     X(dbus_message_iter_get_arg_type)                                                                                  \
     X(dbus_message_iter_get_basic)                                                                                     \
     X(dbus_message_iter_init)                                                                                          \
+    X(dbus_message_iter_init_append)                                                                                   \
     X(dbus_message_iter_next)                                                                                          \
+    X(dbus_message_iter_open_container)                                                                                \
     X(dbus_message_iter_recurse)                                                                                       \
     X(dbus_message_new_method_call)                                                                                    \
     X(dbus_message_set_no_reply)                                                                                       \

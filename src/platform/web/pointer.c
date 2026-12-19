@@ -25,8 +25,9 @@ void cog_web_watch_pointer(void) {
     if (button >= 0 && button < COG_MOUSE_BUTTON_COUNT) cog_input_mouse_button((cog_mouse_button)button, down);
 }
 
-[[clang::export_name("cog_web_mouse_wheel")]] void cog_web_mouse_wheel(float x, float y) {
-    cog_input_mouse_wheel((cog_vec2){x, y});
+// Notches (x, y), precise where the delta was in pixels.
+[[clang::export_name("cog_web_mouse_wheel")]] void cog_web_mouse_wheel(float x, float y, bool precise) {
+    cog_input_mouse_wheel((cog_vec2){x, y}, precise);
 }
 
 // A touch pointer by its pointerId, at (x, y).
@@ -40,4 +41,8 @@ void cog_web_watch_pointer(void) {
 
 [[clang::export_name("cog_web_touch_up")]] void cog_web_touch_up(int32_t id) {
     cog_input_touch_up((uint32_t)id);
+}
+
+[[clang::export_name("cog_web_touch_cancel")]] void cog_web_touch_cancel(int32_t id) {
+    cog_input_touch_cancel((uint32_t)id);
 }

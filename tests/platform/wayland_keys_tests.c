@@ -1,9 +1,10 @@
 // Linux's Wayland keyboard, as wayland_keys.c reads it: the labels of a keymap delivered as the compositor delivers
 // one, keys by evdev code with a tap between two updates and the keyboard's leave releasing what is down, a held key
-// repeated at repeat_info's delay and rate in the loop's time, and the text typed while text input is on: through
-// IBus where it answers, text-input-v3 kept disabled meanwhile, else text-input-v3's commit at its done, else the
-// locale's Compose; then, under a compositor, text input turned on and off with no protocol error (api.md, Input;
-// architecture.md, Input and Testing).
+// repeated at repeat_info's delay and rate in the loop's time, listed in order with its text, and the text typed while
+// text input is on: through IBus where it answers, text-input-v3 kept disabled meanwhile, else text-input-v3's commit
+// and preedit at its done, with the candidate area's caret as its cursor rectangle, else the locale's Compose; then,
+// under a compositor, text input turned on and off with no protocol error (api.md, Input; architecture.md, Input and
+// Testing).
 //
 // No client can make another's keys on Wayland, so the tests hand the keyboard's and text-input-v3's events on
 // through the listeners' own calls in wayland.h, with a text input of the test's own whose requests it records, and
@@ -23,6 +24,7 @@
 #if defined(__linux__) && !defined(__ANDROID__)
 
 #include "ibus_standin.h"
+#include "input_events.h"
 #include "platform/linux/ibus.h"
 #include "platform/linux/keyboard.h"
 #include "platform/linux/wayland.h"
@@ -120,8 +122,8 @@ static void start_typing(bool keep_session_bus) {
     cog_hooks.clock = test_clock;
 }
 
-static void turn_text_input(bool on) {
-    cog_wayland_apply_text_input(&(cog_window_changes){.text_input_set = true, .text_input = on});
+static void turn_text_input(cog_text_input kind) {
+    cog_wayland_apply_text_input(&(cog_window_changes){.text_input_set = true, .text_input = kind});
 }
 
 static void press(uint32_t code) {
@@ -171,14 +173,30 @@ static void hear_disable(struct zwp_text_input_v3 *text_input) {
     hear_request(text_input, "disable");
 }
 
+static void hear_set_content_type(struct zwp_text_input_v3 *text_input, uint32_t hint, uint32_t purpose) {
+    char request[64];
+    snprintf(request, sizeof request, "content_type %x %x", hint, purpose);
+    hear_request(text_input, request);
+}
+
+static void hear_set_cursor_rectangle(struct zwp_text_input_v3 *text_input, int32_t x, int32_t y, int32_t width,
+                                      int32_t height) {
+    char request[64];
+    snprintf(request, sizeof request, "cursor_rectangle %d %d %d %d", x, y, width, height);
+    hear_request(text_input, request);
+}
+
 static void hear_commit(struct zwp_text_input_v3 *text_input) {
     hear_request(text_input, "commit");
 }
 
 static void use_fake_text_input(void) {
     cog_wayland_text_input = (struct zwp_text_input_v3 *)&fake_text_input;
-    cog_wayland_text_input_requests =
-        (cog_wayland_text_input_calls){.enable = hear_enable, .disable = hear_disable, .commit = hear_commit};
+    cog_wayland_text_input_requests = (cog_wayland_text_input_calls){.enable = hear_enable,
+                                                                     .disable = hear_disable,
+                                                                     .set_content_type = hear_set_content_type,
+                                                                     .set_cursor_rectangle = hear_set_cursor_rectangle,
+                                                                     .commit = hear_commit};
 }
 
 // Labels: a French keymap's, then a US one's.
@@ -248,12 +266,14 @@ TEST(wayland_keys_by_evdev_code_read_a_tap_between_updates_as_pressed_and_releas
     check_quiet(&child);
 }
 
-// Repeats: 25 a second after 600 ms, in the loop's time.
+// Repeats: 25 a second after 600 ms, in the loop's time, each listed in the ordered events with the text it types
+// after it.
 
 static struct {
     char typed[4][16];
     bool pressed[4], repeated[4], down[4];
     char typed_after_release[16];
+    char events[4][128], events_after_release[64];
 } repeats_read;
 
 // Moves the loop's time to at, gives the repeats due, and reads the update's input into the reads' index.
@@ -264,6 +284,7 @@ static void repeat_until(double at, int index) {
     repeats_read.pressed[index] = cog_is_key_pressed(COG_KEY_A);
     repeats_read.repeated[index] = cog_is_key_repeated(COG_KEY_A);
     repeats_read.down[index] = cog_is_key_down(COG_KEY_A);
+    describe_input_events(repeats_read.events[index], sizeof repeats_read.events[index]);
 }
 
 TEST_CHILD(wayland_keys_repeats) {
@@ -271,7 +292,7 @@ TEST_CHILD(wayland_keys_repeats) {
     CHECK(deliver_keymap("us", nullptr));
     cog_wayland_hear_repeat_info(25, 600);
     cog_wayland_hear_keyboard_enter();
-    turn_text_input(true);
+    turn_text_input(COG_TEXT_INPUT_TEXT);
     now = 1;
     press(KEY_A);
     repeat_until(1, 0);    // the press
@@ -282,15 +303,20 @@ TEST_CHILD(wayland_keys_repeats) {
     now = 3;
     cog_wayland_repeat_keys();
     read_typed(repeats_read.typed_after_release, sizeof repeats_read.typed_after_release);
+    describe_input_events(repeats_read.events_after_release, sizeof repeats_read.events_after_release);
     static const char *const typed[] = {"a", "", "a", "aa"};
+    static const char *const events[] = {"key-press A | text \"a\"", "", "key-repeat A | text \"a\"",
+                                         "key-repeat A | text \"a\" | key-repeat A | text \"a\""};
     static const bool pressed[] = {true, false, false, false}, repeated[] = {false, false, true, true};
     for (int i = 0; i < 4; i++) {
         CHECK_EQ_STR(typed[i], repeats_read.typed[i]);
         CHECK_EQ_INT(pressed[i], repeats_read.pressed[i]);
         CHECK_EQ_INT(repeated[i], repeats_read.repeated[i]);
         CHECK(repeats_read.down[i]);
+        CHECK_EQ_STR(events[i], repeats_read.events[i]);
     }
     CHECK_EQ_STR("", repeats_read.typed_after_release);
+    CHECK_EQ_STR("key-release A", repeats_read.events_after_release);
 }
 
 TEST(a_wayland_key_held_with_repeat_info_of_25_after_600_ms_types_again_at_those_times_and_reads_pressed_once) {
@@ -313,19 +339,19 @@ TEST_CHILD(wayland_keys_text_input_v3) {
     CHECK(deliver_keymap("us", nullptr));
     cog_wayland_hear_keyboard_enter();
     cog_wayland_hear_text_input_enter();
-    turn_text_input(true);
+    turn_text_input(COG_TEXT_INPUT_TEXT);
     snprintf(text_input_read.heard_on, sizeof text_input_read.heard_on, "%s", heard);
     heard[0] = '\0';
     cog_wayland_hear_commit_string("日本");
     read_typed(text_input_read.typed_before_done, sizeof text_input_read.typed_before_done);
     cog_wayland_hear_text_input_done();
     read_typed(text_input_read.typed_at_done, sizeof text_input_read.typed_at_done);
-    turn_text_input(false);
+    turn_text_input(COG_TEXT_INPUT_OFF);
     snprintf(text_input_read.heard_off, sizeof text_input_read.heard_off, "%s", heard);
     cog_wayland_hear_commit_string("日本");
     cog_wayland_hear_text_input_done();
     read_typed(text_input_read.typed_off, sizeof text_input_read.typed_off);
-    CHECK_EQ_STR("enable commit ", text_input_read.heard_on);
+    CHECK_EQ_STR("enable content_type 0 0 commit ", text_input_read.heard_on);
     CHECK_EQ_STR("", text_input_read.typed_before_done);
     CHECK_EQ_STR("日本", text_input_read.typed_at_done);
     CHECK_EQ_STR("disable commit ", text_input_read.heard_off);
@@ -339,6 +365,114 @@ TEST(with_wayland_text_input_on_and_no_ibus_text_input_v3s_commit_gives_its_text
     check_quiet(&child);
 }
 
+// text-input-v3's content type: the kind's, after its enable, which resets it, and again as the kind changes while
+// enabled; a password's text hidden and sensitive; nothing sent for the same kind again.
+
+static char content_types_heard[256];
+
+TEST_CHILD(wayland_keys_text_input_v3_content_types) {
+    start_typing(false);
+    use_fake_text_input();
+    CHECK(deliver_keymap("us", nullptr));
+    cog_wayland_hear_keyboard_enter();
+    cog_wayland_hear_text_input_enter();
+    turn_text_input(COG_TEXT_INPUT_NUMBER);
+    turn_text_input(COG_TEXT_INPUT_PASSWORD);
+    turn_text_input(COG_TEXT_INPUT_PASSWORD);
+    cog_wayland_hear_text_input_leave();
+    cog_wayland_hear_text_input_enter();
+    turn_text_input(COG_TEXT_INPUT_OFF);
+    snprintf(content_types_heard, sizeof content_types_heard, "%s", heard);
+    // ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_DIGITS, then _PASSWORD with HIDDEN_TEXT and SENSITIVE_DATA, enabled again with
+    // it as the text input enters again.
+    CHECK_EQ_STR("enable content_type 0 2 commit content_type c0 8 commit enable content_type c0 8 commit "
+                 "disable commit ",
+                 content_types_heard);
+}
+
+TEST(with_wayland_text_input_v3_enabled_the_kinds_content_type_follows_it_after_each_enable_and_each_change) {
+    SKIP_WITHOUT_KEYMAPS();
+    struct test_child child;
+    SPAWN(wayland_keys_text_input_v3_content_types, &child);
+    check_quiet(&child);
+}
+
+// text-input-v3's preedit, given as the composition at the done that applies it, after the text committed with it, its
+// begin and end already bytes, and ended by a done with none; typed out, ending the composition, as text input turns
+// off, before the text input is disabled.
+
+static char preedit_events[512], preedit_events_off[256], heard_preedit_off[64];
+
+TEST_CHILD(wayland_keys_text_input_v3_preedit) {
+    start_typing(false);
+    use_fake_text_input();
+    CHECK(deliver_keymap("us", nullptr));
+    cog_wayland_hear_keyboard_enter();
+    cog_wayland_hear_text_input_enter();
+    turn_text_input(COG_TEXT_INPUT_TEXT);
+    cog_wayland_hear_preedit_string("にほ", 3, 3);
+    cog_wayland_hear_text_input_done();
+    cog_wayland_hear_commit_string("日");
+    cog_wayland_hear_preedit_string("ほん", 0, 6);
+    cog_wayland_hear_text_input_done();
+    cog_wayland_hear_commit_string("本");
+    cog_wayland_hear_text_input_done();
+    cog_wayland_hear_preedit_string("ご", -1, -1);
+    cog_wayland_hear_text_input_done();
+    cog_input_snapshot();
+    describe_input_events(preedit_events, sizeof preedit_events);
+    heard[0] = '\0';
+    turn_text_input(COG_TEXT_INPUT_OFF);
+    snprintf(heard_preedit_off, sizeof heard_preedit_off, "%s", heard);
+    cog_input_snapshot();
+    describe_input_events(preedit_events_off, sizeof preedit_events_off);
+    CHECK_EQ_STR("composition \"にほ\" 3-3 | text \"日\" | composition \"ほん\" 0-6 | text \"本\" | "
+                 "composition \"\" 0-0 | composition \"ご\" 3-3",
+                 preedit_events);
+    CHECK_EQ_STR("text \"ご\" | composition \"\" 0-0", preedit_events_off);
+    CHECK_EQ_STR("disable commit ", heard_preedit_off);
+}
+
+TEST(wayland_text_input_v3s_preedit_is_the_composition_at_done_and_typed_out_as_text_input_turns_off) {
+    SKIP_WITHOUT_KEYMAPS();
+    struct test_child child;
+    SPAWN(wayland_keys_text_input_v3_preedit, &child);
+    check_quiet(&child);
+}
+
+// The candidate area's caret as text-input-v3's cursor rectangle, a pixel wide, in surface-local units, at a scale of
+// 1 before the window opens: sent after the enable, again as the area changes while enabled, with a commit, and not
+// while disabled.
+
+static char rectangles_heard[512];
+
+TEST_CHILD(wayland_keys_text_input_v3_cursor_rectangle) {
+    start_typing(false);
+    use_fake_text_input();
+    CHECK(deliver_keymap("us", nullptr));
+    cog_wayland_hear_keyboard_enter();
+    cog_wayland_hear_text_input_enter();
+    cog_wayland_apply_text_input(&(cog_window_changes){
+        .text_input_area_set = true, .text_input_area = {100, 40, 200, 24}, .text_input_caret_x = 30});
+    turn_text_input(COG_TEXT_INPUT_TEXT);
+    cog_wayland_apply_text_input(&(cog_window_changes){
+        .text_input_area_set = true, .text_input_area = {100, 40, 200, 24}, .text_input_caret_x = 45.5f});
+    turn_text_input(COG_TEXT_INPUT_OFF);
+    cog_wayland_apply_text_input(&(cog_window_changes){
+        .text_input_area_set = true, .text_input_area = {0, 0, 200, 24}, .text_input_caret_x = 0});
+    snprintf(rectangles_heard, sizeof rectangles_heard, "%s", heard);
+    CHECK_EQ_STR("enable content_type 0 0 cursor_rectangle 130 40 1 24 commit cursor_rectangle 145 40 1 24 commit "
+                 "disable commit ",
+                 rectangles_heard);
+}
+
+TEST(wayland_text_input_v3_gets_the_candidate_areas_caret_as_its_cursor_rectangle_after_enable_and_as_it_changes) {
+    SKIP_WITHOUT_KEYMAPS();
+    struct test_child child;
+    SPAWN(wayland_keys_text_input_v3_cursor_rectangle, &child);
+    check_quiet(&child);
+}
+
 // Compose, with neither IBus nor text-input-v3.
 
 static char composed[32];
@@ -347,7 +481,7 @@ TEST_CHILD(wayland_keys_compose) {
     start_typing(false);
     CHECK(deliver_keymap("us", "intl"));
     cog_wayland_hear_keyboard_enter();
-    turn_text_input(true);
+    turn_text_input(COG_TEXT_INPUT_TEXT);
     tap(KEY_APOSTROPHE);
     tap(KEY_E);
     read_typed(composed, sizeof composed);
@@ -373,7 +507,7 @@ static void settle(void) {
 }
 
 static struct {
-    char heard[64], keys[256], typed[32];
+    char heard[64], keys[256], typed[32], locations[64];
 } ibus_read;
 
 TEST_CHILD(wayland_keys_ibus_answers) {
@@ -385,7 +519,9 @@ TEST_CHILD(wayland_keys_ibus_answers) {
     CHECK(deliver_keymap("us", "intl"));
     cog_wayland_hear_keyboard_enter();
     cog_wayland_hear_text_input_enter();
-    turn_text_input(true);
+    cog_wayland_apply_text_input(&(cog_window_changes){
+        .text_input_area_set = true, .text_input_area = {100, 40, 200, 24}, .text_input_caret_x = 30});
+    turn_text_input(COG_TEXT_INPUT_TEXT);
     settle();
     tap(KEY_APOSTROPHE);
     tap(KEY_E);
@@ -393,14 +529,17 @@ TEST_CHILD(wayland_keys_ibus_answers) {
     read_typed(ibus_read.typed, sizeof ibus_read.typed);
     snprintf(ibus_read.heard, sizeof ibus_read.heard, "%s", heard);
     standin_read(standin.keys, ibus_read.keys, sizeof ibus_read.keys);
+    standin_read(standin.locations, ibus_read.locations, sizeof ibus_read.locations);
     CHECK_EQ_STR("", ibus_read.heard);
+    // The candidate area's caret, in the window's pixels.
+    CHECK_EQ_STR("relative 130 40 1 24;", ibus_read.locations);
     // The dead acute and e, each down and up, their evdev codes, the releases with IBus's release mask.
     CHECK_EQ_STR("fe51 28 0;fe51 28 40000000;65 12 0;65 12 40000000;", ibus_read.keys);
     // Passed over, each types its own character, which Compose would have made é.
     CHECK_EQ_STR("e", ibus_read.typed);
 }
 
-TEST(with_ibuss_stand_in_answering_wayland_keys_go_to_ibus_and_text_input_v3_stays_disabled) {
+TEST(with_ibuss_stand_in_wayland_keys_go_to_ibus_with_the_candidate_areas_caret_and_text_input_v3_stays_disabled) {
     SKIP_WITHOUT_KEYMAPS();
     if (!dlopen("libdbus-1.so.3", RTLD_NOW | RTLD_LOCAL)) SKIP("libdbus-1.so.3 could not be loaded");
     struct test_child child;
@@ -416,12 +555,12 @@ TEST_CHILD(wayland_keys_ibus_not_found) {
     CHECK(deliver_keymap("us", nullptr));
     cog_wayland_hear_keyboard_enter();
     cog_wayland_hear_text_input_enter();
-    turn_text_input(true);
+    turn_text_input(COG_TEXT_INPUT_TEXT);
     snprintf(heard_while_looking, sizeof heard_while_looking, "%s", heard);
     settle();
     snprintf(heard_once_gone, sizeof heard_once_gone, "%s", heard);
     CHECK_EQ_STR("", heard_while_looking);
-    CHECK_EQ_STR("enable commit ", heard_once_gone);
+    CHECK_EQ_STR("enable content_type 0 0 commit ", heard_once_gone);
 }
 
 TEST(where_ibus_is_looked_up_on_a_session_bus_without_it_wayland_enables_text_input_v3_once_the_lookup_finds_nothing) {
@@ -432,10 +571,10 @@ TEST(where_ibus_is_looked_up_on_a_session_bus_without_it_wayland_enables_text_in
     check_quiet(&child);
 }
 
-// Under a compositor: text input turned on and off gives no protocol error, the seat's text-input-v3 enabled and
-// disabled each time where the compositor offers it. A headless compositor's seat has no keyboard, so the keyboard
-// and the text input entering the window are handed on as a compositor with one would tell them, and the requests go
-// to the compositor's own text input.
+// Under a compositor: text input turned on, to another kind and off gives no protocol error, the seat's text-input-v3
+// enabled and disabled each time where the compositor offers it. A headless compositor's seat has no keyboard, so the
+// keyboard and the text input entering the window are handed on as a compositor with one would tell them, and the
+// requests go to the compositor's own text input.
 
 // Whether a compositor offering xdg-shell answers WAYLAND_DISPLAY, through a connection of the test's own: NULL, or
 // why not.
@@ -478,10 +617,13 @@ static int body_toggling_text_input(void *) {
     toggles_read.text_input_offered = cog_wayland_text_input;
     cog_wayland_hear_keyboard_enter();
     cog_wayland_hear_text_input_enter();
+    static const cog_text_input kinds[] = {COG_TEXT_INPUT_TEXT, COG_TEXT_INPUT_NUMBER, COG_TEXT_INPUT_URL};
     for (int i = 0; i < 3; i++) {
-        cog_set_text_input_enabled(true);
+        cog_set_text_input(kinds[i]);
         cog_test_step();
-        cog_set_text_input_enabled(false);
+        cog_set_text_input(COG_TEXT_INPUT_PASSWORD);
+        cog_test_step();
+        cog_set_text_input(COG_TEXT_INPUT_OFF);
         cog_test_step();
     }
     toggles_read.round_trip = cog_wayland.wl_display_roundtrip(cog_wayland_connection());

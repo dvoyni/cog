@@ -97,7 +97,7 @@ static void make_colored(void) {
 }
 
 static void set_camera_layers(uint32_t layers) {
-    put(scene_world, scene_camera, COG_CAMERA,
+    put(scene_world, scene_camera, cog_camera_component(),
         &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .layers = layers, .clear_color = {0, 0, 0, 255}});
 }
 
@@ -112,7 +112,8 @@ static cog_entity colored(const char *mesh, cog_vec3 position, cog_vec3 size, co
     const cog_transform transform = {position, cog_quat_identity(), size};
     const cog_mesh drawn = cog_mesh_get(mesh);
     const float linear[4] = {color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, 1};
-    return make_entity((const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL, sized_component(16)},
+    return make_entity((const cog_component[]){cog_transform_component(), cog_mesh_component(),
+                                               cog_material_component(), sized_component(16)},
                        (const void *const[]){&transform, &drawn, &colored_material, linear}, 4);
 }
 

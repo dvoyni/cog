@@ -144,6 +144,10 @@ void cog_test_window_safe_area(cog_rect area) {
     INJECT(__func__, state.safe_area = area);
 }
 
+void cog_test_window_keyboard_area(cog_rect area) {
+    INJECT(__func__, state.keyboard_area = area);
+}
+
 void cog_test_window_close(void) {
     if (in_body(__func__)) cog_event_record((cog_event){COG_EVENT_CLOSE});
 }
@@ -165,6 +169,15 @@ void cog_test_text(const char *utf8) {
     cog_input_text(utf8);
 }
 
+void cog_test_composition(const char *utf8, uint32_t start, uint32_t end) {
+    if (!in_body(__func__)) return;
+    if (!utf8) {
+        cog_fail_at_call(__func__, "utf8 is NULL");
+        return;
+    }
+    cog_input_composition(utf8, start, end);
+}
+
 void cog_test_mouse_move(cog_vec2 position) {
     if (in_body(__func__)) cog_input_mouse_move(position);
 }
@@ -178,7 +191,7 @@ void cog_test_mouse_button_up(cog_mouse_button button) {
 }
 
 void cog_test_mouse_wheel(cog_vec2 notches) {
-    if (in_body(__func__)) cog_input_mouse_wheel(notches);
+    if (in_body(__func__)) cog_input_mouse_wheel(notches, cog_input_wheel_turned_a_fraction(notches));
 }
 
 void cog_test_touch_down(uint64_t id, cog_vec2 position) {

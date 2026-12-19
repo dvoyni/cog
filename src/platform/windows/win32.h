@@ -54,9 +54,19 @@ void cog_windows_dinput_stop(void);
 void cog_windows_receive_mouse(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
 void cog_windows_set_mouse_locked(bool locked);
 
-// Text input, from text.c: on or off, the window given its IME context or none, as the window opens and as asked; and a
-// WM_CHAR message's UTF-16 code unit, in the window procedure.
-void cog_windows_set_text_input(bool on);
+// Text input, from text.c: of a kind or off, the window given its IME context and the kind's input scope, or its
+// composition completed and no context, as the window opens and as asked; the candidate area, in window pixels, as
+// the window opens and as it changes; a WM_CHAR message's UTF-16 code unit, in the window procedure; and a
+// WM_IME_COMPOSITION's flags, its result typed and its composition given, in the window procedure.
+void cog_windows_set_text_input(cog_text_input kind);
+void cog_windows_set_text_input_area(cog_rect area, float caret_x);
 void cog_windows_receive_char(WPARAM wparam);
+void cog_windows_receive_composition(HWND hwnd, LPARAM flags);
+
+// The touch keyboard, from input_pane.c: its InputPane got for the window as it opens, with COM initialised, and let
+// go as it closes; and the part of the client area, size pixels at scale, it covers, empty while hidden or without one.
+void cog_windows_input_pane_open(HWND hwnd);
+void cog_windows_input_pane_close(void);
+cog_rect cog_windows_input_pane_area(HWND hwnd, cog_size client, float scale);
 
 #endif // COG_PLATFORM_WIN32_H

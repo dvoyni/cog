@@ -268,8 +268,9 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:shaders/clear` | shader | a camera's clear over a viewport that leaves part of its target out, for `cog_scene_render_forward`; not a material shader |
 | `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogAnimation`, `CogAnimations`, `CogLight`, their bindings and the mirror's helpers |
 | `cog:wgsl/lighting` | WGSL source | the metallic-roughness lighting functions of `cog:shaders/lit` |
-| `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
-| `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, and functions for SDF, bitmap and pixel glyphs |
+| `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, the atlas in group 3, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
+| `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, the atlas in group 3, and functions for SDF, bitmap and pixel glyphs |
+| `cog:sprites/white` | sprite | 1×1 white, in an atlas of its own, so a `cog_sprite` of it in a colour draws a rectangle of its size in that colour; ready from the first update |
 | `cog:materials/default` | material | `cog:shaders/lit`, white; used by an entity with a mesh and no material |
 | `cog:meshes/quad` | mesh | 1×1 in the XY plane, centered, facing +Z |
 | `cog:meshes/plane` | mesh | 1×1 in the XZ plane, centered, facing +Y |
@@ -282,9 +283,9 @@ The built-in scene shaders read group 1 of their materials by these names. A bin
 - `material`: a uniform struct with these fields in this order: `base_color: vec4<f32>`, default white; for `cog:shaders/lit` also `emissive: vec3<f32>`, default black, `metallic: f32`, default 0, and `roughness: f32`, default 1. So `cog:materials/default` is matte white, not glTF's dark metal.
 - `base_color_texture`, default white; for lit also `metallic_roughness_texture`, with roughness in G and metallic in B as glTF has them, default white, and `normal_texture`, in tangent space, default flat. A mesh without UV draws without these textures, and one without normals, UV or tangents without `normal_texture`; lit shades a mesh without normals flat, each triangle by its own normal.
 - `material_sampler`, for every texture above; default `cog:samplers/linear_repeat`.
-- Sprite and text materials, scene's own and custom ones, read their atlas as `atlas_texture` and `atlas_sampler`. Scene binds them on the materials it keeps; a game binds them on a custom one.
-- A custom sprite shader reads an instance's `CogSprite` with `cog:wgsl/sprite`'s `cog_sprite(instance)`, places its quad with `cog_sprite_position(instance, position)` and samples its atlas with `cog_sprite_sample(instance, uv, atlas_texture, atlas_sampler)`, which slice and wrap the sprite as the built-in shader does, and show a flipbook's current frame while its entity plays one. `cog_sprite_sample` takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`. A shader reading the sprite's UV itself, through `cog_sprite_uv` or `cog_sprite_pixel`, first takes `cog_sprite_frame(instance)`, the sprite its entity shows. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
-- A custom text shader includes `cog:wgsl/text` after `cog:wgsl/scene`, reads an instance's `CogText` with its `cog_text(instance)`, and its glyphs' colour with `cog_text_color(text, sample)`, `sample` the red channel of `atlas_texture` at the glyph's UV and page, which takes derivatives, so the fragment stage calls it in uniform control flow. The glyph mesh holds each corner's position at location 0, its UV at location 2 and its page, a `u32`, at location 7. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
+- A material is a shader, its state and its own bindings, with no atlas. Sprite and text materials, scene's own and custom ones, read the atlas from group 3, `cog_atlas`, a `texture_2d_array<f32>` with a layer per page, and `cog_atlas_sampler`, which `cog:wgsl/sprite` and `cog:wgsl/text` declare. Scene binds them itself for each batch, its sprites' atlas or its text's font's, with a sampler of the atlas's filter, nearest for pixel art and pixel fonts, so one material serves every atlas, and a batch breaks where the atlas changes. A render pipeline's own group 2 stays its own beside it.
+- A custom sprite shader reads an instance's `CogSprite` with `cog:wgsl/sprite`'s `cog_sprite(instance)`, places its quad with `cog_sprite_position(instance, position)` and samples its atlas with `cog_sprite_sample(instance, uv)`, which reads `cog_atlas` and `cog_atlas_sampler` itself, with no binding of the material's; both slice and wrap the sprite as the built-in shader does, and show a flipbook's current frame while its entity plays one; `cog_sprite_sample` also clips it by its entity's `cog_clip`. `cog_sprite_sample` takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`. A shader reading the sprite's UV itself, through `cog_sprite_uv` or `cog_sprite_pixel`, first takes `cog_sprite_frame(instance)`, the sprite its entity shows. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
+- A custom text shader includes `cog:wgsl/text` after `cog:wgsl/scene`, reads an instance's `CogText` with its `cog_text(instance)`, and its glyphs' colour with `cog_text_color(text, sample)`, `sample` the red channel of `cog_atlas` at the glyph's UV and page, sampled with `cog_atlas_sampler`, which takes derivatives, so the fragment stage calls it in uniform control flow. The glyph mesh holds each corner's position at location 0, its UV at location 2 and its page, a `u32`, at location 7. It clips by passing the position on to the fragment stage and calling `cog:wgsl/scene`'s `cog_clip(instance, position.xy)` after `cog_text_color`, as a custom mesh shader clips with its own vertex positions. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
 
 `cog:wgsl/lighting` includes `cog:wgsl/scene` and gives a custom shader `cog:shaders/lit`'s lighting: `CogSurface`, a point's world position, unit world normal, linear base colour, metallic and roughness; `cog_lighting(surface, layers)`, the light it sends toward the pass's viewer, the ambient light times its base colour plus each visible light sharing a bit with `layers`, an entity's, emission left to the shader; and the pieces lit is made of: `cog_handedness(world)`, `cog_normal_to_world(world, normal)`, `cog_tangent_to_world(world, tangent)`, `cog_flat_normal(position)`, `cog_normal_from_map(normal, tangent, texel)`, `cog_view_direction(position)`, `cog_light_sample(light, position)` and `cog_brdf(surface, view, to_light)`.
 
@@ -386,7 +387,7 @@ On iOS `cog_run` never returns: it hands the process to UIKit, whose app and sce
 
 ### Window
 
-One window, created by the first window setter call. All setters are applied at the start of the next frame; getters read the update snapshot, so before the first update, as in `main()` before `cog_run`, they read zeros, the display's included. Sizes are in pixels; a size set in fullscreen is applied once the window leaves it. Where the system animates fullscreen, as macOS does, `cog_is_window_fullscreen` changes once the animation ends, and on macOS a window whose application is not active goes fullscreen once it becomes key. The cursor setters open no window: set before it opens, they apply as it opens. A cursor lock is held only while the window has focus: asked without it, it waits for it, and losing focus lets it go, so `cog_is_cursor_locked` reads false until the game locks again. On Wayland a lock needs the compositor's pointer-constraints, without which `cog_is_cursor_locked` reads false. On X11 fullscreen is the window manager's, so on a bare X server it is never entered, and the display's refresh rate reads 0 where the display's mode gives none, as a virtual X server's such as Xvfb. On the web the window is the page's canvas: its size is its box times the device pixel ratio, a change of either a resize, and `cog_set_window_size` sizes the box; the title stays the page's own until set, and the minimum size and resizability are ignored. Fullscreen and the cursor lock are asked of the browser at the next click or key press but Escape, which alone allow them, and their getters follow the browser, so the user's Escape, or a refusal, which is logged, reads false; the cursor is the canvas's CSS cursor; the display is the screen, and its refresh rate is measured from the animation frames, 0 until two have come. On iOS the window is the whole screen, its size the screen's in pixels, its scale the view's, such as 3, and its safe area what UIKit's safe-area insets leave; its orientation is locked within those the bundle's `Info.plist` lists, and one sharing none with them keeps the bundle's and logs an error. A window locked before it opens to orientations the bundle lists among others reads turned from the first update, its safe area and the display following a moment later where UIKit turns the scene only then, as iOS 27 does, so a game locked from the start bundles with its lock's orientations alone, as `cogtool bundle ios --orientation` writes them. The display's rate is its maximum, which ProMotion iPhones reach above 60 Hz only where the bundle's `Info.plist` sets `CADisableMinimumFrameDurationOnPhone`, as `cogtool bundle ios` does. On Android the window is the activity's, its size the activity's native window's in pixels: a turn the manifest handles in place is a resize, and while the app is away and has no native window the size stays, so its return gives a resize at most. Its orientation is asked within the player's rotation lock, fullscreen hides the status and navigation bars, which a swipe shows for a moment, and reads true from the next update, and the scale is the density over 160. See architecture.md.
+One window, created by the first window setter call. All setters are applied at the start of the next frame; getters read the update snapshot, so before the first update, as in `main()` before `cog_run`, they read zeros, the display's included. Sizes are in pixels; a size set in fullscreen is applied once the window leaves it. Where the system animates fullscreen, as macOS does, `cog_is_window_fullscreen` changes once the animation ends, and on macOS a window whose application is not active goes fullscreen once it becomes key. The cursor setters open no window: set before it opens, they apply as it opens. `cog_get_cursor` reads the shape last set at once, not the snapshot, so code that sets its own shape for a while gives the one before back. A cursor lock is held only while the window has focus: asked without it, it waits for it, and losing focus lets it go, so `cog_is_cursor_locked` reads false until the game locks again. On Wayland a lock needs the compositor's pointer-constraints, without which `cog_is_cursor_locked` reads false. On X11 fullscreen is the window manager's, so on a bare X server it is never entered, and the display's refresh rate reads 0 where the display's mode gives none, as a virtual X server's such as Xvfb. On the web the window is the page's canvas: its size is its box times the device pixel ratio, a change of either a resize, and `cog_set_window_size` sizes the box; the title stays the page's own until set, and the minimum size and resizability are ignored. Fullscreen and the cursor lock are asked of the browser at the next click or key press but Escape, which alone allow them, and their getters follow the browser, so the user's Escape, or a refusal, which is logged, reads false; the cursor is the canvas's CSS cursor; the display is the screen, and its refresh rate is measured from the animation frames, 0 until two have come. On iOS the window is the whole screen, its size the screen's in pixels, its scale the view's, such as 3, and its safe area what UIKit's safe-area insets leave; its orientation is locked within those the bundle's `Info.plist` lists, and one sharing none with them keeps the bundle's and logs an error. A window locked before it opens to orientations the bundle lists among others reads turned from the first update, its safe area and the display following a moment later where UIKit turns the scene only then, as iOS 27 does, so a game locked from the start bundles with its lock's orientations alone, as `cogtool bundle ios --orientation` writes them. The display's rate is its maximum, which ProMotion iPhones reach above 60 Hz only where the bundle's `Info.plist` sets `CADisableMinimumFrameDurationOnPhone`, as `cogtool bundle ios` does. On Android the window is the activity's, its size the activity's native window's in pixels: a turn the manifest handles in place is a resize, and while the app is away and has no native window the size stays, so its return gives a resize at most. Its orientation is asked within the player's rotation lock, fullscreen hides the status and navigation bars, which a swipe shows for a moment, and reads true from the next update, and the scale is the density over 160. The on-screen keyboard's area is the part of the window the keyboard covers, which the safe area never leaves out: empty while it is hidden, where there is none, and on macOS and Linux, which tell none. On Windows it is read through WinRT, so the main thread is made a single-threaded COM apartment while the window is open, unless the game initialised COM there first. See architecture.md.
 
 ```c
 typedef enum cog_orientation { COG_ORIENTATION_ANY, COG_ORIENTATION_LANDSCAPE, COG_ORIENTATION_PORTRAIT } cog_orientation;
@@ -403,14 +404,17 @@ COG_THREADSAFE bool     cog_is_window_created(void);
 COG_THREADSAFE cog_size cog_get_window_size(void);
 COG_THREADSAFE bool     cog_is_window_fullscreen(void);
 COG_THREADSAFE cog_rect cog_get_window_safe_area(void);   // pixels not covered by notches, rounded corners or system bars
+COG_THREADSAFE cog_rect cog_get_window_keyboard_area(void);   // pixels the on-screen keyboard covers; empty where none shows
 
 // Cursor; does not create the window
 typedef enum cog_cursor {
     COG_CURSOR_ARROW, COG_CURSOR_TEXT, COG_CURSOR_HAND, COG_CURSOR_CROSSHAIR,
-    COG_CURSOR_RESIZE_H, COG_CURSOR_RESIZE_V, COG_CURSOR_NOT_ALLOWED, COG_CURSOR_WAIT
+    COG_CURSOR_RESIZE_H, COG_CURSOR_RESIZE_V, COG_CURSOR_NOT_ALLOWED, COG_CURSOR_WAIT,
+    COG_CURSOR_RESIZE_NORTHWEST_SOUTHEAST, COG_CURSOR_RESIZE_NORTHEAST_SOUTHWEST, COG_CURSOR_MOVE
 } cog_cursor;
 
 COG_THREADSAFE void cog_set_cursor(cog_cursor cursor);          // default: arrow
+COG_THREADSAFE cog_cursor cog_get_cursor(void);                 // the shape last set, at once
 COG_THREADSAFE void cog_set_cursor_visible(bool visible);       // over the window; default: true
 COG_THREADSAFE void cog_set_cursor_locked(bool locked);         // hidden, held in place; mouse delta keeps working
 COG_THREADSAFE bool cog_is_cursor_locked(void);                 // the user or the OS can release a lock
@@ -445,11 +449,11 @@ COG_THREADSAFE float cog_get_window_scale(void);   // display scale factor; size
 
 ### Input
 
-Polled from a snapshot taken when each update starts. Down is the state at that moment; pressed and released mean it happened at least once since the previous update. Text input turned on or off takes effect at the next frame, and turning it off drops a composition the IME has not committed. See architecture.md.
+Polled from a snapshot taken when each update starts. Down is the state at that moment; pressed and released mean it happened at least once since the previous update. Beside it, `cog_get_input_events` lists the update's pointer presses, releases, moves and cancels, key presses, repeats, releases and cancels, typed text, the wheel's turns and the composition's changes, each with the modifiers in force, in the order they happened, so two clicks within one update are two, a Backspace between two letters stays between them, and a commit and the composition after it keep their order. The composition is the IME's text not yet committed, whole each time, with its caret or selected range in UTF-8 bytes; keys the IME takes are withheld, from `cog_is_key_pressed` and the list alike, so the Enter that commits a composition submits nothing. Text input turned on or off, or to another kind, takes effect at the next frame, and turning it off commits a composition rather than dropping it: its text comes as typed text, in that update or a later one. `cog_set_text_input_area` is recorded as the window's setters are and sent on at the next frame only where it changed; each system places its own candidates by it. See architecture.md.
 
 On Android, `cog_gamepad_rumble` needs the `VIBRATE` permission in the game's manifest, as `cog_vibrate` does: without it, Android's refusal is logged once and no pad rumbles. See architecture.md.
 
-On iOS, no key reads repeated, since UIKit repeats none, and a key's label is its US one until the key has gone down once with no modifier, since iOS tells no hardware layout. Its on-screen keyboard offers cog's text field no suggestions or autocorrection, and an input method's composition stays in the keyboard: only committed text reaches `cog_get_text_input`. See architecture.md.
+On iOS, no key reads repeated, since UIKit repeats none, and a key's label is its US one until the key has gone down once with no modifier, since iOS tells no hardware layout. Its on-screen keyboard offers cog's text field every keyboard and language but no suggestions or autocorrection, and an input method's marked text is the composition. See architecture.md.
 
 On iOS, pads are read from `cog_run`'s start, windowless or not. iOS tells of no pad that comes or goes while the app is in the background, so such a pad connects or disconnects, with its event, at the first update after the resume. See architecture.md.
 
@@ -480,9 +484,26 @@ COG_THREADSAFE bool        cog_is_key_released(cog_key key);
 COG_THREADSAFE bool        cog_is_key_repeated(cog_key key);   // the system repeated the held key since the previous update; a repeat is never a press
 COG_THREADSAFE const char *cog_key_get_label(cog_key key);   // UTF-8 label in the current layout, or the US name, such as "F1", of a key typing nothing; valid until the next update
 
+// Text input's kinds: each chooses the on-screen keyboard and what the IME offers, where the system has kinds
+typedef enum cog_text_input {
+    COG_TEXT_INPUT_OFF,
+    COG_TEXT_INPUT_TEXT, COG_TEXT_INPUT_NUMBER, COG_TEXT_INPUT_DECIMAL, COG_TEXT_INPUT_EMAIL, COG_TEXT_INPUT_URL,
+    COG_TEXT_INPUT_PASSWORD
+} cog_text_input;
+
 // Text: UTF-8 typed since the previous update, without control keys; valid until the update returns
-COG_THREADSAFE void        cog_set_text_input_enabled(bool enabled);   // default off; enables the IME, shows the on-screen keyboard
+COG_THREADSAFE void        cog_set_text_input(cog_text_input kind);   // default off; on enables the IME, shows the on-screen keyboard
 COG_THREADSAFE const char *cog_get_text_input(void);
+
+// The composition: the text an IME is composing and has not committed, whole, as it stands when the update starts
+typedef struct cog_text_composition {
+    const char *text;           // UTF-8, terminated; "" for none; valid until the update returns
+    uint32_t selection_start;   // the caret, or the selected range, in bytes into text; equal for a caret
+    uint32_t selection_end;
+} cog_text_composition;
+
+COG_THREADSAFE cog_text_composition cog_get_text_composition(void);
+COG_THREADSAFE void cog_set_text_input_area(cog_rect area, float caret_x);   // window pixels: the field's line, the caret in from its left; places the candidates
 
 // Mouse: window pixels, origin at the top left
 typedef enum cog_mouse_button {
@@ -509,6 +530,44 @@ COG_THREADSAFE const cog_touch *cog_get_touches(uint32_t *count);   // valid unt
 COG_THREADSAFE void             cog_set_touch_drives_mouse(bool enabled);   // default on: the first finger drives the mouse
 // The first finger is one that goes down while no other is down: it moves the mouse and holds the left button until
 // it lifts, and a finger down beside it never takes over. Turned off, a finger holding the left button lets it go.
+
+// Ordered input: the update's events in the order they happened, beside the snapshot. A finger driving the mouse is
+// listed once, mouse set. A focus loss cancels every key, button and finger held, as does a cancelled touch its finger,
+// and turning touch driving the mouse off cancels the left button the finger held, touch 0. A key held lists its press,
+// the system's repeats and its release, and typed text comes between them as the system types it. A wheel's turn is the
+// mouse's, at its position; precise where the system says it comes from a precise device, as macOS, Wayland and the web
+// do, and elsewhere where it turned a fraction of a notch. A key an IME takes is withheld: neither listed nor read
+// pressed. Each change of the composition is listed, after the text it commits.
+typedef enum cog_input_event_kind {
+    COG_INPUT_POINTER_PRESS, COG_INPUT_POINTER_RELEASE, COG_INPUT_POINTER_MOVE,
+    COG_INPUT_POINTER_CANCEL,   // a hold lost without a release
+    COG_INPUT_KEY_PRESS, COG_INPUT_KEY_REPEAT, COG_INPUT_KEY_RELEASE,
+    COG_INPUT_KEY_CANCEL,       // a key held as focus is lost
+    COG_INPUT_TEXT,             // typed text
+    COG_INPUT_WHEEL,            // a turn of the wheel, by notches
+    COG_INPUT_COMPOSITION,      // the composition changed, whole: "" once committed or cancelled
+} cog_input_event_kind;
+
+#define COG_MODIFIER_SHIFT (1u << 0)
+#define COG_MODIFIER_CTRL  (1u << 1)
+#define COG_MODIFIER_ALT   (1u << 2)
+#define COG_MODIFIER_SUPER (1u << 3)
+
+typedef struct cog_input_event {
+    uint8_t  kind;       // cog_input_event_kind
+    uint8_t  button;     // cog_mouse_button; a finger's is the left one
+    bool     mouse;      // the mouse's: its own, or the first finger's while it drives the mouse
+    uint64_t touch;      // the finger's cog_touch id; 0 for the mouse's own
+    cog_vec2 position;   // window pixels; a move the cursor lock keeps in place is not listed
+    uint8_t modifiers;   // COG_MODIFIER_* bits in force
+    uint16_t key;        // a key event's cog_key
+    const char *text;    // typed text's UTF-8, terminated, control characters dropped, or the composition's; NULL for the other kinds
+    cog_vec2 notches;    // the wheel's turn; +Y = away from the user, +X = right
+    bool precise;        // the wheel's turn came from a precise device, such as a trackpad
+    uint32_t selection_start, selection_end;   // the composition's caret or selected range in text, in bytes
+} cog_input_event;
+
+COG_THREADSAFE const cog_input_event *cog_get_input_events(uint32_t *count);   // valid until the next update
 
 // Gamepads: four slots, one standard layout. On macOS, pads are read once the window is open; on the web, a pad
 // connects only once it has been used on the page, as browsers show it.
@@ -723,14 +782,14 @@ COG_THREADSAFE void cog_on_gfx_lost(cog_event_fn fn, void *payload);
 ### Buffers
 
 ```c
-typedef enum cog_gfx_buffer_usage {
-    COG_GFX_BUFFER_ALL = 0,       // every usage below the device has
-    COG_GFX_BUFFER_VERTEX = 1, COG_GFX_BUFFER_INDEX = 2, COG_GFX_BUFFER_UNIFORM = 4,
-    COG_GFX_BUFFER_STORAGE = 8,   // read-only or, in compute, read-write; decided by the WGSL declaration
-    COG_GFX_BUFFER_INDIRECT = 16, // draw and dispatch arguments, usually written by compute
-} cog_gfx_buffer_usage;
+#define COG_GFX_BUFFER_ALL      0u          // every usage below the device has
+#define COG_GFX_BUFFER_VERTEX   (1u << 0)
+#define COG_GFX_BUFFER_INDEX    (1u << 1)
+#define COG_GFX_BUFFER_UNIFORM  (1u << 2)
+#define COG_GFX_BUFFER_STORAGE  (1u << 3)   // read-only or, in compute, read-write; decided by the WGSL declaration
+#define COG_GFX_BUFFER_INDIRECT (1u << 4)   // draw and dispatch arguments, usually written by compute
 
-// usage: cog_gfx_buffer_usage flags, or COG_GFX_BUFFER_ALL. A device without indirect execution, as the iOS Simulator's
+// usage: COG_GFX_BUFFER_* flags, or COG_GFX_BUFFER_ALL. A device without indirect execution, as the iOS Simulator's
 // Metal is, fails an INDIRECT buffer, its reason logged, and makes an ALL one, as a "*.bin" file's, without INDIRECT,
 // silently: indirect draws and dispatches refuse it there. The web's device has indirect execution.
 // data: initial contents, copied; size is data.size. data.ptr NULL = zero-filled buffer of data.size bytes.
@@ -840,15 +899,13 @@ COG_THREADSAFE cog_gfx_texture cog_gfx_atlas_get_texture(cog_gfx_atlas atlas);  
 COG_THREADSAFE cog_gfx_atlas   cog_gfx_atlas_get(const char *id);   // loads on first use; 0 if the id holds another type
 COG_THREADSAFE void            cog_gfx_atlas_destroy(cog_gfx_atlas atlas);   // and its sprites
 
-typedef enum cog_gfx_sprite_flags {
-    COG_GFX_SPRITE_NONE = 0,
-    COG_GFX_SPRITE_WRAP = 1 << 0,   // repeats seamlessly: its padding is filled from the opposite edges; a 9-slice
-                                    // one repeats only its edges and centre, between its corners
-} cog_gfx_sprite_flags;
+#define COG_GFX_SPRITE_NONE 0u
+#define COG_GFX_SPRITE_WRAP (1u << 0)   // repeats seamlessly: its padding is filled from the opposite edges; a 9-slice
+                                        // one repeats only its edges and centre, between its corners
 
 // NULL or all zero = defaults: no flags, pivot at the center, no 9-slice
 typedef struct cog_gfx_sprite_desc {
-    uint32_t   flags;        // cog_gfx_sprite_flags
+    uint32_t   flags;        // COG_GFX_SPRITE_*
     cog_vec2   pivot;        // from the center, in sprite sizes, +Y up: (0, -0.5) = bottom center
     cog_insets nine_slice;   // pixels from each edge that keep their size when stretched, shrunk alike to meet
                              // when drawn smaller than both together; all 0 = none
@@ -882,7 +939,7 @@ COG_THREADSAFE cog_resource_state  cog_gfx_sprite_get_state(cog_gfx_sprite sprit
 
 ### Fonts
 
-A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. It breaks at every `'\n'` and, within `max_width`, at spaces, never inside a word: a word wider than `max_width` overflows on a line of its own. The block is `max_width` wide when it wraps, else as wide as its widest line; a line's trailing spaces widen nothing, and its alignment places it within the block. A `cog_gfx_text` is such a layout kept as a resource, laid out on the main thread, ready once its glyphs are. See architecture.md.
+A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. It breaks at every `'\n'` and, within `max_width`, at spaces; a word too wide for a line of its own breaks between characters, and only a character wider than `max_width` reaches past it. The block is `max_width` wide when it wraps, else as wide as its widest line; a line's trailing spaces widen nothing, and its alignment places it within the block. A `cog_gfx_text` is such a layout kept as a resource, laid out on the main thread, ready once its glyphs are, and measured at once, on any thread, from the string and style last asked for: its measures are 0 while its font loads, and the string `cog_gfx_text_get_info` gives stays valid until the text's string changes or the text is destroyed. Fonts have no measuring call: a string is measured by making a text of it. A character is a code point with the combining marks (Mn) after it, which layout keeps together, letter spacing following the last; a text's caret calls stand between characters, on the layout it draws, once it is ready, and at its origin before. An IME's composition set on a text is laid out and drawn inserted in it, and its caret calls answer on the text as shown, while its info keeps the committed string. See architecture.md.
 
 ```c
 typedef struct cog_gfx_font { uint64_t id; } cog_gfx_font;   // a resource
@@ -923,6 +980,9 @@ typedef struct cog_gfx_text_style {
     float              line_height;      // times the font's line height; 0 = 1
     float              letter_spacing;   // extra advance of each character, in ems
     cog_vec2           pivot;            // as for sprites: from the block's center, in block sizes, +Y up
+    uint32_t           mask;             // a code point laid out for each character, a line break too, as for a
+                                         // password, the real ones never looked up; carets and info keep the real
+                                         // string; 0 = none
 } cog_gfx_text_style;
 
 typedef struct cog_gfx_font_metrics { float ascent, descent, line_height; } cog_gfx_font_metrics;   // in ems: ascent above the baseline and descent below it, both positive; line_height between baselines
@@ -930,13 +990,12 @@ typedef struct cog_gfx_font_metrics { float ascent, descent, line_height; } cog_
 typedef struct cog_gfx_text_glyph {
     cog_gfx_sprite sprite;        // 0 for spaces
     cog_rect       rect;          // in the block, in the units of size
-    uint32_t       byte_offset;   // into the text, for carets and selection
+    uint32_t       byte_offset;   // of its code point, into the text
 } cog_gfx_text_glyph;
 
 COG_THREADSAFE cog_gfx_font_metrics cog_gfx_font_get_metrics(cog_gfx_font font);
-COG_THREADSAFE cog_vec2             cog_gfx_font_measure_text(cog_gfx_font font, const char *text,
-                                                              const cog_gfx_text_style *style);
-// Glyph by glyph, for game-side UI: carets, selection, custom drawing. Returns the count, at most max_glyphs.
+// Glyph by glyph, for code drawing glyphs its own way; carets come from a text's caret calls. Returns the count, at
+// most max_glyphs.
 COG_THREADSAFE uint32_t             cog_gfx_font_layout_text(cog_gfx_font font, const char *text,
                                                              const cog_gfx_text_style *style,
                                                              cog_gfx_text_glyph *glyphs, uint32_t max_glyphs);
@@ -949,10 +1008,42 @@ typedef struct cog_gfx_text { uint64_t id; } cog_gfx_text;   // a resource
 
 COG_THREADSAFE cog_gfx_text       cog_gfx_text_create(cog_resource res, cog_gfx_font font, const char *string,
                                                       const cog_gfx_text_style *style);
+// A NULL string keeps the text's own, as a NULL style keeps its style.
 COG_THREADSAFE void               cog_gfx_text_update(cog_gfx_text text, const char *string,
                                                       const cog_gfx_text_style *style);
 COG_THREADSAFE void               cog_gfx_text_destroy(cog_gfx_text text);
 COG_THREADSAFE cog_resource_state cog_gfx_text_get_state(cog_gfx_text text);
+
+// A text measured, as a sprite's size is the sprite's: at once, on any thread, from the string and style last asked
+// for, not from the layout drawn, kept until either changes. Its measures are in the units of its style's size and
+// max_width, so a height is lines times line height times size, and 0 while its font loads or once it has failed.
+typedef struct cog_gfx_text_info {
+    cog_gfx_font       font;
+    cog_gfx_text_style style;            // as last asked for
+    cog_vec2           size;             // at its style: max_width wide when it wraps
+    cog_vec2           unwrapped_size;   // the exact string's, broken only at '\n', whatever max_width
+    float              word_width;       // its widest word: the least it wraps to with no word broken
+    float              baseline;         // its first baseline, down from its top
+    uint64_t           revision;         // moves on each change of its string or style, and on nothing else
+    const char        *string;           // UTF-8, as last asked for; valid until its string changes or it is destroyed
+} cog_gfx_text_info;
+COG_THREADSAFE cog_gfx_text_info cog_gfx_text_get_info(cog_gfx_text text);   // a string is measured by making a text of it
+
+// Carets, on the layout a text draws, in its units, once READY, and all 0 before: they stand between its characters,
+// each a code point with the combining marks (Mn) after it, and at its end. An offset inside a character stands for
+// the character's start, and one past the end for the end. A caret is 0 wide, at the pen, as high as its line.
+typedef struct cog_gfx_text_line {
+    uint32_t first, last;   // its first and last caret places, the last before its line break, before its last space where it wraps, after its last character where it breaks inside a word, or at the text's end
+    uint32_t index;         // from 0 at the top
+} cog_gfx_text_line;
+COG_THREADSAFE cog_rect          cog_gfx_text_get_caret(cog_gfx_text text, uint32_t byte_offset);
+COG_THREADSAFE uint32_t          cog_gfx_text_get_offset_at(cog_gfx_text text, cog_vec2 point);   // the nearest caret place on the nearest line: its last past its end
+COG_THREADSAFE cog_gfx_text_line cog_gfx_text_get_line(cog_gfx_text text, uint32_t byte_offset);   // the line holding that caret
+
+// An IME's composition shown in place: the text laid out, drawn and answering its caret calls with utf8 inserted at
+// byte_offset, an offset inside a character standing for its start and one past the end for the end, while its info,
+// string and measures, stays the committed text's. NULL, or "", clears it; an update keeps it.
+COG_THREADSAFE void              cog_gfx_text_set_composition(cog_gfx_text text, uint32_t byte_offset, const char *utf8);
 ```
 
 ### Shaders
@@ -1218,13 +1309,11 @@ cog_component cog_component_register(const char *name, uint32_t size);
 bool          cog_component_info(cog_component component, const char **name, uint32_t *size);   // false for 0 or an id not registered; either pointer may be NULL
 
 // Queries: kept, made once. A term without flags requires its component.
-enum {
-    COG_TERM_OPTIONAL = 1 << 0,   // may lack it
-    COG_TERM_WITHOUT  = 1 << 1,   // must lack it
-    COG_TERM_READONLY = 1 << 2,   // its column is not stamped
-    COG_TERM_CHANGED  = 1 << 3,   // only chunks where it changed since the query's previous walk
-    COG_TERM_REMOVED  = 1 << 4,   // only rows that lost it, with their last values
-};
+#define COG_TERM_OPTIONAL (1u << 0)   // may lack it
+#define COG_TERM_WITHOUT  (1u << 1)   // must lack it
+#define COG_TERM_READONLY (1u << 2)   // its column is not stamped
+#define COG_TERM_CHANGED  (1u << 3)   // only chunks where it changed since the query's previous walk
+#define COG_TERM_REMOVED  (1u << 4)   // only rows that lost it, with their last values
 
 typedef struct cog_term {
     cog_component component;
@@ -1365,23 +1454,29 @@ COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //   @group(0) @binding(3) var<storage> lights: array<CogLight>;   // lights visible to the pass's view, with their layers
 //   @group(0) @binding(4) var<storage> animation_data: array<u32>; // every animation's data
 //   @group(0) @binding(5) var<storage> world_transforms: array<mat4x4f>; // the mirror, by slot: world transforms;
-//   @group(0) @binding(6) var<storage> layers: array<u32>;        // layers;
-//   @group(0) @binding(7) var<storage> animations: array<CogAnimations>; // animation and previous animation: data
-//                                                                 // offset, start, speed, duration (0 = none), loop;
-//                                                                 // fade start and length
-//   @group(0) @binding(8) var<storage> sprites: array<CogSprite>; // the mirror, by slot: cog_sprite_data, declared
+//   @group(0) @binding(6) var<storage> entities: array<CogEntity>; // each entity's clip, its corners in its local
+//                                                                 // space, what it plays, animation and previous
+//                                                                 // animation: data offset, start, speed, duration
+//                                                                 // (0 = none), loop; fade start and length, and its
+//                                                                 // layers;
+//   @group(0) @binding(7) var<storage> sprites: array<CogSprite>; // the mirror, by slot: cog_sprite_data, declared
 //                                                                 // by #include cog:wgsl/sprite; or, sharing it,
-//   @group(0) @binding(8) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text
+//   @group(0) @binding(7) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text
 //   @group(1) ...                                                 // the material's bindings
 //   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
+//   @group(3) @binding(0) var cog_atlas: texture_2d_array<f32>;   // the batch's atlas, of its sprites or its texts'
+//   @group(3) @binding(1) var cog_atlas_sampler: sampler;         // font, set by scene for each batch; declared by
+//                                                                 // cog:wgsl/sprite and by cog:wgsl/text
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
 //   without vs_<name> is skipped in that pass. Index instances with @builtin(instance_index), and find an
 //   instance's data in the mirror through the helpers, which follow the draw's indices.
 //   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_slot(instance), the instance's
 //   slot, read as instances[cog_slot(instance)], cog_world(instance), cog_layers(instance) and
-//   cog_animations(instance), and two functions: cog_animation_time(animation), the seconds into an animation
-//   as cog_animation_get_time gives them, and cog_animation_fade(playing), from 0 to 1, to mix from the
-//   previous animation to the current one by.
+//   cog_animations(instance), and three functions: cog_animation_time(animation), the seconds into an animation
+//   as cog_animation_get_time gives them, cog_animation_fade(playing), from 0 to 1, to mix from the previous
+//   animation to the current one by, and cog_clip(instance, position), which discards a fragment whose position
+//   in the entity's local space lies outside its cog_clip, called in the fragment stage after anything taking
+//   derivatives. The built-in sprite and text shaders clip, and cog:wgsl/sprite's cog_sprite_sample does.
 
 // Cameras: entities carrying cog_camera. The camera entity's world transform places it; it looks down its -Z axis, +Y up.
 // A zero-filled cog_camera is a perspective camera that clears to black. Aspect comes from the viewport's pixel size.
@@ -1450,27 +1545,28 @@ typedef struct cog_light {
     uint32_t layers;          // lights entities whose layers share a bit; 0 = default 1
 } cog_light;
 
-// Scene's components' ids, which scene registers before main(), so before any of the game's:
-enum {
-    COG_TRANSFORM = 1,
-    COG_NODE,
-    COG_VISIBILITY,
-    COG_MESH,
-    COG_MATERIAL,
-    COG_CAMERA,
-    COG_LIGHT,
-    COG_SPRITE,
-    COG_TEXT,
-    COG_SOUND_EMITTER,
-    COG_ANIMATION_STATE,
-    COG_WORLD_TRANSFORM,
-    COG_BOUNDS,
-    COG_SPRITE_DATA,
-    COG_TEXT_DATA,
-};
-// Scene's components, at these ids, public structs at fixed sizes and offsets, which a binding mirrors:
-// COG_CAMERA holds a cog_camera, COG_LIGHT a cog_light, COG_MESH a bare cog_mesh and COG_MATERIAL a bare cog_material;
-// an entity with a mesh and no material draws with "cog:materials/default".
+// Scene's components' ids, which scene registers at the first cog_scene_create in the process, after any the game
+// registered before it, then its own private ones; 0 before it:
+cog_component cog_transform_component(void);         // holds a cog_transform
+cog_component cog_node_component(void);              // holds a cog_node
+cog_component cog_visibility_component(void);        // holds a cog_visibility
+cog_component cog_draw_order_component(void);        // holds a cog_draw_order
+cog_component cog_mesh_component(void);              // holds a bare cog_mesh
+cog_component cog_material_component(void);          // holds a bare cog_material
+cog_component cog_camera_component(void);            // holds a cog_camera
+cog_component cog_light_component(void);             // holds a cog_light
+cog_component cog_sprite_component(void);            // holds a cog_sprite
+cog_component cog_text_component(void);              // holds a cog_text
+cog_component cog_sound_emitter_component(void);     // holds a cog_sound_emitter
+cog_component cog_animation_state_component(void);   // holds a cog_animation_state
+cog_component cog_world_transform_component(void);   // holds a cog_world_transform
+cog_component cog_bounds_component(void);            // holds a cog_bounds
+cog_component cog_sprite_data_component(void);       // holds a cog_sprite_data
+cog_component cog_text_data_component(void);         // holds a cog_text_data
+cog_component cog_clip_component(void);              // holds a cog_clip
+
+// Scene's components, public structs at fixed sizes and offsets, which a binding mirrors; an entity with a mesh and no
+// material draws with "cog:materials/default".
 // Written by the game:
 typedef struct cog_transform {
     cog_vec3 position;   // relative to the parent
@@ -1483,6 +1579,20 @@ typedef struct cog_visibility {
     bool     visible;   // hidden also hides the nodes below it
     uint32_t layers;    // drawn by cameras whose layers share a bit
 } cog_visibility;
+
+// An entity's place among blended entities, which draw by order, then back to front, then in tree order; an entity
+// without it has order 0. Opaque entities draw front to back whatever it says. Not a layer, which is a bitmask.
+typedef struct cog_draw_order {
+    int32_t order;   // a higher one draws later, on top
+} cog_draw_order;
+
+// What of the entity is drawn: only the fragments whose position in its local space, before its transform, lies in
+// rect, from (x, y) to (x + w, y + h), so a clipped entity still batches with others and one turned in 3D is cut along
+// its own axes. It cuts the entity alone, not the nodes below it; one whose bounds lie wholly outside it is not drawn.
+// An entity without it is not clipped.
+typedef struct cog_clip {
+    cog_rect rect;
+} cog_clip;
 
 // Each update moves its voice to its entity's world position, visible or not, playing or not; on an entity without
 // cog_transform the voice stays where it is. Nothing removes it, and removing it or destroying its entity leaves its
@@ -1505,27 +1615,29 @@ typedef struct cog_animation_state {
     float               fade_start, fade_length;   // scene seconds; fade_length 0 = a cut
 } cog_animation_state;
 
-// A sprite drawn at the entity. On a change, cog_scene_update gives the entity the quad mesh, the sprite material of
-// the sprite's atlas unless it has a material of its own, which stays, and cog_sprite_data; on its removal, it takes
-// them away, a material of its own staying. A sprite not placed yet, decoding or its id loading, leaves the entity no
-// mesh until the first update after it is placed. A 9-slice sprite stretches to its size, its borders at their pixel
-// size, shrunk alike to meet where the size is less than both together; a COG_GFX_SPRITE_WRAP one repeats at its pixel
-// size, only its edges and centre between its corners when it is 9-slice too; others scale. The pivot, from the
-// sprite's desc, is where the entity is. A mesh the game sets holds until a change of cog_sprite changes what it shows.
+// A sprite drawn at the entity. On a change, cog_scene_update gives the entity the quad mesh, scene's sprite material
+// unless it has a material of its own, which stays, and cog_sprite_data; on its removal, it takes them away, a material
+// of its own staying. Whatever its material, scene binds the sprite's atlas in group 3. A sprite not placed yet,
+// decoding or its id loading, leaves the entity no mesh until the first update after it is placed. A 9-slice sprite
+// stretches to its size, its borders at their pixel size, shrunk alike to meet where the size is less than both
+// together; a COG_GFX_SPRITE_WRAP one repeats at its pixel size, only its edges and centre between its corners when it
+// is 9-slice too; others scale. The pivot, from the sprite's desc, is where the entity is. A mesh the game sets holds
+// until a change of cog_sprite changes what it shows.
 typedef struct cog_sprite {
     cog_gfx_sprite sprite;
     cog_vec2       size;    // world units; {0, 0} = the sprite's pixel size
     cog_color      color;   // multiplies the sprite: white shows it as it is, and {0} shows nothing
 } cog_sprite;
 
-// A text drawn at the entity: gfx's laid-out text, which any number of entities may show, in a colour and an outline
-// of the entity's own. On a change, cog_scene_update gives the entity the text's glyph mesh, which the scene keeps one
-// of per text and shares between every entity showing it, the text material of the text's font unless it has a
-// material of its own, which stays, and cog_text_data; on its removal, it takes them away, a material of its own
-// staying. A text not yet whole, its glyphs rasterizing or its font's id loading, leaves the entity no mesh until the
-// first update after it is, and an update of the text keeps the glyphs drawn before until the new layout is whole. The
-// text's pivot places its block around the entity. A mesh the game sets holds until a change of cog_text changes what
-// it shows. An entity shows a sprite or a text, not both: their data share group 0's binding 8.
+// A text drawn at the entity: gfx's laid-out text, which any number of entities may show, in a colour and an outline of
+// the entity's own. On a change, cog_scene_update gives the entity the text's glyph mesh, which the scene keeps one of
+// per text and shares between every entity showing it, scene's text material unless it has a material of its own, which
+// stays, and cog_text_data; on its removal, it takes them away, a material of its own staying. Whatever its material,
+// scene binds the font's atlas in group 3. A text not yet whole, its glyphs rasterizing or its font's id loading,
+// leaves the entity no mesh until the first update after it is, and an update of the text keeps the glyphs drawn before
+// until the new layout is whole. The text's pivot places its block around the entity. A mesh the game sets holds until
+// a change of cog_text changes what it shows. An entity shows a sprite or a text, not both: their data share group 0's
+// binding 7.
 typedef struct cog_text {
     cog_gfx_text text;
     cog_color    color;           // multiplies the text: white shows it as it is
@@ -1567,7 +1679,8 @@ cog_entity cog_world_first_root(cog_world world);
 cog_entity cog_world_last_root(cog_world world);
 
 // Derived by cog_scene_update below what changed, which the game reads but never writes: cog_world_transform on each
-// entity carrying cog_transform, and cog_bounds on each of those whose mesh is ready.
+// entity carrying cog_transform, and cog_bounds on each of those whose mesh is ready. Each is stamped only where its
+// value changed.
 typedef struct cog_world_transform {
     cog_mat4 matrix;
     bool     shown;   // visible, and every node above it visible
@@ -1585,7 +1698,7 @@ typedef struct cog_sprite_data {
     cog_vec2   size;         // world units
     cog_vec2   pivot;        // from its centre, in sprite sizes, +Y up
     uint32_t   page;         // the layer of its atlas's texture
-    uint32_t   flags;        // cog_gfx_sprite_flags; bit 31: size is the sprite's pixel size, and a flipbook's frames' own
+    uint32_t   flags;        // COG_GFX_SPRITE_*; bit 31: size is the sprite's pixel size, and a flipbook's frames' own
     cog_color  color;
     uint32_t   reserved;
 } cog_sprite_data;
@@ -1598,7 +1711,7 @@ typedef struct cog_text_data {
     float    outline_width;      // ems, up to max_outline
     float    max_outline;        // the font's widest outline in ems; 0 for bitmap and pixel fonts
     uint32_t rendering;          // the font's cog_gfx_font_rendering
-    uint32_t reserved[5];        // so it fills a slot of group 0's binding 8, as cog_sprite_data does
+    uint32_t reserved[5];        // so it fills a slot of group 0's binding 7, as cog_sprite_data does
 } cog_text_data;
 
 COG_STATIC_ASSERT(sizeof(cog_camera) == 64 && offsetof(cog_camera, target) == 24 && offsetof(cog_camera, viewport) == 32 &&
@@ -1609,7 +1722,9 @@ COG_STATIC_ASSERT(sizeof(cog_light) == 40 && offsetof(cog_light, color) == 4 && 
 COG_STATIC_ASSERT(sizeof(cog_transform) == 40 && offsetof(cog_transform, rotation) == 12 &&
                   offsetof(cog_transform, scale) == 28, "cog_transform's layout");
 COG_STATIC_ASSERT(sizeof(cog_visibility) == 8 && offsetof(cog_visibility, layers) == 4, "cog_visibility's layout");
-COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "COG_MESH's and COG_MATERIAL's handles");
+COG_STATIC_ASSERT(sizeof(cog_draw_order) == 4, "cog_draw_order's layout");
+COG_STATIC_ASSERT(sizeof(cog_clip) == 16, "cog_clip's layout");
+COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "cog_mesh's and cog_material's handles");
 COG_STATIC_ASSERT(sizeof(cog_sound_emitter) == 8, "cog_sound_emitter's layout");
 COG_STATIC_ASSERT(sizeof(cog_animation_track) == 24 && offsetof(cog_animation_track, start) == 8 &&
                   offsetof(cog_animation_track, loop) == 16, "cog_animation_track's layout");
@@ -1693,6 +1808,400 @@ COG_THREADSAFE void cog_scene_debug_text(cog_scene scene, cog_vec3 position, con
 COG_THREADSAFE void cog_scene_debug_text_2d(cog_scene scene, cog_vec2 target_pixel, const char *text, cog_color color, float seconds);   // overlay; the pixel spans the whole target, whatever the viewport
 void                cog_scene_set_debug_layers(cog_scene scene, uint32_t layers);
 ```
+
+## ui
+
+Layout and interaction for a game's interface on scene's tree. An element is an entity carrying `cog_ui_element` beside its `cog_node`, made, changed and destroyed through the game's own command buffers: ui has no elements, strings or creation calls of its own. An element hidden through `cog_visibility`, its own or a node's above it, is left out with all inside it: it takes no room, no pointer and no focus, and a focus keeper inside it goes, until it shows again. Each update `cog_ui_update` lays the tree out and derives, through a command buffer of ui's own that it applies itself, what changed alone, so a still screen writes, stamps and uploads nothing. ui's calls are not thread-safe: the game calls them from its update, as scene's, never beside a walk or a render. See architecture.md, UI.
+
+```c
+typedef struct cog_ui { uint64_t id; } cog_ui;
+
+// One ui object over a scene, one per scene; {0} for a scene that cannot be used or has one already. The scene knows
+// nothing of it: whoever creates it destroys it, before its scene. Destroying it leaves the entities as they are.
+cog_ui cog_ui_create(cog_scene scene);
+void   cog_ui_destroy(cog_ui ui);
+// An update with UI: cog_ui_input, which takes the update's input against the last layout; the game, which reacts,
+// writes its elements and drains its buffers; cog_ui_update, which lays the tree out and derives; cog_scene_update.
+// Neither drains the game's buffers. cog_ui_update may run twice in an update.
+void   cog_ui_input(cog_ui ui);
+void   cog_ui_update(cog_ui ui);
+
+// ui's components' ids, which ui registers at the first cog_ui_create in the process; 0 before it:
+cog_component cog_ui_element_component(void);   // holds a cog_ui_element
+cog_component cog_ui_box_component(void);       // holds a cog_ui_box
+cog_component cog_ui_state_component(void);     // holds a cog_ui_state
+cog_component cog_ui_looks_component(void);     // holds a cog_ui_looks
+cog_component cog_ui_neighbours_component(void); // holds a cog_ui_neighbours
+cog_component cog_ui_scroll_component(void);    // holds a cog_ui_scroll
+cog_component cog_ui_field_component(void);      // holds a cog_ui_field
+cog_component cog_ui_selection_component(void);  // holds a cog_ui_selection
+
+// An element's flags, each a role ui gives it:
+#define COG_UI_AUTO_WIDTH        (1u << 0)    // as wide as its content
+#define COG_UI_AUTO_HEIGHT       (1u << 1)    // as high as its content
+#define COG_UI_AUTO_SIZE         (COG_UI_AUTO_WIDTH | COG_UI_AUTO_HEIGHT)
+#define COG_UI_LEFT              (1u << 2)    // that edge is set, at edges and edges_share
+#define COG_UI_RIGHT             (1u << 3)
+#define COG_UI_TOP               (1u << 4)
+#define COG_UI_BOTTOM            (1u << 5)
+#define COG_UI_FILL_X            (COG_UI_LEFT | COG_UI_RIGHT)   // both opposite edges set, giving the parent nothing
+#define COG_UI_FILL_Y            (COG_UI_TOP | COG_UI_BOTTOM)
+#define COG_UI_FILL              (COG_UI_FILL_X | COG_UI_FILL_Y)
+#define COG_UI_WRAP              (1u << 6)    // a horizontal breaks into lines, a vertical of a set height into columns, a text wraps
+#define COG_UI_FLOATING          (1u << 7)    // out of its parent's line
+#define COG_UI_STAY_ON_SCREEN    (1u << 8)    // floating, and slid back into its root's area once placed
+#define COG_UI_COVER_SCREEN      (1u << 9)    // a root that ignores the safe area
+#define COG_UI_KEEP_WIDTH        (1u << 10)   // never shrunk
+#define COG_UI_KEEP_HEIGHT       (1u << 11)
+#define COG_UI_IGNORE_SPRITE     (1u << 12)   // its sprite gives it no size and no ratio
+#define COG_UI_IGNORE_CHILDREN   (1u << 13)   // its children give it no size
+#define COG_UI_TARGET            (1u << 14)   // gets interactions; what is inside it and no target gives it its presses
+#define COG_UI_PASS_POINTER      (1u << 15)   // lets the pointer through to what lies beneath, though it draws, with what is inside it and no target
+#define COG_UI_FOCUSABLE         (1u << 16)   // takes focus, and is a target
+#define COG_UI_DRAGGABLE         (1u << 17)   // is dragged, and is a target: past the drag threshold COG_UI_DRAG_START, _DRAG and _DRAG_END, never a click
+#define COG_UI_OWN_CURSOR        (1u << 18)   // the pointer has its cursor's shape over it and what is inside it; without, its parent's
+#define COG_UI_SCROLL_X          (1u << 19)   // a scroll area along X, its content moved by its cog_ui_scroll
+#define COG_UI_SCROLL_Y          (1u << 20)
+#define COG_UI_CARET             (1u << 21)   // a text field's caret: at its caret, as high as its line, while it is edited and not blinking off; hidden otherwise
+#define COG_UI_FOCUS_FIRST       (1u << 22)   // takes focus first inside the focus keeper around it
+#define COG_UI_KEEP_FOCUS_INSIDE (1u << 23)   // a focus keeper, such as a dialog: navigation stays inside, and cancel dismisses it
+#define COG_UI_ADJUSTABLE_X      (1u << 24)   // takes left and right as COG_UI_ADJUST while focused, not focusable by itself
+#define COG_UI_ADJUSTABLE_Y      (1u << 25)   // takes up and down so
+#define COG_UI_DRAG_SCROLL       (1u << 26)   // on a scroll area: the left button drags its content past the drag threshold, which then coasts
+#define COG_UI_TRACK_X           (1u << 27)   // a child of a scroll area: its scrollbar's track along X, at its bottom, a target ui sizes, places and hides
+#define COG_UI_TRACK_Y           (1u << 28)   // its track along Y, at its right
+#define COG_UI_THUMB             (1u << 29)   // a child of a track: its thumb, a target ui sizes and places, dragged by the left button
+#define COG_UI_SELECTION         (1u << 30)   // a child of a text field: a rectangle of its selection, the first, the block of whole lines or the last, in order, while it is edited; hidden otherwise. Drawn over the text, so translucent
+#define COG_UI_COMPOSITION       (1u << 31)   // a child of a text field: a rectangle of the IME's composition, the first, the block of whole lines or the last, in order, while it is edited and composing; hidden otherwise. Its underline
+
+// An element's states, rising: of two, the higher is later here, and the game's own are above them all. The game's are
+// in cog_ui_element's states, ui's in cog_ui_state; an element is in its own, ui's and its parent's, a COG_UI_FLOATING
+// one in none of its anchor's.
+#define COG_UI_DISABLED   (1u << 0)   // the game's: switched off
+#define COG_UI_ACTIVE     (1u << 1)   // the game's: switched on or chosen, as an open tab
+#define COG_UI_FOCUSED    (1u << 2)   // ui's: what keys and gamepad buttons act on, while the focused look shows
+#define COG_UI_HOVERED    (1u << 3)   // ui's: under the pointer
+#define COG_UI_PRESSED    (1u << 4)   // ui's: held by a press
+#define COG_UI_EDITING    (1u << 5)   // ui's: a text field being typed into
+#define COG_UI_GAME_STATE (1u << 6)   // the lowest of the game's own; its others are the bits above it
+
+// An element's layout, how it places its children: an overlay in its content box, a horizontal from left to right, a
+// vertical from top to bottom, a grid in cells.
+enum { COG_UI_OVERLAY, COG_UI_HORIZONTAL, COG_UI_VERTICAL, COG_UI_GRID };
+
+// An alignment, where children sit in the room their parent has to spare along an axis and how it is spread among
+// them; along a horizontal's or vertical's main axis its own, and across it, or in an overlay, each child's as a line
+// of one. 0 is start in align_x and align_y, and the parent's in align_self_x and align_self_y.
+enum {
+    COG_UI_START = 1,
+    COG_UI_CENTER,
+    COG_UI_END,
+    COG_UI_STRETCH,         // along: AUTO children with no share and no stretch weight stretch by 1; across: they fill
+    COG_UI_SPACE_BETWEEN,   // across: stretch
+    COG_UI_SPACE_AROUND,    // across: centre
+    COG_UI_BASELINE,        // across a horizontal: on one baseline, one with none centred; elsewhere: centre
+};
+
+// How an element's sprite lies in its content box: stretched over it, contained, as large as fits with its ratio, in its
+// middle, or covering it, as small as covers it with its ratio, in its middle, and cut to it.
+enum { COG_UI_FIT_STRETCH, COG_UI_FIT_CONTAIN, COG_UI_FIT_COVER };
+
+// Written by the game, beside cog_node. Sizes are in the world units of the camera its root is under. Zero is zero:
+// with no COG_UI_AUTO_* flag a size of 0 is 0, so a zeroed element is 0×0. An element whose parent is an orthographic
+// camera is a root, laid out in that camera's viewport, inside the window's safe area where the camera draws into the
+// window.
+typedef struct cog_ui_element {
+    cog_gfx_sprite sprite;                     // shows one or the other
+    cog_gfx_text   text;                       // the game's own: it makes, updates and destroys it
+    cog_color      color;                      // multiplies them, 0 = white; with neither, a colour panel over its box
+    uint32_t       flags;                      // COG_UI_*
+    uint32_t       states;                     // the game's: COG_UI_DISABLED, COG_UI_ACTIVE and its own from COG_UI_GAME_STATE
+    uint8_t        layout;                     // COG_UI_OVERLAY, _HORIZONTAL, _VERTICAL or _GRID; 0 = overlay
+    uint8_t        align_x, align_y;           // its children's, COG_UI_START to COG_UI_BASELINE; 0 = start
+    uint8_t        align_self_x, align_self_y; // its own across its parent's line; 0 = as its parent says
+    uint16_t       columns, rows;              // a grid's; 0 = it chooses
+    float          width, height, width_share, height_share;   // an exact value is added to its share of the parent
+    float          min_width, min_height, min_width_share, min_height_share;   // 0 = its content's
+    float          max_width, max_height, max_width_share, max_height_share;   // 0 = none
+    cog_insets     padding, edges, edges_share;
+    float          gap_x, gap_y, stretch_x, stretch_y;
+    float          aspect;                     // width to height; 0 = its sprite's
+    cog_vec2       pivot, offset;              // pivot: shares of its size; offset: slides it and all inside it after layout, unrounded
+    cog_material   material;                   // for the sprites inside it, inherited down; 0 = its parent's
+    cog_material   text_material;              // for the texts inside it, inherited down; 0 = its parent's
+    cog_color      tint;                       // multiplies its colour and every colour inside it; 0 = white
+    uint8_t        fit;                        // COG_UI_FIT_STRETCH, _CONTAIN or _COVER; 0 = stretch
+    uint8_t        cursor;                     // a cog_cursor, the shape over it with COG_UI_OWN_CURSOR
+} cog_ui_element;
+
+// Derived by cog_ui_update, which the game reads but never writes: an element's box in its root's space, +Y down from
+// the top left of its root's area, under an orthographic camera its viewport's, and its content box, inside its
+// padding. Stamped only where it changed; removing cog_ui_element takes it away. ui also writes the position alone of
+// each element's cog_transform, adding one where it has none, turned over to +Y up: its box's top left, or where its
+// sprite's or text's pivot lies where it shows one; scale and rotation stay the game's, and removing cog_ui_element
+// leaves the transform.
+typedef struct cog_ui_box {
+    cog_rect rect;
+    cog_rect content;
+} cog_ui_box;
+
+// Derived by cog_ui_update, which the game reads but never writes: the element's own COG_UI_FOCUSED, _HOVERED,
+// _PRESSED and _EDITING, stamped only where they change and kept out of the element, so a hover marks no element
+// changed; an element without it is in none. Removing cog_ui_element takes it away.
+typedef struct cog_ui_state {
+    uint32_t states;
+} cog_ui_state;
+
+// Written by the game beside an element: what it shows in its states. An entry counts for every state in its mask, and
+// the highest state the element is in with an entry wins, the last entry for it among several: its sprite replaces the
+// sprite ui derives, a sprite's or a colour panel's, and its colour the element's, 0 keeping the element's own. A look
+// never changes a size: layout reads the element's own sprite.
+typedef struct cog_ui_look {
+    uint32_t       states;   // COG_UI_DISABLED and the rest; 0 = an entry unused
+    cog_color      color;    // times the tints it is in, as the element's
+    cog_gfx_sprite sprite;   // nothing on a text
+} cog_ui_look;
+
+typedef struct cog_ui_looks {
+    cog_ui_look looks[4];
+} cog_ui_looks;
+
+// Written by the game beside a focusable element where the laid-out rectangles mislead: the element each direction
+// moves focus onto from it, {0} for the nearest that way. One focus cannot move onto counts as {0}; the element itself
+// keeps focus there.
+typedef struct cog_ui_neighbours {
+    cog_entity up, down, left, right;
+} cog_ui_neighbours;
+// On a scroll area, an element with COG_UI_SCROLL_X or _SCROLL_Y, added by cog_ui_update as cog_ui_box is: how far its
+// content is scrolled from its start, in its root's units, and how far it can go, which ui writes. The game writes
+// position to jump, ending any glide or coast along that axis; ui holds it within range, a position past the end meaning the
+// end, so FLT_MAX follows a log's end, and one not finite counts as 0, logged. Stamped only where it changed.
+typedef struct cog_ui_scroll {
+    cog_vec2 position;
+    cog_vec2 range;
+} cog_ui_scroll;
+
+// What happened to a target, an element with COG_UI_TARGET, in the order it happened:
+typedef enum cog_ui_interaction_kind {
+    COG_UI_DOWN,           // a press on it
+    COG_UI_UP,             // the release of a press on it, wherever the pointer is
+    COG_UI_CLICK,          // a release over it, after its COG_UI_UP, unless the press became a long press or a drag
+    COG_UI_DOUBLE_CLICK,   // after a COG_UI_CLICK: the second of two whose presses came within the double-click time and the drag threshold
+    COG_UI_LONG_PRESS,     // a press held within the drag threshold for the long-press time
+    COG_UI_IN,             // the pointer coming onto it
+    COG_UI_OUT,            // the pointer leaving it, or it being disabled or gone under the pointer
+    COG_UI_CANCEL,         // a press lost without a release: cancelled by platform, the target disabled or gone, the button pressed again, or a COG_UI_DRAG_SCROLL area's content dragged
+    COG_UI_DWELL,          // once, when the pointer has rested on it for the dwell time
+    COG_UI_FOCUS_IN,       // focus coming onto it
+    COG_UI_FOCUS_OUT,      // focus leaving it
+    COG_UI_DRAG_START,     // a COG_UI_DRAGGABLE target's hold first past the drag threshold, as an update ends or at its release
+    COG_UI_DRAG,           // after COG_UI_DRAG_START, as each update ends until the release, though nothing moved
+    COG_UI_DRAG_END,       // the release of a drag, before its COG_UI_UP, and no COG_UI_CLICK
+    COG_UI_EDIT_START,     // a text field starting to be edited
+    COG_UI_EDIT,           // a text field's string changed by editing
+    COG_UI_SUBMIT,         // a text field submitted, by Enter or the press action, before its COG_UI_EDIT_END
+    COG_UI_EDIT_END,       // a text field no longer edited
+    COG_UI_DISMISS,        // cancel, or cog_ui_dismiss, reaching it, the innermost focus keeper, not disabled
+    COG_UI_ADJUST,         // a direction it took, focused and adjustable along it, at the press and each repeat
+} cog_ui_interaction_kind;
+
+typedef struct cog_ui_interaction {
+    cog_entity entity;     // the target
+    uint8_t    kind;       // cog_ui_interaction_kind
+    uint8_t    button;     // cog_mouse_button; a finger is the left one; COG_UI_IN, _OUT, _DWELL, _FOCUS_*, _EDIT_*, _EDIT, _SUBMIT, _DISMISS and _ADJUST: 0
+    cog_vec2   position;   // the pointer, in the target's root's units, +Y down from its top left, as cog_ui_box; a press by the bindings: the target's centre
+    cog_vec2   moved;      // drags: since the last report, in the target's root's units; COG_UI_DRAG_START: 0; COG_UI_ADJUST: the direction, -1 or 1 along its axis
+    cog_entity over;       // drags: the target under the pointer, disabled or not, the drop target; {0} for none
+} cog_ui_interaction;
+
+// This update's interactions, as cog_ui_input found them, in the order they happened; valid until the next
+// cog_ui_input. Each press and release is tested where it happened against the last layout, and the pointer's arriving
+// and leaving where it is once the update's input is taken.
+const cog_ui_interaction *cog_ui_get_interactions(cog_ui ui, uint32_t *count);
+// Whether the pointer is over something that blocks it, as the last cog_ui_input left it, or a press is held on a
+// target: the game then keeps the click and the wheel from its world.
+bool cog_ui_is_pointer_taken(cog_ui ui);
+// entity's visible box in window pixels, as the last cog_ui_update laid it out: its box cut by its clip and its camera's
+// viewport; {0} where it is out of sight, wholly clipped away, drawn into a texture, or no element laid out.
+cog_rect   cog_ui_get_window_rect(cog_ui ui, cog_entity entity);
+// The target the pointer would hit at window_point, as the last cog_ui_update laid it out, disabled or not; {0} where
+// nothing takes the pointer there, or what does is in no target.
+cog_entity cog_ui_get_target_at(cog_ui ui, cog_vec2 window_point);
+// Glides every scroll area around entity, from the innermost outwards, just far enough for it to show, at the next
+// cog_ui_update, by where that update places it; at once with instant. Nothing for one not laid out.
+void       cog_ui_scroll_into_view(cog_ui ui, cog_entity entity);
+
+// Moves focus to entity, an element with COG_UI_FOCUSABLE, or a text field, as the world holds it now, disabled or not,
+// or clears it for {0}: fails for any other, changing nothing. Its COG_UI_FOCUS_OUT and COG_UI_FOCUS_IN are told first
+// at the next cog_ui_input, as are those of focus passed on by a layout.
+void       cog_ui_focus(cog_ui ui, cog_entity entity);
+// What has focus, {0} for nothing. Each cog_ui_update passes focus on an element destroyed, without its flag, or out of
+// sight to the nearest that navigation can move onto, by the straight distance between their rectangles.
+cog_entity cog_ui_get_focus(cog_ui ui);
+// Whether something had focus during this update's cog_ui_input, so ui read its bindings: true for the rest of the
+// update though the game clears focus. While it is true the game reads none of its own buttons, keys and sticks.
+bool       cog_ui_is_navigation_taken(cog_ui ui);
+// Whether the focused look shows, cog_ui_state's COG_UI_FOCUSED on what has focus: while something has focus and ui's
+// bindings were the last input used, or always with always_show_focus.
+bool       cog_ui_is_focus_shown(cog_ui ui);
+// Sends COG_UI_DISMISS to the innermost focus keeper, told at the next cog_ui_input, which a cog_on_window_close
+// callback, as Android's Back calls, comes before: whether there is one, so the callback quits where there is none.
+// A disabled keeper counts, and is told nothing.
+bool       cog_ui_dismiss(cog_ui ui);
+
+// What a player asks of focus, by the keys and gamepad buttons bound to it:
+typedef enum cog_ui_action {
+    COG_UI_ACTION_UP, COG_UI_ACTION_DOWN, COG_UI_ACTION_LEFT, COG_UI_ACTION_RIGHT,   // to the nearest that way
+    COG_UI_ACTION_NEXT, COG_UI_ACTION_PREVIOUS,   // in tree order, wrapping; Shift held turns next into previous
+    COG_UI_ACTION_PRESS,                          // a left press and release of what has focus
+    COG_UI_ACTION_DISMISS,                        // cancel
+    COG_UI_ACTION_PAGE_UP, COG_UI_ACTION_PAGE_DOWN,
+    COG_UI_ACTION_COUNT
+} cog_ui_action;
+
+// A stick bound whole, to the directions or to scrolling:
+enum { COG_UI_STICK_NONE, COG_UI_STICK_LEFT, COG_UI_STICK_RIGHT };
+
+#define COG_UI_ANY_GAMEPAD UINT32_MAX   // the bindings' gamepad: a pad in any slot drives ui
+
+typedef struct cog_ui_binding {
+    uint16_t keys[4];   // cog_key; COG_KEY_UNKNOWN = none
+    uint32_t buttons;   // 1 << cog_gamepad_button for each bound
+} cog_ui_binding;
+
+// ui's bindings, each action's keys and gamepad buttons, with no chords and no mouse buttons. Defaults: the arrows,
+// the d-pad and the left stick move, Enter and COG_GAMEPAD_SOUTH press, Escape and COG_GAMEPAD_EAST dismiss, Tab is
+// next and Shift+Tab previous, Page Up and Page Down page, the right stick scrolls, any gamepad. A held gamepad button
+// or stick repeats its action on ui's timing, a key on the system's; press and dismiss act once a press.
+typedef struct cog_ui_bindings {
+    cog_ui_binding actions[COG_UI_ACTION_COUNT];   // by cog_ui_action
+    uint8_t        move_stick, scroll_stick;       // COG_UI_STICK_NONE, _LEFT or _RIGHT
+    uint32_t       gamepad;                        // a slot, or COG_UI_ANY_GAMEPAD
+} cog_ui_bindings;
+
+cog_ui_bindings cog_ui_get_bindings(cog_ui ui);
+// A key past cog_key's, a button past cog_gamepad_button's, an unknown stick or a slot past the last fails the call,
+// which then changes nothing.
+void            cog_ui_set_bindings(cog_ui ui, const cog_ui_bindings *bindings);
+
+// ui's settings, each 0 for its default.
+typedef struct cog_ui_settings {
+    float drag_threshold;      // points, times the window's scale; 0 = 4
+    float double_click_time;   // seconds from press to press; 0 = 0.5
+    float long_press_time;     // seconds; 0 = off
+    float dwell_time;          // seconds; 0 = off
+    float focus_repeat_delay;      // seconds a held gamepad button or stick waits before its action repeats; 0 = 0.4
+    float focus_repeat_interval;   // seconds between its repeats; 0 = 0.1
+    float stick_threshold;         // how far a stick is pushed to count as a direction, 0 to 1; 0 = 0.5
+    bool  always_show_focus;       // the focused look shows while the pointer is in use too
+    float scroll_step;             // units a notch of the wheel scrolls; 0 = 60
+    float scroll_glide;            // seconds a notch or cog_ui_scroll_into_view glides for, slowing by the square of the time left; 0 = 0.1
+    bool  instant;                 // nothing glides or coasts: a scroll is where it is headed at once
+    float caret_blink_time;        // seconds a text field's caret shows, then hides, solid while typing; 0 = 0.53
+    bool  steady_caret;            // the caret never blinks
+    float stick_scroll_speed;      // units a second the scroll stick scrolls at, pushed to its end; 0 = 800
+    float scroll_coast;            // seconds content dragged by COG_UI_DRAG_SCROLL coasts for once released, slowing evenly; 0 = 0.5
+    float text_drag_scroll_time;   // seconds a drag past a text field's side takes to select on as far as the pointer is past it; 0 = 0.2
+} cog_ui_settings;
+
+cog_ui_settings cog_ui_get_settings(cog_ui ui);
+// A setting below 0 or not finite fails the call, which then changes nothing.
+void            cog_ui_set_settings(cog_ui ui, const cog_ui_settings *settings);
+
+// A text field: an element that also carries the game's cog_ui_field, focusable, and so a target, as though it had
+// COG_UI_FOCUSABLE, and showing the text cursor shape unless it has COG_UI_OWN_CURSOR. Its string is the game's cog_gfx_text the element shows: ui reads it through
+// cog_gfx_text_get_info's string, applies an edit, writes the result back with cog_gfx_text_update(text, new, NULL)
+// and tells COG_UI_EDIT, so typing costs the game no calls; the game reads the string when it cares and may set it
+// at any time. Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it;
+// control characters and line and paragraph separators are never typed. The text never sets its width, but sets its
+// height: a single line sits in the middle of its content box and, while it is edited, slides across just far enough
+// to keep the caret in view; a multi-line field's text sits at the top and wraps, as COG_UI_WRAP has it, and the field
+// is a scroll area along Y, as COG_UI_SCROLL_Y has it, growing up to its maximum height and then scrolling, at once,
+// just far enough to keep the caret in view as it is typed at or moved.
+#define COG_UI_FIELD_MULTILINE       (1u << 0)   // many lines, wrapping and scrolling along Y; Enter breaks a line, a line break counting as a character
+#define COG_UI_FIELD_SUBMIT_ON_ENTER (1u << 1)   // a multi-line field submits on Enter, and Shift+Enter breaks a line
+
+typedef struct cog_ui_field {
+    uint32_t flags;        // its COG_UI_FIELD_* flags; 0 for one line
+    uint32_t max_length;   // in characters; 0 = none. An insert takes the whole characters that fit once the selection is gone; where none fit nothing changes
+    uint8_t  kind;         // the cog_text_input turned on while it is edited; COG_TEXT_INPUT_OFF = text, or password where its text's style has a mask
+    bool   (*allow)(void *payload, uint32_t code_point);   // asked of each code point typed, before ui writes; NULL allows everything
+    void    *allow_payload;
+} cog_ui_field;
+
+// Added by ui to a field as it starts being edited, and written by the game to set it: the selection, in bytes into
+// the string, equal for a bare caret. It is kept once editing ends, so editing resumes where it was. An offset past
+// the end stands for the end, and one inside a character for its start.
+typedef struct cog_ui_selection {
+    uint32_t anchor, caret;
+} cog_ui_selection;
+
+// Editing is apart from focus, one field at a time. A left press on a field starts it, placing the caret, and the
+// press action on a focused one at its release, the caret at the end. A press anywhere else, focus moving, dismiss,
+// and the field disabled, gone or out of sight end it; Enter, or the press action on the field edited, submits and
+// ends it, but in a multi-line field, where Enter breaks the line and the press action ends it unsubmitted, unless it
+// has COG_UI_FIELD_SUBMIT_ON_ENTER; a repeat never submits. A key held as it starts types nothing until it is
+// released. Focus a click gave the field goes back as editing ends. ui turns platform's text input on, of the field's
+// kind, as editing starts, and off as it ends.
+// cog_ui_start_editing and cog_ui_stop_editing move no focus, and what they do is told at the next cog_ui_input.
+void       cog_ui_start_editing(cog_ui ui, cog_entity entity);   // a field the last cog_ui_update laid out in sight; nothing for a disabled one; fails for what is no field
+void       cog_ui_stop_editing(cog_ui ui);
+cog_entity cog_ui_get_editing(cog_ui ui);   // the field edited, {0} for none
+
+// The game driving a field, as an on-screen keyboard of its own does: what typing and Backspace do, limits included, at
+// the caret of the field edited, the selection a field kept, or the end of one never edited, in the order called, at
+// the next cog_ui_input, before the player's input, which tells each COG_UI_EDIT. A disabled field takes none. Each
+// fails for what is no field.
+void cog_ui_insert_text(cog_ui ui, cog_entity entity, const char *utf8);
+void cog_ui_delete_backward(cog_ui ui, cog_entity entity);
+
+COG_STATIC_ASSERT(sizeof(cog_ui_element) == 200 && offsetof(cog_ui_element, color) == 16 &&
+                  offsetof(cog_ui_element, flags) == 20 && offsetof(cog_ui_element, states) == 24 &&
+                  offsetof(cog_ui_element, layout) == 28 && offsetof(cog_ui_element, columns) == 34 &&
+                  offsetof(cog_ui_element, width) == 40 && offsetof(cog_ui_element, min_width) == 56 &&
+                  offsetof(cog_ui_element, max_width) == 72 && offsetof(cog_ui_element, padding) == 88 &&
+                  offsetof(cog_ui_element, gap_x) == 136 && offsetof(cog_ui_element, aspect) == 152 &&
+                  offsetof(cog_ui_element, pivot) == 156 && offsetof(cog_ui_element, offset) == 164 &&
+                  offsetof(cog_ui_element, material) == 176 && offsetof(cog_ui_element, text_material) == 184 &&
+                  offsetof(cog_ui_element, tint) == 192 && offsetof(cog_ui_element, fit) == 196 &&
+                  offsetof(cog_ui_element, cursor) == 197, "cog_ui_element's layout");
+COG_STATIC_ASSERT(sizeof(cog_ui_box) == 32 && offsetof(cog_ui_box, content) == 16, "cog_ui_box's layout");
+COG_STATIC_ASSERT(sizeof(cog_ui_state) == 4 && sizeof(cog_ui_look) == 16 && offsetof(cog_ui_look, sprite) == 8 &&
+                  sizeof(cog_ui_looks) == 64, "cog_ui_state's and cog_ui_looks' layout");
+COG_STATIC_ASSERT(sizeof(cog_ui_interaction) == 36 && offsetof(cog_ui_interaction, kind) == 8 &&
+                  offsetof(cog_ui_interaction, button) == 9 && offsetof(cog_ui_interaction, position) == 12 &&
+                  offsetof(cog_ui_interaction, moved) == 20 && offsetof(cog_ui_interaction, over) == 28,
+                  "cog_ui_interaction's layout");
+COG_STATIC_ASSERT(sizeof(cog_ui_neighbours) == 32 && sizeof(cog_ui_binding) == 12 && sizeof(cog_ui_bindings) == 128 &&
+                  offsetof(cog_ui_bindings, move_stick) == 120 && offsetof(cog_ui_bindings, gamepad) == 124,
+                  "cog_ui_neighbours' and cog_ui_bindings' layout");
+COG_STATIC_ASSERT(sizeof(cog_ui_scroll) == 16 && offsetof(cog_ui_scroll, range) == 8, "cog_ui_scroll's layout");
+COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 64 && offsetof(cog_ui_settings, always_show_focus) == 28 &&
+                  offsetof(cog_ui_settings, scroll_step) == 32 && offsetof(cog_ui_settings, instant) == 40 &&
+                  offsetof(cog_ui_settings, caret_blink_time) == 44 && offsetof(cog_ui_settings, steady_caret) == 48 &&
+                  offsetof(cog_ui_settings, stick_scroll_speed) == 52 &&
+                  offsetof(cog_ui_settings, scroll_coast) == 56 &&
+                  offsetof(cog_ui_settings, text_drag_scroll_time) == 60,
+                  "cog_ui_settings' layout");
+COG_STATIC_ASSERT(offsetof(cog_ui_field, max_length) == 4 && offsetof(cog_ui_field, kind) == 8 &&
+                  sizeof(cog_ui_selection) == 8, "cog_ui_field's and cog_ui_selection's layout");
+```
+
+Sizing: an exact value counts towards the parent, or the content with `COG_UI_AUTO_*`, and a share is taken of the parent once it is sized and added to the exact value, so `.width_share = 1, .width = -40` counts 0 and ends as the parent less 40. Two opposite edges always give the size, within the limits; one edge places, with the pivot counted in from its side. A parent's `COG_UI_STRETCH` reaches only children `COG_UI_AUTO_*` along the axis it stretches, so across a vertical it widens a child with `COG_UI_AUTO_WIDTH` but not one with `COG_UI_AUTO_HEIGHT` alone. Mistakes stop nothing: a negative size counts as 0 once its share is added, a negative limit or padding as 0, and NaN or infinity as 0, the first a ui object meets logged at `COG_LOG_ERROR` with its entity. See architecture.md, UI, Layout.
+
+Text: an element showing a `cog_gfx_text` is as large as it with `COG_UI_AUTO_*`. With `COG_UI_WRAP` ui wraps the text at the element's content box's width, writing its style's `max_width` through `cog_gfx_text_update(text, NULL, &style)` only when it changes, so the game changes the string with a `NULL` style, and a whole style from it loses ui's width only until ui writes it again. One text wrapped by two elements at two widths is overwritten each update, logged once: two widths need two texts. Without the flag the text is only read, so a `max_width` the game set holds. With `COG_UI_WRAP` and `COG_UI_AUTO_WIDTH`, `aspect` wraps it at the narrowest width whose block is at least that ratio, searched again only when the text or the room changes. A text in a larger box sits by the element's `align_x` and `align_y`. A text whose font still loads measures 0. See architecture.md, UI, Text in layout.
+
+Drawing: ui derives `cog_sprite` or `cog_text` from what an element shows, in its `color`, white for 0, times its `tint` and that of every element it is in, 0 counting as white. A sprite draws in the content box as `fit` says, a cover cut to that box by a `cog_clip`; a text draws where layout puts its block; either sets where ui puts the entity, at the point its pivot names. An element with a `color` and neither a sprite nor a text is a colour panel, a sprite of `cog:sprites/white` over its whole box, which gives it no size. With both a sprite and a text the sprite draws, and that is logged. Every element clips what is inside it: ui gives an element whose box sticks out of the boxes around it a `cog_clip` of their intersection, in its own space, an empty one where it lies wholly outside, so scene culls it, and takes the clip away once the element fits again; a `COG_UI_FLOATING` element escapes every clip around it, and what is inside it is cut to it again. An element changed to show nothing, or losing `cog_ui_element`, loses what ui derived; a sprite, text or mesh of the game's own on an element that never showed anything is left alone.
+
+States and looks: an element is in the game's `states`, ui's `cog_ui_state` and its parent's, a `COG_UI_FLOATING` one in none of its anchor's. ui stamps `cog_ui_state` only where it changes, so a still screen stamps nothing. A `cog_ui_looks` beside the element gives the highest state it is in with an entry a sprite and a colour in place of its own, each 0 keeping its own; a look's sprite never changes a size, since layout reads the element's own. Materials: `material` gives the sprites and colour panels inside an element a `cog_material`, and `text_material` its texts, inherited down to the nearest element that sets its own: ui derives `cog_material` on each element inside that shows one, copies onto it the instance component the material's desc names from the element that set it, stamped only where it changed, so a value set there reaches the whole subtree, and takes both away once no material is set above it, leaving a game's own `cog_material` on an element under none. See architecture.md, UI, Drawing.
+
+The pointer: `cog_ui_input` takes the update's ordered events (see Input) against the last layout, following the mouse alone, which the first finger drives, and gives what happened to the targets, the elements with `COG_UI_TARGET`, through `cog_ui_get_interactions`. The pointer hits the topmost element that shows something or is a target, by scene's order reversed, where it is not clipped away; its target is the nearest target at or around it, so a button's label gives its presses to the button, and one with `COG_UI_PASS_POINTER` reached first lets the pointer through to what lies beneath. A disabled target takes the pointer and reports nothing, and a press it held is cancelled. Each press and release is tested where it happened, so two clicks in one update are two; the pointer's arriving, leaving and dwelling, and a hold kept for the long-press time, are told where the pointer is once the update's events are taken. When a finger lifts the pointer leaves until the mouse moves again, so nothing stays hovered after a tap. `cog_ui_update` gives `cog_ui_state` hovered for the target under the pointer in the layout it makes, and pressed for what holds a press. Times are `cog_get_time()`'s, and the steps' under `cog_test_run`. Cameras drawing into the window are tried topmost down, by `order`, those whose viewport holds the pointer and whose layers show the root; a root under an orthographic camera through that camera, a free root through each that shows it, by `cog_camera_get_ray` against its plane, z = 0 of its transform, so a panel in the 3D world takes clicks where it is drawn, the nearer of two on top. A `COG_UI_DRAGGABLE` target, settled as it is pressed, drags once its hold passes the drag threshold: `COG_UI_DRAG_START`, its `position` where the pointer is once past the threshold, not where it was pressed, then `COG_UI_DRAG` as each update ends, though nothing moved, and at the release `COG_UI_DRAG_END` before `COG_UI_UP`, and no click; `moved` is since the last report, in the root's units, and `over` the target under the pointer, disabled or not, so an item dragged under the pointer lets it through with `COG_UI_PASS_POINTER`, or is over itself. The cursor: `cog_ui_update` sets the shape of the first held target, else of the topmost element under the pointer, each its own `cursor` where it has `COG_UI_OWN_CURSOR`, a text field's the text shape without it, else its parent's, through `cog_set_cursor`, and gives the game's own back, read with `cog_get_cursor`, where none gives one, the pointer leaves, or the ui is destroyed. See architecture.md, UI, Pointer and touch.
+
+Focus: an element with `COG_UI_FOCUSABLE` takes focus, and is a target. One element of an object has it, from `cog_ui_focus` until the game clears it; a click by any button moves it onto the focusable target clicked, but only where something has it or the target is a text field. While something has focus, `cog_ui_input` reads ui's bindings among the update's events: a direction moves focus to the nearest focusable element that way by the laid-out rectangles in window pixels, preferring those in line, with no wrapping, or to the element `cog_ui_neighbours` names; next and previous move it in tree order, wrapping, through the roots in the order they draw; press is a left press and release of the focused element at its centre, told as `COG_UI_DOWN`, `COG_UI_UP` and `COG_UI_CLICK`, clicking only where the element still has focus at the release, two soon after each other a `COG_UI_DOUBLE_CLICK`. Navigation moves onto no disabled element, and a disabled one is not pressed. Each move is told as `COG_UI_FOCUS_OUT` and `COG_UI_FOCUS_IN`, and brings the newly focused element into view with `cog_ui_scroll_into_view`. The focused look, `COG_UI_FOCUSED`, shows only while the bindings were the last input used, hiding as the pointer moves or a button is pressed, unless `always_show_focus`; while it is hidden, the first direction, next, previous or press only shows it and brings the focused element into view, while dismissing and scrolling act at once. A focus keeper, an element with `COG_UI_KEEP_FOCUS_INSIDE`, appears in the first `cog_ui_update` that lays it out in sight with its flag, taking focus to the first element inside that navigation can move onto, or the first of those with `COG_UI_FOCUS_FIRST`, and bringing it into view, unless the game focused an element inside it since the last `cog_ui_update`, which keeps focus; it goes once it is destroyed, out of sight or without its flag, giving focus back to what had it, or to the nearest where that is gone. Keepers stack, the innermost the last to appear or one inside another; while one is up navigation and clicks move focus only inside it, and `cog_ui_focus` of an element outside it, or of {0}, says what has focus once it goes. With nothing inside to focus, the keeper itself has focus. Cancel tells `COG_UI_DISMISS` to the innermost keeper, unless it is disabled, and with none is the game's, showing nothing; `cog_ui_dismiss` does the same for a close request. While an element with `COG_UI_ADJUSTABLE_X` or `_ADJUSTABLE_Y` has focus and is not disabled, directions along that axis are told as `COG_UI_ADJUST`, `moved` -1 or 1 along it, before any neighbour named for them. The scroll stick moves the innermost area around what has focus, itself included, that is not disabled and has a range along each axis, at once, ending a glide or coast along that axis, by how far it is pushed past `stick_threshold`, at its end at `stick_scroll_speed`; page up and down glide that along Y, else along X, by its content box's length, as a notch does; and a focused area with nothing inside to focus is scrolled by the directions a `scroll_step` each, until its end. See architecture.md, UI, Focus.
+
+Scroll areas: an element with `COG_UI_SCROLL_X` or `COG_UI_SCROLL_Y` shows its content moved by the `cog_ui_scroll` ui adds beside it, its `position` from the content's start in its root's units and its `range`, how far it can go, which ui writes. Along a scrolled axis its parent sees its content's size and its minimum is 0, and its content is never shrunk. The game writes `position` to jump, ending any glide or coast along that axis; ui holds it within the range, a position past the end meaning the end, so a log follows its end by writing `FLT_MAX` as it adds a row. The wheel, in the update's ordered events, moves the innermost area from the topmost element under the pointer up that can still go that way and is not disabled, each axis on its own, a notch along Y going sideways where nothing there scrolls along Y, and Shift turning it sideways: a notch glides a `scroll_step` from where a glide is headed for `scroll_glide`, slowing by the square of the time left, and a precise turn applies at once. `cog_ui_scroll_into_view` brings an element into view at the next `cog_ui_update`, gliding every area around it from the innermost outwards just far enough; `instant` has nothing glide or coast. Glides and coasts step by the time passed between `cog_ui_input`s. With `COG_UI_DRAG_SCROLL` the left button drags an area's content: pressed on it, or on anything in it, once the pointer is past the drag threshold the innermost such area around the press that is not disabled and can still move that way takes the drag, along both axes it scrolls, and what holds the button gets `COG_UI_CANCEL`, but a `COG_UI_DRAGGABLE` target or a text field, which keeps its hold; released, the content coasts on at the pointer's speed for `scroll_coast`, slowing evenly and stopping at an end, and a press by any button on the area or in it stops the coast and tells of nothing. Scrollbars are the game's own elements: a child of an area with `COG_UI_TRACK_X` or `COG_UI_TRACK_Y` is its track along that axis, lying over the area's bottom or right edge, as long as the area less the other bar where both show and as thick as its own width or height says, and a child of the track with `COG_UI_THUMB` its thumb, filling the track's content box across, as much of its length as shows of the content and no shorter than its own minimum or else the track's thickness, as far along as the area has scrolled. Both are targets, out of the area's layout and unmoved by its scroll, hidden with all inside them while there is nothing to scroll along their axis, and a track takes its area's states but hovered and pressed. The left button held on the thumb drags it, from the press, with no threshold; pressed on the track, it brings the thumb's middle there and drags it. An element wholly out of sight keeps its transform, so a scroll uploads only the rows in sight and at the area's edges. See architecture.md, UI, Scroll areas.
+
+Text fields: a text field is an element that also carries the game's `cog_ui_field`, focusable as though it had `COG_UI_FOCUSABLE`. Its string is the game's own `cog_gfx_text` the element shows: `cog_ui_input` reads it through `cog_gfx_text_get_info`'s `string`, applies each edit of the update's ordered key and text events in their order, writes the result back with `cog_gfx_text_update(text, new, NULL)` and tells `COG_UI_EDIT`, so typing costs the game no calls; the game reads the string when it cares, usually on `COG_UI_EDIT` or `COG_UI_SUBMIT`, and may set it at any time, the caret's place kept until the text reaches it. Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it, over the selection, `cog_ui_selection` in bytes, which ui adds as editing starts, writes as it edits and keeps once editing ends, and the game writes to set it. Control characters and line and paragraph separators are never typed; `allow`, where set, is asked of each code point typed, and `max_length` takes the whole characters that fit once the selection is gone, where none fit changing nothing and keeping the selection, so a text the game set longer takes nothing new. Editing is apart from focus, one field at a time: a left press on a field starts it, `COG_UI_EDIT_START`, placing the caret at the nearest place, and the press action on a focused field at its release, the caret at the end; a click on a field moves focus onto it though nothing has it, and that focus goes back to what had it as editing ends. Enter, or the press action on the field edited, submits and ends it, `COG_UI_SUBMIT` then `COG_UI_EDIT_END`, a repeat never submitting, but in a field with `COG_UI_FIELD_MULTILINE`, where Enter breaks the line, held or not, and the press action ends editing unsubmitted, unless it has `COG_UI_FIELD_SUBMIT_ON_ENTER`, where Shift+Enter breaks it; dismiss, a press anywhere else, focus moving, and the field disabled, gone or out of sight end it without submitting. While a field is edited its keys are its own, so they move no focus, but for next and previous, which end editing and move focus, and a key held as editing starts types nothing until it is released; `cog_ui_is_navigation_taken` is true. ui turns platform's text input on as editing starts, of the field's `kind`, a masked text's a password's where it is `COG_TEXT_INPUT_OFF`, and off as it ends, and gives the field edited `COG_UI_EDITING`. `cog_ui_start_editing` and `cog_ui_stop_editing` move no focus, and what they do is told at the next `cog_ui_input`. A child of a field with `COG_UI_CARET` stands at the caret, from gfx's caret calls on the layout the text draws, as high as its line and as wide as the game set it, cut to the field's box, while the field is edited, blinking each `caret_blink_time` and solid while typing unless `steady_caret`; otherwise ui hides it with an empty `cog_clip`. While a field is edited its keys follow the system's habits, Go's table, picked by `cog_get_platform_info()` as the ui object is created, and on the web by the browser's OS: macOS's on macOS and iOS, Windows' on Windows and Linux's elsewhere. The arrows move the caret by characters, and Up and Down by lines, keeping the column the first of several started from, Home and End to the line's ends; Ctrl on Windows and Linux, or Option and Cmd on macOS, moves by words and to the text's ends, deletes by words, and with A, by its key's place, selects all; Shift selects from where the caret was. Up from the first line and down from the last go nowhere, but to the text's ends on macOS, a word forward ends where the next one starts on Windows and where it ends elsewhere, and words split at spaces and punctuation, each ideograph one of its own. Nothing typed with Ctrl or Cmd held types, but with Ctrl and Alt, as AltGr; there is no clipboard, so copy, cut and paste change nothing. The left button places the caret at the nearest place on the line under it, a drag selects at once, by words after two clicks and by lines after three, two clicks select all of a masked field, Shift and a press on the field edited extend the selection, and a drag past the content box's side selects on by itself, as far in `text_drag_scroll_time` as the pointer is past it; a key that moves the caret or edits, or the game's `cog_ui_selection`, ends the drag. Children of a field with `COG_UI_SELECTION` cover its selection while it is edited, used in order, at most three: the rest of its first line, the block of whole lines between, as wide as the text's block, and the start of its last; ui hides the rest, and all of them for a bare caret. They draw over the text, as the tree draws a child after its parent, so the game gives them a translucent colour: an opaque one hides the text it selects. The text never sets the field's width, but sets its height, and is cut to the field's box where it sticks out. A single line sits in the middle of the content box and, while it is edited, slides across on whole pixels just far enough to keep the caret in view, with room for the caret behind its end. A multi-line field wraps, as `COG_UI_WRAP` has it, its text at the top, and is a scroll area along Y, as `COG_UI_SCROLL_Y` has it, growing up to its maximum height and then scrolling through `cog_ui_scroll`; typing, moving the caret, the game's selection and a press bring the caret into view at once, moving no area around the field, while the wheel and scrollbars move it freely until the caret moves. Page Up and Page Down move its caret by as many lines as show whole, at least one, no further than its first line or its last, and do nothing in a field of one line; a line break counts as a character and is put to `allow`; a drag past its top or bottom selects on by itself, scrolling it, and past a side stays on its line. A masked field, its text's style's `mask` set, shows a mask glyph for each character, which gfx alone lays out, so no password reaches the log. `cog_ui_insert_text` and `cog_ui_delete_backward` act as typing and Backspace do, limits included, at the next `cog_ui_input` before the player's input, in the order called, telling `COG_UI_EDIT` in its interactions: at the caret of the field edited, at the selection a field edited before kept, which they then write, or at the end of a field with no `cog_ui_selection`, which they leave without one; a disabled field takes none. An IME's composition is set on the text of the field edited, at its caret, with `cog_gfx_text_set_composition`, so the string never holds it and no `COG_UI_EDIT` is told for it; children with `COG_UI_COMPOSITION` underline it, in order, at most three as the selection's are, and the caret child stands at the composition's caret, at the end of its range. A caret, selection or composition child's own children are laid out within the box ui gives it and hidden with it, so a game draws an underline as a thin child, as wide as its composition child and at its bottom. A composition starting over a selection deletes the selection first, told as `COG_UI_EDIT`. Leaving a field mid-composition turns text input off, which commits the composition, and the committed text, coming while no field is edited, goes to the field left, at the selection it kept, told as `COG_UI_EDIT`, until another field starts editing or the composition changes again; other text typed while no field is edited goes nowhere. Each update ui gives platform the line of the field edited, across its content box, and its caret within it, in window pixels, through `cog_set_text_input_area`. While a field is edited and `cog_get_window_keyboard_area` covers part of it across, the scroll areas around it scroll it above the keyboard's top as `cog_ui_scroll_into_view` would, and what still reaches below that top moves its root up by the rest, on whole pixels, until editing ends or the keyboard goes; a `COG_UI_COVER_SCREEN` root and a free root never move. See architecture.md, UI, Text fields.
 
 ## tween
 
@@ -1832,9 +2341,11 @@ COG_THREADSAFE void cog_test_lose_device(void);   // the device is lost at the n
 void cog_test_key_down(cog_key key);                        // of a key already down: the system's repeat
 void cog_test_key_up(cog_key key);
 void cog_test_text(const char *utf8);                       // typed text, as an IME commits it
+void cog_test_composition(const char *utf8, uint32_t start, uint32_t end);   // the IME's composition, whole, its caret or range in bytes; "" ends it
 void cog_test_mouse_move(cog_vec2 position);                // window pixels; the delta is the move from the last
 void cog_test_mouse_button_down(cog_mouse_button button);
 void cog_test_mouse_button_up(cog_mouse_button button);
+// A wheel's turn of a fraction of a notch on either axis is listed precise, as on a system that does not tell.
 void cog_test_mouse_wheel(cog_vec2 notches);                // +Y = away from the user, +X = right
 void cog_test_touch_down(uint64_t id, cog_vec2 position);
 void cog_test_touch_move(uint64_t id, cog_vec2 position);
@@ -1850,9 +2361,15 @@ void cog_test_window_close(void);                           // the user asked to
 void cog_test_window_minimize(bool minimized);
 void cog_test_window_scale(float scale);
 void cog_test_window_safe_area(cog_rect area);
+void cog_test_window_keyboard_area(cog_rect area);
 void cog_test_app_suspend(void);
 void cog_test_app_resume(void);
 void cog_test_app_low_memory(void);
+
+// Clicks entity's centre with the left button, as cog_ui_get_window_rect gives it from the last layout: injects a mouse
+// move there, a press and a release, which the next step's cog_ui_input takes as a click in one update. False, failing,
+// injecting nothing, where entity is out of sight, or the pointer would hit another target or none there.
+bool cog_test_ui_click(cog_ui ui, cog_entity entity);
 
 // With no_audio: renders the next frames of the mix into samples, interleaved stereo at 48 kHz.
 // Silence while the app is suspended, its voices holding their places. Returns the frames written.

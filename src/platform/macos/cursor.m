@@ -5,9 +5,9 @@
 // invisible one while hidden or locked, so hiding covers the window only and the shape is kept for when it shows
 // again. A change while the pointer is over the key window shows at once rather than at its next move.
 //
-// The shapes are NSCursor's own where it has them. The two resizes are macOS 15's frame-resize cursors where they
-// exist; on macOS 13 and 14 they, and wait on every version, come from HIServices' cursor files, their first frame
-// where animated, as SDL's Cocoa backend loads them, else the arrow.
+// The shapes are NSCursor's own where it has them. The four resizes are macOS 15's frame-resize cursors where they
+// exist; on macOS 13 and 14 they, and move and wait on every version, come from HIServices' cursor files, their first
+// frame where animated, as SDL's Cocoa backend loads them, else the arrow.
 //
 // A lock is held while it is asked and the window has focus as last reported, its key status or a test's injection, as
 // SDL's relative mode holds it: the cursor warped to the content's centre, detached from the mouse with
@@ -27,7 +27,7 @@ static NSString *const hiservices_cursors = @"/System/Library/Frameworks/Applica
                                             @"Frameworks/HIServices.framework/Versions/A/Resources/cursors/";
 
 static struct {
-    NSCursor *shapes[COG_CURSOR_WAIT + 1]; // each made at its first use
+    NSCursor *shapes[COG_CURSOR_MOVE + 1]; // each made at its first use
     NSCursor *invisible;
     cog_cursor shape;
     bool hidden;     // as asked
@@ -80,6 +80,17 @@ static NSCursor *shape_cursor(cog_cursor shape) {
         break;
     case COG_CURSOR_NOT_ALLOWED: made = NSCursor.operationNotAllowedCursor; break;
     case COG_CURSOR_WAIT: made = file_cursor(@"busybutclickable"); break;
+    case COG_CURSOR_RESIZE_NORTHWEST_SOUTHEAST:
+        made = frame_resize ? [NSCursor frameResizeCursorFromPosition:NSCursorFrameResizePositionTopLeft
+                                                         inDirections:NSCursorFrameResizeDirectionsAll]
+                            : file_cursor(@"resizenorthwestsoutheast");
+        break;
+    case COG_CURSOR_RESIZE_NORTHEAST_SOUTHWEST:
+        made = frame_resize ? [NSCursor frameResizeCursorFromPosition:NSCursorFrameResizePositionTopRight
+                                                         inDirections:NSCursorFrameResizeDirectionsAll]
+                            : file_cursor(@"resizenortheastsouthwest");
+        break;
+    case COG_CURSOR_MOVE: made = file_cursor(@"move"); break;
     }
 #pragma clang diagnostic pop
     return cursor.shapes[shape] = made;
@@ -151,6 +162,7 @@ void cog_macos_read_cursor(cog_macos_cursor_info *info) {
     *info = (cog_macos_cursor_info){
         .shape = cursor.shape,
         .visible = !cursor.hidden && !cursor.locked,
+        .arrow = shape_cursor(cursor.shape) == NSCursor.arrowCursor,
         .locked = cursor.locked,
     };
     NSWindow *window = cog_macos_window();

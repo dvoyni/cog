@@ -57,11 +57,14 @@ int main(void) {
     cog_text text = {.text = cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"),
                                                  "Hello from cog", &(cog_gfx_text_style){.size = 48}),
                      .color = {255, 255, 255, 255}};
-    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_CAMERA},
+    cog_command_buffer_create_entities(buffer, 1,
+                                       (const cog_component[]){cog_transform_component(), cog_camera_component()},
                                        (const void *const[]){&origin, &camera}, 2, nullptr);
-    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_SPRITE},
+    cog_command_buffer_create_entities(buffer, 1,
+                                       (const cog_component[]){cog_transform_component(), cog_sprite_component()},
                                        (const void *const[]){&above, &sprite}, 2, nullptr);
-    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_TEXT},
+    cog_command_buffer_create_entities(buffer, 1,
+                                       (const cog_component[]){cog_transform_component(), cog_text_component()},
                                        (const void *const[]){&below, &text}, 2, nullptr);
     cog_world_submit(world, buffer);
     cog_world_drain_buffers(world);
