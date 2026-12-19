@@ -700,7 +700,7 @@ void cog_gfx_atlases_lose(void) {
 // atlas's id still loads.
 static bool insertable(cog_gfx_atlas atlas, const cog_gfx_sprite_desc *desc, const char *call, struct atlas **a) {
     if (desc && desc->flags & ~(uint32_t)COG_GFX_SPRITE_WRAP) {
-        cog_fail_at_call(call, "desc->flags 0x%" PRIx32 " has flags no cog_gfx_sprite_flags names", desc->flags);
+        cog_fail_at_call(call, "desc->flags 0x%" PRIx32 " has flags no COG_GFX_SPRITE_* names", desc->flags);
         return false;
     }
     cog_resource_state state;
