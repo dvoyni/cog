@@ -624,10 +624,10 @@ static void prepare(ui_object *u, uint32_t start, uint32_t root) {
         const cog_ui_element *element = item->element;
         uint32_t parent = u->parents[i];
         item->root = root;
-        // A field takes focus, and what takes focus is a target, as a scrollbar's part is.
+        // A field takes focus, and what takes focus or is dragged is a target, as a scrollbar's part is.
         item->field = cog_entity_read(u->world, item->entity, cog_ui_field_component());
         item->flags = element->flags | (item->field ? COG_UI_FOCUSABLE : 0);
-        item->flags |= item->flags & COG_UI_FOCUSABLE || item->part ? COG_UI_TARGET : 0;
+        item->flags |= item->flags & (COG_UI_FOCUSABLE | COG_UI_DRAGGABLE) || item->part ? COG_UI_TARGET : 0;
         item->cursor = element->cursor;
         if (item->flags & COG_UI_OWN_CURSOR && element->cursor > COG_CURSOR_MOVE) {
             item->flags &= ~(uint32_t)COG_UI_OWN_CURSOR;

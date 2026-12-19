@@ -1859,7 +1859,7 @@ enum {
     COG_UI_TARGET          = 1 << 14,   // gets interactions; what is inside it and no target gives it its presses
     COG_UI_PASS_POINTER    = 1 << 15,   // lets the pointer through to what lies beneath, though it draws, with what is inside it and no target
     COG_UI_FOCUSABLE       = 1 << 16,   // takes focus, and is a target
-    COG_UI_DRAGGABLE       = 1 << 17,   // a target dragged past the drag threshold: COG_UI_DRAG_START, _DRAG and _DRAG_END, never a click
+    COG_UI_DRAGGABLE       = 1 << 17,   // is dragged, and is a target: past the drag threshold COG_UI_DRAG_START, _DRAG and _DRAG_END, never a click
     COG_UI_OWN_CURSOR      = 1 << 18,   // the pointer has its cursor's shape over it and what is inside it; without, its parent's
     COG_UI_SCROLL_X        = 1 << 19,   // a scroll area along X, its content moved by its cog_ui_scroll
     COG_UI_SCROLL_Y        = 1 << 20,
