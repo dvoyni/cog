@@ -940,8 +940,8 @@ fn wgpuZip(t: std.Target) ?[]const u8 {
 }
 
 /// `zig build check-headers`: the public headers against api.md, compiled as C11, alone and as C++, math's
-/// bodies as C++, and against the libraries, which must export exactly their functions, as stubs returning zero
-/// values while they are stubs.
+/// bodies as C++, and against the libraries, which must export exactly their functions, whose composed builtins
+/// fill every field of every api at its header's version, and whose stubs return zero values while they are stubs.
 fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, update_api_diff: bool) void {
     const step = b.step("check-headers", "Check the public headers against api.md, C11, C++ and the libraries");
     const api_check = apiCheck(b);
@@ -968,14 +968,18 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     step.dependOn(&headerProgram(b, o, "cxx", b.path("tests/headers/cxx.cpp"), &(.{"-std=c++11"} ++ strict), .{ .static = static }).step);
     step.dependOn(&headerProgram(b, o, "math_cxx", b.path("tests/headers/math_cxx.cpp"), &(.{"-std=c++11"} ++ strict), .none).step);
 
-    // Every function's address links against each library, and every stub returns its zero value.
+    // Every function's address links against each library, every api is composed at its header's version with every
+    // field filled, and every stub returns its zero value.
     const calls = b.addRunArtifact(api_check);
     calls.addArg("calls");
     calls.addDirectoryArg(b.path("include"));
     const calls_c = calls.addOutputFileArg("calls.c");
-    // A module's stubs.c, or an OS directory's, holds its functions not yet implemented, while it has any.
-    for (sources) |s| for (s.files) |f| if (std.mem.eql(u8, f, "stubs.c") and s.buildsFor(o.target.result))
+    // A module's stubs.c, or an OS directory's, holds its functions not yet implemented, while it has any; each is
+    // given with its module, whose api's fields it may fill.
+    for (sources) |s| for (s.files) |f| if (std.mem.eql(u8, f, "stubs.c") and s.buildsFor(o.target.result)) {
+        calls.addArg(s.dir[0 .. std.mem.indexOfScalar(u8, s.dir, '/') orelse s.dir.len]);
         calls.addFileArg(b.path(b.fmt("src/{s}/{s}", .{ s.dir, f })));
+    };
     for (public_headers) |h| calls.addFileInput(b.path(h));
     step.dependOn(&headerProgram(b, o, "calls_static", calls_c, &.{"-std=c23"}, .{ .static = static }).step);
 
