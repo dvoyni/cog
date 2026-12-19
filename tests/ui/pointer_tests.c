@@ -1238,10 +1238,11 @@ static want dragging(cog_entity entity, cog_ui_interaction_kind kind, float x, f
     return (want){entity, kind, COG_MOUSE_LEFT, x, y, moved_x, moved_y, over};
 }
 
-// Go's placeDraggables: place_boxes', the boxes COG_UI_DRAGGABLE.
+// Go's placeDraggables: place_boxes', the boxes COG_UI_DRAGGABLE in place of COG_UI_TARGET, which it implies.
 static void place_draggables(cog_entity root, uint32_t count, cog_entity *boxes) {
     place_boxes(root, count, boxes);
-    for (uint32_t i = 0; i < count; i++) element_of(boxes[i])->flags |= COG_UI_DRAGGABLE;
+    for (uint32_t i = 0; i < count; i++)
+        element_of(boxes[i])->flags = (element_of(boxes[i])->flags & ~(uint32_t)COG_UI_TARGET) | COG_UI_DRAGGABLE;
 }
 
 // Go's TestADragIsToldOfInEveryUpdateFromThatItBeginsInToThatBeforeItsRelease, TestADragThatNoUpdateEndsWithBeginsAndEnds
@@ -1408,7 +1409,8 @@ static void settling_at_the_press(void) {
     CHECK(cog_test_step());
     press(COG_MOUSE_LEFT, 5, 5);
     CHECK(cog_test_step());
-    element_of(boxes[0])->flags &= ~(uint32_t)COG_UI_DRAGGABLE;
+    // A target still, as COG_UI_DRAGGABLE made it.
+    element_of(boxes[0])->flags = (element_of(boxes[0])->flags & ~(uint32_t)COG_UI_DRAGGABLE) | COG_UI_TARGET;
     point_to(20, 5);
     STEP_TOLD(dragging(boxes[0], COG_UI_DRAG_START, 20, 5, 0, 0, (cog_entity){}), dragging(boxes[0], COG_UI_DRAG, 20, 5, 15, 0, (cog_entity){}));
     release(COG_MOUSE_LEFT, 20, 5);

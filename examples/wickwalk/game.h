@@ -207,7 +207,8 @@ typedef struct slider {
 typedef struct menus {
     cog_entity camera;
     cog_entity title, pause, settings;   // their roots, each dimming the yard, its panel in its middle
-    cog_entity play, open_settings, quit, resume, restart, quit_to_title, back;   // the buttons; quit {0} where none
+    // The buttons, quit hidden where a game never quits.
+    cog_entity play, open_settings, quit, resume, restart, quit_to_title, back;
     slider music, sound;
     cog_gfx_text controls;          // the settings' list of controls
     char controls_list[160];        // what it shows

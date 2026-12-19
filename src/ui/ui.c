@@ -12,6 +12,7 @@
 // a copy of its setter's instance component. A free root's position is the game's. Its arrays are kept from update to
 // update, grown only, so a still screen allocates nothing either. Each update also keeps the cameras drawing into the
 // window, topmost first, through which the pointer reaches the roots, and sets the cursor's shape the elements give.
+// What is hidden through cog_visibility, or under a node hidden so, is left out of the flat array.
 //
 // ui's calls are not thread-safe, as scene's are not: the game calls them from its update.
 
@@ -222,9 +223,17 @@ static const cog_node *node_of(const ui_object *u, cog_entity entity) {
     return cog_entity_read(u->world, entity, cog_node_component());
 }
 
-// The first element among link and the siblings after it, {0} for none.
+// Whether entity is hidden through its own cog_visibility.
+static bool hidden(const ui_object *u, cog_entity entity) {
+    const cog_visibility *visibility = cog_entity_read(u->world, entity, cog_visibility_component());
+    return visibility && !visibility->visible;
+}
+
+// The first element among link and the siblings after it, {0} for none. A hidden one is left out, with all inside it,
+// so it takes no room, no pointer and no focus.
 static cog_entity element_from(const ui_object *u, cog_entity link) {
-    while (link.index && !cog_entity_read(u->world, link, element_component)) link = node_of(u, link)->next_sibling;
+    while (link.index && (!cog_entity_read(u->world, link, element_component) || hidden(u, link)))
+        link = node_of(u, link)->next_sibling;
     return link;
 }
 
@@ -615,10 +624,10 @@ static void prepare(ui_object *u, uint32_t start, uint32_t root) {
         const cog_ui_element *element = item->element;
         uint32_t parent = u->parents[i];
         item->root = root;
-        // A field takes focus, and what takes focus is a target, as a scrollbar's part is.
+        // A field takes focus, and what takes focus or is dragged is a target, as a scrollbar's part is.
         item->field = cog_entity_read(u->world, item->entity, cog_ui_field_component());
         item->flags = element->flags | (item->field ? COG_UI_FOCUSABLE : 0);
-        item->flags |= item->flags & COG_UI_FOCUSABLE || item->part ? COG_UI_TARGET : 0;
+        item->flags |= item->flags & (COG_UI_FOCUSABLE | COG_UI_DRAGGABLE) || item->part ? COG_UI_TARGET : 0;
         item->cursor = element->cursor;
         if (item->flags & COG_UI_OWN_CURSOR && element->cursor > COG_CURSOR_MOVE) {
             item->flags &= ~(uint32_t)COG_UI_OWN_CURSOR;
@@ -688,8 +697,15 @@ static void lay_out(ui_object *u, uint32_t start, ui_view view, cog_entity camer
     prepare(u, start, u->root_count++);
 }
 
+// Whether entity or a node above it is hidden.
+static bool hidden_above(const ui_object *u, cog_entity entity) {
+    for (; entity.index; entity = node_of(u, entity)->parent)
+        if (hidden(u, entity)) return true;
+    return false;
+}
+
 // Gathers and lays out each free root, an element whose parent is neither an element nor an orthographic camera, at
-// its own size.
+// its own size, unless it or a node above it is hidden.
 static void lay_out_free_roots(ui_object *u) {
     uint32_t chunk_count;
     const cog_chunk *chunks = cog_query_chunks(u->elements, &chunk_count);
@@ -699,7 +715,7 @@ static void lay_out_free_roots(ui_object *u) {
         for (uint32_t row = 0; row < chunks[c].count; row++) {
             cog_entity parent = nodes[row].parent;
             if (parent.index && cog_entity_read(u->world, parent, element_component)) continue;
-            if (is_camera_root_parent(u, parent)) continue;
+            if (is_camera_root_parent(u, parent) || hidden_above(u, ids[row])) continue;
             uint32_t start = u->count;
             gather(u, ids[row]);
             lay_out(u, start, (ui_view){}, (cog_entity){});
@@ -744,7 +760,7 @@ void cog_ui_update(cog_ui id) {
                                                   .order = camera->order,
                                                   .layers = camera->layers ? camera->layers : 1,
                                                   .viewport = scene_camera_viewport(camera, cog_get_window_size())});
-            if (camera->projection != COG_CAMERA_ORTHOGRAPHIC) continue;
+            if (camera->projection != COG_CAMERA_ORTHOGRAPHIC || hidden_above(u, ids[row])) continue;
             ui_view view = view_of(camera);
             for (cog_entity root = element_from(u, nodes[row].first_child); root.index;) {
                 uint32_t start = u->count;

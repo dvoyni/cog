@@ -3,9 +3,9 @@
 // their transforms and boxes at the right pixels, +Y down from the viewport's top left, in the camera's units, the
 // tree gathered depth first, a node that is no element left out and an element below it a free root; free roots at
 // their own size, their positions the game's, one showing a sprite at the sprite's pivot; roots covering the screen;
-// a sprite's size and ratio; a still screen writing, stamping, uploading and allocating nothing in ui on its later
-// updates; an element removed keeping its transform and losing its box; and texts in the default font wrapped at their
-// boxes' widths, to a ratio, and at two widths, logged.
+// a sprite's size and ratio; a hidden element left out with all inside it; a still screen writing, stamping, uploading
+// and allocating nothing in ui on its later updates; an element removed keeping its transform and losing its box; and
+// texts in the default font wrapped at their boxes' widths, to a ratio, and at two widths, logged.
 
 #include "ecs/ecs.h"
 #include "scene/scene.h"
@@ -196,6 +196,58 @@ TEST_CHILD(ui_gathers_the_tree) {
 TEST(ui_update_gathers_the_tree_depth_first) {
     struct test_child child;
     SPAWN(ui_gathers_the_tree, &child);
+    check_child(&child);
+}
+
+// ---- a hidden element takes no room, a hidden free root or one under a hidden node is not laid out, and shown again
+// each comes back
+
+static void put_visibility(cog_entity entity, bool visible) {
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer_set_or_add(buffer, &entity, 1, cog_visibility_component(),
+                                  &(cog_visibility){.visible = visible, .layers = 1});
+    drain(buffer);
+}
+
+static void hiding_elements(void) {
+    cog_entity camera = make_ui(0);
+    cog_entity row = element(camera, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_HORIZONTAL});
+    element(row, (cog_ui_element){.width = 10, .height = 10});
+    cog_entity b = element(row, (cog_ui_element){.width = 20, .height = 30});
+    cog_entity inside = element(b, (cog_ui_element){.width = 5, .height = 5});
+    cog_entity c = element(row, (cog_ui_element){.width = 10, .height = 10});
+    put_visibility(b, false);
+    cog_entity holder = node_with((cog_entity){}, nullptr, nullptr, 0);
+    put_visibility(holder, false);
+    cog_entity under_hidden = element(holder, (cog_ui_element){.width = 30, .height = 20});
+    cog_entity free_root = element((cog_entity){}, (cog_ui_element){.width = 30, .height = 20});
+    put_visibility(free_root, false);
+    CHECK(cog_test_step());
+    check_rect((cog_rect){0, 0, 20, 10}, box_of(row).rect);
+    check_rect((cog_rect){10, 0, 10, 10}, box_of(c).rect);
+    const cog_entity left_out[] = {b, inside, under_hidden, free_root};
+    for (int i = 0; i < 4; i++) CHECK(!cog_entity_read(world, left_out[i], cog_ui_box_component()));
+    put_visibility(b, true);
+    put_visibility(holder, true);
+    put_visibility(free_root, true);
+    CHECK(cog_test_step());
+    check_rect((cog_rect){0, 0, 40, 30}, box_of(row).rect);
+    check_rect((cog_rect){10, 0, 20, 30}, box_of(b).rect);
+    check_rect((cog_rect){10, 0, 5, 5}, box_of(inside).rect);
+    check_rect((cog_rect){30, 0, 10, 10}, box_of(c).rect);
+    check_rect((cog_rect){0, 0, 30, 20}, box_of(under_hidden).rect);
+    check_rect((cog_rect){0, 0, 30, 20}, box_of(free_root).rect);
+}
+
+BODY(hiding_elements)
+
+TEST_CHILD(ui_hides_elements) {
+    run_offscreen(body_hiding_elements);
+}
+
+TEST(ui_update_leaves_out_a_hidden_element_with_all_inside_it_and_brings_it_back_shown) {
+    struct test_child child;
+    SPAWN(ui_hides_elements, &child);
     check_child(&child);
 }
 
@@ -404,6 +456,10 @@ static void staying_still(void) {
     // An element that shows nothing, with a mesh of the game's own, which draws.
     cog_entity child = node_with(root, (const cog_component[]){cog_ui_element_component(), cog_mesh_component()},
                                  (const void *const[]){&shown, &quad}, 2);
+    // And one hidden, which costs nothing either.
+    const cog_visibility hidden = {.visible = false, .layers = 1};
+    node_with(root, (const cog_component[]){cog_ui_element_component(), cog_visibility_component()},
+              (const void *const[]){&shown, &hidden}, 2);
     update_scene = true;
     cog_on_render(render_counting, nullptr);
     // Until the quad is ready and has bounds, then a frame more.
