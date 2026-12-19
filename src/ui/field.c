@@ -1,7 +1,10 @@
 // Text fields (api.md, ui; architecture.md, UI, Text fields): editing apart from focus, typing, Backspace and Delete
-// into the game's own cog_gfx_text, the limits, the selection, platform's text input, and the caret children.
+// into the game's own cog_gfx_text, the limits, the selection, platform's text input, the caret and selection children,
+// and the caret and selection moved by keys, by the system's habits, by words and lines, and by the pointer's presses,
+// clicks and drags.
 //
-// Go's rules at 6986f91c (libs/ui/textfield.go, editedtext.go and the plugin's editedtextfieldteller.go), with entities
+// Go's rules at 6986f91c (libs/ui/textfield.go, editedtext.go, textdrag.go, textselection.go, the plugin's
+// editedtextfieldteller.go and editingaction.go, and the drags in interface.go), with entities
 // in place of its IDs and the game's text in place of the string Go's game held and answered edits to: ui writes the
 // edit into the text itself, so typing costs the game no calls. A character is gfx's, cog_gfx_next_character's. What
 // cog_ui_input does to editing is told at once, among the pointer's and focus's interactions in the order it happened;
@@ -19,8 +22,9 @@
 #include <math.h>
 #include <string.h>
 
-// Go's default: the caret shows, then hides, for this many seconds each.
-static const float default_caret_blink_time = 0.53f;
+// Go's defaults: the caret shows, then hides, for this many seconds each, and a drag past a field's side selects on as
+// far as the pointer is past it in this many.
+static const float default_caret_blink_time = 0.53f, default_text_drag_scroll_time = 0.2f;
 
 void (*ui_set_text_input)(cog_text_input kind) = cog_set_text_input;
 
@@ -51,6 +55,20 @@ bool ui_field_edits(const ui_object *u, cog_entity entity) {
     return u->editing.entity.index && scene_same_entity(u->editing.entity, entity);
 }
 
+// ---- the system's habits
+
+cog_platform_info (*ui_platform_info)(void) = cog_get_platform_info;
+
+ui_habits ui_read_habits(void) {
+    cog_platform_info info = ui_platform_info();
+    const char *os = info.platform == COG_PLATFORM_WEB && info.os_name ? info.os_name : "";
+    if (info.platform == COG_PLATFORM_MACOS || info.platform == COG_PLATFORM_IOS || !strcmp(os, "macOS") ||
+        !strcmp(os, "iOS"))
+        return UI_HABITS_MACOS;
+    if (info.platform == COG_PLATFORM_WINDOWS || !strcmp(os, "Windows")) return UI_HABITS_WINDOWS;
+    return UI_HABITS_LINUX;
+}
+
 // ---- the string, by gfx's characters
 
 // The start of the character holding offset in string, an offset past its end standing for the end.
@@ -79,6 +97,75 @@ static uint32_t count_characters(const char *string) {
     uint32_t count = 0;
     for (const char *at = string; *at; count++) cog_gfx_next_character(&at);
     return count;
+}
+
+// The start of the character after the one at offset, a character's start: offset itself at the string's end.
+static uint32_t character_after(const char *string, uint32_t offset) {
+    const char *at = string + offset;
+    if (*at) cog_gfx_next_character(&at);
+    return (uint32_t)(at - string);
+}
+
+// What a character is to words, by its first code point: of a word, an ideograph, a word of its own, or what splits
+// words, a space or punctuation.
+typedef enum word_kind { WORD_LETTER, WORD_IDEOGRAPH, WORD_SPLIT } word_kind;
+
+static word_kind word_kind_of(uint32_t code_point) {
+    // Spaces, controls, and the punctuation and symbols of ASCII, Latin-1, general punctuation, CJK and the full-width
+    // forms.
+    static const uint32_t splits[][2] = {
+        {0x00, 0x2F},     {0x3A, 0x40},     {0x5B, 0x60},     {0x7B, 0xA9},     {0xAB, 0xB4},     {0xB6, 0xB9},
+        {0xBB, 0xBF},     {0xD7, 0xD7},     {0xF7, 0xF7},     {0x2000, 0x206F}, {0x3000, 0x303F}, {0xFE30, 0xFE4F},
+        {0xFF01, 0xFF0F}, {0xFF1A, 0xFF20}, {0xFF3B, 0xFF40}, {0xFF5B, 0xFF65},
+    };
+    static const uint32_t ideographs[][2] = {
+        {0x3400, 0x4DBF}, {0x4E00, 0x9FFF}, {0xF900, 0xFAFF}, {0x20000, 0x3FFFF}};
+    for (uint32_t i = 0; i < sizeof splits / sizeof splits[0]; i++)
+        if (code_point >= splits[i][0] && code_point <= splits[i][1]) return WORD_SPLIT;
+    for (uint32_t i = 0; i < sizeof ideographs / sizeof ideographs[0]; i++)
+        if (code_point >= ideographs[i][0] && code_point <= ideographs[i][1]) return WORD_IDEOGRAPH;
+    return WORD_LETTER;
+}
+
+// What the character starting at offset in string is to words.
+static word_kind word_kind_at(const char *string, uint32_t offset) {
+    const char *at = string + offset;
+    return word_kind_of(cog_gfx_next_codepoint(&at));
+}
+
+// Where the word before offset in string starts, or the one offset is in: the string's start where none is.
+static uint32_t previous_word_start(const char *string, uint32_t offset) {
+    // Back over what splits words, then over one ideograph or the letters of a word, each character found once.
+    uint32_t at = offset;
+    bool in_word = false;
+    while (at) {
+        uint32_t before = character_before(string, at);
+        word_kind kind = word_kind_at(string, before);
+        if (kind == WORD_SPLIT ? in_word : kind == WORD_IDEOGRAPH && in_word) break;
+        at = before;
+        if (kind == WORD_IDEOGRAPH) break;
+        in_word |= kind == WORD_LETTER;
+    }
+    return at;
+}
+
+// Where the word offset in string is in, or the next one, ends: the string's end where none is.
+static uint32_t next_word_end(const char *string, uint32_t offset) {
+    uint32_t at = offset;
+    while (string[at] && word_kind_at(string, at) == WORD_SPLIT) at = character_after(string, at);
+    if (string[at] && word_kind_at(string, at) == WORD_IDEOGRAPH) return character_after(string, at);
+    while (string[at] && word_kind_at(string, at) == WORD_LETTER) at = character_after(string, at);
+    return at;
+}
+
+// Where the word after the one offset in string is in starts: the string's end where none is.
+static uint32_t next_word_start(const char *string, uint32_t offset) {
+    uint32_t at = offset;
+    if (string[at] && word_kind_at(string, at) == WORD_IDEOGRAPH) at = character_after(string, at);
+    else
+        while (string[at] && word_kind_at(string, at) == WORD_LETTER) at = character_after(string, at);
+    while (string[at] && word_kind_at(string, at) == WORD_SPLIT) at = character_after(string, at);
+    return at;
 }
 
 // Whether code_point is never typed: a control character, or a line or paragraph separator.
@@ -227,6 +314,8 @@ static void start(ui_object *u, uint32_t item, cog_ui_selection selection, doubl
     e->item = item;
     e->gives_back = false;
     e->taken = true;
+    e->drag_clicks = 0;
+    e->has_column = false;
     memcpy(e->used, e->held, sizeof e->used);
     set_selection(e, selection);
     const cog_ui_field *declared = cog_entity_read(u->world, field, field_component);
@@ -265,6 +354,8 @@ static void replace(ui_object *u, cog_gfx_text text, const char *string, uint32_
     ui_text_update(text, spliced(e, string, from, to, inserted, count), nullptr);
     set_selection(e, caret_at(from + count));
     e->typed_at = now;
+    e->drag_clicks = 0;
+    e->has_column = false;
     tell(u, e->entity, COG_UI_EDIT);
 }
 
@@ -304,21 +395,193 @@ static void insert(ui_object *u, const char *utf8, double now) {
     if (count) replace(u, text, string, from, to, e->typed, count, now);
 }
 
-// Deletes the selection of the field edited, or where it is a bare caret, the character after it, forward, or before
-// it, now.
-static void delete(ui_object *u, bool forward, double now) {
+// ---- the keys
+
+// What a key does in a field, beside what it types: nothing; a shortcut of the game's or the system's, which types
+// nothing; a move of the caret, by a character, a word, a line, a page, to the line's ends or the text's, or selecting
+// all, which Shift has select from where the caret was; or a deletion of the selection, or where it is a bare caret, of
+// what lies between the caret and where it is moved by a character, a word or to the line's start.
+typedef enum edit_action {
+    EDIT_NONE,
+    EDIT_SHORTCUT,
+    EDIT_LEFT,
+    EDIT_RIGHT,
+    EDIT_WORD_LEFT,
+    EDIT_WORD_RIGHT,
+    EDIT_UP,
+    EDIT_DOWN,
+    EDIT_PAGE,
+    EDIT_LINE_START,
+    EDIT_LINE_END,
+    EDIT_TEXT_START,
+    EDIT_TEXT_END,
+    EDIT_SELECT_ALL,
+    EDIT_DELETE_BACKWARD,
+    EDIT_DELETE_FORWARD,
+    EDIT_DELETE_WORD_BACKWARD,
+    EDIT_DELETE_WORD_FORWARD,
+    EDIT_DELETE_TO_LINE_START,
+} edit_action;
+
+// A key, with exactly the modifiers but Shift held with it, and what it does.
+typedef struct edit_key {
+    uint16_t key;
+    uint8_t modifiers;
+    uint8_t action;
+} edit_key;
+
+// Go's table: what keys do on every system, those common, the keys that edit, whatever is held with them; and what
+// others do on macOS, and on the rest.
+static const edit_key common_keys[] = {
+    {COG_KEY_LEFT, 0, EDIT_LEFT},           {COG_KEY_RIGHT, 0, EDIT_RIGHT},
+    {COG_KEY_UP, 0, EDIT_UP},               {COG_KEY_DOWN, 0, EDIT_DOWN},
+    {COG_KEY_PAGE_UP, 0, EDIT_PAGE},        {COG_KEY_PAGE_DOWN, 0, EDIT_PAGE},
+    {COG_KEY_HOME, 0, EDIT_LINE_START},     {COG_KEY_END, 0, EDIT_LINE_END},
+    {COG_KEY_BACKSPACE, 0, EDIT_DELETE_BACKWARD}, {COG_KEY_DELETE, 0, EDIT_DELETE_FORWARD},
+};
+static const edit_key macos_keys[] = {
+    {COG_KEY_LEFT, COG_MODIFIER_ALT, EDIT_WORD_LEFT},
+    {COG_KEY_RIGHT, COG_MODIFIER_ALT, EDIT_WORD_RIGHT},
+    {COG_KEY_LEFT, COG_MODIFIER_SUPER, EDIT_LINE_START},
+    {COG_KEY_RIGHT, COG_MODIFIER_SUPER, EDIT_LINE_END},
+    {COG_KEY_UP, COG_MODIFIER_SUPER, EDIT_TEXT_START},
+    {COG_KEY_DOWN, COG_MODIFIER_SUPER, EDIT_TEXT_END},
+    {COG_KEY_BACKSPACE, COG_MODIFIER_ALT, EDIT_DELETE_WORD_BACKWARD},
+    {COG_KEY_DELETE, COG_MODIFIER_ALT, EDIT_DELETE_WORD_FORWARD},
+    {COG_KEY_BACKSPACE, COG_MODIFIER_SUPER, EDIT_DELETE_TO_LINE_START},
+};
+static const edit_key other_keys[] = {
+    {COG_KEY_LEFT, COG_MODIFIER_CTRL, EDIT_WORD_LEFT},
+    {COG_KEY_RIGHT, COG_MODIFIER_CTRL, EDIT_WORD_RIGHT},
+    {COG_KEY_HOME, COG_MODIFIER_CTRL, EDIT_TEXT_START},
+    {COG_KEY_END, COG_MODIFIER_CTRL, EDIT_TEXT_END},
+    {COG_KEY_BACKSPACE, COG_MODIFIER_CTRL, EDIT_DELETE_WORD_BACKWARD},
+    {COG_KEY_DELETE, COG_MODIFIER_CTRL, EDIT_DELETE_WORD_FORWARD},
+};
+
+// What key, with modifiers held, does among the count of keys: EDIT_NONE where it is not there.
+static edit_action look_up(const edit_key *keys, uint32_t count, uint16_t key, uint8_t modifiers) {
+    for (uint32_t i = 0; i < count; i++)
+        if (keys[i].key == key && keys[i].modifiers == modifiers) return (edit_action)keys[i].action;
+    return EDIT_NONE;
+}
+
+// Whether key is one that edits, whatever is held with it, so it acts on nothing else while a field is edited.
+static bool edits_by_key(uint16_t key) {
+    for (uint32_t i = 0; i < sizeof common_keys / sizeof common_keys[0]; i++)
+        if (common_keys[i].key == key) return true;
+    return false;
+}
+
+// Whether what is typed with modifiers held is a shortcut's, and types nothing: with Cmd or the Windows key, or with
+// Ctrl but for Ctrl with Alt, which AltGr may be told as.
+static bool is_shortcut(uint8_t modifiers) {
+    return modifiers & COG_MODIFIER_SUPER || (modifiers & (COG_MODIFIER_CTRL | COG_MODIFIER_ALT)) == COG_MODIFIER_CTRL;
+}
+
+// What key, with modifiers held, does in a field by habits: select all by the A key's place with Ctrl, or Cmd on
+// macOS, since cog's keys are places, and no label tells the letter.
+static edit_action action_of(uint16_t key, uint8_t modifiers, ui_habits habits) {
+    uint8_t held = modifiers & (COG_MODIFIER_CTRL | COG_MODIFIER_ALT | COG_MODIFIER_SUPER);
+    edit_action action = look_up(common_keys, sizeof common_keys / sizeof common_keys[0], key, held);
+    if (action) return action;
+    bool macos = habits == UI_HABITS_MACOS;
+    action = macos ? look_up(macos_keys, sizeof macos_keys / sizeof macos_keys[0], key, held)
+                   : look_up(other_keys, sizeof other_keys / sizeof other_keys[0], key, held);
+    if (action) return action;
+    if (held == (macos ? COG_MODIFIER_SUPER : COG_MODIFIER_CTRL) && !(modifiers & COG_MODIFIER_SHIFT) &&
+        key == COG_KEY_A)
+        return EDIT_SELECT_ALL;
+    return is_shortcut(held) ? EDIT_SHORTCUT : EDIT_NONE;
+}
+
+// Where action, a move by a character, a word or to the line's or the text's ends, or a deletion, goes from offset, a
+// character's start, in string, text's, by habits.
+static uint32_t destination_of(edit_action action, cog_gfx_text text, const char *string, uint32_t offset,
+                               ui_habits habits) {
+    switch (action) {
+    case EDIT_LEFT:
+    case EDIT_DELETE_BACKWARD: return character_before(string, offset);
+    case EDIT_RIGHT:
+    case EDIT_DELETE_FORWARD: return character_after(string, offset);
+    case EDIT_WORD_LEFT:
+    case EDIT_DELETE_WORD_BACKWARD: return previous_word_start(string, offset);
+    case EDIT_WORD_RIGHT:
+    case EDIT_DELETE_WORD_FORWARD:
+        return habits == UI_HABITS_WINDOWS ? next_word_start(string, offset) : next_word_end(string, offset);
+    case EDIT_LINE_START:
+    case EDIT_DELETE_TO_LINE_START: return cog_gfx_text_get_line(text, offset).first;
+    case EDIT_LINE_END: return cog_gfx_text_get_line(text, offset).last;
+    case EDIT_TEXT_END: return (uint32_t)strlen(string);
+    default: return 0;
+    }
+}
+
+// Where a move up or down, by action, goes from the caret at offset in string, text's, to the place nearest across to
+// where the first of several such moves started, never past the last character of a line that wraps with no space,
+// whose next place is the next line's first: from the first line and the last nowhere, or on macOS to the text's ends.
+static uint32_t move_by_line(ui_object *u, edit_action action, cog_gfx_text text, const char *string,
+                             uint32_t offset) {
+    ui_editing *e = &u->editing;
+    cog_rect caret = cog_gfx_text_get_caret(text, offset);
+    if (!e->has_column) e->column = caret.x;
+    e->has_column = true;
+    bool down = action == EDIT_DOWN;
+    uint32_t length = (uint32_t)strlen(string);
+    uint32_t line = cog_gfx_text_get_line(text, offset).index;
+    if (down ? line == cog_gfx_text_get_line(text, length).index : line == 0)
+        return u->habits != UI_HABITS_MACOS ? offset : down ? length : 0;
+    // A text's units are +Y up, so the line below is lower.
+    float y = caret.y + caret.h / 2 + (down ? -caret.h : caret.h);
+    uint32_t place = cog_gfx_text_get_offset_at(text, (cog_vec2){e->column, y});
+    return cog_gfx_text_get_line(text, place).index == (down ? line + 1 : line - 1) ? place
+                                                                                    : character_before(string, place);
+}
+
+// Moves the caret of the field edited by action, selecting from where it was where selects says, now: without it, a
+// move by a character leaves a selection at its side that way, and any other goes on from the caret. Ends a drag that
+// selects. A move by a page does nothing in a field of one line.
+static void move(ui_object *u, edit_action action, bool selects, double now) {
+    ui_editing *e = &u->editing;
+    cog_gfx_text text = text_of(u, e->entity);
+    if (!text.id || action == EDIT_PAGE) return;
+    const char *string = string_of(text);
+    cog_ui_selection from = {snap(string, e->selection.anchor), snap(string, e->selection.caret)};
+    e->drag_clicks = 0;
+    e->typed_at = now;
+    bool by_line = action == EDIT_UP || action == EDIT_DOWN;
+    if (!by_line) e->has_column = false;
+    if (action == EDIT_SELECT_ALL) {
+        set_selection(e, (cog_ui_selection){0, (uint32_t)strlen(string)});
+        return;
+    }
+    uint32_t caret = by_line ? move_by_line(u, action, text, string, from.caret)
+                             : destination_of(action, text, string, from.caret, u->habits);
+    if (selects) {
+        set_selection(e, (cog_ui_selection){from.anchor, caret});
+    } else if (from.anchor == from.caret || (action != EDIT_LEFT && action != EDIT_RIGHT)) {
+        set_selection(e, caret_at(caret));
+    } else {
+        bool right = action == EDIT_RIGHT;
+        uint32_t side = (from.anchor < from.caret) == right ? from.caret : from.anchor;
+        set_selection(e, caret_at(side));
+    }
+}
+
+// Deletes the selection of the field edited, or where it is a bare caret, what lies between the caret and where action
+// moves it, now.
+static void delete(ui_object *u, edit_action action, double now) {
     ui_editing *e = &u->editing;
     cog_gfx_text text = text_of(u, e->entity);
     if (!text.id) return;
     const char *string = string_of(text);
     uint32_t from, to;
     selected(e, string, &from, &to);
-    if (from == to && forward) {
-        const char *at = string + from;
-        if (*at) cog_gfx_next_character(&at);
-        to = (uint32_t)(at - string);
-    } else if (from == to) {
-        from = character_before(string, from);
+    e->typed_at = now;
+    if (from == to) {
+        uint32_t destination = destination_of(action, text, string, from, u->habits);
+        if (destination < from) from = destination;
+        else to = destination;
     }
     if (from != to) replace(u, text, string, from, to, "", 0, now);
 }
@@ -350,7 +613,11 @@ void ui_field_begin(ui_object *u) {
         stop(u, false);
     if (!e->entity.index || e->dirty) return;
     const cog_ui_selection *selection = cog_entity_read(u->world, e->entity, selection_component);
-    if (selection) e->selection = *selection;
+    if (!selection || !memcmp(selection, &e->selection, sizeof *selection)) return;
+    // A selection the game set ends a drag that selects, and the column moves up and down keep.
+    e->selection = *selection;
+    e->drag_clicks = 0;
+    e->has_column = false;
 }
 
 bool ui_field_key(ui_object *u, const cog_input_event *event, double now) {
@@ -378,8 +645,13 @@ bool ui_field_key(ui_object *u, const cog_input_event *event, double now) {
     if (used) return true;
     bool pressed = event->kind == COG_INPUT_KEY_PRESS;
     const cog_ui_binding *actions = u->focus.bindings.actions;
-    if (key == COG_KEY_BACKSPACE || key == COG_KEY_DELETE) {
-        delete(u, key == COG_KEY_DELETE, now);
+    edit_action action = action_of(key, event->modifiers, u->habits);
+    if (action >= EDIT_DELETE_BACKWARD) {
+        delete(u, action, now);
+    } else if (action >= EDIT_LEFT) {
+        move(u, action, event->modifiers & COG_MODIFIER_SHIFT, now);
+    } else if (edits_by_key(key)) {
+        // Held with what makes it do nothing, it still edits, so it acts on nothing else.
     } else if (key == COG_KEY_ENTER || key == COG_KEY_KP_ENTER) {
         // A repeat never submits.
         if (pressed) stop(u, true);
@@ -398,26 +670,108 @@ bool ui_field_key(ui_object *u, const cog_input_event *event, double now) {
 void ui_field_text(ui_object *u, const cog_input_event *event, double now) {
     ui_editing *e = &u->editing;
     if (!e->entity.index || !event->text) return;
+    // What is typed with Ctrl or Cmd held is a shortcut's.
+    if (is_shortcut(event->modifiers)) return;
     // What a key held as editing started types is not typed.
     if (e->last_key != COG_KEY_UNKNOWN && has_key(e->used, e->last_key)) return;
     insert(u, event->text, now);
 }
 
-// The caret place nearest the pointer in the text of the field at item.
-static uint32_t offset_at_pointer(const ui_object *u, uint32_t item) {
+// The pointer in the units of the text of the field at item, from its origin, +Y up.
+static cog_vec2 text_point(const ui_object *u, uint32_t item) {
     const ui_item *field = &u->items[item];
-    cog_gfx_text text = text_of(u, field->entity);
-    cog_vec2 origin = ui_pivot_in(field->text, ui_text_get_info(text).style.pivot);
+    cog_vec2 origin = ui_pivot_in(field->text, ui_text_get_info(text_of(u, field->entity)).style.pivot);
     cog_vec2 point = pointer_in(u, item);
-    return cog_gfx_text_get_offset_at(text, (cog_vec2){point.x - origin.x, origin.y - point.y});
+    return (cog_vec2){point.x - origin.x, origin.y - point.y};
 }
 
-void ui_field_pressed(ui_object *u, uint32_t item, uint8_t button, double now) {
+// The character of string, text's, that point, in the text's units, is inside, or where it is inside none, the one
+// before it on its line.
+static uint32_t character_under(cog_gfx_text text, const char *string, cog_vec2 point) {
+    uint32_t place = cog_gfx_text_get_offset_at(text, point);
+    cog_gfx_text_line line = cog_gfx_text_get_line(text, place);
+    bool before = place >= line.last || point.x < cog_gfx_text_get_caret(text, place).x;
+    return place > line.first && before ? character_before(string, place) : place;
+}
+
+// What a press at point, in the units of text, selects, the last of clicks clicks: nothing, with the caret at the
+// nearest place; with two, the word of the character under it, all of a masked text, which shows no words; with
+// three and more, its line. The caret is at its end.
+static cog_ui_selection selection_at(cog_gfx_text text, cog_vec2 point, uint32_t clicks) {
+    if (clicks < 2) return caret_at(cog_gfx_text_get_offset_at(text, point));
+    const char *string = string_of(text);
+    if (clicks == 2 && ui_text_get_info(text).style.mask) return (cog_ui_selection){0, (uint32_t)strlen(string)};
+    uint32_t character = character_under(text, string, point);
+    if (clicks > 2) {
+        cog_gfx_text_line line = cog_gfx_text_get_line(text, character);
+        return (cog_ui_selection){line.first, line.last};
+    }
+    uint32_t from = previous_word_start(string, character_after(string, character));
+    return (cog_ui_selection){from, next_word_end(string, from)};
+}
+
+// The selection of pressed and reached together, the caret at its start where reached is further only there, and at
+// its end otherwise: Go's extendTo.
+static cog_ui_selection extended(cog_ui_selection pressed, cog_ui_selection reached) {
+    uint32_t pressed_from = pressed.anchor < pressed.caret ? pressed.anchor : pressed.caret;
+    uint32_t pressed_to = pressed.anchor < pressed.caret ? pressed.caret : pressed.anchor;
+    uint32_t reached_from = reached.anchor < reached.caret ? reached.anchor : reached.caret;
+    uint32_t reached_to = reached.anchor < reached.caret ? reached.caret : reached.anchor;
+    uint32_t from = reached_from < pressed_from ? reached_from : pressed_from;
+    uint32_t to = reached_to > pressed_to ? reached_to : pressed_to;
+    if (from < pressed_from && to == pressed_to) return (cog_ui_selection){to, from};
+    return (cog_ui_selection){from, to};
+}
+
+void ui_field_pressed(ui_object *u, uint32_t item, uint8_t button, uint32_t clicks, uint8_t modifiers, double now) {
     ui_editing *e = &u->editing;
     bool on_field = item != UINT32_MAX && ui_field_edits(u, u->items[item].entity);
     if (e->entity.index && !on_field) stop(u, false);
     if (button != COG_MOUSE_LEFT || item == UINT32_MAX || !editable(u, item)) return;
-    start(u, item, caret_at(offset_at_pointer(u, item)), now);
+    cog_gfx_text text = text_of(u, u->items[item].entity);
+    cog_ui_selection reached = selection_at(text, text_point(u, item), clicks);
+    // Shift on the field edited selects from the selection's end the caret is not at.
+    cog_ui_selection pressed = reached;
+    if (on_field && modifiers & COG_MODIFIER_SHIFT) pressed = caret_at(snap(string_of(text), e->selection.anchor));
+    start(u, item, extended(pressed, reached), now);
+    e->drag_clicks = clicks;
+    e->pressed = pressed;
+    e->drag_moved = false;
+    e->past = 0;
+}
+
+// Where a drag gets to along the line, in the text's units, with the pointer at place along it, of which from start on
+// as much as length shows, passed seconds later: while the pointer is past either end of that, the drag goes on by
+// itself from there, as far as it is past it in time seconds. Go's textDrag.reach.
+static float reach(ui_editing *e, float place, float start, float length, float passed, float time) {
+    float inside = cog_clamp(place, start, start + length);
+    float past = place - inside;
+    if (past * e->past <= 0) e->reached = inside;
+    e->past = past;
+    e->reached += past * passed / time;
+    return e->reached;
+}
+
+void ui_field_drag(ui_object *u, const ui_hold *hold, float passed, double now) {
+    ui_editing *e = &u->editing;
+    if (!e->drag_clicks || hold->button != COG_MOUSE_LEFT || !ui_field_edits(u, hold->entity)) return;
+    cog_vec2 pointer = u->pointer.position;
+    if (!e->drag_moved && pointer.x == hold->point.x && pointer.y == hold->point.y) return;
+    uint32_t item = ui_find_item(u, e->entity, e->item);
+    if (item == UINT32_MAX) return;
+    e->drag_moved = true;
+    const ui_item *field = &u->items[item];
+    cog_gfx_text text = text_of(u, field->entity);
+    cog_vec2 origin = ui_pivot_in(field->text, ui_text_get_info(text).style.pivot);
+    cog_vec2 point = text_point(u, item);
+    float time = u->settings.text_drag_scroll_time ? u->settings.text_drag_scroll_time : default_text_drag_scroll_time;
+    point.x = reach(e, point.x, field->box.content.x - origin.x, field->box.content.w, passed, time);
+    const char *string = string_of(text);
+    cog_ui_selection pressed = {snap(string, e->pressed.anchor), snap(string, e->pressed.caret)};
+    cog_ui_selection selection = extended(pressed, selection_at(text, point, e->drag_clicks));
+    if (!memcmp(&selection, &e->selection, sizeof selection)) return;
+    set_selection(e, selection);
+    e->typed_at = now;
 }
 
 void ui_field_clicked(ui_object *u, uint32_t item) {
@@ -469,26 +823,58 @@ static bool caret_shown(const ui_object *u, double now) {
     return (uint64_t)floor((float)(now - u->editing.typed_at) / blink) % 2 == 0;
 }
 
-// Places the item at i, a caret child of the field at field, at the caret of the field's text, as high as its line,
-// cut to the field's box, where shows says, and hides it otherwise, cut to nothing.
-static void place_caret(ui_object *u, uint32_t i, uint32_t field, bool shows) {
-    ui_item *caret = &u->items[i];
+// Places the item at i, a child of the field at field, over rect, in the root's units, cut to the field's box, or hides
+// it, cut to nothing, where rect is NULL.
+static void place_child(ui_object *u, uint32_t i, uint32_t field, const cog_rect *rect) {
+    ui_item *child = &u->items[i];
     const ui_item *owner = &u->items[field];
-    if (!shows) {
-        caret->clipped = true;
-        caret->clip = (cog_rect){caret->box.rect.x, caret->box.rect.y, 0, 0};
+    if (!rect) {
+        child->clipped = true;
+        child->clip = (cog_rect){child->box.rect.x, child->box.rect.y, 0, 0};
         return;
     }
-    cog_gfx_text text = text_of(u, owner->entity);
-    cog_vec2 origin = ui_pivot_in(owner->text, ui_text_get_info(text).style.pivot);
-    cog_rect at = cog_gfx_text_get_caret(text, snap(string_of(text), u->editing.selection.caret));
-    caret->box.rect = (cog_rect){origin.x + at.x, origin.y - at.y - at.h, caret->box.rect.w, at.h};
-    caret->box.content = caret->box.rect;
+    child->box.rect = *rect;
+    child->box.content = *rect;
     cog_rect seen = owner->clipped ? ui_intersection(owner->box.rect, owner->clip) : owner->box.rect;
-    cog_rect cut = ui_intersection(seen, caret->box.rect);
-    caret->clipped = cut.x != caret->box.rect.x || cut.y != caret->box.rect.y || cut.w != caret->box.rect.w ||
-                     cut.h != caret->box.rect.h;
-    caret->clip = cut;
+    cog_rect cut = ui_intersection(seen, *rect);
+    child->clipped = cut.x != rect->x || cut.y != rect->y || cut.w != rect->w || cut.h != rect->h;
+    child->clip = cut;
+}
+
+// rect, in the units of the text the item at field shows, +Y up from its origin, in its root's units, +Y down.
+static cog_rect in_root(const ui_object *u, uint32_t field, cog_gfx_text text, cog_rect rect) {
+    cog_vec2 origin = ui_pivot_in(u->items[field].text, ui_text_get_info(text).style.pivot);
+    return (cog_rect){origin.x + rect.x, origin.y - rect.y - rect.h, rect.w, rect.h};
+}
+
+// The rectangles of the selection of the field edited, at field, in its root's units, into rects: the rest of its first
+// line, the block of whole lines between, as wide as the text's block, and the start of its last, or one where it lies
+// on one line, none where it is a bare caret. How many.
+static uint32_t selection_rects(const ui_object *u, uint32_t field, cog_rect rects[3]) {
+    const ui_editing *e = &u->editing;
+    cog_gfx_text text = text_of(u, u->items[field].entity);
+    if (!text.id) return 0;
+    uint32_t from, to;
+    selected(e, string_of(text), &from, &to);
+    if (from == to) return 0;
+    cog_rect start = cog_gfx_text_get_caret(text, from), end = cog_gfx_text_get_caret(text, to);
+    cog_gfx_text_line first = cog_gfx_text_get_line(text, from), last = cog_gfx_text_get_line(text, to);
+    if (first.index == last.index) {
+        rects[0] = in_root(u, field, text, (cog_rect){start.x, start.y, end.x - start.x, start.h});
+        return 1;
+    }
+    float first_end = cog_gfx_text_get_caret(text, first.last).x, last_start = cog_gfx_text_get_caret(text, last.first).x;
+    rects[0] = in_root(u, field, text, (cog_rect){start.x, start.y, first_end - start.x, start.h});
+    cog_rect closing = in_root(u, field, text, (cog_rect){last_start, end.y, end.x - last_start, end.h});
+    if (last.index == first.index + 1) {
+        rects[1] = closing;
+        return 2;
+    }
+    const cog_rect *block = &u->items[field].text;
+    float top = rects[0].y + rects[0].h;
+    rects[1] = (cog_rect){block->x, top, block->w, closing.y - top};
+    rects[2] = closing;
+    return 3;
 }
 
 bool ui_field_settle(ui_object *u, double now) {
@@ -499,10 +885,28 @@ bool ui_field_settle(ui_object *u, double now) {
         else e->item = item;
     }
     bool shown = e->entity.index && caret_shown(u, now);
+    // The selection's rectangles, found at its first child.
+    cog_rect rects[3];
+    uint32_t rect_count = UINT32_MAX, used = 0;
     for (uint32_t i = 0; i < u->count; i++) {
         uint32_t field = u->parents[i];
-        if (!(u->items[i].flags & COG_UI_CARET) || field == UINT32_MAX) continue;
-        place_caret(u, i, field, shown && field == e->item && ui_field_edits(u, u->items[field].entity));
+        uint32_t flags = u->items[i].flags & (COG_UI_CARET | COG_UI_SELECTION);
+        if (!flags || field == UINT32_MAX) continue;
+        bool edited = e->entity.index && field == e->item && ui_field_edits(u, u->items[field].entity);
+        if (flags & COG_UI_SELECTION) {
+            if (edited && rect_count == UINT32_MAX) rect_count = selection_rects(u, field, rects);
+            place_child(u, i, field, edited && used < rect_count ? &rects[used++] : nullptr);
+            continue;
+        }
+        if (!edited || !shown) {
+            place_child(u, i, field, nullptr);
+            continue;
+        }
+        // As wide as the game set it, and as high as its line.
+        cog_gfx_text text = text_of(u, u->items[field].entity);
+        cog_rect at = cog_gfx_text_get_caret(text, snap(string_of(text), e->selection.caret));
+        cog_rect caret = in_root(u, field, text, (cog_rect){at.x, at.y, u->items[i].box.rect.w, at.h});
+        place_child(u, i, field, &caret);
     }
     write_selection(u);
     return take_recorded(e);
