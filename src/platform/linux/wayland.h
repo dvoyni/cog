@@ -361,8 +361,9 @@ void cog_wayland_set_mouse_locked(bool locked);
 // The pointer's events, as its listener hands them on for the window's surface, and its relative pointer's, for tests,
 // since no client can move another's pointer on Wayland: positions in the surface's logical units; a button by its
 // evdev code, going down or up as WL_POINTER_BUTTON_STATE_ says; an axis, WL_POINTER_AXIS_VERTICAL_SCROLL or
-// _HORIZONTAL_SCROLL, by its continuous value, its discrete steps, its value120 and its relative direction, each
-// applied at the frame that follows; and the relative motion's unaccelerated counts.
+// _HORIZONTAL_SCROLL, by its continuous value, its discrete steps, its value120 and its relative direction, and the
+// axes' source, WL_POINTER_AXIS_SOURCE_, each applied at the frame that follows; and the relative motion's
+// unaccelerated counts.
 void cog_wayland_hear_pointer_enter(uint32_t serial, double x, double y);
 void cog_wayland_hear_pointer_leave(void);
 void cog_wayland_hear_pointer_motion(double x, double y);
@@ -371,6 +372,7 @@ void cog_wayland_hear_pointer_axis(uint32_t axis, double value);
 void cog_wayland_hear_pointer_axis_discrete(uint32_t axis, int32_t discrete);
 void cog_wayland_hear_pointer_axis_value120(uint32_t axis, int32_t value120);
 void cog_wayland_hear_pointer_axis_relative_direction(uint32_t axis, uint32_t direction);
+void cog_wayland_hear_pointer_axis_source(uint32_t source);
 void cog_wayland_hear_pointer_frame(void);
 void cog_wayland_hear_relative_motion(double unaccelerated_x, double unaccelerated_y);
 
@@ -419,7 +421,7 @@ void cog_wayland_open_keyboard(void);
 void cog_wayland_follow_keyboard_capability(bool has_keyboard);
 
 // Turns text input on or off as changes ask: IBus looked up again as it turns on, text-input-v3 enabled where IBus
-// counts as gone.
+// counts as gone; and takes the candidate area they set, for both.
 void cog_wayland_apply_text_input(const cog_window_changes *changes);
 
 // Each frame, after its events: gives a held key's repeats due by cog_hooks.clock, each a down of the key and its text
@@ -437,6 +439,9 @@ extern struct zwp_text_input_v3 *cog_wayland_text_input;
 typedef struct cog_wayland_text_input_calls {
     void (*enable)(struct zwp_text_input_v3 *text_input);
     void (*disable)(struct zwp_text_input_v3 *text_input);
+    void (*set_content_type)(struct zwp_text_input_v3 *text_input, uint32_t hint, uint32_t purpose);
+    void (*set_cursor_rectangle)(struct zwp_text_input_v3 *text_input, int32_t x, int32_t y, int32_t width,
+                                 int32_t height);
     void (*commit)(struct zwp_text_input_v3 *text_input);
 } cog_wayland_text_input_calls;
 extern cog_wayland_text_input_calls cog_wayland_text_input_requests;
@@ -454,10 +459,12 @@ void cog_wayland_hear_modifiers(uint32_t depressed, uint32_t latched, uint32_t l
 void cog_wayland_hear_repeat_info(int32_t rate, int32_t delay);
 
 // text-input-v3's events, as its listener hands them on, for tests: entering the window and leaving it, the text its
-// input method commits, NULL for none, and the done that applies it.
+// input method commits, NULL for none, its preedit, NULL for none, with its caret or range in bytes, both -1 for no
+// caret, and the done that applies them.
 void cog_wayland_hear_text_input_enter(void);
 void cog_wayland_hear_text_input_leave(void);
 void cog_wayland_hear_commit_string(const char *text);
+void cog_wayland_hear_preedit_string(const char *text, int32_t begin, int32_t end);
 void cog_wayland_hear_text_input_done(void);
 
 #endif // COG_PLATFORM_LINUX_WAYLAND_H

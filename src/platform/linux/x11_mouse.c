@@ -13,7 +13,8 @@
 //   server emulates from them, marked XIPointerEmulated, are dropped, so no notch counts twice; so is the valuators'
 //   motion the server emulates from a wheel's buttons, which count themselves. A valuator's first value, and its first
 //   after the pointer enters the window, sets where its changes count from; a device's valuators are asked of the
-//   server at its first motion, and again after the devices change.
+//   server at its first motion, and again after the devices change. X11 does not tell a precise device, so a turn of
+//   a fraction of a notch is listed precise.
 //
 // libXi.so.6 is loaded as the window opens; without it, or the server's XI2, the window reads no mouse, which is
 // logged. A focus loss releases the buttons through the shared code, which hears it from the window's report.
@@ -143,7 +144,8 @@ static void scroll(const XIDeviceEvent *event) {
         valuator->last_value = now;
         valuator->last_known = true;
     }
-    if (notches.x != 0 || notches.y != 0) cog_input_mouse_wheel(notches);
+    if (notches.x != 0 || notches.y != 0)
+        cog_input_mouse_wheel(notches, cog_input_wheel_turned_a_fraction(notches));
 }
 
 static void move(const XIDeviceEvent *event) {
@@ -179,16 +181,16 @@ static void press(const XIDeviceEvent *event, bool down) {
     case 2: cog_input_mouse_button(COG_MOUSE_MIDDLE, down); break;
     case 3: cog_input_mouse_button(COG_MOUSE_RIGHT, down); break;
     case 4:
-        if (notch) cog_input_mouse_wheel((cog_vec2){0, 1});
+        if (notch) cog_input_mouse_wheel((cog_vec2){0, 1}, false);
         break;
     case 5:
-        if (notch) cog_input_mouse_wheel((cog_vec2){0, -1});
+        if (notch) cog_input_mouse_wheel((cog_vec2){0, -1}, false);
         break;
     case 6:
-        if (notch) cog_input_mouse_wheel((cog_vec2){-1, 0});
+        if (notch) cog_input_mouse_wheel((cog_vec2){-1, 0}, false);
         break;
     case 7:
-        if (notch) cog_input_mouse_wheel((cog_vec2){1, 0});
+        if (notch) cog_input_mouse_wheel((cog_vec2){1, 0}, false);
         break;
     case 8: cog_input_mouse_button(COG_MOUSE_BACK, down); break;
     case 9: cog_input_mouse_button(COG_MOUSE_FORWARD, down); break;

@@ -1,10 +1,13 @@
 // Text layout (api.md, Fonts; architecture.md, Graphics, Fonts): kerning and letter spacing, lines broken at line
-// breaks and at spaces within max_width, aligned within the block, spaced by line_height and placed by the pivot, a
-// pixel font's glyphs on whole design pixels throughout, and each glyph's sprite, place and byte offset; through gfx.h
-// with no adapter, and through cog_test.h, the same from a job as from the update, right after the font's create. Texts
-// as resources: refused and ignored with no adapter; through cog_test.h, ready once their glyphs are uploaded, laid out
-// as cog_gfx_font_layout_text lays them out, kept until an update is whole, waiting for a font id still loading, and
-// created and updated from a background job. The test fonts are vendor/test_fonts/'s: Lato kerns.
+// breaks and at spaces within max_width, a word too wide for its line broken between its characters, aligned within the
+// block, spaced by line_height and placed by the pivot, a pixel font's glyphs on whole design pixels throughout, and
+// each glyph's sprite, place and byte offset; through gfx.h with no adapter, and through cog_test.h, the same from a
+// job as from the update, right after the font's create. Texts as resources: refused and ignored with no adapter;
+// through cog_test.h, ready once their glyphs are uploaded, laid out as cog_gfx_font_layout_text lays them out, kept
+// until an update is whole, waiting for a font id still loading, and created and updated from a background job;
+// measured by cog_gfx_text_get_info as layout gives it, wrapped and not, its revision moved by changes alone, a NULL
+// string or style keeping its own, and measuring 0 on any thread while its font id loads. Strings are measured through
+// texts. The test fonts are vendor/test_fonts/'s: Lato kerns.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -46,6 +49,14 @@ static float advance_of(cog_gfx_font font, uint32_t codepoint) {
 // The block's top left on the origin, so a glyph's place is from there whatever the block's size.
 static const cog_vec2 top_left = {-0.5f, 0.5f};
 
+// string's block at style, measured as a string is: by making a text of it.
+static cog_vec2 measure(cog_gfx_font font, const char *string, const cog_gfx_text_style *style) {
+    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), font, string, style);
+    cog_vec2 size = cog_gfx_text_get_info(text).size;
+    cog_gfx_text_destroy(text);
+    return size;
+}
+
 // text laid out into glyphs, an array.
 #define LAY(font, text, style, glyphs) cog_gfx_font_layout_text(font, text, style, glyphs, sizeof glyphs / sizeof *glyphs)
 
@@ -72,7 +83,7 @@ TEST(av_is_narrower_than_its_two_advances_by_the_fonts_kerning) {
     CHECK_EQ_FLOAT(0, cog_gfx_face_kern(face, a, a), 0);
     CHECK_EQ_FLOAT(0, cog_gfx_face_kern(face, a, cog_gfx_face_glyph_count(face)), 0);
     cog_gfx_text_style style = {.size = 10, .pivot = top_left};
-    cog_vec2 size = cog_gfx_font_measure_text(font, "AV", &style);
+    cog_vec2 size = measure(font, "AV", &style);
     CHECK_EQ_FLOAT((advance_of(font, 'A') + advance_of(font, 'V') + kern) * 10, size.x, 1e-4);
     // V drawn kern closer to A than its advance alone puts it.
     cog_gfx_text_glyph glyphs[2];
@@ -91,7 +102,7 @@ TEST(letter_spacing_widens_each_advance_by_that_many_ems) {
     cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
     cog_gfx_text_style plain = {.size = 10, .pivot = top_left}, spaced = plain;
     spaced.letter_spacing = 0.25f;
-    cog_vec2 narrow = cog_gfx_font_measure_text(font, "AV A", &plain), wide = cog_gfx_font_measure_text(font, "AV A", &spaced);
+    cog_vec2 narrow = measure(font, "AV A", &plain), wide = measure(font, "AV A", &spaced);
     CHECK_EQ_FLOAT(narrow.x + 4 * 0.25 * 10, wide.x, 1e-4);
     CHECK_EQ_FLOAT(narrow.y, wide.y, 0);
     cog_gfx_text_glyph close[4], apart[4];
@@ -106,11 +117,11 @@ TEST(letter_spacing_widens_each_advance_by_that_many_ems) {
 TEST(with_max_width_lines_break_at_spaces_as_they_would_at_line_breaks) {
     cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
     cog_gfx_text_style style = {.size = 10, .pivot = top_left};
-    float one_two = cog_gfx_font_measure_text(font, "one two", &style).x;
+    float one_two = measure(font, "one two", &style).x;
     cog_gfx_text_style wrapped = style;
     wrapped.max_width = one_two + 1;
     // A block max_width wide and two lines high, whose glyphs are where a line break after the space puts them.
-    cog_vec2 size = cog_gfx_font_measure_text(font, "one two three", &wrapped);
+    cog_vec2 size = measure(font, "one two three", &wrapped);
     float line_height = cog_gfx_font_get_metrics(font).line_height * 10;
     CHECK_EQ_FLOAT(one_two + 1, size.x, 0);
     CHECK_EQ_FLOAT(2 * line_height, size.y, 1e-4);
@@ -120,7 +131,7 @@ TEST(with_max_width_lines_break_at_spaces_as_they_would_at_line_breaks) {
     CHECK(same_places(wraps, breaks, 13));
     // Exactly as wide as max_width, it fits.
     wrapped.max_width = one_two;
-    CHECK_EQ_FLOAT(line_height, cog_gfx_font_measure_text(font, "one two", &wrapped).y, 1e-4);
+    CHECK_EQ_FLOAT(line_height, measure(font, "one two", &wrapped).y, 1e-4);
     cog_gfx_font_destroy(font);
 }
 
@@ -128,9 +139,9 @@ TEST(a_line_break_always_breaks_and_a_last_one_starts_an_empty_line) {
     cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
     float line_height = cog_gfx_font_get_metrics(font).line_height * 10;
     cog_gfx_text_style style = {.size = 10, .max_width = 1000};
-    CHECK_EQ_FLOAT(2 * line_height, cog_gfx_font_measure_text(font, "one\ntwo", &style).y, 1e-4);
-    CHECK_EQ_FLOAT(3 * line_height, cog_gfx_font_measure_text(font, "one\n\n", &style).y, 1e-4);
-    CHECK_EQ_FLOAT(line_height, cog_gfx_font_measure_text(font, "", &style).y, 1e-4);
+    CHECK_EQ_FLOAT(2 * line_height, measure(font, "one\ntwo", &style).y, 1e-4);
+    CHECK_EQ_FLOAT(3 * line_height, measure(font, "one\n\n", &style).y, 1e-4);
+    CHECK_EQ_FLOAT(line_height, measure(font, "", &style).y, 1e-4);
     // Line breaks place nothing: "one\ntwo" gives six glyphs.
     cog_gfx_text_glyph glyphs[8];
     CHECK_EQ_UINT(6, LAY(font, "one\ntwo", &style, glyphs));
@@ -138,37 +149,100 @@ TEST(a_line_break_always_breaks_and_a_last_one_starts_an_empty_line) {
     cog_gfx_font_destroy(font);
 }
 
-TEST(a_word_wider_than_max_width_overflows_on_a_line_of_its_own_never_broken) {
+// word's longest start no wider than max_width at style, in bytes, at least its first character's.
+static size_t fits(cog_gfx_font font, const char *word, const cog_gfx_text_style *style, float max_width) {
+    char start[64];
+    size_t fit = 1;
+    for (size_t length = 2; length <= strlen(word); length++) {
+        memcpy(start, word, length);
+        start[length] = 0;
+        if (measure(font, start, style).x > max_width) break;
+        fit = length;
+    }
+    return fit;
+}
+
+TEST(a_word_wider_than_max_width_breaks_between_characters_no_line_wider_than_max_width) {
     cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
     cog_gfx_text_style style = {.size = 10, .pivot = top_left};
-    float long_word = cog_gfx_font_measure_text(font, "extraordinary", &style).x;
+    float long_word = measure(font, "extraordinary", &style).x;
     cog_gfx_text_style wrapped = style;
     wrapped.max_width = long_word / 2;
+    // The word goes on to a line of its own, then breaks before each character that would end past max_width, as
+    // line breaks put between its longest starts that fit; "b" fits after its last.
+    char broken[64] = "a \n";
+    const char *rest = "extraordinary";
+    uint32_t lines = 1;
+    while (*rest) {
+        size_t fit = fits(font, rest, &style, wrapped.max_width);
+        strncat(broken, rest, fit);
+        rest += fit;
+        strcat(broken, *rest ? "\n" : " b");
+        lines++;
+    }
+    CHECK(lines >= 4);
     static const char text[] = "a extraordinary b";
     cog_gfx_text_glyph wraps[17], breaks[17];
     CHECK_EQ_UINT(17, LAY(font, text, &wrapped, wraps));
-    CHECK_EQ_UINT(17, LAY(font, "a \nextraordinary \nb", &style, breaks));
+    CHECK_EQ_UINT(17, LAY(font, broken, &style, breaks));
     CHECK(same_places(wraps, breaks, 17));
-    // The block stays max_width wide, the word reaching past it.
-    cog_vec2 size = cog_gfx_font_measure_text(font, text, &wrapped);
+    // The block is max_width wide and a line high for each, none of them wider than max_width.
+    cog_vec2 size = measure(font, text, &wrapped);
     CHECK_EQ_FLOAT(long_word / 2, size.x, 0);
-    CHECK_EQ_FLOAT(3 * cog_gfx_font_get_metrics(font).line_height * 10, size.y, 1e-4);
-    CHECK(wraps[14].rect.x + wraps[14].rect.w > long_word / 2);
-    // Alone, it keeps its first line.
-    CHECK_EQ_FLOAT(cog_gfx_font_get_metrics(font).line_height * 10,
-                   cog_gfx_font_measure_text(font, "extraordinary", &wrapped).y, 1e-4);
+    CHECK_EQ_FLOAT((float)lines * cog_gfx_font_get_metrics(font).line_height * 10, size.y, 1e-3);
+    // Broken, it is still the widest word, whole.
+    cog_gfx_text measured = cog_gfx_text_create(cog_new_resource_id(), font, text, &wrapped);
+    CHECK(cog_gfx_text_get_info(measured).word_width == long_word);
+    cog_gfx_text_destroy(measured);
+    for (const char *line = broken; line;) {
+        const char *end = strchr(line, '\n');
+        char one[64] = {};
+        memcpy(one, line, end ? (size_t)(end - line) : strlen(line));
+        CHECK(measure(font, one, &style).x <= wrapped.max_width);
+        line = end ? end + 1 : nullptr;
+    }
     cog_gfx_font_destroy(font);
+}
+
+TEST(only_a_character_wider_than_max_width_reaches_past_it_alone_on_its_line) {
+    cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
+    cog_gfx_text_style style = {.size = 10, .max_width = 1, .pivot = top_left};
+    cog_gfx_text_glyph glyphs[3], apart[3];
+    CHECK_EQ_UINT(3, LAY(font, "WAV", &style, glyphs));
+    cog_gfx_text_style plain = {.size = 10, .pivot = top_left};
+    CHECK_EQ_UINT(3, LAY(font, "W\nA\nV", &plain, apart));
+    CHECK(same_places(glyphs, apart, 3));
+    CHECK(glyphs[0].rect.x + glyphs[0].rect.w > style.max_width);
+    CHECK_EQ_FLOAT(3 * cog_gfx_font_get_metrics(font).line_height * 10, measure(font, "WAV", &style).y,
+                   1e-3);
+    cog_gfx_font_destroy(font);
+}
+
+TEST(a_string_of_ideographs_with_no_spaces_wraps_at_max_width) {
+    cog_gfx_font cjk = FONT(noto_sans_sc, COG_GFX_FONT_SDF);
+    cog_gfx_text_style style = {.size = 10, .pivot = top_left};
+    // 日本語日本語 two and a half ideographs wide breaks every two, as line breaks put there.
+    float two = measure(cjk, "\xE6\x97\xA5\xE6\x9C\xAC", &style).x;
+    cog_gfx_text_style wrapped = style;
+    wrapped.max_width = two * 1.25f;
+    cog_gfx_text_glyph wraps[6], breaks[6];
+    CHECK_EQ_UINT(6, LAY(cjk, "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E", &wrapped,
+                         wraps));
+    CHECK_EQ_UINT(6, LAY(cjk, "\xE6\x97\xA5\xE6\x9C\xAC\n\xE8\xAA\x9E\xE6\x97\xA5\n\xE6\x9C\xAC\xE8\xAA\x9E",
+                         &style, breaks));
+    CHECK(same_places(wraps, breaks, 6));
+    cog_gfx_font_destroy(cjk);
 }
 
 TEST(trailing_spaces_widen_no_line_and_keep_their_places) {
     cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
     cog_gfx_text_style style = {.size = 10, .pivot = top_left};
-    CHECK_EQ_FLOAT(cog_gfx_font_measure_text(font, "one", &style).x,
-                   cog_gfx_font_measure_text(font, "one   ", &style).x, 0);
-    CHECK_EQ_FLOAT(cog_gfx_font_measure_text(font, "one\ntwo", &style).x,
-                   cog_gfx_font_measure_text(font, "one   \ntwo", &style).x, 0);
+    CHECK_EQ_FLOAT(measure(font, "one", &style).x,
+                   measure(font, "one   ", &style).x, 0);
+    CHECK_EQ_FLOAT(measure(font, "one\ntwo", &style).x,
+                   measure(font, "one   \ntwo", &style).x, 0);
     // Right-aligned and wrapped, the spaces a wrap leaves at a line's end leave it ending at max_width.
-    cog_gfx_text_style right = {.size = 10, .max_width = cog_gfx_font_measure_text(font, "one two", &style).x + 1,
+    cog_gfx_text_style right = {.size = 10, .max_width = measure(font, "one two", &style).x + 1,
                                 .align = COG_GFX_TEXT_ALIGN_RIGHT, .pivot = top_left};
     cog_gfx_text_glyph spaced[16], plain[12];
     CHECK_EQ_UINT(16, LAY(font, "one two    three", &right, spaced));
@@ -193,7 +267,7 @@ TEST(a_line_a_wrap_ends_aligns_by_its_own_width_not_by_the_start_of_the_word_tha
     cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
     // "th" of "three" fits before the wrap, and is laid out again on the next line.
     cog_gfx_text_style style = {.size = 10, .pivot = top_left};
-    style.max_width = cog_gfx_font_measure_text(font, "one two th", &style).x;
+    style.max_width = measure(font, "one two th", &style).x;
     for (int align = COG_GFX_TEXT_ALIGN_CENTER; align <= COG_GFX_TEXT_ALIGN_RIGHT; align++) {
         style.align = (cog_gfx_text_align)align;
         cog_gfx_text_glyph wraps[13], breaks[13];
@@ -209,14 +283,14 @@ TEST(centred_and_right_aligned_lines_sit_within_the_blocks_width) {
     static const char text[] = "one\nlonger line";
     // The lines' own widths, unwrapped.
     cog_gfx_text_style unwrapped = {.size = 10};
-    float widths[2] = {cog_gfx_font_measure_text(font, "one", &unwrapped).x,
-                       cog_gfx_font_measure_text(font, "longer line", &unwrapped).x};
+    float widths[2] = {measure(font, "one", &unwrapped).x,
+                       measure(font, "longer line", &unwrapped).x};
     for (int wraps = 0; wraps < 2; wraps++) {
         cog_gfx_text_style left = {.size = 10, .max_width = wraps ? 500 : 0, .pivot = top_left};
         cog_gfx_text_style centre = left, right = left;
         centre.align = COG_GFX_TEXT_ALIGN_CENTER;
         right.align = COG_GFX_TEXT_ALIGN_RIGHT;
-        float block = cog_gfx_font_measure_text(font, text, &left).x;
+        float block = measure(font, text, &left).x;
         CHECK_EQ_FLOAT(wraps ? 500 : widths[1], block, 0);
         cog_gfx_text_glyph at_left[14], at_centre[14], at_right[14];
         CHECK_EQ_UINT(14, LAY(font, text, &left, at_left));
@@ -245,8 +319,8 @@ TEST(line_height_2_doubles_the_distance_between_baselines_and_the_blocks_height)
         CHECK_EQ_FLOAT(-font_line_height, near[i].rect.y - near[i - 1].rect.y, 1e-4);
         CHECK_EQ_FLOAT(-2 * font_line_height, far[i].rect.y - far[i - 1].rect.y, 1e-4);
     }
-    CHECK_EQ_FLOAT(3 * font_line_height, cog_gfx_font_measure_text(font, "A\nA\nA", &single).y, 1e-4);
-    CHECK_EQ_FLOAT(6 * font_line_height, cog_gfx_font_measure_text(font, "A\nA\nA", &doubled).y, 1e-4);
+    CHECK_EQ_FLOAT(3 * font_line_height, measure(font, "A\nA\nA", &single).y, 1e-4);
+    CHECK_EQ_FLOAT(6 * font_line_height, measure(font, "A\nA\nA", &doubled).y, 1e-4);
     // Each line's box centres its font line: the first baseline lies half a font line lower.
     CHECK_EQ_FLOAT(near[0].rect.y - font_line_height / 2, far[0].rect.y, 1e-4);
     cog_gfx_font_destroy(font);
@@ -259,7 +333,7 @@ TEST(pivot_0_0_centres_the_block_on_the_origin_and_0_minus_half_puts_its_bottom_
     cog_gfx_text_style centre = corner, bottom = corner;
     centre.pivot = (cog_vec2){0, 0};
     bottom.pivot = (cog_vec2){0, -0.5f};
-    cog_vec2 block = cog_gfx_font_measure_text(font, text, &corner);
+    cog_vec2 block = measure(font, text, &corner);
     cog_gfx_text_glyph from_corner[7], from_centre[7], from_bottom[7];
     CHECK_EQ_UINT(7, LAY(font, text, &corner, from_corner));
     CHECK_EQ_UINT(7, LAY(font, text, &centre, from_centre));
@@ -271,8 +345,8 @@ TEST(pivot_0_0_centres_the_block_on_the_origin_and_0_minus_half_puts_its_bottom_
         CHECK_EQ_FLOAT(from_corner[i].rect.y + block.y, from_bottom[i].rect.y, 1e-4);
     }
     // The measured block is the same wherever the pivot puts it.
-    CHECK(block.x == cog_gfx_font_measure_text(font, text, &centre).x);
-    CHECK(block.y == cog_gfx_font_measure_text(font, text, &bottom).y);
+    CHECK(block.x == measure(font, text, &centre).x);
+    CHECK(block.y == measure(font, text, &bottom).y);
     cog_gfx_font_destroy(font);
 }
 
@@ -300,7 +374,7 @@ TEST(a_pixel_fonts_glyphs_stay_on_whole_design_pixels_through_alignment_wrapping
                      on_design_pixel(r->h, 16, 48);
         }
         CHECK(whole);
-        CHECK(on_design_pixel(cog_gfx_font_measure_text(font, text, &style).y, 16, 48));
+        CHECK(on_design_pixel(measure(font, text, &style).y, 16, 48));
     }
     cog_gfx_font_destroy(font);
 }
@@ -335,20 +409,16 @@ TEST(byte_offsets_step_over_multibyte_characters_spaces_give_sprite_0_and_the_co
 
 TEST(font_0_gives_an_empty_block_and_no_glyphs_silently) {
     cog_gfx_text_style style = {.size = 32, .max_width = 100};
-    cog_vec2 size = cog_gfx_font_measure_text((cog_gfx_font){}, "Hello", &style);
+    cog_vec2 size = measure((cog_gfx_font){}, "Hello", &style);
     CHECK(size.x == 0 && size.y == 0);
     cog_gfx_text_glyph glyphs[4];
     CHECK_EQ_UINT(0, LAY((cog_gfx_font){}, "Hello", &style, glyphs));
 }
 
-TEST(a_null_text_gives_an_empty_block_and_no_glyphs_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_gfx_font_measure_text: text is NULL");
+TEST(a_null_text_gives_no_glyphs_and_sets_the_last_error) {
     EXPECT_ERROR("cog_gfx_font_layout_text: text is NULL");
     cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
     cog_gfx_text_style style = {.size = 32};
-    cog_vec2 size = cog_gfx_font_measure_text(font, nullptr, &style);
-    CHECK(size.x == 0 && size.y == 0);
-    CHECK_EQ_STR("cog_gfx_font_measure_text: text is NULL", cog_get_last_error());
     cog_gfx_text_glyph glyphs[4];
     CHECK_EQ_UINT(0, LAY(font, nullptr, &style, glyphs));
     CHECK_EQ_STR("cog_gfx_font_layout_text: text is NULL", cog_get_last_error());
@@ -368,7 +438,7 @@ static struct {
 
 static bool measure_in_background(void *, uint32_t) {
     measured.in_background = cog_job_in_background_item();
-    measured.size = cog_gfx_font_measure_text(cog_gfx_font_get("cog:fonts/default"), hello, &size_32);
+    measured.size = measure(cog_gfx_font_get("cog:fonts/default"), hello, &size_32);
     return true;
 }
 
@@ -407,7 +477,7 @@ static void lay_out(laid_out *into) {
     static const char text[] = "Kerned AV text, wrapped\nand centred: \xC3\xA9t\xC3\xA9 VA";
     cog_gfx_text_style style = {.size = 24, .max_width = 24 * 6, .align = COG_GFX_TEXT_ALIGN_CENTER,
                                 .line_height = 1.5f, .letter_spacing = 0.05f, .pivot = {0.25f, -0.5f}};
-    into->size = cog_gfx_font_measure_text(both.font, text, &style);
+    into->size = measure(both.font, text, &style);
     into->count = LAY(both.font, text, &style, into->glyphs);
 }
 
@@ -459,7 +529,6 @@ TEST(a_job_lays_text_out_as_the_update_does_right_after_the_fonts_create) {
 TEST(a_text_refuses_a_null_string_or_style_and_a_stale_font_and_ignores_font_and_text_0_silently) {
     EXPECT_ERROR("cog_gfx_text_create: string is NULL");
     EXPECT_ERROR("cog_gfx_text_create: style is NULL");
-    EXPECT_ERROR("cog_gfx_text_update: string is NULL");
     EXPECT_ERROR("is stale");
     cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
     CHECK_EQ_UINT(0, cog_gfx_text_create(cog_new_resource_id(), (cog_gfx_font){}, "A", &size_32).id);
@@ -475,19 +544,133 @@ TEST(a_text_refuses_a_null_string_or_style_and_a_stale_font_and_ignores_font_and
     cog_gfx_text_update((cog_gfx_text){}, "A", &size_32);
     cog_gfx_text_destroy((cog_gfx_text){});
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_text_get_state((cog_gfx_text){}));
-    // Created, it reads PENDING with no layout until the main thread lays it out, and refuses a NULL string.
+    cog_gfx_text_info none = cog_gfx_text_get_info((cog_gfx_text){});
+    CHECK(!none.font.id && !none.string && !none.revision);
+    // Created, it reads PENDING with no layout until the main thread lays it out.
     cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), font, "A", &size_32);
     CHECK(text.id != 0);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_text_get_state(text));
     bool settled;
     CHECK(!cog_gfx_text_hold_layout(text, "test", &settled));
     CHECK(!settled);
-    cog_gfx_text_update(text, nullptr, &size_32);
-    CHECK_EQ_STR("cog_gfx_text_update: string is NULL", cog_get_last_error());
     cog_gfx_text_destroy(text);
     // Destroyed, it is stale.
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_text_get_state(text));
     CHECK(strstr(cog_get_last_error(), "cog_gfx_text_get_state: ") && strstr(cog_get_last_error(), "is stale"));
+    cog_gfx_font_destroy(font);
+}
+
+// The first baseline of string laid out by font at style, down from its block's top: where a leading space sits.
+static float baseline_of(cog_gfx_font font, const char *string, cog_gfx_text_style style) {
+    char spaced[64] = " ";
+    strcat(spaced, string);
+    style.pivot = top_left;
+    cog_gfx_text_glyph glyphs[64];
+    test_check(LAY(font, spaced, &style, glyphs) > 0 && !glyphs[0].sprite.id, __FILE__, __LINE__,
+               "a leading space is laid out");
+    return -glyphs[0].rect.y;
+}
+
+TEST(a_texts_info_gives_its_size_unwrapped_size_widest_word_and_baseline_as_layout_gives_them_wrapped_and_not) {
+    cog_gfx_font lato_font = FONT(lato, COG_GFX_FONT_SDF), pixel = FONT(proggy_clean, COG_GFX_FONT_PIXEL);
+    // Kerned AV inside the widest word, letter spaced and a line and a half apart; and a pixel font off its pixels.
+    static const char string[] = "a AVAVAVAV b\nkerned";
+    const struct {
+        cog_gfx_font font;
+        cog_gfx_text_style style;
+    } cases[] = {
+        {lato_font, {.size = 10, .line_height = 1.5f, .letter_spacing = 0.05f, .pivot = {0.3f, 0.2f}}},
+        {pixel, {.size = 48, .line_height = 1.37f, .letter_spacing = 0.13f}},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        cog_gfx_font font = cases[i].font;
+        cog_gfx_text_style unwrapped = cases[i].style;
+        cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), font, string, &unwrapped);
+        cog_gfx_text_info info = cog_gfx_text_get_info(text);
+        CHECK_EQ_UINT(font.id, info.font.id);
+        CHECK(!memcmp(&unwrapped, &info.style, sizeof unwrapped));
+        CHECK_EQ_STR(string, info.string);
+        // Unwrapped, the size is the unwrapped size: two lines, as wide as the first.
+        cog_gfx_text_glyph glyphs[32];
+        cog_vec2 first_line = measure(font, "a AVAVAVAV b", &unwrapped);
+        CHECK(info.size.x == first_line.x && info.size.x == info.unwrapped_size.x);
+        CHECK(info.size.y == info.unwrapped_size.y);
+        CHECK_EQ_FLOAT(2 * first_line.y, info.size.y, 1e-4);
+        // The widest word is the word laid out alone, exactly, so a max_width of it fits it on one line.
+        CHECK(info.word_width == measure(font, "AVAVAVAV", &unwrapped).x);
+        CHECK(info.word_width > measure(font, "kerned", &unwrapped).x);
+        CHECK(info.baseline > 0);
+        CHECK(info.baseline == baseline_of(font, string, unwrapped));
+        // Wrapped at the widest word: each word on a line of its own, max_width wide; the rest as before.
+        cog_gfx_text_style wrapped = unwrapped;
+        wrapped.max_width = info.word_width;
+        cog_gfx_text_update(text, nullptr, &wrapped);
+        cog_gfx_text_info at_width = cog_gfx_text_get_info(text);
+        CHECK(at_width.size.x == wrapped.max_width);
+        static const char broken[] = "a \nAVAVAVAV \nb\nkerned";
+        CHECK(at_width.size.y == measure(font, broken, &unwrapped).y);
+        CHECK_EQ_FLOAT(4 * first_line.y, at_width.size.y, 1e-3);
+        CHECK(at_width.unwrapped_size.x == info.unwrapped_size.x && at_width.unwrapped_size.y == info.unwrapped_size.y);
+        CHECK(at_width.word_width == info.word_width && at_width.baseline == info.baseline);
+        cog_gfx_text_style corner = wrapped, broken_corner = unwrapped;
+        corner.pivot = broken_corner.pivot = top_left;
+        cog_gfx_text_glyph breaks[32];
+        CHECK_EQ_UINT(18, LAY(font, string, &corner, glyphs));
+        CHECK_EQ_UINT(18, LAY(font, broken, &broken_corner, breaks));
+        CHECK(same_places(glyphs, breaks, 18));
+        cog_gfx_text_destroy(text);
+    }
+    cog_gfx_font_destroy(lato_font);
+    cog_gfx_font_destroy(pixel);
+}
+
+TEST(a_texts_revision_moves_at_each_change_of_its_string_or_style_and_at_nothing_else) {
+    cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
+    cog_gfx_text_style wide = {.size = 32, .max_width = 400};
+    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), font, "Hello", &size_32);
+    uint64_t revision = cog_gfx_text_get_info(text).revision;
+    CHECK(revision != 0);
+    // Asked again, and given the same string and style, whole or by NULL, it keeps its revision.
+    CHECK_EQ_UINT(revision, cog_gfx_text_get_info(text).revision);
+    cog_gfx_text_update(text, "Hello", &size_32);
+    cog_gfx_text_update(text, "Hello", nullptr);
+    cog_gfx_text_update(text, nullptr, &size_32);
+    cog_gfx_text_update(text, nullptr, nullptr);
+    CHECK_EQ_UINT(revision, cog_gfx_text_get_info(text).revision);
+    // Each change of the string or the style moves it.
+    cog_gfx_text_update(text, "World", nullptr);
+    CHECK(cog_gfx_text_get_info(text).revision > revision);
+    revision = cog_gfx_text_get_info(text).revision;
+    cog_gfx_text_update(text, nullptr, &wide);
+    CHECK(cog_gfx_text_get_info(text).revision > revision);
+    revision = cog_gfx_text_get_info(text).revision;
+    cog_gfx_text_update(text, "Hello", &size_32);
+    CHECK(cog_gfx_text_get_info(text).revision > revision);
+    cog_gfx_text_destroy(text);
+    cog_gfx_font_destroy(font);
+}
+
+TEST(a_null_string_keeps_the_texts_string_and_a_null_style_its_style_and_its_own_string_may_be_given_back) {
+    cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
+    cog_gfx_text_style wide = {.size = 32, .max_width = 400};
+    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), font, "Hello", &size_32);
+    cog_gfx_text_update(text, "Hello world", nullptr);
+    cog_gfx_text_info info = cog_gfx_text_get_info(text);
+    CHECK_EQ_STR("Hello world", info.string);
+    CHECK(!memcmp(&size_32, &info.style, sizeof size_32));
+    CHECK(info.size.x == measure(font, "Hello world", &size_32).x);
+    cog_gfx_text_update(text, nullptr, &wide);
+    info = cog_gfx_text_get_info(text);
+    CHECK_EQ_STR("Hello world", info.string);
+    CHECK(!memcmp(&wide, &info.style, sizeof wide));
+    CHECK(info.size.x == 400);
+    // Its own string, or a part of it, given back is copied before the one it replaces goes.
+    cog_gfx_text_update(text, info.string + 6, nullptr);
+    info = cog_gfx_text_get_info(text);
+    CHECK_EQ_STR("world", info.string);
+    cog_gfx_text_update(text, info.string, &size_32);
+    CHECK_EQ_STR("world", cog_gfx_text_get_info(text).string);
+    cog_gfx_text_destroy(text);
     cog_gfx_font_destroy(font);
 }
 
@@ -582,19 +765,60 @@ TEST(a_text_reads_ready_once_its_glyphs_are_uploaded_laid_out_as_layout_text_lay
     check_child(&child);
 }
 
+// A text's info read by a background job's item, and whether it ran as one.
+static struct {
+    cog_gfx_text text;
+    cog_gfx_text_info info;
+    bool in_background;
+} read_info;
+
+static bool read_info_in_background(void *, uint32_t) {
+    read_info.in_background = cog_job_in_background_item();
+    read_info.info = cog_gfx_text_get_info(read_info.text);
+    return true;
+}
+
+// text's info, read from a background job.
+static cog_gfx_text_info info_from_a_job(cog_gfx_text text) {
+    read_info.text = text;
+    read_info.in_background = false;
+    run_job(read_info_in_background, nullptr, 1);
+    test_check(read_info.in_background, __FILE__, __LINE__, "the job's item ran in the background");
+    return read_info.info;
+}
+
+// Whether info holds the string and style asked for, and measures nothing.
+static bool measures_nothing(cog_gfx_text_info info) {
+    return !strcmp(info.string, first) && !memcmp(&info.style, &first_style, sizeof first_style) && info.revision &&
+           !info.size.x && !info.size.y && !info.unwrapped_size.x && !info.unwrapped_size.y && !info.word_width &&
+           !info.baseline;
+}
+
 static void check_font_loading(void) {
     serve(FILES(BINARY("fonts/lato.ttf", lato)), true);
     cog_gfx_font font = cog_gfx_font_get("fonts/lato.ttf");
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_font_get_state(font));
     cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), font, first, &first_style);
     CHECK(text.id != 0);
-    // Pending, with no error, while the font's file is held.
+    // Pending, with no error, while the font's file is held, measuring 0 on any thread.
     while (!held_count()) CHECK(cog_test_step());
     for (int i = 0; i < 4; i++) {
         CHECK(cog_test_step());
         CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_text_get_state(text));
+        CHECK(measures_nothing(cog_gfx_text_get_info(text)));
+        CHECK(measures_nothing(info_from_a_job(text)));
     }
     answer_held();
+    while (cog_gfx_font_get_state(font) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    // Measured once the font is READY, before the text is laid out, the same on any thread.
+    cog_gfx_text_info from_a_job = info_from_a_job(text), here = cog_gfx_text_get_info(text);
+    CHECK(here.size.x > 0 && here.size.y > 0 && here.word_width > 0 && here.baseline > 0);
+    CHECK(from_a_job.size.x == here.size.x && from_a_job.size.y == here.size.y &&
+          from_a_job.unwrapped_size.x == here.unwrapped_size.x &&
+          from_a_job.unwrapped_size.y == here.unwrapped_size.y && from_a_job.word_width == here.word_width && from_a_job.baseline == here.baseline &&
+          from_a_job.revision == here.revision && from_a_job.string == here.string);
+    cog_vec2 measured = measure(font, first, &first_style);
+    CHECK(here.size.x == measured.x && here.size.y == measured.y);
     while (cog_gfx_text_get_state(text) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_font_get_state(font));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_text_get_state(text));
@@ -611,7 +835,7 @@ TEST_CHILD(texts_wait_for_their_font) {
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_font_loading, nullptr));
 }
 
-TEST(a_text_over_a_font_id_still_loading_is_no_error_and_reads_ready_after_it_loads) {
+TEST(a_text_over_a_font_id_still_loading_is_no_error_measures_0_on_any_thread_and_reads_ready_and_measured_after_it_loads) {
     struct test_child child;
     SPAWN(texts_wait_for_their_font, &child);
     check_child(&child);

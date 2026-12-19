@@ -2,20 +2,20 @@
 // cog_sprite components of its world, through scene's own buffer.
 //
 // A CHANGED query hands out the chunks whose cog_sprite was stamped since the last update, rows arriving among them.
-// Each of their entities whose sprite is placed gets the quad, the sprite material of the sprite's atlas unless its
-// material is its own, one that is none of the materials scene keeps, and its cog_sprite_data, each only where it
+// Each of their entities whose sprite is placed gets the quad, scene's sprite material unless its material is its own,
+// one that is none of the materials scene keeps, its cog_sprite_data and the scene_atlas of its sprite's atlas, which
+// render binds in group 3 for its batch, each only where it
 // differs from what the entity has, so deriving again changes nothing: rows arriving in a chunk stamp it, as scene's
 // own buffer moves them. The data of an entity that has it is written in place, stamping that column alone, where a
 // buffer's set would stamp every column of its chunk; what it lacks is added through the buffer. A mesh the game set
-// holds while the cog_sprite_data derived stays as it was. Scene keeps one sprite material per atlas,
-// scene_atlas_material's: cog:shaders/sprite, alpha blending, and the atlas's texture with a sampler of the atlas's
-// filter bound in group 1. Letting a destroyed atlas's material go is not done yet.
+// holds while the cog_sprite_data derived stays as it was. Scene keeps one sprite material, scene_kept_material's for
+// cog:shaders/sprite, serving every atlas.
 //
 // An entity whose sprite is not placed yet, its image decoding or its id loading, loses its mesh and waits: each
 // update checks the entities waiting, deriving each whose sprite is placed now and dropping each whose cog_sprite went
 // or whose sprite failed. One whose sprite is 0, failed or stale, the stale one logged, loses what scene derived, as on
 // the removal of its cog_sprite, which a REMOVED query finds: its cog_sprite_data, the quad, and a material scene
-// keeps, a material of its own staying.
+// keeps, a material of its own staying, and its scene_atlas.
 //
 // A sprite entity playing a flipbook keeps its cog_sprite_data: cog:wgsl/sprite takes the current frame's page, UV,
 // size and pivot from the flipbook's table, the size only where the data's flags hold scene_sprite_pixel_size, and
@@ -34,16 +34,7 @@
 static const char call[] = "cog_scene_update";
 
 // The terms of the CHANGED query, in order.
-enum { SPRITE_TERM, MESH_TERM, MATERIAL_TERM, DATA_TERM };
-
-static const cog_term changed_terms[] = {
-    [SPRITE_TERM] = {COG_SPRITE, COG_TERM_READONLY | COG_TERM_CHANGED},
-    [MESH_TERM] = {COG_MESH, COG_TERM_READONLY | COG_TERM_OPTIONAL},
-    [MATERIAL_TERM] = {COG_MATERIAL, COG_TERM_READONLY | COG_TERM_OPTIONAL},
-    [DATA_TERM] = {COG_SPRITE_DATA, COG_TERM_READONLY | COG_TERM_OPTIONAL},
-};
-
-static const cog_term removed_terms[] = {{COG_SPRITE, COG_TERM_REMOVED}};
+enum { SPRITE_TERM, MESH_TERM, MATERIAL_TERM, DATA_TERM, ATLAS_TERM };
 
 struct scene_sprites {
     cog_world world;
@@ -52,6 +43,16 @@ struct scene_sprites {
 };
 
 scene_sprites *scene_sprites_make(cog_world world) {
+    const cog_term changed_terms[] = {
+        [SPRITE_TERM] = {scene_components.sprite, COG_TERM_READONLY | COG_TERM_CHANGED},
+        [MESH_TERM] = {scene_components.mesh, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+        [MATERIAL_TERM] = {scene_components.material, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+        [DATA_TERM] = {scene_components.sprite_data, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+        [ATLAS_TERM] = {scene_components.atlas, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+    };
+
+    const cog_term removed_terms[] = {{scene_components.sprite, COG_TERM_REMOVED}};
+
     scene_sprites *system = cog_alloc_zero(sizeof *system);
     system->world = world;
     system->changed = cog_query_create(world, changed_terms, sizeof changed_terms / sizeof *changed_terms);
@@ -71,6 +72,7 @@ typedef struct derived {
     const cog_mesh *mesh;
     const cog_material *material;
     const cog_sprite_data *data;
+    const scene_atlas *atlas;
 } derived;
 
 // "cog:meshes/quad" and "cog:shaders/sprite": embedded, so loaded for good.
@@ -89,10 +91,12 @@ static cog_gfx_shader sprite_shader(void) {
 // Records into buffer the removal of what scene derived for entity's sprite, of what it has: true where it has any.
 static bool strip(cog_command_buffer buffer, cog_entity entity, derived has) {
     bool any = false;
-    if (has.data) cog_command_buffer_remove(buffer, &entity, 1, COG_SPRITE_DATA), any = true;
-    if (has.mesh && has.mesh->id == quad().id) cog_command_buffer_remove(buffer, &entity, 1, COG_MESH), any = true;
+    if (has.data) cog_command_buffer_remove(buffer, &entity, 1, scene_components.sprite_data), any = true;
+    if (has.mesh && has.mesh->id == quad().id)
+        cog_command_buffer_remove(buffer, &entity, 1, scene_components.mesh), any = true;
     if (has.material && scene_material_kept(*has.material))
-        cog_command_buffer_remove(buffer, &entity, 1, COG_MATERIAL), any = true;
+        cog_command_buffer_remove(buffer, &entity, 1, scene_components.material), any = true;
+    if (has.atlas) cog_command_buffer_remove(buffer, &entity, 1, scene_components.atlas), any = true;
     return any;
 }
 
@@ -130,36 +134,43 @@ static bool derive(cog_world world, cog_command_buffer buffer, cog_entity entity
         if (!sprite->sprite.id || state == COG_RESOURCE_FAILED) return strip(buffer, entity, has);
         *result = WAITS;
         if (!has.mesh) return false;
-        cog_command_buffer_remove(buffer, &entity, 1, COG_MESH);
+        cog_command_buffer_remove(buffer, &entity, 1, scene_components.mesh);
         return true;
     }
     bool any = false;
     cog_sprite_data data = data_of(&info, sprite->size, sprite->color);
     bool same = has.data && !memcmp(has.data, &data, sizeof data);
     if (!same && has.data) {
-        *(cog_sprite_data *)cog_entity_write(world, entity, COG_SPRITE_DATA) = data;
+        *(cog_sprite_data *)cog_entity_write(world, entity, scene_components.sprite_data) = data;
     } else if (!same) {
-        cog_command_buffer_add(buffer, &entity, 1, COG_SPRITE_DATA, &data);
+        cog_command_buffer_add(buffer, &entity, 1, scene_components.sprite_data, &data);
         any = true;
     }
     cog_mesh mesh = quad();
     if (!has.mesh || (!same && has.mesh->id != mesh.id)) {
-        cog_command_buffer_set_or_add(buffer, &entity, 1, COG_MESH, &mesh);
+        cog_command_buffer_set_or_add(buffer, &entity, 1, scene_components.mesh, &mesh);
         any = true;
     }
     if (!has.material || !has.material->id || scene_material_kept(*has.material)) {
-        cog_material material = scene_atlas_material(info.atlas, sprite_shader(), 0, call);
+        cog_material material = scene_kept_material(sprite_shader());
         if (!has.material || has.material->id != material.id) {
-            cog_command_buffer_set_or_add(buffer, &entity, 1, COG_MATERIAL, &material);
+            cog_command_buffer_set_or_add(buffer, &entity, 1, scene_components.material, &material);
             any = true;
         }
+    }
+    scene_atlas atlas = scene_atlas_of(info.atlas);
+    if (!has.atlas || memcmp(has.atlas, &atlas, sizeof atlas)) {
+        cog_command_buffer_set_or_add(buffer, &entity, 1, scene_components.atlas, &atlas);
+        any = true;
     }
     return any;
 }
 
 static derived derived_of(cog_world world, cog_entity entity) {
-    return (derived){cog_entity_read(world, entity, COG_MESH), cog_entity_read(world, entity, COG_MATERIAL),
-                     cog_entity_read(world, entity, COG_SPRITE_DATA)};
+    return (derived){cog_entity_read(world, entity, scene_components.mesh),
+                     cog_entity_read(world, entity, scene_components.material),
+                     cog_entity_read(world, entity, scene_components.sprite_data),
+                     cog_entity_read(world, entity, scene_components.atlas)};
 }
 
 void scene_sprites_update(scene_sprites *system, cog_command_buffer buffer) {
@@ -172,14 +183,15 @@ void scene_sprites_update(scene_sprites *system, cog_command_buffer buffer) {
         for (uint32_t row = 0; row < chunks[i].count; row++) {
             cog_entity entity = ecs_chunk_ids(chunks[i].base)[row];
             // A destroyed entity leaves nothing, and one given cog_sprite again since keeps what it has.
-            if (!ecs_entity_record(world, entity) || cog_entity_read(system->world, entity, COG_SPRITE)) continue;
+            if (!ecs_entity_record(world, entity) || cog_entity_read(system->world, entity, scene_components.sprite))
+                continue;
             recorded |= strip(buffer, entity, derived_of(system->world, entity));
         }
     // Those still waiting, and those of changed chunks, are listed again as they are derived.
     uint32_t waiting = scene_waiting_take(&system->waiting);
     for (uint32_t i = 0; i < waiting; i++) {
         cog_entity entity = system->waiting.entities[i];
-        const cog_sprite *sprite = cog_entity_read(system->world, entity, COG_SPRITE);
+        const cog_sprite *sprite = cog_entity_read(system->world, entity, scene_components.sprite);
         outcome result;
         if (!sprite) continue;
         recorded |= derive(system->world, buffer, entity, sprite, derived_of(system->world, entity), &result);
@@ -192,10 +204,11 @@ void scene_sprites_update(scene_sprites *system, cog_command_buffer buffer) {
         const cog_mesh *meshes = cog_chunk_column(chunk, MESH_TERM);
         const cog_material *materials = cog_chunk_column(chunk, MATERIAL_TERM);
         const cog_sprite_data *data = cog_chunk_column(chunk, DATA_TERM);
+        const scene_atlas *atlases = cog_chunk_column(chunk, ATLAS_TERM);
         for (uint32_t row = 0; row < chunk->count; row++) {
             cog_entity entity = ecs_chunk_ids(chunk->base)[row];
             derived has = {meshes ? &meshes[row] : nullptr, materials ? &materials[row] : nullptr,
-                           data ? &data[row] : nullptr};
+                           data ? &data[row] : nullptr, atlases ? &atlases[row] : nullptr};
             outcome result;
             recorded |= derive(system->world, buffer, entity, &sprites[row], has, &result);
             if (result == WAITS) scene_waiting_add(&system->waiting, world->next_index, entity);

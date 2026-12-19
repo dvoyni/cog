@@ -203,8 +203,9 @@ void cog_events_deliver(void);          // the update job's, at its start
 // ---- Input (architecture.md, Input)
 
 // The main thread records input as each system's translation sees it, and the update's thread takes the snapshot the
-// getters read as each update starts, before the update callback. A focus loss releases everything still down,
-// gamepads' buttons included, and lifts every finger.
+// getters read as each update starts, before the update callback, with the ordered events recorded since the last: the
+// pointer's, the keys', typed text and the composition. A focus loss releases everything still down, gamepads' buttons
+// included, and lifts every finger.
 
 // A down while the key is down is the system's repeat; COG_KEY_UNKNOWN records nothing.
 void cog_input_key(cog_key key, bool down);
@@ -215,16 +216,24 @@ void cog_input_mouse_move(cog_vec2 position); // window pixels; the delta is the
 // position. Delta alone is a move that leaves the position, as while the cursor is locked.
 void cog_input_mouse_motion(cog_vec2 position, cog_vec2 delta);
 void cog_input_mouse_delta(cog_vec2 delta);
-void cog_input_mouse_wheel(cog_vec2 notches);
+// A turn of the wheel, precise where the system says it comes from a precise device, such as a trackpad.
+void cog_input_mouse_wheel(cog_vec2 notches, bool precise);
+// Whether a turn holds a fraction of a notch on either axis: precise, where the system does not tell.
+bool cog_input_wheel_turned_a_fraction(cog_vec2 notches);
 void cog_input_text(const char *utf8); // committed text, not NULL; its control characters, C0, DEL and C1, dropped
+// The IME's composition, whole, not NULL, "" for none: its caret or selected range in bytes, each clamped to the text
+// and moved back to the start of the character it falls in, start to end at most. A change from the last is listed.
+void cog_input_composition(const char *utf8, uint32_t start, uint32_t end);
 
 // Fingers by the system's id, which names one only while it is down: a down with the id of a finger down moves it, and
 // a move or up with an id none down has does nothing. Positions are window pixels.
 void cog_input_touch_down(uint64_t id, cog_vec2 position);
 void cog_input_touch_move(uint64_t id, cog_vec2 position);
 void cog_input_touch_up(uint64_t id);
+void cog_input_touch_cancel(uint64_t id); // the system cancelled it, as a gesture taking it: lifted, listed as a cancel
 
-void cog_input_release_all(void); // the window lost focus: every key, button and finger down goes up, gamepads' too
+void cog_input_release_all(void); // the window lost focus: every key, button and finger down goes up, gamepads' too;
+                                  // the buttons and fingers listed as cancels
 void cog_input_snapshot(void);         // the update's thread, as each update starts
 
 // What a layout types on a key, UTF-8 and terminated, upper-cased as on its cap: "" for nothing.
@@ -431,8 +440,14 @@ typedef struct cog_window_changes {
     cog_cursor cursor;
     bool cursor_visible_set, cursor_visible;
     bool cursor_locked_set, cursor_locked;
-    // Text input, on while a text field is focused; off until asked.
-    bool text_input_set, text_input;
+    // Text input's kind, on while a text field is edited; COG_TEXT_INPUT_OFF until asked.
+    bool text_input_set;
+    cog_text_input text_input;
+    // The candidates' place: the field's line in window pixels, and the caret in from its left edge; set only where it
+    // differs from the last set.
+    bool text_input_area_set;
+    cog_rect text_input_area;
+    float text_input_caret_x;
 } cog_window_changes;
 
 // The window's state the getters read.
@@ -443,6 +458,7 @@ typedef struct cog_window_state {
     bool minimized;
     float scale;        // the display's scale factor: pixels per point
     cog_rect safe_area; // in pixels; the whole window on desktop
+    cog_rect keyboard_area; // in pixels, the on-screen keyboard's; empty where there is none, or it is hidden
 } cog_window_state;
 
 // The main thread's, at step 1. Once a setter has been called and while the window is not open, calls the system's
@@ -457,6 +473,10 @@ void cog_window_snapshot(void); // the main thread's, while no update runs: take
 // focus unlike the last reported records a resize or a focus event, and a focus lost releases the input still down, so
 // each system reports whenever its window may have changed and a test's injections report the state they make.
 void cog_window_report(const cog_window_state *state);
+
+// Rect, in window pixels, its edges rounded to whole pixels and cut to a window size pixels across: empty where none of
+// it lies in the window, as an on-screen keyboard's area hidden below it.
+cog_rect cog_window_cut_rect(cog_size size, cog_rect rect);
 
 // The display the window is on, or the main display when there is no window, which the display getters read.
 typedef struct cog_display_state {
@@ -625,6 +645,7 @@ uint32_t cog_macos_display_link_display(void);         // the display the displa
 typedef struct cog_macos_cursor_info {
     cog_cursor shape; // the shape shown, or kept while hidden
     bool visible;     // whether the cursor rect shows the shape rather than an invisible cursor
+    bool arrow;       // whether the shape's cursor is the arrow, as one whose cursor files are missing falls back to
     bool locked;      // whether the lock is held: the cursor detached from the mouse
     double x, y;      // NSEvent's mouseLocation from the content's centre, in points
 } cog_macos_cursor_info;
@@ -664,6 +685,9 @@ typedef enum cog_macos_key_event {
 // Posts to the application's own queue, read at the next step, the event of the key of code with flags, repeating
 // where repeat, typing typed, UTF-8, or nothing where NULL; a change of the modifiers types nothing.
 void cog_macos_post_key(cog_macos_key_event type, uint16_t code, uint64_t flags, bool repeat, const char *typed);
+// The same event, with no flags and no repeat, made and read at once as the pump reads one, never posted, so it reaches
+// no other application nor the window server.
+void cog_macos_read_made_key(cog_macos_key_event type, uint16_t code, const char *typed);
 
 // The layout changes this process was told of, each counted once its labels were read.
 uint64_t cog_macos_layout_changes(void);
@@ -675,10 +699,16 @@ void cog_macos_unhide(void);
 // their NSStrings.
 bool cog_macos_text_view_responds(void);                       // whether the content view is the first responder
 void cog_macos_insert_text(const char *utf8, bool attributed); // insertText:, an NSAttributedString where attributed
-void cog_macos_mark_text(const char *utf8);                    // setMarkedText:, the caret at its end
+// insertText: replacing the range of location and length UTF-16 units, NSNotFound's location for none.
+void cog_macos_replace_text(const char *utf8, bool attributed, uint64_t location, uint64_t length);
+// setMarkedText:, its selected range location and length UTF-16 units.
+void cog_macos_mark_text(const char *utf8, uint64_t location, uint64_t length);
 void cog_macos_unmark_text(void);                              // unmarkText
 bool cog_macos_has_marked_text(void);                          // hasMarkedText
 uint32_t cog_macos_marked_text_discards(void); // the discardMarkedText calls turning text input off made
+// firstRectForCharacterRange:'s rectangle, and the window's content's, on the screen in points: x, y, width, height.
+void cog_macos_first_rect(double out[4]);
+void cog_macos_content_on_screen(double out[4]);
 #endif
 
 #if TARGET_OS_IOS
@@ -720,9 +750,9 @@ uint32_t cog_ios_supported_orientations(cog_orientation orientation, uint32_t bu
 
 // ---- iOS's keys and typed text (architecture.md, Input): platform/ios/keys.c's
 //
-// The window's view, or the text view while text input is on, hands each UIPress with a UIKey here as pressesBegan,
-// pressesEnded and pressesCancelled give it, before UIKit's text system sees it; and the text view hands the edits the
-// on-screen keyboard and the text system make. All are the main thread's.
+// The window's view, or the hidden text field while text input is on, hands each UIPress with a UIKey here as
+// pressesBegan, pressesEnded and pressesCancelled give it, before UIKit's text system sees it; and the field hands the
+// edits the on-screen keyboard and the text system make. All are the main thread's.
 
 // The cog_key of a HID usage of the keyboard page, as a UIKey's keyCode gives it: by its place, as SDL's scancodes,
 // which are those usages, place it. COG_KEY_UNKNOWN for a usage cog names no key for.
@@ -737,12 +767,30 @@ constexpr uint32_t cog_ios_usage_count = 0xE8;
 // the form cog_apple_label_key gives.
 void cog_ios_read_press(uint32_t usage, bool down, const char *unmodified);
 
-// The text view's insertText:, UTF-8: typed, but for its newlines, which read as Enter pressed and released, unless
-// Return or the keypad's Enter is down, the key that typed it.
+// Text inserted, UTF-8: typed, but for its newlines, which read as Enter pressed and released, unless Return or the
+// keypad's Enter is down, the key that typed it. The field's Return, which inserts nothing, comes as "\n".
 void cog_ios_insert_text(const char *utf8);
 
-// The text view's deleteBackward: Backspace pressed and released, unless Backspace is down, the key that deleted.
+// The field's deleteBackward with nothing in it to delete: Backspace pressed and released, unless Backspace is down,
+// the key that deleted.
 void cog_ios_delete_backward(void);
+
+// A change of the field's text, text, UTF-8, and its marked text, marked, NULL or "" for none, with the selected range
+// in UTF-16 units from marked's start. With marked text, that is the composition, its range at the start of the
+// characters the units end inside, and text is not read. Without, the composition ends, and text is diffed against what
+// C was last told: the code points after their common start deleted, each a Backspace pressed and released unless
+// Backspace is down, then the rest inserted, as cog_ios_insert_text inserts it.
+void cog_ios_field_edited(const char *text, const char *marked, uint32_t selection_start, uint32_t selection_end);
+
+// The field emptied as text input turns on: C was last told "".
+void cog_ios_field_emptied(void);
+
+// The field's traits for text input's kind: its UIKeyboardType's value and whether its entry is secure.
+typedef struct cog_ios_text_traits {
+    uint32_t keyboard_type;
+    bool secure;
+} cog_ios_text_traits;
+cog_ios_text_traits cog_ios_text_traits_of(cog_text_input kind);
 #endif
 
 #if defined(__wasm__)
@@ -752,10 +800,13 @@ void cog_web_window_begin_frame(void);
 
 // The web's keyboard, from platform/web/keyboard.c and its keyboard.js, on the main thread: from the start of cog_run
 // and of a windowed test, the page's keys and the layout map's labels; and text input, on or off as the window applies
-// its change: on focuses the hidden input element whose text is typed, off drops its composition and gives focus back
-// to the canvas.
+// its change: on focuses the hidden input element whose text is typed and whose composition is read, its inputmode and
+// type the kind's, off commits its composition and gives focus back to the canvas; and the candidate area, in window
+// pixels, where the hidden input stands.
 void cog_web_watch_keyboard(void);
-[[clang::import_module("cog"), clang::import_name("set_text_input")]] void cog_web_set_text_input(bool on);
+[[clang::import_module("cog"), clang::import_name("set_text_input")]] void cog_web_set_text_input(cog_text_input kind);
+[[clang::import_module("cog"), clang::import_name("place_text_input")]] void
+cog_web_place_text_input(float x, float y, float w, float h, float caret_x);
 
 // The web's mouse, wheel and touch, from platform/web/pointer.c: as the window opens, has cog.js hand the canvas's
 // pointer and wheel events to the snapshot from then on.
@@ -870,13 +921,29 @@ typedef struct cog_windows_key_message {
 
 // Reads key into the input, as the window procedure does, with SDL's corrections; next is the message after it in the
 // thread's queue, or NULL. A left Ctrl going down with a right Alt going down next at the same time is AltGr's, dropped
-// with its repeats and its release; VK_PACKET, a character SendInput sends as Unicode, is no key. A down of a key read
+// with its repeats and its release; VK_PACKET, a character SendInput sends as Unicode, and VK_PROCESSKEY, a key an
+// IME takes, are no key. A down of a key read
 // down already is its repeat, whatever its previous state, and downs combined into one message, counted in its repeat
 // count, are a press, unless the key is down already, and its repeats.
 void cog_windows_read_key(const cog_windows_key_message *key, const cog_windows_key_message *next);
 
 // What layout, an HKL, types on each key, as cog_input_labels takes them, into the labels of the keys it labels.
 void cog_windows_read_layout_labels(void *layout, cog_key_label *labels);
+
+// IMM32's calls on the window's input context, from platform/windows/text.c, which a test may replace, each given the
+// window's HWND; with no context, the system's read nothing and do nothing.
+typedef struct cog_imm_calls {
+    // ImmGetCompositionStringW's: what index, a GCS_ value, names of the composition, copied into buffer, size bytes,
+    // and the bytes it takes, or with size 0 the bytes it would take; GCS_CURSORPOS's caret as the value itself.
+    // Negative where it cannot be read.
+    int32_t (*read)(void *hwnd, uint32_t index, void *buffer, uint32_t size);
+    // ImmNotifyIME's NI_COMPOSITIONSTR with CPS_COMPLETE: the IME commits its composition, as WM_IME_COMPOSITION.
+    void (*complete)(void *hwnd);
+    // ImmSetCandidateWindow's, form a CANDIDATEFORM *: where the IME's candidates go.
+    void (*place_candidates)(void *hwnd, const void *form);
+} cog_imm_calls;
+
+extern cog_imm_calls cog_windows_imm;
 
 // DirectInput's pads, from platform/windows/dinput.c: those XInput does not take, through DirectInput 8 from
 // dinput8.dll loaded at run time, mapped through SDL_GameControllerDB (the Gamepad mappings section), their code
@@ -1319,13 +1386,14 @@ cog_fs_result cog_android_asset_index_stat(const cog_android_asset_index *index,
 cog_fs_result cog_android_asset_index_list(const cog_android_asset_index *index, const char *path,
                                            cog_fs_entry **entries, uint32_t *count);
 
-// ---- The safe area (architecture.md, Window): platform/android/insets.c's
+// ---- The safe area and the keyboard's area (architecture.md, Window): platform/android/insets.c's
 
-// What covers the window at its edges, as CogActivity's insets listener tells it, in pixels, gesture zones and the
-// keyboard left out.
+// What covers the window at its edges, as CogActivity's insets listener tells it, in pixels: the cutout's and the bars',
+// gesture zones and the keyboard left out, and the keyboard's apart.
 typedef struct cog_android_insets {
-    cog_insets cutout; // the display cutout's
-    cog_insets bars;   // the visible system bars'
+    cog_insets cutout;     // the display cutout's
+    cog_insets bars;       // the visible system bars'
+    float keyboard_bottom; // the on-screen keyboard's, at the bottom edge; 0 while it is hidden
     // The window's sizes they are for: its metrics, {0, 0} at API 29, which tells none, so they fit any size; and the
     // decor view's size laid out with them, {0, 0} until its layout, which a window kept off the cutout or the bars is
     // smaller than its metrics by.
@@ -1334,39 +1402,51 @@ typedef struct cog_android_insets {
 } cog_android_insets;
 
 // From any thread, the UI thread's listener among them: the insets as they now are, for the next
-// cog_android_report_safe_area.
+// cog_android_report_insets.
 void cog_android_insets_told(const cog_android_insets *insets);
 
 // The main thread's, which Android's begin_frame calls once per frame right after it reports the window's state:
 // reports that state again with the safe area the insets told leave of its size, the window less the deeper of the
-// cutout's and the bars' at each edge, where it differs. Android tells a turn's insets before its size, so insets told
-// for other sizes wait for a report of one of theirs, those that fitted before kept meanwhile; with none told, as
-// without CogActivity, the safe area is the whole window. Nothing is reported while the window's size reported is
-// {0, 0}.
-void cog_android_report_safe_area(void);
+// cutout's and the bars' at each edge, and the keyboard's area, the strip of the window its inset covers at the bottom,
+// where either differs. Android tells a turn's insets before its size, so insets told for other sizes wait for a report
+// of one of theirs, those that fitted before kept meanwhile; with none told, as without CogActivity, the safe area is
+// the whole window and the keyboard's area empty. Nothing is reported while the window's size reported is {0, 0}.
+void cog_android_report_insets(void);
 
 // ---- Typed text through CogActivity's field (architecture.md, Input and Platform code): platform/android/text.c's
 //
-// The field's watcher hands C each edit of its committed text, on the UI thread, which C records in order for the next
-// frame: each code point deleted becomes a Backspace pressed and released, and the text inserted is typed.
+// The field's watcher hands C each edit of its committed text and its composition, on the UI thread, which C records in
+// order for the next frame: each code point deleted becomes a Backspace pressed and released, the text inserted is
+// typed, and the last composition told is the composition.
 
-// The UI thread's: the field deleted deleted code points and then inserted length bytes of UTF-8 at inserted.
-void cog_android_record_text_edit(uint32_t deleted, const char *inserted, size_t length);
+// The UI thread's: the field deleted deleted code points and then inserted length bytes of UTF-8 at inserted, and its
+// composition is now composition_length bytes of UTF-8 at composition, its selection from selection_start to
+// selection_end in UTF-16 units from its start, turned to bytes.
+void cog_android_record_text_edit(uint32_t deleted, const char *inserted, size_t length, const char *composition,
+                                  size_t composition_length, uint32_t selection_start, uint32_t selection_end);
 // The UI thread's: the keyboard's action key, which becomes Enter pressed and released.
 void cog_android_record_action_key(void);
 // The main thread's, at step 1: hands input what the field recorded since the last take, in order.
 void cog_android_take_text_edits(void);
 
-// The main thread's, as the window opens or applies its changes: text input turned on or off, if changes set it, which
-// it asks the activity alive to follow; without CogActivity, or between activities, nothing is shown, and the next
-// activity follows it as it is made.
+// The main thread's, as the window opens or applies its changes: text input turned on, off or to another kind, and the
+// candidate area moved, if changes set them, which it asks the activity alive to follow; without CogActivity, or
+// between activities, nothing is shown, and the next activity follows it as it is made.
 void cog_android_apply_text_input(const cog_window_changes *changes);
-// Whether text input is on, as the last changes applied set it: what the field follows. From any thread.
-bool cog_android_text_input_enabled(void);
+// The InputType of text input's kind, as the last changes applied set it, 0 while it is off: what the field follows.
+// From any thread.
+int32_t cog_android_text_input_type(void);
+// The candidate area's caret as the last changes applied set it, in window pixels: a line zero wide, at the caret's
+// distance in from the area's left edge, with the area's top and height. What the field's input connection sends an IME
+// that asks. From any thread.
+cog_rect cog_android_text_input_caret(void);
 
-// CogActivity's natives for its field, rows of activity.c's table: textInputEnabled, textEdited and actionKeyPressed.
-jboolean cog_android_native_text_input_enabled(JNIEnv *env, jclass cog_activity);
-void cog_android_native_text_edited(JNIEnv *env, jclass cog_activity, jint deleted, jbyteArray inserted);
+// CogActivity's natives for its field, rows of activity.c's table: textInputType, textInputCaret, textEdited and
+// actionKeyPressed.
+jint cog_android_native_text_input_type(JNIEnv *env, jclass cog_activity);
+jfloatArray cog_android_native_text_input_caret(JNIEnv *env, jclass cog_activity);
+void cog_android_native_text_edited(JNIEnv *env, jclass cog_activity, jint deleted, jbyteArray inserted,
+                                    jbyteArray composition, jint selection_start, jint selection_end);
 void cog_android_native_action_key_pressed(JNIEnv *env, jclass cog_activity);
 #endif
 

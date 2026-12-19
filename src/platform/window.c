@@ -1,15 +1,16 @@
 // The window's state shared by every system: the setters record the changes asked from any thread, each system's
 // begin_frame opens the window with them, its defaults filled in, and applies those asked later on the main thread, and
-// the update reads the state the system reported, and the display's, from the snapshot taken as it starts, a report
-// that changes the size or the focus recording its event, and one losing focus releasing the input still down and
-// asking the cursor's lock off (api.md, Window, Window events and lifecycle; architecture.md, Window, Window events and
-// lifecycle, Input; platform.h).
+// the update reads the state the system reported, and the display's, from the snapshot taken as it starts, but the
+// cursor's shape, read as last set, a report that changes the size or the focus recording its event, and one losing
+// focus releasing the input still down and asking the cursor's lock off (api.md, Window, Window events and lifecycle;
+// architecture.md, Window, Window events and lifecycle, Input; platform.h).
 
 #include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <string.h>
 
 constexpr cog_size open_size = {1280, 720};
@@ -18,6 +19,9 @@ static struct {
     cog_mutex lock;             // guards the changes and the snapshot
     bool wanted;                // an atomic: a setter was called
     cog_window_changes changes; // under the lock; its title from cog_alloc, owned here
+    cog_cursor cursor;          // under the lock: the shape last set, which the take leaves
+    cog_rect text_input_area;   // under the lock: the candidates' place last set, which the take leaves
+    float text_input_caret_x;
     struct {
         bool created;
         cog_window_state state;
@@ -95,11 +99,18 @@ void cog_set_window_orientation(cog_orientation orientation) {
 }
 
 void cog_set_cursor(cog_cursor cursor) {
-    if ((unsigned)cursor > COG_CURSOR_WAIT) {
+    if ((unsigned)cursor > COG_CURSOR_MOVE) {
         cog_fail_at_call(__func__, "cursor %d is not a cog_cursor", (int)cursor);
         return;
     }
-    RECORD((window.changes.cursor_set = true, window.changes.cursor = cursor));
+    RECORD((window.changes.cursor_set = true, window.changes.cursor = window.cursor = cursor));
+}
+
+cog_cursor cog_get_cursor(void) {
+    cog_mutex_lock(&window.lock);
+    cog_cursor cursor = window.cursor;
+    cog_mutex_unlock(&window.lock);
+    return cursor;
 }
 
 void cog_set_cursor_visible(bool visible) {
@@ -110,8 +121,24 @@ void cog_set_cursor_locked(bool locked) {
     RECORD((window.changes.cursor_locked_set = true, window.changes.cursor_locked = locked));
 }
 
-void cog_set_text_input_enabled(bool enabled) {
-    RECORD((window.changes.text_input_set = true, window.changes.text_input = enabled));
+void cog_set_text_input(cog_text_input kind) {
+    if ((unsigned)kind > COG_TEXT_INPUT_PASSWORD) {
+        cog_fail_at_call(__func__, "kind %d is not a cog_text_input", (int)kind);
+        return;
+    }
+    RECORD((window.changes.text_input_set = true, window.changes.text_input = kind));
+}
+
+void cog_set_text_input_area(cog_rect area, float caret_x) {
+    cog_mutex_lock(&window.lock);
+    cog_rect last = window.text_input_area;
+    if (area.x != last.x || area.y != last.y || area.w != last.w || area.h != last.h ||
+        caret_x != window.text_input_caret_x) {
+        window.text_input_area = window.changes.text_input_area = area;
+        window.text_input_caret_x = window.changes.text_input_caret_x = caret_x;
+        window.changes.text_input_area_set = true;
+    }
+    cog_mutex_unlock(&window.lock);
 }
 
 // The snapshot, read whole under the lock.
@@ -136,6 +163,19 @@ bool cog_is_window_fullscreen(void) {
 
 cog_rect cog_get_window_safe_area(void) {
     return snapshot().state.safe_area;
+}
+
+cog_rect cog_window_cut_rect(cog_size size, cog_rect rect) {
+    float left = fminf(fmaxf(roundf(rect.x), 0), (float)size.w);
+    float top = fminf(fmaxf(roundf(rect.y), 0), (float)size.h);
+    float right = fminf(fmaxf(roundf(rect.x + rect.w), 0), (float)size.w);
+    float bottom = fminf(fmaxf(roundf(rect.y + rect.h), 0), (float)size.h);
+    if (right <= left || bottom <= top) return (cog_rect){};
+    return (cog_rect){left, top, right - left, bottom - top};
+}
+
+cog_rect cog_get_window_keyboard_area(void) {
+    return snapshot().state.keyboard_area;
 }
 
 bool cog_has_window_focus(void) {
@@ -172,7 +212,7 @@ static bool take_changes(cog_window_changes *changes) {
     window.taken_title = (char *)changes->title;
     return changes->title || changes->size.w || changes->min_size.w || changes->resizable_set ||
            changes->fullscreen_set || changes->orientation_set || changes->cursor_set || changes->cursor_visible_set ||
-           changes->cursor_locked_set || changes->text_input_set;
+           changes->cursor_locked_set || changes->text_input_set || changes->text_input_area_set;
 }
 
 void cog_window_begin_frame(const char *(*open)(const cog_window_changes *),

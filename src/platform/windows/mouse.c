@@ -10,7 +10,8 @@
 //   button going down captures the mouse with SetCapture, so a release outside the window still arrives, and the
 //   capture is let go once no button is down.
 // - WM_MOUSEWHEEL and WM_MOUSEHWHEEL in notches, their deltas over WHEEL_DELTA, so a precise touchpad's fractions add
-//   up: +Y away from the user, +X to the right.
+//   up: +Y away from the user, +X to the right. Windows does not tell a precise device, so a turn of a fraction of a
+//   notch is listed precise.
 //
 // A focus loss releases the buttons through the shared code, which hears it from the window's report.
 
@@ -106,7 +107,8 @@ static void press_x_button(HWND hwnd, bool down, WPARAM wparam) {
 
 // A wheel's message, in notches along axis.
 static void scroll(cog_vec2 axis, WPARAM wparam) {
-    cog_input_mouse_wheel(cog_vec2_scale(axis, (float)GET_WHEEL_DELTA_WPARAM(wparam) / WHEEL_DELTA));
+    cog_vec2 notches = cog_vec2_scale(axis, (float)GET_WHEEL_DELTA_WPARAM(wparam) / WHEEL_DELTA);
+    cog_input_mouse_wheel(notches, cog_input_wheel_turned_a_fraction(notches));
 }
 
 void cog_windows_receive_mouse(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {

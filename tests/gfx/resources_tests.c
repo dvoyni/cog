@@ -57,11 +57,11 @@ TEST(a_texture_with_format_none_a_side_of_0_or_data_of_the_wrong_length_is_refus
 
 TEST(a_buffer_of_0_bytes_or_with_unknown_usage_flags_is_refused_with_why) {
     EXPECT_ERROR("cog_gfx_buffer_create: data.size is 0");
-    EXPECT_ERROR("cog_gfx_buffer_create: usage 0x20 has flags no cog_gfx_buffer_usage names");
+    EXPECT_ERROR("cog_gfx_buffer_create: usage 0x20 has flags no COG_GFX_BUFFER_* names");
     CHECK_EQ_UINT(0, cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, (cog_bytes){}).id);
     CHECK_EQ_STR("cog_gfx_buffer_create: data.size is 0", cog_get_last_error());
     CHECK_EQ_UINT(0, cog_gfx_buffer_create(cog_new_resource_id(), 32, COG_BYTES(vertices)).id);
-    CHECK_EQ_STR("cog_gfx_buffer_create: usage 0x20 has flags no cog_gfx_buffer_usage names", cog_get_last_error());
+    CHECK_EQ_STR("cog_gfx_buffer_create: usage 0x20 has flags no COG_GFX_BUFFER_* names", cog_get_last_error());
 }
 
 // Handles: one neither a loading id's nor from cog_new_resource_id, one holding a resource already, a destroyed one,

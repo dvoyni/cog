@@ -891,16 +891,17 @@ static shown_cursor read_shown_cursor(void) {
     return shown;
 }
 
-static const char *const css_names[] = {"default",   "text",      "pointer",     "crosshair",
-                                        "ew-resize", "ns-resize", "not-allowed", "wait"};
-static shown_cursor shown_at_open, shown_shapes[COG_CURSOR_WAIT + 1], shown_hidden, shown_again;
+static const char *const css_names[] = {"default",     "text",        "pointer",     "crosshair",
+                                        "ew-resize",   "ns-resize",   "not-allowed", "wait",
+                                        "nwse-resize", "nesw-resize", "move"};
+static shown_cursor shown_at_open, shown_shapes[COG_CURSOR_MOVE + 1], shown_hidden, shown_again;
 
 static int body_showing_the_cursors(void *) {
     open_test_connection();
     step_and_sync();
     move_pointer_to_window_centre();
     shown_at_open = read_shown_cursor();
-    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_WAIT; shape++) {
+    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_MOVE; shape++) {
         cog_set_cursor(shape);
         step_and_sync();
         shown_shapes[shape] = read_shown_cursor();
@@ -922,7 +923,7 @@ TEST_CHILD(x11_shows_the_cursors) {
     use_fake_surface();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_showing_the_cursors, nullptr));
     CHECK_EQ_STR("default", shown_at_open.name);
-    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_WAIT; shape++)
+    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_MOVE; shape++)
         CHECK_EQ_STR(css_names[shape], shown_shapes[shape].name);
     CHECK_EQ_STR("", shown_hidden.name);
     CHECK(shown_hidden.blank);

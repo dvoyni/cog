@@ -314,6 +314,7 @@ static void handle(XEvent *event) {
             report();
         }
         cog_x11_report_display();
+        cog_x11_place_candidates();
         break;
     case FocusIn:
     case FocusOut:

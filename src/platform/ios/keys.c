@@ -10,10 +10,11 @@
 // iOS tells no hardware layout, so a key's label is what UIKit says it types with no modifier, as it goes down, in the
 // form macOS's labels take; each key keeps its US name until it has gone down so.
 //
-// The text view's edits: committed text is typed, a newline reads as Enter and a deletion as Backspace, each pressed and
-// released. The text system types a hardware key's text into the text view after the key is read, so a newline while
-// Return or the keypad's Enter is down, or a deletion while Backspace is, comes from that key, already read, and reads
-// as nothing more; so do the text system's repeats of the held key.
+// The text field's edits: its text, while it has no marked text, is diffed against what C was last told, as
+// Android's field is, each code point deleted a Backspace and the text inserted typed, a newline reading as Enter;
+// its marked text is the composition. The text system types a hardware key's text into the field after the key is
+// read, so a newline while Return or the keypad's Enter is down, or a deletion while Backspace is, comes from that
+// key, already read, and reads as nothing more; so do the text system's repeats of the held key.
 
 #include "platform/platform.h"
 
@@ -90,4 +91,59 @@ void cog_ios_insert_text(const char *utf8) {
 
 void cog_ios_delete_backward(void) {
     if (!down_now[COG_KEY_BACKSPACE]) tap(COG_KEY_BACKSPACE);
+}
+
+// The field's text as C was last told it, from cog_alloc, of told_length bytes and terminated where any is held.
+static char *told;
+static size_t told_length, told_capacity;
+
+void cog_ios_field_emptied(void) {
+    told_length = 0;
+}
+
+// The byte offset into utf8 of units UTF-16 units, at the start of the character they end inside, as inside a pair.
+static uint32_t utf8_offset(const char *utf8, uint32_t units) {
+    uint32_t offset = 0;
+    while (utf8[offset]) {
+        unsigned char lead = (unsigned char)utf8[offset];
+        uint32_t bytes = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+        uint32_t character_units = bytes == 4 ? 2 : 1;
+        if (units < character_units) break;
+        units -= character_units;
+        offset += bytes;
+    }
+    return offset;
+}
+
+void cog_ios_field_edited(const char *text, const char *marked, uint32_t selection_start, uint32_t selection_end) {
+    if (marked && marked[0]) {
+        cog_input_composition(marked, utf8_offset(marked, selection_start), utf8_offset(marked, selection_end));
+        return;
+    }
+    cog_input_composition("", 0, 0);
+    size_t length = strlen(text), common = 0;
+    while (common < told_length && common < length && told[common] == text[common]) common++;
+    // A character differing in a later byte differs whole.
+    while (common && ((unsigned char)text[common] & 0xC0) == 0x80) common--;
+    if (!down_now[COG_KEY_BACKSPACE])
+        for (size_t at = common; at < told_length; at++)
+            if (((unsigned char)told[at] & 0xC0) != 0x80) tap(COG_KEY_BACKSPACE);
+    cog_ios_insert_text(text + common);
+    if (length + 1 > told_capacity) {
+        told_capacity = length + 1;
+        told = cog_realloc(told, told_capacity);
+    }
+    memcpy(told, text, length + 1);
+    told_length = length;
+}
+
+cog_ios_text_traits cog_ios_text_traits_of(cog_text_input kind) {
+    // UIKeyboardType's values.
+    enum { keyboard_default = 0, keyboard_url = 3, keyboard_number_pad = 4, keyboard_email = 7, keyboard_decimal = 8 };
+    static const uint32_t keyboard_types[] = {
+        [COG_TEXT_INPUT_NUMBER] = keyboard_number_pad, [COG_TEXT_INPUT_DECIMAL] = keyboard_decimal,
+        [COG_TEXT_INPUT_EMAIL] = keyboard_email,       [COG_TEXT_INPUT_URL] = keyboard_url,
+        [COG_TEXT_INPUT_PASSWORD] = keyboard_default,
+    };
+    return (cog_ios_text_traits){keyboard_types[kind], kind == COG_TEXT_INPUT_PASSWORD};
 }

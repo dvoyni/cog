@@ -1,8 +1,8 @@
-// The cursor: the changes its setters record, which ask for no window, also under cog_run, a focus loss asking the lock
-// off, and the lock held read from the snapshot; on macOS, the shape the window shows from the step after the update set it, the shape
-// set before the window opened, and, on CI's disposable runner alone, hiding and the lock, which move the real cursor
-// (api.md, Window; architecture.md, Window: Cursor). Each test that opens a window runs in a child, on a fake surface,
-// so no GPU device is made.
+// The cursor: the changes its setters record, which ask for no window, also under cog_run, the shape read as last set,
+// a focus loss asking the lock off, and the lock held read from the snapshot; on macOS, the shape the window shows from
+// the step after the update set it, the shape set before the window opened, and, on CI's disposable runner alone,
+// hiding and the lock, which move the real cursor (api.md, Window; architecture.md, Window: Cursor). Each test that
+// opens a window runs in a child, on a fake surface, so no GPU device is made.
 
 #include "platform/platform.h"
 #include "cog.h"
@@ -72,11 +72,31 @@ TEST(cursor_setters_open_no_window_and_the_window_opens_with_their_last_values_t
     check_quiet_child(&child);
 }
 
+TEST_CHILD(gives_the_shape_last_set) {
+    CHECK_EQ_INT(COG_CURSOR_ARROW, cog_get_cursor());
+    cog_set_cursor(COG_CURSOR_MOVE);
+    CHECK_EQ_INT(COG_CURSOR_MOVE, cog_get_cursor());
+    cog_set_window_title("cog");
+    begin_frame();
+    CHECK_EQ_INT(COG_CURSOR_MOVE, cog_get_cursor());
+    cog_set_cursor(COG_CURSOR_RESIZE_NORTHWEST_SOUTHEAST);
+    CHECK_EQ_INT(COG_CURSOR_RESIZE_NORTHWEST_SOUTHEAST, cog_get_cursor());
+    cog_set_cursor((cog_cursor)(COG_CURSOR_MOVE + 1));
+    CHECK_EQ_INT(COG_CURSOR_RESIZE_NORTHWEST_SOUTHEAST, cog_get_cursor());
+}
+
+TEST(the_cursor_read_is_the_arrow_until_set_then_the_shape_last_set_at_once_kept_past_the_window_taking_it) {
+    struct test_child child;
+    SPAWN(gives_the_shape_last_set, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK(strstr(child.output, "cog_set_cursor: cursor 11 is not a cog_cursor\n"));
+}
+
 TEST_CHILD(refuses_a_cursor_out_of_range) {
     cog_set_window_title("cog");
     begin_frame();
-    cog_set_cursor((cog_cursor)(COG_CURSOR_WAIT + 1));
-    CHECK_EQ_STR("cog_set_cursor: cursor 8 is not a cog_cursor", cog_get_last_error());
+    cog_set_cursor((cog_cursor)(COG_CURSOR_MOVE + 1));
+    CHECK_EQ_STR("cog_set_cursor: cursor 11 is not a cog_cursor", cog_get_last_error());
     cog_set_cursor((cog_cursor)-1);
     begin_frame();
     CHECK_EQ_UINT(0, applies);
@@ -86,7 +106,7 @@ TEST(a_cursor_out_of_range_changes_nothing_and_sets_the_last_error) {
     struct test_child child;
     SPAWN(refuses_a_cursor_out_of_range, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(child.output, "cog_set_cursor: cursor 8 is not a cog_cursor\n"));
+    CHECK(strstr(child.output, "cog_set_cursor: cursor 11 is not a cog_cursor\n"));
     CHECK(strstr(child.output, "cog_set_cursor: cursor -1 is not a cog_cursor\n"));
 }
 
@@ -198,7 +218,8 @@ TEST(cursor_setters_called_from_an_update_open_no_window_and_on_macos_make_no_ap
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, (body), nullptr));                                          \
     } while (0)
 
-// The shape: the arrow by default, and each shape the update sets shown from the step after it.
+// The shape: the arrow by default, and each shape the update sets shown from the step after it, each but the arrow a
+// cursor other than the arrow.
 
 static cog_cursor wanted; // the shape the next update sets
 static bool set_in_update;
@@ -215,12 +236,12 @@ static cog_macos_cursor_info read_cursor(void) {
     return info;
 }
 
-static cog_macos_cursor_info at_start, set_but_unapplied[COG_CURSOR_WAIT + 1], shown[COG_CURSOR_WAIT + 1];
+static cog_macos_cursor_info at_start, set_but_unapplied[COG_CURSOR_MOVE + 1], shown[COG_CURSOR_MOVE + 1];
 
 static int body_setting_each_shape(void *) {
     cog_test_step();
     at_start = read_cursor();
-    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_WAIT; shape++) {
+    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_MOVE; shape++) {
         wanted = shape;
         set_in_update = true;
         cog_test_step();
@@ -236,9 +257,10 @@ TEST_CHILD(shows_each_shape_set_from_the_update) {
     RUN_WINDOWED(body_setting_each_shape);
     CHECK_EQ_INT(COG_CURSOR_ARROW, at_start.shape);
     CHECK(at_start.visible && !at_start.locked);
-    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_WAIT; shape++) {
+    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_MOVE; shape++) {
         CHECK_EQ_INT(shape ? shape - 1 : COG_CURSOR_ARROW, set_but_unapplied[shape].shape);
         CHECK_EQ_INT(shape, shown[shape].shape);
+        CHECK_EQ_INT(shape == COG_CURSOR_ARROW, shown[shape].arrow);
         CHECK(shown[shape].visible);
     }
 }

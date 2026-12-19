@@ -65,7 +65,7 @@ Components:
 8. As a game developer, I want component ids to be the same on every run that registers them in the same order, so that my ids can be constants after start.
 9. As a game developer, I want my components' arrays aligned to 64 bytes, so that I can store SIMD types and doubles without declaring an alignment.
 10. As a game developer, I want a component's name and size by its id, so that tools and logs can name what they show.
-11. As a binding author, I want scene's built-in components to be public structs at fixed sizes, offsets and ids, so that I can mirror them in C#, Go or Rust and check them once.
+11. As a binding author, I want scene's built-in components to be public structs at fixed sizes and offsets, their ids given by functions, so that I can mirror them in C#, Go or Rust and check them once.
 
 Storage:
 
@@ -262,7 +262,7 @@ architecture.md holds every decision. The list below frames the build and says w
 - **The contract:**
   - [api.md](api.md) is `cog.h`, `cog_math.h` and `cog_test.h`. Each ticket changes api.md, `cog.h` and the stubs together, for the functions it adds, implements or removes, as AGENTS.md requires and `zig build check-headers` checks.
   - [architecture.md](architecture.md) is the behaviour each function's tests check.
-- **Modules:** core, math, platform, gfx, audio, **ecs** and scene, as [Modules](architecture.md#modules) lists them. ecs knows nothing of drawing and has no GPU. ecs names no scene, no tree and no component of scene's. Scene registers its components at fixed ids before any of the game's, and keeps the tree; `cog_node` is scene's, in its part of `cog.h` with the rest.
+- **Modules:** core, math, platform, gfx, audio, **ecs** and scene, as [Modules](architecture.md#modules) lists them. ecs knows nothing of drawing and has no GPU. ecs names no scene, no tree and no component of scene's. Scene registers its components at the first `cog_scene_create`, their ids given by functions such as `cog_node_component()`, and keeps the tree; `cog_node` is scene's, in its part of `cog.h` with the rest.
 - **The ECS** is [ECS](architecture.md#ecs), from:
   - [Worlds and components](https://github.com/dvoyni/cog/issues/1681);
   - [Storage](https://github.com/dvoyni/cog/issues/1682);
@@ -324,7 +324,7 @@ Each ticket that lands changes api.md and `cog.h` for its part. Together they re
   - **Components:**
     - `cog_component`, a dense id, 0 none;
     - `cog_component_register(name, size)` and `cog_component_info`;
-    - built-in ids under fixed constants, `COG_TRANSFORM` first.
+    - scene's ids given by functions, `cog_transform_component()` and the rest, 0 before the first `cog_scene_create`.
   - **Queries:**
     - `cog_query`; `cog_query_create(world, terms, count)` and `cog_query_destroy`;
     - terms of a component and flags, `COG_TERM_OPTIONAL`, `COG_TERM_WITHOUT`, `COG_TERM_READONLY`, `COG_TERM_CHANGED` and `COG_TERM_REMOVED`;
@@ -350,7 +350,7 @@ Each ticket that lands changes api.md and `cog.h` for its part. Together they re
     - `cog_entity_world_transform`.
   - **Game-written components:**
     - `cog_transform`, `cog_node`, `cog_visibility`;
-    - `COG_MESH` and `COG_MATERIAL`, a handle each;
+    - `cog_mesh` and `cog_material`, a handle each;
     - `cog_camera` and `cog_light`, as on v0.1.0;
     - `cog_sprite { cog_gfx_sprite sprite; cog_vec2 size; cog_color color; }`;
     - `cog_text { cog_gfx_text text; cog_color color; cog_color outline_color; float outline_width; }`;

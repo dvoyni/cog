@@ -332,7 +332,7 @@ static void read_click(void) {
 // Shows each unit of the model through a sprite of the pool, every value as the timeline shows it, and hides the rest.
 static void show_units(void) {
     for (int i = 0; i < MOST_UNITS; i++) {
-        cog_sprite *sprite = cog_entity_write(world, pool[i], COG_SPRITE);
+        cog_sprite *sprite = cog_entity_write(world, pool[i], cog_sprite_component());
         if (i >= unit_count) {
             sprite->color = (cog_color){};
             continue;
@@ -343,7 +343,7 @@ static void show_units(void) {
         float scale = cog_tween_get_float(timeline, scale_path, &id, 1, 1);
         sprite->color = cog_tween_get_color(timeline, color_path, &id, 1, color_of(id));
         cog_vec2 at = tile_position(tile);
-        cog_transform *transform = cog_entity_write(world, pool[i], COG_TRANSFORM);
+        cog_transform *transform = cog_entity_write(world, pool[i], cog_transform_component());
         // Lower on the screen is nearer, so a unit in front of another covers it.
         *transform = (cog_transform){{at.x, at.y + 4 * sinf(PI * hop), tile.y * 0.01f}, cog_quat_identity(),
                                      {scale, scale, 1}};
@@ -356,7 +356,7 @@ static void update(void *) {
     if (window.w != framed.w || window.h != framed.h) {
         framed = window;
         int zoom = (int)fminf((float)window.w / VIEW_WIDTH, (float)window.h / VIEW_HEIGHT);
-        cog_camera *shown = cog_entity_write(world, camera, COG_CAMERA);
+        cog_camera *shown = cog_entity_write(world, camera, cog_camera_component());
         shown->height = (float)window.h / (float)(zoom < 1 ? 1 : zoom);
     }
 
@@ -436,7 +436,8 @@ int main(void) {
     scene = cog_scene_create(world);
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
     cog_camera view = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {30, 34, 52, 255}};
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_CAMERA}, (const void *[]){&view}, 1, &camera);
+    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){cog_camera_component()}, (const void *[]){&view}, 1,
+                                       &camera);
 
     // The grid, behind the units.
     cog_transform tile_transforms[COLUMNS * ROWS];
@@ -447,7 +448,8 @@ int main(void) {
             tile_transforms[row * COLUMNS + column] = (cog_transform){{at.x, at.y, -1}, cog_quat_identity(), {1, 1, 1}};
             tile_sprites[row * COLUMNS + column] = (cog_sprite){tile, {0, 0}, WHITE};
         }
-    cog_command_buffer_create_entities(buffer, COLUMNS * ROWS, (cog_component[]){COG_TRANSFORM, COG_SPRITE},
+    cog_command_buffer_create_entities(buffer, COLUMNS * ROWS,
+                                       (cog_component[]){cog_transform_component(), cog_sprite_component()},
                                        (const void *[]){tile_transforms, tile_sprites}, 2, nullptr);
 
     // The pool of unit sprites, hidden until the view shows a unit through one.
@@ -457,7 +459,8 @@ int main(void) {
         pool_transforms[i] = (cog_transform){{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
         pool_sprites[i] = (cog_sprite){body, {0, 0}, {}};
     }
-    cog_command_buffer_create_entities(buffer, MOST_UNITS, (cog_component[]){COG_TRANSFORM, COG_SPRITE},
+    cog_command_buffer_create_entities(buffer, MOST_UNITS,
+                                       (cog_component[]){cog_transform_component(), cog_sprite_component()},
                                        (const void *[]){pool_transforms, pool_sprites}, 2, pool);
     cog_world_submit(world, buffer);
     cog_world_drain_buffers(world);

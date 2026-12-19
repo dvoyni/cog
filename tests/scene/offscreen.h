@@ -55,7 +55,7 @@ static inline void make_scene_clearing_to(cog_color clear) {
     scene = cog_scene_create(scene_world);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = clear};
-    scene_camera = make_entity((const cog_component[]){COG_TRANSFORM, COG_CAMERA},
+    scene_camera = make_entity((const cog_component[]){cog_transform_component(), cog_camera_component()},
                                (const void *const[]){&transform, &camera}, 2);
 }
 
@@ -65,7 +65,8 @@ static inline cog_entity square(cog_entity parent, float x, float y, cog_materia
     const cog_transform transform = {{x, y, 0}, cog_quat_identity(), {100, 100, 1}};
     const cog_mesh mesh = cog_mesh_get("cog:meshes/quad");
     const cog_node node = {.parent = parent};
-    cog_component components[4] = {COG_NODE, COG_TRANSFORM, COG_MESH, COG_MATERIAL};
+    cog_component components[4] = {cog_node_component(), cog_transform_component(), cog_mesh_component(),
+                                   cog_material_component()};
     const void *values[4] = {&node, &transform, &mesh, &material};
     return make_entity(components, values, material.id ? 4 : 3);
 }
@@ -148,7 +149,7 @@ static inline bool settle_sprite(cog_gfx_sprite sprite) {
 static inline cog_entity sprite_entity(cog_world world, cog_gfx_sprite sprite, cog_vec2 size, float x, float y) {
     const cog_transform transform = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_sprite value = {sprite, size, {255, 255, 255, 255}};
-    const cog_component components[] = {COG_TRANSFORM, COG_SPRITE};
+    const cog_component components[] = {cog_transform_component(), cog_sprite_component()};
     const void *values[] = {&transform, &value};
     cog_entity entity;
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
@@ -162,7 +163,7 @@ static inline cog_entity sprite_entity(cog_world world, cog_gfx_sprite sprite, c
 static inline cog_entity text_entity(cog_world world, cog_gfx_text text, cog_color color, float x, float y) {
     const cog_transform transform = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_text value = {.text = text, .color = color};
-    const cog_component components[] = {COG_TRANSFORM, COG_TEXT};
+    const cog_component components[] = {cog_transform_component(), cog_text_component()};
     const void *values[] = {&transform, &value};
     cog_entity entity;
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
@@ -174,18 +175,18 @@ static inline cog_entity text_entity(cog_world world, cog_gfx_text text, cog_col
 
 // Writes entity's cog_sprite's sprite and size, which it carries.
 static inline void write_sprite(cog_world world, cog_entity entity, cog_gfx_sprite sprite, cog_vec2 size) {
-    cog_sprite *value = cog_entity_write(world, entity, COG_SPRITE);
+    cog_sprite *value = cog_entity_write(world, entity, cog_sprite_component());
     value->sprite = sprite;
     value->size = size;
 }
 
 static inline void write_sprite_color(cog_world world, cog_entity entity, cog_color color) {
-    ((cog_sprite *)cog_entity_write(world, entity, COG_SPRITE))->color = color;
+    ((cog_sprite *)cog_entity_write(world, entity, cog_sprite_component()))->color = color;
 }
 
 // Writes entity's cog_transform, which it carries: at x, y, scaled by scale.
 static inline void write_transform(cog_world world, cog_entity entity, float x, float y, cog_vec3 scale) {
-    *(cog_transform *)cog_entity_write(world, entity, COG_TRANSFORM) =
+    *(cog_transform *)cog_entity_write(world, entity, cog_transform_component()) =
         (cog_transform){{x, y, 0}, cog_quat_identity(), scale};
 }
 

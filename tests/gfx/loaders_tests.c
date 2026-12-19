@@ -181,7 +181,9 @@ static void loading(void) {
     cog_gfx_text_glyph glyphs[4];
     CHECK_EQ_UINT(2, cog_gfx_font_layout_text(font, "Hi", &(cog_gfx_text_style){.size = 1}, glyphs, 4));
     CHECK(glyphs[1].rect.x > glyphs[0].rect.x);
-    CHECK(cog_gfx_font_measure_text(font, "Hi", &(cog_gfx_text_style){.size = 1}).x > 0);
+    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), font, "Hi", &(cog_gfx_text_style){.size = 1});
+    CHECK(cog_gfx_text_get_info(text).size.x > 0);
+    cog_gfx_text_destroy(text);
     CHECK_EQ_STR("", cog_get_last_error());
 }
 

@@ -3,8 +3,11 @@
 // in pixels and UIKit's in points, so the view's bounds are converted at its scale: the window's size is the whole
 // screen in pixels, its scale the view's, and its safe area what the view's safe-area insets leave of it. The view
 // reports the window's state, and the screen's, once shown, then at each layout and each change of its insets, so a
-// turn's resize and its new safe area come in one report. It takes several fingers at once, and hands each UITouch of
-// its touch methods to touches.c's translation, which makes its points pixels at the view's scale.
+// turn's resize and its new safe area come in one report. The on-screen keyboard's area is the end frame the keyboard's
+// frame notifications tell, in the screen's coordinates, turned to the view's, which differ in Split View and Stage
+// Manager, and cut to it, reported at each notification and with every report after. It takes several fingers at once,
+// and hands each UITouch of its touch methods to touches.c's translation, which makes its points pixels at the view's
+// scale.
 //
 // The view controller supports the orientations the game locked the window to, within those the bundle's Info.plist
 // lists, which UIApplication gives; a lock changed while the window is open asks UIKit to turn the scene to them. iOS 15
@@ -35,6 +38,10 @@ static bool active;
 
 // The orientations the view controller supports, as a UIInterfaceOrientationMask: set before it is made.
 static UIInterfaceOrientationMask supported;
+
+// The on-screen keyboard's frame, in the screen's coordinates, as its last frame notification ended it; empty while it
+// is hidden.
+static CGRect keyboard_frame;
 
 static cog_size to_pixels(CGSize size) {
     return (cog_size){(int32_t)lround(size.width), (int32_t)lround(size.height)};
@@ -102,6 +109,7 @@ static void report(void) {
     CGSize points = view.bounds.size;
     cog_size size = to_pixels(CGSizeMake(points.width * scale, points.height * scale));
     UIEdgeInsets insets = view.safeAreaInsets;
+    CGRect keyboard = [view convertRect:keyboard_frame fromCoordinateSpace:window.windowScene.screen.coordinateSpace];
     cog_window_report(&(cog_window_state){
         .size = size,
         .focused = active,
@@ -109,6 +117,9 @@ static void report(void) {
         .safe_area = cog_ios_safe_area(size, (float)scale,
                                        (cog_insets){(float)insets.left, (float)insets.top, (float)insets.right,
                                                     (float)insets.bottom}),
+        .keyboard_area = cog_window_cut_rect(
+            size, (cog_rect){(float)(keyboard.origin.x * scale), (float)(keyboard.origin.y * scale),
+                             (float)(keyboard.size.width * scale), (float)(keyboard.size.height * scale)}),
     });
     cog_ios_report_display(window.windowScene.screen);
 }
@@ -199,7 +210,7 @@ static void turn_to_supported(void) {
         // A view has one view controller at most, so the old one lets it go first.
         window.rootViewController.view = nil;
         window.rootViewController = holding_view();
-        // Out of the window for a moment, the view lost the first responder, or the text view inside it did.
+        // Out of the window for a moment, the view lost the first responder, or the text field inside it did.
         cog_ios_take_keys();
     }
 }
@@ -215,6 +226,23 @@ const char *cog_ios_open_window(UIWindowScene *scene, const cog_window_changes *
     view.contentScaleFactor = scene.screen.nativeScale;
     made.rootViewController = holding_view();
     active = scene.activationState == UISceneActivationStateForegroundActive;
+    // Each frame change tells where the keyboard ends, below the screen as it hides; a hide is empty all the same,
+    // since a floating keyboard's may end on it.
+    [NSNotificationCenter.defaultCenter addObserverForName:UIKeyboardWillChangeFrameNotification
+                                                    object:nil
+                                                     queue:nil
+                                                usingBlock:^(NSNotification *notification) {
+                                                  keyboard_frame =
+                                                      [notification.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+                                                  if (window) report();
+                                                }];
+    [NSNotificationCenter.defaultCenter addObserverForName:UIKeyboardWillHideNotification
+                                                    object:nil
+                                                     queue:nil
+                                                usingBlock:^(NSNotification *) {
+                                                  keyboard_frame = (CGRect){};
+                                                  if (window) report();
+                                                }];
     [made makeKeyAndVisible];
     // Reported from here on, once shown: UIKit lays the view out first in the scene's orientation, which a lock may
     // turn at once.

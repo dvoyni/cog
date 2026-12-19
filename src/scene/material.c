@@ -500,43 +500,36 @@ cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass
     return v->pipeline;
 }
 
-// The materials scene keeps, each drawing one atlas with one shader. The update asks for them, sprites' and text's,
-// and render's prepare runs the update only when none ran, never at once with it, so the table takes no lock. A destroyed atlas's material is
-// not let go yet.
+// The materials scene keeps, one per shader. The update asks for them, sprites' and text's, and render's prepare runs
+// the update only when none ran, never at once with it, so the table takes no lock.
 static struct {
-    struct atlas_material {
-        cog_gfx_atlas atlas;
+    struct kept_material {
         cog_gfx_shader shader;
         cog_material material;
-    } *entries;
-    uint32_t count, capacity;
+    } entries[2];
+    uint32_t count;
 } kept;
 
-cog_material scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader, cog_component instance_component,
-                                  const char *call) {
+cog_material scene_kept_material(cog_gfx_shader shader) {
     for (uint32_t i = 0; i < kept.count; i++)
-        if (kept.entries[i].atlas.id == atlas.id && kept.entries[i].shader.id == shader.id)
-            return kept.entries[i].material;
-    // An embedded sampler, which a device loss reloads by itself.
-    cog_gfx_sampler sampler = cog_gfx_sampler_get(cog_gfx_atlas_get_filter(atlas) == COG_GFX_FILTER_NEAREST
-                                                      ? "cog:samplers/nearest_clamp"
-                                                      : "cog:samplers/linear_clamp");
+        if (kept.entries[i].shader.id == shader.id) return kept.entries[i].material;
     // Writing no depth, so sprites at one z draw over each other in tree order.
     cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
                                                                             .shader = shader,
                                                                             .blend = COG_GFX_BLEND_ALPHA,
                                                                             .no_depth_write = true,
-                                                                            .instance_component = instance_component,
                                                                         });
-    scene_material_set_binding(material, "atlas_texture",
-                               (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(atlas)}, call);
-    scene_material_set_binding(material, "atlas_sampler", (cog_gfx_bind){.sampler = sampler}, call);
-    if (kept.count == kept.capacity) {
-        kept.capacity = kept.capacity ? kept.capacity * 2 : 8;
-        kept.entries = cog_realloc(kept.entries, kept.capacity * sizeof *kept.entries);
-    }
-    kept.entries[kept.count++] = (struct atlas_material){atlas, shader, material};
+    kept.entries[kept.count++] = (struct kept_material){shader, material};
     return material;
+}
+
+scene_atlas scene_atlas_of(cog_gfx_atlas atlas) {
+    // Embedded samplers, so loaded for good, which a device loss reloads by themselves.
+    static cog_gfx_sampler nearest, linear;
+    if (!nearest.id) nearest = cog_gfx_sampler_get("cog:samplers/nearest_clamp");
+    if (!linear.id) linear = cog_gfx_sampler_get("cog:samplers/linear_clamp");
+    bool pixels = cog_gfx_atlas_get_filter(atlas) == COG_GFX_FILTER_NEAREST;
+    return (scene_atlas){cog_gfx_atlas_get_texture(atlas), pixels ? nearest : linear};
 }
 
 bool scene_material_kept(cog_material material) {

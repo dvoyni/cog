@@ -49,7 +49,7 @@ static cog_gfx_text text_of(cog_gfx_font in, const char *string, cog_gfx_text_st
 static cog_entity show(float x, float y, cog_text shown) {
     cog_transform at = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_entity entity;
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_TRANSFORM, COG_TEXT},
+    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){cog_transform_component(), cog_text_component()},
                                        (const void *[]){&at, &shown}, 2, &entity);
     return entity;
 }
@@ -118,8 +118,6 @@ static const char wave_wgsl[] =
     "// amplitude and wavelength in world units, speed in waves per second\n"
     "struct Wave { amplitude: f32, wavelength: f32, speed: f32, unused: f32 }\n"
     "@group(0) @binding(2) var<storage> instances: array<Wave>;\n"
-    "@group(1) @binding(0) var atlas_texture: texture_2d_array<f32>;\n"
-    "@group(1) @binding(1) var atlas_sampler: sampler;\n"
     "struct Glyph {\n"
     "    @builtin(position) position: vec4f,\n"
     "    @location(0) uv: vec2f,\n"
@@ -134,7 +132,7 @@ static const char wave_wgsl[] =
     "    return Glyph(scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0), uv, page, i);\n"
     "}\n"
     "@fragment fn fs_color(glyph: Glyph) -> @location(0) vec4f {\n"
-    "    let sample = textureSample(atlas_texture, atlas_sampler, glyph.uv, glyph.page).r;\n"
+    "    let sample = textureSample(cog_atlas, cog_atlas_sampler, glyph.uv, glyph.page).r;\n"
     "    return cog_text_color(cog_text(glyph.instance), sample);\n"
     "}\n";
 
@@ -151,17 +149,14 @@ static void add_wave(void) {
                                                                  .blend = COG_GFX_BLEND_ALPHA,
                                                                  .no_depth_write = true,
                                                                  .instance_component = waving});
-    cog_material_set_binding(wave, "atlas_texture",
-                             (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(cog_gfx_font_get_atlas(font))});
-    cog_material_set_binding(wave, "atlas_sampler",
-                             (cog_gfx_bind){.sampler = cog_gfx_sampler_get("cog:samplers/linear_clamp")});
     // The entity's own material, which its text keeps, and its fields.
     cog_transform at = {{-100, 115, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_text shown = {.text = text_of(font, "A custom wave material", (cog_gfx_text_style){.size = 40}),
                       .color = {120, 220, 255, 255}};
     wave_fields fields = {.amplitude = 6, .wavelength = 240, .speed = 0.5f};
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_TRANSFORM, COG_TEXT, COG_MATERIAL, waving},
-                                       (const void *[]){&at, &shown, &wave, &fields}, 4, nullptr);
+    cog_command_buffer_create_entities(
+        buffer, 1, (cog_component[]){cog_transform_component(), cog_text_component(), cog_material_component(), waving},
+        (const void *[]){&at, &shown, &wave, &fields}, 4, nullptr);
 }
 
 // The counter's text, updated each second by the update.
@@ -202,7 +197,7 @@ static bool place_caret(void) {
                         : (right_of(glyphs[at - 1]) + glyphs[at].rect.x) / 2;
     // Both blocks are one line of the same font, size and pivot, so they share a baseline; the bar's centre goes at x.
     float bar_centre = bar.rect.x + bar.rect.w / 2;
-    cog_transform *placed = cog_entity_write(world, caret, COG_TRANSFORM);
+    cog_transform *placed = cog_entity_write(world, caret, cog_transform_component());
     placed->position = (cog_vec3){caret_line_at.x + x - bar_centre, caret_line_at.y, 0};
     char label[48];
     snprintf(label, sizeof label, "caret after byte %u of %u", byte, (unsigned)strlen(caret_line));
@@ -233,7 +228,8 @@ int main(void) {
 
     // One unit is one pixel, the origin at the window's centre, +Y up.
     cog_camera view = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}};
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_CAMERA}, (const void *[]){&view}, 1, nullptr);
+    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){cog_camera_component()}, (const void *[]){&view}, 1,
+                                       nullptr);
 
     add_sizes_colours_and_outlines();
     add_paragraphs();
