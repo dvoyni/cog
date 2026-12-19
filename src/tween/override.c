@@ -148,13 +148,14 @@ void cog_tween_float(cog_timeline handle, uint64_t path, const uint64_t *holes, 
         cog_fail_at_call(call, "length %g is not more than 0", length);
         return;
     }
-    if (easing != COG_EASE_LINEAR) {
+    if (!tween_easing_has_curve(easing)) {
         cog_fail_at_call(call, "easing %u has no curve", easing);
         return;
     }
     uint64_t key = address_key(path, holes, count);
     uint32_t index = override_take(timeline);
-    timeline->overrides[index] = (tween_override){.start = start, .end = start + length, .from = from, .to = to};
+    timeline->overrides[index] = (tween_override){
+        .start = start, .end = start + length, .from = from, .to = to, .easing = easing};
     uint32_t slot = address_find(timeline, key);
     if (slot == UINT32_MAX) {
         addresses_reserve_one(timeline);
@@ -183,5 +184,6 @@ float cog_tween_get_float(cog_timeline handle, uint64_t path, const uint64_t *ho
     if (!shown) return model_value;
     double progress = (timeline->now - shown->start) / (shown->end - shown->start);
     if (progress > 1) progress = 1;
+    progress = tween_ease(shown->easing, progress);
     return (float)(shown->from * (1 - progress) + shown->to * progress);
 }
