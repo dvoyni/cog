@@ -286,12 +286,13 @@ TEST(a_wayland_axis_value120_of_minus_120_gives_a_notch_on_y_and_discrete_and_co
 
 // Each frame's turn listed, precise where its axis source is a finger or a continuous device, and where no source is
 // told, as by a pointer older than version 5, where it turns a fraction of a notch; a wheel's or a tilted wheel's is
-// not.
+// not. At scale 1, whatever the compositor's output, so the positions listed are the surface's own.
 
 static char precise_events[512];
 
 static int body_scrolling_precisely(void *) {
     cog_test_step();
+    cog_wayland_take_scale(1);
     cog_wayland_hear_pointer_enter(1, 5, 6);
     cog_wayland_hear_pointer_axis_source(WL_POINTER_AXIS_SOURCE_WHEEL);
     cog_wayland_hear_pointer_axis_value120(WL_POINTER_AXIS_VERTICAL_SCROLL, -120);
