@@ -351,6 +351,74 @@ static void leaving_commits(void) {
 
 COMPOSITION_TEST(ui_commits_a_composition_into_the_field_left_mid_composition, leaving_commits)
 
+// A part's own children are laid out in the box ui gives it: a thin child, as wide as its part, 2 high and at its
+// bottom, underlines each rectangle of the composition and of the selection, hidden with its part; and a child filling
+// the caret follows it.
+static void parts_children_laid_out(void) {
+    cog_entity root = make_ui(0);
+    field = field_in(root, COG_UI_LEFT | COG_UI_TOP, 0, 0, 200, "ab\ncd\nef");
+    element_of(field)->height = 100;
+    const cog_color white = {255, 255, 255, 255};
+    const cog_ui_element line = {.width_share = 1, .height = 2, .align_self_y = COG_UI_END, .color = white};
+    caret = element(field, (cog_ui_element){.flags = COG_UI_CARET, .width = 2, .color = white});
+    cog_entity in_caret = element(caret, (cog_ui_element){.width_share = 1, .height_share = 1, .color = white});
+    cog_entity under_composition[3], under_selection[3];
+    for (uint32_t i = 0; i < 3; i++) {
+        underlines[i] = element(field, (cog_ui_element){.flags = COG_UI_COMPOSITION, .color = {0, 0, 0, 64}});
+        under_composition[i] = element(underlines[i], line);
+        selections[i] = element(field, (cog_ui_element){.flags = COG_UI_SELECTION, .color = {0, 0, 255, 96}});
+        under_selection[i] = element(selections[i], line);
+    }
+    CHECK(settle_id("cog:fonts/default"));
+    settle_shown(field, 8);
+    start_editing();
+
+    // The selection over three lines: a line at the bottom of each of its rectangles, inside its box.
+    select_in(field, 1, 7);
+    CHECK(cog_test_step());
+    CHECK(cog_test_step());
+    for (uint32_t i = 0; i < 3; i++) {
+        cog_rect part = box_of(selections[i]);
+        CHECK(shows(selections[i]) && shows(under_selection[i]));
+        CHECK_RECT(((cog_rect){part.x, part.y + part.h - 2, part.w, 2}), box_of(under_selection[i]));
+    }
+    // The caret's child over the caret.
+    CHECK(shows(caret) && shows(in_caret));
+    CHECK_RECT(box_of(caret), box_of(in_caret));
+
+    // Over one line: the line under the first rectangle, those of the others hidden with them.
+    select_in(field, 4, 5);
+    CHECK(cog_test_step());
+    CHECK(cog_test_step());
+    cog_rect part = box_of(selections[0]);
+    CHECK_RECT(((cog_rect){part.x, part.y + part.h - 2, part.w, 2}), box_of(under_selection[0]));
+    CHECK(shows(under_selection[0]) && !shows(under_selection[1]) && !shows(under_selection[2]));
+
+    // A composition over three lines at the caret: a line at the bottom of each of its rectangles; the caret's child
+    // following the caret to the composition's.
+    select_in(field, 2, 2);
+    CHECK(cog_test_step());
+    cog_test_composition("x\ny\nz", 5, 5);
+    settle_shown(field, 13);
+    for (uint32_t i = 0; i < 3; i++) {
+        CHECK(!shows(under_selection[i]));
+        part = box_of(underlines[i]);
+        CHECK(shows(underlines[i]) && shows(under_composition[i]));
+        CHECK_RECT(((cog_rect){part.x, part.y + part.h - 2, part.w, 2}), box_of(under_composition[i]));
+    }
+    cog_gfx_text text = text_in(field);
+    cog_rect at = cog_gfx_text_get_caret(text, 7);
+    CHECK_RECT(in_root(field, (cog_rect){at.x, at.y, 2, at.h}), box_of(caret));
+    CHECK_RECT(box_of(caret), box_of(in_caret));
+
+    // Ended, each part is hidden with its child.
+    cog_test_composition("", 0, 0);
+    settle_shown(field, 8);
+    for (uint32_t i = 0; i < 3; i++) CHECK(!shows(underlines[i]) && !shows(under_composition[i]));
+}
+
+COMPOSITION_TEST(ui_lays_out_the_children_of_a_fields_parts_in_the_boxes_it_gives_them, parts_children_laid_out)
+
 // ---- the on-screen keyboard
 
 // The scroll area or column made, and its last spacer.
