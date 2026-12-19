@@ -548,7 +548,10 @@ typedef enum cog_input_event_kind {
     COG_INPUT_COMPOSITION,      // the composition changed, whole: "" once committed or cancelled
 } cog_input_event_kind;
 
-typedef enum cog_modifier { COG_MODIFIER_SHIFT = 1, COG_MODIFIER_CTRL = 2, COG_MODIFIER_ALT = 4, COG_MODIFIER_SUPER = 8 } cog_modifier;
+#define COG_MODIFIER_SHIFT (1u << 0)
+#define COG_MODIFIER_CTRL  (1u << 1)
+#define COG_MODIFIER_ALT   (1u << 2)
+#define COG_MODIFIER_SUPER (1u << 3)
 
 typedef struct cog_input_event {
     uint8_t  kind;       // cog_input_event_kind
@@ -556,7 +559,7 @@ typedef struct cog_input_event {
     bool     mouse;      // the mouse's: its own, or the first finger's while it drives the mouse
     uint64_t touch;      // the finger's cog_touch id; 0 for the mouse's own
     cog_vec2 position;   // window pixels; a move the cursor lock keeps in place is not listed
-    uint8_t modifiers;   // cog_modifier bits in force
+    uint8_t modifiers;   // COG_MODIFIER_* bits in force
     uint16_t key;        // a key event's cog_key
     const char *text;    // typed text's UTF-8, terminated, control characters dropped, or the composition's; NULL for the other kinds
     cog_vec2 notches;    // the wheel's turn; +Y = away from the user, +X = right
@@ -779,14 +782,14 @@ COG_THREADSAFE void cog_on_gfx_lost(cog_event_fn fn, void *payload);
 ### Buffers
 
 ```c
-typedef enum cog_gfx_buffer_usage {
-    COG_GFX_BUFFER_ALL = 0,       // every usage below the device has
-    COG_GFX_BUFFER_VERTEX = 1, COG_GFX_BUFFER_INDEX = 2, COG_GFX_BUFFER_UNIFORM = 4,
-    COG_GFX_BUFFER_STORAGE = 8,   // read-only or, in compute, read-write; decided by the WGSL declaration
-    COG_GFX_BUFFER_INDIRECT = 16, // draw and dispatch arguments, usually written by compute
-} cog_gfx_buffer_usage;
+#define COG_GFX_BUFFER_ALL      0u          // every usage below the device has
+#define COG_GFX_BUFFER_VERTEX   (1u << 0)
+#define COG_GFX_BUFFER_INDEX    (1u << 1)
+#define COG_GFX_BUFFER_UNIFORM  (1u << 2)
+#define COG_GFX_BUFFER_STORAGE  (1u << 3)   // read-only or, in compute, read-write; decided by the WGSL declaration
+#define COG_GFX_BUFFER_INDIRECT (1u << 4)   // draw and dispatch arguments, usually written by compute
 
-// usage: cog_gfx_buffer_usage flags, or COG_GFX_BUFFER_ALL. A device without indirect execution, as the iOS Simulator's
+// usage: COG_GFX_BUFFER_* flags, or COG_GFX_BUFFER_ALL. A device without indirect execution, as the iOS Simulator's
 // Metal is, fails an INDIRECT buffer, its reason logged, and makes an ALL one, as a "*.bin" file's, without INDIRECT,
 // silently: indirect draws and dispatches refuse it there. The web's device has indirect execution.
 // data: initial contents, copied; size is data.size. data.ptr NULL = zero-filled buffer of data.size bytes.
@@ -896,15 +899,13 @@ COG_THREADSAFE cog_gfx_texture cog_gfx_atlas_get_texture(cog_gfx_atlas atlas);  
 COG_THREADSAFE cog_gfx_atlas   cog_gfx_atlas_get(const char *id);   // loads on first use; 0 if the id holds another type
 COG_THREADSAFE void            cog_gfx_atlas_destroy(cog_gfx_atlas atlas);   // and its sprites
 
-typedef enum cog_gfx_sprite_flags {
-    COG_GFX_SPRITE_NONE = 0,
-    COG_GFX_SPRITE_WRAP = 1 << 0,   // repeats seamlessly: its padding is filled from the opposite edges; a 9-slice
-                                    // one repeats only its edges and centre, between its corners
-} cog_gfx_sprite_flags;
+#define COG_GFX_SPRITE_NONE 0u
+#define COG_GFX_SPRITE_WRAP (1u << 0)   // repeats seamlessly: its padding is filled from the opposite edges; a 9-slice
+                                        // one repeats only its edges and centre, between its corners
 
 // NULL or all zero = defaults: no flags, pivot at the center, no 9-slice
 typedef struct cog_gfx_sprite_desc {
-    uint32_t   flags;        // cog_gfx_sprite_flags
+    uint32_t   flags;        // COG_GFX_SPRITE_*
     cog_vec2   pivot;        // from the center, in sprite sizes, +Y up: (0, -0.5) = bottom center
     cog_insets nine_slice;   // pixels from each edge that keep their size when stretched, shrunk alike to meet
                              // when drawn smaller than both together; all 0 = none
@@ -1308,13 +1309,11 @@ cog_component cog_component_register(const char *name, uint32_t size);
 bool          cog_component_info(cog_component component, const char **name, uint32_t *size);   // false for 0 or an id not registered; either pointer may be NULL
 
 // Queries: kept, made once. A term without flags requires its component.
-enum {
-    COG_TERM_OPTIONAL = 1 << 0,   // may lack it
-    COG_TERM_WITHOUT  = 1 << 1,   // must lack it
-    COG_TERM_READONLY = 1 << 2,   // its column is not stamped
-    COG_TERM_CHANGED  = 1 << 3,   // only chunks where it changed since the query's previous walk
-    COG_TERM_REMOVED  = 1 << 4,   // only rows that lost it, with their last values
-};
+#define COG_TERM_OPTIONAL (1u << 0)   // may lack it
+#define COG_TERM_WITHOUT  (1u << 1)   // must lack it
+#define COG_TERM_READONLY (1u << 2)   // its column is not stamped
+#define COG_TERM_CHANGED  (1u << 3)   // only chunks where it changed since the query's previous walk
+#define COG_TERM_REMOVED  (1u << 4)   // only rows that lost it, with their last values
 
 typedef struct cog_term {
     cog_component component;
@@ -1699,7 +1698,7 @@ typedef struct cog_sprite_data {
     cog_vec2   size;         // world units
     cog_vec2   pivot;        // from its centre, in sprite sizes, +Y up
     uint32_t   page;         // the layer of its atlas's texture
-    uint32_t   flags;        // cog_gfx_sprite_flags; bit 31: size is the sprite's pixel size, and a flipbook's frames' own
+    uint32_t   flags;        // COG_GFX_SPRITE_*; bit 31: size is the sprite's pixel size, and a flipbook's frames' own
     cog_color  color;
     uint32_t   reserved;
 } cog_sprite_data;
@@ -1838,57 +1837,53 @@ cog_component cog_ui_field_component(void);      // holds a cog_ui_field
 cog_component cog_ui_selection_component(void);  // holds a cog_ui_selection
 
 // An element's flags, each a role ui gives it:
-enum {
-    COG_UI_AUTO_WIDTH      = 1 << 0,    // as wide as its content
-    COG_UI_AUTO_HEIGHT     = 1 << 1,    // as high as its content
-    COG_UI_AUTO_SIZE       = COG_UI_AUTO_WIDTH | COG_UI_AUTO_HEIGHT,
-    COG_UI_LEFT            = 1 << 2,    // that edge is set, at edges and edges_share
-    COG_UI_RIGHT           = 1 << 3,
-    COG_UI_TOP             = 1 << 4,
-    COG_UI_BOTTOM          = 1 << 5,
-    COG_UI_FILL_X          = COG_UI_LEFT | COG_UI_RIGHT,   // both opposite edges set, giving the parent nothing
-    COG_UI_FILL_Y          = COG_UI_TOP | COG_UI_BOTTOM,
-    COG_UI_FILL            = COG_UI_FILL_X | COG_UI_FILL_Y,
-    COG_UI_WRAP            = 1 << 6,    // a horizontal breaks into lines, a vertical of a set height into columns, a text wraps
-    COG_UI_FLOATING        = 1 << 7,    // out of its parent's line
-    COG_UI_STAY_ON_SCREEN  = 1 << 8,    // floating, and slid back into its root's area once placed
-    COG_UI_COVER_SCREEN    = 1 << 9,    // a root that ignores the safe area
-    COG_UI_KEEP_WIDTH      = 1 << 10,   // never shrunk
-    COG_UI_KEEP_HEIGHT     = 1 << 11,
-    COG_UI_IGNORE_SPRITE   = 1 << 12,   // its sprite gives it no size and no ratio
-    COG_UI_IGNORE_CHILDREN = 1 << 13,   // its children give it no size
-    COG_UI_TARGET          = 1 << 14,   // gets interactions; what is inside it and no target gives it its presses
-    COG_UI_PASS_POINTER    = 1 << 15,   // lets the pointer through to what lies beneath, though it draws, with what is inside it and no target
-    COG_UI_FOCUSABLE       = 1 << 16,   // takes focus, and is a target
-    COG_UI_DRAGGABLE       = 1 << 17,   // is dragged, and is a target: past the drag threshold COG_UI_DRAG_START, _DRAG and _DRAG_END, never a click
-    COG_UI_OWN_CURSOR      = 1 << 18,   // the pointer has its cursor's shape over it and what is inside it; without, its parent's
-    COG_UI_SCROLL_X        = 1 << 19,   // a scroll area along X, its content moved by its cog_ui_scroll
-    COG_UI_SCROLL_Y        = 1 << 20,
-    COG_UI_CARET           = 1 << 21,   // a text field's caret: at its caret, as high as its line, while it is edited and not blinking off; hidden otherwise
-    COG_UI_FOCUS_FIRST     = 1 << 22,   // takes focus first inside the focus keeper around it
-    COG_UI_KEEP_FOCUS_INSIDE = 1 << 23, // a focus keeper, such as a dialog: navigation stays inside, and cancel dismisses it
-    COG_UI_ADJUSTABLE_X    = 1 << 24,   // takes left and right as COG_UI_ADJUST while focused, not focusable by itself
-    COG_UI_ADJUSTABLE_Y    = 1 << 25,   // takes up and down so
-    COG_UI_DRAG_SCROLL     = 1 << 26,   // on a scroll area: the left button drags its content past the drag threshold, which then coasts
-    COG_UI_TRACK_X         = 1 << 27,   // a child of a scroll area: its scrollbar's track along X, at its bottom, a target ui sizes, places and hides
-    COG_UI_TRACK_Y         = 1 << 28,   // its track along Y, at its right
-    COG_UI_THUMB           = 1 << 29,   // a child of a track: its thumb, a target ui sizes and places, dragged by the left button
-    COG_UI_SELECTION       = 1 << 30,   // a child of a text field: a rectangle of its selection, the first, the block of whole lines or the last, in order, while it is edited; hidden otherwise. Drawn over the text, so translucent
-};
-#define COG_UI_COMPOSITION 0x80000000u   // a child of a text field: a rectangle of the IME's composition, the first, the block of whole lines or the last, in order, while it is edited and composing; hidden otherwise. Its underline
+#define COG_UI_AUTO_WIDTH        (1u << 0)    // as wide as its content
+#define COG_UI_AUTO_HEIGHT       (1u << 1)    // as high as its content
+#define COG_UI_AUTO_SIZE         (COG_UI_AUTO_WIDTH | COG_UI_AUTO_HEIGHT)
+#define COG_UI_LEFT              (1u << 2)    // that edge is set, at edges and edges_share
+#define COG_UI_RIGHT             (1u << 3)
+#define COG_UI_TOP               (1u << 4)
+#define COG_UI_BOTTOM            (1u << 5)
+#define COG_UI_FILL_X            (COG_UI_LEFT | COG_UI_RIGHT)   // both opposite edges set, giving the parent nothing
+#define COG_UI_FILL_Y            (COG_UI_TOP | COG_UI_BOTTOM)
+#define COG_UI_FILL              (COG_UI_FILL_X | COG_UI_FILL_Y)
+#define COG_UI_WRAP              (1u << 6)    // a horizontal breaks into lines, a vertical of a set height into columns, a text wraps
+#define COG_UI_FLOATING          (1u << 7)    // out of its parent's line
+#define COG_UI_STAY_ON_SCREEN    (1u << 8)    // floating, and slid back into its root's area once placed
+#define COG_UI_COVER_SCREEN      (1u << 9)    // a root that ignores the safe area
+#define COG_UI_KEEP_WIDTH        (1u << 10)   // never shrunk
+#define COG_UI_KEEP_HEIGHT       (1u << 11)
+#define COG_UI_IGNORE_SPRITE     (1u << 12)   // its sprite gives it no size and no ratio
+#define COG_UI_IGNORE_CHILDREN   (1u << 13)   // its children give it no size
+#define COG_UI_TARGET            (1u << 14)   // gets interactions; what is inside it and no target gives it its presses
+#define COG_UI_PASS_POINTER      (1u << 15)   // lets the pointer through to what lies beneath, though it draws, with what is inside it and no target
+#define COG_UI_FOCUSABLE         (1u << 16)   // takes focus, and is a target
+#define COG_UI_DRAGGABLE         (1u << 17)   // is dragged, and is a target: past the drag threshold COG_UI_DRAG_START, _DRAG and _DRAG_END, never a click
+#define COG_UI_OWN_CURSOR        (1u << 18)   // the pointer has its cursor's shape over it and what is inside it; without, its parent's
+#define COG_UI_SCROLL_X          (1u << 19)   // a scroll area along X, its content moved by its cog_ui_scroll
+#define COG_UI_SCROLL_Y          (1u << 20)
+#define COG_UI_CARET             (1u << 21)   // a text field's caret: at its caret, as high as its line, while it is edited and not blinking off; hidden otherwise
+#define COG_UI_FOCUS_FIRST       (1u << 22)   // takes focus first inside the focus keeper around it
+#define COG_UI_KEEP_FOCUS_INSIDE (1u << 23)   // a focus keeper, such as a dialog: navigation stays inside, and cancel dismisses it
+#define COG_UI_ADJUSTABLE_X      (1u << 24)   // takes left and right as COG_UI_ADJUST while focused, not focusable by itself
+#define COG_UI_ADJUSTABLE_Y      (1u << 25)   // takes up and down so
+#define COG_UI_DRAG_SCROLL       (1u << 26)   // on a scroll area: the left button drags its content past the drag threshold, which then coasts
+#define COG_UI_TRACK_X           (1u << 27)   // a child of a scroll area: its scrollbar's track along X, at its bottom, a target ui sizes, places and hides
+#define COG_UI_TRACK_Y           (1u << 28)   // its track along Y, at its right
+#define COG_UI_THUMB             (1u << 29)   // a child of a track: its thumb, a target ui sizes and places, dragged by the left button
+#define COG_UI_SELECTION         (1u << 30)   // a child of a text field: a rectangle of its selection, the first, the block of whole lines or the last, in order, while it is edited; hidden otherwise. Drawn over the text, so translucent
+#define COG_UI_COMPOSITION       (1u << 31)   // a child of a text field: a rectangle of the IME's composition, the first, the block of whole lines or the last, in order, while it is edited and composing; hidden otherwise. Its underline
 
 // An element's states, rising: of two, the higher is later here, and the game's own are above them all. The game's are
 // in cog_ui_element's states, ui's in cog_ui_state; an element is in its own, ui's and its parent's, a COG_UI_FLOATING
 // one in none of its anchor's.
-enum {
-    COG_UI_DISABLED   = 1 << 0,   // the game's: switched off
-    COG_UI_ACTIVE     = 1 << 1,   // the game's: switched on or chosen, as an open tab
-    COG_UI_FOCUSED    = 1 << 2,   // ui's: what keys and gamepad buttons act on, while the focused look shows
-    COG_UI_HOVERED    = 1 << 3,   // ui's: under the pointer
-    COG_UI_PRESSED    = 1 << 4,   // ui's: held by a press
-    COG_UI_EDITING    = 1 << 5,   // ui's: a text field being typed into
-    COG_UI_GAME_STATE = 1 << 6,   // the lowest of the game's own; its others are the bits above it
-};
+#define COG_UI_DISABLED   (1u << 0)   // the game's: switched off
+#define COG_UI_ACTIVE     (1u << 1)   // the game's: switched on or chosen, as an open tab
+#define COG_UI_FOCUSED    (1u << 2)   // ui's: what keys and gamepad buttons act on, while the focused look shows
+#define COG_UI_HOVERED    (1u << 3)   // ui's: under the pointer
+#define COG_UI_PRESSED    (1u << 4)   // ui's: held by a press
+#define COG_UI_EDITING    (1u << 5)   // ui's: a text field being typed into
+#define COG_UI_GAME_STATE (1u << 6)   // the lowest of the game's own; its others are the bits above it
 
 // An element's layout, how it places its children: an overlay in its content box, a horizontal from left to right, a
 // vertical from top to bottom, a grid in cells.
@@ -2123,10 +2118,8 @@ void            cog_ui_set_settings(cog_ui ui, const cog_ui_settings *settings);
 // to keep the caret in view; a multi-line field's text sits at the top and wraps, as COG_UI_WRAP has it, and the field
 // is a scroll area along Y, as COG_UI_SCROLL_Y has it, growing up to its maximum height and then scrolling, at once,
 // just far enough to keep the caret in view as it is typed at or moved.
-enum {
-    COG_UI_FIELD_MULTILINE       = 1 << 0,   // many lines, wrapping and scrolling along Y; Enter breaks a line, a line break counting as a character
-    COG_UI_FIELD_SUBMIT_ON_ENTER = 1 << 1,   // a multi-line field submits on Enter, and Shift+Enter breaks a line
-};
+#define COG_UI_FIELD_MULTILINE       (1u << 0)   // many lines, wrapping and scrolling along Y; Enter breaks a line, a line break counting as a character
+#define COG_UI_FIELD_SUBMIT_ON_ENTER (1u << 1)   // a multi-line field submits on Enter, and Shift+Enter breaks a line
 
 typedef struct cog_ui_field {
     uint32_t flags;        // its COG_UI_FIELD_* flags; 0 for one line

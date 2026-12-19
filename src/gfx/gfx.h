@@ -491,7 +491,7 @@ uint32_t cog_gfx_mip_layers(const cog_gfx_texture_shape *shape, uint32_t mip);
 typedef struct cog_gfx_object {
     cog_gfx_kind kind;
     union {
-        uint32_t usage; // a buffer's cog_gfx_buffer_usage flags, never ALL; the main thread's once put
+        uint32_t usage; // a buffer's COG_GFX_BUFFER_* flags, never ALL; the main thread's once put
         cog_gfx_texture_shape texture;
         cog_gfx_sampler_desc sampler;
     };

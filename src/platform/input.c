@@ -142,11 +142,11 @@ static bool press(uint8_t *flags, bool down) {
     return was_down != down;
 }
 
-// The cog_modifier bits the recorded keys hold, either side's key down, under the lock.
+// The COG_MODIFIER_* bits the recorded keys hold, either side's key down, under the lock.
 static uint8_t modifiers_in_force(void) {
     static const struct {
         cog_key left, right;
-        cog_modifier modifier;
+        uint8_t modifier;
     } modifiers[] = {
         {COG_KEY_LEFT_SHIFT, COG_KEY_RIGHT_SHIFT, COG_MODIFIER_SHIFT},
         {COG_KEY_LEFT_CTRL, COG_KEY_RIGHT_CTRL, COG_MODIFIER_CTRL},
