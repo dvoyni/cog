@@ -1078,6 +1078,7 @@ Sequences, Go's *Scheduling*:
 - `cog_tween_sequence_<type>(&sequence, path, holes, count, from, to, length, easing)` places a tween, or a hold, after everything placed so far; `cog_tween_sequence_with_<type>` places one alongside what was placed last, or at the sequence's start when nothing was.
 - `cog_tween_sequence_wait(&sequence, seconds)` adds a gap; a negative one does nothing and logs. A `with` after it still starts alongside what was placed last.
 - `cog_tween_sequence_mark(&sequence, value)` places a marker after everything placed so far and answers its id. A marker has no length, so a `with` after it starts with it.
+- What the timeline refuses, as `cog_tween_<type>` or `cog_tween_mark` would, a length of zero or less among them, a sequence places nothing of and stays as it was, its refusal logged under the sequence's own call.
 - What is placed next starts when everything placed so far has ended, the waits after it included. "Walk, then attack while turning, then drain the health, then purge" reads as it plays.
 
 Markers, in place of Go's callbacks and cues:
