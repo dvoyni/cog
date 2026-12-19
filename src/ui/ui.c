@@ -129,6 +129,7 @@ cog_ui cog_ui_create(cog_scene scene) {
     u->world = world;
     u->buffer = cog_world_get_command_buffer(world);
     ui_focus_init(&u->focus);
+    u->habits = ui_read_habits();
     u->cameras = cog_query_create(
         world,
         (const cog_term[]){{cog_camera_component(), COG_TERM_READONLY}, {cog_node_component(), COG_TERM_READONLY}}, 2);

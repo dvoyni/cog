@@ -10,8 +10,8 @@
 // each named where they are ported, with where cog changed. Throughout: an element is its entity, and a field's
 // string is the game's text, which ui rewrites itself, so where Go's typist answered each edit and listed its string,
 // these read the text once the update is done; what is told is listed as Go's typist listed it, its editing, focus
-// and clicks, and its other kinds left out; and the caret is placed by Go's moving keys, which are another ticket's,
-// through the press's place or the game's cog_ui_selection.
+// and clicks, and its other kinds left out; and the caret is placed through the press's place or the game's
+// cog_ui_selection, where Go's moving keys placed it, which caret_tests.c ports.
 
 #include "ui/ui.h"
 #include "cog.h"
