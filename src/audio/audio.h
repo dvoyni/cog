@@ -187,24 +187,32 @@ void cog_audio_spatialize(const cog_audio_listener *listener, cog_vec3 position,
 // side fading to 0 and the near side staying at 1.
 void cog_audio_pan_gains(uint32_t channels, float pan, float gains[2]);
 
-// ---- Voices (voice.c). A voice's handle is made as it is played, and lives until the mix ends it. The rendering
-// thread alone reads and changes a voice once it is queued to the mix: its calls are queued, and applied before each
-// render by cog_audio_voices_apply.
+// ---- Voices (voice.c). A voice's handle is made as it is played or created, and lives until the mix ends it: a voice
+// of cog_sound_play's when its run ends, a voice the game keeps, of cog_voice_create's, once destroyed or its bus or
+// sound gone, its runs ending in between. The rendering thread alone reads and changes a voice once it is queued to
+// the mix, but for what the game reads of it from any thread, under the calls' lock: its calls are queued, and
+// applied before each render by cog_audio_voices_apply.
 
 typedef struct cog_audio_voice {
     uint64_t handle;
     uint64_t sound_handle;   // what it plays
     cog_audio_sound *sound;  // with a reference taken; NULL until its id has created it
-    cog_audio_stream *stream; // a streamed sound's frames for this voice, once it has started
+    cog_audio_stream *stream; // a streamed sound's frames for this voice's run, once it has started
     uint64_t bus_handle;      // where it plays
     cog_audio_bus *bus;       // once it joins the mix
     struct cog_audio_voice *next;
-    void *playing;           // the mix's own, once it has started
-    // How it plays, from its desc and its calls; a stop's fade ends at 0 and ends the voice.
+    void *playing;           // the mix's own, once its run has started
+    bool kept;               // the game's own, from cog_voice_create: it stays when a run ends, until destroyed
+    // Its run: from its play to its end; a voice of cog_sound_play's has one, a kept voice none until played.
+    bool running;
+    bool replay; // a play applied: the mix ends its run, if any, and starts it again from its start
+    bool ended;  // its run stopped or played to its end: the mix ends the run after its render
+    bool gone;   // destroyed, or its bus or its sound gone: the mix ends the voice for good after its render
+    // How it plays, from its desc and its calls; a stop's fade ends at 0 and ends the run.
     cog_audio_fade fade;
+    float volume; // its own, the last set, which each run starts at
     float pitch, pan;
     bool loop, paused, stopping;
-    bool ended; // stopped, played to its end, or its bus destroyed: the mix ends it after its render
     // A spatial voice's place and distances; its pan is ignored.
     bool spatial;
     cog_vec3 position;
@@ -212,10 +220,16 @@ typedef struct cog_audio_voice {
     // Where it reads its sound: a frame, and how far on towards the next, from 0 to 1.
     uint64_t frame;
     double between;
+    // Under the calls' lock, as the game reads them from any thread: whether it is sounding, from its play, as it is
+    // called, until its run ends with no play queued; the plays queued and not yet applied; and its destroy queued.
+    bool sounding, destroying;
+    uint32_t plays_queued;
 } cog_audio_voice;
 
-// Applies the voices' queued calls, in the order they were made, the mix running at rate. A stop ends a voice at its
-// fade's end, and at once one that renders nothing: unstarted, or paused, itself or by a bus above it.
+// Applies the voices' queued calls, in the order they were made, the mix running at rate. A stop ends a voice's run at
+// its fade's end, and at once one that renders nothing: unstarted, paused, itself or by a bus above it, or played
+// again since its last render. A play sets replay, which the mix applies after the calls, and a destroy sets gone; a
+// voice gone already is left alone. The mix applies them before it brings its voices up to date.
 void cog_audio_voices_apply(uint32_t rate);
 
 // The gain of each side of voice, left then right, as the listener was last applied, by cog_audio_pan_gains: its pan's
@@ -235,8 +249,23 @@ uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frame
 // loop, which sets finished: the voice has played to its end.
 uint32_t cog_audio_voice_resample(cog_audio_voice *voice, float *out, uint32_t frames, uint32_t rate, bool *finished);
 
-// Ends voice: its handle goes stale, and its reference to its sound and the voice go.
-void cog_audio_voice_end(cog_audio_voice *voice);
+// What a mix does with a voice's run, the rest being voice.c's: start it, making its node, its stream's too where its
+// sound is streamed, false if it cannot; and release its node.
+typedef struct cog_audio_runs {
+    bool (*start)(cog_audio_voice *voice);
+    void (*release)(cog_audio_voice *voice);
+} cog_audio_runs;
+
+// Brings voice up to date before a render: its sound taken once its id has created it, its run made anew where it is
+// played again, from its sound's first frame at its volume, and its run started once its sound is READY. Whether it
+// ends instead: its run ended already, or the voice gone, as by its bus's destroy, or by its sound failing or going.
+bool cog_audio_voice_ends_before_render(cog_audio_voice *voice, const cog_audio_runs *runs);
+
+// Ends the run of each voice in the list from voices for which ends holds, its node and stream let go: a kept voice
+// stays, waiting to be played again and no longer sounding unless a play is queued, unless it is gone; the others end
+// for good, their handles going stale, their references to their sounds and the voices going.
+void cog_audio_voices_end_where(cog_audio_voice **voices, bool (*ends)(cog_audio_voice *voice),
+                                const cog_audio_runs *runs);
 
 // ---- The mix (miniaudio.c natively, web/mix.c on the web). Calls queue what they change, and the thread that renders
 // the mix applies it before each render: its output's, or a test's with cog_audio_render; on the web, where WebAudio
@@ -251,7 +280,8 @@ void cog_audio_start(bool device);
 // Stops the mix as the loop stops, closing its output and ending its voices.
 void cog_audio_stop(void);
 
-// Queues voice to start in the mix, once its sound is READY: the mix owns it from here.
+// Queues voice to the mix, which starts its run once it is played, at once for a voice of cog_sound_play's, and its
+// sound is READY: the mix owns it from here.
 void cog_audio_mix_add(cog_audio_voice *voice);
 
 // What buses do in the mix, the rendering thread's. Makes bus's node, mixed into its parent's, or into the engine's

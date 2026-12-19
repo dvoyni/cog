@@ -263,7 +263,7 @@ static void take_queued(void) {
     while (queued) {
         cog_audio_voice *next = queued->next;
         queued->bus = cog_audio_bus_of(queued->bus_handle);
-        queued->ended |= !queued->bus;
+        queued->gone |= !queued->bus;
         queued->next = mix.voices;
         mix.voices = queued;
         queued = next;
@@ -317,50 +317,29 @@ static bool start(cog_audio_voice *voice) {
     return true;
 }
 
-// Brings voice up to date before a render: its sound taken once its id has created it, and started once READY.
-// Whether it ends instead: ended already, as by its bus's destroy, or its sound failed, or went.
-static bool ends_before_render(cog_audio_voice *voice) {
-    if (voice->ended) return true;
-    if (!voice->sound) {
-        cog_resource_state state;
-        voice->sound = cog_audio_sound_take(voice->sound_handle, nullptr, &state);
-        if (!voice->sound) return state != COG_RESOURCE_PENDING;
-    }
-    if (__atomic_load_n(&voice->sound->released, __ATOMIC_ACQUIRE)) return true;
-    uint32_t state = __atomic_load_n(&voice->sound->state, __ATOMIC_ACQUIRE);
-    if (state == COG_RESOURCE_FAILED) return true;
-    return !(voice->playing || state == COG_RESOURCE_PENDING || start(voice));
+static void release(cog_audio_voice *voice) {
+    playing *p = voice->playing;
+    ma_node_uninit(&p->node, nullptr);
+    cog_free(p);
 }
 
-static void end(cog_audio_voice *voice) {
-    playing *p = voice->playing;
-    if (p) {
-        ma_node_uninit(&p->node, nullptr);
-        cog_free(p);
-    }
-    cog_audio_voice_end(voice);
+static const cog_audio_runs runs = {start, release};
+
+static bool ends_before_render(cog_audio_voice *voice) {
+    return cog_audio_voice_ends_before_render(voice, &runs);
 }
 
 static bool ended(cog_audio_voice *voice) {
-    return voice->ended;
+    return voice->ended || voice->gone;
 }
 
-// Ends the mix's voices for which ends holds.
 static void end_where(bool (*ends)(cog_audio_voice *voice)) {
-    for (cog_audio_voice **at = &mix.voices; *at;) {
-        cog_audio_voice *voice = *at;
-        if (ends(voice)) {
-            *at = voice->next;
-            end(voice);
-        } else {
-            at = &voice->next;
-        }
-    }
+    cog_audio_voices_end_where(&mix.voices, ends, &runs);
 }
 
 // The buses' calls are applied just before the voices are brought up to date, which ends those marked.
 void cog_audio_mix_end_voices_on(const cog_audio_bus *bus) {
-    for (cog_audio_voice *voice = mix.voices; voice; voice = voice->next) voice->ended |= voice->bus == bus;
+    for (cog_audio_voice *voice = mix.voices; voice; voice = voice->next) voice->gone |= voice->bus == bus;
 }
 
 void cog_audio_mix_bus_make(cog_audio_bus *bus) {
@@ -396,8 +375,8 @@ void cog_audio_mix_bus_unmake(cog_audio_bus *bus) {
     bus->node = nullptr;
 }
 
-// Renders the next frames: the voices queued joined, the buses' calls applied, the voices brought up to date and their
-// calls applied, the engine read, and the voices stopped or played to their end ended. Silence while suspended, with
+// Renders the next frames: the voices queued joined, the buses' and the voices' calls applied, the voices brought up to
+// date, the engine read, and the runs stopped or played to their end ended. Silence while suspended, with
 // nothing moved on.
 static void render(float *samples, uint32_t frames) {
     if (__atomic_load_n(&mix.suspended, __ATOMIC_ACQUIRE)) {
@@ -406,8 +385,8 @@ static void render(float *samples, uint32_t frames) {
     }
     take_queued();
     cog_audio_buses_apply(mix_rate);
-    end_where(ends_before_render);
     cog_audio_voices_apply(mix_rate);
+    end_where(ends_before_render);
     ma_engine_read_pcm_frames(&mix.engine, samples, frames, nullptr);
     end_where(ended);
 }
@@ -626,10 +605,6 @@ void cog_audio_resume(void) {
     reopen_output();
 }
 
-static bool always(cog_audio_voice *) {
-    return true;
-}
-
 void cog_audio_stop(void) {
     cog_mutex_lock(&mix.lock);
     bool on_device = mix.mode == ON_DEVICE;
@@ -643,7 +618,8 @@ void cog_audio_stop(void) {
     if (!mix.open) return;
     // The engine's sounds go before it.
     take_queued();
-    end_where(always);
+    for (cog_audio_voice *voice = mix.voices; voice; voice = voice->next) voice->gone = true;
+    end_where(ended);
     cog_audio_buses_stop();
     ma_engine_uninit(&mix.engine);
     mix.open = false;
