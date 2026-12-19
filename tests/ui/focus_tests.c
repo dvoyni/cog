@@ -1311,6 +1311,34 @@ static void pressing_anew(void) {
 
 FOCUS_TEST(ui_makes_a_press_held_already_anew_and_acts_once_on_a_held_one, pressing_anew)
 
+// ---- a gamepad button released and pressed again between two updates is pressed anew
+// New in cog: the hold never looks released, but the button was pressed since the last update, as
+// cog_is_gamepad_button_pressed says, so it acts again, as a key's ordered events do.
+
+static void pressing_again_between_updates(void) {
+    cog_entity boxes[3];
+    place_boxes(make_ui(), 3, boxes);
+    cog_test_gamepad_connect(0);
+    CHECK(cog_test_step());
+    navigate_from(boxes[0]);
+    cog_test_gamepad_button_down(0, COG_GAMEPAD_DPAD_RIGHT);
+    CHECK(cog_test_step());
+    CHECK_FOCUS(boxes[1]);
+    cog_test_gamepad_button_up(0, COG_GAMEPAD_DPAD_RIGHT);
+    cog_test_gamepad_button_down(0, COG_GAMEPAD_DPAD_RIGHT);
+    CHECK(cog_test_step());
+    CHECK_FOCUS(boxes[2]);
+    cog_test_gamepad_button_up(0, COG_GAMEPAD_DPAD_RIGHT);
+    cog_test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
+    STEP_TOLD(of_left(boxes[2], COG_UI_DOWN, 25, 5));
+    cog_test_gamepad_button_up(0, COG_GAMEPAD_SOUTH);
+    cog_test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
+    STEP_TOLD(of_left(boxes[2], COG_UI_UP, 25, 5), of_left(boxes[2], COG_UI_CLICK, 25, 5),
+              of_left(boxes[2], COG_UI_DOWN, 25, 5));
+}
+
+FOCUS_TEST(ui_presses_a_gamepad_button_released_and_pressed_again_between_two_updates_anew, pressing_again_between_updates)
+
 // ---- a repeat of a press presses nothing
 // Go's TestARepeatOfAPressPressesNothing, but for dismissing, which is another's.
 
