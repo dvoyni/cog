@@ -1142,7 +1142,7 @@ Sounds, voices and buses. Every function is thread-safe and queued; the game nev
 
 ```c
 typedef struct cog_sound { uint64_t id; } cog_sound;   // a resource: audio data
-typedef struct cog_voice { uint64_t id; } cog_voice;   // one playing instance of a sound
+typedef struct cog_voice { uint64_t id; } cog_voice;   // one instance of a sound, playing or kept to play
 typedef struct cog_bus   { uint64_t id; } cog_bus;     // a mixing group; 0 = master
 
 // Sounds. data: an encoded file (Ogg Vorbis, MP3 or WAV), copied.
@@ -1153,7 +1153,8 @@ COG_THREADSAFE cog_resource_state cog_sound_get_state(cog_sound sound);   // PEN
 COG_THREADSAFE cog_sound cog_sound_get(const char *id);          // loads on first use; 0 if the id holds another type
 COG_THREADSAFE void      cog_sound_destroy(cog_sound sound);      // stops its voices
 
-// Voices. A voice ends by itself unless looping; its handle is then stale.
+// Voices. A played voice ends by itself unless looping, and its handle is then stale; a created one is the game's own,
+// played whenever it likes, until it destroys it. A voice plays one sound at a time: overlapping sounds are several voices.
 typedef struct cog_voice_desc {
     cog_bus  bus;            // 0 = master
     float    volume;         // 0 = default 1
@@ -1167,13 +1168,16 @@ typedef struct cog_voice_desc {
 } cog_voice_desc;
 
 COG_THREADSAFE cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *desc);   // desc may be NULL; a voice of a sound still loading starts once it is ready; 0 if the sound failed or the bus is destroyed
-COG_THREADSAFE void      cog_voice_stop(cog_voice voice, float fade_seconds);   // fades to silence, then ends it; at once if paused or not yet started
+COG_THREADSAFE cog_voice cog_voice_create(cog_sound sound, const cog_voice_desc *desc);   // as cog_sound_play, but silent until played; it stays when its sound ends, until destroyed
+COG_THREADSAFE void      cog_voice_play(cog_voice voice);      // from the start, at its volume, also while playing, cutting what it played; its pitch, pan, position and pause kept
+COG_THREADSAFE void      cog_voice_destroy(cog_voice voice);   // stops it at once; its handle goes stale
+COG_THREADSAFE void      cog_voice_stop(cog_voice voice, float fade_seconds);   // fades to silence, then ends it, a created one ready to play again; at once if paused or not yet started
 COG_THREADSAFE void      cog_voice_set_volume(cog_voice voice, float volume, float fade_seconds);   // fades from the volume now; ignored while a stop fades
 COG_THREADSAFE void      cog_voice_set_pitch(cog_voice voice, float pitch);   // more than 0: 2 is an octave up, in half the time
 COG_THREADSAFE void      cog_voice_set_pan(cog_voice voice, float pan);
 COG_THREADSAFE void      cog_voice_set_position(cog_voice voice, cog_vec3 position);   // a spatial voice's; never its pitch: no doppler
 COG_THREADSAFE void      cog_voice_set_paused(cog_voice voice, bool paused);   // silent, holding its place and its fade
-COG_THREADSAFE bool      cog_voice_is_playing(cog_voice voice);   // until it ends, paused or not
+COG_THREADSAFE bool      cog_voice_is_playing(cog_voice voice);   // from its play until it ends, paused or not
 
 // Buses: a tree under the master bus
 COG_THREADSAFE cog_bus cog_bus_create(cog_bus parent);   // 0 = under master; 0 if parent is destroyed
@@ -1480,8 +1484,9 @@ typedef struct cog_visibility {
     uint32_t layers;    // drawn by cameras whose layers share a bit
 } cog_visibility;
 
-// Each update moves its voice to its entity's world position, visible or not, and removes it once the voice has ended;
-// on an entity without cog_transform the voice stays where it is.
+// Each update moves its voice to its entity's world position, visible or not, playing or not; on an entity without
+// cog_transform the voice stays where it is. Nothing removes it, and removing it or destroying its entity leaves its
+// voice playing, for the game to stop or destroy.
 typedef struct cog_sound_emitter {
     cog_voice voice;   // follows the entity
 } cog_sound_emitter;

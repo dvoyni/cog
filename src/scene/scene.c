@@ -219,7 +219,7 @@ void scene_derive(cog_scene id, const char *call) {
 
 void scene_sounds_follow(cog_scene id, const char *call) {
     scene *s = find_scene(id, call);
-    if (s) scene_sounds_update(s->sounds, id, s->buffer);
+    if (s) scene_sounds_update(s->sounds, id);
 }
 
 bool scene_entity_get(cog_scene id, cog_entity entity, cog_component component, const void **value,

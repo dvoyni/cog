@@ -1,5 +1,7 @@
 // Voices: a sound played from any thread, its voice's handle returned at once and the voice queued to the mix, which
-// ends it, its handle going stale; the calls that change a voice, queued for the mix to apply before its next render;
+// ends it, its handle going stale, or a voice of the game's own created so, silent until played and played again
+// whenever the game likes, which the mix ends once it is destroyed; the calls that change a voice, queued for the mix
+// to apply before its next render;
 // what a voice renders, from its decoded sound's frames or its streamed sound's stream; the fades voices and buses
 // share; and the listener spatial voices are heard by (api.md, audio; architecture.md, Audio, Resources and Errors;
 // audio.h).
@@ -11,12 +13,13 @@
 #include <math.h>
 #include <string.h>
 
-// Voices end by themselves, so a stale one is no mistake.
-static cog_handles voices = {.name = "voice", .silent = true};
+// Voices end by themselves, so a stale one is no mistake. A voice found by its handle stays while the calls' lock is
+// held, since the mix retires its handle under it before it frees the voice.
+static cog_handles voices_made = {.name = "voice", .silent = true};
 
 // ---- Calls queued: the mix swaps the two lists under the lock, so callers alone grow them.
 
-typedef enum change_kind { STOP, VOLUME, PITCH, PAN, PAUSE, POSITION } change_kind;
+typedef enum change_kind { PLAY, STOP, DESTROY, VOLUME, PITCH, PAN, PAUSE, POSITION } change_kind;
 
 typedef struct change {
     uint64_t voice;
@@ -35,7 +38,7 @@ typedef struct change_list {
 } change_list;
 
 static struct {
-    cog_mutex lock; // guards queued and listener
+    cog_mutex lock; // guards queued, listener, and each voice's fields the game reads
     change_list queued, applying;
     cog_audio_listener listener; // the last set, applied with the calls queued
 } changes = {.listener.orientation.w = 1};
@@ -43,15 +46,20 @@ static struct {
 // The listener the rendering thread hears spatial voices by.
 static cog_audio_listener listener = {.orientation.w = 1};
 
-static void queue(cog_voice voice, change c) {
+// Queues c for voice, the lock held.
+static void queue_locked(cog_voice voice, change c) {
     c.voice = voice.id;
-    cog_mutex_lock(&changes.lock);
     change_list *list = &changes.queued;
     if (list->count == list->capacity) {
         list->capacity = list->capacity ? list->capacity * 2 : 16;
         list->items = cog_realloc(list->items, list->capacity * sizeof *list->items);
     }
     list->items[list->count++] = c;
+}
+
+static void queue(cog_voice voice, change c) {
+    cog_mutex_lock(&changes.lock);
+    queue_locked(voice, c);
     cog_mutex_unlock(&changes.lock);
 }
 
@@ -95,16 +103,17 @@ static bool distances_valid(cog_voice_desc *d, const char *call) {
 
 // ---- The calls.
 
-cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *desc) {
+// A voice of sound by desc, queued to the mix: played at once, or kept, the game's own, until played. 0, failing call,
+// for a desc out of range, a destroyed bus or a failed sound.
+static cog_voice make(cog_sound sound, const cog_voice_desc *desc, bool kept, const char *call) {
     if (!sound.id) return (cog_voice){};
     cog_voice_desc d = desc ? *desc : (cog_voice_desc){};
-    if (!cog_audio_at_least_0(d.volume, "desc->volume", __func__) ||
-        !cog_audio_at_least_0(d.pitch, "desc->pitch", __func__) || !pan_valid(d.pan, "desc->pan", __func__) ||
-        !cog_audio_bus_check(d.bus.id, __func__))
+    if (!cog_audio_at_least_0(d.volume, "desc->volume", call) || !cog_audio_at_least_0(d.pitch, "desc->pitch", call) ||
+        !pan_valid(d.pan, "desc->pan", call) || !cog_audio_bus_check(d.bus.id, call))
         return (cog_voice){};
-    if (!distances_valid(&d, __func__) || !finite(d.position, "desc->position", __func__)) return (cog_voice){};
+    if (!distances_valid(&d, call) || !finite(d.position, "desc->position", call)) return (cog_voice){};
     cog_resource_state state;
-    cog_audio_sound *taken = cog_audio_sound_take(sound.id, __func__, &state);
+    cog_audio_sound *taken = cog_audio_sound_take(sound.id, call, &state);
     if (state == COG_RESOURCE_FAILED) return (cog_voice){};
     cog_audio_voice *voice = cog_alloc(sizeof *voice);
     float volume = d.volume ? d.volume : 1;
@@ -112,7 +121,11 @@ cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *desc) {
         .sound_handle = sound.id,
         .sound = taken,
         .bus_handle = d.bus.id,
+        .kept = kept,
+        .running = !kept,
+        .sounding = !kept,
         .fade = {.volume = volume, .gain = volume},
+        .volume = volume,
         .pitch = d.pitch ? d.pitch : 1,
         .pan = d.pan,
         .loop = d.loop,
@@ -121,9 +134,39 @@ cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *desc) {
         .min_distance = d.min_distance,
         .max_distance = d.max_distance,
     };
-    uint64_t handle = voice->handle = cog_handle_make(&voices, voice);
+    uint64_t handle = voice->handle = cog_handle_make(&voices_made, voice);
     cog_audio_mix_add(voice);
     return (cog_voice){handle};
+}
+
+cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *desc) {
+    return make(sound, desc, false, __func__);
+}
+
+cog_voice cog_voice_create(cog_sound sound, const cog_voice_desc *desc) {
+    return make(sound, desc, true, __func__);
+}
+
+void cog_voice_play(cog_voice voice) {
+    cog_mutex_lock(&changes.lock);
+    cog_audio_voice *v = cog_handle_get(&voices_made, voice.id, __func__, nullptr);
+    if (v && !v->destroying) {
+        v->sounding = true;
+        __atomic_add_fetch(&v->plays_queued, 1, __ATOMIC_ACQ_REL);
+        queue_locked(voice, (change){.kind = PLAY});
+    }
+    cog_mutex_unlock(&changes.lock);
+}
+
+void cog_voice_destroy(cog_voice voice) {
+    cog_mutex_lock(&changes.lock);
+    cog_audio_voice *v = cog_handle_get(&voices_made, voice.id, __func__, nullptr);
+    if (v && !v->destroying) {
+        v->sounding = false;
+        v->destroying = true;
+        queue_locked(voice, (change){.kind = DESTROY});
+    }
+    cog_mutex_unlock(&changes.lock);
 }
 
 void cog_voice_stop(cog_voice voice, float fade_seconds) {
@@ -167,14 +210,71 @@ void cog_set_listener(cog_vec3 position, cog_quat orientation) {
 }
 
 bool cog_voice_is_playing(cog_voice voice) {
-    return cog_handle_get(&voices, voice.id, __func__, nullptr);
+    cog_mutex_lock(&changes.lock);
+    const cog_audio_voice *v = cog_handle_get(&voices_made, voice.id, __func__, nullptr);
+    bool sounding = v && v->sounding;
+    cog_mutex_unlock(&changes.lock);
+    return sounding;
 }
 
-void cog_audio_voice_end(cog_audio_voice *voice) {
-    cog_handle_retire(&voices, voice->handle, nullptr);
+// ---- Runs, the rendering thread's: what both mixes do with their voices, each making and releasing its own nodes.
+
+// Lets go of voice's run: the mix's node, and its stream.
+static void unplay(cog_audio_voice *voice, const cog_audio_runs *runs) {
+    if (voice->playing) runs->release(voice);
+    voice->playing = nullptr;
     if (voice->stream) cog_audio_stream_drop(voice->stream);
-    if (voice->sound) cog_audio_sound_drop(voice->sound);
-    cog_free(voice);
+    voice->stream = nullptr;
+}
+
+bool cog_audio_voice_ends_before_render(cog_audio_voice *voice, const cog_audio_runs *runs) {
+    if (voice->gone || voice->ended) return true;
+    if (!voice->sound) {
+        cog_resource_state state;
+        voice->sound = cog_audio_sound_take(voice->sound_handle, nullptr, &state);
+        if (!voice->sound) return voice->gone = state != COG_RESOURCE_PENDING;
+    }
+    if (__atomic_load_n(&voice->sound->released, __ATOMIC_ACQUIRE)) return voice->gone = true;
+    uint32_t state = __atomic_load_n(&voice->sound->state, __ATOMIC_ACQUIRE);
+    if (state == COG_RESOURCE_FAILED) return voice->gone = true;
+    if (voice->replay) {
+        // A run anew from its sound's first frame, at its volume.
+        unplay(voice, runs);
+        voice->replay = false;
+        voice->running = true;
+        voice->frame = 0;
+        voice->between = 0;
+        cog_audio_fade_to(&voice->fade, voice->volume, 0, 1);
+    }
+    if (!voice->running) return false;
+    return !(voice->playing || state == COG_RESOURCE_PENDING || runs->start(voice));
+}
+
+void cog_audio_voices_end_where(cog_audio_voice **voices, bool (*ends)(cog_audio_voice *voice),
+                                const cog_audio_runs *runs) {
+    for (cog_audio_voice **at = voices; *at;) {
+        cog_audio_voice *voice = *at;
+        if (!ends(voice)) {
+            at = &voice->next;
+            continue;
+        }
+        unplay(voice, runs);
+        if (voice->kept && !voice->gone) {
+            // It waits to be played again, sounding still if a play is queued.
+            voice->running = voice->stopping = voice->ended = false;
+            cog_mutex_lock(&changes.lock);
+            voice->sounding = __atomic_load_n(&voice->plays_queued, __ATOMIC_ACQUIRE) > 0;
+            cog_mutex_unlock(&changes.lock);
+            at = &voice->next;
+            continue;
+        }
+        *at = voice->next;
+        cog_mutex_lock(&changes.lock);
+        cog_handle_retire(&voices_made, voice->handle, nullptr);
+        cog_mutex_unlock(&changes.lock);
+        if (voice->sound) cog_audio_sound_drop(voice->sound);
+        cog_free(voice);
+    }
 }
 
 // ---- Fades, the rendering thread's.
@@ -202,19 +302,29 @@ float cog_audio_fade_next(cog_audio_fade *fade) {
 
 static void apply(cog_audio_voice *voice, const change *c, uint32_t rate) {
     switch (c->kind) {
+    case PLAY:
+        __atomic_sub_fetch(&voice->plays_queued, 1, __ATOMIC_ACQ_REL);
+        // A stop applied before it is forgotten.
+        voice->replay = true;
+        voice->stopping = voice->ended = false;
+        break;
     case STOP:
-        // A voice that renders nothing has nothing to fade.
+        // A voice that renders nothing has nothing to fade, and a play not yet started is never heard.
         voice->stopping = true;
-        if (!voice->playing || voice->paused || cog_audio_bus_paused(voice->bus)) {
+        if (!voice->playing || voice->replay || voice->paused || cog_audio_bus_paused(voice->bus)) {
+            voice->replay = false;
             voice->ended = true;
         } else {
             cog_audio_fade_to(&voice->fade, 0, c->fade_seconds, rate);
             voice->ended = cog_audio_fade_over(&voice->fade);
         }
         break;
+    case DESTROY: voice->gone = voice->ended = true; break;
     case VOLUME:
         // A stop's fade goes on to its end.
-        if (!voice->stopping) cog_audio_fade_to(&voice->fade, c->value, c->fade_seconds, rate);
+        if (voice->stopping) break;
+        voice->volume = c->value;
+        cog_audio_fade_to(&voice->fade, c->value, c->fade_seconds, rate);
         break;
     case PITCH: voice->pitch = c->value; break;
     case PAN: voice->pan = c->value; break;
@@ -233,8 +343,9 @@ void cog_audio_voices_apply(uint32_t rate) {
     cog_mutex_unlock(&changes.lock);
     for (uint32_t i = 0; i < applying.count; i++) {
         // Only this thread ends voices, so one read live here stays until it is done with.
-        cog_audio_voice *voice = cog_handle_get(&voices, applying.items[i].voice, nullptr, nullptr);
-        if (voice) apply(voice, &applying.items[i], rate);
+        cog_audio_voice *voice = cog_handle_get(&voices_made, applying.items[i].voice, nullptr, nullptr);
+        // A voice gone, as its bus destroyed just before, is ended whatever its calls.
+        if (voice && !voice->gone) apply(voice, &applying.items[i], rate);
     }
 }
 

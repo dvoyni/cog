@@ -184,12 +184,11 @@ typedef struct scene_sounds scene_sounds;
 scene_sounds *scene_sounds_make(cog_world world);
 void scene_sounds_free(scene_sounds *sounds);
 
-// Removes, through buffer, applied at once, the emitters whose voice has ended, moves the voice of each emitter whose
-// chunk's cog_sound_emitter or cog_world_transform changed since to its world position, and the listener to its
-// entity's world position and rotation if that entity is scene's and alive.
-void scene_sounds_update(scene_sounds *sounds, cog_scene scene, cog_command_buffer buffer);
+// Moves the voice of each emitter whose chunk's cog_sound_emitter or cog_world_transform changed since to its world
+// position, and the listener to its entity's world position and rotation if that entity is scene's and alive.
+void scene_sounds_update(scene_sounds *sounds, cog_scene scene);
 
-// scene's sounds updated, through its own buffer: each update's last step.
+// scene's sounds updated: each update's last step.
 void scene_sounds_follow(cog_scene scene, const char *call);
 
 // camera's viewport in a target of size pixels: its fractions of the target from its top left, each edge rounded to a
