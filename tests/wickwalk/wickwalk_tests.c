@@ -1519,6 +1519,7 @@ static void menus_clicked(void) {
     CHECK(!strncmp("WASD", game.menus.controls_list, 4));
     click(game.menus.back);
     CHECK_EQ_INT(MENU_TITLE, game.menu);
+    CHECK(has_focus(game.menus.open_settings));
     // Play plays.
     click(game.menus.play);
     CHECK_EQ_INT(MENU_NONE, game.menu);
@@ -1593,9 +1594,11 @@ static void menus_by_gamepad(void) {
     press(COG_GAMEPAD_DPAD_LEFT);
     CHECK_EQ_FLOAT(0.8f, game.menus.sound.value, 1e-6f);
     CHECK_EQ_FLOAT(0.9f, game.menus.music.value, 1e-6f);
-    // East goes back, the title's focus on its first button again; Play plays.
+    // East goes back, Settings keeping the title's focus; Play plays.
     press(COG_GAMEPAD_EAST);
     CHECK_EQ_INT(MENU_TITLE, game.menu);
+    CHECK(has_focus(game.menus.open_settings));
+    press(COG_GAMEPAD_DPAD_UP);
     CHECK(has_focus(game.menus.play));
     press(COG_GAMEPAD_SOUTH);
     CHECK_EQ_INT(MENU_NONE, game.menu);

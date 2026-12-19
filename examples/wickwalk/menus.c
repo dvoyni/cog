@@ -1,7 +1,7 @@
 // Wickwalk's menus (game.h): the title screen, the pause menu and the settings, built of ui elements as any game builds
 // them through cog.h, each a panel in the middle of a root of its own that dims the yard, under a camera of their own
-// drawn over everything, whose unit is an art pixel at the zoom. A menu hides by its root's cog_visibility, its layers
-// with it: ui takes a root on no camera's layers for out of sight, so a hidden menu takes no focus and no pointer.
+// drawn over everything, whose unit is an art pixel at the zoom. A menu hides by its root's cog_visibility, so it takes
+// no room, no focus and no pointer.
 
 #include "game.h"
 
@@ -22,15 +22,10 @@ static bool same(cog_entity one, cog_entity other) {
     return one.index == other.index && one.generation == other.generation;
 }
 
-// An element's visibility, shown or hidden: on the menus' layer while shown, on none while hidden.
-static cog_visibility visibility_of(bool shown) {
-    return (cog_visibility){shown, shown ? LAYER_MENUS : 0};
-}
-
 // Records into buffer an element under parent, shown or hidden: its entity.
 static cog_entity element(cog_command_buffer buffer, cog_entity parent, cog_ui_element shape, bool shown) {
     cog_entity entity;
-    cog_visibility visibility = visibility_of(shown);
+    cog_visibility visibility = {shown, LAYER_MENUS};
     cog_command_buffer_create_entities(
         buffer, 1,
         (const cog_component[]){cog_node_component(), cog_ui_element_component(), cog_visibility_component()},
@@ -54,11 +49,11 @@ static void add_looks(cog_command_buffer buffer, cog_entity entity) {
     cog_command_buffer_add(buffer, &entity, 1, cog_ui_looks_component(), &looks);
 }
 
-// Records into buffer a button under a panel, labelled: its entity.
-static cog_entity button(cog_command_buffer buffer, cog_entity panel, const char *string) {
+// Records into buffer a button under a panel, labelled, shown or hidden: its entity.
+static cog_entity button(cog_command_buffer buffer, cog_entity panel, const char *string, bool shown) {
     cog_entity entity = element(buffer, panel, (cog_ui_element){
         .color = button_color_idle, .flags = COG_UI_FOCUSABLE | COG_UI_AUTO_HEIGHT, .width = BUTTON_WIDTH,
-        .padding = {0, 2, 0, 2}, .align_x = COG_UI_CENTER, .align_y = COG_UI_CENTER}, true);
+        .padding = {0, 2, 0, 2}, .align_x = COG_UI_CENTER, .align_y = COG_UI_CENTER}, shown);
     add_looks(buffer, entity);
     label(buffer, entity, game.hud_font, FONT_PIXELS, string);
     return entity;
@@ -151,24 +146,24 @@ void menus_create(cog_command_buffer buffer) {
     cog_command_buffer_create_entities(
         buffer, 1, (const cog_component[]){cog_transform_component(), cog_camera_component(), cog_node_component()},
         (const void *const[]){&origin, &camera, &(cog_node){}}, 3, &parts->camera);
-    // Quit is left out where a game never quits, on iOS and the web.
+    // Quit is hidden where a game never quits, on iOS and the web.
     cog_platform platform = cog_get_platform_info().platform;
     cog_entity panel;
     parts->title = menu_root(buffer, "Wickwalk", &panel);
-    parts->play = button(buffer, panel, "Play");
-    parts->open_settings = button(buffer, panel, "Settings");
-    if (platform != COG_PLATFORM_IOS && platform != COG_PLATFORM_WEB) parts->quit = button(buffer, panel, "Quit");
+    parts->play = button(buffer, panel, "Play", true);
+    parts->open_settings = button(buffer, panel, "Settings", true);
+    parts->quit = button(buffer, panel, "Quit", platform != COG_PLATFORM_IOS && platform != COG_PLATFORM_WEB);
 
     parts->pause = menu_root(buffer, "Paused", &panel);
-    parts->resume = button(buffer, panel, "Resume");
-    parts->restart = button(buffer, panel, "Restart");
-    parts->quit_to_title = button(buffer, panel, "Quit to title");
+    parts->resume = button(buffer, panel, "Resume", true);
+    parts->restart = button(buffer, panel, "Restart", true);
+    parts->quit_to_title = button(buffer, panel, "Quit to title", true);
 
     parts->settings = menu_root(buffer, "Settings", &panel);
     parts->music = slider_row(buffer, panel, "Music", game.music_bus, 1);
     parts->sound = slider_row(buffer, panel, "Sound", game.effects, 1);
     parts->controls = label(buffer, panel, game.font, FONT_PIXELS, "");
-    parts->back = button(buffer, panel, "Back");
+    parts->back = button(buffer, panel, "Back", true);
 
     // Cancel's keys and buttons dismiss a menu, P and start among them, which pause.
     cog_ui_bindings bindings = cog_ui_get_bindings(game.ui);
@@ -189,7 +184,7 @@ void menus_show(menu shown) {
     const menu root_menus[] = {MENU_TITLE, MENU_PAUSE, MENU_SETTINGS};
     for (size_t i = 0; i < sizeof roots / sizeof roots[0]; i++) {
         cog_visibility *visibility = cog_entity_write(game.world, roots[i], cog_visibility_component());
-        *visibility = visibility_of(root_menus[i] == shown && !game.closing);
+        visibility->visible = root_menus[i] == shown && !game.closing;
     }
     bool showing = shown != MENU_NONE && !game.closing;
     // A finger on the touch controls is no click, which would throw a spark at the stick; on a menu it is.
@@ -220,7 +215,11 @@ menu_choice menus_react(void) {
         else if (same(entity, parts->quit_to_title)) choice = CHOICE_QUIT_TO_TITLE;
         else if (same(entity, parts->quit)) choice = CHOICE_QUIT;
         else if (same(entity, parts->open_settings)) menus_show(MENU_SETTINGS);
-        else if (same(entity, parts->back)) menus_show(MENU_TITLE);
+        else if (same(entity, parts->back)) {
+            // Asked for while the settings' keeper is up, Settings keeps focus as the title's keeper appears.
+            cog_ui_focus(game.ui, parts->open_settings);
+            menus_show(MENU_TITLE);
+        }
     }
     return choice;
 }
