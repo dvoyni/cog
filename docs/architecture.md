@@ -830,7 +830,7 @@ The element:
   | `COG_UI_IGNORE_SPRITE`, `_IGNORE_CHILDREN` | That gives the element no size; an ignored sprite gives no ratio either |
   | `COG_UI_TARGET` | Gets interactions |
   | `COG_UI_PASS_POINTER` | Lets the pointer through, though it draws |
-  | `COG_UI_DRAGGABLE` | Is dragged |
+  | `COG_UI_DRAGGABLE` | Is dragged; implies `COG_UI_TARGET` |
   | `COG_UI_OWN_CURSOR` | Gives the cursor its `cursor` shape, inherited down |
   | `COG_UI_SCROLL_X`, `_SCROLL_Y` | A scroll area along that axis |
   | `COG_UI_DRAG_SCROLL` | Its content is dragged to scroll |
