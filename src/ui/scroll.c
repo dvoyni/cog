@@ -218,9 +218,10 @@ void ui_read_scroll(ui_object *u, ui_item *item) {
 
 // Moves each scroll area around the item at target, from the innermost outwards, just far enough for it to show: an
 // area shows as much of it as the one inside it does, and takes it to move as its content does, as Go's scrollIntoView.
-// What floats on an area, which it does not move, moves none of it, nor does what is in its scrollbar. Whether any
-// moved at once.
-static bool bring_into_view(ui_object *u, uint32_t target) {
+// What floats on an area, which it does not move, moves none of it, nor does what is in its scrollbar. Shown above edge,
+// +Y down, it shows with what of an area's visible box lies below edge, as Go's scrollIntoView. Whether any moved at
+// once, and where it will then show, cut to the areas, into *shown.
+static bool bring_into_view(ui_object *u, uint32_t target, float edge, cog_rect *shown) {
     bool moved = false;
     cog_rect rect = u->items[target].box.rect;
     for (uint32_t below = target, i = u->parents[target]; i != UINT32_MAX; below = i, i = u->parents[i]) {
@@ -232,6 +233,7 @@ static bool bring_into_view(ui_object *u, uint32_t target) {
         for (uint8_t axis = 0; axis < 2; axis++) {
             if (!(area->flags & scrolls_along[axis])) continue;
             float *start = ui_along((cog_vec2 *)&rect, axis), length = axis ? rect.h : rect.w;
+            if (axis) length += fmaxf(visible.y + visible.h - fmaxf(edge, visible.y), 0);
             float shown = axis ? visible.h : visible.w, scrolled = *ui_along(&u->items[i].scrolled, axis);
             // Where it lies in the content, from the content's start.
             float in_content = *start - *ui_along((cog_vec2 *)&visible, axis) + scrolled;
@@ -248,14 +250,20 @@ static bool bring_into_view(ui_object *u, uint32_t target) {
         }
         rect = ui_intersection(rect, visible);
     }
+    *shown = rect;
     return moved;
+}
+
+void ui_bring_into_view(ui_object *u, uint32_t target, float edge, cog_rect *shown) {
+    if (bring_into_view(u, target, edge, shown)) ui_place_root(u, u->items[target].root);
 }
 
 void ui_settle_into_view(ui_object *u) {
     bool moved = false;
     for (uint32_t i = 0; i < u->into_view_count; i++) {
         uint32_t target = ui_find_item(u, u->into_view[i], UINT32_MAX);
-        if (target != UINT32_MAX) moved |= bring_into_view(u, target);
+        cog_rect shown;
+        if (target != UINT32_MAX) moved |= bring_into_view(u, target, INFINITY, &shown);
     }
     u->into_view_count = 0;
     if (!moved) return;
