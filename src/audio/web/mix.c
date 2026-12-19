@@ -152,7 +152,7 @@ static void take_queued(void) {
         cog_audio_voice *voice = mix.queued;
         mix.queued = voice->next;
         voice->bus = cog_audio_bus_of(voice->bus_handle);
-        voice->ended |= !voice->bus;
+        voice->gone |= !voice->bus;
         voice->next = mix.voices;
         mix.voices = voice;
     }
@@ -172,6 +172,7 @@ static bool start(cog_audio_voice *voice) {
     const cog_audio_sound *sound = voice->sound;
     if (!sound->frame_count) return false;
     mixed_voice *mixed = cog_alloc(sizeof *mixed);
+    // Its fade is handed on as it starts, begun before or not.
     *mixed = (mixed_voice){.pitch = voice->pitch, .held = held(voice)};
     cog_audio_voice_side_gains(voice, mixed->side_gains);
     if (sound->streamed) {
@@ -188,53 +189,29 @@ static bool start(cog_audio_voice *voice) {
     return true;
 }
 
-// Brings voice up to date: its sound taken once its id has created it, and started once READY. Whether it ends
-// instead: ended already, as by its bus's destroy, or its sound failed, or went.
-static bool ends_before_start(cog_audio_voice *voice) {
-    if (voice->ended) return true;
-    if (!voice->sound) {
-        cog_resource_state state;
-        voice->sound = cog_audio_sound_take(voice->sound_handle, nullptr, &state);
-        if (!voice->sound) return state != COG_RESOURCE_PENDING;
-    }
-    if (__atomic_load_n(&voice->sound->released, __ATOMIC_ACQUIRE)) return true;
-    uint32_t state = __atomic_load_n(&voice->sound->state, __ATOMIC_ACQUIRE);
-    if (state == COG_RESOURCE_FAILED) return true;
-    return !(voice->playing || state == COG_RESOURCE_PENDING || start(voice));
+// A buffer source cannot start twice, so each run of a voice makes its own node.
+static void release(cog_audio_voice *voice) {
+    mixed_voice *mixed = voice->playing;
+    cog_web_audio_node_unmake(mixed->node);
+    cog_free(mixed);
 }
 
-static void end(cog_audio_voice *voice) {
-    mixed_voice *mixed = voice->playing;
-    if (mixed) {
-        cog_web_audio_node_unmake(mixed->node);
-        cog_free(mixed);
-    }
-    cog_audio_voice_end(voice);
+static const cog_audio_runs runs = {start, release};
+
+static bool ends_before_start(cog_audio_voice *voice) {
+    return cog_audio_voice_ends_before_render(voice, &runs);
 }
 
 static bool ended(cog_audio_voice *voice) {
-    return voice->ended;
+    return voice->ended || voice->gone;
 }
 
-static bool always(cog_audio_voice *) {
-    return true;
-}
-
-// Ends the mix's voices for which ends holds.
 static void end_where(bool (*ends)(cog_audio_voice *voice)) {
-    for (cog_audio_voice **at = &mix.voices; *at;) {
-        cog_audio_voice *voice = *at;
-        if (ends(voice)) {
-            *at = voice->next;
-            end(voice);
-        } else {
-            at = &voice->next;
-        }
-    }
+    cog_audio_voices_end_where(&mix.voices, ends, &runs);
 }
 
 void cog_audio_mix_end_voices_on(const cog_audio_bus *bus) {
-    for (cog_audio_voice *voice = mix.voices; voice; voice = voice->next) voice->ended |= voice->bus == bus;
+    for (cog_audio_voice *voice = mix.voices; voice; voice = voice->next) voice->gone |= voice->bus == bus;
 }
 
 void cog_audio_mix_bus_make(cog_audio_bus *bus) {
@@ -306,13 +283,13 @@ static void hand_on(void) {
     }
 }
 
-// Applies the calls: the voices queued joined, the buses' calls applied, the voices brought up to date and their calls
-// applied, what changed handed to cog.js, and the voices ended ended.
+// Applies the calls: the voices queued joined, the buses' and the voices' calls applied, the voices brought up to date,
+// what changed handed to cog.js, and the runs ended ended.
 static void apply_calls(void) {
     take_queued();
     cog_audio_buses_apply((uint32_t)mix.rate);
-    end_where(ends_before_start);
     cog_audio_voices_apply((uint32_t)mix.rate);
+    end_where(ends_before_start);
     hand_on();
     end_where(ended);
 }
@@ -383,7 +360,8 @@ void cog_audio_stop(void) {
     mix.started = false;
     mix.offline = false;
     take_queued();
-    end_where(always);
+    for (cog_audio_voice *voice = mix.voices; voice; voice = voice->next) voice->gone = true;
+    end_where(ended);
     cog_audio_buses_stop();
     if (mix.open) cog_web_audio_close();
     mix.open = false;

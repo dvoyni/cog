@@ -1,6 +1,8 @@
 // Voices under the game's control, checked in the rendered mix: the pan law through audio's private header, then pan,
 // volume and its fades, stops, pitch, loops and pauses as the mix renders them, counted in its frames; the values
-// refused, and the calls on voice 0 and on an ended voice, which do nothing and log nothing (api.md, audio and Tests;
+// refused, and the calls on voice 0 and on an ended voice, which do nothing and log nothing; then voices the game
+// keeps, created silent and played again and again, decoded and streamed, a played voice played again, and created
+// voices ended by their sound's or their bus's destroy (api.md, audio and Tests;
 // architecture.md, Audio, Errors and Testing). Every engine test runs without an audio device, in a child each, since
 // cog_test_run runs once per process, and on a fake surface, making no GPU device.
 
@@ -48,7 +50,10 @@ TEST(every_voice_call_ignores_voice_0_silently_whatever_its_values) {
     cog_voice_set_pitch(none, 0);
     cog_voice_set_pan(none, 2);
     cog_voice_set_paused(none, true);
+    cog_voice_play(none);
+    cog_voice_destroy(none);
     CHECK(!cog_voice_is_playing(none));
+    CHECK_EQ_UINT(0, cog_voice_create((cog_sound){}, nullptr).id);
 }
 
 TEST(a_negative_or_unbounded_volume_or_fade_fails_the_setter) {
@@ -132,9 +137,10 @@ static cog_sound sine(void) {
     return decoded_from(wav_of(samples, sound_frames, 1));
 }
 
-static cog_sound waveform(void) {
+// Decoded, or streamed where stream holds.
+static cog_sound waveform(bool stream) {
     for (uint32_t i = 0; i < sound_frames * 2; i++) samples[i] = waveform_at(i);
-    return decoded_from(wav_of(samples, sound_frames, 2));
+    return created_from(wav_of(samples, sound_frames, 2), stream);
 }
 
 // The first frame of count rendered from frame at whose sides are not left and right, or count.
@@ -286,7 +292,7 @@ TEST(a_sine_at_pitch_2_renders_at_twice_its_frequency_and_ends_in_half_the_time)
 // A loop repeats sample for sample across its seam and never ends by itself, until a stop.
 
 static void check_looping(void) {
-    cog_voice voice = cog_sound_play(waveform(), &(cog_voice_desc){.loop = true});
+    cog_voice voice = cog_sound_play(waveform(false), &(cog_voice_desc){.loop = true});
     render(2500);
     CHECK_EQ_UINT(2500, first_unlike_waveform(2500, 0));
     render(rate);
@@ -311,7 +317,7 @@ TEST(a_looping_voice_repeats_sample_for_sample_at_the_seam_and_never_ends_by_its
 // A pause renders silence while the voice plays on, and an unpause goes on from the sample it held.
 
 static void check_pausing(void) {
-    cog_voice voice = cog_sound_play(waveform(), nullptr);
+    cog_voice voice = cog_sound_play(waveform(false), nullptr);
     render(300);
     CHECK_EQ_UINT(300, first_unlike_waveform(300, 0));
     cog_voice_set_paused(voice, true);
@@ -341,7 +347,7 @@ TEST(a_paused_voice_renders_silence_and_goes_on_from_the_same_sample_when_unpaus
 // Values refused leave the voice as it was, each logged; a desc refused plays nothing.
 
 static void check_refusing(void) {
-    cog_sound sound = waveform();
+    cog_sound sound = waveform(false);
     CHECK_EQ_UINT(0, cog_sound_play(sound, &(cog_voice_desc){.volume = -1}).id);
     cog_voice voice = cog_sound_play(sound, &(cog_voice_desc){.loop = true});
     cog_voice_set_volume(voice, -1, 0);
@@ -374,7 +380,7 @@ TEST(values_out_of_range_leave_the_voice_as_it_was_and_a_desc_out_of_range_plays
 // An ended voice: every call on it does nothing and logs nothing.
 
 static void check_calling_an_ended_voice(void) {
-    cog_voice voice = cog_sound_play(waveform(), nullptr);
+    cog_voice voice = cog_sound_play(waveform(false), nullptr);
     render(sound_frames);
     CHECK(!cog_voice_is_playing(voice));
     cog_voice_set_volume(voice, 1, 0);
@@ -394,5 +400,184 @@ TEST_CHILD(calls_an_ended_voice) {
 TEST(calls_on_a_voice_that_has_ended_do_nothing_and_log_nothing) {
     struct test_child child;
     SPAWN(calls_an_ended_voice, &child);
+    check_child(&child);
+}
+
+// ---- Voices the game keeps.
+
+// The first frame of count rendered from the first that is not the waveform's from its start, its left side times left
+// and its right times right, or count.
+static uint32_t first_unlike_waveform_at(uint32_t count, float left, float right) {
+    for (uint32_t i = 0; i < count; i++)
+        if (rendered[i * 2] != waveform_at(i * 2) * left || rendered[i * 2 + 1] != waveform_at(i * 2 + 1) * right)
+            return i;
+    return count;
+}
+
+// A created voice of the waveform: silent until played; from its start at each play, while it plays, after its end and
+// after a stop; keeping its volume, pan, pitch and pause from one play to the next; and gone once destroyed.
+
+static void check_created(cog_sound sound) {
+    cog_voice voice = cog_voice_create(sound, nullptr);
+    CHECK(voice.id);
+    CHECK(!cog_voice_is_playing(voice));
+    render(200);
+    CHECK_EQ_UINT(400, first_sound(0, 400));
+    CHECK(!cog_voice_is_playing(voice));
+    cog_voice_play(voice);
+    CHECK(cog_voice_is_playing(voice));
+    render(300);
+    CHECK_EQ_UINT(300, first_unlike_waveform(300, 0));
+    // Again while it plays: from its start, cutting what it played, to its end.
+    cog_voice_play(voice);
+    render(sound_frames);
+    CHECK_EQ_UINT(sound_frames, first_unlike_waveform(sound_frames, 0));
+    CHECK(!cog_voice_is_playing(voice));
+    render(100);
+    CHECK_EQ_UINT(200, first_sound(0, 200));
+    // Again after its end, at the volume and pan set while it was silent.
+    cog_voice_set_volume(voice, 0.5f, 0);
+    cog_voice_set_pan(voice, 1);
+    cog_voice_play(voice);
+    render(sound_frames);
+    CHECK_EQ_UINT(sound_frames, first_unlike_waveform_at(sound_frames, 0, 0.5f));
+    CHECK(!cog_voice_is_playing(voice));
+    // A pitch set while it plays holds at the next play: twice as fast, it ends in half the time.
+    cog_voice_set_volume(voice, 1, 0);
+    cog_voice_set_pan(voice, 0);
+    cog_voice_play(voice);
+    cog_voice_set_pitch(voice, 2);
+    render(100);
+    cog_voice_play(voice);
+    render(sound_frames / 2);
+    CHECK(!cog_voice_is_playing(voice));
+    cog_voice_set_pitch(voice, 1);
+    // Paused, it plays silent, held at its start, and goes on from there.
+    cog_voice_set_paused(voice, true);
+    cog_voice_play(voice);
+    render(100);
+    CHECK_EQ_UINT(200, first_sound(0, 200));
+    CHECK(cog_voice_is_playing(voice));
+    cog_voice_set_paused(voice, false);
+    render(300);
+    CHECK_EQ_UINT(300, first_unlike_waveform(300, 0));
+    // Stopped, it is ready to play again; a stop after a play queued in the same render silences both.
+    cog_voice_stop(voice, 0);
+    render(100);
+    CHECK_EQ_UINT(200, first_sound(0, 200));
+    CHECK(!cog_voice_is_playing(voice));
+    cog_voice_play(voice);
+    cog_voice_stop(voice, 0);
+    render(100);
+    CHECK_EQ_UINT(200, first_sound(0, 200));
+    CHECK(!cog_voice_is_playing(voice));
+    cog_voice_play(voice);
+    render(300);
+    CHECK_EQ_UINT(300, first_unlike_waveform(300, 0));
+    // Destroyed, it is silent at once and its handle stale: a play does nothing.
+    cog_voice_destroy(voice);
+    CHECK(!cog_voice_is_playing(voice));
+    render(100);
+    CHECK_EQ_UINT(200, first_sound(0, 200));
+    cog_voice_play(voice);
+    cog_voice_set_volume(voice, 1, 0);
+    cog_voice_destroy(voice);
+    CHECK(!cog_voice_is_playing(voice));
+    render(100);
+    CHECK_EQ_UINT(200, first_sound(0, 200));
+}
+
+static void check_created_decoded(void) {
+    check_created(waveform(false));
+}
+
+static void check_created_streamed(void) {
+    check_created(waveform(true));
+}
+
+TEST_CHILD(plays_a_created_decoded_voice) {
+    run_without_device(nullptr, check_created_decoded);
+}
+
+TEST_CHILD(plays_a_created_streamed_voice) {
+    run_without_device(nullptr, check_created_streamed);
+}
+
+TEST(a_created_voice_is_silent_until_played_and_plays_from_its_start_each_time_keeping_what_was_set_until_destroyed) {
+    struct test_child child;
+    SPAWN(plays_a_created_decoded_voice, &child);
+    check_child(&child);
+    SPAWN(plays_a_created_streamed_voice, &child);
+    check_child(&child);
+}
+
+// A played voice played again while it plays starts again from its start, and is freed at its end, after which a play
+// does nothing and logs nothing.
+
+static void check_replaying(void) {
+    cog_voice voice = cog_sound_play(waveform(false), nullptr);
+    render(300);
+    CHECK_EQ_UINT(300, first_unlike_waveform(300, 0));
+    cog_voice_play(voice);
+    CHECK(cog_voice_is_playing(voice));
+    render(sound_frames);
+    CHECK_EQ_UINT(sound_frames, first_unlike_waveform(sound_frames, 0));
+    CHECK(!cog_voice_is_playing(voice));
+    cog_voice_play(voice);
+    cog_voice_destroy(voice);
+    CHECK(!cog_voice_is_playing(voice));
+    render(100);
+    CHECK_EQ_UINT(200, first_sound(0, 200));
+}
+
+TEST_CHILD(replays_a_played_voice) {
+    run_without_device(nullptr, check_replaying);
+}
+
+TEST(a_played_voice_played_again_restarts_and_once_ended_its_handle_is_stale) {
+    struct test_child child;
+    SPAWN(replays_a_played_voice, &child);
+    check_child(&child);
+}
+
+// A sound's or a bus's destroy ends its created voices, playing or not: silent, their handles stale, so a play or a
+// destroy after does nothing and logs nothing.
+
+static void check_ending_created(void) {
+    cog_sound sound = waveform(false), other = waveform(true);
+    cog_bus bus = cog_bus_create((cog_bus){});
+    cog_voice on_bus = cog_voice_create(sound, &(cog_voice_desc){.bus = bus, .loop = true}),
+              idle_on_bus = cog_voice_create(sound, &(cog_voice_desc){.bus = bus}),
+              of_other = cog_voice_create(other, &(cog_voice_desc){.loop = true}),
+              idle_of_other = cog_voice_create(other, nullptr);
+    cog_voice_play(on_bus);
+    render(100);
+    CHECK_EQ_UINT(100, first_unlike_waveform(100, 0));
+    cog_bus_destroy(bus);
+    render(100);
+    CHECK_EQ_UINT(200, first_sound(0, 200));
+    cog_voice_play(of_other);
+    render(100);
+    CHECK_EQ_UINT(100, first_unlike_waveform(100, 0));
+    cog_sound_destroy(other);
+    render(100);
+    CHECK_EQ_UINT(200, first_sound(0, 200));
+    cog_voice all[] = {on_bus, idle_on_bus, of_other, idle_of_other};
+    for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
+        CHECK(!cog_voice_is_playing(all[i]));
+        cog_voice_play(all[i]);
+        cog_voice_destroy(all[i]);
+    }
+    render(100);
+    CHECK_EQ_UINT(200, first_sound(0, 200));
+}
+
+TEST_CHILD(ends_created_voices) {
+    run_without_device(nullptr, check_ending_created);
+}
+
+TEST(destroying_a_sound_or_a_bus_ends_its_created_voices_and_destroying_them_after_logs_nothing) {
+    struct test_child child;
+    SPAWN(ends_created_voices, &child);
     check_child(&child);
 }

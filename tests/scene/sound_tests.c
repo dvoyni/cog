@@ -4,7 +4,8 @@
 // through the mix as each update moves it and the listener entity: on the right, lowered by the falloff as the entity
 // or its parent moves away, on the left once the listener entity turns half round, held while the scene is not
 // updated, followed while hidden, held once the emitter or the listener is removed or the listener taken by another
-// entity or another scene's, and an emitter whose voice has ended removed without a word.
+// entity or another scene's; and an emitter whose voice has ended left on its entity without a word, its created voice
+// moved while silent and heard from its entity's place when played again, playing on once its entity is destroyed.
 
 #include "core/core.h"
 #include "scene/scene.h"
@@ -303,22 +304,38 @@ TEST(setting_the_listener_in_a_second_scene_takes_it_from_the_first) {
     check_child(&child);
 }
 
-// ---- an emitter whose voice has ended is removed by the next update, logging nothing
+// ---- an emitter whose voice has ended stays, logging nothing; its created voice moves while silent, and plays on once
+// its entity is destroyed
 
 static void ending(void) {
     world = cog_world_create();
     scene = cog_scene_create(world);
-    cog_entity entity = make((cog_entity){}, 1, 0, 0);
-    cog_voice voice = cog_sound_play(constant(), &(cog_voice_desc){.spatial = true});
+    // The listener stays at the origin, facing -Z: an entity at 2, 0, 0 is heard on the right at half its level.
+    cog_entity entity = make((cog_entity){}, 2, 0, 0);
+    cog_voice voice = cog_voice_create(constant(), &(cog_voice_desc){.spatial = true});
     put(entity, COG_SOUND_EMITTER, &(cog_sound_emitter){voice});
-    CHECK(cog_test_step());
-    render(sound_frames + 100);
+    HEAR(0, 0);
+    cog_voice_play(voice);
+    HEAR(0, level / 2);
+    render(sound_frames);
     CHECK(!cog_voice_is_playing(voice));
-    CHECK_EQ_UINT(voice.id, voice_of(entity));
     // The harness fails any error logged.
     CHECK(cog_test_step());
     CHECK(cog_entity_is_alive(world, entity));
-    CHECK(!cog_entity_read(world, entity, COG_SOUND_EMITTER));
+    CHECK_EQ_UINT(voice.id, voice_of(entity));
+    // Moved while it is silent, it is heard from its entity's new place when played again.
+    place(entity, 4, 0, 0);
+    CHECK(cog_test_step());
+    cog_voice_play(voice);
+    HEAR(0, level / 4);
+    // Its entity destroyed, it plays on where it was, for the game to stop.
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer_destroy_entities(buffer, &entity, 1);
+    drain(world, buffer);
+    HEAR(0, level / 4);
+    CHECK(cog_voice_is_playing(voice));
+    cog_voice_destroy(voice);
+    HEAR(0, 0);
 }
 
 BODY(ending)
@@ -327,7 +344,7 @@ TEST_CHILD(ends) {
     run_updating(body_ending);
 }
 
-TEST(an_emitter_whose_voice_has_ended_is_gone_after_the_next_update_and_logs_nothing) {
+TEST(an_emitter_whose_voice_has_ended_stays_on_its_entity_and_its_created_voice_played_again_is_heard_from_there) {
     struct test_child child;
     SPAWN(ends, &child);
     check_child(&child);
