@@ -1,7 +1,7 @@
 // Overrides and reads (architecture.md, Tween, Overrides and Reading): a timeline's overrides kept by address, in a map
 // by open addressing whose slots each lead to the address's overrides in the order scheduled, drawn from one store with
 // a free list, so once both have grown nothing allocates. A read blends the address's overrides at now, by Go's rule;
-// a cancel lets go of them all.
+// a cancel lets go of them all. An address's overrides are of one value type, which its reads must ask for.
 
 #include "core/core.h"
 #include "tween/tween.h"
@@ -147,11 +147,71 @@ static uint32_t address_slot(const tween_timeline *timeline, uint64_t path, cons
     return address_find(timeline, address_key(path, holes, count));
 }
 
-// ---- floats
+// ---- values
 
-void cog_tween_float(cog_timeline handle, uint64_t path, const uint64_t *holes, uint32_t count, float from, float to,
-                     double start, double length, uint16_t easing) {
-    static const char call[] = "cog_tween_float";
+static const char *const type_names[] = {"float", "vec2", "vec3", "vec4", "color", "quat"};
+
+// An sRGB-encoded channel made linear, as gfx makes a colour wherever it reaches a shader.
+static float color_linear(uint8_t channel) {
+    double encoded = channel / 255.0;
+    return (float)(encoded <= 0.04045 ? encoded / 12.92 : pow((encoded + 0.055) / 1.055, 2.4));
+}
+
+// A channel from 0 to 1 as a byte, rounded and clamped.
+static uint8_t color_byte(double channel) {
+    return (uint8_t)fmin(fmax(round(channel * 255), 0), 255);
+}
+
+// A linear channel encoded back to sRGB, so each of the 256 comes back as it went in.
+static uint8_t color_srgb(float linear) {
+    return color_byte(linear <= 0.0031308f ? linear * 12.92 : 1.055 * pow(linear, 1 / 2.4) - 0.055);
+}
+
+static cog_vec4 color_to_linear(cog_color color) {
+    return (cog_vec4){color_linear(color.r), color_linear(color.g), color_linear(color.b), color.a / 255.0f};
+}
+
+static cog_color color_from_linear(cog_vec4 value) {
+    return (cog_color){color_srgb(value.x), color_srgb(value.y), color_srgb(value.z), color_byte(value.w)};
+}
+
+// a and b lerped by t component by component, in double, so a hold stays exact under every easing.
+static cog_vec4 vector_lerp(cog_vec4 a, cog_vec4 b, double t) {
+    return (cog_vec4){(float)(a.x * (1 - t) + b.x * t), (float)(a.y * (1 - t) + b.y * t),
+                      (float)(a.z * (1 - t) + b.z * t), (float)(a.w * (1 - t) + b.w * t)};
+}
+
+// a slerped toward b by t the shorter way round, as cog_quat_slerp does, but in double, its angle taken whatever their
+// lengths and its result left unnormalized: a hold of a quaternion a hair from unit stays exact, and unit ends slerp to
+// a unit quaternion all the same.
+static cog_vec4 quat_slerp(cog_vec4 a, cog_vec4 b, double t) {
+    double dot = (double)a.x * b.x + (double)a.y * b.y + (double)a.z * b.z + (double)a.w * b.w;
+    double lengths = sqrt(((double)a.x * a.x + (double)a.y * a.y + (double)a.z * a.z + (double)a.w * a.w) *
+                          ((double)b.x * b.x + (double)b.y * b.y + (double)b.z * b.z + (double)b.w * b.w));
+    double b_sign = dot < 0 ? -1 : 1; // q and -q are the same rotation; the nearer is the shorter way
+    double angle = lengths > 0 ? acos(fmin(fabs(dot) / lengths, 1)) : 0;
+    double a_weight = 1 - t, b_weight = t; // equal rotations lerp, where the sine below would vanish
+    if (angle > 0) {
+        double sine = sin(angle);
+        a_weight = sin((1 - t) * angle) / sine;
+        b_weight = sin(t * angle) / sine;
+    }
+    b_weight *= b_sign;
+    return (cog_vec4){(float)(a.x * a_weight + b.x * b_weight), (float)(a.y * a_weight + b.y * b_weight),
+                      (float)(a.z * a_weight + b.z * b_weight), (float)(a.w * a_weight + b.w * b_weight)};
+}
+
+// Whether the address in slot holds overrides of type, failing call when not.
+static bool address_has_type(const tween_timeline *timeline, uint32_t slot, tween_type type, const char *call) {
+    if (timeline->addresses[slot].type == type) return true;
+    cog_fail_at_call(call, "the address has %s overrides", type_names[timeline->addresses[slot].type]);
+    return false;
+}
+
+// Schedules an override of type on the address holes fill on path, its ends as tween_override keeps them, refusing
+// what the address's overrides' type, its length or its easing forbids, failing call.
+static void schedule(cog_timeline handle, uint64_t path, const uint64_t *holes, uint32_t count, tween_type type,
+                     cog_vec4 from, cog_vec4 to, double start, double length, uint16_t easing, const char *call) {
     tween_timeline *timeline = tween_timeline_get(handle, call);
     if (!timeline || !holes_given(holes, count, call)) return;
     if (!(length > 0)) {
@@ -163,13 +223,14 @@ void cog_tween_float(cog_timeline handle, uint64_t path, const uint64_t *holes, 
         return;
     }
     uint64_t key = address_key(path, holes, count);
+    uint32_t slot = address_find(timeline, key);
+    if (slot != UINT32_MAX && !address_has_type(timeline, slot, type, call)) return;
     uint32_t index = override_take(timeline);
     timeline->overrides[index] = (tween_override){
         .start = start, .end = start + length, .from = from, .to = to, .easing = easing};
-    uint32_t slot = address_find(timeline, key);
     if (slot == UINT32_MAX) {
         addresses_reserve_one(timeline);
-        timeline->addresses[address_empty_slot(timeline, key)] = (tween_address){key, index + 1};
+        timeline->addresses[address_empty_slot(timeline, key)] = (tween_address){key, index + 1, type};
         timeline->address_count++;
         return;
     }
@@ -184,38 +245,120 @@ static float override_progress(const tween_override *override, double now) {
     return fminf((float)((now - override->start) / (override->end - override->start)), 1);
 }
 
-float cog_tween_get_float(cog_timeline handle, uint64_t path, const uint64_t *holes, uint32_t count,
-                          float model_value) {
-    static const char call[] = "cog_tween_get_float";
+// The shown value of the address holes fill on path, as tween_override keeps its ends, into value; false for none, and
+// for an address whose overrides are of another type than type, failing call.
+static bool shown_value(cog_timeline handle, uint64_t path, const uint64_t *holes, uint32_t count, tween_type type,
+                        const char *call, cog_vec4 *value) {
     const tween_timeline *timeline = tween_timeline_get(handle, call);
-    if (!timeline) return model_value;
+    if (!timeline) return false;
     uint32_t slot = address_slot(timeline, path, holes, count, call);
-    if (slot == UINT32_MAX) return model_value;
+    if (slot == UINT32_MAX || !address_has_type(timeline, slot, type, call)) return false;
     // Go's blend, over the overrides started in the order scheduled: each weighs 1 - |2p - 1|, written to keep its
-    // precision near its start, and moves the value toward its own by its share of the weight so far. While none
-    // weighs anything, the latest start shows; of those starting together, the one scheduled last.
+    // precision near its start, and moves the value toward its own by its share of the weight so far, by the type's
+    // lerp. While none weighs anything, the latest start shows; of those starting together, the one scheduled last.
     bool shown = false;
-    float value = 0, weight_sum = 0;
+    float weight_sum = 0;
     double shown_start = 0;
     for (uint32_t link = timeline->addresses[slot].first; link; link = timeline->overrides[link - 1].next) {
         const tween_override *override = &timeline->overrides[link - 1];
         if (override->start > timeline->now) continue;
         float progress = override_progress(override, timeline->now);
         float weight = 2 * fminf(progress, 1 - progress);
-        // In double, as a lone override's was, so a hold stays exact under every easing.
         double eased = tween_ease(override->easing, progress);
-        float own = (float)(override->from * (1 - eased) + override->to * eased);
+        cog_vec4 own = type == TWEEN_QUAT ? quat_slerp(override->from, override->to, eased)
+                                          : vector_lerp(override->from, override->to, eased);
         if (shown && weight_sum != 0) {
             weight_sum += weight;
-            value += (own - value) * (weight / weight_sum);
+            float share = weight / weight_sum;
+            if (type == TWEEN_QUAT) *value = quat_slerp(*value, own, share);
+            else
+                *value = (cog_vec4){value->x + (own.x - value->x) * share, value->y + (own.y - value->y) * share,
+                                    value->z + (own.z - value->z) * share, value->w + (own.w - value->w) * share};
         } else if (!shown || weight > 0 || override->start >= shown_start) {
             shown = true;
-            value = own;
+            *value = own;
             weight_sum = weight;
             shown_start = override->start;
         }
     }
-    return shown ? value : model_value;
+    return shown;
+}
+
+void cog_tween_float(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, float from, float to,
+                     double start, double length, uint16_t easing) {
+    schedule(timeline, path, holes, count, TWEEN_FLOAT, (cog_vec4){from}, (cog_vec4){to}, start, length, easing,
+             "cog_tween_float");
+}
+
+void cog_tween_vec2(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec2 from,
+                    cog_vec2 to, double start, double length, uint16_t easing) {
+    schedule(timeline, path, holes, count, TWEEN_VEC2, (cog_vec4){from.x, from.y}, (cog_vec4){to.x, to.y}, start,
+             length, easing, "cog_tween_vec2");
+}
+
+void cog_tween_vec3(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec3 from,
+                    cog_vec3 to, double start, double length, uint16_t easing) {
+    schedule(timeline, path, holes, count, TWEEN_VEC3, (cog_vec4){from.x, from.y, from.z}, (cog_vec4){to.x, to.y, to.z},
+             start, length, easing, "cog_tween_vec3");
+}
+
+void cog_tween_vec4(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec4 from,
+                    cog_vec4 to, double start, double length, uint16_t easing) {
+    schedule(timeline, path, holes, count, TWEEN_VEC4, from, to, start, length, easing, "cog_tween_vec4");
+}
+
+void cog_tween_color(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_color from,
+                     cog_color to, double start, double length, uint16_t easing) {
+    schedule(timeline, path, holes, count, TWEEN_COLOR, color_to_linear(from), color_to_linear(to), start, length,
+             easing, "cog_tween_color");
+}
+
+void cog_tween_quat(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_quat from,
+                    cog_quat to, double start, double length, uint16_t easing) {
+    schedule(timeline, path, holes, count, TWEEN_QUAT, (cog_vec4){from.x, from.y, from.z, from.w},
+             (cog_vec4){to.x, to.y, to.z, to.w}, start, length, easing, "cog_tween_quat");
+}
+
+float cog_tween_get_float(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count,
+                          float model_value) {
+    cog_vec4 value;
+    if (!shown_value(timeline, path, holes, count, TWEEN_FLOAT, "cog_tween_get_float", &value)) return model_value;
+    return value.x;
+}
+
+cog_vec2 cog_tween_get_vec2(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count,
+                            cog_vec2 model_value) {
+    cog_vec4 value;
+    if (!shown_value(timeline, path, holes, count, TWEEN_VEC2, "cog_tween_get_vec2", &value)) return model_value;
+    return (cog_vec2){value.x, value.y};
+}
+
+cog_vec3 cog_tween_get_vec3(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count,
+                            cog_vec3 model_value) {
+    cog_vec4 value;
+    if (!shown_value(timeline, path, holes, count, TWEEN_VEC3, "cog_tween_get_vec3", &value)) return model_value;
+    return (cog_vec3){value.x, value.y, value.z};
+}
+
+cog_vec4 cog_tween_get_vec4(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count,
+                            cog_vec4 model_value) {
+    cog_vec4 value;
+    if (!shown_value(timeline, path, holes, count, TWEEN_VEC4, "cog_tween_get_vec4", &value)) return model_value;
+    return value;
+}
+
+cog_color cog_tween_get_color(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count,
+                              cog_color model_value) {
+    cog_vec4 value;
+    if (!shown_value(timeline, path, holes, count, TWEEN_COLOR, "cog_tween_get_color", &value)) return model_value;
+    return color_from_linear(value);
+}
+
+cog_quat cog_tween_get_quat(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count,
+                            cog_quat model_value) {
+    cog_vec4 value;
+    if (!shown_value(timeline, path, holes, count, TWEEN_QUAT, "cog_tween_get_quat", &value)) return model_value;
+    return (cog_quat){value.x, value.y, value.z, value.w};
 }
 
 // ---- an address's overrides as a whole
