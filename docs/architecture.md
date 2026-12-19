@@ -1330,6 +1330,7 @@ Zig builds cog into libraries for every target, and a game links them with its o
 
 ### Repository
 
+- `CONTEXT.md`, at the root, is the glossary: the words the docs, code and tickets use for cog's parts, and those they avoid.
 - `include/` holds `cog.h`, `cog_math.h` and `cog_test.h`. `cog.h` is written by hand in api.md's order; the bodies of math's inline functions come after its declarations.
 - `src/<module>/` holds core, platform, gfx, audio, ecs, scene, ui and tween. A module's code for one OS sits in `src/<module>/<os>/`: `windows`, `linux`, `macos`, `ios`, `android` or `web`. Code for several sits in `posix/` (Linux, Android, macOS, iOS), `apple/` (macOS, iOS) or `native/` (all but the web), which the build adds to each of their targets. gfx's code over `webgpu.h`, which every system runs, the web through `cog.js`, sits in `src/gfx/` itself, behind its private header `gpu.h`, and each system's device gives the few calls that header asks of it. A file in one of them that only some of its systems build, such as `native/`'s gamepad mappings for Windows and Linux, names them in `build.zig`.
 - What one module offers another is declared in `src/<module>/<module>.h`, never in `cog.h`; other private headers sit beside their sources.
