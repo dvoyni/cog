@@ -258,6 +258,7 @@ static uint32_t append(ui_object *u, cog_entity entity, uint32_t parent) {
         if (info.size.h && !slice.left && !slice.top && !slice.right && !slice.bottom)
             u->items[u->count].visual_ratio = (float)info.size.w / (float)info.size.h;
     }
+    ui_field_read(u, &u->items[u->count]);
     ui_read_scroll(u, &u->items[u->count]);
     u->parents[u->count] = parent;
     return u->count++;
@@ -450,12 +451,13 @@ static bool derive_material(ui_object *u, const ui_item *item, uint32_t from, bo
 static const cog_rect uncut = {-1e30f, -1e30f, 2e30f, 2e30f};
 
 // Records into u's buffer item's cog_clip, where it changed: what ui_clip left it, cut to its content box where cover
-// is set, or to its box where it scrolls what it shows, in its own space around its anchor, +Y up, and empty where it
+// is set, or to its box where it scrolls what it shows or is a field whose text sticks out of it, in its own space around its anchor, +Y up, and empty where it
 // is wholly clipped away, so it does not change as the element moves; inside a scroll area, one that cuts nothing where
 // it is not cut, so a row that scrolls into or out of a cut keeps its archetype and its chunk; or, where it is not cut,
 // taking away the clip ui derived, as *shown, ui's mark, says. Brings *shown up to date. Whether it recorded any.
 static bool derive_clip(ui_object *u, ui_item *item, bool cover, ui_shown *shown) {
-    bool before = shown->clipped, scrolled = item->range.x > 0 || item->range.y > 0;
+    bool before = shown->clipped,
+         scrolled = item->range.x > 0 || item->range.y > 0 || (item->field && ui_field_cuts_text(item));
     shown->clipped = item->clipped || cover || scrolled || item->in_scroll;
     if (!shown->clipped) return before && remove_present(u, item->entity, cog_clip_component());
     bool to_own = cover || scrolled;
@@ -625,8 +627,7 @@ static void prepare(ui_object *u, uint32_t start, uint32_t root) {
         uint32_t parent = u->parents[i];
         item->root = root;
         // A field takes focus, and what takes focus or is dragged is a target, as a scrollbar's part is.
-        item->field = cog_entity_read(u->world, item->entity, cog_ui_field_component());
-        item->flags = element->flags | (item->field ? COG_UI_FOCUSABLE : 0);
+        item->flags = ui_layout_flags(item) | (item->field ? COG_UI_FOCUSABLE : 0);
         item->flags |= item->flags & (COG_UI_FOCUSABLE | COG_UI_DRAGGABLE) || item->part ? COG_UI_TARGET : 0;
         item->cursor = element->cursor;
         if (item->flags & COG_UI_OWN_CURSOR && element->cursor > COG_CURSOR_MOVE) {
@@ -771,9 +772,10 @@ void cog_ui_update(cog_ui id) {
         }
     }
     lay_out_free_roots(u);
-    written |= ui_field_settle(u, cog_hooks.clock());
+    ui_field_settle(u);
     ui_focus_settle(u);
     ui_settle_into_view(u);
+    written |= ui_field_place(u, cog_hooks.clock());
     written |= ui_settle_states(u);
     for (uint32_t r = 0; r < u->root_count; r++) {
         const ui_root *root = &u->roots[r];
