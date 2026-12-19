@@ -273,8 +273,10 @@ static void drag(ui_object *u, ui_hold *hold, cog_ui_interaction_kind kind) {
     hold->reported = point;
 }
 
-// Has hold follow the pointer, now: one never past the drag threshold, held for the long-press time, is a long press.
+// Has hold follow the pointer, now: a thumb it holds moves, and one never past the drag threshold, held for the
+// long-press time, is a long press.
 static void follow_pointer(ui_object *u, ui_hold *hold, double now) {
+    if (hold->thumb) ui_move_thumb(u, hold);
     cog_vec2 position = u->pointer.position;
     hold->past_threshold |= hypotf(position.x - hold->point.x, position.y - hold->point.y) > threshold_of(u);
     float time = u->settings.long_press_time;
@@ -283,8 +285,10 @@ static void follow_pointer(ui_object *u, ui_hold *hold, double now) {
     tell(u, hold->entity, COG_UI_LONG_PRESS, hold->button, position_in(u, &hold->sight, position));
 }
 
-// The press of button where the pointer is, now: the target there holds it, unless there is none or it is disabled. A
-// press soon after a click of the same button on the same target, near it, counts on from that click.
+// The press of button where the pointer is, now: the target there holds it, unless there is none, it is disabled, or
+// the press stops a coast of an area around what it is on, and is on no scrollbar. A press soon after a click of the
+// same button on the same target, near it, counts on from that click. The left button begins a drag of content beside
+// the press, unless what holds it is draggable, a text field or a scrollbar's part, and on a part holds its bar's thumb.
 static void press(ui_object *u, uint8_t button, double now) {
     ui_pointer *pointer = &u->pointer;
     // A button pressed again was released unseen.
@@ -295,7 +299,17 @@ static void press(ui_object *u, uint8_t button, double now) {
     u->focus.clicked = false;
     ui_sight sight;
     uint32_t target = ui_hit(u, pointer->position, nullptr, nullptr, &sight);
-    if (target == UINT32_MAX || u->items[target].disabled) {
+    uint32_t topmost = ui_wheel_hit(u, pointer->position);
+    bool stopped = ui_stop_coasts(u, topmost);
+    bool on_part = target != UINT32_MAX && u->items[target].part;
+    bool holds = target != UINT32_MAX && !u->items[target].disabled && (!stopped || on_part);
+    if (button == COG_MOUSE_LEFT) {
+        ui_end_content_drag(u);
+        const ui_item *item = holds ? &u->items[target] : nullptr;
+        if (!item || !(item->flags & COG_UI_DRAGGABLE || item->field || on_part))
+            ui_press_content(u, topmost, pointer->position);
+    }
+    if (!holds) {
         ui_field_pressed(u, UINT32_MAX, button, now);
         return;
     }
@@ -308,6 +322,7 @@ static void press(ui_object *u, uint8_t button, double now) {
                     .clicks = 1,
                     .draggable = u->items[target].flags & COG_UI_DRAGGABLE,
                     .reported = pointer->position};
+    if (button == COG_MOUSE_LEFT && on_part) ui_grab_thumb(u, &hold);
     const ui_hold *earlier = &pointer->last_click;
     float double_click_time = u->settings.double_click_time ? u->settings.double_click_time : default_double_click_time;
     if (clicked && scene_same_entity(earlier->entity, hold.entity) && earlier->button == button &&
@@ -385,8 +400,10 @@ void cog_ui_input(cog_ui id) {
     u->interaction_count = 0;
     ui_pointer *pointer = &u->pointer;
     double now = cog_hooks.clock();
+    float passed = u->timed ? (float)(now - u->time) : 0;
     ui_field_begin(u);
     ui_focus_begin(u, now);
+    ui_settle_content_drag(u);
     ui_step_glides(u, now);
     for (uint32_t i = 0; i < pointer->hold_count;)
         if (follow(u, &pointer->holds[i])) i++;
@@ -419,13 +436,14 @@ void cog_ui_input(cog_ui id) {
             break;
         case COG_INPUT_POINTER_RELEASE:
             pointer->position = event->position;
+            if (event->button == COG_MOUSE_LEFT) ui_release_content(u, passed);
             release(u, event->button, now);
             // A finger lifted leaves, until the mouse moves again.
             pointer->known = !event->touch;
             break;
         case COG_INPUT_POINTER_CANCEL: {
-            uint32_t held = hold_of(pointer, event->button);
-            if (held < pointer->hold_count) cancel(u, held);
+            if (event->button == COG_MOUSE_LEFT) ui_end_content_drag(u);
+            ui_cancel_button(u, event->button);
             if (event->touch) pointer->known = false;
             break;
         }
@@ -436,6 +454,7 @@ void cog_ui_input(cog_ui id) {
     ui_focus_end(u, now);
     u->focus.taken |= ui_field_end(u);
     hover(u, now);
+    ui_follow_content(u, passed);
     for (uint32_t i = 0; i < pointer->hold_count; i++) {
         ui_hold *hold = &pointer->holds[i];
         follow_pointer(u, hold, now);
@@ -451,7 +470,7 @@ const cog_ui_interaction *cog_ui_get_interactions(cog_ui id, uint32_t *count) {
 
 bool cog_ui_is_pointer_taken(cog_ui id) {
     ui_object *u = ui_usable(id, __func__);
-    return u && (u->pointer.over || u->pointer.hold_count);
+    return u && (u->pointer.over || u->pointer.hold_count || u->drag.area_count);
 }
 
 // Gives entity, an element, at hint in the flat array where it still is there, ui's own states, beside the others it
@@ -622,7 +641,8 @@ void cog_ui_set_settings(cog_ui id, const cog_ui_settings *settings) {
                             settings->focus_repeat_delay, settings->focus_repeat_interval,
                             settings->stick_threshold,    settings->scroll_step,
                             settings->scroll_glide,       settings->caret_blink_time,
-                            settings->stick_scroll_speed};
+                            settings->stick_scroll_speed,
+                            settings->scroll_coast};
     for (uint32_t i = 0; i < sizeof values / sizeof values[0]; i++) {
         if (isfinite(values[i]) && values[i] >= 0) continue;
         cog_fail_at_call(__func__, "a setting of %g: each is 0 or more, and finite", (double)values[i]);
@@ -652,7 +672,16 @@ bool cog_test_ui_click(cog_ui id, cog_entity entity) {
     return true;
 }
 
-// ---- shared with focus.c
+// ---- shared with focus.c and drag_scroll.c
+
+float ui_drag_threshold(const ui_object *u) {
+    return threshold_of(u);
+}
+
+void ui_cancel_button(ui_object *u, uint8_t button) {
+    uint32_t held = hold_of(&u->pointer, button);
+    if (held < u->pointer.hold_count) cancel(u, held);
+}
 
 cog_vec2 ui_position_in(const ui_object *u, const ui_sight *sight, cog_vec2 point) {
     return position_in(u, sight, point);

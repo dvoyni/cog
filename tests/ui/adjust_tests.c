@@ -566,6 +566,30 @@ static void ending_glides(void) {
 
 ADJUST_TEST(ui_ends_a_glide_by_the_stick_along_its_axis_alone, ending_glides)
 
+// ---- a stick ends a coast along its axis and leaves one along the other
+// As a glide: content of COG_UI_DRAG_SCROLL flicked 10 units a step along both axes, which coasts 80 along each over
+// 16 steps, slowing evenly, and in the next step the stick along X, from where the coast has got to by then.
+
+static void ending_coasts(void) {
+    const uint32_t flags = COG_UI_SCROLL_X | COG_UI_SCROLL_Y | COG_UI_DRAG_SCROLL;
+    cog_entity area = element(make_ui(), (cog_ui_element){.flags = flags, .width = 100, .height = 100});
+    cog_entity inside = box(area, 400, 400, COG_UI_FOCUSABLE);
+    step();
+    navigate_from(inside);
+    cog_test_mouse_move((cog_vec2){50, 50});
+    cog_test_mouse_button_down(COG_MOUSE_LEFT);
+    step();
+    cog_test_mouse_move((cog_vec2){40, 40});
+    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    step();
+    push_by(7, 0);
+    finish();
+    // A step of the coast, 9.6875 of its 80, before the stick's in the same update.
+    CHECK_AT(area, 10 + 9.6875f + 7, 90);
+}
+
+ADJUST_TEST(ui_ends_a_coast_by_the_stick_along_its_axis_alone, ending_coasts)
+
 // ---- scrolling by navigation acts while the look is hidden, and shows it
 // Go's TestScrollingByNavigationActsWhileTheLookIsHidden.
 

@@ -18,13 +18,14 @@ cog_rect ui_intersection(cog_rect a, cog_rect b) {
 }
 
 // Gives item, a child, its clip where its box sticks out of bounds, what those around it leave: bounds itself, or an
-// empty one where it is wholly clipped away, bounds having no area or the box lying wholly outside it. A box only
-// touching bounds is not clipped away, as one of no area inside it is not.
+// empty one where it is wholly clipped away, bounds having no area, the box lying wholly outside it, or the item left
+// out of layout, as a scrollbar with nothing to scroll is. A box only touching bounds is not clipped away, as one of no
+// area inside it is not.
 static void cut(ui_item *item, cog_rect bounds) {
     cog_rect box = item->box.rect;
     item->clipped = false;
-    if (item->element->flags & COG_UI_FLOATING) return;
-    if (bounds.w <= 0 || bounds.h <= 0 || box.x > bounds.x + bounds.w || box.x + box.w < bounds.x ||
+    if ((item->element->flags & COG_UI_FLOATING) && !item->left_out) return;
+    if (item->left_out || bounds.w <= 0 || bounds.h <= 0 || box.x > bounds.x + bounds.w || box.x + box.w < bounds.x ||
         box.y > bounds.y + bounds.h || box.y + box.h < bounds.y) {
         item->clipped = true;
         item->clip = (cog_rect){0};
