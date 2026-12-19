@@ -309,7 +309,12 @@ typedef struct ui_glide {
 // focus, and what had it before, which gets it back as editing ends; the keys held, those held as editing started,
 // which type nothing until they are released, and the last pressed or repeated, whose typed text follows it; whether
 // cog_ui_input runs, which tells what editing does at once, where between inputs it is told at the next; whether a
-// field was edited during this cog_ui_input; and the scratch strings an edit is built in.
+// field was edited during this cog_ui_input; the scratch strings an edit is built in; how far across the text, in its
+// units, the first of several moves up or down started, which the next goes by, while has_column says the last move
+// was one; and the left button's drag selecting in the field: how many clicks its press is the last of, 0 for no drag,
+// what the press selected, or where what it extended is selected from, whether the pointer has moved since, and how
+// far it last was past the text's side, right where positive, with where the drag had got to then, in the text's
+// units.
 typedef struct ui_editing {
     cog_entity entity;
     uint32_t item;
@@ -325,7 +330,26 @@ typedef struct ui_editing {
     bool in_input, taken;
     char *typed, *result;
     uint32_t typed_capacity, result_capacity;
+    float column;
+    bool has_column;
+    uint32_t drag_clicks;
+    cog_ui_selection pressed;
+    bool drag_moved;
+    float past, reached;
 } ui_editing;
+
+// The habits a text field's keys follow, by the system: Linux's, which any other system has, Windows', whose move
+// forward by a word goes to the next one's start, and macOS's, of Option and Cmd, whose moves up from the first line and
+// down from the last go to the text's ends.
+typedef enum ui_habits { UI_HABITS_LINUX, UI_HABITS_WINDOWS, UI_HABITS_MACOS } ui_habits;
+
+// How a ui object learns its system, which its habits follow: platform's own call, unless a test puts a stand-in in
+// place before it creates the object.
+extern cog_platform_info (*ui_platform_info)(void);
+
+// The habits of the system ui_platform_info names: macOS's on macOS and iOS, and on the web where the browser's OS is
+// one of them, Windows' on Windows and on the web where it is, and Linux's everywhere else.
+ui_habits ui_read_habits(void);
 
 // The left button's press on what areas of COG_UI_DRAG_SCROLL hold, until its release, and the drag of an area's
 // content that comes of it: those areas around what was pressed, the innermost first, none where there is no press;
@@ -366,6 +390,7 @@ typedef struct ui_object {
     bool logged_widths;   // whether one text wrapped at two widths was logged: only the first is
     cog_gfx_sprite white; // cog:sprites/white, which colour panels show, got at the first
     cog_ui_settings settings;
+    ui_habits habits; // its system's, read as it was created
     ui_pointer pointer;
     cog_ui_interaction *interactions; // the last cog_ui_input's
     uint32_t interaction_count, interaction_capacity;
@@ -474,10 +499,16 @@ bool ui_field_key(ui_object *u, const cog_input_event *event, double now);
 // Takes typed text of the update's ordered events, now, into the field edited.
 void ui_field_text(ui_object *u, const cog_input_event *event, double now);
 
-// A press of button where the pointer is, on the target at item, UINT32_MAX for none or a disabled one, just told,
-// now: a press anywhere but on the field edited ends editing, and the left button's on a field starts it, placing the
-// caret.
-void ui_field_pressed(ui_object *u, uint32_t item, uint8_t button, double now);
+// A press of button where the pointer is, on the target at item, UINT32_MAX for none or a disabled one, just told, the
+// last of clicks clicks, with modifiers held, now: a press anywhere but on the field edited ends editing, and the left
+// button's on a field starts it, placing the caret, or the second selecting a word and the third on a line, Shift on
+// the field edited extending the selection, and starts a drag selecting on from there.
+void ui_field_pressed(ui_object *u, uint32_t item, uint8_t button, uint32_t clicks, uint8_t modifiers, double now);
+
+// Has hold, where it is the left button's on the field edited with a drag selecting in it, select up to the pointer
+// once it has moved from the press, now, passed seconds after the last cog_ui_input: past the side of the field's
+// content box it selects on by itself, as far in the text drag scroll time as the pointer is past it.
+void ui_field_drag(ui_object *u, const ui_hold *hold, float passed, double now);
 
 // The pointer's click of the target at item, just told, before focus moves onto it: a click on the field edited
 // keeps what had focus, to give it back as editing ends.
@@ -498,7 +529,8 @@ bool ui_field_end(ui_object *u);
 
 // Settles editing once the flat array is laid out, now, before focus is passed on: editing ends where the field is
 // gone, no field, disabled or out of sight, focus going back where a click gave it the field. Places the caret
-// children, of COG_UI_CARET, of the field edited at its caret, and hides the others and those of its blinking off.
+// children, of COG_UI_CARET, of the field edited at its caret, and hides the others and those of its blinking off, and
+// the selection children, of COG_UI_SELECTION, of the field edited on its selection, in order, hiding the rest.
 // Records into u's buffer the selection where it changed: whether it recorded it.
 bool ui_field_settle(ui_object *u, double now);
 

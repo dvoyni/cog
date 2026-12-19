@@ -285,11 +285,11 @@ static void follow_pointer(ui_object *u, ui_hold *hold, double now) {
     tell(u, hold->entity, COG_UI_LONG_PRESS, hold->button, position_in(u, &hold->sight, position));
 }
 
-// The press of button where the pointer is, now: the target there holds it, unless there is none, it is disabled, or
+// The press of button where the pointer is, with modifiers held, now: the target there holds it, unless there is none, it is disabled, or
 // the press stops a coast of an area around what it is on, and is on no scrollbar. A press soon after a click of the
 // same button on the same target, near it, counts on from that click. The left button begins a drag of content beside
 // the press, unless what holds it is draggable, a text field or a scrollbar's part, and on a part holds its bar's thumb.
-static void press(ui_object *u, uint8_t button, double now) {
+static void press(ui_object *u, uint8_t button, uint8_t modifiers, double now) {
     ui_pointer *pointer = &u->pointer;
     // A button pressed again was released unseen.
     uint32_t held = hold_of(pointer, button);
@@ -310,7 +310,7 @@ static void press(ui_object *u, uint8_t button, double now) {
             ui_press_content(u, topmost, pointer->position);
     }
     if (!holds) {
-        ui_field_pressed(u, UINT32_MAX, button, now);
+        ui_field_pressed(u, UINT32_MAX, button, 1, modifiers, now);
         return;
     }
     ui_hold hold = {.entity = u->items[target].entity,
@@ -331,18 +331,20 @@ static void press(ui_object *u, uint8_t button, double now) {
         hold.clicks = earlier->clicks + 1;
     pointer->holds[pointer->hold_count++] = hold;
     tell(u, hold.entity, COG_UI_DOWN, button, position_in(u, &hold.sight, pointer->position));
-    ui_field_pressed(u, target, button, now);
+    ui_field_pressed(u, target, button, hold.clicks, modifiers, now);
 }
 
-// The release of button where the pointer is, now: what held it is told of its release, after its long press where
-// the hold became one by now, or the end of its drag where it dragged, and clicked where it is the target there and the
+// The release of button where the pointer is, now, passed seconds after the last cog_ui_input: what held it selects up
+// to there in a field, and is told of its release, after its long press where the hold became one by now, or the end
+// of its drag where it dragged, and clicked where it is the target there and the
 // hold neither, a double click the second of two.
-static void release(ui_object *u, uint8_t button, double now) {
+static void release(ui_object *u, uint8_t button, float passed, double now) {
     ui_pointer *pointer = &u->pointer;
     uint32_t index = hold_of(pointer, button);
     if (index == pointer->hold_count) return;
     ui_hold hold = remove_hold(pointer, index);
     follow_pointer(u, &hold, now);
+    ui_field_drag(u, &hold, passed, now);
     bool dragged = hold.draggable && hold.past_threshold;
     if (dragged) drag(u, &hold, COG_UI_DRAG_END);
     tell(u, hold.entity, COG_UI_UP, button, position_in(u, &hold.sight, pointer->position));
@@ -432,12 +434,12 @@ void cog_ui_input(cog_ui id) {
             u->focus.shown = false;
             pointer->known = true;
             pointer->position = event->position;
-            press(u, event->button, now);
+            press(u, event->button, event->modifiers, now);
             break;
         case COG_INPUT_POINTER_RELEASE:
             pointer->position = event->position;
             if (event->button == COG_MOUSE_LEFT) ui_release_content(u, passed);
-            release(u, event->button, now);
+            release(u, event->button, passed, now);
             // A finger lifted leaves, until the mouse moves again.
             pointer->known = !event->touch;
             break;
@@ -458,6 +460,7 @@ void cog_ui_input(cog_ui id) {
     for (uint32_t i = 0; i < pointer->hold_count; i++) {
         ui_hold *hold = &pointer->holds[i];
         follow_pointer(u, hold, now);
+        ui_field_drag(u, hold, passed, now);
         if (hold->draggable && hold->past_threshold) drag(u, hold, COG_UI_DRAG);
     }
 }
@@ -642,7 +645,7 @@ void cog_ui_set_settings(cog_ui id, const cog_ui_settings *settings) {
                             settings->stick_threshold,    settings->scroll_step,
                             settings->scroll_glide,       settings->caret_blink_time,
                             settings->stick_scroll_speed,
-                            settings->scroll_coast};
+                            settings->scroll_coast,       settings->text_drag_scroll_time};
     for (uint32_t i = 0; i < sizeof values / sizeof values[0]; i++) {
         if (isfinite(values[i]) && values[i] >= 0) continue;
         cog_fail_at_call(__func__, "a setting of %g: each is 0 or more, and finite", (double)values[i]);
