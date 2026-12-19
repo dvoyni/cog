@@ -1,4 +1,4 @@
-// cog_test.h's steps, shared by every system: the desc checked and its defaults, the steps' clock, cog_test_step,
+// cog/test.h's steps, shared by every system: the desc checked and its defaults, the steps' clock, cog_test_step,
 // the injected input and window events, and the mix rendered with no_audio (api.md, Tests; architecture.md, Testing;
 // platform.h). Each system's
 // cog_test_run starts its engine between cog_test_begin and cog_test_body.
@@ -17,7 +17,7 @@
 #include "audio/audio.h"
 #include "core/core.h"
 #include "platform/platform.h"
-#include "cog_test.h"
+#include "cog.h"
 
 #include <inttypes.h>
 #include <math.h>

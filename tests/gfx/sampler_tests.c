@@ -7,7 +7,6 @@
 #include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "gfx/resources.h"
 #include "probe.h"
 #include "run.h"

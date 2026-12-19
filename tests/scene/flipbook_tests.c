@@ -11,7 +11,6 @@
 #include "gfx/images.h"
 #include "scene/scene.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "entities.h"
 #include "probe.h"
 #include "run.h"

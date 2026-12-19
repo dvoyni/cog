@@ -288,7 +288,7 @@ Plugins:
 architecture.md holds every decision. The list below frames the build and says where to read.
 
 - **The contract:**
-  - [api.md](api.md) is `cog.h`, `cog_math.h` and `cog_test.h`. Each ticket changes api.md, `cog.h` and the stubs together, for the functions it adds, implements or removes, as AGENTS.md requires and `zig build check-headers` checks.
+  - [api.md](api.md) is the headers under `include/cog/`, a section each. Each ticket changes api.md, the headers and the stubs together, for the functions it adds, implements or removes, as AGENTS.md requires and `zig build check-headers` checks.
   - [architecture.md](architecture.md) is the behaviour each function's tests check.
 - **Modules:** core, math, platform, gfx, audio, **ecs** and scene, as [Modules](architecture.md#modules) lists them. ecs knows nothing of drawing and has no GPU. ecs names no scene, no tree and no component of scene's. Scene registers its components at the first `cog_scene_create`, their ids given by functions such as `cog_node_component()`, and keeps the tree; `cog_node` is scene's, in its part of `cog.h` with the rest.
 - **The ECS** is [ECS](architecture.md#ecs), from:
@@ -457,7 +457,7 @@ Plugins change the surface's form, not what it does:
 - **Added, plain exports:** `cog_plugin_register(name, constructor)`, `cog_plugin_register_builtins(void)`, `cog_plugin_get(name, version)` and `cog_plugin_register_loader(pattern, read_file, fn, payload)`, in `cog/plugin.h`; the type `cog_plugin_constructor`; each builtin's `cog_core_plugin`, `cog_platform_plugin`, `cog_gfx_plugin`, `cog_audio_plugin`, `cog_ecs_plugin`, `cog_scene_plugin`, `cog_ui_plugin` and `cog_tween_plugin`. `cog_run` and `cog_test_run` stay plain exports.
 - **Per api:** the struct `cog_<module>_api`, its name `COG_<MODULE>_API`, its version `COG_<MODULE>_API_VERSION` at 1.0.0, and `cog_<module>_api_get()`. Every other function becomes a field of its module's api, named without `cog_` and the module's prefix.
 - **Made public by the move,** in their apis: core's error reporting, handle tables and resource types; ecs's chunk, record and table readers, stamps, removals and apply-now, and `cog_entity_equal`; gfx's renderer calls and readers; platform's queue, loop time and frames, clock, window size, size check, events, path check and system log; scene's world, tree, settle, viewport and material description; `log`'s `vlog`; what `cog_run` calls in gfx, audio and scene. Their exact names and signatures are the moving ticket's.
-- **Moved:** `cog_on_update`, `cog_on_render`, `cog_quit` and `cog_set_update_rate` into platform's api; `cog_test.h`'s step, device loss and injected events into platform's, `cog_test_audio_render` into audio's and `cog_test_ui_click` into ui's.
+- **Moved:** `cog_on_update`, `cog_on_render`, `cog_quit` and `cog_set_update_rate` into platform's api; `cog/test.h`'s step, device loss and injected events into platform's, `cog_test_audio_render` into audio's and `cog_test_ui_click` into ui's.
 - **Removed:** `cog_set_allocator`, for wrapping core's api; `cog_on_resource_request`, for `cog_plugin_register_loader`; the flat names, module by module.
 - **Headers:** `cog.h` includes `include/cog/`'s `plugin.h`, `core.h`, `platform.h`, `gfx.h`, `audio.h`, `ecs.h`, `scene.h`, `ui.h`, `tween.h`, `math.h` and `test.h`, which replace `cog_math.h` and `cog_test.h`.
 
@@ -527,9 +527,9 @@ UI's proof is `bench/ui`, run by `zig build bench-ui`, as the first is:
 
 As [Testing](architecture.md#testing), and as decided in [Testing and migration](https://github.com/dvoyni/cog/issues/1691).
 
-- **A good test** checks what a game would see. It drives cog through `cog.h`, one frame at a time through `cog_test.h`. It checks pixels at probe points and draws through the inspection hook, and it fails on any error it did not declare. A lower seam is used only where the higher one cannot see.
+- **A good test** checks what a game would see. It drives cog through `cog.h`, one frame at a time through `cog/test.h`. It checks pixels at probe points and draws through the inspection hook, and it fails on any error it did not declare. A lower seam is used only where the higher one cannot see.
 - **The seams**, highest first:
-  1. **`cog.h` driven by `cog_test.h`:** worlds, queries, buffers, the tree, and scene drawing a world, natively and on the web, the phones and the Simulator.
+  1. **`cog.h` driven by `cog/test.h`:** worlds, queries, buffers, the tree, and scene drawing a world, natively and on the web, the phones and the Simulator.
   2. **ecs's private header:** tables, chunks, column offsets, the pool, and each chunk's versions. These are what stamps, removal buffers, draining and shrinking change where the public calls cannot see.
   3. **Scene's private inspection hook:** draws, batches, instance counts and order, now naming entities. Each frame's uploads to the mirror, per column in entities and bytes, show that a still entity uploads nothing after its first frame.
   4. **The examples' smoke runs and `wickwalk`'s tests:**

@@ -10,7 +10,6 @@
 #include "audio/audio.h"
 #include "audio/mix.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 

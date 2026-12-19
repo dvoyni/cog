@@ -1,12 +1,18 @@
 # Cog API
 
-The public contract: everything games use, declared in `cog.h`, grouped by module; math's part is in `cog_math.h`, which `cog.h` includes. Tests drive the engine through `cog_test.h` (see Tests, at the end). Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, in `cog.h`, which includes one header per module under `include/cog/`, each transcribed from its section below in its order: core, math, platform, gfx, audio, ecs, scene, ui, tween, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
 
-Every function in `cog.h` and `cog_test.h` is declared with `COG_API`, which exports it from cog's dynamic library and expands to nothing in a game. The declarations below leave it out.
+Every function in the headers is declared with `COG_API`, which exports it from cog's dynamic library and expands to nothing in a game. The declarations below leave it out.
 
-## Thread safety
+## core
+
+In `cog/core.h`, which includes no other header.
+
+Basic types, handles, memory, jobs, sync primitives, time, random numbers, logging, errors, the version and resources. Time and log output have one backend per platform.
+
+### Thread safety
 
 Functions marked `COG_THREADSAFE` may be called from any thread, including several threads at once on the same object. The macro expands to nothing; it only documents the guarantee.
 
@@ -18,17 +24,13 @@ Unmarked functions work from any thread, but the caller must make sure no two th
 
 The same macro marks callbacks the game implements. A marked callback may be called by the engine from any thread, several at once, so its implementation must be thread-safe. An unmarked callback is never called by two threads at once, though successive calls may come from different threads.
 
-## core
-
-Basic types, handles, memory, jobs, sync primitives, time, random numbers, logging, errors, the version and resources. Time and log output have one backend per platform.
-
 ### Types
 
 ```c
 typedef struct cog_bytes { const void *ptr; size_t size; } cog_bytes;   // a view of memory owned elsewhere
 
 #define COG_BYTES(x)  ((cog_bytes){ &(x), sizeof(x) })
-// COG_BYTES and COG_GFX_SET_GROUP work in C and in C++, MSVC included: under __cplusplus, cog.h gives them forms C++ accepts.
+// COG_BYTES and COG_GFX_SET_GROUP work in C and in C++, MSVC included: under __cplusplus, their headers give them forms C++ accepts.
 #define COG_STATIC_ASSERT(condition, message)   // _Static_assert in C, static_assert in C++: locks scene's components' layouts
 ```
 
@@ -88,7 +90,7 @@ COG_THREADSAFE cog_arena *cog_get_thread_arena(void);   // the calling thread's 
 
 #define COG_ARENA_ALLOC(arena, type)          ((type *)cog_arena_alloc((arena), sizeof(type), _Alignof(type)))
 #define COG_ARENA_ALLOC_ARRAY(arena, type, n) ((type *)cog_arena_alloc((arena), sizeof(type) * (n), _Alignof(type)))
-// The arena macros work in C and in C++, MSVC included: under __cplusplus, cog.h gives them forms with alignof.
+// The arena macros work in C and in C++, MSVC included: under __cplusplus, cog/core.h gives them forms with alignof.
 ```
 
 ### Jobs
@@ -293,7 +295,7 @@ Built-in meshes have position, normal, UV and tangent, at the locations the buil
 
 ## math
 
-Vectors, quaternions and matrices, in `cog_math.h`, which `cog.h` includes and which can be included alone. All functions are `static inline` and pure, so all are thread-safe; the module has no dependencies.
+Vectors, quaternions and matrices, in `cog/math.h`, which includes no other header and can be included alone. All functions are `static inline` and pure, so all are thread-safe; the module has no dependencies.
 
 - Matrices are column-major, matching WGSL.
 - 3D space is right-handed with Y up. Clip-space depth is 0 to 1, as in WebGPU.
@@ -362,6 +364,8 @@ COG_THREADSAFE cog_vec3 cog_mat4_transform_direction(cog_mat4 m, cog_vec3 direct
 ```
 
 ## platform
+
+In `cog/platform.h`, which includes `cog/core.h` and `cog/math.h`.
 
 Main loop, window, events and lifecycle, input, platform info, device features, file systems and files.
 
@@ -744,6 +748,8 @@ COG_THREADSAFE void cog_file_close(cog_file file);   // releases the results, or
 ```
 
 ## gfx
+
+In `cog/gfx.h`, which includes `cog/core.h`, `cog/math.h` and `cog/platform.h`.
 
 Handle-based GPU layer over `webgpu.h`. Resource functions are thread-safe and queued, and GPU resources created before the window opens read PENDING until it, and with it the device, exists, as does an id holding one; in a windowless run they never become ready. Every create function takes the handle it creates into first: an id's, or one from `cog_new_resource_id` for an unmanaged resource (see core, Resources). Drawing functions are valid only inside the render callback, on the main thread, and go straight into WebGPU's command encoder; elsewhere they do nothing and set the last error. Zero-initialised fields in a desc mean the default. The device has WebGPU's default limits, each held to what the adapter has, so a shader or pipeline past one, such as a ninth storage buffer in a stage, fails, its reason logged. See architecture.md.
 
@@ -1229,6 +1235,8 @@ COG_THREADSAFE void                   cog_gfx_readback_close(cog_gfx_readback re
 
 ## audio
 
+In `cog/audio.h`, which includes `cog/core.h` and `cog/math.h`.
+
 Sounds, voices and buses. Every function is thread-safe and queued; the game never waits on audio. On the web, audio starts at the first click or key press, since browsers allow it only then: voices played before begin at that input, from their start. A hidden tab pauses audio with the app. On iOS, sound mixes with other apps' audio and follows the silent switch, and an interruption, such as a call, pauses it until it ends. See architecture.md.
 
 ```c
@@ -1281,6 +1289,8 @@ COG_THREADSAFE void cog_set_listener(cog_vec3 position, cog_quat orientation);
 ```
 
 ## ecs
+
+In `cog/ecs.h`, which includes `cog/core.h` and `cog/math.h`.
 
 Worlds of entities and their components, stored in archetype tables of 16 KiB chunks, walked by queries a chunk at a time, and changed in batches through command buffers. ecs knows nothing of drawing, of scenes or of scene's components, which scene registers and whose tree it keeps. A world is not thread-safe: no world call runs beside another on the same world, nor beside a walk or a render that reads it; taking, discarding and submitting a command buffer are the exceptions, sharing a mutex per world with draining. `cog_chunk_column` is `static inline`. See architecture.md, ECS.
 
@@ -1369,6 +1379,8 @@ uint32_t            cog_world_drain_buffers(cog_world world);   // applies every
 ```
 
 ## scene
+
+In `cog/scene.h`, which includes `cog/core.h`, `cog/math.h`, `cog/gfx.h`, `cog/audio.h` and `cog/ecs.h`.
 
 A scene over a world, one per world, and all rendering: the game writes scene's components on its entities as it writes its own, and `cog_scene_update` derives what drawing needs from them, the frame's CPU work; the frame's first draw does its GPU work, drawing what the last update left. Game logic lives outside scene. Resource functions (meshes, materials, animations) are thread-safe and queued, like gfx's, so loaders can create them. Scene's other calls are not thread-safe: the game calls them from `main()` before `cog_run`, or from its update, and render reads the world, never at the same time. One called from a background job's item, or from an item of a job one started, does nothing and is logged. See architecture.md.
 
@@ -1811,6 +1823,8 @@ void                cog_scene_set_debug_layers(cog_scene scene, uint32_t layers)
 
 ## ui
 
+In `cog/ui.h`, which includes `cog/core.h`, `cog/math.h`, `cog/gfx.h`, `cog/ecs.h` and `cog/scene.h`.
+
 Layout and interaction for a game's interface on scene's tree. An element is an entity carrying `cog_ui_element` beside its `cog_node`, made, changed and destroyed through the game's own command buffers: ui has no elements, strings or creation calls of its own. An element hidden through `cog_visibility`, its own or a node's above it, is left out with all inside it: it takes no room, no pointer and no focus, and a focus keeper inside it goes, until it shows again. Each update `cog_ui_update` lays the tree out and derives, through a command buffer of ui's own that it applies itself, what changed alone, so a still screen writes, stamps and uploads nothing. ui's calls are not thread-safe: the game calls them from its update, as scene's, never beside a walk or a render. See architecture.md, UI.
 
 ```c
@@ -2205,6 +2219,8 @@ Text fields: a text field is an element that also carries the game's `cog_ui_fie
 
 ## tween
 
+In `cog/tween.h`, which includes `cog/core.h` and `cog/math.h`.
+
 Timed overrides on the game's own model: tweens and holds of its values, sequences placing them, and markers coming due, on timelines the game steps, named by string paths cog only hashes. cog never sees the model: a view hands each value in and gets the shown one back. tween depends on core alone and names no other module. A timeline is not thread-safe: its reads, `cog_tween_get_*`, `cog_tween_get_state`, `cog_tween_get_end`, `cog_timeline_get_now`, `cog_timeline_get_last_end` and `cog_timeline_is_idle`, may run on several threads at once while nothing writes it, and every other call on it runs on one thread at a time, ordered by the game. Every call given a stale timeline does nothing and logs, answering its zero value, or a read its model value. Nothing on a frame's path, a step, its reads and draining markers, allocates once a timeline's stores have grown. See architecture.md, Tween.
 
 ```c
@@ -2313,7 +2329,7 @@ uint64_t cog_tween_sequence_mark(cog_tween_sequence *sequence, uint64_t value); 
 
 ## Tests
 
-Declared in `cog_test.h`, which includes `cog.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these calls, so games may test their own code with them. On Android, a plain executable run through `adb shell` runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs on cog's thread. Some Android GPU drivers, Mali's among them, crash in their static destructors when a process exits normally with its device alive, so a test program run there ends with `_Exit` once its output is flushed, as cog's harness does. On iOS, a plain executable, as `xcrun simctl spawn` runs one in the Simulator, runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs inside UIKit's launch, each step pumping the main run loop; there `cog_quit` does nothing, so `cog_test_step` never returns false. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137: each step waits for the browser's next animation frame, and `cog_test_audio_render` for the browser to render the mix, and in a browser without JSPI the first of them traps. All are called from the test's body, on the thread `cog_test_run` calls it on, except `cog_test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key.
+Declared in `cog/test.h`, which includes `cog/core.h`, `cog/math.h`, `cog/platform.h`, `cog/ecs.h` and `cog/ui.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these calls, so games may test their own code with them. On Android, a plain executable run through `adb shell` runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs on cog's thread. Some Android GPU drivers, Mali's among them, crash in their static destructors when a process exits normally with its device alive, so a test program run there ends with `_Exit` once its output is flushed, as cog's harness does. On iOS, a plain executable, as `xcrun simctl spawn` runs one in the Simulator, runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs inside UIKit's launch, each step pumping the main run loop; there `cog_quit` does nothing, so `cog_test_step` never returns false. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137: each step waits for the browser's next animation frame, and `cog_test_audio_render` for the browser to render the mix, and in a browser without JSPI the first of them traps. All are called from the test's body, on the thread `cog_test_run` calls it on, except `cog_test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key.
 
 ```c
 typedef struct cog_test_desc {

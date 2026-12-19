@@ -1,6 +1,6 @@
-// cog_math.h included alone, without cog.h: built with -std=c11 -Wall -Wextra -Wpedantic -Werror.
+// cog/math.h included alone, without cog.h: built with -std=c11 -Wall -Wextra -Wpedantic -Werror.
 
-#include "cog_math.h"
+#include "cog/math.h"
 
 int main(void) {
     cog_vec3 v = {1.0f, 2.0f, 3.0f};

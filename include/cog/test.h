@@ -1,10 +1,14 @@
-// cog_test.h: drives the engine one frame at a time, in place of cog_run's loop. Transcribed from docs/api.md, Tests;
+// cog/test.h: drives the engine one frame at a time, in place of cog_run's loop. Transcribed from docs/api.md, Tests;
 // a change here changes api.md in the same commit.
 
-#ifndef COG_TEST_H
-#define COG_TEST_H
+#ifndef COG_PUBLIC_TEST_H
+#define COG_PUBLIC_TEST_H
 
-#include "cog.h"
+#include "core.h"
+#include "math.h"
+#include "platform.h"
+#include "ecs.h"
+#include "ui.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -73,4 +77,4 @@ COG_API uint32_t cog_test_audio_render(float *samples, uint32_t frames);
 }
 #endif
 
-#endif // COG_TEST_H
+#endif // COG_PUBLIC_TEST_H

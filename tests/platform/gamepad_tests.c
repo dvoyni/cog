@@ -1,11 +1,10 @@
 // Gamepads: four slots, connect events, the standard layout's buttons and axes in the snapshot, names and rumble, fed
-// by platform.h's backend interface as each system's backend feeds it, and by cog_test.h's injections (api.md, Input,
+// by platform.h's backend interface as each system's backend feeds it, and by cog/test.h's injections (api.md, Input,
 // Tests; architecture.md, Input). No pad is connected to the machines the tests run on: a fake backend stands in.
 // Each test runs in a child, since the input state and cog_test_run are the process's.
 
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 

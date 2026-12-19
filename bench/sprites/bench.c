@@ -4,7 +4,10 @@
 
 #include "bench.h"
 
+// The nodes side builds against v0.1.0's headers, where the test calls are in cog_test.h; cog.h holds them since.
+#if __has_include(<cog_test.h>)
 #include <cog_test.h>
+#endif
 
 #include <stdio.h>
 #include <time.h>

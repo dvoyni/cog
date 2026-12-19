@@ -4,7 +4,6 @@
 #define COG_PLATFORM_H
 
 #include "cog.h"
-#include "cog_test.h"
 
 #include <stddef.h>
 #include <stdint.h>

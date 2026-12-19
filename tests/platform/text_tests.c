@@ -11,7 +11,6 @@
 
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "input_events.h"
 #include "run.h"
 #include "test.h"
@@ -21,7 +20,7 @@
 
 // Every test here reads AppKit's NSTextInputClient or posts AppKit's key events: macOS's own translation, which
 // Windows' tests check in win32_keys_tests.c and Linux's in compose_tests.c, ibus_tests.c and x11_keys_tests.c;
-// input_tests.c injects text through cog_test.h on every system.
+// input_tests.c injects text through cog/test.h on every system.
 
 #if TARGET_OS_OSX
 

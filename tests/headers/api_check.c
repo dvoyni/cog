@@ -1,14 +1,17 @@
 // Checks cog's public headers against api.md and against the libraries, for `zig build check-headers`.
 //
+// The headers are those cog.h includes, `cog/<name>.h` under the include dir, and cog.h holds nothing else.
+//
 //   api_check diff <api.md> <include dir> <expected diff> [--update]
-//       Diffs api.md's code blocks against cog.h (with cog_math.h where it is included, less the bodies of its
-//       inline functions) and cog_test.h, ignoring COG_API, math's `static inline`, whitespace and blank lines.
-//       Fails unless the diff is the expected one; --update writes it instead.
+//       Diffs each of api.md's sections, its code blocks, against its own header, the one its prose names first,
+//       as `cog/<name>.h`, before its first code block: less the bodies of its inline functions, ignoring COG_API,
+//       `static inline`, whitespace and blank lines. The sections and the headers must map one to one. Fails unless
+//       the diff is the expected one; --update writes it instead.
 //   api_check calls <include dir> <output .c> <stubs.c>...
-//       Writes a program that takes the address of every function in cog.h and cog_test.h, calls every function
-//       the stub files still define with zero arguments, and fails unless each returns its zero value.
+//       Writes a program that takes the address of every function in the headers, calls every function the stub
+//       files still define with zero arguments, and fails unless each returns its zero value.
 //   api_check exports <symbols> <include dir> [--macho <wgpu-native's symbols>] [--entry <symbol>]...
-//       Fails unless the symbols, one per line as nm prints them, are exactly cog.h's and cog_test.h's functions,
+//       Fails unless the symbols, one per line as nm prints them, are exactly the headers' functions,
 //       and each --entry symbol, which the system's loader calls, such as Android's ANativeActivity_onCreate.
 //       --macho strips Mach-O's leading underscore and passes the two symbols the linker defines in every dylib, and
 //       those wgpu-native's archive defines, as nm prints them: Zig's Mach-O linker ignores export lists.
@@ -132,32 +135,87 @@ static bool ends_with(const char *s, const char *suffix) {
     return n >= m && strcmp(s + n - m, suffix) == 0;
 }
 
-// ---- diff
+// ---- headers
 
-static void api_lines(const char *api_path, list *out) {
-    list lines = lines_of(read_file(api_path));
-    bool in_block = false;
+// The headers cog.h includes, as "cog/<name>.h"; cog.h holds nothing but them, its include guard and comments.
+static list cog_headers(const char *include_dir) {
+    list headers = {}, lines = lines_of(read_file(path_join(include_dir, "cog.h")));
     for (size_t i = 0; i < lines.count; i++) {
-        const char *l = lines.items[i];
-        if (!in_block) {
-            in_block = strcmp(l, "```c") == 0;
-        } else if (starts_with(l, "```")) {
-            in_block = false;
-        } else {
-            char *c = collapse(l);
-            if (*c) push(out, c);
+        char *c = collapse(lines.items[i]);
+        if (starts_with(c, "#include \"cog/") && ends_with(c, ".h\"")) {
+            char *name = dup_range(c + strlen("#include \""), strlen(c) - strlen("#include \"") - 1);
+            if (contains(&headers, name)) {
+                fprintf(stderr, "cog.h includes %s twice\n", name);
+                exit(1);
+            }
+            push(&headers, name);
+        } else if (*c && !starts_with(c, "//") && strcmp(c, "#ifndef COG_H") != 0 && strcmp(c, "#define COG_H") != 0 &&
+                   !starts_with(c, "#endif")) {
+            fprintf(stderr, "cog.h holds only the includes of the headers under include/cog/, not: %s\n", c);
+            exit(1);
         }
     }
+    return headers;
+}
+
+// ---- diff
+
+// A section of api.md: its header and its code blocks' lines.
+typedef struct {
+    char *heading, *header;
+    list lines;
+} section;
+
+typedef struct {
+    section *items;
+    size_t count;
+} sections;
+
+// The header a line of prose names first, as `cog/<name>.h`, or NULL.
+static char *named_header(const char *l) {
+    for (const char *s = strstr(l, "`cog/"); s; s = strstr(s + 1, "`cog/")) {
+        const char *end = strchr(s + 1, '`');
+        if (end && end - s > 3 && strncmp(end - 2, ".h", 2) == 0) return dup_range(s + 1, (size_t)(end - s - 1));
+    }
+    return nullptr;
+}
+
+static sections api_sections(const char *api_path) {
+    sections out = {};
+    list lines = lines_of(read_file(api_path));
+    bool in_block = false;
+    section *current = nullptr;
+    for (size_t i = 0; i < lines.count; i++) {
+        const char *l = lines.items[i];
+        if (in_block) {
+            if (starts_with(l, "```")) {
+                in_block = false;
+            } else {
+                char *c = collapse(l);
+                if (*c) push(&current->lines, c);
+            }
+        } else if (starts_with(l, "## ")) {
+            out.items = realloc(out.items, (out.count + 1) * sizeof *out.items);
+            current = &out.items[out.count++];
+            *current = (section){.heading = strdup(l)};
+        } else if (strcmp(l, "```c") == 0) {
+            if (!current || !current->header) {
+                fprintf(stderr, "%s: a code block in %s, whose prose names no header as `cog/<name>.h` before it\n",
+                        api_path, current ? current->heading : "the text before any section");
+                exit(1);
+            }
+            in_block = true;
+        } else if (current && !current->header) {
+            current->header = named_header(l);
+        }
+    }
+    return out;
 }
 
 static void header_lines(const char *include_dir, const char *name, list *out) {
     list lines = lines_of(read_file(path_join(include_dir, name)));
     for (size_t i = 0; i < lines.count; i++) {
         char *c = collapse(lines.items[i]);
-        if (strcmp(c, "#include \"cog_math.h\"") == 0) {
-            header_lines(include_dir, "cog_math.h", out);
-            continue;
-        }
         if (starts_with(c, "COG_API ")) c += strlen("COG_API ");
         if (starts_with(c, "static inline ")) {
             if (ends_with(c, "{")) {   // an inline function's body, which api.md leaves out
@@ -201,11 +259,34 @@ static char *diff(const list *a, const list *b) {
 
 static int run_diff(int argc, char **argv) {
     if (argc < 5) return 2;
-    list api = {}, headers = {};
-    api_lines(argv[2], &api);
-    header_lines(argv[3], "cog.h", &headers);
-    header_lines(argv[3], "cog_test.h", &headers);
-    char *actual = diff(&api, &headers);
+    sections api = api_sections(argv[2]);
+    list headers = cog_headers(argv[3]), mapped = {};
+    buffer all = {};
+    append(&all, "");
+    for (size_t i = 0; i < api.count; i++) {
+        section *s = &api.items[i];
+        if (!s->header) continue;
+        if (!contains(&headers, s->header)) {
+            fprintf(stderr, "%s: %s names %s, which cog.h does not include\n", argv[2], s->heading, s->header);
+            return 1;
+        }
+        if (contains(&mapped, s->header)) {
+            fprintf(stderr, "%s: %s names %s, which another section has\n", argv[2], s->heading, s->header);
+            return 1;
+        }
+        push(&mapped, s->header);
+        list lines = {};
+        header_lines(argv[3], s->header, &lines);
+        char *difference = diff(&s->lines, &lines);
+        if (*difference) append(&all, "=== %s\n%s", s->header, difference);
+    }
+    for (size_t i = 0; i < headers.count; i++) {
+        if (!contains(&mapped, headers.items[i])) {
+            fprintf(stderr, "%s: no section names %s\n", argv[2], headers.items[i]);
+            return 1;
+        }
+    }
+    char *actual = all.text;
     if (argc > 5 && strcmp(argv[5], "--update") == 0) {
         FILE *f = fopen(argv[4], "wb");
         fputs(actual, f);
@@ -327,8 +408,8 @@ static void parse_functions(const char *path, functions *fs) {
 
 static functions api_functions(const char *include_dir) {
     functions fs = {};
-    parse_functions(path_join(include_dir, "cog.h"), &fs);
-    parse_functions(path_join(include_dir, "cog_test.h"), &fs);
+    list headers = cog_headers(include_dir);
+    for (size_t i = 0; i < headers.count; i++) parse_functions(path_join(include_dir, headers.items[i]), &fs);
     return fs;
 }
 
@@ -351,8 +432,8 @@ static int run_calls(int argc, char **argv) {
     list stubs = {};
     for (int i = 4; i < argc; i++) stub_names(argv[i], &stubs);
     FILE *out = fopen(argv[3], "wb");
-    fputs("// Written by api_check calls: every function of cog.h and cog_test.h, linked, and every stub called.\n\n"
-          "#include <stdio.h>\n#include <string.h>\n\n#include \"cog_test.h\"\n\n"
+    fputs("// Written by api_check calls: every function of the headers, linked, and every stub called.\n\n"
+          "#include <stdio.h>\n#include <string.h>\n\n#include \"cog.h\"\n\n"
           "typedef void (*any_fn)(void);\n\n"
           "// Linking this, which has external linkage so it stays, links every function.\n"
           "any_fn const functions[] = {\n",
@@ -399,7 +480,7 @@ static int run_calls(int argc, char **argv) {
     fclose(out);
     for (size_t i = 0; i < stubs.count; i++) {
         if (!contains(&fs.names, stubs.items[i])) {
-            fprintf(stderr, "%s is stubbed but neither cog.h nor cog_test.h declares it\n", stubs.items[i]);
+            fprintf(stderr, "%s is stubbed but no header declares it\n", stubs.items[i]);
             return 1;
         }
     }
@@ -454,7 +535,7 @@ static int run_exports(int argc, char **argv) {
             fprintf(stderr, "not exported: %s\n", declared.items[i]), failures++;
     for (size_t i = 0; i < exported.count; i++)
         if (!contains(&declared, exported.items[i]))
-            fprintf(stderr, "exported but not in cog.h, cog_test.h or the entry points: %s\n", exported.items[i]),
+            fprintf(stderr, "exported but not in the headers or the entry points: %s\n", exported.items[i]),
                 failures++;
     return failures != 0;
 }

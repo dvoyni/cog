@@ -1,4 +1,4 @@
-// Wickwalk's own tests (architecture.md, Testing): the release game driven offscreen through cog_test.h with no audio
+// Wickwalk's own tests (architecture.md, Testing): the release game driven offscreen through cog/test.h with no audio
 // device, its update at its own rate, one step of 1/60 s each. Each runs in a child of its own, since cog_test_run runs
 // once a process, from the title, where each clicks Play but the menus' own: a held D walks the lamplighter exactly
 // its speed times the steps' time; its cloak is drawn where it stands; a wisp's touch is the first sound in the mix but
@@ -23,7 +23,6 @@
 
 #include "scene/scene.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "game.h"
 #include "probe.h"
 #include "run.h"

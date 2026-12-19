@@ -7,7 +7,6 @@
 #include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "mix.h"
 #include "run.h"
 #include "test.h"
