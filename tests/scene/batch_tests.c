@@ -153,11 +153,11 @@ static void drawing_a_thousand(void) {
         meshes[i] = quad;
         materials[i] = material;
     }
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
     const cog_component components[] = {cog_transform_component(), cog_mesh_component(), cog_material_component(),
                                         sized_component(16)};
     const void *values[] = {transforms, meshes, materials, colors};
-    cog_command_buffer_create_entities(buffer, columns * rows, components, values, 4, entities);
+    ecs_api->command_buffer_create_entities(buffer, columns * rows, components, values, 4, entities);
     drain(scene_world, buffer);
     scene_inspect(true);
     CHECK(settle_shader(shader));
@@ -753,14 +753,14 @@ static void hiding_a_parent(void) {
     PROBE({AT(-150, 0), WHITE}, {AT(150, 0), WHITE});
     CHECK_DRAWS({material, 2, {parent, child}});
 
-    ((cog_visibility *)cog_entity_write(scene_world, parent, cog_visibility_component()))->visible = false;
+    ((cog_visibility *)ecs_api->entity_write(scene_world, parent, cog_visibility_component()))->visible = false;
     PROBE({AT(-150, 0), BLUE}, {AT(150, 0), BLUE});
     const scene_inspected_pass *pass = only_pass();
     CHECK(pass);
     CHECK_EQ_UINT(0, pass->draw_count);
-    const cog_world_transform *derived = cog_entity_read(scene_world, child, cog_world_transform_component());
+    const cog_world_transform *derived = ecs_api->entity_read(scene_world, child, cog_world_transform_component());
     CHECK(!derived->shown);
-    CHECK(((const cog_visibility *)cog_entity_read(scene_world, child, cog_visibility_component()))->visible);
+    CHECK(((const cog_visibility *)ecs_api->entity_read(scene_world, child, cog_visibility_component()))->visible);
 }
 
 BODY(hiding_a_parent)

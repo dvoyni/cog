@@ -50,7 +50,7 @@ static inline cog_entity make_entity(const cog_component *components, const void
 
 // Makes the scene, with an orthographic camera of height 0 at the origin clearing to clear.
 static inline void make_scene_clearing_to(cog_color clear) {
-    scene_world = cog_world_create();
+    scene_world = ecs_api->world_create();
     scene = cog_scene_create(scene_world);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = clear};
@@ -151,10 +151,10 @@ static inline cog_entity sprite_entity(cog_world world, cog_gfx_sprite sprite, c
     const cog_component components[] = {cog_transform_component(), cog_sprite_component()};
     const void *values[] = {&transform, &value};
     cog_entity entity;
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_create_entities(buffer, 1, components, values, 2, &entity);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_create_entities(buffer, 1, components, values, 2, &entity);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
     return entity;
 }
 
@@ -165,27 +165,27 @@ static inline cog_entity text_entity(cog_world world, cog_gfx_text text, cog_col
     const cog_component components[] = {cog_transform_component(), cog_text_component()};
     const void *values[] = {&transform, &value};
     cog_entity entity;
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_create_entities(buffer, 1, components, values, 2, &entity);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_create_entities(buffer, 1, components, values, 2, &entity);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
     return entity;
 }
 
 // Writes entity's cog_sprite's sprite and size, which it carries.
 static inline void write_sprite(cog_world world, cog_entity entity, cog_gfx_sprite sprite, cog_vec2 size) {
-    cog_sprite *value = cog_entity_write(world, entity, cog_sprite_component());
+    cog_sprite *value = ecs_api->entity_write(world, entity, cog_sprite_component());
     value->sprite = sprite;
     value->size = size;
 }
 
 static inline void write_sprite_color(cog_world world, cog_entity entity, cog_color color) {
-    ((cog_sprite *)cog_entity_write(world, entity, cog_sprite_component()))->color = color;
+    ((cog_sprite *)ecs_api->entity_write(world, entity, cog_sprite_component()))->color = color;
 }
 
 // Writes entity's cog_transform, which it carries: at x, y, scaled by scale.
 static inline void write_transform(cog_world world, cog_entity entity, float x, float y, cog_vec3 scale) {
-    *(cog_transform *)cog_entity_write(world, entity, cog_transform_component()) =
+    *(cog_transform *)ecs_api->entity_write(world, entity, cog_transform_component()) =
         (cog_transform){{x, y, 0}, cog_quat_identity(), scale};
 }
 
@@ -193,11 +193,11 @@ static inline void write_transform(cog_world world, cog_entity entity, float x, 
 // removal.
 static inline void change_component(cog_world world, cog_entity entity, cog_component component, const void *value,
                                     bool add) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    if (add) cog_command_buffer_add(buffer, &entity, 1, component, value);
-    else cog_command_buffer_remove(buffer, &entity, 1, component);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    if (add) ecs_api->command_buffer_add(buffer, &entity, 1, component, value);
+    else ecs_api->command_buffer_remove(buffer, &entity, 1, component);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
 }
 
 // Steps while id reads PENDING. Never a cog: id, which reads READY by its id alone: settle_embedded reads one.

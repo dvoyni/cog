@@ -29,9 +29,9 @@ static cog_entity make(cog_world world, bool node, cog_entity parent, const cog_
     uint32_t count = 1;
     if (node) components[count] = cog_node_component(), values[count++] = &links;
     if (camera) components[count] = cog_camera_component(), values[count++] = camera;
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     cog_entity entity;
-    cog_command_buffer_create_entities(buffer, 1, components, values, count, &entity);
+    ecs_api->command_buffer_create_entities(buffer, 1, components, values, count, &entity);
     drain(world, buffer);
     return entity;
 }
@@ -43,30 +43,30 @@ static cog_entity camera_of(cog_world world, cog_camera camera) {
 
 // Destroys entity, drained at once.
 static void destroy(cog_world world, cog_entity entity) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_destroy_entities(buffer, &entity, 1);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_destroy_entities(buffer, &entity, 1);
     drain(world, buffer);
 }
 
 TEST(a_camera_on_an_entity_reads_back_as_set) {
     register_scene_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .height = 10, .order = 3, .keep_depth = true};
     cog_entity entity = camera_of(world, camera);
     camera.height = 20;
-    const cog_camera *got = cog_entity_read(world, entity, cog_camera_component());
+    const cog_camera *got = ecs_api->entity_read(world, entity, cog_camera_component());
     CHECK(got && got != &camera);
     CHECK_EQ_INT(COG_CAMERA_ORTHOGRAPHIC, got->projection);
     CHECK_EQ_FLOAT(10, got->height, 0);
     CHECK_EQ_INT(3, got->order);
     CHECK(got->keep_depth);
     put(world, entity, cog_camera_component(), nullptr);
-    CHECK(!cog_entity_read(world, entity, cog_camera_component()));
-    cog_world_destroy(world);
+    CHECK(!ecs_api->entity_read(world, entity, cog_camera_component()));
+    ecs_api->world_destroy(world);
 }
 
 TEST(get_cameras_lists_the_entities_given_a_camera) {
-    cog_world world = cog_world_create(), other_world = cog_world_create();
+    cog_world world = ecs_api->world_create(), other_world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world), other_scene = cog_scene_create(other_world);
     cog_entity a = make(world, true, (cog_entity){}, nullptr);
     cog_entity plain = make(world, true, (cog_entity){}, nullptr);
@@ -83,11 +83,11 @@ TEST(get_cameras_lists_the_entities_given_a_camera) {
     CHECK_EQ_UINT(2, count);
     CHECK(same_entity(a, cameras[0]));
     CHECK(same_entity(b, cameras[1]));
-    CHECK(!cog_entity_read(world, plain, cog_camera_component()));
+    CHECK(!ecs_api->entity_read(world, plain, cog_camera_component()));
     cog_scene_destroy(scene);
     cog_scene_destroy(other_scene);
-    cog_world_destroy(world);
-    cog_world_destroy(other_world);
+    ecs_api->world_destroy(world);
+    ecs_api->world_destroy(other_world);
 }
 
 // Checks that cameras, count of them, are entities, in order.
@@ -97,7 +97,7 @@ static void check_cameras(const cog_entity *cameras, uint32_t count, const cog_e
 }
 
 TEST(get_cameras_sorts_them_by_order_then_index_and_drops_one_whose_camera_is_removed_or_entity_destroyed) {
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_entity entities[4];
     const int32_t orders[4] = {3, -1, 2, 0};
@@ -113,22 +113,22 @@ TEST(get_cameras_sorts_them_by_order_then_index_and_drops_one_whose_camera_is_re
     // The earlier list stays as it was until the next update.
     check_cameras(sorted, 4, (cog_entity[]){entities[1], entities[3], entities[2], entities[0]}, 4);
     // A changed order sorts it again; cameras of one order go by entity index.
-    ((cog_camera *)cog_entity_write(world, entities[0], cog_camera_component()))->order = -5;
-    ((cog_camera *)cog_entity_write(world, entities[3], cog_camera_component()))->order = -1;
+    ((cog_camera *)ecs_api->entity_write(world, entities[0], cog_camera_component()))->order = -5;
+    ((cog_camera *)ecs_api->entity_write(world, entities[3], cog_camera_component()))->order = -1;
     after = cog_scene_get_cameras(scene, &count);
     check_cameras(after, count, (cog_entity[]){entities[0], entities[1], entities[3]}, 3);
     destroy(world, entities[1]);
     after = cog_scene_get_cameras(scene, &count);
     check_cameras(after, count, (cog_entity[]){entities[0], entities[3]}, 2);
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(get_cameras_of_scene_0_gives_null_and_0_silently_and_of_a_stale_scene_logs_it) {
     uint32_t count = 7;
     CHECK(!cog_scene_get_cameras((cog_scene){}, &count));
     CHECK_EQ_UINT(0, count);
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene stale = cog_scene_create(world);
     cog_scene_destroy(stale);
     EXPECT_ERROR("is stale");
@@ -136,7 +136,7 @@ TEST(get_cameras_of_scene_0_gives_null_and_0_silently_and_of_a_stale_scene_logs_
     CHECK(!cog_scene_get_cameras(stale, &count));
     CHECK_EQ_UINT(0, count);
     CHECK(strstr(core_api->get_last_error(), "cog_scene_get_cameras: scene 0x") && strstr(core_api->get_last_error(), "is stale"));
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(a_zero_filled_cameras_projection_is_60_degrees_perspective_from_0_1_to_1000) {
@@ -225,16 +225,16 @@ static void check_false_and_zeros(cog_scene scene, cog_entity camera) {
 }
 
 TEST(before_the_cameras_first_render_both_give_false_and_zeros_silently) {
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_entity eye = camera_of(world, (cog_camera){});
     check_false_and_zeros(scene, eye);
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(camera_0_gives_false_silently_and_an_entity_without_a_camera_stale_or_not_sets_the_last_error) {
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_entity plain = make(world, false, (cog_entity){}, nullptr);
     cog_entity stale = camera_of(world, (cog_camera){});
@@ -253,7 +253,7 @@ TEST(camera_0_gives_false_silently_and_an_entity_without_a_camera_stale_or_not_s
     CHECK(!cog_camera_get_ray(scene, stale, (cog_vec2){}, &ray));
     CHECK_EQ_STR("cog_camera_get_ray: camera has no camera", core_api->get_last_error());
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 // Checks that eye's ray through pixel, inside its viewport, is true, and that points along it map back to pixel,
@@ -273,7 +273,7 @@ static void check_round_trip(cog_scene scene, cog_entity eye, cog_vec2 pixel) {
 }
 
 TEST(points_along_a_pixels_ray_map_back_to_it_for_perspective_and_orthographic_cameras_with_and_without_a_viewport) {
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     const cog_quat turned = cog_quat_from_euler(0.3f, 1.1f, -0.2f);
     const cog_camera cameras[] = {
@@ -293,11 +293,11 @@ TEST(points_along_a_pixels_ray_map_back_to_it_for_perspective_and_orthographic_c
         for (size_t j = 0; j < sizeof pixels / sizeof *pixels; j++) check_round_trip(scene, eye, pixels[j]);
     }
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(a_ray_starts_on_the_near_plane_and_runs_down_minus_z_through_the_viewports_centre) {
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_entity eye = rendered_camera(scene, world, (cog_camera){.near_plane = 0.5f, .viewport = {0.5f, 0, 0.5f, 1}});
     // Moved by a write, with no update: the ray starts where the entity is now.
@@ -312,11 +312,11 @@ TEST(a_ray_starts_on_the_near_plane_and_runs_down_minus_z_through_the_viewports_
     check_vec3((cog_vec3){40, 30, 1000}, ray.origin, 1e-3);
     check_vec3((cog_vec3){0, 0, -1}, ray.direction, 1e-6);
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(in_split_screen_a_pixel_of_the_left_viewport_is_the_left_cameras_and_the_right_ones_ray_runs_past_its_edge) {
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_entity left = rendered_camera(scene, world, (cog_camera){.viewport = {0, 0, 0.5f, 1}});
     cog_entity right = rendered_camera(scene, world, (cog_camera){.viewport = {0.5f, 0, 0.5f, 1}, .order = 1});
@@ -337,11 +337,11 @@ TEST(in_split_screen_a_pixel_of_the_left_viewport_is_the_left_cameras_and_the_ri
     CHECK(cog_camera_get_ray(scene, right, (cog_vec2){320, 60}, &ray));
     CHECK(cog_camera_get_ray(scene, left, (cog_vec2){319.5f, 60}, &ray));
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(a_position_outside_the_viewport_or_nearer_than_near_or_past_far_is_not_shown_but_one_hidden_or_off_its_layers_is) {
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     // A right angle across 200 pixels: at 100 units, a unit a pixel.
     cog_entity eye = rendered_camera(scene, world,
@@ -375,11 +375,11 @@ TEST(a_position_outside_the_viewport_or_nearer_than_near_or_past_far_is_not_show
     CHECK(cog_camera_get_target_pixel(scene, eye, (cog_vec3){at.m[12], at.m[13], at.m[14]}, &pixel));
     check_vec2((cog_vec2){320 + 10 * 100 / 150.0f, 100 - 10 * 100 / 150.0f}, pixel, 1e-3);
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(behind_a_perspective_camera_the_pixel_is_mirrored_back_in_its_plane_far_outside_and_orthographic_not_mirrored) {
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_entity eye = rendered_camera(scene, world, (cog_camera){.fov_y = 3.14159265f / 2});
     // Behind and to the left, and below: left of the centre and below it, as an off-screen marker points.
@@ -399,7 +399,7 @@ TEST(behind_a_perspective_camera_the_pixel_is_mirrored_back_in_its_plane_far_out
     CHECK(!cog_camera_get_target_pixel(scene, eye, (cog_vec3){-30, -10, 1500}, &pixel));
     check_vec2((cog_vec2){320 - 30, 100 + 10}, pixel, 1e-3);
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 #include "offscreen.h"
@@ -435,12 +435,12 @@ static cog_entity camera(cog_camera camera) {
 
 // Sets eye's camera to camera.
 static void set_camera(cog_entity eye, cog_camera camera) {
-    *(cog_camera *)cog_entity_write(scene_world, eye, cog_camera_component()) = camera;
+    *(cog_camera *)ecs_api->entity_write(scene_world, eye, cog_camera_component()) = camera;
 }
 
 // The scene over a world of its own, with the colored material settled: false if the engine quits first.
 static bool make_colored_scene(void) {
-    scene_world = cog_world_create();
+    scene_world = ecs_api->world_create();
     scene = cog_scene_create(scene_world);
     return make_colored();
 }
@@ -647,7 +647,7 @@ static void layering(void) {
         CHECK(same_entity(beside, p[1].draws[0].entities[1]));
     }
     // Keeping depth too, the UI tests against the world's: the red entity hides the green one behind it.
-    cog_camera kept = *(const cog_camera *)cog_entity_read(scene_world, ui, cog_camera_component());
+    cog_camera kept = *(const cog_camera *)ecs_api->entity_read(scene_world, ui, cog_camera_component());
     kept.keep_depth = true;
     set_camera(ui, kept);
     PROBE({320, 100, RED}, {520, 100, GREEN}, {20, 100, BLUE});

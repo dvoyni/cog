@@ -17,7 +17,7 @@
 
 TEST(drawing_a_pass_outside_the_render_callback_does_nothing_and_sets_the_last_error) {
     EXPECT_ERROR("cog_scene_draw: valid only inside the render callback");
-    cog_scene scene = cog_scene_create(cog_world_create());
+    cog_scene scene = cog_scene_create(ecs_api->world_create());
     cog_scene_draw(scene, nullptr);
     CHECK_EQ_STR("cog_scene_draw: valid only inside the render callback", core_api->get_last_error());
     cog_scene_destroy(scene);
@@ -557,10 +557,10 @@ static void tinting_sprites_by_pass(void) {
                    cyan = sprite_in_atlas_of_its_own((const uint8_t[]){0, 255, 255, 255});
     cog_entity entities[] = {sprite_entity(scene_world, white, (cog_vec2){40, 40}, -150, 0),
                              sprite_entity(scene_world, cyan, (cog_vec2){40, 40}, 150, 0)};
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_add(buffer, entities, 2, cog_material_component(), (const cog_material[]){tinted, tinted});
-    cog_world_submit(scene_world, buffer);
-    CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_add(buffer, entities, 2, cog_material_component(), (const cog_material[]){tinted, tinted});
+    ecs_api->world_submit(scene_world, buffer);
+    CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(scene_world));
     scene_inspect(true);
     CHECK(settle_sprite(white) && settle_sprite(cyan) && settle_shader(shader));
     PROBE({AT(-150, 0), YELLOW}, {AT(150, 0), GREEN}, {AT(0, 0), BLUE});
@@ -624,8 +624,8 @@ static void refusing(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     refused.plain = make_entity((const cog_component[]){cog_transform_component()}, nullptr, 1);
     refused.stale = make_entity((const cog_component[]){cog_transform_component()}, nullptr, 1);
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_destroy_entities(buffer, &refused.stale, 1);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_destroy_entities(buffer, &refused.stale, 1);
     drain(scene_world, buffer);
     scene_inspect(true);
     while (!refused.done) CHECK(cog_test_step());

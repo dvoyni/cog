@@ -80,7 +80,7 @@ static cog_entity root_under(cog_entity camera) {
 // The scene and its ui under an orthographic camera at the origin of one unit a pixel, with a root as large as the
 // target, which shows nothing: a root's space is the window's.
 static cog_entity make_ui(void) {
-    scene_world = cog_world_create();
+    scene_world = ecs_api->world_create();
     scene = cog_scene_create(scene_world);
     ui = cog_ui_create(scene);
     react = nullptr;
@@ -92,7 +92,7 @@ static cog_entity make_ui(void) {
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return cog_entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, cog_ui_element_component());
 }
 
 static const cog_color grey = {100, 100, 100, 255};
@@ -174,7 +174,7 @@ static cog_entity empty_dialog(cog_entity parent, float y) {
 
 // Destroys entity and all inside it, drained at once.
 static void destroy(cog_entity entity) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
     cog_node_destroy_subtree(scene_world, buffer, entity);
     drain(scene_world, buffer);
 }
@@ -296,7 +296,7 @@ static want of(cog_entity entity, cog_ui_interaction_kind kind, float x, float y
     } while (0)
 
 static uint32_t ui_states_of(cog_entity entity) {
-    const cog_ui_state *state = cog_entity_read(scene_world, entity, cog_ui_state_component());
+    const cog_ui_state *state = ecs_api->entity_read(scene_world, entity, cog_ui_state_component());
     return state ? state->states : 0;
 }
 
@@ -996,7 +996,7 @@ static void not_being_there(void) {
     dialog shown = first_dialog(root_under(window_camera));
     CHECK(cog_test_step());
     CHECK_FOCUS(shown.boxes[0]);
-    cog_camera turned = *(const cog_camera *)cog_entity_read(scene_world, window_camera, cog_camera_component());
+    cog_camera turned = *(const cog_camera *)ecs_api->entity_read(scene_world, window_camera, cog_camera_component());
     turned.target = texture;
     put(scene_world, window_camera, cog_camera_component(), &turned);
     CHECK(cog_test_step());

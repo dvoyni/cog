@@ -167,8 +167,8 @@ TEST(a_flipbook_of_a_frame_still_decoding_returns_its_handle_at_once_with_no_err
 // entity's bounds as its sprite places quad's, at the scene's update, from its cog_sprite_data and what it plays.
 static cog_box sprite_bounds(cog_scene scene, cog_world world, cog_entity entity, cog_box quad) {
     cog_scene_update(scene);
-    return scene_sprite_bounds(cog_entity_read(world, entity, cog_sprite_data_component()),
-                               cog_entity_read(world, entity, cog_animation_state_component()), quad, "test");
+    return scene_sprite_bounds(ecs_api->entity_read(world, entity, cog_sprite_data_component()),
+                               ecs_api->entity_read(world, entity, cog_animation_state_component()), quad, "test");
 }
 
 // Sets entity's cog_sprite to sprite at size, in white.
@@ -182,12 +182,12 @@ TEST(a_sprite_entity_playing_a_flipbook_is_bounded_by_every_frame_at_its_own_siz
                    wide = solid(atlas, 32, 8, green_rgba, (cog_vec2){0.5f, 0});
     cog_animation run =
         cog_animation_create_flipbook(core_api->new_resource_id(), (cog_gfx_sprite[]){small, wide}, 2, nullptr, 4);
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     cog_entity entity;
-    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){cog_transform_component()}, nullptr, 1,
-                                       &entity);
+    ecs_api->command_buffer_create_entities(buffer, 1, (const cog_component[]){cog_transform_component()}, nullptr, 1,
+                                            &entity);
     drain(world, buffer);
     show_sprite(world, entity, small, (cog_vec2){0, 0});
     const cog_box quad = {{-0.5f, -0.5f, 0}, {0.5f, 0.5f, 0}};

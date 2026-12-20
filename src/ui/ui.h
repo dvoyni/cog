@@ -482,7 +482,7 @@ typedef struct ui_object {
 // The object id names, with its scene usable: NULL otherwise, silently for 0, and failing call for a stale one.
 ui_object *ui_usable(cog_ui id, const char *call);
 
-// cog_entity_read in u's world during cog_ui_update, with no lookup of the world's handle.
+// ecs_api->entity_read in u's world during cog_ui_update, with no lookup of the world's handle.
 const void *ui_read(const ui_object *u, cog_entity entity, cog_component component);
 
 // Grows an array of capacity items of size to hold count, counting the allocation.

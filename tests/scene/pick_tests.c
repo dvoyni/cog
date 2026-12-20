@@ -50,7 +50,7 @@ TEST(scene_0_hits_nothing_silently_and_a_stale_scene_is_logged) {
     CHECK(!cog_scene_raycast((cog_scene){}, along_x, UINT32_MAX, hits));
     CHECK_EQ_UINT(0, cog_scene_raycast_all((cog_scene){}, along_x, UINT32_MAX, hits, 2));
     CHECK_EQ_STR(last, core_api->get_last_error());
-    cog_scene stale = cog_scene_create(cog_world_create());
+    cog_scene stale = cog_scene_create(ecs_api->world_create());
     cog_scene_destroy(stale);
     CHECK(!cog_scene_raycast(stale, along_x, UINT32_MAX, hits));
     CHECK(strstr(core_api->get_last_error(), "cog_scene_raycast: scene 0x") && strstr(core_api->get_last_error(), " is stale"));
@@ -62,7 +62,7 @@ TEST(scene_0_hits_nothing_silently_and_a_stale_scene_is_logged) {
 TEST(null_hits_with_a_max_above_0_is_0_and_sets_the_last_error_and_with_max_0_is_0_silently) {
     EXPECT_ERROR("cog_scene_raycast_all: hits is NULL");
     EXPECT_ERROR("cog_scene_raycast: hit is NULL");
-    cog_scene scene = cog_scene_create(cog_world_create());
+    cog_scene scene = cog_scene_create(ecs_api->world_create());
     LAST_ERROR(last);
     CHECK_EQ_UINT(0, cog_scene_raycast_all(scene, along_x, UINT32_MAX, nullptr, 0));
     CHECK_EQ_STR(last, core_api->get_last_error());
@@ -85,9 +85,9 @@ static cog_entity make(cog_entity parent, cog_transform transform, cog_mesh mesh
     const cog_component components[] = {cog_node_component(), cog_transform_component(), cog_mesh_component()};
     cog_node links = {.parent = parent};
     const void *values[] = {&links, &transform, &mesh};
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     cog_entity entity;
-    cog_command_buffer_create_entities(buffer, 1, components, values, mesh.id ? 3 : 2, &entity);
+    ecs_api->command_buffer_create_entities(buffer, 1, components, values, mesh.id ? 3 : 2, &entity);
     drain(world, buffer);
     return entity;
 }
@@ -106,7 +106,7 @@ static bool step_until_ready(cog_mesh mesh) {
 
 // The scene over a world of its own, with "cog:meshes/cube" ready: false if the engine quits first.
 static bool make_scene(void) {
-    world = cog_world_create();
+    world = ecs_api->world_create();
     scene = cog_scene_create(world);
     return step_until_ready(cog_mesh_get("cog:meshes/cube"));
 }
@@ -164,7 +164,7 @@ static void in_a_row(void) {
     CHECK(cog_scene_raycast(scene, ray, UINT32_MAX, &hit));
     check_hit(hit, nearest, 9 * sqrtf(2), (cog_vec3){10, 1, 0.5f});
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 static void left_out(void) {
@@ -215,7 +215,7 @@ static void left_out(void) {
     CHECK(cog_scene_raycast(scene, ray, 1, &hit));
     check_hit(hit, waiting, 4, (cog_vec3){4, 0, 0});
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
     cog_mesh_destroy(fresh);
 }
 
@@ -253,7 +253,7 @@ static void moved(void) {
     CHECK(cog_scene_raycast(scene, ray, 1, &hit));
     check_hit(hit, entity, 20 - sqrtf(2), (cog_vec3){20 - sqrtf(2), 0, 5});
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 static void missing(void) {
@@ -274,7 +274,7 @@ static void missing(void) {
     }
     CHECK_EQ_STR(last, core_api->get_last_error());
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 static void picking(void) {

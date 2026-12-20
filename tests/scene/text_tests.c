@@ -50,19 +50,19 @@ static const cog_color white = {255, 255, 255, 255};
 
 // entity's cog_text, which it carries, to write in place.
 static cog_text *text_component(cog_world world, cog_entity entity) {
-    return cog_entity_write(world, entity, cog_text_component());
+    return ecs_api->entity_write(world, entity, cog_text_component());
 }
 
 // entity's cog_text_data in world, NULL for none.
 static const cog_text_data *data_of(cog_world world, cog_entity entity) {
-    return cog_entity_read(world, entity, cog_text_data_component());
+    return ecs_api->entity_read(world, entity, cog_text_data_component());
 }
 
 // ---- with no device
 
 TEST(an_update_leaves_an_entity_showing_text_0_nothing_and_one_showing_a_stale_text_nothing_logging_it) {
     EXPECT_ERROR("cog_scene_update: ");
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_entity none = text_entity(world, (cog_gfx_text){}, white, 0, 0);
     cog_gfx_text stale = text_in(gfx_api->font_get("cog:fonts/default"), "Hello", &size_32);
@@ -77,7 +77,7 @@ TEST(an_update_leaves_an_entity_showing_text_0_nothing_and_one_showing_a_stale_t
         CHECK(!data_of(world, entity));
     }
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 // ---- what the drawing children share
@@ -286,7 +286,7 @@ static void count_errors(void *, cog_log_level level, const char *) {
 
 // The texture of the atlas scene binds in group 3 for entity's batch, in the scene's world; 0 for none.
 static uint64_t bound_texture(cog_entity entity) {
-    const scene_atlas *atlas = cog_entity_read(scene_world, entity, scene_components.atlas);
+    const scene_atlas *atlas = ecs_api->entity_read(scene_world, entity, scene_components.atlas);
     return atlas ? atlas->texture.id : 0;
 }
 
@@ -383,8 +383,8 @@ static void rebuilding(void) {
 
     // A destroyed entity lets go of its glyph mesh, and the scene destroys those it keeps.
     cog_mesh of_third = mesh_of(scene_world, third);
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_destroy_entities(buffer, &third, 1);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_destroy_entities(buffer, &third, 1);
     drain(scene_world, buffer);
     CHECK(cog_test_step());
     CHECK(gone(of_third));
@@ -813,7 +813,7 @@ static void drawing_custom(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_gfx_font font = gfx_api->font_get("cog:fonts/default");
     cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), tinted_text_wgsl, nullptr, 0);
-    cog_component tint = cog_component_register("tint", 16);
+    cog_component tint = ecs_api->component_register("tint", 16);
     cog_material custom = cog_material_create(
         core_api->new_resource_id(),
         &(cog_material_desc){.shader = shader, .blend = COG_GFX_BLEND_ALPHA, .instance_component = tint});

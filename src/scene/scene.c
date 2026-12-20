@@ -119,7 +119,7 @@ cog_component cog_clip_component(void) {
 static bool register_components(const char *call) {
     bool registered = true;
     for (size_t i = 0; i < sizeof components / sizeof *components; i++) {
-        if (!*components[i].id) *components[i].id = cog_component_register(components[i].name, components[i].size);
+        if (!*components[i].id) *components[i].id = ecs_api->component_register(components[i].name, components[i].size);
         registered &= *components[i].id != 0;
     }
     if (!registered) core_api->fail_at_call(call, "a name of scene's components is a component's name already");
@@ -191,8 +191,8 @@ static void apply(scene *s) {
 
 // Sets entity's component to value, adding it where it lacks it, or removes it for a NULL value, at once.
 static void put(scene *s, cog_entity entity, cog_component component, const void *value) {
-    if (value) cog_command_buffer_set_or_add(s->buffer, &entity, 1, component, value);
-    else cog_command_buffer_remove(s->buffer, &entity, 1, component);
+    if (value) ecs_api->command_buffer_set_or_add(s->buffer, &entity, 1, component, value);
+    else ecs_api->command_buffer_remove(s->buffer, &entity, 1, component);
     apply(s);
 }
 
@@ -212,7 +212,7 @@ cog_scene cog_scene_create(cog_world world) {
     scene *s = core_api->alloc_zero(sizeof *s);
     s->handle = (cog_scene){core_api->handle_make(&scenes, s)};
     s->world = world;
-    s->buffer = cog_world_get_command_buffer(world);
+    s->buffer = ecs_api->world_get_command_buffer(world);
     scene_tree_make(&s->tree, world);
     s->derived = scene_derived_make(world);
     s->entities = scene_entities_make(world);
@@ -234,7 +234,7 @@ cog_scene cog_scene_create(cog_world world) {
                                3},
     };
     for (scene_query which = 0; which < SCENE_QUERY_COUNT; which++)
-        s->queries[which] = cog_query_create(world, query_terms[which].terms, query_terms[which].count);
+        s->queries[which] = ecs_api->query_create(world, query_terms[which].terms, query_terms[which].count);
     s->render = scene_render_make(world);
     s->debug.layers = UINT32_MAX;
     if (created.count == created.capacity) {
@@ -253,7 +253,7 @@ void cog_scene_destroy(cog_scene id) {
     while (created.scenes[i] != s) i++;
     memmove(&created.scenes[i], &created.scenes[i + 1], (--created.count - i) * sizeof *created.scenes);
     // A world destroyed took the buffer and the queries with it.
-    if (world_of(s, nullptr)) cog_command_buffer_discard(s->buffer);
+    if (world_of(s, nullptr)) ecs_api->command_buffer_discard(s->buffer);
     scene_tree_free(&s->tree, s->world);
     scene_derived_free(s->derived);
     scene_entities_free(s->entities);
@@ -279,7 +279,7 @@ scene_tree *scene_get_tree(cog_scene id, const char *call) {
 }
 
 void scene_query_destroy(cog_world world, cog_query query) {
-    if (ecs_world_get(world, nullptr)) cog_query_destroy(query);
+    if (ecs_world_get(world, nullptr)) ecs_api->query_destroy(query);
 }
 
 void scene_sprites_derive(cog_scene id, const char *call) {

@@ -300,8 +300,8 @@ static void pool_free(ecs_world *world) {
     world->pooled_count = world->pooled_capacity = 0;
 }
 
-void cog_world_shrink(cog_world handle) {
-    ecs_world *world = ecs_world_use(handle, "cog_world_shrink");
+void ecs_world_shrink(cog_world handle) {
+    ecs_world *world = ecs_world_use(handle, "ecs_api->world_shrink");
     if (!world) return;
     pool_free(world);
     // The tables kept forget their edges to the empty ones, which are freed.

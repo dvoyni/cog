@@ -106,7 +106,7 @@ scene_mirror *scene_mirror_make(cog_world world) {
 
     scene_mirror *mirror = core_api->alloc_zero(sizeof *mirror);
     mirror->world = world;
-    mirror->query = cog_query_create(world, terms, sizeof terms / sizeof *terms);
+    mirror->query = ecs_api->query_create(world, terms, sizeof terms / sizeof *terms);
     return mirror;
 }
 
@@ -318,7 +318,7 @@ void scene_mirror_sync(scene_mirror *mirror, const char *call) {
     ecs_world *world = ecs_world_use(mirror->world, call);
     if (!world) return;
     uint32_t count;
-    const cog_chunk *chunks = cog_query_chunks(mirror->query, &count);
+    const cog_chunk *chunks = ecs_api->query_chunks(mirror->query, &count);
     if (count > mirror->chunk_capacity) {
         mirror->chunk_capacity = count;
         mirror->starts = core_api->realloc(mirror->starts, count * sizeof *mirror->starts);

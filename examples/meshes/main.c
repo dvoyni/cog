@@ -26,6 +26,7 @@
 static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
 static const cog_gfx_api *gfx_api;           // got right after the composition
+static const cog_ecs_api *ecs_api;           // got right after the composition
 
 // Updates per second; each moves the scene on by one step of 1/RATE seconds.
 enum { RATE = 60 };
@@ -130,7 +131,7 @@ static cog_query spinners;   // transform and spin
 static cog_entity mesh_entity(cog_command_buffer buffer, cog_mesh mesh, cog_material material,
                               cog_transform transform) {
     cog_entity entity;
-    cog_command_buffer_create_entities(
+    ecs_api->command_buffer_create_entities(
         buffer, 1, (cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component()},
         (const void *[]){&transform, &mesh, &material}, 3, &entity);
     return entity;
@@ -138,7 +139,7 @@ static cog_entity mesh_entity(cog_command_buffer buffer, cog_mesh mesh, cog_mate
 
 // Records into buffer that entity spins about axis at rate, from its rotation start.
 static void spin_entity(cog_command_buffer buffer, cog_entity entity, cog_quat start, cog_vec3 axis, float rate) {
-    cog_command_buffer_add(buffer, &entity, 1, spin_component, &(spin){start, axis, rate});
+    ecs_api->command_buffer_add(buffer, &entity, 1, spin_component, &(spin){start, axis, rate});
 }
 
 static void update(void *) {
@@ -146,7 +147,7 @@ static void update(void *) {
 
     // One walk turns every spinner: the cube, the pyramid and the circling light's pivot.
     uint32_t chunk_count;
-    cog_chunk *chunks = cog_query_chunks(spinners, &chunk_count);
+    cog_chunk *chunks = ecs_api->query_chunks(spinners, &chunk_count);
     for (cog_chunk *chunk = chunks; chunk < chunks + chunk_count; chunk++) {
         cog_transform *transforms = cog_chunk_column(chunk, 0);
         const spin *spins = cog_chunk_column(chunk, 1);
@@ -162,16 +163,17 @@ int main(void) {
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
     gfx_api = cog_gfx_api_get();
+    ecs_api = cog_ecs_api_get();
     platform_api->set_window_title("cog: lit meshes");
     platform_api->set_update_rate(RATE, 0);
 
-    world = cog_world_create();
+    world = ecs_api->world_create();
     scene = cog_scene_create(world);
     cog_scene_set_ambient_light(scene, (cog_vec3){0.04f, 0.045f, 0.06f});
-    spin_component = cog_component_register("spin", sizeof(spin));
+    spin_component = ecs_api->component_register("spin", sizeof(spin));
     spinners =
-        cog_query_create(world, (cog_term[]){{cog_transform_component(), 0}, {spin_component, COG_TERM_READONLY}}, 2);
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+        ecs_api->query_create(world, (cog_term[]){{cog_transform_component(), 0}, {spin_component, COG_TERM_READONLY}}, 2);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     const cog_vec3 up = {0, 1, 0}, one = {1, 1, 1};
 
     // Above and in front of the scene, looking down on it by 22 degrees. Layer 2 holds the sphere the directional and
@@ -180,8 +182,8 @@ int main(void) {
                                one);
     cog_camera view = {.projection = COG_CAMERA_PERSPECTIVE, .fov_y = cog_deg_to_rad(50), .layers = 1 | 2,
                        .clear_color = {14, 16, 24, 255}};
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){cog_transform_component(), cog_camera_component()},
-                                       (const void *[]){&eye, &view}, 2, nullptr);
+    ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){cog_transform_component(), cog_camera_component()},
+                                            (const void *[]){&eye, &view}, 2, nullptr);
 
     // The ground: the plane, 1 by 1 facing +Y, stretched to 40 by 30, past the camera's view.
     mesh_entity(buffer, cog_mesh_get("cog:meshes/plane"), lit((cog_vec3){0.35f, 0.35f, 0.38f}, 0, 0.85f, (cog_vec3){0}),
@@ -197,7 +199,7 @@ int main(void) {
         {{0.95f, 0.64f, 0.54f, 1}, 1, 0.60f, {0}},     // copper, brushed
         {{0.10f, 0.30f, 0.90f, 1}, 0.5f, 0.35f, {0}},  // blue, half metal
     };
-    cog_component surface_component = cog_component_register("surface", sizeof(surface));
+    cog_component surface_component = ecs_api->component_register("surface", sizeof(surface));
     cog_material surfaced = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
         .shader = gfx_api->shader_create(core_api->new_resource_id(), surface_wgsl, nullptr, 0),
         .instance_component = surface_component});
@@ -210,7 +212,7 @@ int main(void) {
         row_meshes[i] = sphere;
         row_materials[i] = surfaced;
     }
-    cog_command_buffer_create_entities(
+    ecs_api->command_buffer_create_entities(
         buffer, ROW,
         (cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component(), surface_component},
         (const void *[]){row_transforms, row_meshes, row_materials, row}, 4, nullptr);
@@ -228,8 +230,8 @@ int main(void) {
     spin_entity(buffer, pyramid, cog_quat_identity(), up, -0.4f);
     cog_entity left_out = mesh_entity(buffer, sphere, lit((cog_vec3){0.90f, 0.90f, 0.90f}, 0, 0.50f, (cog_vec3){0}),
                                       at((cog_vec3){3, 0.7f, 1.5f}, 1.4f));
-    cog_command_buffer_add(buffer, &left_out, 1, cog_visibility_component(),
-                           &(cog_visibility){.visible = true, .layers = 2});
+    ecs_api->command_buffer_add(buffer, &left_out, 1, cog_visibility_component(),
+                                &(cog_visibility){.visible = true, .layers = 2});
 
     // The lights. The directional light shines down its -Z axis: tilted 50 degrees down and turned 35 to come from
     // the front left. Like the spot light, it lights layer 1 alone, its default.
@@ -240,8 +242,8 @@ int main(void) {
                                           cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, cog_deg_to_rad(-90)), one);
     cog_light spot = {.type = COG_LIGHT_SPOT, .color = {1, 0.8f, 0.55f}, .intensity = 30, .range = 8,
                       .inner_angle = cog_deg_to_rad(18), .outer_angle = cog_deg_to_rad(28)};
-    cog_command_buffer_create_entities(buffer, 2, (cog_component[]){cog_transform_component(), cog_light_component()},
-                                       (const void *[]){(cog_transform[]){sun_transform, spot_transform},
+    ecs_api->command_buffer_create_entities(buffer, 2, (cog_component[]){cog_transform_component(), cog_light_component()},
+                                            (const void *[]){(cog_transform[]){sun_transform, spot_transform},
                                                         (cog_light[]){sun, spot}},
                                        2, nullptr);
 
@@ -249,21 +251,21 @@ int main(void) {
     // seconds; it lights both layers. Its marker, a small sphere that only glows, is its child.
     cog_entity pivot, circling;
     cog_transform pivot_transform = at((cog_vec3){0, 1.8f, -0.5f}, 1);
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){cog_transform_component(), cog_node_component()},
-                                       (const void *[]){&pivot_transform, nullptr}, 2, &pivot);
+    ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){cog_transform_component(), cog_node_component()},
+                                            (const void *[]){&pivot_transform, nullptr}, 2, &pivot);
     spin_entity(buffer, pivot, cog_quat_identity(), up, 6.2831853f / 8);
     cog_transform circling_transform = at((cog_vec3){4, 0, 0}, 1);
     cog_light circling_light = {.type = COG_LIGHT_POINT, .color = {0.45f, 0.65f, 1}, .intensity = 18, .range = 9,
                                 .layers = 1 | 2};
-    cog_command_buffer_create_entities(
+    ecs_api->command_buffer_create_entities(
         buffer, 1, (cog_component[]){cog_transform_component(), cog_node_component(), cog_light_component()},
         (const void *[]){&circling_transform, &(cog_node){.parent = pivot}, &circling_light}, 3, &circling);
     cog_entity marker = mesh_entity(buffer, sphere, lit((cog_vec3){0}, 0, 1, (cog_vec3){0.6f, 0.8f, 1}),
                                     at((cog_vec3){0}, 0.25f));
-    cog_command_buffer_add(buffer, &marker, 1, cog_node_component(), &(cog_node){.parent = circling});
+    ecs_api->command_buffer_add(buffer, &marker, 1, cog_node_component(), &(cog_node){.parent = circling});
 
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
 
     platform_api->on_update(update, nullptr);
     cog_run();
