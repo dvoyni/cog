@@ -2,6 +2,7 @@
 // while the runner's trusted click and key give it activation (test.h). Each runs in a child, a page of its own, whose
 // activation starts unset.
 
+#include "cog.h"
 #include "test.h"
 
 #if defined(__wasm__)
