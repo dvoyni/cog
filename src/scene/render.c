@@ -48,7 +48,6 @@
 
 #include "ecs/ecs.h"
 #include "gfx/api.h"
-#include "gfx/gfx.h"
 #include "platform/api.h"
 #include "scene/scene.h"
 #include "cog.h"
@@ -375,8 +374,9 @@ static void gather(scene_render *r, const scene_tree *tree, const char *call) {
 
 // The size of texture at mip, {0, 0} while it is not ready, and for 0 silently and a stale one, failing call.
 static cog_size texture_size(cog_gfx_texture texture, uint32_t mip, const char *call) {
-    const cog_gfx_object *drawn = cog_gfx_texture_ready(texture, call);
-    return drawn ? cog_gfx_mip_size(&drawn->texture, mip) : (cog_size){};
+    cog_size size = {};
+    gfx_api->texture_ready(texture, mip, call, &size, nullptr);
+    return size;
 }
 
 // The view of camera on its entity of world through viewport, in pixels: false while the viewport has no size.
@@ -400,7 +400,7 @@ static void keep_visible_lights(cog_world world, scene_render *r) {
         cog_entity entity = r->cameras.entities[i];
         const cog_camera *camera = cog_entity_read(world, entity, scene_components.camera);
         if (!camera) continue;
-        cog_size size = camera->target.id ? texture_size(camera->target, 0, nullptr) : cog_gfx_target_size();
+        cog_size size = camera->target.id ? texture_size(camera->target, 0, nullptr) : gfx_api->target_size();
         view v;
         if (camera_view(world, entity, camera, scene_camera_viewport(camera, size), &v))
             scene_lights_keep_visible(&r->lights, entity, cog_mat4_mul(v.projection, v.view));
@@ -452,7 +452,7 @@ static cog_gfx_buffer upload_animation_data(const scene_animation_data *data) {
 static void prepare(cog_scene scene, scene_render *r, const char *call) {
     uint64_t frame = platform_api->loop_frames();
     if (r->frame == frame) return;
-    if (cog_gfx_lost_since(&r->losses)) {
+    if (gfx_api->lost_since(&r->losses)) {
         scene_shader_variants_renew();
         // None drew into in this frame, so all go.
         drop_depths(r, frame);
@@ -811,7 +811,7 @@ static void inspect(cog_scene scene, const cog_scene_pass *pass, const scene_ren
 
 // Whether the render callback runs, failing call if not.
 static bool rendering(const char *call) {
-    if (cog_gfx_rendering()) return true;
+    if (gfx_api->rendering()) return true;
     core_api->fail_at_call(call, "valid only inside the render callback");
     return false;
 }
@@ -857,7 +857,7 @@ enum { clears_color = 1, clears_depth = 2 };
 // depth attachment where depth is. Draws nothing until "cog:shaders/clear" is ready.
 static void clear_viewport(const cog_gfx_targets *targets, bool color, bool depth, gpu_clear clear) {
     // Those made before a device loss went with it.
-    if (cog_gfx_lost_since(&clears.losses)) {
+    if (gfx_api->lost_since(&clears.losses)) {
         for (uint32_t i = 0; i < clears.count; i++) gfx_api->pipeline_destroy(clears.pipelines[i].pipeline);
         clears.count = 0;
     }
@@ -915,8 +915,8 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     gfx_api->pass_begin(&begun);
     // Each draw's pipeline for the formats the pass draws into: none while it draws nothing, refused or waiting for a
     // texture, when they all read NONE.
-    cog_gfx_targets targets = cog_gfx_pass_targets();
-    bool drawn = targets.depth != COG_GFX_FORMAT_NONE || cog_gfx_targets_have_color(&targets);
+    cog_gfx_targets targets = gfx_api->pass_targets();
+    bool drawn = targets.depth != COG_GFX_FORMAT_NONE || scene_targets_have_color(&targets);
     if (drawn && partial) gfx_api->set_viewport(viewport);
     if (drawn && (clear_color || clear_depth))
         clear_viewport(&targets, clear_color, clear_depth, (gpu_clear){.color = color->clear, .depth = depth->clear.x});
@@ -966,8 +966,9 @@ void cog_scene_draw_debug(cog_scene scene, const cog_scene_pass *pass) {
 static cog_gfx_texture depth_buffer_of(scene_render *r, cog_gfx_texture target, bool *first) {
     *first = true;
     // A stale target is logged by the pass.
-    const cog_gfx_object *drawn = cog_gfx_texture_ready(target, nullptr);
-    if (!drawn) return (cog_gfx_texture){};
+    cog_size size;
+    uint32_t samples;
+    if (!gfx_api->texture_ready(target, 0, nullptr, &size, &samples)) return (cog_gfx_texture){};
     uint32_t i = 0;
     while (i < r->depth_count && r->depths[i].target.id != target.id) i++;
     if (i == r->depth_count) {
@@ -980,8 +981,6 @@ static cog_gfx_texture depth_buffer_of(scene_render *r, cog_gfx_texture target, 
     depth_buffer *d = &r->depths[i];
     *first = d->frame != r->frame;
     d->frame = r->frame;
-    cog_size size = drawn->texture.size;
-    uint32_t samples = drawn->texture.samples;
     if (d->texture.id && d->size.w == size.w && d->size.h == size.h && d->samples == samples) return d->texture;
     // Made at once, inside the render callback; the one it replaces goes once the GPU is done with it.
     gfx_api->texture_destroy(d->texture);

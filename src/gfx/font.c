@@ -46,9 +46,9 @@ typedef struct borrowed {
 typedef struct font font;
 
 struct font {
+    cog_gfx_font_face how;        // published, first: its face, NULL if the file could not be read, and how it rasterizes
     uint64_t handle;              // its own, once put
     void *file;                   // a copy, NULL for the embedded font's, which is never freed
-    cog_gfx_font_face how;        // its face, NULL if the file could not be read, and how it rasterizes
     cog_gfx_font_metrics metrics;
     cog_gfx_atlas atlas;          // part of the font
     uint32_t glyph_count;
@@ -417,57 +417,6 @@ float cog_gfx_font_kern(cog_gfx_font font, cog_gfx_font_char left, cog_gfx_font_
     if (from != f) unref_font(from);
     float size = f->how.raster_size;
     return f->how.rendering == COG_GFX_FONT_PIXEL ? roundf(kern * size) / size : kern;
-}
-
-uint32_t cog_gfx_next_codepoint(const char **text) {
-    const unsigned char *s = (const unsigned char *)*text;
-    uint32_t length = s[0] < 0x80 ? 1 : s[0] >> 5 == 6 ? 2 : s[0] >> 4 == 14 ? 3 : s[0] >> 3 == 30 ? 4 : 0;
-    uint32_t codepoint = length == 1 ? s[0] : length ? s[0] & (0x7F >> length) : 0;
-    for (uint32_t i = 1; i < length; i++) {
-        if (s[i] >> 6 != 2) {
-            length = 0;
-            break;
-        }
-        codepoint = codepoint << 6 | (s[i] & 0x3F);
-    }
-    // Overlong forms, surrogates and code points past Unicode's are none.
-    static const uint32_t least[] = {0, 0, 0x80, 0x800, 0x10000};
-    if (!length || codepoint < least[length] || (codepoint >= 0xD800 && codepoint < 0xE000) || codepoint > 0x10FFFF) {
-        *text += 1;
-        return 0xFFFD;
-    }
-    *text += length;
-    return codepoint;
-}
-
-// Whether codepoint is a combining mark: Unicode's nonspacing marks, Mn, of the blocks of combining marks and the
-// variation selectors, a small table until localization brings Unicode's own.
-static bool combining_mark(uint32_t codepoint) {
-    if (codepoint < 0x300) return false;
-    static const uint32_t marks[][2] = {
-        {0x0300, 0x036F},   // Combining Diacritical Marks
-        {0x0483, 0x0487},   // Cyrillic's
-        {0x1AB0, 0x1ABD},   // Combining Diacritical Marks Extended
-        {0x1DC0, 0x1DFF},   // Combining Diacritical Marks Supplement
-        {0x20D0, 0x20DC},   // Combining Diacritical Marks for Symbols
-        {0x20E1, 0x20E1},   //
-        {0x20E5, 0x20F0},   //
-        {0x3099, 0x309A},   // kana's voicing marks
-        {0xFE00, 0xFE0F},   // Variation Selectors
-        {0xFE20, 0xFE2F},   // Combining Half Marks
-        {0xE0100, 0xE01EF}, // Variation Selectors Supplement
-    };
-    for (size_t i = 0; i < sizeof marks / sizeof *marks; i++)
-        if (codepoint >= marks[i][0] && codepoint <= marks[i][1]) return true;
-    return false;
-}
-
-uint32_t cog_gfx_next_character(const char **text) {
-    uint32_t codepoint = cog_gfx_next_codepoint(text);
-    // A control character, a line break included, keeps no mark, as Unicode's grapheme clusters keep none on one.
-    if (codepoint < 0x20) return codepoint;
-    for (const char *at = *text; combining_mark(cog_gfx_next_codepoint(&at));) *text = at;
-    return codepoint;
 }
 
 void gfx_font_preload(cog_gfx_font font, const char *text) {

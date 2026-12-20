@@ -87,7 +87,9 @@ TEST(debug_shapes_with_seconds_or_a_radius_not_a_finite_number_at_least_0_are_re
 static cog_gfx_shader colored_shader;
 static cog_material colored_material;
 
+// The shader including cog:wgsl/scene is created after scene's first call, the quad's get, which embeds it.
 static void make_colored(void) {
+    cog_mesh_get("cog:meshes/quad");
     colored_shader = gfx_api->shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
     colored_material =
         cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = colored_shader,

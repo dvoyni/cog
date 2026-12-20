@@ -15,7 +15,7 @@
 // for the main thread each frame until they are, which turns it READY, or FAILED for a frame that failed or frames of
 // several atlases. Its settling holds it, as its resource does, each hold let go on the main thread.
 
-#include "gfx/gfx.h"
+#include "gfx/api.h"
 #include "platform/api.h"
 #include "scene/scene.h"
 #include "cog.h"
@@ -134,7 +134,7 @@ static filling fill_table(animation *a, const cog_gfx_sprite *frames, uint32_t *
         cog_resource_state state;
         cog_gfx_sprite_info info;
         *frame = i;
-        if (!cog_gfx_sprite_placed(frames[i], call, &info, &state)) {
+        if (!scene_sprite_placed(frames[i], call, &info, &state)) {
             if (state == COG_RESOURCE_FAILED) return FAILED;
             how = WAITING;
             continue;
@@ -217,7 +217,7 @@ static bool flipbook_valid(const char *call, const cog_gfx_sprite *frames, uint3
         }
         cog_resource_state state;
         char why[COG_RESOURCE_WHY_SIZE];
-        core_api->resource_object_why(frames[i].id, &cog_gfx_sprite_resource, call, &state, why);
+        core_api->resource_object_why(frames[i].id, gfx_type(COG_GFX_RESOURCE_SPRITE), call, &state, why);
         if (state == COG_RESOURCE_FAILED && !why[0]) return false;
     }
     return true;

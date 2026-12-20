@@ -13,20 +13,31 @@ constexpr uint32_t every_usage =
 
 const cog_resource_type cog_gfx_buffer_resource = {.name = "buffer", .destroy = cog_gfx_release};
 
-cog_gfx_buffer gfx_buffer_create(cog_resource res, uint32_t usage, cog_bytes data) {
+// A buffer of usage holding data, put into res by put, cog_gfx_put or cog_gfx_put_part.
+static cog_gfx_buffer create(cog_resource res, uint32_t usage, cog_bytes data,
+                             uint64_t (*put)(cog_resource, const cog_resource_type *, cog_gfx_object *, const char *),
+                             const char *call) {
     if (!res.id) return (cog_gfx_buffer){};
     if (usage & ~every_usage) {
-        core_api->fail_at_call("gfx_api->buffer_create", "usage 0x%x has flags no COG_GFX_BUFFER_* names", usage);
+        core_api->fail_at_call(call, "usage 0x%x has flags no COG_GFX_BUFFER_* names", usage);
         return (cog_gfx_buffer){};
     }
     if (!data.size) {
-        core_api->fail_at_call("gfx_api->buffer_create", "data.size is 0");
+        core_api->fail_at_call(call, "data.size is 0");
         return (cog_gfx_buffer){};
     }
     cog_gfx_object *buffer = cog_gfx_object_new(COG_GFX_KIND_BUFFER, data.ptr, data.size);
     buffer->usage = usage ? usage : every_usage;
     buffer->all_usages = !usage;
-    return (cog_gfx_buffer){cog_gfx_put(res, &cog_gfx_buffer_resource, buffer, "gfx_api->buffer_create")};
+    return (cog_gfx_buffer){put(res, &cog_gfx_buffer_resource, buffer, call)};
+}
+
+cog_gfx_buffer gfx_buffer_create(cog_resource res, uint32_t usage, cog_bytes data) {
+    return create(res, usage, data, cog_gfx_put, "gfx_api->buffer_create");
+}
+
+cog_gfx_buffer gfx_buffer_create_part(cog_resource res, uint32_t usage, cog_bytes data) {
+    return create(res, usage, data, cog_gfx_put_part, "gfx_api->buffer_create_part");
 }
 
 void gfx_buffer_update(cog_gfx_buffer buffer, uint64_t offset, cog_bytes data) {

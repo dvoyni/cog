@@ -62,9 +62,11 @@ static int body(void *payload) {
     // A 4 by 4 white square, tinted by each sprite.
     cog_color pixels[16];
     for (int i = 0; i < 16; i++) pixels[i] = (cog_color){255, 255, 255, 255};
-    cog_gfx_atlas atlas = ATLAS_CREATE(NEW_RESOURCE_ID(), &(cog_gfx_atlas_desc){
-        .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
-    spark = ATLAS_INSERT(NEW_RESOURCE_ID(), atlas, (cog_bytes){pixels, sizeof pixels}, (cog_size){4, 4}, NULL);
+    cog_gfx_atlas_desc desc = {.format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST};
+    cog_gfx_atlas atlas = ATLAS_CREATE(NEW_RESOURCE_ID(), &desc);
+    cog_bytes bytes = {pixels, sizeof pixels};
+    cog_size size = {4, 4};
+    spark = ATLAS_INSERT(NEW_RESOURCE_ID(), atlas, bytes, size, NULL);
 
     printf("%-12s %8s %14s %6s %10s %10s\n", "side", "sprites", "calls a frame", "most", "update ms", "frame ms");
     const uint32_t counts[] = {100, 1000, 10000};
