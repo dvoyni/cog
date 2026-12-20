@@ -7,6 +7,8 @@ static const cog_ecs_api api = {
     .world_create = ecs_world_create,
     .world_destroy = ecs_world_destroy,
     .world_shrink = ecs_world_shrink,
+    .world_head = ecs_world_head,
+    .world_take_version = ecs_world_take_version,
     .entity_is_alive = ecs_entity_is_alive,
     .component_register = ecs_component_register,
     .component_info = ecs_component_info,
@@ -25,6 +27,7 @@ static const cog_ecs_api api = {
     .command_buffer_set_or_add = ecs_command_buffer_set_or_add,
     .world_submit = ecs_world_submit,
     .world_drain_buffers = ecs_world_drain_buffers,
+    .command_buffer_apply = ecs_command_buffer_apply,
 };
 
 void *cog_ecs_plugin(const void *current, uint32_t *out_version) {

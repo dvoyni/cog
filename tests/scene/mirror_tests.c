@@ -5,7 +5,6 @@
 // transforms, every chunk uploaded again after a device loss with the frame drawn as before, and entities outside the
 // tree drawn after the forest, by entity index.
 
-#include "ecs/ecs.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
@@ -84,8 +83,20 @@ static cog_transform placed(float x, float y, float width, float height) {
 }
 
 // The record of entity in the scene's world.
-static const ecs_record *record_of(cog_entity entity) {
-    return ecs_entity_record(ecs_world_get(scene_world, "test"), entity);
+static const cog_record *record_of(cog_entity entity) {
+    return cog_world_record(ecs_api->world_head(scene_world, "test"), entity);
+}
+
+// The chunks of entity's table, which a query of cog_transform, read-only, hands out with others'.
+static uint32_t chunks_of(cog_entity entity) {
+    const cog_table *table = record_of(entity)->table;
+    const cog_world_head *head = ecs_api->world_head(scene_world, "test");
+    cog_query query = ecs_api->query_create(scene_world, &(cog_term){cog_transform_component(), COG_TERM_READONLY}, 1);
+    uint32_t count, found = 0;
+    const cog_chunk *chunks = ecs_api->query_chunks(query, &count);
+    for (uint32_t i = 0; i < count; i++) found += cog_world_record(head, cog_chunk_ids(&chunks[i])[0])->table == table;
+    ecs_api->query_destroy(query);
+    return found;
 }
 
 // ---- a still entity uploads nothing after its first frame
@@ -210,9 +221,9 @@ static bool make_grid(void) {
 static void moving_one_of_a_thousand(void) {
     CHECK(make_grid());
     PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(39), CELL_Y(24)), WHITE});
-    const ecs_record *record = record_of(cells[0]);
+    const cog_record *record = record_of(cells[0]);
     // More than one chunk, or moving one could not leave the others out.
-    CHECK(record->table->chunk_count > 1);
+    CHECK(chunks_of(cells[0]) > 1);
     uint32_t count = record->chunk->count;
     reset_uploads();
     CHECK(cog_test_step());
@@ -275,7 +286,7 @@ static void losing_the_device(void) {
     CHECK(make_grid());
     PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(17), CELL_Y(9)), WHITE},
           {AT(CELL_X(17) + 7, CELL_Y(9)), BLACK});
-    uint32_t chunks = record_of(cells[0])->table->chunk_count;
+    uint32_t chunks = chunks_of(cells[0]);
     reset_uploads();
     cog_gfx_shader shader = gfx_api->shader_get("cog:shaders/unlit");
     cog_test_lose_device();
@@ -442,8 +453,8 @@ static void changing_one_tint(void) {
     scene_inspect(true);
     CHECK(settle_shader(colored));
     PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(39), CELL_Y(24)), WHITE});
-    const ecs_record *record = record_of(cells[0]);
-    CHECK(record->table->chunk_count > 1);
+    const cog_record *record = record_of(cells[0]);
+    CHECK(chunks_of(cells[0]) > 1);
     uint32_t count = record->chunk->count;
     reset_uploads();
     tints_summed = (scene_upload){};

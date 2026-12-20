@@ -25,7 +25,7 @@ static const uint32_t scrolls_along[2] = {COG_UI_SCROLL_X, COG_UI_SCROLL_Y};
 // The index of the move ui holds of entity along axis, u->glide_count for none.
 static uint32_t find_glide(const ui_object *u, cog_entity entity, uint8_t axis) {
     uint32_t i = 0;
-    while (i < u->glide_count && !(u->glides[i].axis == axis && scene_same_entity(u->glides[i].entity, entity)))
+    while (i < u->glide_count && !(u->glides[i].axis == axis && cog_entity_equal(u->glides[i].entity, entity)))
         i++;
     return i;
 }
@@ -41,13 +41,13 @@ static bool disabled(const ui_object *u, uint32_t i) {
 
 // Whether the pointer drags the scroll area entity along axis: its content, or a thumb of its bar along axis.
 static bool dragged(const ui_object *u, cog_entity entity, uint8_t axis) {
-    if (u->drag.dragged.index && scene_same_entity(u->drag.dragged, entity)) return true;
+    if (u->drag.dragged.index && cog_entity_equal(u->drag.dragged, entity)) return true;
     for (uint32_t i = 0; i < u->pointer.hold_count; i++) {
         const ui_hold *hold = &u->pointer.holds[i];
         uint8_t bar_axis;
         uint32_t part = hold->thumb ? ui_find_item(u, hold->entity, hold->item) : UINT32_MAX;
         uint32_t track = part == UINT32_MAX ? UINT32_MAX : ui_track_of(u, part, &bar_axis);
-        if (track != UINT32_MAX && bar_axis == axis && scene_same_entity(u->items[u->parents[track]].entity, entity))
+        if (track != UINT32_MAX && bar_axis == axis && cog_entity_equal(u->items[u->parents[track]].entity, entity))
             return true;
     }
     return false;

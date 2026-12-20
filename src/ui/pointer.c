@@ -78,10 +78,10 @@ static cog_vec2 position_in(const ui_object *u, const ui_sight *sight, cog_vec2 
 // root's own, or does not show it on its layers.
 static bool sight_of(const ui_object *u, uint32_t root, cog_entity camera, ui_sight *sight) {
     const ui_root *r = &u->roots[root];
-    if (r->camera.index && !scene_same_entity(r->camera, camera)) return false;
+    if (r->camera.index && !cog_entity_equal(r->camera, camera)) return false;
     const ui_camera *seen = nullptr;
     for (uint32_t i = 0; i < u->window_camera_count && !seen; i++)
-        if (scene_same_entity(u->window_cameras[i].entity, camera)) seen = &u->window_cameras[i];
+        if (cog_entity_equal(u->window_cameras[i].entity, camera)) seen = &u->window_cameras[i];
     if (!seen || !(seen->layers & r->layers)) return false;
     *sight = (ui_sight){.camera = camera, .view = r->view};
     if (r->camera.index) return true;
@@ -184,9 +184,9 @@ uint32_t ui_wheel_hit(ui_object *u, cog_vec2 point) {
 
 // entity's item in the last layout, at hint where it still is there, UINT32_MAX where it is gone.
 static uint32_t find_item(const ui_object *u, cog_entity entity, uint32_t hint) {
-    if (hint < u->count && scene_same_entity(u->items[hint].entity, entity)) return hint;
+    if (hint < u->count && cog_entity_equal(u->items[hint].entity, entity)) return hint;
     for (uint32_t i = 0; i < u->count; i++)
-        if (scene_same_entity(u->items[i].entity, entity)) return i;
+        if (cog_entity_equal(u->items[i].entity, entity)) return i;
     return UINT32_MAX;
 }
 
@@ -324,7 +324,7 @@ static void press(ui_object *u, uint8_t button, uint8_t modifiers, double now) {
     if (button == COG_MOUSE_LEFT && on_part) ui_grab_thumb(u, &hold);
     const ui_hold *earlier = &pointer->last_click;
     float double_click_time = u->settings.double_click_time ? u->settings.double_click_time : default_double_click_time;
-    if (clicked && scene_same_entity(earlier->entity, hold.entity) && earlier->button == button &&
+    if (clicked && cog_entity_equal(earlier->entity, hold.entity) && earlier->button == button &&
         (float)(now - earlier->time) <= double_click_time &&
         hypotf(hold.point.x - earlier->point.x, hold.point.y - earlier->point.y) <= threshold_of(u))
         hold.clicks = earlier->clicks + 1;
@@ -350,7 +350,7 @@ static void release(ui_object *u, uint8_t button, float passed, double now) {
     ui_sight sight;
     uint32_t target = ui_hit(u, pointer->position, nullptr, nullptr, &sight);
     if (dragged || hold.long_press || target == UINT32_MAX || u->items[target].disabled ||
-        !scene_same_entity(u->items[target].entity, hold.entity))
+        !cog_entity_equal(u->items[target].entity, hold.entity))
         return;
     cog_vec2 position = position_in(u, &sight, pointer->position);
     tell(u, hold.entity, COG_UI_CLICK, button, position);
@@ -370,7 +370,7 @@ static void hover(ui_object *u, double now) {
     if (!pointer->known) pointer->over = false;
     if (target != UINT32_MAX && u->items[target].disabled) target = UINT32_MAX;
     cog_entity entity = target == UINT32_MAX ? (cog_entity){} : u->items[target].entity;
-    if (pointer->hovered.index && !scene_same_entity(pointer->hovered, entity)) {
+    if (pointer->hovered.index && !cog_entity_equal(pointer->hovered, entity)) {
         // Told where it is now, or where it last was.
         uint32_t item = find_item(u, pointer->hovered, pointer->hovered_item);
         if (item != UINT32_MAX)
@@ -492,7 +492,7 @@ static bool mark(ui_object *u, cog_entity entity, uint32_t hint, uint32_t states
 // Adds states to entity's among marked, count of them.
 static void add_mark(ui_marked *marked, uint32_t *count, cog_entity entity, uint32_t item, uint32_t states) {
     for (uint32_t i = 0; i < *count; i++) {
-        if (!scene_same_entity(marked[i].entity, entity)) continue;
+        if (!cog_entity_equal(marked[i].entity, entity)) continue;
         marked[i].states |= states;
         return;
     }
@@ -531,7 +531,7 @@ bool ui_settle_states(ui_object *u) {
     // Those that are neither any longer.
     for (uint32_t i = 0; i < u->marked_count; i++) {
         bool kept = false;
-        for (uint32_t j = 0; j < count && !kept; j++) kept = scene_same_entity(marked[j].entity, u->marked[i].entity);
+        for (uint32_t j = 0; j < count && !kept; j++) kept = cog_entity_equal(marked[j].entity, u->marked[i].entity);
         if (!kept) written |= mark(u, u->marked[i].entity, u->marked[i].item, 0);
     }
     for (uint32_t i = 0; i < count; i++) {
@@ -664,7 +664,7 @@ bool cog_test_ui_click(cog_ui id, cog_entity entity) {
     }
     cog_vec2 centre = {rect.x + rect.w / 2, rect.y + rect.h / 2};
     uint32_t target = ui_hit(u, centre, nullptr, nullptr, nullptr);
-    if (target == UINT32_MAX || !scene_same_entity(u->items[target].entity, entity)) {
+    if (target == UINT32_MAX || !cog_entity_equal(u->items[target].entity, entity)) {
         core_api->fail_at_call(__func__, "entity %u: at its centre the pointer would hit %s", entity.index,
                          target == UINT32_MAX ? "no target" : "another target");
         return false;

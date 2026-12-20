@@ -1866,7 +1866,7 @@ Worlds of entities and their components, stored in archetype tables of 16 KiB ch
 
 ### Its types and constants
 
-Outside the struct. `cog_chunk_column` is `static inline`, a reader of a chunk the game calls per chunk and term, which crosses no registry.
+Outside the struct. `cog_chunk_column` and `cog_chunk_ids` are `static inline`, readers of a chunk the game calls per chunk and term, which cross no registry, and so is `cog_entity_equal`. ecs publishes its storage too, for its readers of a world's records, tables and chunks and its stamps (see Its name, version and getter), which a plugin over a world, as scene and ui are, runs per entity, where a call through the api would cost too much: a world's head, which `ecs_api->world_head` gives, its index of records, each an entity's table, chunk and row, a table's layout, the same in each of its chunks, and a chunk's head, its row count and its versions. Only ecs writes them, but for a component's values, which may be written as a query's are, and a chunk's versions, which a plugin raises with `cog_chunk_stamp` and `cog_record_stamp` at a version it took with `ecs_api->world_take_version`.
 
 ```c
 typedef struct cog_world          { uint64_t id; } cog_world;
@@ -1899,6 +1899,53 @@ typedef struct cog_chunk {
 } cog_chunk;
 
 void *cog_chunk_column(const cog_chunk *chunk, uint32_t term);   // the term's column; NULL for COG_NO_COLUMN
+cog_entity *cog_chunk_ids(const cog_chunk *chunk);   // its rows' entity ids
+
+bool cog_entity_equal(cog_entity a, cog_entity b);   // the same index and generation
+
+// ecs's storage, published for the inline readers after the struct, which a plugin over a world runs per entity, where
+// a call through the api would cost too much: a world's head, its records, its tables and their chunks. ecs alone
+// writes them, but for a component's values, written as a query's are, and a chunk's versions, which cog_chunk_stamp
+// and cog_record_stamp raise.
+#define COG_WORLD_PAGE_RECORDS 1024u   // records per page of a world's index
+
+typedef struct cog_table cog_table;
+
+// What a chunk's block, a cog_chunk's base, begins with: its row count and its versions, one per component of its
+// table, in the table's order, each the world's version at the last stamp of that column.
+typedef struct cog_chunk_head {
+    void     *allocation;         // ecs's own
+    uint32_t  count;              // rows 0..count-1, all live
+    uint32_t  version_capacity;   // ecs's own
+    uint64_t *versions;
+} cog_chunk_head;
+
+// A table's layout, the same in each of its chunks: its components, ascending, each column's offset from a chunk's
+// block and its component's size, and the rows a chunk holds.
+struct cog_table {
+    cog_component *components;        // ascending
+    uint32_t      *offsets;           // each component's column, in components' order; 0 for a tag
+    uint32_t      *sizes;             // each component's size, in components' order; 0 for a tag
+    uint32_t       component_count;
+    uint16_t      *columns;           // by component id, up to its last component's: its index in components plus 1, 0 for none
+    uint32_t       capacity;          // rows per chunk
+};
+
+// An entity's record in its world's index: where its row is.
+typedef struct cog_record {
+    uint32_t        generation;   // its entity's while reserved or alive, 0 while free
+    uint32_t        row;          // in its chunk
+    cog_table      *table;        // NULL while reserved: a drain places it
+    cog_chunk_head *chunk;
+} cog_record;
+
+// What a world begins with: its index, an entity's index to its record, COG_WORLD_PAGE_RECORDS a page; and its
+// version, which each world call and ecs_api->world_take_version raise.
+typedef struct cog_world_head {
+    cog_record **pages;        // published atomically, as reserving ids grows them from any thread
+    uint32_t     next_index;   // the first index never given, published atomically after pages
+    uint64_t     version;      // the last version a call took
+} cog_world_head;
 ```
 
 ### Worlds and entities
@@ -1912,6 +1959,12 @@ typedef struct cog_ecs_api {
     void (*world_destroy)(cog_world world);   // and everything it holds; its queries and command buffers go stale;
                                               // a scene over it, which it leaves, is destroyed first
     void (*world_shrink)(cog_world world);    // frees the pooled chunks and the empty tables, moving nothing live
+    // The world's head, for the inline readers, its pending stamps landed, as at any world call: NULL for {0} silently,
+    // and for a stale world, failing call, unless it is NULL. It stays where it is until the world is destroyed.
+    const cog_world_head *(*world_head)(cog_world world, const char *call);
+    // Takes the world's next version, for stamps of a plugin's own made with cog_chunk_stamp and cog_record_stamp
+    // before its next call: every query walked before sees them as changes, and none walked after. 0 for a stale world.
+    uint64_t (*world_take_version)(cog_world world);
 
     // Entities: an id of another world, or a stale one, is never alive, nor one a command buffer reserved until a drain
     // applies its creation
@@ -1975,12 +2028,16 @@ typedef struct cog_ecs_api {
     void (*command_buffer_set_or_add)(cog_command_buffer buffer, const cog_entity *entities, uint32_t count, cog_component component, const void *values);
     COG_THREADSAFE void (*world_submit)(cog_world world, cog_command_buffer buffer);   // queues it for the next drain
     uint32_t (*world_drain_buffers)(cog_world world);   // applies every queued buffer; the number of commands dropped, one per entity
+    // Applies a taken buffer's commands at once, as a drain would apply it alone, leaving the world's queue as it is,
+    // and empties it, still taken: for a plugin whose calls on entities act at once, applying its own buffer as it
+    // records. The number of commands dropped; 0 for a stale buffer, failing call, unless it is NULL.
+    uint32_t (*command_buffer_apply)(cog_command_buffer buffer, const char *call);
 } cog_ecs_api;
 ```
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers after audio's. ecs registers no loader. `cog_ecs_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers after audio's. ecs registers no loader. `cog_ecs_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss; so are ecs's readers of its storage, which read what ecs publishes with no call of ecs, since they run per entity: an entity's record in a world's head, a component's index, size and column in a table, an entity's value, a chunk's and a row's version, and stamps. A record, and a table's chunks, are as the world's last call left them, so a plugin reads them between its own calls, never across a drain.
 
 ```c
 #define COG_ECS_API         "cog.ecs"
@@ -1991,6 +2048,22 @@ const cog_ecs_api *cog_ecs_api_get(void);   // the registered ecs at this header
 // ecs's plugin constructor, which cog_plugin_register_builtins registers under COG_ECS_API, after audio's: it replaces
 // current with cog's ecs. Requires core.
 void *cog_ecs_plugin(const void *current, uint32_t *out_version);
+
+// ecs's inline readers of its storage, outside the struct, since they run per entity. A record's table and chunk, and
+// a table's columns, are as the world's last call left them: a drain moves rows.
+const cog_record *cog_world_record(const cog_world_head *world, cog_entity entity);   // a reserved or alive entity's; NULL for {0}, a stale id or another world's
+uint64_t cog_world_version(const cog_world_head *world);   // the last version a call took
+uint32_t cog_table_find(const cog_table *table, cog_component component);   // its index in the table's components; UINT32_MAX where it lacks it
+uint32_t cog_table_size(const cog_table *table, cog_component component);   // its size; 0 where the table lacks it, and for a tag
+void *cog_table_column(const cog_table *table, const cog_chunk_head *chunk, cog_component component);   // its column in a chunk of the table, the chunk's block for a tag; NULL where the table lacks it
+void *cog_record_value(const cog_record *record, cog_component component);   // the entity's value, its chunk's block for a tag; NULL for a NULL record, an entity not placed and one without it
+// Changes: a chunk's version of a component, the last stamp of its column, 0 where its table lacks it; and stamping
+// it at version, from ecs_api->world_take_version, never lowering it, as a write through a query's chunk does at the
+// next world call.
+uint64_t cog_chunk_version(const cog_table *table, const cog_chunk_head *chunk, cog_component component);
+uint64_t cog_record_version(const cog_record *record, cog_component component);   // its row's chunk's; 0 for a NULL record or one not placed
+void cog_chunk_stamp(const cog_table *table, cog_chunk_head *chunk, cog_component component, uint64_t version);
+void cog_record_stamp(const cog_record *record, cog_component component, uint64_t version);   // nothing for a NULL record or one not placed
 ```
 
 **Requires:** core. **Uses if present:** none.

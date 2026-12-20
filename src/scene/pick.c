@@ -3,7 +3,6 @@
 // The picks query hands out only entities with bounds, so the rest are never tested.
 
 #include "core/api.h"
-#include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"
 
@@ -44,7 +43,7 @@ static uint32_t cast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hi
     uint32_t chunk_count, count = 0;
     const cog_chunk *chunks = ecs_api->query_chunks(query, &chunk_count);
     for (uint32_t i = 0; i < chunk_count; i++) {
-        const cog_entity *ids = ecs_chunk_ids(chunks[i].base);
+        const cog_entity *ids = cog_chunk_ids(&chunks[i]);
         const cog_bounds *bounds = cog_chunk_column(&chunks[i], 0);
         const cog_world_transform *world = cog_chunk_column(&chunks[i], 1);
         const cog_visibility *visibility = cog_chunk_column(&chunks[i], 2);

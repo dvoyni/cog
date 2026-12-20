@@ -9,7 +9,6 @@
 // reads the world, never at once. So nothing here locks, and a call from a background job's item does nothing.
 
 #include "core/core.h"
-#include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "core/api.h"
@@ -158,8 +157,8 @@ static bool usable(const char *call) {
 }
 
 // s's world, NULL where it is gone, failing call, where given.
-static ecs_world *world_of(const scene *s, const char *call) {
-    ecs_world *world = ecs_world_get(s->world, nullptr);
+static const cog_world_head *world_of(const scene *s, const char *call) {
+    const cog_world_head *world = ecs_api->world_head(s->world, nullptr);
     if (!world && call)
         core_api->fail_at_call(call, "the world 0x%016" PRIx64 " of scene 0x%016" PRIx64 " is destroyed", s->world.id,
                          s->handle.id);
@@ -186,7 +185,7 @@ static scene *scene_over(cog_world world) {
 
 // Applies what s's buffer holds, at once.
 static void apply(scene *s) {
-    ecs_command_buffer_apply(s->buffer, "cog_scene_update");
+    ecs_api->command_buffer_apply(s->buffer, "cog_scene_update");
 }
 
 // Sets entity's component to value, adding it where it lacks it, or removes it for a NULL value, at once.
@@ -200,7 +199,7 @@ static void put(scene *s, cog_entity entity, cog_component component, const void
 
 cog_scene cog_scene_create(cog_world world) {
     if (!world.id || !usable(__func__)) return (cog_scene){};
-    if (!ecs_world_use(world, __func__)) return (cog_scene){};
+    if (!ecs_api->world_head(world, __func__)) return (cog_scene){};
     const scene *over = scene_over(world);
     if (over) {
         core_api->fail_at_call(__func__, "world 0x%016" PRIx64 " has a scene already, scene 0x%016" PRIx64, world.id,
@@ -279,7 +278,7 @@ scene_tree *scene_get_tree(cog_scene id, const char *call) {
 }
 
 void scene_query_destroy(cog_world world, cog_query query) {
-    if (ecs_world_get(world, nullptr)) ecs_api->query_destroy(query);
+    if (ecs_api->world_head(world, nullptr)) ecs_api->query_destroy(query);
 }
 
 void scene_sprites_derive(cog_scene id, const char *call) {
@@ -315,10 +314,10 @@ void scene_sounds_follow(cog_scene id, const char *call) {
 bool scene_entity_get(cog_scene id, cog_entity entity, cog_component component, const void **value,
                       const char *call) {
     scene *s = find_scene(id, call);
-    ecs_record *record = s ? ecs_entity_record(world_of(s, call), entity) : nullptr;
+    const cog_world_head *world = s ? world_of(s, call) : nullptr;
+    const cog_record *record = world ? cog_world_record(world, entity) : nullptr;
     if (!record || !record->table) return false;
-    char *column = ecs_chunk_column(record->table, record->chunk, component);
-    *value = column ? column + (size_t)record->row * ecs_component_size(component) : nullptr;
+    *value = cog_record_value(record, component);
     return true;
 }
 

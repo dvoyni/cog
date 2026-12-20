@@ -4,7 +4,6 @@
 #define COG_SCENE_H
 
 #include "ecs/api.h"
-#include "ecs/ecs.h"
 #include "gfx/api.h"
 #include "cog.h"
 
@@ -78,7 +77,7 @@ void scene_tree_free(scene_tree *tree, cog_world world);
 // node not yet linked, in the chunks stamped since, where a drain's arrivals are, is linked last under the parent its
 // value names, in the order of the generations of their ids. It stamps cog_node where links change, and links nothing
 // where no node arrived or left. The node functions settle first; so does the scene update, its first step.
-void scene_tree_settle(scene_tree *tree, ecs_world *world);
+void scene_tree_settle(scene_tree *tree, const cog_world_head *world);
 
 // The tree of the scene over world, NULL where world has none, failing call.
 scene_tree *scene_tree_of(cog_world world, const char *call);
@@ -106,10 +105,6 @@ cog_world scene_get_world(cog_scene scene, const char *call);
 
 // scene's query of which, {0} if scene cannot be used.
 cog_query scene_get_query(cog_scene scene, scene_query which, const char *call);
-
-static inline bool scene_same_entity(cog_entity a, cog_entity b) {
-    return a.index == b.index && a.generation == b.generation;
-}
 
 // Derivation (transform.c; architecture.md, Scene, Transforms and visibility): the queries a scene keeps to derive
 // cog_world_transform, with shown, and cog_bounds below what changed, made with the scene and freed with it.
@@ -511,13 +506,6 @@ typedef struct scene_gpu_entity {
 
 // The clip of an entity without cog_clip, which no position lies outside.
 #define scene_unclipped {-3.4e38f, -3.4e38f, 3.4e38f, 3.4e38f}
-
-// The version table's chunk last stamped component with, 0 where table lacks it.
-static inline uint64_t scene_stamped(const ecs_table *table, const ecs_chunk *chunk, cog_component component) {
-    for (uint32_t i = 0; i < table->component_count; i++)
-        if (table->components[i] == component) return chunk->versions[i];
-    return 0;
-}
 
 // The entity rows a scene derives (entity.c; architecture.md, Scene, Instancing and Clips): its queries, made with the
 // scene and freed with it.

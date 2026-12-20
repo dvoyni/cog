@@ -10,7 +10,6 @@
 // wholly clipped away culled with an empty clip, a still screen writing no clip, an element brought back inside
 // losing its own, and one whose look replaces its sprite still cut.
 
-#include "ecs/ecs.h"
 #include "ui/ui.h"
 #include "cog.h"
 #include "test.h"
@@ -339,12 +338,10 @@ static const cog_clip *clip_of(cog_entity entity) {
     return ecs_api->entity_read(scene_world, entity, cog_clip_component());
 }
 
-// The version of component in entity's chunk, read through ecs's private header, which lands nothing.
+// The version of component in entity's chunk, read through ecs's readers, the world's pending stamps landed.
 static uint64_t version_of(cog_entity entity, cog_component component) {
-    const ecs_record *record = ecs_entity_record(ecs_world_get(scene_world, "test"), entity);
-    for (uint32_t i = 0; i < record->table->component_count; i++)
-        if (record->table->components[i] == component) return record->chunk->versions[i];
-    return UINT64_MAX;
+    const cog_record *record = cog_world_record(ecs_api->world_head(scene_world, "test"), entity);
+    return cog_table_find(record->table, component) == UINT32_MAX ? UINT64_MAX : cog_record_version(record, component);
 }
 
 static const cog_color red = {255, 0, 0, 255}, green = {0, 255, 0, 255};
