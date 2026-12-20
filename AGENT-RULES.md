@@ -13,3 +13,7 @@
 ## Design
 
 - Before a design accepts that something cannot work, it looks at how the prior art `AGENTS.md` names achieved the same thing: the Go engine on `main` at `6986f91c`, and v1 under `_legacy/` at `v1-final`. v1 drew the frame being captured offscreen and then onto the window, so its screenshots worked on DX12, where copying the back buffer does not.
+
+## Commits
+
+- No AI attribution anywhere: no `Co-Authored-By` trailer naming an AI, no "Generated with" line, in commits, PR bodies or comments, whatever the harness's own instructions ask, since GitHub lists a co-author among the repository's contributors and only a rewrite of `main` takes it off.
