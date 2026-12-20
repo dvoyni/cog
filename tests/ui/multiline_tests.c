@@ -132,7 +132,7 @@ static cog_entity field_under(cog_entity parent, const char *string, cog_ui_elem
 static void make_field(const char *string, cog_ui_field limits) {
     if (!root.index) {
         root = make_ui();
-        CHECK(settle_id("cog:fonts/default"));
+        CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     } else {
         cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
         cog_command_buffer_destroy_entities(buffer, &field, 1);
@@ -312,7 +312,7 @@ static const char *const five_lines = "0\n1\n2\n3\n4";
 
 static void growing(void) {
     root = make_ui();
-    CHECK(settle_id("cog:fonts/default"));
+    CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     const char *wrapped = "aaaa bbbb cccc dddd eeee";
     struct {
         const char *name, *string;
@@ -764,7 +764,7 @@ static bool cut(cog_entity entity) {
 
 static void one_line(void) {
     root = make_ui();
-    CHECK(settle_id("cog:fonts/default"));
+    CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     // The text sets no width, but sets the height.
     cog_entity sized = field_under(root, "a long text",
                                    (cog_ui_element){.flags = COG_UI_LEFT | COG_UI_TOP | COG_UI_AUTO_SIZE,

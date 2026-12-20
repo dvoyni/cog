@@ -1,6 +1,7 @@
 // What Windows' real-input tests share, those that move the real pointer or send keys with SendInput on CI's
-// disposable runner: the foreground taken, a window described by everything that says what it is and where, the
-// pointer's points checked to be the test window's own, and the test window placed where no other window covers them.
+// disposable runner: the foreground taken, and the test skipped where another window takes it mid-test, a window
+// described by everything that says what it is and where, the pointer's points checked to be the test window's own,
+// and the test window placed where no other window covers them.
 //
 // Windows refuses a background process the foreground while another process's window has it, as the runner's own
 // windows can on windows-11-arm, such as the hosted agent's console or a terminal; nor does it keep the test's window
@@ -18,8 +19,33 @@
 
 #include <stddef.h>
 #include <stdio.h>
+#include <string.h>
 
 #include <windows.h>
+
+// What a child prints, before the window that took it, where another window takes the foreground from the test's
+// window mid-test: the input sent may have gone to that window, so its test skips, as one refused the foreground does.
+// Which window takes it is the runner's, not the test's: CI's Windows Terminal on x64, a hidden one of wsl.exe's on
+// arm64.
+static const char foreground_stolen[] =
+    "another window took the foreground mid-test, so the input sent may have gone to it";
+
+// The line of output starting with lead, its length without the line's end in *length; NULL where there is none.
+static inline const char *line_starting(const char *output, const char *lead, int *length) {
+    const char *line = strstr(output, lead);
+    if (!line) return nullptr;
+    const char *end = strchr(line, '\n');
+    *length = end ? (int)(end - line) : (int)strlen(line);
+    return line;
+}
+
+// Skips the test whose child, ending well, printed foreground_stolen, naming the window that took the foreground.
+#define SKIP_WHERE_STOLEN(child)                                                                                       \
+    do {                                                                                                               \
+        int stolen_length_;                                                                                            \
+        const char *stolen_ = line_starting((child)->output, foreground_stolen, &stolen_length_);                      \
+        if ((child)->exit_code == 0 && stolen_) SKIP("%.*s", stolen_length_, stolen_);                                 \
+    } while (0)
 
 // Asks Windows to give window the foreground, having made this process the last input's sender with SendInput's mouse
 // move of nothing, which leaves the pointer where it is. Whether it did, the caller reads.

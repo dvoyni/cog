@@ -124,7 +124,7 @@ static void make_screen(const char *string, cog_ui_field limits) {
     fields[0] = field_at(root, 0, 0, string, limits);
     button = button_at(root, 0, 40);
     fields[1] = field_at(root, 0, 80, "", (cog_ui_field){});
-    CHECK(settle_id("cog:fonts/default"));
+    CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     // Carets answer once the texts are READY.
     while (cog_gfx_text_get_state(element_of(fields[0])->text) != COG_RESOURCE_READY ||
            cog_gfx_text_get_state(element_of(fields[1])->text) != COG_RESOURCE_READY)
@@ -528,7 +528,7 @@ static void make_kept_screen(void) {
     fields[0] = field_at(keeper, 0, 0, "a", (cog_ui_field){});
     fields[1] = field_at(root, 0, 80, "", (cog_ui_field){});
     button = (cog_entity){};
-    CHECK(settle_id("cog:fonts/default"));
+    CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     while (cog_gfx_text_get_state(element_of(fields[0])->text) != COG_RESOURCE_READY ||
            cog_gfx_text_get_state(element_of(fields[1])->text) != COG_RESOURCE_READY)
         CHECK(cog_test_step());

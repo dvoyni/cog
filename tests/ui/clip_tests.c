@@ -361,7 +361,7 @@ static void cutting_a_label(void) {
     cog_entity label = element(box, (cog_ui_element){.text = text, .color = green, .flags = COG_UI_AUTO_SIZE});
     while (cog_gfx_text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
     CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/text")));
-    CHECK(settle_id("cog:fonts/default"));
+    CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     const cog_ui_box *label_box = cog_entity_read(scene_world, label, cog_ui_box_component());
     CHECK(label_box && label_box->rect.w > 100);
     // Cut to the box, in the label's own space around its text's pivot, +Y up.

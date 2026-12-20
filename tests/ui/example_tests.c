@@ -30,9 +30,10 @@ static void run_example(void (*checks)(void)) {
                                  nullptr));
 }
 
-// Steps until the default font is ready, then once more, so the screen is laid out with its texts measured.
+// Steps until the screen's font is ready, read through its handle, since "cog:fonts/default" reads READY by its id
+// alone, then twice more, so the screen is laid out with its texts measured.
 static void settle(void) {
-    while (core_api->get_resource_state("cog:fonts/default") == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (cog_gfx_font_get_state(example.font) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     CHECK(cog_test_step());
     CHECK(cog_test_step());
 }

@@ -212,7 +212,7 @@ static void make_field(const char *string) {
         underlines[i] = element(field, (cog_ui_element){.flags = COG_UI_COMPOSITION, .color = {255, 255, 255, 255}});
         selections[i] = element(field, (cog_ui_element){.flags = COG_UI_SELECTION, .color = {0, 0, 255, 96}});
     }
-    CHECK(settle_id("cog:fonts/default"));
+    CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     settle_shown(field, (uint32_t)strlen(string));
 }
 
@@ -300,7 +300,7 @@ static void leaving_commits(void) {
     cog_entity root = make_ui(0);
     field = field_in(root, COG_UI_LEFT | COG_UI_TOP, 0, 0, 200, "ab");
     cog_entity other = field_in(root, COG_UI_LEFT | COG_UI_TOP, 0, 100, 200, "");
-    CHECK(settle_id("cog:fonts/default"));
+    CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     settle_shown(field, 2);
     start_editing();
     cog_test_composition("xy", 2, 2);
@@ -370,7 +370,7 @@ static void parts_children_laid_out(void) {
         selections[i] = element(field, (cog_ui_element){.flags = COG_UI_SELECTION, .color = {0, 0, 255, 96}});
         under_selection[i] = element(selections[i], line);
     }
-    CHECK(settle_id("cog:fonts/default"));
+    CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     settle_shown(field, 8);
     start_editing();
 
@@ -449,7 +449,7 @@ static cog_entity column(cog_entity parent, uint32_t flags, float top, float hei
 }
 
 static void settle_field(void) {
-    CHECK(settle_id("cog:fonts/default"));
+    CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     settle_shown(field, 0);
 }
 

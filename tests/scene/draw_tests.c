@@ -6,6 +6,7 @@
 
 #include "core/core.h"
 #include "gfx/gfx.h"
+#include "gfx/resources.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "probe.h"
@@ -69,11 +70,13 @@ TEST(a_material_without_a_shader_or_desc_is_0_and_sets_the_last_error) {
     CHECK_EQ_STR("cog_material_create: desc is NULL", core_api->get_last_error());
 }
 
+// Each is read through its handle, since a cog: id reads READY by its id alone: held, and pending, as this process has
+// no device to make them on.
 TEST(the_embedded_quad_and_unlit_shader_are_there_with_nothing_loaded) {
     CHECK(cog_mesh_get("cog:meshes/quad").id != 0);
     CHECK(cog_gfx_shader_get("cog:shaders/unlit").id != 0);
-    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("cog:meshes/quad"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("cog:shaders/unlit"));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, state_of(core_api->resource_id("cog:meshes/quad").id, &scene_mesh_resource));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_shader_get_state(cog_gfx_shader_get("cog:shaders/unlit")));
 }
 
 TEST(rendering_or_drawing_a_scene_outside_the_render_callback_does_nothing_and_sets_the_last_error) {

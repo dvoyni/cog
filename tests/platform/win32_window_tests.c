@@ -807,6 +807,7 @@ TEST(with_the_pointer_moved_over_the_client_area_windows_shows_each_shapes_syste
 }
 
 static const char *foreground_refused;
+static bool foreground_lost; // whether another window took the foreground mid-test
 static RECT real_clip_held, real_clip_expected, real_clip_after;
 static bool real_read_held, real_read_after;
 
@@ -827,6 +828,13 @@ static int body_locking_the_real_cursor(void *) {
     lock_in_update = true;
     cog_test_step();
     cog_test_step();
+    // Taken by another window meanwhile, the lock may never have held: the test skips, saying which took it.
+    if (GetForegroundWindow() != cog_window()) {
+        foreground_lost = true;
+        print_window(foreground_stolen, GetForegroundWindow());
+        DestroyWindow(own);
+        return 0;
+    }
     real_read_held = read_in_update.cursor_locked;
     GetClipCursor(&real_clip_held);
     real_clip_expected = centre_clip();
@@ -850,6 +858,7 @@ TEST_CHILD(win32_locks_the_real_cursor) {
         printf("%s\n", foreground_refused);
         return;
     }
+    if (foreground_lost) return;
     CHECK(real_read_held);
     CHECK_RECT(real_clip_expected, real_clip_held);
     CHECK(!real_read_after);
@@ -862,6 +871,7 @@ TEST(a_lock_clips_the_real_cursor_to_the_centre_and_focus_moving_to_another_wind
     SPAWN(win32_locks_the_real_cursor, &child);
     if (strstr(child.output, "Windows refuses the foreground"))
         SKIP("%s", "Windows refuses the foreground to this process, so its windows cannot be activated");
+    SKIP_WHERE_STOLEN(&child);
     check_child(&child);
 }
 
