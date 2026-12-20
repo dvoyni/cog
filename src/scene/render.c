@@ -176,7 +176,7 @@ scene_render *scene_render_make(cog_world world) {
     const cog_term animated[] = {{scene_components.animation_state, COG_TERM_READONLY},
                                         {scene_components.world_transform, COG_TERM_READONLY},
                                         {scene_components.mesh, COG_TERM_READONLY}};
-    r->animated = cog_query_create(world, animated, 3);
+    r->animated = ecs_api->query_create(world, animated, 3);
     r->time_scale = 1;
     r->updated_at = platform_api->loop_time();
     return r;
@@ -398,7 +398,7 @@ static void keep_visible_lights(cog_world world, scene_render *r) {
     r->lights.camera_count = 0;
     for (uint32_t i = 0; i < r->cameras.count; i++) {
         cog_entity entity = r->cameras.entities[i];
-        const cog_camera *camera = cog_entity_read(world, entity, scene_components.camera);
+        const cog_camera *camera = ecs_api->entity_read(world, entity, scene_components.camera);
         if (!camera) continue;
         cog_size size = camera->target.id ? texture_size(camera->target, 0, nullptr) : gfx_api->target_size();
         view v;
@@ -1003,7 +1003,7 @@ void cog_scene_render_forward(cog_scene scene, cog_gfx_texture target) {
     cog_world world = scene_get_world(scene, call);
     for (uint32_t i = 0; i < cameras->count; i++) {
         cog_entity entity = cameras->entities[i];
-        const cog_camera *camera = cog_entity_read(world, entity, scene_components.camera);
+        const cog_camera *camera = ecs_api->entity_read(world, entity, scene_components.camera);
         if (!camera) continue;
         cog_gfx_texture drawn = camera->target.id ? camera->target : target;
         cog_color clear = camera->clear_color;

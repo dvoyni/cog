@@ -24,6 +24,7 @@
 static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
 static const cog_gfx_api *gfx_api;           // got right after the composition
+static const cog_ecs_api *ecs_api;           // got right after the composition
 
 // Updates per second; each moves the example on by one step of 1/RATE seconds.
 enum { RATE = 60 };
@@ -85,7 +86,7 @@ static cog_entity mesh_entity(cog_command_buffer buffer, const char *mesh, cog_v
     cog_mesh shape = cog_mesh_get(mesh);
     cog_material material = lit(color);
     cog_entity entity;
-    cog_command_buffer_create_entities(
+    ecs_api->command_buffer_create_entities(
         buffer, 1, (cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component()},
         (const void *[]){&transform, &shape, &material}, 3, &entity);
     return entity;
@@ -122,7 +123,7 @@ static void update(void *payload) {
     // Each named mesh's bounds, as the last update derived them in world space, and its label above them, its top
     // left at the box's top left front corner raised a little. A mesh not ready has no bounds yet, so neither.
     uint32_t chunk_count;
-    cog_chunk *chunks = cog_query_chunks(labelled, &chunk_count);
+    cog_chunk *chunks = ecs_api->query_chunks(labelled, &chunk_count);
     for (cog_chunk *chunk = chunks; chunk < chunks + chunk_count; chunk++) {
         const cog_bounds *bounds = cog_chunk_column(chunk, 0);
         const name *names = cog_chunk_column(chunk, 1);
@@ -153,8 +154,8 @@ static void update(void *payload) {
     // The nearest hit's entity: its name, and its box in yellow over the white.
     const char *nearest = "nothing";
     if (count) {
-        nearest = ((const name *)cog_entity_read(world, hits[0].entity, name_component))->text;
-        const cog_bounds *hit_bounds = cog_entity_read(world, hits[0].entity, cog_bounds_component());
+        nearest = ((const name *)ecs_api->entity_read(world, hits[0].entity, name_component))->text;
+        const cog_bounds *hit_bounds = ecs_api->entity_read(world, hits[0].entity, cog_bounds_component());
         cog_scene_debug_box(scene, hit_bounds->box, cog_mat4_identity(), YELLOW, 0);
     }
 
@@ -186,46 +187,47 @@ int main(void) {
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
     gfx_api = cog_gfx_api_get();
+    ecs_api = cog_ecs_api_get();
     platform_api->set_window_title("cog: debug shapes");
     platform_api->set_update_rate(RATE, 0);
 
-    world = cog_world_create();
+    world = ecs_api->world_create();
     scene = cog_scene_create(world);
     cog_scene_set_ambient_light(scene, (cog_vec3){0.08f, 0.09f, 0.11f});
-    name_component = cog_component_register("name", sizeof(name));
-    labelled = cog_query_create(world, (cog_term[]){{cog_bounds_component(), COG_TERM_READONLY},
-                                                    {name_component, COG_TERM_READONLY}}, 2);
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    name_component = ecs_api->component_register("name", sizeof(name));
+    labelled = ecs_api->query_create(world, (cog_term[]){{cog_bounds_component(), COG_TERM_READONLY},
+                                                         {name_component, COG_TERM_READONLY}}, 2);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     const cog_vec3 one = {1, 1, 1};
 
     // Above and in front of the meshes, looking down on them by 22 degrees; it draws the ground's layer too.
     cog_transform eye = {{0, 4, 9}, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, cog_deg_to_rad(-22)), one};
     cog_camera view = {.projection = COG_CAMERA_PERSPECTIVE, .fov_y = cog_deg_to_rad(50), .layers = PICKED | GROUND,
                        .clear_color = {14, 16, 24, 255}};
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){cog_transform_component(), cog_camera_component()},
-                                       (const void *[]){&eye, &view}, 2, NULL);
+    ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){cog_transform_component(), cog_camera_component()},
+                                            (const void *[]){&eye, &view}, 2, NULL);
 
     // A directional light slanting from the front left, lighting both layers.
     cog_transform sun_transform = {{0}, cog_quat_from_euler(cog_deg_to_rad(-50), cog_deg_to_rad(-35), 0), one};
     cog_light sun = {.type = COG_LIGHT_DIRECTIONAL, .intensity = 2, .layers = PICKED | GROUND};
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){cog_transform_component(), cog_light_component()},
-                                       (const void *[]){&sun_transform, &sun}, 2, NULL);
+    ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){cog_transform_component(), cog_light_component()},
+                                            (const void *[]){&sun_transform, &sun}, 2, NULL);
 
     // The ground: the plane stretched to 40 by 30, in the layer the ray leaves out, a little below the axes, so they
     // are not lost in it. It has no name, so no label or box.
     cog_entity ground = mesh_entity(buffer, "cog:meshes/plane", (cog_vec3){0.3f, 0.3f, 0.33f},
                                     (cog_vec3){0, -0.02f, -5}, (cog_vec3){40, 1, 30});
-    cog_command_buffer_add(buffer, &ground, 1, cog_visibility_component(),
-                           &(cog_visibility){.visible = true, .layers = GROUND});
+    ecs_api->command_buffer_add(buffer, &ground, 1, cog_visibility_component(),
+                                &(cog_visibility){.visible = true, .layers = GROUND});
 
     // The meshes, each named, on layer 1, the one the ray picks, as an entity without cog_visibility is.
     for (int i = 0; i < MESHES; i++) {
         cog_entity entity = mesh_entity(buffer, meshes[i].mesh, meshes[i].color, meshes[i].position, meshes[i].scale);
-        cog_command_buffer_add(buffer, &entity, 1, name_component, &(name){meshes[i].name});
+        ecs_api->command_buffer_add(buffer, &entity, 1, name_component, &(name){meshes[i].name});
     }
 
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
 
     platform_api->on_update(update, NULL);
     cog_run();

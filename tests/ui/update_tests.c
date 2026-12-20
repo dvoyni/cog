@@ -4,13 +4,15 @@
 // tree gathered depth first, a node that is no element left out and an element below it a free root; free roots at
 // their own size, their positions the game's, one showing a sprite at the sprite's pivot; roots covering the screen;
 // a sprite's size and ratio; a hidden element left out with all inside it; a still screen writing, stamping, uploading
-// and allocating nothing in ui on its later updates; an element removed keeping its transform and losing its box; and
-// texts in the default font wrapped at their boxes' widths, to a ratio, and at two widths, logged.
+// and allocating nothing in ui on its later updates; an element removed keeping its transform and losing its box;
+// texts in the default font wrapped at their boxes' widths, to a ratio, and at two widths, logged; and ui reaching
+// platform and ecs through the registry.
 
 #include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "ui/ui.h"
 #include "cog.h"
+#include "ecs_calls.h"
 #include "platform_calls.h"
 #include "run.h"
 #include "test.h"
@@ -35,8 +37,8 @@ static cog_ui ui;
 
 // Applies buffer to the world at once.
 static void drain(cog_command_buffer buffer) {
-    cog_world_submit(world, buffer);
-    CHECK_EQ_UINT(0, cog_world_drain_buffers(world));
+    ecs_api->world_submit(world, buffer);
+    CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(world));
 }
 
 // The update callback: the ui's update, then the scene's where update_scene is set, as a game's update ends.
@@ -55,15 +57,15 @@ static cog_entity node_with(cog_entity parent, const cog_component *components, 
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
     cog_entity entity = {};
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_create_entities(buffer, 1, all, all_values, count + 1, &entity);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_create_entities(buffer, 1, all, all_values, count + 1, &entity);
     drain(buffer);
     return entity;
 }
 
 // The world, its scene and its ui, with an orthographic camera at the origin of the given height, a node.
 static cog_entity make_ui(float height) {
-    world = cog_world_create();
+    world = ecs_api->world_create();
     scene = cog_scene_create(world);
     ui = cog_ui_create(scene);
     platform_api->on_update(update_ui, nullptr);
@@ -87,13 +89,13 @@ static void check_rect(cog_rect expected, cog_rect actual) {
 
 // entity's box, which it must have.
 static cog_ui_box box_of(cog_entity entity) {
-    const cog_ui_box *box = cog_entity_read(world, entity, cog_ui_box_component());
+    const cog_ui_box *box = ecs_api->entity_read(world, entity, cog_ui_box_component());
     return box ? *box : (cog_ui_box){{-1, -1, -1, -1}, {-1, -1, -1, -1}};
 }
 
 // entity's position, which it must have, and where the next scene update places it in the world.
 static void check_position(cog_vec3 local, cog_vec2 in_world, cog_entity entity) {
-    const cog_transform *transform = cog_entity_read(world, entity, cog_transform_component());
+    const cog_transform *transform = ecs_api->entity_read(world, entity, cog_transform_component());
     CHECK(transform);
     CHECK_EQ_FLOAT(local.x, transform->position.x, 0);
     CHECK_EQ_FLOAT(local.y, transform->position.y, 0);
@@ -125,6 +127,35 @@ TEST_CHILD(ui_updates_through_a_counting_platform) {
 TEST(a_platform_wrapped_after_the_builtins_sees_uis_clock_reads_reach_it) {
     struct test_child child;
     SPAWN(ui_updates_through_a_counting_platform, &child);
+    check_child(&child);
+}
+
+// ---- ui reaching ecs through the registry
+
+// ui's components registered at its first create, its queries and command buffer made, and each update walking its
+// queries and recording an element's box, through the counting ecs.
+static void updating_through_a_counting_ecs(void) {
+    int64_t registered = TEST_ECS_CALLS(component_register), queries = TEST_ECS_CALLS(query_create);
+    cog_entity camera = make_ui(0);
+    CHECK(TEST_ECS_CALLS(component_register) > registered);
+    CHECK(TEST_ECS_CALLS(query_create) > queries);
+    element(camera, (cog_ui_element){.width = 200, .height = 100});
+    int64_t walks = TEST_ECS_CALLS(query_chunks), recorded = TEST_ECS_CALLS(command_buffer_set_or_add);
+    CHECK(cog_test_step());
+    CHECK(TEST_ECS_CALLS(query_chunks) > walks);
+    CHECK(TEST_ECS_CALLS(command_buffer_set_or_add) > recorded);
+}
+
+BODY(updating_through_a_counting_ecs)
+
+TEST_CHILD(ui_updates_through_a_counting_ecs) {
+    test_compose_counting_ecs();
+    run_offscreen(body_updating_through_a_counting_ecs);
+}
+
+TEST(an_ecs_wrapped_after_the_builtins_sees_ui_register_its_components_make_and_walk_its_queries_and_record_boxes) {
+    struct test_child child;
+    SPAWN(ui_updates_through_a_counting_ecs, &child);
     check_child(&child);
 }
 
@@ -162,7 +193,7 @@ TEST(ui_update_lays_a_root_out_in_the_safe_area) {
 
 static void laid_out_in_camera_units(void) {
     cog_entity camera = make_ui(400);
-    cog_camera *c = cog_entity_write(world, camera, cog_camera_component());
+    cog_camera *c = ecs_api->entity_write(world, camera, cog_camera_component());
     c->viewport = (cog_rect){0.5f, 0, 0.5f, 1};
     cog_entity root = element(camera, (cog_ui_element){.width = 200, .height = 100});
     // A node that is no element is left out, and the element below it is a free root.
@@ -172,7 +203,7 @@ static void laid_out_in_camera_units(void) {
     CHECK(cog_test_step());
     check_rect((cog_rect){0, 0, 200, 100}, box_of(root).rect);
     check_rect((cog_rect){0, 0, 50, 20}, box_of(child).rect);
-    CHECK(!cog_entity_read(world, plain, cog_ui_box_component()));
+    CHECK(!ecs_api->entity_read(world, plain, cog_ui_box_component()));
     check_rect((cog_rect){0, 0, 5, 5}, box_of(below).rect);
     // The viewport is 320 by 200 pixels, so 640 by 400 units, its top left at (-320, 200).
     check_position((cog_vec3){-320, 200, 0}, (cog_vec2){-320, 200}, root);
@@ -233,9 +264,9 @@ TEST(ui_update_gathers_the_tree_depth_first) {
 // each comes back
 
 static void put_visibility(cog_entity entity, bool visible) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_set_or_add(buffer, &entity, 1, cog_visibility_component(),
-                                  &(cog_visibility){.visible = visible, .layers = 1});
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_set_or_add(buffer, &entity, 1, cog_visibility_component(),
+                                       &(cog_visibility){.visible = visible, .layers = 1});
     drain(buffer);
 }
 
@@ -256,7 +287,7 @@ static void hiding_elements(void) {
     check_rect((cog_rect){0, 0, 20, 10}, box_of(row).rect);
     check_rect((cog_rect){10, 0, 10, 10}, box_of(c).rect);
     const cog_entity left_out[] = {b, inside, under_hidden, free_root};
-    for (int i = 0; i < 4; i++) CHECK(!cog_entity_read(world, left_out[i], cog_ui_box_component()));
+    for (int i = 0; i < 4; i++) CHECK(!ecs_api->entity_read(world, left_out[i], cog_ui_box_component()));
     put_visibility(b, true);
     put_visibility(holder, true);
     put_visibility(free_root, true);
@@ -305,13 +336,13 @@ static void laying_out_a_free_root(void) {
     CHECK(cog_test_step());
     check_rect((cog_rect){0, 0, 100, 50}, box_of(root).rect);
     check_rect((cog_rect){10, 20, 10, 10}, box_of(child).rect);
-    const cog_transform *transform = cog_entity_read(world, root, cog_transform_component());
+    const cog_transform *transform = ecs_api->entity_read(world, root, cog_transform_component());
     CHECK_EQ_FLOAT(5, transform->position.x, 0);
     CHECK_EQ_FLOAT(6, transform->position.y, 0);
     CHECK_EQ_FLOAT(-10, transform->position.z, 0);
     CHECK_EQ_FLOAT(2, transform->scale.x, 0);
     // The child lies 40 left of the root's centre and 5 above it, in units the root's scale makes twice as large.
-    transform = cog_entity_read(world, child, cog_transform_component());
+    transform = ecs_api->entity_read(world, child, cog_transform_component());
     CHECK_EQ_FLOAT(-40, transform->position.x, 0);
     CHECK_EQ_FLOAT(5, transform->position.y, 0);
     cog_mat4 m = cog_entity_world_transform(world, child);
@@ -320,10 +351,10 @@ static void laying_out_a_free_root(void) {
     check_rect((cog_rect){0, 0, 30, 20}, box_of(bare).rect);
     check_position((cog_vec3){0, 0, 0}, (cog_vec2){0, 0}, bare);
     // The game moves it, and ui leaves it where the game put it.
-    cog_transform *moved = cog_entity_write(world, root, cog_transform_component());
+    cog_transform *moved = ecs_api->entity_write(world, root, cog_transform_component());
     moved->position = (cog_vec3){-3, 4, 0};
     CHECK(cog_test_step());
-    transform = cog_entity_read(world, root, cog_transform_component());
+    transform = ecs_api->entity_read(world, root, cog_transform_component());
     CHECK_EQ_FLOAT(-3, transform->position.x, 0);
     CHECK_EQ_FLOAT(4, transform->position.y, 0);
 }
@@ -362,17 +393,17 @@ static void showing_a_sprite_on_a_free_root(void) {
     cog_entity child = element(root, (cog_ui_element){.flags = COG_UI_LEFT | COG_UI_TOP, .width = 2, .height = 2});
     CHECK(cog_test_step());
     check_rect((cog_rect){0, 0, 12, 10}, box_of(root).rect);
-    const cog_sprite *shown = cog_entity_read(world, root, cog_sprite_component());
+    const cog_sprite *shown = ecs_api->entity_read(world, root, cog_sprite_component());
     CHECK(shown);
     CHECK_EQ_FLOAT(8, shown->size.x, 0);
     CHECK_EQ_FLOAT(4, shown->size.y, 0);
-    const cog_transform *transform = cog_entity_read(world, root, cog_transform_component());
+    const cog_transform *transform = ecs_api->entity_read(world, root, cog_transform_component());
     CHECK_EQ_FLOAT(5, transform->position.x, 0);
     CHECK_EQ_FLOAT(6, transform->position.y, 0);
     // The sprite's bottom left is its content box's, 1 in and 6 down; the child's top left is 1 in and 2 down, so 4
     // above it.
     check_rect((cog_rect){1, 2, 2, 2}, box_of(child).rect);
-    transform = cog_entity_read(world, child, cog_transform_component());
+    transform = ecs_api->entity_read(world, child, cog_transform_component());
     CHECK_EQ_FLOAT(0, transform->position.x, 0);
     CHECK_EQ_FLOAT(4, transform->position.y, 0);
     gfx_api->atlas_destroy(atlas);
@@ -503,7 +534,7 @@ static void staying_still(void) {
     update_scene = true;
     platform_api->on_render(render_counting, nullptr);
     // Until the quad is ready and has bounds, then a frame more.
-    while (!cog_entity_read(world, child, cog_bounds_component())) CHECK(cog_test_step());
+    while (!ecs_api->entity_read(world, child, cog_bounds_component())) CHECK(cog_test_step());
     CHECK(cog_test_step());
     uint64_t allocated = ui_allocations();
     const cog_entity entities[] = {root, child};
@@ -544,18 +575,18 @@ static void removing_an_element(void) {
     cog_entity root = element(camera, (cog_ui_element){.width = 200, .height = 100});
     cog_entity child = element(root, (cog_ui_element){.width = 50, .height = 20});
     CHECK(cog_test_step());
-    CHECK(cog_entity_read(world, child, cog_ui_box_component()));
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_remove(buffer, &child, 1, cog_ui_element_component());
+    CHECK(ecs_api->entity_read(world, child, cog_ui_box_component()));
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_remove(buffer, &child, 1, cog_ui_element_component());
     drain(buffer);
     CHECK(cog_test_step());
-    CHECK(!cog_entity_read(world, child, cog_ui_box_component()));
+    CHECK(!ecs_api->entity_read(world, child, cog_ui_box_component()));
     check_position((cog_vec3){0, 0, 0}, (cog_vec2){-320, 100}, child);
     check_rect((cog_rect){0, 0, 200, 100}, box_of(root).rect);
     // An element given back gets its box again.
     const cog_ui_element again = {.width = 30, .height = 10};
-    buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_add(buffer, &child, 1, cog_ui_element_component(), &again);
+    buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_add(buffer, &child, 1, cog_ui_element_component(), &again);
     drain(buffer);
     CHECK(cog_test_step());
     check_rect((cog_rect){0, 0, 30, 10}, box_of(child).rect);
@@ -649,7 +680,7 @@ static void rewrapping(void) {
     for (int i = 0; i < 3; i++) CHECK(cog_test_step());
     CHECK_EQ_UINT(info.revision, gfx_api->text_get_info(text).revision);
     // The box narrows, and the text wraps again at its width, taller.
-    cog_ui_element *narrowed = cog_entity_write(world, root, cog_ui_element_component());
+    cog_ui_element *narrowed = ecs_api->entity_write(world, root, cog_ui_element_component());
     narrowed->width = 150;
     CHECK(cog_test_step());
     cog_gfx_text_info rewrapped = gfx_api->text_get_info(text);
@@ -752,15 +783,15 @@ TEST_CHILD(ui_registers_its_components_at_its_first_create) {
     test_get_apis();
     CHECK_EQ_UINT(0, cog_ui_element_component());
     CHECK_EQ_UINT(0, cog_ui_box_component());
-    cog_world w = cog_world_create();
+    cog_world w = ecs_api->world_create();
     cog_scene s = cog_scene_create(w);
     cog_ui_destroy(cog_ui_create(s));
     const char *name = nullptr;
     uint32_t size = 0;
-    CHECK(cog_component_info(cog_ui_element_component(), &name, &size));
+    CHECK(ecs_api->component_info(cog_ui_element_component(), &name, &size));
     CHECK_EQ_STR("cog_ui_element", name);
     CHECK_EQ_UINT(sizeof(cog_ui_element), size);
-    CHECK(cog_component_info(cog_ui_box_component(), &name, &size));
+    CHECK(ecs_api->component_info(cog_ui_box_component(), &name, &size));
     CHECK_EQ_STR("cog_ui_box", name);
     CHECK_EQ_UINT(sizeof(cog_ui_box), size);
     // A second ui takes the same ids.
@@ -778,7 +809,7 @@ TEST(ui_components_are_registered_at_the_first_create) {
 // ---- the object: one per scene, and the calls on a stale one
 
 TEST(ui_create_refuses_a_second_ui_over_a_scene) {
-    cog_world w = cog_world_create();
+    cog_world w = ecs_api->world_create();
     cog_scene s = cog_scene_create(w);
     cog_ui first = cog_ui_create(s);
     CHECK(first.id);
@@ -791,5 +822,5 @@ TEST(ui_create_refuses_a_second_ui_over_a_scene) {
     CHECK(second.id);
     cog_ui_destroy(second);
     cog_scene_destroy(s);
-    cog_world_destroy(w);
+    ecs_api->world_destroy(w);
 }

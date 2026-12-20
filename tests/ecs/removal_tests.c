@@ -13,14 +13,14 @@ static cog_component health_component, armour_component, poisoned_component;
 
 static void register_components(void) {
     if (health_component) return;
-    health_component = cog_component_register("removal_health", sizeof(uint32_t));
-    armour_component = cog_component_register("removal_armour", sizeof(uint64_t));
-    poisoned_component = cog_component_register("removal_poisoned", 0);
+    health_component = ecs_api->component_register("removal_health", sizeof(uint32_t));
+    armour_component = ecs_api->component_register("removal_armour", sizeof(uint64_t));
+    poisoned_component = ecs_api->component_register("removal_poisoned", 0);
 }
 
 static void drain(cog_world world, cog_command_buffer buffer) {
-    cog_world_submit(world, buffer);
-    CHECK_EQ_UINT(0, cog_world_drain_buffers(world));
+    ecs_api->world_submit(world, buffer);
+    CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(world));
 }
 
 // count entities of health 100 + i, with an armour of 1000 + i where armoured, drained.
@@ -31,30 +31,30 @@ static void create(cog_world world, uint32_t count, bool armoured, cog_entity *e
         health[i] = 100 + i;
         armour[i] = 1000 + i;
     }
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_create_entities(buffer, count, (cog_component[]){health_component, armour_component},
-                                       (const void *const[]){health, armour}, armoured ? 2 : 1, entities);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_create_entities(buffer, count, (cog_component[]){health_component, armour_component},
+                                            (const void *const[]){health, armour}, armoured ? 2 : 1, entities);
     drain(world, buffer);
     free(health);
     free(armour);
 }
 
 static void destroy(cog_world world, const cog_entity *entities, uint32_t count) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_destroy_entities(buffer, entities, count);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_destroy_entities(buffer, entities, count);
     drain(world, buffer);
 }
 
 static void remove_component(cog_world world, const cog_entity *entities, uint32_t count, cog_component component) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_remove(buffer, entities, count, component);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_remove(buffer, entities, count, component);
     drain(world, buffer);
 }
 
 // The rows query's next call hands out: their ids and the value of its term 0, a uint32_t, in hand-out order.
 static uint32_t rows_of(cog_query query, cog_entity *ids, uint32_t *values, uint32_t capacity) {
     uint32_t chunk_count, rows = 0;
-    cog_chunk *chunks = cog_query_chunks(query, &chunk_count);
+    cog_chunk *chunks = ecs_api->query_chunks(query, &chunk_count);
     for (uint32_t at = 0; at < chunk_count; at++) {
         const cog_entity *column_ids = (const cog_entity *)((char *)chunks[at].base + chunks[at].offsets[0]);
         const uint32_t *column = cog_chunk_column(&chunks[at], 0);
@@ -84,10 +84,10 @@ static bool holds(const cog_entity *ids, const uint32_t *values, uint32_t count,
 
 TEST(destroying_three_entities_hands_a_removal_query_their_ids_and_last_values_once) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_entity entities[10];
     create(world, 10, false, entities);
-    cog_query query = cog_query_create(world, (cog_term[]){{health_component, COG_TERM_REMOVED}}, 1);
+    cog_query query = ecs_api->query_create(world, (cog_term[]){{health_component, COG_TERM_REMOVED}}, 1);
     CHECK_EQ_UINT(0, rows_of(query, nullptr, nullptr, 0));
 
     cog_entity gone[3] = {entities[2], entities[5], entities[9]};
@@ -97,15 +97,15 @@ TEST(destroying_three_entities_hands_a_removal_query_their_ids_and_last_values_o
     uint32_t rows = rows_of(query, ids, values, 16);
     CHECK(holds(ids, values, rows, gone, (uint32_t[]){102, 105, 109}, 3));
     CHECK_EQ_UINT(0, rows_of(query, ids, values, 16));
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(a_removal_query_hands_out_chunks_laid_out_as_its_terms_through_the_private_header) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_entity entities[2];
     create(world, 2, true, entities);
-    cog_query query = cog_query_create(
+    cog_query query = ecs_api->query_create(
         world, (cog_term[]){{armour_component, COG_TERM_OPTIONAL}, {health_component, COG_TERM_REMOVED}}, 2);
     destroy(world, entities, 2);
 
@@ -121,7 +121,7 @@ TEST(a_removal_query_hands_out_chunks_laid_out_as_its_terms_through_the_private_
     CHECK_EQ_UINT(2, buffered);
 
     uint32_t count;
-    cog_chunk *chunks = cog_query_chunks(query, &count);
+    cog_chunk *chunks = ecs_api->query_chunks(query, &count);
     CHECK_EQ_UINT(1, count);
     CHECK_EQ_UINT(2, chunks[0].count);
     CHECK_EQ_UINT(0, (uintptr_t)chunks[0].base % ECS_COLUMN_ALIGN);
@@ -137,21 +137,21 @@ TEST(a_removal_query_hands_out_chunks_laid_out_as_its_terms_through_the_private_
         CHECK_EQ_UINT(1000 + i, armour[row]);
         CHECK_EQ_UINT(100 + i, health[row]);
     }
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(an_optional_term_a_removed_row_lacked_has_no_column) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_entity armoured, bare;
     create(world, 1, true, &armoured);
     create(world, 1, false, &bare);
-    cog_query query = cog_query_create(
+    cog_query query = ecs_api->query_create(
         world, (cog_term[]){{health_component, COG_TERM_REMOVED}, {armour_component, COG_TERM_OPTIONAL}}, 2);
     destroy(world, (cog_entity[]){armoured, bare}, 2);
 
     uint32_t count;
-    cog_chunk *chunks = cog_query_chunks(query, &count);
+    cog_chunk *chunks = ecs_api->query_chunks(query, &count);
     CHECK_EQ_UINT(2, count);
     for (uint32_t at = 0; at < count; at++) {
         CHECK_EQ_UINT(1, chunks[at].count);
@@ -160,18 +160,18 @@ TEST(an_optional_term_a_removed_row_lacked_has_no_column) {
         if (ids[0].index == armoured.index) CHECK(armour && armour[0] == 1000);
         else CHECK(armour == nullptr);
     }
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(removing_the_component_is_seen_as_destroying_is_and_adding_another_is_not) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_entity entities[4];
     create(world, 4, true, entities);
-    cog_query query = cog_query_create(world, (cog_term[]){{health_component, COG_TERM_REMOVED}}, 1);
+    cog_query query = ecs_api->query_create(world, (cog_term[]){{health_component, COG_TERM_REMOVED}}, 1);
 
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_add(buffer, entities, 4, poisoned_component, nullptr);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_add(buffer, entities, 4, poisoned_component, nullptr);
     drain(world, buffer);
     remove_component(world, entities, 4, armour_component);
     cog_entity ids[8];
@@ -184,18 +184,18 @@ TEST(removing_the_component_is_seen_as_destroying_is_and_adding_another_is_not) 
     CHECK_EQ_UINT(0, rows_of(query, ids, values, 8));
 
     // The entities still live, without it.
-    CHECK(cog_entity_read(world, entities[1], health_component) == nullptr);
-    CHECK(cog_entity_read(world, entities[0], health_component) != nullptr);
-    cog_world_destroy(world);
+    CHECK(ecs_api->entity_read(world, entities[1], health_component) == nullptr);
+    CHECK(ecs_api->entity_read(world, entities[0], health_component) != nullptr);
+    ecs_api->world_destroy(world);
 }
 
 TEST(two_removal_queries_on_one_component_each_see_every_removal_at_their_own_pace) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_entity entities[6];
     create(world, 6, false, entities);
-    cog_query eager = cog_query_create(world, (cog_term[]){{health_component, COG_TERM_REMOVED}}, 1);
-    cog_query lazy = cog_query_create(world, (cog_term[]){{health_component, COG_TERM_REMOVED}}, 1);
+    cog_query eager = ecs_api->query_create(world, (cog_term[]){{health_component, COG_TERM_REMOVED}}, 1);
+    cog_query lazy = ecs_api->query_create(world, (cog_term[]){{health_component, COG_TERM_REMOVED}}, 1);
     cog_entity ids[8];
     uint32_t values[8];
 
@@ -215,18 +215,18 @@ TEST(two_removal_queries_on_one_component_each_see_every_removal_at_their_own_pa
     CHECK(holds(ids, values, rows, entities, (uint32_t[]){100, 101, 102, 103}, 4));
     CHECK_EQ_UINT(0, rows_of(lazy, ids, values, 8));
     CHECK_EQ_UINT(0, rows_of(eager, ids, values, 8));
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(rows_that_did_not_match_a_removal_query_s_other_terms_are_not_buffered) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_entity armoured[2], bare[2];
     create(world, 2, true, armoured);
     create(world, 2, false, bare);
     cog_query with_armour =
-        cog_query_create(world, (cog_term[]){{health_component, COG_TERM_REMOVED}, {armour_component, 0}}, 2);
-    cog_query without_armour = cog_query_create(
+        ecs_api->query_create(world, (cog_term[]){{health_component, COG_TERM_REMOVED}, {armour_component, 0}}, 2);
+    cog_query without_armour = ecs_api->query_create(
         world, (cog_term[]){{health_component, COG_TERM_REMOVED}, {armour_component, COG_TERM_WITHOUT}}, 2);
     destroy(world, (cog_entity[]){armoured[0], bare[0]}, 2);
     remove_component(world, (cog_entity[]){armoured[1], bare[1]}, 2, health_component);
@@ -237,20 +237,20 @@ TEST(rows_that_did_not_match_a_removal_query_s_other_terms_are_not_buffered) {
     CHECK(holds(ids, values, rows, armoured, (uint32_t[]){100, 101}, 2));
     rows = rows_of(without_armour, ids, values, 8);
     CHECK(holds(ids, values, rows, bare, (uint32_t[]){100, 101}, 2));
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(a_removal_query_ignores_changed_and_its_buffer_fills_many_chunks) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_entity *entities = malloc(5000 * sizeof *entities);
     create(world, 5000, true, entities);
-    cog_query query = cog_query_create(
+    cog_query query = ecs_api->query_create(
         world, (cog_term[]){{health_component, COG_TERM_REMOVED | COG_TERM_CHANGED}, {armour_component, 0}}, 2);
     destroy(world, entities, 5000);
 
     uint32_t count, rows = 0;
-    cog_chunk *chunks = cog_query_chunks(query, &count);
+    cog_chunk *chunks = ecs_api->query_chunks(query, &count);
     CHECK(count > 1);
     uint64_t sum = 0;
     for (uint32_t at = 0; at < count; at++) {
@@ -260,25 +260,25 @@ TEST(a_removal_query_ignores_changed_and_its_buffer_fills_many_chunks) {
     }
     CHECK_EQ_UINT(5000, rows);
     CHECK_EQ_UINT(5000ull * 100 + 4999ull * 5000 / 2, sum);
-    cog_query_chunks(query, &count);
+    ecs_api->query_chunks(query, &count);
     CHECK_EQ_UINT(0, count);
     free(entities);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(a_removal_query_destroyed_or_outliving_a_shrunk_table_leaves_removals_working) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_entity entities[3];
     create(world, 3, true, entities);
-    cog_query dropped = cog_query_create(world, (cog_term[]){{health_component, COG_TERM_REMOVED}}, 1);
-    cog_query kept = cog_query_create(world, (cog_term[]){{health_component, COG_TERM_REMOVED}}, 1);
+    cog_query dropped = ecs_api->query_create(world, (cog_term[]){{health_component, COG_TERM_REMOVED}}, 1);
+    cog_query kept = ecs_api->query_create(world, (cog_term[]){{health_component, COG_TERM_REMOVED}}, 1);
     destroy(world, &entities[0], 1);
-    cog_query_destroy(dropped);
+    ecs_api->query_destroy(dropped);
     destroy(world, &entities[1], 1);
     // The emptied table is freed while its row waits in kept's buffer.
     destroy(world, &entities[2], 1);
-    cog_world_shrink(world);
+    ecs_api->world_shrink(world);
 
     cog_entity ids[4];
     uint32_t values[4];
@@ -289,34 +289,34 @@ TEST(a_removal_query_destroyed_or_outliving_a_shrunk_table_leaves_removals_worki
     destroy(world, &again, 1);
     rows = rows_of(kept, ids, values, 4);
     CHECK(holds(ids, values, rows, &again, (uint32_t[]){100}, 1));
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(a_removal_query_whose_terms_do_not_fit_one_chunk_s_row_is_refused) {
     register_components();
     static cog_component large_component, larger_component;
     if (!large_component) {
-        large_component = cog_component_register("removal_large", 8000);
-        larger_component = cog_component_register("removal_larger", 9000);
+        large_component = ecs_api->component_register("removal_large", 8000);
+        larger_component = ecs_api->component_register("removal_larger", 9000);
     }
-    cog_world world = cog_world_create();
-    EXPECT_ERROR("cog_query_create: the 2 terms' row is more than a chunk holds beside its id");
-    cog_query refused = cog_query_create(
+    cog_world world = ecs_api->world_create();
+    EXPECT_ERROR("ecs_api->query_create: the 2 terms' row is more than a chunk holds beside its id");
+    cog_query refused = ecs_api->query_create(
         world, (cog_term[]){{large_component, COG_TERM_REMOVED}, {larger_component, COG_TERM_OPTIONAL}}, 2);
     CHECK_EQ_UINT(0, refused.id);
     // Excluding the second leaves a row that fits.
-    cog_query kept = cog_query_create(
+    cog_query kept = ecs_api->query_create(
         world, (cog_term[]){{large_component, COG_TERM_REMOVED}, {larger_component, COG_TERM_WITHOUT}}, 2);
     CHECK(kept.id != 0);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(ecs_code_reads_departed_rows_last_values_through_the_private_header_and_empties_them) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_entity entities[3];
     create(world, 3, false, entities);
-    cog_query query = cog_query_create(world, (cog_term[]){{health_component, COG_TERM_REMOVED}}, 1);
+    cog_query query = ecs_api->query_create(world, (cog_term[]){{health_component, COG_TERM_REMOVED}}, 1);
     destroy(world, &entities[0], 1);
     remove_component(world, &entities[2], 1, health_component);
 
@@ -336,5 +336,5 @@ TEST(ecs_code_reads_departed_rows_last_values_through_the_private_header_and_emp
     CHECK(holds(ids, values, rows, (cog_entity[]){entities[0], entities[2]}, (uint32_t[]){100, 102}, 2));
     ecs_removals_empty(removals);
     CHECK_EQ_UINT(0, rows_of(query, ids, values, 4));
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }

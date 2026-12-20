@@ -224,7 +224,7 @@ void scene_tree_settle(scene_tree *tree, ecs_world *world) {
     // The chunks stamped since the last settle, which hold every node a drain placed since. The query takes a new
     // version, which the settle's stamps share, so it never sees them; the node functions' it sees once, all linked.
     uint32_t chunk_count;
-    const cog_chunk *chunks = cog_query_chunks(tree->arrivals, &chunk_count);
+    const cog_chunk *chunks = ecs_api->query_chunks(tree->arrivals, &chunk_count);
     if (!departures && !chunk_count) return;
     cog_arena *arena = core_api->get_thread_arena();
     size_t mark = core_api->arena_mark(arena);
@@ -237,9 +237,9 @@ void scene_tree_settle(scene_tree *tree, ecs_world *world) {
 
 void scene_tree_make(scene_tree *tree, cog_world world) {
     *tree = (scene_tree){
-        .removals = cog_query_create(world, &(cog_term){scene_components.node, COG_TERM_REMOVED}, 1),
+        .removals = ecs_api->query_create(world, &(cog_term){scene_components.node, COG_TERM_REMOVED}, 1),
         .arrivals =
-            cog_query_create(world, &(cog_term){scene_components.node, COG_TERM_CHANGED | COG_TERM_READONLY}, 1),
+            ecs_api->query_create(world, &(cog_term){scene_components.node, COG_TERM_CHANGED | COG_TERM_READONLY}, 1),
     };
 }
 
@@ -329,7 +329,7 @@ void cog_node_destroy_subtree(cog_world handle, cog_command_buffer buffer, cog_e
         cog_node *links = node_of(world, at);
         at = links->next_sibling.index ? deepest_first(world, links->next_sibling) : links->parent;
     }
-    cog_command_buffer_destroy_entities(buffer, subtree, count);
+    ecs_api->command_buffer_destroy_entities(buffer, subtree, count);
     core_api->free(subtree);
 }
 

@@ -8,6 +8,29 @@ package main
 /*
 #include <cog.h>
 #include <stdlib.h>
+// ecs is an api, got as the first scenario starts, after main.go's composition, whose functions cgo cannot call
+// through their pointers, so each goes through a trampoline.
+static const cog_ecs_api *ecs_api;
+static void worldGetEcs(void) { ecs_api = cog_ecs_api_get(); }
+static cog_world worldCreate(void) { return ecs_api->world_create(); }
+static void worldDestroy(cog_world world) { ecs_api->world_destroy(world); }
+static cog_component componentRegister(const char *name, uint32_t size) {
+	return ecs_api->component_register(name, size);
+}
+static cog_query queryCreate(cog_world world, const cog_term *terms, uint32_t count) {
+	return ecs_api->query_create(world, terms, count);
+}
+static cog_chunk *queryChunks(cog_query query, uint32_t *count) { return ecs_api->query_chunks(query, count); }
+static cog_command_buffer worldGetCommandBuffer(cog_world world) { return ecs_api->world_get_command_buffer(world); }
+static void commandBufferCreateEntities(cog_command_buffer buffer, uint32_t count, const cog_component *components,
+                                        const void *const *values, uint32_t component_count, cog_entity *entities) {
+	ecs_api->command_buffer_create_entities(buffer, count, components, values, component_count, entities);
+}
+static void commandBufferDestroyEntities(cog_command_buffer buffer, const cog_entity *entities, uint32_t count) {
+	ecs_api->command_buffer_destroy_entities(buffer, entities, count);
+}
+static void worldSubmit(cog_world world, cog_command_buffer buffer) { ecs_api->world_submit(world, buffer); }
+static uint32_t worldDrainBuffers(cog_world world) { return ecs_api->world_drain_buffers(world); }
 */
 import "C"
 
@@ -40,38 +63,39 @@ func scenarioStart(size uint32) {
 	waveSize, updates = size, 0
 	entities = cArray[C.cog_entity](waves * size)
 	transforms, sprites, velocities = cArray[C.cog_transform](size), cArray[C.cog_sprite](size), cArray[C.cog_vec2](size)
-	world = C.cog_world_create()
+	C.worldGetEcs()
+	world = C.worldCreate()
 	scene = C.cog_scene_create(world)
 	if velocityID == 0 {
 		name := C.CString("velocity")
-		velocityID = C.cog_component_register(name, C.uint32_t(unsafe.Sizeof(C.cog_vec2{})))
+		velocityID = C.componentRegister(name, C.uint32_t(unsafe.Sizeof(C.cog_vec2{})))
 		C.free(unsafe.Pointer(name))
 	}
 	terms := cArray[C.cog_term](2)
 	terms[0].component, terms[1].component = C.cog_transform_component(), velocityID
-	walkers = C.cog_query_create(world, &terms[0], 2)
+	walkers = C.queryCreate(world, &terms[0], 2)
 	C.free(unsafe.Pointer(&terms[0]))
 	components = cArray[C.cog_component](3)
 	components[0], components[1], components[2] = C.cog_transform_component(), C.cog_sprite_component(), velocityID
 	values = cArray[unsafe.Pointer](3)
 	values[0], values[1], values[2] = unsafe.Pointer(&transforms[0]), unsafe.Pointer(&sprites[0]), unsafe.Pointer(&velocities[0])
 
-	buffer := C.cog_world_get_command_buffer(world)
+	buffer := C.worldGetCommandBuffer(world)
 	view := cArray[C.cog_camera](1)
 	view[0].projection, view[0].height = C.COG_CAMERA_ORTHOGRAPHIC, viewHeight
 	viewValue := cArray[unsafe.Pointer](1)
 	viewValue[0] = unsafe.Pointer(&view[0])
 	camera := C.cog_camera_component()
-	C.cog_command_buffer_create_entities(buffer, 1, &camera, &viewValue[0], 1, nil)
-	C.cog_world_submit(world, buffer)
-	C.cog_world_drain_buffers(world)
+	C.commandBufferCreateEntities(buffer, 1, &camera, &viewValue[0], 1, nil)
+	C.worldSubmit(world, buffer)
+	C.worldDrainBuffers(world)
 	C.free(unsafe.Pointer(&view[0]))
 	C.free(unsafe.Pointer(&viewValue[0]))
 }
 
 func scenarioEnd() {
 	C.cog_scene_destroy(scene)
-	C.cog_world_destroy(world)
+	C.worldDestroy(world)
 	for _, p := range []unsafe.Pointer{unsafe.Pointer(&entities[0]), unsafe.Pointer(&transforms[0]),
 		unsafe.Pointer(&sprites[0]), unsafe.Pointer(&velocities[0]), unsafe.Pointer(&components[0]),
 		unsafe.Pointer(&values[0])} {
@@ -92,17 +116,17 @@ func recordWave(buffer C.cog_command_buffer) {
 	slot := &entities[(wave%waves)*waveSize]
 	if wave >= waves {
 		calls++
-		C.cog_command_buffer_destroy_entities(buffer, slot, C.uint32_t(waveSize))
+		C.commandBufferDestroyEntities(buffer, slot, C.uint32_t(waveSize))
 	}
 	calls++
-	C.cog_command_buffer_create_entities(buffer, C.uint32_t(waveSize), &components[0], &values[0], 3, slot)
+	C.commandBufferCreateEntities(buffer, C.uint32_t(waveSize), &components[0], &values[0], 3, slot)
 }
 
 func scenarioUpdate() {
 	const step = 1.0 / rate
 	var count C.uint32_t
 	calls++
-	chunks := unsafe.Slice(C.cog_query_chunks(walkers, &count), count)
+	chunks := unsafe.Slice(C.queryChunks(walkers, &count), count)
 	for i := range chunks {
 		chunk := &chunks[i]
 		offsets := unsafe.Slice(chunk.offsets, 3) // the ids' column, then each term's
@@ -126,12 +150,12 @@ func scenarioUpdate() {
 	}
 	if updates%waveUpdates == 0 {
 		calls += 2
-		buffer := C.cog_world_get_command_buffer(world)
+		buffer := C.worldGetCommandBuffer(world)
 		recordWave(buffer)
-		C.cog_world_submit(world, buffer)
+		C.worldSubmit(world, buffer)
 	}
 	calls += 2
-	C.cog_world_drain_buffers(world)
+	C.worldDrainBuffers(world)
 	C.cog_scene_update(scene)
 	updates++
 }

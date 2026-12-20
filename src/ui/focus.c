@@ -255,7 +255,7 @@ static uint32_t navigated(const ui_object *u, uint32_t from, cog_ui_action actio
     if (action == COG_UI_ACTION_NEXT || action == COG_UI_ACTION_PREVIOUS)
         return following(u, from, action == COG_UI_ACTION_PREVIOUS);
     cog_entity entity = u->items[from].entity;
-    const cog_ui_neighbours *named = cog_entity_read(u->world, entity, cog_ui_neighbours_component());
+    const cog_ui_neighbours *named = ecs_api->entity_read(u->world, entity, cog_ui_neighbours_component());
     if (named) {
         const cog_entity neighbours[] = {named->up, named->down, named->left, named->right};
         cog_entity neighbour = neighbours[action];
@@ -709,7 +709,7 @@ void ui_focus_settle(ui_object *u) {
 // Whether entity is keeper or inside it, by the world's nodes.
 static bool kept_by(cog_world world, cog_entity entity, cog_entity keeper) {
     while (entity.index && !scene_same_entity(entity, keeper)) {
-        const cog_node *node = cog_entity_read(world, entity, cog_node_component());
+        const cog_node *node = ecs_api->entity_read(world, entity, cog_node_component());
         entity = node ? node->parent : (cog_entity){};
     }
     return entity.index != 0;
@@ -721,9 +721,9 @@ void cog_ui_focus(cog_ui id, cog_entity entity) {
     ui_object *u = ui_usable(id, __func__);
     if (!u) return;
     if (entity.index) {
-        const cog_ui_element *element = cog_entity_read(u->world, entity, cog_ui_element_component());
+        const cog_ui_element *element = ecs_api->entity_read(u->world, entity, cog_ui_element_component());
         if (!element ||
-            !(element->flags & COG_UI_FOCUSABLE || cog_entity_read(u->world, entity, cog_ui_field_component()))) {
+            !(element->flags & COG_UI_FOCUSABLE || ecs_api->entity_read(u->world, entity, cog_ui_field_component()))) {
             core_api->fail_at_call(__func__, "entity %u is no element with COG_UI_FOCUSABLE, or field", entity.index);
             return;
         }

@@ -38,10 +38,10 @@ TEST_CHILD(registers_before_the_first_scene) {
     cog_plugin_register_builtins();
     test_get_apis();
     for (uint32_t i = 0; i < count; i++) CHECK_EQ_UINT(0, expected[i].id());
-    CHECK_EQ_UINT(1, cog_component_register("first", 12));
-    CHECK_EQ_UINT(2, cog_component_register("second", 0));
-    cog_world world = cog_world_create();
-    CHECK_EQ_UINT(0, cog_query_create(world, &(cog_term){cog_node_component(), 0}, 1).id);
+    CHECK_EQ_UINT(1, ecs_api->component_register("first", 12));
+    CHECK_EQ_UINT(2, ecs_api->component_register("second", 0));
+    cog_world world = ecs_api->world_create();
+    CHECK_EQ_UINT(0, ecs_api->query_create(world, &(cog_term){cog_node_component(), 0}, 1).id);
     cog_scene scene = cog_scene_create(world);
     CHECK(scene.id);
     // Scene's after the game's two, then its two private ones.
@@ -49,56 +49,56 @@ TEST_CHILD(registers_before_the_first_scene) {
         const char *name = nullptr;
         uint32_t size = UINT32_MAX;
         CHECK_EQ_UINT(i + 3, expected[i].id());
-        CHECK(cog_component_info(expected[i].id(), &name, &size));
+        CHECK(ecs_api->component_info(expected[i].id(), &name, &size));
         CHECK_EQ_STR(expected[i].name, name);
         CHECK_EQ_UINT(expected[i].size, size);
     }
-    CHECK_EQ_UINT(count + 5, cog_component_register("third", 4));
+    CHECK_EQ_UINT(count + 5, ecs_api->component_register("third", 4));
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(the_game_s_components_registered_before_the_first_scene_come_before_scene_s) {
     struct test_child child;
     SPAWN(registers_before_the_first_scene, &child);
     // The query made before it, refused.
-    CHECK_EQ_STR("ERROR: cog_query_create: component 0 is not registered\n", child.output);
+    CHECK_EQ_STR("ERROR: ecs_api->query_create: component 0 is not registered\n", child.output);
     CHECK_EQ_INT(0, child.exit_code);
 }
 
 TEST(a_second_scene_registers_nothing_again) {
-    cog_world first_world = cog_world_create(), second_world = cog_world_create();
+    cog_world first_world = ecs_api->world_create(), second_world = ecs_api->world_create();
     cog_scene first = cog_scene_create(first_world);
     cog_component ids[count];
     for (uint32_t i = 0; i < count; i++) ids[i] = expected[i].id();
-    cog_component next = cog_component_register("after_the_first_scene", 4);
+    cog_component next = ecs_api->component_register("after_the_first_scene", 4);
     cog_scene_destroy(first);
     // In the same world again, and in another.
     cog_scene again = cog_scene_create(first_world);
     cog_scene second = cog_scene_create(second_world);
     CHECK(again.id && second.id);
     for (uint32_t i = 0; i < count; i++) CHECK_EQ_UINT(ids[i], expected[i].id());
-    CHECK_EQ_UINT(next + 1, cog_component_register("after_the_second_scene", 4));
+    CHECK_EQ_UINT(next + 1, ecs_api->component_register("after_the_second_scene", 4));
     cog_scene_destroy(again);
     cog_scene_destroy(second);
-    cog_world_destroy(first_world);
-    cog_world_destroy(second_world);
+    ecs_api->world_destroy(first_world);
+    ecs_api->world_destroy(second_world);
 }
 
 TEST_CHILD(scene_s_name_taken) {
     cog_plugin_register_builtins();
     test_get_apis();
-    CHECK_EQ_UINT(1, cog_component_register("cog_transform", 40));
-    cog_world world = cog_world_create();
+    CHECK_EQ_UINT(1, ecs_api->component_register("cog_transform", 40));
+    cog_world world = ecs_api->world_create();
     CHECK_EQ_UINT(0, cog_scene_create(world).id);
     CHECK_EQ_UINT(0, cog_transform_component());
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(a_scene_whose_component_s_name_is_taken_is_not_created) {
     struct test_child child;
     SPAWN(scene_s_name_taken, &child);
-    CHECK(strstr(child.output, "cog_component_register: \"cog_transform\" is registered already, as component 1"));
+    CHECK(strstr(child.output, "ecs_api->component_register: \"cog_transform\" is registered already, as component 1"));
     CHECK(strstr(child.output, "cog_scene_create: a name of scene's components is a component's name already"));
     CHECK_EQ_INT(0, child.exit_code);
 }

@@ -28,8 +28,8 @@ uint32_t ecs_component_size(cog_component id) {
     return found ? found->size : 0;
 }
 
-cog_component cog_component_register(const char *name, uint32_t size) {
-    static const char call[] = "cog_component_register";
+cog_component ecs_component_register(const char *name, uint32_t size) {
+    static const char call[] = "ecs_api->component_register";
     if (!name || !*name) {
         core_api->fail_at_call(call, "name is %s", name ? "empty" : "NULL");
         return 0;
@@ -53,10 +53,10 @@ cog_component cog_component_register(const char *name, uint32_t size) {
     return ecs_component_count();
 }
 
-bool cog_component_info(cog_component id, const char **name, uint32_t *size) {
+bool ecs_component_info(cog_component id, const char **name, uint32_t *size) {
     const component *found = component_of(id);
     if (!found) {
-        if (id) core_api->fail_at_call("cog_component_info", "component %u is not registered", id);
+        if (id) core_api->fail_at_call("ecs_api->component_info", "component %u is not registered", id);
         return false;
     }
     if (name) *name = found->name;

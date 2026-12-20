@@ -24,15 +24,15 @@
 TEST(cog_scene_set_listener_logs_a_stale_scene_and_an_entity_not_alive_in_its_world) {
     EXPECT_ERROR("cog_scene_set_listener: scene 0x");
     EXPECT_ERROR("cog_scene_set_listener: entity ");
-    cog_world world = cog_world_create(), other = cog_world_create();
+    cog_world world = ecs_api->world_create(), other = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     // An entity of another world is not alive in this one.
-    cog_command_buffer buffer = cog_world_get_command_buffer(other);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(other);
     cog_component transform = cog_transform_component();
     cog_entity foreign;
-    cog_command_buffer_create_entities(buffer, 1, &transform, (const void *[]){&(cog_transform){}}, 1, &foreign);
-    cog_world_submit(other, buffer);
-    cog_world_drain_buffers(other);
+    ecs_api->command_buffer_create_entities(buffer, 1, &transform, (const void *[]){&(cog_transform){}}, 1, &foreign);
+    ecs_api->world_submit(other, buffer);
+    ecs_api->world_drain_buffers(other);
     char expected[128];
     snprintf(expected, sizeof expected,
              "cog_scene_set_listener: entity %u is not alive in the world of scene 0x%016llx",
@@ -48,8 +48,8 @@ TEST(cog_scene_set_listener_logs_a_stale_scene_and_an_entity_not_alive_in_its_wo
     // Handle 0 logs nothing, which the harness would fail, and leaves the last error as it was.
     cog_scene_set_listener((cog_scene){}, (cog_entity){1, 1});
     CHECK(strstr(core_api->get_last_error(), "is stale"));
-    cog_world_destroy(world);
-    cog_world_destroy(other);
+    ecs_api->world_destroy(world);
+    ecs_api->world_destroy(other);
 }
 
 // The scene an item sets its listener of from a background job, to the entity {1, 1}.
@@ -61,13 +61,13 @@ static bool set_listener(void *payload, uint32_t) {
 TEST(cog_scene_set_listener_from_a_background_job_does_nothing_and_logs_it) {
     EXPECT_ERROR("cog_scene_set_listener: scene calls do nothing in a background job");
     // The item's error is its own thread's last error, and any thread may run it, so the log alone is checked.
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_job job = core_api->job_run(set_listener, &scene, 1, COG_JOB_BACKGROUND);
     core_api->job_wait(job);
     core_api->job_release(job);
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 #include "../audio/mix.h"
@@ -122,8 +122,8 @@ static void run_updating(cog_test_fn body) {
 static cog_world world;
 
 static void drain(cog_world in, cog_command_buffer buffer) {
-    cog_world_submit(in, buffer);
-    cog_world_drain_buffers(in);
+    ecs_api->world_submit(in, buffer);
+    ecs_api->world_drain_buffers(in);
 }
 
 // A node under parent, {0} for a root, at x, y, z.
@@ -131,9 +131,9 @@ static cog_entity make_in(cog_world in, cog_entity parent, float x, float y, flo
     const cog_component components[] = {cog_node_component(), cog_transform_component()};
     cog_node links = {.parent = parent};
     cog_transform transform = {{x, y, z}, cog_quat_identity(), {1, 1, 1}};
-    cog_command_buffer buffer = cog_world_get_command_buffer(in);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(in);
     cog_entity entity;
-    cog_command_buffer_create_entities(buffer, 1, components, (const void *[]){&links, &transform}, 2, &entity);
+    ecs_api->command_buffer_create_entities(buffer, 1, components, (const void *[]){&links, &transform}, 2, &entity);
     drain(in, buffer);
     return entity;
 }
@@ -144,18 +144,18 @@ static cog_entity make(cog_entity parent, float x, float y, float z) {
 
 // Sets entity's component to value, or removes it for NULL, through a drain.
 static void put(cog_entity entity, cog_component component, const void *value) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    if (value) cog_command_buffer_set_or_add(buffer, &entity, 1, component, value);
-    else cog_command_buffer_remove(buffer, &entity, 1, component);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    if (value) ecs_api->command_buffer_set_or_add(buffer, &entity, 1, component, value);
+    else ecs_api->command_buffer_remove(buffer, &entity, 1, component);
     drain(world, buffer);
 }
 
 static void place(cog_entity entity, float x, float y, float z) {
-    ((cog_transform *)cog_entity_write(world, entity, cog_transform_component()))->position = (cog_vec3){x, y, z};
+    ((cog_transform *)ecs_api->entity_write(world, entity, cog_transform_component()))->position = (cog_vec3){x, y, z};
 }
 
 static void turn_half_round(cog_entity entity) {
-    ((cog_transform *)cog_entity_write(world, entity, cog_transform_component()))->rotation =
+    ((cog_transform *)ecs_api->entity_write(world, entity, cog_transform_component()))->rotation =
         cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, pi);
 }
 
@@ -165,7 +165,7 @@ static void hide(cog_entity entity) {
 
 // entity's emitter's voice, 0 for none.
 static uint64_t voice_of(cog_entity entity) {
-    const cog_sound_emitter *emitter = cog_entity_read(world, entity, cog_sound_emitter_component());
+    const cog_sound_emitter *emitter = ecs_api->entity_read(world, entity, cog_sound_emitter_component());
     return emitter ? emitter->voice.id : 0;
 }
 
@@ -174,7 +174,7 @@ static uint64_t voice_of(cog_entity entity) {
 static cog_entity listener, parent, emitter;
 
 static void make_scene(void) {
-    world = cog_world_create();
+    world = ecs_api->world_create();
     scene = cog_scene_create(world);
     listener = make((cog_entity){}, 5, 0, 5);
     cog_scene_set_listener(scene, listener);
@@ -247,8 +247,8 @@ static void removing(void) {
     cog_scene_set_listener(scene, other);
     HEAR(0, level / 3);
     // The listener entity destroyed, the listener stays where it was.
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_destroy_entities(buffer, &other, 1);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_destroy_entities(buffer, &other, 1);
     drain(world, buffer);
     turn_half_round(listener);
     HEAR(0, level / 3);
@@ -275,7 +275,7 @@ static void taking(void) {
     HEAR(0, level / 2);
     // A second scene's entity at 1, 0, 5 takes the listener: the voice at 7, 0, 5 is 6 to its right, whatever the first
     // scene's listener entity does at its updates.
-    cog_world elsewhere_world = cog_world_create();
+    cog_world elsewhere_world = ecs_api->world_create();
     cog_scene elsewhere = cog_scene_create(elsewhere_world);
     cog_entity away = make_in(elsewhere_world, (cog_entity){}, 1, 0, 5);
     cog_scene_set_listener(elsewhere, away);
@@ -293,7 +293,7 @@ static void taking(void) {
     cog_scene_update(elsewhere);
     HEAR(0, level / 6);
     cog_scene_destroy(elsewhere);
-    cog_world_destroy(elsewhere_world);
+    ecs_api->world_destroy(elsewhere_world);
     HEAR(0, level / 6);
 }
 
@@ -315,7 +315,7 @@ TEST(setting_the_listener_in_a_second_scene_takes_it_from_the_first) {
 // its entity is destroyed
 
 static void ending(void) {
-    world = cog_world_create();
+    world = ecs_api->world_create();
     scene = cog_scene_create(world);
     // The listener stays at the origin, facing -Z: an entity at 2, 0, 0 is heard on the right at half its level.
     cog_entity entity = make((cog_entity){}, 2, 0, 0);
@@ -328,7 +328,7 @@ static void ending(void) {
     CHECK(!audio_api->voice_is_playing(voice));
     // The harness fails any error logged.
     CHECK(cog_test_step());
-    CHECK(cog_entity_is_alive(world, entity));
+    CHECK(ecs_api->entity_is_alive(world, entity));
     CHECK_EQ_UINT(voice.id, voice_of(entity));
     // Moved while it is silent, it is heard from its entity's new place when played again.
     place(entity, 4, 0, 0);
@@ -336,8 +336,8 @@ static void ending(void) {
     audio_api->voice_play(voice);
     HEAR(0, level / 4);
     // Its entity destroyed, it plays on where it was, for the game to stop.
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_destroy_entities(buffer, &entity, 1);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_destroy_entities(buffer, &entity, 1);
     drain(world, buffer);
     HEAR(0, level / 4);
     CHECK(audio_api->voice_is_playing(voice));

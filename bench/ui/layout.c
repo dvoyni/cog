@@ -2,6 +2,7 @@
 
 #include "layout.h"
 
+#include "ecs/api.h"
 #include "ui/ui.h"
 
 #include <time.h>
@@ -49,7 +50,7 @@ layout_times layout_measure(cog_ui ui) {
     if (!u) return (layout_times){0};
     // What the game wrote, read again: the writes the update applied may have moved the rows.
     for (uint32_t i = 0; i < u->count; i++)
-        u->items[i].element = cog_entity_read(u->world, u->items[i].entity, cog_ui_element_component());
+        u->items[i].element = ecs_api->entity_read(u->world, u->items[i].entity, cog_ui_element_component());
     layout_times times = {.real = lay_out(u)};
     real_text_get_info = ui_text_get_info;
     ui_text_get_info = stand_in;

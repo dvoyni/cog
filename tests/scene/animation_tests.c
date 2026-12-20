@@ -53,17 +53,17 @@ TEST(an_animation_with_no_data_is_created_into_a_new_resource_id_and_destroyed) 
 // A new entity of world carrying count components, values each's, drained at once.
 static cog_entity entity_of(cog_world world, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     cog_entity entity;
-    cog_command_buffer_create_entities(buffer, 1, components, values, count, &entity);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    ecs_api->command_buffer_create_entities(buffer, 1, components, values, count, &entity);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
     return entity;
 }
 
 // A scene over a new world, into *world, with an entity carrying nothing into *entity.
 static cog_scene bare_entity(cog_world *world, cog_entity *entity) {
-    *world = cog_world_create();
+    *world = ecs_api->world_create();
     *entity = entity_of(*world, nullptr, nullptr, 0);
     return cog_scene_create(*world);
 }
@@ -91,21 +91,21 @@ TEST(what_an_entity_plays_is_its_cog_animation_state_which_a_speed_alone_adds_an
     cog_scene made = bare_entity(&world, &entity);
     // Stopping an entity playing nothing adds nothing; a speed alone is kept for what it plays next.
     cog_animation_stop(made, entity);
-    CHECK(!cog_entity_read(world, entity, cog_animation_state_component()));
+    CHECK(!ecs_api->entity_read(world, entity, cog_animation_state_component()));
     cog_animation_set_speed(made, entity, 2);
-    const cog_animation_state *state = cog_entity_read(world, entity, cog_animation_state_component());
+    const cog_animation_state *state = ecs_api->entity_read(world, entity, cog_animation_state_component());
     CHECK(state);
     CHECK_EQ_UINT(0, state->current.animation.id);
     CHECK_EQ_FLOAT(2, state->current.speed, 0);
     cog_animation animation = cog_animation_create(core_api->new_resource_id(), COG_BYTES(red), 1);
     cog_animation_play(made, entity, animation, true, 0);
-    state = cog_entity_read(world, entity, cog_animation_state_component());
+    state = ecs_api->entity_read(world, entity, cog_animation_state_component());
     CHECK_EQ_UINT(animation.id, state->current.animation.id);
     CHECK_EQ_FLOAT(2, state->current.speed, 0);
     CHECK_EQ_UINT(1, state->current.loop);
     CHECK_EQ_UINT(0, state->previous.animation.id);
     cog_animation_stop(made, entity);
-    state = cog_entity_read(world, entity, cog_animation_state_component());
+    state = ecs_api->entity_read(world, entity, cog_animation_state_component());
     CHECK_EQ_UINT(0, state->current.animation.id);
     CHECK_EQ_FLOAT(2, state->current.speed, 0);
     cog_animation_destroy(animation);
@@ -126,7 +126,7 @@ TEST(a_fade_or_speed_that_is_not_a_finite_number_of_0_or_more_is_refused_and_set
     CHECK_EQ_STR("cog_animation_play: fade_seconds is nan, not a finite number of 0 or more", core_api->get_last_error());
     cog_animation_set_speed(made, entity, INFINITY);
     CHECK_EQ_STR("cog_animation_set_speed: speed is inf, not a finite number", core_api->get_last_error());
-    CHECK(!cog_entity_read(world, entity, cog_animation_state_component()));
+    CHECK(!ecs_api->entity_read(world, entity, cog_animation_state_component()));
     cog_animation_destroy(animation);
     cog_scene_destroy(made);
 }
@@ -148,7 +148,7 @@ TEST(a_stale_animation_or_scene_is_logged_while_a_stale_entity_and_handle_0_do_n
              (unsigned long long)stale.id);
     CHECK_EQ_STR(expected, core_api->get_last_error());
     // Nothing was added: the entity plays nothing.
-    CHECK(!cog_entity_read(world, entity, cog_animation_state_component()));
+    CHECK(!ecs_api->entity_read(world, entity, cog_animation_state_component()));
     // A stale entity, one of another world, and handle 0, the scene's, the entity's or the animation's, log nothing
     // and leave the last error as it was.
     cog_animation animation = cog_animation_create(core_api->new_resource_id(), COG_BYTES(red), 1);
@@ -156,10 +156,10 @@ TEST(a_stale_animation_or_scene_is_logged_while_a_stale_entity_and_handle_0_do_n
     cog_entity other;
     cog_scene elsewhere = bare_entity(&other_world, &other);
     cog_entity gone = entity_of(world, nullptr, nullptr, 0);
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_destroy_entities(buffer, &gone, 1);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_destroy_entities(buffer, &gone, 1);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
     const cog_entity ignored[] = {gone, other, {}};
     for (int i = 0; i < 3; i++) {
         cog_animation_play(made, ignored[i], animation, true, 0);
@@ -173,8 +173,8 @@ TEST(a_stale_animation_or_scene_is_logged_while_a_stale_entity_and_handle_0_do_n
     CHECK_EQ_FLOAT(0, cog_animation_get_time((cog_scene){}, entity), 0);
     cog_animation_play(made, entity, (cog_animation){}, true, 0);
     CHECK_EQ_STR(expected, core_api->get_last_error());
-    CHECK(!cog_entity_read(world, entity, cog_animation_state_component()));
-    CHECK(!cog_entity_read(other_world, other, cog_animation_state_component()));
+    CHECK(!ecs_api->entity_read(world, entity, cog_animation_state_component()));
+    CHECK(!ecs_api->entity_read(other_world, other, cog_animation_state_component()));
     // A stale scene is logged.
     cog_scene_destroy(made);
     cog_animation_play(made, entity, animation, true, 0);
@@ -201,7 +201,7 @@ TEST(an_animation_handle_holding_another_type_or_nothing_is_not_played_and_is_lo
     snprintf(expected, sizeof expected, "cog_animation_play: resource 0x%016llx holds no animation",
              (unsigned long long)empty.id);
     CHECK_EQ_STR(expected, core_api->get_last_error());
-    CHECK(!cog_entity_read(world, entity, cog_animation_state_component()));
+    CHECK(!ecs_api->entity_read(world, entity, cog_animation_state_component()));
     cog_scene_destroy(made);
 }
 
@@ -231,7 +231,7 @@ TEST(animation_calls_from_a_background_job_do_nothing_and_log_it) {
     cog_job job = core_api->job_run(animate_entity, nullptr, 1, COG_JOB_BACKGROUND);
     core_api->job_wait(job);
     core_api->job_release(job);
-    CHECK(!cog_entity_read(world, played.entity, cog_animation_state_component()));
+    CHECK(!ecs_api->entity_read(world, played.entity, cog_animation_state_component()));
     cog_scene_destroy(played.scene);
 }
 

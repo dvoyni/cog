@@ -225,7 +225,7 @@ static void culling_by_clip(void) {
     CHECK(uploaded_nothing());
 
     // Moved wholly outside: its row alone uploaded, once, and it is not drawn.
-    ((cog_clip *)cog_entity_write(scene_world, sprite, cog_clip_component()))->rect = (cog_rect){50, -40, 40, 80};
+    ((cog_clip *)ecs_api->entity_write(scene_world, sprite, cog_clip_component()))->rect = (cog_rect){50, -40, 40, 80};
     reset_uploads();
     PROBE({AT(-20, 0), BLACK}, {AT(20, 0), BLACK});
     CHECK(!was_drawn(sprite));
@@ -240,7 +240,7 @@ static void culling_by_clip(void) {
     CHECK(!was_drawn(sprite));
 
     // Empty, over its centre: not drawn either.
-    ((cog_clip *)cog_entity_write(scene_world, sprite, cog_clip_component()))->rect = (cog_rect){0, -40, 0, 80};
+    ((cog_clip *)ecs_api->entity_write(scene_world, sprite, cog_clip_component()))->rect = (cog_rect){0, -40, 0, 80};
     CHECK(cog_test_step());
     CHECK(!was_drawn(sprite));
 

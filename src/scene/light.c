@@ -61,7 +61,7 @@ static scene_light in_world(const cog_light *light, cog_mat4 world) {
 
 void scene_lights_collect(scene_lights *l, cog_query query) {
     uint32_t chunk_count, count = 0;
-    const cog_chunk *chunks = cog_query_chunks(query, &chunk_count);
+    const cog_chunk *chunks = ecs_api->query_chunks(query, &chunk_count);
     for (uint32_t i = 0; i < chunk_count; i++) count += chunks[i].count;
     if (count > l->capacity) {
         l->capacity = count;

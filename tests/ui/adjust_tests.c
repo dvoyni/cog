@@ -69,7 +69,7 @@ static void set_settings(cog_ui_settings settings) {
 // The scene and its ui under an orthographic camera at the origin of one unit a pixel, with a root as large as the
 // target, which shows nothing, and a gamepad in slot 0.
 static cog_entity make_ui(void) {
-    scene_world = cog_world_create();
+    scene_world = ecs_api->world_create();
     scene = cog_scene_create(scene_world);
     ui = cog_ui_create(scene);
     set_settings((cog_ui_settings){});
@@ -85,11 +85,11 @@ static cog_entity make_ui(void) {
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return cog_entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, cog_ui_element_component());
 }
 
 static void destroy(cog_entity entity) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
     cog_node_destroy_subtree(scene_world, buffer, entity);
     drain(scene_world, buffer);
 }
@@ -149,7 +149,7 @@ static void navigate_from(cog_entity entity) {
 #define CHECK_FOCUS(entity) CHECK(same_entity((entity), cog_ui_get_focus(ui)))
 
 static cog_ui_scroll scroll_of(cog_entity area) {
-    const cog_ui_scroll *scroll = cog_entity_read(scene_world, area, cog_ui_scroll_component());
+    const cog_ui_scroll *scroll = ecs_api->entity_read(scene_world, area, cog_ui_scroll_component());
     test_check(scroll, __FILE__, __LINE__, "the area has a cog_ui_scroll");
     return scroll ? *scroll : (cog_ui_scroll){{NAN, NAN}, {NAN, NAN}};
 }
