@@ -292,7 +292,7 @@ static void read_keys(controls *c) {
         c->back |= escape;
     } else {
         c->pause |= escape;
-        if (click && !cog_ui_is_pointer_taken(game.ui)) {
+        if (click && !ui_api->is_pointer_taken(game.ui)) {
             c->act = c->aimed = true;
             c->target = platform_api->get_mouse_position();
         }
@@ -307,7 +307,7 @@ controls controls_read(void) {
     read_keys(&c);
     read_gamepads(&c);
     // What ui read this update is the menus', though it still says which input was used last.
-    if (cog_ui_is_navigation_taken(game.ui)) c = (controls){.lose_device = c.lose_device};
+    if (ui_api->is_navigation_taken(game.ui)) c = (controls){.lose_device = c.lose_device};
     read_touches(&c);
     if (c.way.x || c.way.y) c.way = cog_vec2_normalize(c.way);
     return c;

@@ -811,10 +811,10 @@ static void step(void) {
 // Each update: the update's input taken by the menus, the step, then every thing placed where it now is, the menus
 // laid out, and the scene updated to show it all.
 static void update(void *) {
-    cog_ui_input(game.ui);
+    ui_api->input(game.ui);
     step();
     place_things();
-    cog_ui_update(game.ui);
+    ui_api->update(game.ui);
     scene_api->update(game.scene);
 }
 
@@ -861,7 +861,7 @@ void game_start(cog_fs data) {
     game.components.stone = ecs_api->component_register("wickwalk.stone", sizeof(stone));
     game.world = ecs_api->world_create();
     game.scene = scene_api->create(game.world);
-    game.ui = cog_ui_create(game.scene);
+    game.ui = ui_api->create(game.scene);
     const cog_term thing_read = {game.components.thing, COG_TERM_READONLY},
                    hitbox_read = {game.components.hitbox, COG_TERM_READONLY};
     game.queries.placed =

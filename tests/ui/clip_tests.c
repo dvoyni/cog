@@ -297,7 +297,7 @@ TEST(ui_clip_empties_what_is_wholly_clipped_away) {
 static cog_ui ui;
 
 static void update_ui(void *) {
-    cog_ui_update(ui);
+    ui_api->update(ui);
 }
 
 // A node of scene_world under parent with count more components of values, drained at once.
@@ -312,7 +312,7 @@ static cog_entity node_with(cog_entity parent, const cog_component *components, 
 
 // An element under parent.
 static cog_entity element(cog_entity parent, cog_ui_element e) {
-    return node_with(parent, (const cog_component[]){cog_ui_element_component()}, (const void *const[]){&e}, 1);
+    return node_with(parent, (const cog_component[]){ui_api->element_component()}, (const void *const[]){&e}, 1);
 }
 
 // The scene and its ui, under an orthographic camera at the origin of one unit a pixel, clearing to black, with a root
@@ -320,7 +320,7 @@ static cog_entity element(cog_entity parent, cog_ui_element e) {
 static cog_entity make_ui(void) {
     scene_world = ecs_api->world_create();
     scene = scene_api->create(scene_world);
-    ui = cog_ui_create(scene);
+    ui = ui_api->create(scene);
     platform_api->on_update(update_ui, nullptr);
     platform_api->on_render(render_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
@@ -331,7 +331,7 @@ static cog_entity make_ui(void) {
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return ecs_api->entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, ui_api->element_component());
 }
 
 static const cog_clip *clip_of(cog_entity entity) {
@@ -359,7 +359,7 @@ static void cutting_a_label(void) {
     while (gfx_api->text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/text")));
     CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
-    const cog_ui_box *label_box = ecs_api->entity_read(scene_world, label, cog_ui_box_component());
+    const cog_ui_box *label_box = ecs_api->entity_read(scene_world, label, ui_api->box_component());
     CHECK(label_box && label_box->rect.w > 100);
     // Cut to the box, in the label's own space around its text's pivot, +Y up.
     const cog_transform *at = ecs_api->entity_read(scene_world, label, scene_api->transform_component());
@@ -539,7 +539,7 @@ static void looking_past(void) {
                                   .color = red,
                                   .states = COG_UI_ACTIVE};
     const cog_ui_looks looks = {{{.states = COG_UI_ACTIVE, .color = {255, 255, 255, 255}, .sprite = blue}}};
-    cog_entity past = node_with(parent, (const cog_component[]){cog_ui_element_component(), cog_ui_looks_component()},
+    cog_entity past = node_with(parent, (const cog_component[]){ui_api->element_component(), ui_api->looks_component()},
                                 (const void *const[]){&shape, &looks}, 2);
     CHECK(settle_sprite(blue));
     const cog_sprite *derived = ecs_api->entity_read(scene_world, past, scene_api->sprite_component());

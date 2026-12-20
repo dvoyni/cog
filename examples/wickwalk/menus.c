@@ -28,7 +28,7 @@ static cog_entity element(cog_command_buffer buffer, cog_entity parent, cog_ui_e
     cog_visibility visibility = {shown, LAYER_MENUS};
     ecs_api->command_buffer_create_entities(
         buffer, 1,
-        (const cog_component[]){scene_api->node_component(), cog_ui_element_component(), scene_api->visibility_component()},
+        (const cog_component[]){scene_api->node_component(), ui_api->element_component(), scene_api->visibility_component()},
         (const void *const[]){&(cog_node){.parent = parent}, &shape, &visibility}, 3, &entity);
     return entity;
 }
@@ -46,7 +46,7 @@ static void add_looks(cog_command_buffer buffer, cog_entity entity) {
     cog_ui_looks looks = {{{COG_UI_FOCUSED, button_color_focused, {}},
                            {COG_UI_HOVERED, button_color_hovered, {}},
                            {COG_UI_PRESSED, button_color_pressed, {}}}};
-    ecs_api->command_buffer_add(buffer, &entity, 1, cog_ui_looks_component(), &looks);
+    ecs_api->command_buffer_add(buffer, &entity, 1, ui_api->looks_component(), &looks);
 }
 
 // Records into buffer a button under a panel, labelled, shown or hidden: its entity.
@@ -102,14 +102,14 @@ static slider slider_row(cog_command_buffer buffer, cog_entity panel, const char
 // Sets a slider's value, held between 0 and 1: its thumb moves there, and its bus's volume follows.
 static void set_value(slider *control, float value) {
     control->value = cog_clamp(value, 0, 1);
-    cog_ui_element *thumb = ecs_api->entity_write(game.world, control->thumb, cog_ui_element_component());
+    cog_ui_element *thumb = ecs_api->entity_write(game.world, control->thumb, ui_api->element_component());
     *thumb = thumb_at(control->value);
     audio_api->bus_set_volume(control->bus, control->value, 0);
 }
 
 // The value a press at x, in the root's units, gives a slider: its thumb's middle there.
 static float value_at(const slider *control, float x) {
-    const cog_ui_box *box = ecs_api->entity_read(game.world, control->track, cog_ui_box_component());
+    const cog_ui_box *box = ecs_api->entity_read(game.world, control->track, ui_api->box_component());
     return box ? (x - box->rect.x - THUMB_WIDTH / 2.0f) / THUMB_ROOM : control->value;
 }
 
@@ -166,7 +166,7 @@ void menus_create(cog_command_buffer buffer) {
     parts->back = button(buffer, panel, "Back", true);
 
     // Cancel's keys and buttons dismiss a menu, P and start among them, which pause.
-    cog_ui_bindings bindings = cog_ui_get_bindings(game.ui);
+    cog_ui_bindings bindings = ui_api->get_bindings(game.ui);
     cog_ui_binding *dismiss = &bindings.actions[COG_UI_ACTION_DISMISS];
     for (size_t i = 0; i < sizeof dismiss->keys / sizeof dismiss->keys[0]; i++) {
         if (dismiss->keys[i] != COG_KEY_UNKNOWN) continue;
@@ -174,7 +174,7 @@ void menus_create(cog_command_buffer buffer) {
         break;
     }
     dismiss->buttons |= 1u << COG_GAMEPAD_START;
-    cog_ui_set_bindings(game.ui, &bindings);
+    ui_api->set_bindings(game.ui, &bindings);
 }
 
 void menus_show(menu shown) {
@@ -198,7 +198,7 @@ menu_choice menus_react(void) {
     if (game.menu == MENU_SETTINGS) show_controls_list();
     menu_choice choice = CHOICE_NONE;
     uint32_t count;
-    const cog_ui_interaction *told = cog_ui_get_interactions(game.ui, &count);
+    const cog_ui_interaction *told = ui_api->get_interactions(game.ui, &count);
     for (uint32_t i = 0; i < count; i++) {
         cog_entity entity = told[i].entity;
         if (slide(&parts->music, &told[i]) || slide(&parts->sound, &told[i])) continue;
@@ -217,7 +217,7 @@ menu_choice menus_react(void) {
         else if (same(entity, parts->open_settings)) menus_show(MENU_SETTINGS);
         else if (same(entity, parts->back)) {
             // Asked for while the settings' keeper is up, Settings keeps focus as the title's keeper appears.
-            cog_ui_focus(game.ui, parts->open_settings);
+            ui_api->focus(game.ui, parts->open_settings);
             menus_show(MENU_TITLE);
         }
     }

@@ -28,7 +28,7 @@
 #include <math.h>
 #include <string.h>
 
-// ui's components (api.md, ui; architecture.md, UI), registered at the first cog_ui_create in the process: 0 before.
+// ui's components (api.md, ui; architecture.md, UI), registered at the first ui_api->create in the process: 0 before.
 static cog_component element_component, box_component, state_component, looks_component, neighbours_component,
     scroll_component;
 
@@ -43,27 +43,27 @@ typedef struct ui_shown {
 
 static cog_component shown_component;
 
-cog_component cog_ui_element_component(void) {
+cog_component ui_element_component(void) {
     return element_component;
 }
 
-cog_component cog_ui_box_component(void) {
+cog_component ui_box_component(void) {
     return box_component;
 }
 
-cog_component cog_ui_state_component(void) {
+cog_component ui_state_component(void) {
     return state_component;
 }
 
-cog_component cog_ui_looks_component(void) {
+cog_component ui_looks_component(void) {
     return looks_component;
 }
 
-cog_component cog_ui_neighbours_component(void) {
+cog_component ui_neighbours_component(void) {
     return neighbours_component;
 }
 
-cog_component cog_ui_scroll_component(void) {
+cog_component ui_scroll_component(void) {
     return scroll_component;
 }
 
@@ -126,12 +126,12 @@ static ui_object *find_ui(cog_ui id, const char *call) {
     return id.id ? cog_handle_get(&objects, id.id, call, nullptr) : nullptr;
 }
 
-cog_ui cog_ui_create(cog_scene scene) {
-    cog_world world = scene_api->get_world(scene, __func__);
-    if (!world.id || !register_components(__func__)) return (cog_ui){};
+cog_ui ui_create(cog_scene scene) {
+    cog_world world = scene_api->get_world(scene, "ui_api->create");
+    if (!world.id || !register_components("ui_api->create")) return (cog_ui){};
     for (uint32_t i = 0; i < created.count; i++) {
         if (created.objects[i]->scene.id == scene.id) {
-            core_api->fail_at_call(__func__, "scene 0x%016" PRIx64 " has a ui already, ui 0x%016" PRIx64, scene.id,
+            core_api->fail_at_call("ui_api->create", "scene 0x%016" PRIx64 " has a ui already, ui 0x%016" PRIx64, scene.id,
                              created.objects[i]->handle.id);
             return (cog_ui){};
         }
@@ -141,7 +141,7 @@ cog_ui cog_ui_create(cog_scene scene) {
     u->handle = (cog_ui){core_api->handle_make(&objects, u)};
     u->scene = scene;
     u->world = world;
-    u->ecs = ecs_api->world_head(world, __func__);
+    u->ecs = ecs_api->world_head(world, "ui_api->create");
     u->buffer = ecs_api->world_get_command_buffer(world);
     ui_focus_init(&u->focus);
     u->habits = ui_read_habits();
@@ -157,9 +157,9 @@ cog_ui cog_ui_create(cog_scene scene) {
     return u->handle;
 }
 
-void cog_ui_destroy(cog_ui id) {
+void ui_destroy(cog_ui id) {
     if (!id.id) return;
-    ui_object *u = core_api->handle_retire(&objects, id.id, __func__);
+    ui_object *u = core_api->handle_retire(&objects, id.id, "ui_api->destroy");
     if (!u) return;
     ui_give_cursor_back(u);
     uint32_t i = 0;
@@ -379,7 +379,7 @@ static uint8_t fit_of(ui_object *u, const ui_item *item) {
     uint8_t fit = item->element->fit;
     if (fit <= COG_UI_FIT_COVER) return fit;
     if (!u->logged) {
-        core_api->log(COG_LOG_ERROR, "cog_ui_update: entity %u: fit %u is unknown, counted as 0", item->entity.index, fit);
+        core_api->log(COG_LOG_ERROR, "ui_api->update: entity %u: fit %u is unknown, counted as 0", item->entity.index, fit);
         u->logged = true;
     }
     return COG_UI_FIT_STRETCH;
@@ -415,7 +415,7 @@ static bool derive_sprite(ui_object *u, ui_item *item, cog_gfx_sprite sprite, co
 // Records into u's buffer item's cog_text showing text in color, where it changed or restamp is set: whether it
 // recorded any. Gives item its anchor, where the text's pivot lies on the block layout placed.
 static bool derive_text(ui_object *u, ui_item *item, cog_gfx_text text, cog_color color, bool restamp) {
-    item->anchor = ui_pivot_in(item->text, ui_text_get_info(text).style.pivot);
+    item->anchor = ui_pivot_in(item->text, gfx_api->text_get_info(text).style.pivot);
     const cog_text derived = {.text = text, .color = color};
     bool written = remove_present(u, item->entity, item->record, ui_scene.sprite);
     const cog_text *text_now = item_read(item, ui_scene.text);
@@ -465,7 +465,7 @@ static bool derive_material(ui_object *u, const ui_item *item, uint32_t from, bo
         shown->material = true;
         cog_material_desc desc;
         // The setter's own is the game's; a desc not loaded yet names none until it is.
-        if (setter != item && scene_api->material_desc(material, &desc, "cog_ui_update") && desc.instance_component) {
+        if (setter != item && scene_api->material_desc(material, &desc, "ui_api->update") && desc.instance_component) {
             copy = desc.instance_component;
             source = item_read(setter, copy);
         }
@@ -523,7 +523,7 @@ static bool derive_shown(ui_object *u, ui_item *item, bool free_root) {
     bool panel = !element->sprite.id && !element->text.id;
     if (panel && is_zero(element->color)) return take_away(u, item->entity, item->record);
     if (element->sprite.id && element->text.id && !u->logged) {
-        core_api->log(COG_LOG_ERROR, "cog_ui_update: entity %u shows a sprite and a text: the sprite draws",
+        core_api->log(COG_LOG_ERROR, "ui_api->update: entity %u shows a sprite and a text: the sprite draws",
                 item->entity.index);
         u->logged = true;
     }
@@ -615,7 +615,7 @@ static void check_widths(ui_object *u) {
                 other->wrapped == item->wrapped)
                 continue;
             core_api->log(COG_LOG_ERROR,
-                    "cog_ui_update: entities %u and %u wrap one text at %g and %g, each overwriting the other: two "
+                    "ui_api->update: entities %u and %u wrap one text at %g and %g, each overwriting the other: two "
                     "widths need two texts",
                     item->entity.index, other->entity.index, (double)item->wrapped, (double)other->wrapped);
             u->logged_widths = true;
@@ -635,7 +635,7 @@ static cog_vec2 offset_of(ui_object *u, const ui_item *item) {
     cog_vec2 offset = item->element->offset;
     if (isfinite(offset.x) && isfinite(offset.y)) return offset;
     if (!u->logged) {
-        core_api->log(COG_LOG_ERROR, "cog_ui_update: entity %u: an offset that is not finite counts as 0", item->entity.index);
+        core_api->log(COG_LOG_ERROR, "ui_api->update: entity %u: an offset that is not finite counts as 0", item->entity.index);
         u->logged = true;
     }
     return (cog_vec2){};
@@ -656,7 +656,7 @@ static void slide(ui_object *u, uint32_t start, bool free_root) {
     }
 }
 
-// Reads for each item of the root at start, the root index'th, what cog_ui_input's hit tests need of it, a parent's
+// Reads for each item of the root at start, the root index'th, what ui_api->input's hit tests need of it, a parent's
 // before its children's, and ui's states as cog_ui_state holds them. A cursor that is no cog_cursor counts as none of
 // its own, the first mistake an object meets logged.
 static void prepare(ui_object *u, uint32_t start, uint32_t root) {
@@ -672,7 +672,7 @@ static void prepare(ui_object *u, uint32_t start, uint32_t root) {
         if (item->flags & COG_UI_OWN_CURSOR && element->cursor > COG_CURSOR_MOVE) {
             item->flags &= ~(uint32_t)COG_UI_OWN_CURSOR;
             if (!u->logged)
-                core_api->log(COG_LOG_ERROR, "cog_ui_update: entity %u: cursor %u is no cog_cursor, counted as none",
+                core_api->log(COG_LOG_ERROR, "ui_api->update: entity %u: cursor %u is no cog_cursor, counted as none",
                         item->entity.index, element->cursor);
             u->logged = true;
         }
@@ -692,7 +692,7 @@ static void prepare(ui_object *u, uint32_t start, uint32_t root) {
 static cog_vec2 free_root_anchor(ui_object *u, const ui_item *item) {
     const cog_ui_element *element = item->element;
     if (element->text.id && !element->sprite.id)
-        return ui_pivot_in(item->text, ui_text_get_info(element->text).style.pivot);
+        return ui_pivot_in(item->text, gfx_api->text_get_info(element->text).style.pivot);
     bool panel = !element->sprite.id && !is_zero(element->color);
     if (!element->sprite.id && !panel) return anchor_of(item, true);
     if (panel && !u->white.id) u->white = gfx_api->sprite_get("cog:sprites/white");
@@ -783,12 +783,12 @@ static void keep_window_camera(ui_object *u, ui_camera camera) {
     u->window_cameras[at] = camera;
 }
 
-void cog_ui_update(cog_ui id) {
-    ui_object *u = ui_usable(id, __func__);
+void ui_update(cog_ui id) {
+    ui_object *u = ui_usable(id, "ui_api->update");
     if (!u) return;
-    cog_scene_tree *tree = scene_api->get_tree(u->scene, __func__);
+    cog_scene_tree *tree = scene_api->get_tree(u->scene, "ui_api->update");
     // Its pending stamps landed, as ecs_api->entity_read lands them, for the reads through ui_read.
-    if (!ecs_api->world_head(u->world, __func__)) return;
+    if (!ecs_api->world_head(u->world, "ui_api->update")) return;
     scene_api->tree_settle(tree, u->ecs);
     bool written = forget_removed(u);
     u->count = 0;
@@ -832,7 +832,7 @@ void cog_ui_update(cog_ui id) {
     }
     u->kept = u->count;
     check_widths(u);
-    if (written) ecs_api->command_buffer_apply(u->buffer, __func__);
+    if (written) ecs_api->command_buffer_apply(u->buffer, "ui_api->update");
     // With the free roots' anchors as write_back found them.
     ui_settle_cursor(u);
 }

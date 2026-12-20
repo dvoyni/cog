@@ -40,13 +40,13 @@ static void settle(void) {
 
 // Whether an element is in sight, as the last layout left it.
 static bool in_sight(cog_entity entity) {
-    cog_rect rect = cog_ui_get_window_rect(example.ui, entity);
+    cog_rect rect = ui_api->get_window_rect(example.ui, entity);
     return rect.w > 0 && rect.h > 0;
 }
 
 // The middle of an element as the last layout left it, in window pixels.
 static cog_vec2 middle_of(cog_entity entity) {
-    cog_rect rect = cog_ui_get_window_rect(example.ui, entity);
+    cog_rect rect = ui_api->get_window_rect(example.ui, entity);
     return (cog_vec2){rect.x + rect.w / 2, rect.y + rect.h / 2};
 }
 
@@ -114,7 +114,7 @@ static void clicked(void) {
     uint32_t asked = example.items[0].id;
     click(row_of_item(asked));
     CHECK(in_sight(example.keep));
-    CHECK(same_entity(example.throw_away, cog_ui_get_focus(example.ui)));
+    CHECK(same_entity(example.throw_away, ui_api->get_focus(example.ui)));
     char question[64];
     snprintf(question, sizeof question, "Throw away the %s?", example.items[0].name);
     CHECK_EQ_STR(question, string_of(example.question));
@@ -122,7 +122,7 @@ static void clicked(void) {
     tap_key(COG_KEY_ESCAPE);
     CHECK(!in_sight(example.keep));
     CHECK_EQ_INT(6, example.item_count);
-    CHECK(same_entity(row_of_item(asked), cog_ui_get_focus(example.ui)));
+    CHECK(same_entity(row_of_item(asked), ui_api->get_focus(example.ui)));
     // So do a gamepad's east button and the window's close, as Android's Back, which quits only once no dialog shows.
     click(row_of_item(asked));
     CHECK(in_sight(example.keep));
@@ -174,18 +174,18 @@ TEST(the_ui_examples_buttons_rows_dialog_viewport_and_3d_panel_take_clicks_and_i
 static void focus_moved(void) {
     settle();
     // Focus starts on Add, its look hidden until a key is used.
-    CHECK(same_entity(example.add, cog_ui_get_focus(example.ui)));
-    CHECK(!cog_ui_is_focus_shown(example.ui));
+    CHECK(same_entity(example.add, ui_api->get_focus(example.ui)));
+    CHECK(!ui_api->is_focus_shown(example.ui));
     // The first key only shows the look.
     tap_key(COG_KEY_TAB);
-    CHECK(same_entity(example.add, cog_ui_get_focus(example.ui)));
-    CHECK(cog_ui_is_focus_shown(example.ui));
+    CHECK(same_entity(example.add, ui_api->get_focus(example.ui)));
+    CHECK(ui_api->is_focus_shown(example.ui));
     tap_key(COG_KEY_TAB);
-    CHECK(same_entity(example.loot, cog_ui_get_focus(example.ui)));
+    CHECK(same_entity(example.loot, ui_api->get_focus(example.ui)));
     tap_key(COG_KEY_RIGHT);
-    CHECK(same_entity(example.shuffle, cog_ui_get_focus(example.ui)));
+    CHECK(same_entity(example.shuffle, ui_api->get_focus(example.ui)));
     tap_key(COG_KEY_LEFT);
-    CHECK(same_entity(example.loot, cog_ui_get_focus(example.ui)));
+    CHECK(same_entity(example.loot, ui_api->get_focus(example.ui)));
     // Enter presses Loot: one more of an item.
     uint32_t before = 0, after = 0;
     for (uint32_t i = 0; i < example.item_count; i++) before += example.items[i].count;
@@ -193,7 +193,7 @@ static void focus_moved(void) {
     for (uint32_t i = 0; i < example.item_count; i++) after += example.items[i].count;
     CHECK_EQ_INT(before + 1, after);
     // The slider takes left and right while focused.
-    cog_ui_focus(example.ui, example.volume.row);
+    ui_api->focus(example.ui, example.volume.row);
     tap_key(COG_KEY_RIGHT);
     CHECK_EQ_FLOAT(0.6f, example.volume.value, 1e-5f);
     CHECK_EQ_STR("60%", string_of(example.volume.label));
@@ -218,18 +218,18 @@ static void typed(void) {
     CHECK(shown(example.name_placeholder));
     // A click starts editing the name; typing hides its placeholder, and digits are no part of a name.
     click(example.name);
-    CHECK(same_entity(example.name, cog_ui_get_editing(example.ui)));
+    CHECK(same_entity(example.name, ui_api->get_editing(example.ui)));
     cog_test_text("Ada 1ce");
     CHECK(cog_test_step());
     CHECK_EQ_STR("Ada ce", string_of(example.name));
     CHECK(!shown(example.name_placeholder));
     // Enter submits it.
     tap_key(COG_KEY_ENTER);
-    CHECK(!cog_ui_get_editing(example.ui).index);
+    CHECK(!ui_api->get_editing(example.ui).index);
     CHECK_EQ_STR("Hello, Ada ce", string_of(example.last));
     // The password keeps what is typed, shown masked; Backspace empties it, and the placeholder comes back.
     click(example.password);
-    CHECK(same_entity(example.password, cog_ui_get_editing(example.ui)));
+    CHECK(same_entity(example.password, ui_api->get_editing(example.ui)));
     cog_test_text("x");
     CHECK(cog_test_step());
     CHECK_EQ_STR("x", string_of(example.password));
@@ -245,7 +245,7 @@ static void typed(void) {
     cog_test_text("two");
     CHECK(cog_test_step());
     CHECK_EQ_STR("one\ntwo", string_of(example.notes));
-    CHECK(same_entity(example.notes, cog_ui_get_editing(example.ui)));
+    CHECK(same_entity(example.notes, ui_api->get_editing(example.ui)));
 }
 
 TEST_CHILD(ui_example_typed) {
@@ -286,11 +286,11 @@ static cog_vec2 pointer;
 static void over_the_bin(void) {
     CHECK(in_sight(example.ghost));
     // Held where it was pressed, which grab says, its stand-in's top left follows the pointer.
-    cog_rect ghost = cog_ui_get_window_rect(example.ui, example.ghost);
+    cog_rect ghost = ui_api->get_window_rect(example.ui, example.ghost);
     CHECK_EQ_FLOAT(pointer.x - example.grab.x, ghost.x, 0);
     CHECK_EQ_FLOAT(pointer.y - example.grab.y, ghost.y, 0);
     CHECK_EQ_STR(dragged_name, string_of(scene_api->node_get_first_child(example.world, example.ghost)));
-    const cog_ui_element *bin = ecs_api->entity_read(example.world, example.bin, cog_ui_element_component());
+    const cog_ui_element *bin = ecs_api->entity_read(example.world, example.bin, ui_api->element_component());
     CHECK_EQ_INT(COG_UI_ACTIVE, bin->states);
 }
 
@@ -298,7 +298,7 @@ static void dragged(void) {
     settle();
     uint32_t id = example.items[0].id;
     dragged_name = example.items[0].name;
-    cog_rect row = cog_ui_get_window_rect(example.ui, row_of_item(id));
+    cog_rect row = ui_api->get_window_rect(example.ui, row_of_item(id));
     cog_vec2 row_middle = middle_of(row_of_item(id));
     pointer = middle_of(example.bin);
     drag_mouse(row_middle, pointer, 8, over_the_bin);

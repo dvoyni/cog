@@ -90,6 +90,7 @@ void cog_plugin_register_builtins(void) {
     cog_plugin_register(COG_AUDIO_API, cog_audio_plugin);
     cog_plugin_register(COG_ECS_API, cog_ecs_plugin);
     cog_plugin_register(COG_SCENE_API, cog_scene_plugin);
+    cog_plugin_register(COG_UI_API, cog_ui_plugin);
     cog_plugin_register(COG_TWEEN_API, cog_tween_plugin);
 }
 

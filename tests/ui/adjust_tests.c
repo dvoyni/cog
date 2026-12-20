@@ -29,12 +29,12 @@ static cog_ui_interaction told[64];
 static uint32_t told_count;
 
 static void update_ui(void *) {
-    cog_ui_input(ui);
+    ui_api->input(ui);
     uint32_t count;
-    const cog_ui_interaction *interactions = cog_ui_get_interactions(ui, &count);
+    const cog_ui_interaction *interactions = ui_api->get_interactions(ui, &count);
     told_count = count < 64 ? count : 64;
     if (told_count) memcpy(told, interactions, told_count * sizeof *told);
-    cog_ui_update(ui);
+    ui_api->update(ui);
 }
 
 static const float step_time = 1.0f / 32, glide_time = 0.125f, stick_speed = 512;
@@ -56,14 +56,14 @@ static cog_entity node_with(cog_entity parent, const cog_component *components, 
 }
 
 static cog_entity element(cog_entity parent, cog_ui_element e) {
-    return node_with(parent, (const cog_component[]){cog_ui_element_component()}, (const void *const[]){&e}, 1);
+    return node_with(parent, (const cog_component[]){ui_api->element_component()}, (const void *const[]){&e}, 1);
 }
 
 // Sets the settings, but for scroll_glide and stick_scroll_speed, which are this file's where settings has none.
 static void set_settings(cog_ui_settings settings) {
     if (!settings.scroll_glide) settings.scroll_glide = glide_time;
     if (!settings.stick_scroll_speed) settings.stick_scroll_speed = stick_speed;
-    cog_ui_set_settings(ui, &settings);
+    ui_api->set_settings(ui, &settings);
 }
 
 // The scene and its ui under an orthographic camera at the origin of one unit a pixel, with a root as large as the
@@ -71,7 +71,7 @@ static void set_settings(cog_ui_settings settings) {
 static cog_entity make_ui(void) {
     scene_world = ecs_api->world_create();
     scene = scene_api->create(scene_world);
-    ui = cog_ui_create(scene);
+    ui = ui_api->create(scene);
     set_settings((cog_ui_settings){});
     platform_api->set_update_rate(1 / step_time, 0);
     platform_api->on_update(update_ui, nullptr);
@@ -85,7 +85,7 @@ static cog_entity make_ui(void) {
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return ecs_api->entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, ui_api->element_component());
 }
 
 static void destroy(cog_entity entity) {
@@ -142,14 +142,14 @@ static void push_by(float x, float y) {
 // Focuses entity, the look shown always, and steps once: Go's newScrollNavigator.
 static void navigate_from(cog_entity entity) {
     set_settings((cog_ui_settings){.always_show_focus = true});
-    cog_ui_focus(ui, entity);
+    ui_api->focus(ui, entity);
     step();
 }
 
-#define CHECK_FOCUS(entity) CHECK(same_entity((entity), cog_ui_get_focus(ui)))
+#define CHECK_FOCUS(entity) CHECK(same_entity((entity), ui_api->get_focus(ui)))
 
 static cog_ui_scroll scroll_of(cog_entity area) {
-    const cog_ui_scroll *scroll = ecs_api->entity_read(scene_world, area, cog_ui_scroll_component());
+    const cog_ui_scroll *scroll = ecs_api->entity_read(scene_world, area, ui_api->scroll_component());
     test_check(scroll, __FILE__, __LINE__, "the area has a cog_ui_scroll");
     return scroll ? *scroll : (cog_ui_scroll){{NAN, NAN}, {NAN, NAN}};
 }
@@ -304,13 +304,13 @@ static void taking_directions(void) {
                 if (taken) STEP_ADJUSTED(s.slider, moved[d][0], moved[d][1]);
                 else step();
                 if (by_pad) cog_test_gamepad_button_up(0, buttons[d]);
-                test_check(same_entity(taken ? s.slider : neighbours[d], cog_ui_get_focus(ui)), __FILE__, __LINE__,
+                test_check(same_entity(taken ? s.slider : neighbours[d], ui_api->get_focus(ui)), __FILE__, __LINE__,
                            case_name);
             }
         }
         navigate_from(s.slider);
         tap_step(COG_KEY_TAB);
-        test_check(same_entity(s.up, cog_ui_get_focus(ui)), __FILE__, __LINE__, case_name);
+        test_check(same_entity(s.up, ui_api->get_focus(ui)), __FILE__, __LINE__, case_name);
         destroy(panel);
         step();
     }
@@ -325,7 +325,7 @@ ADJUST_TEST(ui_tells_of_the_directions_an_adjustable_element_takes_along_its_axe
 static void adjusting_where_the_pointer_is(void) {
     slider s = place_slider(make_ui(), COG_UI_ADJUSTABLE_X);
     const cog_ui_neighbours named = {.right = s.up};
-    put(scene_world, s.slider, cog_ui_neighbours_component(), &named);
+    put(scene_world, s.slider, ui_api->neighbours_component(), &named);
     step();
     cog_test_mouse_move((cog_vec2){10, 20});
     navigate_from(s.slider);
@@ -368,7 +368,7 @@ ADJUST_TEST(ui_adjusts_again_and_again_by_a_held_direction, adjusting_held)
 
 // ---- a disabled element is not adjusted and is moved from; only what has focus is adjusted
 // Go's TestADisabledElementIsNotAdjustedAndIsMovedFrom and TestOnlyWhatHasFocusIsAdjusted: an adjustable element is
-// not focusable for it, so cog_ui_focus fails for one that is not.
+// not focusable for it, so ui_api->focus fails for one that is not.
 
 static void adjusting_only_the_focused(void) {
     cog_entity root = make_ui();
@@ -381,16 +381,16 @@ static void adjusting_only_the_focused(void) {
     step();
     tap_step(COG_KEY_RIGHT);
     CHECK_FOCUS(s.right);
-    cog_ui_focus(ui, (cog_entity){});
+    ui_api->focus(ui, (cog_entity){});
     step();
     tap(COG_KEY_RIGHT);
     STEP_TOLD_NONE();
     cog_entity alone = box(root, 10, 10, COG_UI_ADJUSTABLE_X);
-    heard.text = "cog_ui_focus: ";
+    heard.text = "ui_api->focus: ";
     core_api->on_log(hear, nullptr);
-    cog_ui_focus(ui, alone);
+    ui_api->focus(ui, alone);
     CHECK_EQ_UINT(1, heard.count);
-    CHECK(!cog_ui_get_focus(ui).index);
+    CHECK(!ui_api->get_focus(ui).index);
 }
 
 ADJUST_TEST(ui_adjusts_only_what_has_focus_and_is_not_disabled, adjusting_only_the_focused)
@@ -401,7 +401,7 @@ ADJUST_TEST(ui_adjusts_only_what_has_focus_and_is_not_disabled, adjusting_only_t
 static void adjusting_while_hidden(void) {
     slider s = place_slider(make_ui(), COG_UI_ADJUSTABLE_X);
     step();
-    cog_ui_focus(ui, s.slider);
+    ui_api->focus(ui, s.slider);
     step();
     tap(COG_KEY_RIGHT);
     STEP_TOLD_NONE();
@@ -602,14 +602,14 @@ static void scrolling_while_hidden(void) {
         cog_entity list = focusable_list(root, 10, 100, 0, rows);
         step();
         set_settings((cog_ui_settings){});
-        cog_ui_focus(ui, rows[0]);
+        ui_api->focus(ui, rows[0]);
         step();
         if (by_page) tap(COG_KEY_PAGE_DOWN);
         else
             for (int i = 0; i < 7; i++) push_stick(0, 1);
         finish();
         CHECK_AT(list, 0, 100);
-        CHECK(cog_ui_is_focus_shown(ui));
+        CHECK(ui_api->is_focus_shown(ui));
         tap_step(COG_KEY_DOWN);
         CHECK_FOCUS(rows[1]);
         destroy(list);
@@ -632,7 +632,7 @@ static void scrolling_nothing(void) {
     push_stick(0, 1);
     tap_and_finish(COG_KEY_PAGE_DOWN);
     CHECK_AT(list, 0, 0);
-    CHECK(!cog_ui_is_focus_shown(ui));
+    CHECK(!ui_api->is_focus_shown(ui));
     navigate_from(alone);
     push_stick(0, 1);
     tap_and_finish(COG_KEY_PAGE_DOWN);
@@ -671,9 +671,9 @@ static void paging(void) {
     CHECK_AT(list, 0, 0);
 
     // Held, it goes on.
-    cog_ui_bindings bindings = cog_ui_get_bindings(ui);
+    cog_ui_bindings bindings = ui_api->get_bindings(ui);
     bindings.actions[COG_UI_ACTION_PAGE_DOWN].buttons = 1u << COG_GAMEPAD_RIGHT_SHOULDER;
-    cog_ui_set_bindings(ui, &bindings);
+    ui_api->set_bindings(ui, &bindings);
     set_settings((cog_ui_settings){.always_show_focus = true, .focus_repeat_delay = 0.25f});
     cog_test_gamepad_button_down(0, COG_GAMEPAD_RIGHT_SHOULDER);
     for (int i = 0; i < 8; i++) step();
@@ -767,10 +767,10 @@ static void reading(void) {
     // Along an axis it does not scroll, and to the next, focus moves.
     const cog_key keys[] = {COG_KEY_RIGHT, COG_KEY_TAB};
     for (int k = 0; k < 2; k++) {
-        cog_ui_focus(ui, r.area);
+        ui_api->focus(ui, r.area);
         step();
         tap_and_finish(keys[k]);
-        CHECK(!same_entity(r.area, cog_ui_get_focus(ui)));
+        CHECK(!same_entity(r.area, ui_api->get_focus(ui)));
         CHECK_AT(r.area, 0, 0);
     }
 }
@@ -841,7 +841,7 @@ static void reading_which(void) {
         if (c == 5) CHECK(told_adjusts(r.area, 1, 0, 1, 0, 0, __FILE__, __LINE__));
         finish();
         bool kept = cases[c].scrolls || c == 5;
-        test_check(kept == same_entity(r.area, cog_ui_get_focus(ui)), __FILE__, __LINE__, case_name);
+        test_check(kept == same_entity(r.area, ui_api->get_focus(ui)), __FILE__, __LINE__, case_name);
         CHECK_AT(r.area, 0, cases[c].scrolls ? 60 : 0);
         destroy(camera_root);
         step();
@@ -857,7 +857,7 @@ static void reading_hidden_and_kept(void) {
     cog_entity root = make_ui();
     reader r = place_reader(root, 0);
     step();
-    cog_ui_focus(ui, r.area);
+    ui_api->focus(ui, r.area);
     step();
     tap_and_finish(COG_KEY_DOWN);
     CHECK_AT(r.area, 0, 0);
@@ -904,7 +904,7 @@ static void bringing_into_view(void) {
     step();
 
     list = focusable_list(root, 10, 100, COG_UI_KEEP_FOCUS_INSIDE, rows);
-    cog_ui_focus(ui, rows[9]);
+    ui_api->focus(ui, rows[9]);
     finish();
     CHECK_FOCUS(rows[9]);
     CHECK_AT(list, 0, 0);
@@ -920,7 +920,7 @@ static void giving_back_out_of_view(void) {
     cog_entity rows[10];
     cog_entity list = focusable_list(root, 10, 100, 0, rows);
     step();
-    cog_ui_focus(ui, rows[9]);
+    ui_api->focus(ui, rows[9]);
     finish();
     CHECK_AT(list, 0, 0);
     cog_entity dialog = element(root, (cog_ui_element){.flags = COG_UI_AUTO_SIZE | COG_UI_KEEP_FOCUS_INSIDE});
@@ -950,7 +950,7 @@ static void showing_into_view(void) {
         cog_entity rows[10];
         cog_entity list = focusable_list(root, 10, 100, 0, rows);
         step();
-        cog_ui_focus(ui, rows[7]);
+        ui_api->focus(ui, rows[7]);
         step();
         tap_and_finish(keys[k]);
         CHECK_FOCUS(rows[7]);
@@ -988,10 +988,10 @@ static void binding_the_stick(void) {
     push_stick(0, 0.875f);
     CHECK_AT(list, 0, 20);
     // The left stick, bound to scroll, scrolls; the right then does not, and none where none is bound.
-    cog_ui_bindings bindings = cog_ui_get_bindings(ui);
+    cog_ui_bindings bindings = ui_api->get_bindings(ui);
     bindings.move_stick = COG_UI_STICK_NONE;
     bindings.scroll_stick = COG_UI_STICK_LEFT;
-    cog_ui_set_bindings(ui, &bindings);
+    ui_api->set_bindings(ui, &bindings);
     cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_Y, 1);
     step();
     cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_Y, 0);
@@ -999,7 +999,7 @@ static void binding_the_stick(void) {
     push_stick(0, 1);
     CHECK_AT(list, 0, 28);
     bindings.scroll_stick = COG_UI_STICK_NONE;
-    cog_ui_set_bindings(ui, &bindings);
+    ui_api->set_bindings(ui, &bindings);
     cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_Y, 1);
     step();
     cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_Y, 0);
@@ -1007,7 +1007,7 @@ static void binding_the_stick(void) {
     // Only the gamepad the bindings name scrolls.
     bindings.scroll_stick = COG_UI_STICK_RIGHT;
     bindings.gamepad = 1;
-    cog_ui_set_bindings(ui, &bindings);
+    ui_api->set_bindings(ui, &bindings);
     push_stick(0, 1);
     CHECK_AT(list, 0, 28);
     cog_test_gamepad_connect(1);
@@ -1015,11 +1015,11 @@ static void binding_the_stick(void) {
     step();
     cog_test_gamepad_axis(1, COG_GAMEPAD_RIGHT_Y, 0);
     CHECK_AT(list, 0, 36);
-    heard.text = "cog_ui_set_settings: a setting of";
+    heard.text = "ui_api->set_settings: a setting of";
     core_api->on_log(hear, nullptr);
-    cog_ui_set_settings(ui, &(cog_ui_settings){.stick_scroll_speed = -1});
+    ui_api->set_settings(ui, &(cog_ui_settings){.stick_scroll_speed = -1});
     CHECK_EQ_UINT(1, heard.count);
-    CHECK_EQ_FLOAT(256, cog_ui_get_settings(ui).stick_scroll_speed, 0);
+    CHECK_EQ_FLOAT(256, ui_api->get_settings(ui).stick_scroll_speed, 0);
 }
 
 ADJUST_TEST(ui_scrolls_by_the_stick_the_settings_and_bindings_say, binding_the_stick)

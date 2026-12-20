@@ -11,7 +11,7 @@
 // editingaction.go, the drags in interface.go, and KeepEditedFieldClear and keepClearOf), with entities
 // in place of its IDs and the game's text in place of the string Go's game held and answered edits to: ui writes the
 // edit into the text itself, so typing costs the game no calls. A character is gfx's, cog_gfx_next_character's. What
-// cog_ui_input does to editing is told at once, among the pointer's and focus's interactions in the order it happened;
+// ui_api->input does to editing is told at once, among the pointer's and focus's interactions in the order it happened;
 // what the game's calls and a layout do between inputs is told at the next, as the difference between what the game
 // was last told is edited and what is.
 
@@ -29,25 +29,13 @@
 // far as the pointer is past it in this many.
 static const float default_caret_blink_time = 0.53f, default_text_drag_scroll_time = 0.2f;
 
-// Platform's own calls, through its api, until a test puts stand-ins in place.
-static void set_text_input(cog_text_input kind) {
-    platform_api->set_text_input(kind);
-}
-
-static void set_text_input_area(cog_rect area, float caret_x) {
-    platform_api->set_text_input_area(area, caret_x);
-}
-
-void (*ui_set_text_input)(cog_text_input kind) = set_text_input;
-void (*ui_set_text_input_area)(cog_rect area, float caret_x) = set_text_input_area;
-
 static cog_component field_component, selection_component;
 
-cog_component cog_ui_field_component(void) {
+cog_component ui_field_component(void) {
     return field_component;
 }
 
-cog_component cog_ui_selection_component(void) {
+cog_component ui_selection_component(void) {
     return selection_component;
 }
 
@@ -72,7 +60,7 @@ static void show_composition(ui_object *u);
 static bool composing(const ui_editing *e);
 
 void ui_field_destroy(ui_object *u) {
-    if (u->editing.entity.index) ui_set_text_input(COG_TEXT_INPUT_OFF);
+    if (u->editing.entity.index) platform_api->set_text_input(COG_TEXT_INPUT_OFF);
     u->editing.entity = (cog_entity){};
     show_composition(u);
     core_api->free(u->editing.composition);
@@ -88,14 +76,8 @@ bool ui_field_edits(const ui_object *u, cog_entity entity) {
 
 // ---- the system's habits
 
-static cog_platform_info platform_info(void) {
-    return platform_api->get_platform_info();
-}
-
-cog_platform_info (*ui_platform_info)(void) = platform_info;
-
 ui_habits ui_read_habits(void) {
-    cog_platform_info info = ui_platform_info();
+    cog_platform_info info = platform_api->get_platform_info();
     const char *os = info.platform == COG_PLATFORM_WEB && info.os_name ? info.os_name : "";
     if (info.platform == COG_PLATFORM_MACOS || info.platform == COG_PLATFORM_IOS || !strcmp(os, "macOS") ||
         !strcmp(os, "iOS"))
@@ -257,13 +239,13 @@ static void tell(ui_object *u, cog_entity entity, cog_ui_interaction_kind kind) 
 // The text entity shows, as the world holds it now, since the game may have drained its buffers since the last layout:
 // {0} where it is gone or shows none.
 static cog_gfx_text text_of(const ui_object *u, cog_entity entity) {
-    const cog_ui_element *element = ecs_api->entity_read(u->world, entity, cog_ui_element_component());
+    const cog_ui_element *element = ecs_api->entity_read(u->world, entity, ui_element_component());
     return element ? element->text : (cog_gfx_text){};
 }
 
 // The string of text, "" for none.
 static const char *string_of(cog_gfx_text text) {
-    const char *string = text.id ? ui_text_get_info(text).string : nullptr;
+    const char *string = text.id ? gfx_api->text_get_info(text).string : nullptr;
     return string ? string : "";
 }
 
@@ -275,7 +257,7 @@ static bool editable(const ui_object *u, uint32_t i) {
 }
 
 // Gives focus back to what had it before a click gave it field, where field still has it: told at once where
-// cog_ui_input runs. Focus stays on field where what had it is gone, out of sight or outside the innermost focus keeper.
+// ui_api->input runs. Focus stays on field where what had it is gone, out of sight or outside the innermost focus keeper.
 static void give_focus_back(ui_object *u, cog_entity field) {
     ui_editing *e = &u->editing;
     if (!e->gives_back) return;
@@ -290,7 +272,7 @@ static void give_focus_back(ui_object *u, cog_entity field) {
     else ui_focus_place(u, item);
 }
 
-// Ends editing, the field submitted first where submit says: told at once where cog_ui_input runs, and otherwise at the
+// Ends editing, the field submitted first where submit says: told at once where ui_api->input runs, and otherwise at the
 // next. Turns text input off, and gives focus back where a click gave it the field.
 static void stop(ui_object *u, bool submit) {
     ui_editing *e = &u->editing;
@@ -299,7 +281,7 @@ static void stop(ui_object *u, bool submit) {
     // Text input off commits a composition, which comes as typed text, into the field left.
     e->last = composing(e) ? field : (cog_entity){};
     e->entity = (cog_entity){};
-    ui_set_text_input(COG_TEXT_INPUT_OFF);
+    platform_api->set_text_input(COG_TEXT_INPUT_OFF);
     if (e->composition) e->composition[0] = 0;
     show_composition(u);
     if (e->in_input) {
@@ -315,7 +297,7 @@ static void write_selection(ui_object *u) {
     ui_editing *e = &u->editing;
     if (!e->dirty) return;
     e->dirty = false;
-    if (!ecs_api->entity_read(u->world, e->written, cog_ui_element_component())) return;
+    if (!ecs_api->entity_read(u->world, e->written, ui_element_component())) return;
     const cog_ui_selection *now = ecs_api->entity_read(u->world, e->written, selection_component);
     if (now && !memcmp(now, &e->selection, sizeof *now)) return;
     ecs_api->command_buffer_set_or_add(u->buffer, &e->written, 1, selection_component, &e->selection);
@@ -338,7 +320,7 @@ static void set_selection(ui_editing *e, cog_ui_selection selection) {
 }
 
 // Starts editing the field at item, ending another's, its selection as given, now: the keys held then type nothing
-// until they are released. Told at once where cog_ui_input runs, and otherwise at the next. Of the field edited
+// until they are released. Told at once where ui_api->input runs, and otherwise at the next. Of the field edited
 // already, sets its selection alone.
 static void start(ui_object *u, uint32_t item, cog_ui_selection selection, double now) {
     ui_editing *e = &u->editing;
@@ -364,8 +346,8 @@ static void start(ui_object *u, uint32_t item, cog_ui_selection selection, doubl
     const cog_ui_field *declared = ecs_api->entity_read(u->world, field, field_component);
     cog_text_input kind = declared ? declared->kind : COG_TEXT_INPUT_OFF;
     if (kind == COG_TEXT_INPUT_OFF)
-        kind = ui_text_get_info(text_of(u, field)).style.mask ? COG_TEXT_INPUT_PASSWORD : COG_TEXT_INPUT_TEXT;
-    ui_set_text_input(kind);
+        kind = gfx_api->text_get_info(text_of(u, field)).style.mask ? COG_TEXT_INPUT_PASSWORD : COG_TEXT_INPUT_TEXT;
+    platform_api->set_text_input(kind);
     if (!e->in_input) return;
     tell(u, field, COG_UI_EDIT_START);
     e->told = field;
@@ -393,7 +375,7 @@ static const char *spliced(ui_editing *e, const char *string, uint32_t from, uin
 // the result into the text, and tells COG_UI_EDIT of entity.
 static void replace(ui_object *u, cog_entity entity, cog_gfx_text text, const char *string, uint32_t from, uint32_t to,
                     const char *inserted, uint32_t count) {
-    ui_text_update(text, spliced(&u->editing, string, from, to, inserted, count), nullptr);
+    gfx_api->text_update(text, spliced(&u->editing, string, from, to, inserted, count), nullptr);
     tell(u, entity, COG_UI_EDIT);
 }
 
@@ -692,7 +674,7 @@ static bool enter_submits(const ui_object *u, uint8_t modifiers) {
     return flags & COG_UI_FIELD_SUBMIT_ON_ENTER && !(modifiers & COG_MODIFIER_SHIFT);
 }
 
-// ---- cog_ui_input
+// ---- ui_api->input
 
 static bool has_key(const uint64_t *keys, uint16_t key) {
     return keys[key / 64] >> (key % 64) & 1;
@@ -715,7 +697,7 @@ static bool disabled_field(const ui_object *u, cog_entity entity, const cog_ui_e
 // disabled, takes none.
 static void edit_field(ui_object *u, cog_entity entity, const char *utf8, double now) {
     ui_editing *e = &u->editing;
-    const cog_ui_element *element = ecs_api->entity_read(u->world, entity, cog_ui_element_component());
+    const cog_ui_element *element = ecs_api->entity_read(u->world, entity, ui_element_component());
     if (!element || !ecs_api->entity_read(u->world, entity, field_component) || disabled_field(u, entity, element)) return;
     bool edits = ui_field_edits(u, entity);
     const cog_ui_selection *kept = edits ? &e->selection : ecs_api->entity_read(u->world, entity, selection_component);
@@ -729,11 +711,11 @@ static void edit_field(ui_object *u, cog_entity entity, const char *utf8, double
     } else if (changed && kept) {
         // Written at once, so the next edit reads it.
         ecs_api->command_buffer_set(u->buffer, &entity, 1, selection_component, &selection);
-        ecs_api->command_buffer_apply(u->buffer, "cog_ui_input");
+        ecs_api->command_buffer_apply(u->buffer, "ui_api->input");
     }
 }
 
-// Does what the game asked of fields since the last cog_ui_input, in order, now, as edit_field does.
+// Does what the game asked of fields since the last ui_api->input, in order, now, as edit_field does.
 static void do_requests(ui_object *u, double now) {
     ui_editing *e = &u->editing;
     for (uint32_t i = 0; i < e->request_count; i++) {
@@ -754,7 +736,7 @@ void ui_field_begin(ui_object *u) {
         e->told = e->entity;
     }
     // Focus the game or a layout moved off the field ends editing, before that focus is told of.
-    const ui_focus *f = &u->focus;
+    const ui_focus_state *f = &u->focus;
     if (e->entity.index && !cog_entity_equal(f->told, f->entity) && !cog_entity_equal(f->entity, e->entity))
         stop(u, false);
     double now = platform_api->clock();
@@ -872,7 +854,7 @@ static void show_composition(ui_object *u) {
 // The pointer in the units of the text of the field at item, from its origin, +Y up.
 static cog_vec2 text_point(const ui_object *u, uint32_t item) {
     const ui_item *field = &u->items[item];
-    cog_vec2 origin = ui_pivot_in(field->text, ui_text_get_info(text_of(u, field->entity)).style.pivot);
+    cog_vec2 origin = ui_pivot_in(field->text, gfx_api->text_get_info(text_of(u, field->entity)).style.pivot);
     cog_vec2 point = pointer_in(u, item);
     return (cog_vec2){point.x - origin.x, origin.y - point.y};
 }
@@ -892,7 +874,7 @@ static uint32_t character_under(cog_gfx_text text, const char *string, cog_vec2 
 static cog_ui_selection selection_at(cog_gfx_text text, cog_vec2 point, uint32_t clicks) {
     if (clicks < 2) return caret_at(gfx_api->text_get_offset_at(text, point));
     const char *string = string_of(text);
-    if (clicks == 2 && ui_text_get_info(text).style.mask) return (cog_ui_selection){0, (uint32_t)strlen(string)};
+    if (clicks == 2 && gfx_api->text_get_info(text).style.mask) return (cog_ui_selection){0, (uint32_t)strlen(string)};
     uint32_t character = character_under(text, string, point);
     if (clicks > 2) {
         cog_gfx_text_line line = gfx_api->text_get_line(text, character);
@@ -955,7 +937,7 @@ void ui_field_drag(ui_object *u, const ui_hold *hold, float passed, double now) 
     e->drag_moved = true;
     const ui_item *field = &u->items[item];
     cog_gfx_text text = text_of(u, field->entity);
-    cog_vec2 origin = ui_pivot_in(field->text, ui_text_get_info(text).style.pivot);
+    cog_vec2 origin = ui_pivot_in(field->text, gfx_api->text_get_info(text).style.pivot);
     cog_vec2 point = text_point(u, item);
     float time = u->settings.text_drag_scroll_time ? u->settings.text_drag_scroll_time : default_text_drag_scroll_time;
     // A multi-line field's text is not slid across, so past a side the drag stays on its line; past its top or its
@@ -1009,11 +991,11 @@ bool ui_field_end(ui_object *u) {
     e->in_input = false;
     show_composition(u);
     write_selection(u);
-    if (take_recorded(e)) ecs_api->command_buffer_apply(u->buffer, "cog_ui_input");
+    if (take_recorded(e)) ecs_api->command_buffer_apply(u->buffer, "ui_api->input");
     return e->taken || e->entity.index;
 }
 
-// ---- cog_ui_update
+// ---- ui_api->update
 
 // Whether the caret shows, now: steadily, or in the first half of each blink since the field was last typed into.
 static bool caret_shown(const ui_object *u, double now) {
@@ -1051,7 +1033,7 @@ static void place_child(ui_object *u, uint32_t i, uint32_t field, const cog_rect
 
 // rect, in the units of the text the item at field shows, +Y up from its origin, in its root's units, +Y down.
 static cog_rect in_root(const ui_object *u, uint32_t field, cog_gfx_text text, cog_rect rect) {
-    cog_vec2 origin = ui_pivot_in(u->items[field].text, ui_text_get_info(text).style.pivot);
+    cog_vec2 origin = ui_pivot_in(u->items[field].text, gfx_api->text_get_info(text).style.pivot);
     return (cog_rect){origin.x + rect.x, origin.y - rect.y - rect.h, rect.w, rect.h};
 }
 
@@ -1115,7 +1097,7 @@ static void scroll_to_caret(ui_object *u, uint32_t i) {
 // it had until its layout of the last change is made.
 static bool carets_settled(cog_gfx_text text) {
     bool settled = false;
-    gfx_api->text_layout_drop(gfx_api->text_hold_layout(text, "cog_ui_update", &settled));
+    gfx_api->text_layout_drop(gfx_api->text_hold_layout(text, "ui_api->update", &settled));
     return settled;
 }
 
@@ -1163,7 +1145,7 @@ static void slide_line(ui_object *u, uint32_t i) {
     cog_gfx_text text = text_of(u, field->entity);
     cog_rect content = field->box.content;
     // Across from the content box's left, in the root's units.
-    float origin = ui_pivot_in(field->text, ui_text_get_info(text).style.pivot).x - content.x;
+    float origin = ui_pivot_in(field->text, gfx_api->text_get_info(text).style.pivot).x - content.x;
     float caret = origin + gfx_api->text_get_caret(text, shown_caret(e, text)).x;
     float left = field->text.x - content.x, width = field->text.w, furthest = content.w - caret_width(u, i);
     float slide = 0;
@@ -1229,7 +1211,7 @@ static void give_text_input_area(ui_object *u, uint32_t i) {
     cog_rect caret = in_root(u, i, text, gfx_api->text_get_caret(text, shown_caret(&u->editing, text)));
     cog_rect line = {field->box.content.x, caret.y, field->box.content.w, caret.h}, area, at;
     if (!ui_window_rect_of(u, field->root, line, &area) || !ui_window_rect_of(u, field->root, caret, &at)) return;
-    ui_set_text_input_area(area, at.x - area.x);
+    platform_api->set_text_input_area(area, at.x - area.x);
 }
 
 bool ui_field_place(ui_object *u, double now) {
@@ -1276,17 +1258,17 @@ bool ui_field_place(ui_object *u, double now) {
 
 // Whether entity is an element with cog_ui_field, failing the call named function where it is not.
 static bool is_field(const ui_object *u, cog_entity entity, const char *function) {
-    if (ecs_api->entity_read(u->world, entity, cog_ui_element_component()) &&
+    if (ecs_api->entity_read(u->world, entity, ui_element_component()) &&
         ecs_api->entity_read(u->world, entity, field_component))
         return true;
     core_api->fail_at_call(function, "entity %u is no element with cog_ui_field", entity.index);
     return false;
 }
 
-void cog_ui_start_editing(cog_ui id, cog_entity entity) {
-    ui_object *u = ui_usable(id, __func__);
+void ui_start_editing(cog_ui id, cog_entity entity) {
+    ui_object *u = ui_usable(id, "ui_api->start_editing");
     if (!u) return;
-    if (!is_field(u, entity, __func__)) return;
+    if (!is_field(u, entity, "ui_api->start_editing")) return;
     uint32_t item = ui_find_item(u, entity, UINT32_MAX);
     if (item == UINT32_MAX || !editable(u, item) || ui_field_edits(u, entity)) return;
     const cog_ui_selection *selection = ecs_api->entity_read(u->world, entity, selection_component);
@@ -1295,17 +1277,17 @@ void cog_ui_start_editing(cog_ui id, cog_entity entity) {
     start(u, item, kept, platform_api->clock());
 }
 
-void cog_ui_stop_editing(cog_ui id) {
-    ui_object *u = ui_usable(id, __func__);
+void ui_stop_editing(cog_ui id) {
+    ui_object *u = ui_usable(id, "ui_api->stop_editing");
     if (u) stop(u, false);
 }
 
-cog_entity cog_ui_get_editing(cog_ui id) {
-    ui_object *u = ui_usable(id, __func__);
+cog_entity ui_get_editing(cog_ui id) {
+    ui_object *u = ui_usable(id, "ui_api->get_editing");
     return u ? u->editing.entity : (cog_entity){};
 }
 
-// Keeps what the game asks of the field entity for the next cog_ui_input: utf8 inserted, or a deletion where it is
+// Keeps what the game asks of the field entity for the next ui_api->input: utf8 inserted, or a deletion where it is
 // NULL.
 static void ask(ui_object *u, cog_entity entity, const char *utf8) {
     ui_editing *e = &u->editing;
@@ -1321,17 +1303,17 @@ static void ask(ui_object *u, cog_entity entity, const char *utf8) {
     e->requests[e->request_count++] = (ui_field_request){entity, text};
 }
 
-void cog_ui_insert_text(cog_ui id, cog_entity entity, const char *utf8) {
-    ui_object *u = ui_usable(id, __func__);
+void ui_insert_text(cog_ui id, cog_entity entity, const char *utf8) {
+    ui_object *u = ui_usable(id, "ui_api->insert_text");
     if (!u) return;
     if (!utf8) {
-        core_api->fail_at_call(__func__, "utf8 is NULL");
+        core_api->fail_at_call("ui_api->insert_text", "utf8 is NULL");
         return;
     }
-    if (is_field(u, entity, __func__)) ask(u, entity, utf8);
+    if (is_field(u, entity, "ui_api->insert_text")) ask(u, entity, utf8);
 }
 
-void cog_ui_delete_backward(cog_ui id, cog_entity entity) {
-    ui_object *u = ui_usable(id, __func__);
-    if (u && is_field(u, entity, __func__)) ask(u, entity, nullptr);
+void ui_delete_backward(cog_ui id, cog_entity entity) {
+    ui_object *u = ui_usable(id, "ui_api->delete_backward");
+    if (u && is_field(u, entity, "ui_api->delete_backward")) ask(u, entity, nullptr);
 }

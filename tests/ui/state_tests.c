@@ -18,7 +18,7 @@
 static cog_ui ui;
 
 static void update_ui(void *) {
-    cog_ui_update(ui);
+    ui_api->update(ui);
 }
 
 // A node of scene_world under parent with count more components of values, drained at once.
@@ -36,7 +36,7 @@ static cog_entity node_with(cog_entity parent, const cog_component *components, 
 static void make_ui(void) {
     scene_world = ecs_api->world_create();
     scene = scene_api->create(scene_world);
-    ui = cog_ui_create(scene);
+    ui = ui_api->create(scene);
     platform_api->on_update(update_ui, nullptr);
     platform_api->on_render(render_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
@@ -46,12 +46,12 @@ static void make_ui(void) {
 }
 
 static cog_entity element(cog_entity parent, cog_ui_element e) {
-    return node_with(parent, (const cog_component[]){cog_ui_element_component()}, (const void *const[]){&e}, 1);
+    return node_with(parent, (const cog_component[]){ui_api->element_component()}, (const void *const[]){&e}, 1);
 }
 
 // An element with looks beside it.
 static cog_entity element_with_looks(cog_entity parent, cog_ui_element e, cog_ui_looks looks) {
-    return node_with(parent, (const cog_component[]){cog_ui_element_component(), cog_ui_looks_component()},
+    return node_with(parent, (const cog_component[]){ui_api->element_component(), ui_api->looks_component()},
                      (const void *const[]){&e, &looks}, 2);
 }
 
@@ -60,12 +60,12 @@ static cog_entity make_root(void) {
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return ecs_api->entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, ui_api->element_component());
 }
 
 // Gives entity ui's states, as the pointer would.
 static void set_ui_states(cog_entity entity, uint32_t states) {
-    put(scene_world, entity, cog_ui_state_component(), &(cog_ui_state){states});
+    put(scene_world, entity, ui_api->state_component(), &(cog_ui_state){states});
 }
 
 // An element placed by its left and top edges at x, y, of width by height, showing color: a colour panel.
@@ -359,16 +359,16 @@ static void replacing_with_looks(void) {
     CHECK_EQ_UINT(large.id, derived->sprite.id);
     check_color(active_color, derived->color);
     // The size is the element's own, stretched over its box, never the look's sprite's 8 by 8.
-    const cog_ui_box *box = ecs_api->entity_read(scene_world, replaced, cog_ui_box_component());
+    const cog_ui_box *box = ecs_api->entity_read(scene_world, replaced, ui_api->box_component());
     CHECK_EQ_FLOAT(4, box->rect.w, 0);
     CHECK_EQ_FLOAT(4, box->rect.h, 0);
     CHECK_EQ_FLOAT(4, derived->size.x, 0);
-    box = ecs_api->entity_read(scene_world, sized, cog_ui_box_component());
+    box = ecs_api->entity_read(scene_world, sized, ui_api->box_component());
     CHECK_EQ_FLOAT(4, box->rect.w, 0);
     CHECK_EQ_FLOAT(4, box->rect.h, 0);
     derived = ecs_api->entity_read(scene_world, sized, scene_api->sprite_component());
     CHECK_EQ_UINT(large.id, derived->sprite.id);
-    box = ecs_api->entity_read(scene_world, ratio, cog_ui_box_component());
+    box = ecs_api->entity_read(scene_world, ratio, ui_api->box_component());
     CHECK_EQ_FLOAT(12, box->rect.w, 0);
     CHECK_EQ_FLOAT(12, box->rect.h, 0);
     derived = ecs_api->entity_read(scene_world, ratio, scene_api->sprite_component());
@@ -484,7 +484,7 @@ static void fading_a_window(void) {
     cog_ui_element shape = panel(10, 10, 300, 100, red);
     shape.material = fade;
     const fade_fields half = {0.5f};
-    cog_entity window = node_with(root, (const cog_component[]){cog_ui_element_component(), fade_component},
+    cog_entity window = node_with(root, (const cog_component[]){ui_api->element_component(), fade_component},
                                   (const void *const[]){&shape, &half}, 2);
     cog_entity inner = element(window, panel(20, 20, 50, 50, red));
     cog_entity row = element(window, (cog_ui_element){.flags = COG_UI_LEFT | COG_UI_TOP,
@@ -535,11 +535,11 @@ static void fading_a_window(void) {
     CHECK_EQ_UINT(fade.id, ((const cog_material *)ecs_api->entity_read(scene_world, inner, scene_api->material_component()))->id);
 
     // Removing the element takes away what ui derived on it.
-    put(scene_world, deep, cog_ui_state_component(), &(cog_ui_state){COG_UI_HOVERED});
-    put(scene_world, deep, cog_ui_element_component(), nullptr);
+    put(scene_world, deep, ui_api->state_component(), &(cog_ui_state){COG_UI_HOVERED});
+    put(scene_world, deep, ui_api->element_component(), nullptr);
     CHECK(cog_test_step());
     CHECK(!ecs_api->entity_read(scene_world, deep, fade_component));
-    CHECK(!ecs_api->entity_read(scene_world, deep, cog_ui_state_component()));
+    CHECK(!ecs_api->entity_read(scene_world, deep, ui_api->state_component()));
     const cog_material *deep_material = ecs_api->entity_read(scene_world, deep, scene_api->material_component());
     CHECK(!deep_material || deep_material->id != fade.id);
 
@@ -583,7 +583,7 @@ static void staying_still(void) {
     shape.states = COG_UI_DISABLED;
     shape.material = fade;
     const fade_fields half = {0.5f};
-    cog_entity window = node_with(root, (const cog_component[]){cog_ui_element_component(), fade_component},
+    cog_entity window = node_with(root, (const cog_component[]){ui_api->element_component(), fade_component},
                                   (const void *const[]){&shape, &half}, 2);
     cog_entity child = element_with_looks(window, panel(0, 0, 10, 10, own), some_looks);
     set_ui_states(child, COG_UI_HOVERED);
@@ -591,7 +591,7 @@ static void staying_still(void) {
     CHECK(cog_test_step());
     check_color(hovered_color, shown_color(child));
     const cog_component components[] = {scene_api->sprite_component(), scene_api->material_component(), fade_component,
-                                        cog_ui_state_component()};
+                                        ui_api->state_component()};
     uint64_t versions[4];
     for (int i = 0; i < 4; i++) versions[i] = version_of(child, components[i]);
     uint64_t allocated = ui_allocations();
