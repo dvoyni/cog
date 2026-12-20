@@ -7,7 +7,6 @@
 // nothing. Each Go test ported from the Go engine's libs/ui/visualstate_test.go at 6986f91c is named where it is, with
 // where cog changed. Nothing in cog sets ui's own states yet, so the tests write cog_ui_state as the pointer would.
 
-#include "ecs/ecs.h"
 #include "ui/ui.h"
 #include "cog.h"
 #include "test.h"
@@ -107,12 +106,10 @@ static bool settle_white(void) {
     return settle_sprite(gfx_api->sprite_get("cog:sprites/white"));
 }
 
-// The version of component in entity's chunk, read through ecs's private header, which lands nothing.
+// The version of component in entity's chunk, read through ecs's readers, the world's pending stamps landed.
 static uint64_t version_of(cog_entity entity, cog_component component) {
-    const ecs_record *record = ecs_entity_record(ecs_world_get(scene_world, "test"), entity);
-    for (uint32_t i = 0; i < record->table->component_count; i++)
-        if (record->table->components[i] == component) return record->chunk->versions[i];
-    return UINT64_MAX;
+    const cog_record *record = cog_world_record(ecs_api->world_head(scene_world, "test"), entity);
+    return cog_table_find(record->table, component) == UINT32_MAX ? UINT64_MAX : cog_record_version(record, component);
 }
 
 // One colour for each state a test gives a look, and the elements' own.

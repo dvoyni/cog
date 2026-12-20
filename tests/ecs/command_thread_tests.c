@@ -70,7 +70,7 @@ TEST(eight_job_items_each_record_a_thousand_creations_and_one_drain_creates_them
     CHECK_EQ_UINT(0, duplicates);
     CHECK_EQ_UINT(0, dead);
     CHECK_EQ_UINT(0, wrong);
-    CHECK_EQ_UINT(total, ecs_world_get(recorded->world, "test")->next_index - 1);
+    CHECK_EQ_UINT(total, ecs_world_get(recorded->world, "test")->head.next_index - 1);
     free(sorted);
     ecs_api->world_destroy(recorded->world);
     free(recorded);

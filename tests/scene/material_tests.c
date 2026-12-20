@@ -72,6 +72,8 @@ TEST(a_material_from_a_stale_shader_is_0_and_sets_the_last_error) {
 }
 
 TEST(a_material_naming_an_unregistered_or_empty_instance_component_is_0_and_sets_the_last_error) {
+    // scene asks ecs for the component's size, which fails too, naming its own call.
+    EXPECT_ERROR("ecs_api->component_info: component 4096 is not registered");
     EXPECT_ERROR("cog_material_create: desc->instance_component 4096 is not a registered component of some size");
     EXPECT_ERROR("cog_material_create: desc->instance_component");
     cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");

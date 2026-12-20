@@ -201,17 +201,22 @@ TEST_CHILD(makes_and_updates_a_scene_through_a_counting_ecs) {
     CHECK(TEST_ECS_CALLS(component_register) > registered);
     CHECK(TEST_ECS_CALLS(query_create) > queries);
     CHECK_EQ_INT(buffers + 1, TEST_ECS_CALLS(world_get_command_buffer));
-    // An update walks its queries.
+    // An update walks its queries, gets the world's head for its readers, takes versions for its stamps, and applies
+    // its own buffer at once, giving the new transformed entity cog_world_transform.
     cog_component components[] = {cog_node_component(), cog_transform_component()};
     entity_in(world, components, (const void *const[]){&(cog_node){}, &(cog_transform){.scale = {1, 1, 1}}}, 2);
-    int64_t walks = TEST_ECS_CALLS(query_chunks);
+    int64_t walks = TEST_ECS_CALLS(query_chunks), heads = TEST_ECS_CALLS(world_head);
+    int64_t versions = TEST_ECS_CALLS(world_take_version), applied = TEST_ECS_CALLS(command_buffer_apply);
     cog_scene_update(scene);
     CHECK(TEST_ECS_CALLS(query_chunks) > walks);
+    CHECK(TEST_ECS_CALLS(world_head) > heads);
+    CHECK(TEST_ECS_CALLS(world_take_version) > versions);
+    CHECK(TEST_ECS_CALLS(command_buffer_apply) > applied);
     cog_scene_destroy(scene);
     ecs_api->world_destroy(world);
 }
 
-TEST(an_ecs_wrapped_after_the_builtins_sees_a_scene_register_its_components_make_its_queries_and_walk_them) {
+TEST(an_ecs_wrapped_after_the_builtins_sees_a_scene_register_its_components_make_its_queries_walk_them_and_apply_its_buffer) {
     struct test_child child;
     SPAWN(makes_and_updates_a_scene_through_a_counting_ecs, &child);
     const char *rest = strchr(child.output, '\n');

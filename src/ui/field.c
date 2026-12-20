@@ -15,7 +15,6 @@
 // what the game's calls and a layout do between inputs is told at the next, as the difference between what the game
 // was last told is edited and what is.
 
-#include "ecs/ecs.h"
 #include "gfx/api.h"
 #include "platform/api.h"
 #include "scene/scene.h"
@@ -84,7 +83,7 @@ void ui_field_destroy(ui_object *u) {
 }
 
 bool ui_field_edits(const ui_object *u, cog_entity entity) {
-    return u->editing.entity.index && scene_same_entity(u->editing.entity, entity);
+    return u->editing.entity.index && cog_entity_equal(u->editing.entity, entity);
 }
 
 // ---- the system's habits
@@ -281,7 +280,7 @@ static void give_focus_back(ui_object *u, cog_entity field) {
     ui_editing *e = &u->editing;
     if (!e->gives_back) return;
     e->gives_back = false;
-    if (!scene_same_entity(u->focus.entity, field)) return;
+    if (!cog_entity_equal(u->focus.entity, field)) return;
     uint32_t item = UINT32_MAX;
     if (e->focus_back.index) {
         item = ui_find_item(u, e->focus_back, UINT32_MAX);
@@ -730,7 +729,7 @@ static void edit_field(ui_object *u, cog_entity entity, const char *utf8, double
     } else if (changed && kept) {
         // Written at once, so the next edit reads it.
         ecs_api->command_buffer_set(u->buffer, &entity, 1, selection_component, &selection);
-        ecs_command_buffer_apply(u->buffer, "cog_ui_input");
+        ecs_api->command_buffer_apply(u->buffer, "cog_ui_input");
     }
 }
 
@@ -749,14 +748,14 @@ void ui_field_begin(ui_object *u) {
     e->in_input = true;
     e->taken = e->entity.index;
     // What the game and the layouts did since the last.
-    if (!scene_same_entity(e->told, e->entity)) {
+    if (!cog_entity_equal(e->told, e->entity)) {
         if (e->told.index) ui_tell(u, e->told, COG_UI_EDIT_END, 0, pointer_at(u, e->told, UINT32_MAX));
         if (e->entity.index) tell(u, e->entity, COG_UI_EDIT_START);
         e->told = e->entity;
     }
     // Focus the game or a layout moved off the field ends editing, before that focus is told of.
     const ui_focus *f = &u->focus;
-    if (e->entity.index && !scene_same_entity(f->told, f->entity) && !scene_same_entity(f->entity, e->entity))
+    if (e->entity.index && !cog_entity_equal(f->told, f->entity) && !cog_entity_equal(f->entity, e->entity))
         stop(u, false);
     double now = platform_api->clock();
     const cog_ui_selection *selection =
@@ -974,7 +973,7 @@ void ui_field_drag(ui_object *u, const ui_hold *hold, float passed, double now) 
 
 void ui_field_clicked(ui_object *u, uint32_t item) {
     ui_editing *e = &u->editing;
-    if (!ui_field_edits(u, u->items[item].entity) || scene_same_entity(u->focus.entity, e->entity)) return;
+    if (!ui_field_edits(u, u->items[item].entity) || cog_entity_equal(u->focus.entity, e->entity)) return;
     e->focus_back = u->focus.entity;
     e->gives_back = true;
 }
@@ -990,7 +989,7 @@ bool ui_field_act(ui_object *u, cog_ui_action action, bool repeat) {
     if (action == COG_UI_ACTION_PRESS) {
         // The press action presses what has focus, unless that is the field edited, which it ends, submitting where
         // Enter would.
-        if (!scene_same_entity(u->focus.entity, e->entity)) return false;
+        if (!cog_entity_equal(u->focus.entity, e->entity)) return false;
         if (!repeat) stop(u, enter_submits(u, 0));
         return true;
     }
@@ -1002,7 +1001,7 @@ bool ui_field_act(ui_object *u, cog_ui_action action, bool repeat) {
 
 void ui_field_focus_moves(ui_object *u, uint32_t i) {
     ui_editing *e = &u->editing;
-    if (e->entity.index && (i == UINT32_MAX || !scene_same_entity(u->items[i].entity, e->entity))) stop(u, false);
+    if (e->entity.index && (i == UINT32_MAX || !cog_entity_equal(u->items[i].entity, e->entity))) stop(u, false);
 }
 
 bool ui_field_end(ui_object *u) {
@@ -1010,7 +1009,7 @@ bool ui_field_end(ui_object *u) {
     e->in_input = false;
     show_composition(u);
     write_selection(u);
-    if (take_recorded(e)) ecs_command_buffer_apply(u->buffer, "cog_ui_input");
+    if (take_recorded(e)) ecs_api->command_buffer_apply(u->buffer, "cog_ui_input");
     return e->taken || e->entity.index;
 }
 

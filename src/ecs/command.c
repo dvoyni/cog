@@ -250,10 +250,10 @@ static const char drain_call[] = "ecs_api->world_drain_buffers";
 // alone, as a query's term stamps, so a set marks no other component of the chunk changed.
 static void value_set(ecs_world *world, ecs_record *record, cog_component component, const uint8_t *value,
                       uint32_t size) {
-    uint8_t *column = ecs_chunk_column(record->table, record->chunk, component);
+    uint8_t *column = ecs_chunk_column(ecs_table_of(record), record->chunk, component);
     if (!column) return;
     memcpy(column + record->row * size, value, size);
-    ecs_chunk_stamp_component(world, record->table, record->chunk, component);
+    ecs_chunk_stamp_component(world, ecs_table_of(record), record->chunk, component);
 }
 
 // Applies a destruction, an addition, a removal, a setting or a setting or adding to each of its entities alive: a destroyed one's row is
@@ -272,17 +272,17 @@ static uint32_t apply_to_entities(ecs_world *world, command *recorded) {
         const uint8_t *value = command_values(recorded) + (size_t)i * size;
         switch (recorded->kind) {
         case COMMAND_DESTROY:
-            ecs_removals_buffer(record->table, record->chunk, record->row, nullptr);
-            ecs_table_remove(world, record->table, record->chunk, record->row);
+            ecs_removals_buffer(ecs_table_of(record), record->chunk, record->row, nullptr);
+            ecs_table_remove(world, ecs_table_of(record), record->chunk, record->row);
             ecs_entity_free(world, entity);
             break;
         case COMMAND_ADD:
         case COMMAND_SET_OR_ADD: {
-            ecs_table *target = ecs_table_with(world, record->table, component);
+            ecs_table *target = ecs_table_with(world, ecs_table_of(record), component);
             if (!target) {
                 core_api->fail_at_call(drain_call, "adding component %u to entity %u makes a row more than a chunk holds "
                                  "beside its id", component, entity.index);
-            } else if (target != record->table) {
+            } else if (target != ecs_table_of(record)) {
                 ecs_entity_move(world, entity, target, value);
             } else if (recorded->kind == COMMAND_SET_OR_ADD) {
                 value_set(world, record, component, value, size);
@@ -290,8 +290,8 @@ static uint32_t apply_to_entities(ecs_world *world, command *recorded) {
             break;
         }
         case COMMAND_REMOVE: {
-            ecs_table *target = ecs_table_without(world, record->table, component);
-            if (target != record->table) ecs_entity_move(world, entity, target, nullptr);
+            ecs_table *target = ecs_table_without(world, ecs_table_of(record), component);
+            if (target != ecs_table_of(record)) ecs_entity_move(world, entity, target, nullptr);
             break;
         }
         case COMMAND_SET:
@@ -323,7 +323,7 @@ uint32_t ecs_world_drain_buffers(cog_world handle) {
     if (!world) return 0;
     uint32_t dropped = 0;
     core_api->mutex_lock(&world->mutex);
-    world->version++; // the version this drain stamps the chunks it changes with
+    world->head.version++; // the version this drain stamps the chunks it changes with
     while (world->queue_first) {
         ecs_command_buffer *buffer = world->queue_first;
         world->queue_first = buffer->next;
@@ -341,7 +341,7 @@ uint32_t ecs_command_buffer_apply(cog_command_buffer handle, const char *call) {
     ecs_world *world = buffer->world;
     ecs_stamps_land(world);
     core_api->mutex_lock(&world->mutex);
-    world->version++; // as a drain's
+    world->head.version++; // as a drain's
     uint32_t dropped = apply(world, buffer);
     buffer->size = 0;
     core_api->mutex_unlock(&world->mutex);

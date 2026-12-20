@@ -20,14 +20,8 @@ static void register_components(void) {
 // The entity's score, UINT32_MAX where it is not alive or has none.
 static uint32_t score_of(cog_world world, cog_entity entity) {
     ecs_record *record = ecs_entity_record(ecs_world_get(world, "test"), entity);
-    if (!record || !record->table) return UINT32_MAX;
-    for (uint32_t i = 0; i < record->table->component_count; i++) {
-        if (record->table->components[i] != score_component) continue;
-        uint32_t value;
-        memcpy(&value, (char *)record->chunk + record->table->offsets[i] + record->row * sizeof value, sizeof value);
-        return value;
-    }
-    return UINT32_MAX;
+    const uint32_t *score = cog_record_value(record, score_component);
+    return score ? *score : UINT32_MAX;
 }
 
 TEST(created_ids_are_reserved_at_recording_and_alive_once_drained) {

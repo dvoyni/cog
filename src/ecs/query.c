@@ -115,7 +115,8 @@ static void removals_free(ecs_removals *removals) {
     core_api->free(removals);
 }
 
-void ecs_removals_empty(ecs_removals *removals) {
+// Empties removals' groups, keeping their blocks.
+static void removals_empty(ecs_removals *removals) {
     removals->handed_out = false;
     for (uint32_t group = 0; group < removals->group_count; group++) {
         ecs_removal_group *emptied = &removals->groups[group];
@@ -151,7 +152,7 @@ void ecs_removals_buffer(ecs_table *table, ecs_chunk *chunk, uint32_t row, const
         ecs_query *query = table->watchers[i].query;
         if (!loses_removed(query, target)) continue;
         ecs_removals *removals = query->removals;
-        if (removals->handed_out) ecs_removals_empty(removals);
+        if (removals->handed_out) removals_empty(removals);
         ecs_removal_group *group = &removals->groups[table->watchers[i].group];
         ecs_chunk *buffered = group_room(group, removals->capacity);
         uint32_t to = buffered->count++;
@@ -161,7 +162,8 @@ void ecs_removals_buffer(ecs_table *table, ecs_chunk *chunk, uint32_t row, const
             uint32_t size = ecs_component_size(query->terms[term].component);
             if (offset == COG_NO_COLUMN || !size) continue;
             uint32_t column = ecs_column_of(table, query->terms[term].component);
-            memcpy((char *)buffered + offset + to * size, (char *)chunk + table->offsets[column] + row * size, size);
+            memcpy((char *)buffered + offset + to * size, (char *)chunk + table->layout.offsets[column] + row * size,
+                   size);
         }
     }
 }
@@ -169,7 +171,7 @@ void ecs_removals_buffer(ecs_table *table, ecs_chunk *chunk, uint32_t row, const
 // Hands out every row query's buffer holds, as ecs_api->query_chunks does, and marks them to be emptied.
 static cog_chunk *removals_hand_out(ecs_query *query, uint32_t *count) {
     ecs_removals *removals = query->removals;
-    if (removals->handed_out) ecs_removals_empty(removals);
+    if (removals->handed_out) removals_empty(removals);
     uint32_t total = 0;
     for (uint32_t group = 0; group < removals->group_count; group++) total += removals->groups[group].used;
     if (total > query->chunk_capacity) {
@@ -215,7 +217,7 @@ static void match(ecs_query *query, ecs_table *table) {
         uint32_t flags = query->terms[i].flags;
         bool has = column != UINT32_MAX;
         if ((flags & COG_TERM_WITHOUT) ? has : !has && !(flags & COG_TERM_OPTIONAL)) return;
-        offsets[i + 1] = has ? table->offsets[column] : COG_NO_COLUMN;
+        offsets[i + 1] = has ? table->layout.offsets[column] : COG_NO_COLUMN;
         columns[i] = column;
     }
     query->tables[query->table_count++] = table;
@@ -366,7 +368,7 @@ cog_chunk *ecs_query_chunks(cog_query handle, uint32_t *count) {
     ecs_world *world = query->world;
     ecs_stamps_land(world);
     uint64_t previous = query->version;
-    query->version = ++world->version;
+    query->version = ++world->head.version;
     if (query->removals) return removals_hand_out(query, count);
 
     uint32_t total = 0;
@@ -401,26 +403,17 @@ cog_chunk *ecs_query_chunks(cog_query handle, uint32_t *count) {
 static ecs_record *record_with(ecs_world *world, cog_entity entity, cog_component component, uint32_t *column) {
     ecs_record *record = ecs_entity_record(world, entity);
     if (!record || !record->table) return nullptr;
-    *column = ecs_column_of(record->table, component);
+    *column = ecs_column_of(ecs_table_of(record), component);
     return *column == UINT32_MAX ? nullptr : record;
 }
 
-static void *value_at(const ecs_record *record, uint32_t column, cog_component component) {
-    return (char *)record->chunk + record->table->offsets[column] + record->row * ecs_component_size(component);
-}
-
-const void *ecs_record_read(const ecs_record *record, cog_component component) {
-    uint32_t column = record && record->table ? ecs_column_of(record->table, component) : UINT32_MAX;
-    return column == UINT32_MAX ? nullptr : value_at(record, column, component);
-}
-
-const void *ecs_entity_read_in(ecs_world *world, cog_entity entity, cog_component component) {
-    return ecs_record_read(ecs_entity_record(world, entity), component);
+static void *value_at(const ecs_record *record, uint32_t column) {
+    return (char *)record->chunk + record->table->offsets[column] + record->row * record->table->sizes[column];
 }
 
 const void *ecs_entity_read(cog_world world_handle, cog_entity entity, cog_component component) {
     ecs_world *world = ecs_world_use(world_handle, "ecs_api->entity_read");
-    return world ? ecs_entity_read_in(world, entity, component) : nullptr;
+    return world ? cog_record_value(ecs_entity_record(world, entity), component) : nullptr;
 }
 
 void *ecs_entity_write(cog_world world_handle, cog_entity entity, cog_component component) {
@@ -432,7 +425,7 @@ void *ecs_entity_write(cog_world world_handle, cog_entity entity, cog_component 
         world->write_capacity = world->write_capacity ? world->write_capacity * 2 : 16;
         world->writes = core_api->realloc(world->writes, world->write_capacity * sizeof *world->writes);
     }
-    world->writes[world->write_count++] = (ecs_stamp){record->chunk, column, ++world->version};
+    world->writes[world->write_count++] = (ecs_stamp){record->chunk, column, ++world->head.version};
     world->stamps_pending = true;
-    return value_at(record, column, component);
+    return value_at(record, column);
 }

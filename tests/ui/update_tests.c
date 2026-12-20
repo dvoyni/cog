@@ -8,7 +8,6 @@
 // texts in the default font wrapped at their boxes' widths, to a ratio, and at two widths, logged; and ui reaching
 // platform and ecs through the registry.
 
-#include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "ui/ui.h"
 #include "cog.h"
@@ -133,7 +132,7 @@ TEST(a_platform_wrapped_after_the_builtins_sees_uis_clock_reads_reach_it) {
 // ---- ui reaching ecs through the registry
 
 // ui's components registered at its first create, its queries and command buffer made, and each update walking its
-// queries and recording an element's box, through the counting ecs.
+// queries and recording an element's box, applied at once, through the counting ecs.
 static void updating_through_a_counting_ecs(void) {
     int64_t registered = TEST_ECS_CALLS(component_register), queries = TEST_ECS_CALLS(query_create);
     cog_entity camera = make_ui(0);
@@ -141,9 +140,11 @@ static void updating_through_a_counting_ecs(void) {
     CHECK(TEST_ECS_CALLS(query_create) > queries);
     element(camera, (cog_ui_element){.width = 200, .height = 100});
     int64_t walks = TEST_ECS_CALLS(query_chunks), recorded = TEST_ECS_CALLS(command_buffer_set_or_add);
+    int64_t applied = TEST_ECS_CALLS(command_buffer_apply);
     CHECK(cog_test_step());
     CHECK(TEST_ECS_CALLS(query_chunks) > walks);
     CHECK(TEST_ECS_CALLS(command_buffer_set_or_add) > recorded);
+    CHECK(TEST_ECS_CALLS(command_buffer_apply) > applied);
 }
 
 BODY(updating_through_a_counting_ecs)
@@ -153,7 +154,7 @@ TEST_CHILD(ui_updates_through_a_counting_ecs) {
     run_offscreen(body_updating_through_a_counting_ecs);
 }
 
-TEST(an_ecs_wrapped_after_the_builtins_sees_ui_register_its_components_make_and_walk_its_queries_and_record_boxes) {
+TEST(an_ecs_wrapped_after_the_builtins_sees_ui_register_its_components_make_and_walk_its_queries_and_record_and_apply_boxes) {
     struct test_child child;
     SPAWN(ui_updates_through_a_counting_ecs, &child);
     check_child(&child);
@@ -511,12 +512,10 @@ static void render_counting(void *, cog_gfx_texture target) {
     for (int i = 0; i < SCENE_COLUMN_COUNT; i++) uploaded += uploads[i].entities;
 }
 
-// The version of component in entity's chunk, read through ecs's private header, which lands nothing.
+// The version of component in entity's chunk, read through ecs's readers, the world's pending stamps landed.
 static uint64_t version_of(cog_entity entity, cog_component component) {
-    const ecs_record *record = ecs_entity_record(ecs_world_get(world, "test"), entity);
-    for (uint32_t i = 0; i < record->table->component_count; i++)
-        if (record->table->components[i] == component) return record->chunk->versions[i];
-    return UINT64_MAX;
+    const cog_record *record = cog_world_record(ecs_api->world_head(world, "test"), entity);
+    return cog_table_find(record->table, component) == UINT32_MAX ? UINT64_MAX : cog_record_version(record, component);
 }
 
 static void staying_still(void) {

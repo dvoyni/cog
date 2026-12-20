@@ -310,31 +310,3 @@ TEST(a_removal_query_whose_terms_do_not_fit_one_chunk_s_row_is_refused) {
     CHECK(kept.id != 0);
     ecs_api->world_destroy(world);
 }
-
-TEST(ecs_code_reads_departed_rows_last_values_through_the_private_header_and_empties_them) {
-    register_components();
-    cog_world world = ecs_api->world_create();
-    cog_entity entities[3];
-    create(world, 3, false, entities);
-    cog_query query = ecs_api->query_create(world, (cog_term[]){{health_component, COG_TERM_REMOVED}}, 1);
-    destroy(world, &entities[0], 1);
-    remove_component(world, &entities[2], 1, health_component);
-
-    ecs_removals *removals = ecs_query_removals(query);
-    cog_entity ids[4];
-    uint32_t values[4], rows = 0;
-    for (uint32_t group = 0; group < removals->group_count; group++) {
-        const ecs_removal_group *read = &removals->groups[group];
-        for (uint32_t at = 0; at < read->used; at++) {
-            const uint32_t *health = (const uint32_t *)((char *)read->chunks[at] + read->offsets[1]);
-            for (uint32_t row = 0; row < read->chunks[at]->count && rows < 4; row++, rows++) {
-                ids[rows] = ecs_chunk_ids(read->chunks[at])[row];
-                values[rows] = health[row];
-            }
-        }
-    }
-    CHECK(holds(ids, values, rows, (cog_entity[]){entities[0], entities[2]}, (uint32_t[]){100, 102}, 2));
-    ecs_removals_empty(removals);
-    CHECK_EQ_UINT(0, rows_of(query, ids, values, 4));
-    ecs_api->world_destroy(world);
-}

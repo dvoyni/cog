@@ -6,23 +6,15 @@
 // Moving a node rewrites links, never rows, and stamps cog_node where they change. A tree call on a world with no scene
 // over it does nothing and logs.
 
-#include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "core/api.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-static bool same(cog_entity a, cog_entity b) {
-    return a.index == b.index && a.generation == b.generation;
-}
-
 // An alive entity's cog_node, NULL where it is no node.
-static cog_node *node_of(ecs_world *world, cog_entity entity) {
-    ecs_record *record = ecs_entity_record(world, entity);
-    if (!record || !record->table) return nullptr;
-    cog_node *column = ecs_chunk_column(record->table, record->chunk, scene_components.node);
-    return column ? column + record->row : nullptr;
+static cog_node *node_of(const cog_world_head *world, cog_entity entity) {
+    return cog_record_value(cog_world_record(world, entity), scene_components.node);
 }
 
 // A departed node, as the settle splices it out: its id and its links when it left, kept up to date as its neighbours
@@ -36,7 +28,7 @@ typedef struct departed {
 // A run of link changes: its world and tree, and the nodes departed since the last settle, by entity index through
 // slots, an open-addressed table of indices into departed plus 1, 0 for an empty slot. A plain move has none.
 typedef struct relink {
-    ecs_world *world;
+    const cog_world_head *world;
     scene_tree *tree;
     departed *departed;
     uint32_t departed_count;
@@ -48,7 +40,7 @@ static departed *departed_find(const relink *run, cog_entity entity) {
     if (!run->departed_count) return nullptr;
     for (uint32_t slot = entity.index & run->slot_mask; run->slots[slot]; slot = (slot + 1) & run->slot_mask) {
         departed *found = &run->departed[run->slots[slot] - 1];
-        if (same(found->entity, entity)) return found;
+        if (cog_entity_equal(found->entity, entity)) return found;
     }
     return nullptr;
 }
@@ -63,12 +55,9 @@ static cog_node *links_of(const relink *run, cog_entity entity) {
 static cog_node *links_to_change(const relink *run, cog_entity entity) {
     departed *found = departed_find(run, entity);
     if (found && !found->spliced) return &found->node;
-    ecs_record *record = ecs_entity_record(run->world, entity);
-    const ecs_table *table = record->table;
-    uint32_t column = 0;
-    while (table->components[column] != scene_components.node) column++;
-    if (record->chunk->versions[column] < run->world->version) record->chunk->versions[column] = run->world->version;
-    return (cog_node *)ecs_chunk_column(record->table, record->chunk, scene_components.node) + record->row;
+    const cog_record *record = cog_world_record(run->world, entity);
+    cog_record_stamp(record, scene_components.node, cog_world_version(run->world));
+    return cog_record_value(record, scene_components.node);
 }
 
 // The ends of parent's children, or of the tree's roots for {0}.
@@ -85,11 +74,11 @@ static cog_entity *last_of(const relink *run, cog_entity parent) {
 static bool linked(const relink *run, cog_entity entity, const cog_node *node) {
     if (node->prev_sibling.index) {
         const cog_node *prev = links_of(run, node->prev_sibling);
-        return prev && same(prev->next_sibling, entity);
+        return prev && cog_entity_equal(prev->next_sibling, entity);
     }
-    if (!node->parent.index) return same(run->tree->first_root, entity);
+    if (!node->parent.index) return cog_entity_equal(run->tree->first_root, entity);
     const cog_node *parent = links_of(run, node->parent);
-    return parent && same(parent->first_child, entity);
+    return parent && cog_entity_equal(parent->first_child, entity);
 }
 
 // Takes a linked node out of its parent's children, or the roots, leaving it unlinked but for its children.
@@ -125,44 +114,39 @@ static void orphan_children(const relink *run, cog_entity entity) {
 
 // Why a node may not go under parent, NULL where it may: parent is {0}, or an alive node that is neither the node nor
 // below it.
-static const char *parent_refusal(ecs_world *world, cog_entity entity, cog_entity parent) {
+static const char *parent_refusal(const cog_world_head *world, cog_entity entity, cog_entity parent) {
     if (!parent.index) return nullptr;
     if (!node_of(world, parent)) return "is no node";
     for (cog_entity above = parent; above.index; above = node_of(world, above)->parent) {
-        if (same(above, entity)) return "is the node or below it";
+        if (cog_entity_equal(above, entity)) return "is the node or below it";
     }
     return nullptr;
 }
 
 // ---- settling
 
-// Splices out each node the tree's removal query buffered, in the order they left, their children becoming roots.
-static void splice_departed(relink *run, ecs_removals *removals) {
+// Splices out each node the tree's removal query handed out in its chunks, in the order they left, their children
+// becoming roots.
+static void splice_departed(relink *run, const cog_chunk *chunks, uint32_t chunk_count) {
     cog_arena *arena = core_api->get_thread_arena();
     uint32_t count = 0;
-    for (uint32_t group = 0; group < removals->group_count; group++) {
-        for (uint32_t at = 0; at < removals->groups[group].used; at++)
-            count += removals->groups[group].chunks[at]->count;
-    }
+    for (uint32_t i = 0; i < chunk_count; i++) count += chunks[i].count;
     run->departed = COG_ARENA_ALLOC_ARRAY(arena, departed, count);
     uint32_t slot_count = 16;
     while (slot_count < count * 2) slot_count *= 2;
     run->slots = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, slot_count);
     memset(run->slots, 0, slot_count * sizeof *run->slots);
     run->slot_mask = slot_count - 1;
-    for (uint32_t group = 0; group < removals->group_count; group++) {
-        ecs_removal_group *rows = &removals->groups[group];
-        for (uint32_t at = 0; at < rows->used; at++) {
-            ecs_chunk *chunk = rows->chunks[at];
-            const cog_node *nodes = (const cog_node *)((char *)chunk + rows->offsets[1]);
-            for (uint32_t row = 0; row < chunk->count; row++) {
-                cog_entity entity = ecs_chunk_ids(chunk)[row];
-                if (departed_find(run, entity)) continue; // left twice; its first links are the ones still named
-                uint32_t slot = entity.index & run->slot_mask;
-                while (run->slots[slot]) slot = (slot + 1) & run->slot_mask;
-                run->departed[run->departed_count] = (departed){entity, nodes[row], false};
-                run->slots[slot] = ++run->departed_count;
-            }
+    for (uint32_t i = 0; i < chunk_count; i++) {
+        const cog_entity *ids = cog_chunk_ids(&chunks[i]);
+        const cog_node *nodes = cog_chunk_column(&chunks[i], 0);
+        for (uint32_t row = 0; row < chunks[i].count; row++) {
+            cog_entity entity = ids[row];
+            if (departed_find(run, entity)) continue; // left twice; its first links are the ones still named
+            uint32_t slot = entity.index & run->slot_mask;
+            while (run->slots[slot]) slot = (slot + 1) & run->slot_mask;
+            run->departed[run->departed_count] = (departed){entity, nodes[row], false};
+            run->slots[slot] = ++run->departed_count;
         }
     }
     for (uint32_t i = 0; i < run->departed_count; i++) {
@@ -188,13 +172,13 @@ static int arrival_order(const void *a, const void *b) {
 // Links each node not yet linked in chunks, last under the parent its value names, in the order of their ids'
 // generations; one whose parent left since the last settle is a root.
 static void link_arrivals(const relink *run, const cog_chunk *chunks, uint32_t chunk_count) {
-    ecs_world *world = run->world;
+    const cog_world_head *world = run->world;
     uint32_t rows = 0;
     for (uint32_t i = 0; i < chunk_count; i++) rows += chunks[i].count;
     arrival *arrivals = COG_ARENA_ALLOC_ARRAY(core_api->get_thread_arena(), arrival, rows);
     uint32_t count = 0;
     for (uint32_t i = 0; i < chunk_count; i++) {
-        const cog_entity *ids = (const cog_entity *)((char *)chunks[i].base + chunks[i].offsets[0]);
+        const cog_entity *ids = cog_chunk_ids(&chunks[i]);
         const cog_node *nodes = cog_chunk_column(&chunks[i], 0);
         for (uint32_t row = 0; row < chunks[i].count; row++) {
             if (!linked(run, ids[row], &nodes[row])) arrivals[count++] = (arrival){ids[row], nodes[row].parent};
@@ -217,21 +201,20 @@ static void link_arrivals(const relink *run, const cog_chunk *chunks, uint32_t c
     }
 }
 
-void scene_tree_settle(scene_tree *tree, ecs_world *world) {
-    ecs_removals *removals = ecs_query_removals(tree->removals);
-    bool departures = false;
-    for (uint32_t group = 0; group < removals->group_count; group++) departures |= removals->groups[group].used > 0;
+void scene_tree_settle(scene_tree *tree, const cog_world_head *world) {
+    // The nodes departed since the last settle, handed out first, so the arrivals' query takes the later version.
+    uint32_t departed_count;
+    const cog_chunk *departures = ecs_api->query_chunks(tree->removals, &departed_count);
     // The chunks stamped since the last settle, which hold every node a drain placed since. The query takes a new
     // version, which the settle's stamps share, so it never sees them; the node functions' it sees once, all linked.
     uint32_t chunk_count;
     const cog_chunk *chunks = ecs_api->query_chunks(tree->arrivals, &chunk_count);
-    if (!departures && !chunk_count) return;
+    if (!departed_count && !chunk_count) return;
     cog_arena *arena = core_api->get_thread_arena();
     size_t mark = core_api->arena_mark(arena);
     relink run = {world, tree};
-    if (departures) splice_departed(&run, removals);
+    if (departed_count) splice_departed(&run, departures, departed_count);
     link_arrivals(&run, chunks, chunk_count);
-    ecs_removals_empty(removals);
     core_api->arena_reset_to(arena, mark);
 }
 
@@ -250,8 +233,8 @@ void scene_tree_free(scene_tree *tree, cog_world world) {
 
 // The world a tree call gets, with its tree in *tree where given, settled: NULL for {0} silently, and for a stale
 // world or one with no scene over it, failing call.
-static ecs_world *world_settled(cog_world handle, const char *call, scene_tree **tree) {
-    ecs_world *world = ecs_world_use(handle, call);
+static const cog_world_head *world_settled(cog_world handle, const char *call, scene_tree **tree) {
+    const cog_world_head *world = ecs_api->world_head(handle, call);
     if (!world) return nullptr;
     scene_tree *found = scene_tree_of(handle, call);
     if (!found) return nullptr;
@@ -266,7 +249,7 @@ static ecs_world *world_settled(cog_world handle, const char *call, scene_tree *
 static void place(cog_world handle, cog_entity entity, cog_entity parent, cog_entity after, bool last,
                   const char *call) {
     scene_tree *tree;
-    ecs_world *world = world_settled(handle, call, &tree);
+    const cog_world_head *world = world_settled(handle, call, &tree);
     if (!world) return;
     if (!node_of(world, entity)) {
         core_api->fail_at_call(call, "entity %u is no node", entity.index);
@@ -281,13 +264,13 @@ static void place(cog_world handle, cog_entity entity, cog_entity parent, cog_en
         after = parent.index ? node_of(world, parent)->last_child : tree->last_root;
     } else if (after.index) {
         cog_node *sibling = node_of(world, after);
-        if (!sibling || !same(sibling->parent, parent)) {
+        if (!sibling || !cog_entity_equal(sibling->parent, parent)) {
             core_api->fail_at_call(call, "entity %u is no child of %u", after.index, parent.index);
             return;
         }
     }
-    if (same(after, entity)) return; // already there
-    world->version++; // the version its stamps take
+    if (cog_entity_equal(after, entity)) return; // already there
+    ecs_api->world_take_version(handle); // the version its stamps take
     relink run = {world, tree};
     detach(&run, entity);
     attach(&run, entity, parent, after);
@@ -302,7 +285,7 @@ void cog_node_set_parent_after(cog_world world, cog_entity node, cog_entity pare
 }
 
 // The deepest first descendant of a node, the node itself where it has no children.
-static cog_entity deepest_first(ecs_world *world, cog_entity entity) {
+static cog_entity deepest_first(const cog_world_head *world, cog_entity entity) {
     for (cog_entity child; (child = node_of(world, entity)->first_child).index;) entity = child;
     return entity;
 }
@@ -310,7 +293,7 @@ static cog_entity deepest_first(ecs_world *world, cog_entity entity) {
 void cog_node_destroy_subtree(cog_world handle, cog_command_buffer buffer, cog_entity node) {
     static const char call[] = "cog_node_destroy_subtree";
     scene_tree *tree;
-    ecs_world *world = world_settled(handle, call, &tree);
+    const cog_world_head *world = world_settled(handle, call, &tree);
     if (!world) return;
     if (!node_of(world, node)) {
         core_api->fail_at_call(call, "entity %u is no node", node.index);
@@ -325,7 +308,7 @@ void cog_node_destroy_subtree(cog_world handle, cog_command_buffer buffer, cog_e
             subtree = core_api->realloc(subtree, capacity * sizeof *subtree);
         }
         subtree[count++] = at;
-        if (same(at, node)) break;
+        if (cog_entity_equal(at, node)) break;
         cog_node *links = node_of(world, at);
         at = links->next_sibling.index ? deepest_first(world, links->next_sibling) : links->parent;
     }
@@ -337,7 +320,7 @@ void cog_node_destroy_subtree(cog_world handle, cog_command_buffer buffer, cog_e
 
 // A node's cog_node in a settled world, NULL for a world or entity that is no node's.
 static cog_node *node_in(cog_world handle, cog_entity entity, const char *call) {
-    ecs_world *world = world_settled(handle, call, nullptr);
+    const cog_world_head *world = world_settled(handle, call, nullptr);
     return world ? node_of(world, entity) : nullptr;
 }
 

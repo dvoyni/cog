@@ -16,7 +16,6 @@
 // binding set on a material whose id still loads is held until the id's create puts the material into its handle,
 // then applied after it, in order, as a texture's updates are.
 
-#include "ecs/ecs.h"
 #include "gfx/api.h"
 #include "platform/api.h"
 #include "scene/scene.h"
@@ -198,7 +197,9 @@ static bool valid(const char *call, const cog_material_desc *desc) {
         core_api->fail_at_call(call, "%s", wrong);
         return false;
     }
-    if (desc->instance_component && !ecs_component_size(desc->instance_component)) {
+    uint32_t instance_size = 0;
+    if (desc->instance_component) ecs_api->component_info(desc->instance_component, nullptr, &instance_size);
+    if (desc->instance_component && !instance_size) {
         core_api->fail_at_call(call, "desc->instance_component %" PRIu32 " is not a registered component of some size",
                          desc->instance_component);
         return false;
