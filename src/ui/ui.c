@@ -16,7 +16,6 @@
 //
 // ui's calls are not thread-safe, as scene's are not: the game calls them from its update.
 
-#include "ecs/ecs.h"
 #include "gfx/api.h"
 #include "platform/api.h"
 #include "scene/scene.h"
@@ -129,7 +128,7 @@ cog_ui cog_ui_create(cog_scene scene) {
     u->handle = (cog_ui){core_api->handle_make(&objects, u)};
     u->scene = scene;
     u->world = world;
-    u->ecs = ecs_world_get(world, __func__);
+    u->ecs = ecs_api->world_head(world, __func__);
     u->buffer = ecs_api->world_get_command_buffer(world);
     ui_focus_init(&u->focus);
     u->habits = ui_read_habits();
@@ -154,7 +153,7 @@ void cog_ui_destroy(cog_ui id) {
     while (created.objects[i] != u) i++;
     memmove(&created.objects[i], &created.objects[i + 1], (--created.count - i) * sizeof *created.objects);
     // A world destroyed took the buffer and the queries with it.
-    if (ecs_world_get(u->world, nullptr)) {
+    if (ecs_api->world_head(u->world, nullptr)) {
         ecs_api->command_buffer_discard(u->buffer);
         ecs_api->query_destroy(u->cameras);
         ecs_api->query_destroy(u->removed);
@@ -175,7 +174,7 @@ void cog_ui_destroy(cog_ui id) {
 }
 
 const void *ui_read(const ui_object *u, cog_entity entity, cog_component component) {
-    return ecs_entity_read_in(u->ecs, entity, component);
+    return cog_record_value(cog_world_record(u->ecs, entity), component);
 }
 
 // The object id names, with its scene usable: NULL otherwise, failing call.
@@ -186,13 +185,13 @@ ui_object *ui_usable(cog_ui id, const char *call) {
 
 // item's component, through its record: NULL where it lacks it.
 static const void *item_read(const ui_item *item, cog_component component) {
-    return ecs_record_read(item->record, component);
+    return cog_record_value(item->record, component);
 }
 
 // Records into u's buffer the removal of entity's component, where it has it, record being the entity's: whether it
 // recorded it.
-static bool remove_present(ui_object *u, cog_entity entity, const ecs_record *record, cog_component component) {
-    if (!ecs_record_read(record, component)) return false;
+static bool remove_present(ui_object *u, cog_entity entity, const cog_record *record, cog_component component) {
+    if (!cog_record_value(record, component)) return false;
     ecs_api->command_buffer_remove(u->buffer, &entity, 1, component);
     return true;
 }
@@ -200,8 +199,8 @@ static bool remove_present(ui_object *u, cog_entity entity, const ecs_record *re
 // Records into u's buffer taking away from entity what ui derived on it, where its mark says it did: its cog_sprite or
 // cog_text, its cog_clip, cog_material and the instance component it copied where ui derived those too, and the mark.
 // Whether it recorded any. record is the entity's.
-static bool take_away(ui_object *u, cog_entity entity, const ecs_record *record) {
-    const ui_shown *shown = ecs_record_read(record, shown_component);
+static bool take_away(ui_object *u, cog_entity entity, const cog_record *record) {
+    const ui_shown *shown = cog_record_value(record, shown_component);
     if (!shown) return false;
     if (shown->clipped) remove_present(u, entity, record, cog_clip_component());
     if (shown->material) remove_present(u, entity, record, cog_material_component());
@@ -221,8 +220,8 @@ static bool forget_removed(ui_object *u) {
     for (uint32_t i = 0; i < count; i++) {
         const cog_entity *ids = (const cog_entity *)((const char *)chunks[i].base + chunks[i].offsets[0]);
         for (uint32_t row = 0; row < chunks[i].count; row++) {
-            const ecs_record *record = ecs_entity_record(u->ecs, ids[row]);
-            if (ecs_record_read(record, element_component)) continue;
+            const cog_record *record = cog_world_record(u->ecs, ids[row]);
+            if (cog_record_value(record, element_component)) continue;
             written |= remove_present(u, ids[row], record, box_component);
             written |= remove_present(u, ids[row], record, state_component);
             written |= take_away(u, ids[row], record);
@@ -237,8 +236,8 @@ static const cog_node *node_of(const ui_object *u, cog_entity entity) {
 }
 
 // Whether the entity whose record this is is hidden through its own cog_visibility.
-static bool hidden(const ecs_record *record) {
-    const cog_visibility *visibility = ecs_record_read(record, cog_visibility_component());
+static bool hidden(const cog_record *record) {
+    const cog_visibility *visibility = cog_record_value(record, cog_visibility_component());
     return visibility && !visibility->visible;
 }
 
@@ -246,10 +245,10 @@ static bool hidden(const ecs_record *record) {
 // left out, with all inside it, so it takes no room, no pointer and no focus.
 static cog_entity element_from(const ui_object *u, cog_entity link, const cog_ui_element **element) {
     while (link.index) {
-        const ecs_record *record = ecs_entity_record(u->ecs, link);
-        *element = ecs_record_read(record, element_component);
+        const cog_record *record = cog_world_record(u->ecs, link);
+        *element = cog_record_value(record, element_component);
         if (*element && !hidden(record)) break;
-        link = ((const cog_node *)ecs_record_read(record, cog_node_component()))->next_sibling;
+        link = ((const cog_node *)cog_record_value(record, cog_node_component()))->next_sibling;
     }
     return link;
 }
@@ -266,8 +265,8 @@ static uint32_t append(ui_object *u, cog_entity entity, const cog_ui_element *el
                              before->entity.generation == entity.generation
                          ? before->ratio
                          : (ui_ratio){};
-    const ecs_record *record = ecs_entity_record(u->ecs, entity);
-    *node = ecs_record_read(record, cog_node_component());
+    const cog_record *record = cog_world_record(u->ecs, entity);
+    *node = cog_record_value(record, cog_node_component());
     u->items[u->count] = (ui_item){.entity = entity,
                                    .element = element,
                                    .next_sibling = (*node)->next_sibling,
@@ -466,7 +465,7 @@ static bool derive_material(ui_object *u, const ui_item *item, uint32_t from, bo
     shown->copied = 0;
     if (!source) return written;
     const void *now = item_read(item, copy);
-    if (!now || memcmp(now, source, ecs_component_size(copy))) {
+    if (!now || memcmp(now, source, cog_table_size(item->record->table, copy))) {
         ecs_api->command_buffer_set_or_add(u->buffer, &item->entity, 1, copy, source);
         written = true;
     }
@@ -732,7 +731,7 @@ static void lay_out(ui_object *u, uint32_t start, ui_view view, cog_entity camer
 // Whether entity or a node above it is hidden.
 static bool hidden_above(const ui_object *u, cog_entity entity) {
     for (; entity.index; entity = node_of(u, entity)->parent)
-        if (hidden(ecs_entity_record(u->ecs, entity))) return true;
+        if (hidden(cog_world_record(u->ecs, entity))) return true;
     return false;
 }
 
@@ -776,7 +775,7 @@ void cog_ui_update(cog_ui id) {
     if (!u) return;
     scene_tree *tree = scene_get_tree(u->scene, __func__);
     // Its pending stamps landed, as ecs_api->entity_read lands them, for the reads through ui_read.
-    if (!ecs_world_use(u->world, __func__)) return;
+    if (!ecs_api->world_head(u->world, __func__)) return;
     scene_tree_settle(tree, u->ecs);
     bool written = forget_removed(u);
     u->count = 0;
@@ -820,7 +819,7 @@ void cog_ui_update(cog_ui id) {
     }
     u->kept = u->count;
     check_widths(u);
-    if (written) ecs_command_buffer_apply(u->buffer, __func__);
+    if (written) ecs_api->command_buffer_apply(u->buffer, __func__);
     // With the free roots' anchors as write_back found them.
     ui_settle_cursor(u);
 }

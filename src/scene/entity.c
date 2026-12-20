@@ -11,7 +11,6 @@
 // data move as what plays changes. It writes a chunk's rows and stamps them only where they differ from what the chunk
 // holds, so a still entity's row is stamped once and uploaded once.
 
-#include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "core/api.h"
@@ -84,16 +83,9 @@ static void collect(cog_query query, entities *list) {
                 list->capacity = list->capacity ? list->capacity * 2 : 64;
             list->items = core_api->realloc(list->items, list->capacity * sizeof *list->items);
         }
-        memcpy(list->items + list->count, ecs_chunk_ids(chunks[i].base), chunks[i].count * sizeof *list->items);
+        memcpy(list->items + list->count, cog_chunk_ids(&chunks[i]), chunks[i].count * sizeof *list->items);
         list->count += chunks[i].count;
     }
-}
-
-// Stamps cog_scene_entity's column of chunk, of table, with version.
-static void stamp(const ecs_table *table, ecs_chunk *chunk, uint64_t version) {
-    uint32_t column = 0;
-    while (table->components[column] != scene_components.entity) column++;
-    if (chunk->versions[column] < version) chunk->versions[column] = version;
 }
 
 // The row of an entity of visibility, clip and playing, each NULL for none.
@@ -110,16 +102,16 @@ static scene_gpu_entity row_of(const cog_visibility *visibility, const cog_clip 
 
 // Derives chunk's rows, where a column they come from was stamped since the last walk or they play animations,
 // writing and stamping them where they differ.
-static void derive_chunk(scene_entities *e, ecs_world *world, const cog_chunk *chunk,
+static void derive_chunk(scene_entities *e, const cog_world_head *world, const cog_chunk *chunk,
                          const scene_animation_data *data, uint64_t version, cog_arena *arena) {
-    ecs_chunk *block = chunk->base;
-    const ecs_table *table = ecs_entity_record(world, ecs_chunk_ids(block)[0])->table;
+    cog_chunk_head *block = chunk->base;
+    const cog_table *table = cog_world_record(world, cog_chunk_ids(chunk)[0])->table;
     const cog_visibility *visibilities = cog_chunk_column(chunk, VISIBILITY);
     const cog_clip *clips = cog_chunk_column(chunk, CLIP);
     const cog_animation_state *playing = cog_chunk_column(chunk, ANIMATION);
-    if (!playing && scene_stamped(table, block, scene_components.entity) <= e->walked &&
-        scene_stamped(table, block, scene_components.visibility) <= e->walked &&
-        scene_stamped(table, block, scene_components.clip) <= e->walked)
+    if (!playing && cog_chunk_version(table, block, scene_components.entity) <= e->walked &&
+        cog_chunk_version(table, block, scene_components.visibility) <= e->walked &&
+        cog_chunk_version(table, block, scene_components.clip) <= e->walked)
         return;
     scene_gpu_entity *rows = COG_ARENA_ALLOC_ARRAY(arena, scene_gpu_entity, chunk->count);
     for (uint32_t i = 0; i < chunk->count; i++)
@@ -129,33 +121,33 @@ static void derive_chunk(scene_entities *e, ecs_world *world, const cog_chunk *c
     scene_gpu_entity *held = (scene_gpu_entity *)cog_chunk_column(chunk, ROW);
     if (!memcmp(held, rows, chunk->count * sizeof *rows)) return;
     memcpy(held, rows, chunk->count * sizeof *rows);
-    stamp(table, block, version);
+    cog_chunk_stamp(table, block, scene_components.entity, version);
 }
 
 void scene_entities_place(scene_entities *e, cog_command_buffer buffer) {
-    if (!ecs_world_use(e->world, call)) return;
+    if (!ecs_api->world_head(e->world, call)) return;
     e->add.count = e->drop.count = 0;
     collect(e->queries[UNDERIVED], &e->add);
     collect(e->queries[UNMESHED], &e->drop);
     collect(e->queries[UNPLACED], &e->drop);
     if (e->add.count) ecs_api->command_buffer_add(buffer, e->add.items, e->add.count, scene_components.entity, nullptr);
     if (e->drop.count) ecs_api->command_buffer_remove(buffer, e->drop.items, e->drop.count, scene_components.entity);
-    if (e->add.count || e->drop.count) ecs_command_buffer_apply(buffer, call);
+    if (e->add.count || e->drop.count) ecs_api->command_buffer_apply(buffer, call);
 }
 
 void scene_entities_update(scene_entities *e, const scene_animation_data *data) {
-    ecs_world *world = ecs_world_use(e->world, call);
+    const cog_world_head *world = ecs_api->world_head(e->world, call);
     if (!world) return;
     uint32_t count;
     const cog_chunk *chunks = ecs_api->query_chunks(e->queries[ROWS], &count);
-    uint64_t version = ++world->version;
+    uint64_t version = ecs_api->world_take_version(e->world);
     cog_arena *arena = core_api->get_thread_arena();
     for (uint32_t i = 0; i < count; i++) {
         size_t mark = core_api->arena_mark(arena);
         derive_chunk(e, world, &chunks[i], data, version, arena);
         core_api->arena_reset_to(arena, mark);
     }
-    e->walked = world->version;
+    e->walked = cog_world_version(world);
 }
 
 bool scene_clipped_away(const scene_gpu_entity *row, cog_box box) {

@@ -12,7 +12,6 @@
 // leaving it and no lock; Go's Hover kind is cog_ui_state's hovered; and Go's updates of 100 ms are 125 ms here, exact
 // in a float, its 400 ms long press 500 ms.
 
-#include "ecs/ecs.h"
 #include "ui/ui.h"
 #include "cog.h"
 #include "test.h"
@@ -1203,11 +1202,10 @@ TEST(ui_slides_an_element_by_its_offset_with_what_is_inside_it_in_its_box_transf
 
 // ---- a still screen under a resting pointer and a held press stamps nothing and allocates nothing
 
+// The version of component in entity's chunk, read through ecs's readers, the world's pending stamps landed.
 static uint64_t version_of(cog_entity entity, cog_component component) {
-    const ecs_record *record = ecs_entity_record(ecs_world_get(scene_world, "test"), entity);
-    for (uint32_t i = 0; i < record->table->component_count; i++)
-        if (record->table->components[i] == component) return record->chunk->versions[i];
-    return UINT64_MAX;
+    const cog_record *record = cog_world_record(ecs_api->world_head(scene_world, "test"), entity);
+    return cog_table_find(record->table, component) == UINT32_MAX ? UINT64_MAX : cog_record_version(record, component);
 }
 
 static void staying_still(void) {
