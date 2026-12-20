@@ -35,6 +35,8 @@ static void list_touches(char *listed, size_t size) {
 }
 
 TEST_CHILD(ios_reads_touches) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     char listed[256];
     // A touch beginning, moving twice and ending, its points at scale 3: one touch with one id, pressed, moved, then
     // released at the end's location, in pixels.
@@ -174,6 +176,8 @@ static int body_cancelling_and_clicking(void *) {
 }
 
 TEST_CHILD(ios_cancels_and_clicks) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_reading_touches(body_cancelling_and_clicking);
     CHECK_EQ_UINT(9, updates_read);
     CHECK_EQ_STR("a 20,40 pressed", readings[0].touches);

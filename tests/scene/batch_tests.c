@@ -98,7 +98,7 @@ static void check_draws(const expected_draw *expected, uint32_t count) {
 
 // An unlit material, opaque, or blending with blend.
 static cog_material unlit(cog_gfx_blend blend) {
-    return cog_material_create(cog_new_resource_id(),
+    return cog_material_create(core_api->new_resource_id(),
                                &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit"), .blend = blend});
 }
 
@@ -132,9 +132,9 @@ static void cell_color(int column, int row, float color[4]) {
 
 static void drawing_a_thousand(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
     cog_material material =
-        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = shader,
+        cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader,
                                                                         .instance_component = sized_component(16)});
     cog_mesh quad = cog_mesh_get("cog:meshes/quad");
     // Made through one buffer, in order.
@@ -184,6 +184,8 @@ static void drawing_a_thousand(void) {
 BODY(drawing_a_thousand)
 
 TEST_CHILD(batch_draws_a_thousand) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_a_thousand);
 }
@@ -261,6 +263,8 @@ static void culling(void) {
 BODY(culling)
 
 TEST_CHILD(batch_culls) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_culling);
 }
@@ -292,6 +296,8 @@ static void leaving_out(void) {
 BODY(leaving_out)
 
 TEST_CHILD(leaves_out) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_leaving_out);
 }
@@ -342,6 +348,8 @@ static void sorting(void) {
 BODY(sorting)
 
 TEST_CHILD(sorts) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_sorting);
 }
@@ -368,7 +376,7 @@ static cog_mesh square_mesh(cog_resource res) {
 static void separating(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_material first = unlit(COG_GFX_BLEND_NONE), second = unlit(COG_GFX_BLEND_NONE);
-    cog_mesh own = square_mesh(cog_new_resource_id());
+    cog_mesh own = square_mesh(core_api->new_resource_id());
     cog_entity a = square((cog_entity){}, -240, 0, first), b = square((cog_entity){}, -80, 0, first),
              c = square((cog_entity){}, 80, 0, second), d = square((cog_entity){}, 240, 0, first);
     put(scene_world, d, cog_mesh_component(), &own);
@@ -390,6 +398,8 @@ static void separating(void) {
 BODY(separating)
 
 TEST_CHILD(separates) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_separating);
 }
@@ -409,7 +419,7 @@ static void drawing_a_destroyed_mesh(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_material material = unlit(COG_GFX_BLEND_NONE);
     good = square((cog_entity){}, -150, 0, material);
-    cog_mesh mesh = square_mesh(cog_new_resource_id());
+    cog_mesh mesh = square_mesh(core_api->new_resource_id());
     stale_entity = square((cog_entity){}, 150, 0, material);
     put(scene_world, stale_entity, cog_mesh_component(), &mesh);
     scene_inspect(true);
@@ -424,6 +434,8 @@ static void drawing_a_destroyed_mesh(void) {
 BODY(drawing_a_destroyed_mesh)
 
 TEST_CHILD(draws_a_destroyed_mesh) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_a_destroyed_mesh);
     printf("stale 0x%016llx\n", (unsigned long long)stale_handle);
@@ -446,6 +458,8 @@ static void drawing_a_destroyed_material(void) {
 BODY(drawing_a_destroyed_material)
 
 TEST_CHILD(draws_a_destroyed_material) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_a_destroyed_material);
     printf("stale 0x%016llx\n", (unsigned long long)stale_handle);
@@ -498,7 +512,7 @@ static void drawing_what_loads(void) {
     CHECK(settle_id(managed));
     PROBE({AT(-200, 0), WHITE}, {AT(0, 0), BLUE}, {AT(200, 0), WHITE});
     CHECK_DRAWS({material, 1, {drawn}}, {white, 1, {unloaded}});
-    cog_resources_unload(&managed, 1);
+    core_api->resources_unload(&managed, 1);
     PROBE({AT(-200, 0), WHITE}, {AT(0, 0), BLUE}, {AT(200, 0), BLUE});
     CHECK_DRAWS({material, 1, {drawn}});
     // Loaded at last, the mesh draws with no call from the game.
@@ -511,6 +525,8 @@ static void drawing_what_loads(void) {
 BODY(drawing_what_loads)
 
 TEST_CHILD(draws_what_loads) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_plugin_register_loader("held/*.mesh", true, load_mesh, nullptr);
     cog_plugin_register_loader("materials/*.mat", false, load_material, nullptr);
     cog_on_render(render_scene, nullptr);
@@ -529,11 +545,11 @@ TEST(an_entity_whose_mesh_still_loads_or_whose_material_was_unloaded_with_its_id
 static cog_gfx_sprite solid(cog_gfx_atlas atlas, uint8_t r, uint8_t g, uint8_t b) {
     uint8_t pixels[4 * 4][4];
     for (int i = 0; i < 16; i++) memcpy(pixels[i], (uint8_t[]){r, g, b, 255}, 4);
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
 }
 
 static cog_gfx_atlas make_atlas(void) {
-    return cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
+    return cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
                                                                              .filter = COG_GFX_FILTER_NEAREST,
                                                                              .page_size = 64});
 }
@@ -575,6 +591,8 @@ static void drawing_sprites_in_order(void) {
 BODY(drawing_sprites_in_order)
 
 TEST_CHILD(draws_sprites_in_order) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_sprites_in_order);
 }
@@ -609,6 +627,8 @@ static void reordering_sprites(void) {
 BODY(reordering_sprites)
 
 TEST_CHILD(reorders_sprites) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_reordering_sprites);
 }
@@ -660,6 +680,8 @@ static void ordering_sprites(void) {
 BODY(ordering_sprites)
 
 TEST_CHILD(orders_sprites) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_ordering_sprites);
 }
@@ -704,6 +726,8 @@ static void sorting_tiles(void) {
 BODY(sorting_tiles)
 
 TEST_CHILD(sorts_tiles) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_sorting_tiles);
 }
@@ -743,6 +767,8 @@ static void hiding_a_parent(void) {
 BODY(hiding_a_parent)
 
 TEST_CHILD(hides_a_parent) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_hiding_a_parent);
 }

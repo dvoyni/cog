@@ -282,8 +282,8 @@ static void harness_sink(void *, cog_log_level level, const char *message) {
 
 // Makes the harness cog's log sink, at the default level, whatever the test set.
 static void install_sink(void) {
-    cog_on_log(harness_sink, nullptr);
-    cog_set_log_level(COG_LOG_INFO);
+    core_api->on_log(harness_sink, nullptr);
+    core_api->set_log_level(COG_LOG_INFO);
 }
 
 // Fails the running test for what the sink heard: errors it did not declare, and declared ones that never came.
@@ -575,6 +575,8 @@ bool (*test_gets_metal)(void) = process_gets_metal;
 // What iOS's test runner spawns before running a program in the Simulator: where it fails, a spawned process gets no
 // Metal, and the runner runs the program as an app instead.
 TEST_CHILD(gets_a_metal_device) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK(process_gets_metal());
 }
 #endif

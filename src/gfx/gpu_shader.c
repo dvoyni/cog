@@ -7,6 +7,7 @@
 
 #include "core/core.h"
 #include "gfx/gpu.h"
+#include "core/api.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -152,9 +153,9 @@ static WGPUBindGroupLayout make_group(WGPUDevice device, const cog_gfx_ordered *
         device, &(WGPUBindGroupLayoutDescriptor){.entryCount = count, .entries = entries});
     if (shared.count == shared.capacity) {
         shared.capacity = shared.capacity ? shared.capacity * 2 : 8;
-        shared.items = cog_realloc(shared.items, shared.capacity * sizeof *shared.items);
+        shared.items = core_api->realloc(shared.items, shared.capacity * sizeof *shared.items);
     }
-    shared_layout *made = cog_alloc(sizeof *made + count * sizeof made->entries[0]);
+    shared_layout *made = core_api->alloc(sizeof *made + count * sizeof made->entries[0]);
     made->layout = layout;
     made->users = 1;
     made->count = count;
@@ -171,7 +172,7 @@ static void let_go_group(WGPUBindGroupLayout layout) {
         if (--s->users == 0) {
             cog_gfx_bind_groups_forget_layout(layout);
             shared.items[i] = shared.items[--shared.count];
-            cog_free(s);
+            core_api->free(s);
         }
         break;
     }
@@ -297,7 +298,7 @@ cog_gfx_compiled cog_gfx_shader_compile(cog_bytes text, const cog_wgsl_reflectio
     WGPUDevice device = cog_gfx_device();
     if (!device) return COG_GFX_NO_DEVICE;
     uint32_t groups = reflection->group_count;
-    cog_gfx_shader_gpu *made = cog_alloc_zero(sizeof *made + groups * sizeof made->groups[0]);
+    cog_gfx_shader_gpu *made = core_api->alloc_zero(sizeof *made + groups * sizeof made->groups[0]);
     made->group_count = groups;
 
     wgpuDevicePushErrorScope(device, WGPUErrorFilter_Validation);
@@ -324,5 +325,5 @@ void cog_gfx_shader_release(cog_gfx_shader_gpu *gpu) {
     for (uint32_t g = 0; g < gpu->group_count; g++)
         if (gpu->groups[g]) let_go_group(gpu->groups[g]);
     if (gpu->module) wgpuShaderModuleRelease(gpu->module);
-    cog_free(gpu);
+    core_api->free(gpu);
 }

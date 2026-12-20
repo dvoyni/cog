@@ -116,6 +116,8 @@ static void check_the_position(void) {
 }
 
 TEST_CHILD(web_pointer_position) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_the_position));
 }
 
@@ -150,6 +152,8 @@ static void check_the_delta(void) {
 }
 
 TEST_CHILD(web_pointer_delta) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_the_delta));
 }
 
@@ -209,6 +213,8 @@ static void check_the_buttons(void) {
 }
 
 TEST_CHILD(web_pointer_buttons) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_the_buttons));
 }
 
@@ -237,6 +243,8 @@ static void check_the_defaults_stopped(void) {
 }
 
 TEST_CHILD(web_pointer_stops_the_defaults) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_the_defaults_stopped));
 }
 
@@ -274,6 +282,8 @@ static void check_the_wheel(void) {
 }
 
 TEST_CHILD(web_pointer_wheel) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_the_wheel));
 }
 
@@ -334,6 +344,8 @@ static void check_touches(void) {
 }
 
 TEST_CHILD(web_pointer_touches) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_touches));
 }
 
@@ -373,6 +385,8 @@ static void check_the_first_finger_driving_the_mouse(void) {
 }
 
 TEST_CHILD(web_pointer_first_finger_drives_the_mouse) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_the_first_finger_driving_the_mouse));
 }
 

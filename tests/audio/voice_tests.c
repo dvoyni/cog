@@ -66,15 +66,15 @@ TEST(a_negative_or_unbounded_volume_or_fade_fails_the_setter) {
     for (size_t i = 0; i < sizeof errors / sizeof *errors; i++) EXPECT_ERROR(errors[i]);
     cog_voice voice = {1};
     cog_voice_set_volume(voice, -1, 0);
-    CHECK_EQ_STR(errors[0], cog_get_last_error());
+    CHECK_EQ_STR(errors[0], core_api->get_last_error());
     cog_voice_set_volume(voice, INFINITY, 0);
-    CHECK_EQ_STR(errors[1], cog_get_last_error());
+    CHECK_EQ_STR(errors[1], core_api->get_last_error());
     cog_voice_set_volume(voice, 1, -0.5f);
-    CHECK_EQ_STR(errors[2], cog_get_last_error());
+    CHECK_EQ_STR(errors[2], core_api->get_last_error());
     cog_voice_set_volume(voice, NAN, 0);
-    CHECK_EQ_STR(errors[3], cog_get_last_error());
+    CHECK_EQ_STR(errors[3], core_api->get_last_error());
     cog_voice_stop(voice, -1);
-    CHECK_EQ_STR(errors[4], cog_get_last_error());
+    CHECK_EQ_STR(errors[4], core_api->get_last_error());
 }
 
 TEST(a_pitch_not_above_0_or_a_pan_beyond_1_fails_the_setter) {
@@ -88,15 +88,15 @@ TEST(a_pitch_not_above_0_or_a_pan_beyond_1_fails_the_setter) {
     for (size_t i = 0; i < sizeof errors / sizeof *errors; i++) EXPECT_ERROR(errors[i]);
     cog_voice voice = {1};
     cog_voice_set_pitch(voice, 0);
-    CHECK_EQ_STR(errors[0], cog_get_last_error());
+    CHECK_EQ_STR(errors[0], core_api->get_last_error());
     cog_voice_set_pitch(voice, -2);
-    CHECK_EQ_STR(errors[1], cog_get_last_error());
+    CHECK_EQ_STR(errors[1], core_api->get_last_error());
     cog_voice_set_pitch(voice, INFINITY);
-    CHECK_EQ_STR(errors[2], cog_get_last_error());
+    CHECK_EQ_STR(errors[2], core_api->get_last_error());
     cog_voice_set_pan(voice, 1.5f);
-    CHECK_EQ_STR(errors[3], cog_get_last_error());
+    CHECK_EQ_STR(errors[3], core_api->get_last_error());
     cog_voice_set_pan(voice, -1.01f);
-    CHECK_EQ_STR(errors[4], cog_get_last_error());
+    CHECK_EQ_STR(errors[4], core_api->get_last_error());
 }
 
 TEST(a_desc_with_a_negative_volume_or_pitch_or_a_pan_beyond_1_makes_playing_return_0_with_why) {
@@ -108,11 +108,11 @@ TEST(a_desc_with_a_negative_volume_or_pitch_or_a_pan_beyond_1_makes_playing_retu
     for (size_t i = 0; i < sizeof errors / sizeof *errors; i++) EXPECT_ERROR(errors[i]);
     cog_sound sound = {1};
     CHECK_EQ_UINT(0, cog_sound_play(sound, &(cog_voice_desc){.volume = -1}).id);
-    CHECK_EQ_STR(errors[0], cog_get_last_error());
+    CHECK_EQ_STR(errors[0], core_api->get_last_error());
     CHECK_EQ_UINT(0, cog_sound_play(sound, &(cog_voice_desc){.pitch = -1}).id);
-    CHECK_EQ_STR(errors[1], cog_get_last_error());
+    CHECK_EQ_STR(errors[1], core_api->get_last_error());
     CHECK_EQ_UINT(0, cog_sound_play(sound, &(cog_voice_desc){.pan = 2}).id);
-    CHECK_EQ_STR(errors[2], cog_get_last_error());
+    CHECK_EQ_STR(errors[2], core_api->get_last_error());
 }
 
 // The sounds the engine tests play, each from 0 at 48 kHz: a constant, a sine of 480 Hz, a period of 100 frames, and
@@ -186,6 +186,8 @@ static void check_panning(void) {
 }
 
 TEST_CHILD(pans) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_panning);
 }
 
@@ -214,6 +216,8 @@ static void check_fading_the_volume(void) {
 }
 
 TEST_CHILD(fades_the_volume) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_fading_the_volume);
 }
 
@@ -240,6 +244,8 @@ static void check_stopping_with_a_fade(void) {
 }
 
 TEST_CHILD(stops_with_a_fade) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_stopping_with_a_fade);
 }
 
@@ -279,6 +285,8 @@ static void check_pitching(void) {
 }
 
 TEST_CHILD(pitches) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_pitching);
 }
 
@@ -304,6 +312,8 @@ static void check_looping(void) {
 }
 
 TEST_CHILD(loops) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_looping);
 }
 
@@ -334,6 +344,8 @@ static void check_pausing(void) {
 }
 
 TEST_CHILD(pauses) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_pausing);
 }
 
@@ -360,6 +372,8 @@ static void check_refusing(void) {
 }
 
 TEST_CHILD(refuses) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_refusing);
 }
 
@@ -393,6 +407,8 @@ static void check_calling_an_ended_voice(void) {
 }
 
 TEST_CHILD(calls_an_ended_voice) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_calling_an_ended_voice);
 }
 
@@ -495,10 +511,14 @@ static void check_created_streamed(void) {
 }
 
 TEST_CHILD(plays_a_created_decoded_voice) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_created_decoded);
 }
 
 TEST_CHILD(plays_a_created_streamed_voice) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_created_streamed);
 }
 
@@ -530,6 +550,8 @@ static void check_replaying(void) {
 }
 
 TEST_CHILD(replays_a_played_voice) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_replaying);
 }
 
@@ -572,6 +594,8 @@ static void check_ending_created(void) {
 }
 
 TEST_CHILD(ends_created_voices) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_ending_created);
 }
 

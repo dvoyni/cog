@@ -52,6 +52,7 @@
 #include "platform/platform.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -169,7 +170,7 @@ struct scene_render {
 static uint64_t frames_prepared, group_0_uploads;
 
 scene_render *scene_render_make(cog_world world) {
-    scene_render *r = cog_alloc_zero(sizeof *r);
+    scene_render *r = core_api->alloc_zero(sizeof *r);
     r->world = world;
     r->mirror = scene_mirror_make(world);
     // Those that draw, as the mirror's.
@@ -186,22 +187,22 @@ void scene_render_free(scene_render *r) {
     for (uint32_t i = 0; i < r->layout_capacity; i++) {
         layout *l = &r->layouts[i];
         cog_gfx_buffer_destroy(l->buffer);
-        cog_free(l->order);
-        cog_free(l->culled);
-        cog_free(l->batches);
+        core_api->free(l->order);
+        core_api->free(l->culled);
+        core_api->free(l->batches);
     }
-    cog_free(r->layouts);
+    core_api->free(r->layouts);
     for (uint32_t i = 0; i < r->depth_count; i++) cog_gfx_texture_destroy(r->depths[i].texture);
-    cog_free(r->depths);
-    cog_free(r->nodes);
-    cog_free(r->tree);
+    core_api->free(r->depths);
+    core_api->free(r->nodes);
+    core_api->free(r->tree);
     scene_mirror_free(r->mirror);
     scene_query_destroy(r->world, r->animated);
     scene_animation_data_free(&r->animation_data);
     cog_gfx_buffer_destroy(r->animation_buffer);
     scene_lights_free(&r->lights);
     scene_cameras_free(&r->cameras);
-    cog_free(r);
+    core_api->free(r);
 }
 
 uint64_t scene_frames_prepared(void) {
@@ -301,7 +302,7 @@ static void keep(scene_render *r, const cog_chunk *chunk, uint32_t row, uint32_t
     if (clipped && scene_clipped_away(own, placed)) return;
     if (r->count == r->capacity) {
         r->capacity = r->capacity ? r->capacity * 2 : 64;
-        r->nodes = cog_realloc(r->nodes, r->capacity * sizeof *r->nodes);
+        r->nodes = core_api->realloc(r->nodes, r->capacity * sizeof *r->nodes);
     }
     cog_entity entity = ecs_chunk_ids(chunk->base)[row];
     // Bounds its update derived, or those under its world transform.
@@ -337,7 +338,7 @@ static const cog_node *links_of(ecs_world *world, cog_entity entity) {
 static void number_tree(scene_render *r, ecs_world *world, const scene_tree *tree) {
     if (world->next_index > r->tree_capacity) {
         r->tree_capacity = world->next_index;
-        r->tree = cog_realloc(r->tree, r->tree_capacity * sizeof *r->tree);
+        r->tree = core_api->realloc(r->tree, r->tree_capacity * sizeof *r->tree);
     }
     memset(r->tree, 0xff, r->tree_capacity * sizeof *r->tree);
     uint32_t number = 0;
@@ -439,7 +440,7 @@ void cog_scene_update(cog_scene scene) {
 
 // data, as group 0's animation_data binds it, zero-filled to room_for its size: 0 if the device refused it.
 static cog_gfx_buffer upload_animation_data(const scene_animation_data *data) {
-    cog_gfx_buffer buffer = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE,
+    cog_gfx_buffer buffer = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE,
                                                   (cog_bytes){nullptr, room_for(data->size)});
     if (data->size) cog_gfx_buffer_update(buffer, 0, (cog_bytes){data->bytes, data->size});
     return buffer;
@@ -572,9 +573,9 @@ static void batch_entries(layout *l, entry *entries, uint32_t count) {
 static void lay_out(const scene_render *r, const view *v, layout *l, cog_arena *arena) {
     if (r->count > l->capacity) {
         l->capacity = r->count;
-        l->order = cog_realloc(l->order, l->capacity * sizeof *l->order);
-        l->culled = cog_realloc(l->culled, l->capacity * sizeof *l->culled);
-        l->batches = cog_realloc(l->batches, l->capacity * sizeof *l->batches);
+        l->order = core_api->realloc(l->order, l->capacity * sizeof *l->order);
+        l->culled = core_api->realloc(l->culled, l->capacity * sizeof *l->culled);
+        l->batches = core_api->realloc(l->batches, l->capacity * sizeof *l->batches);
     }
     l->v = *v;
     l->culled_count = l->batch_count = 0;
@@ -619,7 +620,7 @@ static cog_gfx_buffer upload(const scene_render *r, layout *l, cog_arena *arena)
     uint32_t *lights = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, r->lights.count);
     l->lights = scene_lights_cull(&r->lights, cog_mat4_mul(l->v.projection, l->v.view), lights);
     uint32_t size = place(r, l);
-    unsigned char *data = memset(cog_arena_alloc(arena, size, 16), 0, size);
+    unsigned char *data = memset(core_api->arena_alloc(arena, size, 16), 0, size);
     gpu_scene scene = {
         .view = l->v.view,
         .projection = l->v.projection,
@@ -639,7 +640,7 @@ static cog_gfx_buffer upload(const scene_render *r, layout *l, cog_arena *arena)
         }
     }
     group_0_uploads++;
-    return cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_UNIFORM | COG_GFX_BUFFER_STORAGE,
+    return cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_UNIFORM | COG_GFX_BUFFER_STORAGE,
                                  (cog_bytes){data, size});
 }
 
@@ -649,7 +650,7 @@ static const layout *layout_of(scene_render *r, const view *v, cog_arena *arena)
         if (!memcmp(&r->layouts[i].v, v, sizeof *v)) return &r->layouts[i];
     if (r->layout_count == r->layout_capacity) {
         uint32_t capacity = r->layout_capacity ? r->layout_capacity * 2 : 4;
-        r->layouts = cog_realloc(r->layouts, capacity * sizeof *r->layouts);
+        r->layouts = core_api->realloc(r->layouts, capacity * sizeof *r->layouts);
         memset(r->layouts + r->layout_capacity, 0, (capacity - r->layout_capacity) * sizeof *r->layouts);
         r->layout_capacity = capacity;
     }
@@ -753,8 +754,8 @@ static struct inspection {
 } inspection;
 
 void scene_inspect(bool on) {
-    if (inspection.arena) cog_arena_destroy(inspection.arena);
-    cog_free(inspection.passes);
+    if (inspection.arena) core_api->arena_destroy(inspection.arena);
+    core_api->free(inspection.passes);
     inspection = (struct inspection){.on = on};
 }
 
@@ -767,21 +768,21 @@ const scene_inspected_pass *scene_inspection(uint32_t *count) {
 static void inspect(cog_scene scene, const cog_scene_pass *pass, const scene_render *r, const layout *l,
                     const cog_gfx_pipeline *pipelines) {
     uint64_t frame = cog_loop_frames();
-    if (!inspection.arena) inspection.arena = cog_arena_create(64 * 1024);
+    if (!inspection.arena) inspection.arena = core_api->arena_create(64 * 1024);
     if (inspection.frame != frame) {
         inspection.frame = frame;
         inspection.count = 0;
-        cog_arena_reset(inspection.arena);
+        core_api->arena_reset(inspection.arena);
     }
     if (inspection.count == inspection.capacity) {
         inspection.capacity = inspection.capacity ? inspection.capacity * 2 : 8;
-        inspection.passes = cog_realloc(inspection.passes, inspection.capacity * sizeof *inspection.passes);
+        inspection.passes = core_api->realloc(inspection.passes, inspection.capacity * sizeof *inspection.passes);
     }
     cog_arena *arena = inspection.arena;
     size_t name_size = strlen(pass->name) + 1;
     scene_inspected_pass *in = &inspection.passes[inspection.count++];
     *in = (scene_inspected_pass){
-        .name = memcpy(cog_arena_alloc(arena, name_size, 1), pass->name, name_size),
+        .name = memcpy(core_api->arena_alloc(arena, name_size, 1), pass->name, name_size),
         .scene = scene,
         .camera = pass->camera,
         .view = l->v.view,
@@ -867,7 +868,7 @@ static void clear_viewport(const cog_gfx_targets *targets, bool color, bool dept
     if (i == clears.count) {
         if (clears.count == clears.capacity) {
             clears.capacity = clears.capacity ? clears.capacity * 2 : 4;
-            clears.pipelines = cog_realloc(clears.pipelines, clears.capacity * sizeof *clears.pipelines);
+            clears.pipelines = core_api->realloc(clears.pipelines, clears.capacity * sizeof *clears.pipelines);
         }
         // Every attachment's format, as a pipeline must match them; without a fragment stage, depth only, the colour
         // targets left as they are. The depth test passes everywhere, writing depth only where it clears.
@@ -882,7 +883,7 @@ static void clear_viewport(const cog_gfx_targets *targets, bool color, bool dept
         };
         memcpy(desc.color, targets->color, sizeof desc.color);
         clears.pipelines[clears.count++] = (clear_pipeline){
-            *targets, color, depth, cog_gfx_pipeline_create(cog_new_resource_id(), &desc)};
+            *targets, color, depth, cog_gfx_pipeline_create(core_api->new_resource_id(), &desc)};
     }
     cog_gfx_set_pipeline(clears.pipelines[i].pipeline);
     cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = COG_BYTES(clear)});
@@ -901,8 +902,8 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     bool partial = viewport.w > 0;
     // The frame's first draw of the scene does its GPU work.
     prepare(scene, r, call);
-    cog_arena *arena = cog_get_thread_arena();
-    size_t start = cog_arena_mark(arena);
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t start = core_api->arena_mark(arena);
     const layout *l = layout_of(r, &v, arena);
     // The load would clear the whole of an attachment, so those the viewport clears load what they hold.
     const cog_gfx_attachment *color = &pass->targets.color[0], *depth = &pass->targets.depth;
@@ -930,7 +931,7 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     if (shapes) scene_debug_draw(shapes, cog_mat4_mul(v.projection, v.view), drawn_area(pass, viewport, call));
     cog_gfx_pass_end();
     if (inspection.on) inspect(scene, pass, r, l, pipelines);
-    cog_arena_reset_to(arena, start);
+    core_api->arena_reset_to(arena, start);
 }
 
 void cog_scene_draw(cog_scene scene, const cog_scene_pass *pass) {
@@ -972,7 +973,7 @@ static cog_gfx_texture depth_buffer_of(scene_render *r, cog_gfx_texture target, 
     if (i == r->depth_count) {
         if (r->depth_count == r->depth_capacity) {
             r->depth_capacity = r->depth_capacity ? r->depth_capacity * 2 : 4;
-            r->depths = cog_realloc(r->depths, r->depth_capacity * sizeof *r->depths);
+            r->depths = core_api->realloc(r->depths, r->depth_capacity * sizeof *r->depths);
         }
         r->depths[r->depth_count++] = (depth_buffer){.target = target};
     }
@@ -987,7 +988,7 @@ static cog_gfx_texture depth_buffer_of(scene_render *r, cog_gfx_texture target, 
     d->size = size;
     d->samples = samples;
     d->texture = cog_gfx_texture_create(
-        cog_new_resource_id(),
+        core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = depth_format, .size = size, .samples = samples, .render_target = true});
     return d->texture;
 }

@@ -12,6 +12,7 @@
 #include "platform/pack_path.h"
 #include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -76,7 +77,7 @@ bool cog_pack_read(cog_bytes pack, cog_pack_toc *toc, char reason[cog_pack_reaso
         snprintf(reason, cog_pack_reason_size, "its table of %u files is cut off at %zu bytes", count, size);
         return false;
     }
-    cog_pack_toc read = {cog_alloc(count * sizeof *read.files + 1), count};
+    cog_pack_toc read = {core_api->alloc(count * sizeof *read.files + 1), count};
     for (uint32_t i = 0; i < count; i++) {
         uint32_t length = size - at < 4 ? UINT32_MAX : read_u32(bytes + at);
         if (length == UINT32_MAX || size - at - 4 < (size_t)length + 8) {
@@ -118,7 +119,7 @@ bool cog_pack_read(cog_bytes pack, cog_pack_toc *toc, char reason[cog_pack_reaso
     return true;
 
 malformed:
-    cog_free(read.files);
+    core_api->free(read.files);
     return false;
 }
 
@@ -170,8 +171,8 @@ static void answer_list(const cog_pack_toc *toc, cog_fs_request request, const c
     // Room for every name, each no longer than the rest of its path, and its terminator.
     size_t room = 0;
     for (uint32_t i = first; i < end; i++) room += toc->files[i].path_length - prefix_length + 1;
-    cog_fs_entry *entries = cog_alloc((end - first) * sizeof *entries + 1);
-    char *names = cog_alloc(room + 1), *next = names;
+    cog_fs_entry *entries = core_api->alloc((end - first) * sizeof *entries + 1);
+    char *names = core_api->alloc(room + 1), *next = names;
     uint32_t count = 0;
     size_t last_length = 0;
     for (uint32_t i = first; i < end; i++) {
@@ -188,8 +189,8 @@ static void answer_list(const cog_pack_toc *toc, cog_fs_request request, const c
         next += length + 1;
     }
     cog_fs_complete_list(request, COG_FS_OK, entries, count);
-    cog_free(names);
-    cog_free(entries);
+    core_api->free(names);
+    core_api->free(entries);
 }
 
 static void answer(const cog_pack_toc *toc, cog_fs_request request, operation operation, const char *path) {
@@ -240,15 +241,15 @@ static void loaded(void *payload, cog_file file) {
         cog_file_close(file);
         file = (cog_file){};
     }
-    cog_mutex_lock(&p->lock);
+    core_api->mutex_lock(&p->lock);
     p->toc = toc;
     p->file = file;
-    cog_atomic_store(&p->state, ok ? pack_loaded : pack_failed);
+    core_api->atomic_store(&p->state, ok ? pack_loaded : pack_failed);
     waiting *queue = p->waiting;
     uint32_t count = p->waiting_count;
     p->waiting = nullptr;
     p->waiting_count = p->waiting_capacity = 0;
-    cog_mutex_unlock(&p->lock);
+    core_api->mutex_unlock(&p->lock);
 
     if (!ok) cog_fail_later("\"%s\": the pack failed to load: %s", p->path, reason);
     // The last answer may let the file system go, destroying p.
@@ -256,28 +257,28 @@ static void loaded(void *payload, cog_file file) {
         if (ok) answer(&toc, queue[i].request, queue[i].operation, queue[i].path);
         else fail(queue[i].request, queue[i].operation);
     }
-    cog_free(queue);
+    core_api->free(queue);
 }
 
 // Answers an operation from the table once the pack has loaded; until then it waits, the first starting the load.
 static void ask(pack *p, cog_fs_request request, operation operation, const char *path) {
-    pack_state state = (pack_state)cog_atomic_load(&p->state);
+    pack_state state = (pack_state)core_api->atomic_load(&p->state);
     if (state == pack_loaded || state == pack_failed) {
         if (state == pack_loaded) answer(&p->toc, request, operation, path);
         else fail(request, operation);
         return;
     }
-    cog_mutex_lock(&p->lock);
+    core_api->mutex_lock(&p->lock);
     state = (pack_state)p->state;
     if (state == pack_unloaded || state == pack_loading) {
         if (p->waiting_count == p->waiting_capacity) {
             p->waiting_capacity = p->waiting_capacity ? p->waiting_capacity * 2 : 8;
-            p->waiting = cog_realloc(p->waiting, p->waiting_capacity * sizeof *p->waiting);
+            p->waiting = core_api->realloc(p->waiting, p->waiting_capacity * sizeof *p->waiting);
         }
         p->waiting[p->waiting_count++] = (waiting){request, operation, path};
-        cog_atomic_store(&p->state, pack_loading);
+        core_api->atomic_store(&p->state, pack_loading);
     }
-    cog_mutex_unlock(&p->lock);
+    core_api->mutex_unlock(&p->lock);
     if (state == pack_unloaded) cog_file_read_pack(p->path, loaded, p);
     else if (state == pack_loaded) answer(&p->toc, request, operation, path);
     else if (state == pack_failed) fail(request, operation);
@@ -299,9 +300,9 @@ static void pack_list(void *payload, cog_fs_request request, const char *path) {
 static void pack_destroy(void *payload) {
     pack *p = payload;
     cog_file_close(p->file);
-    cog_free(p->toc.files);
-    cog_free(p->path);
-    cog_free(p);
+    core_api->free(p->toc.files);
+    core_api->free(p->path);
+    core_api->free(p);
 }
 
 static const cog_fs_reader pack_reader = {pack_read, pack_stat, pack_list, nullptr, pack_destroy};
@@ -313,7 +314,7 @@ cog_fs cog_fs_create_memory(cog_bytes bytes) {
         cog_fail_at_call(__func__, "the pack is malformed: %s", reason);
         return (cog_fs){};
     }
-    pack *p = cog_alloc_zero(sizeof *p);
+    pack *p = core_api->alloc_zero(sizeof *p);
     p->state = pack_loaded;
     p->toc = toc;
     return cog_fs_create(&pack_reader, p);
@@ -321,9 +322,9 @@ cog_fs cog_fs_create_memory(cog_bytes bytes) {
 
 cog_fs cog_fs_create_pack(const char *path) {
     if (!cog_file_path_ok(__func__, path)) return (cog_fs){};
-    pack *p = cog_alloc_zero(sizeof *p);
+    pack *p = core_api->alloc_zero(sizeof *p);
     size_t length = strlen(path);
-    p->path = cog_alloc(length + 1);
+    p->path = core_api->alloc(length + 1);
     memcpy(p->path, path, length + 1);
     return cog_fs_create_pack_reader(&pack_reader, p);
 }

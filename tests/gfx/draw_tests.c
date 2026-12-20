@@ -52,7 +52,7 @@ TEST(pipeline_calls_ignore_handle_0_silently) {
 TEST(a_draw_outside_the_render_callback_does_nothing_and_sets_the_last_error_naming_it) {
     EXPECT_ERROR("cog_gfx_draw: valid only inside the render callback");
     cog_gfx_draw(0, 6, 1);
-    CHECK_EQ_STR("cog_gfx_draw: valid only inside the render callback", cog_get_last_error());
+    CHECK_EQ_STR("cog_gfx_draw: valid only inside the render callback", core_api->get_last_error());
 }
 
 // A cog_test_run body running checks, whose CHECKs return from it.
@@ -107,9 +107,9 @@ static void render_quad(void *, cog_gfx_texture target) {
 // Makes the quad's vertices, texture and nearest sampler, cleared around with clear.
 static void make_resources(cog_vec4 clear) {
     quad.clear = clear;
-    quad.vertices = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
-    quad.texture = cog_gfx_texture_create(cog_new_resource_id(), &texels_desc);
-    quad.sampler = cog_gfx_sampler_create(cog_new_resource_id(), &(cog_gfx_sampler_desc){
+    quad.vertices = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
+    quad.texture = cog_gfx_texture_create(core_api->new_resource_id(), &texels_desc);
+    quad.sampler = cog_gfx_sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){
                                                                      .filter = COG_GFX_FILTER_NEAREST,
                                                                      .mip_filter = COG_GFX_FILTER_NEAREST,
                                                                      .address = COG_GFX_ADDRESS_CLAMP,
@@ -120,9 +120,9 @@ static void make_resources(cog_vec4 clear) {
 // shader's handle.
 static cog_gfx_shader make_quad(cog_vec4 clear, const char *fragment, cog_gfx_blend blend) {
     make_resources(clear);
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), quad_wgsl, nullptr, 0);
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), quad_wgsl, nullptr, 0);
     cog_gfx_pipeline_desc desc = quad_desc(shader, fragment, blend);
-    quad.pipeline = cog_gfx_pipeline_create(cog_new_resource_id(), &desc);
+    quad.pipeline = cog_gfx_pipeline_create(core_api->new_resource_id(), &desc);
     return shader;
 }
 
@@ -159,6 +159,8 @@ static void drawing_the_quad(void) {
 BODY(drawing_the_quad)
 
 TEST_CHILD(draws_a_textured_quad) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_quad, nullptr);
     run_offscreen(body_drawing_the_quad);
 }
@@ -178,7 +180,7 @@ static cog_resource_state state_once_created;
 static void render_creating(void *, cog_gfx_texture target) {
     if (!quad.pipeline.id && cog_gfx_shader_get_state(created_from) == COG_RESOURCE_READY) {
         cog_gfx_pipeline_desc desc = quad_desc(created_from, "fs", COG_GFX_BLEND_NONE);
-        quad.pipeline = cog_gfx_pipeline_create(cog_new_resource_id(), &desc);
+        quad.pipeline = cog_gfx_pipeline_create(core_api->new_resource_id(), &desc);
         state_once_created = cog_gfx_pipeline_get_state(quad.pipeline);
     }
     render_quad(nullptr, target);
@@ -186,7 +188,7 @@ static void render_creating(void *, cog_gfx_texture target) {
 
 static void creating_in_the_render_callback(void) {
     make_resources((cog_vec4){1, 0, 1, 1});
-    created_from = cog_gfx_shader_create(cog_new_resource_id(), quad_wgsl, nullptr, 0);
+    created_from = cog_gfx_shader_create(core_api->new_resource_id(), quad_wgsl, nullptr, 0);
     // The render callback creates the pipeline in the first frame the shader is ready.
     while (!quad.pipeline.id) CHECK(cog_test_step());
     PROBE(QUAD_DRAWN);
@@ -196,6 +198,8 @@ static void creating_in_the_render_callback(void) {
 BODY(creating_in_the_render_callback)
 
 TEST_CHILD(creates_a_pipeline_in_the_render_callback) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_creating, nullptr);
     run_offscreen(body_creating_in_the_render_callback);
 }
@@ -224,6 +228,8 @@ static void blending_half_alpha(void) {
 BODY(blending_half_alpha)
 
 TEST_CHILD(blends_the_quad) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_quad, nullptr);
     run_offscreen(body_blending_half_alpha);
 }
@@ -239,9 +245,9 @@ TEST(the_quad_blended_alpha_at_half_alpha_over_black_reads_half_the_linear_colou
 static uint64_t failed_with_shader, failed_for_entry;
 
 static void reading_states(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), quad_wgsl, nullptr, 0);
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), quad_wgsl, nullptr, 0);
     cog_gfx_pipeline_desc desc = quad_desc(shader, "fs", COG_GFX_BLEND_NONE);
-    cog_gfx_pipeline pipeline = cog_gfx_pipeline_create(cog_new_resource_id(), &desc);
+    cog_gfx_pipeline pipeline = cog_gfx_pipeline_create(core_api->new_resource_id(), &desc);
     CHECK(pipeline.id != 0);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_shader_get_state(shader));
     // PENDING for as long as the shader is, which is preprocessed in the background for as many steps as it takes.
@@ -254,9 +260,9 @@ static void reading_states(void) {
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(pipeline));
 
     cog_gfx_shader broken = cog_gfx_shader_create(
-        cog_new_resource_id(), "@fragment fn fs() -> @location(0) vec4f { return undefined_color; }\n", nullptr, 0);
+        core_api->new_resource_id(), "@fragment fn fs() -> @location(0) vec4f { return undefined_color; }\n", nullptr, 0);
     desc = quad_desc(broken, "fs", COG_GFX_BLEND_NONE);
-    cog_gfx_pipeline of_broken = cog_gfx_pipeline_create(cog_new_resource_id(), &desc);
+    cog_gfx_pipeline of_broken = cog_gfx_pipeline_create(core_api->new_resource_id(), &desc);
     failed_with_shader = of_broken.id;
     CHECK(settle(of_broken));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_shader_get_state(broken));
@@ -264,7 +270,7 @@ static void reading_states(void) {
 
     desc = quad_desc(shader, "fs", COG_GFX_BLEND_NONE);
     desc.vertex = "vs_missing";
-    cog_gfx_pipeline lacking = cog_gfx_pipeline_create(cog_new_resource_id(), &desc);
+    cog_gfx_pipeline lacking = cog_gfx_pipeline_create(core_api->new_resource_id(), &desc);
     failed_for_entry = lacking.id;
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_pipeline_get_state(lacking));
     CHECK(cog_test_step());
@@ -281,6 +287,8 @@ static void reading_states(void) {
 BODY(reading_states)
 
 TEST_CHILD(reads_pipeline_states) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_reading_states);
     printf("pipelines 0x%016llx 0x%016llx\n", (unsigned long long)failed_with_shader,
            (unsigned long long)failed_for_entry);
@@ -321,13 +329,13 @@ static struct {
 } held = {.reads = {{held_shader + 5}, {held_texture + 5}}};
 
 static void hold_read(void *, cog_fs_request request, const char *path) {
-    cog_mutex_lock(&held.lock);
+    core_api->mutex_lock(&held.lock);
     for (int i = 0; i < 2; i++)
         if (strcmp(path, held.reads[i].path) == 0) {
             held.reads[i].asked = true;
             held.reads[i].request = request;
         }
-    cog_mutex_unlock(&held.lock);
+    core_api->mutex_unlock(&held.lock);
 }
 
 static void answer_none(void *, cog_fs_request request, const char *) {
@@ -337,9 +345,9 @@ static void answer_none(void *, cog_fs_request request, const char *) {
 // Steps until the read of reads[i] is asked, then completes it.
 static bool release_read(int i) {
     for (;;) {
-        cog_mutex_lock(&held.lock);
+        core_api->mutex_lock(&held.lock);
         bool asked = held.reads[i].asked;
-        cog_mutex_unlock(&held.lock);
+        core_api->mutex_unlock(&held.lock);
         if (asked) break;
         if (!cog_test_step()) return false;
     }
@@ -361,10 +369,10 @@ static void waiting_for_loads(void) {
     make_resources((cog_vec4){1, 0, 1, 1});
     // A pipeline of a shader whose id still loads draws nothing, logging nothing, until the shader is ready.
     const char *ids[] = {held_shader};
-    cog_resources_load(ids, 1);
-    cog_gfx_shader shader = {cog_resource_id(held_shader).id};
+    core_api->resources_load(ids, 1);
+    cog_gfx_shader shader = {core_api->resource_id(held_shader).id};
     cog_gfx_pipeline_desc desc = quad_desc(shader, "fs", COG_GFX_BLEND_NONE);
-    quad.pipeline = cog_gfx_pipeline_create(cog_new_resource_id(), &desc);
+    quad.pipeline = cog_gfx_pipeline_create(core_api->new_resource_id(), &desc);
     CHECK(cog_test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_pipeline_get_state(quad.pipeline));
     PROBE(ALL_CLEAR);
@@ -387,6 +395,8 @@ static void waiting_for_loads(void) {
 BODY(waiting_for_loads)
 
 TEST_CHILD(draws_what_still_loads) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_plugin_register_loader("held/*.wgsl", true, load_shader, nullptr);
     cog_plugin_register_loader("held/*.tex", true, load_texture, nullptr);
     cog_on_render(render_quad, nullptr);
@@ -416,23 +426,23 @@ static void render_refused(void *, cog_gfx_texture target) {
     refused.tried = true;
     cog_gfx_set_pipeline(quad.pipeline);
     cog_gfx_draw(0, 6, 1);
-    snprintf(refused.outside_pass, sizeof refused.outside_pass, "%s", cog_get_last_error());
+    snprintf(refused.outside_pass, sizeof refused.outside_pass, "%s", core_api->get_last_error());
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = quad.clear}});
     // The sampler is not set.
     cog_gfx_set_pipeline(quad.pipeline);
     cog_gfx_set_vertex_buffers(&quad.vertices, 1);
     cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = quad.texture});
     cog_gfx_draw(0, 6, 1);
-    snprintf(refused.missing, sizeof refused.missing, "%s", cog_get_last_error());
+    snprintf(refused.missing, sizeof refused.missing, "%s", core_api->get_last_error());
     // A stale pipeline, set with the sampler, draws nothing.
     cog_gfx_set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.sampler = quad.sampler});
     cog_gfx_set_pipeline(refused.stale);
-    snprintf(refused.stale_error, sizeof refused.stale_error, "%s", cog_get_last_error());
+    snprintf(refused.stale_error, sizeof refused.stale_error, "%s", core_api->get_last_error());
     cog_gfx_draw(0, 6, 1);
     // Handle 0 is ignored silently, leaving the stale one set.
     cog_gfx_set_pipeline((cog_gfx_pipeline){});
     cog_gfx_draw(0, 6, 1);
-    snprintf(refused.after_zero, sizeof refused.after_zero, "%s", cog_get_last_error());
+    snprintf(refused.after_zero, sizeof refused.after_zero, "%s", core_api->get_last_error());
     cog_gfx_pass_end();
     probe_read(target);
 }
@@ -440,7 +450,7 @@ static void render_refused(void *, cog_gfx_texture target) {
 static void refusing_draws(void) {
     cog_gfx_shader shader = make_quad((cog_vec4){1, 0, 1, 1}, "fs", COG_GFX_BLEND_NONE);
     cog_gfx_pipeline_desc desc = quad_desc(shader, "fs", COG_GFX_BLEND_NONE);
-    refused.stale = cog_gfx_pipeline_create(cog_new_resource_id(), &desc);
+    refused.stale = cog_gfx_pipeline_create(core_api->new_resource_id(), &desc);
     cog_gfx_pipeline_destroy(refused.stale);
     CHECK(settle(quad.pipeline));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(quad.pipeline));
@@ -460,6 +470,8 @@ static void refusing_draws(void) {
 BODY(refusing_draws)
 
 TEST_CHILD(refuses_draws) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_refused, nullptr);
     run_offscreen(body_refusing_draws);
     printf("stale 0x%016llx\n", (unsigned long long)refused.stale.id);

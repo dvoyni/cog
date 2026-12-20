@@ -51,7 +51,7 @@ constexpr int every_chunks_columns = SCENE_COLUMN_SPRITE_OR_TEXT;
 
 // An unlit material, opaque, or blending with blend: white.
 static cog_material unlit(cog_gfx_blend blend) {
-    return cog_material_create(cog_new_resource_id(),
+    return cog_material_create(core_api->new_resource_id(),
                                &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit"), .blend = blend});
 }
 
@@ -59,9 +59,9 @@ static cog_material unlit(cog_gfx_blend blend) {
 // visible on layer 1, where visible is set; their ids into entities. Drained at once.
 static void create_quads(const cog_transform *transforms, uint32_t count, cog_material material, bool visible,
                          cog_entity *entities) {
-    cog_mesh *meshes = cog_alloc(count * sizeof *meshes);
-    cog_material *materials = cog_alloc(count * sizeof *materials);
-    cog_visibility *visibilities = cog_alloc(count * sizeof *visibilities);
+    cog_mesh *meshes = core_api->alloc(count * sizeof *meshes);
+    cog_material *materials = core_api->alloc(count * sizeof *materials);
+    cog_visibility *visibilities = core_api->alloc(count * sizeof *visibilities);
     for (uint32_t i = 0; i < count; i++) {
         meshes[i] = cog_mesh_get("cog:meshes/quad");
         materials[i] = material;
@@ -74,9 +74,9 @@ static void create_quads(const cog_transform *transforms, uint32_t count, cog_ma
     cog_command_buffer_create_entities(buffer, count, components, values, visible ? 4 : 3, entities);
     cog_world_submit(scene_world, buffer);
     CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
-    cog_free(meshes);
-    cog_free(materials);
-    cog_free(visibilities);
+    core_api->free(meshes);
+    core_api->free(materials);
+    core_api->free(visibilities);
 }
 
 // A transform at x, y, scaled to width by height.
@@ -115,6 +115,8 @@ static void staying_still(void) {
 BODY(staying_still)
 
 TEST_CHILD(mirror_stays_still) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_counting, nullptr);
     run_offscreen(body_staying_still);
 }
@@ -129,14 +131,14 @@ TEST(a_still_entity_uploads_nothing_to_the_mirror_after_its_first_frame) {
 
 // A 4 by 4 white sprite, as the atlas's RGBA pixels take it, in an atlas of its own sampled with nearest filtering.
 static cog_gfx_sprite white_sprite(void) {
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
                                                                           .format = COG_GFX_FORMAT_RGBA8_SRGB,
                                                                           .filter = COG_GFX_FILTER_NEAREST,
                                                                           .page_size = 64,
                                                                       });
     uint8_t pixels[4 * 4][4];
     memset(pixels, 255, sizeof pixels);
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
 }
 
 static void sprite_staying_still(void) {
@@ -168,6 +170,8 @@ static void sprite_staying_still(void) {
 BODY(sprite_staying_still)
 
 TEST_CHILD(mirror_sprite_stays_still) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_counting, nullptr);
     run_offscreen(body_sprite_staying_still);
 }
@@ -231,6 +235,8 @@ static void moving_one_of_a_thousand(void) {
 BODY(moving_one_of_a_thousand)
 
 TEST_CHILD(mirror_moves_one) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_counting, nullptr);
     run_offscreen(body_moving_one_of_a_thousand);
 }
@@ -272,6 +278,8 @@ static void losing_the_device(void) {
 BODY(losing_the_device)
 
 TEST_CHILD(mirror_loses_the_device) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_counting, nullptr);
     run_offscreen(body_losing_the_device);
 }
@@ -307,6 +315,8 @@ static void ordering_outside_the_tree(void) {
 BODY(ordering_outside_the_tree)
 
 TEST_CHILD(mirror_orders_outside_the_tree) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_ordering_outside_the_tree);
 }
@@ -331,8 +341,8 @@ static cog_gfx_shader colored;
 
 // A material of colored_wgsl, opaque, naming tint as its instance component.
 static cog_material tinted(void) {
-    colored = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
-    return cog_material_create(cog_new_resource_id(),
+    colored = cog_gfx_shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
+    return cog_material_create(core_api->new_resource_id(),
                                &(cog_material_desc){.shader = colored, .instance_component = tint()});
 }
 
@@ -366,6 +376,8 @@ static void tinting_each(void) {
 BODY(tinting_each)
 
 TEST_CHILD(mirror_tints_each) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_tinting_each);
 }
@@ -430,6 +442,8 @@ static void changing_one_tint(void) {
 BODY(changing_one_tint)
 
 TEST_CHILD(mirror_changes_one_tint) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_counting_tints, nullptr);
     run_offscreen(body_changing_one_tint);
 }

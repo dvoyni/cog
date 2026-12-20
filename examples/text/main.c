@@ -21,6 +21,8 @@
 #include <stdio.h>
 #include <string.h>
 
+static const cog_core_api *core_api; // got right after the composition
+
 // JetBrains Mono, subset to Latin-1: the TTF cog:fonts/default is made from.
 static const unsigned char default_ttf[] = {
 #embed "../../vendor/jetbrains_mono/JetBrainsMono-Latin1.ttf"
@@ -42,7 +44,7 @@ static constexpr cog_vec2 top_left = {-0.5f, 0.5f};
 // A text of string laid out by in, in style, its block placed by its top left.
 static cog_gfx_text text_of(cog_gfx_font in, const char *string, cog_gfx_text_style style) {
     style.pivot = top_left;
-    return cog_gfx_text_create(cog_new_resource_id(), in, string, &style);   // copied
+    return cog_gfx_text_create(core_api->new_resource_id(), in, string, &style);   // copied
 }
 
 // An entity showing shown, its text's top left at x, y, recorded into buffer.
@@ -103,9 +105,9 @@ static void add_paragraphs(void) {
 
 // The same line in a bitmap font, drawn at its raster size, and in a pixel font, drawn at twice its raster size.
 static void add_bitmap_and_pixel_fonts(void) {
-    cog_gfx_font bitmap = cog_gfx_font_create(cog_new_resource_id(), COG_BYTES(default_ttf),
+    cog_gfx_font bitmap = cog_gfx_font_create(core_api->new_resource_id(), COG_BYTES(default_ttf),
                                               &(cog_gfx_font_desc){.rendering = COG_GFX_FONT_BITMAP, .raster_size = 24});
-    cog_gfx_font pixel = cog_gfx_font_create(cog_new_resource_id(), COG_BYTES(default_ttf),
+    cog_gfx_font pixel = cog_gfx_font_create(core_api->new_resource_id(), COG_BYTES(default_ttf),
                                              &(cog_gfx_font_desc){.rendering = COG_GFX_FONT_PIXEL, .raster_size = 16});
     text_at(-100, 205, bitmap, "Bitmap font, raster 24, at 24", (cog_gfx_text_style){.size = 24});
     text_at(-100, 170, pixel, "Pixel font, raster 16, at 32", (cog_gfx_text_style){.size = 32});
@@ -142,9 +144,9 @@ typedef struct wave_fields {
 } wave_fields;
 
 static void add_wave(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), wave_wgsl, nullptr, 0);
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), wave_wgsl, nullptr, 0);
     cog_component waving = cog_component_register("wave", sizeof(wave_fields));
-    cog_material wave = cog_material_create(cog_new_resource_id(),
+    cog_material wave = cog_material_create(core_api->new_resource_id(),
                                             &(cog_material_desc){.shader = shader,
                                                                  .blend = COG_GFX_BLEND_ALPHA,
                                                                  .no_depth_write = true,
@@ -217,6 +219,8 @@ static void render(void *, cog_gfx_texture target) {
 }
 
 int main(void) {
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
     cog_set_window_title("cog: text");
     cog_set_window_size((cog_size){1280, 720});
     cog_set_update_rate(RATE, 0);

@@ -3,7 +3,11 @@
 
 #include "example.h"
 
+const cog_core_api *core_api;
+
 int main(void) {
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
     example_start();
     cog_run();
     return 0;

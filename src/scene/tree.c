@@ -9,6 +9,7 @@
 #include "core/core.h"
 #include "ecs/ecs.h"
 #include "scene/scene.h"
+#include "core/api.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -138,7 +139,7 @@ static const char *parent_refusal(ecs_world *world, cog_entity entity, cog_entit
 
 // Splices out each node the tree's removal query buffered, in the order they left, their children becoming roots.
 static void splice_departed(relink *run, ecs_removals *removals) {
-    cog_arena *arena = cog_get_thread_arena();
+    cog_arena *arena = core_api->get_thread_arena();
     uint32_t count = 0;
     for (uint32_t group = 0; group < removals->group_count; group++) {
         for (uint32_t at = 0; at < removals->groups[group].used; at++)
@@ -191,7 +192,7 @@ static void link_arrivals(const relink *run, const cog_chunk *chunks, uint32_t c
     ecs_world *world = run->world;
     uint32_t rows = 0;
     for (uint32_t i = 0; i < chunk_count; i++) rows += chunks[i].count;
-    arrival *arrivals = COG_ARENA_ALLOC_ARRAY(cog_get_thread_arena(), arrival, rows);
+    arrival *arrivals = COG_ARENA_ALLOC_ARRAY(core_api->get_thread_arena(), arrival, rows);
     uint32_t count = 0;
     for (uint32_t i = 0; i < chunk_count; i++) {
         const cog_entity *ids = (const cog_entity *)((char *)chunks[i].base + chunks[i].offsets[0]);
@@ -226,13 +227,13 @@ void scene_tree_settle(scene_tree *tree, ecs_world *world) {
     uint32_t chunk_count;
     const cog_chunk *chunks = cog_query_chunks(tree->arrivals, &chunk_count);
     if (!departures && !chunk_count) return;
-    cog_arena *arena = cog_get_thread_arena();
-    size_t mark = cog_arena_mark(arena);
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t mark = core_api->arena_mark(arena);
     relink run = {world, tree};
     if (departures) splice_departed(&run, removals);
     link_arrivals(&run, chunks, chunk_count);
     ecs_removals_empty(removals);
-    cog_arena_reset_to(arena, mark);
+    core_api->arena_reset_to(arena, mark);
 }
 
 void scene_tree_make(scene_tree *tree, cog_world world) {
@@ -322,7 +323,7 @@ void cog_node_destroy_subtree(cog_world handle, cog_command_buffer buffer, cog_e
     for (cog_entity at = deepest_first(world, node);;) {
         if (count == capacity) {
             capacity = capacity ? capacity * 2 : 64;
-            subtree = cog_realloc(subtree, capacity * sizeof *subtree);
+            subtree = core_api->realloc(subtree, capacity * sizeof *subtree);
         }
         subtree[count++] = at;
         if (same(at, node)) break;
@@ -330,7 +331,7 @@ void cog_node_destroy_subtree(cog_world handle, cog_command_buffer buffer, cog_e
         at = links->next_sibling.index ? deepest_first(world, links->next_sibling) : links->parent;
     }
     cog_command_buffer_destroy_entities(buffer, subtree, count);
-    cog_free(subtree);
+    core_api->free(subtree);
 }
 
 // ---- walking

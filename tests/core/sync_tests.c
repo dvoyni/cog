@@ -13,31 +13,31 @@
 
 TEST(an_atomic_loads_what_was_stored_and_add_returns_the_old_value) {
     alignas(8) volatile uint64_t v = 0;
-    cog_atomic_store(&v, 40);
-    CHECK_EQ_UINT(40, cog_atomic_load(&v));
-    CHECK_EQ_UINT(40, cog_atomic_add(&v, 2));
-    CHECK_EQ_UINT(42, cog_atomic_load(&v));
+    core_api->atomic_store(&v, 40);
+    CHECK_EQ_UINT(40, core_api->atomic_load(&v));
+    CHECK_EQ_UINT(40, core_api->atomic_add(&v, 2));
+    CHECK_EQ_UINT(42, core_api->atomic_load(&v));
 }
 
 TEST(a_matching_compare_and_swap_stores_the_new_value) {
     alignas(8) volatile uint64_t v = 5;
-    CHECK(cog_atomic_cas(&v, 5, 9));
-    CHECK_EQ_UINT(9, cog_atomic_load(&v));
+    CHECK(core_api->atomic_cas(&v, 5, 9));
+    CHECK_EQ_UINT(9, core_api->atomic_load(&v));
 }
 
 TEST(a_compare_and_swap_that_does_not_match_fails_and_leaves_the_value) {
     alignas(8) volatile uint64_t v = 5;
-    CHECK(!cog_atomic_cas(&v, 4, 9));
-    CHECK_EQ_UINT(5, cog_atomic_load(&v));
+    CHECK(!core_api->atomic_cas(&v, 4, 9));
+    CHECK_EQ_UINT(5, core_api->atomic_load(&v));
 }
 
 TEST(an_atomic_given_null_or_a_misaligned_value_does_nothing_and_logs) {
-    EXPECT_ERROR("cog_atomic_add: p is NULL");
-    EXPECT_ERROR("cog_atomic_store: p (");
+    EXPECT_ERROR("core_api->atomic_add: p is NULL");
+    EXPECT_ERROR("core_api->atomic_store: p (");
     alignas(8) volatile uint64_t words[2] = {};
     volatile uint64_t *misaligned = (volatile uint64_t *)((volatile char *)words + 4);
-    CHECK_EQ_UINT(0, cog_atomic_add(nullptr, 1));
-    cog_atomic_store(misaligned, 1);
+    CHECK_EQ_UINT(0, core_api->atomic_add(nullptr, 1));
+    core_api->atomic_store(misaligned, 1);
     CHECK_EQ_UINT(0, words[0]);
     CHECK_EQ_UINT(0, words[1]);
 }
@@ -46,7 +46,7 @@ TEST(an_atomic_given_null_or_a_misaligned_value_does_nothing_and_logs) {
 static alignas(8) volatile uint64_t total;
 
 static void add_a_million(int) {
-    for (int i = 0; i < 1000000; i++) cog_atomic_add(&total, 1);
+    for (int i = 0; i < 1000000; i++) core_api->atomic_add(&total, 1);
 }
 #endif
 
@@ -56,7 +56,7 @@ TEST(eight_threads_adding_one_a_million_times_reach_eight_million) {
 #else
     total = 0;
     CHECK(run_threads(8, add_a_million));
-    CHECK_EQ_UINT(8000000, cog_atomic_load(&total));
+    CHECK_EQ_UINT(8000000, core_api->atomic_load(&total));
 #endif
 }
 
@@ -66,26 +66,26 @@ TEST(eight_threads_adding_one_a_million_times_reach_eight_million) {
 
 TEST(in_single_thread_mode_lock_and_unlock_do_nothing_and_try_lock_succeeds) {
     cog_mutex mutex = {};
-    cog_mutex_lock(&mutex);
-    cog_mutex_lock(&mutex);
+    core_api->mutex_lock(&mutex);
+    core_api->mutex_lock(&mutex);
     CHECK_EQ_UINT(0, mutex.state);
-    CHECK(cog_mutex_try_lock(&mutex));
-    cog_mutex_unlock(&mutex);
+    CHECK(core_api->mutex_try_lock(&mutex));
+    core_api->mutex_unlock(&mutex);
     CHECK_EQ_UINT(0, mutex.state);
 }
 
 #else
 
 TEST(try_lock_takes_a_free_mutex_and_finds_a_taken_one_taken_without_an_error) {
-    EXPECT_ERROR("cog_mutex_unlock: mutex is NULL");
-    cog_mutex_unlock(nullptr);
+    EXPECT_ERROR("core_api->mutex_unlock: mutex is NULL");
+    core_api->mutex_unlock(nullptr);
     cog_mutex mutex = {};
-    CHECK(cog_mutex_try_lock(&mutex));
-    CHECK(!cog_mutex_try_lock(&mutex));
-    CHECK_EQ_STR("cog_mutex_unlock: mutex is NULL", cog_get_last_error());
-    cog_mutex_unlock(&mutex);
-    CHECK(cog_mutex_try_lock(&mutex));
-    cog_mutex_unlock(&mutex);
+    CHECK(core_api->mutex_try_lock(&mutex));
+    CHECK(!core_api->mutex_try_lock(&mutex));
+    CHECK_EQ_STR("core_api->mutex_unlock: mutex is NULL", core_api->get_last_error());
+    core_api->mutex_unlock(&mutex);
+    CHECK(core_api->mutex_try_lock(&mutex));
+    core_api->mutex_unlock(&mutex);
 }
 
 static cog_mutex counter_mutex;
@@ -94,9 +94,9 @@ constexpr int increments = 100000;
 
 static void increment_under_the_mutex(int) {
     for (int i = 0; i < increments; i++) {
-        cog_mutex_lock(&counter_mutex);
+        core_api->mutex_lock(&counter_mutex);
         counter++;
-        cog_mutex_unlock(&counter_mutex);
+        core_api->mutex_unlock(&counter_mutex);
     }
 }
 
@@ -117,18 +117,18 @@ static void hold_or_block(int index) {
     if (index == 0) {
         while (__atomic_load_n(&held.state, __ATOMIC_SEQ_CST) != 2) sleep_ms(1);
         CHECK(!got_it);
-        cog_mutex_unlock(&held);
+        core_api->mutex_unlock(&held);
     } else {
-        cog_mutex_lock(&held);
+        core_api->mutex_lock(&held);
         got_it = 1;
-        cog_mutex_unlock(&held);
+        core_api->mutex_unlock(&held);
     }
 }
 
 TEST(a_blocked_locker_wakes_on_unlock) {
     held = (cog_mutex){};
     got_it = 0;
-    cog_mutex_lock(&held);
+    core_api->mutex_lock(&held);
     CHECK(run_threads(2, hold_or_block));
     CHECK(got_it);
     CHECK_EQ_UINT(0, held.state);
@@ -137,12 +137,12 @@ TEST(a_blocked_locker_wakes_on_unlock) {
 #endif
 
 TEST(a_null_mutex_does_nothing_and_logs) {
-    EXPECT_ERROR("cog_mutex_lock: mutex is NULL");
-    EXPECT_ERROR("cog_mutex_try_lock: mutex is NULL");
-    EXPECT_ERROR("cog_mutex_unlock: mutex is NULL");
-    cog_mutex_lock(nullptr);
-    CHECK(!cog_mutex_try_lock(nullptr));
-    cog_mutex_unlock(nullptr);
+    EXPECT_ERROR("core_api->mutex_lock: mutex is NULL");
+    EXPECT_ERROR("core_api->mutex_try_lock: mutex is NULL");
+    EXPECT_ERROR("core_api->mutex_unlock: mutex is NULL");
+    core_api->mutex_lock(nullptr);
+    CHECK(!core_api->mutex_try_lock(nullptr));
+    core_api->mutex_unlock(nullptr);
 }
 
 // ---- wait and wake

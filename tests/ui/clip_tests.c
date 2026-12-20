@@ -356,7 +356,7 @@ static void cutting_a_label(void) {
     cog_ui_element shape = {.flags = COG_UI_LEFT | COG_UI_TOP, .edges = {40, 50, 0, 0}, .width = 60, .height = 60};
     cog_entity box = element(root, shape);
     cog_gfx_text text =
-        cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "WWWWWWWWWWWWWWWW",
+        cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "WWWWWWWWWWWWWWWW",
                             &(cog_gfx_text_style){.size = 40});
     cog_entity label = element(box, (cog_ui_element){.text = text, .color = green, .flags = COG_UI_AUTO_SIZE});
     while (cog_gfx_text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
@@ -389,6 +389,8 @@ static void cutting_a_label(void) {
 BODY(cutting_a_label)
 
 TEST_CHILD(ui_cuts_a_label) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_cutting_a_label);
 }
 
@@ -426,6 +428,8 @@ static void floating_past(void) {
 BODY(floating_past)
 
 TEST_CHILD(ui_floats_past) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_floating_past);
 }
 
@@ -461,6 +465,8 @@ static void clipping_away(void) {
 BODY(clipping_away)
 
 TEST_CHILD(ui_clips_away) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_clipping_away);
 }
 
@@ -500,6 +506,8 @@ static void bringing_back(void) {
 BODY(bringing_back)
 
 TEST_CHILD(ui_brings_back) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_bringing_back);
 }
 
@@ -518,14 +526,14 @@ static void looking_past(void) {
                                                        .width = 40,
                                                        .height = 40});
     // A blue sprite of 4 by 4 pixels, in an atlas of its own.
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
                                                                           .format = COG_GFX_FORMAT_RGBA8_SRGB,
                                                                           .filter = COG_GFX_FILTER_NEAREST,
                                                                           .page_size = 64,
                                                                       });
     uint8_t pixels[16][4];
     for (int i = 0; i < 16; i++) memcpy(pixels[i], (uint8_t[4]){0, 0, 255, 255}, 4);
-    cog_gfx_sprite blue = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, (cog_bytes){pixels, sizeof pixels},
+    cog_gfx_sprite blue = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, (cog_bytes){pixels, sizeof pixels},
                                                (cog_size){4, 4}, &(cog_gfx_sprite_desc){});
     const cog_ui_element shape = {.flags = COG_UI_LEFT,
                                   .edges = {.left = 30},
@@ -548,6 +556,8 @@ static void looking_past(void) {
 BODY(looking_past)
 
 TEST_CHILD(ui_looks_past) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_looking_past);
 }
 

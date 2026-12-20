@@ -5,6 +5,7 @@
 
 #include "core/core.h"
 #include "ecs/ecs.h"
+#include "core/api.h"
 
 #include <string.h>
 
@@ -37,8 +38,8 @@ struct ecs_query {
 static uint32_t group_of(ecs_query *query, const uint32_t *columns) {
     ecs_removals *removals = query->removals;
     size_t stride = query->term_count + 1;
-    cog_arena *arena = cog_get_thread_arena();
-    size_t mark = cog_arena_mark(arena);
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t mark = core_api->arena_mark(arena);
     uint32_t *offsets = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, stride);
     offsets[0] = ECS_CHUNK_HEADER_SIZE;
     for (uint32_t i = 0; i < query->term_count; i++) {
@@ -51,12 +52,12 @@ static uint32_t group_of(ecs_query *query, const uint32_t *columns) {
         group++;
     }
     if (group == removals->group_count) {
-        removals->groups = cog_realloc(removals->groups, (group + 1) * sizeof *removals->groups);
-        removals->groups[group] = (ecs_removal_group){.offsets = cog_alloc(stride * sizeof *offsets)};
+        removals->groups = core_api->realloc(removals->groups, (group + 1) * sizeof *removals->groups);
+        removals->groups[group] = (ecs_removal_group){.offsets = core_api->alloc(stride * sizeof *offsets)};
         memcpy(removals->groups[group].offsets, offsets, stride * sizeof *offsets);
         removals->group_count++;
     }
-    cog_arena_reset_to(arena, mark);
+    core_api->arena_reset_to(arena, mark);
     return group;
 }
 
@@ -64,7 +65,7 @@ static uint32_t group_of(ecs_query *query, const uint32_t *columns) {
 static void watch(ecs_query *query, ecs_table *table, const uint32_t *columns) {
     if (table->watcher_count == table->watcher_capacity) {
         table->watcher_capacity = table->watcher_capacity ? table->watcher_capacity * 2 : 4;
-        table->watchers = cog_realloc(table->watchers, table->watcher_capacity * sizeof *table->watchers);
+        table->watchers = core_api->realloc(table->watchers, table->watcher_capacity * sizeof *table->watchers);
     }
     table->watchers[table->watcher_count++] = (ecs_watcher){query, group_of(query, columns)};
 }
@@ -79,8 +80,8 @@ static void unwatch(ecs_query *query, ecs_table *table) {
 
 // A buffer for a query of these terms, of which one is REMOVED; NULL where the terms kept do not fit one row.
 static ecs_removals *removals_make(const cog_term *terms, uint32_t count) {
-    cog_arena *arena = cog_get_thread_arena();
-    size_t mark = cog_arena_mark(arena);
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t mark = core_api->arena_mark(arena);
     cog_component *kept = COG_ARENA_ALLOC_ARRAY(arena, cog_component, count);
     uint32_t *kept_offsets = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, count);
     uint32_t kept_count = 0;
@@ -90,14 +91,14 @@ static ecs_removals *removals_make(const cog_term *terms, uint32_t count) {
     uint32_t capacity = ecs_chunk_layout(kept, kept_count, kept_offsets);
     ecs_removals *removals = nullptr;
     if (capacity) {
-        removals = cog_alloc_zero(sizeof *removals);
+        removals = core_api->alloc_zero(sizeof *removals);
         removals->capacity = capacity;
-        removals->term_offsets = cog_alloc(count * sizeof *removals->term_offsets);
+        removals->term_offsets = core_api->alloc(count * sizeof *removals->term_offsets);
         for (uint32_t i = 0, at = 0; i < count; i++) {
             removals->term_offsets[i] = terms[i].flags & COG_TERM_WITHOUT ? COG_NO_COLUMN : kept_offsets[at++];
         }
     }
-    cog_arena_reset_to(arena, mark);
+    core_api->arena_reset_to(arena, mark);
     return removals;
 }
 
@@ -107,12 +108,12 @@ static void removals_free(ecs_removals *removals) {
         for (uint32_t at = 0; at < removals->groups[group].chunk_count; at++) {
             ecs_chunk_free(removals->groups[group].chunks[at]);
         }
-        cog_free(removals->groups[group].chunks);
-        cog_free(removals->groups[group].offsets);
+        core_api->free(removals->groups[group].chunks);
+        core_api->free(removals->groups[group].offsets);
     }
-    cog_free(removals->groups);
-    cog_free(removals->term_offsets);
-    cog_free(removals);
+    core_api->free(removals->groups);
+    core_api->free(removals->term_offsets);
+    core_api->free(removals);
 }
 
 void ecs_removals_empty(ecs_removals *removals) {
@@ -128,7 +129,7 @@ void ecs_removals_empty(ecs_removals *removals) {
 static ecs_chunk *group_room(ecs_removal_group *group, uint32_t capacity) {
     if (group->used && group->chunks[group->used - 1]->count < capacity) return group->chunks[group->used - 1];
     if (group->used == group->chunk_count) {
-        group->chunks = cog_realloc(group->chunks, (group->chunk_count + 1) * sizeof *group->chunks);
+        group->chunks = core_api->realloc(group->chunks, (group->chunk_count + 1) * sizeof *group->chunks);
         group->chunks[group->chunk_count++] = ecs_chunk_alloc();
     }
     return group->chunks[group->used++];
@@ -174,8 +175,8 @@ static cog_chunk *removals_hand_out(ecs_query *query, uint32_t *count) {
     for (uint32_t group = 0; group < removals->group_count; group++) total += removals->groups[group].used;
     if (total > query->chunk_capacity) {
         query->chunk_capacity = total;
-        cog_free(query->chunks);
-        query->chunks = cog_alloc(total * sizeof *query->chunks);
+        core_api->free(query->chunks);
+        query->chunks = core_api->alloc(total * sizeof *query->chunks);
     }
     uint32_t given = 0;
     for (uint32_t group = 0; group < removals->group_count; group++) {
@@ -201,10 +202,10 @@ ecs_removals *ecs_query_removals(cog_query handle) {
 static void match(ecs_query *query, ecs_table *table) {
     if (query->table_count == query->table_capacity) {
         query->table_capacity = query->table_capacity ? query->table_capacity * 2 : 8;
-        query->tables = cog_realloc(query->tables, query->table_capacity * sizeof *query->tables);
-        query->offsets = cog_realloc(query->offsets,
+        query->tables = core_api->realloc(query->tables, query->table_capacity * sizeof *query->tables);
+        query->offsets = core_api->realloc(query->offsets,
                                      (size_t)query->table_capacity * (query->term_count + 1) * sizeof *query->offsets);
-        query->columns = cog_realloc(query->columns,
+        query->columns = core_api->realloc(query->columns,
                                      (size_t)query->table_capacity * query->term_count * sizeof *query->columns);
     }
     uint32_t *offsets = query->offsets + (size_t)query->table_count * (query->term_count + 1);
@@ -265,17 +266,17 @@ cog_query cog_query_create(cog_world world_handle, const cog_term *terms, uint32
         return (cog_query){};
     }
 
-    ecs_query *query = cog_alloc_zero(sizeof *query);
+    ecs_query *query = core_api->alloc_zero(sizeof *query);
     query->world = world;
     query->removals = removals;
-    query->terms = cog_alloc(count * sizeof *terms);
+    query->terms = core_api->alloc(count * sizeof *terms);
     if (count) memcpy(query->terms, terms, count * sizeof *terms);
     query->term_count = count;
     for (uint32_t i = 0; i < count; i++) query->changed |= (terms[i].flags & COG_TERM_CHANGED) != 0;
     for (uint32_t i = 0; i < world->table_count; i++) match(query, world->tables[i]);
     if (world->query_count == world->query_capacity) {
         world->query_capacity = world->query_capacity ? world->query_capacity * 2 : 8;
-        world->queries = cog_realloc(world->queries, world->query_capacity * sizeof *world->queries);
+        world->queries = core_api->realloc(world->queries, world->query_capacity * sizeof *world->queries);
     }
     world->queries[world->query_count++] = query;
     query->handle = cog_handle_make(&queries, query);
@@ -283,14 +284,14 @@ cog_query cog_query_create(cog_world world_handle, const cog_term *terms, uint32
 }
 
 static void query_free(ecs_query *query) {
-    cog_free(query->terms);
-    cog_free(query->tables);
-    cog_free(query->offsets);
-    cog_free(query->columns);
-    cog_free(query->chunks);
-    cog_free(query->chunk_tables);
+    core_api->free(query->terms);
+    core_api->free(query->tables);
+    core_api->free(query->offsets);
+    core_api->free(query->columns);
+    core_api->free(query->chunks);
+    core_api->free(query->chunk_tables);
     removals_free(query->removals);
-    cog_free(query);
+    core_api->free(query);
 }
 
 void cog_query_destroy(cog_query handle) {
@@ -314,7 +315,7 @@ void ecs_queries_destroy(ecs_world *world) {
         cog_handle_retire(&queries, world->queries[i]->handle, nullptr);
         query_free(world->queries[i]);
     }
-    cog_free(world->queries);
+    core_api->free(world->queries);
 }
 
 // Stamps column of chunk with version, unless a later stamp is there.
@@ -373,10 +374,10 @@ cog_chunk *cog_query_chunks(cog_query handle, uint32_t *count) {
     for (uint32_t i = 0; i < query->table_count; i++) total += query->tables[i]->chunk_count;
     if (total > query->chunk_capacity) {
         query->chunk_capacity = total;
-        cog_free(query->chunks);
-        cog_free(query->chunk_tables);
-        query->chunks = cog_alloc(total * sizeof *query->chunks);
-        query->chunk_tables = cog_alloc(total * sizeof *query->chunk_tables);
+        core_api->free(query->chunks);
+        core_api->free(query->chunk_tables);
+        query->chunks = core_api->alloc(total * sizeof *query->chunks);
+        query->chunk_tables = core_api->alloc(total * sizeof *query->chunk_tables);
     }
     uint32_t given = 0;
     for (uint32_t i = 0; i < query->table_count; i++) {
@@ -430,7 +431,7 @@ void *cog_entity_write(cog_world world_handle, cog_entity entity, cog_component 
     if (!record) return nullptr;
     if (world->write_count == world->write_capacity) {
         world->write_capacity = world->write_capacity ? world->write_capacity * 2 : 16;
-        world->writes = cog_realloc(world->writes, world->write_capacity * sizeof *world->writes);
+        world->writes = core_api->realloc(world->writes, world->write_capacity * sizeof *world->writes);
     }
     world->writes[world->write_count++] = (ecs_stamp){record->chunk, column, ++world->version};
     world->stamps_pending = true;

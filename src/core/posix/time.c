@@ -23,7 +23,7 @@ static struct timespec start;
     clock_gettime(clock_id, &start);
 }
 
-double cog_get_time(void) {
+double core_get_time(void) {
     struct timespec now;
     clock_gettime(clock_id, &now);
     return (double)(now.tv_sec - start.tv_sec) + (double)(now.tv_nsec - start.tv_nsec) * 1e-9;

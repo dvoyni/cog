@@ -20,6 +20,7 @@
 #include "platform/platform.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -43,7 +44,7 @@ typedef struct animation {
 } animation;
 
 static void let_go(animation *a) {
-    if (!__atomic_sub_fetch(&a->holds, 1, __ATOMIC_ACQ_REL)) cog_free(a);
+    if (!__atomic_sub_fetch(&a->holds, 1, __ATOMIC_ACQ_REL)) core_api->free(a);
 }
 
 static void let_go_queued(void *data) {
@@ -76,7 +77,7 @@ cog_animation cog_animation_create(cog_resource res, cog_bytes data, float durat
                          largest_data);
         return (cog_animation){};
     }
-    animation *a = cog_alloc_zero(sizeof *a + data.size);
+    animation *a = core_api->alloc_zero(sizeof *a + data.size);
     a->holds = 1;
     a->duration = duration;
     a->size = (uint32_t)data.size;
@@ -174,7 +175,7 @@ static void settle_queued(void *data) {
         return;
     }
     scene_bounds_changed();
-    cog_free(a->waiting);
+    core_api->free(a->waiting);
     let_go(a);
 }
 
@@ -228,7 +229,7 @@ cog_animation cog_animation_create_flipbook(cog_resource res, const cog_gfx_spri
     static const char call[] = "cog_animation_create_flipbook";
     if (!res.id || !flipbook_valid(call, frames, count, durations, fps)) return (cog_animation){};
     uint32_t size = (uint32_t)(sizeof(scene_flipbook) + count * sizeof(scene_flipbook_frame));
-    animation *a = cog_alloc_zero(sizeof *a + size);
+    animation *a = core_api->alloc_zero(sizeof *a + size);
     a->size = size;
     a->frames = count;
     a->handle = res.id;
@@ -244,7 +245,7 @@ cog_animation cog_animation_create_flipbook(cog_resource res, const cog_gfx_spri
     uint32_t frame = 0, first = 0;
     filling how = fill_table(a, frames, &frame, &first, call);
     if (how == MIXED) {
-        cog_free(a);
+        core_api->free(a);
         cog_fail_at_call(call, "frames[%" PRIu32 "] and frames[%" PRIu32 "] are of different atlases", first, frame);
         return (cog_animation){};
     }
@@ -254,7 +255,7 @@ cog_animation cog_animation_create_flipbook(cog_resource res, const cog_gfx_spri
     }
     // Refused or dropped, a was destroyed, and the settling only lets go of it. Once queued, a may be gone.
     a->holds = 2;
-    a->waiting = memcpy(cog_alloc(count * sizeof *frames), frames, count * sizeof *frames);
+    a->waiting = memcpy(core_api->alloc(count * sizeof *frames), frames, count * sizeof *frames);
     uint64_t handle = cog_resource_put(res, &animation_type, a, COG_RESOURCE_PENDING, call);
     cog_loop_queue(settle_queued, &a, sizeof a);
     return (cog_animation){handle};
@@ -392,7 +393,7 @@ static void list_track(const cog_animation_track *playing, scene_animation_data 
     if (!playing->animation.id || !ready(playing->animation, call)) return;
     if (data->count == data->packed_capacity) {
         data->packed_capacity = data->packed_capacity ? data->packed_capacity * 2 : 16;
-        data->packed = cog_realloc(data->packed, data->packed_capacity * sizeof *data->packed);
+        data->packed = core_api->realloc(data->packed, data->packed_capacity * sizeof *data->packed);
     }
     data->packed[data->count++] = (scene_packed_animation){playing->animation.id};
 }
@@ -420,7 +421,7 @@ void scene_animations_pack(scene_animation_data *data, cog_query query, const ch
         uint32_t padded = (a->size + 3) / 4 * 4, end = data->size + padded;
         if (end > data->capacity) {
             data->capacity = end > 2 * data->capacity ? end : 2 * data->capacity;
-            data->bytes = cog_realloc(data->bytes, data->capacity);
+            data->bytes = core_api->realloc(data->bytes, data->capacity);
         }
         memcpy(data->bytes + data->size, a->data, a->size);
         memset(data->bytes + data->size + a->size, 0, padded - a->size);
@@ -430,8 +431,8 @@ void scene_animations_pack(scene_animation_data *data, cog_query query, const ch
 }
 
 void scene_animation_data_free(scene_animation_data *data) {
-    cog_free(data->bytes);
-    cog_free(data->packed);
+    core_api->free(data->bytes);
+    core_api->free(data->packed);
 }
 
 // playing's CogAnimation, at the offset data's pack gave its animation: none where it left it out.

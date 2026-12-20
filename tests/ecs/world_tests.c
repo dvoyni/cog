@@ -2,6 +2,7 @@
 // which make entities alive through cog.h, come later, so these reserve and place entities through ecs's private
 // header, placing each in a stand-in table.
 
+#include "allocations.h"
 #include "test.h"
 
 #include "cog.h"
@@ -125,39 +126,21 @@ TEST(a_destroyed_world_is_stale) {
 
 // ---- what a world allocates
 
-// The allocations a counting replacement allocator holds.
-static int live;
-
-static void *counting_alloc(void *, size_t size) {
-    live++;
-    return malloc(size);
-}
-
-static void *counting_realloc(void *, void *ptr, size_t size) {
-    if (!ptr) live++;
-    return realloc(ptr, size);
-}
-
-static void counting_free(void *, void *ptr) {
-    if (ptr) live--;
-    free(ptr);
-}
-
 TEST_CHILD(destroys_a_full_world) {
-    cog_set_allocator(&(cog_allocator){counting_alloc, counting_realloc, counting_free, nullptr});
+    test_compose_counting_core();
     // What lasts for the process: registered components, the handles' tables of worlds, command buffers and queries,
     // made by the first of each, and the thread's arena, which recording sorts in.
     cog_component allocated = cog_component_register("allocated", 16);
     cog_component other = cog_component_register("allocated_other", 8);
-    cog_arena *arena = cog_get_thread_arena();
-    size_t mark = cog_arena_mark(arena);
-    cog_arena_alloc(arena, 1, 1);
-    cog_arena_reset_to(arena, mark);
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t mark = core_api->arena_mark(arena);
+    core_api->arena_alloc(arena, 1, 1);
+    core_api->arena_reset_to(arena, mark);
     cog_world first_world = cog_world_create();
     cog_world_get_command_buffer(first_world);
     cog_query_create(first_world, nullptr, 0);
     cog_world_destroy(first_world);
-    int before = live;
+    int64_t before = test_allocations_live();
 
     cog_world world = cog_world_create();
     ecs_world *stored = ecs_world_get(world, "test");
@@ -189,13 +172,13 @@ TEST_CHILD(destroys_a_full_world) {
     cog_command_buffer_create_entities(buffer, 1, &other, nullptr, 1, nullptr);
     cog_world_submit(world, buffer);
     cog_world_drain_buffers(world);
-    CHECK(live > before + 3);
+    CHECK(test_allocations_live() > before + 3);
     cog_world_destroy(world);
-    CHECK_EQ_INT(before, live);
+    CHECK_EQ_INT(before, test_allocations_live());
 }
 
 TEST_CHILD(shrinks_a_world) {
-    cog_set_allocator(&(cog_allocator){counting_alloc, counting_realloc, counting_free, nullptr});
+    test_compose_counting_core();
     cog_component shrunk = cog_component_register("shrunk", 16);
     cog_world world = cog_world_create();
     // A table of three chunks, emptied, beside one kept.
@@ -207,11 +190,11 @@ TEST_CHILD(shrinks_a_world) {
     cog_world_submit(world, buffer);
     cog_world_drain_buffers(world);
     CHECK_EQ_UINT(3, ecs_world_get(world, "test")->pooled_count);
-    int before = live;
+    int64_t before = test_allocations_live();
     cog_world_shrink(world);
     // The three chunks and their versions, the pool's array, and the table: itself, its components, its columns by
     // component, offsets and chunk array.
-    CHECK_EQ_INT(before - 12, live);
+    CHECK_EQ_INT(before - 12, test_allocations_live());
     cog_world_destroy(world);
 }
 

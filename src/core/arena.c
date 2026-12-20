@@ -7,6 +7,7 @@
 
 #include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -32,8 +33,8 @@ static char *bytes_of(struct block *block) {
     return (char *)(block + 1);
 }
 
-cog_arena *cog_arena_create(size_t block_size) {
-    cog_arena *arena = cog_alloc(sizeof *arena);
+cog_arena *core_arena_create(size_t block_size) {
+    cog_arena *arena = core_api->alloc(sizeof *arena);
     *arena = (cog_arena){.block_size = block_size};
     return arena;
 }
@@ -41,16 +42,16 @@ cog_arena *cog_arena_create(size_t block_size) {
 static void free_chain(struct block *block) {
     while (block) {
         struct block *prev = block->prev;
-        cog_free(block);
+        core_api->free(block);
         block = prev;
     }
 }
 
-void cog_arena_destroy(cog_arena *arena) {
+void core_arena_destroy(cog_arena *arena) {
     if (!arena) return;
     free_chain(arena->current);
     free_chain(arena->spares);
-    cog_free(arena);
+    core_api->free(arena);
 }
 
 // size bytes at align in block, or NULL where they do not fit.
@@ -65,7 +66,7 @@ static void *bump(struct block *block, size_t size, size_t align) {
 // Chains a block that fits size bytes at align after the current one: a spare where one fits, else a new block of
 // the arena's size, or of its own size where the request is larger.
 static struct block *chain(cog_arena *arena, size_t size, size_t align) {
-    // A request too large to count asks cog_alloc for everything, which ends the process.
+    // A request too large to count asks core_api->alloc for everything, which ends the process.
     size_t room = SIZE_MAX - sizeof(struct block);
     size_t needed = size <= room && align - 1 <= room - size ? size + align - 1 : room;
     struct block *block;
@@ -74,7 +75,7 @@ static struct block *chain(cog_arena *arena, size_t size, size_t align) {
         arena->spares = block->prev;
     } else {
         size_t block_size = needed > arena->block_size ? needed : arena->block_size;
-        block = cog_alloc(sizeof *block + block_size);
+        block = core_api->alloc(sizeof *block + block_size);
         block->size = block_size;
     }
     struct block *prev = arena->current;
@@ -97,7 +98,7 @@ static size_t checked_align(const char *call, size_t align) {
 static void *arena_alloc(const char *call, cog_arena *arena, size_t size, size_t align) {
     if (!arena) {
         // A NULL arena has nothing to give, and the call may not return NULL.
-        cog_log(COG_LOG_FATAL, "%s: arena is NULL", call);
+        core_log(COG_LOG_FATAL, "%s: arena is NULL", call);
         abort();
     }
     align = checked_align(call, align);
@@ -105,17 +106,17 @@ static void *arena_alloc(const char *call, cog_arena *arena, size_t size, size_t
     return ptr ? ptr : bump(chain(arena, size, align), size, align);
 }
 
-void *cog_arena_alloc(cog_arena *arena, size_t size, size_t align) {
-    return arena_alloc(__func__, arena, size, align);
+void *core_arena_alloc(cog_arena *arena, size_t size, size_t align) {
+    return arena_alloc("core_api->arena_alloc", arena, size, align);
 }
 
-void *cog_arena_alloc_zero(cog_arena *arena, size_t size, size_t align) {
-    return memset(arena_alloc(__func__, arena, size, align), 0, size);
+void *core_arena_alloc_zero(cog_arena *arena, size_t size, size_t align) {
+    return memset(arena_alloc("core_api->arena_alloc_zero", arena, size, align), 0, size);
 }
 
-size_t cog_arena_mark(const cog_arena *arena) {
+size_t core_arena_mark(const cog_arena *arena) {
     if (!arena) {
-        cog_fail_at_call(__func__, "arena is NULL");
+        cog_fail_at_call("core_api->arena_mark", "arena is NULL");
         return 0;
     }
     return arena->current ? arena->current->start + arena->current->used : 0;
@@ -126,7 +127,7 @@ static void reset_to(const char *call, cog_arena *arena, size_t mark) {
         cog_fail_at_call(call, "arena is NULL");
         return;
     }
-    size_t end = cog_arena_mark(arena);
+    size_t end = core_arena_mark(arena);
     if (mark > end) {
         cog_fail_at_call(call, "mark (%zu) is past the arena's end (%zu)", mark, end);
         return;
@@ -135,7 +136,7 @@ static void reset_to(const char *call, cog_arena *arena, size_t mark) {
     while (block && block->start > mark) {
         struct block *prev = block->prev;
         if (block->size != arena->block_size) {
-            cog_free(block); // oversized
+            core_api->free(block); // oversized
         } else {
             block->prev = arena->spares;
             arena->spares = block;
@@ -146,17 +147,17 @@ static void reset_to(const char *call, cog_arena *arena, size_t mark) {
     if (block) block->used = mark - block->start;
 }
 
-void cog_arena_reset_to(cog_arena *arena, size_t mark) {
-    reset_to(__func__, arena, mark);
+void core_arena_reset_to(cog_arena *arena, size_t mark) {
+    reset_to("core_api->arena_reset_to", arena, mark);
 }
 
-void cog_arena_reset(cog_arena *arena) {
-    reset_to(__func__, arena, 0);
+void core_arena_reset(cog_arena *arena) {
+    reset_to("core_api->arena_reset", arena, 0);
 }
 
 static thread_local cog_arena *thread_arena;
 
-cog_arena *cog_get_thread_arena(void) {
-    if (!thread_arena) thread_arena = cog_arena_create(thread_block_size);
+cog_arena *core_get_thread_arena(void) {
+    if (!thread_arena) thread_arena = core_arena_create(thread_block_size);
     return thread_arena;
 }

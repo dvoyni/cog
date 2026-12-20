@@ -4,6 +4,7 @@
 #pragma once
 
 #include "cog.h"
+#include "test.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -55,14 +56,14 @@ static void answer(cog_fs_request request, const char *path) {
 }
 
 static void served_read(void *, cog_fs_request request, const char *path) {
-    cog_mutex_lock(&served.mutex);
+    core_api->mutex_lock(&served.mutex);
     if (served.read_count < served_capacity) snprintf(served.reads[served.read_count++], 64, "%s", path);
     bool hold = served.later && served.held_count < served_capacity;
     if (hold) {
         served.held[served.held_count].request = request;
         snprintf(served.held[served.held_count++].path, 64, "%s", path);
     }
-    cog_mutex_unlock(&served.mutex);
+    core_api->mutex_unlock(&served.mutex);
     if (!hold) answer(request, path);
 }
 
@@ -73,16 +74,16 @@ static void served_stat(void *, cog_fs_request request, const char *) {
 static void served_list(void *, cog_fs_request, const char *) {}
 
 static void served_release(void *, cog_fs_request) {
-    cog_mutex_lock(&served.mutex);
+    core_api->mutex_lock(&served.mutex);
     served.releases++;
-    cog_mutex_unlock(&served.mutex);
+    core_api->mutex_unlock(&served.mutex);
 }
 
 static const cog_fs_reader served_reader = {served_read, served_stat, served_list, served_release, nullptr};
 
 // Answers the reads held, oldest first.
 static void answer_held(void) {
-    cog_mutex_lock(&served.mutex);
+    core_api->mutex_lock(&served.mutex);
     int count = served.held_count;
     struct {
         cog_fs_request request;
@@ -90,14 +91,14 @@ static void answer_held(void) {
     } held[served_capacity];
     memcpy(held, served.held, sizeof held);
     served.held_count = 0;
-    cog_mutex_unlock(&served.mutex);
+    core_api->mutex_unlock(&served.mutex);
     for (int i = 0; i < count; i++) answer(held[i].request, held[i].path);
 }
 
 static int held_count(void) {
-    cog_mutex_lock(&served.mutex);
+    core_api->mutex_lock(&served.mutex);
     int count = served.held_count;
-    cog_mutex_unlock(&served.mutex);
+    core_api->mutex_unlock(&served.mutex);
     return count;
 }
 

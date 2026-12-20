@@ -97,8 +97,8 @@ static inline cog_resource_state settle(cog_sound sound) {
 // Steps until the id is no longer pending, however long its loader's work takes, and gives its state. An id's sound
 // reads READY before the id does, which waits for its loader to return.
 static inline cog_resource_state settle_id(const char *id) {
-    while (cog_get_resource_state(id) == COG_RESOURCE_PENDING) cog_test_step();
-    return cog_get_resource_state(id);
+    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING) cog_test_step();
+    return core_api->get_resource_state(id);
 }
 
 // The errors logged since hear_errors, which writes each message's line as the console does and counts the errors.
@@ -115,7 +115,7 @@ static inline void count_errors(void *, cog_log_level level, const char *message
 }
 
 static inline void hear_errors(void) {
-    cog_on_log(count_errors, nullptr);
+    core_api->on_log(count_errors, nullptr);
 }
 
 // Steps until count errors have been logged since hear_errors, however long the threads logging them take.
@@ -125,7 +125,7 @@ static inline void wait_for_errors(uint32_t count) {
 
 // A sound decoded from data, or streamed, settled.
 static inline cog_sound created_from(cog_bytes data, bool stream) {
-    cog_sound sound = cog_sound_create(cog_new_resource_id(), data, stream);
+    cog_sound sound = cog_sound_create(core_api->new_resource_id(), data, stream);
     settle(sound);
     return sound;
 }

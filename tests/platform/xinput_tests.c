@@ -133,6 +133,8 @@ static int body_connecting(void *) {
 }
 
 TEST_CHILD(xinput_connects_pads) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_connecting, 0);
     CHECK_EQ_STR("connect 0; 0:Xbox Controller 1:- connect 1; 1:Wireless Xbox Controller", seen);
 }
@@ -178,6 +180,8 @@ static int body_naming(void *) {
 }
 
 TEST_CHILD(xinput_names_pads) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_naming, 0);
     for (uint32_t i = 0; i < subtype_name_count; i++) CHECK_EQ_STR(subtype_names[i].name, names_read[i]);
 }
@@ -260,6 +264,8 @@ static int body_mapping(void *) {
 }
 
 TEST_CHILD(xinput_maps_the_layout) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_mapping, 0);
     for (uint32_t i = 0; i < button_bit_count; i++) {
         CHECK_EQ_INT((int)button_bits[i].button, buttons_down[i]);
@@ -308,6 +314,8 @@ static int body_rumbling(void *) {
 }
 
 TEST_CHILD(xinput_rumbles) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_rumbling, 0.125f);
     const uint16_t expected[4][2] = {{65535, 32767}, {65535, 32767}, {0, 0}, {0, 0}};
     for (int at = 0; at < 4; at++) {
@@ -348,6 +356,8 @@ static int body_unplugging(void *) {
 }
 
 TEST_CHILD(xinput_unplugs_a_pad) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_unplugging, 0);
     CHECK_EQ_STR("connect 0; connect 1; connect 2; connect 3; 0:Xbox Controller disconnect 0; connect 0; "
                  "0:Wireless Xbox Controller",
@@ -384,6 +394,8 @@ static int body_reading_real_xinput(void *) {
 }
 
 TEST_CHILD(xinput_reads_the_real_one) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_dinput_without_devices();
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;

@@ -104,7 +104,7 @@ static void make_field(const char *string, float height) {
         .flags = COG_UI_LEFT | COG_UI_TOP,
         .width = 200,
         .height = height,
-        .text = cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
+        .text = cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
                                     &(cog_gfx_text_style){.size = 20}),
     };
     const cog_ui_field limits = {};
@@ -262,6 +262,8 @@ static combo shortcut(cog_key key) {
 #define CARET_TEST(name, fn)                                                                                           \
     BODY(fn)                                                                                                           \
     TEST_CHILD(name##_child) {                                                                                         \
+        cog_plugin_register_builtins();                                                                                \
+        test_get_apis();                                                                                               \
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true,                                               \
                                                       .size = {target_width, target_height},                           \
                                                       .frame_time = step_time},                                        \

@@ -205,6 +205,8 @@ static bool told_adjusts(cog_entity entity, uint32_t count, float x, float y, fl
 #define ADJUST_TEST(name, fn)                                                                                          \
     BODY(fn)                                                                                                           \
     TEST_CHILD(name##_child) {                                                                                         \
+        cog_plugin_register_builtins();                                                                                \
+        test_get_apis();                                                                                               \
         run_ui(body_##fn);                                                                                             \
     }                                                                                                                  \
     TEST(name) {                                                                                                       \
@@ -385,7 +387,7 @@ static void adjusting_only_the_focused(void) {
     STEP_TOLD_NONE();
     cog_entity alone = box(root, 10, 10, COG_UI_ADJUSTABLE_X);
     heard.text = "cog_ui_focus: ";
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     cog_ui_focus(ui, alone);
     CHECK_EQ_UINT(1, heard.count);
     CHECK(!cog_ui_get_focus(ui).index);
@@ -1014,7 +1016,7 @@ static void binding_the_stick(void) {
     cog_test_gamepad_axis(1, COG_GAMEPAD_RIGHT_Y, 0);
     CHECK_AT(list, 0, 36);
     heard.text = "cog_ui_set_settings: a setting of";
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     cog_ui_set_settings(ui, &(cog_ui_settings){.stick_scroll_speed = -1});
     CHECK_EQ_UINT(1, heard.count);
     CHECK_EQ_FLOAT(256, cog_ui_get_settings(ui).stick_scroll_speed, 0);

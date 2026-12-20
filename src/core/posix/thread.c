@@ -5,6 +5,7 @@
 
 #include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <pthread.h>
 #include <unistd.h>
@@ -22,17 +23,17 @@ struct start {
 
 static void *thread_main(void *start) {
     struct start s = *(struct start *)start;
-    cog_free(start);
+    core_api->free(start);
     s.fn(s.arg);
     return nullptr;
 }
 
 bool cog_thread_start(void (*fn)(void *arg), void *arg) {
-    struct start *start = cog_alloc(sizeof *start);
+    struct start *start = core_api->alloc(sizeof *start);
     *start = (struct start){fn, arg};
     pthread_t thread;
     if (pthread_create(&thread, nullptr, thread_main, start) != 0) {
-        cog_free(start);
+        core_api->free(start);
         return false;
     }
     pthread_detach(thread);

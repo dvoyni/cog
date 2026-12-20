@@ -12,6 +12,14 @@
 #include <stdio.h>
 #include <time.h>
 
+#if defined(COG_CORE_API)
+// This tree's core is an api, got right after the composition; v0.1.0's names its functions flat.
+static const cog_core_api *core_api;
+#define NEW_RESOURCE_ID() core_api->new_resource_id()
+#else
+#define NEW_RESOURCE_ID() cog_new_resource_id()
+#endif
+
 enum { FRAMES = 8 * WAVE_UPDATES };
 
 uint32_t calls;
@@ -44,9 +52,9 @@ static int body(void *payload) {
     // A 4 by 4 white square, tinted by each sprite.
     cog_color pixels[16];
     for (int i = 0; i < 16; i++) pixels[i] = (cog_color){255, 255, 255, 255};
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(NEW_RESOURCE_ID(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
-    spark = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, (cog_bytes){pixels, sizeof pixels}, (cog_size){4, 4},
+    spark = cog_gfx_atlas_insert(NEW_RESOURCE_ID(), atlas, (cog_bytes){pixels, sizeof pixels}, (cog_size){4, 4},
                                  NULL);
 
     printf("%-12s %8s %14s %6s %10s %10s\n", "side", "sprites", "calls a frame", "most", "update ms", "frame ms");
@@ -70,6 +78,10 @@ static int body(void *payload) {
 }
 
 int main(void) {
+#if defined(COG_CORE_API)
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
+#endif
     cog_set_update_rate(RATE, 0);
     return cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body, NULL);
 }

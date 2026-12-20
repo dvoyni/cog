@@ -220,7 +220,7 @@ static void swipe(float x, float y, float points_y) {
 
 // A text of string in the default font at 20 units an em, the game's own.
 static cog_gfx_text text_of(const char *string) {
-    return cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
+    return cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
                                &(cog_gfx_text_style){.size = 20});
 }
 
@@ -332,6 +332,8 @@ static bool told_of(const want *wants, uint32_t count, const char *file, int lin
 #define DRAG_TEST(name, fn)                                                                                            \
     BODY(fn)                                                                                                           \
     TEST_CHILD(name##_child) {                                                                                         \
+        cog_plugin_register_builtins();                                                                                \
+        test_get_apis();                                                                                               \
         run_ui(body_##fn);                                                                                             \
     }                                                                                                                  \
     TEST(name) {                                                                                                       \
@@ -844,7 +846,7 @@ static void hear(void *, cog_log_level, const char *message) {
 
 static void setting_the_coast(void) {
     heard.text = "cog_ui_set_settings: a setting of";
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     cog_entity list = list_of(make_ui(), 100, 100, COG_UI_DRAG_SCROLL, nullptr);
     step();
     set_settings((cog_ui_settings){.scroll_coast = 0.25f});

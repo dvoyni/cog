@@ -40,6 +40,7 @@
 #include "platform/linux/wayland.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <limits.h>
 #include <math.h>
@@ -287,7 +288,7 @@ static struct libdecor_frame_interface libdecor_frame_callbacks = {
 };
 
 static void hear_libdecor_error(struct libdecor *, enum libdecor_error, const char *message) {
-    cog_log(COG_LOG_ERROR, "cog_run: libdecor: %s", message);
+    core_api->log(COG_LOG_ERROR, "cog_run: libdecor: %s", message);
 }
 
 static struct libdecor_interface libdecor_callbacks = {.error = hear_libdecor_error};
@@ -413,7 +414,7 @@ static void set_fullscreen(bool fullscreen) {
 // A connection the compositor closed ends the run, since the window is gone with it.
 static void check_connection(int result) {
     if (result >= 0) return;
-    cog_log(COG_LOG_ERROR, "cog_run: the Wayland compositor closed the window's connection");
+    core_api->log(COG_LOG_ERROR, "cog_run: the Wayland compositor closed the window's connection");
     exit(1);
 }
 

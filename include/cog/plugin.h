@@ -46,7 +46,7 @@ typedef struct cog_bytes { const void *ptr; size_t size; } cog_bytes;   // a vie
 typedef struct cog_resource { uint64_t id; } cog_resource;   // a handle a resource of any type is created into
 
 // A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
-// cog_resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
+// core_api->resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
 // loader and every read it started (cog_resource_read) have returned, and ready once everything it created is.
 // file: the bytes of the file at path id, valid during the call, when the loader was registered with read_file; otherwise empty.
 // reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,

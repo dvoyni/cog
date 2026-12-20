@@ -5,17 +5,18 @@
 
 #include "core/core.h"
 #include "tween/tween.h"
+#include "core/api.h"
 
 #include <math.h>
 
 static volatile uint64_t allocations;
 
 uint64_t tween_allocation_count(void) {
-    return cog_atomic_load(&allocations);
+    return core_api->atomic_load(&allocations);
 }
 
 void tween_count_allocation(void) {
-    cog_atomic_add(&allocations, 1);
+    core_api->atomic_add(&allocations, 1);
 }
 
 // ---- addresses
@@ -54,11 +55,11 @@ static void addresses_reserve_one(tween_timeline *timeline) {
     tween_address *old = timeline->addresses;
     uint32_t old_capacity = timeline->address_capacity;
     timeline->address_capacity = old_capacity ? old_capacity * 2 : 16;
-    timeline->addresses = cog_alloc_zero(timeline->address_capacity * sizeof *timeline->addresses);
-    cog_atomic_add(&allocations, 1);
+    timeline->addresses = core_api->alloc_zero(timeline->address_capacity * sizeof *timeline->addresses);
+    core_api->atomic_add(&allocations, 1);
     for (uint32_t i = 0; i < old_capacity; i++)
         if (old[i].first) timeline->addresses[address_empty_slot(timeline, old[i].key)] = old[i];
-    cog_free(old);
+    core_api->free(old);
 }
 
 // Empties slot, moving back each address after it whose probe passes the hole, so every probe still reaches its own.
@@ -88,8 +89,8 @@ static uint32_t override_take(tween_timeline *timeline) {
     if (timeline->override_count == timeline->override_capacity) {
         timeline->override_capacity = timeline->override_capacity ? timeline->override_capacity * 2 : 16;
         timeline->overrides =
-            cog_realloc(timeline->overrides, timeline->override_capacity * sizeof *timeline->overrides);
-        cog_atomic_add(&allocations, 1);
+            core_api->realloc(timeline->overrides, timeline->override_capacity * sizeof *timeline->overrides);
+        core_api->atomic_add(&allocations, 1);
     }
     return timeline->override_count++;
 }
@@ -129,8 +130,8 @@ double tween_overrides_last_end(const tween_timeline *timeline) {
 }
 
 void tween_overrides_free(tween_timeline *timeline) {
-    cog_free(timeline->addresses);
-    cog_free(timeline->overrides);
+    core_api->free(timeline->addresses);
+    core_api->free(timeline->overrides);
 }
 
 // False for holes NULL with a count, failing call.

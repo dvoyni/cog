@@ -311,6 +311,8 @@ static void bounding(void) {
 BODY(bounding)
 
 TEST_CHILD(bounds_meshes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_bounding);
 }

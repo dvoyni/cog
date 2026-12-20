@@ -136,7 +136,7 @@ TEST(get_cameras_of_scene_0_gives_null_and_0_silently_and_of_a_stale_scene_logs_
     count = 7;
     CHECK(!cog_scene_get_cameras(stale, &count));
     CHECK_EQ_UINT(0, count);
-    CHECK(strstr(cog_get_last_error(), "cog_scene_get_cameras: scene 0x") && strstr(cog_get_last_error(), "is stale"));
+    CHECK(strstr(core_api->get_last_error(), "cog_scene_get_cameras: scene 0x") && strstr(core_api->get_last_error(), "is stale"));
     cog_world_destroy(world);
 }
 
@@ -244,15 +244,15 @@ TEST(camera_0_gives_false_silently_and_an_entity_without_a_camera_stale_or_not_s
     check_false_and_zeros((cog_scene){}, plain);
     EXPECT_ERROR("camera has no camera");
     check_false_and_zeros(scene, plain);
-    CHECK_EQ_STR("cog_camera_get_target_pixel: camera has no camera", cog_get_last_error());
+    CHECK_EQ_STR("cog_camera_get_target_pixel: camera has no camera", core_api->get_last_error());
     cog_ray ray;
     CHECK(!cog_camera_get_ray(scene, plain, (cog_vec2){}, &ray));
-    CHECK_EQ_STR("cog_camera_get_ray: camera has no camera", cog_get_last_error());
+    CHECK_EQ_STR("cog_camera_get_ray: camera has no camera", core_api->get_last_error());
     cog_vec2 pixel;
     CHECK(!cog_camera_get_target_pixel(scene, stale, (cog_vec3){}, &pixel));
-    CHECK_EQ_STR("cog_camera_get_target_pixel: camera has no camera", cog_get_last_error());
+    CHECK_EQ_STR("cog_camera_get_target_pixel: camera has no camera", core_api->get_last_error());
     CHECK(!cog_camera_get_ray(scene, stale, (cog_vec2){}, &ray));
-    CHECK_EQ_STR("cog_camera_get_ray: camera has no camera", cog_get_last_error());
+    CHECK_EQ_STR("cog_camera_get_ray: camera has no camera", core_api->get_last_error());
     cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
@@ -410,9 +410,9 @@ static cog_material colored_material;
 
 // The shader and material drawing each entity in the linear colour of its instance component, settled.
 static bool make_colored(void) {
-    colored_shader = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
+    colored_shader = cog_gfx_shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
     colored_material =
-        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = colored_shader,
+        cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = colored_shader,
                                                                         .instance_component = sized_component(16)});
     return settle_shader(colored_shader) && settle_shader(cog_gfx_shader_get("cog:shaders/clear"));
 }
@@ -487,6 +487,8 @@ static void projecting(void) {
 BODY(projecting)
 
 TEST_CHILD(projects) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_projecting);
 }
@@ -519,6 +521,8 @@ static void following_the_entity(void) {
 BODY(following_the_entity)
 
 TEST_CHILD(follows_the_entity) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_following_the_entity);
 }
@@ -548,6 +552,8 @@ static void splitting(void) {
 BODY(splitting)
 
 TEST_CHILD(splits) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_splitting);
 }
@@ -578,18 +584,18 @@ static const char imaged_wgsl[] = "#include cog:wgsl/scene\n"
 static void drawing_into_a_texture(void) {
     CHECK(make_colored_scene());
     cog_gfx_texture image = cog_gfx_texture_create(
-        cog_new_resource_id(),
+        core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 64}, .render_target = true});
     // The first camera draws a green entity in its layers on red into the image.
     camera((cog_camera){PIXELS, .target = image, .layers = 2, .clear_color = red});
     quad(0, 0, -10, 20, 20, green, 2);
     // The second, keeping what the target holds, draws a quad showing the image, 200 pixels wide.
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), imaged_wgsl, nullptr, 0);
-    cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = shader});
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), imaged_wgsl, nullptr, 0);
+    cog_material material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
     cog_material_set_binding(material, "image", (cog_gfx_bind){.texture = image});
     cog_gfx_sampler_desc nearest = {.filter = COG_GFX_FILTER_NEAREST, .address = COG_GFX_ADDRESS_CLAMP};
     cog_material_set_binding(material, "image_sampler",
-                             (cog_gfx_bind){.sampler = cog_gfx_sampler_create(cog_new_resource_id(), &nearest)});
+                             (cog_gfx_bind){.sampler = cog_gfx_sampler_create(core_api->new_resource_id(), &nearest)});
     camera((cog_camera){PIXELS, .order = 1, .keep_color = true});
     cog_entity shown = square((cog_entity){}, 0, 0, material);
     transform_of(scene_world, shown)->scale = (cog_vec3){200, 200, 1};
@@ -602,6 +608,8 @@ static void drawing_into_a_texture(void) {
 BODY(drawing_into_a_texture)
 
 TEST_CHILD(draws_into_a_texture) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_into_a_texture);
 }
@@ -653,6 +661,8 @@ static void layering(void) {
 BODY(layering)
 
 TEST_CHILD(camera_layers) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_layering);
 }
@@ -690,6 +700,8 @@ static void clearing_a_viewport(void) {
 BODY(clearing_a_viewport)
 
 TEST_CHILD(clears_a_viewport) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_clearing_a_viewport);
 }
@@ -720,6 +732,8 @@ static void keeping_depth_alone(void) {
 BODY(keeping_depth_alone)
 
 TEST_CHILD(keeps_depth_alone) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_keeping_depth_alone);
 }
@@ -744,7 +758,7 @@ static void anchoring(void) {
     cog_entity marker = quad(position.x, position.y, position.z, 8, 8, red, 1);
     transform_of(scene_world, marker)->rotation = turned;
     cog_gfx_texture image = cog_gfx_texture_create(
-        cog_new_resource_id(),
+        core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 48}, .render_target = true});
     cog_entity own = camera((cog_camera){PIXELS, .target = image, .layers = 2});
     // Before their first render, neither has target pixels.
@@ -772,6 +786,8 @@ static void anchoring(void) {
 BODY(anchoring)
 
 TEST_CHILD(anchors) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_anchoring);
 }

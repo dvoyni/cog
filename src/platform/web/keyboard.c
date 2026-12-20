@@ -11,6 +11,7 @@
 #include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #define COG_JS(name) [[clang::import_module("cog"), clang::import_name(name)]]
 
@@ -91,20 +92,20 @@ void cog_web_watch_keyboard(void) {
 
 // cog.js's, as the hidden input commits text, length bytes of UTF-8, which cog_web_copy_typed_text copies.
 [[clang::export_name("cog_web_text_typed")]] void cog_web_text_typed(size_t length) {
-    char *text = cog_alloc(length + 1);
+    char *text = core_api->alloc(length + 1);
     cog_web_copy_typed_text(text);
     text[length] = 0;
     cog_input_text(text);
-    cog_free(text);
+    core_api->free(text);
 }
 
 // cog.js's, at each input event inside a composition and as one ends: the composition, length bytes of UTF-8, which
 // cog_web_copy_typed_text copies, and its caret or range in bytes, clamped by the shared input code.
 [[clang::export_name("cog_web_composition_changed")]] void cog_web_composition_changed(size_t length, uint32_t start,
                                                                                         uint32_t end) {
-    char *text = cog_alloc(length + 1);
+    char *text = core_api->alloc(length + 1);
     cog_web_copy_typed_text(text);
     text[length] = 0;
     cog_input_composition(text, start, end);
-    cog_free(text);
+    core_api->free(text);
 }

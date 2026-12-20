@@ -46,7 +46,7 @@ static void lost(void *) {
 
 // Steps until id no longer reads PENDING.
 static void settle_id(const char *id) {
-    while (cog_get_resource_state(id) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
 }
 
 // Steps until sprite no longer reads PENDING.
@@ -118,7 +118,7 @@ static const char drawn_id[] = "loss/drawn";
 static cog_resource drawn_part(const char *label) {
     char id[48];
     snprintf(id, sizeof id, "%s#%s", drawn_id, label);
-    return cog_resource_id(id);
+    return core_api->resource_id(id);
 }
 
 static cog_resource quad_part(uint32_t i) {
@@ -152,7 +152,7 @@ static void load_drawn(void *, cog_resource res, const char *, cog_bytes, bool) 
 static void render_drawn(void *, cog_gfx_texture target) {
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
     if (drawn.shown) {
-        cog_gfx_set_pipeline((cog_gfx_pipeline){cog_resource_id(drawn_id).id});
+        cog_gfx_set_pipeline((cog_gfx_pipeline){core_api->resource_id(drawn_id).id});
         cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = drawn.pages});
         cog_gfx_set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.sampler = {drawn_part("sampler").id}});
         for (uint32_t i = 0; i < drawn.count; i++) {
@@ -186,9 +186,9 @@ static void show(cog_gfx_atlas atlas, cog_gfx_filter filter) {
     drawn.filter = filter;
     cog_plugin_register_loader(drawn_id, false, load_drawn, nullptr);
     const char *id = drawn_id;
-    cog_resources_load(&id, 1);
+    core_api->resources_load(&id, 1);
     settle_id(drawn_id);
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(drawn_id));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(drawn_id));
     drawn.shown = true;
 }
 
@@ -219,15 +219,15 @@ static struct {
 
 static void hear(void *, cog_log_level level, const char *message) {
     if (level != COG_LOG_ERROR) return;
-    cog_mutex_lock(&heard.lock);
+    core_api->mutex_lock(&heard.lock);
     if (heard.count < 8) snprintf(heard.messages[heard.count++], sizeof heard.messages[0], "%s", message);
-    cog_mutex_unlock(&heard.lock);
+    core_api->mutex_unlock(&heard.lock);
 }
 
 static int heard_count(void) {
-    cog_mutex_lock(&heard.lock);
+    core_api->mutex_lock(&heard.lock);
     int count = heard.count;
-    cog_mutex_unlock(&heard.lock);
+    core_api->mutex_unlock(&heard.lock);
     return count;
 }
 
@@ -259,7 +259,7 @@ static void load_kept(void *, cog_resource res, const char *, cog_bytes, bool re
     for (int i = 0; i < 3; i++) {
         char id[32];
         snprintf(id, sizeof id, "loss/kept#sprite/%d", i);
-        cog_resource sub = cog_resource_id(id);
+        cog_resource sub = core_api->resource_id(id);
         cog_gfx_sprite sprite = cog_gfx_atlas_insert(sub, atlas, COG_BYTES(pixels_16x16), (cog_size){16, 16}, nullptr);
         kept_loader.same_handles &= sprite.id == sub.id;
     }
@@ -269,19 +269,19 @@ static void keeping_atlases(void) {
     memset(pixels_16x16, 200, sizeof pixels_16x16);
     cog_plugin_register_loader("loss/kept", false, load_kept, nullptr);
     const char *id = "loss/kept";
-    cog_resources_load(&id, 1);
-    cog_gfx_atlas managed = {cog_resource_id(id).id};
-    cog_gfx_atlas unmanaged = cog_gfx_atlas_create(cog_new_resource_id(), &paged);
+    core_api->resources_load(&id, 1);
+    cog_gfx_atlas managed = {core_api->resource_id(id).id};
+    cog_gfx_atlas unmanaged = cog_gfx_atlas_create(core_api->new_resource_id(), &paged);
     cog_gfx_sprite sprites[6];
     for (int i = 0; i < 3; i++) {
         char sub[32];
         snprintf(sub, sizeof sub, "loss/kept#sprite/%d", i);
-        sprites[i] = (cog_gfx_sprite){cog_resource_id(sub).id};
-        sprites[3 + i] = cog_gfx_atlas_insert(cog_new_resource_id(), unmanaged, COG_BYTES(pixels_16x16),
+        sprites[i] = (cog_gfx_sprite){core_api->resource_id(sub).id};
+        sprites[3 + i] = cog_gfx_atlas_insert(core_api->new_resource_id(), unmanaged, COG_BYTES(pixels_16x16),
                                               (cog_size){16, 16}, nullptr);
     }
     settle_id(id);
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(id));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(id));
     for (int i = 3; i < 6; i++) settle_sprite(sprites[i]);
     cog_gfx_atlas atlases[] = {managed, unmanaged};
     cog_gfx_texture textures[2];
@@ -298,7 +298,7 @@ static void keeping_atlases(void) {
 
     lose();
     settle_id(id);
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(id));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(id));
     // The id was requested again, and its loader's creates gave back the handles they were given.
     CHECK_EQ_UINT(2, kept_loader.calls);
     CHECK(kept_loader.reload);
@@ -316,12 +316,14 @@ static void keeping_atlases(void) {
         cog_gfx_sprite_info info = cog_gfx_sprite_get_info(sprites[i]);
         CHECK(!memcmp(&infos[i], &info, sizeof info));
     }
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
 }
 
 BODY(keeping_atlases)
 
 TEST_CHILD(keeps_atlases) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_drawn(body_keeping_atlases);
 }
 
@@ -347,7 +349,7 @@ static void load_sheet(void *, cog_resource res, const char *, cog_bytes, bool) 
         solid(pixels, colours[i][0], colours[i][1], colours[i][2]);
         char id[32];
         snprintf(id, sizeof id, "loss/sheet#frame/%d", i);
-        cog_gfx_atlas_insert(cog_resource_id(id), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+        cog_gfx_atlas_insert(core_api->resource_id(id), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
     }
 }
 
@@ -360,11 +362,11 @@ static void drawing_managed_sprites_again(void) {
     cog_plugin_register_loader("loss/sheet", false, load_sheet, nullptr);
     cog_plugin_register_loader("loss/picture", false, load_picture, nullptr);
     const char *ids[] = {"loss/sheet", "loss/picture"};
-    cog_resources_load(ids, 2);
+    core_api->resources_load(ids, 2);
     cog_gfx_sprite sprites[] = {cog_gfx_sprite_get("loss/sheet#frame/0"), cog_gfx_sprite_get("loss/sheet#frame/1"),
                                 cog_gfx_sprite_get("loss/sheet#frame/2"), cog_gfx_sprite_get("loss/picture")};
     for (int i = 0; i < 2; i++) settle_id(ids[i]);
-    for (int i = 0; i < 2; i++) CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(ids[i]));
+    for (int i = 0; i < 2; i++) CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(ids[i]));
     // Each sprite magnified from mip 0 in the top row, and from the smallest mip below it.
     for (uint32_t i = 0; i < 4; i++) {
         draw_sprite(sprites[i], i, 0);
@@ -382,7 +384,7 @@ static void drawing_managed_sprites_again(void) {
     // Lost, each sprite reads PENDING until its id's reload has refilled it.
     for (int i = 0; i < 4; i++) CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_sprite_get_state(sprites[i]));
     for (int i = 0; i < 2; i++) settle_id(ids[i]);
-    for (int i = 0; i < 2; i++) CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(ids[i]));
+    for (int i = 0; i < 2; i++) CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(ids[i]));
     for (int i = 0; i < 4; i++) CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_sprite_get_state(sprites[i]));
     settle_id(drawn_id);
     CHECK_EQ_UINT(2, sheet_calls);
@@ -399,12 +401,14 @@ static void drawing_managed_sprites_again(void) {
         }
     }
     CHECK_EQ_UINT(1, losses);
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
 }
 
 BODY(drawing_managed_sprites_again)
 
 TEST_CHILD(draws_managed_sprites_again) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_drawn(body_drawing_managed_sprites_again);
 }
 
@@ -429,21 +433,21 @@ static void load_growing_image(void *, cog_resource res, const char *, cog_bytes
 }
 
 static void failing_resized_sprites(void) {
-    cog_on_log(hear, nullptr);
-    growing_atlas = cog_gfx_atlas_create(cog_new_resource_id(),
+    core_api->on_log(hear, nullptr);
+    growing_atlas = cog_gfx_atlas_create(core_api->new_resource_id(),
                                          &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64});
     cog_plugin_register_loader("loss/growing", false, load_growing, nullptr);
     cog_plugin_register_loader("loss/growing.png", false, load_growing_image, nullptr);
     const char *ids[] = {"loss/growing", "loss/growing.png"};
-    cog_resources_load(ids, 2);
+    core_api->resources_load(ids, 2);
     for (int i = 0; i < 2; i++) settle_id(ids[i]);
-    for (int i = 0; i < 2; i++) CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(ids[i]));
+    for (int i = 0; i < 2; i++) CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(ids[i]));
 
     lose();
     for (int i = 0; i < 2; i++) settle_id(ids[i]);
-    for (int i = 0; i < 2; i++) CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(ids[i]));
+    for (int i = 0; i < 2; i++) CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state(ids[i]));
     // Found later, by the reload and the image's decoding: no call failed. Logged once each, after their ids failed.
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
     while (heard_count() < 2) CHECK(cog_test_step());
     for (int i = 0; i < 4; i++) CHECK(cog_test_step());
     CHECK_EQ_INT(2, heard_count());
@@ -455,12 +459,14 @@ static void failing_resized_sprites(void) {
              ": its reload's image is {16, 16}, not the {4, 4} of its place",
              growing_atlas.id);
     CHECK_EQ_INT(1, heard_times(expected));
-    cog_on_log(nullptr, nullptr);
+    core_api->on_log(nullptr, nullptr);
 }
 
 BODY(failing_resized_sprites)
 
 TEST_CHILD(fails_resized_sprites) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_drawn(body_failing_resized_sprites);
 }
 
@@ -488,8 +494,8 @@ static void refill_unmanaged(void) {
 static void refilling_an_unmanaged_sprite(void) {
     solid(yellow, 255, 255, 0);
     cog_gfx_atlas atlas = cog_gfx_atlas_create(
-        cog_new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .page_size = 64});
-    unmanaged_sprite = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(yellow), (cog_size){4, 4}, nullptr);
+        core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .page_size = 64});
+    unmanaged_sprite = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(yellow), (cog_size){4, 4}, nullptr);
     settle_sprite(unmanaged_sprite);
     draw_sprite(unmanaged_sprite, 0, 0);
     show(atlas, COG_GFX_FILTER_NEAREST);
@@ -515,12 +521,14 @@ static void refilling_an_unmanaged_sprite(void) {
     while (losses < 2) CHECK(cog_test_step());
     settle_id(drawn_id);
     PROBE(CELL_0(0, 255, 255, 255));
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
 }
 
 BODY(refilling_an_unmanaged_sprite)
 
 TEST_CHILD(refills_an_unmanaged_sprite) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_drawn(body_refilling_an_unmanaged_sprite);
 }
 
@@ -589,8 +597,8 @@ static const char mixed_text[] = "Ag \xE2\x99\x9E!";
 constexpr uint32_t mixed_glyphs = 5, mixed_drawn = 4;
 
 static void rasterizing_glyphs_again(void) {
-    cog_gfx_font font = cog_gfx_font_create(cog_new_resource_id(), COG_BYTES(jetbrains_mono), nullptr);
-    cog_gfx_font symbols = cog_gfx_font_create(cog_new_resource_id(), COG_BYTES(noto_sans_symbols), nullptr);
+    cog_gfx_font font = cog_gfx_font_create(core_api->new_resource_id(), COG_BYTES(jetbrains_mono), nullptr);
+    cog_gfx_font symbols = cog_gfx_font_create(core_api->new_resource_id(), COG_BYTES(noto_sans_symbols), nullptr);
     cog_gfx_font_set_fallback(font, symbols);
     cog_gfx_font_preload(font, mixed_text);
     cog_gfx_text_style style = {.size = 1};
@@ -625,12 +633,14 @@ static void rasterizing_glyphs_again(void) {
     CHECK_EQ_UINT(mixed_glyphs, cog_gfx_font_layout_text(font, mixed_text, &style, again, 8));
     CHECK(!memcmp(glyphs, again, sizeof glyphs[0] * mixed_glyphs));
     CHECK_EQ_UINT(1, losses);
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
 }
 
 BODY(rasterizing_glyphs_again)
 
 TEST_CHILD(rasterizes_glyphs_again) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_drawn(body_rasterizing_glyphs_again);
 }
 

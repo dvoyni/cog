@@ -24,9 +24,9 @@ static const uint8_t tint[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 
 static void keeping_what_scene_holds(void) {
     cog_gfx_shader unlit = cog_gfx_shader_get("cog:shaders/unlit");
     cog_material material =
-        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = unlit,
+        cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = unlit,
                                                                         .instance_component = sized_component(16)});
-    cog_gfx_texture texture = {cog_new_resource_id().id};
+    cog_gfx_texture texture = {core_api->new_resource_id().id};
     scene_material_set_binding(material, "base_color_texture", (cog_gfx_bind){.texture = texture}, "test");
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_entity entity = make_entity((const cog_component[]){cog_material_component(), sized_component(16)},
@@ -49,6 +49,8 @@ static void keeping_what_scene_holds(void) {
 BODY(keeping_what_scene_holds)
 
 TEST_CHILD(loss_keeps_what_scene_holds) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_keeping_what_scene_holds);
 }
 
@@ -109,7 +111,7 @@ static void load_sheet(void *payload, cog_resource res, const char *id, cog_byte
         for (int p = 0; p < 16; p++) memcpy(&pixels[p * 4], (uint8_t[]){rgb[0], rgb[1], rgb[2], 255}, 4);
         char sub_id[64];
         snprintf(sub_id, sizeof sub_id, "%s#%s", id, frames[i].name);
-        cog_gfx_atlas_insert(cog_resource_id(sub_id), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+        cog_gfx_atlas_insert(core_api->resource_id(sub_id), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
     }
 }
 
@@ -165,7 +167,7 @@ static void solid(cog_mesh mesh, cog_transform transform, cog_material material)
 
 // A material of the game's made from desc, kept among the materials.
 static cog_material material(const cog_material_desc *desc) {
-    return materials[material_count++] = cog_material_create(cog_new_resource_id(), desc);
+    return materials[material_count++] = cog_material_create(core_api->new_resource_id(), desc);
 }
 
 // An unlit material of colour, sampling texture, the white one for 0.
@@ -222,7 +224,7 @@ static void build_scene(void) {
     // A yellow text, an entity outside the tree.
     yellow_text = text_entity(
         scene_world,
-        cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), text, &text_style),
+        cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), text, &text_style),
         (cog_color){255, 255, 0, 255}, -200, -50);
     // Debug lines and texts, staying.
     cog_scene_debug_line(scene, (cog_vec3){100, -80, 0}, (cog_vec3){300, -30, 0}, (cog_color){255, 255, 255, 255},
@@ -253,9 +255,9 @@ static bool material_pending(cog_material material) {
 // variants they draw through, before this is asked again.
 static bool pending(void) {
     for (size_t i = 0; i < sizeof game_ids / sizeof *game_ids; i++)
-        if (cog_get_resource_state(game_ids[i]) == COG_RESOURCE_PENDING) return true;
+        if (core_api->get_resource_state(game_ids[i]) == COG_RESOURCE_PENDING) return true;
     for (size_t i = 0; i < sizeof embedded_ids / sizeof *embedded_ids; i++)
-        if (state_of(cog_resource_id(embedded_ids[i].id).id, embedded_ids[i].type) == COG_RESOURCE_PENDING) return true;
+        if (state_of(core_api->resource_id(embedded_ids[i].id).id, embedded_ids[i].type) == COG_RESOURCE_PENDING) return true;
     for (uint32_t i = 0; i < material_count; i++)
         if (material_pending(materials[i])) return true;
     if (scene_shader_variants_pending()) return true;
@@ -331,7 +333,7 @@ static char draws_before[4096], draws_after[4096];
 // The scene drawn, then lost once, or a second time while the first's recovery has scene's shader variants still
 // compiling, then drawn again.
 static void drawing_again(bool twice) {
-    cog_resources_load(game_ids, sizeof game_ids / sizeof *game_ids);
+    core_api->resources_load(game_ids, sizeof game_ids / sizeof *game_ids);
     build_scene();
     CHECK(settle_all());
     CHECK(cog_test_step());
@@ -370,7 +372,7 @@ static void drawing_again(bool twice) {
     data = cog_entity_read(scene_world, tinted, cog_sprite_data_component());
     CHECK(data && memcmp(data, &sprite_data, sizeof sprite_data) == 0);
     CHECK(!memcmp(cog_entity_read(scene_world, custom, sized_component(16)), custom_fields, sizeof custom_fields));
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
 }
 
 static void drawing_again_after_a_loss(void) {
@@ -397,10 +399,14 @@ static void run_loss(cog_test_fn body) {
 }
 
 TEST_CHILD(loss_draws_again) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_loss(body_drawing_again_after_a_loss);
 }
 
 TEST_CHILD(loss_draws_again_after_two) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_loss(body_drawing_again_after_two_losses);
 }
 

@@ -16,6 +16,8 @@
 
 #include <math.h>
 
+static const cog_core_api *core_api; // got right after the composition
+
 enum {
     RATE = 48000,                       // the sounds' sample rate, the mix's
     UPDATES = 60,                       // updates per second, set in main
@@ -52,12 +54,12 @@ static cog_sound make_sound(uint32_t frames, bool stream, float (*sample)(uint32
         char data[4]; uint32_t data_size; int16_t samples[];
     } *wav;
     uint32_t size = sizeof *wav + frames * 2;
-    wav = cog_alloc(size);
+    wav = core_api->alloc(size);
     *wav = (struct wav){{'R', 'I', 'F', 'F'}, size - 8, {'W', 'A', 'V', 'E', 'f', 'm', 't', ' '}, 16,
                         1, 1, RATE, RATE * 2, 2, 16, {'d', 'a', 't', 'a'}, frames * 2};   // PCM, mono
     for (uint32_t i = 0; i < frames; i++) wav->samples[i] = (int16_t)lrintf(32767 * sample(i));
-    cog_sound sound = cog_sound_create(cog_new_resource_id(), (cog_bytes){wav, size}, stream);
-    cog_free(wav);   // copied
+    cog_sound sound = cog_sound_create(core_api->new_resource_id(), (cog_bytes){wav, size}, stream);
+    core_api->free(wav);   // copied
     return sound;
 }
 
@@ -100,7 +102,7 @@ static cog_gfx_sprite make_disc(cog_gfx_atlas atlas, cog_color color) {
             float coverage = cog_clamp(SIZE / 2.0f - d, 0, 1);
             pixels[y][x] = (cog_color){color.r, color.g, color.b, (uint8_t)(color.a * coverage)};
         }
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){SIZE, SIZE}, nullptr);
+    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){SIZE, SIZE}, nullptr);
 }
 
 // Where the hum is, turns of the orbit from its start beside the listener's right.
@@ -143,8 +145,8 @@ static void update(void *) {
         static const float pitches[] = {1, 9 / 8.0f, 5 / 4.0f, 3 / 2.0f, 5 / 3.0f, 2};   // a major pentatonic scale
         int32_t last = (int32_t)(sizeof pitches / sizeof *pitches) - 1;
         cog_sound_play(blip, &(cog_voice_desc){
-            .bus = effects, .volume = 0.5f, .pitch = pitches[cog_rng_range(&rng, 0, last)],
-            .pan = cog_lerp(-0.8f, 0.8f, cog_rng_float(&rng))});
+            .bus = effects, .volume = 0.5f, .pitch = pitches[core_api->rng_range(&rng, 0, last)],
+            .pan = cog_lerp(-0.8f, 0.8f, core_api->rng_float(&rng))});
     }
     cog_transform *transform = cog_entity_write(world, orbiter, cog_transform_component());
     transform->position = orbit_position((float)(at % ORBIT) / ORBIT);
@@ -152,9 +154,11 @@ static void update(void *) {
 }
 
 int main(void) {
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
     cog_set_window_title("cog: sound");
     cog_set_update_rate(UPDATES, 0);
-    rng = cog_rng_seed(1580);
+    rng = core_api->rng_seed(1580);
     music = cog_bus_create((cog_bus){0});
     effects = cog_bus_create((cog_bus){0});
     blip = make_sound(BLIP_FRAMES, false, blip_sample);
@@ -177,14 +181,14 @@ int main(void) {
                                        (const cog_component[]){cog_transform_component(), cog_camera_component()},
                                        (const void *const[]){&origin, &camera}, 2, &listener);
 
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_LINEAR});
     cog_gfx_sprite dot = make_disc(atlas, (cog_color){90, 90, 120, 255});
     for (uint32_t i = 0; i < PATH_DOTS; i++) disc_at(buffer, dot, 8, orbit_position((float)i / PATH_DOTS));
     disc_at(buffer, make_disc(atlas, (cog_color){80, 160, 255, 255}), 40, origin.position);
     orbiter = disc_at(buffer, make_disc(atlas, (cog_color){255, 150, 40, 255}), 32, orbit_position(0));
     cog_command_buffer_add(buffer, &orbiter, 1, cog_sound_emitter_component(), &(cog_sound_emitter){hum});
-    caption = cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "", &caption_style);
+    caption = cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "", &caption_style);
     cog_transform bottom = placed((cog_vec3){0, -330, 0});
     cog_text text = {.text = caption, .color = {255, 255, 255, 255}};
     cog_command_buffer_create_entities(buffer, 1,

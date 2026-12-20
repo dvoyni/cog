@@ -104,7 +104,7 @@ TEST(a_negative_distance_or_a_minimum_above_the_maximum_makes_playing_return_0_w
     };
     for (size_t i = 0; i < sizeof descs / sizeof *descs; i++) {
         CHECK_EQ_UINT(0, cog_sound_play(sound, &descs[i]).id);
-        CHECK_EQ_STR(errors[i], cog_get_last_error());
+        CHECK_EQ_STR(errors[i], core_api->get_last_error());
     }
 }
 
@@ -116,11 +116,11 @@ TEST(a_position_or_orientation_not_finite_fails_the_setter) {
     };
     for (size_t i = 0; i < sizeof errors / sizeof *errors; i++) EXPECT_ERROR(errors[i]);
     cog_voice_set_position((cog_voice){1}, (cog_vec3){INFINITY, 0, 0});
-    CHECK_EQ_STR(errors[0], cog_get_last_error());
+    CHECK_EQ_STR(errors[0], core_api->get_last_error());
     cog_set_listener((cog_vec3){0, NAN, 0}, cog_quat_identity());
-    CHECK_EQ_STR(errors[1], cog_get_last_error());
+    CHECK_EQ_STR(errors[1], core_api->get_last_error());
     cog_set_listener((cog_vec3){}, (cog_quat){0, 0, -INFINITY, 1});
-    CHECK_EQ_STR(errors[2], cog_get_last_error());
+    CHECK_EQ_STR(errors[2], core_api->get_last_error());
 }
 
 TEST(setting_the_position_of_voice_0_does_nothing_silently) {
@@ -174,6 +174,8 @@ static void check_sides_turning(void) {
 }
 
 TEST_CHILD(sides) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_sides_turning);
 }
 
@@ -198,6 +200,8 @@ static void check_centred(void) {
 }
 
 TEST_CHILD(centred) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_centred);
 }
 
@@ -220,6 +224,8 @@ static void check_mono_mix(void) {
 }
 
 TEST_CHILD(mono_mix) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_mono_mix);
 }
 
@@ -256,6 +262,8 @@ static void check_motion(void) {
 }
 
 TEST_CHILD(motion) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_motion);
 }
 

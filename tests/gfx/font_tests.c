@@ -1,12 +1,14 @@
 // Fonts: the distance transform of a known edge, the SDF of "O" from "cog:fonts/default" against its coverage, the
 // default font's metrics against its own tables, files that are not fonts, creates refused with why, a destroyed
-// font, and a glyph asked for from the update, rasterized by a background job item into the font's R8 atlas (api.md,
+// font, stb_truetype and stb_image allocating through a core wrapped first, and a glyph asked for from the update, rasterized by a background job item into the font's R8 atlas (api.md,
 // Fonts; architecture.md, Graphics, Fonts). Engine tests run in a child each.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "cog.h"
+#include "allocations.h"
+#include "gfx/images.h"
 #include "gfx/resources.h"
 #include "run.h"
 #include "test.h"
@@ -47,16 +49,59 @@ TEST(a_raster_with_nothing_inside_gives_an_sdf_all_outside) {
     for (int i = 0; i < 4; i++) CHECK_EQ_INT(0, sdf[i]);
 }
 
+// ---- the vendored libraries allocating through core, with no adapter
+
+// stb_truetype's outlines and edges, beside the coverage's pixels, which cog allocates itself.
+TEST_CHILD(rasterizes_through_a_counting_core) {
+    test_compose_counting_core();
+    char why[128];
+    cog_gfx_face *face = cog_gfx_face_open((cog_bytes){jetbrains_mono, sizeof jetbrains_mono}, why, sizeof why);
+    CHECK(face);
+    int64_t opened = test_allocations.allocs;
+    cog_gfx_glyph_raster raster = cog_gfx_face_coverage(face, cog_gfx_face_glyph_index(face, 'O'), 64, 1);
+    CHECK(raster.pixels);
+    CHECK(test_allocations.allocs - opened > 1);
+    core_api->free(raster.pixels);
+    cog_gfx_face_close(face);
+    CHECK_EQ_INT(0, test_allocations_live());
+}
+
+#if !defined(__wasm__)
+// stb_image's buffers while decoding, and the pixels it gives; on the web the browser decodes images.
+TEST_CHILD(decodes_through_a_counting_core) {
+    test_compose_counting_core();
+    cog_gfx_image image = {};
+    char why[128];
+    CHECK_EQ_INT(COG_GFX_IMAGE_DECODED, cog_gfx_image_decode((cog_bytes){rgba_png, sizeof rgba_png}, &image, why, sizeof why));
+    CHECK(test_allocations.allocs > 1);
+    CHECK(test_allocations_live() > 0);
+    cog_gfx_image_release(&image);
+    CHECK_EQ_INT(0, test_allocations_live());
+}
+#endif
+
+TEST(a_core_wrapped_first_sees_stb_truetype_and_stb_image_allocate_and_free_through_it) {
+    struct test_child child;
+    SPAWN(rasterizes_through_a_counting_core, &child);
+    CHECK_EQ_STR("", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
+#if !defined(__wasm__)
+    SPAWN(decodes_through_a_counting_core, &child);
+    CHECK_EQ_STR("", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
+#endif
+}
+
 // ---- "cog:fonts/default", with no adapter
 
 TEST(the_default_font_is_there_with_nothing_loaded_ready_with_its_raster_size_and_cannot_be_destroyed) {
     EXPECT_ERROR("cog_gfx_font_destroy: \"cog:fonts/default\"");
     cog_gfx_font font = cog_gfx_font_get(default_id);
     CHECK(font.id != 0);
-    CHECK_EQ_UINT(cog_resource_id(default_id).id, font.id);
+    CHECK_EQ_UINT(core_api->resource_id(default_id).id, font.id);
     CHECK_EQ_UINT(font.id, cog_gfx_font_get(default_id).id);
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_font_get_state(font));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(default_id));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(default_id));
     CHECK(cog_gfx_font_get_atlas(font).id != 0);
     cog_gfx_font_face face = cog_gfx_font_get_face(font);
     CHECK(face.face != nullptr);
@@ -114,8 +159,8 @@ TEST(the_sdf_of_O_is_above_the_edge_on_its_ring_below_it_inside_and_out_and_on_i
     }
     CHECK_EQ_UINT(4, crossings);
     CHECK(ring >= 2);
-    cog_free(sdf.pixels);
-    cog_free(coverage.pixels);
+    core_api->free(sdf.pixels);
+    core_api->free(coverage.pixels);
 }
 
 TEST(a_space_draws_nothing_and_gives_no_raster_and_no_sprite) {
@@ -169,7 +214,7 @@ TEST(the_default_fonts_metrics_are_jetbrains_monos_ascent_descent_and_line_heigh
 // ---- files that are not fonts, creates refused, and a destroyed font
 
 static void check_not_a_font(cog_bytes file) {
-    cog_gfx_font font = cog_gfx_font_create(cog_new_resource_id(), file, nullptr);
+    cog_gfx_font font = cog_gfx_font_create(core_api->new_resource_id(), file, nullptr);
     CHECK(font.id != 0);
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_font_get_state(font));
     CHECK_EQ_UINT(0, cog_gfx_font_get_atlas(font).id);
@@ -190,8 +235,8 @@ TEST(bytes_that_are_not_a_font_and_a_font_cut_short_read_failed_with_the_reason_
 }
 
 static void check_font_refused(cog_bytes file, const cog_gfx_font_desc *desc, const char *error) {
-    CHECK_EQ_UINT(0, cog_gfx_font_create(cog_new_resource_id(), file, desc).id);
-    CHECK_EQ_STR(error, cog_get_last_error());
+    CHECK_EQ_UINT(0, cog_gfx_font_create(core_api->new_resource_id(), file, desc).id);
+    CHECK_EQ_STR(error, core_api->get_last_error());
 }
 
 TEST(an_empty_file_or_a_desc_out_of_range_returns_0_and_sets_the_last_error) {
@@ -214,8 +259,8 @@ TEST(an_empty_file_or_a_desc_out_of_range_returns_0_and_sets_the_last_error) {
 }
 
 TEST(a_font_takes_its_raster_size_and_spread_from_its_desc_and_48_and_an_eighth_em_by_default) {
-    cog_gfx_font plain = cog_gfx_font_create(cog_new_resource_id(), COG_BYTES(jetbrains_mono), nullptr);
-    cog_gfx_font wide = cog_gfx_font_create(cog_new_resource_id(), COG_BYTES(jetbrains_mono),
+    cog_gfx_font plain = cog_gfx_font_create(core_api->new_resource_id(), COG_BYTES(jetbrains_mono), nullptr);
+    cog_gfx_font wide = cog_gfx_font_create(core_api->new_resource_id(), COG_BYTES(jetbrains_mono),
                                             &(cog_gfx_font_desc){.raster_size = 64, .max_outline = 0.25f});
     cog_gfx_font_face face = cog_gfx_font_get_face(plain);
     CHECK_EQ_FLOAT(48, face.raster_size, 0);
@@ -231,7 +276,7 @@ TEST(a_font_takes_its_raster_size_and_spread_from_its_desc_and_48_and_an_eighth_
 TEST(a_destroyed_font_reads_failed_and_its_atlas_is_stale) {
     EXPECT_ERROR("cog_gfx_font_get_state: resource 0x");
     EXPECT_ERROR("cog_gfx_atlas_get_texture: resource 0x");
-    cog_gfx_font font = cog_gfx_font_create(cog_new_resource_id(), COG_BYTES(jetbrains_mono), nullptr);
+    cog_gfx_font font = cog_gfx_font_create(core_api->new_resource_id(), COG_BYTES(jetbrains_mono), nullptr);
     cog_gfx_atlas atlas = cog_gfx_font_get_atlas(font);
     CHECK(atlas.id != 0);
     CHECK(cog_gfx_atlas_get_texture(atlas).id != 0);
@@ -241,12 +286,12 @@ TEST(a_destroyed_font_reads_failed_and_its_atlas_is_stale) {
     char stale[96];
     snprintf(stale, sizeof stale, "cog_gfx_atlas_get_texture: resource 0x%016llx is stale",
              (unsigned long long)atlas.id);
-    CHECK_EQ_STR(stale, cog_get_last_error());
+    CHECK_EQ_STR(stale, core_api->get_last_error());
 }
 
 TEST(a_glyph_asked_for_is_placed_at_once_reading_pending_and_goes_stale_with_its_destroyed_font) {
     EXPECT_ERROR("cog_gfx_sprite_get_info: resource 0x");
-    cog_gfx_font font = cog_gfx_font_create(cog_new_resource_id(), COG_BYTES(jetbrains_mono), nullptr);
+    cog_gfx_font font = cog_gfx_font_create(core_api->new_resource_id(), COG_BYTES(jetbrains_mono), nullptr);
     cog_gfx_font_face face = cog_gfx_font_get_face(font);
     cog_gfx_sprite sprite = cog_gfx_font_glyph(font, cog_gfx_face_glyph_index(face.face, 'C'));
     CHECK(sprite.id != 0);
@@ -266,18 +311,18 @@ static _Atomic uint64_t glyph_from_loader;
 static void ask_from_a_loader(void *, cog_resource res, const char *, cog_bytes, bool) {
     cog_gfx_font font = cog_gfx_font_get(default_id);
     glyph_from_loader = cog_gfx_font_glyph(font, cog_gfx_face_glyph_index(cog_gfx_font_get_face(font).face, 'B')).id;
-    cog_data_create(res, (cog_bytes){"B", 1});
+    core_api->data_create(res, (cog_bytes){"B", 1});
 }
 
 TEST(a_glyph_asked_for_from_a_loader_is_its_fonts_and_not_refused_as_the_loaders) {
     static const char id[] = "gen/glyph";
     cog_plugin_register_loader(id, false, ask_from_a_loader, nullptr);
     const char *ids[] = {id};
-    cog_resources_load(ids, 1);
-    while (cog_get_resource_state(id) == COG_RESOURCE_PENDING) cog_job_run_background(nullptr);
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(id));
+    core_api->resources_load(ids, 1);
+    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING) cog_job_run_background(nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(id));
     CHECK(glyph_from_loader != 0);
-    cog_resources_unload(ids, 1);
+    core_api->resources_unload(ids, 1);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, state_of(glyph_from_loader, &cog_gfx_sprite_resource));
     cog_plugin_register_loader(id, false, nullptr, nullptr);
 }
@@ -334,7 +379,7 @@ static void check_a_glyph_from_the_update(void) {
     // Its pivot is the pen on the baseline: from the centre, in sprite sizes, +Y up.
     CHECK_EQ_FLOAT(-(raster.x + raster.size.w / 2.0) / raster.size.w, info.desc.pivot.x, 1e-6);
     CHECK_EQ_FLOAT((raster.y + raster.size.h / 2.0) / raster.size.h, info.desc.pivot.y, 1e-6);
-    cog_free(raster.pixels);
+    core_api->free(raster.pixels);
     // Asked again, it is the same sprite, and nothing is rasterized.
     asking.asks = 3;
     for (int i = 0; i < 4; i++) CHECK(cog_test_step());
@@ -357,6 +402,8 @@ static int body_a_glyph_from_the_update(void *) {
 }
 
 TEST_CHILD(asks_for_a_glyph_from_the_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_a_glyph_from_the_update, nullptr));
 }
 

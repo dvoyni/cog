@@ -8,10 +8,11 @@
 #include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <string.h>
 
-// An event's list, grown from cog_alloc.
+// An event's list, grown from core_api->alloc.
 typedef struct event_list {
     cog_event *events;
     uint32_t count, capacity;
@@ -45,66 +46,66 @@ static struct {
 } events;
 
 void cog_on_window_close(cog_event_fn fn, void *payload) {
-    cog_mutex_lock(&events.lock);
+    core_api->mutex_lock(&events.lock);
     events.set.close = fn;
     events.set.close_payload = payload;
-    cog_mutex_unlock(&events.lock);
+    core_api->mutex_unlock(&events.lock);
 }
 
 void cog_on_window_resize(cog_window_resize_fn fn, void *payload) {
-    cog_mutex_lock(&events.lock);
+    core_api->mutex_lock(&events.lock);
     events.set.resize = fn;
     events.set.resize_payload = payload;
-    cog_mutex_unlock(&events.lock);
+    core_api->mutex_unlock(&events.lock);
 }
 
 void cog_on_window_focus(cog_window_focus_fn fn, void *payload) {
-    cog_mutex_lock(&events.lock);
+    core_api->mutex_lock(&events.lock);
     events.set.focus = fn;
     events.set.focus_payload = payload;
-    cog_mutex_unlock(&events.lock);
+    core_api->mutex_unlock(&events.lock);
 }
 
 void cog_on_gamepad_connect(cog_gamepad_fn fn, void *payload) {
-    cog_mutex_lock(&events.lock);
+    core_api->mutex_lock(&events.lock);
     events.set.gamepad = fn;
     events.set.gamepad_payload = payload;
-    cog_mutex_unlock(&events.lock);
+    core_api->mutex_unlock(&events.lock);
 }
 
 void cog_on_app_suspend(cog_event_fn fn, void *payload) {
-    cog_mutex_lock(&events.lock);
+    core_api->mutex_lock(&events.lock);
     events.set.suspend = fn;
     events.set.suspend_payload = payload;
-    cog_mutex_unlock(&events.lock);
+    core_api->mutex_unlock(&events.lock);
 }
 
 void cog_on_app_resume(cog_event_fn fn, void *payload) {
-    cog_mutex_lock(&events.lock);
+    core_api->mutex_lock(&events.lock);
     events.set.resume = fn;
     events.set.resume_payload = payload;
-    cog_mutex_unlock(&events.lock);
+    core_api->mutex_unlock(&events.lock);
 }
 
 void cog_on_app_low_memory(cog_event_fn fn, void *payload) {
-    cog_mutex_lock(&events.lock);
+    core_api->mutex_lock(&events.lock);
     events.set.low_memory = fn;
     events.set.low_memory_payload = payload;
-    cog_mutex_unlock(&events.lock);
+    core_api->mutex_unlock(&events.lock);
 }
 
 void cog_on_gfx_lost(cog_event_fn fn, void *payload) {
-    cog_mutex_lock(&events.lock);
+    core_api->mutex_lock(&events.lock);
     events.set.gfx_lost = fn;
     events.set.gfx_lost_payload = payload;
-    cog_mutex_unlock(&events.lock);
+    core_api->mutex_unlock(&events.lock);
 }
 
 // Makes room for one more recorded event.
 static void grow(event_list *list) {
     if (list->count < list->capacity) return;
     list->capacity = list->capacity ? list->capacity * 2 : 8;
-    list->events = cog_realloc(list->events, list->capacity * sizeof *list->events);
+    list->events = core_api->realloc(list->events, list->capacity * sizeof *list->events);
 }
 
 void cog_event_record(cog_event event) {
@@ -132,9 +133,9 @@ void cog_events_take(void) {
 
 // Calls the callback set now for event, or, for a close with none, quits.
 static void deliver(const cog_event *event) {
-    cog_mutex_lock(&events.lock);
+    core_api->mutex_lock(&events.lock);
     callbacks set = events.set;
-    cog_mutex_unlock(&events.lock);
+    core_api->mutex_unlock(&events.lock);
     switch (event->kind) {
     case COG_EVENT_CLOSE:
         if (set.close)

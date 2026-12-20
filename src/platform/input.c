@@ -28,6 +28,7 @@
 #include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 #include <string.h>
@@ -51,7 +52,7 @@ typedef struct gamepad_backend {
     void *device;
 } gamepad_backend;
 
-// The ordered events, and their typed text in their order, each piece terminated; both from cog_alloc.
+// The ordered events, and their typed text in their order, each piece terminated; both from core_api->alloc.
 typedef struct event_list {
     cog_input_event *events;
     uint32_t count, capacity;
@@ -63,7 +64,7 @@ typedef struct input_state {
     uint8_t keys[COG_KEY_COUNT];
     uint8_t buttons[COG_MOUSE_BUTTON_COUNT];
     cog_vec2 position, delta, wheel;
-    char *text; // UTF-8, terminated, from cog_alloc; NULL while none has been typed
+    char *text; // UTF-8, terminated, from core_api->alloc; NULL while none has been typed
     size_t length, capacity;
     gamepad_state gamepads[COG_GAMEPAD_COUNT];
     cog_key_label labels[COG_KEY_COUNT]; // the layout's; "" for the US name
@@ -71,7 +72,7 @@ typedef struct input_state {
 
 // An IME's composition: its text and its caret or selected range in it, in bytes.
 typedef struct composition {
-    char *text; // UTF-8, terminated, from cog_alloc; NULL while there has been none
+    char *text; // UTF-8, terminated, from core_api->alloc; NULL while there has been none
     size_t capacity;
     uint32_t length, selection_start, selection_end;
 } composition;
@@ -87,9 +88,9 @@ static struct {
     cog_mutex lock;
     input_state recorded; // since the last snapshot
     input_state snapshot; // the running update's
-    finger *fingers;      // recorded, in the order they went down; from cog_alloc
+    finger *fingers;      // recorded, in the order they went down; from core_api->alloc
     uint32_t finger_count, finger_capacity;
-    cog_touch *touches;   // the snapshot's, as many as fingers fit; from cog_alloc
+    cog_touch *touches;   // the snapshot's, as many as fingers fit; from core_api->alloc
     uint32_t touch_count, touch_capacity;
     uint64_t last_touch_id;
     uint64_t mouse_finger;   // the touch id of the finger driving the mouse, 0 for none
@@ -165,7 +166,7 @@ static void record(cog_input_event event) {
     event_list *list = &input.recorded_events;
     if (list->count == list->capacity) {
         list->capacity = list->capacity ? list->capacity * 2 : 16;
-        list->events = cog_realloc(list->events, list->capacity * sizeof *list->events);
+        list->events = core_api->realloc(list->events, list->capacity * sizeof *list->events);
     }
     event.modifiers = modifiers_in_force();
     list->events[list->count++] = event;
@@ -190,26 +191,26 @@ static void press_mouse_button(cog_mouse_button button, bool down, bool cancelle
 
 void cog_input_key(cog_key key, bool down) {
     if (key == COG_KEY_UNKNOWN) return;
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     if (press(&input.recorded.keys[key], down))
         record_key(down ? COG_INPUT_KEY_PRESS : COG_INPUT_KEY_RELEASE, key);
     else if (down)
         record_key(COG_INPUT_KEY_REPEAT, key);
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
 }
 
 void cog_input_key_repeat(cog_key key) {
     if (key == COG_KEY_UNKNOWN) return;
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     input.recorded.keys[key] |= REPEATED;
     record_key(COG_INPUT_KEY_REPEAT, key);
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
 }
 
 void cog_input_mouse_button(cog_mouse_button button, bool down) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     press_mouse_button(button, down, false);
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
 }
 
 // Whether two positions differ.
@@ -232,32 +233,32 @@ static void move_mouse_by(cog_vec2 position, cog_vec2 delta) {
 }
 
 void cog_input_mouse_move(cog_vec2 position) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     move_mouse_by(position, cog_vec2_sub(position, input.recorded.position));
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
 }
 
 void cog_input_mouse_motion(cog_vec2 position, cog_vec2 delta) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     move_mouse_by(position, delta);
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
 }
 
 void cog_input_mouse_delta(cog_vec2 delta) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     input.recorded.delta = cog_vec2_add(input.recorded.delta, delta);
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
 }
 
 void cog_input_mouse_wheel(cog_vec2 notches, bool precise) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     input.recorded.wheel = cog_vec2_add(input.recorded.wheel, notches);
     record((cog_input_event){.kind = COG_INPUT_WHEEL,
                              .mouse = true,
                              .position = input.recorded.position,
                              .notches = notches,
                              .precise = precise});
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
 }
 
 bool cog_input_wheel_turned_a_fraction(cog_vec2 notches) {
@@ -271,11 +272,11 @@ static size_t control_at(const char *utf8) {
     return lead == 0xC2 && (unsigned char)utf8[1] >= 0x80 && (unsigned char)utf8[1] <= 0x9F ? 2 : 0;
 }
 
-// Grows a text buffer from cog_alloc to hold needed bytes at least, under the lock.
+// Grows a text buffer from core_api->alloc to hold needed bytes at least, under the lock.
 static void make_room(char **text, size_t *capacity, size_t needed) {
     if (needed <= *capacity) return;
     *capacity = *capacity * 2 > needed ? *capacity * 2 : needed;
-    *text = cog_realloc(*text, *capacity);
+    *text = core_api->realloc(*text, *capacity);
 }
 
 // Records an event whose text is size bytes at text, a terminator among them, kept beside the events, under the lock.
@@ -290,7 +291,7 @@ static void record_with_text(cog_input_event event, const char *text, size_t siz
 void cog_input_text(const char *utf8) {
     size_t size = strlen(utf8);
     if (!size) return;
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     input_state *at = &input.recorded;
     size_t start = at->length;
     make_room(&at->text, &at->capacity, at->length + size + 1);
@@ -305,7 +306,7 @@ void cog_input_text(const char *utf8) {
     // The piece typed, its terminator with it, is the text event's too.
     size_t typed = at->length - start + 1;
     if (typed > 1) record_with_text((cog_input_event){.kind = COG_INPUT_TEXT}, at->text + start, typed);
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
 }
 
 // Offset moved back to the start of the UTF-8 character it falls in, within text of length bytes.
@@ -329,7 +330,7 @@ void cog_input_composition(const char *utf8, uint32_t start, uint32_t end) {
     uint32_t length = (uint32_t)strlen(utf8);
     end = character_start(utf8, length, end);
     start = character_start(utf8, length, start < end ? start : end);
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     composition *at = &input.recorded_composition;
     bool same = at->length == length && (!length || !memcmp(at->text, utf8, length)) && at->selection_start == start &&
                 at->selection_end == end;
@@ -338,7 +339,7 @@ void cog_input_composition(const char *utf8, uint32_t start, uint32_t end) {
         cog_input_event event = {.kind = COG_INPUT_COMPOSITION, .selection_start = start, .selection_end = end};
         record_with_text(event, utf8, length + 1);
     }
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
 }
 
 // The finger down with the system's id, or NULL. Under the lock, as is everything below that touches fingers.
@@ -375,14 +376,14 @@ static void lift(finger *f, bool cancelled) {
 }
 
 void cog_input_touch_down(uint64_t id, cog_vec2 position) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     finger *f = finger_down(id);
     if (!f) {
         bool first = true;
         for (uint32_t i = 0; i < input.finger_count; i++) first &= !input.fingers[i].down;
         if (input.finger_count == input.finger_capacity) {
             input.finger_capacity = input.finger_capacity ? input.finger_capacity * 2 : 4;
-            input.fingers = cog_realloc(input.fingers, input.finger_capacity * sizeof *input.fingers);
+            input.fingers = core_api->realloc(input.fingers, input.finger_capacity * sizeof *input.fingers);
         }
         f = &input.fingers[input.finger_count++];
         *f = (finger){.system_id = id,
@@ -397,21 +398,21 @@ void cog_input_touch_down(uint64_t id, cog_vec2 position) {
     } else {
         place(f, position);
     }
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
 }
 
 void cog_input_touch_move(uint64_t id, cog_vec2 position) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     finger *f = finger_down(id);
     if (f) place(f, position);
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
 }
 
 static void touch_up(uint64_t id, bool cancelled) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     finger *f = finger_down(id);
     if (f) lift(f, cancelled);
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
 }
 
 void cog_input_touch_up(uint64_t id) {
@@ -423,14 +424,14 @@ void cog_input_touch_cancel(uint64_t id) {
 }
 
 void cog_set_touch_drives_mouse(bool enabled) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     input.touch_leaves_mouse = !enabled;
     // The finger driving the mouse lets go of it, the left button it held cancelled, and goes on as a finger alone.
     if (!enabled && input.mouse_finger) {
         input.mouse_finger = 0;
         press_mouse_button(COG_MOUSE_LEFT, false, true);
     }
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
 }
 
 // Every button of a gamepad's goes up.
@@ -439,14 +440,14 @@ static void release_gamepad(gamepad_state *pad) {
 }
 
 void cog_input_release_all(void) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     for (uint32_t i = 0; i < input.finger_count; i++)
         if (input.fingers[i].down) lift(&input.fingers[i], true);
     for (uint32_t i = 0; i < COG_KEY_COUNT; i++)
         if (press(&input.recorded.keys[i], false)) record_key(COG_INPUT_KEY_CANCEL, i);
     for (uint32_t i = 0; i < COG_MOUSE_BUTTON_COUNT; i++) press_mouse_button(i, false, true);
     for (uint32_t i = 0; i < COG_GAMEPAD_COUNT; i++) release_gamepad(&input.recorded.gamepads[i]);
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
 }
 
 // Copies name, NULL reading as "", into a pad's, cut at a character's boundary to fit.
@@ -473,26 +474,26 @@ static void fill_slot(uint32_t slot, const char *name, cog_gamepad_rumble_fn rum
 }
 
 bool cog_input_gamepad_connect_slot(uint32_t slot, const char *name, cog_gamepad_rumble_fn rumble, void *device) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     bool free_slot = !input.recorded.gamepads[slot].connected;
     if (free_slot) fill_slot(slot, name, rumble, device);
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
     if (free_slot) record_connection(slot, true);
     return free_slot;
 }
 
 uint32_t cog_input_gamepad_connect(const char *name, cog_gamepad_rumble_fn rumble, void *device) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     uint32_t slot = 0;
     while (slot < COG_GAMEPAD_COUNT && input.recorded.gamepads[slot].connected) slot++;
     if (slot < COG_GAMEPAD_COUNT) fill_slot(slot, name, rumble, device);
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
     if (slot < COG_GAMEPAD_COUNT) record_connection(slot, true);
     return slot;
 }
 
 bool cog_input_gamepad_disconnect(uint32_t slot) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     gamepad_state *pad = &input.recorded.gamepads[slot];
     bool connected = pad->connected;
     if (connected) {
@@ -502,26 +503,26 @@ bool cog_input_gamepad_disconnect(uint32_t slot) {
         pad->name[0] = 0;
         input.backends[slot] = (gamepad_backend){};
     }
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
     if (connected) record_connection(slot, false);
     return connected;
 }
 
 bool cog_input_gamepad_button(uint32_t slot, cog_gamepad_button button, bool down) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     gamepad_state *pad = &input.recorded.gamepads[slot];
     bool connected = pad->connected;
     if (connected) press(&pad->buttons[button], down);
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
     return connected;
 }
 
 bool cog_input_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     gamepad_state *pad = &input.recorded.gamepads[slot];
     bool connected = pad->connected;
     if (connected) pad->axes[axis] = value;
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
     return connected;
 }
 
@@ -539,7 +540,7 @@ static bool shows(const char *label) {
 }
 
 void cog_input_labels(const cog_key_label *labels) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     for (uint32_t key = 0; key < COG_KEY_COUNT; key++) {
         char *kept = input.recorded.labels[key];
         if (labelled(key) && shows(labels[key])) {
@@ -549,11 +550,11 @@ void cog_input_labels(const cog_key_label *labels) {
             kept[0] = 0;
         }
     }
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
 }
 
 void cog_input_snapshot(void) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     char *spare = input.snapshot.text;
     size_t spare_capacity = input.snapshot.capacity;
     input.snapshot = input.recorded;
@@ -569,7 +570,7 @@ void cog_input_snapshot(void) {
 
     if (input.touch_capacity < input.finger_capacity) {
         input.touch_capacity = input.finger_capacity;
-        input.touches = cog_realloc(input.touches, input.touch_capacity * sizeof *input.touches);
+        input.touches = core_api->realloc(input.touches, input.touch_capacity * sizeof *input.touches);
     }
     uint32_t kept = 0;
     for (uint32_t i = 0; i < input.finger_count; i++) {
@@ -598,14 +599,14 @@ void cog_input_snapshot(void) {
         input.events.events[i].text = typed;
         typed += strlen(typed) + 1;
     }
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
 }
 
 // One key's or button's flags in the snapshot, read under the lock.
 static uint8_t snapshot_flags(const uint8_t *flags) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     uint8_t value = *flags;
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
     return value;
 }
 
@@ -648,9 +649,9 @@ bool cog_is_mouse_button_released(cog_mouse_button button) {
 
 // One of the snapshot's vectors, read under the lock.
 static cog_vec2 snapshot_vec2(const cog_vec2 *field) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     cog_vec2 value = *field;
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
     return value;
 }
 
@@ -667,17 +668,17 @@ cog_vec2 cog_get_mouse_wheel(void) {
 }
 
 const char *cog_get_text_input(void) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     const char *text = input.snapshot.length ? input.snapshot.text : "";
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
     return text;
 }
 
 cog_text_composition cog_get_text_composition(void) {
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     composition *at = &input.composition;
     cog_text_composition taken = {at->length ? at->text : "", at->selection_start, at->selection_end};
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
     return taken;
 }
 
@@ -686,10 +687,10 @@ const cog_touch *cog_get_touches(uint32_t *count) {
         cog_fail_at_call(__func__, "count is NULL");
         return nullptr;
     }
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     *count = input.touch_count;
     const cog_touch *touches = input.touch_count ? input.touches : nullptr;
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
     return touches;
 }
 
@@ -698,10 +699,10 @@ const cog_input_event *cog_get_input_events(uint32_t *count) {
         cog_fail_at_call(__func__, "count is NULL");
         return nullptr;
     }
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     *count = input.events.count;
     const cog_input_event *events = input.events.count ? input.events.events : nullptr;
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
     return events;
 }
 
@@ -713,9 +714,9 @@ static uint8_t gamepad_button_flags(const char *call, uint32_t slot, cog_gamepad
 
 bool cog_is_gamepad_connected(uint32_t slot) {
     if (!cog_gamepad_slot_ok(__func__, slot)) return false;
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     bool connected = input.snapshot.gamepads[slot].connected;
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
     return connected;
 }
 
@@ -737,9 +738,9 @@ bool cog_is_gamepad_button_released(uint32_t slot, cog_gamepad_button button) {
 
 float cog_gamepad_get_axis(uint32_t slot, cog_gamepad_axis axis) {
     if (!cog_gamepad_slot_ok(__func__, slot) || !cog_gamepad_axis_ok(__func__, axis)) return 0;
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     float value = input.snapshot.gamepads[slot].axes[axis];
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
     return value;
 }
 
@@ -752,9 +753,9 @@ typedef struct rumble {
 // The main thread's: hands the rumble to the pad now in its slot, if it has motors.
 static void rumble_now(void *data) {
     const rumble *asked = data;
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     gamepad_backend backend = input.backends[asked->slot];
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
     if (backend.rumble) backend.rumble(backend.device, asked->low, asked->high, asked->seconds);
 }
 
@@ -806,8 +807,8 @@ static const char *const us_labels[COG_KEY_COUNT] = {
 
 const char *cog_key_get_label(cog_key key) {
     if (!cog_key_ok(__func__, key)) return "";
-    cog_mutex_lock(&input.lock);
+    core_api->mutex_lock(&input.lock);
     const char *label = input.snapshot.labels[key][0] ? input.snapshot.labels[key] : us_labels[key];
-    cog_mutex_unlock(&input.lock);
+    core_api->mutex_unlock(&input.lock);
     return label;
 }

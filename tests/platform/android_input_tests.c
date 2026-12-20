@@ -72,6 +72,8 @@ static void read_flags(cog_key key, char *flags, size_t size) {
 }
 
 TEST_CHILD(android_input_keys) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     char flags[64];
     // adb's input keyevent KEYCODE_W: a down and an up with no scan code.
     CHECK(read_key(AKEY_EVENT_ACTION_DOWN, AKEYCODE_W, 0, 0));
@@ -156,6 +158,8 @@ static void read_touches(char *listed, size_t size, uint64_t ids[4]) {
 }
 
 TEST_CHILD(android_input_touches) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     char listed[256], events[512];
     uint64_t ids[4] = {};
     // adb's input tap 100 200: a down and an up of pointer 0 at one place, a touch pressed and released, and a click.

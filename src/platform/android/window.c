@@ -18,6 +18,7 @@
 
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <android/api-level.h>
 #include <android/choreographer.h>
@@ -117,7 +118,7 @@ static void log_exception(JNIEnv *env, const char *what) {
     // Logcat gets the exception and its stack.
     (*env)->ExceptionDescribe(env);
     (*env)->ExceptionClear(env);
-    cog_log(COG_LOG_ERROR, "Android: %s threw", what);
+    core_api->log(COG_LOG_ERROR, "Android: %s threw", what);
 }
 
 // The UI thread's: hides or shows the system bars of activity's window.
@@ -183,7 +184,7 @@ void cog_android_window_ask(const cog_window_changes *changes) {
     if (settings.pipe_write < 0) return;
     // A full pipe already holds a byte the callback has yet to take, which makes these too.
     if (write(settings.pipe_write, &(char){1}, 1) < 0 && errno != EAGAIN)
-        cog_log(COG_LOG_ERROR, "Android: the window's orientation and fullscreen cannot reach the UI thread: %s",
+        core_api->log(COG_LOG_ERROR, "Android: the window's orientation and fullscreen cannot reach the UI thread: %s",
                 strerror(errno));
 }
 
@@ -253,12 +254,12 @@ static void follow_refresh_rate(void) {
 static void add_pipe(void) {
     int ends[2];
     if (pipe2(ends, O_CLOEXEC | O_NONBLOCK) != 0) {
-        cog_log(COG_LOG_ERROR, "Android: the window's orientation and fullscreen have no pipe: %s", strerror(errno));
+        core_api->log(COG_LOG_ERROR, "Android: the window's orientation and fullscreen have no pipe: %s", strerror(errno));
         return;
     }
     if (ALooper_addFd(ALooper_forThread(), ends[0], ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT, take_requests,
                       nullptr) != 1) {
-        cog_log(COG_LOG_ERROR, "Android: the window's orientation and fullscreen cannot reach the UI thread's looper");
+        core_api->log(COG_LOG_ERROR, "Android: the window's orientation and fullscreen cannot reach the UI thread's looper");
         close(ends[0]);
         close(ends[1]);
         return;

@@ -8,6 +8,7 @@
 #include "core/core.h"
 #include "gfx/web/web.h"
 #include "webgpu.h"
+#include "core/api.h"
 
 // ---- Handles
 
@@ -94,11 +95,11 @@ WGPUStatus wgpuAdapterGetLimits(WGPUAdapter adapter, WGPULimits *limits) {
 // The info's four strings sit in one allocation, the vendor's first, which wgpuAdapterInfoFreeMembers frees.
 WGPUStatus wgpuAdapterGetInfo(WGPUAdapter adapter, WGPUAdapterInfo *info) {
     size_t size = cog_js_adapter_info_size(adapter);
-    return cog_js_adapter_get_info(adapter, info, cog_alloc(size ? size : 1));
+    return cog_js_adapter_get_info(adapter, info, core_api->alloc(size ? size : 1));
 }
 
 void wgpuAdapterInfoFreeMembers(WGPUAdapterInfo info) {
-    cog_free((void *)info.vendor.data);
+    core_api->free((void *)info.vendor.data);
 }
 
 WGPUFuture wgpuAdapterRequestDevice(WGPUAdapter adapter, const WGPUDeviceDescriptor *descriptor,
@@ -168,7 +169,7 @@ void wgpuBufferAddRef(WGPUBuffer buffer) {
 // The copies of a buffer's mapped ranges, written back first where writable, freed.
 static void free_mapped_copies(WGPUBuffer buffer) {
     void *copy;
-    while ((copy = cog_js_buffer_take_copy(buffer))) cog_free(copy);
+    while ((copy = cog_js_buffer_take_copy(buffer))) core_api->free(copy);
 }
 
 // Its last release frees the copies of its mapped ranges, which nothing can unmap after it.
@@ -206,7 +207,7 @@ static void *copy_mapped_range(WGPUBuffer buffer, size_t offset, size_t size, bo
     // One more than the range's bytes, so an empty range has a copy too.
     size_t bytes_and_one = cog_js_buffer_mapped_size(buffer, offset, size);
     if (!bytes_and_one) return nullptr;
-    void *copy = cog_alloc(bytes_and_one);
+    void *copy = core_api->alloc(bytes_and_one);
     cog_js_buffer_copy_mapped(buffer, copy, writable);
     return copy;
 }
@@ -685,13 +686,13 @@ COG_JS("wgpu_event_message") void cog_js_event_message(char *destination);
 // The message of the result being delivered, in memory of its own, which free_message frees once its callback has
 // returned.
 static WGPUStringView copy_message(size_t length) {
-    char *text = cog_alloc(length ? length : 1);
+    char *text = core_api->alloc(length ? length : 1);
     cog_js_event_message(text);
     return (WGPUStringView){text, length};
 }
 
 static void free_message(WGPUStringView message) {
-    cog_free((void *)message.data);
+    core_api->free((void *)message.data);
 }
 
 [[clang::export_name("cog_web_wgpu_adapter_answered")]]
@@ -750,12 +751,12 @@ void cog_js_compilation_messages(WGPUCompilationMessage *messages, char *strings
 [[clang::export_name("cog_web_wgpu_compilation_info_given")]]
 void cog_web_wgpu_compilation_info_given(WGPUCompilationInfoCallback callback, WGPUCompilationInfoRequestStatus status,
                                          size_t message_count, size_t strings_size, void *payload1, void *payload2) {
-    WGPUCompilationMessage *messages = cog_alloc((message_count ? message_count : 1) * sizeof *messages);
-    char *strings = cog_alloc(strings_size ? strings_size : 1);
+    WGPUCompilationMessage *messages = core_api->alloc((message_count ? message_count : 1) * sizeof *messages);
+    char *strings = core_api->alloc(strings_size ? strings_size : 1);
     cog_js_compilation_messages(messages, strings);
     callback(status, &(WGPUCompilationInfo){.messageCount = message_count, .messages = messages}, payload1, payload2);
-    cog_free(strings);
-    cog_free(messages);
+    core_api->free(strings);
+    core_api->free(messages);
 }
 
 [[clang::export_name("cog_web_wgpu_queue_work_done")]]

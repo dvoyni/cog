@@ -116,7 +116,7 @@ static void load_and_make(void **texture) {
     settle_handle(web_picture.texture.id, &cog_gfx_texture_resource);
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(web_picture.texture));
     CHECK_EQ_UINT(1, web_picture.loads);
-    web_numbers = cog_new_resource_id();
+    web_numbers = core_api->new_resource_id();
     make_web_numbers();
     settle_handle(web_numbers.id, &cog_gfx_buffer_resource);
     CHECK_EQ_INT(COG_RESOURCE_READY, state_of(web_numbers.id, &cog_gfx_buffer_resource));
@@ -193,6 +193,8 @@ static int body_losing_as_asked(void *) {
 }
 
 TEST_CHILD(web_loss_as_asked) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_web_loss(body_losing_as_asked);
 }
 
@@ -221,6 +223,8 @@ static int body_losing_to_the_page(void *) {
 }
 
 TEST_CHILD(web_loss_to_the_page) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_web_loss(body_losing_to_the_page);
 }
 

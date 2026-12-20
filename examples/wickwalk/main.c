@@ -47,7 +47,11 @@
 
 #include "game.h"
 
+const cog_core_api *core_api;
+
 int main(void) {
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
     // The game's data, its font, levels and music, packed at build time into data.pack, which ships beside it; it
     // loads on its first read, from the disk beneath it.
     game_start(cog_fs_create_pack("data.pack"));

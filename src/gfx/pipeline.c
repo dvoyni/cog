@@ -12,6 +12,7 @@
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -30,8 +31,8 @@ static void let_go(pipeline *p) {
     if (--p->holds) return;
     cog_gfx_made_remove(&p->made);
     cog_gfx_pipeline_release(p->object.gpu);
-    cog_arena_destroy(p->arena);
-    cog_free(p);
+    core_api->arena_destroy(p->arena);
+    core_api->free(p);
 }
 
 static void let_go_queued(void *data) {
@@ -57,7 +58,7 @@ static bool release_gpu(void *object) {
 static const char *copy(cog_arena *arena, const char *text) {
     if (!text) return nullptr;
     size_t size = strlen(text) + 1;
-    return memcpy(cog_arena_alloc(arena, size, 1), text, size);
+    return memcpy(core_api->arena_alloc(arena, size, 1), text, size);
 }
 
 // Whether reflection declares an entry point of stage named name.
@@ -271,9 +272,9 @@ static cog_gfx_pipeline_desc kept(const cog_gfx_pipeline_desc *desc, cog_arena *
 cog_gfx_pipeline cog_gfx_pipeline_create(cog_resource res, const cog_gfx_pipeline_desc *desc) {
     static const char call[] = "cog_gfx_pipeline_create";
     if (!res.id || !valid(call, desc)) return (cog_gfx_pipeline){};
-    pipeline *p = cog_alloc_zero(sizeof *p);
+    pipeline *p = core_api->alloc_zero(sizeof *p);
     p->holds = 2;
-    p->arena = cog_arena_create(1024);
+    p->arena = core_api->arena_create(1024);
     p->object.desc = kept(desc, p->arena);
     reach(&p->object.desc, p->object.reach);
     p->handle = res.id;

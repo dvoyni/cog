@@ -68,7 +68,7 @@ static cog_ui_element placed(float x, float y, float width, float height) {
 // A sprite of width by height pixels, at most 16 by 16, in an atlas of its own, sampled nearest, pivoted as pivot says:
 // red, or with halves set, its left half red and its right half blue.
 static cog_gfx_sprite test_sprite(uint32_t width, uint32_t height, bool halves, cog_vec2 pivot) {
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
                                                                           .format = COG_GFX_FORMAT_RGBA8_SRGB,
                                                                           .filter = COG_GFX_FILTER_NEAREST,
                                                                           .page_size = 64,
@@ -78,7 +78,7 @@ static cog_gfx_sprite test_sprite(uint32_t width, uint32_t height, bool halves, 
         bool left = !halves || i % width < width / 2;
         memcpy(pixels[i], (uint8_t[4]){left ? 255 : 0, 0, left ? 0 : 255, 255}, 4);
     }
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, (cog_bytes){pixels, width * height * 4},
+    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, (cog_bytes){pixels, width * height * 4},
                                 (cog_size){width, height}, &(cog_gfx_sprite_desc){.pivot = pivot});
 }
 
@@ -145,7 +145,7 @@ static void drawing_a_button(void) {
     shape.sprite = sprite;
     shape.align_x = shape.align_y = COG_UI_CENTER;
     cog_entity button = element(root, shape);
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "Play",
+    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "Play",
                                             &(cog_gfx_text_style){.size = 40});
     cog_entity label = element(button, (cog_ui_element){.text = text, .color = green, .flags = COG_UI_AUTO_SIZE});
     CHECK(settle_sprite(sprite));
@@ -198,6 +198,8 @@ static void drawing_a_button(void) {
 BODY(drawing_a_button)
 
 TEST_CHILD(ui_draws_a_button) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_drawing_a_button);
 }
 
@@ -237,6 +239,8 @@ static void drawing_a_panel(void) {
 BODY(drawing_a_panel)
 
 TEST_CHILD(ui_draws_a_panel) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_drawing_a_panel);
 }
 
@@ -303,6 +307,8 @@ static void fitting_a_sprite(void) {
 BODY(fitting_a_sprite)
 
 TEST_CHILD(ui_fits_a_sprite) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_fitting_a_sprite);
 }
 
@@ -340,6 +346,8 @@ static void pivoting_a_sprite(void) {
 BODY(pivoting_a_sprite)
 
 TEST_CHILD(ui_pivots_a_sprite) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_pivoting_a_sprite);
 }
 
@@ -383,6 +391,8 @@ static void tinting_a_subtree(void) {
 BODY(tinting_a_subtree)
 
 TEST_CHILD(ui_tints_a_subtree) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_tinting_a_subtree);
 }
 
@@ -428,6 +438,8 @@ static void showing_nothing(void) {
 BODY(showing_nothing)
 
 TEST_CHILD(ui_shows_nothing) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_showing_nothing);
 }
 
@@ -452,16 +464,16 @@ static void showing_both(void) {
     make_ui();
     cog_entity root = make_root();
     cog_gfx_sprite sprite = test_sprite(4, 4, false, (cog_vec2){0, 0});
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "Both",
+    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "Both",
                                             &(cog_gfx_text_style){.size = 20});
     cog_ui_element shape = placed(10, 10, 40, 40);
     shape.sprite = sprite;
     shape.text = text;
     cog_entity both = element(root, shape);
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     CHECK(settle_sprite(sprite));
     for (int i = 0; i < 3; i++) CHECK(cog_test_step());
-    cog_on_log(nullptr, nullptr);
+    core_api->on_log(nullptr, nullptr);
     CHECK_EQ_UINT(1, errors_heard);
     CHECK(strstr(error_heard, "shows a sprite and a text: the sprite draws"));
     check_sprite(sprite, (cog_vec2){40, 40}, (cog_color){255, 255, 255, 255}, both);
@@ -472,6 +484,8 @@ static void showing_both(void) {
 BODY(showing_both)
 
 TEST_CHILD(ui_shows_both) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_showing_both);
 }
 

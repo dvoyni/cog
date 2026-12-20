@@ -21,7 +21,7 @@
 TEST(a_material_keeps_its_render_state_with_a_default_depth_comparison_read_as_less) {
     cog_component tint = sized_component(32);
     cog_gfx_shader unlit = cog_gfx_shader_get("cog:shaders/unlit");
-    cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
+    cog_material material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
                                                                             .shader = unlit,
                                                                             .blend = COG_GFX_BLEND_ADD,
                                                                             .cull = COG_GFX_CULL_BACK,
@@ -37,7 +37,7 @@ TEST(a_material_keeps_its_render_state_with_a_default_depth_comparison_read_as_l
     CHECK(desc.no_depth_write);
     CHECK_EQ_UINT(tint, desc.instance_component);
     cog_material always = cog_material_create(
-        cog_new_resource_id(),
+        core_api->new_resource_id(),
         &(cog_material_desc){.shader = unlit, .blend = COG_GFX_BLEND_MULTIPLY, .depth_compare = COG_GFX_COMPARE_ALWAYS});
     CHECK(scene_material_desc(always, &desc, "test"));
     CHECK_EQ_INT(COG_GFX_BLEND_MULTIPLY, desc.blend);
@@ -65,26 +65,26 @@ TEST(the_default_material_and_the_lit_shader_are_there_with_nothing_loaded) {
 
 TEST(a_material_from_a_stale_shader_is_0_and_sets_the_last_error) {
     EXPECT_ERROR("cog_material_create: resource 0x");
-    cog_gfx_shader stale = cog_gfx_shader_create(cog_new_resource_id(), "", nullptr, 0);
+    cog_gfx_shader stale = cog_gfx_shader_create(core_api->new_resource_id(), "", nullptr, 0);
     cog_gfx_shader_destroy(stale);
-    CHECK_EQ_UINT(0, cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = stale}).id);
-    CHECK(strstr(cog_get_last_error(), "cog_material_create: resource 0x"));
-    CHECK(strstr(cog_get_last_error(), " is stale"));
+    CHECK_EQ_UINT(0, cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = stale}).id);
+    CHECK(strstr(core_api->get_last_error(), "cog_material_create: resource 0x"));
+    CHECK(strstr(core_api->get_last_error(), " is stale"));
 }
 
 TEST(a_material_naming_an_unregistered_or_empty_instance_component_is_0_and_sets_the_last_error) {
     EXPECT_ERROR("cog_material_create: desc->instance_component 4096 is not a registered component of some size");
     EXPECT_ERROR("cog_material_create: desc->instance_component");
     cog_gfx_shader unlit = cog_gfx_shader_get("cog:shaders/unlit");
-    CHECK_EQ_UINT(0, cog_material_create(cog_new_resource_id(),
+    CHECK_EQ_UINT(0, cog_material_create(core_api->new_resource_id(),
                                          &(cog_material_desc){.shader = unlit, .instance_component = 4096})
                          .id);
     static cog_component tag;
     if (!tag) tag = cog_component_register("material_tests:tag", 0);
-    CHECK_EQ_UINT(0, cog_material_create(cog_new_resource_id(),
+    CHECK_EQ_UINT(0, cog_material_create(core_api->new_resource_id(),
                                          &(cog_material_desc){.shader = unlit, .instance_component = tag})
                          .id);
-    CHECK(strstr(cog_get_last_error(), "is not a registered component of some size"));
+    CHECK(strstr(core_api->get_last_error(), "is not a registered component of some size"));
 }
 
 TEST(a_binding_with_a_null_name_or_a_bind_setting_none_or_several_members_does_nothing_and_sets_the_last_error) {
@@ -93,19 +93,19 @@ TEST(a_binding_with_a_null_name_or_a_bind_setting_none_or_several_members_does_n
     EXPECT_ERROR("cog_material_set_binding: bind sets more than one of buffer, texture, sampler and data");
     EXPECT_ERROR("cog_material_set_binding: bind.data.ptr is NULL with a size");
     cog_material material = cog_material_create(
-        cog_new_resource_id(), &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
+        core_api->new_resource_id(), &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
     const float color[4] = {1, 0, 0, 1};
     cog_material_set_binding(material, nullptr, (cog_gfx_bind){.data = COG_BYTES(color)});
-    CHECK_EQ_STR("cog_material_set_binding: name is NULL", cog_get_last_error());
+    CHECK_EQ_STR("cog_material_set_binding: name is NULL", core_api->get_last_error());
     cog_material_set_binding(material, "tint", (cog_gfx_bind){});
     CHECK_EQ_STR("cog_material_set_binding: bind sets none of buffer, texture, sampler and data",
-                 cog_get_last_error());
+                 core_api->get_last_error());
     cog_material_set_binding(material, "tint",
-                             (cog_gfx_bind){.texture = {cog_new_resource_id().id}, .data = COG_BYTES(color)});
+                             (cog_gfx_bind){.texture = {core_api->new_resource_id().id}, .data = COG_BYTES(color)});
     CHECK_EQ_STR("cog_material_set_binding: bind sets more than one of buffer, texture, sampler and data",
-                 cog_get_last_error());
+                 core_api->get_last_error());
     cog_material_set_binding(material, "tint", (cog_gfx_bind){.data = {nullptr, 16}});
-    CHECK_EQ_STR("cog_material_set_binding: bind.data.ptr is NULL with a size", cog_get_last_error());
+    CHECK_EQ_STR("cog_material_set_binding: bind.data.ptr is NULL with a size", core_api->get_last_error());
     cog_material_destroy(material);
 }
 
@@ -113,16 +113,16 @@ TEST(a_binding_on_a_stale_material_is_logged_and_on_0_ignored_silently) {
     EXPECT_ERROR("cog_material_set_binding: resource 0x");
     EXPECT_ERROR("cog_material_set_binding: name is NULL");
     cog_material stale = cog_material_create(
-        cog_new_resource_id(), &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
+        core_api->new_resource_id(), &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
     cog_material_destroy(stale);
     const float color[4] = {1, 0, 0, 1};
     // The last error stays the one before.
     cog_material_set_binding(stale, nullptr, (cog_gfx_bind){.data = COG_BYTES(color)});
     cog_material_set_binding((cog_material){}, "tint", (cog_gfx_bind){.data = COG_BYTES(color)});
-    CHECK_EQ_STR("cog_material_set_binding: name is NULL", cog_get_last_error());
+    CHECK_EQ_STR("cog_material_set_binding: name is NULL", core_api->get_last_error());
     cog_material_set_binding(stale, "tint", (cog_gfx_bind){.data = COG_BYTES(color)});
-    CHECK(strstr(cog_get_last_error(), "cog_material_set_binding: resource 0x"));
-    CHECK(strstr(cog_get_last_error(), " is stale"));
+    CHECK(strstr(core_api->get_last_error(), "cog_material_set_binding: resource 0x"));
+    CHECK(strstr(core_api->get_last_error(), " is stale"));
 }
 
 // ---- drawn offscreen, read back at probe pixels
@@ -161,7 +161,7 @@ static const char textured_wgsl[] = VERTEX "@group(1) @binding(0) var color_text
 static const float red[4] = {1, 0, 0, 1}, green[4] = {0, 1, 0, 1};
 
 static cog_material material_from(cog_gfx_shader shader) {
-    return cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = shader});
+    return cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
 }
 
 // A 1 by 1 RGBA8 texture of pixel.
@@ -171,7 +171,7 @@ static cog_gfx_texture texel(cog_resource res, const uint8_t pixel[4]) {
 }
 
 static cog_gfx_sampler nearest(void) {
-    return cog_gfx_sampler_create(cog_new_resource_id(), &(cog_gfx_sampler_desc){.filter = COG_GFX_FILTER_NEAREST});
+    return cog_gfx_sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){.filter = COG_GFX_FILTER_NEAREST});
 }
 
 // What the children's log sink heard: the messages holding heard.text.
@@ -188,17 +188,17 @@ static void hear(void *, cog_log_level, const char *message) {
 
 static void binding_before_ready(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), four_wgsl, nullptr, 0);
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), four_wgsl, nullptr, 0);
     cog_material material = material_from(shader);
     square((cog_entity){}, 0, 0, material);
     // Yellow times red is red, and blue added makes magenta.
     const float blue[4] = {0, 0, 1, 0};
     cog_material_set_binding(material, "tint", (cog_gfx_bind){.data = COG_BYTES(red)});
     cog_material_set_binding(material, "color_texture",
-                             (cog_gfx_bind){.texture = texel(cog_new_resource_id(), (uint8_t[]){255, 255, 0, 255})});
+                             (cog_gfx_bind){.texture = texel(core_api->new_resource_id(), (uint8_t[]){255, 255, 0, 255})});
     cog_material_set_binding(material, "color_sampler", (cog_gfx_bind){.sampler = nearest()});
     cog_material_set_binding(material, "extra",
-                             (cog_gfx_bind){.buffer = cog_gfx_buffer_create(cog_new_resource_id(),
+                             (cog_gfx_bind){.buffer = cog_gfx_buffer_create(core_api->new_resource_id(),
                                                                             COG_GFX_BUFFER_STORAGE, COG_BYTES(blue))});
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_shader_get_state(shader));
     CHECK(settle_shader(shader));
@@ -211,6 +211,8 @@ static void binding_before_ready(void) {
 BODY(binding_before_ready)
 
 TEST_CHILD(binds_before_ready) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_binding_before_ready);
 }
@@ -225,9 +227,9 @@ TEST(bindings_set_by_name_before_the_shader_is_ready_draw_once_it_is_and_setting
 
 static void binding_undeclared(void) {
     heard.text = "its shader declares no \"missing\" in group 1";
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), tint_wgsl, nullptr, 0);
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), tint_wgsl, nullptr, 0);
     cog_material material = material_from(shader);
     square((cog_entity){}, 0, 0, material);
     cog_material_set_binding(material, "missing", (cog_gfx_bind){.data = COG_BYTES(green)});
@@ -246,6 +248,8 @@ static void binding_undeclared(void) {
 BODY(binding_undeclared)
 
 TEST_CHILD(binds_undeclared) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_binding_undeclared);
 }
@@ -268,15 +272,15 @@ static bool make_in_job(void *shader, uint32_t) {
 
 static void making_in_a_job(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), tint_wgsl, nullptr, 0);
-    cog_job job = cog_job_run(make_in_job, &shader, 1, COG_JOB_BACKGROUND);
-    while (!cog_job_is_done(job)) CHECK(cog_test_step());
-    cog_job_release(job);
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), tint_wgsl, nullptr, 0);
+    cog_job job = core_api->job_run(make_in_job, &shader, 1, COG_JOB_BACKGROUND);
+    while (!core_api->job_is_done(job)) CHECK(cog_test_step());
+    core_api->job_release(job);
     CHECK(made_in_job.id != 0);
     square((cog_entity){}, -150, 0, made_in_job);
     // A shader the device refuses.
     cog_gfx_shader broken = cog_gfx_shader_create(
-        cog_new_resource_id(), VERTEX "@fragment fn fs_color() -> @location(0) vec4f { return nothing; }\n", nullptr, 0);
+        core_api->new_resource_id(), VERTEX "@fragment fn fs_color() -> @location(0) vec4f { return nothing; }\n", nullptr, 0);
     cog_material failing = material_from(broken);
     square((cog_entity){}, 150, 0, failing);
     CHECK(settle_shader(shader));
@@ -288,6 +292,8 @@ static void making_in_a_job(void) {
 BODY(making_in_a_job)
 
 TEST_CHILD(makes_in_a_job) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_making_in_a_job);
 }
@@ -308,7 +314,7 @@ static void load_green_texel(void *, cog_resource res, const char *, cog_bytes, 
 static void binding_a_loading_texture(void) {
     mount_held();
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), textured_wgsl, nullptr, 0);
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), textured_wgsl, nullptr, 0);
     cog_material material = material_from(shader);
     cog_material_set_binding(material, "color_texture", (cog_gfx_bind){.texture = cog_gfx_texture_get("held/green.tex")});
     cog_material_set_binding(material, "color_sampler", (cog_gfx_bind){.sampler = nearest()});
@@ -317,13 +323,15 @@ static void binding_a_loading_texture(void) {
     PROBE({AT(0, 0), BLUE});
     CHECK(release_read());
     CHECK(settle_id("held/green.tex"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("held/green.tex"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("held/green.tex"));
     PROBE({AT(0, 0), GREEN}, {AT(60, 0), BLUE});
 }
 
 BODY(binding_a_loading_texture)
 
 TEST_CHILD(binds_a_loading_texture) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_plugin_register_loader("held/*.tex", true, load_green_texel, nullptr);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_binding_a_loading_texture);
@@ -343,7 +351,7 @@ static void load_unlit(void *, cog_resource res, const char *, cog_bytes, bool) 
 
 static void load_tinted(void *, cog_resource res, const char *, cog_bytes, bool) {
     cog_material_create(res, &(cog_material_desc){
-                                 .shader = cog_gfx_shader_create(cog_resource_id("held/tinted.mat#shader"), tint_wgsl,
+                                 .shader = cog_gfx_shader_create(core_api->resource_id("held/tinted.mat#shader"), tint_wgsl,
                                                                  nullptr, 0)});
 }
 
@@ -356,9 +364,9 @@ static void managing(void) {
     square((cog_entity){}, -150, 0, material);
     // Then a render asks for the quad's variant of unlit, which the next draws through once it is ready.
     CHECK(settle_id(white) && cog_test_step() && settle_variants());
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(white));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(white));
     PROBE({AT(-150, 0), WHITE});
-    cog_resources_unload(&white, 1);
+    core_api->resources_unload(&white, 1);
     PROBE({AT(-150, 0), BLUE});
     // Its handle is kept: a get loads it into the same one.
     CHECK_EQ_UINT(material.id, cog_material_get(white).id);
@@ -371,13 +379,15 @@ static void managing(void) {
     PROBE({AT(150, 0), BLUE});
     CHECK(release_read());
     CHECK(settle_id("held/tinted.mat"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("held/tinted.mat"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("held/tinted.mat"));
     PROBE({AT(-150, 0), WHITE}, {AT(150, 0), GREEN});
 }
 
 BODY(managing)
 
 TEST_CHILD(material_manages) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_plugin_register_loader("materials/*.mat", false, load_unlit, nullptr);
     cog_plugin_register_loader("held/*.mat", true, load_tinted, nullptr);
     cog_on_render(render_scene, nullptr);
@@ -396,7 +406,7 @@ static void drawing_by_default(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     // White ambient light, which shows the default material's white base colour as it is.
     cog_scene_set_ambient_light(scene, (cog_vec3){1, 1, 1});
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), tint_wgsl, nullptr, 0);
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), tint_wgsl, nullptr, 0);
     cog_material material = material_from(shader);
     cog_material_set_binding(material, "tint", (cog_gfx_bind){.data = COG_BYTES(red)});
     cog_entity entity = square((cog_entity){}, 0, 0, (cog_material){});
@@ -414,6 +424,8 @@ static void drawing_by_default(void) {
 BODY(drawing_by_default)
 
 TEST_CHILD(draws_by_default) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_by_default);
 }

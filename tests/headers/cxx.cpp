@@ -7,6 +7,8 @@
 #endif
 #include "cog.h"
 
+static const cog_core_api *core_api; // got right after the composition
+
 // Binding calls are valid only in the render callback, which the body steps none of.
 static void render(void *payload, cog_gfx_texture) {
     cog_gfx_bind bind = {};
@@ -18,17 +20,19 @@ static void render(void *payload, cog_gfx_texture) {
 static int body(void *payload) {
     cog_on_render(render, payload);
 
-    int *one = COG_ARENA_ALLOC(cog_get_thread_arena(), int);
-    double *many = COG_ARENA_ALLOC_ARRAY(cog_get_thread_arena(), double, 4);
+    int *one = COG_ARENA_ALLOC(core_api->get_thread_arena(), int);
+    double *many = COG_ARENA_ALLOC_ARRAY(core_api->get_thread_arena(), double, 4);
     static_cast<void>(one), static_cast<void>(many);
     return 0;
 }
 
 int main() {
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
     int value = 1;
     // Offscreen and quiet, so the check prints nothing and opens no window.
     cog_test_desc desc = {};
     desc.offscreen = true;
-    cog_set_log_level(COG_LOG_WARN);
+    core_api->set_log_level(COG_LOG_WARN);
     return cog_test_run(&desc, body, &value);
 }

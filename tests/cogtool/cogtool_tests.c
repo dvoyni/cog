@@ -161,7 +161,7 @@ SCRATCH_TEST(every_data_offset_is_a_multiple_of_16_padded_with_zeros) {
         at = offset + toc.files[i].data.size;
     }
     CHECK_EQ_UINT(at, size);
-    cog_free(toc.files);
+    core_api->free(toc.files);
     free(pack);
 }
 

@@ -185,6 +185,8 @@ static void type_all(void) {
 }
 
 TEST_CHILD(compose_types_on_us_international) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     bool started = start_typing("en_US.UTF-8", nullptr, nullptr);
     CHECK(started);
     if (started) type_all();
@@ -209,6 +211,8 @@ TEST(linux_compose_types_a_keys_own_character_finishes_dead_keys_and_compose_seq
 static char typed_from_xcompose[32];
 
 TEST_CHILD(compose_reads_xcompose) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     bool started = start_typing("en_US.UTF-8", nullptr, nullptr) &&
                    write_xcompose("include \"%L\"\n<Multi_key> <c> <o> <g> : \"⚙\"\n");
     CHECK(started);
@@ -253,14 +257,20 @@ static void type_without_table(const char *locale_all, const char *locale_ctype,
 }
 
 TEST_CHILD(compose_locale_from_lc_all) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     type_without_table("cog-no-such-locale", "en_US.UTF-8", "en_US.UTF-8");
 }
 
 TEST_CHILD(compose_locale_from_lc_ctype) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     type_without_table("", "cog-no-such-locale", "en_US.UTF-8");
 }
 
 TEST_CHILD(compose_locale_from_lang) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     type_without_table(nullptr, nullptr, "cog-no-such-locale");
 }
 

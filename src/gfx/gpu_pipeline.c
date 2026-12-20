@@ -6,6 +6,7 @@
 
 #include "core/core.h"
 #include "gfx/gpu.h"
+#include "core/api.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -228,7 +229,7 @@ cog_gfx_compiled cog_gfx_pipeline_compile(const cog_gfx_pipeline_desc *desc, con
         snprintf(why, why_size, "the device made none");
         return COG_GFX_COMPILE_FAILED;
     }
-    cog_gfx_pipeline_gpu *kept = cog_alloc_zero(sizeof *kept + shader->group_count * sizeof kept->groups[0]);
+    cog_gfx_pipeline_gpu *kept = core_api->alloc_zero(sizeof *kept + shader->group_count * sizeof kept->groups[0]);
     kept->pipeline = render;
     kept->compute = compute;
     kept->answer = answer;
@@ -257,5 +258,5 @@ void cog_gfx_pipeline_release(cog_gfx_pipeline_gpu *gpu) {
     if (gpu->module) wgpuShaderModuleRelease(gpu->module);
     if (gpu->layout) wgpuPipelineLayoutRelease(gpu->layout);
     for (uint32_t g = 0; g < gpu->group_count; g++) wgpuBindGroupLayoutRelease(gpu->groups[g]);
-    cog_free(gpu);
+    core_api->free(gpu);
 }

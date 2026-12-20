@@ -35,6 +35,7 @@
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -97,24 +98,24 @@ typedef uint64_t (*put_fn)(cog_resource res, const cog_resource_type *type, void
                            const char *call);
 
 static void free_atlas(atlas *a) {
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     if (a->prev)
         a->prev->next = a->next;
     else
         atlases = a->next;
     if (a->next) a->next->prev = a->prev;
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     cog_gfx_pages_release(&a->pages);
-    cog_free(a->sprites);
+    core_api->free(a->sprites);
     cog_gfx_object_drop(a->object);
-    cog_free(a);
+    core_api->free(a);
 }
 
 // Gives up one reference to a, freeing it with the last.
 static void unref_atlas(atlas *a) {
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     bool last = !--a->refs;
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     if (last) free_atlas(a);
 }
 
@@ -124,16 +125,16 @@ static void unref_sprite(sprite *s) {
     if (s->make) s->make(s->make_payload, nullptr);
     if (s->placed_in) {
         atlas *a = s->placed_in;
-        cog_mutex_lock(&lock);
+        core_api->mutex_lock(&lock);
         if (!a->destroyed) cog_gfx_pages_free(&a->pages, s->layer, s->x, s->y);
-        cog_mutex_unlock(&lock);
+        core_api->mutex_unlock(&lock);
         unref_atlas(a);
     }
-    for (uint32_t i = 0; i < s->update_count; i++) cog_free(s->updates[i].pixels);
-    cog_free(s->updates);
-    cog_free(s->pixels);
+    for (uint32_t i = 0; i < s->update_count; i++) core_api->free(s->updates[i].pixels);
+    core_api->free(s->updates);
+    core_api->free(s->pixels);
     cog_gfx_image_release(&s->decoded);
-    cog_free(s);
+    core_api->free(s);
 }
 
 // A sprite of an atlas destroyed: the handle it was in, and the object it was, which the handle may no longer hold.
@@ -144,13 +145,13 @@ typedef struct doomed {
 
 static void destroy_atlas(void *object) {
     atlas *a = object;
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     a->destroyed = true;
     uint32_t count = a->sprite_count;
-    doomed *sprites = cog_alloc((count ? count : 1) * sizeof *sprites);
+    doomed *sprites = core_api->alloc((count ? count : 1) * sizeof *sprites);
     for (uint32_t i = 0; i < count; i++) sprites[i] = (doomed){a->sprites[i]->handle, a->sprites[i]};
     a->sprite_count = 0;
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     static const char call[] = "cog_gfx_atlas_destroy";
     cog_resource_destroy(a->texture.id, &cog_gfx_texture_resource, call);
     for (uint32_t i = 0; i < count; i++) {
@@ -159,13 +160,13 @@ static void destroy_atlas(void *object) {
         else
             cog_resource_destroy(sprites[i].handle, &cog_gfx_sprite_resource, call);
     }
-    cog_free(sprites);
+    core_api->free(sprites);
     unref_atlas(a);
 }
 
 static void destroy_sprite(void *object) {
     sprite *s = object;
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     s->gone = true;
     atlas *a = s->placed_in;
     if (a && s->slot < a->sprite_count && a->sprites[s->slot] == s) {
@@ -173,7 +174,7 @@ static void destroy_sprite(void *object) {
         a->sprites[s->slot] = moved;
         moved->slot = s->slot;
     }
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     unref_sprite(s);
 }
 
@@ -267,22 +268,22 @@ static cog_gfx_atlas create(cog_resource res, const cog_gfx_atlas_desc *desc, pu
                                               .images = takes_images(desc->format)};
     object->kept = true;
     cog_gfx_object_hold(object);
-    atlas *a = cog_alloc(sizeof *a);
+    atlas *a = core_api->alloc(sizeof *a);
     // Its handle's reference, and its texture's first write's.
     *a = (atlas){.handle = res.id,
                  .format = desc->format,
                  .filter = desc->filter,
-                 .texture = {cog_new_resource_id().id},
+                 .texture = {core_api->new_resource_id().id},
                  .object = object,
                  .refs = 2};
     cog_gfx_pages_init(&a->pages,
                        (cog_gfx_cells){(int32_t)pages.page_size, (int32_t)pages.padding, 1 << (pages.mips - 1)},
                        cog_gfx_max_pages);
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     a->next = atlases;
     if (atlases) atlases->prev = a;
     atlases = a;
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     // The texture first, so every write into it queues after its upload.
     if (!cog_gfx_put_part((cog_resource){a->texture.id}, &cog_gfx_texture_resource, object, call)) {
         free_atlas(a);
@@ -347,14 +348,14 @@ static bool place(atlas *a, sprite *s, size_t bytes, char *why, size_t why_size)
                  s->size.h, a->pages.cells.page_size);
         return false;
     }
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     bool placed = !a->destroyed && cog_gfx_pages_place(&a->pages, s->size, &s->layer, &s->x, &s->y);
     if (placed) {
         // A page added is a layer more, which the write into it grows the texture to.
         __atomic_store_n(&a->object->texture.layers, a->pages.count, __ATOMIC_RELEASE);
         if (a->sprite_count == a->sprite_capacity) {
             a->sprite_capacity = a->sprite_capacity ? a->sprite_capacity * 2 : 16;
-            a->sprites = cog_realloc(a->sprites, a->sprite_capacity * sizeof *a->sprites);
+            a->sprites = core_api->realloc(a->sprites, a->sprite_capacity * sizeof *a->sprites);
         }
         s->slot = a->sprite_count;
         a->sprites[a->sprite_count++] = s;
@@ -362,7 +363,7 @@ static bool place(atlas *a, sprite *s, size_t bytes, char *why, size_t why_size)
         s->placed_in = a;
     }
     bool destroyed = a->destroyed;
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     if (destroyed)
         snprintf(why, why_size, "the atlas was destroyed");
     else if (!placed)
@@ -410,16 +411,16 @@ static cog_gfx_image_state decode(const atlas *a, cog_bytes file, cog_gfx_image 
 static cog_gfx_image_state decode_image(const atlas *a, sprite *s, char *why, size_t why_size) {
     cog_gfx_image_state state = decode(a, (cog_bytes){s->pixels, s->bytes}, &s->decoded, why, why_size);
     if (state == COG_GFX_IMAGE_DECODING) return state;
-    cog_free(s->pixels);
+    core_api->free(s->pixels);
     s->pixels = nullptr;
     s->image = false;
     if (state == COG_GFX_IMAGE_FAILED) return state;
     s->pixels = s->decoded.pixels;
     s->decoded.pixels = nullptr;
     s->bytes = (size_t)s->decoded.size.w * (size_t)s->decoded.size.h * cog_gfx_pixel_bytes(a->format);
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     s->size = s->decoded.size;
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     return state;
 }
 
@@ -462,7 +463,7 @@ static void write_pixels(sprite *s, const void *pixels, uint32_t bitmap,
     }
     uint32_t pixel_bytes = cog_gfx_pixel_bytes(a->format);
     size_t bytes = (size_t)cell.size.w * (size_t)cell.size.h * pixel_bytes;
-    void *filled = cog_alloc(bytes);
+    void *filled = core_api->alloc(bytes);
     cog_gfx_fill_cell(filled, cell, pixels, s->size, pixel_bytes, wrap);
     write.data = filled;
     write.bytes = bytes;
@@ -477,7 +478,7 @@ static void write_first(sprite *s, const void *pixels, uint32_t bitmap) {
     __atomic_add_fetch(&s->refs, 1, __ATOMIC_ACQ_REL);
     bool first = pixels || bitmap;
     for (;;) {
-        cog_mutex_lock(&lock);
+        core_api->mutex_lock(&lock);
         if (first) s->filled = true;
         held *updates = s->updates;
         uint32_t count = s->gone ? 0 : s->update_count;
@@ -489,14 +490,14 @@ static void write_first(sprite *s, const void *pixels, uint32_t bitmap) {
         } else if (!first) {
             s->written = true;
         }
-        cog_mutex_unlock(&lock);
+        core_api->mutex_unlock(&lock);
         if (!count && !first) break;
         // Those not of its size are logged before anything of the round is queued, so before it can read READY.
         for (uint32_t i = 0; i < count; i++) {
             char why[256];
             if (pixels_fit(s->placed_in, s->size, updates[i].bytes, why, sizeof why)) continue;
             cog_fail_later("cog_gfx_sprite_update: sprite 0x%016" PRIx64 ": %s", s->handle, why);
-            cog_free(updates[i].pixels);
+            core_api->free(updates[i].pixels);
             updates[i].pixels = nullptr;
             unref_sprite(s);
         }
@@ -505,9 +506,9 @@ static void write_first(sprite *s, const void *pixels, uint32_t bitmap) {
         for (uint32_t i = 0; i < count; i++) {
             if (!updates[i].pixels) continue;
             write_pixels(s, updates[i].pixels, 0, update_written);
-            cog_free(updates[i].pixels);
+            core_api->free(updates[i].pixels);
         }
-        cog_free(updates);
+        core_api->free(updates);
     }
     unref_sprite(s);
 }
@@ -528,9 +529,9 @@ static void fail_waiting(sprite *s, const char *why) {
 // its wait once its handle let it go.
 static bool fill(void *payload, uint32_t) {
     sprite *s = payload;
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     bool gone = s->gone;
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     if (gone) {
         unref_sprite(s);
         return true;
@@ -542,9 +543,9 @@ static bool fill(void *payload, uint32_t) {
         atlas *a = cog_resource_object(s->atlas, &cog_gfx_atlas_resource, nullptr, &state, nullptr);
         if (!a && state == COG_RESOURCE_PENDING) return false;
         if (s->image && __atomic_load_n(&cog_gfx_image_decodes_held, __ATOMIC_ACQUIRE)) return false;
-        cog_mutex_lock(&lock);
+        core_api->mutex_lock(&lock);
         gone = s->gone;
-        cog_mutex_unlock(&lock);
+        core_api->mutex_unlock(&lock);
         if (gone) {
             unref_sprite(s);
             return true;
@@ -558,7 +559,7 @@ static bool fill(void *payload, uint32_t) {
         }
     }
     if (s->make) {
-        s->pixels = cog_alloc(s->bytes);
+        s->pixels = core_api->alloc(s->bytes);
         s->make(s->make_payload, s->pixels);
     }
     // Taken out of s first: the first write gives up the wait's reference, after which s may be gone.
@@ -567,7 +568,7 @@ static bool fill(void *payload, uint32_t) {
     s->pixels = nullptr;
     s->decoded.browser_image = 0;
     write_first(s, pixels, bitmap);
-    cog_free(pixels);
+    core_api->free(pixels);
     return true;
 }
 
@@ -588,16 +589,16 @@ static bool refill(void *payload, uint32_t) {
     refilling *r = payload;
     sprite *s = r->s;
     if (r->file.ptr && __atomic_load_n(&cog_gfx_image_decodes_held, __ATOMIC_ACQUIRE)) return false;
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     bool gone = s->gone;
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     if (gone) {
         unref_sprite(s);
     } else if (!r->file.ptr) {
-        void *pixels = cog_alloc(s->bytes);
+        void *pixels = core_api->alloc(s->bytes);
         s->make(s->make_payload, pixels);
         write_first(s, pixels, 0);
-        cog_free(pixels);
+        core_api->free(pixels);
     } else {
         char why[256];
         cog_gfx_image_state decoded = decode(s->placed_in, r->file, &r->image, why, sizeof why);
@@ -617,18 +618,18 @@ static bool refill(void *payload, uint32_t) {
         }
     }
     cog_gfx_image_release(&r->image);
-    cog_free((void *)r->file.ptr);
-    cog_free(r);
+    core_api->free((void *)r->file.ptr);
+    core_api->free(r);
     return true;
 }
 
 // Refills s in a background job item, with file, copied, or with its pixels made when NULL, holding a reference on s.
 static void refill_later(sprite *s, cog_bytes file) {
-    refilling *r = cog_alloc(sizeof *r);
+    refilling *r = core_api->alloc(sizeof *r);
     *r = (refilling){.s = s, .file = file};
-    if (file.ptr) r->file.ptr = memcpy(cog_alloc(file.size), file.ptr, file.size);
+    if (file.ptr) r->file.ptr = memcpy(core_api->alloc(file.size), file.ptr, file.size);
     __atomic_add_fetch(&s->refs, 1, __ATOMIC_ACQ_REL);
-    cog_job_release(cog_job_run(refill, r, 1, COG_JOB_BACKGROUND));
+    core_api->job_release(core_api->job_run(refill, r, 1, COG_JOB_BACKGROUND));
 }
 
 // A reload's insert of pixels of size into res, whose handle holds s, kept, lost when lost: s is kept, its new pixels
@@ -657,10 +658,10 @@ static uint64_t keep(cog_resource res, sprite *s, bool lost, cog_bytes pixels, c
 
 void cog_gfx_atlases_lose(void) {
     // Every sprite placed and written, held, gathered under the lock and refilled outside it.
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     uint32_t count = 0;
     for (atlas *a = atlases; a; a = a->next) count += a->destroyed ? 0 : a->sprite_count;
-    sprite **sprites = cog_alloc((count ? count : 1) * sizeof *sprites);
+    sprite **sprites = core_api->alloc((count ? count : 1) * sizeof *sprites);
     count = 0;
     for (atlas *a = atlases; a; a = a->next) {
         for (uint32_t i = 0; !a->destroyed && i < a->sprite_count; i++) {
@@ -670,7 +671,7 @@ void cog_gfx_atlases_lose(void) {
             sprites[count++] = s;
         }
     }
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     for (uint32_t i = 0; i < count; i++) {
         sprite *s = sprites[i];
         // Unmanaged sprites of the game's pixels are the game's to update.
@@ -679,9 +680,9 @@ void cog_gfx_atlases_lose(void) {
             continue;
         }
         // Its updates held until it is refilled, then queued after it.
-        cog_mutex_lock(&lock);
+        core_api->mutex_lock(&lock);
         s->written = false;
-        cog_mutex_unlock(&lock);
+        core_api->mutex_unlock(&lock);
         // A managed one is refilled by its id's reload; one whose pixels are made reads PENDING until made again.
         if (s->make) {
             cog_resource_pending(s->handle, s);
@@ -691,7 +692,7 @@ void cog_gfx_atlases_lose(void) {
         }
         unref_sprite(s);
     }
-    cog_free(sprites);
+    core_api->free(sprites);
 }
 
 // ---- inserts
@@ -719,7 +720,7 @@ static uint64_t put_sprite(cog_resource res, sprite *s, const void *pixels, put_
     else if (s->placed_in && !s->make)
         write_first(s, pixels, 0);
     else
-        cog_job_release(cog_job_run(fill, s, 1, COG_JOB_BACKGROUND));
+        core_api->job_release(core_api->job_run(fill, s, 1, COG_JOB_BACKGROUND));
     return handle;
 }
 
@@ -742,7 +743,7 @@ static cog_gfx_sprite insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pi
     bool lost;
     sprite *kept = make ? nullptr : cog_resource_awaited(res.id, &cog_gfx_sprite_resource, &lost);
     if (kept) return (cog_gfx_sprite){keep(res, kept, lost, pixels, size, call)};
-    sprite *s = cog_alloc(sizeof *s);
+    sprite *s = core_api->alloc(sizeof *s);
     *s = (sprite){.handle = res.id, .atlas = atlas.id, .size = size, .desc = desc ? *desc : (cog_gfx_sprite_desc){},
                   .bytes = pixels.size, .make = make, .make_payload = make_payload, .refs = 2};
     char why[256];
@@ -753,7 +754,7 @@ static cog_gfx_sprite insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pi
         return (cog_gfx_sprite){};
     }
     // Pixels given for an atlas whose id still loads wait with the sprite until it is placed.
-    if (!a && !make) s->pixels = memcpy(cog_alloc(pixels.size), pixels.ptr, pixels.size);
+    if (!a && !make) s->pixels = memcpy(core_api->alloc(pixels.size), pixels.ptr, pixels.size);
     return (cog_gfx_sprite){put_sprite(res, s, pixels.ptr, put, call)};
 }
 
@@ -787,10 +788,10 @@ cog_gfx_sprite cog_gfx_atlas_insert_image(cog_resource res, cog_gfx_atlas atlas,
         if (cog_resource_keep(res.id, kept) && lost) refill_later(kept, file);
         return (cog_gfx_sprite){res.id};
     }
-    sprite *s = cog_alloc(sizeof *s);
+    sprite *s = core_api->alloc(sizeof *s);
     // Its size is known once its file has decoded, in the background job item it waits in.
     *s = (sprite){.handle = res.id, .atlas = atlas.id, .desc = desc ? *desc : (cog_gfx_sprite_desc){},
-                  .pixels = memcpy(cog_alloc(file.size), file.ptr, file.size), .bytes = file.size, .image = true,
+                  .pixels = memcpy(core_api->alloc(file.size), file.ptr, file.size), .bytes = file.size, .image = true,
                   .refs = 2};
     return (cog_gfx_sprite){put_sprite(res, s, nullptr, cog_resource_put, call)};
 }
@@ -804,9 +805,9 @@ cog_gfx_sprite cog_gfx_sprite_get(const char *id) {
 static void hold(sprite *s, cog_bytes pixels) {
     if (s->update_count == s->update_capacity) {
         s->update_capacity = s->update_capacity ? s->update_capacity * 2 : 4;
-        s->updates = cog_realloc(s->updates, s->update_capacity * sizeof *s->updates);
+        s->updates = core_api->realloc(s->updates, s->update_capacity * sizeof *s->updates);
     }
-    void *copy = memcpy(cog_alloc(pixels.size ? pixels.size : 1), pixels.ptr, pixels.size);
+    void *copy = memcpy(core_api->alloc(pixels.size ? pixels.size : 1), pixels.ptr, pixels.size);
     s->updates[s->update_count++] = (held){copy, pixels.size};
 }
 
@@ -820,7 +821,7 @@ void cog_gfx_sprite_update(cog_gfx_sprite sprite, cog_bytes pixels) {
         return;
     }
     char why[256] = "";
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     // A sprite not placed yet has its pixels checked once it is: its image may still decode, or its atlas still load.
     bool takes = !s->gone && (!s->placed_in || pixels_fit(s->placed_in, s->size, pixels.size, why, sizeof why));
     bool now = takes && s->written;
@@ -828,7 +829,7 @@ void cog_gfx_sprite_update(cog_gfx_sprite sprite, cog_bytes pixels) {
         __atomic_add_fetch(&s->refs, 1, __ATOMIC_ACQ_REL);
     else if (takes)
         hold(s, pixels);
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     if (*why) cog_fail_at_call(__func__, "%s", why);
     if (now) write_pixels(s, pixels.ptr, 0, update_written);
 }
@@ -851,9 +852,9 @@ static cog_gfx_sprite_info info_of(const sprite *s) {
 cog_gfx_sprite_info cog_gfx_sprite_get_info(cog_gfx_sprite sprite) {
     const struct sprite *s = cog_resource_object(sprite.id, &cog_gfx_sprite_resource, __func__, nullptr, nullptr);
     if (!s) return (cog_gfx_sprite_info){};
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     cog_gfx_sprite_info info = info_of(s);
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     return info;
 }
 
@@ -867,9 +868,9 @@ bool cog_gfx_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_spri
                            cog_resource_state *state) {
     const struct sprite *s = cog_resource_object(sprite.id, &cog_gfx_sprite_resource, call, state, nullptr);
     if (!s || *state == COG_RESOURCE_FAILED) return false;
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     bool placed = s->placed_in;
     if (placed) *info = info_of(s);
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     return placed;
 }

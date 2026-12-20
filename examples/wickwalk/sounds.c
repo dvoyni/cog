@@ -17,12 +17,12 @@ static cog_sound make_sound(uint32_t frames, float (*sample)(uint32_t i)) {
         char data[4]; uint32_t data_size; int16_t samples[];
     } *wav;
     uint32_t size = sizeof *wav + frames * 2;
-    wav = cog_alloc(size);
+    wav = core_api->alloc(size);
     *wav = (struct wav){{'R', 'I', 'F', 'F'}, size - 8, {'W', 'A', 'V', 'E', 'f', 'm', 't', ' '}, 16,
                         1, 1, SAMPLE_RATE, SAMPLE_RATE * 2, 2, 16, {'d', 'a', 't', 'a'}, frames * 2};   // PCM, mono
     for (uint32_t i = 0; i < frames; i++) wav->samples[i] = (int16_t)lrintf(32767 * cog_clamp(sample(i), -1, 1));
-    cog_sound sound = cog_sound_create(cog_new_resource_id(), (cog_bytes){wav, size}, false);
-    cog_free(wav);   // copied
+    cog_sound sound = cog_sound_create(core_api->new_resource_id(), (cog_bytes){wav, size}, false);
+    core_api->free(wav);   // copied
     return sound;
 }
 

@@ -16,7 +16,7 @@ comptime {
 /// cog's C sources, by directory under `src/`. A directory named after an
 /// `OsDir` compiles only for that OS or group; any other, for every target.
 const sources = [_]Sources{
-    .{ .dir = "core", .files = &.{ "arena.c", "data.c", "error.c", "handle.c", "job.c", "log.c", "memory.c", "plugin.c", "random.c", "resource.c", "sync.c" } },
+    .{ .dir = "core", .files = &.{ "api.c", "arena.c", "data.c", "error.c", "handle.c", "job.c", "log.c", "memory.c", "plugin.c", "random.c", "resource.c", "sync.c" } },
     .{ .dir = "core/posix", .files = &.{ "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/apple", .files = &.{"wait.c"} },
     .{ .dir = "core/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },
@@ -648,7 +648,7 @@ const kcov_folders = "src,include,tools/cogtool";
 /// process, and the fatal error that aborts a child.
 const child_lines = [_]struct { file: []const u8, text: []const u8 }{
     .{ .file = "src/platform/linux/run.c", .text = "while (cog_loop_frame()) {" },
-    .{ .file = "src/core/memory.c", .text = "cog_log(COG_LOG_FATAL, \"%s: out of memory: %zu bytes\"" },
+    .{ .file = "src/core/memory.c", .text = "core_log(COG_LOG_FATAL, \"%s: out of memory: %zu bytes\"" },
 };
 
 /// Runs `exe` under kcov on `kcov_folders`, adding its report to `merge`.

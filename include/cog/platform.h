@@ -296,7 +296,7 @@ COG_API COG_THREADSAFE void   cog_fs_destroy(cog_fs fs);
 // root is relative to the app's user data folder; NULL app_name means "cog-engine". Web: an IndexedDB database named after the app.
 COG_API COG_THREADSAFE cog_fs_rw cog_fs_rw_create_disk(const char *app_name, const char *root);
 // A disk root that is absolute or contains .., or an app name that is empty or contains / or .., makes its create return 0,
-// with the reason in cog_get_last_error; on Windows, so does either holding \ or :, a separator and a drive there.
+// with the reason in core_api->get_last_error; on Windows, so does either holding \ or :, a separator and a drive there.
 COG_API COG_THREADSAFE cog_fs_rw cog_fs_rw_create(const cog_fs_writer *writer, void *payload);   // the struct is copied
 COG_API COG_THREADSAFE void      cog_fs_rw_destroy(cog_fs_rw fs);
 
@@ -318,7 +318,7 @@ COG_API COG_THREADSAFE cog_file cog_file_stat(const char *path);                
 COG_API COG_THREADSAFE cog_file cog_file_list(const char *path);                   // merged from all matching mounts
 COG_API COG_THREADSAFE cog_file cog_file_write(const char *path, cog_bytes data);  // data is copied; first matching read-write mount
 COG_API COG_THREADSAFE cog_file cog_file_remove(const char *path);                 // first matching read-write mount
-// A path that is absolute or contains .. makes any of them return 0, with the reason in cog_get_last_error.
+// A path that is absolute or contains .. makes any of them return 0, with the reason in core_api->get_last_error.
 // Paths are UTF-8. On Windows, a disk file system fails a path holding \ or :, logging why.
 
 COG_API COG_THREADSAFE cog_file_state cog_file_poll(cog_file file);   // file 0 reads COG_FILE_FAILED

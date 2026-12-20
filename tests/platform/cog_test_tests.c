@@ -66,6 +66,8 @@ static int body_stepping_offscreen(void *payload) {
 }
 
 TEST_CHILD(runs_offscreen) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     on_the_main_thread = true;
     cog_on_update(update_reading_the_window, nullptr);
     int code = 7;
@@ -107,6 +109,8 @@ static int body_counting_updates(void *) {
 }
 
 TEST_CHILD(counts_updates_per_step) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     count_both();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_counting_updates, nullptr));
 }
@@ -123,6 +127,8 @@ static int body_counting_updates_from_the_start_at_120(void *) {
 }
 
 TEST_CHILD(counts_updates_at_120_from_the_start) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     count_both();
     cog_set_update_rate(120, 0);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_counting_updates_from_the_start_at_120,
@@ -147,6 +153,8 @@ static int body_writing_counts(void *) {
 }
 
 TEST_CHILD(writes_counts_per_step) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     count_both();
     // 1.2 updates per step: those whose slots fall before each step's end.
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .frame_time = 1.0f / 50}, body_writing_counts,
@@ -173,7 +181,7 @@ static void render_clearing(void *, cog_gfx_texture target) {
     count_render(nullptr, target);
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
     cog_gfx_pass_end();
-    errors_left |= *cog_get_last_error() != 0;
+    errors_left |= *core_api->get_last_error() != 0;
     probe_read(target);
 }
 
@@ -198,6 +206,8 @@ static int body_rendering(void *) {
 }
 
 TEST_CHILD(renders_offscreen) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_clearing, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {64, 32}}, body_rendering, nullptr));
     CHECK_EQ_INT(COG_GFX_FORMAT_BGRA8_SRGB, format_in_body);
@@ -224,6 +234,8 @@ static int body_stepping_past_quit(void *) {
 }
 
 TEST_CHILD(quits_from_the_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(quit_on_the_third_update, nullptr);
     cog_on_render(count_render, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_stepping_past_quit, nullptr));
@@ -248,6 +260,8 @@ TEST(once_the_update_calls_cog_quit_the_step_returns_false_and_later_steps_run_n
 // On iOS cog_quit does nothing: every step goes on, updating and rendering, and nothing is logged.
 
 TEST_CHILD(goes_on_after_cog_quit) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(quit_on_the_third_update, nullptr);
     cog_on_render(count_render, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_stepping_past_quit, nullptr));
@@ -282,6 +296,8 @@ static int body_stepping_once(void *) {
 }
 
 TEST_CHILD(runs_twice_and_steps_from_the_render) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_stepping, nullptr);
     CHECK_EQ_INT(1, cog_test_run(nullptr, body_returning_0, nullptr));
     CHECK_EQ_INT(1, cog_test_run(&(cog_test_desc){.offscreen = true}, nullptr, nullptr));
@@ -296,7 +312,7 @@ TEST(cog_test_run_refuses_wrong_arguments_and_a_second_run_and_a_step_from_a_cal
     struct test_child child;
     SPAWN(runs_twice_and_steps_from_the_render, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    int version = cog_get_version();
+    int version = core_api->get_version();
     char expected[512];
     snprintf(expected, sizeof expected,
              "ERROR: cog_test_run: desc is NULL\n"
@@ -320,6 +336,8 @@ TEST(cog_test_run_refuses_wrong_arguments_and_a_second_run_and_a_step_from_a_cal
 // cog_test_run cannot tell from an app's.
 
 TEST_CHILD(runs_windowed_outside_an_app) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(1, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_returning_0, nullptr));
 }
 
@@ -376,6 +394,8 @@ static int body_windowed(void *) {
 }
 
 TEST_CHILD(runs_windowed) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_reading_the_window, nullptr);
     cog_on_render(render_clearing, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_windowed, nullptr));
@@ -418,6 +438,8 @@ static int body_reading_the_window(void *) {
 }
 
 TEST_CHILD(floats_the_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_reading_the_window, nullptr));
@@ -460,6 +482,8 @@ static int body_stepping_ten_times(void *) {
 }
 
 TEST_CHILD(web_steps_ten_frames) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(count_web_update, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_stepping_ten_times, nullptr));
     CHECK_EQ_UINT(10, web_updates);
@@ -479,6 +503,8 @@ static int body_returning_its_payload(void *payload) {
 }
 
 TEST_CHILD(web_returns_the_bodys_exit_code) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     int code = 7;
     CHECK_EQ_INT(7, cog_test_run(&(cog_test_desc){.offscreen = true}, body_returning_its_payload, &code));
 }
@@ -503,6 +529,8 @@ static int body_stepping_past_the_quit(void *) {
 }
 
 TEST_CHILD(web_quits_from_the_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(quit_on_the_third_web_update, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_stepping_past_the_quit, nullptr));
     CHECK(web_stepped[0]);
@@ -535,6 +563,8 @@ static int body_counting_frames(void *) {
 }
 
 TEST_CHILD(web_waits_a_frame_per_step) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_counting_frames, nullptr));
 }
 
@@ -559,6 +589,8 @@ static int body_reading_the_web_window(void *) {
 }
 
 TEST_CHILD(web_runs_windowed) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_reading_the_web_window, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_reading_the_web_window, nullptr));
     CHECK(web_window_created_in_body);

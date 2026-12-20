@@ -21,6 +21,8 @@ static void check_vec2(cog_vec2 expected, cog_vec2 actual) {
 // listed; a delta alone, or a measured move where the mouse is, leaves the position and lists nothing.
 
 TEST_CHILD(records_measured_motion) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     char events[256];
     cog_input_mouse_motion((cog_vec2){10, 20}, (cog_vec2){7, -3});
     cog_input_mouse_motion((cog_vec2){40, 5}, (cog_vec2){3, 1});
@@ -110,6 +112,8 @@ static int body_moving(void *) {
 }
 
 TEST_CHILD(posts_moves) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_WINDOWED(update_nothing, body_moving);
     check_vec2(pixels(40, 30), moved);
     check_vec2(pixels(61.5, 22), dragged);
@@ -139,6 +143,8 @@ static int body_summing_deltas(void *) {
 }
 
 TEST_CHILD(posts_deltas) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_WINDOWED(update_nothing, body_summing_deltas);
     check_vec2((cog_vec2){10, -2}, summed);
     check_vec2((cog_vec2){}, after);
@@ -183,6 +189,8 @@ static int body_moving_locked(void *) {
 }
 
 TEST_CHILD(posts_motion_while_locked) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_WINDOWED(update_locking, body_moving_locked);
     check_vec2(pixels(40, 30), before_lock);
     CHECK(locked);
@@ -227,6 +235,8 @@ static int body_clicking_each_button(void *) {
 }
 
 TEST_CHILD(posts_each_button) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_WINDOWED(update_nothing, body_clicking_each_button);
     for (cog_mouse_button button = COG_MOUSE_LEFT; button < COG_MOUSE_BUTTON_COUNT; button++) {
         CHECK(pressed[button] && released[button]);
@@ -283,6 +293,8 @@ static int body_scrolling(void *) {
 }
 
 TEST_CHILD(posts_scrolls) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_WINDOWED(update_nothing, body_scrolling);
     check_vec2((cog_vec2){0, 1}, away);
     check_vec2((cog_vec2){1, 0}, sideways);

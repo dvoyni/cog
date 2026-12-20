@@ -29,9 +29,9 @@ TEST(a_time_scale_that_is_not_a_finite_number_is_refused_and_keeps_the_scale) {
     EXPECT_ERROR("cog_scene_set_time_scale: scale is inf, not a finite number");
     cog_scene scene = cog_scene_create(cog_world_create());
     cog_scene_set_time_scale(scene, NAN);
-    CHECK_EQ_STR("cog_scene_set_time_scale: scale is nan, not a finite number", cog_get_last_error());
+    CHECK_EQ_STR("cog_scene_set_time_scale: scale is nan, not a finite number", core_api->get_last_error());
     cog_scene_set_time_scale(scene, INFINITY);
-    CHECK_EQ_STR("cog_scene_set_time_scale: scale is inf, not a finite number", cog_get_last_error());
+    CHECK_EQ_STR("cog_scene_set_time_scale: scale is inf, not a finite number", core_api->get_last_error());
     cog_scene_destroy(scene);
 }
 
@@ -45,19 +45,19 @@ TEST(a_stale_scene_is_logged_by_the_clock_and_ambient_calls_and_handle_0_is_igno
     snprintf(expected, sizeof expected, "cog_scene_set_time_scale: scene 0x%016llx is stale",
              (unsigned long long)scene.id);
     cog_scene_set_time_scale(scene, 2);
-    CHECK_EQ_STR(expected, cog_get_last_error());
+    CHECK_EQ_STR(expected, core_api->get_last_error());
     CHECK_EQ_FLOAT(0, cog_scene_get_time(scene), 0);
     snprintf(expected, sizeof expected, "cog_scene_get_time: scene 0x%016llx is stale", (unsigned long long)scene.id);
-    CHECK_EQ_STR(expected, cog_get_last_error());
+    CHECK_EQ_STR(expected, core_api->get_last_error());
     snprintf(expected, sizeof expected, "cog_scene_set_ambient_light: scene 0x%016llx is stale",
              (unsigned long long)scene.id);
     cog_scene_set_ambient_light(scene, (cog_vec3){1, 1, 1});
-    CHECK_EQ_STR(expected, cog_get_last_error());
+    CHECK_EQ_STR(expected, core_api->get_last_error());
     // Handle 0 logs nothing, which the harness would fail, and leaves the last error as it was.
     cog_scene_set_time_scale((cog_scene){}, 2);
     CHECK_EQ_FLOAT(0, cog_scene_get_time((cog_scene){}), 0);
     cog_scene_set_ambient_light((cog_scene){}, (cog_vec3){1, 1, 1});
-    CHECK_EQ_STR(expected, cog_get_last_error());
+    CHECK_EQ_STR(expected, core_api->get_last_error());
 }
 
 #include "offscreen.h"
@@ -118,6 +118,8 @@ static void clocking(void) {
 BODY(clocking)
 
 TEST_CHILD(clocks) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render, nullptr);
     run_in_quarters(body_clocking);
 }
@@ -133,7 +135,7 @@ TEST(each_update_advances_a_scenes_time_by_the_real_time_since_the_last_times_it
 static void drawing_twice(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_gfx_shader unlit = cog_gfx_shader_get("cog:shaders/unlit");
-    square((cog_entity){}, 0, 0, cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = unlit}));
+    square((cog_entity){}, 0, 0, cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = unlit}));
     CHECK(settle_shader(unlit));
     rendering = twice;
     double time = cog_scene_get_time(scene);
@@ -151,6 +153,8 @@ static void drawing_twice(void) {
 BODY(drawing_twice)
 
 TEST_CHILD(draws_twice) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render, nullptr);
     run_in_quarters(body_drawing_twice);
 }
@@ -188,6 +192,8 @@ static void updating(void) {
 BODY(updating)
 
 TEST_CHILD(updates_once) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render, nullptr);
     run_in_quarters(body_updating);
 }
@@ -224,8 +230,8 @@ static void reading_the_scene(void) {
                                       &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .layers = 2, .order = 1,
                                                     .keep_color = true}},
                 2);
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), scene_wgsl, nullptr, 0);
-    cog_material material = cog_material_create(cog_new_resource_id(),
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), scene_wgsl, nullptr, 0);
+    cog_material material = cog_material_create(core_api->new_resource_id(),
                                                 &(cog_material_desc){.shader = shader,
                                                                      .instance_component = sized_component(16)});
     // The time in each pass, and the ambient light in the first.
@@ -248,6 +254,8 @@ static void reading_the_scene(void) {
 BODY(reading_the_scene)
 
 TEST_CHILD(reads_the_scene) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_in_quarters(body_reading_the_scene);
 }
@@ -273,7 +281,7 @@ static void update(void *) {
 static void moving(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_gfx_shader unlit = cog_gfx_shader_get("cog:shaders/unlit");
-    cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = unlit});
+    cog_material material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = unlit});
     // 40 pixels across, a child 80 pixels to its right and a grandchild 80 pixels to its left, in the parent's units.
     moved = square((cog_entity){}, -150, 0, material);
     transform_of(scene_world, moved)->scale = (cog_vec3){40, 40, 1};
@@ -291,6 +299,8 @@ static void moving(void) {
 BODY(moving)
 
 TEST_CHILD(moves) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update, nullptr);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_moving);

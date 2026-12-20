@@ -180,6 +180,8 @@ static int body_going_fullscreen(void *) {
 }
 
 TEST_CHILD(win32_goes_fullscreen) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fakes();
     CHECK_EQ_INT(0, run_windowed(body_going_fullscreen));
     CHECK(fullscreen_read);
@@ -230,6 +232,8 @@ static int body_bounding_the_size(void *) {
 }
 
 TEST_CHILD(win32_bounds_the_size) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fakes();
     CHECK_EQ_INT(0, run_windowed(body_bounding_the_size));
     CHECK_SIZE(400, 300, grown);
@@ -264,6 +268,8 @@ static int body_toggling_resizability(void *) {
 }
 
 TEST_CHILD(win32_toggles_resizability) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fakes();
     CHECK_EQ_INT(0, run_windowed(body_toggling_resizability));
     LONG_PTR sizing = WS_THICKFRAME | WS_MAXIMIZEBOX;
@@ -282,6 +288,8 @@ TEST(resizable_false_removes_the_sizing_border_and_maximise_box_and_true_restore
 }
 
 TEST_CHILD(win32_opens_fixed) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fakes();
     cog_set_window_resizable(false);
     CHECK_EQ_INT(0, run_windowed(body_toggling_resizability));
@@ -331,6 +339,8 @@ static int body_setting_each_shape(void *) {
 }
 
 TEST_CHILD(win32_shows_each_shape) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fakes();
     cog_set_cursor(COG_CURSOR_CROSSHAIR);
     CHECK_EQ_INT(0, run_windowed(body_setting_each_shape));
@@ -371,6 +381,8 @@ static void update_setting_the_cursor(void *) {
 }
 
 TEST_CHILD(win32_runs_windowless_after_the_cursor_setters) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_windows_clip_cursor = clip_cursor_fake;
     cog_windows_set_cursor = set_cursor_fake;
     cog_on_update(update_setting_the_cursor, nullptr);
@@ -405,6 +417,8 @@ static int body_answering_wm_setcursor(void *) {
 }
 
 TEST_CHILD(win32_answers_wm_setcursor) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fakes();
     CHECK_EQ_INT(0, run_windowed(body_answering_wm_setcursor));
     CHECK_EQ_UINT(1, set_over_client);
@@ -466,6 +480,8 @@ static int body_locking(void *) {
 }
 
 TEST_CHILD(win32_locks_and_releases_on_a_focus_loss) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fakes();
     CHECK_EQ_INT(0, run_windowed(body_locking));
     CHECK(!asked.read_locked && !asked.cursor.locked);
@@ -505,6 +521,8 @@ static int body_locking_without_focus(void *) {
 }
 
 TEST_CHILD(win32_waits_for_focus_to_lock) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fakes();
     CHECK_EQ_INT(0, run_windowed(body_locking_without_focus));
     CHECK(!waiting.read_locked && !waiting.cursor.locked);
@@ -554,6 +572,8 @@ static int body_reading_the_display(void *) {
 }
 
 TEST_CHILD(win32_reads_the_window_display) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fakes();
     CHECK_EQ_INT(0, run_windowed(body_reading_the_display));
     CHECK(window_display.size.w > 0 && window_display.size.h > 0);
@@ -578,6 +598,8 @@ static void update_reading_windowless(void *) {
 }
 
 TEST_CHILD(win32_reads_the_primary_display_windowless) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_reading_windowless, nullptr);
     cog_run();
     CHECK(!cog_windows_window());
@@ -767,6 +789,8 @@ static int body_showing_the_real_cursor(void *) {
 }
 
 TEST_CHILD(win32_shows_the_real_cursor) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
     CHECK_EQ_INT(0, run_windowed(body_showing_the_real_cursor));
@@ -816,6 +840,8 @@ static int body_locking_the_real_cursor(void *) {
 }
 
 TEST_CHILD(win32_locks_the_real_cursor) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
     cog_on_update(update_reading, nullptr);

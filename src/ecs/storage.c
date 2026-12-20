@@ -3,6 +3,7 @@
 
 #include "core/core.h"
 #include "ecs/ecs.h"
+#include "core/api.h"
 
 #include <string.h>
 
@@ -39,15 +40,15 @@ uint32_t ecs_chunk_layout(const cog_component *components, uint32_t count, uint3
 }
 
 ecs_chunk *ecs_chunk_alloc(void) {
-    void *allocation = cog_alloc(ECS_CHUNK_SIZE + ECS_COLUMN_ALIGN - 1);
+    void *allocation = core_api->alloc(ECS_CHUNK_SIZE + ECS_COLUMN_ALIGN - 1);
     ecs_chunk *chunk = (ecs_chunk *)(((uintptr_t)allocation + ECS_COLUMN_ALIGN - 1) & ~(uintptr_t)(ECS_COLUMN_ALIGN - 1));
     *chunk = (ecs_chunk){allocation, 0};
     return chunk;
 }
 
 void ecs_chunk_free(ecs_chunk *chunk) {
-    cog_free(chunk->versions);
-    cog_free(chunk->allocation);
+    core_api->free(chunk->versions);
+    core_api->free(chunk->allocation);
 }
 
 // FNV-1a, an id at a time.
@@ -64,26 +65,26 @@ static void link(ecs_world *world, ecs_table *table) {
 }
 
 static ecs_table *table_make(ecs_world *world, const cog_component *components, uint32_t count, uint64_t hash) {
-    ecs_table *table = cog_alloc_zero(sizeof *table);
-    table->components = cog_alloc(count * sizeof *table->components);
+    ecs_table *table = core_api->alloc_zero(sizeof *table);
+    table->components = core_api->alloc(count * sizeof *table->components);
     memcpy(table->components, components, count * sizeof *components);
-    table->offsets = cog_alloc(count * sizeof *table->offsets);
+    table->offsets = core_api->alloc(count * sizeof *table->offsets);
     table->component_count = count;
-    table->columns = cog_alloc_zero(((count ? components[count - 1] : 0) + 1) * sizeof *table->columns);
+    table->columns = core_api->alloc_zero(((count ? components[count - 1] : 0) + 1) * sizeof *table->columns);
     for (uint32_t i = 0; i < count; i++) table->columns[components[i]] = (uint16_t)(i + 1);
     table->capacity = ecs_chunk_layout(components, count, table->offsets);
     table->hash = hash;
 
     if (world->table_count == world->table_capacity) {
         world->table_capacity = world->table_capacity ? world->table_capacity * 2 : 16;
-        world->tables = cog_realloc(world->tables, world->table_capacity * sizeof *world->tables);
+        world->tables = core_api->realloc(world->tables, world->table_capacity * sizeof *world->tables);
     }
     world->tables[world->table_count++] = table;
     // At most one table per bucket on average.
     if (world->table_count > world->bucket_count) {
-        cog_free(world->buckets);
+        core_api->free(world->buckets);
         world->bucket_count = world->bucket_count ? world->bucket_count * 2 : 16;
-        world->buckets = cog_alloc_zero(world->bucket_count * sizeof *world->buckets);
+        world->buckets = core_api->alloc_zero(world->bucket_count * sizeof *world->buckets);
         for (uint32_t i = 0; i < world->table_count; i++) link(world, world->tables[i]);
     } else {
         link(world, table);
@@ -114,11 +115,11 @@ static ecs_chunk *chunk_make(ecs_world *world, ecs_table *table) {
     ecs_chunk *chunk = world->pooled_count ? world->pooled[--world->pooled_count] : ecs_chunk_alloc();
     if (chunk->version_capacity < table->component_count) {
         chunk->version_capacity = table->component_count;
-        chunk->versions = cog_realloc(chunk->versions, chunk->version_capacity * sizeof *chunk->versions);
+        chunk->versions = core_api->realloc(chunk->versions, chunk->version_capacity * sizeof *chunk->versions);
     }
     if (table->chunk_count == table->chunk_capacity) {
         table->chunk_capacity = table->chunk_capacity ? table->chunk_capacity * 2 : 4;
-        table->chunks = cog_realloc(table->chunks, table->chunk_capacity * sizeof *table->chunks);
+        table->chunks = core_api->realloc(table->chunks, table->chunk_capacity * sizeof *table->chunks);
     }
     table->chunks[table->chunk_count++] = chunk;
     return chunk;
@@ -173,7 +174,7 @@ void ecs_table_remove(ecs_world *world, ecs_table *table, ecs_chunk *chunk, uint
     table->chunk_count--;
     if (world->pooled_count == world->pooled_capacity) {
         world->pooled_capacity = world->pooled_capacity ? world->pooled_capacity * 2 : 16;
-        world->pooled = cog_realloc(world->pooled, world->pooled_capacity * sizeof *world->pooled);
+        world->pooled = core_api->realloc(world->pooled, world->pooled_capacity * sizeof *world->pooled);
     }
     world->pooled[world->pooled_count++] = last;
 }
@@ -187,7 +188,7 @@ static ecs_edge *edge(ecs_table *table, cog_component component) {
     }
     if (table->edge_count == table->edge_capacity) {
         table->edge_capacity = table->edge_capacity ? table->edge_capacity * 2 : 4;
-        table->edges = cog_realloc(table->edges, table->edge_capacity * sizeof *table->edges);
+        table->edges = core_api->realloc(table->edges, table->edge_capacity * sizeof *table->edges);
     }
     table->edges[table->edge_count] = (ecs_edge){.component = component};
     return &table->edges[table->edge_count++];
@@ -212,8 +213,8 @@ static ecs_table *neighbour(ecs_world *world, ecs_table *table, cog_component co
     if (*cached) return *cached;
 
     // table's components with component put in at, or taken out from it.
-    cog_arena *arena = cog_get_thread_arena();
-    size_t mark = cog_arena_mark(arena);
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t mark = core_api->arena_mark(arena);
     uint32_t count = adding ? table->component_count + 1 : table->component_count - 1;
     cog_component *components = COG_ARENA_ALLOC_ARRAY(arena, cog_component, count);
     memcpy(components, table->components, at * sizeof *components);
@@ -222,7 +223,7 @@ static ecs_table *neighbour(ecs_world *world, ecs_table *table, cog_component co
     memcpy(components + after, table->components + table->component_count - (count - after),
            (count - after) * sizeof *components);
     ecs_table *target = ecs_row_fits(components, count) ? ecs_table_get(world, components, count) : nullptr;
-    cog_arena_reset_to(arena, mark);
+    core_api->arena_reset_to(arena, mark);
     if (!target) return nullptr;
     *cached = target;
     ecs_edge *back = edge(target, component);
@@ -284,18 +285,18 @@ void ecs_entity_move(ecs_world *world, cog_entity entity, ecs_table *target, con
 
 static void table_free(ecs_table *table) {
     for (uint32_t chunk = 0; chunk < table->chunk_count; chunk++) ecs_chunk_free(table->chunks[chunk]);
-    cog_free(table->chunks);
-    cog_free(table->components);
-    cog_free(table->columns);
-    cog_free(table->offsets);
-    cog_free(table->edges);
-    cog_free(table->watchers);
-    cog_free(table);
+    core_api->free(table->chunks);
+    core_api->free(table->components);
+    core_api->free(table->columns);
+    core_api->free(table->offsets);
+    core_api->free(table->edges);
+    core_api->free(table->watchers);
+    core_api->free(table);
 }
 
 static void pool_free(ecs_world *world) {
     for (uint32_t i = 0; i < world->pooled_count; i++) ecs_chunk_free(world->pooled[i]);
-    cog_free(world->pooled);
+    core_api->free(world->pooled);
     world->pooled = nullptr;
     world->pooled_count = world->pooled_capacity = 0;
 }
@@ -334,7 +335,7 @@ void cog_world_shrink(cog_world handle) {
 
 void ecs_tables_destroy(ecs_world *world) {
     for (uint32_t i = 0; i < world->table_count; i++) table_free(world->tables[i]);
-    cog_free(world->tables);
-    cog_free(world->buckets);
+    core_api->free(world->tables);
+    core_api->free(world->buckets);
     pool_free(world);
 }

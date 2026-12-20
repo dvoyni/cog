@@ -3,6 +3,7 @@
 
 #include "core/core.h"
 #include "tween/tween.h"
+#include "core/api.h"
 
 #include <math.h>
 
@@ -135,7 +136,7 @@ void tween_register_easing(uint16_t number, cog_easing_fn easing) {
     }
     uint32_t index = (uint32_t)number - FIRST_GAME_EASING;
     if (index >= game_easing_count) {
-        game_easings = cog_realloc(game_easings, (index + 1) * sizeof *game_easings);
+        game_easings = core_api->realloc(game_easings, (index + 1) * sizeof *game_easings);
         for (uint32_t i = game_easing_count; i < index; i++) game_easings[i] = nullptr;
         game_easing_count = index + 1;
     }

@@ -20,7 +20,7 @@ TEST(drawing_a_pass_outside_the_render_callback_does_nothing_and_sets_the_last_e
     EXPECT_ERROR("cog_scene_draw: valid only inside the render callback");
     cog_scene scene = cog_scene_create(cog_world_create());
     cog_scene_draw(scene, nullptr);
-    CHECK_EQ_STR("cog_scene_draw: valid only inside the render callback", cog_get_last_error());
+    CHECK_EQ_STR("cog_scene_draw: valid only inside the render callback", core_api->get_last_error());
     cog_scene_destroy(scene);
 }
 
@@ -41,11 +41,11 @@ TEST(drawing_a_pass_outside_the_render_callback_does_nothing_and_sets_the_last_e
 #define FRAGMENT(name, color) "@fragment fn fs_" name "() -> @location(0) vec4f { return vec4f(" color "); }\n"
 
 static cog_gfx_shader shader_of(const char *wgsl) {
-    return cog_gfx_shader_create(cog_new_resource_id(), wgsl, nullptr, 0);
+    return cog_gfx_shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
 }
 
 static cog_material material_from(const cog_material_desc *desc) {
-    return cog_material_create(cog_new_resource_id(), desc);
+    return cog_material_create(core_api->new_resource_id(), desc);
 }
 
 // Checks that child exited with 0 having logged each of the count errors and nothing else: every line it wrote past
@@ -98,7 +98,7 @@ static void own_view(cog_scene_pass *pass) {
 
 // A depth target the size of the target.
 static cog_gfx_texture depth_target(void) {
-    return cog_gfx_texture_create(cog_new_resource_id(),
+    return cog_gfx_texture_create(core_api->new_resource_id(),
                                   &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F,
                                                           .size = {target_width, target_height},
                                                           .render_target = true});
@@ -171,6 +171,8 @@ static void drawing_an_outline(void) {
 BODY(drawing_an_outline)
 
 TEST_CHILD(draws_an_outline) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_outline, nullptr);
     run_offscreen(body_drawing_an_outline);
 }
@@ -219,6 +221,8 @@ static void drawing_a_shadow(void) {
 BODY(drawing_a_shadow)
 
 TEST_CHILD(draws_a_shadow) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_shadowed, nullptr);
     run_offscreen(body_drawing_a_shadow);
 }
@@ -273,7 +277,7 @@ static void making_pipelines_once(void) {
     // Positions and UVs, so a layout of its own.
     const float vertices[] = {0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1};
     const cog_mesh_layout layout = {{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X2}};
-    asked.mesh = cog_mesh_create(cog_new_resource_id(), layout, COG_BYTES(vertices), (cog_bytes){});
+    asked.mesh = cog_mesh_create(core_api->new_resource_id(), layout, COG_BYTES(vertices), (cog_bytes){});
     cog_entity drawn = square((cog_entity){}, -200, 0, asked.first);
     scene_inspect(true);
     CHECK(settle_shader(shader));
@@ -315,6 +319,8 @@ static void making_pipelines_once(void) {
 BODY(making_pipelines_once)
 
 TEST_CHILD(makes_pipelines_once) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_plugin_register_loader("held/*.shader", true, load_late, nullptr);
     cog_on_render(render_asking, nullptr);
     run_offscreen(body_making_pipelines_once);
@@ -372,6 +378,8 @@ static void blending(void) {
 BODY(blending)
 
 TEST_CHILD(pass_blends) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_blending);
 }
@@ -421,6 +429,8 @@ static void drawing_with_state(void) {
 BODY(drawing_with_state)
 
 TEST_CHILD(draws_with_state) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_with_state);
 }
@@ -451,6 +461,8 @@ static void hiding_behind(void) {
 BODY(hiding_behind)
 
 TEST_CHILD(hides_behind) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_hiding_behind);
 }
@@ -500,6 +512,8 @@ static void tinting_by_pass(void) {
 BODY(tinting_by_pass)
 
 TEST_CHILD(tints_by_pass) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_tinted, nullptr);
     run_offscreen(body_tinting_by_pass);
 }
@@ -514,14 +528,14 @@ TEST(a_data_binding_in_a_passs_group_2_reaches_every_draw_of_the_pass) {
 
 // An 8 by 8 sprite of color, its bytes in RGBA order, in an RGBA8_SRGB atlas of its own sampled nearest.
 static cog_gfx_sprite sprite_in_atlas_of_its_own(const uint8_t color[4]) {
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
                                                                           .format = COG_GFX_FORMAT_RGBA8_SRGB,
                                                                           .filter = COG_GFX_FILTER_NEAREST,
                                                                           .page_size = 64,
                                                                       });
     uint8_t pixels[8 * 8][4];
     for (int i = 0; i < 8 * 8; i++) memcpy(pixels[i], color, 4);
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 8},
+    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 8},
                                 &(cog_gfx_sprite_desc){});
 }
 
@@ -561,6 +575,8 @@ static void tinting_sprites_by_pass(void) {
 BODY(tinting_sprites_by_pass)
 
 TEST_CHILD(tints_sprites_by_pass) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_tinted, nullptr);
     run_offscreen(body_tinting_sprites_by_pass);
 }
@@ -594,13 +610,13 @@ static void render_refused(void *, cog_gfx_texture target) {
         {.name = "color", .camera = refused.stale},
     };
     cog_scene_draw(scene, nullptr);
-    snprintf(refused.errors[0], sizeof refused.errors[0], "%s", cog_get_last_error());
+    snprintf(refused.errors[0], sizeof refused.errors[0], "%s", core_api->get_last_error());
     for (int i = 0; i < 5; i++) {
         cog_gfx_pass targets = {.color[0] = blue_target(target)};
         cog_scene_pass pass = bad[i];
         pass.targets = targets;
         cog_scene_draw(scene, &pass);
-        snprintf(refused.errors[i + 1], sizeof refused.errors[i + 1], "%s", cog_get_last_error());
+        snprintf(refused.errors[i + 1], sizeof refused.errors[i + 1], "%s", core_api->get_last_error());
     }
     scene_inspection(&refused.passes);
 }
@@ -627,6 +643,8 @@ static void refusing(void) {
 BODY(refusing)
 
 TEST_CHILD(refuses) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_refused, nullptr);
     run_offscreen(body_refusing);
 }

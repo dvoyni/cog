@@ -29,7 +29,7 @@ static void hear(const char *prefix) {
     heard.prefix = prefix;
     heard.count = 0;
     heard.last[0] = '\0';
-    cog_on_log(record, nullptr);
+    core_api->on_log(record, nullptr);
 }
 
 // ---- the last error
@@ -39,7 +39,7 @@ static void hear(const char *prefix) {
 static char read_by_new_thread[64];
 
 static void read_last_error(int) {
-    snprintf(read_by_new_thread, sizeof read_by_new_thread, "%s", cog_get_last_error());
+    snprintf(read_by_new_thread, sizeof read_by_new_thread, "%s", core_api->get_last_error());
 }
 #endif
 
@@ -58,18 +58,18 @@ TEST(a_new_thread_reads_no_last_error) {
 TEST(a_failure_at_the_call_sets_the_last_error_and_logs_it) {
     EXPECT_ERROR("cog_file_read: \"../save.dat\": paths may not contain \"..\"");
     cog_fail_at_call("cog_file_read", "\"%s\": paths may not contain \"..\"", "../save.dat");
-    CHECK_EQ_STR("cog_file_read: \"../save.dat\": paths may not contain \"..\"", cog_get_last_error());
+    CHECK_EQ_STR("cog_file_read: \"../save.dat\": paths may not contain \"..\"", core_api->get_last_error());
 }
 
 TEST(a_successful_call_leaves_the_last_error_and_the_next_failure_replaces_it) {
-    EXPECT_ERROR("cog_rng_u32: rng is NULL");
-    EXPECT_ERROR("cog_mutex_lock: mutex is NULL");
-    cog_rng_u32(nullptr);
-    cog_rng rng = cog_rng_seed(1);
-    cog_rng_u32(&rng);
-    CHECK_EQ_STR("cog_rng_u32: rng is NULL", cog_get_last_error());
-    cog_mutex_lock(nullptr);
-    CHECK_EQ_STR("cog_mutex_lock: mutex is NULL", cog_get_last_error());
+    EXPECT_ERROR("core_api->rng_u32: rng is NULL");
+    EXPECT_ERROR("core_api->mutex_lock: mutex is NULL");
+    core_api->rng_u32(nullptr);
+    cog_rng rng = core_api->rng_seed(1);
+    core_api->rng_u32(&rng);
+    CHECK_EQ_STR("core_api->rng_u32: rng is NULL", core_api->get_last_error());
+    core_api->mutex_lock(nullptr);
+    CHECK_EQ_STR("core_api->mutex_lock: mutex is NULL", core_api->get_last_error());
 }
 
 #if !defined(__wasm__)
@@ -83,7 +83,7 @@ static void fail_as_own_call(int index) {
     snprintf(expected, sizeof expected, "%s: failed", call);
     for (int i = 0; i < 10000; i++) {
         cog_fail_at_call(call, "failed");
-        if (strcmp(expected, cog_get_last_error()) != 0) return;
+        if (strcmp(expected, core_api->get_last_error()) != 0) return;
     }
     own_errors_read++;
 }
@@ -102,11 +102,11 @@ TEST(two_threads_failing_at_once_each_read_their_own_last_error) {
 }
 
 TEST(a_failure_found_later_logs_and_leaves_the_last_error) {
-    EXPECT_ERROR("cog_rng_float: rng is NULL");
+    EXPECT_ERROR("core_api->rng_float: rng is NULL");
     EXPECT_ERROR("\"ui/logo.png\": texture: not a PNG or JPEG");
-    cog_rng_float(nullptr);
+    core_api->rng_float(nullptr);
     cog_fail_later("\"%s\": texture: not a PNG or JPEG", "ui/logo.png");
-    CHECK_EQ_STR("cog_rng_float: rng is NULL", cog_get_last_error());
+    CHECK_EQ_STR("core_api->rng_float: rng is NULL", core_api->get_last_error());
 }
 
 // ---- once a second
@@ -117,7 +117,7 @@ TEST(one_message_failing_60_times_within_a_second_is_logged_once_then_with_its_r
         // Another failure in between, so each of the 60 sets the last error anew.
         cog_report_error("cog_other: failed", true, 100 + i * 0.016);
         cog_report_error("cog_same: failed", true, 100 + i * 0.016);
-        CHECK_EQ_STR("cog_same: failed", cog_get_last_error());
+        CHECK_EQ_STR("cog_same: failed", core_api->get_last_error());
     }
     CHECK_EQ_INT(1, heard.count);
     CHECK_EQ_STR("cog_same: failed", heard.last);
@@ -168,6 +168,6 @@ TEST(more_distinct_messages_than_the_limiter_tracks_are_each_logged) {
 // ---- the version
 
 TEST(the_version_is_the_headers) {
-    CHECK_EQ_INT(COG_VERSION, cog_get_version());
-    CHECK_EQ_INT(1000, cog_get_version());
+    CHECK_EQ_INT(COG_VERSION, core_api->get_version());
+    CHECK_EQ_INT(1000, core_api->get_version());
 }

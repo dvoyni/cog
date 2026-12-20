@@ -1,12 +1,15 @@
 // Sounds and voices checked in the rendered mix: a WAV decoded and played sample for sample from the step after its
 // play, then silence; voices ending, their handles reading false; sounds decoded from a job, failing to, destroyed
-// while they play, played while pending, created by a loader, and played once their id failed; the calls refused
-// (api.md, audio and Tests; architecture.md, Audio, Resources, Errors and Testing). Every engine test runs without an
-// audio device, in a child each, since cog_test_run runs once per process, and on a fake surface, making no GPU device.
+// while they play, played while pending, created by a loader, and played once their id failed; the calls refused; and
+// the decoders allocating through a core wrapped first (api.md, audio and Tests; architecture.md, Audio, Resources,
+// Errors and Testing). Every engine test runs without an audio device, in a child each, since cog_test_run runs once
+// per process, and on a fake surface, making no GPU device.
 
+#include "audio/audio.h"
 #include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "allocations.h"
 #include "mix.h"
 #include "run.h"
 #include "test.h"
@@ -41,17 +44,17 @@ TEST(playing_handle_0_returns_0_silently_and_voice_0_is_not_playing) {
 
 TEST(a_create_into_a_handle_neither_a_loading_ids_nor_from_cog_new_resource_id_returns_0_and_is_logged) {
     EXPECT_ERROR("cog_sound_create: \"audio/not loading.wav\" is an id's handle, which only its loader creates into");
-    CHECK_EQ_UINT(0, cog_sound_create(cog_resource_id("audio/not loading.wav"), make_wav(), false).id);
+    CHECK_EQ_UINT(0, cog_sound_create(core_api->resource_id("audio/not loading.wav"), make_wav(), false).id);
     CHECK_EQ_STR("cog_sound_create: \"audio/not loading.wav\" is an id's handle, which only its loader creates into",
-                 cog_get_last_error());
+                 core_api->get_last_error());
 }
 
 TEST(data_with_no_bytes_is_refused_with_why_decoded_or_streamed) {
     EXPECT_ERROR("cog_sound_create: data.ptr is NULL with a size of 4");
-    CHECK_EQ_UINT(0, cog_sound_create(cog_new_resource_id(), (cog_bytes){nullptr, 4}, false).id);
-    CHECK_EQ_STR("cog_sound_create: data.ptr is NULL with a size of 4", cog_get_last_error());
-    CHECK_EQ_UINT(0, cog_sound_create(cog_new_resource_id(), (cog_bytes){nullptr, 4}, true).id);
-    CHECK_EQ_STR("cog_sound_create: data.ptr is NULL with a size of 4", cog_get_last_error());
+    CHECK_EQ_UINT(0, cog_sound_create(core_api->new_resource_id(), (cog_bytes){nullptr, 4}, false).id);
+    CHECK_EQ_STR("cog_sound_create: data.ptr is NULL with a size of 4", core_api->get_last_error());
+    CHECK_EQ_UINT(0, cog_sound_create(core_api->new_resource_id(), (cog_bytes){nullptr, 4}, true).id);
+    CHECK_EQ_STR("cog_sound_create: data.ptr is NULL with a size of 4", core_api->get_last_error());
 }
 
 TEST(rendering_the_mix_outside_cog_test_run_fails) {
@@ -105,6 +108,8 @@ static void check_playing_to_the_end(void) {
 }
 
 TEST_CHILD(plays_to_the_end) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(update_playing, check_playing_to_the_end);
 }
 
@@ -125,6 +130,8 @@ static void check_playing_twice(void) {
 }
 
 TEST_CHILD(plays_twice) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_playing_twice);
 }
 
@@ -143,7 +150,7 @@ typedef struct from_a_job {
 
 static bool create_in_a_job(void *payload, uint32_t) {
     from_a_job *f = payload;
-    f->sound = cog_sound_create(cog_new_resource_id(), f->data, false);
+    f->sound = cog_sound_create(core_api->new_resource_id(), f->data, false);
     return true;
 }
 
@@ -151,9 +158,9 @@ static bool create_in_a_job(void *payload, uint32_t) {
 // to the next step's background work.
 static cog_sound create_from_a_job(cog_bytes data) {
     from_a_job f = {.data = data};
-    cog_job job = cog_job_run(create_in_a_job, &f, 1, COG_JOB_HIGH);
-    cog_job_wait(job);
-    cog_job_release(job);
+    cog_job job = core_api->job_run(create_in_a_job, &f, 1, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    core_api->job_release(job);
     return f.sound;
 }
 
@@ -163,7 +170,7 @@ static void check_creating_from_a_job(void) {
     cog_sound sound = create_from_a_job(make_wav());
     CHECK(sound.id);
     // Workers may have decoded it already; the steps decode it otherwise.
-    if (!cog_job_get_worker_count()) CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_sound_get_state(sound));
+    if (!core_api->job_get_worker_count()) CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_sound_get_state(sound));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(sound));
     failed = create_from_a_job((cog_bytes){not_a_wav, sizeof not_a_wav});
     CHECK(failed.id);
@@ -172,6 +179,8 @@ static void check_creating_from_a_job(void) {
 }
 
 TEST_CHILD(creates_from_a_job) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     hear_errors();
     run_without_device(nullptr, check_creating_from_a_job);
     printf("failed: 0x%016" PRIx64 "\n", failed.id);
@@ -196,18 +205,20 @@ TEST(a_sound_created_from_a_job_reads_pending_then_ready_and_bytes_of_no_format_
 static char play_error[160];
 
 static void check_playing_a_failed_sound(void) {
-    cog_sound sound = cog_sound_create(cog_new_resource_id(), (cog_bytes){not_a_wav, sizeof not_a_wav}, false);
+    cog_sound sound = cog_sound_create(core_api->new_resource_id(), (cog_bytes){not_a_wav, sizeof not_a_wav}, false);
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(sound));
     wait_for_errors(1);
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
     CHECK_EQ_UINT(0, cog_sound_play(sound, nullptr).id);
-    snprintf(play_error, sizeof play_error, "%s", cog_get_last_error());
+    snprintf(play_error, sizeof play_error, "%s", core_api->get_last_error());
     char expected[160];
     snprintf(expected, sizeof expected, "cog_sound_play: sound 0x%016" PRIx64 " failed", sound.id);
     CHECK_EQ_STR(expected, play_error);
 }
 
 TEST_CHILD(plays_a_failed_sound) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     hear_errors();
     run_without_device(nullptr, check_playing_a_failed_sound);
 }
@@ -238,10 +249,12 @@ static void check_playing_a_failed_id(void) {
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(sound));
     wait_for_errors(1);
     CHECK_EQ_UINT(0, cog_sound_play(sound, nullptr).id);
-    CHECK_EQ_STR("cog_sound_play: \"audio/no wav.wav\" failed", cog_get_last_error());
+    CHECK_EQ_STR("cog_sound_play: \"audio/no wav.wav\" failed", core_api->get_last_error());
 }
 
 TEST_CHILD(plays_a_failed_id) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     hear_errors();
     cog_plugin_register_loader("audio/*.wav", false, load_no_wav, nullptr);
     run_without_device(nullptr, check_playing_a_failed_id);
@@ -279,6 +292,8 @@ static void check_destroying_while_playing(void) {
 }
 
 TEST_CHILD(destroys_while_playing) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(update_destroying, check_destroying_while_playing);
 }
 
@@ -301,7 +316,7 @@ static void load_when_let(void *, cog_resource res, const char *, cog_bytes, boo
 
 static void check_playing_while_pending(void) {
     cog_sound sound = cog_sound_get("audio/pending.wav");
-    CHECK_EQ_UINT(cog_resource_id("audio/pending.wav").id, sound.id);
+    CHECK_EQ_UINT(core_api->resource_id("audio/pending.wav").id, sound.id);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_sound_get_state(sound));
     cog_voice voice = cog_sound_play(sound, nullptr);
     CHECK(voice.id);
@@ -318,6 +333,8 @@ static void check_playing_while_pending(void) {
 }
 
 TEST_CHILD(plays_while_pending) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_plugin_register_loader("audio/*.wav", false, load_when_let, nullptr);
     run_without_device(nullptr, check_playing_while_pending);
 }
@@ -347,17 +364,21 @@ static void update_playing_on_the_device(void *) {
 }
 
 static void play_on_the_device(bool stream) {
-    on_device = cog_sound_create(cog_new_resource_id(), make_wav(), stream);
+    on_device = cog_sound_create(core_api->new_resource_id(), make_wav(), stream);
     cog_on_update(update_playing_on_the_device, nullptr);
     cog_run();
     CHECK(device_played);
 }
 
 TEST_CHILD(plays_on_the_device) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     play_on_the_device(false);
 }
 
 TEST_CHILD(streams_on_the_device) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     play_on_the_device(true);
 }
 
@@ -386,6 +407,8 @@ static void check_rendering_with_a_device(void) {
 }
 
 TEST_CHILD(renders_with_a_device) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     checks = check_rendering_with_a_device;
     cog_hooks.acquire = acquire_none;
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_checking, nullptr));
@@ -396,4 +419,45 @@ TEST(rendering_the_mix_without_no_audio_fails) {
     SPAWN(renders_with_a_device, &child);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK_EQ_STR("ERROR: cog_test_audio_render: valid only with cog_test_desc's no_audio\n", after_version(&child));
+}
+
+// ---- the decoders allocating through core
+
+static const unsigned char sine_ogg[] = {
+#embed "fixtures/sine.ogg"
+};
+
+static const unsigned char sine_mp3[] = {
+#embed "fixtures/sine.mp3"
+};
+
+// Opens a reader of file, reads its first frames and closes it, checking that the decoder allocated through the
+// counting core and freed all it allocated.
+static void read_through_the_counting_core(cog_bytes file) {
+    int64_t before = test_allocations.allocs;
+    char why[cog_audio_why_size];
+    cog_audio_format format;
+    cog_audio_reader *reader = cog_audio_reader_open(file.ptr, file.size, &format, why);
+    CHECK(reader);
+    float frames[2 * 256];
+    uint64_t read = 0;
+    CHECK(cog_audio_reader_read(reader, frames, 256, &read, why));
+    CHECK(read > 0);
+    cog_audio_reader_close(reader);
+    CHECK(test_allocations.allocs > before);
+    CHECK_EQ_INT(0, test_allocations_live());
+}
+
+TEST_CHILD(decodes_through_a_counting_core) {
+    test_compose_counting_core();
+    read_through_the_counting_core((cog_bytes){sine_ogg, sizeof sine_ogg}); // stb_vorbis
+    read_through_the_counting_core((cog_bytes){sine_mp3, sizeof sine_mp3}); // miniaudio's MP3 decoder
+    read_through_the_counting_core(make_wav());                             // miniaudio's WAV decoder
+}
+
+TEST(a_core_wrapped_first_sees_stb_vorbis_and_miniaudios_decoders_allocate_and_free_through_it) {
+    struct test_child child;
+    SPAWN(decodes_through_a_counting_core, &child);
+    CHECK_EQ_STR("", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
 }

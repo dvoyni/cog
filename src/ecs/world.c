@@ -3,6 +3,7 @@
 
 #include "core/core.h"
 #include "ecs/ecs.h"
+#include "core/api.h"
 
 #include <stdatomic.h>
 #include <string.h>
@@ -13,7 +14,7 @@ static cog_handles worlds = {.name = "world"};
 static _Atomic uint32_t last_generation;
 
 cog_world cog_world_create(void) {
-    ecs_world *world = cog_alloc_zero(sizeof *world);
+    ecs_world *world = core_api->alloc_zero(sizeof *world);
     world->next_index = 1;
     return (cog_world){cog_handle_make(&worlds, world)};
 }
@@ -24,12 +25,12 @@ void cog_world_destroy(cog_world handle) {
     ecs_command_buffers_destroy(world);
     ecs_queries_destroy(world);
     ecs_tables_destroy(world);
-    cog_free(world->writes);
-    for (uint32_t i = 0; i < world->page_count; i++) cog_free(world->pages[i]);
-    cog_free(world->pages);
-    for (uint32_t i = 0; i < world->retired_count; i++) cog_free(world->retired_pages[i]);
-    cog_free(world->retired_pages);
-    cog_free(world);
+    core_api->free(world->writes);
+    for (uint32_t i = 0; i < world->page_count; i++) core_api->free(world->pages[i]);
+    core_api->free(world->pages);
+    for (uint32_t i = 0; i < world->retired_count; i++) core_api->free(world->retired_pages[i]);
+    core_api->free(world->retired_pages);
+    core_api->free(world);
 }
 
 ecs_world *ecs_world_get(cog_world world, const char *call) {
@@ -50,17 +51,17 @@ static ecs_record *record_at(ecs_record **pages, uint32_t index) {
 static void page_add(ecs_world *world) {
     if (world->page_count == world->page_capacity) {
         uint32_t capacity = world->page_capacity ? world->page_capacity * 2 : 1;
-        ecs_record **grown = cog_alloc(capacity * sizeof *grown);
+        ecs_record **grown = core_api->alloc(capacity * sizeof *grown);
         if (world->page_count) memcpy(grown, world->pages, world->page_count * sizeof *grown);
         if (world->pages) {
             world->retired_pages =
-                cog_realloc(world->retired_pages, (world->retired_count + 1) * sizeof *world->retired_pages);
+                core_api->realloc(world->retired_pages, (world->retired_count + 1) * sizeof *world->retired_pages);
             world->retired_pages[world->retired_count++] = world->pages;
         }
         world->page_capacity = capacity;
         __atomic_store_n(&world->pages, grown, __ATOMIC_RELEASE);
     }
-    world->pages[world->page_count++] = cog_alloc_zero(ECS_PAGE_RECORDS * sizeof(ecs_record));
+    world->pages[world->page_count++] = core_api->alloc_zero(ECS_PAGE_RECORDS * sizeof(ecs_record));
 }
 
 cog_entity ecs_entity_reserve(ecs_world *world) {

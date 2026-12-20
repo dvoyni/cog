@@ -80,7 +80,7 @@ TEST(pack_read_gives_files_sorted_by_path_pointing_into_the_pack) {
               (const uint8_t *)toc.files[i].data.ptr + toc.files[i].data.size <= bytes + size);
     }
     CHECK(bytes_are(toc.files[1].data, "list of levels"));
-    cog_free(toc.files);
+    core_api->free(toc.files);
 }
 
 TEST(pack_read_of_an_empty_pack_has_no_files) {
@@ -89,7 +89,7 @@ TEST(pack_read_of_an_empty_pack_has_no_files) {
     char reason[cog_pack_reason_size];
     CHECK(cog_pack_read((cog_bytes){bytes, 4}, &toc, reason));
     CHECK_EQ_UINT(0, toc.count);
-    cog_free(toc.files);
+    core_api->free(toc.files);
 }
 
 // Whether reading the pack fails with a reason that contains text.
@@ -99,7 +99,7 @@ static bool refused(const uint8_t *bytes, size_t size, const char *text) {
     bool ok = cog_pack_read((cog_bytes){bytes, size}, &toc, reason);
     if (!ok && strstr(reason, text) && toc.files == nullptr && toc.count == 0) return true;
     printf("    read %s, reason \"%s\", not \"%s\"\n", ok ? "succeeded" : "failed", reason, text);
-    if (ok) cog_free(toc.files);
+    if (ok) core_api->free(toc.files);
     return false;
 }
 
@@ -220,7 +220,7 @@ static const void *data_in(const uint8_t *bytes, size_t size, const char *path) 
     for (uint32_t i = 0; i < toc.count; i++)
         if (toc.files[i].path_length == strlen(path) && memcmp(toc.files[i].path, path, strlen(path)) == 0)
             at = toc.files[i].data.ptr;
-    cog_free(toc.files);
+    core_api->free(toc.files);
     return at;
 }
 
@@ -268,10 +268,10 @@ TEST(an_empty_memory_pack_lists_its_root_empty_and_has_nothing_else) {
 // Whether a memory pack of size bytes is refused, logged, with the last error holding text.
 static bool memory_refused(const uint8_t *bytes, size_t size, const char *text) {
     cog_fs fs = cog_fs_create_memory((cog_bytes){bytes, size});
-    if (fs.id == 0 && strstr(cog_get_last_error(), "cog_fs_create_memory: the pack is malformed") &&
-        strstr(cog_get_last_error(), text))
+    if (fs.id == 0 && strstr(core_api->get_last_error(), "cog_fs_create_memory: the pack is malformed") &&
+        strstr(core_api->get_last_error(), text))
         return true;
-    printf("    created 0x%016llx, last error \"%s\"\n", (unsigned long long)fs.id, cog_get_last_error());
+    printf("    created 0x%016llx, last error \"%s\"\n", (unsigned long long)fs.id, core_api->get_last_error());
     cog_fs_destroy(fs);
     return false;
 }
@@ -323,7 +323,7 @@ static void game_answer(game_fs *g, cog_fs_request request, bool stat, const cha
 }
 
 static void game_ask(game_fs *g, cog_fs_request request, bool stat, const char *path) {
-    cog_mutex_lock(&g->mutex);
+    core_api->mutex_lock(&g->mutex);
     size_t n = strlen(g->asked);
     snprintf(g->asked + n, sizeof g->asked - n, " %s", path);
     bool hold = g->later && g->held_count < held_capacity;
@@ -332,7 +332,7 @@ static void game_ask(game_fs *g, cog_fs_request request, bool stat, const char *
         *h = (held){request, stat, ""};
         snprintf(h->path, sizeof h->path, "%s", path);
     }
-    cog_mutex_unlock(&g->mutex);
+    core_api->mutex_unlock(&g->mutex);
     if (!hold) game_answer(g, request, stat, path);
 }
 
@@ -350,28 +350,28 @@ static void game_list(void *, cog_fs_request request, const char *) {
 
 static void game_release(void *payload, cog_fs_request) {
     game_fs *g = payload;
-    cog_mutex_lock(&g->mutex);
+    core_api->mutex_lock(&g->mutex);
     g->releases++;
-    cog_mutex_unlock(&g->mutex);
+    core_api->mutex_unlock(&g->mutex);
 }
 
 static const cog_fs_reader game_reader = {game_read, game_stat, game_list, game_release, nullptr};
 
 // Answers the requests g holds, oldest first, as it would have at once.
 static void answer_held(game_fs *g) {
-    cog_mutex_lock(&g->mutex);
+    core_api->mutex_lock(&g->mutex);
     held requests[held_capacity];
     int count = g->held_count;
     memcpy(requests, g->held, sizeof requests);
     g->held_count = 0;
-    cog_mutex_unlock(&g->mutex);
+    core_api->mutex_unlock(&g->mutex);
     for (int i = 0; i < count; i++) game_answer(g, requests[i].request, requests[i].stat, requests[i].path);
 }
 
 static int releases(game_fs *g) {
-    cog_mutex_lock(&g->mutex);
+    core_api->mutex_lock(&g->mutex);
     int n = g->releases;
-    cog_mutex_unlock(&g->mutex);
+    core_api->mutex_unlock(&g->mutex);
     return n;
 }
 
@@ -469,7 +469,7 @@ static void count_messages(void *payload, cog_log_level, const char *message) {
 // Every operation under a pack that fails to load fails, no mount beneath it asked, with the reason logged once.
 static void fails_every_operation(const char *reason) {
     counted c = {"\"assets.pack\": the pack failed to load", 0, ""};
-    cog_on_log(count_messages, &c);
+    core_api->on_log(count_messages, &c);
     packs[0] = cog_fs_create_pack("assets.pack");
     cog_fs_mount_read_only(packs[0], "", 1);
     cog_file read = cog_file_read("levels/1.txt");
@@ -595,7 +595,7 @@ TEST(a_pack_path_with_dots_or_a_leading_slash_is_refused) {
     EXPECT_ERROR("cog_fs_create_pack: \"../assets.pack\": paths may not contain \"..\"");
     EXPECT_ERROR("cog_fs_create_pack: \"/assets.pack\": paths may not start with \"/\"");
     CHECK_EQ_UINT(0, cog_fs_create_pack("../assets.pack").id);
-    CHECK(strstr(cog_get_last_error(), "may not contain \"..\""));
+    CHECK(strstr(core_api->get_last_error(), "may not contain \"..\""));
     CHECK_EQ_UINT(0, cog_fs_create_pack("/assets.pack").id);
-    CHECK(strstr(cog_get_last_error(), "may not start with \"/\""));
+    CHECK(strstr(core_api->get_last_error(), "may not start with \"/\""));
 }
