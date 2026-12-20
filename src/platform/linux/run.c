@@ -19,7 +19,6 @@
 // on Wayland, its first configure acknowledged as it opens; on X11, until the server has mapped it. An offscreen test
 // opens no display.
 
-#include "gfx/gfx.h"
 #include "platform/linux/wayland.h"
 #include "platform/linux/x11.h"
 #include "platform/platform.h"
@@ -32,7 +31,7 @@
 static bool frame_presented;
 
 static void present_window(void) {
-    cog_gfx_present_window();
+    cog_loop_present_window();
     frame_presented = true;
 }
 
@@ -79,13 +78,12 @@ static const char *open_on_chosen_system(const cog_window_changes *changes) {
 static const char *open_window(const cog_window_changes *changes) {
     const char *reason = open_on_chosen_system(changes);
     if (reason) return reason;
-    if (cog_hooks.acquire != cog_gfx_acquire_window) return nullptr;
     if (on_wayland)
-        cog_gfx_open_window(&(cog_gfx_window){.wayland_display = cog_wayland_connection(),
-                                              .wayland_surface = cog_wayland_surface(),
-                                              .pixels = reported_pixels});
+        cog_loop_open_window(&(cog_gfx_window){.wayland_display = cog_wayland_connection(),
+                                               .wayland_surface = cog_wayland_surface(),
+                                               .pixels = reported_pixels});
     else
-        cog_gfx_open_window(&(cog_gfx_window){
+        cog_loop_open_window(&(cog_gfx_window){
             .xlib_display = cog_x11_connection(), .xlib_window = cog_x11_window(), .pixels = reported_pixels});
     return nullptr;
 }
@@ -112,7 +110,7 @@ static void begin_frame(void) {
 // The hooks of the window and its surface, but those a test put in place.
 static void use_window_hooks(void) {
     cog_hooks.begin_frame = begin_frame;
-    if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_window;
+    if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_window;
     if (!cog_hooks.present) cog_hooks.present = present_window;
 }
 
@@ -127,6 +125,7 @@ static void end_loop(void) {
 }
 
 void cog_run(void) {
+    cog_loop_require("cog_run");
     use_window_hooks();
     cog_linux_gamepads_start("/dev/input");
     cog_x11_report_first_display();
@@ -144,10 +143,10 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     if (!cog_test_begin(given, body, &desc)) return 1;
     if (desc.offscreen) {
         // The offscreen target, unless a test put its own in place; no begin_frame, so no window opens.
-        if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_offscreen;
-        if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_offscreen;
+        if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_offscreen;
+        if (!cog_hooks.present) cog_hooks.present = cog_loop_present_offscreen;
         cog_loop_start();
-        if (cog_hooks.acquire == cog_gfx_acquire_offscreen) cog_gfx_open_offscreen(reported_pixels);
+        cog_loop_open_offscreen(reported_pixels);
     } else {
         use_window_hooks();
         cog_loop_start();

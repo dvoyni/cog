@@ -29,9 +29,9 @@
 // Update k falls due at k steps of 1/rate seconds after the loop started, counted from there rather than from summed
 // sleeps, so late frames and slow updates are caught up; beyond max_lag's worth of updates, those owed are dropped.
 
-// The hooks a frame calls. The system's window, events, input and surface code fills them before the loop starts,
-// and tests put a fake clock and surface in their place: with a fake acquire, the window opens without gfx's device and
-// surface. NULL does nothing, and acquire's NULL renders nothing.
+// The hooks a frame calls. The system's window, events, input and surface code fills them before the loop starts, its
+// acquire and present the loop's below, and tests put a fake clock and surface in their place: with a fake acquire, the
+// window opens without gfx's device and surface. NULL does nothing, and acquire's NULL renders nothing.
 typedef struct cog_loop_hooks {
     double (*clock)(void);              // the loop's time, in seconds: core_api->get_time unless replaced
     void (*begin_frame)(void);          // step 1
@@ -40,6 +40,34 @@ typedef struct cog_loop_hooks {
 } cog_loop_hooks;
 
 extern cog_loop_hooks cog_hooks;
+
+// The modules cog_run and cog_test_run reach, through the registry alone (architecture.md, Plugins).
+//
+// cog_loop_require, called first by each system's cog_run and by cog_test_begin, named by call: ends the process where
+// core or platform is not registered, core's reach writing why on the console, and a fatal log naming platform.
+void cog_loop_require(const char *call);
+
+// The registered gfx, got from the registry and kept once found, from any thread: NULL where the game composed none,
+// when cog_run and cog_test_run run headless, no window opening (cog_window_begin_frame) and nothing rendering. audio
+// and scene are the loop's own: without audio, there is no audio device; without scene, the default render draws
+// nothing and there are no debug shapes.
+const cog_gfx_api *cog_loop_gfx(void);
+
+// cog_hooks' acquire and present where no test put its own in place: the window's or the offscreen target's frames,
+// through cog_loop_gfx's. Without gfx, acquiring gives 0 and presenting does nothing.
+cog_gfx_texture cog_loop_acquire_window(void);
+void cog_loop_present_window(void);
+cog_gfx_texture cog_loop_acquire_offscreen(void);
+void cog_loop_present_offscreen(void);
+
+// For the system's window code once its window has opened: gfx's device and surface on window, unless a test put its
+// own acquire in place or there is no gfx; and its surface let go, keeping the device, where there is one.
+void cog_loop_open_window(const cog_gfx_window *window);
+void cog_loop_drop_surface(void);
+
+// For an offscreen cog_test_run: gfx's device and the target of pixels' size, unless a test put its own acquire in
+// place or there is no gfx. True when it asked gfx for them, so a system whose device comes later waits for it.
+bool cog_loop_open_offscreen(cog_size (*pixels)(void));
 
 // Starts the loop: logs cog's version, counts updates from cog_hooks.clock's time, and starts audio's mix. Called
 // once, before the first frame, by cog_run.
@@ -75,7 +103,7 @@ void platform_loop_queue(void (*fn)(void *data), const void *data, size_t size);
 
 // Ends the loop as cog_run and cog_test_run end, on the main thread: waits for the running update and the writes in
 // flight, then lets go of what the engine held while it ran, as keep-awake and audio's mix, and waits for the GPU's
-// submitted work, as cog_gfx_wait_for_gpu does.
+// submitted work, as gfx_api->wait_for_gpu does.
 void cog_loop_stop(void);
 
 // The app's lifecycle (architecture.md, Window events and lifecycle), as each system reports it.
@@ -151,9 +179,10 @@ void cog_device_stop(void);
 
 // ---- Tests (architecture.md, Testing). The thread's that cog_test_run was called on.
 
-// Each system's cog_test_run, given its arguments: false, failing cog_test_run with why, when it has run before or its
-// arguments are wrong. Otherwise fills *desc from given, with the default size for {0, 0}, and puts the steps' clock in
-// cog_hooks, which reads the frame time times the steps begun. The system then starts its engine as desc says, with
+// Each system's cog_test_run, given its arguments, first checks the composition with cog_loop_require: false, failing
+// cog_test_run with why, when it has run before or its arguments are wrong. Otherwise fills *desc from given, with the
+// default size for {0, 0} and offscreen where there is no gfx, so a test without gfx runs headless, and puts the steps'
+// clock in cog_hooks, which reads the frame time times the steps begun. The system then starts its engine as desc says, with
 // cog_loop_start, and calls the body through cog_test_body.
 bool cog_test_begin(const cog_test_desc *given, cog_test_fn body, cog_test_desc *desc);
 
@@ -469,7 +498,7 @@ typedef struct cog_window_state {
 
 // The main thread's, at step 1. Once a setter has been called and while the window is not open, calls the system's
 // open with the changes asked so far, the size and resizability always set, to the defaults where the game set none;
-// open makes the window and gives NULL, or why it could not; then the engine cannot go on, so this fails it with the
+// Without gfx, none opens. open makes the window and gives NULL, or why it could not; then the engine cannot go on, so this fails it with the
 // reason (core_api->fail_engine). Once the window is open, calls apply with the changes asked since, if any.
 void cog_window_begin_frame(const char *(*open)(const cog_window_changes *), void (*apply)(const cog_window_changes *));
 bool cog_window_is_open(void);  // the main thread's
