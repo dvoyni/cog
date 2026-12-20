@@ -160,6 +160,7 @@ static const cog_gfx_api api = {
     .wait_for_gpu = cog_gfx_wait_for_gpu,
     .adapter_vendor = cog_gfx_adapter_vendor,
     .adapter_name = cog_gfx_adapter_name,
+    .lose_device = cog_gfx_lose_device,
 };
 
 void *cog_gfx_plugin(const void *current, uint32_t *out_version) {

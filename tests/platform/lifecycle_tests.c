@@ -138,7 +138,7 @@ static void note_render(void *, cog_gfx_texture) {
     do {                                                                                                               \
         cog_hooks.acquire = acquire_fake;                                                                              \
         cog_hooks.present = present_nothing;                                                                           \
-        platform_api->on_render(note_render, nullptr);                                                                           \
+        platform_api->on_render(note_render, nullptr);                                                                 \
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, (body), nullptr));                         \
     } while (0)
 
@@ -149,10 +149,10 @@ static char heard_at_suspend[256];
 static cog_file_state saved_at_suspend;
 
 static int body_suspending(void *) {
-    cog_test_step();
+    platform_api->test_step();
     heard[0] = 0;
-    cog_test_app_suspend();
-    cog_test_step();
+    platform_api->test_app_suspend();
+    platform_api->test_step();
     saved_at_suspend = platform_api->file_poll(saved);
     TAKE_HEARD(heard_at_suspend);
     return 0;
@@ -199,18 +199,18 @@ TEST(at_120_updates_a_second_the_suspending_step_runs_one_update) {
 static char heard_suspended[256], heard_resumed[256], heard_after[256];
 
 static int body_suspended_then_resumed(void *) {
-    cog_test_step();
-    cog_test_app_suspend();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_app_suspend();
+    platform_api->test_step();
     heard[0] = 0;
-    cog_test_window_focus(false);
-    cog_test_app_low_memory();
-    for (int i = 0; i < 3; i++) cog_test_step();
+    platform_api->test_window_focus(false);
+    platform_api->test_app_low_memory();
+    for (int i = 0; i < 3; i++) platform_api->test_step();
     TAKE_HEARD(heard_suspended);
-    cog_test_app_resume();
-    cog_test_step();
+    platform_api->test_app_resume();
+    platform_api->test_step();
     TAKE_HEARD(heard_resumed);
-    cog_test_step();
+    platform_api->test_step();
     TAKE_HEARD(heard_after);
     return 0;
 }
@@ -239,8 +239,8 @@ TEST(while_suspended_steps_run_no_update_or_render_and_after_resume_the_next_upd
 static char heard_without_callback[256];
 
 static int body_suspending_without_a_callback(void *) {
-    cog_test_app_suspend();
-    cog_test_step();
+    platform_api->test_app_suspend();
+    platform_api->test_step();
     TAKE_HEARD(heard_without_callback);
     return 0;
 }
@@ -263,18 +263,18 @@ TEST(with_no_suspend_callback_the_last_update_still_runs) {
 static char heard_per_step[5][64];
 
 static int body_suspending_and_resuming_twice(void *) {
-    cog_test_app_resume();
-    cog_test_step();
-    cog_test_app_suspend();
-    cog_test_app_suspend();
-    cog_test_step();
-    cog_test_app_suspend();
-    cog_test_step();
-    cog_test_app_resume();
-    cog_test_app_resume();
-    cog_test_step();
-    cog_test_app_resume();
-    cog_test_step();
+    platform_api->test_app_resume();
+    platform_api->test_step();
+    platform_api->test_app_suspend();
+    platform_api->test_app_suspend();
+    platform_api->test_step();
+    platform_api->test_app_suspend();
+    platform_api->test_step();
+    platform_api->test_app_resume();
+    platform_api->test_app_resume();
+    platform_api->test_step();
+    platform_api->test_app_resume();
+    platform_api->test_step();
     return 0;
 }
 
@@ -310,10 +310,10 @@ TEST(a_suspend_while_suspended_or_a_resume_while_running_is_ignored) {
 static char heard_low_memory[2][64];
 
 static int body_warning_of_low_memory(void *) {
-    cog_test_app_low_memory();
-    cog_test_step();
+    platform_api->test_app_low_memory();
+    platform_api->test_step();
     TAKE_HEARD(heard_low_memory[0]);
-    cog_test_step();
+    platform_api->test_step();
     TAKE_HEARD(heard_low_memory[1]);
     return 0;
 }
@@ -336,14 +336,14 @@ TEST(an_injected_low_memory_calls_its_callback_once_at_the_next_update) {
 // A callback set to NULL is removed, and its event dropped.
 
 static int body_removing_the_callbacks(void *) {
-    cog_test_app_low_memory();
-    cog_test_app_suspend();
+    platform_api->test_app_low_memory();
+    platform_api->test_app_suspend();
     platform_api->on_app_low_memory(nullptr, nullptr);
     platform_api->on_app_suspend(nullptr, nullptr);
-    cog_test_step();
-    cog_test_app_resume();
+    platform_api->test_step();
+    platform_api->test_app_resume();
     platform_api->on_app_resume(nullptr, nullptr);
-    cog_test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -364,12 +364,12 @@ TEST(an_app_event_whose_callback_was_set_to_null_is_dropped) {
 // The injections refused outside the body.
 
 TEST(an_app_injection_outside_cog_test_run_fails) {
-    EXPECT_ERROR("cog_test_app_suspend: valid only in cog_test_run's body");
-    EXPECT_ERROR("cog_test_app_resume: valid only in cog_test_run's body");
-    EXPECT_ERROR("cog_test_app_low_memory: valid only in cog_test_run's body");
-    cog_test_app_suspend();
-    cog_test_app_resume();
-    cog_test_app_low_memory();
+    EXPECT_ERROR("platform_api->test_app_suspend: valid only in cog_test_run's body");
+    EXPECT_ERROR("platform_api->test_app_resume: valid only in cog_test_run's body");
+    EXPECT_ERROR("platform_api->test_app_low_memory: valid only in cog_test_run's body");
+    platform_api->test_app_suspend();
+    platform_api->test_app_resume();
+    platform_api->test_app_low_memory();
 }
 
 // Quitting: platform_api->quit from the update's worker ends the run once the write it started has completed.
@@ -386,7 +386,7 @@ static cog_file_state saved_at_quit;
 
 static int body_stepping_until_quit(void *) {
     for (int i = 0; i < 3; i++) {
-        stepped[i] = cog_test_step();
+        stepped[i] = platform_api->test_step();
         if (!stepped[i]) {
             saved_at_quit = platform_api->file_poll(saved);
             break;

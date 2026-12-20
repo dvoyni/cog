@@ -80,7 +80,7 @@ static cog_entity make_ui(void) {
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
     scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                              (const void *const[]){&transform, &camera}, 2);
-    cog_test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0);
     return element(scene_camera, (cog_ui_element){.width = target_width, .height = target_height});
 }
 
@@ -95,7 +95,7 @@ static void destroy(cog_entity entity) {
 }
 
 static void step(void) {
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
 }
 
 // Steps until whatever glides is where it is headed, and more.
@@ -104,8 +104,8 @@ static void finish(void) {
 }
 
 static void tap(cog_key key) {
-    cog_test_key_down(key);
-    cog_test_key_up(key);
+    platform_api->test_key_down(key);
+    platform_api->test_key_up(key);
 }
 
 static void tap_step(cog_key key) {
@@ -120,11 +120,11 @@ static void tap_and_finish(cog_key key) {
 
 // Holds the scroll stick, the right one, at x, y over a step, and lets it go.
 static void push_stick(float x, float y) {
-    cog_test_gamepad_axis(0, COG_GAMEPAD_RIGHT_X, x);
-    cog_test_gamepad_axis(0, COG_GAMEPAD_RIGHT_Y, y);
+    platform_api->test_gamepad_axis(0, COG_GAMEPAD_RIGHT_X, x);
+    platform_api->test_gamepad_axis(0, COG_GAMEPAD_RIGHT_Y, y);
     step();
-    cog_test_gamepad_axis(0, COG_GAMEPAD_RIGHT_X, 0);
-    cog_test_gamepad_axis(0, COG_GAMEPAD_RIGHT_Y, 0);
+    platform_api->test_gamepad_axis(0, COG_GAMEPAD_RIGHT_X, 0);
+    platform_api->test_gamepad_axis(0, COG_GAMEPAD_RIGHT_Y, 0);
 }
 
 // The axis a stick is pushed to, past the threshold of 0.5, to move units in a step at the speed here; 0 for none.
@@ -298,12 +298,12 @@ static void taking_directions(void) {
         for (uint32_t d = 0; d < 4; d++) {
             for (uint32_t by_pad = 0; by_pad < 2; by_pad++) {
                 navigate_from(s.slider);
-                if (by_pad) cog_test_gamepad_button_down(0, buttons[d]);
+                if (by_pad) platform_api->test_gamepad_button_down(0, buttons[d]);
                 else tap(keys[d]);
                 bool taken = cases[c].flags & (moved[d][0] ? COG_UI_ADJUSTABLE_X : COG_UI_ADJUSTABLE_Y);
                 if (taken) STEP_ADJUSTED(s.slider, moved[d][0], moved[d][1]);
                 else step();
-                if (by_pad) cog_test_gamepad_button_up(0, buttons[d]);
+                if (by_pad) platform_api->test_gamepad_button_up(0, buttons[d]);
                 test_check(same_entity(taken ? s.slider : neighbours[d], ui_api->get_focus(ui)), __FILE__, __LINE__,
                            case_name);
             }
@@ -327,7 +327,7 @@ static void adjusting_where_the_pointer_is(void) {
     const cog_ui_neighbours named = {.right = s.up};
     put(scene_world, s.slider, ui_api->neighbours_component(), &named);
     step();
-    cog_test_mouse_move((cog_vec2){10, 20});
+    platform_api->test_mouse_move((cog_vec2){10, 20});
     navigate_from(s.slider);
     tap(COG_KEY_RIGHT);
     step();
@@ -347,20 +347,20 @@ static void adjusting_held(void) {
     navigate_from(s.slider);
     set_settings((cog_ui_settings){.always_show_focus = true, .focus_repeat_delay = 0.125f,
                                    .focus_repeat_interval = step_time});
-    cog_test_gamepad_button_down(0, COG_GAMEPAD_DPAD_LEFT);
+    platform_api->test_gamepad_button_down(0, COG_GAMEPAD_DPAD_LEFT);
     for (int i = 0; i < 8; i++) {
         step();
         uint32_t count = i == 0 || i >= 4;
         CHECK(told_adjusts(s.slider, count, count ? -1 : 0, 0, 0, 0, __FILE__, __LINE__));
     }
-    cog_test_gamepad_button_up(0, COG_GAMEPAD_DPAD_LEFT);
+    platform_api->test_gamepad_button_up(0, COG_GAMEPAD_DPAD_LEFT);
     STEP_TOLD_NONE();
     for (int i = 0; i < 8; i++) STEP_TOLD_NONE();
-    cog_test_key_down(COG_KEY_LEFT);
-    cog_test_key_down(COG_KEY_LEFT);
+    platform_api->test_key_down(COG_KEY_LEFT);
+    platform_api->test_key_down(COG_KEY_LEFT);
     step();
     CHECK(told_adjusts(s.slider, 2, -1, 0, 0, 0, __FILE__, __LINE__));
-    cog_test_key_up(COG_KEY_LEFT);
+    platform_api->test_key_up(COG_KEY_LEFT);
     STEP_TOLD_NONE();
 }
 
@@ -546,8 +546,8 @@ static void ending_glides(void) {
     cog_entity list = focusable_list(root, 10, 100, 0, rows);
     step();
     navigate_from(rows[0]);
-    cog_test_mouse_move((cog_vec2){5, 5});
-    cog_test_mouse_wheel((cog_vec2){0, -1});
+    platform_api->test_mouse_move((cog_vec2){5, 5});
+    platform_api->test_mouse_wheel((cog_vec2){0, -1});
     push_by(0, 9);
     finish();
     CHECK_AT(list, 0, 9);
@@ -559,7 +559,7 @@ static void ending_glides(void) {
     cog_entity inside = box(area, 400, 400, COG_UI_FOCUSABLE);
     step();
     navigate_from(inside);
-    cog_test_mouse_wheel((cog_vec2){0, -1});
+    platform_api->test_mouse_wheel((cog_vec2){0, -1});
     push_by(7, 0);
     finish();
     CHECK_AT(area, 7, 60);
@@ -577,11 +577,11 @@ static void ending_coasts(void) {
     cog_entity inside = box(area, 400, 400, COG_UI_FOCUSABLE);
     step();
     navigate_from(inside);
-    cog_test_mouse_move((cog_vec2){50, 50});
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
+    platform_api->test_mouse_move((cog_vec2){50, 50});
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
     step();
-    cog_test_mouse_move((cog_vec2){40, 40});
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    platform_api->test_mouse_move((cog_vec2){40, 40});
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
     step();
     push_by(7, 0);
     finish();
@@ -675,11 +675,11 @@ static void paging(void) {
     bindings.actions[COG_UI_ACTION_PAGE_DOWN].buttons = 1u << COG_GAMEPAD_RIGHT_SHOULDER;
     ui_api->set_bindings(ui, &bindings);
     set_settings((cog_ui_settings){.always_show_focus = true, .focus_repeat_delay = 0.25f});
-    cog_test_gamepad_button_down(0, COG_GAMEPAD_RIGHT_SHOULDER);
+    platform_api->test_gamepad_button_down(0, COG_GAMEPAD_RIGHT_SHOULDER);
     for (int i = 0; i < 8; i++) step();
     CHECK_AT(list, 0, 90);
     step();
-    cog_test_gamepad_button_up(0, COG_GAMEPAD_RIGHT_SHOULDER);
+    platform_api->test_gamepad_button_up(0, COG_GAMEPAD_RIGHT_SHOULDER);
     finish();
     CHECK_AT(list, 0, 170);
 }
@@ -797,9 +797,9 @@ static void reading_by_steps(void) {
     navigate_from(r.area);
     set_settings((cog_ui_settings){.always_show_focus = true, .focus_repeat_delay = 0.125f,
                                    .focus_repeat_interval = 0.125f});
-    cog_test_gamepad_button_down(0, COG_GAMEPAD_DPAD_DOWN);
+    platform_api->test_gamepad_button_down(0, COG_GAMEPAD_DPAD_DOWN);
     for (int i = 0; i < 13; i++) step();
-    cog_test_gamepad_button_up(0, COG_GAMEPAD_DPAD_DOWN);
+    platform_api->test_gamepad_button_up(0, COG_GAMEPAD_DPAD_DOWN);
     finish();
     CHECK_FOCUS(r.below);
     CHECK_AT(r.area, 0, 130);
@@ -896,8 +896,8 @@ static void bringing_into_view(void) {
     finish();
     CHECK_AT(list, 0, 60);
     // It does so once: what the player scrolls off stays off.
-    cog_test_mouse_move((cog_vec2){5, 5});
-    cog_test_mouse_wheel((cog_vec2){0, 1});
+    platform_api->test_mouse_move((cog_vec2){5, 5});
+    platform_api->test_mouse_wheel((cog_vec2){0, 1});
     finish();
     CHECK_AT(list, 0, 0);
     destroy(list);
@@ -946,7 +946,7 @@ static void showing_into_view(void) {
     for (int k = 0; k < 3; k++) {
         case_name = names[k];
         // The pointer moving hides the look.
-        cog_test_mouse_move((cog_vec2){5, 5 + (float)k});
+        platform_api->test_mouse_move((cog_vec2){5, 5 + (float)k});
         cog_entity rows[10];
         cog_entity list = focusable_list(root, 10, 100, 0, rows);
         step();
@@ -955,7 +955,7 @@ static void showing_into_view(void) {
         tap_and_finish(keys[k]);
         CHECK_FOCUS(rows[7]);
         CHECK_AT(list, 0, 60);
-        cog_test_mouse_wheel((cog_vec2){0, 1});
+        platform_api->test_mouse_wheel((cog_vec2){0, 1});
         finish();
         tap_and_finish(COG_KEY_ENTER);
         CHECK_AT(list, 0, 0);
@@ -992,17 +992,17 @@ static void binding_the_stick(void) {
     bindings.move_stick = COG_UI_STICK_NONE;
     bindings.scroll_stick = COG_UI_STICK_LEFT;
     ui_api->set_bindings(ui, &bindings);
-    cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_Y, 1);
+    platform_api->test_gamepad_axis(0, COG_GAMEPAD_LEFT_Y, 1);
     step();
-    cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_Y, 0);
+    platform_api->test_gamepad_axis(0, COG_GAMEPAD_LEFT_Y, 0);
     CHECK_AT(list, 0, 28);
     push_stick(0, 1);
     CHECK_AT(list, 0, 28);
     bindings.scroll_stick = COG_UI_STICK_NONE;
     ui_api->set_bindings(ui, &bindings);
-    cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_Y, 1);
+    platform_api->test_gamepad_axis(0, COG_GAMEPAD_LEFT_Y, 1);
     step();
-    cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_Y, 0);
+    platform_api->test_gamepad_axis(0, COG_GAMEPAD_LEFT_Y, 0);
     CHECK_AT(list, 0, 28);
     // Only the gamepad the bindings name scrolls.
     bindings.scroll_stick = COG_UI_STICK_RIGHT;
@@ -1010,10 +1010,10 @@ static void binding_the_stick(void) {
     ui_api->set_bindings(ui, &bindings);
     push_stick(0, 1);
     CHECK_AT(list, 0, 28);
-    cog_test_gamepad_connect(1);
-    cog_test_gamepad_axis(1, COG_GAMEPAD_RIGHT_Y, 1);
+    platform_api->test_gamepad_connect(1);
+    platform_api->test_gamepad_axis(1, COG_GAMEPAD_RIGHT_Y, 1);
     step();
-    cog_test_gamepad_axis(1, COG_GAMEPAD_RIGHT_Y, 0);
+    platform_api->test_gamepad_axis(1, COG_GAMEPAD_RIGHT_Y, 0);
     CHECK_AT(list, 0, 36);
     heard.text = "ui_api->set_settings: a setting of";
     core_api->on_log(hear, nullptr);

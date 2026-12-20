@@ -68,8 +68,8 @@ TEST(cog_get_touches_with_a_null_count_returns_null_and_sets_the_last_error) {
 }
 
 TEST(an_input_injection_outside_cog_test_run_fails) {
-    EXPECT_ERROR("cog_test_key_down: valid only in cog_test_run's body");
-    cog_test_key_down(COG_KEY_W);
+    EXPECT_ERROR("platform_api->test_key_down: valid only in cog_test_run's body");
+    platform_api->test_key_down(COG_KEY_W);
 }
 
 // What each update read, and what the high-priority job it waited for read: W's and the left button's flags as words,
@@ -134,7 +134,7 @@ static void present_nothing(void) {}
     do {                                                                                                               \
         cog_hooks.acquire = acquire_fake;                                                                              \
         cog_hooks.present = present_nothing;                                                                           \
-        platform_api->on_update((update), nullptr);                                                                              \
+        platform_api->on_update((update), nullptr);                                                                    \
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, (body), nullptr));                         \
     } while (0)
 
@@ -146,11 +146,11 @@ static void check_vec2(cog_vec2 expected, cog_vec2 actual) {
 // A tap within one step: pressed and released but not down, then none of the three.
 
 static int body_tapping(void *) {
-    cog_test_step();
-    cog_test_key_down(COG_KEY_W);
-    cog_test_key_up(COG_KEY_W);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_key_down(COG_KEY_W);
+    platform_api->test_key_up(COG_KEY_W);
+    platform_api->test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -173,13 +173,13 @@ TEST(a_key_down_and_up_within_one_step_reads_pressed_and_released_but_not_down_t
 // A key held across steps: down in each, pressed in the first, released in the update after it goes up.
 
 static int body_holding(void *) {
-    cog_test_key_down(COG_KEY_W);
-    cog_test_step();
-    cog_test_step();
-    cog_test_step();
-    cog_test_key_up(COG_KEY_W);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_key_down(COG_KEY_W);
+    platform_api->test_step();
+    platform_api->test_step();
+    platform_api->test_step();
+    platform_api->test_key_up(COG_KEY_W);
+    platform_api->test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -204,11 +204,11 @@ TEST(a_key_held_across_steps_reads_down_in_each_pressed_only_in_the_first_and_re
 // The system's repeat, as a second down of a held key: repeated in the update after it, never pressed again.
 
 static int body_repeating(void *) {
-    cog_test_key_down(COG_KEY_W);
-    cog_test_step();
-    cog_test_key_down(COG_KEY_W);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_key_down(COG_KEY_W);
+    platform_api->test_step();
+    platform_api->test_key_down(COG_KEY_W);
+    platform_api->test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -231,10 +231,10 @@ TEST(a_second_key_down_of_a_held_key_reads_repeated_in_the_update_after_it_and_n
 // Moves within one step: the last position, and their delta added up, then no delta.
 
 static int body_moving(void *) {
-    cog_test_mouse_move((cog_vec2){10, 0});
-    cog_test_mouse_move((cog_vec2){15, 5});
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_mouse_move((cog_vec2){10, 0});
+    platform_api->test_mouse_move((cog_vec2){15, 5});
+    platform_api->test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -258,12 +258,12 @@ TEST(moves_to_10_0_then_15_5_in_one_step_read_position_and_delta_15_5_and_the_ne
 // Wheel notches and text within one step add up, then are gone; control characters are never text.
 
 static int body_scrolling_and_typing(void *) {
-    cog_test_mouse_wheel((cog_vec2){0, 1});
-    cog_test_mouse_wheel((cog_vec2){0, 2});
-    cog_test_text("é");
-    cog_test_text("\r\t\x7f\xc2\x85漢\b");
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_mouse_wheel((cog_vec2){0, 1});
+    platform_api->test_mouse_wheel((cog_vec2){0, 2});
+    platform_api->test_text("é");
+    platform_api->test_text("\r\t\x7f\xc2\x85漢\b");
+    platform_api->test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -287,12 +287,12 @@ TEST(wheel_notches_of_0_1_and_0_2_in_one_step_read_0_3_and_text_typed_in_it_read
 // A focus loss while W and the left button are down releases both.
 
 static int body_losing_focus(void *) {
-    cog_test_key_down(COG_KEY_W);
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
-    cog_test_step();
-    cog_test_window_focus(false);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_key_down(COG_KEY_W);
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
+    platform_api->test_step();
+    platform_api->test_window_focus(false);
+    platform_api->test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -318,14 +318,14 @@ TEST(a_focus_loss_while_w_and_the_left_button_are_down_reads_both_released_and_n
 // A high-priority job the update waits for reads what the update reads.
 
 static int body_for_the_job(void *) {
-    cog_test_key_down(COG_KEY_W);
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
-    cog_test_mouse_move((cog_vec2){3, 4});
-    cog_test_mouse_wheel((cog_vec2){0, -1});
-    cog_test_text("a");
-    cog_test_step();
-    cog_test_key_up(COG_KEY_W);
-    cog_test_step();
+    platform_api->test_key_down(COG_KEY_W);
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
+    platform_api->test_mouse_move((cog_vec2){3, 4});
+    platform_api->test_mouse_wheel((cog_vec2){0, -1});
+    platform_api->test_text("a");
+    platform_api->test_step();
+    platform_api->test_key_up(COG_KEY_W);
+    platform_api->test_step();
     return 0;
 }
 
@@ -401,12 +401,12 @@ static void read_touches(void *) {
 // the same ids at their new positions.
 
 static int body_touching_twice(void *) {
-    cog_test_touch_down(7, (cog_vec2){10, 20});
-    cog_test_touch_down(3, (cog_vec2){30, 40});
-    cog_test_step();
-    cog_test_touch_move(7, (cog_vec2){11, 21});
-    cog_test_touch_move(3, (cog_vec2){31, 41});
-    cog_test_step();
+    platform_api->test_touch_down(7, (cog_vec2){10, 20});
+    platform_api->test_touch_down(3, (cog_vec2){30, 40});
+    platform_api->test_step();
+    platform_api->test_touch_move(7, (cog_vec2){11, 21});
+    platform_api->test_touch_move(3, (cog_vec2){31, 41});
+    platform_api->test_step();
     return 0;
 }
 
@@ -429,17 +429,17 @@ TEST(two_fingers_down_in_one_step_are_listed_pressed_with_distinct_ids_which_the
 // released; and a finger put down with a lifted one's system id is another touch, with another id.
 
 static int body_lifting(void *) {
-    cog_test_touch_down(1, (cog_vec2){5, 5});
-    cog_test_step();
-    cog_test_touch_up(1);
-    cog_test_step();
-    cog_test_step();
-    cog_test_touch_down(1, (cog_vec2){6, 6});
-    cog_test_touch_up(1);
-    cog_test_step();
-    cog_test_step();
-    cog_test_touch_down(1, (cog_vec2){7, 7});
-    cog_test_step();
+    platform_api->test_touch_down(1, (cog_vec2){5, 5});
+    platform_api->test_step();
+    platform_api->test_touch_up(1);
+    platform_api->test_step();
+    platform_api->test_step();
+    platform_api->test_touch_down(1, (cog_vec2){6, 6});
+    platform_api->test_touch_up(1);
+    platform_api->test_step();
+    platform_api->test_step();
+    platform_api->test_touch_down(1, (cog_vec2){7, 7});
+    platform_api->test_step();
     return 0;
 }
 
@@ -466,19 +466,19 @@ TEST(a_finger_lifted_is_listed_released_once_then_no_longer_a_tap_once_and_a_reu
 // after it lifts, leaves the mouse alone; with touch driving the mouse off, a finger leaves it alone too.
 
 static int body_driving_the_mouse(void *) {
-    cog_test_touch_down(1, (cog_vec2){10, 20});
-    cog_test_step();
-    cog_test_touch_down(2, (cog_vec2){50, 60});
-    cog_test_touch_move(1, (cog_vec2){12, 25});
-    cog_test_step();
-    cog_test_touch_up(1);
-    cog_test_touch_move(2, (cog_vec2){70, 80});
-    cog_test_step();
-    cog_test_touch_up(2);
-    cog_test_step();
+    platform_api->test_touch_down(1, (cog_vec2){10, 20});
+    platform_api->test_step();
+    platform_api->test_touch_down(2, (cog_vec2){50, 60});
+    platform_api->test_touch_move(1, (cog_vec2){12, 25});
+    platform_api->test_step();
+    platform_api->test_touch_up(1);
+    platform_api->test_touch_move(2, (cog_vec2){70, 80});
+    platform_api->test_step();
+    platform_api->test_touch_up(2);
+    platform_api->test_step();
     platform_api->set_touch_drives_mouse(false);
-    cog_test_touch_down(3, (cog_vec2){100, 100});
-    cog_test_step();
+    platform_api->test_touch_down(3, (cog_vec2){100, 100});
+    platform_api->test_step();
     return 0;
 }
 
@@ -513,14 +513,14 @@ TEST(the_first_finger_drives_the_mouse_and_holds_the_left_button_a_second_finger
 // following; turning it back on gives the mouse to no finger already down.
 
 static int body_turning_driving_off(void *) {
-    cog_test_touch_down(1, (cog_vec2){5, 5});
-    cog_test_step();
+    platform_api->test_touch_down(1, (cog_vec2){5, 5});
+    platform_api->test_step();
     platform_api->set_touch_drives_mouse(false);
-    cog_test_touch_move(1, (cog_vec2){9, 9});
-    cog_test_step();
+    platform_api->test_touch_move(1, (cog_vec2){9, 9});
+    platform_api->test_step();
     platform_api->set_touch_drives_mouse(true);
-    cog_test_touch_move(1, (cog_vec2){7, 7});
-    cog_test_step();
+    platform_api->test_touch_move(1, (cog_vec2){7, 7});
+    platform_api->test_step();
     return 0;
 }
 
@@ -547,14 +547,14 @@ TEST(turning_touch_driving_the_mouse_off_while_a_finger_drives_it_releases_the_l
 // after it do nothing.
 
 static int body_losing_focus_while_touching(void *) {
-    cog_test_touch_down(1, (cog_vec2){5, 5});
-    cog_test_touch_down(2, (cog_vec2){8, 8});
-    cog_test_step();
-    cog_test_window_focus(false);
-    cog_test_step();
-    cog_test_touch_move(1, (cog_vec2){6, 6});
-    cog_test_touch_up(2);
-    cog_test_step();
+    platform_api->test_touch_down(1, (cog_vec2){5, 5});
+    platform_api->test_touch_down(2, (cog_vec2){8, 8});
+    platform_api->test_step();
+    platform_api->test_window_focus(false);
+    platform_api->test_step();
+    platform_api->test_touch_move(1, (cog_vec2){6, 6});
+    platform_api->test_touch_up(2);
+    platform_api->test_step();
     return 0;
 }
 
@@ -608,17 +608,17 @@ TEST(cog_get_input_events_with_a_null_count_returns_null_and_sets_the_last_error
 // the left button pressed and released once; the next update lists nothing.
 
 static int body_clicking_twice(void *) {
-    cog_test_mouse_move((cog_vec2){10, 20});
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
-    cog_test_mouse_move((cog_vec2){30, 40});
-    cog_test_mouse_move((cog_vec2){30, 40});
-    cog_test_mouse_button_down(COG_MOUSE_RIGHT);
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
-    cog_test_mouse_button_up(COG_MOUSE_RIGHT);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_mouse_move((cog_vec2){10, 20});
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
+    platform_api->test_mouse_move((cog_vec2){30, 40});
+    platform_api->test_mouse_move((cog_vec2){30, 40});
+    platform_api->test_mouse_button_down(COG_MOUSE_RIGHT);
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
+    platform_api->test_mouse_button_up(COG_MOUSE_RIGHT);
+    platform_api->test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -643,12 +643,12 @@ TEST(two_clicks_within_one_update_list_two_press_and_release_pairs_in_order_at_t
 // A focus loss while the left button is down lists it cancelled, and its up after that lists nothing.
 
 static int body_losing_focus_while_clicking(void *) {
-    cog_test_mouse_move((cog_vec2){5, 6});
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
-    cog_test_step();
-    cog_test_window_focus(false);
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
-    cog_test_step();
+    platform_api->test_mouse_move((cog_vec2){5, 6});
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
+    platform_api->test_step();
+    platform_api->test_window_focus(false);
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
+    platform_api->test_step();
     return 0;
 }
 
@@ -671,14 +671,14 @@ TEST(a_focus_loss_while_the_left_button_is_down_lists_a_cancel_and_no_release) {
 // of a finger down is a move, and a move to where it is lists nothing.
 
 static int body_listing_fingers(void *) {
-    cog_test_touch_down(7, (cog_vec2){10, 20});
-    cog_test_touch_down(3, (cog_vec2){30, 40});
-    cog_test_touch_move(7, (cog_vec2){11, 21});
-    cog_test_touch_move(3, (cog_vec2){30, 40});
-    cog_test_touch_down(3, (cog_vec2){31, 41});
-    cog_test_touch_up(7);
-    cog_test_touch_up(3);
-    cog_test_step();
+    platform_api->test_touch_down(7, (cog_vec2){10, 20});
+    platform_api->test_touch_down(3, (cog_vec2){30, 40});
+    platform_api->test_touch_move(7, (cog_vec2){11, 21});
+    platform_api->test_touch_move(3, (cog_vec2){30, 40});
+    platform_api->test_touch_down(3, (cog_vec2){31, 41});
+    platform_api->test_touch_up(7);
+    platform_api->test_touch_up(3);
+    platform_api->test_step();
     return 0;
 }
 
@@ -702,16 +702,16 @@ TEST(fingers_are_listed_by_their_touch_ids_in_order_the_first_once_and_as_the_mo
 // turned off while a finger drives it cancels the mouse's left button alone, the finger going on without it.
 
 static int body_cancelling_fingers(void *) {
-    cog_test_touch_down(1, (cog_vec2){5, 5});
-    cog_test_touch_down(2, (cog_vec2){8, 8});
-    cog_test_window_focus(false);
-    cog_test_step();
-    cog_test_window_focus(true);
-    cog_test_touch_down(3, (cog_vec2){9, 9});
+    platform_api->test_touch_down(1, (cog_vec2){5, 5});
+    platform_api->test_touch_down(2, (cog_vec2){8, 8});
+    platform_api->test_window_focus(false);
+    platform_api->test_step();
+    platform_api->test_window_focus(true);
+    platform_api->test_touch_down(3, (cog_vec2){9, 9});
     platform_api->set_touch_drives_mouse(false);
-    cog_test_touch_move(3, (cog_vec2){10, 10});
-    cog_test_touch_up(3);
-    cog_test_step();
+    platform_api->test_touch_move(3, (cog_vec2){10, 10});
+    platform_api->test_touch_up(3);
+    platform_api->test_step();
     return 0;
 }
 
@@ -741,16 +741,16 @@ static void read_events_and_text(void *payload) {
 }
 
 static int body_typing_a_backspace_b(void *) {
-    cog_test_key_down(COG_KEY_A);
-    cog_test_text("a");
-    cog_test_key_up(COG_KEY_A);
-    cog_test_key_down(COG_KEY_BACKSPACE);
-    cog_test_text("\b");
-    cog_test_key_up(COG_KEY_BACKSPACE);
-    cog_test_key_down(COG_KEY_B);
-    cog_test_text("b");
-    cog_test_key_up(COG_KEY_B);
-    cog_test_step();
+    platform_api->test_key_down(COG_KEY_A);
+    platform_api->test_text("a");
+    platform_api->test_key_up(COG_KEY_A);
+    platform_api->test_key_down(COG_KEY_BACKSPACE);
+    platform_api->test_text("\b");
+    platform_api->test_key_up(COG_KEY_BACKSPACE);
+    platform_api->test_key_down(COG_KEY_B);
+    platform_api->test_text("b");
+    platform_api->test_key_up(COG_KEY_B);
+    platform_api->test_step();
     return 0;
 }
 
@@ -775,17 +775,17 @@ TEST(a_backspace_and_b_typed_within_one_update_are_listed_in_that_order_with_the
 // and its release in a later update; an up of a key up lists nothing.
 
 static int body_holding_a_key(void *) {
-    cog_test_key_down(COG_KEY_X);
-    cog_test_text("x");
-    cog_test_step();
-    cog_test_key_down(COG_KEY_X);
-    cog_test_text("x");
+    platform_api->test_key_down(COG_KEY_X);
+    platform_api->test_text("x");
+    platform_api->test_step();
+    platform_api->test_key_down(COG_KEY_X);
+    platform_api->test_text("x");
     cog_input_key_repeat(COG_KEY_X);
-    cog_test_text("x");
-    cog_test_step();
-    cog_test_key_up(COG_KEY_X);
-    cog_test_key_up(COG_KEY_X);
-    cog_test_step();
+    platform_api->test_text("x");
+    platform_api->test_step();
+    platform_api->test_key_up(COG_KEY_X);
+    platform_api->test_key_up(COG_KEY_X);
+    platform_api->test_step();
     return 0;
 }
 
@@ -809,20 +809,20 @@ TEST(a_held_key_lists_its_press_its_repeats_and_its_release) {
 // release without; the pointer's events too. A focus loss cancels the keys held, each listed with those still held.
 
 static int body_typing_with_modifiers(void *) {
-    cog_test_key_down(COG_KEY_LEFT_SHIFT);
-    cog_test_key_down(COG_KEY_A);
-    cog_test_text("A");
-    cog_test_key_up(COG_KEY_A);
-    cog_test_key_down(COG_KEY_RIGHT_CTRL);
-    cog_test_key_down(COG_KEY_LEFT_ALT);
-    cog_test_key_down(COG_KEY_RIGHT_SUPER);
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
-    cog_test_key_up(COG_KEY_LEFT_SHIFT);
-    cog_test_key_up(COG_KEY_RIGHT_SUPER);
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
-    cog_test_step();
-    cog_test_window_focus(false);
-    cog_test_step();
+    platform_api->test_key_down(COG_KEY_LEFT_SHIFT);
+    platform_api->test_key_down(COG_KEY_A);
+    platform_api->test_text("A");
+    platform_api->test_key_up(COG_KEY_A);
+    platform_api->test_key_down(COG_KEY_RIGHT_CTRL);
+    platform_api->test_key_down(COG_KEY_LEFT_ALT);
+    platform_api->test_key_down(COG_KEY_RIGHT_SUPER);
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
+    platform_api->test_key_up(COG_KEY_LEFT_SHIFT);
+    platform_api->test_key_up(COG_KEY_RIGHT_SUPER);
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
+    platform_api->test_step();
+    platform_api->test_window_focus(false);
+    platform_api->test_step();
     return 0;
 }
 
@@ -850,19 +850,19 @@ TEST(each_event_carries_the_modifiers_in_force_and_a_focus_loss_cancels_the_keys
 // in order with the presses around it and with the modifiers in force at its moment.
 
 static int body_scrolling_between_presses(void *) {
-    cog_test_mouse_move((cog_vec2){10, 20});
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
-    cog_test_mouse_wheel((cog_vec2){0, 1});
-    cog_test_key_down(COG_KEY_RIGHT_SHIFT);
-    cog_test_key_down(COG_KEY_LEFT_CTRL);
-    cog_test_mouse_wheel((cog_vec2){-0.5f, 0});
-    cog_test_key_up(COG_KEY_RIGHT_SHIFT);
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
-    cog_test_key_up(COG_KEY_LEFT_CTRL);
-    cog_test_mouse_move((cog_vec2){30, 40});
-    cog_test_mouse_wheel((cog_vec2){0, -2});
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_mouse_move((cog_vec2){10, 20});
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
+    platform_api->test_mouse_wheel((cog_vec2){0, 1});
+    platform_api->test_key_down(COG_KEY_RIGHT_SHIFT);
+    platform_api->test_key_down(COG_KEY_LEFT_CTRL);
+    platform_api->test_mouse_wheel((cog_vec2){-0.5f, 0});
+    platform_api->test_key_up(COG_KEY_RIGHT_SHIFT);
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
+    platform_api->test_key_up(COG_KEY_LEFT_CTRL);
+    platform_api->test_mouse_move((cog_vec2){30, 40});
+    platform_api->test_mouse_wheel((cog_vec2){0, -2});
+    platform_api->test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -901,18 +901,18 @@ static void read_events_and_composition(void *payload) {
 }
 
 static int body_composing(void *) {
-    cog_test_text("a");
-    cog_test_composition("に", 3, 3);
-    cog_test_composition("にほ", 6, 6);
-    cog_test_composition("にほ", 6, 6);
-    cog_test_step();
-    cog_test_composition("日本", 0, 6);
-    cog_test_step();
-    cog_test_step();
-    cog_test_text("日本");
-    cog_test_composition("", 0, 0);
-    cog_test_text("b");
-    cog_test_step();
+    platform_api->test_text("a");
+    platform_api->test_composition("に", 3, 3);
+    platform_api->test_composition("にほ", 6, 6);
+    platform_api->test_composition("にほ", 6, 6);
+    platform_api->test_step();
+    platform_api->test_composition("日本", 0, 6);
+    platform_api->test_step();
+    platform_api->test_step();
+    platform_api->test_text("日本");
+    platform_api->test_composition("", 0, 0);
+    platform_api->test_text("b");
+    platform_api->test_step();
     return 0;
 }
 
@@ -941,9 +941,9 @@ TEST(a_composition_is_listed_at_each_change_in_order_with_committed_text_and_rea
 // start to the end at most.
 
 static int body_composing_out_of_range(void *) {
-    cog_test_composition("😀a", 2, 9);
-    cog_test_composition("ab", 2, 1);
-    cog_test_step();
+    platform_api->test_composition("😀a", 2, 9);
+    platform_api->test_composition("ab", 2, 1);
+    platform_api->test_step();
     return 0;
 }
 
@@ -965,7 +965,7 @@ TEST(a_compositions_offsets_are_clamped_to_its_text_and_moved_back_to_a_characte
 // Before any composition, the update reads "" with a caret at 0.
 
 static int body_reading_no_composition(void *) {
-    cog_test_step();
+    platform_api->test_step();
     return 0;
 }
 

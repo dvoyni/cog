@@ -282,7 +282,7 @@ static void bounding(void) {
     ecs_api->world_drain_buffers(world);
     // The render's prepare updates the scene in each frame; the mesh is ready at one of them.
     const cog_bounds *bounds;
-    while (!(bounds = ecs_api->entity_read(world, entities[0], scene_api->bounds_component()))) CHECK(cog_test_step());
+    while (!(bounds = ecs_api->entity_read(world, entities[0], scene_api->bounds_component()))) CHECK(platform_api->test_step());
     cog_box expected = scene_box_transform(scene_api->mesh_get_bounds(quad), local(t));
     CHECK_EQ_FLOAT(expected.min.x, bounds->box.min.x, 1e-4f);
     CHECK_EQ_FLOAT(expected.max.y, bounds->box.max.y, 1e-4f);
@@ -291,7 +291,7 @@ static void bounding(void) {
 
     ((cog_transform *)ecs_api->entity_write(world, entities[0], scene_api->transform_component()))->position =
         (cog_vec3){-30, 0, 0};
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     t.position = (cog_vec3){-30, 0, 0};
     expected = scene_box_transform(scene_api->mesh_get_bounds(quad), local(t));
     bounds = ecs_api->entity_read(world, entities[0], scene_api->bounds_component());
@@ -303,7 +303,7 @@ static void bounding(void) {
     ecs_api->command_buffer_remove(buffer, entities, 1, scene_api->mesh_component());
     ecs_api->world_submit(world, buffer);
     ecs_api->world_drain_buffers(world);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!ecs_api->entity_read(world, entities[0], scene_api->bounds_component()));
 }
 

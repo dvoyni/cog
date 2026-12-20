@@ -55,8 +55,8 @@ static void android_take_heard(int step, bool went_on) {
 
 static int android_body_warning_of_low_memory(void *) {
     cog_android_record_low_memory(nullptr);
-    android_take_heard(0, cog_test_step());
-    android_take_heard(1, cog_test_step());
+    android_take_heard(0, platform_api->test_step());
+    android_take_heard(1, platform_api->test_step());
     return 0;
 }
 
@@ -80,9 +80,9 @@ TEST(on_android_low_memory_from_on_low_memory_calls_its_callback_once_at_the_nex
 
 static int android_body_pressing_back(void *) {
     cog_android_back(true);
-    android_take_heard(0, cog_test_step());
+    android_take_heard(0, platform_api->test_step());
     cog_android_back(false);
-    android_take_heard(1, cog_test_step());
+    android_take_heard(1, platform_api->test_step());
     return 0;
 }
 
@@ -107,11 +107,11 @@ TEST(on_android_back_let_go_with_no_close_callback_quits) {
 static int android_body_pressing_back_twice(void *) {
     cog_android_back(true);
     cog_android_back(false);
-    android_take_heard(0, cog_test_step());
-    android_take_heard(1, cog_test_step());
+    android_take_heard(0, platform_api->test_step());
+    android_take_heard(1, platform_api->test_step());
     cog_android_back(true);
     cog_android_back(false);
-    android_take_heard(2, cog_test_step());
+    android_take_heard(2, platform_api->test_step());
     return 0;
 }
 

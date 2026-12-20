@@ -102,7 +102,7 @@ static void destroy(cog_entity entity) {
 }
 
 static void step(void) {
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
 }
 
 // Steps until whatever glides is where it is headed, and more.
@@ -158,14 +158,14 @@ static cog_entity page_of(cog_entity parent, cog_entity *list, cog_entity *strip
 
 // Go's wheel: notches turned at the window point x, y, +Y down the content, as Go's, which is towards the user.
 static void notch(float x, float y, float notches_x, float notches_y) {
-    cog_test_mouse_move((cog_vec2){x, y});
-    cog_test_mouse_wheel((cog_vec2){notches_x, -notches_y});
+    platform_api->test_mouse_move((cog_vec2){x, y});
+    platform_api->test_mouse_wheel((cog_vec2){notches_x, -notches_y});
 }
 
 // Go's swipe: points of a touchpad, as cog's fractions of a notch of notch_step, which none here is whole.
 static void swipe(float x, float y, float points_x, float points_y) {
-    cog_test_mouse_move((cog_vec2){x, y});
-    cog_test_mouse_wheel((cog_vec2){points_x / notch_step, -points_y / notch_step});
+    platform_api->test_mouse_move((cog_vec2){x, y});
+    platform_api->test_mouse_wheel((cog_vec2){points_x / notch_step, -points_y / notch_step});
 }
 
 static cog_ui_scroll scroll_of(cog_entity area) {
@@ -966,13 +966,13 @@ static void never_past_an_end(void) {
         case 2:
         case 3: game = asking_at_random; break;
         case 4:
-            cog_test_mouse_move((cog_vec2){x, y});
-            cog_test_mouse_button_down(COG_MOUSE_LEFT);
+            platform_api->test_mouse_move((cog_vec2){x, y});
+            platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
             break;
-        case 5: cog_test_mouse_move((cog_vec2){x, y}); break;
+        case 5: platform_api->test_mouse_move((cog_vec2){x, y}); break;
         case 6:
-            cog_test_mouse_move((cog_vec2){x, y});
-            cog_test_mouse_button_up(COG_MOUSE_LEFT);
+            platform_api->test_mouse_move((cog_vec2){x, y});
+            platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
             break;
         }
         step();
@@ -1007,19 +1007,19 @@ static void shifting(void) {
     box(page, 20, 250, 0);
     set_settings((cog_ui_settings){.scroll_step = 30, .instant = true});
     step();
-    cog_test_key_down(COG_KEY_LEFT_SHIFT);
+    platform_api->test_key_down(COG_KEY_LEFT_SHIFT);
     notch(5, 5, 0, 1);
     step();
     CHECK_AT(strip, 30, 0);
     // A system that turns it too sends it turned.
     notch(5, 5, 1, 0);
     notch(5, 5, 0, 1);
-    cog_test_key_up(COG_KEY_LEFT_SHIFT);
+    platform_api->test_key_up(COG_KEY_LEFT_SHIFT);
     step();
     CHECK_AT(strip, 90, 0);
     CHECK_AT(page, 0, 0);
     notch(5, 5, 0, 1);
-    cog_test_key_down(COG_KEY_LEFT_SHIFT);
+    platform_api->test_key_down(COG_KEY_LEFT_SHIFT);
     step();
     CHECK_AT(strip, 90, 0);
     CHECK_AT(page, 0, 30);

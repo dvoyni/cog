@@ -35,8 +35,8 @@ static void keeping_what_scene_holds(void) {
 
     // The embedded shader is lost with the device, and requested again: at the next step natively, once the new device
     // has come on the web.
-    cog_test_lose_device();
-    while (gfx_api->shader_get_state(unlit) == COG_RESOURCE_READY) CHECK(cog_test_step());
+    platform_api->test_lose_device();
+    while (gfx_api->shader_get_state(unlit) == COG_RESOURCE_READY) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->shader_get_state(unlit));
     CHECK(settle_shader(unlit));
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->shader_get_state(unlit));
@@ -274,7 +274,7 @@ static bool pending(void) {
 // never shows part of them.
 static bool settle_all(void) {
     while (pending()) {
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
         if (!was_drawn(yellow_text)) continue;
         cog_gfx_text_glyph glyphs[8];
         uint32_t count = text_glyphs(glyphs);
@@ -338,7 +338,7 @@ static void drawing_again(bool twice) {
     core_api->resources_load(game_ids, sizeof game_ids / sizeof *game_ids);
     build_scene();
     CHECK(settle_all());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     uint32_t instances;
     describe_draws(draws_before, sizeof draws_before, &instances);
     CHECK_EQ_UINT(drawn_entities, instances);
@@ -353,17 +353,17 @@ static void drawing_again(bool twice) {
     CHECK(data);
     cog_sprite_data sprite_data = *data;
 
-    cog_test_lose_device();
-    CHECK(cog_test_step());
+    platform_api->test_lose_device();
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(0, losses);
     // The new device comes the step after the loss's natively, some steps later on the web.
     if (twice) {
         // A frame of the recovery, which makes scene's shader variants again, compiled at a later frame's step 2.
-        while (!scene_shader_variants_pending()) CHECK(cog_test_step());
-        cog_test_lose_device();
-        CHECK(cog_test_step());
+        while (!scene_shader_variants_pending()) CHECK(platform_api->test_step());
+        platform_api->test_lose_device();
+        CHECK(platform_api->test_step());
     }
-    while (losses < (twice ? 2u : 1u)) CHECK(cog_test_step());
+    while (losses < (twice ? 2u : 1u)) CHECK(platform_api->test_step());
     CHECK(settle_all());
     CHECK_EQ_UINT(twice ? 2 : 1, losses);
     // Drawn as before, in the first frame once everything reads ready, with the instance data the game wrote before.

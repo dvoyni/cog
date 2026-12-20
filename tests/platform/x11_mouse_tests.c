@@ -224,7 +224,7 @@ static int run_window(cog_test_fn body) {
 static bool step_until(bool (*done)(void)) {
     while (true) {
         sync_both();
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
         if (done()) return true;
         usleep(1000);
     }
@@ -243,7 +243,7 @@ static bool is_unfocused(void) {
 static bool open_test_connection(bool focused) {
     if (why_no_x11_pointer()) return false;
     sync_both();
-    if (!cog_test_step()) return false;
+    if (!platform_api->test_step()) return false;
     if (!focused) return true;
     cog_xlib.XSetInputFocus(test_connection, cog_x11_window(), RevertToNone, CurrentTime);
     return step_until(is_focused);
@@ -258,10 +258,10 @@ static char events_second[256];
 static int body_moving(void *) {
     if (!open_test_connection(false)) return 1;
     move_pointer(40, 30);
-    cog_test_step();
+    platform_api->test_step();
     position_first = platform_api->get_mouse_position();
     move_pointer(100, 75);
-    cog_test_step();
+    platform_api->test_step();
     position_second = platform_api->get_mouse_position();
     delta_second = platform_api->get_mouse_delta();
     describe_input_events(events_second, sizeof events_second);
@@ -294,7 +294,7 @@ static cog_vec2 position_before_lock, position_locked, delta_locked;
 static int body_moving_locked(void *) {
     if (!open_test_connection(true)) return 1;
     move_pointer(160, 120);
-    cog_test_step();
+    platform_api->test_step();
     position_before_lock = platform_api->get_mouse_position();
     platform_api->set_cursor_locked(true);
     if (!step_until(platform_api->is_cursor_locked)) return 2;
@@ -303,7 +303,7 @@ static int body_moving_locked(void *) {
     test_xtest.XTestFakeRelativeMotionEvent(test_connection, 15, -7, CurrentTime);
     test_xtest.XTestFakeRelativeMotionEvent(test_connection, 5, 0, CurrentTime);
     sync_both();
-    cog_test_step();
+    platform_api->test_step();
     position_locked = platform_api->get_mouse_position();
     delta_locked = platform_api->get_mouse_delta();
     return 0;

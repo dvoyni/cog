@@ -117,15 +117,15 @@ static void run_offscreen(int (*body)(void *), float frame_time) {
 static int body_connecting(void *) {
     plug(2, XINPUT_DEVSUBTYPE_GAMEPAD, 0);
     cog_windows_gamepads_start();
-    cog_test_step();
+    platform_api->test_step();
     note_slot(0);
     plug(0, XINPUT_DEVSUBTYPE_GAMEPAD, XINPUT_CAPS_WIRELESS);
     uint32_t polls_before = empty_poll_count;
-    cog_test_step();
+    platform_api->test_step();
     if (empty_poll_count != polls_before) append("polled an empty index unasked;");
     note_slot(1);
     tell_device_change();
-    cog_test_step();
+    platform_api->test_step();
     note_slot(1);
     if (platform_api->is_window_created()) append("a window;");
     cog_windows_gamepads_stop();
@@ -170,10 +170,10 @@ static int body_naming(void *) {
     for (uint32_t i = 0; i < subtype_name_count; i++) {
         plug(1, subtype_names[i].subtype, subtype_names[i].flags);
         tell_device_change();
-        cog_test_step();
+        platform_api->test_step();
         snprintf(names_read[i], sizeof names_read[i], "%s", platform_api->gamepad_get_name(0));
         fake_pads[1].present = false;
-        cog_test_step();
+        platform_api->test_step();
     }
     cog_windows_gamepads_stop();
     return 0;
@@ -240,10 +240,10 @@ static int body_mapping(void *) {
     cog_windows_gamepads_start();
     for (uint32_t i = 0; i < button_bit_count; i++) {
         fake_pads[3].state.buttons = button_bits[i].bit;
-        cog_test_step();
+        platform_api->test_step();
         buttons_down[i] = find_one_button(platform_api->is_gamepad_button_down);
         fake_pads[3].state.buttons = 0;
-        cog_test_step();
+        platform_api->test_step();
         buttons_released[i] = find_one_button(platform_api->is_gamepad_button_released);
     }
     fake_pads[3].state = (cog_xinput_gamepad){.left_thumb_x = 32767,
@@ -251,13 +251,13 @@ static int body_mapping(void *) {
                                               .right_thumb_x = -32768,
                                               .right_thumb_y = -32768,
                                               .left_trigger = 255};
-    cog_test_step();
+    platform_api->test_step();
     read_axes(axes[0]);
     fake_pads[3].state = (cog_xinput_gamepad){.left_thumb_x = -16384, .right_thumb_y = 16384, .right_trigger = 51};
-    cog_test_step();
+    platform_api->test_step();
     read_axes(axes[1]);
     fake_pads[3].state = (cog_xinput_gamepad){};
-    cog_test_step();
+    platform_api->test_step();
     read_axes(axes[2]);
     cog_windows_gamepads_stop();
     return 0;
@@ -302,11 +302,11 @@ static int body_rumbling(void *) {
     cog_windows_gamepads_start();
     platform_api->gamepad_rumble(0, 1, 0.5f, 0.25f);
     platform_api->gamepad_rumble(1, 0.25f, 1, 10);
-    cog_test_step(); // the rumbles handed over: 0.25 s from here
+    platform_api->test_step(); // the rumbles handed over: 0.25 s from here
     note_motors(0, 1);
-    cog_test_step(); // 0.125 s
+    platform_api->test_step(); // 0.125 s
     note_motors(1, 1);
-    cog_test_step(); // 0.25 s
+    platform_api->test_step(); // 0.25 s
     note_motors(2, 1);
     cog_windows_gamepads_stop(); // the pad at index 2 goes with its rumble playing
     note_motors(3, 2);
@@ -339,14 +339,14 @@ static int body_unplugging(void *) {
     plug(2, XINPUT_DEVSUBTYPE_GAMEPAD, 0);
     fake_pads[2].state.buttons = XINPUT_GAMEPAD_A;
     cog_windows_gamepads_start();
-    for (uint32_t slot = 1; slot < COG_GAMEPAD_COUNT; slot++) cog_test_gamepad_connect(slot);
-    cog_test_step();
+    for (uint32_t slot = 1; slot < COG_GAMEPAD_COUNT; slot++) platform_api->test_gamepad_connect(slot);
+    platform_api->test_step();
     plug(3, XINPUT_DEVSUBTYPE_GAMEPAD, XINPUT_CAPS_WIRELESS);
     tell_device_change();
-    cog_test_step();
+    platform_api->test_step();
     note_slot(0);
     fake_pads[2].present = false;
-    cog_test_step();
+    platform_api->test_step();
     snprintf(south_flags_read, sizeof south_flags_read, "%s%s",
              platform_api->is_gamepad_button_down(0, COG_GAMEPAD_SOUTH) ? "d" : "",
              platform_api->is_gamepad_button_released(0, COG_GAMEPAD_SOUTH) ? "r" : "");
@@ -379,7 +379,7 @@ static uint32_t real_connected_slot_count;
 
 static int body_reading_real_xinput(void *) {
     cog_windows_gamepads_start();
-    cog_test_step();
+    platform_api->test_step();
     for (uint32_t index = 0; index < XUSER_MAX_COUNT; index++) {
         cog_xinput_gamepad state;
         if (!cog_windows_xinput.get_state(index, &state)) continue;

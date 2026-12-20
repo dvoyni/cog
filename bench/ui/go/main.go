@@ -37,6 +37,9 @@ static void benchCompose(void) {
 static cog_resource benchNewResourceId(void) { return core_api->new_resource_id(); }
 static void benchOnUpdate(cog_update_fn fn) { platform_api->on_update(fn, NULL); }
 static void benchSetUpdateRate(float rate) { platform_api->set_update_rate(rate, 0); }
+static bool benchStep(void) { return platform_api->test_step(); }
+static void benchMouseMove(cog_vec2 position) { platform_api->test_mouse_move(position); }
+static void benchMouseWheel(cog_vec2 notches) { platform_api->test_mouse_wheel(notches); }
 static cog_gfx_atlas benchAtlasCreate(cog_resource res, const cog_gfx_atlas_desc *desc) {
 	return gfx_api->atlas_create(res, desc);
 }
@@ -316,13 +319,13 @@ func benchBody(unsafe.Pointer) C.int {
 		C.uploads_count(scene)
 		// Until every text is laid out, then a second for layout and the mirror to settle.
 		for !textsReady() {
-			C.cog_test_step()
+			C.benchStep()
 		}
 		for range rate {
-			C.cog_test_step()
+			C.benchStep()
 		}
 		if current.wheel {
-			C.cog_test_mouse_move(C.cog_vec2{100, 300})
+			C.benchMouseMove(C.cog_vec2{100, 300})
 		}
 		measured.calls, measured.most, measured.uiSeconds, measured.uiLeast = 0, 0, 0, 1e9
 		measured.layoutSeconds, measured.probing, measured.layoutLeast, measured.stoodInLeast = 0, 0, 1e9, 1e9
@@ -332,9 +335,9 @@ func benchBody(unsafe.Pointer) C.int {
 		start := time.Now()
 		for frame := range frames {
 			if current.wheel && frame%notchFrames == 0 {
-				C.cog_test_mouse_wheel(C.cog_vec2{0, -1})
+				C.benchMouseWheel(C.cog_vec2{0, -1})
 			}
-			C.cog_test_step()
+			C.benchStep()
 			taken := C.uploads_take()
 			uploaded.entities += taken.entities
 			uploaded.bytes += taken.bytes

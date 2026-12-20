@@ -631,7 +631,7 @@ static struct {
 } toggles_read = {.round_trip = -2};
 
 static int body_toggling_text_input(void *) {
-    cog_test_step();
+    platform_api->test_step();
     toggles_read.on_wayland = cog_wayland_toplevel();
     toggles_read.text_input_offered = cog_wayland_text_input;
     cog_wayland_hear_keyboard_enter();
@@ -639,11 +639,11 @@ static int body_toggling_text_input(void *) {
     static const cog_text_input kinds[] = {COG_TEXT_INPUT_TEXT, COG_TEXT_INPUT_NUMBER, COG_TEXT_INPUT_URL};
     for (int i = 0; i < 3; i++) {
         platform_api->set_text_input(kinds[i]);
-        cog_test_step();
+        platform_api->test_step();
         platform_api->set_text_input(COG_TEXT_INPUT_PASSWORD);
-        cog_test_step();
+        platform_api->test_step();
         platform_api->set_text_input(COG_TEXT_INPUT_OFF);
-        cog_test_step();
+        platform_api->test_step();
     }
     toggles_read.round_trip = cog_wayland.wl_display_roundtrip(cog_wayland_connection());
     return 0;

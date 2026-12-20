@@ -388,18 +388,18 @@ static int body_rumbling(void *) {
     // The stronger on a single vibrator, as before API 31; nothing without one.
     platform_api->gamepad_rumble(1, 0.25f, 0.5f, 2);
     platform_api->gamepad_rumble(2, 1, 1, 1);
-    cog_test_step();
+    platform_api->test_step();
     snprintf(rumbled[0], sizeof rumbled[0], "%s", played());
 
     // A motor at 0 stops; so does a rumble of no duration.
     platform_api->gamepad_rumble(0, 0, 1, 1);
     platform_api->gamepad_rumble(1, 1, 1, 0);
-    cog_test_step();
+    platform_api->test_step();
     snprintf(rumbled[1], sizeof rumbled[1], "%s", played());
 
     // A strength too weak for an amplitude of 1 stops too.
     platform_api->gamepad_rumble(1, 0.001f, 0, 1);
-    cog_test_step();
+    platform_api->test_step();
     snprintf(rumbled[2], sizeof rumbled[2], "%s", played());
     cog_android_gamepads_stop();
     return 0;

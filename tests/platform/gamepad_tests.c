@@ -105,8 +105,8 @@ TEST(a_slot_of_4_or_more_and_a_button_or_axis_out_of_range_read_false_or_0_and_s
 }
 
 TEST(a_gamepad_injection_outside_cog_test_run_fails) {
-    EXPECT_ERROR("cog_test_gamepad_connect: valid only in cog_test_run's body");
-    cog_test_gamepad_connect(0);
+    EXPECT_ERROR("platform_api->test_gamepad_connect: valid only in cog_test_run's body");
+    platform_api->test_gamepad_connect(0);
 }
 
 // A fake surface, so these tests make no GPU device.
@@ -121,7 +121,7 @@ static void present_nothing(void) {}
     do {                                                                                                               \
         cog_hooks.acquire = acquire_fake;                                                                              \
         cog_hooks.present = present_nothing;                                                                           \
-        platform_api->on_update((update), nullptr);                                                                              \
+        platform_api->on_update((update), nullptr);                                                                    \
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, (body), nullptr));                         \
     } while (0)
 
@@ -164,15 +164,15 @@ static void read_in_update(void *) {
 
 static int body_connecting(void *) {
     platform_api->on_gamepad_connect(hear_connection, nullptr);
-    cog_test_step();
+    platform_api->test_step();
     cog_input_gamepad_connect("Pad", nullptr, nullptr);
-    cog_test_gamepad_connect(1);
-    cog_test_step();
-    cog_test_gamepad_disconnect(1);
+    platform_api->test_gamepad_connect(1);
+    platform_api->test_step();
+    platform_api->test_gamepad_disconnect(1);
     cog_input_gamepad_disconnect(0);
-    cog_test_gamepad_connect(0);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_gamepad_connect(0);
+    platform_api->test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -196,15 +196,15 @@ TEST(each_connection_and_disconnection_is_delivered_at_the_next_update_in_order_
 // A tap within one step, a held button and an axis, on an injected pad named "".
 
 static int body_tapping(void *) {
-    cog_test_gamepad_connect(0);
-    cog_test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
-    cog_test_gamepad_button_up(0, COG_GAMEPAD_SOUTH);
-    cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, 0.015625f);
-    cog_test_step();
-    cog_test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
-    cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, -1);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
+    platform_api->test_gamepad_button_up(0, COG_GAMEPAD_SOUTH);
+    platform_api->test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, 0.015625f);
+    platform_api->test_step();
+    platform_api->test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
+    platform_api->test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, -1);
+    platform_api->test_step();
+    platform_api->test_step();
     snprintf(seen[updates_seen], sizeof seen[0], "\"%s\"", platform_api->gamepad_get_name(0));
     return 0;
 }
@@ -229,12 +229,12 @@ TEST(an_injected_button_down_and_up_within_one_step_reads_pressed_and_released_b
 // A focus loss while a pad's south button is held releases it.
 
 static int body_losing_focus(void *) {
-    cog_test_gamepad_connect(0);
-    cog_test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
-    cog_test_step();
-    cog_test_window_focus(false);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
+    platform_api->test_step();
+    platform_api->test_window_focus(false);
+    platform_api->test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -257,12 +257,12 @@ TEST(a_focus_loss_reads_every_held_gamepad_button_released) {
 // A disconnection while a button is held reads it released, then the slot empty.
 
 static int body_unplugging(void *) {
-    cog_test_gamepad_connect(1);
-    cog_test_gamepad_button_down(1, COG_GAMEPAD_SOUTH);
-    cog_test_gamepad_axis(1, COG_GAMEPAD_LEFT_X, 0.5f);
-    cog_test_step();
-    cog_test_gamepad_disconnect(1);
-    cog_test_step();
+    platform_api->test_gamepad_connect(1);
+    platform_api->test_gamepad_button_down(1, COG_GAMEPAD_SOUTH);
+    platform_api->test_gamepad_axis(1, COG_GAMEPAD_LEFT_X, 0.5f);
+    platform_api->test_step();
+    platform_api->test_gamepad_disconnect(1);
+    platform_api->test_step();
     return 0;
 }
 
@@ -297,14 +297,14 @@ static void note_last_error(void) {
 }
 
 static int body_refused(void *) {
-    cog_test_gamepad_connect(2);
-    cog_test_gamepad_connect(2);
+    platform_api->test_gamepad_connect(2);
+    platform_api->test_gamepad_connect(2);
     note_last_error();
-    cog_test_gamepad_button_down(3, COG_GAMEPAD_SOUTH);
+    platform_api->test_gamepad_button_down(3, COG_GAMEPAD_SOUTH);
     note_last_error();
-    cog_test_gamepad_axis(2, COG_GAMEPAD_AXIS_COUNT, 1);
+    platform_api->test_gamepad_axis(2, COG_GAMEPAD_AXIS_COUNT, 1);
     note_last_error();
-    cog_test_gamepad_disconnect(4);
+    platform_api->test_gamepad_disconnect(4);
     note_last_error();
     return 0;
 }
@@ -315,10 +315,10 @@ TEST_CHILD(injects_into_wrong_slots) {
     cog_plugin_register_builtins();
     test_get_apis();
     RUN_OFFSCREEN(nothing, body_refused);
-    CHECK_EQ_STR("cog_test_gamepad_connect: slot 2 has a gamepad already", seen[0]);
-    CHECK_EQ_STR("cog_test_gamepad_button_down: slot 3 has no gamepad", seen[1]);
-    CHECK_EQ_STR("cog_test_gamepad_axis: axis 6 is not a cog_gamepad_axis", seen[2]);
-    CHECK_EQ_STR("cog_test_gamepad_disconnect: slot 4 is not a gamepad slot, 0 to 3", seen[3]);
+    CHECK_EQ_STR("platform_api->test_gamepad_connect: slot 2 has a gamepad already", seen[0]);
+    CHECK_EQ_STR("platform_api->test_gamepad_button_down: slot 3 has no gamepad", seen[1]);
+    CHECK_EQ_STR("platform_api->test_gamepad_axis: axis 6 is not a cog_gamepad_axis", seen[2]);
+    CHECK_EQ_STR("platform_api->test_gamepad_disconnect: slot 4 is not a gamepad slot, 0 to 3", seen[3]);
 }
 
 TEST(an_injection_into_a_slot_with_a_pad_already_or_into_one_without_fails) {
@@ -326,10 +326,10 @@ TEST(an_injection_into_a_slot_with_a_pad_already_or_into_one_without_fails) {
     struct test_child child;
     SPAWN(injects_into_wrong_slots, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: cog_test_gamepad_connect: slot 2 has a gamepad already\n"
-                 "ERROR: cog_test_gamepad_button_down: slot 3 has no gamepad\n"
-                 "ERROR: cog_test_gamepad_axis: axis 6 is not a cog_gamepad_axis\n"
-                 "ERROR: cog_test_gamepad_disconnect: slot 4 is not a gamepad slot, 0 to 3\n",
+    CHECK_EQ_STR("ERROR: platform_api->test_gamepad_connect: slot 2 has a gamepad already\n"
+                 "ERROR: platform_api->test_gamepad_button_down: slot 3 has no gamepad\n"
+                 "ERROR: platform_api->test_gamepad_axis: axis 6 is not a cog_gamepad_axis\n"
+                 "ERROR: platform_api->test_gamepad_disconnect: slot 4 is not a gamepad slot, 0 to 3\n",
                  after_version(&child));
 }
 
@@ -369,9 +369,9 @@ static int body_rumbling(void *) {
     cog_input_gamepad_connect("Unplugged", fake_rumble, &devices[2]);
     cog_input_gamepad_connect("Motors too", fake_rumble, &devices[3]);
     cog_input_gamepad_disconnect(2);
-    cog_test_step();
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
+    platform_api->test_step();
     return 0;
 }
 

@@ -356,7 +356,7 @@ static void cutting_a_label(void) {
         gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "WWWWWWWWWWWWWWWW",
                              &(cog_gfx_text_style){.size = 40});
     cog_entity label = element(box, (cog_ui_element){.text = text, .color = green, .flags = COG_UI_AUTO_SIZE});
-    while (gfx_api->text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
+    while (gfx_api->text_get_info(text).unwrapped_size.x == 0) CHECK(platform_api->test_step());
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/text")));
     CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     const cog_ui_box *label_box = ecs_api->entity_read(scene_world, label, ui_api->box_component());
@@ -491,11 +491,11 @@ static void bringing_back(void) {
     PROBE({75, 45, RED}, {85, 45, BLACK});
     // A still screen writes no clip.
     uint64_t version = version_of(past, scene_api->clip_component());
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     CHECK_EQ_UINT(version, version_of(past, scene_api->clip_component()));
     // Brought back inside, it loses its clip.
     element_of(past)->edges.left = 10;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!clip_of(past));
     PROBE({55, 45, RED}, {75, 45, BLACK});
 }

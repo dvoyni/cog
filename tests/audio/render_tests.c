@@ -1,4 +1,4 @@
-// The mix as cog_test_audio_render pulls it with no_audio: a stereo voice played before the first render renders its
+// The mix as audio_api->test_render pulls it with no_audio: a stereo voice played before the first render renders its
 // own samples from its first frame, needing no input, each render returning the frames written; and consecutive
 // renders continue the mix with no gap or overlap, two of 480 frames giving what one of 960 gives, a fade going on
 // across them (api.md, Tests; architecture.md, Testing). On the web each render is an OfflineAudioContext of its own,
@@ -7,6 +7,7 @@
 
 #include "cog.h"
 #include "mix.h"
+#include "platform_calls.h"
 #include "run.h"
 #include "test.h"
 
@@ -28,7 +29,7 @@ static cog_sound decoded(void) {
 
 static void check_rendering_from_the_first_frame(void) {
     cog_voice voice = audio_api->sound_play(decoded(), nullptr);
-    CHECK_EQ_UINT(0, cog_test_audio_render(rendered, 0));
+    CHECK_EQ_UINT(0, audio_api->test_render(rendered, 0));
     render(sound_frames + 24);
     CHECK(memcmp(waveform, rendered, sizeof waveform) == 0);
     CHECK_EQ_UINT(48, first_sound(sound_frames * 2, 48));
@@ -44,6 +45,24 @@ TEST_CHILD(render_from_the_first_frame) {
 TEST(a_stereo_voice_played_before_the_first_render_renders_its_own_samples_from_its_first_frame) {
     struct test_child child;
     SPAWN(render_from_the_first_frame, &child);
+    check_child(&child);
+}
+
+// A render checks that it runs in the body through the registry's platform, as a plugin in audio's place would.
+
+static void check_rendering_through_platform(void) {
+    CHECK_EQ_UINT(0, audio_api->test_render(rendered, 0));
+    CHECK_EQ_INT(1, TEST_PLATFORM_CALLS(test_body_ok));
+}
+
+TEST_CHILD(render_through_a_counting_platform) {
+    test_compose_counting_platform();
+    run_without_device(nullptr, check_rendering_through_platform);
+}
+
+TEST(a_render_checks_its_place_in_the_body_through_the_registry_s_platform) {
+    struct test_child child;
+    SPAWN(render_through_a_counting_platform, &child);
     check_child(&child);
 }
 

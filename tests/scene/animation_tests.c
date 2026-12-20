@@ -312,8 +312,8 @@ static cog_animation animation_of(const float *data, float duration) {
 // Steps once, then checks entity's animation time.
 #define STEP_TO(entity, time)                                                                                          \
     do {                                                                                                               \
-        CHECK(cog_test_step());                                                                                        \
-        CHECK_EQ_FLOAT(time, scene_api->animation_get_time(scene, entity), 0);                                                \
+        CHECK(platform_api->test_step());                                                                              \
+        CHECK_EQ_FLOAT(time, scene_api->animation_get_time(scene, entity), 0);                                         \
     } while (0)
 
 // ---- the data: each entity's animation's, at its data offset
@@ -443,12 +443,12 @@ static void fading(void) {
     scene_api->animation_play(scene, cut, green_one, true, 0);
     scene_api->animation_stop(scene, stopped);
     CHECK_EQ_FLOAT(0, scene_api->animation_get_time(scene, stopped), 0);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_FLOAT(0.25f, scene_api->animation_get_time(scene, faded), 0);
     CHECK_EQ_FLOAT(0, scene_api->animation_get_time(scene, stopped), 0);
     PROBE({AT(-200, 0), {0, srgb_byte(0.5), srgb_byte(0.5), 255}, 1}, {AT(0, 0), GREEN}, {AT(200, 0), BLUE});
     // Once the fade has ended, the animation shows alone.
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     PROBE({AT(-200, 0), GREEN});
     // Fading from nothing is a cut.
     scene_api->animation_play(scene, stopped, green_one, true, 1);
@@ -488,7 +488,7 @@ static void creating_elsewhere(void) {
     cog_entity from_job = quad(-200, 0, material), managed = quad(200, 0, material);
     cog_resource res = core_api->new_resource_id();
     cog_job job = core_api->job_run(create_yellow, &res, 1, COG_JOB_BACKGROUND);
-    while (!core_api->job_is_done(job)) CHECK(cog_test_step());
+    while (!core_api->job_is_done(job)) CHECK(platform_api->test_step());
     core_api->job_release(job);
     scene_api->animation_play(scene, from_job, (cog_animation){res.id}, true, 0);
     // A managed one is played while it loads, and shows once it is READY.
@@ -496,7 +496,7 @@ static void creating_elsewhere(void) {
     cog_animation grey_one = scene_api->animation_get(managed_id);
     CHECK_EQ_UINT(core_api->resource_id(managed_id).id, grey_one.id);
     scene_api->animation_play(scene, managed, grey_one, true, 0);
-    while (core_api->get_resource_state(managed_id) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (core_api->get_resource_state(managed_id) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(managed_id));
     CHECK_EQ_UINT(grey_one.id, scene_api->animation_get(managed_id).id);
     PROBE({AT(-200, 0), YELLOW}, {AT(200, 0), {srgb_byte(0.5), srgb_byte(0.5), srgb_byte(0.5), 255}, 1});
@@ -508,7 +508,7 @@ static void creating_elsewhere(void) {
     CHECK_EQ_FLOAT(0, scene_api->animation_get_time(scene, managed), 0);
     PROBE({AT(200, 0), BLUE}, {AT(-200, 0), YELLOW});
     CHECK_EQ_UINT(grey_one.id, scene_api->animation_get(managed_id).id);
-    while (core_api->get_resource_state(managed_id) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (core_api->get_resource_state(managed_id) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     PROBE({AT(200, 0), {srgb_byte(0.5), srgb_byte(0.5), srgb_byte(0.5), 255}, 1});
 }
 

@@ -42,6 +42,7 @@ void ui_stop_editing(cog_ui ui);
 cog_entity ui_get_editing(cog_ui ui);
 void ui_insert_text(cog_ui ui, cog_entity entity, const char *utf8);
 void ui_delete_backward(cog_ui ui, cog_entity entity);
+bool ui_test_click(cog_ui ui, cog_entity entity);
 
 // The width an element wrapping its text to its aspect chose, kept between updates while the same entity is at the
 // same place in the flat array, with what it was chosen for: the text's revision after ui's last write and the room.

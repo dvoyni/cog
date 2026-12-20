@@ -3,6 +3,9 @@
 #include "audio/api.h"
 #include "audio/audio.h"
 #include "cog.h"
+#include "platform/api.h"
+
+#include <inttypes.h>
 
 // ---- loaders, registered by the plugin constructor, each reaching audio through the registry, so an audio a game
 // composed in cog's place is the one whose creates it calls
@@ -13,6 +16,23 @@ static void load_sound(void *, cog_resource res, const char *, cog_bytes file, b
 }
 
 static const char *const sound_patterns[] = {"*.ogg", "*.mp3", "*.wav"};
+
+// ---- tests
+
+// audio_api->test_render: the mix a test with no_audio renders, from cog_test_run's body.
+static uint32_t test_render(float *samples, uint32_t frames) {
+    static const char call[] = "audio_api->test_render";
+    if (!platform_api->test_body_ok(call)) return 0;
+    if (!cog_audio_without_device()) {
+        core_api->fail_at_call(call, "valid only with cog_test_desc's no_audio");
+        return 0;
+    }
+    if (!samples && frames) {
+        core_api->fail_at_call(call, "samples is NULL with %" PRIu32 " frames", frames);
+        return 0;
+    }
+    return cog_audio_render(samples, frames);
+}
 
 // ---- the api
 
@@ -42,6 +62,7 @@ static const cog_audio_api api = {
     .stop = cog_audio_stop,
     .suspend = cog_audio_suspend,
     .resume = cog_audio_resume,
+    .test_render = test_render,
 };
 
 void *cog_audio_plugin(const void *current, uint32_t *out_version) {

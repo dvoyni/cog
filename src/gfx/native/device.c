@@ -450,7 +450,7 @@ static void end_frame(bool wait) {
     if (submit && !cog_gfx_readbacks_held) wgpuDevicePoll(gpu.device, wait && mapped, nullptr);
 }
 
-// Takes a loss cog_test_lose_device asked for, and makes a lost device again: false then, so the frame renders
+// Takes a loss gfx_api->lose_device asked for, and makes a lost device again: false then, so the frame renders
 // nothing. Device loss's section.
 static bool keep_device(void);
 

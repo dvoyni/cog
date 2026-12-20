@@ -310,7 +310,7 @@ static void making_pipelines_once(void) {
     CHECK_EQ_UINT(made, scene_pipelines_made());
     CHECK(release_read());
     CHECK(settle_id("held/late.shader"));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     PROBE({AT(-200, 0), WHITE}, {AT(200, 0), GREEN});
     CHECK_EQ_UINT(made + 1, scene_pipelines_made());
 }
@@ -453,7 +453,7 @@ static void hiding_behind(void) {
     CHECK(settle_shader(shader));
     PROBE({AT(-25, 0), RED}, {AT(25, 0), RED}, {AT(75, 0), GREEN}, {AT(150, 0), BLUE});
     // A target of another size: the depth buffer is made again at its size. One unit is still a pixel, from its centre.
-    cog_test_window_resize((cog_size){400, 300});
+    platform_api->test_window_resize((cog_size){400, 300});
     PROBE({200 - 25, 150, RED}, {200 + 25, 150, RED}, {200 + 75, 150, GREEN}, {200 + 150, 150, BLUE});
 }
 
@@ -628,7 +628,7 @@ static void refusing(void) {
     ecs_api->command_buffer_destroy_entities(buffer, &refused.stale, 1);
     drain(scene_world, buffer);
     scene_inspect(true);
-    while (!refused.done) CHECK(cog_test_step());
+    while (!refused.done) CHECK(platform_api->test_step());
     CHECK_EQ_STR("scene_api->draw: pass is NULL", refused.errors[0]);
     CHECK_EQ_STR("scene_api->draw: pass->name is NULL", refused.errors[1]);
     CHECK_EQ_STR("scene_api->draw: pass->name is empty", refused.errors[2]);

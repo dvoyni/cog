@@ -300,6 +300,10 @@ void cog_audio_mix_bus_unmake(cog_audio_bus *bus);
 // Ends the voices on bus before they next render, their handles going stale.
 void cog_audio_mix_end_voices_on(const cog_audio_bus *bus);
 
+// Whether the mix was started without a device, as a test with no_audio asks, and not stopped since: the mix
+// audio_api->test_render renders.
+bool cog_audio_without_device(void);
+
 // Renders the mix's next frames into samples, on the one thread rendering it: its output's, or without one the
 // thread that started it. Silence while the app is suspended, the voices holding their places. The frames written.
 uint32_t cog_audio_render(float *samples, uint32_t frames);

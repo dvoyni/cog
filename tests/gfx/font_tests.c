@@ -363,7 +363,7 @@ static void check_a_glyph_from_the_update(void) {
     CHECK_EQ_UINT(0, __atomic_load_n(&cog_gfx_glyphs_rasterized, __ATOMIC_ACQUIRE));
     asking.asks = 1;
     platform_api->on_update(ask_for_the_glyph, nullptr);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(asking.sprite.id != 0);
     // Placed at once, as large as its SDF, in the font's atlas.
     cog_gfx_atlas atlas = gfx_api->font_get_atlas(asking.font);
@@ -373,7 +373,7 @@ static void check_a_glyph_from_the_update(void) {
     CHECK_EQ_INT(raster.size.w, info.size.w);
     CHECK_EQ_INT(raster.size.h, info.size.h);
     CHECK(info.uv.w > 0);
-    while (state_of(asking.sprite.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (state_of(asking.sprite.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, state_of(asking.sprite.id, &cog_gfx_sprite_resource));
     CHECK_EQ_UINT(1, __atomic_load_n(&cog_gfx_glyphs_rasterized, __ATOMIC_ACQUIRE));
     // Its pivot is the pen on the baseline: from the centre, in sprite sizes, +Y up.
@@ -382,7 +382,7 @@ static void check_a_glyph_from_the_update(void) {
     core_api->free(raster.pixels);
     // Asked again, it is the same sprite, and nothing is rasterized.
     asking.asks = 3;
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     CHECK_EQ_UINT(0, asking.asks);
     CHECK(!asking.changed);
     CHECK_EQ_UINT(1, __atomic_load_n(&cog_gfx_glyphs_rasterized, __ATOMIC_ACQUIRE));

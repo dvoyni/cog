@@ -498,7 +498,7 @@ static void update_creating_and_laying_out(void *) {
 
 static void check_laid_out(void) {
     platform_api->on_update(update_creating_and_laying_out, nullptr);
-    while (!both.done) CHECK(cog_test_step());
+    while (!both.done) CHECK(platform_api->test_step());
     platform_api->on_update(nullptr, nullptr);
     CHECK(both.update.count > 30);
     CHECK(both.update.size.x == 24 * 6 && both.update.size.y > 0);
@@ -718,7 +718,7 @@ static void check_ready_and_updated(void) {
     cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), font, first, &first_style);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->text_get_state(text));
     // READY once every glyph is uploaded, and never before.
-    while (gfx_api->text_get_state(text) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (gfx_api->text_get_state(text) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->text_get_state(text));
     bool settled;
     const cog_gfx_text_layout *layout = cog_gfx_text_hold_layout(text, "test", &settled);
@@ -735,7 +735,7 @@ static void check_ready_and_updated(void) {
         cog_gfx_text_layout_drop(layout);
         CHECK(kept || whole);
         CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->text_get_state(text));
-        if (!settled) CHECK(cog_test_step());
+        if (!settled) CHECK(platform_api->test_step());
     }
     check_layout(text, font, second, &second_style, 2);
     // The same string and style again lay out nothing more.
@@ -743,7 +743,7 @@ static void check_ready_and_updated(void) {
     layout = cog_gfx_text_hold_layout(text, "test", &settled);
     CHECK(layout && settled && layout->generation == 2);
     cog_gfx_text_layout_drop(layout);
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     check_layout(text, font, second, &second_style, 2);
     gfx_api->text_destroy(text);
     gfx_api->font_destroy(font);
@@ -804,15 +804,15 @@ static void check_font_loading(void) {
     cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), font, first, &first_style);
     CHECK(text.id != 0);
     // Pending, with no error, while the font's file is held, measuring 0 on any thread.
-    while (!held_count()) CHECK(cog_test_step());
+    while (!held_count()) CHECK(platform_api->test_step());
     for (int i = 0; i < 4; i++) {
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->text_get_state(text));
         CHECK(measures_nothing(gfx_api->text_get_info(text)));
         CHECK(measures_nothing(info_from_a_job(text)));
     }
     answer_held();
-    while (gfx_api->font_get_state(font) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (gfx_api->font_get_state(font) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     // Measured once the font is READY, before the text is laid out, the same on any thread.
     cog_gfx_text_info from_a_job = info_from_a_job(text), here = gfx_api->text_get_info(text);
     CHECK(here.size.x > 0 && here.size.y > 0 && here.word_width > 0 && here.baseline > 0);
@@ -822,7 +822,7 @@ static void check_font_loading(void) {
           from_a_job.revision == here.revision && from_a_job.string == here.string);
     cog_vec2 measured = measure(font, first, &first_style);
     CHECK(here.size.x == measured.x && here.size.y == measured.y);
-    while (gfx_api->text_get_state(text) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (gfx_api->text_get_state(text) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->font_get_state(font));
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->text_get_state(text));
     check_layout(text, font, first, &first_style, 1);
@@ -884,7 +884,7 @@ static void check_from_a_job(void) {
     CHECK(held_generation(asked.text, 0, &settled));
     CHECK(!settled);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->text_get_state(asked.text));
-    while (gfx_api->text_get_state(asked.text) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (gfx_api->text_get_state(asked.text) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     check_layout(asked.text, asked.font, first, &first_style, 1);
     // Updated from a job, it keeps its layout until the main thread has laid out the new one and made it whole.
     asked.in_background = false;
@@ -893,7 +893,7 @@ static void check_from_a_job(void) {
     CHECK(held_generation(asked.text, 1, &settled));
     CHECK(!settled);
     while (!settled) {
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         held_generation(asked.text, 2, &settled);
     }
     check_layout(asked.text, asked.font, second, &second_style, 2);

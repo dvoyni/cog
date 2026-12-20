@@ -762,7 +762,7 @@ static void step(void) {
     bool alt = platform_api->is_key_down(COG_KEY_LEFT_ALT) || platform_api->is_key_down(COG_KEY_RIGHT_ALT);
     if (platform_api->is_key_pressed(COG_KEY_F11) || (alt && platform_api->is_key_pressed(COG_KEY_ENTER)))
         platform_api->set_window_fullscreen(!platform_api->is_window_fullscreen());
-    if (c.lose_device) cog_test_lose_device();
+    if (c.lose_device) platform_api->test_lose_device();
     start_music();
     show_score();
     show_controls_line();

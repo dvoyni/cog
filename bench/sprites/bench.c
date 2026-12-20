@@ -4,7 +4,7 @@
 
 #include "bench.h"
 
-// The nodes side builds against v0.1.0's headers, where the test calls are in cog_test.h; cog.h holds them since.
+// The nodes side builds against v0.1.0's headers, where the test calls are in cog_test.h; platform's api holds the step since.
 #if __has_include(<cog_test.h>)
 #include <cog_test.h>
 #endif
@@ -22,12 +22,14 @@ static const cog_gfx_api *gfx_api;
 #define SET_UPDATE_RATE(rate) platform_api->set_update_rate(rate, 0)
 #define ATLAS_CREATE(res, desc) gfx_api->atlas_create(res, desc)
 #define ATLAS_INSERT(res, atlas, pixels, size, desc) gfx_api->atlas_insert(res, atlas, pixels, size, desc)
+#define STEP() platform_api->test_step()
 #else
 #define NEW_RESOURCE_ID() cog_new_resource_id()
 #define ON_UPDATE(fn) cog_on_update(fn, NULL)
 #define SET_UPDATE_RATE(rate) cog_set_update_rate(rate, 0)
 #define ATLAS_CREATE(res, desc) cog_gfx_atlas_create(res, desc)
 #define ATLAS_INSERT(res, atlas, pixels, size, desc) cog_gfx_atlas_insert(res, atlas, pixels, size, desc)
+#define STEP() cog_test_step()
 #endif
 
 enum { FRAMES = 8 * WAVE_UPDATES };
@@ -73,11 +75,11 @@ static int body(void *payload) {
     for (int i = 0; i < 3; i++) {
         scenario_start(counts[i] / WAVES);
         ON_UPDATE(update);
-        for (int frame = 0; frame <= WAVES * WAVE_UPDATES; frame++) cog_test_step();
+        for (int frame = 0; frame <= WAVES * WAVE_UPDATES; frame++) STEP();
         measured.calls = measured.most = 0;
         measured.seconds = 0;
         double start = now();
-        for (int frame = 0; frame < FRAMES; frame++) cog_test_step();
+        for (int frame = 0; frame < FRAMES; frame++) STEP();
         double frames = now() - start;
         ON_UPDATE(NULL);
         scenario_end();
