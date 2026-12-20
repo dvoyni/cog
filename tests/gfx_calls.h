@@ -1,6 +1,6 @@
 // A gfx wrapper counting some of the calls made of gfx, for a test that composes it after the builtins in a child, as a
 // game's plugin wraps an api (architecture.md, Plugins): it wraps the registered gfx and passes every call on, so it sees
-// gfx's loaders, scene, ui and cog_test_run's frames reach gfx through the registry.
+// gfx's loaders, scene, ui, cog_test_run's frames and platform's device loss reach gfx through the registry.
 
 #pragma once
 
@@ -11,7 +11,8 @@
 // The calls the wrapper saw since the child composed it, counted atomically, since loaders run on workers.
 static struct test_gfx_calls {
     int64_t texture_create_image, shader_create, font_create, buffer_create, pass_begin, draws, text_get_offset_at,
-        buffer_create_part, pass_targets, open_offscreen, acquire_offscreen, present_offscreen, wait_for_gpu;
+        buffer_create_part, pass_targets, open_offscreen, acquire_offscreen, present_offscreen, wait_for_gpu,
+        lose_device;
 } test_gfx_calls;
 
 static const cog_gfx_api *test_gfx_calls_wrapped;
@@ -91,6 +92,11 @@ static void test_gfx_calls_wait_for_gpu(void) {
     test_gfx_calls_wrapped->wait_for_gpu();
 }
 
+static void test_gfx_calls_lose_device(void) {
+    TEST_GFX_CALLS_COUNT(lose_device);
+    test_gfx_calls_wrapped->lose_device();
+}
+
 // The plugin constructor: current with those calls counted, at current's version.
 static void *test_gfx_calls_gfx(const void *current, uint32_t *out_version) {
     (void)out_version; // current's, which the wrapper reports as it is
@@ -110,6 +116,7 @@ static void *test_gfx_calls_gfx(const void *current, uint32_t *out_version) {
     test_gfx_calls_api.acquire_offscreen = test_gfx_calls_acquire_offscreen;
     test_gfx_calls_api.present_offscreen = test_gfx_calls_present_offscreen;
     test_gfx_calls_api.wait_for_gpu = test_gfx_calls_wait_for_gpu;
+    test_gfx_calls_api.lose_device = test_gfx_calls_lose_device;
     return &test_gfx_calls_api;
 }
 

@@ -174,7 +174,7 @@ static void check_creating_from_a_job(void) {
     CHECK(c.texture.id && c.buffer.id && c.sampler.id);
     CHECK(c.on_a_worker || !core_api->job_get_worker_count());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(c.texture));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(all_ready(&c));
     cog_size size = gfx_api->texture_get_size(c.texture);
     CHECK_EQ_INT(2, size.w);
@@ -215,7 +215,7 @@ static void check_creating_from_eight_jobs(void) {
         CHECK(handles[i] != 0);
         for (uint32_t j = 0; j < i; j++) CHECK(handles[i] != handles[j]);
     }
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     for (uint32_t i = 0; i < jobs; i++) CHECK(all_ready(&c[i]));
 }
 
@@ -247,7 +247,7 @@ static void render_creating(void *, cog_gfx_texture) {
 }
 
 static void check_rendering_once(void) {
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, created_in_render);
 }
 
@@ -289,11 +289,11 @@ static void check_loading(void) {
     CHECK_EQ_UINT(core_api->resource_id(checker_sampler).id, sampler.id);
     // Until the loader has created both, uploading nothing: the workers run it, or steps' background items.
     while (!__atomic_load_n(&loaded, __ATOMIC_ACQUIRE))
-        if (!core_api->job_get_worker_count()) cog_test_step();
+        if (!core_api->job_get_worker_count()) platform_api->test_step();
     CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state(checker));
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(texture));
     // The uploads, at the next step; the loader's work ends on its own thread.
-    while (core_api->get_resource_state(checker) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (core_api->get_resource_state(checker) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(checker));
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(texture));
     CHECK_EQ_INT(COG_RESOURCE_READY, state_of(sampler.id, &cog_gfx_sampler_resource));
@@ -326,9 +326,9 @@ static void check_refused_by_the_device(void) {
         gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_R8,
                                                                                 .size = {1 << 20, 1}});
     CHECK(texture.id != 0);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     // On the web the device answers a frame or more later, the texture reading READY until then.
-    while (gfx_api->texture_get_state(texture) == COG_RESOURCE_READY) CHECK(cog_test_step());
+    while (gfx_api->texture_get_state(texture) == COG_RESOURCE_READY) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->texture_get_state(texture));
     cog_size size = gfx_api->texture_get_size(texture);
     CHECK_EQ_INT(0, size.w);

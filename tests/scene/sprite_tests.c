@@ -808,12 +808,12 @@ static void waiting(void) {
         gfx_api->atlas_insert_image(core_api->new_resource_id(), make_atlas(), COG_BYTES(quadrants_jpg), nullptr);
     cog_entity entity = sprite_entity(scene_world, sprite, (cog_vec2){0, 0}, 0, 0);
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/sprite")));
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->sprite_get_state(sprite));
     PROBE({AT(-4, 4), MAGENTA}, {AT(4, -4), MAGENTA}, {AT(0, 0), MAGENTA});
     CHECK(!ecs_api->entity_read(scene_world, entity, scene_api->mesh_component()));
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
-    while (gfx_api->sprite_get_state(sprite) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (gfx_api->sprite_get_state(sprite) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->sprite_get_state(sprite));
     // 16 by 16 about the origin, the JPEG's quadrants within what its compression gives.
     PROBE({AT(-4, 4), RED, jpeg_tolerance}, {AT(4, 4), GREEN, jpeg_tolerance}, {AT(-4, -4), BLUE, jpeg_tolerance},

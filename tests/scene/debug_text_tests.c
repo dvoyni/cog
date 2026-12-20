@@ -200,15 +200,15 @@ static bool settle_text(const char *text) {
     uint32_t count = lay_out(text, em, glyphs, 16);
     for (uint32_t i = 0; i < count; i++)
         while (glyphs[i].sprite.id && gfx_api->sprite_get_state(glyphs[i].sprite) == COG_RESOURCE_PENDING)
-            if (!cog_test_step()) return false;
+            if (!platform_api->test_step()) return false;
     return true;
 }
 
 // Injects the window's scale and steps until an update has taken it, so the renders from then on draw at it.
 static bool scale_window(float scale) {
-    cog_test_window_scale(scale);
+    platform_api->test_window_scale(scale);
     while (platform_api->get_window_scale() != scale)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
@@ -409,12 +409,12 @@ static void keeping_between_updates(void) {
     // A text written first makes the pipeline the overlays draw with, which the web's device answers some frames later.
     write_green = true;
     for (uint32_t before = updates_seen; updates_seen == before;)
-        if (!cog_test_step()) return;
+        if (!platform_api->test_step()) return;
     CHECK(settle_answers());
     // Steps until a step runs an update, so the steps from then on run one every other step, from the second.
     for (uint32_t before = updates_seen; updates_seen == before;)
-        if (!cog_test_step()) return;
-    CHECK(cog_test_step());
+        if (!platform_api->test_step()) return;
+    CHECK(platform_api->test_step());
     uint32_t first = updates_seen;
     // At 30 updates on 60 steps a second, an update runs every other step: both renders after it show its text, and
     // the next clears it. A text given 0.1 seconds stays through the next two updates, until the third.

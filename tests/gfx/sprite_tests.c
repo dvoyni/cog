@@ -247,13 +247,13 @@ static bool show(cog_gfx_sprite sprite) {
                                                                          .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
                                                                      });
     while (gfx_api->pipeline_get_state(shown.pipeline) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return gfx_api->pipeline_get_state(shown.pipeline) == COG_RESOURCE_READY;
 }
 
 static bool step_until_settled(cog_gfx_sprite sprite) {
     while (gfx_api->sprite_get_state(sprite) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
@@ -278,7 +278,7 @@ static void check_decoded(void) {
     cog_gfx_sprite png = insert_image(atlas, COG_BYTES(rgba_png));
     cog_gfx_sprite jpeg = insert_image(atlas, COG_BYTES(quadrants_jpg));
     CHECK(png.id && jpeg.id);
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     cog_gfx_sprite sprites[] = {png, jpeg};
     for (int i = 0; i < 2; i++) {
         CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->sprite_get_state(sprites[i]));
@@ -414,7 +414,7 @@ static void check_failing(void) {
     // Found later: no call failed. The failures are logged once their sprites read FAILED, from the worker that
     // decoded them, so the sink waits for each.
     CHECK_EQ_STR("", core_api->get_last_error());
-    while (heard_count() < 4) CHECK(cog_test_step());
+    while (heard_count() < 4) CHECK(platform_api->test_step());
     CHECK_EQ_INT(4, heard_count());
     char expected[256];
     snprintf(expected, sizeof expected, "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64 ": not a PNG or JPEG",
@@ -463,7 +463,7 @@ static void check_settled(void) {
     cog_gfx_sprite webp = insert_image(rgba, COG_BYTES(dot_webp));
     cog_gfx_sprite truncated = insert_image(rgba, (cog_bytes){rgba_png, sizeof rgba_png / 2});
     cog_gfx_sprite sprites[] = {png, grey, wrapped, webp, truncated};
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     for (int i = 0; i < 5; i++) {
         CHECK(sprites[i].id != 0);
         CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->sprite_get_state(sprites[i]));
@@ -484,7 +484,7 @@ static void check_settled(void) {
     // Found later: no call failed. Each failure is logged once its sprite reads FAILED, from the worker that decoded
     // it, so the sink waits for both.
     CHECK_EQ_STR("", core_api->get_last_error());
-    while (heard_count() < 2) CHECK(cog_test_step());
+    while (heard_count() < 2) CHECK(platform_api->test_step());
     char expected[256];
     snprintf(expected, sizeof expected, "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64 ": not a PNG or JPEG",
              webp.id, rgba.id);
@@ -535,7 +535,7 @@ static void check_updates(void) {
     cog_gfx_sprite image = insert_image(atlas, COG_BYTES(rgba_png));
     gfx_api->sprite_update(image, COG_BYTES(red));
     gfx_api->sprite_update(image, COG_BYTES(blue));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->sprite_get_state(image));
     hold_images(false);
     CHECK(step_until_settled(image));

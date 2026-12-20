@@ -677,6 +677,8 @@ typedef struct cog_gfx_api {
     void (*wait_for_gpu)(void);
     COG_THREADSAFE const char *(*adapter_vendor)(void);
     COG_THREADSAFE const char *(*adapter_name)(void);
+    // From any thread: the device is lost at the next acquire, as a real loss; platform_api->test_lose_device asks it.
+    COG_THREADSAFE void (*lose_device)(void);
 } cog_gfx_api;
 
 #define COG_GFX_API         "cog.gfx"

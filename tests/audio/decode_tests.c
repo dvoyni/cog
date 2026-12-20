@@ -167,11 +167,11 @@ TEST(cog_sound_get_of_a_small_ogg_id_decodes_it_and_its_handle_reads_ready_after
 static void check_destroying_while_decoding(void) {
     cog_sound sound =
         audio_api->sound_create(core_api->new_resource_id(), (cog_bytes){sine_ogg, sizeof sine_ogg}, false);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, audio_api->sound_get_state(sound));
     CHECK_EQ_UINT(1, cog_audio_web_sound_buffer_count());
     audio_api->sound_destroy(sound);
-    while (cog_audio_web_sound_buffer_count()) cog_test_step();
+    while (cog_audio_web_sound_buffer_count()) platform_api->test_step();
     cog_sound after =
         audio_api->sound_create(core_api->new_resource_id(), (cog_bytes){sine_ogg, sizeof sine_ogg}, false);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(after));

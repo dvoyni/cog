@@ -212,7 +212,7 @@ static key_description each_key[COG_KEY_COUNT], after_unknown[COG_KEY_COUNT];
 static bool sent_key[COG_KEY_COUNT];
 
 static int body_sending_each_key(void *) {
-    cog_test_step();
+    platform_api->test_step();
     for (uint32_t packed_scancode = 0; packed_scancode < 2 * scancode_count; packed_scancode++) {
         cog_key key = cog_windows_key_of_scancode(packed_scancode % scancode_count, is_extended(packed_scancode));
         if (key == COG_KEY_UNKNOWN || sent_key[key]) continue;
@@ -220,10 +220,10 @@ static int body_sending_each_key(void *) {
         send_down(packed_scancode, false);
         send_up(packed_scancode);
     }
-    cog_test_step();
+    platform_api->test_step();
     for (int key = 0; key < COG_KEY_COUNT; key++) describe(each_key[key], sizeof each_key[key], key);
     send_down(0x64, false); // F13, which cog has no key for
-    cog_test_step();
+    platform_api->test_step();
     for (int key = 0; key < COG_KEY_COUNT; key++) describe(after_unknown[key], sizeof after_unknown[key], key);
     return 0;
 }
@@ -253,29 +253,29 @@ TEST(a_down_and_up_of_each_scancode_between_two_steps_reads_its_key_pressed_and_
 static key_description held_read[4], extended_read[2], without_scancode[2];
 
 static int body_holding_and_repeating(void *) {
-    cog_test_step();
+    platform_api->test_step();
     send_down(scancode_a, false);
-    cog_test_step();
+    platform_api->test_step();
     describe(held_read[0], sizeof held_read[0], COG_KEY_A);
     send_down(scancode_a, true);
     send_down(scancode_a, true);
-    cog_test_step();
+    platform_api->test_step();
     describe(held_read[1], sizeof held_read[1], COG_KEY_A);
-    cog_test_step();
+    platform_api->test_step();
     describe(held_read[2], sizeof held_read[2], COG_KEY_A);
     send_up(scancode_a);
-    cog_test_step();
+    platform_api->test_step();
     describe(held_read[3], sizeof held_read[3], COG_KEY_A);
 
     send_down(scancode_right_ctrl, false);
-    cog_test_step();
+    platform_api->test_step();
     describe(extended_read[0], sizeof extended_read[0], COG_KEY_RIGHT_CTRL);
     describe(extended_read[1], sizeof extended_read[1], COG_KEY_LEFT_CTRL);
     send_up(scancode_right_ctrl);
 
     SendMessageW(cog_window(), WM_KEYDOWN, VK_F1, 1);
     SendMessageW(cog_window(), WM_KEYDOWN, VK_PAUSE, 1);
-    cog_test_step();
+    platform_api->test_step();
     describe(without_scancode[0], sizeof without_scancode[0], COG_KEY_F1);
     describe(without_scancode[1], sizeof without_scancode[1], COG_KEY_PAUSE);
     return 0;
@@ -313,12 +313,12 @@ static void send_combined_downs(uint32_t packed_scancode, uint16_t count) {
 }
 
 static int body_reading_combined_downs(void *) {
-    cog_test_step();
+    platform_api->test_step();
     send_combined_downs(scancode_a, 3);
-    cog_test_step();
+    platform_api->test_step();
     describe(combined_read[0], sizeof combined_read[0], COG_KEY_A);
     send_combined_downs(scancode_a, 2);
-    cog_test_step();
+    platform_api->test_step();
     describe(combined_read[1], sizeof combined_read[1], COG_KEY_A);
     send_up(scancode_a);
     return 0;
@@ -354,7 +354,7 @@ static key_description altgr_read[2][2], real_ctrl_read[2];
 
 static int body_reading_altgr(void *) {
     constexpr uint32_t left_ctrl = 0x1D, right_alt = 0x80 | 0x38;
-    cog_test_step();
+    platform_api->test_step();
     cog_windows_key_message alt_down = make_key_message(WM_KEYDOWN, right_alt, false, 100);
     cog_windows_key_message control_down = make_key_message(WM_KEYDOWN, left_ctrl, false, 100);
     cog_windows_read_key(&control_down, &alt_down);
@@ -363,14 +363,14 @@ static int body_reading_altgr(void *) {
     cog_windows_key_message control_repeat = make_key_message(WM_KEYDOWN, left_ctrl, true, 130);
     cog_windows_read_key(&control_repeat, &alt_repeat);
     cog_windows_read_key(&alt_repeat, nullptr);
-    cog_test_step();
+    platform_api->test_step();
     describe(altgr_read[0][0], sizeof altgr_read[0][0], COG_KEY_RIGHT_ALT);
     describe(altgr_read[0][1], sizeof altgr_read[0][1], COG_KEY_LEFT_CTRL);
     cog_windows_key_message control_up = make_key_message(WM_KEYUP, left_ctrl, true, 160);
     cog_windows_key_message alt_up = make_key_message(WM_KEYUP, right_alt, true, 160);
     cog_windows_read_key(&control_up, &alt_up);
     cog_windows_read_key(&alt_up, nullptr);
-    cog_test_step();
+    platform_api->test_step();
     describe(altgr_read[1][0], sizeof altgr_read[1][0], COG_KEY_RIGHT_ALT);
     describe(altgr_read[1][1], sizeof altgr_read[1][1], COG_KEY_LEFT_CTRL);
 
@@ -378,7 +378,7 @@ static int body_reading_altgr(void *) {
     control_down.time = 200;
     cog_windows_read_key(&control_down, &later_alt);
     cog_windows_read_key(&later_alt, nullptr);
-    cog_test_step();
+    platform_api->test_step();
     describe(real_ctrl_read[0], sizeof real_ctrl_read[0], COG_KEY_LEFT_CTRL);
     describe(real_ctrl_read[1], sizeof real_ctrl_read[1], COG_KEY_RIGHT_ALT);
     return 0;
@@ -407,14 +407,14 @@ TEST(altgrs_left_ctrl_sent_with_a_right_alt_at_the_same_time_is_dropped_with_its
 static key_description print_screen_read[2];
 
 static int body_reading_print_screen(void *) {
-    cog_test_step();
+    platform_api->test_step();
     send_up(scancode_print_screen);
-    cog_test_step();
+    platform_api->test_step();
     describe(print_screen_read[0], sizeof print_screen_read[0], COG_KEY_PRINT_SCREEN);
     send_down(scancode_print_screen, false);
-    cog_test_step();
+    platform_api->test_step();
     send_up(scancode_print_screen);
-    cog_test_step();
+    platform_api->test_step();
     describe(print_screen_read[1], sizeof print_screen_read[1], COG_KEY_PRINT_SCREEN);
     return 0;
 }
@@ -440,20 +440,20 @@ TEST(print_screens_release_sent_alone_reads_pressed_and_released) {
 static key_description shifts_read[3][2];
 
 static int body_losing_a_shift(void *) {
-    cog_test_step();
+    platform_api->test_step();
     set_keys_down((const BYTE[]){VK_SHIFT, VK_LSHIFT, VK_RSHIFT}, 3);
     send_down(scancode_left_shift, false);
     send_down(scancode_right_shift, true); // marked as down before: VK_SHIFT, both Shifts' virtual key, was
-    cog_test_step();
+    platform_api->test_step();
     describe(shifts_read[0][0], sizeof shifts_read[0][0], COG_KEY_LEFT_SHIFT);
     describe(shifts_read[0][1], sizeof shifts_read[0][1], COG_KEY_RIGHT_SHIFT);
     set_keys_down((const BYTE[]){VK_SHIFT, VK_RSHIFT}, 2);
-    cog_test_step();
+    platform_api->test_step();
     describe(shifts_read[1][0], sizeof shifts_read[1][0], COG_KEY_LEFT_SHIFT);
     describe(shifts_read[1][1], sizeof shifts_read[1][1], COG_KEY_RIGHT_SHIFT);
     set_keys_down(nullptr, 0);
     send_up(scancode_right_shift);
-    cog_test_step();
+    platform_api->test_step();
     describe(shifts_read[2][0], sizeof shifts_read[2][0], COG_KEY_LEFT_SHIFT);
     describe(shifts_read[2][1], sizeof shifts_read[2][1], COG_KEY_RIGHT_SHIFT);
     return 0;
@@ -491,12 +491,12 @@ static void send_system_key(uint32_t packed_scancode, bool alt, bool up) {
 }
 
 static int body_pressing_alt_alone(void *) {
-    cog_test_step();
+    platform_api->test_step();
     send_system_key(scancode_left_alt, true, false);
     send_system_key(scancode_left_alt, false, true);
     send_down(scancode_a, false);
     send_up(scancode_a);
-    cog_test_step();
+    platform_api->test_step();
     describe(alt_read[0], sizeof alt_read[0], COG_KEY_LEFT_ALT);
     describe(alt_read[1], sizeof alt_read[1], COG_KEY_A);
     return 0;
@@ -522,14 +522,14 @@ static key_description before_blur[2], after_blur[2];
 
 static int body_blurring(void *) {
     SendMessageW(cog_window(), WM_ACTIVATE, WA_ACTIVE, 0);
-    cog_test_step();
+    platform_api->test_step();
     send_down(scancode_a, false);
     send_down(scancode_right_ctrl, false);
-    cog_test_step();
+    platform_api->test_step();
     describe(before_blur[0], sizeof before_blur[0], COG_KEY_A);
     describe(before_blur[1], sizeof before_blur[1], COG_KEY_RIGHT_CTRL);
     SendMessageW(cog_window(), WM_ACTIVATE, WA_INACTIVE, 0);
-    cog_test_step();
+    platform_api->test_step();
     describe(after_blur[0], sizeof after_blur[0], COG_KEY_A);
     describe(after_blur[1], sizeof after_blur[1], COG_KEY_RIGHT_CTRL);
     return 0;
@@ -562,16 +562,16 @@ static char current[COG_KEY_COUNT][16], recorded_q[16], reread_q[16];
 static cog_key_label layout_labels[COG_KEY_COUNT];
 
 static int body_reading_labels(void *) {
-    cog_test_step();
+    platform_api->test_step();
     for (int key = 0; key < COG_KEY_COUNT; key++) copy_label(current[key], (cog_key)key);
     cog_windows_read_layout_labels(GetKeyboardLayout(0), layout_labels);
     cog_key_label labels[COG_KEY_COUNT] = {};
     strcpy(labels[COG_KEY_Q], "Ж");
     cog_input_labels(labels);
-    cog_test_step();
+    platform_api->test_step();
     copy_label(recorded_q, COG_KEY_Q);
     SendMessageW(cog_window(), WM_INPUTLANGCHANGE, 0, (LPARAM)GetKeyboardLayout(0));
-    cog_test_step();
+    platform_api->test_step();
     copy_label(reread_q, COG_KEY_Q);
     return 0;
 }
@@ -604,8 +604,8 @@ TEST(the_windows_layout_labels_its_letters_and_digits_as_it_opens_and_again_from
 // Text input asked through the update, then the step that applies it.
 static void turn_text_input(bool enabled) {
     ask = enabled;
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
 }
 
 // The text the last update read.
@@ -630,21 +630,21 @@ static void send_characters(UINT message, const wchar_t *text) {
 static bool contexts[6];
 
 static int body_asking_for_text_input(void *) {
-    cog_test_step();
+    platform_api->test_step();
     contexts[0] = has_ime_context();
     ask = true;
-    cog_test_step();
+    platform_api->test_step();
     contexts[1] = has_ime_context();
-    cog_test_step();
+    platform_api->test_step();
     contexts[2] = has_ime_context();
     ask = false;
-    cog_test_step();
+    platform_api->test_step();
     contexts[3] = has_ime_context();
-    cog_test_step();
+    platform_api->test_step();
     contexts[4] = has_ime_context();
     platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
     platform_api->set_text_input(COG_TEXT_INPUT_OFF);
-    cog_test_step();
+    platform_api->test_step();
     contexts[5] = has_ime_context();
     return 0;
 }
@@ -676,13 +676,13 @@ TEST(text_input_asked_from_the_update_applies_at_the_next_frame_the_window_havin
 static char typed[7][64];
 
 static int body_typing(void *) {
-    cog_test_step();
+    platform_api->test_step();
     send_characters(WM_CHAR, L"off");
-    cog_test_step();
+    platform_api->test_step();
     copy_text(typed[0]);
     turn_text_input(true);
     send_characters(WM_CHAR, L"héllo 日本 \xD83D\xDE00");
-    cog_test_step();
+    platform_api->test_step();
     copy_text(typed[1]);
     send_characters(WM_CHAR, L"a");
     send_characters(WM_DEADCHAR, L"'");
@@ -690,21 +690,21 @@ static int body_typing(void *) {
     send_characters(WM_SYSCHAR, L"x");
     send_characters(WM_CHAR, L"\r\b\t\x1B\x01\x7F");      // Enter, Backspace, Tab, Escape, Ctrl+A, Ctrl+Backspace
     send_characters(WM_CHAR, L"\xDE00" L"b" L"\xD83D" L"c"); // a low surrogate alone, a high one followed by no low one
-    cog_test_step();
+    platform_api->test_step();
     copy_text(typed[2]);
-    cog_test_step();
+    platform_api->test_step();
     copy_text(typed[3]);
     send_characters(WM_CHAR, L"\xD83D");
-    cog_test_step();
+    platform_api->test_step();
     copy_text(typed[4]);
     send_characters(WM_CHAR, L"\xDE00");
     send_characters(WM_IME_CHAR, L"漢");
-    cog_test_step();
+    platform_api->test_step();
     copy_text(typed[5]);
     turn_text_input(false);
     send_characters(WM_CHAR, L"off");
     send_characters(WM_IME_CHAR, L"漢");
-    cog_test_step();
+    platform_api->test_step();
     copy_text(typed[6]);
     return 0;
 }
@@ -772,7 +772,7 @@ static int body_reading_keys_with_text_input(void *) {
     SendMessageW(cog_window(), WM_KEYDOWN, VK_PROCESSKEY, make_key_lparam(scancode_enter, false, true, false));
     send_characters(WM_CHAR, L"a");
     send_up(scancode_enter);
-    cog_test_step();
+    platform_api->test_step();
     describe(processed_key, sizeof processed_key, COG_KEY_ENTER);
     processed_key_events = count_key_events();
     copy_text(typed_with_keys[0]);
@@ -786,7 +786,7 @@ static int body_reading_keys_with_text_input(void *) {
     send_characters(WM_CHAR, L"\x01");
     send_up(scancode_a);
     send_up(scancode_left_ctrl);
-    cog_test_step();
+    platform_api->test_step();
     for (size_t i = 0; i < control_key_count; i++)
         describe(controls_read[i], sizeof controls_read[i], control_keys[i].key);
     describe(ctrl_a_read[0], sizeof ctrl_a_read[0], COG_KEY_LEFT_CTRL);
@@ -796,7 +796,7 @@ static int body_reading_keys_with_text_input(void *) {
     SendMessageW(cog_window(), WM_KEYDOWN, VK_PACKET, make_key_lparam(0x20, false, false, false));
     send_characters(WM_CHAR, L" ");
     SendMessageW(cog_window(), WM_KEYUP, VK_PACKET, make_key_lparam(0x20, false, true, true));
-    cog_test_step();
+    platform_api->test_step();
     describe(packet_key, sizeof packet_key, COG_KEY_D);
     copy_text(typed_with_keys[2]);
     return 0;
@@ -925,30 +925,30 @@ static int body_composing(void *) {
     constexpr LPARAM composition_flags = GCS_COMPSTR | GCS_COMPATTR | GCS_CURSORPOS;
     turn_text_input(true);
     send_composition(nullptr, L"かんじ", nullptr, 0, 2, composition_flags);
-    cog_test_step();
+    platform_api->test_step();
     describe_text_events(composed[0]);
     static const BYTE converting[] = {ATTR_CONVERTED, ATTR_CONVERTED, ATTR_TARGET_CONVERTED, ATTR_TARGET_CONVERTED,
                                       ATTR_CONVERTED};
     send_composition(nullptr, L"漢字\xD83D\xDE00を", converting, 5, 0, composition_flags);
     send_composition(nullptr, L"漢字\xD83D\xDE00", nullptr, 0, 3, composition_flags);
     send_composition(nullptr, L"漢字", nullptr, 0, 99, composition_flags);
-    cog_test_step();
+    platform_api->test_step();
     describe_text_events(composed[1]);
     send_composition(L"한", L"그", nullptr, 0, 1, GCS_RESULTSTR | composition_flags);
-    cog_test_step();
+    platform_api->test_step();
     describe_text_events(composed[2]);
-    cog_test_step();
+    platform_api->test_step();
     copy_text(typed_after_result);
     send_composition(L"漢字", nullptr, nullptr, 0, 0, GCS_RESULTSTR);
-    cog_test_step();
+    platform_api->test_step();
     describe_text_events(composed[3]);
     send_composition(nullptr, L"あ", nullptr, 0, 1, composition_flags);
     SendMessageW(cog_window(), WM_IME_ENDCOMPOSITION, 0, 0);
-    cog_test_step();
+    platform_api->test_step();
     describe_text_events(composed[4]);
     send_composition(nullptr, L"あ", nullptr, 0, 1, composition_flags);
     send_composition(nullptr, nullptr, nullptr, 0, 0, 0);
-    cog_test_step();
+    platform_api->test_step();
     describe_text_events(composed[5]);
     return 0;
 }
@@ -984,15 +984,15 @@ static uint32_t completions_while_off;
 static int body_completing(void *) {
     turn_text_input(true);
     send_composition(nullptr, L"한", nullptr, 0, 1, GCS_COMPSTR | GCS_CURSORPOS);
-    cog_test_step();
+    platform_api->test_step();
     // Applied as the next step begins, before its update.
     platform_api->set_text_input(COG_TEXT_INPUT_OFF);
-    cog_test_step();
+    platform_api->test_step();
     describe_text_events(completed);
-    cog_test_step();
+    platform_api->test_step();
     copy_text(typed_after_completing);
     platform_api->set_text_input(COG_TEXT_INPUT_OFF);
-    cog_test_step();
+    platform_api->test_step();
     completions_while_off = ime.completions;
     return 0;
 }
@@ -1024,21 +1024,21 @@ static CANDIDATEFORM placed[2];
 
 static int body_placing_candidates(void *) {
     platform_api->set_text_input_area((cog_rect){10, 20, 200, 30}, 40);
-    cog_test_step();
+    platform_api->test_step();
     placements[0] = ime.placements;
     turn_text_input(true);
     placements[1] = ime.placements;
     placed[0] = ime.placed;
     platform_api->set_text_input_area((cog_rect){12.4f, 60, 100, 24}, 7.4f);
-    cog_test_step();
+    platform_api->test_step();
     placements[2] = ime.placements;
     placed[1] = ime.placed;
     platform_api->set_text_input_area((cog_rect){12.4f, 60, 100, 24}, 7.4f);
-    cog_test_step();
+    platform_api->test_step();
     placements[3] = ime.placements;
     turn_text_input(false);
     platform_api->set_text_input_area((cog_rect){0, 0, 50, 10}, 0);
-    cog_test_step();
+    platform_api->test_step();
     placements[4] = ime.placements;
     return 0;
 }
@@ -1109,7 +1109,7 @@ static const char *refusal_in(struct test_child *child, int *length) {
 // window has the foreground, where Windows refuses it or another window takes it first.
 static bool take_foreground(void) {
     ask_foreground(cog_window());
-    while (!platform_api->has_window_focus() && GetForegroundWindow() == cog_window() && cog_test_step()) {}
+    while (!platform_api->has_window_focus() && GetForegroundWindow() == cog_window() && platform_api->test_step()) {}
     if (GetForegroundWindow() == cog_window() && platform_api->has_window_focus()) return true;
     printf("%s\n", foreground_refused);
     print_window("  the foreground window", GetForegroundWindow());
@@ -1171,7 +1171,7 @@ static void forget_reads(void) {
 
 // Steps, adding what the update read to reads: false where the engine quit.
 static bool step_gathering_reads(void) {
-    if (!cog_test_step()) return false;
+    if (!platform_api->test_step()) return false;
     for (int key = 0; key < COG_KEY_COUNT; key++)
         for (int read = 0; read < key_read_count; read++) reads.seen[key][read] |= read_key((enum key_read)read, key);
     size_t length = strlen(reads.text);
@@ -1221,7 +1221,7 @@ static bool input_key[COG_KEY_COUNT];
 static bool refused;
 
 static int body_inputting_each_key(void *) {
-    cog_test_step();
+    platform_api->test_step();
     if (!take_foreground()) {
         refused = true;
         return 0;
@@ -1285,7 +1285,7 @@ static void count_close(void *) {
 }
 
 static int body_inputting_taps_repeats_alt_and_blur(void *) {
-    cog_test_step();
+    platform_api->test_step();
     if (!take_foreground()) {
         refused = true;
         return 0;
@@ -1324,7 +1324,7 @@ static int body_inputting_taps_repeats_alt_and_blur(void *) {
     input_scancode(scancode_left_alt, true);
     // The close reaches the window in its own time, so this steps with no limit while the window keeps the foreground,
     // which Alt+F4 goes to.
-    while (!closes && keeps_foreground() && cog_test_step()) {}
+    while (!closes && keeps_foreground() && platform_api->test_step()) {}
     if (stolen) return 2;
 
     HINSTANCE instance = GetModuleHandleW(nullptr);
@@ -1339,7 +1339,7 @@ static int body_inputting_taps_repeats_alt_and_blur(void *) {
     // The focus loss reaches the window in its own time, so this steps with no limit while the test's own window has
     // the foreground, which Windows gives it at once or not at all.
     SetForegroundWindow(own);
-    while (platform_api->has_window_focus() && GetForegroundWindow() == own && cog_test_step()) {}
+    while (platform_api->has_window_focus() && GetForegroundWindow() == own && platform_api->test_step()) {}
     if (platform_api->has_window_focus())
         print_window("the focus never left the window; the foreground window", GetForegroundWindow());
     describe(key_held_at_blur, sizeof key_held_at_blur, COG_KEY_A);
@@ -1410,7 +1410,7 @@ static bool german;
 static key_description altgr_input[2][2], shifts_input[2][2];
 
 static int body_inputting_under_german(void *) {
-    cog_test_step();
+    platform_api->test_step();
     if (!take_foreground()) {
         refused = true;
         return 0;
@@ -1477,7 +1477,7 @@ static char us_q[16], french_labels[2][16], restored_q[16];
 static key_description french_q;
 
 static int body_switching_to_french(void *) {
-    cog_test_step();
+    platform_api->test_step();
     if (!take_foreground()) {
         refused = true;
         return 0;
@@ -1495,7 +1495,7 @@ static int body_switching_to_french(void *) {
     input_scancode(0x10, true);
     if (!step_until_read(COG_KEY_Q, key_released)) return 2;
     restore_layout();
-    cog_test_step();
+    platform_api->test_step();
     copy_label(restored_q, COG_KEY_Q);
     return 0;
 }
@@ -1554,7 +1554,7 @@ static bool context_while_off, us_international;
 static key_description controls_input[control_key_count], ctrl_a_input[2], letter_input;
 
 static int body_inputting_text(void *) {
-    cog_test_step();
+    platform_api->test_step();
     if (!take_foreground()) {
         refused = true;
         return 0;

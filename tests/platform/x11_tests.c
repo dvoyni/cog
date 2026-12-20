@@ -230,7 +230,7 @@ static void use_fake_surface(void) {
 static bool step_until(bool (*done)(void)) {
     while (true) {
         sync_both();
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
         if (done()) return true;
         usleep(1000);
     }
@@ -248,7 +248,7 @@ static char net_wm_name[64], wm_name[64], wm_class[64], retitled[64];
 
 static int body_reading_the_properties(void *) {
     open_test_connection();
-    cog_test_step();
+    platform_api->test_step();
     opened_size = read_x11_size();
     Atom utf8_string = cog_xlib.XInternAtom(test_connection, "UTF8_STRING", False);
     Atom net_wm_name_property = cog_xlib.XInternAtom(test_connection, "_NET_WM_NAME", False);
@@ -312,7 +312,7 @@ static void check_cleared_red(void) {
 }
 
 static int body_clearing(void *) {
-    cog_test_step();
+    platform_api->test_step();
     check_cleared_red();
     return 0;
 }
@@ -356,15 +356,15 @@ static void count_close(void *) {
 
 static int body_closing(void *) {
     open_test_connection();
-    cog_test_step();
+    platform_api->test_step();
     platform_api->on_window_close(count_close, nullptr);
     send_delete_window();
-    steps_on_close[0] = cog_test_step();
+    steps_on_close[0] = platform_api->test_step();
     send_delete_window();
-    steps_on_close[1] = cog_test_step();
+    steps_on_close[1] = platform_api->test_step();
     platform_api->on_window_close(nullptr, nullptr);
     send_delete_window();
-    step_without_callback = cog_test_step();
+    step_without_callback = platform_api->test_step();
     close_test_connection();
     return 0;
 }
@@ -438,13 +438,13 @@ static char heard_resizing[64];
 
 static int body_resizing(void *) {
     open_test_connection();
-    cog_test_step();
+    platform_api->test_step();
     heard[0] = '\0';
     cog_xlib.XResizeWindow(test_connection, cog_x11_window(), 400, 300);
     if (!step_until(is_resized_to_400_by_300)) return 1;
     for (int i = 0; i < 2; i++) {
         sync_both();
-        cog_test_step();
+        platform_api->test_step();
     }
     snprintf(heard_resizing, sizeof heard_resizing, "%s", heard);
     close_test_connection();
@@ -499,17 +499,17 @@ static void activate_from_a_pager(void) {
 
 static int body_minimising(void *) {
     open_test_connection();
-    cog_test_step();
+    platform_api->test_step();
     cog_xlib.XIconifyWindow(test_connection, cog_x11_window(), DefaultScreen(test_connection));
     if (!step_until(is_minimized)) return 1;
     uint64_t renders_at = renders, updates_at = updates_read;
-    for (int i = 0; i < 3; i++) cog_test_step();
+    for (int i = 0; i < 3; i++) platform_api->test_step();
     renders_while_minimised = renders - renders_at;
     updates_while_minimised = updates_read - updates_at;
     activate_from_a_pager();
     if (!step_until(is_restored)) return 2;
     renders_at = renders;
-    for (int i = 0; i < 3; i++) cog_test_step();
+    for (int i = 0; i < 3; i++) platform_api->test_step();
     renders_restored = renders - renders_at;
     close_test_connection();
     return 0;
@@ -586,7 +586,7 @@ static char heard_focusing[64];
 
 static int body_focusing(void *) {
     open_test_connection();
-    cog_test_step();
+    platform_api->test_step();
     // Away first, so the focus starts at the root.
     Window root = DefaultRootWindow(test_connection);
     cog_xlib.XSetInputFocus(test_connection, root, RevertToNone, CurrentTime);
@@ -632,11 +632,11 @@ static int body_reading_the_scale(void *) {
     open_test_connection();
     set_resources("Xft.antialias:\t1\n");
     sync_both();
-    cog_test_step();
+    platform_api->test_step();
     scale_without_dpi = read_in_update.scale;
     set_resources("Xft.antialias:\t1\nXft.dpi:\t192\n");
     sync_both();
-    cog_test_step();
+    platform_api->test_step();
     scale_at_192 = read_in_update.scale;
     close_test_connection();
     return 0;
@@ -682,7 +682,7 @@ TEST(xft_dpi_192_in_the_x11_roots_resource_manager_gives_scale_2_at_a_later_upda
 
 // Steps, then waits until the server has done what the step asked of it, for the test's connection to read.
 static void step_and_sync(void) {
-    cog_test_step();
+    platform_api->test_step();
     cog_x11_sync();
 }
 
@@ -826,7 +826,7 @@ static int body_going_fullscreen(void *) {
     if (!step_until(is_fullscreen_at_screen_size)) return 1;
     for (int i = 0; i < 2; i++) {
         sync_both();
-        cog_test_step();
+        platform_api->test_step();
     }
     snprintf(heard_entering, sizeof heard_entering, "%s", heard);
     fullscreen_size = read_x11_size();
@@ -1031,7 +1031,7 @@ static int body_locking_the_cursor(void *) {
     move_pointer_to_window_centre();
     platform_api->set_cursor_locked(true);
     sync_both();
-    cog_test_step();
+    platform_api->test_step();
     lock_read_at_next_update = read_in_update.cursor_locked;
     cog_x11_sync();
     kept_in_window = true;

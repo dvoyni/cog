@@ -100,7 +100,7 @@ static cog_entity cube(cog_entity parent, cog_vec3 position) {
 // Steps until mesh is ready to pick: false if the engine quits first.
 static bool step_until_ready(cog_mesh mesh) {
     while (!scene_mesh_ready(mesh, "test"))
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 

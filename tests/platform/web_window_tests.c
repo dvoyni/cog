@@ -103,7 +103,7 @@ static int run_windowed(void (*checks)(void)) {
 static const char *step_taking_heard(void) {
     static char taken[sizeof heard];
     heard[0] = 0;
-    cog_test_step();
+    platform_api->test_step();
     snprintf(taken, sizeof taken, "%s", heard);
     heard[0] = 0;
     return taken;
@@ -124,7 +124,7 @@ static void check_resizing_the_viewport(void) {
                         "const canvas = document.querySelector('canvas');"
                         "canvas.style.width = '50vw';"
                         "canvas.style.height = '50vh';");
-    cog_test_step();
+    platform_api->test_step();
     test_web_resize_viewport(test_web_run_script("return window.cogResized[0];"),
                              test_web_run_script("return window.cogResized[1];"));
     cog_size expected = {test_web_run_script("return Math.round(window.cogResized[0] / 2 * devicePixelRatio);"),
@@ -203,7 +203,7 @@ TEST(on_the_web_at_a_device_pixel_ratio_of_2_the_scale_is_2_and_the_size_twice_t
     } while (0)
 
 static void check_the_keyboard_area(void) {
-    cog_test_step();
+    platform_api->test_step();
     CHECK_KEYBOARD_AREA(0, 0, 0, 0);
     // The canvas's top in the viewport, kept for the stand-ins.
     test_web_run_script("window.cogCanvasTop = document.querySelector('canvas').getBoundingClientRect().top;"
@@ -211,20 +211,20 @@ static void check_the_keyboard_area(void) {
     // A keyboard across the viewport from 140 pixels into the canvas, reaching past its bottom.
     test_web_run_script("Object.defineProperty(navigator, 'virtualKeyboard', {configurable: true, value: "
                         "{boundingRect: new DOMRect(0, window.cogCanvasTop + 140, 4000, 4000)}});");
-    cog_test_step();
+    platform_api->test_step();
     CHECK_KEYBOARD_AREA(0, 140, 320, 100);
     // Without it, the visual viewport ending 200 pixels into the canvas.
     test_web_run_script("Object.defineProperty(navigator, 'virtualKeyboard', {configurable: true, value: undefined});"
                         "Object.defineProperty(window, 'visualViewport', {configurable: true, value: "
                         "{offsetTop: 0, height: window.cogCanvasTop + 200}});");
-    cog_test_step();
+    platform_api->test_step();
     CHECK_KEYBOARD_AREA(0, 200, 320, 40);
     test_web_run_script("delete navigator.virtualKeyboard;"
                         "if (window.cogVisualViewport)"
                         "    Object.defineProperty(window, 'visualViewport', window.cogVisualViewport);"
                         "else"
                         "    delete window.visualViewport;");
-    cog_test_step();
+    platform_api->test_step();
     CHECK_KEYBOARD_AREA(0, 0, 0, 0);
 }
 
@@ -244,11 +244,11 @@ TEST(on_the_web_the_keyboard_area_is_the_virtual_keyboards_rectangle_else_what_t
 // The title: the page's own until set, then the one set from the next frame.
 
 static void check_setting_the_title(void) {
-    cog_test_step();
+    platform_api->test_step();
     CHECK(test_web_run_script("return document.title === 'cog test program';"));
     platform_api->set_window_title("Game");
     CHECK(test_web_run_script("return document.title === 'cog test program';"));
-    cog_test_step();
+    platform_api->test_step();
     CHECK(test_web_run_script("return document.title === 'Game';"));
 }
 
@@ -268,7 +268,7 @@ TEST(on_the_web_the_title_is_the_pages_own_until_set_and_the_one_set_from_the_ne
 // The minimum size and resizability change nothing: neither the size nor the box.
 
 static void check_setting_the_ignored(void) {
-    cog_test_step();
+    platform_api->test_step();
     platform_api->set_window_min_size((cog_size){2000, 2000});
     platform_api->set_window_resizable(false);
     CHECK_EQ_STR("update ", step_taking_heard());
@@ -299,8 +299,8 @@ static const char dispatch_blur[] = "window.dispatchEvent(new Event('blur'));";
 static void check_losing_focus(void) {
     // Focused first, whether the page had focus or not.
     test_web_run_script(dispatch_focus);
-    cog_test_step();
-    cog_test_key_down(COG_KEY_A);
+    platform_api->test_step();
+    platform_api->test_key_down(COG_KEY_A);
     CHECK_EQ_STR("update ", step_taking_heard());
     CHECK(read_in_update.focused);
     CHECK(read_in_update.key_down);
@@ -340,7 +340,7 @@ static const char *dispatch_visibility(const char *state) {
 }
 
 static void check_hiding_the_page(void) {
-    cog_test_step();
+    platform_api->test_step();
     heard[0] = 0;
     test_web_run_script(dispatch_visibility("hidden"));
     CHECK_EQ_STR("suspend update ", heard);
@@ -384,7 +384,7 @@ static void click_the_canvas(void) {
 
 // Steps while the page's script says so, with no time limit.
 static void step_while(const char *script) {
-    while (test_web_run_script(script)) cog_test_step();
+    while (test_web_run_script(script)) platform_api->test_step();
 }
 
 // The marker a child writes for its parent to skip on, when the browser refuses what the test needs.
@@ -394,13 +394,13 @@ static void check_fullscreen_at_the_next_click(void) {
     test_web_run_script("document.addEventListener('fullscreenerror', () => window.cogRefused = true);");
     // A click with nothing asked does nothing, and focuses the child's page, so its Escape reaches it.
     click_the_canvas();
-    cog_test_step();
+    platform_api->test_step();
     platform_api->set_window_fullscreen(true);
-    cog_test_step();
+    platform_api->test_step();
     test_web_trusted_key_press("Escape");
     test_web_run_script(dispatch_click);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
     CHECK(!test_web_run_script(canvas_is_fullscreen));
     CHECK(!read_in_update.fullscreen);
     click_the_canvas();
@@ -410,24 +410,24 @@ static void check_fullscreen_at_the_next_click(void) {
         return;
     }
     CHECK(test_web_run_script(canvas_is_fullscreen));
-    cog_test_step();
+    platform_api->test_step();
     CHECK(read_in_update.fullscreen);
     // Left through the browser.
     test_web_run_script("document.exitFullscreen();");
     step_while(canvas_is_fullscreen);
-    cog_test_step();
+    platform_api->test_step();
     CHECK(!read_in_update.fullscreen);
     // Asked again, then asked off by the game.
     platform_api->set_window_fullscreen(true);
-    cog_test_step();
+    platform_api->test_step();
     click_the_canvas();
     step_while("return document.fullscreenElement === null;");
-    cog_test_step();
+    platform_api->test_step();
     CHECK(read_in_update.fullscreen);
     platform_api->set_window_fullscreen(false);
-    cog_test_step();
+    platform_api->test_step();
     step_while(canvas_is_fullscreen);
-    cog_test_step();
+    platform_api->test_step();
     CHECK(!read_in_update.fullscreen);
 }
 
@@ -453,13 +453,13 @@ static const char canvas_holds_the_lock[] = "return document.pointerLockElement 
 static void check_locking_at_the_next_click(void) {
     test_web_run_script("document.addEventListener('pointerlockerror', () => window.cogRefused = true);");
     click_the_canvas();
-    cog_test_step();
+    platform_api->test_step();
     platform_api->set_cursor_locked(true);
-    cog_test_step();
+    platform_api->test_step();
     test_web_trusted_key_press("Escape");
     test_web_run_script(dispatch_click);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
     CHECK(!test_web_run_script(canvas_holds_the_lock));
     CHECK(!read_in_update.cursor_locked);
     click_the_canvas();
@@ -469,12 +469,12 @@ static void check_locking_at_the_next_click(void) {
         return;
     }
     CHECK(test_web_run_script(canvas_holds_the_lock));
-    cog_test_step();
+    platform_api->test_step();
     CHECK(read_in_update.cursor_locked);
     // Let go by the browser.
     test_web_run_script("document.exitPointerLock();");
     step_while(canvas_holds_the_lock);
-    cog_test_step();
+    platform_api->test_step();
     CHECK(!read_in_update.cursor_locked);
 }
 
@@ -499,13 +499,13 @@ static void check_refusals(void) {
     test_web_run_script("const refuse = (what) => function () { return Promise.reject(new TypeError(what)); };"
                         "HTMLCanvasElement.prototype.requestFullscreen = refuse('no fullscreen today');"
                         "HTMLCanvasElement.prototype.requestPointerLock = refuse('no lock today');");
-    cog_test_step();
+    platform_api->test_step();
     platform_api->set_window_fullscreen(true);
     platform_api->set_cursor_locked(true);
-    cog_test_step();
+    platform_api->test_step();
     click_the_canvas();
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
     CHECK(!read_in_update.fullscreen);
     CHECK(!read_in_update.cursor_locked);
 }
@@ -539,22 +539,22 @@ static bool canvas_cursor_is(const char *css) {
 }
 
 static void check_setting_the_cursor(void) {
-    cog_test_step();
+    platform_api->test_step();
     CHECK(canvas_cursor_is("default"));
     for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_MOVE; shape++) {
         platform_api->set_cursor(shape);
         CHECK(canvas_cursor_is(css_cursors[shape ? shape - 1 : 0]));
-        cog_test_step();
+        platform_api->test_step();
         CHECK(canvas_cursor_is(css_cursors[shape]));
     }
     platform_api->set_cursor_visible(false);
-    cog_test_step();
+    platform_api->test_step();
     CHECK(canvas_cursor_is("none"));
     platform_api->set_cursor(COG_CURSOR_HAND);
-    cog_test_step();
+    platform_api->test_step();
     CHECK(canvas_cursor_is("none"));
     platform_api->set_cursor_visible(true);
-    cog_test_step();
+    platform_api->test_step();
     CHECK(canvas_cursor_is("pointer"));
 }
 
@@ -578,13 +578,13 @@ static void check_setting_the_cursor_windowless(void) {
     platform_api->set_cursor(COG_CURSOR_CROSSHAIR);
     platform_api->set_cursor_visible(false);
     platform_api->set_cursor_locked(true);
-    for (int i = 0; i < 3; i++) cog_test_step();
+    for (int i = 0; i < 3; i++) platform_api->test_step();
     CHECK(!platform_api->is_window_created());
     CHECK(canvas_cursor_is(""));
     CHECK(test_web_run_script("return document.querySelector('canvas').style.width === '';"));
     platform_api->set_window_title("Game");
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
     CHECK(platform_api->is_window_created());
     CHECK(canvas_cursor_is("none"));
 }
@@ -618,14 +618,14 @@ static void check_the_display(void) {
                         "  time += ++frames % 10 === 0 ? 100 : 1000 / 72;"
                         "  callback(time);"
                         "});");
-    for (int i = 0; i < 40; i++) cog_test_step();
+    for (int i = 0; i < 40; i++) platform_api->test_step();
     CHECK_EQ_INT(test_web_run_script("return Math.round(screen.width * devicePixelRatio);"),
                  read_in_update.display_size.w);
     CHECK_EQ_INT(test_web_run_script("return Math.round(screen.height * devicePixelRatio);"),
                  read_in_update.display_size.h);
     CHECK_EQ_FLOAT(72, read_in_update.refresh_rate, 0.001);
     test_web_run_script("Object.defineProperty(window, 'devicePixelRatio', {get: () => 2, configurable: true});");
-    cog_test_step();
+    platform_api->test_step();
     CHECK_EQ_INT(test_web_run_script("return screen.width * 2;"), read_in_update.display_size.w);
     CHECK_EQ_INT(test_web_run_script("return screen.height * 2;"), read_in_update.display_size.h);
 }

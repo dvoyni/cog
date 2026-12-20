@@ -156,8 +156,8 @@ static void clipping_alike(void) {
     clip_to(panel, &(cog_rect){-1, -1, 1, 2});
     CHECK(settle_shader(shader));
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/text")));
-    while (!mesh_of(scene_world, label).id) CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    while (!mesh_of(scene_world, label).id) CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
     CHECK(read_whole_target(drawn));
     // The text, in the target's top half: ink left of the cut, none right of it.
     CHECK(inked(0, target_width / 2, 0, target_height / 2));
@@ -221,7 +221,7 @@ static void culling_by_clip(void) {
     CHECK(was_drawn(sprite));
     // Still: nothing uploaded, its row in no column.
     reset_uploads();
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     CHECK(uploaded_nothing());
 
     // Moved wholly outside: its row alone uploaded, once, and it is not drawn.
@@ -235,13 +235,13 @@ static void culling_by_clip(void) {
     CHECK_EQ_UINT(0, summed[SCENE_COLUMN_WORLD].chunks);
     CHECK_EQ_UINT(0, summed[SCENE_COLUMN_SPRITE_OR_TEXT].chunks);
     reset_uploads();
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     CHECK(uploaded_nothing());
     CHECK(!was_drawn(sprite));
 
     // Empty, over its centre: not drawn either.
     ((cog_clip *)ecs_api->entity_write(scene_world, sprite, scene_api->clip_component()))->rect = (cog_rect){0, -40, 0, 80};
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!was_drawn(sprite));
 
     // Its clip taken away: drawn whole.

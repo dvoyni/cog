@@ -111,16 +111,16 @@ static void run_offscreen(cog_test_fn body) {
 // if the engine quits first.
 static bool settle(cog_gfx_pipeline pipeline) {
     while (gfx_api->pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
 // Creates a pipeline of desc and settles it: READY, or a failed CHECK.
 #define CREATE_READY(pipeline, desc)                                                                                   \
     do {                                                                                                               \
-        (pipeline) = gfx_api->pipeline_create(core_api->new_resource_id(), (desc));                                           \
+        (pipeline) = gfx_api->pipeline_create(core_api->new_resource_id(), (desc));                                    \
         CHECK(settle(pipeline));                                                                                       \
-        CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(pipeline));                                        \
+        CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(pipeline));                                       \
     } while (0)
 
 // What the render callback draws: vertex_count vertices and instance_count instances of pipeline from the vertex
@@ -595,14 +595,14 @@ static void getting(void) {
     unmanaged = gfx_api->shader_create(core_api->new_resource_id(), white_wgsl, nullptr, 0);
     cog_gfx_pipeline pipeline = gfx_api->pipeline_get(piped);
     CHECK_EQ_UINT(core_api->resource_id(piped).id, pipeline.id);
-    while (core_api->get_resource_state(piped) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (core_api->get_resource_state(piped) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(piped));
     CHECK_EQ_UINT(pipeline.id, __atomic_load_n(&loaded_into, __ATOMIC_ACQUIRE));
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(pipeline));
     CHECK_EQ_UINT(pipeline.id, gfx_api->pipeline_get(piped).id);
 
     cog_gfx_shader shader = gfx_api->shader_get(shaded);
-    while (core_api->get_resource_state(shaded) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (core_api->get_resource_state(shaded) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->shader_get_state(shader));
     CHECK_EQ_UINT(0, gfx_api->pipeline_get(shaded).id);
 }

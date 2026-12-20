@@ -10,7 +10,7 @@
 // formats, Passes, Readback; architecture.md, Graphics, Window and Errors; gfx.h).
 //
 // Device loss (architecture.md, Resources, Device loss): the browser tells of a lost device through its lost callback,
-// as it drops a background tab's GPU process or the page's own script destroys it, and cog_test_lose_device destroys it
+// as it drops a background tab's GPU process or the page's own script destroys it, and gfx_api->lose_device destroys it
 // at the next acquire. Either way the device, its queue and its adapter are let go at once, so the browser's report of
 // a device cog destroyed itself is never delivered, and from then until the new device comes there is no device: frames
 // render nothing and uploads wait, as before the first. A browser's adapter gives one device only, so a new adapter is
@@ -320,7 +320,7 @@ bool cog_gfx_makes_indirect_buffers(void) {
 
 // ---- Frames
 
-// Destroys the device for a loss cog_test_lose_device asked for, if there is one, then delivers the answers that came
+// Destroys the device for a loss gfx_api->lose_device asked for, if there is one, then delivers the answers that came
 // since the last frame, the device's and its loss among them. Whether the frame renders: there is a device, and it is
 // no new one replacing a lost device, which, as natively, renders from the next frame, once the lost event has come.
 static bool take_answers(void) {

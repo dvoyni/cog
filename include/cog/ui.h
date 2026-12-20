@@ -394,6 +394,13 @@ typedef struct cog_ui_api {
     // field takes none. Each fails for what is no field.
     void (*insert_text)(cog_ui ui, cog_entity entity, const char *utf8);
     void (*delete_backward)(cog_ui ui, cog_entity entity);
+
+    // Tests: clicks entity's centre with the left button, as ui_api->get_window_rect gives it from the last layout:
+    // injects a mouse move there, a press and a release, through platform_api's test_mouse_move,
+    // test_mouse_button_down and test_mouse_button_up, which the next step's ui_api->input takes as a click in one
+    // update. False, failing, injecting nothing, where entity is out of sight, or the pointer would hit another target
+    // or none there.
+    bool (*test_click)(cog_ui ui, cog_entity entity);
 } cog_ui_api;
 
 #define COG_UI_API         "cog.ui"

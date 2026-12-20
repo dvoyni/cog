@@ -117,7 +117,7 @@ static void staying_still(void) {
         CHECK_EQ_UINT(slot_sizes[i], summed[i].bytes);
     }
     reset_uploads();
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
     PROBE({AT(0, 0), WHITE});
 }
@@ -166,7 +166,7 @@ static void sprite_staying_still(void) {
     CHECK_EQ_UINT(2, summed[SCENE_COLUMN_SPRITE_OR_TEXT].entities);
     CHECK_EQ_UINT(2 * slot_sizes[SCENE_COLUMN_SPRITE_OR_TEXT], summed[SCENE_COLUMN_SPRITE_OR_TEXT].bytes);
     reset_uploads();
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
     // A colour written uploads its chunk's sprites alone.
     write_sprite_color(scene_world, tinted, (cog_color){255, 0, 0, 255});
@@ -226,7 +226,7 @@ static void moving_one_of_a_thousand(void) {
     CHECK(chunks_of(cells[0]) > 1);
     uint32_t count = record->chunk->count;
     reset_uploads();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
 
     // Out of the frustum: culled, by the bounds its update derived.
@@ -289,12 +289,12 @@ static void losing_the_device(void) {
     uint32_t chunks = chunks_of(cells[0]);
     reset_uploads();
     cog_gfx_shader shader = gfx_api->shader_get("cog:shaders/unlit");
-    cog_test_lose_device();
-    while (gfx_api->shader_get_state(shader) == COG_RESOURCE_READY) CHECK(cog_test_step());
+    platform_api->test_lose_device();
+    while (gfx_api->shader_get_state(shader) == COG_RESOURCE_READY) CHECK(platform_api->test_step());
     // Then until everything the pixels read is back, then once more, so a render asks for the variants the grid draws
     // through, then until those are ready.
-    while (grid_pending()) CHECK(cog_test_step());
-    CHECK(cog_test_step() && settle_variants());
+    while (grid_pending()) CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step() && settle_variants());
     PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(17), CELL_Y(9)), WHITE},
           {AT(CELL_X(17) + 7, CELL_Y(9)), BLACK});
     // Every chunk again, each column: at least once, as the web's device may come back over several frames.
@@ -309,7 +309,7 @@ static void losing_the_device(void) {
     CHECK_EQ_UINT(0, pass->culled_count);
     // Then still again.
     reset_uploads();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
 }
 
@@ -458,7 +458,7 @@ static void changing_one_tint(void) {
     uint32_t count = record->chunk->count;
     reset_uploads();
     tints_summed = (scene_upload){};
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
     CHECK_EQ_UINT(0, tints_summed.chunks);
 

@@ -146,7 +146,7 @@ static void drawing_a_button(void) {
                                              &(cog_gfx_text_style){.size = 40});
     cog_entity label = element(button, (cog_ui_element){.text = text, .color = green, .flags = COG_UI_AUTO_SIZE});
     CHECK(settle_sprite(sprite));
-    while (gfx_api->text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
+    while (gfx_api->text_get_info(text).unwrapped_size.x == 0) CHECK(platform_api->test_step());
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/text")));
     CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     cog_rect button_box = box_of(button).rect, label_box = box_of(label).rect;
@@ -187,7 +187,7 @@ static void drawing_a_button(void) {
     const cog_entity entities[] = {button, label};
     const cog_component components[] = {scene_api->sprite_component(), scene_api->text_component()};
     uint64_t versions[2] = {version_of(button, components[0]), version_of(label, components[1])};
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     for (int i = 0; i < 2; i++) CHECK_EQ_UINT(versions[i], version_of(entities[i], components[i]));
     gfx_api->text_destroy(text);
 }
@@ -283,7 +283,7 @@ static void fitting_a_sprite(void) {
         e->fit = c->fit;
         e->width = c->width;
         e->height = c->height;
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         check_sprite(sprite, c->size, (cog_color){255, 255, 255, 255}, image);
         check_at(c->centre, image);
         const cog_clip *clip = ecs_api->entity_read(scene_world, image, scene_api->clip_component());
@@ -423,7 +423,7 @@ static void showing_nothing(void) {
     PROBE({30, 30, RED}, {130, 30, RED}, {205, 15, RED});
     element_of(cleared)->sprite = (cog_gfx_sprite){};
     put(scene_world, removed, ui_api->element_component(), nullptr);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!ecs_api->entity_read(scene_world, cleared, scene_api->sprite_component()));
     CHECK(!ecs_api->entity_read(scene_world, cleared, scene_api->clip_component()));
     CHECK(!ecs_api->entity_read(scene_world, removed, scene_api->sprite_component()));
@@ -469,7 +469,7 @@ static void showing_both(void) {
     cog_entity both = element(root, shape);
     core_api->on_log(hear, nullptr);
     CHECK(settle_sprite(sprite));
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     core_api->on_log(nullptr, nullptr);
     CHECK_EQ_UINT(1, errors_heard);
     CHECK(strstr(error_heard, "shows a sprite and a text: the sprite draws"));

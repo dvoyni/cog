@@ -1,5 +1,5 @@
 // Device loss, shared by every system (api.md, Handles and formats, Tests; architecture.md, Resources, Device loss):
-// the resources holding GPU objects of the device, listed while they do, a loss asked for by cog_test_lose_device, and
+// the resources holding GPU objects of the device, listed while they do, a loss asked for by gfx_api->lose_device, and
 // what a loss does once the device has been made again: every listed resource lost, or made again by its release as
 // an atlas's pages are, the atlases' sprites to refill marked, the ids holding them requested again, and the lost
 // event recorded. Each system's device notices the loss and makes the new device.
@@ -14,7 +14,7 @@
 // The listed entries, a ring through this head.
 static cog_gfx_made listed = {.prev = &listed, .next = &listed};
 
-// Whether cog_test_lose_device asked for a loss not yet taken, atomically.
+// Whether gfx_api->lose_device asked for a loss not yet taken, atomically.
 static bool loss_asked;
 
 // The losses taken so far.
@@ -57,7 +57,7 @@ void cog_gfx_made_remove(cog_gfx_made *made) {
     made->prev = made->next = nullptr;
 }
 
-void cog_test_lose_device(void) {
+void cog_gfx_lose_device(void) {
     __atomic_store_n(&loss_asked, true, __ATOMIC_RELEASE);
 }
 

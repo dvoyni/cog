@@ -402,7 +402,7 @@ TEST(every_call_ignores_handle_0_silently) {
 
 // Steps until sprite is no longer PENDING, and checks it READY.
 static void step_until_ready(cog_gfx_sprite sprite) {
-    while (state_of(sprite.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (state_of(sprite.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, state_of(sprite.id, &cog_gfx_sprite_resource));
 }
 
@@ -454,7 +454,7 @@ static void check_inserting_from_a_job(void) {
     CHECK_EQ_INT((int32_t)page_size, size.h);
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(texture));
     gfx_api->atlas_destroy(in.atlas);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
 }
 
 static int body_inserting_from_a_job(void *) {
@@ -610,7 +610,7 @@ static void check_growing(void) {
     CHECK_EQ_UINT(2, layers_made(texture));
     for (int i = 0; i < 12; i++) CHECK(at_its_place(sprites[i], i, texture));
     gfx_api->atlas_destroy(atlas);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
 }
 
 static int body_growing(void *) {
@@ -639,7 +639,7 @@ TEST(inserting_past_the_first_pages_room_adds_a_page_under_the_same_texture_hand
     "struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) layer: u32 }\n" \
     "@vertex fn vs(@location(0) position: vec2f, @location(1) uv: vec2f, @location(2) layer: f32) -> Out {\n"          \
     "    return Out(vec4f(position, 0, 1), uv, u32(layer));\n"                                                         \
-    "}\n"                                                                                                               \
+    "}\n"                                                                                                              \
     "@fragment fn fs(in: Out) -> @location(0) vec4f {\n"                                                               \
     "    return " sample ";\n"                                                                                         \
     "}\n"
@@ -757,7 +757,7 @@ static void draw_through(cog_gfx_atlas atlas, const char *wgsl, cog_gfx_filter f
                                                                   {2, COG_GFX_VERTEX_FLOAT32, 16}}},
                                     .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
                                 });
-    while (gfx_api->pipeline_get_state(drawn.pipeline) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (gfx_api->pipeline_get_state(drawn.pipeline) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(drawn.pipeline));
 }
 
@@ -765,7 +765,7 @@ static void draw_through(cog_gfx_atlas atlas, const char *wgsl, cog_gfx_filter f
 static void finish_drawn(cog_gfx_atlas atlas) {
     drawn.pipeline = (cog_gfx_pipeline){};
     gfx_api->atlas_destroy(atlas);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
 }
 
 // cog_test_run's body: the check *payload points to.
@@ -949,7 +949,7 @@ static void check_mips_per_frame(void) {
                                insert(atlas, COG_BYTES(large), (cog_size){40, 40})};
     CHECK_EQ_UINT(1, gfx_api->sprite_get_info(first[1]).layer);
     for (int i = 0; i < 2; i++) step_until_ready(first[i]);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(cog_gfx_layer_mips_generated[0] >= 1 && cog_gfx_layer_mips_generated[1] >= 1);
     // Two inserts into the first page between two steps, and none into the second: the first page's mips are made
     // once, and the second's not at all.
@@ -957,16 +957,16 @@ static void check_mips_per_frame(void) {
     cog_gfx_sprite two[2] = {insert(atlas, COG_BYTES(small), (cog_size){8, 8}),
                              insert(atlas, COG_BYTES(small), (cog_size){8, 8})};
     for (int i = 0; i < 2; i++) CHECK_EQ_UINT(0, gfx_api->sprite_get_info(two[i]).layer);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     for (int i = 0; i < 2; i++) CHECK_EQ_INT(COG_RESOURCE_READY, state_of(two[i].id, &cog_gfx_sprite_resource));
     CHECK_EQ_UINT(1, cog_gfx_layer_mips_generated[0]);
     CHECK_EQ_UINT(0, cog_gfx_layer_mips_generated[1]);
     // A frame with no write generates none.
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(1, cog_gfx_layer_mips_generated[0]);
     CHECK_EQ_UINT(0, cog_gfx_layer_mips_generated[1]);
     gfx_api->atlas_destroy(atlas);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
 }
 
 static int body_mips_per_frame(void *) {
@@ -1000,7 +1000,7 @@ static void check_managed_and_unmanaged(void) {
     cog_gfx_sprite unmanaged = insert(shared_atlas, COG_BYTES(pixels_4x4), (cog_size){4, 4});
     cog_gfx_sprite managed = gfx_api->sprite_get(sprites_id);
     CHECK_EQ_UINT(core_api->resource_id(sprites_id).id, managed.id);
-    while (core_api->get_resource_state(sprites_id) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (core_api->get_resource_state(sprites_id) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(sprites_id));
     CHECK_EQ_UINT(managed.id, gfx_api->sprite_get(sprites_id).id);
     cog_gfx_sprite_info info = gfx_api->sprite_get_info(managed);
@@ -1014,13 +1014,13 @@ static void check_managed_and_unmanaged(void) {
     CHECK_EQ_UINT(managed.id, core_api->resource_id(sprites_id).id);
     CHECK_EQ_INT(COG_RESOURCE_FAILED, state_of(managed.id, &cog_gfx_sprite_resource));
     // The unmanaged one survives it.
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     info = gfx_api->sprite_get_info(unmanaged);
     CHECK_EQ_UINT(shared_atlas.id, info.atlas.id);
     CHECK_EQ_INT(4, info.size.w);
     CHECK_EQ_INT(COG_RESOURCE_READY, state_of(unmanaged.id, &cog_gfx_sprite_resource));
     gfx_api->atlas_destroy(shared_atlas);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
 }
 
 static int body_managed_and_unmanaged(void *) {
@@ -1080,8 +1080,8 @@ static void check_waiting_for_the_atlas(void) {
     cog_gfx_sprite sprite = insert(atlas, COG_BYTES(pixels_4x4), (cog_size){4, 4});
     CHECK(sprite.id != 0);
     // While the atlas's file is held, its id loads and the sprite waits, unplaced.
-    while (!read_asked()) CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    while (!read_asked()) CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state(held_atlas));
     cog_gfx_sprite_info info = gfx_api->sprite_get_info(sprite);
     CHECK_EQ_UINT(atlas.id, info.atlas.id);
@@ -1093,7 +1093,7 @@ static void check_waiting_for_the_atlas(void) {
     step_until_ready(sprite);
     info = gfx_api->sprite_get_info(sprite);
     CHECK(on_whole_pixels(info, 64, (cog_size){4, 4}));
-    while (core_api->get_resource_state(held_atlas) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (core_api->get_resource_state(held_atlas) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(held_atlas));
 }
 

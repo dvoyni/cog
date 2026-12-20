@@ -36,16 +36,16 @@ static cog_sound create_waveform_sound(double seconds) {
 // Opens the AudioContext with a voice of sound, stopped at once, so that its time runs from then on.
 static void open_audio(cog_sound sound) {
     audio_api->voice_stop(audio_api->sound_play(sound, nullptr), 0);
-    cog_test_step();
+    platform_api->test_step();
 }
 
 // Steps until the context's time reaches time.
 static void step_until(double time) {
-    while (cog_audio_web_time() < time) cog_test_step();
+    while (cog_audio_web_time() < time) platform_api->test_step();
 }
 
 static void step_until_ended(cog_voice voice) {
-    while (audio_api->voice_is_playing(voice)) cog_test_step();
+    while (audio_api->voice_is_playing(voice)) platform_api->test_step();
 }
 
 // Runs check as the body of an offscreen run, with the audio of a page whose autoplay rule is relaxed.
@@ -61,13 +61,13 @@ static void check_playing_to_the_end(void) {
     open_audio(sound);
     double before = cog_audio_web_time();
     cog_voice voice = audio_api->sound_play(sound, nullptr);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(audio_api->voice_is_playing(voice));
     step_until_ended(voice);
     CHECK(cog_audio_web_time() - before >= 1 - render_quantum);
     audio_api->voice_set_volume(voice, 0.5f, 0);
     audio_api->voice_stop(voice, 0);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
 }
 
 TEST_CHILD(webaudio_plays_to_the_end) {
@@ -118,7 +118,7 @@ static void check_pausing(void) {
     cog_voice voice = audio_api->sound_play(sound, nullptr);
     step_until(before + 0.25);
     audio_api->voice_set_paused(voice, true);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     double paused = cog_audio_web_time();
     step_until(paused + 0.5);
     CHECK(audio_api->voice_is_playing(voice));
@@ -178,18 +178,18 @@ static void check_destroying(void) {
     cog_voice on_bus = audio_api->sound_play(sound, &(cog_voice_desc){.bus = bus, .loop = true});
     cog_voice on_child = audio_api->sound_play(sound, &(cog_voice_desc){.bus = child, .loop = true});
     cog_voice of_other = audio_api->sound_play(other, &(cog_voice_desc){.loop = true});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     audio_api->bus_destroy(bus);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!audio_api->voice_is_playing(on_bus));
     CHECK(audio_api->voice_is_playing(on_child));
     CHECK(audio_api->voice_is_playing(of_other));
     audio_api->sound_destroy(other);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!audio_api->voice_is_playing(of_other));
     CHECK(audio_api->voice_is_playing(on_child));
     audio_api->voice_stop(on_child, 0);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!audio_api->voice_is_playing(on_child));
 }
 

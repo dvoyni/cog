@@ -105,7 +105,7 @@ static float line;
 static void settle_text(cog_gfx_text text) {
     uint32_t length;
     do {
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         length = (uint32_t)strlen(gfx_api->text_get_info(text).string);
     } while (gfx_api->text_get_state(text) != COG_RESOURCE_READY || gfx_api->text_get_line(text, length).last != length);
     line = gfx_api->text_get_caret(text, 0).h;
@@ -145,7 +145,7 @@ static void make_multiline(const char *string, float lines, cog_ui_field limits)
     limits.flags |= COG_UI_FIELD_MULTILINE;
     make_field(string, limits);
     element_of(field)->max_height = lines * line;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
 }
 
 static cog_rect box_of(cog_entity entity) {
@@ -240,7 +240,7 @@ static bool selected(const char *doing, uint32_t anchor, uint32_t caret, const c
 // an edit moves is brought into view once its place is known.
 static void step_edit(void) {
     settle_text(text_in(field));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
 }
 
 // ---- what was told
@@ -261,28 +261,28 @@ static cog_vec2 point_of(uint32_t offset, float dx) {
 }
 
 static void tap(cog_key key) {
-    cog_test_key_down(key);
-    cog_test_key_up(key);
+    platform_api->test_key_down(key);
+    platform_api->test_key_up(key);
 }
 
 static void tap_with(cog_key held, cog_key key) {
-    cog_test_key_down(held);
+    platform_api->test_key_down(held);
     tap(key);
-    cog_test_key_up(held);
+    platform_api->test_key_up(held);
 }
 
 // Clicks field near its top left, goes to its text's end by Ctrl+End, and steps: editing starts with the caret there,
 // as Go's newMultilineTypist had it.
 static void start_editing(void) {
     cog_rect box = box_of(field);
-    cog_test_mouse_move((cog_vec2){box.x + 5, box.y + 5});
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    platform_api->test_mouse_move((cog_vec2){box.x + 5, box.y + 5});
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
     tap_with(COG_KEY_LEFT_CTRL, COG_KEY_END);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(same_entity(field, ui_api->get_editing(ui)));
     // Past the double-click time, so the next press is one of its own.
-    for (int i = 0; i < 6; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 6; i++) CHECK(platform_api->test_step());
 }
 
 #define MULTILINE_TEST(name, fn)                                                                                       \
@@ -336,7 +336,7 @@ static void growing(void) {
     }
     // One update lays out what is read: ui wraps each text and measures it at once from its font's metrics, and
     // applies its boxes and scrolls from its own buffer before the update ends.
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     for (uint32_t i = 0; i < 6; i++) {
         cog_gfx_text text = text_in(made[i]);
         cog_rect box = box_of(made[i]);
@@ -363,7 +363,7 @@ static void growing(void) {
                                   (cog_ui_field){.flags = COG_UI_FIELD_MULTILINE});
     cog_entity one = field_under(column, "a", (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .width = 100},
                                  (cog_ui_field){});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     float one_line = ceilf(line - 0.001f);
     CHECK_EQ_FLOAT(one_line, box_of(one).h, 0.01f);
     CHECK_EQ_FLOAT(box_of(column).h - one_line, box_of(many).h, 0.01f);
@@ -383,7 +383,7 @@ static void keeping_in_view(void) {
     CHECK_SCROLLED("at the end", caret_at_bottom(), range_of());
 
     tap(COG_KEY_ENTER);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_STRING("0\n1\n2\n3\n4\n");
     CHECK(told_of(COG_UI_EDIT));
     step_edit();
@@ -392,19 +392,19 @@ static void keeping_in_view(void) {
 
     // The line shown is moved no further than it need be.
     tap(COG_KEY_UP);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("a line up", 8, 8);
     CHECK_SCROLLED("a line up", line_at_bottom(10), range);
     tap(COG_KEY_UP);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("two lines up", 6, 6);
     CHECK_SCROLLED("two lines up", line_at_top(6), range);
     tap_with(COG_KEY_LEFT_CTRL, COG_KEY_HOME);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SCROLLED("at the start", 0, range);
     tap_with(COG_KEY_LEFT_CTRL, COG_KEY_END);
     tap(COG_KEY_BACKSPACE);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_STRING(five_lines);
     step_edit();
     CHECK_SCROLLED("a line less", caret_at_bottom(), range_of());
@@ -412,7 +412,7 @@ static void keeping_in_view(void) {
     // Editing ended in the same update, the caret moves it no more.
     tap_with(COG_KEY_LEFT_CTRL, COG_KEY_HOME);
     tap(COG_KEY_ESCAPE);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(same_entity((cog_entity){}, ui_api->get_editing(ui)));
     CHECK_SCROLLED("edited no more", line_at_bottom(9), range_of());
 }
@@ -427,25 +427,25 @@ static void wheeling(void) {
     make_multiline(five_lines, 2.5f, (cog_ui_field){});
     start_editing();
     float range = range_of();
-    cog_test_mouse_wheel((cog_vec2){0, 10});
-    CHECK(cog_test_step());
+    platform_api->test_mouse_wheel((cog_vec2){0, 10});
+    CHECK(platform_api->test_step());
     CHECK_SCROLLED("wheeled to the start", 0, range);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SCROLLED("still", 0, range);
     tap(COG_KEY_LEFT);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SCROLLED("moved", caret_at_bottom(), range);
-    cog_test_mouse_wheel((cog_vec2){0, 10});
-    CHECK(cog_test_step());
-    cog_test_text("x");
-    CHECK(cog_test_step());
+    platform_api->test_mouse_wheel((cog_vec2){0, 10});
+    CHECK(platform_api->test_step());
+    platform_api->test_text("x");
+    CHECK(platform_api->test_step());
     CHECK_STRING("0\n1\n2\n3\nx4");
     step_edit();
     CHECK_SCROLLED("typed", caret_at_bottom(), range);
-    cog_test_mouse_wheel((cog_vec2){0, 10});
-    CHECK(cog_test_step());
+    platform_api->test_mouse_wheel((cog_vec2){0, 10});
+    CHECK(platform_api->test_step());
     tap(COG_KEY_END);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SCROLLED("a move that goes nowhere", caret_at_bottom(), range);
 }
 
@@ -482,36 +482,36 @@ static void entering(void) {
         {"Enter held where it submits", COG_UI_FIELD_SUBMIT_ON_ENTER, false, true, false, "abc", true, false},
         {"the press action where Enter submits", COG_UI_FIELD_SUBMIT_ON_ENTER, false, false, true, "abc", true, false},
     };
-    cog_test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0);
     for (uint32_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         make_multiline("abc", 10, (cog_ui_field){.flags = cases[i].flags});
         start_editing();
         ui_api->focus(ui, field);
         select_in(2, 2);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         if (cases[i].pad) {
-            cog_test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
+            platform_api->test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
         } else {
-            if (cases[i].shift) cog_test_key_down(COG_KEY_LEFT_SHIFT);
-            cog_test_key_down(COG_KEY_ENTER);
+            if (cases[i].shift) platform_api->test_key_down(COG_KEY_LEFT_SHIFT);
+            platform_api->test_key_down(COG_KEY_ENTER);
             // A key already down is the system's repeat, which never submits.
-            if (cases[i].repeat) cog_test_key_down(COG_KEY_ENTER);
-            if (cases[i].shift) cog_test_key_up(COG_KEY_LEFT_SHIFT);
+            if (cases[i].repeat) platform_api->test_key_down(COG_KEY_ENTER);
+            if (cases[i].shift) platform_api->test_key_up(COG_KEY_LEFT_SHIFT);
         }
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_EQ_STR(cases[i].string, string_in(field));
         CHECK(submitted() == cases[i].submits);
         CHECK(same_entity(field, ui_api->get_editing(ui)) == cases[i].editing);
-        if (cases[i].pad) cog_test_gamepad_button_up(0, COG_GAMEPAD_SOUTH);
-        else cog_test_key_up(COG_KEY_ENTER);
-        CHECK(cog_test_step());
+        if (cases[i].pad) platform_api->test_gamepad_button_up(0, COG_GAMEPAD_SOUTH);
+        else platform_api->test_key_up(COG_KEY_ENTER);
+        CHECK(platform_api->test_step());
     }
 
     // On one line, Enter submits with Shift too.
     make_field("a", (cog_ui_field){});
     start_editing();
     tap_with(COG_KEY_LEFT_SHIFT, COG_KEY_ENTER);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(submitted());
     CHECK_STRING("a");
 
@@ -519,10 +519,10 @@ static void entering(void) {
     make_multiline("abcd", 10, (cog_ui_field){});
     start_editing();
     select_in(4, 2);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     tap(COG_KEY_ENTER);
-    cog_test_text("e");
-    CHECK(cog_test_step());
+    platform_api->test_text("e");
+    CHECK(platform_api->test_step());
     CHECK_STRING("ab\ne");
     CHECK_SELECTED("typed behind a break", 4, 4);
 
@@ -531,14 +531,14 @@ static void entering(void) {
     start_editing();
     tap(COG_KEY_ENTER);
     tap(COG_KEY_ENTER);
-    cog_test_text("c");
-    CHECK(cog_test_step());
+    platform_api->test_text("c");
+    CHECK(platform_api->test_step());
     CHECK_STRING("ab\n");
     make_multiline("ab", 10, (cog_ui_field){.allow = only_letters});
     start_editing();
     tap(COG_KEY_ENTER);
-    cog_test_text("c");
-    CHECK(cog_test_step());
+    platform_api->test_text("c");
+    CHECK(platform_api->test_step());
     CHECK_STRING("abc");
     CHECK(same_entity(field, ui_api->get_editing(ui)));
 }
@@ -557,7 +557,7 @@ static void paging(void) {
     make_multiline(text, 3.5f, (cog_ui_field){});
     start_editing();
     select_in(3, 3);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     static const struct {
         const char *doing;
         cog_key key;
@@ -579,7 +579,7 @@ static void paging(void) {
     };
     for (uint32_t i = 0; i < sizeof moves / sizeof moves[0]; i++) {
         tap(moves[i].key);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         uint32_t want = AT(moves[i].at) + moves[i].past;
         CHECK_SELECTED(moves[i].doing, want, want);
         // The caret shows whole.
@@ -589,12 +589,12 @@ static void paging(void) {
 
     // With Shift it selects, and a repeat moves as a press does.
     tap_with(COG_KEY_LEFT_SHIFT, COG_KEY_PAGE_DOWN);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("down with Shift", AT("ef") + 2, AT("opqr") + 2);
-    cog_test_key_down(COG_KEY_PAGE_UP);
-    cog_test_key_down(COG_KEY_PAGE_UP);
-    cog_test_key_up(COG_KEY_PAGE_UP);
-    CHECK(cog_test_step());
+    platform_api->test_key_down(COG_KEY_PAGE_UP);
+    platform_api->test_key_down(COG_KEY_PAGE_UP);
+    platform_api->test_key_up(COG_KEY_PAGE_UP);
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("up, held", 2, 2);
 #undef AT
 
@@ -602,7 +602,7 @@ static void paging(void) {
     make_multiline(five_lines, 0.75f, (cog_ui_field){});
     start_editing();
     tap(COG_KEY_PAGE_UP);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("up", 7, 7);
 }
 
@@ -621,13 +621,13 @@ static void pressing_and_dragging(void) {
     // A press on the first line, which shows in part, brings it into view.
     uint32_t pressed = 3;
     cog_rect box = box_of(field);
-    cog_test_mouse_move((cog_vec2){point_of(pressed, 1).x, box.y + 2});
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
-    CHECK(cog_test_step());
+    platform_api->test_mouse_move((cog_vec2){point_of(pressed, 1).x, box.y + 2});
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("pressed on the first line", pressed, pressed);
     CHECK_SCROLLED("pressed on the first line", 0, range);
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
-    for (int i = 0; i < 6; i++) CHECK(cog_test_step());
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
+    for (int i = 0; i < 6; i++) CHECK(platform_api->test_step());
 
     // Past the bottom it selects on by the time that passes, scrolling, and past the top back.
     char text[21];
@@ -637,29 +637,29 @@ static void pressing_and_dragging(void) {
     ui_api->set_settings(ui, &(cog_ui_settings){.instant = true, .text_drag_scroll_time = 0.25f});
     start_editing();
     select_in(0, 0);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SCROLLED("at the start", 0, range_of());
     box = box_of(field);
-    cog_test_mouse_move((cog_vec2){5, box.y + 5});
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
-    CHECK(cog_test_step());
+    platform_api->test_mouse_move((cog_vec2){5, box.y + 5});
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
+    CHECK(platform_api->test_step());
     // Two lines past the bottom, it goes on eight lines a second, one an update, from the last line shown.
-    cog_test_mouse_move((cog_vec2){5, box.y + box.h + 2 * line});
-    CHECK(cog_test_step());
+    platform_api->test_mouse_move((cog_vec2){5, box.y + box.h + 2 * line});
+    CHECK(platform_api->test_step());
     uint32_t first = selection_of().caret;
     CHECK(first >= 2 && first <= 4);
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     CHECK_EQ_UINT(first + 4, selection_of().caret);
     CHECK_EQ_UINT(0, selection_of().anchor);
     // The caret's line shows at the bottom.
     CHECK_EQ_FLOAT(caret_at_bottom(), scroll_of(field).position.y, 0.01f);
-    for (int i = 0; i < 20; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 20; i++) CHECK(platform_api->test_step());
     CHECK_SELECTED("to the end", 0, 20);
-    cog_test_mouse_move((cog_vec2){5, box.y - 2 * line});
-    for (int i = 0; i < 25; i++) CHECK(cog_test_step());
+    platform_api->test_mouse_move((cog_vec2){5, box.y - 2 * line});
+    for (int i = 0; i < 25; i++) CHECK(platform_api->test_step());
     CHECK_SELECTED("to the start", 0, 0);
     CHECK_SCROLLED("to the start", 0, range_of());
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
 }
 
 MULTILINE_TEST(ui_scrolls_a_multiline_field_to_a_press_and_a_drag_past_its_ends, pressing_and_dragging)
@@ -673,32 +673,32 @@ static void driving(void) {
     start_editing();
     float range = range_of();
     select_in(9, 0);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SCROLLED("selected backwards", 0, range);
     select_in(0, 0);
-    CHECK(cog_test_step());
-    cog_test_mouse_wheel((cog_vec2){0, -10});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    platform_api->test_mouse_wheel((cog_vec2){0, -10});
+    CHECK(platform_api->test_step());
     CHECK_SCROLLED("wheeled to the end", range, range);
     ui_api->insert_text(ui, field, "x");
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_STRING("x0\n1\n2\n3\n4");
     step_edit();
     CHECK_SCROLLED("inserted at the start", 0, range);
-    cog_test_mouse_wheel((cog_vec2){0, -10});
-    CHECK(cog_test_step());
+    platform_api->test_mouse_wheel((cog_vec2){0, -10});
+    CHECK(platform_api->test_step());
     ui_api->delete_backward(ui, field);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_STRING(five_lines);
     step_edit();
     CHECK_SCROLLED("deleted at the start", 0, range);
     tap(COG_KEY_ESCAPE);
-    CHECK(cog_test_step());
-    cog_test_mouse_wheel((cog_vec2){0, -10});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    platform_api->test_mouse_wheel((cog_vec2){0, -10});
+    CHECK(platform_api->test_step());
     // The caret of a field not edited shows nowhere.
     ui_api->insert_text(ui, field, "y");
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_STRING("y0\n1\n2\n3\n4");
     step_edit();
     CHECK_SCROLLED("inserted while not edited", range, range);
@@ -709,7 +709,7 @@ static void driving(void) {
                                      (cog_ui_field){.flags = COG_UI_FIELD_MULTILINE, .max_length = 3});
     ui_api->insert_text(ui, one, "\nb\r\n\xE2\x80\xA8" "c");
     ui_api->insert_text(ui, limited, "\nb\r\n\xE2\x80\xA8" "c");
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_STR("abc", string_in(one));
     CHECK_EQ_STR("a\nb", string_in(limited));
 }
@@ -725,14 +725,14 @@ static void masked(void) {
     cog_gfx_text text = text_in(field);
     gfx_api->text_update(text, nullptr, &(cog_gfx_text_style){.size = 20, .mask = '*'});
     settle_text(text);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_FLOAT(height_of(text), box_of(field).h, 0.01f);
     start_editing();
     uint32_t length = (uint32_t)strlen(string_in(field));
     CHECK_SELECTED("at the end", length, length);
     tap(COG_KEY_ENTER);
-    cog_test_text("\xC3\xA9");
-    CHECK(cog_test_step());
+    platform_api->test_text("\xC3\xA9");
+    CHECK(platform_api->test_step());
     CHECK_STRING("p\xC3\xA9\nxxxxxxxxxxxx\nab\n\xC3\xA9");
     CHECK_SELECTED("typed behind a break", length + 3, length + 3);
 }
@@ -773,7 +773,7 @@ static void one_line(void) {
                                                     .edges = {0, 100, 0, 0},
                                                     .padding = {3, 3, 3, 3}},
                                    (cog_ui_field){});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_FLOAT(6, box_of(sized).w, 0);
     CHECK_EQ_FLOAT(ceilf(line - 0.001f) + 6, box_of(sized).h, 0);
 
@@ -783,7 +783,7 @@ static void one_line(void) {
                         (cog_ui_field){});
     cog_entity caret = element(field, (cog_ui_element){.flags = COG_UI_CARET, .width = 1, .color = {255, 255, 255, 255}});
     ui_api->set_settings(ui, &(cog_ui_settings){.instant = true, .steady_caret = true});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     // It lies as a label does until it is edited, cut to its box.
     CHECK_EQ_FLOAT(5, text_start(), 0.01f);
     CHECK(cut(field));
@@ -791,14 +791,14 @@ static void one_line(void) {
     // The caret has room behind the text's end.
     CHECK_EQ_FLOAT(slid_to_caret(), text_start(), 0.01f);
     CHECK_EQ_FLOAT(104, box_of(caret).x, 0.01f);
-    cog_test_text("y");
+    platform_api->test_text("y");
     step_edit();
     CHECK_EQ_FLOAT(slid_to_caret(), text_start(), 0.01f);
     CHECK_EQ_FLOAT(104, box_of(caret).x, 0.01f);
     // It slides no further than the text's end.
     tap(COG_KEY_BACKSPACE);
     tap(COG_KEY_BACKSPACE);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     step_edit();
     CHECK_EQ_FLOAT(slid_to_caret(), text_start(), 0.01f);
     CHECK_EQ_FLOAT(104, box_of(caret).x, 0.01f);
@@ -807,14 +807,14 @@ static void one_line(void) {
     gfx_api->text_update(text_in(field), "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", nullptr);
     settle_text(text_in(field));
     tap(COG_KEY_BACKSPACE);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     step_edit();
     CHECK_EQ_FLOAT(start, text_start(), 0.01f);
     CHECK_EQ_FLOAT(point_of(13, 0).x, box_of(caret).x, 0.01f);
     // Edited no more, it lies as a label does.
     tap(COG_KEY_ENTER);
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_FLOAT(5, text_start(), 0.01f);
 
     // Text that fits is not slid or cut, and its caret shows inside the field.

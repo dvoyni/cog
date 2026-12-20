@@ -209,9 +209,9 @@ static int body(void *payload) {
         platform_api->on_update(update, NULL);
         uploads_count(scene);
         // Until every text is laid out, then a second for layout and the mirror to settle.
-        while (!texts_ready()) cog_test_step();
-        for (int frame = 0; frame < RATE; frame++) cog_test_step();
-        if (current->wheel) cog_test_mouse_move((cog_vec2){100, 300});
+        while (!texts_ready()) platform_api->test_step();
+        for (int frame = 0; frame < RATE; frame++) platform_api->test_step();
+        if (current->wheel) platform_api->test_mouse_move((cog_vec2){100, 300});
         measured.calls = measured.most = 0;
         measured.ui_seconds = 0;
         measured.ui_least = 1e9;
@@ -222,8 +222,8 @@ static int body(void *payload) {
         uploads_take();
         double start = now();
         for (int frame = 0; frame < FRAMES; frame++) {
-            if (current->wheel && frame % NOTCH_FRAMES == 0) cog_test_mouse_wheel((cog_vec2){0, -1});
-            cog_test_step();
+            if (current->wheel && frame % NOTCH_FRAMES == 0) platform_api->test_mouse_wheel((cog_vec2){0, -1});
+            platform_api->test_step();
             uploads taken = uploads_take();
             uploaded.entities += taken.entities;
             uploaded.bytes += taken.bytes;

@@ -298,7 +298,10 @@ extern bool cog_gfx_readbacks_held;
 void cog_gfx_made_add(cog_gfx_made *made, uint64_t handle, void *object, bool (*release)(void *object));
 void cog_gfx_made_remove(cog_gfx_made *made);
 
-// Whether cog_test_lose_device asked for a loss since the last call, from any thread: the device's, at each acquire.
+// gfx_api->lose_device, from any thread: asks for a loss, which the device takes at its next acquire.
+void cog_gfx_lose_device(void);
+
+// Whether gfx_api->lose_device asked for a loss since the last call, from any thread: the device's, at each acquire.
 bool cog_gfx_loss_asked(void);
 
 // Once a lost device has been made again: releases what every listed resource holds, each taken off the list first,

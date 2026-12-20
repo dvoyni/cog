@@ -1,6 +1,6 @@
 // Device loss (api.md, Handles and formats, Tests; architecture.md, Resources, Device loss; Window events and
 // lifecycle; Testing): each in a child stepping a cog_test_run, offscreen but for the window's own test,
-// cog_test_lose_device losing the device at the next step, from the body or a worker's job; a loader's texture,
+// platform_api->test_lose_device losing the device at the next step, from the body or a worker's job; a loader's texture,
 // sampler, buffer, shader, and render and compute pipelines requested again into their handles and drawing again;
 // unmanaged ones lost until gfx_api->on_lost creates them again into their handles; the event once, before the update,
 // with no frame rendered for the loss; an id holding only CPU data not requested again; a readback pending at the loss
@@ -144,7 +144,7 @@ static void run_offscreen(cog_test_fn body) {
 // Steps while pipeline reads PENDING: false if the engine quits first.
 static bool settle(cog_gfx_pipeline pipeline) {
     while (gfx_api->pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
@@ -162,9 +162,9 @@ static void lost(void *) {
 // step after the loss's, on the web some later. False if the engine quits first.
 static bool lose_and_wait(void) {
     uint32_t before = losses;
-    cog_test_lose_device();
+    platform_api->test_lose_device();
     while (losses == before)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
@@ -223,7 +223,7 @@ static bool loaded_then_done(const char *heard, int count) {
 // Steps until id reads READY: false if the engine quits first.
 static bool settle_id(const char *id) {
     while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
@@ -245,14 +245,14 @@ static void reloading_a_loaders_resources(void) {
 
     // The done event is heard at the next update. Whether a loading event came before it depends on whether an update
     // ran while the first load was in flight, so only the reload's events, which the held read makes certain, are read.
-    while (heard_done() < 1) CHECK(cog_test_step());
+    while (heard_done() < 1) CHECK(platform_api->test_step());
     size_t first_load = strlen(progress);
     // The lost event comes after the loss has asked for the reload, which then reads PENDING until it is let go.
     CHECK(lose_and_wait());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state(id));
-    while (!__atomic_load_n(&loader.held, __ATOMIC_ACQUIRE)) CHECK(cog_test_step());
+    while (!__atomic_load_n(&loader.held, __ATOMIC_ACQUIRE)) CHECK(platform_api->test_step());
     // An update sees the reload in flight before it is let go.
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     cog_resource_work_done(loader.held);
     CHECK(settle_id(id));
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(id));
@@ -264,7 +264,7 @@ static void reloading_a_loaders_resources(void) {
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(quad.texture));
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(gfx_api->pipeline_get("loss/quad#compute")));
     // Loading while it reloads, then done.
-    while (heard_done() < 2) CHECK(cog_test_step());
+    while (heard_done() < 2) CHECK(platform_api->test_step());
     CHECK(loaded_then_done(progress + first_load, 1));
     CHECK_EQ_UINT(1, losses);
 }
@@ -312,7 +312,7 @@ static void making_unmanaged_ones_again(void) {
 
     // Not made again: drawn with, they draw nothing, silently, and stay lost.
     CHECK(lose_and_wait());
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     CHECK_EQ_UINT(1, losses);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->pipeline_get_state(quad.pipeline));
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(quad.texture));
@@ -373,11 +373,11 @@ static void failing_a_pending_readback(void) {
     // Its copy held back unmapped, the readback is still pending as the device is lost.
     cog_gfx_readbacks_held = true;
     reading.wanted = true;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_GFX_READBACK_PENDING, gfx_api->readback_poll(reading.readback));
     CHECK_EQ_UINT(1, cog_gfx_staging_buffer_count());
-    cog_test_lose_device();
-    CHECK(cog_test_step());
+    platform_api->test_lose_device();
+    CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_GFX_READBACK_FAILED, gfx_api->readback_poll(reading.readback));
     CHECK_EQ_UINT(0, cog_gfx_staging_buffer_count());
     CHECK_EQ_UINT(0, gfx_api->readback_get_data(reading.readback).size);
@@ -413,7 +413,7 @@ static void calling_the_lost_event_once(void) {
 #if !defined(__wasm__)
     CHECK_EQ_STR("ULUR", calls);
 #endif
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     CHECK_EQ_UINT(1, losses);
 }
 
@@ -434,7 +434,7 @@ TEST(the_lost_event_is_called_once_before_the_next_update_and_no_frame_renders_f
 // ---- a loss asked for from a worker's job
 
 static bool lose_from_job(void *, uint32_t) {
-    cog_test_lose_device();
+    platform_api->test_lose_device();
     return true;
 }
 
@@ -443,7 +443,7 @@ static void losing_from_a_job(void) {
     CHECK(settle(quad.pipeline));
     on_lost = make_unmanaged;
     run_job(lose_from_job, nullptr, 1);
-    while (!losses) CHECK(cog_test_step());
+    while (!losses) CHECK(platform_api->test_step());
     CHECK(settle(quad.pipeline));
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(quad.pipeline));
     PROBE(QUAD_DRAWN);
@@ -478,10 +478,10 @@ static void keeping_cpu_data(void) {
     const char *id = "loss/data";
     core_api->resources_load(&id, 1);
     CHECK(settle_id(id));
-    cog_test_lose_device();
+    platform_api->test_lose_device();
     // The new device comes at once natively, some steps later on the web.
-    while (losses < 1) CHECK(cog_test_step());
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    while (losses < 1) CHECK(platform_api->test_step());
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     CHECK_EQ_UINT(1, losses);
     CHECK_EQ_UINT(1, data_loads);
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(id));
@@ -530,7 +530,7 @@ static void render_picture(void *, cog_gfx_texture) {
 static bool picture_reads_bytes(const uint8_t *expected, size_t size) {
     picture.wanted = true;
     while (picture.wanted || gfx_api->readback_poll(picture.readback) == COG_GFX_READBACK_PENDING)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     cog_bytes data = gfx_api->readback_get_data(picture.readback);
     bool same = data.size == size && memcmp(data.ptr, expected, size) == 0;
     gfx_api->readback_close(picture.readback);
@@ -565,8 +565,8 @@ static void updating_a_reloading_texture(void) {
     CHECK(picture_reads(white));
     served.later = true;
     on_lost = update_green;
-    cog_test_lose_device();
-    while (losses < 2 || !held_count()) CHECK(cog_test_step());
+    platform_api->test_lose_device();
+    while (losses < 2 || !held_count()) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("loss/picture"));
     answer_held();
     CHECK(settle_id("loss/picture"));
@@ -593,11 +593,11 @@ static void failing_to_make_the_device_again(void) {
     make_unmanaged();
     CHECK(settle(quad.pipeline));
     cog_gfx_device_failure = "forced by a test";
-    cog_test_lose_device();
-    cog_test_step();
+    platform_api->test_lose_device();
+    platform_api->test_step();
 #if defined(__wasm__)
     // The web asks for the device once the new adapter has come, some steps later.
-    while (cog_test_step()) {}
+    while (platform_api->test_step()) {}
 #endif
     CHECK(!"the step asking for the device again returned");
 }
@@ -736,11 +736,11 @@ static void passing_into_a_lost_target(void) {
     make_target();
     CHECK(picture_reads(green));
     CHECK(lose_and_wait());
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(picture.texture));
     on_lost = make_target;
     CHECK(lose_and_wait());
-    while (gfx_api->texture_get_state(picture.texture) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (gfx_api->texture_get_state(picture.texture) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK(picture_reads(green));
     CHECK_EQ_UINT(2, losses);
 }
@@ -877,7 +877,7 @@ static void decoding_across_a_loss(void) {
     rgba_png_bytes(expected);
     // Decoded, uploaded and its mips made on the first device, whose mip objects a loss then releases.
     picture.texture = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(rgba_png), true);
-    while (gfx_api->texture_get_state(picture.texture) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (gfx_api->texture_get_state(picture.texture) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK(picture_reads_bytes(expected, sizeof expected));
     // Decoding while the device is lost, it lands on the new one.
     __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
@@ -886,7 +886,7 @@ static void decoding_across_a_loss(void) {
     CHECK_EQ_UINT(1, losses);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(picture.texture));
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
-    while (gfx_api->texture_get_state(picture.texture) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (gfx_api->texture_get_state(picture.texture) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(picture.texture));
     CHECK(picture_reads_bytes(expected, sizeof expected));
 }
@@ -930,7 +930,7 @@ static void render_numbers(void *, cog_gfx_texture) {
 static bool numbers_read(const uint32_t expected[4]) {
     numbers.wanted = true;
     while (numbers.wanted || gfx_api->readback_poll(numbers.readback) == COG_GFX_READBACK_PENDING)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     cog_bytes data = gfx_api->readback_get_data(numbers.readback);
     bool same = data.size == sizeof loaded && memcmp(data.ptr, expected, sizeof loaded) == 0;
     gfx_api->readback_close(numbers.readback);
@@ -960,8 +960,8 @@ static void updating_a_reloading_buffer(void) {
     CHECK(numbers_read(updated_once));
     served.later = true;
     on_lost = update_numbers_in_lost;
-    cog_test_lose_device();
-    while (losses < 2 || !held_count()) CHECK(cog_test_step());
+    platform_api->test_lose_device();
+    while (losses < 2 || !held_count()) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("loss/numbers"));
     answer_held();
     CHECK(settle_id("loss/numbers"));
@@ -990,12 +990,12 @@ static void writing_an_atlas_as_the_device_is_lost(void) {
     uint8_t pixels[4 * 4 * 4];
     memset(pixels, 200, sizeof pixels);
     gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
-    while (!cog_gfx_layer_mips_generated[0]) CHECK(cog_test_step());
+    while (!cog_gfx_layer_mips_generated[0]) CHECK(platform_api->test_step());
     uint32_t generated = cog_gfx_layer_mips_generated[0];
     // Written at step 2 of the step whose acquire takes the loss, before any end of frame generates its mips.
     gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
     CHECK(lose_and_wait());
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     CHECK_EQ_UINT(1, losses);
     CHECK_EQ_UINT(generated, cog_gfx_layer_mips_generated[0]);
 }
@@ -1028,7 +1028,7 @@ static void make_following(void) {
 // Whether the texture following the screen settles ready at w by h.
 static bool following_is(int32_t w, int32_t h) {
     while (gfx_api->texture_get_state(following) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     cog_size size = gfx_api->texture_get_size(following);
     return gfx_api->texture_get_state(following) == COG_RESOURCE_READY && size.w == w && size.h == h;
 }
@@ -1038,21 +1038,21 @@ static void making_a_screen_sized_target_again(void) {
     CHECK(following_is(10, 10));
 
     // Lost and not made again, it follows the screen no more: a resize makes nothing on the new device.
-    cog_test_lose_device();
-    while (losses < 1) CHECK(cog_test_step());
+    platform_api->test_lose_device();
+    while (losses < 1) CHECK(platform_api->test_step());
     uint32_t remakes = cog_gfx_screen_remakes;
-    cog_test_window_resize((cog_size){40, 30});
-    CHECK(cog_test_step());
+    platform_api->test_window_resize((cog_size){40, 30});
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(remakes, cog_gfx_screen_remakes);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(following));
 
     // Made again by the lost event into its handle, it is the screen's size now, and follows it from then on alone.
     on_lost = make_following;
-    cog_test_lose_device();
-    while (losses < 2) CHECK(cog_test_step());
+    platform_api->test_lose_device();
+    while (losses < 2) CHECK(platform_api->test_step());
     CHECK(following_is(20, 15));
-    cog_test_window_resize((cog_size){60, 40});
-    CHECK(cog_test_step());
+    platform_api->test_window_resize((cog_size){60, 40});
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(remakes + 1, cog_gfx_screen_remakes);
     CHECK(following_is(30, 20));
 }
@@ -1086,7 +1086,7 @@ static void reaching_a_counting_platform(void) {
     cog_gfx_texture following = gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
         .format = COG_GFX_FORMAT_RGBA8, .render_target = true});
     CHECK(following.id);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(TEST_PLATFORM_CALLS(window_reported_size) > 0);
     CHECK_EQ_INT(0, TEST_PLATFORM_CALLS(event_record));
     on_lost = make_unmanaged;

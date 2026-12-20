@@ -427,7 +427,7 @@ TEST(preloading_malformed_utf8_asks_for_the_replacement_characters_glyph_and_goe
 // Steps until every sprite of sprites reads READY, with no limit: the glyphs rasterize in the background and upload.
 static void step_until_ready(const cog_gfx_sprite *sprites, size_t count) {
     for (size_t i = 0; i < count; i++)
-        while (state_of(sprites[i].id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+        while (state_of(sprites[i].id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     for (size_t i = 0; i < count; i++) CHECK_EQ_INT(COG_RESOURCE_READY, state_of(sprites[i].id, &cog_gfx_sprite_resource));
 }
 
@@ -439,7 +439,7 @@ static void check_preloaded(void) {
     CHECK_EQ_UINT(0, __atomic_load_n(&cog_gfx_glyphs_rasterized, __ATOMIC_ACQUIRE));
     gfx_api->font_preload(chain.latin, text);
     // Nothing else asks for them: preloading alone rasterizes every glyph.
-    while (__atomic_load_n(&cog_gfx_glyphs_rasterized, __ATOMIC_ACQUIRE) < count) CHECK(cog_test_step());
+    while (__atomic_load_n(&cog_gfx_glyphs_rasterized, __ATOMIC_ACQUIRE) < count) CHECK(platform_api->test_step());
     // Laid out, every sprite reads READY once its upload lands.
     cog_gfx_text_glyph glyphs[16];
     uint32_t laid_out = gfx_api->font_layout_text(chain.latin, text, &(cog_gfx_text_style){.size = 1}, glyphs, 16);

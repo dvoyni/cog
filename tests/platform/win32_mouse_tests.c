@@ -102,23 +102,23 @@ static cog_vec2 first_position, first_delta, moved_position, moved_delta, outsid
 static char first_events[128], moved_events[128], outside_events[128];
 
 static int body_moving(void *) {
-    cog_test_step();
+    platform_api->test_step();
     send_move(40, 30);
-    cog_test_step();
+    platform_api->test_step();
     first_position = platform_api->get_mouse_position();
     first_delta = platform_api->get_mouse_delta();
     describe_input_events(first_events, sizeof first_events);
     send_move(61, 22);
     send_move(70, 25);
-    cog_test_step();
+    platform_api->test_step();
     moved_position = platform_api->get_mouse_position();
     moved_delta = platform_api->get_mouse_delta();
     describe_input_events(moved_events, sizeof moved_events);
     send_move(-5, 300);
-    cog_test_step();
+    platform_api->test_step();
     outside_position = platform_api->get_mouse_position();
     describe_input_events(outside_events, sizeof outside_events);
-    cog_test_step();
+    platform_api->test_step();
     still_delta = platform_api->get_mouse_delta();
     return 0;
 }
@@ -185,15 +185,15 @@ static LRESULT answered_down[COG_MOUSE_BUTTON_COUNT], answered_up[COG_MOUSE_BUTT
 static bool captured_with_one_left, captured_with_none_left;
 
 static int body_pressing_each_button(void *) {
-    cog_test_step();
+    platform_api->test_step();
     for (cog_mouse_button button = COG_MOUSE_LEFT; button < COG_MOUSE_BUTTON_COUNT; button++) {
         answered_down[button] = send_button(button, true, button_messages[button].held, 40, 30);
         captured_down[button] = GetCapture() == cog_window();
-        cog_test_step();
+        platform_api->test_step();
         after_down[button] = read_button(button);
         answered_up[button] = send_button(button, false, 0, -20, 400);
         captured_up[button] = GetCapture() == cog_window();
-        cog_test_step();
+        platform_api->test_step();
         after_up[button] = read_button(button);
     }
     send_button(COG_MOUSE_LEFT, true, MK_LBUTTON, 40, 30);
@@ -242,21 +242,21 @@ static void send_wheel(UINT message, int16_t delta) {
 }
 
 static int body_scrolling(void *) {
-    cog_test_step();
+    platform_api->test_step();
     send_move(40, 30);
     send_wheel(WM_MOUSEWHEEL, 120);
     send_wheel(WM_MOUSEWHEEL, 240);
-    cog_test_step();
+    platform_api->test_step();
     wheel_away = platform_api->get_mouse_wheel();
     describe_input_events(away_events, sizeof away_events);
     send_wheel(WM_MOUSEWHEEL, -60);
-    cog_test_step();
+    platform_api->test_step();
     wheel_half_toward = platform_api->get_mouse_wheel();
     describe_input_events(half_toward_events, sizeof half_toward_events);
     send_wheel(WM_MOUSEHWHEEL, 120);
-    cog_test_step();
+    platform_api->test_step();
     wheel_right = platform_api->get_mouse_wheel();
-    cog_test_step();
+    platform_api->test_step();
     wheel_after = platform_api->get_mouse_wheel();
     return 0;
 }
@@ -323,19 +323,19 @@ static int body_moving_locked(void *) {
     cog_windows_read_raw_mouse = read_raw_mouse_fake;
     give_focus(true);
     send_move(40, 30);
-    cog_test_step();
+    platform_api->test_step();
     position_before = platform_api->get_mouse_position();
     registered_before = raw_mouse_window();
     lock_in_update = true;
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
     read_locked = platform_api->is_cursor_locked();
     registered_locked = raw_mouse_window();
     window_locked = cog_window();
     send_move(160, 120);
     send_raw(MOUSE_MOVE_RELATIVE, 15, -7);
     send_raw(MOUSE_MOVE_RELATIVE, 5, 0);
-    cog_test_step();
+    platform_api->test_step();
     position_locked = platform_api->get_mouse_position();
     delta_locked = platform_api->get_mouse_delta();
     // An absolute device's first position places it; the next reads its change in the desktop's pixels.
@@ -343,23 +343,23 @@ static int body_moving_locked(void *) {
     virtual_height = (float)GetSystemMetrics(SM_CYVIRTUALSCREEN);
     send_raw(MOUSE_MOVE_ABSOLUTE | MOUSE_VIRTUAL_DESKTOP, 30000, 30000);
     send_raw(MOUSE_MOVE_ABSOLUTE | MOUSE_VIRTUAL_DESKTOP, 36000, 27000);
-    cog_test_step();
+    platform_api->test_step();
     delta_absolute = platform_api->get_mouse_delta();
     raw_input_is_keyboard[raw_inputs_sent] = true;
     send_raw(MOUSE_MOVE_RELATIVE, 9, 9);
-    cog_test_step();
+    platform_api->test_step();
     position_after_keyboard = platform_api->get_mouse_position();
     delta_after_keyboard = platform_api->get_mouse_delta();
     give_focus(false);
-    cog_test_step();
+    platform_api->test_step();
     registered_after = raw_mouse_window();
     send_raw(MOUSE_MOVE_RELATIVE, 3, 3);
-    cog_test_step();
+    platform_api->test_step();
     delta_unlocked_raw = platform_api->get_mouse_delta();
     // The first move after the lock places the mouse with no delta; the next reads its change.
     send_move(100, 100);
     send_move(110, 104);
-    cog_test_step();
+    platform_api->test_step();
     position_unlocked = platform_api->get_mouse_position();
     delta_unlocked = platform_api->get_mouse_delta();
     return 0;
@@ -402,12 +402,12 @@ static int body_losing_focus_with_buttons_down(void *) {
     give_focus(true);
     send_button(COG_MOUSE_LEFT, true, MK_LBUTTON, 40, 30);
     send_button(COG_MOUSE_BACK, true, MK_LBUTTON | MK_XBUTTON1, 40, 30);
-    cog_test_step();
+    platform_api->test_step();
     left_before_loss = read_button(COG_MOUSE_LEFT);
     back_before_loss = read_button(COG_MOUSE_BACK);
     describe_input_events(events_before_loss, sizeof events_before_loss);
     give_focus(false);
-    cog_test_step();
+    platform_api->test_step();
     left_after_loss = read_button(COG_MOUSE_LEFT);
     back_after_loss = read_button(COG_MOUSE_BACK);
     describe_input_events(events_after_loss, sizeof events_after_loss);
@@ -457,7 +457,7 @@ static bool foreground_taken, foreground_lost;
 // Takes the foreground for the window: whether Windows gave it.
 static bool take_foreground(void) {
     ask_foreground(cog_window());
-    cog_test_step();
+    platform_api->test_step();
     foreground_taken = GetForegroundWindow() == cog_window();
     return foreground_taken;
 }
@@ -518,7 +518,7 @@ static bool is_near(cog_vec2 a, cog_vec2 b) {
 
 // Steps until the position reads expected; what it read last, the engine quitting or the foreground going first.
 static cog_vec2 step_until_position(cog_vec2 expected) {
-    while (!is_near(platform_api->get_mouse_position(), expected) && keeps_foreground() && cog_test_step()) {}
+    while (!is_near(platform_api->get_mouse_position(), expected) && keeps_foreground() && platform_api->test_step()) {}
     return platform_api->get_mouse_position();
 }
 
@@ -536,14 +536,14 @@ static bool has_reached(cog_vec2 total, cog_vec2 expected) {
 // Steps, adding up the deltas or the wheels read, until they reach expected, or the foreground goes; the total.
 static cog_vec2 step_until_total(cog_vec2 (*read)(void), cog_vec2 expected) {
     cog_vec2 total = {};
-    while (!has_reached(total, expected) && keeps_foreground() && cog_test_step()) total = cog_vec2_add(total, read());
+    while (!has_reached(total, expected) && keeps_foreground() && platform_api->test_step()) total = cog_vec2_add(total, read());
     return total;
 }
 
 // Steps until button reads down, or up, or the foreground goes; whether it was pressed, or released, meanwhile.
 static bool step_until_button(cog_mouse_button button, bool down) {
     bool seen = false;
-    while (platform_api->is_mouse_button_down(button) != down && keeps_foreground() && cog_test_step())
+    while (platform_api->is_mouse_button_down(button) != down && keeps_foreground() && platform_api->test_step())
         seen |= down ? platform_api->is_mouse_button_pressed(button) : platform_api->is_mouse_button_released(button);
     return seen && platform_api->is_mouse_button_down(button) == down;
 }
@@ -554,12 +554,12 @@ static cog_vec2 real_first, real_second, real_delta;
 
 static int body_moving_the_real_pointer(void *) {
     place_where_uncovered(cog_window(), (const POINT[]){{40, 30}, {100, 70}}, 2);
-    cog_test_step();
+    platform_api->test_step();
     if (!move_pointer_to(40, 30)) return 2;
     real_first = step_until_position((cog_vec2){40, 30});
     if (!move_pointer_to(100, 70)) return 2;
     cog_vec2 delta = {};
-    while (!is_near(platform_api->get_mouse_position(), (cog_vec2){100, 70}) && cog_test_step())
+    while (!is_near(platform_api->get_mouse_position(), (cog_vec2){100, 70}) && platform_api->test_step())
         delta = cog_vec2_add(delta, platform_api->get_mouse_delta());
     real_second = platform_api->get_mouse_position();
     real_delta = delta;
@@ -598,7 +598,7 @@ static int body_moving_the_real_mouse_locked(void *) {
     real_before_lock = step_until_position((cog_vec2){40, 30});
     lock_in_update = true;
     // The lock holds once the activation's focus has reached the window, in its own time.
-    while (!platform_api->is_cursor_locked() && keeps_foreground() && cog_test_step()) {}
+    while (!platform_api->is_cursor_locked() && keeps_foreground() && platform_api->test_step()) {}
     real_locked = platform_api->is_cursor_locked();
     if (!send_input(MOUSEEVENTF_MOVE, 15, -7, 0) || !send_input(MOUSEEVENTF_MOVE, 5, 0, 0)) return 2;
     real_locked_delta = step_until_total(platform_api->get_mouse_delta, (cog_vec2){20, -7});
@@ -659,7 +659,7 @@ static int body_clicking_the_real_buttons(void *) {
     POINT points[COG_MOUSE_BUTTON_COUNT];
     for (int button = 0; button < COG_MOUSE_BUTTON_COUNT; button++) points[button] = (POINT){40 + button * 10, 30};
     place_where_uncovered(cog_window(), points, COG_MOUSE_BUTTON_COUNT);
-    cog_test_step();
+    platform_api->test_step();
     POINT outside = point_outside_window();
     for (cog_mouse_button button = COG_MOUSE_LEFT; button < COG_MOUSE_BUTTON_COUNT; button++) {
         DWORD down_flags = real_buttons[button].down, up_flags = real_buttons[button].up;
@@ -768,7 +768,7 @@ static int body_moving_focus_with_a_button_down(void *) {
     }
     // The button the runner's mouse holds goes up again.
     send_input(MOUSEEVENTF_RIGHTUP, 0, 0, 0);
-    cog_test_step();
+    platform_api->test_step();
     DestroyWindow(own);
     return kept ? 0 : 2;
 }

@@ -33,9 +33,9 @@ static void run_example(void (*checks)(void)) {
 // Steps until the screen's font is ready, read through its handle, since "cog:fonts/default" reads READY by its id
 // alone, then twice more, so the screen is laid out with its texts measured.
 static void settle(void) {
-    while (gfx_api->font_get_state(example.font) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    while (gfx_api->font_get_state(example.font) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
 }
 
 // Whether an element is in sight, as the last layout left it.
@@ -50,18 +50,18 @@ static cog_vec2 middle_of(cog_entity entity) {
     return (cog_vec2){rect.x + rect.w / 2, rect.y + rect.h / 2};
 }
 
-// Clicks an element by cog_test_ui_click, taken at the next step.
+// Clicks an element by ui_api->test_click, taken at the next step.
 static void click(cog_entity entity) {
-    CHECK(cog_test_ui_click(example.ui, entity));
-    CHECK(cog_test_step());
+    CHECK(ui_api->test_click(example.ui, entity));
+    CHECK(platform_api->test_step());
 }
 
 // A key pressed for a step, then let go for one.
 static void tap_key(cog_key key) {
-    cog_test_key_down(key);
-    CHECK(cog_test_step());
-    cog_test_key_up(key);
-    CHECK(cog_test_step());
+    platform_api->test_key_down(key);
+    CHECK(platform_api->test_step());
+    platform_api->test_key_up(key);
+    CHECK(platform_api->test_step());
 }
 
 // The string of the text an element shows.
@@ -126,15 +126,15 @@ static void clicked(void) {
     // So do a gamepad's east button and the window's close, as Android's Back, which quits only once no dialog shows.
     click(row_of_item(asked));
     CHECK(in_sight(example.keep));
-    cog_test_gamepad_connect(0);
-    cog_test_gamepad_button_down(0, COG_GAMEPAD_EAST);
-    CHECK(cog_test_step());
-    cog_test_gamepad_button_up(0, COG_GAMEPAD_EAST);
-    CHECK(cog_test_step());
+    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_button_down(0, COG_GAMEPAD_EAST);
+    CHECK(platform_api->test_step());
+    platform_api->test_gamepad_button_up(0, COG_GAMEPAD_EAST);
+    CHECK(platform_api->test_step());
     CHECK(!in_sight(example.keep));
     click(row_of_item(asked));
-    cog_test_window_close();
-    CHECK(cog_test_step());
+    platform_api->test_window_close();
+    CHECK(platform_api->test_step());
     CHECK(!in_sight(example.keep));
     // Throw away throws it away, and its row goes.
     click(row_of_item(asked));
@@ -152,8 +152,8 @@ static void clicked(void) {
     CHECK_EQ_FLOAT(-turn, example.panel_turn, 0);
     // A close with no dialog showing quits, but on iOS, whose apps never quit themselves.
 #if !TARGET_OS_IOS
-    cog_test_window_close();
-    CHECK(!cog_test_step());
+    platform_api->test_window_close();
+    CHECK(!platform_api->test_step());
 #endif
 }
 
@@ -219,8 +219,8 @@ static void typed(void) {
     // A click starts editing the name; typing hides its placeholder, and digits are no part of a name.
     click(example.name);
     CHECK(same_entity(example.name, ui_api->get_editing(example.ui)));
-    cog_test_text("Ada 1ce");
-    CHECK(cog_test_step());
+    platform_api->test_text("Ada 1ce");
+    CHECK(platform_api->test_step());
     CHECK_EQ_STR("Ada ce", string_of(example.name));
     CHECK(!shown(example.name_placeholder));
     // Enter submits it.
@@ -230,8 +230,8 @@ static void typed(void) {
     // The password keeps what is typed, shown masked; Backspace empties it, and the placeholder comes back.
     click(example.password);
     CHECK(same_entity(example.password, ui_api->get_editing(example.ui)));
-    cog_test_text("x");
-    CHECK(cog_test_step());
+    platform_api->test_text("x");
+    CHECK(platform_api->test_step());
     CHECK_EQ_STR("x", string_of(example.password));
     CHECK(!shown(example.password_placeholder));
     CHECK_EQ_INT(0x2022, gfx_api->text_get_info(text_of(example.world, example.password)).style.mask);
@@ -240,10 +240,10 @@ static void typed(void) {
     CHECK(shown(example.password_placeholder));
     // The notes take many lines.
     click(example.notes);
-    cog_test_text("one");
+    platform_api->test_text("one");
     tap_key(COG_KEY_ENTER);
-    cog_test_text("two");
-    CHECK(cog_test_step());
+    platform_api->test_text("two");
+    CHECK(platform_api->test_step());
     CHECK_EQ_STR("one\ntwo", string_of(example.notes));
     CHECK(same_entity(example.notes, ui_api->get_editing(example.ui)));
 }
@@ -264,17 +264,17 @@ TEST(a_click_on_a_ui_example_field_edits_it_its_placeholder_hidden_while_it_hold
 
 // Holds the left button down at from, moves to to over steps, and lets go there, a step each.
 static void drag_mouse(cog_vec2 from, cog_vec2 to, int steps, void (*during)(void)) {
-    cog_test_mouse_move(from);
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
-    CHECK(cog_test_step());
+    platform_api->test_mouse_move(from);
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
+    CHECK(platform_api->test_step());
     for (int i = 1; i <= steps; i++) {
-        cog_test_mouse_move((cog_vec2){from.x + (to.x - from.x) * (float)i / (float)steps,
+        platform_api->test_mouse_move((cog_vec2){from.x + (to.x - from.x) * (float)i / (float)steps,
                                        from.y + (to.y - from.y) * (float)i / (float)steps});
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
     }
     if (during) during();
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
-    CHECK(cog_test_step());
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
+    CHECK(platform_api->test_step());
 }
 
 // The name of the item being dragged.

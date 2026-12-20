@@ -1,6 +1,6 @@
-// cog/test.h's steps, shared by every system: the desc checked and its defaults, the steps' clock, cog_test_step,
-// the injected input and window events, and the mix rendered with no_audio (api.md, Tests; architecture.md, Testing;
-// platform.h). Each system's
+// cog_test_run's steps, shared by every system: the desc checked and its defaults, the steps' clock, platform_api's
+// test_step, the injected input and window events, the device loss asked of gfx, and the check of the body that
+// audio's test_render makes (api.md, platform, Tests; architecture.md, Testing; platform.h). Each system's
 // cog_test_run starts its engine between cog_test_begin and cog_test_body.
 //
 // An injected event is recorded or reported at once, as the system's input and window code do when its event comes,
@@ -14,12 +14,10 @@
 // repeat exactly. With a clock that stands still through a step, the background items of a round all run, whatever
 // the budget, so their progress repeats too. core_api->get_time stays the real clock.
 
-#include "audio/audio.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "core/api.h"
 
-#include <inttypes.h>
 #include <math.h>
 #include <stdint.h>
 
@@ -104,13 +102,23 @@ static bool in_body(const char *call) {
     return false;
 }
 
-bool cog_test_step(void) {
-    if (!in_body(__func__)) return false;
+bool platform_test_body_ok(const char *call) {
+    return in_body(call);
+}
+
+bool platform_test_step(void) {
+    if (!in_body("platform_api->test_step")) return false;
     test.may_step = false;
     test.steps++;
     bool running = cog_loop_step();
     test.may_step = true;
     return running;
+}
+
+// Asks the registry's gfx for a loss, from any thread, under cog_run too; nothing without gfx, which has no device.
+void platform_test_lose_device(void) {
+    const cog_gfx_api *gfx = cog_loop_gfx();
+    if (gfx) gfx->lose_device();
 }
 
 // The state reported last, changed by change, reported anew, from the body.
@@ -122,90 +130,99 @@ bool cog_test_step(void) {
         cog_window_report(&state);                                                                                     \
     } while (0)
 
-void cog_test_window_resize(cog_size size) {
-    if (platform_size_ok(__func__, size)) INJECT(__func__, (state.size = size, state.safe_area = whole(size)));
+void platform_test_window_resize(cog_size size) {
+    static const char call[] = "platform_api->test_window_resize";
+    if (platform_size_ok(call, size)) INJECT(call, (state.size = size, state.safe_area = whole(size)));
 }
 
-void cog_test_window_focus(bool focused) {
-    INJECT(__func__, state.focused = focused);
+void platform_test_window_focus(bool focused) {
+    INJECT("platform_api->test_window_focus", state.focused = focused);
 }
 
-void cog_test_window_minimize(bool minimized) {
-    INJECT(__func__, state.minimized = minimized);
+void platform_test_window_minimize(bool minimized) {
+    INJECT("platform_api->test_window_minimize", state.minimized = minimized);
 }
 
-void cog_test_window_scale(float scale) {
+void platform_test_window_scale(float scale) {
+    static const char call[] = "platform_api->test_window_scale";
     if (!(scale > 0 && isfinite(scale))) {
-        core_api->fail_at_call(__func__, "scale is %g, not more than 0", (double)scale);
+        core_api->fail_at_call(call, "scale is %g, not more than 0", (double)scale);
         return;
     }
-    INJECT(__func__, state.scale = scale);
+    INJECT(call, state.scale = scale);
 }
 
-void cog_test_window_safe_area(cog_rect area) {
-    INJECT(__func__, state.safe_area = area);
+void platform_test_window_safe_area(cog_rect area) {
+    INJECT("platform_api->test_window_safe_area", state.safe_area = area);
 }
 
-void cog_test_window_keyboard_area(cog_rect area) {
-    INJECT(__func__, state.keyboard_area = area);
+void platform_test_window_keyboard_area(cog_rect area) {
+    INJECT("platform_api->test_window_keyboard_area", state.keyboard_area = area);
 }
 
-void cog_test_window_close(void) {
-    if (in_body(__func__)) cog_event_record((cog_event){COG_EVENT_CLOSE});
+void platform_test_window_close(void) {
+    if (in_body("platform_api->test_window_close")) cog_event_record((cog_event){COG_EVENT_CLOSE});
 }
 
-void cog_test_key_down(cog_key key) {
-    if (in_body(__func__) && cog_key_ok(__func__, key)) cog_input_key(key, true);
+void platform_test_key_down(cog_key key) {
+    static const char call[] = "platform_api->test_key_down";
+    if (in_body(call) && cog_key_ok(call, key)) cog_input_key(key, true);
 }
 
-void cog_test_key_up(cog_key key) {
-    if (in_body(__func__) && cog_key_ok(__func__, key)) cog_input_key(key, false);
+void platform_test_key_up(cog_key key) {
+    static const char call[] = "platform_api->test_key_up";
+    if (in_body(call) && cog_key_ok(call, key)) cog_input_key(key, false);
 }
 
-void cog_test_text(const char *utf8) {
-    if (!in_body(__func__)) return;
+void platform_test_text(const char *utf8) {
+    static const char call[] = "platform_api->test_text";
+    if (!in_body(call)) return;
     if (!utf8) {
-        core_api->fail_at_call(__func__, "utf8 is NULL");
+        core_api->fail_at_call(call, "utf8 is NULL");
         return;
     }
     cog_input_text(utf8);
 }
 
-void cog_test_composition(const char *utf8, uint32_t start, uint32_t end) {
-    if (!in_body(__func__)) return;
+void platform_test_composition(const char *utf8, uint32_t start, uint32_t end) {
+    static const char call[] = "platform_api->test_composition";
+    if (!in_body(call)) return;
     if (!utf8) {
-        core_api->fail_at_call(__func__, "utf8 is NULL");
+        core_api->fail_at_call(call, "utf8 is NULL");
         return;
     }
     cog_input_composition(utf8, start, end);
 }
 
-void cog_test_mouse_move(cog_vec2 position) {
-    if (in_body(__func__)) cog_input_mouse_move(position);
+void platform_test_mouse_move(cog_vec2 position) {
+    if (in_body("platform_api->test_mouse_move")) cog_input_mouse_move(position);
 }
 
-void cog_test_mouse_button_down(cog_mouse_button button) {
-    if (in_body(__func__) && cog_mouse_button_ok(__func__, button)) cog_input_mouse_button(button, true);
+void platform_test_mouse_button_down(cog_mouse_button button) {
+    static const char call[] = "platform_api->test_mouse_button_down";
+    if (in_body(call) && cog_mouse_button_ok(call, button)) cog_input_mouse_button(button, true);
 }
 
-void cog_test_mouse_button_up(cog_mouse_button button) {
-    if (in_body(__func__) && cog_mouse_button_ok(__func__, button)) cog_input_mouse_button(button, false);
+void platform_test_mouse_button_up(cog_mouse_button button) {
+    static const char call[] = "platform_api->test_mouse_button_up";
+    if (in_body(call) && cog_mouse_button_ok(call, button)) cog_input_mouse_button(button, false);
 }
 
-void cog_test_mouse_wheel(cog_vec2 notches) {
-    if (in_body(__func__)) cog_input_mouse_wheel(notches, cog_input_wheel_turned_a_fraction(notches));
+void platform_test_mouse_wheel(cog_vec2 notches) {
+    if (in_body("platform_api->test_mouse_wheel"))
+        cog_input_mouse_wheel(notches, cog_input_wheel_turned_a_fraction(notches));
 }
 
-void cog_test_touch_down(uint64_t id, cog_vec2 position) {
-    if (in_body(__func__)) cog_input_touch_down(id, position);
+void platform_test_touch_down(uint64_t id, cog_vec2 position) {
+    if (in_body("platform_api->test_touch_down")) cog_input_touch_down(id, position);
 }
 
-void cog_test_touch_move(uint64_t id, cog_vec2 position) {
-    if (in_body(__func__)) cog_input_touch_move(id, position);
+void platform_test_touch_move(uint64_t id, cog_vec2 position) {
+    if (in_body("platform_api->test_touch_move")) cog_input_touch_move(id, position);
 }
 
-void cog_test_touch_up(uint64_t id) {
-    if (in_body(__func__)) cog_input_touch_up(id);
+void platform_test_touch_up(uint64_t id) {
+    if (in_body("platform_api->test_touch_up")) cog_input_touch_up(id);
 }
 
 // Whether the injection may run: in the body, for a slot in range.
@@ -219,51 +236,43 @@ static void check_slot(const char *call, uint32_t slot, bool done, bool connecti
     if (!done) core_api->fail_at_call(call, connecting ? "slot %u has a gamepad already" : "slot %u has no gamepad", slot);
 }
 
-void cog_test_gamepad_connect(uint32_t slot) {
-    if (gamepad_slot_ok(__func__, slot))
-        check_slot(__func__, slot, cog_input_gamepad_connect_slot(slot, "", nullptr, nullptr), true);
+void platform_test_gamepad_connect(uint32_t slot) {
+    static const char call[] = "platform_api->test_gamepad_connect";
+    if (gamepad_slot_ok(call, slot))
+        check_slot(call, slot, cog_input_gamepad_connect_slot(slot, "", nullptr, nullptr), true);
 }
 
-void cog_test_gamepad_disconnect(uint32_t slot) {
-    if (gamepad_slot_ok(__func__, slot)) check_slot(__func__, slot, cog_input_gamepad_disconnect(slot), false);
+void platform_test_gamepad_disconnect(uint32_t slot) {
+    static const char call[] = "platform_api->test_gamepad_disconnect";
+    if (gamepad_slot_ok(call, slot)) check_slot(call, slot, cog_input_gamepad_disconnect(slot), false);
 }
 
-void cog_test_gamepad_button_down(uint32_t slot, cog_gamepad_button button) {
-    if (gamepad_slot_ok(__func__, slot) && cog_gamepad_button_ok(__func__, button))
-        check_slot(__func__, slot, cog_input_gamepad_button(slot, button, true), false);
+void platform_test_gamepad_button_down(uint32_t slot, cog_gamepad_button button) {
+    static const char call[] = "platform_api->test_gamepad_button_down";
+    if (gamepad_slot_ok(call, slot) && cog_gamepad_button_ok(call, button))
+        check_slot(call, slot, cog_input_gamepad_button(slot, button, true), false);
 }
 
-void cog_test_gamepad_button_up(uint32_t slot, cog_gamepad_button button) {
-    if (gamepad_slot_ok(__func__, slot) && cog_gamepad_button_ok(__func__, button))
-        check_slot(__func__, slot, cog_input_gamepad_button(slot, button, false), false);
+void platform_test_gamepad_button_up(uint32_t slot, cog_gamepad_button button) {
+    static const char call[] = "platform_api->test_gamepad_button_up";
+    if (gamepad_slot_ok(call, slot) && cog_gamepad_button_ok(call, button))
+        check_slot(call, slot, cog_input_gamepad_button(slot, button, false), false);
 }
 
-void cog_test_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value) {
-    if (gamepad_slot_ok(__func__, slot) && cog_gamepad_axis_ok(__func__, axis))
-        check_slot(__func__, slot, cog_input_gamepad_axis(slot, axis, value), false);
+void platform_test_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value) {
+    static const char call[] = "platform_api->test_gamepad_axis";
+    if (gamepad_slot_ok(call, slot) && cog_gamepad_axis_ok(call, axis))
+        check_slot(call, slot, cog_input_gamepad_axis(slot, axis, value), false);
 }
 
-uint32_t cog_test_audio_render(float *samples, uint32_t frames) {
-    if (!in_body(__func__)) return 0;
-    if (!test.no_audio) {
-        core_api->fail_at_call(__func__, "valid only with cog_test_desc's no_audio");
-        return 0;
-    }
-    if (!samples && frames) {
-        core_api->fail_at_call(__func__, "samples is NULL with %" PRIu32 " frames", frames);
-        return 0;
-    }
-    return cog_audio_render(samples, frames);
+void platform_test_app_suspend(void) {
+    if (in_body("platform_api->test_app_suspend")) cog_loop_suspend();
 }
 
-void cog_test_app_suspend(void) {
-    if (in_body(__func__)) cog_loop_suspend();
+void platform_test_app_resume(void) {
+    if (in_body("platform_api->test_app_resume")) cog_loop_resume();
 }
 
-void cog_test_app_resume(void) {
-    if (in_body(__func__)) cog_loop_resume();
-}
-
-void cog_test_app_low_memory(void) {
-    if (in_body(__func__)) cog_loop_low_memory();
+void platform_test_app_low_memory(void) {
+    if (in_body("platform_api->test_app_low_memory")) cog_loop_low_memory();
 }

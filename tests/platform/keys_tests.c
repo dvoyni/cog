@@ -77,7 +77,7 @@ static void copy_label(char out[16], cog_key key) {
 static char before[3][16], after[7][16];
 
 static int body_recording_labels(void *) {
-    cog_test_step();
+    platform_api->test_step();
     const char *q = platform_api->key_get_label(COG_KEY_Q);
     cog_key_label labels[COG_KEY_COUNT] = {};
     strcpy(labels[COG_KEY_Q], "A");
@@ -90,7 +90,7 @@ static int body_recording_labels(void *) {
     copy_label(before[0], COG_KEY_Q);
     copy_label(before[1], COG_KEY_2);
     snprintf(before[2], sizeof before[2], "%s", q);
-    cog_test_step();
+    platform_api->test_step();
     copy_label(after[0], COG_KEY_Q);
     copy_label(after[1], COG_KEY_2);
     copy_label(after[2], COG_KEY_W);
@@ -129,9 +129,9 @@ static char repeated[2][48];
 
 static int body_repeating_unheld(void *) {
     cog_input_key_repeat(COG_KEY_W);
-    cog_test_step();
+    platform_api->test_step();
     describe(repeated[0], sizeof repeated[0], COG_KEY_W);
-    cog_test_step();
+    platform_api->test_step();
     describe(repeated[1], sizeof repeated[1], COG_KEY_W);
     return 0;
 }
@@ -155,7 +155,7 @@ TEST(a_repeat_the_system_marks_reads_repeated_and_neither_pressed_nor_down) {
 static char current[COG_KEY_COUNT][16];
 
 static int body_reading_labels(void *) {
-    cog_test_step();
+    platform_api->test_step();
     for (int key = 0; key < COG_KEY_COUNT; key++)
         copy_label(current[key], (cog_key)key);
     return 0;
@@ -259,7 +259,7 @@ static bool is_modifier(cog_key key) {
 }
 
 static int body_posting_each_key(void *) {
-    cog_test_step();
+    platform_api->test_step();
     bool iso = cog_macos_iso_keyboard();
     for (uint16_t code = 0; code < 128; code++) {
         cog_key key = cog_macos_key_of_code(code, iso);
@@ -268,10 +268,10 @@ static int body_posting_each_key(void *) {
         cog_macos_post_key(COG_MACOS_KEY_DOWN, code, 0, false, nullptr);
         cog_macos_post_key(COG_MACOS_KEY_UP, code, 0, false, nullptr);
     }
-    cog_test_step();
+    platform_api->test_step();
     for (int key = 0; key < COG_KEY_COUNT; key++) describe(each_key[key], sizeof each_key[key], key);
     cog_macos_post_key(COG_MACOS_KEY_DOWN, kVK_JIS_Eisu, 0, false, nullptr);
-    cog_test_step();
+    platform_api->test_step();
     for (int key = 0; key < COG_KEY_COUNT; key++) describe(after_unknown[key], sizeof after_unknown[key], key);
     return 0;
 }
@@ -320,21 +320,21 @@ constexpr size_t side_count = sizeof sides / sizeof *sides;
 static char side_down[side_count][48], other_down[side_count][48], side_up[side_count][48], caps[2][48];
 
 static int body_posting_modifiers(void *) {
-    cog_test_step();
+    platform_api->test_step();
     for (size_t i = 0; i < side_count; i++) {
         cog_macos_post_key(COG_MACOS_FLAGS_CHANGED, sides[i].code, sides[i].flags, false, nullptr);
-        cog_test_step();
+        platform_api->test_step();
         describe(side_down[i], sizeof side_down[i], sides[i].key);
         describe(other_down[i], sizeof other_down[i], sides[i].other);
         cog_macos_post_key(COG_MACOS_FLAGS_CHANGED, sides[i].code, 0, false, nullptr);
-        cog_test_step();
+        platform_api->test_step();
         describe(side_up[i], sizeof side_up[i], sides[i].key);
     }
     cog_macos_post_key(COG_MACOS_FLAGS_CHANGED, kVK_CapsLock, NX_ALPHASHIFTMASK, false, nullptr);
-    cog_test_step();
+    platform_api->test_step();
     describe(caps[0], sizeof caps[0], COG_KEY_CAPS_LOCK);
     cog_macos_post_key(COG_MACOS_FLAGS_CHANGED, kVK_CapsLock, 0, false, nullptr);
-    cog_test_step();
+    platform_api->test_step();
     describe(caps[1], sizeof caps[1], COG_KEY_CAPS_LOCK);
     return 0;
 }
@@ -364,18 +364,18 @@ TEST(posted_changes_of_the_modifiers_read_each_side_on_its_own_and_a_caps_lock_t
 static char repeat_read[2][48], iso_read[48];
 
 static int body_posting_a_repeat(void *) {
-    cog_test_step();
+    platform_api->test_step();
     cog_macos_post_key(COG_MACOS_KEY_DOWN, kVK_ANSI_W, 0, true, "w");
-    cog_test_step();
+    platform_api->test_step();
     describe(repeat_read[0], sizeof repeat_read[0], COG_KEY_W);
     cog_macos_post_key(COG_MACOS_KEY_DOWN, kVK_ANSI_W, 0, false, "w");
     cog_macos_post_key(COG_MACOS_KEY_DOWN, kVK_ANSI_W, 0, true, "w");
-    cog_test_step();
+    platform_api->test_step();
     describe(repeat_read[1], sizeof repeat_read[1], COG_KEY_W);
     cog_macos_post_key(COG_MACOS_KEY_UP, kVK_ANSI_W, 0, false, "w");
     uint16_t iso_key = cog_macos_iso_keyboard() ? kVK_ANSI_Grave : kVK_ISO_Section;
     cog_macos_post_key(COG_MACOS_KEY_DOWN, iso_key, 0, false, nullptr);
-    cog_test_step();
+    platform_api->test_step();
     describe(iso_read, sizeof iso_read, COG_KEY_INTL_BACKSLASH);
     return 0;
 }
@@ -407,15 +407,15 @@ static void count_close(void *) {
 }
 
 static int body_posting_command_keys(void *) {
-    cog_test_step();
+    platform_api->test_step();
     uint64_t command = NX_COMMANDMASK | NX_DEVICELCMDKEYMASK;
     cog_macos_post_key(COG_MACOS_KEY_DOWN, kVK_ANSI_Q, command, false, "q");
-    cog_test_step();
+    platform_api->test_step();
     describe(q_read, sizeof q_read, COG_KEY_Q);
     cog_macos_post_key(COG_MACOS_KEY_UP, kVK_ANSI_Q, command, false, "q");
     cog_macos_post_key(COG_MACOS_KEY_DOWN, kVK_ANSI_H, command, false, "h");
     cog_macos_post_key(COG_MACOS_KEY_UP, kVK_ANSI_H, command, false, "h");
-    while (!cog_macos_application_hidden()) cog_test_step();
+    while (!cog_macos_application_hidden()) platform_api->test_step();
     hidden = true;
     cog_macos_unhide();
     return 0;
@@ -538,20 +538,20 @@ static char us_q[16], kept_q[16], french[4][16], restored_q[16], french_w[48];
 static bool switched;
 
 static int body_switching_to_french(void *) {
-    cog_test_step();
+    platform_api->test_step();
     copy_label(us_q, COG_KEY_Q);
     switched = select_layout(CFSTR("com.apple.keylayout.French"));
     if (!switched) return 0;
     copy_label(kept_q, COG_KEY_Q);
     cog_macos_post_key(COG_MACOS_KEY_DOWN, kVK_ANSI_W, 0, false, "z");
-    cog_test_step();
+    platform_api->test_step();
     copy_label(french[0], COG_KEY_Q);
     copy_label(french[1], COG_KEY_W);
     copy_label(french[2], COG_KEY_F1);
     copy_label(french[3], COG_KEY_ENTER);
     describe(french_w, sizeof french_w, COG_KEY_W);
     restore_layout();
-    cog_test_step();
+    platform_api->test_step();
     copy_label(restored_q, COG_KEY_Q);
     return 0;
 }

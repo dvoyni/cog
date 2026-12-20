@@ -362,10 +362,10 @@ static void check_every_type_and_format(void) {
         made[made_count] = gfx_api->texture_create(core_api->new_resource_id(), &more[i]);
         CHECK(made[made_count++].id != 0);
     }
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     for (uint32_t i = 0; i < made_count; i++) CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(made[i]));
     // Every update has run: a device error would be logged by now.
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_STR("", core_api->get_last_error());
 }
 
@@ -446,9 +446,9 @@ static void check_compressed(const cog_gfx_format *formats, uint32_t count, WGPU
             gfx_api->texture_update(texture, &(cog_gfx_texture_region){.mip = 3, .size = {4, 4}}, (cog_bytes){bytes, block});
         }
     }
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     for (uint32_t i = 0; i < n; i++) CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(textures[i]));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_STR("", core_api->get_last_error());
 }
 
@@ -516,7 +516,7 @@ static void check_lacking(void) {
     cog_gfx_texture texture = gfx_api->texture_create(
         core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_BC1, .size = {4, 4}});
     CHECK(texture.id != 0);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->texture_get_state(texture));
     // Found later: no call failed.
     CHECK_EQ_STR("", core_api->get_last_error());
@@ -604,7 +604,7 @@ static void render_reading_the_target(void *, cog_gfx_texture target) {
 }
 
 static void check_target(void) {
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, target_state);
     CHECK_EQ_INT(70, target_size.w);
     CHECK_EQ_INT(33, target_size.h);
@@ -642,11 +642,11 @@ static void load_held(void *, cog_resource res, const char *, cog_bytes, bool) {
 
 // Steps until the file system holds a read of the texture's file.
 static void step_until_read(void) {
-    while (!held_count()) CHECK(cog_test_step());
+    while (!held_count()) CHECK(platform_api->test_step());
 }
 
 static void step_until_ready(cog_gfx_texture texture) {
-    while (gfx_api->texture_get_state(texture) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (gfx_api->texture_get_state(texture) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(texture));
 }
 

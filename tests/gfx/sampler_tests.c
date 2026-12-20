@@ -135,7 +135,7 @@ static cog_gfx_pipeline pipeline_of(cog_gfx_shader shader, const char *fs_entry)
             .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
         });
     while (gfx_api->pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return (cog_gfx_pipeline){};
+        if (!platform_api->test_step()) return (cog_gfx_pipeline){};
     return gfx_api->pipeline_get_state(pipeline) == COG_RESOURCE_READY ? pipeline : (cog_gfx_pipeline){};
 }
 
@@ -368,7 +368,7 @@ static void embedding(void) {
     cog_gfx_sampler samplers[4];
     for (int i = 0; i < 3; i++) textures[i] = gfx_api->texture_get(embedded_textures[i]);
     for (int i = 0; i < 4; i++) samplers[i] = gfx_api->sampler_get(embedded_samplers[i].id);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     for (int i = 0; i < 3; i++) {
         CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(embedded_textures[i]));
         CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(textures[i]));
@@ -412,7 +412,7 @@ TEST(the_embedded_textures_and_samplers_are_ready_after_the_first_step_and_sampl
 static void losing(void) {
     cog_gfx_texture white = gfx_api->texture_get("cog:textures/white");
     cog_gfx_sampler nearest = gfx_api->sampler_get("cog:samplers/nearest_clamp");
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     core_api->resource_lost(white.id, core_api->resource_object(white.id, &cog_gfx_texture_resource, "test", nullptr, nullptr));
     core_api->resource_lost(nearest.id, core_api->resource_object(nearest.id, &cog_gfx_sampler_resource, "test", nullptr, nullptr));
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(white));
@@ -420,7 +420,7 @@ static void losing(void) {
     core_api->resource_reload_lost();
     while (gfx_api->texture_get_state(white) == COG_RESOURCE_PENDING ||
            state_of(nearest.id, &cog_gfx_sampler_resource) == COG_RESOURCE_PENDING)
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(white));
     CHECK_EQ_INT(COG_RESOURCE_READY, state_of(nearest.id, &cog_gfx_sampler_resource));
     CHECK_EQ_UINT(white.id, gfx_api->texture_get("cog:textures/white").id);

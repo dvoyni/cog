@@ -227,7 +227,7 @@ static void culling(void) {
     // Moved in and out in an update: so drawn and culled the next frame.
     move_to(scene_world, outside, (cog_vec3){0, 0, 0});
     move_to(scene_world, inside, (cog_vec3){-1000, 0, 0});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     pass = only_pass();
     CHECK(pass);
     CHECK_EQ_UINT(2, pass->culled_count);
@@ -247,7 +247,7 @@ static void culling(void) {
     move_to(scene_world, outside, (cog_vec3){1100, 0, 0});
     move_to(scene_world, crossing, (cog_vec3){0, 0, 600});
     move_to(scene_world, deep, (cog_vec3){0, 0, 0});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     pass = only_pass();
     CHECK(pass);
     CHECK_EQ_UINT(2, pass->culled_count);
@@ -327,19 +327,19 @@ static void sorting(void) {
     cog_entity a_near = at_depth(a, -1);
     scene_inspect(true);
     CHECK(settle_unlit());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_DRAWS({a, 2, {a_near, a_far}}, {b, 1, {b_mid}}, {c, 1, {c_mid}}, {e, 1, {e_far}}, {f, 2, {f_far, f_mid}},
                 {d, 1, {d_mid}}, {f, 1, {f_near}});
     // Moving a's near entity back puts a's draw after c's.
     move_to(scene_world, a_near, (cog_vec3){0, 0, -40});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_DRAWS({b, 1, {b_mid}}, {c, 1, {c_mid}}, {a, 2, {a_far, a_near}}, {e, 1, {e_far}}, {f, 2, {f_far, f_mid}},
                 {d, 1, {d_mid}}, {f, 1, {f_near}});
     // cog_draw_order on the opaque ones changes none of their draws.
     put(scene_world, a_far, scene_api->draw_order_component(), &(cog_draw_order){-5});
     put(scene_world, b_mid, scene_api->draw_order_component(), &(cog_draw_order){9});
     put(scene_world, c_mid, scene_api->draw_order_component(), &(cog_draw_order){3});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_DRAWS({b, 1, {b_mid}}, {c, 1, {c_mid}}, {a, 2, {a_far, a_near}}, {e, 1, {e_far}}, {f, 2, {f_far, f_mid}},
                 {d, 1, {d_mid}}, {f, 1, {f_near}});
 }
@@ -389,7 +389,7 @@ static void separating(void) {
     CHECK_EQ_UINT(scene_api->mesh_get("cog:meshes/quad").id, pass->draws[0].mesh.id);
     CHECK_EQ_UINT(own.id, pass->draws[2].mesh.id);
     put(scene_world, b, scene_api->material_component(), &second);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_DRAWS({first, 1, {a}}, {second, 2, {b, c}}, {first, 1, {d}});
     PROBE({AT(-240, 0), WHITE}, {AT(-80, 0), WHITE}, {AT(80, 0), WHITE}, {AT(240, 0), WHITE});
 }
@@ -576,7 +576,7 @@ static void drawing_sprites_in_order(void) {
     cog_entity s5 = sprite_at((cog_entity){}, green, 40);
     cog_entity child = sprite_at(s1, yellow, 10);
     scene_inspect(true);
-    while (state_of(yellow.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (state_of(yellow.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/sprite")));
     // Each later one covers the earlier where they overlap.
     PROBE({AT(-55, 0), RED}, {AT(-45, 0), YELLOW}, {AT(-35, 0), GREEN}, {AT(-15, 0), BLUE}, {AT(5, 0), RED},
@@ -612,7 +612,7 @@ static void reordering_sprites(void) {
     cog_entity a = sprite_at((cog_entity){}, red, -10);
     cog_entity b = sprite_at((cog_entity){}, green, 10);
     scene_inspect(true);
-    while (state_of(green.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (state_of(green.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/sprite")));
     PROBE({AT(-25, 0), RED}, {AT(0, 0), GREEN}, {AT(25, 0), GREEN});
     cog_material material = material_of(scene_world, a);
@@ -653,7 +653,7 @@ static void ordering_sprites(void) {
     cog_entity a = sprite_at((cog_entity){}, red, -10);
     cog_entity b = sprite_at((cog_entity){}, green, 10);
     scene_inspect(true);
-    while (state_of(green.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (state_of(green.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/sprite")));
     PROBE({AT(0, 0), GREEN});
     cog_material material = material_of(scene_world, a);
@@ -710,7 +710,7 @@ static void sorting_tiles(void) {
     place_tile(mid, 10, 0);
     place_tile(high, 20, 20);
     scene_inspect(true);
-    while (state_of(blue.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (state_of(blue.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/sprite")));
     // The lower on screen covers the higher where they overlap.
     PROBE({AT(5, -5), RED}, {AT(15, 15), GREEN}, {AT(25, 35), BLUE});

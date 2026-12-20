@@ -81,13 +81,13 @@ static void run_offscreen(cog_test_fn body) {
 // Steps until shader has left PENDING: preprocessed in the background, by the workers or by steps' background items,
 // then compiled at a step. Gives its state.
 static cog_resource_state settle_shader(cog_gfx_shader shader) {
-    while (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) cog_test_step();
+    while (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) platform_api->test_step();
     return gfx_api->shader_get_state(shader);
 }
 
 // Steps until id has left PENDING, its loader's work ended on its own thread. Gives its state.
 static cog_resource_state settle_id(const char *id) {
-    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING) cog_test_step();
+    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING) platform_api->test_step();
     return core_api->get_resource_state(id);
 }
 
@@ -152,7 +152,7 @@ static void creating_from_a_job(void) {
     CHECK_EQ_UINT(2, found->binding);
     CHECK_EQ_INT(COG_WGSL_SAMPLER, found->kind);
     gfx_api->shader_destroy(from_job);
-    cog_test_step();
+    platform_api->test_step();
 }
 
 BODY(creating_from_a_job)
@@ -193,7 +193,7 @@ static void catch_errors(void) {
 static bool accepted(void) {
     cog_gfx_answer *answer = cog_gfx_answer_create();
     cog_gfx_answer_pop_scopes(answer, cog_gfx_device(), 1);
-    while (!cog_gfx_answered(answer)) cog_test_step();
+    while (!cog_gfx_answered(answer)) platform_api->test_step();
     bool made = answer->error == WGPUErrorType_NoError;
     if (!made) printf("the device refused it: %s\n", answer->message);
     cog_gfx_answer_release(answer);
@@ -262,7 +262,7 @@ static void checking_layouts(void) {
         .stepMode = WGPUVertexStepMode_Vertex, .arrayStride = 20, .attributeCount = 2, .attributes = attributes};
     CHECK(device_accepts_a_pipeline(gpu, &buffer, 1));
     gfx_api->shader_destroy(shader);
-    cog_test_step();
+    platform_api->test_step();
 }
 
 BODY(checking_layouts)
@@ -361,7 +361,7 @@ static void compiling_every_kind(void) {
     CHECK(device_accepts_a_compute_pipeline(gpu, "advance"));
     CHECK(device_accepts_a_pipeline(gpu, nullptr, 0));
     gfx_api->shader_destroy(shader);
-    cog_test_step();
+    platform_api->test_step();
 }
 
 BODY(compiling_every_kind)
@@ -413,14 +413,14 @@ static void sharing_layouts(void) {
 
     // A layout lasts as long as a shader holds it, and pipelines are made from it after another shader let it go.
     gfx_api->shader_destroy(other);
-    cog_test_step();
+    platform_api->test_step();
     CHECK_EQ_UINT(2, cog_gfx_shared_layout_count());
     gfx_api->shader_destroy(a);
-    cog_test_step();
+    platform_api->test_step();
     CHECK_EQ_UINT(2, cog_gfx_shared_layout_count());
     CHECK(device_accepts_a_pipeline(gpu_same, nullptr, 0));
     gfx_api->shader_destroy(same);
-    cog_test_step();
+    platform_api->test_step();
     CHECK_EQ_UINT(0, cog_gfx_shared_layout_count());
 }
 
@@ -460,7 +460,7 @@ static void checking_float32_filterable(void) {
     // Answered at once natively, and on the web at a later frame.
     wgpuInstanceProcessEvents(instance);
     while (!answer.answered) {
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         wgpuInstanceProcessEvents(instance);
     }
     WGPUAdapter adapter = answer.adapter;
@@ -572,8 +572,8 @@ static void including_files(void) {
     cog_gfx_shader managed = gfx_api->shader_get("shaders/tinted.wgsl");
     CHECK_EQ_UINT(core_api->resource_id("shaders/tinted.wgsl").id, managed.id);
     // While their reads are held, frames pass with both shaders, and the id, pending.
-    while (held_count() < 2) cog_test_step();
-    cog_test_step();
+    while (held_count() < 2) platform_api->test_step();
+    platform_api->test_step();
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->shader_get_state(shader));
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->shader_get_state(managed));
     CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("shaders/tinted.wgsl"));
@@ -709,7 +709,7 @@ static void failing_in_an_include(void) {
         core_api->new_resource_id(),
         &(cog_gfx_pipeline_desc){.shader = shader, .vertex = "vs", .fragment = "fs", .color[0] = COG_GFX_FORMAT_RGBA8});
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle_shader(shader));
-    while (gfx_api->pipeline_get_state(pipeline) == COG_RESOURCE_PENDING) cog_test_step();
+    while (gfx_api->pipeline_get_state(pipeline) == COG_RESOURCE_PENDING) platform_api->test_step();
     CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->pipeline_get_state(pipeline));
     cog_gfx_shader managed = gfx_api->shader_get("broken.wgsl");
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle_id("broken.wgsl"));
@@ -751,7 +751,7 @@ static void failing_to_preprocess(void) {
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle_id("misplaced.wgsl"));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->shader_get_state(misplaced));
     // Failed once, each is logged once, however many frames pass.
-    for (int i = 0; i < 3; i++) cog_test_step();
+    for (int i = 0; i < 3; i++) platform_api->test_step();
 }
 
 BODY(failing_to_preprocess)
@@ -779,13 +779,13 @@ TEST(a_missing_include_and_a_preprocessing_error_fail_the_shader_each_logged_onc
 static void destroying_while_reading(void) {
     serve(FILES({"lib/tint.wgsl", tint}), true);
     cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), tinted, nullptr, 0);
-    while (held_count() < 1) cog_test_step();
+    while (held_count() < 1) platform_api->test_step();
     gfx_api->shader_destroy(shader);
     // The next step closes the read: answered after, its data is released at once.
-    cog_test_step();
+    platform_api->test_step();
     answer_held();
     CHECK_EQ_INT(1, served.releases);
-    for (int i = 0; i < 3; i++) cog_test_step();
+    for (int i = 0; i < 3; i++) platform_api->test_step();
     CHECK_EQ_INT(1, served.read_count);
     CHECK_EQ_UINT(0, cog_gfx_shared_layout_count());
     CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->shader_get_state(shader));

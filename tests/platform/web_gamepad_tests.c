@@ -116,11 +116,11 @@ static char name_read[128];
 static int body_connecting(void *) {
     cog_web_gamepads_start();
     plug(0, "Pad A (STANDARD GAMEPAD)", standard_mapping, true);
-    cog_test_step();
+    platform_api->test_step();
     connected_read[0] = platform_api->is_gamepad_connected(0);
     connected_read[1] = platform_api->is_gamepad_connected(1);
     snprintf(name_read, sizeof name_read, "%s", platform_api->gamepad_get_name(0));
-    cog_test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -146,10 +146,10 @@ TEST(on_the_web_a_standard_pad_connected_takes_slot_0_named_by_its_id_and_is_hea
 static int body_finding_a_shown_pad(void *) {
     plug(2, "Pad B", standard_mapping, false);
     cog_web_gamepads_start();
-    cog_test_step();
+    platform_api->test_step();
     connected_read[0] = platform_api->is_gamepad_connected(0);
     test_web_run_script("cogDispatch('gamepadconnected', cogPads[2]);");
-    cog_test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -198,13 +198,13 @@ static int buttons_down[standard_button_count], buttons_released[standard_button
 static int body_pressing(void *) {
     cog_web_gamepads_start();
     plug(1, "Pad", standard_mapping, false);
-    cog_test_step();
+    platform_api->test_step();
     for (uint32_t i = 0; i < standard_button_count; i++) {
         press(1, standard_buttons[i].standard_button, true);
-        cog_test_step();
+        platform_api->test_step();
         buttons_down[i] = find_one_button(platform_api->is_gamepad_button_down);
         press(1, standard_buttons[i].standard_button, false);
-        cog_test_step();
+        platform_api->test_step();
         buttons_released[i] = find_one_button(platform_api->is_gamepad_button_released);
     }
     return 0;
@@ -239,13 +239,13 @@ static int body_pressing_between_updates(void *) {
     uint32_t before;
     do {
         before = update_count;
-        cog_test_step();
+        platform_api->test_step();
     } while (update_count == before);
     press(0, 0, true);
-    cog_test_step();
+    platform_api->test_step();
     update_ran_between = update_count != before + 1;
     press(0, 0, false);
-    cog_test_step();
+    platform_api->test_step();
     snprintf(south_flags_read, sizeof south_flags_read, "%s%s%s",
              platform_api->is_gamepad_button_pressed(0, COG_GAMEPAD_SOUTH) ? "p" : "",
              platform_api->is_gamepad_button_down(0, COG_GAMEPAD_SOUTH) ? "d" : "",
@@ -283,13 +283,13 @@ static int body_reading_axes(void *) {
            "pad.axes = [0.001, -0.5, 1, -1];"
            "pad.buttons[6].value = 0.01;"
            "Object.assign(pad.buttons[7], {pressed: true, value: 0.75});");
-    cog_test_step();
+    platform_api->test_step();
     read_axes(axes_read[0]);
     run_script_formatted("const pad = cogPads[0];"
            "pad.axes = [0, 0, 0, 0];"
            "pad.buttons[6].value = 0;"
            "Object.assign(pad.buttons[7], {pressed: false, value: 0});");
-    cog_test_step();
+    platform_api->test_step();
     read_axes(axes_read[1]);
     return 0;
 }
@@ -321,7 +321,7 @@ static int body_reading_raw(void *) {
     run_script_formatted("cogPads[0].axes = [0.125, 0.25, 0.375, 0.5, 0.625, 0.75];");
     for (int button = 0; button < COG_GAMEPAD_BUTTON_COUNT; button++) {
         press(0, button, true);
-        cog_test_step();
+        platform_api->test_step();
         raw_buttons_down[button] = find_one_button(platform_api->is_gamepad_button_down);
         press(0, button, false);
     }
@@ -349,14 +349,14 @@ TEST(on_the_web_a_pad_the_browser_does_not_map_is_read_in_its_raw_order) {
 static int body_taking_slots(void *) {
     cog_web_gamepads_start();
     plug(0, "Pad A", standard_mapping, false);
-    cog_test_step();
+    platform_api->test_step();
     plug(1, "Pad B", standard_mapping, false);
-    cog_test_step();
+    platform_api->test_step();
     unplug(0);
-    cog_test_step();
+    platform_api->test_step();
     connected_read[0] = platform_api->is_gamepad_connected(0);
     plug(2, "Pad C", standard_mapping, false);
-    cog_test_step();
+    platform_api->test_step();
     snprintf(name_read, sizeof name_read, "%s", platform_api->gamepad_get_name(0));
     return 0;
 }
@@ -385,10 +385,10 @@ static int body_rumbling(void *) {
     cog_web_gamepads_start();
     plug(0, "Pad A", standard_mapping, true);
     plug(1, "Pad B", standard_mapping, false);
-    cog_test_step();
+    platform_api->test_step();
     platform_api->gamepad_rumble(0, 1, 0.5f, 0.2f);
     platform_api->gamepad_rumble(1, 1, 1, 1);
-    cog_test_step();
+    platform_api->test_step();
     rumble_reads[0] = run_script_formatted("return cogRumbles.length;");
     rumble_reads[1] = run_script_formatted("return cogRumbles[0]?.index;");
     rumble_reads[2] = run_script_formatted("return cogRumbles[0]?.type === 'dual-rumble';");
@@ -421,11 +421,11 @@ TEST(on_the_web_a_rumble_plays_dual_rumble_on_the_pads_actuator_and_nothing_with
 static int body_reading_slot_4(void *) {
     cog_web_gamepads_start();
     plug(0, "Pad", standard_mapping, true);
-    cog_test_step();
+    platform_api->test_step();
     connected_read[0] = platform_api->is_gamepad_connected(4);
     platform_api->gamepad_rumble(4, 1, 1, 1);
     snprintf(name_read, sizeof name_read, "%s", core_api->get_last_error());
-    cog_test_step();
+    platform_api->test_step();
     rumble_reads[0] = run_script_formatted("return cogRumbles.length;");
     return 0;
 }
