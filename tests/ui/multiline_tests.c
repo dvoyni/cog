@@ -333,7 +333,8 @@ static void growing(void) {
         cases[i].e.edges.left = 100.0f * (float)i;
         made[i] = field_under(root, cases[i].string, cases[i].e, (cog_ui_field){.flags = COG_UI_FIELD_MULTILINE});
     }
-    CHECK(cog_test_step());
+    // One update lays out what is read: ui wraps each text and measures it at once from its font's metrics, and
+    // applies its boxes and scrolls from its own buffer before the update ends.
     CHECK(cog_test_step());
     for (uint32_t i = 0; i < 6; i++) {
         cog_gfx_text text = text_in(made[i]);
