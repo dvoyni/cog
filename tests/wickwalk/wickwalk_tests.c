@@ -324,7 +324,7 @@ static bool settle(void) {
         if (!cog_test_step()) return false;
     const cog_sound sounds[] = {game.sounds.hit, game.sounds.light, game.sounds.clear, game.sounds.crackle};
     for (size_t i = 0; i < sizeof sounds / sizeof sounds[0]; i++)
-        while (cog_sound_get_state(sounds[i]) == COG_RESOURCE_PENDING)
+        while (audio_api->sound_get_state(sounds[i]) == COG_RESOURCE_PENDING)
             if (!cog_test_step()) return false;
     if (!cog_test_step()) return false;
     while (scene_shader_variants_pending())
@@ -444,7 +444,7 @@ static void hold(cog_key key, bool want) {
 
 static void touched(void) {
     // The music's bus paused, so the mix holds the effects alone.
-    cog_bus_set_paused(game.music_bus, true);
+    audio_api->bus_set_paused(game.music_bus, true);
     CHECK(settle());
     CHECK_EQ_INT(LIVES, game.lives);
     cog_entity wisp = first_of(game.queries.wisps);

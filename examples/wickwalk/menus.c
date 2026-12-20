@@ -95,7 +95,7 @@ static slider slider_row(cog_command_buffer buffer, cog_entity panel, const char
     control.track = element(buffer, control.row, (cog_ui_element){
         .color = track_color, .flags = COG_UI_TARGET, .width = TRACK_WIDTH, .height = TRACK_HEIGHT}, true);
     control.thumb = element(buffer, control.track, thumb_at(value), true);
-    cog_bus_set_volume(bus, value, 0);
+    audio_api->bus_set_volume(bus, value, 0);
     return control;
 }
 
@@ -104,7 +104,7 @@ static void set_value(slider *control, float value) {
     control->value = cog_clamp(value, 0, 1);
     cog_ui_element *thumb = cog_entity_write(game.world, control->thumb, cog_ui_element_component());
     *thumb = thumb_at(control->value);
-    cog_bus_set_volume(control->bus, control->value, 0);
+    audio_api->bus_set_volume(control->bus, control->value, 0);
 }
 
 // The value a press at x, in the root's units, gives a slider: its thumb's middle there.
@@ -189,7 +189,7 @@ void menus_show(menu shown) {
     bool showing = shown != MENU_NONE && !game.closing;
     // A finger on the touch controls is no click, which would throw a spark at the stick; on a menu it is.
     platform_api->set_touch_drives_mouse(showing);
-    cog_bus_set_paused(game.effects, shown != MENU_NONE || game.closing);
+    audio_api->bus_set_paused(game.effects, shown != MENU_NONE || game.closing);
     if (shown == MENU_SETTINGS) show_controls_list();
 }
 

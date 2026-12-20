@@ -156,8 +156,8 @@
 +#endif // COG_PUBLIC_GFX_H
 === cog/audio.h
 @@
-+// cog/audio.h: audio's part of the Cog API: sounds, voices, buses and the listener. Transcribed from docs/api.md,
-+// audio; a change here changes api.md in the same commit.
++// cog/audio.h: audio's api: sounds, voices, buses and the listener. Transcribed from docs/api.md, audio; a change
++// here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_AUDIO_H
 +#define COG_PUBLIC_AUDIO_H
 +#include "core.h"

@@ -10,6 +10,7 @@
 
 #include "scene/scene.h"
 #include "cog.h"
+#include "audio/api.h"
 #include "core/api.h"
 
 #include <inttypes.h>
@@ -44,12 +45,13 @@ void scene_sounds_free(scene_sounds *sounds) {
 static void move_emitters(scene_sounds *sounds) {
     uint32_t chunk_count;
     const cog_chunk *chunks = cog_query_chunks(sounds->moved, &chunk_count);
+    const cog_audio_api *audio = chunk_count ? audio_api : nullptr; // got once, not per emitter
     for (const cog_chunk *chunk = chunks; chunk < chunks + chunk_count; chunk++) {
         const cog_sound_emitter *emitters = cog_chunk_column(chunk, 0);
         const cog_world_transform *worlds = cog_chunk_column(chunk, 1);
         for (uint32_t row = 0; row < chunk->count; row++) {
             const float *matrix = worlds[row].matrix.m;
-            cog_voice_set_position(emitters[row].voice, (cog_vec3){matrix[12], matrix[13], matrix[14]});
+            audio->voice_set_position(emitters[row].voice, (cog_vec3){matrix[12], matrix[13], matrix[14]});
         }
     }
 }
@@ -71,7 +73,8 @@ void scene_sounds_update(scene_sounds *sounds, cog_scene scene) {
     // A listener entity destroyed leaves the listener where it was.
     if (listener.scene.id != scene.id || !cog_entity_is_alive(sounds->world, listener.entity)) return;
     cog_mat4 world = cog_entity_world_transform(sounds->world, listener.entity);
-    cog_set_listener((cog_vec3){world.m[12], world.m[13], world.m[14]}, world_rotation(sounds->world, listener.entity));
+    audio_api->set_listener((cog_vec3){world.m[12], world.m[13], world.m[14]},
+                            world_rotation(sounds->world, listener.entity));
 }
 
 void cog_scene_set_listener(cog_scene scene, cog_entity entity) {

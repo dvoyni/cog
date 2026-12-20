@@ -113,8 +113,8 @@ static const char no_output[] = "audio: no output, so no sound until one appears
 
 static void check_playing_with_no_output(void) {
     cog_sound sound = decoded();
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_sound_get_state(sound));
-    cog_voice voice = cog_sound_play(sound, nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_READY, audio_api->sound_get_state(sound));
+    cog_voice voice = audio_api->sound_play(sound, nullptr);
     CHECK(voice.id);
     CHECK(cog_test_step());
     CHECK_EQ_STR("none silent ", fake.heard);
@@ -122,9 +122,9 @@ static void check_playing_with_no_output(void) {
     CHECK_EQ_STR(no_output, last_warning);
     pull(600);
     CHECK_EQ_UINT(1200, first_unlike(600, 0, 1));
-    CHECK(cog_voice_is_playing(voice));
+    CHECK(audio_api->voice_is_playing(voice));
     pull(600);
-    CHECK(!cog_voice_is_playing(voice));
+    CHECK(!audio_api->voice_is_playing(voice));
     cog_audio_output_changed();
     CHECK(cog_test_step());
     CHECK_EQ_STR("none silent closed none silent ", fake.heard);
@@ -148,9 +148,9 @@ TEST(with_no_output_one_warning_is_logged_and_no_error_and_a_ready_sounds_voice_
 // until the voice has ended, with no time limit.
 
 static void check_playing_on_the_null_backend(void) {
-    cog_voice voice = cog_sound_play(decoded(), nullptr);
+    cog_voice voice = audio_api->sound_play(decoded(), nullptr);
     CHECK(voice.id);
-    while (cog_voice_is_playing(voice)) CHECK(cog_test_step());
+    while (audio_api->voice_is_playing(voice)) CHECK(cog_test_step());
     CHECK_EQ_STR("none silent ", fake.heard);
     CHECK(fake.real_open);
     CHECK_EQ_UINT(1, warnings);
@@ -177,7 +177,7 @@ TEST(with_no_output_miniaudios_null_backend_plays_a_voice_to_its_end) {
 // last output goes, the stand-in takes the mix again, warning anew.
 
 static void check_an_output_appearing(void) {
-    cog_voice voice = cog_sound_play(decoded(), nullptr);
+    cog_voice voice = audio_api->sound_play(decoded(), nullptr);
     CHECK(cog_test_step());
     pull(100);
     CHECK_EQ_UINT(200, first_unlike(100, 0, 1));
@@ -187,7 +187,7 @@ static void check_an_output_appearing(void) {
     CHECK_EQ_STR("none silent closed headphones ", fake.heard);
     pull(200);
     CHECK_EQ_UINT(400, first_unlike(200, 100, 1));
-    CHECK(cog_voice_is_playing(voice));
+    CHECK(audio_api->voice_is_playing(voice));
     CHECK_EQ_UINT(1, warnings);
     fake.default_output = nullptr;
     cog_audio_output_changed();
@@ -218,7 +218,7 @@ static void check_a_changed_default(void) {
     cog_audio_output_changed();
     CHECK(cog_test_step());
     CHECK_EQ_STR("", fake.heard);
-    cog_voice voice = cog_sound_play(decoded(), nullptr);
+    cog_voice voice = audio_api->sound_play(decoded(), nullptr);
     CHECK(cog_test_step());
     CHECK_EQ_STR("speakers ", fake.heard);
     pull(100);
@@ -229,7 +229,7 @@ static void check_a_changed_default(void) {
     CHECK_EQ_STR("speakers closed headphones ", fake.heard);
     pull(100);
     CHECK_EQ_UINT(200, first_unlike(100, 100, 1));
-    CHECK(cog_voice_is_playing(voice));
+    CHECK(audio_api->voice_is_playing(voice));
     CHECK_EQ_UINT(0, warnings);
 }
 
@@ -249,7 +249,7 @@ TEST(a_changed_default_output_moves_playback_to_it_without_failing_a_voice) {
 // A notice the output gives as it closes, as AAudio's stream may, opens nothing more: the default it closed for is open.
 
 static void check_a_notice_as_the_output_closes(void) {
-    cog_voice voice = cog_sound_play(decoded(), nullptr);
+    cog_voice voice = audio_api->sound_play(decoded(), nullptr);
     CHECK(cog_test_step());
     fake.notice_at_close = true;
     fake.default_output = "headphones";
@@ -259,7 +259,7 @@ static void check_a_notice_as_the_output_closes(void) {
     CHECK(cog_test_step());
     CHECK(cog_test_step());
     CHECK_EQ_STR("speakers closed headphones ", fake.heard);
-    CHECK(cog_voice_is_playing(voice));
+    CHECK(audio_api->voice_is_playing(voice));
 }
 
 TEST_CHILD(ignores_a_notice_as_the_output_closes) {
@@ -281,7 +281,7 @@ TEST(a_notice_the_output_gives_as_it_closes_opens_nothing_more) {
 
 #if defined(__ANDROID__)
 static void check_a_disconnected_stream(void) {
-    cog_voice voice = cog_sound_play(decoded(), nullptr);
+    cog_voice voice = audio_api->sound_play(decoded(), nullptr);
     CHECK(cog_test_step());
     pull(100);
     CHECK_EQ_UINT(200, first_unlike(100, 0, 1));
@@ -291,7 +291,7 @@ static void check_a_disconnected_stream(void) {
     CHECK_EQ_STR("headphones closed speakers ", fake.heard);
     pull(100);
     CHECK_EQ_UINT(200, first_unlike(100, 100, 1));
-    CHECK(cog_voice_is_playing(voice));
+    CHECK(audio_api->voice_is_playing(voice));
     CHECK_EQ_UINT(0, warnings);
 }
 
@@ -341,8 +341,8 @@ TEST_CHILD(sets_the_category) {
 
 static void check_the_category_on_the_output(void) {
     static float silence[2 * 4800];
-    cog_bus_set_volume((cog_bus){}, 0, 0);
-    cog_sound_play(decoded_from(wav_of(silence, 4800, 2)), &(cog_voice_desc){.loop = true});
+    audio_api->bus_set_volume((cog_bus){}, 0, 0);
+    audio_api->sound_play(decoded_from(wav_of(silence, 4800, 2)), &(cog_voice_desc){.loop = true});
     CHECK(cog_test_step());
     check_the_category();
 }
@@ -356,7 +356,7 @@ TEST_CHILD(keeps_the_category_on_the_output) {
 }
 
 static void check_interruptions(void) {
-    cog_voice voice = cog_sound_play(decoded(), nullptr);
+    cog_voice voice = audio_api->sound_play(decoded(), nullptr);
     CHECK(cog_test_step());
     pull(100);
     cog_audio_ios_post_interruption(true);
@@ -374,7 +374,7 @@ static void check_interruptions(void) {
     CHECK_EQ_STR("speakers closed speakers closed speakers ", fake.heard);
     pull(100);
     CHECK_EQ_UINT(200, first_unlike(100, 200, 1));
-    CHECK(cog_voice_is_playing(voice));
+    CHECK(audio_api->voice_is_playing(voice));
     CHECK_EQ_UINT(0, warnings);
 }
 
@@ -392,7 +392,7 @@ static void count_lines(void *, cog_log_level, const char *) {
 }
 
 static void check_an_old_output_gone(void) {
-    cog_voice voice = cog_sound_play(decoded(), nullptr);
+    cog_voice voice = audio_api->sound_play(decoded(), nullptr);
     CHECK(cog_test_step());
     pull(100);
     core_api->on_log(count_lines, nullptr);
@@ -402,7 +402,7 @@ static void check_an_old_output_gone(void) {
     CHECK_EQ_STR("speakers ", fake.heard);
     pull(100);
     CHECK_EQ_UINT(200, first_unlike(100, 100, 1));
-    CHECK(cog_voice_is_playing(voice));
+    CHECK(audio_api->voice_is_playing(voice));
     CHECK_EQ_UINT(0, lines_logged);
 }
 
@@ -462,7 +462,7 @@ TEST(on_ios_a_route_change_as_the_old_output_goes_leaves_the_output_playing_and_
 // going on from the same sample.
 
 static void check_suspending_on_an_output(void) {
-    cog_voice voice = cog_sound_play(decoded(), nullptr);
+    cog_voice voice = audio_api->sound_play(decoded(), nullptr);
     CHECK(cog_test_step());
     pull(100);
     cog_test_app_suspend();
@@ -476,7 +476,7 @@ static void check_suspending_on_an_output(void) {
     CHECK_EQ_STR("speakers closed headphones ", fake.heard);
     pull(100);
     CHECK_EQ_UINT(200, first_unlike(100, 100, 1));
-    CHECK(cog_voice_is_playing(voice));
+    CHECK(audio_api->voice_is_playing(voice));
 }
 
 TEST_CHILD(suspends_on_an_output) {
@@ -498,27 +498,27 @@ TEST(a_suspend_closes_the_output_and_the_resume_opens_the_default_as_it_is_then)
 
 static void check_suspending(void) {
     cog_sound sound = decoded();
-    cog_bus bus = cog_bus_create((cog_bus){});
-    cog_voice going = cog_sound_play(sound, nullptr), paused = cog_sound_play(sound, nullptr),
-              under_paused = cog_sound_play(sound, &(cog_voice_desc){.bus = bus});
+    cog_bus bus = audio_api->bus_create((cog_bus){});
+    cog_voice going = audio_api->sound_play(sound, nullptr), paused = audio_api->sound_play(sound, nullptr),
+              under_paused = audio_api->sound_play(sound, &(cog_voice_desc){.bus = bus});
     render(100);
     CHECK_EQ_UINT(200, first_unlike(100, 0, 3));
-    cog_voice_set_paused(paused, true);
-    cog_bus_set_paused(bus, true);
+    audio_api->voice_set_paused(paused, true);
+    audio_api->bus_set_paused(bus, true);
     render(100);
     CHECK_EQ_UINT(200, first_unlike(100, 100, 1));
     cog_test_app_suspend();
     CHECK(cog_test_step());
     render(500);
     CHECK_EQ_UINT(1000, first_sound(0, 1000));
-    CHECK(cog_voice_is_playing(going));
-    CHECK(cog_voice_is_playing(paused));
-    CHECK(cog_voice_is_playing(under_paused));
+    CHECK(audio_api->voice_is_playing(going));
+    CHECK(audio_api->voice_is_playing(paused));
+    CHECK(audio_api->voice_is_playing(under_paused));
     cog_test_app_resume();
     render(100);
     CHECK_EQ_UINT(200, first_unlike(100, 200, 1));
-    cog_voice_set_paused(paused, false);
-    cog_bus_set_paused(bus, false);
+    audio_api->voice_set_paused(paused, false);
+    audio_api->bus_set_paused(bus, false);
     render(100);
     for (uint32_t i = 0; i < 200; i++) CHECK_EQ_FLOAT(waveform[600 + i] + 2 * waveform[200 + i], rendered[i], 1e-6);
 }
@@ -538,7 +538,7 @@ TEST(while_suspended_the_mix_is_silent_and_at_the_resume_each_voice_goes_on_from
 // Focus loss pauses nothing: the game decides, through platform_api->on_window_focus.
 
 static void check_losing_focus(void) {
-    cog_sound_play(decoded(), nullptr);
+    audio_api->sound_play(decoded(), nullptr);
     render(100);
     cog_test_window_focus(false);
     CHECK(cog_test_step());

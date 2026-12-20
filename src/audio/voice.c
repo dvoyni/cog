@@ -139,17 +139,17 @@ static cog_voice make(cog_sound sound, const cog_voice_desc *desc, bool kept, co
     return (cog_voice){handle};
 }
 
-cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *desc) {
-    return make(sound, desc, false, __func__);
+cog_voice audio_sound_play(cog_sound sound, const cog_voice_desc *desc) {
+    return make(sound, desc, false, "audio_api->sound_play");
 }
 
-cog_voice cog_voice_create(cog_sound sound, const cog_voice_desc *desc) {
-    return make(sound, desc, true, __func__);
+cog_voice audio_voice_create(cog_sound sound, const cog_voice_desc *desc) {
+    return make(sound, desc, true, "audio_api->voice_create");
 }
 
-void cog_voice_play(cog_voice voice) {
+void audio_voice_play(cog_voice voice) {
     core_api->mutex_lock(&changes.lock);
-    cog_audio_voice *v = cog_handle_get(&voices_made, voice.id, __func__, nullptr);
+    cog_audio_voice *v = cog_handle_get(&voices_made, voice.id, "audio_api->voice_play", nullptr);
     if (v && !v->destroying) {
         v->sounding = true;
         __atomic_add_fetch(&v->plays_queued, 1, __ATOMIC_ACQ_REL);
@@ -158,9 +158,9 @@ void cog_voice_play(cog_voice voice) {
     core_api->mutex_unlock(&changes.lock);
 }
 
-void cog_voice_destroy(cog_voice voice) {
+void audio_voice_destroy(cog_voice voice) {
     core_api->mutex_lock(&changes.lock);
-    cog_audio_voice *v = cog_handle_get(&voices_made, voice.id, __func__, nullptr);
+    cog_audio_voice *v = cog_handle_get(&voices_made, voice.id, "audio_api->voice_destroy", nullptr);
     if (v && !v->destroying) {
         v->sounding = false;
         v->destroying = true;
@@ -169,39 +169,42 @@ void cog_voice_destroy(cog_voice voice) {
     core_api->mutex_unlock(&changes.lock);
 }
 
-void cog_voice_stop(cog_voice voice, float fade_seconds) {
-    if (voice.id && cog_audio_at_least_0(fade_seconds, "fade_seconds", __func__))
+void audio_voice_stop(cog_voice voice, float fade_seconds) {
+    if (voice.id && cog_audio_at_least_0(fade_seconds, "fade_seconds", "audio_api->voice_stop"))
         queue(voice, (change){.kind = STOP, .fade_seconds = fade_seconds});
 }
 
-void cog_voice_set_volume(cog_voice voice, float volume, float fade_seconds) {
-    if (voice.id && cog_audio_at_least_0(volume, "volume", __func__) &&
-        cog_audio_at_least_0(fade_seconds, "fade_seconds", __func__))
+void audio_voice_set_volume(cog_voice voice, float volume, float fade_seconds) {
+    if (voice.id && cog_audio_at_least_0(volume, "volume", "audio_api->voice_set_volume") &&
+        cog_audio_at_least_0(fade_seconds, "fade_seconds", "audio_api->voice_set_volume"))
         queue(voice, (change){.kind = VOLUME, .value = volume, .fade_seconds = fade_seconds});
 }
 
-void cog_voice_set_pitch(cog_voice voice, float pitch) {
-    if (voice.id && pitch_valid(pitch, __func__)) queue(voice, (change){.kind = PITCH, .value = pitch});
+void audio_voice_set_pitch(cog_voice voice, float pitch) {
+    if (voice.id && pitch_valid(pitch, "audio_api->voice_set_pitch"))
+        queue(voice, (change){.kind = PITCH, .value = pitch});
 }
 
-void cog_voice_set_pan(cog_voice voice, float pan) {
-    if (voice.id && pan_valid(pan, "pan", __func__)) queue(voice, (change){.kind = PAN, .value = pan});
+void audio_voice_set_pan(cog_voice voice, float pan) {
+    if (voice.id && pan_valid(pan, "pan", "audio_api->voice_set_pan"))
+        queue(voice, (change){.kind = PAN, .value = pan});
 }
 
-void cog_voice_set_paused(cog_voice voice, bool paused) {
+void audio_voice_set_paused(cog_voice voice, bool paused) {
     if (voice.id) queue(voice, (change){.kind = PAUSE, .value = paused});
 }
 
-void cog_voice_set_position(cog_voice voice, cog_vec3 position) {
-    if (voice.id && finite(position, "position", __func__))
+void audio_voice_set_position(cog_voice voice, cog_vec3 position) {
+    if (voice.id && finite(position, "position", "audio_api->voice_set_position"))
         queue(voice, (change){.kind = POSITION, .position = position});
 }
 
-void cog_set_listener(cog_vec3 position, cog_quat orientation) {
-    if (!finite(position, "position", __func__)) return;
+void audio_set_listener(cog_vec3 position, cog_quat orientation) {
+    if (!finite(position, "position", "audio_api->set_listener")) return;
     if (!(isfinite(orientation.x) && isfinite(orientation.y) && isfinite(orientation.z) && isfinite(orientation.w))) {
-        core_api->fail_at_call(__func__, "orientation is (%g, %g, %g, %g), not finite", (double)orientation.x,
-                         (double)orientation.y, (double)orientation.z, (double)orientation.w);
+        core_api->fail_at_call("audio_api->set_listener", "orientation is (%g, %g, %g, %g), not finite",
+                               (double)orientation.x, (double)orientation.y, (double)orientation.z,
+                               (double)orientation.w);
         return;
     }
     core_api->mutex_lock(&changes.lock);
@@ -209,9 +212,9 @@ void cog_set_listener(cog_vec3 position, cog_quat orientation) {
     core_api->mutex_unlock(&changes.lock);
 }
 
-bool cog_voice_is_playing(cog_voice voice) {
+bool audio_voice_is_playing(cog_voice voice) {
     core_api->mutex_lock(&changes.lock);
-    const cog_audio_voice *v = cog_handle_get(&voices_made, voice.id, __func__, nullptr);
+    const cog_audio_voice *v = cog_handle_get(&voices_made, voice.id, "audio_api->voice_is_playing", nullptr);
     bool sounding = v && v->sounding;
     core_api->mutex_unlock(&changes.lock);
     return sounding;

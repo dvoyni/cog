@@ -10,6 +10,7 @@
 static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
 static const cog_gfx_api *gfx_api;           // got right after the composition
+static const cog_audio_api *audio_api;       // got right after the composition
 
 static cog_scene scene;
 
@@ -25,7 +26,7 @@ static cog_sound make_tone(void) {
              1, 1, RATE, RATE * 2, 2, 16, {'d', 'a', 't', 'a'}, FRAMES * 2, {}};   // PCM, mono
     for (int i = 0; i < FRAMES; i++)
         wav.samples[i] = (int16_t)(8000 * (1 - (float)i / FRAMES) * sinf(6.2831853f * 440 * i / RATE));
-    return cog_sound_create(core_api->new_resource_id(), COG_BYTES(wav), false);   // copied
+    return audio_api->sound_create(core_api->new_resource_id(), COG_BYTES(wav), false);   // copied
 }
 
 // A 16 by 16 checkerboard of 4-pixel squares, inserted into an atlas sampled for pixel art.
@@ -49,8 +50,9 @@ int main(void) {
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
     gfx_api = cog_gfx_api_get();
+    audio_api = cog_audio_api_get();
     platform_api->set_window_title("cog: the thin slice");
-    cog_sound_play(make_tone(), nullptr);   // starts once the tone is decoded
+    audio_api->sound_play(make_tone(), nullptr);   // starts once the tone is decoded
 
     // One unit is one pixel, the origin at the window's centre, +Y up. The camera, the sprite and the text are
     // entities, made through one command buffer and alive once it is drained.

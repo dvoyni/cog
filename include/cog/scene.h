@@ -38,8 +38,9 @@ COG_API void      cog_scene_set_time_scale(cog_scene scene, float scale);      /
 COG_API double    cog_scene_get_time(cog_scene scene);                         // seconds; advanced by cog_scene_update
 COG_API void      cog_scene_set_ambient_light(cog_scene scene, cog_vec3 color); // linear RGB; default black
 // Audio's one listener follows entity, at each update of scene, to its world position and rotation, over what
-// cog_set_listener gave: taken from whichever scene had it; {0} gives up scene's, if scene has it. Logs for an entity
-// not alive in scene's world. A listener entity destroyed, or a scene not updated, leaves the listener where it was.
+// audio_api->set_listener gave: taken from whichever scene had it; {0} gives up scene's, if scene has it. Logs for an
+// entity not alive in scene's world. A listener entity destroyed, or a scene not updated, leaves the listener where it
+// was.
 COG_API void      cog_scene_set_listener(cog_scene scene, cog_entity entity);
 
 // Meshes. Vertex attribute i is read in the shader as @location(i); location 0 is the position.

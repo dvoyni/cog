@@ -19,6 +19,7 @@
 static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
 static const cog_gfx_api *gfx_api;           // got right after the composition
+static const cog_audio_api *audio_api;       // got right after the composition
 
 enum {
     RATE = 48000,                       // the sounds' sample rate, the mix's
@@ -60,7 +61,7 @@ static cog_sound make_sound(uint32_t frames, bool stream, float (*sample)(uint32
     *wav = (struct wav){{'R', 'I', 'F', 'F'}, size - 8, {'W', 'A', 'V', 'E', 'f', 'm', 't', ' '}, 16,
                         1, 1, RATE, RATE * 2, 2, 16, {'d', 'a', 't', 'a'}, frames * 2};   // PCM, mono
     for (uint32_t i = 0; i < frames; i++) wav->samples[i] = (int16_t)lrintf(32767 * sample(i));
-    cog_sound sound = cog_sound_create(core_api->new_resource_id(), (cog_bytes){wav, size}, stream);
+    cog_sound sound = audio_api->sound_create(core_api->new_resource_id(), (cog_bytes){wav, size}, stream);
     core_api->free(wav);   // copied
     return sound;
 }
@@ -137,16 +138,16 @@ static void update(void *) {
     uint32_t at = step++ % SCRIPT;
     switch (at) {
     case 0 * UPDATES: say("music, blips and the circling hum"); break;
-    case 2 * UPDATES: cog_bus_set_volume(music, 0.5f, 1); say("music fading to half"); break;
-    case PAUSE_AT: cog_bus_set_paused(effects, true); say("effects paused"); break;
-    case RESUME_AT: cog_bus_set_paused(effects, false); say("effects resumed"); break;
-    case 6 * UPDATES: cog_bus_set_volume(music, 1, 1); say("music fading back to full"); break;
+    case 2 * UPDATES: audio_api->bus_set_volume(music, 0.5f, 1); say("music fading to half"); break;
+    case PAUSE_AT: audio_api->bus_set_paused(effects, true); say("effects paused"); break;
+    case RESUME_AT: audio_api->bus_set_paused(effects, false); say("effects resumed"); break;
+    case 6 * UPDATES: audio_api->bus_set_volume(music, 1, 1); say("music fading back to full"); break;
     }
     // Blips fired while their bus is paused wait at their first sample until it resumes.
     if (at % BLIP_EVERY == 0) {
         static const float pitches[] = {1, 9 / 8.0f, 5 / 4.0f, 3 / 2.0f, 5 / 3.0f, 2};   // a major pentatonic scale
         int32_t last = (int32_t)(sizeof pitches / sizeof *pitches) - 1;
-        cog_sound_play(blip, &(cog_voice_desc){
+        audio_api->sound_play(blip, &(cog_voice_desc){
             .bus = effects, .volume = 0.5f, .pitch = pitches[core_api->rng_range(&rng, 0, last)],
             .pan = cog_lerp(-0.8f, 0.8f, core_api->rng_float(&rng))});
     }
@@ -160,17 +161,18 @@ int main(void) {
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
     gfx_api = cog_gfx_api_get();
+    audio_api = cog_audio_api_get();
     platform_api->set_window_title("cog: sound");
     platform_api->set_update_rate(UPDATES, 0);
     rng = core_api->rng_seed(1580);
-    music = cog_bus_create((cog_bus){0});
-    effects = cog_bus_create((cog_bus){0});
+    music = audio_api->bus_create((cog_bus){0});
+    effects = audio_api->bus_create((cog_bus){0});
     blip = make_sound(BLIP_FRAMES, false, blip_sample);
 
     // The loops start at once: each voice starts once its sound is ready. Falloff is clamped from 60 pixels out.
-    cog_sound_play(make_sound(4 * CHORD_FRAMES, true, music_sample),
+    audio_api->sound_play(make_sound(4 * CHORD_FRAMES, true, music_sample),
                    &(cog_voice_desc){.bus = music, .volume = 0.5f, .loop = true});
-    cog_voice hum = cog_sound_play(make_sound(RATE / 2, false, hum_sample), &(cog_voice_desc){
+    cog_voice hum = audio_api->sound_play(make_sound(RATE / 2, false, hum_sample), &(cog_voice_desc){
         .loop = true, .spatial = true, .position = orbit_position(0), .min_distance = 60, .max_distance = 2000});
 
     // One unit is one pixel, the origin at the window's centre, +Y up. Every entity is made through one command

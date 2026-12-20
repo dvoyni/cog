@@ -109,17 +109,18 @@ static bool read_item(void *payload, uint32_t) {
     return true;
 }
 
-cog_sound cog_sound_create(cog_resource res, cog_bytes data, bool stream) {
+cog_sound audio_sound_create(cog_resource res, cog_bytes data, bool stream) {
     if (!res.id) return (cog_sound){};
     if (!data.ptr && data.size) {
-        core_api->fail_at_call(__func__, "data.ptr is NULL with a size of %zu", data.size);
+        core_api->fail_at_call("audio_api->sound_create", "data.ptr is NULL with a size of %zu", data.size);
         return (cog_sound){};
     }
     cog_audio_sound *sound = core_api->alloc(sizeof *sound);
     *sound = (cog_audio_sound){.handle = res.id, .refs = 2, .state = COG_RESOURCE_PENDING, .streamed = stream,
                                 .file_size = data.size};
     if (data.size) sound->file = memcpy(core_api->alloc(data.size), data.ptr, data.size);
-    uint64_t handle = core_api->resource_put(res, &sound_resource, sound, COG_RESOURCE_PENDING, __func__);
+    uint64_t handle =
+        core_api->resource_put(res, &sound_resource, sound, COG_RESOURCE_PENDING, "audio_api->sound_create");
     if (!handle) {
         // Refused: its handle let it go already, and no decode follows.
         cog_audio_sound_drop(sound);
@@ -129,10 +130,11 @@ cog_sound cog_sound_create(cog_resource res, cog_bytes data, bool stream) {
     return (cog_sound){handle};
 }
 
-float cog_sound_get_duration(cog_sound sound) {
+float audio_sound_get_duration(cog_sound sound) {
     // A stale handle is logged first, outside the lock; then, under it, the sound stays while its format is read.
     cog_resource_state state;
-    if (!core_api->resource_object(sound.id, &sound_resource, __func__, &state, nullptr)) return 0;
+    if (!core_api->resource_object(sound.id, &sound_resource, "audio_api->sound_get_duration", &state, nullptr))
+        return 0;
     float duration = 0;
     core_api->mutex_lock(&lock);
     const cog_audio_sound *s = core_api->resource_object(sound.id, &sound_resource, nullptr, &state, nullptr);
@@ -142,16 +144,16 @@ float cog_sound_get_duration(cog_sound sound) {
     return duration;
 }
 
-cog_resource_state cog_sound_get_state(cog_sound sound) {
+cog_resource_state audio_sound_get_state(cog_sound sound) {
     cog_resource_state state;
-    core_api->resource_object(sound.id, &sound_resource, __func__, &state, nullptr);
+    core_api->resource_object(sound.id, &sound_resource, "audio_api->sound_get_state", &state, nullptr);
     return state;
 }
 
-cog_sound cog_sound_get(const char *id) {
-    return (cog_sound){core_api->resource_get(id, &sound_resource, __func__, nullptr).id};
+cog_sound audio_sound_get(const char *id) {
+    return (cog_sound){core_api->resource_get(id, &sound_resource, "audio_api->sound_get", nullptr).id};
 }
 
-void cog_sound_destroy(cog_sound sound) {
-    core_api->resource_destroy(sound.id, &sound_resource, __func__);
+void audio_sound_destroy(cog_sound sound) {
+    core_api->resource_destroy(sound.id, &sound_resource, "audio_api->sound_destroy");
 }
