@@ -11,9 +11,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// Where an entity is placed while there are no tables: any table makes it alive.
-static char table_stand_in;
-#define STAND_IN ((ecs_table *)&table_stand_in)
+// Where an entity is placed while there are no tables: any table makes it alive. A table of its own type, since placing
+// takes the address of its layout, which a stand-in of another type need not be aligned for.
+static ecs_table table_stand_in;
+#define STAND_IN (&table_stand_in)
 
 static cog_entity make_alive(ecs_world *world) {
     cog_entity entity = ecs_entity_reserve(world);

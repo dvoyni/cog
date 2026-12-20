@@ -103,15 +103,17 @@ void core_vlog(cog_log_level level, const char *fmt, va_list args) {
     if (fn) {
         fn(payload, level, message);
     } else {
-#if defined(__wasm__)
-        cog_web_console(level, line, (size_t)prefix + length);
-#else
         // The system's own log, where platform is registered and the system keeps one, as Android's in an app, which
         // takes the console's place, and iOS's unified log, beside it. Got at each line, not kept, since core logs
         // before platform is registered too, and a platform reached that way would end the process for want of it.
         const cog_platform_api *platform = cog_platform_api_get();
-        if (!platform || !platform->log_write(level, line)) write_to_stderr(line, (size_t)prefix + length);
+        if (!platform || !platform->log_write(level, line)) {
+#if defined(__wasm__)
+            cog_web_console(level, line, (size_t)prefix + length);
+#else
+            write_to_stderr(line, (size_t)prefix + length);
 #endif
+        }
     }
 
     if (level == COG_LOG_FATAL) abort();
