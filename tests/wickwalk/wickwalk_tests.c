@@ -1499,7 +1499,7 @@ static bool same_entity(cog_entity one, cog_entity other) {
 
 // Whether a menu's element is in sight, as the last layout left it.
 static bool in_sight(cog_entity entity) {
-    cog_rect rect = cog_ui_get_window_rect(game.ui, entity);
+    cog_rect rect = ui_api->get_window_rect(game.ui, entity);
     return rect.w > 0 && rect.h > 0;
 }
 
@@ -1534,7 +1534,7 @@ static void press(cog_gamepad_button button) {
 }
 
 static bool has_focus(cog_entity entity) {
-    return same_entity(entity, cog_ui_get_focus(game.ui));
+    return same_entity(entity, ui_api->get_focus(game.ui));
 }
 
 // Whether a game quits here: everywhere but iOS and the web, where the title hides Quit.
@@ -1620,10 +1620,10 @@ static void menus_by_gamepad(void) {
     CHECK(cog_test_step());
     // Play has focus from the start, its look hidden until the pad is used: the first press only shows it.
     CHECK(has_focus(game.menus.play));
-    CHECK(!cog_ui_is_focus_shown(game.ui));
+    CHECK(!ui_api->is_focus_shown(game.ui));
     press(COG_GAMEPAD_DPAD_DOWN);
     CHECK(has_focus(game.menus.play));
-    CHECK(cog_ui_is_focus_shown(game.ui));
+    CHECK(ui_api->is_focus_shown(game.ui));
     press(COG_GAMEPAD_DPAD_DOWN);
     CHECK(has_focus(game.menus.open_settings));
     // South opens the settings, listing the pad's controls, whose sliders left and right move a step at a time.
@@ -1698,7 +1698,7 @@ static void resumes_without_acting(void) {
     tap_key(COG_KEY_ESCAPE);
     CHECK_EQ_INT(MENU_PAUSE, game.menu);
     CHECK(has_focus(game.menus.resume));
-    CHECK(!cog_ui_is_focus_shown(game.ui));
+    CHECK(!ui_api->is_focus_shown(game.ui));
     tap_key(COG_KEY_ENTER);
     CHECK_EQ_INT(MENU_PAUSE, game.menu);
     tap_key(COG_KEY_ENTER);
@@ -1710,7 +1710,7 @@ static void resumes_without_acting(void) {
     press(COG_GAMEPAD_START);
     CHECK_EQ_INT(MENU_PAUSE, game.menu);
     CHECK(has_focus(game.menus.resume));
-    CHECK(cog_ui_is_focus_shown(game.ui));
+    CHECK(ui_api->is_focus_shown(game.ui));
     press(COG_GAMEPAD_SOUTH);
     CHECK_EQ_INT(MENU_NONE, game.menu);
     CHECK_EQ_INT(0, game.spark_left);
@@ -1736,14 +1736,14 @@ static void sliders_and_taps(void) {
     CHECK(load_under_title());
     click(game.menus.open_settings);
     // A click at the music's track's left end silences it, and at its right end makes it whole.
-    cog_rect track = cog_ui_get_window_rect(game.ui, game.menus.music.track);
+    cog_rect track = ui_api->get_window_rect(game.ui, game.menus.music.track);
     CHECK(track.w > 0);
     click_at((cog_vec2){track.x + 1, track.y + track.h / 2});
     CHECK_EQ_FLOAT(0, game.menus.music.value, 0);
     click_at((cog_vec2){track.x + track.w - 1, track.y + track.h / 2});
     CHECK_EQ_FLOAT(1, game.menus.music.value, 0);
     // Its thumb dragged left by a quarter of the room it moves in: three quarters.
-    cog_rect thumb = cog_ui_get_window_rect(game.ui, game.menus.music.thumb);
+    cog_rect thumb = ui_api->get_window_rect(game.ui, game.menus.music.thumb);
     cog_vec2 grab = {thumb.x + thumb.w / 2, thumb.y + thumb.h / 2};
     float quarter = (track.w - thumb.w) / 4;
     cog_test_mouse_move(grab);
@@ -1757,7 +1757,7 @@ static void sliders_and_taps(void) {
     // A tap on a menu is a click: Back, then Play.
     const cog_entity tapped[] = {game.menus.back, game.menus.play};
     for (size_t i = 0; i < sizeof tapped / sizeof tapped[0]; i++) {
-        cog_rect rect = cog_ui_get_window_rect(game.ui, tapped[i]);
+        cog_rect rect = ui_api->get_window_rect(game.ui, tapped[i]);
         cog_test_touch_down(1, (cog_vec2){rect.x + rect.w / 2, rect.y + rect.h / 2});
         CHECK(cog_test_step());
         cog_test_touch_up(1);

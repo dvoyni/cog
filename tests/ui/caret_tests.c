@@ -18,6 +18,7 @@
 #include "cog.h"
 #include "gfx_calls.h"
 #include "test.h"
+#include "ui/stand_ins.h"
 
 #include "scene/offscreen.h"
 
@@ -26,8 +27,8 @@
 static cog_ui ui;
 
 static void update_ui(void *) {
-    cog_ui_input(ui);
-    cog_ui_update(ui);
+    ui_api->input(ui);
+    ui_api->update(ui);
 }
 
 static const float step_time = 0.125f;
@@ -53,7 +54,7 @@ static cog_entity node_with(cog_entity parent, const cog_component *components, 
 }
 
 static cog_entity element(cog_entity parent, cog_ui_element e) {
-    return node_with(parent, (const cog_component[]){cog_ui_element_component()}, (const void *const[]){&e}, 1);
+    return node_with(parent, (const cog_component[]){ui_api->element_component()}, (const void *const[]){&e}, 1);
 }
 
 static const cog_transform at_origin = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
@@ -63,9 +64,7 @@ static const cog_transform at_origin = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
 static cog_entity make_ui(void) {
     scene_world = ecs_api->world_create();
     scene = scene_api->create(scene_world);
-    ui_platform_info = platform_info;
-    ui = cog_ui_create(scene);
-    ui_set_text_input = ignore_text_input;
+    ui = ui_api->create(scene);
     platform_api->set_update_rate(1 / step_time, 0);
     platform_api->on_update(update_ui, nullptr);
     platform_api->on_render(render_scene, nullptr);
@@ -76,7 +75,7 @@ static cog_entity make_ui(void) {
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return ecs_api->entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, ui_api->element_component());
 }
 
 static cog_gfx_text text_in(cog_entity field) {
@@ -110,7 +109,7 @@ static void make_field(const char *string, float height) {
                                      &(cog_gfx_text_style){.size = 20}),
     };
     const cog_ui_field limits = {};
-    field = node_with(root, (const cog_component[]){cog_ui_element_component(), cog_ui_field_component()},
+    field = node_with(root, (const cog_component[]){ui_api->element_component(), ui_api->field_component()},
                       (const void *const[]){&e, &limits}, 2);
     CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     settle_text();
@@ -125,14 +124,14 @@ static void set_string(const char *string) {
 // ---- the selection
 
 static cog_ui_selection selection_of(void) {
-    const cog_ui_selection *selection = ecs_api->entity_read(scene_world, field, cog_ui_selection_component());
+    const cog_ui_selection *selection = ecs_api->entity_read(scene_world, field, ui_api->selection_component());
     return selection ? *selection : (cog_ui_selection){UINT32_MAX, UINT32_MAX};
 }
 
 // Writes field's selection, as the game sets it, drained at once.
 static void select_in(uint32_t anchor, uint32_t caret) {
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
-    ecs_api->command_buffer_set_or_add(buffer, &field, 1, cog_ui_selection_component(), &(cog_ui_selection){anchor, caret});
+    ecs_api->command_buffer_set_or_add(buffer, &field, 1, ui_api->selection_component(), &(cog_ui_selection){anchor, caret});
     drain(scene_world, buffer);
 }
 
@@ -151,7 +150,7 @@ static bool selected(const char *doing, uint32_t anchor, uint32_t caret, const c
         if (!selected((doing), (anchor), (caret), __FILE__, __LINE__)) return;                                        \
     } while (0)
 
-#define CHECK_EDITING() CHECK(same_entity(field, cog_ui_get_editing(ui)))
+#define CHECK_EDITING() CHECK(same_entity(field, ui_api->get_editing(ui)))
 
 // The place of byte offset in string: where it starts.
 static uint32_t place(const char *string, const char *of) {
@@ -265,7 +264,9 @@ static combo shortcut(cog_key key) {
     BODY(fn)                                                                                                           \
     TEST_CHILD(name##_child) {                                                                                         \
         cog_plugin_register_builtins();                                                                                \
-        test_get_apis();                                                                                               \
+        test_stand_ins.get_platform_info = platform_info;                                                              \
+        test_stand_ins.set_text_input = ignore_text_input;                                                             \
+        test_compose_stand_ins();                                                                                      \
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true,                                               \
                                                       .size = {target_width, target_height},                           \
                                                       .frame_time = step_time},                                        \
@@ -319,7 +320,10 @@ static void pressing_through_a_counting_gfx(void) {
 BODY(pressing_through_a_counting_gfx)
 
 TEST_CHILD(presses_through_a_counting_gfx) {
+    test_stand_ins.get_platform_info = platform_info;
+    test_stand_ins.set_text_input = ignore_text_input;
     test_compose_counting_gfx();
+    test_compose_stand_ins();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {target_width, target_height},
                                                   .frame_time = step_time},
                                  body_pressing_through_a_counting_gfx, nullptr));
@@ -660,9 +664,11 @@ HABITS_TEST(ui_selects_all_and_types_nothing_with_a_shortcut, shortcuts)
 // The plugin's TestAKeyDoesInAFieldWhatItsSystemHasItDo, as to which habits a system has. Changed: they follow
 // platform_api->get_platform_info(), and on the web the browser's OS.
 
-TEST(ui_picks_the_habits_by_the_system_and_on_the_web_by_the_browsers_os) {
-    cog_platform_info (*before)(void) = ui_platform_info;
-    ui_platform_info = platform_info;
+// In a child composed with a platform whose info is the test's, which ui_read_habits asks of it.
+TEST_CHILD(picks_the_habits) {
+    cog_plugin_register_builtins();
+    test_stand_ins.get_platform_info = platform_info;
+    test_compose_stand_ins();
     const struct {
         cog_platform platform;
         const char *os;
@@ -680,9 +686,12 @@ TEST(ui_picks_the_habits_by_the_system_and_on_the_web_by_the_browsers_os) {
         os_name = systems[i].os;
         CHECK_EQ_INT(systems[i].want, ui_read_habits());
     }
-    platform = COG_PLATFORM_LINUX;
-    os_name = "";
-    ui_platform_info = before;
+}
+
+TEST(ui_picks_the_habits_by_the_system_and_on_the_web_by_the_browsers_os) {
+    struct test_child child;
+    SPAWN(picks_the_habits, &child);
+    check_child(&child);
 }
 
 // ---- the pointer places the caret, and a drag selects
@@ -886,7 +895,7 @@ static void dragging_past_the_side(void) {
     memset(text, 'a', 200);
     text[200] = 0;
     make_field(text, 30);
-    cog_ui_set_settings(ui, &(cog_ui_settings){.text_drag_scroll_time = 0.25f});
+    ui_api->set_settings(ui, &(cog_ui_settings){.text_drag_scroll_time = 0.25f});
     const cog_transform *drawn = ecs_api->entity_read(scene_world, field, scene_api->transform_component());
     float origin = drawn->position.x;
     press_at(0);
@@ -981,7 +990,7 @@ static bool child_shows(uint32_t index) {
 
 // The index'th selection child's box.
 static cog_rect child_box(uint32_t index) {
-    return ((const cog_ui_box *)ecs_api->entity_read(scene_world, selection_children[index], cog_ui_box_component()))->rect;
+    return ((const cog_ui_box *)ecs_api->entity_read(scene_world, selection_children[index], ui_api->box_component()))->rect;
 }
 
 // rect, in field's text's units, +Y up from its origin, in the root's, +Y down.
@@ -1050,7 +1059,7 @@ static void selection_children_placed(void) {
     tap(COG_KEY_ESCAPE);
     CHECK(cog_test_step());
     CHECK(cog_test_step());
-    CHECK(!cog_ui_get_editing(ui).index);
+    CHECK(!ui_api->get_editing(ui).index);
     for (uint32_t i = 0; i < 3; i++) CHECK(!child_shows(i));
 }
 

@@ -26,7 +26,7 @@ cog_entity add_element(screen_builder *builder, cog_entity parent, cog_ui_elemen
     const cog_visibility visibility = {.visible = true, .layers = builder->layers};
     ecs_api->command_buffer_create_entities(
         builder->buffer, 1,
-        (const cog_component[]){scene_api->node_component(), cog_ui_element_component(), scene_api->visibility_component()},
+        (const cog_component[]){scene_api->node_component(), ui_api->element_component(), scene_api->visibility_component()},
         (const void *const[]){&node, &element, &visibility}, 3, &entity);
     return entity;
 }
@@ -47,11 +47,11 @@ cog_entity add_labelled(screen_builder *builder, cog_entity parent, cog_ui_eleme
 }
 
 void add_looks(screen_builder *builder, cog_entity entity, cog_ui_looks looks) {
-    ecs_api->command_buffer_add(builder->buffer, &entity, 1, cog_ui_looks_component(), &looks);
+    ecs_api->command_buffer_add(builder->buffer, &entity, 1, ui_api->looks_component(), &looks);
 }
 
 cog_gfx_text text_of(cog_world world, cog_entity element) {
-    const cog_ui_element *shown = ecs_api->entity_read(world, element, cog_ui_element_component());
+    const cog_ui_element *shown = ecs_api->entity_read(world, element, ui_api->element_component());
     return shown ? shown->text : (cog_gfx_text){};
 }
 

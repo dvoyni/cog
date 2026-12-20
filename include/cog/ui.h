@@ -16,26 +16,6 @@ extern "C" {
 
 typedef struct cog_ui { uint64_t id; } cog_ui;
 
-// One ui object over a scene, one per scene; {0} for a scene that cannot be used or has one already. The scene knows
-// nothing of it: whoever creates it destroys it, before its scene. Destroying it leaves the entities as they are.
-COG_API cog_ui cog_ui_create(cog_scene scene);
-COG_API void   cog_ui_destroy(cog_ui ui);
-// An update with UI: cog_ui_input, which takes the update's input against the last layout; the game, which reacts,
-// writes its elements and drains its buffers; cog_ui_update, which lays the tree out and derives; scene_api->update.
-// Neither drains the game's buffers. cog_ui_update may run twice in an update.
-COG_API void   cog_ui_input(cog_ui ui);
-COG_API void   cog_ui_update(cog_ui ui);
-
-// ui's components' ids, which ui registers at the first cog_ui_create in the process; 0 before it:
-COG_API cog_component cog_ui_element_component(void);   // holds a cog_ui_element
-COG_API cog_component cog_ui_box_component(void);       // holds a cog_ui_box
-COG_API cog_component cog_ui_state_component(void);     // holds a cog_ui_state
-COG_API cog_component cog_ui_looks_component(void);     // holds a cog_ui_looks
-COG_API cog_component cog_ui_neighbours_component(void); // holds a cog_ui_neighbours
-COG_API cog_component cog_ui_scroll_component(void);    // holds a cog_ui_scroll
-COG_API cog_component cog_ui_field_component(void);      // holds a cog_ui_field
-COG_API cog_component cog_ui_selection_component(void);  // holds a cog_ui_selection
-
 // An element's flags, each a role ui gives it:
 #define COG_UI_AUTO_WIDTH        (1u << 0)    // as wide as its content
 #define COG_UI_AUTO_HEIGHT       (1u << 1)    // as high as its content
@@ -134,7 +114,7 @@ typedef struct cog_ui_element {
     uint8_t        cursor;                     // a cog_cursor, the shape over it with COG_UI_OWN_CURSOR
 } cog_ui_element;
 
-// Derived by cog_ui_update, which the game reads but never writes: an element's box in its root's space, +Y down from
+// Derived by ui_api->update, which the game reads but never writes: an element's box in its root's space, +Y down from
 // the top left of its root's area, under an orthographic camera its viewport's, and its content box, inside its
 // padding. Stamped only where it changed; removing cog_ui_element takes it away. ui also writes the position alone of
 // each element's cog_transform, adding one where it has none, turned over to +Y up: its box's top left, or where its
@@ -145,7 +125,7 @@ typedef struct cog_ui_box {
     cog_rect content;
 } cog_ui_box;
 
-// Derived by cog_ui_update, which the game reads but never writes: the element's own COG_UI_FOCUSED, _HOVERED,
+// Derived by ui_api->update, which the game reads but never writes: the element's own COG_UI_FOCUSED, _HOVERED,
 // _PRESSED and _EDITING, stamped only where they change and kept out of the element, so a hover marks no element
 // changed; an element without it is in none. Removing cog_ui_element takes it away.
 typedef struct cog_ui_state {
@@ -172,7 +152,7 @@ typedef struct cog_ui_looks {
 typedef struct cog_ui_neighbours {
     cog_entity up, down, left, right;
 } cog_ui_neighbours;
-// On a scroll area, an element with COG_UI_SCROLL_X or _SCROLL_Y, added by cog_ui_update as cog_ui_box is: how far its
+// On a scroll area, an element with COG_UI_SCROLL_X or _SCROLL_Y, added by ui_api->update as cog_ui_box is: how far its
 // content is scrolled from its start, in its root's units, and how far it can go, which ui writes. The game writes
 // position to jump, ending any glide or coast along that axis; ui holds it within range, a position past the end meaning the
 // end, so FLT_MAX follows a log's end, and one not finite counts as 0, logged. Stamped only where it changed.
@@ -201,7 +181,7 @@ typedef enum cog_ui_interaction_kind {
     COG_UI_EDIT,           // a text field's string changed by editing
     COG_UI_SUBMIT,         // a text field submitted, by Enter or the press action, before its COG_UI_EDIT_END
     COG_UI_EDIT_END,       // a text field no longer edited
-    COG_UI_DISMISS,        // cancel, or cog_ui_dismiss, reaching it, the innermost focus keeper, not disabled
+    COG_UI_DISMISS,        // cancel, or ui_api->dismiss, reaching it, the innermost focus keeper, not disabled
     COG_UI_ADJUST,         // a direction it took, focused and adjustable along it, at the press and each repeat
 } cog_ui_interaction_kind;
 
@@ -213,41 +193,6 @@ typedef struct cog_ui_interaction {
     cog_vec2   moved;      // drags: since the last report, in the target's root's units; COG_UI_DRAG_START: 0; COG_UI_ADJUST: the direction, -1 or 1 along its axis
     cog_entity over;       // drags: the target under the pointer, disabled or not, the drop target; {0} for none
 } cog_ui_interaction;
-
-// This update's interactions, as cog_ui_input found them, in the order they happened; valid until the next
-// cog_ui_input. Each press and release is tested where it happened against the last layout, and the pointer's arriving
-// and leaving where it is once the update's input is taken.
-COG_API const cog_ui_interaction *cog_ui_get_interactions(cog_ui ui, uint32_t *count);
-// Whether the pointer is over something that blocks it, as the last cog_ui_input left it, or a press is held on a
-// target: the game then keeps the click and the wheel from its world.
-COG_API bool cog_ui_is_pointer_taken(cog_ui ui);
-// entity's visible box in window pixels, as the last cog_ui_update laid it out: its box cut by its clip and its camera's
-// viewport; {0} where it is out of sight, wholly clipped away, drawn into a texture, or no element laid out.
-COG_API cog_rect   cog_ui_get_window_rect(cog_ui ui, cog_entity entity);
-// The target the pointer would hit at window_point, as the last cog_ui_update laid it out, disabled or not; {0} where
-// nothing takes the pointer there, or what does is in no target.
-COG_API cog_entity cog_ui_get_target_at(cog_ui ui, cog_vec2 window_point);
-// Glides every scroll area around entity, from the innermost outwards, just far enough for it to show, at the next
-// cog_ui_update, by where that update places it; at once with instant. Nothing for one not laid out.
-COG_API void       cog_ui_scroll_into_view(cog_ui ui, cog_entity entity);
-
-// Moves focus to entity, an element with COG_UI_FOCUSABLE, or a text field, as the world holds it now, disabled or not,
-// or clears it for {0}: fails for any other, changing nothing. Its COG_UI_FOCUS_OUT and COG_UI_FOCUS_IN are told first
-// at the next cog_ui_input, as are those of focus passed on by a layout.
-COG_API void       cog_ui_focus(cog_ui ui, cog_entity entity);
-// What has focus, {0} for nothing. Each cog_ui_update passes focus on an element destroyed, without its flag, or out of
-// sight to the nearest that navigation can move onto, by the straight distance between their rectangles.
-COG_API cog_entity cog_ui_get_focus(cog_ui ui);
-// Whether something had focus during this update's cog_ui_input, so ui read its bindings: true for the rest of the
-// update though the game clears focus. While it is true the game reads none of its own buttons, keys and sticks.
-COG_API bool       cog_ui_is_navigation_taken(cog_ui ui);
-// Whether the focused look shows, cog_ui_state's COG_UI_FOCUSED on what has focus: while something has focus and ui's
-// bindings were the last input used, or always with always_show_focus.
-COG_API bool       cog_ui_is_focus_shown(cog_ui ui);
-// Sends COG_UI_DISMISS to the innermost focus keeper, told at the next cog_ui_input, which a platform_api->on_window_close
-// callback, as Android's Back calls, comes before: whether there is one, so the callback quits where there is none.
-// A disabled keeper counts, and is told nothing.
-COG_API bool       cog_ui_dismiss(cog_ui ui);
 
 // What a player asks of focus, by the keys and gamepad buttons bound to it:
 typedef enum cog_ui_action {
@@ -279,11 +224,6 @@ typedef struct cog_ui_bindings {
     uint32_t       gamepad;                        // a slot, or COG_UI_ANY_GAMEPAD
 } cog_ui_bindings;
 
-COG_API cog_ui_bindings cog_ui_get_bindings(cog_ui ui);
-// A key past cog_key's, a button past cog_gamepad_button's, an unknown stick or a slot past the last fails the call,
-// which then changes nothing.
-COG_API void            cog_ui_set_bindings(cog_ui ui, const cog_ui_bindings *bindings);
-
 // ui's settings, each 0 for its default.
 typedef struct cog_ui_settings {
     float drag_threshold;      // points, times the window's scale; 0 = 4
@@ -295,7 +235,7 @@ typedef struct cog_ui_settings {
     float stick_threshold;         // how far a stick is pushed to count as a direction, 0 to 1; 0 = 0.5
     bool  always_show_focus;       // the focused look shows while the pointer is in use too
     float scroll_step;             // units a notch of the wheel scrolls; 0 = 60
-    float scroll_glide;            // seconds a notch or cog_ui_scroll_into_view glides for, slowing by the square of the time left; 0 = 0.1
+    float scroll_glide;            // seconds a notch or ui_api->scroll_into_view glides for, slowing by the square of the time left; 0 = 0.1
     bool  instant;                 // nothing glides or coasts: a scroll is where it is headed at once
     float caret_blink_time;        // seconds a text field's caret shows, then hides, solid while typing; 0 = 0.53
     bool  steady_caret;            // the caret never blinks
@@ -303,10 +243,6 @@ typedef struct cog_ui_settings {
     float scroll_coast;            // seconds content dragged by COG_UI_DRAG_SCROLL coasts for once released, slowing evenly; 0 = 0.5
     float text_drag_scroll_time;   // seconds a drag past a text field's side takes to select on as far as the pointer is past it; 0 = 0.2
 } cog_ui_settings;
-
-COG_API cog_ui_settings cog_ui_get_settings(cog_ui ui);
-// A setting below 0 or not finite fails the call, which then changes nothing.
-COG_API void            cog_ui_set_settings(cog_ui ui, const cog_ui_settings *settings);
 
 // A text field: an element that also carries the game's cog_ui_field, focusable, and so a target, as though it had
 // COG_UI_FOCUSABLE, and showing the text cursor shape unless it has COG_UI_OWN_CURSOR. Its string is the game's cog_gfx_text the element shows: ui reads it through
@@ -335,25 +271,6 @@ typedef struct cog_ui_field {
 typedef struct cog_ui_selection {
     uint32_t anchor, caret;
 } cog_ui_selection;
-
-// Editing is apart from focus, one field at a time. A left press on a field starts it, placing the caret, and the
-// press action on a focused one at its release, the caret at the end. A press anywhere else, focus moving, dismiss,
-// and the field disabled, gone or out of sight end it; Enter, or the press action on the field edited, submits and
-// ends it, but in a multi-line field, where Enter breaks the line and the press action ends it unsubmitted, unless it
-// has COG_UI_FIELD_SUBMIT_ON_ENTER; a repeat never submits. A key held as it starts types nothing until it is
-// released. Focus a click gave the field goes back as editing ends. ui turns platform's text input on, of the field's
-// kind, as editing starts, and off as it ends.
-// cog_ui_start_editing and cog_ui_stop_editing move no focus, and what they do is told at the next cog_ui_input.
-COG_API void       cog_ui_start_editing(cog_ui ui, cog_entity entity);   // a field the last cog_ui_update laid out in sight; nothing for a disabled one; fails for what is no field
-COG_API void       cog_ui_stop_editing(cog_ui ui);
-COG_API cog_entity cog_ui_get_editing(cog_ui ui);   // the field edited, {0} for none
-
-// The game driving a field, as an on-screen keyboard of its own does: what typing and Backspace do, limits included, at
-// the caret of the field edited, the selection a field kept, or the end of one never edited, in the order called, at
-// the next cog_ui_input, before the player's input, which tells each COG_UI_EDIT. A disabled field takes none. Each
-// fails for what is no field.
-COG_API void cog_ui_insert_text(cog_ui ui, cog_entity entity, const char *utf8);
-COG_API void cog_ui_delete_backward(cog_ui ui, cog_entity entity);
 
 COG_STATIC_ASSERT(sizeof(cog_ui_element) == 200 && offsetof(cog_ui_element, color) == 16 &&
                   offsetof(cog_ui_element, flags) == 20 && offsetof(cog_ui_element, states) == 24 &&
@@ -385,6 +302,112 @@ COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 64 && offsetof(cog_ui_settings, alw
                   "cog_ui_settings' layout");
 COG_STATIC_ASSERT(offsetof(cog_ui_field, max_length) == 4 && offsetof(cog_ui_field, kind) == 8 &&
                   sizeof(cog_ui_selection) == 8, "cog_ui_field's and cog_ui_selection's layout");
+
+typedef struct cog_ui_api {
+    // Objects and updates.
+    // One ui object over a scene, one per scene; {0} for a scene that cannot be used or has one already. The scene
+    // knows nothing of it: whoever creates it destroys it, before its scene. Destroying it leaves the entities as they
+    // are.
+    cog_ui (*create)(cog_scene scene);
+    void (*destroy)(cog_ui ui);
+    // An update with UI: ui_api->input, which takes the update's input against the last layout; the game, which reacts,
+    // writes its elements and drains its buffers; ui_api->update, which lays the tree out and derives;
+    // scene_api->update. Neither drains the game's buffers. ui_api->update may run twice in an update.
+    void (*input)(cog_ui ui);
+    void (*update)(cog_ui ui);
+
+    // ui's components' ids, which ui registers at the first ui_api->create in the process; 0 before it:
+    cog_component (*element_component)(void);   // holds a cog_ui_element
+    cog_component (*box_component)(void);       // holds a cog_ui_box
+    cog_component (*state_component)(void);     // holds a cog_ui_state
+    cog_component (*looks_component)(void);     // holds a cog_ui_looks
+    cog_component (*neighbours_component)(void); // holds a cog_ui_neighbours
+    cog_component (*scroll_component)(void);    // holds a cog_ui_scroll
+    cog_component (*field_component)(void);      // holds a cog_ui_field
+    cog_component (*selection_component)(void);  // holds a cog_ui_selection
+
+    // Interactions, the pointer and focus.
+    // This update's interactions, as ui_api->input found them, in the order they happened; valid until the next
+    // ui_api->input. Each press and release is tested where it happened against the last layout, and the pointer's
+    // arriving and leaving where it is once the update's input is taken.
+    const cog_ui_interaction *(*get_interactions)(cog_ui ui, uint32_t *count);
+    // Whether the pointer is over something that blocks it, as the last ui_api->input left it, or a press is held on a
+    // target: the game then keeps the click and the wheel from its world.
+    bool (*is_pointer_taken)(cog_ui ui);
+    // entity's visible box in window pixels, as the last ui_api->update laid it out: its box cut by its clip and its
+    // camera's viewport; {0} where it is out of sight, wholly clipped away, drawn into a texture, or no element laid
+    // out.
+    cog_rect (*get_window_rect)(cog_ui ui, cog_entity entity);
+    // The target the pointer would hit at window_point, as the last ui_api->update laid it out, disabled or not; {0}
+    // where nothing takes the pointer there, or what does is in no target.
+    cog_entity (*get_target_at)(cog_ui ui, cog_vec2 window_point);
+    // Glides every scroll area around entity, from the innermost outwards, just far enough for it to show, at the next
+    // ui_api->update, by where that update places it; at once with instant. Nothing for one not laid out.
+    void (*scroll_into_view)(cog_ui ui, cog_entity entity);
+
+    // Moves focus to entity, an element with COG_UI_FOCUSABLE, or a text field, as the world holds it now, disabled or
+    // not, or clears it for {0}: fails for any other, changing nothing. Its COG_UI_FOCUS_OUT and COG_UI_FOCUS_IN are
+    // told first at the next ui_api->input, as are those of focus passed on by a layout.
+    void (*focus)(cog_ui ui, cog_entity entity);
+    // What has focus, {0} for nothing. Each ui_api->update passes focus on an element destroyed, without its flag, or
+    // out of sight to the nearest that navigation can move onto, by the straight distance between their rectangles.
+    cog_entity (*get_focus)(cog_ui ui);
+    // Whether something had focus during this update's ui_api->input, so ui read its bindings: true for the rest of the
+    // update though the game clears focus. While it is true the game reads none of its own buttons, keys and
+    // sticks.
+    bool (*is_navigation_taken)(cog_ui ui);
+    // Whether the focused look shows, cog_ui_state's COG_UI_FOCUSED on what has focus: while something has focus and
+    // ui's bindings were the last input used, or always with always_show_focus.
+    bool (*is_focus_shown)(cog_ui ui);
+    // Sends COG_UI_DISMISS to the innermost focus keeper, told at the next ui_api->input, which a
+    // platform_api->on_window_close callback, as Android's Back calls, comes before: whether there is one, so the
+    // callback quits where there is none. A disabled keeper counts, and is told nothing.
+    bool (*dismiss)(cog_ui ui);
+
+    // Bindings.
+    cog_ui_bindings (*get_bindings)(cog_ui ui);
+    // A key past cog_key's, a button past cog_gamepad_button's, an unknown stick or a slot past the last fails the
+    // call, which then changes nothing.
+    void (*set_bindings)(cog_ui ui, const cog_ui_bindings *bindings);
+
+    // Settings.
+    cog_ui_settings (*get_settings)(cog_ui ui);
+    // A setting below 0 or not finite fails the call, which then changes nothing.
+    void (*set_settings)(cog_ui ui, const cog_ui_settings *settings);
+
+    // Text fields.
+    // Editing is apart from focus, one field at a time. A left press on a field starts it, placing the caret, and the
+    // press action on a focused one at its release, the caret at the end. A press anywhere else, focus moving, dismiss,
+    // and the field disabled, gone or out of sight end it; Enter, or the press action on the field edited, submits and
+    // ends it, but in a multi-line field, where Enter breaks the line and the press action ends it unsubmitted, unless
+    // it has COG_UI_FIELD_SUBMIT_ON_ENTER; a repeat never submits. A key held as it starts types nothing until it is
+    // released. Focus a click gave the field goes back as editing ends. ui turns platform's text input on, of the
+    // field's kind, as editing starts, and off as it ends. ui_api->start_editing and ui_api->stop_editing move no
+    // focus, and what they do is told at the next ui_api->input.
+    void (*start_editing)(cog_ui ui, cog_entity entity);   // a field the last ui_api->update laid out in sight; nothing for a disabled one; fails for what is no field
+    void (*stop_editing)(cog_ui ui);
+    cog_entity (*get_editing)(cog_ui ui);   // the field edited, {0} for none
+
+    // The game driving a field, as an on-screen keyboard of its own does: what typing and Backspace do, limits
+    // included, at the caret of the field edited, the selection a field kept, or the end of one never edited, in the
+    // order called, at the next ui_api->input, before the player's input, which tells each COG_UI_EDIT. A disabled
+    // field takes none. Each fails for what is no field.
+    void (*insert_text)(cog_ui ui, cog_entity entity, const char *utf8);
+    void (*delete_backward)(cog_ui ui, cog_entity entity);
+} cog_ui_api;
+
+#define COG_UI_API         "cog.ui"
+#define COG_UI_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+static inline const cog_ui_api *cog_ui_api_get(void);   // the registered ui at this header's version, or NULL
+
+// ui's plugin constructor, which cog_plugin_register_builtins registers under COG_UI_API, after scene's: it replaces
+// current with cog's ui. Requires core, ecs, scene, gfx and platform.
+COG_API void *cog_ui_plugin(const void *current, uint32_t *out_version);
+
+static inline const cog_ui_api *cog_ui_api_get(void) {
+    return (const cog_ui_api *)cog_plugin_get(COG_UI_API, COG_UI_API_VERSION);
+}
 
 #ifdef __cplusplus
 }

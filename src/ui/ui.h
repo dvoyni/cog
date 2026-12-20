@@ -1,5 +1,5 @@
-// ui's private header: the layout function over its flat array, and the count of ui's allocations, which ui's tests
-// reach (architecture.md, UI and Testing).
+// ui's private header: its api's functions, the layout function over its flat array, and the count of ui's
+// allocations, which ui's tests reach (architecture.md, UI and Testing).
 
 #ifndef COG_UI_H
 #define COG_UI_H
@@ -8,6 +8,40 @@
 
 #include <stddef.h>
 #include <stdint.h>
+
+// ui's api's functions, which api.c puts in its struct (api.md, ui), named ui_<field>. ui's own files call them
+// directly; a game reaches them through the registry.
+cog_ui ui_create(cog_scene scene);
+void ui_destroy(cog_ui ui);
+void ui_input(cog_ui ui);
+void ui_update(cog_ui ui);
+cog_component ui_element_component(void);
+cog_component ui_box_component(void);
+cog_component ui_state_component(void);
+cog_component ui_looks_component(void);
+cog_component ui_neighbours_component(void);
+cog_component ui_scroll_component(void);
+cog_component ui_field_component(void);
+cog_component ui_selection_component(void);
+const cog_ui_interaction *ui_get_interactions(cog_ui ui, uint32_t *count);
+bool ui_is_pointer_taken(cog_ui ui);
+cog_rect ui_get_window_rect(cog_ui ui, cog_entity entity);
+cog_entity ui_get_target_at(cog_ui ui, cog_vec2 window_point);
+void ui_scroll_into_view(cog_ui ui, cog_entity entity);
+void ui_focus(cog_ui ui, cog_entity entity);
+cog_entity ui_get_focus(cog_ui ui);
+bool ui_is_navigation_taken(cog_ui ui);
+bool ui_is_focus_shown(cog_ui ui);
+bool ui_dismiss(cog_ui ui);
+cog_ui_bindings ui_get_bindings(cog_ui ui);
+void ui_set_bindings(cog_ui ui, const cog_ui_bindings *bindings);
+cog_ui_settings ui_get_settings(cog_ui ui);
+void ui_set_settings(cog_ui ui, const cog_ui_settings *settings);
+void ui_start_editing(cog_ui ui, cog_entity entity);
+void ui_stop_editing(cog_ui ui);
+cog_entity ui_get_editing(cog_ui ui);
+void ui_insert_text(cog_ui ui, cog_entity entity, const char *utf8);
+void ui_delete_backward(cog_ui ui, cog_entity entity);
 
 // The width an element wrapping its text to its aspect chose, kept between updates while the same entity is at the
 // same place in the flat array, with what it was chosen for: the text's revision after ui's last write and the room.
@@ -104,7 +138,7 @@ typedef struct ui_item {
     cog_vec2 anchor;
     uint32_t states;
     uint32_t material_from, text_material_from;
-    // What ui.c reads once the root is laid out, kept for cog_ui_input's hit tests, which never read the element: how
+    // What ui.c reads once the root is laid out, kept for ui_api->input's hit tests, which never read the element: how
     // far its offset and its ancestors' slid it, its flags, whether it shows something, a sprite, a text or a colour,
     // whether it is disabled, by its own states or its parent's, its cog_draw_order, 0 for none, the index of its root
     // in the object's roots, ui's own states for it, which cog_ui_state holds, and its own cursor's shape, a cog_cursor,
@@ -119,16 +153,6 @@ typedef struct ui_item {
     uint32_t ui_states;
     uint8_t cursor;
 } ui_item;
-
-// How layout reaches a text: gfx's calls, through the registry, unless a test puts stand-ins in place.
-extern cog_gfx_text_info (*ui_text_get_info)(cog_gfx_text text);
-extern void (*ui_text_update)(cog_gfx_text text, const char *string, const cog_gfx_text_style *style);
-
-// How a field turns platform's text input on and off: platform's own call, unless a test puts a stand-in in place.
-extern void (*ui_set_text_input)(cog_text_input kind);
-
-// How a field gives platform the candidates' place: platform's own call, unless a test puts a stand-in in place.
-extern void (*ui_set_text_input_area)(cog_rect area, float caret_x);
 
 // Lays out the subtree of items[0], a root, its items[0].length items, in area, the root's area in its own units, +Y
 // down from the top left of its viewport, with pixels to a unit: gives each its box, in the space area is in, on whole
@@ -223,7 +247,7 @@ typedef struct ui_hold {
 } ui_hold;
 
 // The pointer, the mouse that the first finger drives: whether ui knows where it is, from the mouse's first event until
-// a finger lifts, and again from the next, where it is in window pixels, the target it was over as the last cog_ui_input
+// a finger lifts, and again from the next, where it is in window pixels, the target it was over as the last ui_api->input
 // ended, with how the pointer reached its root, since when, and whether its dwell was told, whether it was over
 // something that blocks it then, the presses held in the order made, and the last that clicked, for a double click.
 typedef struct ui_pointer {
@@ -241,7 +265,7 @@ typedef struct ui_pointer {
     bool clicked;
 } ui_pointer;
 
-// An entity cog_ui_update gave hovered or pressed, which it takes away once it no longer is, with its item in the flat
+// An entity ui_api->update gave hovered or pressed, which it takes away once it no longer is, with its item in the flat
 // array then, a hint that may be stale.
 typedef struct ui_marked {
     cog_entity entity;
@@ -280,12 +304,12 @@ typedef struct ui_keeper {
 // whether there is one; what the game was last told has it, with its item and how the pointer reached its root as last
 // found; whether
 // the focused look shows, ui's bindings having been the last input used; whether something had focus during this
-// update's cog_ui_input; the bindings and the gamepads' holds of their actions; the press the press action holds, its
+// update's ui_api->input; the bindings and the gamepads' holds of their actions; the press the press action holds, its
 // entity {0} for none, at its target's centre in its root's units, and the last that clicked, for a double click; the
-// focus keepers, outermost first, whether the game moved focus by cog_ui_focus since the last layout and what had it
-// before, which a keeper appearing around what the game focused gives it back to, the dismissals cog_ui_dismiss asked
-// for since the last cog_ui_input, and the seconds that passed between the last two, by which the stick scrolls.
-typedef struct ui_focus {
+// focus keepers, outermost first, whether the game moved focus by ui_api->focus since the last layout and what had it
+// before, which a keeper appearing around what the game focused gives it back to, the dismissals ui_api->dismiss asked
+// for since the last ui_api->input, and the seconds that passed between the last two, by which the stick scrolls.
+typedef struct ui_focus_state {
     cog_entity entity;
     uint32_t item;
     cog_rect rect;
@@ -306,7 +330,7 @@ typedef struct ui_focus {
     ui_followed asked_from;
     uint32_t dismissals;
     float passed;
-} ui_focus;
+} ui_focus_state;
 
 // The flags that make a scroll area, and those of a scrollbar's track.
 #define UI_SCROLLS (COG_UI_SCROLL_X | COG_UI_SCROLL_Y)
@@ -334,7 +358,7 @@ static inline float *ui_along(cog_vec2 *vector, uint8_t axis) {
     return axis ? &vector->y : &vector->x;
 }
 
-// A scroll area's move along one axis that ui holds until a cog_ui_update writes it: a glide, or where time_left is 0 a
+// A scroll area's move along one axis that ui holds until a ui_api->update writes it: a glide, or where time_left is 0 a
 // jump. The area, its item in the last layout, a hint that may be stale, the axis, whether the player set it off, by
 // the wheel or a drag, so that it stops while the area is disabled, whether it is a coast, which ends at an end of the
 // content, where ui has the area now and where it is headed, in its root's units, past an end for a coast, the seconds
@@ -351,16 +375,16 @@ typedef struct ui_glide {
 // dirty says it changed, recorded saying whether such a write waits in the object's buffer; when it was last typed into or started, from which its caret blinks; whether a click gave it
 // focus, and what had it before, which gets it back as editing ends; the keys held, those held as editing started,
 // which type nothing until they are released, and the last pressed or repeated, whose typed text follows it; whether
-// cog_ui_input runs, which tells what editing does at once, where between inputs it is told at the next; whether a
-// field was edited during this cog_ui_input; the scratch strings an edit is built in; how far across the text, in its
+// ui_api->input runs, which tells what editing does at once, where between inputs it is told at the next; whether a
+// field was edited during this ui_api->input; the scratch strings an edit is built in; how far across the text, in its
 // units, the first of several moves up or down started, which the next goes by, while has_column says the last move
 // was one; and the left button's drag selecting in the field: how many clicks its press is the last of, 0 for no drag,
 // what the press selected, or where what it extended is selected from, whether the pointer has moved since, and how
 // far it last was past the text's side, right where positive, or a multi-line field's top, up where positive, with
 // where the drag had got to then, in the text's units; how far a field of one line slides its text to the left to keep
-// the caret in view, in its root's units, and whether the caret moved since the last cog_ui_update, which brings a
-// multi-line field's caret into view; what the game asked of fields with cog_ui_insert_text and
-// cog_ui_delete_backward, in order, each text at its offset in request_text, which the next cog_ui_input does; the
+// the caret in view, in its root's units, and whether the caret moved since the last ui_api->update, which brings a
+// multi-line field's caret into view; what the game asked of fields with ui_api->insert_text and
+// ui_api->delete_backward, in order, each text at its offset in request_text, which the next ui_api->input does; the
 // field left mid-composition, which the commit coming as typed text while none is edited goes to, {0} once another
 // starts or the composition changes while none is edited; and the IME's
 // composition in the field edited, its UTF-8 in composition, "" or NULL for none, the end of its caret or range in it
@@ -410,12 +434,8 @@ typedef struct ui_editing {
 // down from the last go to the text's ends.
 typedef enum ui_habits { UI_HABITS_LINUX, UI_HABITS_WINDOWS, UI_HABITS_MACOS } ui_habits;
 
-// How a ui object learns its system, which its habits follow: platform's own call, unless a test puts a stand-in in
-// place before it creates the object.
-extern cog_platform_info (*ui_platform_info)(void);
-
-// The habits of the system ui_platform_info names: macOS's on macOS and iOS, and on the web where the browser's OS is
-// one of them, Windows' on Windows and on the web where it is, and Linux's everywhere else.
+// The habits of the system platform_api->get_platform_info names: macOS's on macOS and iOS, and on the web where the
+// browser's OS is one of them, Windows' on Windows and on the web where it is, and Linux's everywhere else.
 ui_habits ui_read_habits(void);
 
 // The left button's press on what areas of COG_UI_DRAG_SCROLL hold, until its release, and the drag of an area's
@@ -460,20 +480,20 @@ typedef struct ui_object {
     cog_ui_settings settings;
     ui_habits habits; // its system's, read as it was created
     ui_pointer pointer;
-    cog_ui_interaction *interactions; // the last cog_ui_input's
+    cog_ui_interaction *interactions; // the last ui_api->input's
     uint32_t interaction_count, interaction_capacity;
-    ui_marked marked[COG_MOUSE_BUTTON_COUNT + 4]; // what the last cog_ui_update gave hovered, pressed, focused or
+    ui_marked marked[COG_MOUSE_BUTTON_COUNT + 4]; // what the last ui_api->update gave hovered, pressed, focused or
                                                   // editing
     uint32_t marked_count;
-    ui_focus focus;
+    ui_focus_state focus;
     // The cursor: whether ui shows a shape of its own, the shape it set, and the game's, which it gives back.
     bool showing_cursor;
     cog_cursor shown_cursor, game_cursor;
-    double time; // the clock at the last cog_ui_input, which glides step from
+    double time; // the clock at the last ui_api->input, which glides step from
     bool timed;  // whether there was one
     ui_glide *glides; // at most one an area along an axis
     uint32_t glide_count, glide_capacity;
-    cog_entity *into_view; // what cog_ui_scroll_into_view asked to show since the last cog_ui_update
+    cog_entity *into_view; // what ui_api->scroll_into_view asked to show since the last ui_api->update
     uint32_t into_view_count, into_view_capacity;
     ui_editing editing;
     ui_content_drag drag;
@@ -490,7 +510,7 @@ typedef struct ui_scene_components {
 
 extern ui_scene_components ui_scene;
 
-// ecs_api->entity_read in u's world during cog_ui_update, with no lookup of the world's handle.
+// ecs_api->entity_read in u's world during ui_api->update, with no lookup of the world's handle.
 const void *ui_read(const ui_object *u, cog_entity entity, cog_component component);
 
 // Grows an array of capacity items of size to hold count, counting the allocation.
@@ -522,10 +542,10 @@ cog_ui_interaction *ui_tell(ui_object *u, cog_entity entity, cog_ui_interaction_
                             cog_vec2 position);
 
 // Gives f, a new object's focus, the default bindings.
-void ui_focus_init(ui_focus *f);
+void ui_focus_init(ui_focus_state *f);
 
-// Begins cog_ui_input's reading of the bindings, now: tells first of focus the game or a layout moved since the last,
-// and of the dismissals cog_ui_dismiss asked for, and cancels the press action's hold on a target gone, out of sight or
+// Begins ui_api->input's reading of the bindings, now: tells first of focus the game or a layout moved since the last,
+// and of the dismissals ui_api->dismiss asked for, and cancels the press action's hold on a target gone, out of sight or
 // disabled.
 void ui_focus_begin(ui_object *u, double now);
 
@@ -535,7 +555,7 @@ void ui_focus_key(ui_object *u, const cog_input_event *event, double now);
 // Whether binding holds key.
 bool ui_binds_key(const cog_ui_binding *binding, uint16_t key);
 
-// Ends cog_ui_input's reading of the bindings, now: takes the gamepads' buttons and sticks, and their holds' repeats.
+// Ends ui_api->input's reading of the bindings, now: takes the gamepads' buttons and sticks, and their holds' repeats.
 void ui_focus_end(ui_object *u, double now);
 
 // The click of the target at item, just told: focus moves onto it where something has focus and it is focusable.
@@ -552,7 +572,7 @@ bool ui_focus_shown(const ui_object *u);
 // Moves focus onto the item at i, UINT32_MAX for nothing, telling of it at once, as navigation does.
 void ui_focus_move(ui_object *u, uint32_t i);
 
-// Gives focus to the item at i, UINT32_MAX for nothing, told of at the next cog_ui_input, as cog_ui_focus does.
+// Gives focus to the item at i, UINT32_MAX for nothing, told of at the next ui_api->input, as ui_api->focus does.
 void ui_focus_place(ui_object *u, uint32_t i);
 
 // Whether the item at i can keep focus: a focusable element laid out where the window's pointer reaches it, inside the
@@ -571,7 +591,7 @@ void ui_field_read(const ui_object *u, ui_item *item);
 // strings and what the game asked of fields.
 void ui_field_destroy(ui_object *u);
 
-// Begins cog_ui_input's editing: tells of what the game started and stopped since the last, ends editing where
+// Begins ui_api->input's editing: tells of what the game started and stopped since the last, ends editing where
 // the game or a layout moved focus off the field, reads the selection the game may have written, and does what the
 // game asked of fields since, in order, now, telling COG_UI_EDIT of each change.
 void ui_field_begin(ui_object *u);
@@ -594,7 +614,7 @@ void ui_field_composition(ui_object *u, const cog_input_event *event, double now
 void ui_field_pressed(ui_object *u, uint32_t item, uint8_t button, uint32_t clicks, uint8_t modifiers, double now);
 
 // Has hold, where it is the left button's on the field edited with a drag selecting in it, select up to the pointer
-// once it has moved from the press, now, passed seconds after the last cog_ui_input: past the side of the field's
+// once it has moved from the press, now, passed seconds after the last ui_api->input: past the side of the field's
 // content box it selects on by itself, as far in the text drag scroll time as the pointer is past it.
 void ui_field_drag(ui_object *u, const ui_hold *hold, float passed, double now);
 
@@ -612,7 +632,7 @@ bool ui_field_act(ui_object *u, cog_ui_action action, bool repeat);
 // Focus moving onto the item at i, UINT32_MAX for nothing: editing ends unless i is the field edited.
 void ui_field_focus_moves(ui_object *u, uint32_t i);
 
-// Ends cog_ui_input's editing: shows the composition in the field edited, at its caret, and writes the selection where
+// Ends ui_api->input's editing: shows the composition in the field edited, at its caret, and writes the selection where
 // it changed. Whether a field was edited during it.
 bool ui_field_end(ui_object *u);
 
@@ -666,7 +686,7 @@ void ui_place_root(ui_object *u, uint32_t root);
 // Marks each item of the subtree at start, cut, out of sight where it is wholly clipped away with all inside it.
 void ui_find_out_of_sight(ui_object *u, uint32_t start);
 
-// Scroll areas (scroll.c). Steps the glides to now, the clock of this cog_ui_input, those the player set off on an area
+// Scroll areas (scroll.c). Steps the glides to now, the clock of this ui_api->input, those the player set off on an area
 // the last layout has disabled stopping, and those of an area gone or whose position the game wrote ending.
 void ui_step_glides(ui_object *u, double now);
 
@@ -686,7 +706,7 @@ float ui_scroll_step(const ui_object *u);
 // logged as a mistake.
 void ui_read_scroll(ui_object *u, ui_item *item);
 
-// Brings into view what cog_ui_scroll_into_view asked for, by the layout just made, laying out again the roots of an
+// Brings into view what ui_api->scroll_into_view asked for, by the layout just made, laying out again the roots of an
 // area that moved at once.
 void ui_settle_into_view(ui_object *u);
 
@@ -695,7 +715,7 @@ void ui_settle_into_view(ui_object *u);
 bool ui_write_scroll(ui_object *u, uint32_t i);
 
 // Moves each scroll area around the item at target just far enough for it to show above edge, in its root's units, +Y
-// down, which INFINITY leaves out, as cog_ui_scroll_into_view does, laying out again the root of an area that moved at
+// down, which INFINITY leaves out, as ui_api->scroll_into_view does, laying out again the root of an area that moved at
 // once. Where it will then show, cut to the areas, into *shown.
 void ui_bring_into_view(ui_object *u, uint32_t target, float edge, cog_rect *shown);
 
@@ -733,12 +753,12 @@ void ui_end_content_drag(ui_object *u);
 // Ends the press on content whose dragged area the last layout disabled.
 void ui_settle_content_drag(ui_object *u);
 
-// Has the press on content follow the pointer, passed seconds after this update's last cog_ui_input: once it is past
+// Has the press on content follow the pointer, passed seconds after this update's last ui_api->input: once it is past
 // the drag threshold along an area that can move that way, that area's content is dragged, and what holds the left
 // button cancelled.
 void ui_follow_content(ui_object *u, float passed);
 
-// Ends the press on content at the left button's release, passed seconds after the last cog_ui_input: content it drags
+// Ends the press on content at the left button's release, passed seconds after the last ui_api->input: content it drags
 // coasts on as fast as the pointer moved, slowing evenly, along each axis it can.
 void ui_release_content(ui_object *u, float passed);
 

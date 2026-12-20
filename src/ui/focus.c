@@ -6,12 +6,12 @@
 // in place of its IDs and one window: a direction goes to the nearest focusable element that way, those in line first,
 // next and previous in the order the roots draw, wrapping. Keys come in the update's ordered events, repeating on the
 // system's timing; gamepads' buttons and sticks are read once an update, repeating on ui's. What the game or a layout
-// does to focus is told first at the next cog_ui_input, as the difference between what the game was last told has
+// does to focus is told first at the next ui_api->input, as the difference between what the game was last told has
 // focus and what has it.
 //
 // Focus keepers, dismissing, adjusting and scrolling by the bindings are Go's (libs/ui/focuskeeper.go,
 // settledfocus.go, windowfocus.go and interface.go's navigate, dismiss, scrollAroundFocus and scrollByPage): the
-// keepers are settled as each cog_ui_update lays the tree out, and the game's cog_ui_focus of an element outside the
+// keepers are settled as each ui_api->update lays the tree out, and the game's ui_api->focus of an element outside the
 // innermost says what has focus once the keepers it is outside go, as Go's requests did.
 
 #include "core/api.h"
@@ -38,7 +38,7 @@ static const float even_edge_tolerance = 0.05f;
 // ends, however the float settings round.
 static const double repeat_tolerance = 1e-6;
 
-void ui_focus_init(ui_focus *f) {
+void ui_focus_init(ui_focus_state *f) {
     cog_ui_binding *actions = f->bindings.actions;
     const uint16_t keys[COG_UI_ACTION_COUNT] = {
         [COG_UI_ACTION_UP] = COG_KEY_UP,           [COG_UI_ACTION_DOWN] = COG_KEY_DOWN,
@@ -72,9 +72,9 @@ static bool in_sight(const ui_object *u, uint32_t i) {
     return u->items[i].flags & COG_UI_FOCUSABLE && shows(u, i);
 }
 
-// The item of the innermost focus keeper, UINT32_MAX for none: one laid out in sight since the last cog_ui_update.
+// The item of the innermost focus keeper, UINT32_MAX for none: one laid out in sight since the last ui_api->update.
 static uint32_t innermost(const ui_object *u) {
-    const ui_focus *f = &u->focus;
+    const ui_focus_state *f = &u->focus;
     return f->keeper_count ? f->keepers[f->keeper_count - 1].item : UINT32_MAX;
 }
 
@@ -214,7 +214,7 @@ static cog_vec2 pointer_in(const ui_object *u, uint32_t i, ui_sight sight) {
 
 // Tells of focus leaving what the game was last told has it and coming onto what has it, where they differ.
 static void tell_moved(ui_object *u) {
-    ui_focus *f = &u->focus;
+    ui_focus_state *f = &u->focus;
     if (cog_entity_equal(f->told, f->entity)) return;
     if (f->told.index) {
         uint32_t item = ui_find_item(u, f->told, f->told_item);
@@ -228,13 +228,13 @@ static void tell_moved(ui_object *u) {
 }
 
 // Lets go of what the gamepads hold, until it is held anew.
-static void let_go(ui_focus *f) {
+static void let_go(ui_focus_state *f) {
     for (uint32_t a = 0; a < COG_UI_ACTION_COUNT; a++) f->actions[a].live = false;
 }
 
 // Gives focus to the item at i, laid out in sight, UINT32_MAX for nothing.
 static void place(ui_object *u, uint32_t i) {
-    ui_focus *f = &u->focus;
+    ui_focus_state *f = &u->focus;
     f->entity = i == UINT32_MAX ? (cog_entity){} : u->items[i].entity;
     f->item = i;
     f->placed = i != UINT32_MAX;
@@ -248,7 +248,7 @@ static void move_to(ui_object *u, uint32_t i) {
     ui_field_focus_moves(u, i);
     place(u, i);
     tell_moved(u);
-    if (i != UINT32_MAX) cog_ui_scroll_into_view(u->handle, u->items[i].entity);
+    if (i != UINT32_MAX) ui_scroll_into_view(u->handle, u->items[i].entity);
 }
 
 // The item navigation by action moves focus onto from the item at from: UINT32_MAX for none.
@@ -256,7 +256,7 @@ static uint32_t navigated(const ui_object *u, uint32_t from, cog_ui_action actio
     if (action == COG_UI_ACTION_NEXT || action == COG_UI_ACTION_PREVIOUS)
         return following(u, from, action == COG_UI_ACTION_PREVIOUS);
     cog_entity entity = u->items[from].entity;
-    const cog_ui_neighbours *named = ecs_api->entity_read(u->world, entity, cog_ui_neighbours_component());
+    const cog_ui_neighbours *named = ecs_api->entity_read(u->world, entity, ui_neighbours_component());
     if (named) {
         const cog_entity neighbours[] = {named->up, named->down, named->left, named->right};
         cog_entity neighbour = neighbours[action];
@@ -278,7 +278,7 @@ static cog_vec2 centre_of(const ui_object *u, uint32_t i) {
 
 // Ends the press action's hold, lost without a release, telling its cancel.
 static void cancel_press(ui_object *u) {
-    ui_focus *f = &u->focus;
+    ui_focus_state *f = &u->focus;
     ui_tell(u, f->press.entity, COG_UI_CANCEL, COG_MOUSE_LEFT, f->press_at);
     f->press.entity = (cog_entity){};
 }
@@ -286,7 +286,7 @@ static void cancel_press(ui_object *u) {
 // The press action, now: a left press of what has focus at its centre, unless it is disabled or out of sight. One held
 // already is cancelled first, and one soon after a click by the action on the same element counts on from that click.
 static void press_focused(ui_object *u, double now) {
-    ui_focus *f = &u->focus;
+    ui_focus_state *f = &u->focus;
     uint32_t item = ui_find_item(u, f->entity, f->item);
     if (item == UINT32_MAX || !holds_focus(u, item) || u->items[item].disabled) return;
     if (f->press.entity.index) cancel_press(u);
@@ -307,7 +307,7 @@ static void press_focused(ui_object *u, double now) {
 // The press action's release: its up, and its click where its element still has focus and is not disabled, a double
 // click the second of two.
 static void release_press(ui_object *u) {
-    ui_focus *f = &u->focus;
+    ui_focus_state *f = &u->focus;
     if (!f->press.entity.index) return;
     ui_hold hold = f->press;
     f->press.entity = (cog_entity){};
@@ -400,9 +400,9 @@ static float pushed_past(float value, float threshold) {
 }
 
 // Has the scroll stick, pushed past the threshold on any bound gamepad, the one pushed furthest along each axis, move
-// the area around what has focus at once by the time passed since the last cog_ui_input, showing the focused look.
+// the area around what has focus at once by the time passed since the last ui_api->input, showing the focused look.
 static void scroll_by_stick(ui_object *u) {
-    ui_focus *f = &u->focus;
+    ui_focus_state *f = &u->focus;
     const cog_ui_bindings *bindings = &f->bindings;
     if (!f->entity.index || bindings->scroll_stick == COG_UI_STICK_NONE) return;
     float threshold = u->settings.stick_threshold ? u->settings.stick_threshold : default_stick_threshold;
@@ -434,7 +434,7 @@ static void scroll_by_stick(ui_object *u) {
 // view, but on the field edited, whose caret shows where focus is; dismissing and the pages act at once. Press and
 // dismiss act on no repeat.
 static void act(ui_object *u, cog_ui_action action, bool repeat, double now) {
-    ui_focus *f = &u->focus;
+    ui_focus_state *f = &u->focus;
     if (ui_field_act(u, action, repeat)) return;
     if (!f->entity.index || (repeat && (action == COG_UI_ACTION_PRESS || action == COG_UI_ACTION_DISMISS))) return;
     if (action == COG_UI_ACTION_DISMISS) {
@@ -451,7 +451,7 @@ static void act(ui_object *u, cog_ui_action action, bool repeat, double now) {
         return;
     }
     if (!shown && !ui_field_edits(u, f->entity)) {
-        cog_ui_scroll_into_view(u->handle, f->entity);
+        ui_scroll_into_view(u->handle, f->entity);
         return;
     }
     if (action == COG_UI_ACTION_PRESS) {
@@ -466,7 +466,7 @@ static void act(ui_object *u, cog_ui_action action, bool repeat, double now) {
 }
 
 void ui_focus_begin(ui_object *u, double now) {
-    ui_focus *f = &u->focus;
+    ui_focus_state *f = &u->focus;
     f->passed = u->timed ? (float)(now - u->time) : 0;
     tell_moved(u);
     for (; f->dismissals; f->dismissals--) dismiss(u);
@@ -549,7 +549,7 @@ static void read_gamepads(const ui_object *u, cog_ui_action action, bool *down, 
 }
 
 void ui_focus_end(ui_object *u, double now) {
-    ui_focus *f = &u->focus;
+    ui_focus_state *f = &u->focus;
     float delay = u->settings.focus_repeat_delay ? u->settings.focus_repeat_delay : default_delay;
     float interval = u->settings.focus_repeat_interval ? u->settings.focus_repeat_interval : default_interval;
     for (uint32_t a = 0; a < COG_UI_ACTION_COUNT; a++) {
@@ -606,13 +606,13 @@ static ui_followed followed_at(const ui_object *u, uint32_t i) {
 
 // What has focus outside the keepers from the index'th on: what the first of them gives it back to, or where there is
 // none, what has it.
-static ui_followed outside_of(const ui_focus *f, uint32_t index) {
+static ui_followed outside_of(const ui_focus_state *f, uint32_t index) {
     if (index < f->keeper_count) return f->keepers[index].earlier;
     return (ui_followed){.entity = f->entity, .item = f->item, .rect = f->rect, .placed = f->placed};
 }
 
 // Has followed have focus outside the keepers from the index'th on, as outside_of reads it.
-static void set_outside(ui_focus *f, uint32_t index, ui_followed followed) {
+static void set_outside(ui_focus_state *f, uint32_t index, ui_followed followed) {
     if (index < f->keeper_count) {
         f->keepers[index].earlier = followed;
         return;
@@ -629,7 +629,7 @@ static bool keeps(const ui_object *u, uint32_t i) {
 }
 
 // The index among the keepers of entity's, the keepers' count for none.
-static uint32_t keeper_of(const ui_focus *f, cog_entity entity) {
+static uint32_t keeper_of(const ui_focus_state *f, cog_entity entity) {
     uint32_t k = 0;
     while (k < f->keeper_count && !cog_entity_equal(f->keepers[k].entity, entity)) k++;
     return k;
@@ -641,7 +641,7 @@ static uint32_t keeper_of(const ui_focus *f, cog_entity entity) {
 // something inside it since the last layout, which keeps focus, as Go met the game's requests once the keepers settled:
 // the keeper then gives back what had focus before the game asked. Whether one that appeared took focus.
 static bool settle_keepers(ui_object *u) {
-    ui_focus *f = &u->focus;
+    ui_focus_state *f = &u->focus;
     for (uint32_t k = 0; k < f->keeper_count;) {
         ui_keeper *keeper = &f->keepers[k];
         uint32_t item = ui_find_item(u, keeper->entity, keeper->item);
@@ -689,7 +689,7 @@ static uint32_t first_inside(const ui_object *u, uint32_t keeper) {
 }
 
 void ui_focus_settle(ui_object *u) {
-    ui_focus *f = &u->focus;
+    ui_focus_state *f = &u->focus;
     bool taken = settle_keepers(u);
     f->asked = false;
     if (!f->entity.index) return;
@@ -704,7 +704,7 @@ void ui_focus_settle(ui_object *u) {
         if (to == UINT32_MAX && keeper != UINT32_MAX) to = first_inside(u, keeper);
         place(u, to);
     }
-    if (taken && f->entity.index) cog_ui_scroll_into_view(u->handle, f->entity);
+    if (taken && f->entity.index) ui_scroll_into_view(u->handle, f->entity);
 }
 
 // Whether entity is keeper or inside it, by the world's nodes.
@@ -718,19 +718,19 @@ static bool kept_by(cog_world world, cog_entity entity, cog_entity keeper) {
 
 // ---- the calls
 
-void cog_ui_focus(cog_ui id, cog_entity entity) {
-    ui_object *u = ui_usable(id, __func__);
+void ui_focus(cog_ui id, cog_entity entity) {
+    ui_object *u = ui_usable(id, "ui_api->focus");
     if (!u) return;
     if (entity.index) {
-        const cog_ui_element *element = ecs_api->entity_read(u->world, entity, cog_ui_element_component());
+        const cog_ui_element *element = ecs_api->entity_read(u->world, entity, ui_element_component());
         if (!element ||
-            !(element->flags & COG_UI_FOCUSABLE || ecs_api->entity_read(u->world, entity, cog_ui_field_component()))) {
-            core_api->fail_at_call(__func__, "entity %u is no element with COG_UI_FOCUSABLE, or field", entity.index);
+            !(element->flags & COG_UI_FOCUSABLE || ecs_api->entity_read(u->world, entity, ui_field_component()))) {
+            core_api->fail_at_call("ui_api->focus", "entity %u is no element with COG_UI_FOCUSABLE, or field", entity.index);
             return;
         }
     }
-    // Placed where the last layout has it in sight; otherwise the next cog_ui_update places it, or clears it.
-    ui_focus *f = &u->focus;
+    // Placed where the last layout has it in sight; otherwise the next ui_api->update places it, or clears it.
+    ui_focus_state *f = &u->focus;
     uint32_t item = entity.index ? ui_find_item(u, entity, UINT32_MAX) : UINT32_MAX;
     ui_followed followed = {.entity = entity, .item = UINT32_MAX};
     if (item != UINT32_MAX && in_sight(u, item)) followed = followed_at(u, item);
@@ -745,59 +745,59 @@ void cog_ui_focus(cog_ui id, cog_entity entity) {
     if (!f->entity.index) let_go(f);
 }
 
-cog_entity cog_ui_get_focus(cog_ui id) {
-    ui_object *u = ui_usable(id, __func__);
+cog_entity ui_get_focus(cog_ui id) {
+    ui_object *u = ui_usable(id, "ui_api->get_focus");
     return u ? u->focus.entity : (cog_entity){};
 }
 
-bool cog_ui_is_navigation_taken(cog_ui id) {
-    ui_object *u = ui_usable(id, __func__);
+bool ui_is_navigation_taken(cog_ui id) {
+    ui_object *u = ui_usable(id, "ui_api->is_navigation_taken");
     return u && u->focus.taken;
 }
 
-bool cog_ui_is_focus_shown(cog_ui id) {
-    ui_object *u = ui_usable(id, __func__);
+bool ui_is_focus_shown(cog_ui id) {
+    ui_object *u = ui_usable(id, "ui_api->is_focus_shown");
     return u && ui_focus_shown(u);
 }
 
-bool cog_ui_dismiss(cog_ui id) {
-    ui_object *u = ui_usable(id, __func__);
+bool ui_dismiss(cog_ui id) {
+    ui_object *u = ui_usable(id, "ui_api->dismiss");
     if (!u || !u->focus.keeper_count) return false;
     u->focus.dismissals++;
     return true;
 }
 
-cog_ui_bindings cog_ui_get_bindings(cog_ui id) {
-    ui_object *u = ui_usable(id, __func__);
+cog_ui_bindings ui_get_bindings(cog_ui id) {
+    ui_object *u = ui_usable(id, "ui_api->get_bindings");
     return u ? u->focus.bindings : (cog_ui_bindings){};
 }
 
-void cog_ui_set_bindings(cog_ui id, const cog_ui_bindings *bindings) {
-    ui_object *u = ui_usable(id, __func__);
+void ui_set_bindings(cog_ui id, const cog_ui_bindings *bindings) {
+    ui_object *u = ui_usable(id, "ui_api->set_bindings");
     if (!u) return;
     if (!bindings) {
-        core_api->fail_at_call(__func__, "bindings is NULL");
+        core_api->fail_at_call("ui_api->set_bindings", "bindings is NULL");
         return;
     }
     for (uint32_t a = 0; a < COG_UI_ACTION_COUNT; a++) {
         const cog_ui_binding *binding = &bindings->actions[a];
         for (uint32_t k = 0; k < 4; k++) {
             if (binding->keys[k] < COG_KEY_COUNT) continue;
-            core_api->fail_at_call(__func__, "action %u binds key %u, past cog_key's", a, binding->keys[k]);
+            core_api->fail_at_call("ui_api->set_bindings", "action %u binds key %u, past cog_key's", a, binding->keys[k]);
             return;
         }
         if (binding->buttons >> COG_GAMEPAD_BUTTON_COUNT) {
-            core_api->fail_at_call(__func__, "action %u binds buttons 0x%x, past cog_gamepad_button's", a, binding->buttons);
+            core_api->fail_at_call("ui_api->set_bindings", "action %u binds buttons 0x%x, past cog_gamepad_button's", a, binding->buttons);
             return;
         }
     }
     if (bindings->move_stick > COG_UI_STICK_RIGHT || bindings->scroll_stick > COG_UI_STICK_RIGHT) {
-        core_api->fail_at_call(__func__, "a stick of %u: each is COG_UI_STICK_NONE, _LEFT or _RIGHT",
+        core_api->fail_at_call("ui_api->set_bindings", "a stick of %u: each is COG_UI_STICK_NONE, _LEFT or _RIGHT",
                          bindings->move_stick > COG_UI_STICK_RIGHT ? bindings->move_stick : bindings->scroll_stick);
         return;
     }
     if (bindings->gamepad != COG_UI_ANY_GAMEPAD && bindings->gamepad >= COG_GAMEPAD_COUNT) {
-        core_api->fail_at_call(__func__, "gamepad %u: a slot, or COG_UI_ANY_GAMEPAD", bindings->gamepad);
+        core_api->fail_at_call("ui_api->set_bindings", "gamepad %u: a slot, or COG_UI_ANY_GAMEPAD", bindings->gamepad);
         return;
     }
     u->focus.bindings = *bindings;

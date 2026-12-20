@@ -6,14 +6,15 @@
 
 #include <cog.h>
 
-// The core, the platform, the gfx, the audio and the ecs every file calls through: main.c gets them right after the
-// composition; the tests' harness fills its own.
+// The core, the platform, the gfx, the audio, the ecs, the scene and the ui every file calls through: main.c gets them
+// right after the composition; the tests' harness fills its own.
 extern const cog_core_api *core_api;
 extern const cog_platform_api *platform_api;
 extern const cog_gfx_api *gfx_api;
 extern const cog_audio_api *audio_api;
 extern const cog_ecs_api *ecs_api;
 extern const cog_scene_api *scene_api;
+extern const cog_ui_api *ui_api;
 
 // Updates per second; each moves the game on by one step of 1/RATE seconds.
 enum { RATE = 60 };
