@@ -12,12 +12,16 @@
 uint32_t wgpuGetVersion(void);
 #endif
 
+static const cog_core_api *core_api; // got right after the composition
+
 int main(int argc, char **argv) {
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
     (void)argv;
     // PCG's reference pcg32_srandom_r(42, 54) gives 0xa15c02b7 first.
-    cog_rng rng = cog_rng_seed(42);
-    if (cog_rng_u32(&rng) != 0xa15c02b7u) {
-        fprintf(stderr, "cog_rng_u32: not PCG's first value\n");
+    cog_rng rng = core_api->rng_seed(42);
+    if (core_api->rng_u32(&rng) != 0xa15c02b7u) {
+        fprintf(stderr, "core_api->rng_u32: not PCG's first value\n");
         return 1;
     }
     // An angle the compiler cannot fold, so that sinf and cosf come from libm.

@@ -48,7 +48,7 @@ TEST(eight_job_items_each_record_a_thousand_creations_and_one_drain_creates_them
     register_components();
     recording *recorded = calloc(1, sizeof *recorded);
     recorded->world = cog_world_create();
-    cog_job_wait(cog_job_run(record_item, recorded, item_count, COG_JOB_HIGH));
+    core_api->job_wait(core_api->job_run(record_item, recorded, item_count, COG_JOB_HIGH));
 
     constexpr uint32_t total = item_count * per_item;
     CHECK_EQ_UINT(0, cog_world_drain_buffers(recorded->world));
@@ -77,7 +77,7 @@ TEST(eight_job_items_each_record_a_thousand_creations_and_one_drain_creates_them
 }
 
 TEST(the_index_is_read_while_job_items_reserve) {
-    if (cog_job_get_worker_count() == 0) SKIP("no worker threads to reserve beside the reading thread: single-thread "
+    if (core_api->job_get_worker_count() == 0) SKIP("no worker threads to reserve beside the reading thread: single-thread "
                                               "mode, the web or one core");
     register_components();
     recording *recorded = calloc(1, sizeof *recorded);
@@ -90,12 +90,12 @@ TEST(the_index_is_read_while_job_items_reserve) {
 
     // The items' reservations grow the index past several directories while this thread reads it, as an update reads
     // the world while a loader records. Polling runs no item here, so only workers reserve.
-    cog_job job = cog_job_run(record_item, recorded, item_count, COG_JOB_HIGH);
+    cog_job job = core_api->job_run(record_item, recorded, item_count, COG_JOB_HIGH);
     uint32_t misread = 0;
-    while (!cog_job_is_done(job)) {
+    while (!core_api->job_is_done(job)) {
         if (!cog_entity_is_alive(recorded->world, first)) misread++;
     }
-    cog_job_wait(job);
+    core_api->job_wait(job);
     CHECK_EQ_UINT(0, misread);
     CHECK_EQ_UINT(0, cog_world_drain_buffers(recorded->world));
     CHECK(cog_entity_is_alive(recorded->world, recorded->entities[item_count - 1][per_item - 1]));

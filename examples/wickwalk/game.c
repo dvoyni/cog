@@ -160,7 +160,7 @@ const cog_vec2 goal_at = {4 * LIVES, YARD_HEIGHT / 2 - WALL + 10}, controls_at =
 // with room for an outline of a design pixel.
 static void load_font(void *, cog_resource res, const char *, cog_bytes file, bool) {
     cog_gfx_font_create(res, file, &(cog_gfx_font_desc){.rendering = COG_GFX_FONT_PIXEL, .raster_size = FONT_PIXELS});
-    cog_gfx_font_create(cog_resource_id(HUD_FONT), file, &(cog_gfx_font_desc){.raster_size = 4 * FONT_PIXELS});
+    cog_gfx_font_create(core_api->resource_id(HUD_FONT), file, &(cog_gfx_font_desc){.raster_size = 4 * FONT_PIXELS});
 }
 
 // Shows the controls of the input last used on the bottom wall.
@@ -180,7 +180,7 @@ static void text_at(cog_command_buffer buffer, cog_vec2 at, cog_text shown) {
 
 // Records into buffer a line of help at at, in color: its text.
 static cog_gfx_text help_line(cog_command_buffer buffer, const char *string, cog_vec2 at, cog_color color) {
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), game.font, string, &help_style);
+    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), game.font, string, &help_style);
     text_at(buffer, at, (cog_text){.text = text, .color = color});
     return text;
 }
@@ -199,7 +199,7 @@ const cog_vec2 score_at = {YARD_WIDTH / 2 - WALL - 4, YARD_HEIGHT / 2 - WALL - 2
 
 // Records into buffer a text in the HUD's font at at, outlined, empty until it is set: its text.
 static cog_gfx_text hud_text(cog_command_buffer buffer, cog_vec2 at, const cog_gfx_text_style *style) {
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), game.hud_font, "", style);
+    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), game.hud_font, "", style);
     text_at(buffer, at, (cog_text){text, hud_color, hud_outline_color, 1.0f / FONT_PIXELS});
     return text;
 }
@@ -310,8 +310,8 @@ static void fly_spark(void) {
 static cog_vec2 free_place(cog_rng *rng, int margin, float apart) {
     cog_vec2 at = {};
     for (int tries = 0; tries < 100; tries++) {
-        at = (cog_vec2){(float)cog_rng_range(rng, -(int)INSIDE.x + margin, (int)INSIDE.x - margin),
-                        (float)cog_rng_range(rng, -(int)INSIDE.y + margin, (int)INSIDE.y - margin)};
+        at = (cog_vec2){(float)core_api->rng_range(rng, -(int)INSIDE.x + margin, (int)INSIDE.x - margin),
+                        (float)core_api->rng_range(rng, -(int)INSIDE.y + margin, (int)INSIDE.y - margin)};
         if (cog_vec2_length(at) >= apart) return at;
     }
     return at;
@@ -346,7 +346,7 @@ static void spawn_stones(cog_command_buffer buffer) {
 // message prompting it to walk. The yard before goes, its things and stones destroyed and the level's spawned in their
 // place, at once.
 static void lay_out_yard(uint32_t n) {
-    cog_rng rng = cog_rng_seed(1605 + n);
+    cog_rng rng = core_api->rng_seed(1605 + n);
     game.yard = n;
     game.lives = LIVES;
     game.hurt = 0;
@@ -379,7 +379,7 @@ static void lay_out_yard(uint32_t n) {
     int wisps = game.level.wisps + round < MOST_WISPS ? game.level.wisps + round : MOST_WISPS;
     for (int i = 0; i < wisps; i++) {
         cog_vec2 at = free_place(&rng, 8, 100);
-        float angle = 6.2831853f * cog_rng_float(&rng), speed = game.level.wisp_speed + 4 * (float)round;
+        float angle = 6.2831853f * core_api->rng_float(&rng), speed = game.level.wisp_speed + 4 * (float)round;
         things[i] = (thing){at, {speed * cosf(angle), speed * sinf(angle)}};
         transforms[i] = placed_at(at);
         sprites[i] = (cog_sprite){cog_gfx_sprite_get("art/wisp"), {0, 0}, WHITE};
@@ -406,7 +406,7 @@ static void hear_progress(void *, bool loading, float progress) {
 // Unloads the level loaded ahead, if one is.
 static void drop_preload(void) {
     if (game.preloaded_index < 0) return;
-    cog_resources_unload(&level_ids[game.preloaded_index], 1);
+    core_api->resources_unload(&level_ids[game.preloaded_index], 1);
     game.preloaded_index = -1;
 }
 
@@ -416,7 +416,7 @@ static void preload_next(void) {
     if (next == game.level_index || next == game.preloaded_index) return;
     drop_preload();
     game.preloaded_index = next;
-    cog_resources_load(&level_ids[next], 1);
+    core_api->resources_load(&level_ids[next], 1);
 }
 
 void level_load(int index) {
@@ -427,15 +427,15 @@ void level_load(int index) {
         return;
     }
     drop_preload();
-    cog_resources_load(&level_ids[index], 1);
+    core_api->resources_load(&level_ids[index], 1);
 }
 
 // The level loaded, ready: its data copied out, the level before it unloaded, its name shown and its first yard laid
 // out. Unloading after loading keeps what both levels hold.
 static void begin_level(void) {
-    cog_bytes data = cog_data_get(level_ids[game.loading_index]);
+    cog_bytes data = core_api->data_get(level_ids[game.loading_index]);
     memcpy(&game.level, data.ptr, sizeof game.level);
-    if (game.level_index >= 0) cog_resources_unload(&level_ids[game.level_index], 1);
+    if (game.level_index >= 0) core_api->resources_unload(&level_ids[game.level_index], 1);
     game.level_index = game.loading_index;
     game.loading_index = -1;
     game.failed_in_a_row = 0;
@@ -448,7 +448,7 @@ static void begin_level(void) {
 // failed since one was ready.
 static void fail_level(void) {
     const char *id = level_ids[game.loading_index];
-    cog_resources_unload(&id, 1);
+    core_api->resources_unload(&id, 1);
     char failed[sizeof game.message_line];
     snprintf(failed, sizeof failed, "%s failed to load", id);
     show_message(failed);
@@ -470,7 +470,7 @@ static bool wait_for_level(void) {
         return false;
     }
     if (game.loading_index < 0) return game.level_index >= 0;
-    switch (cog_get_resource_state(level_ids[game.loading_index])) {
+    switch (core_api->get_resource_state(level_ids[game.loading_index])) {
     case COG_RESOURCE_PENDING:
         show_loading();
         return false;
@@ -656,7 +656,7 @@ static bool read_save(void) {
         memcpy(text, data.ptr, data.size < sizeof text - 1 ? data.size : sizeof text - 1);
         if (sscanf(text, "wickwalk 1 level %d yard %u score %u", &level, &yard, &score) != 3 || level < 0 ||
             level >= LEVEL_COUNT || yard < 1) {
-            cog_log(COG_LOG_WARN, "%s is no save of Wickwalk's, so the game starts anew", SAVE_PATH);
+            core_api->log(COG_LOG_WARN, "%s is no save of Wickwalk's, so the game starts anew", SAVE_PATH);
             level = 0, yard = 1, score = 0;
         }
     }
@@ -826,7 +826,7 @@ void game_start(cog_fs data) {
     cog_set_update_rate(RATE, 0);
 
     // One atlas, sampled nearest for pixel art, which the game's loaders draw every sprite into by id.
-    art_register(cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+    art_register(cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST}));
     lantern_dark = cog_gfx_sprite_get("art/lantern");
     lantern_lit = cog_gfx_sprite_get("art/lantern-lit");
@@ -838,7 +838,7 @@ void game_start(cog_fs data) {
     game.font = cog_gfx_font_get(HELP_FONT);
     game.hud_font = cog_gfx_font_get(HUD_FONT);
     levels_register();
-    cog_on_resource_progress(hear_progress, nullptr);
+    core_api->on_resource_progress(hear_progress, nullptr);
 
     // Saves go to the game's own folder in the user's data folder, mounted at "saves" and asked before anything else.
     // Where there is none, the game plays without saves.

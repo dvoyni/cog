@@ -2,6 +2,7 @@
 
 #include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <windows.h>
 
@@ -18,17 +19,17 @@ struct start {
 
 static DWORD WINAPI thread_main(void *start) {
     struct start s = *(struct start *)start;
-    cog_free(start);
+    core_api->free(start);
     s.fn(s.arg);
     return 0;
 }
 
 bool cog_thread_start(void (*fn)(void *arg), void *arg) {
-    struct start *start = cog_alloc(sizeof *start);
+    struct start *start = core_api->alloc(sizeof *start);
     *start = (struct start){fn, arg};
     HANDLE thread = CreateThread(nullptr, 0, thread_main, start, 0, nullptr);
     if (!thread) {
-        cog_free(start);
+        core_api->free(start);
         return false;
     }
     CloseHandle(thread);

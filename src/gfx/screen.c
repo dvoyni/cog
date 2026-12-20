@@ -8,6 +8,7 @@
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 
@@ -38,7 +39,7 @@ bool cog_gfx_make_screen_sized(cog_gfx_object *object, char why[cog_gfx_why_size
     if (!cog_gfx_make(object, why)) return false;
     if (following.count == following.capacity) {
         following.capacity = following.capacity ? following.capacity * 2 : 8;
-        following.items = cog_realloc(following.items, following.capacity * sizeof *following.items);
+        following.items = core_api->realloc(following.items, following.capacity * sizeof *following.items);
     }
     following.items[following.count++] = object;
     return true;

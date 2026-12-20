@@ -6,6 +6,7 @@
 #include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 #include <string.h>
@@ -14,8 +15,8 @@ constexpr float default_fov_y_degrees = 60, default_near = 0.1f, default_far = 1
 constexpr float default_ortho_near = -1000.0f, default_ortho_far = 1000.0f;
 
 void scene_cameras_free(scene_cameras *cameras) {
-    if (cameras->arena) cog_arena_destroy(cameras->arena);
-    cog_free(cameras->rendered);
+    if (cameras->arena) core_api->arena_destroy(cameras->arena);
+    core_api->free(cameras->rendered);
 }
 
 // The index of camera among those rendered so far, rendered_count for none.
@@ -34,15 +35,15 @@ static bool listed(cog_entity camera, const cog_entity *list, uint32_t count) {
 
 void scene_cameras_sort(scene_cameras *cameras, cog_query query, bool reset) {
     if (reset) {
-        if (cameras->arena) cog_arena_reset(cameras->arena);
+        if (cameras->arena) core_api->arena_reset(cameras->arena);
         cameras->entities = nullptr;
         cameras->count = 0;
     }
     uint32_t chunk_count, count = 0;
     const cog_chunk *chunks = cog_query_chunks(query, &chunk_count);
     for (uint32_t i = 0; i < chunk_count; i++) count += chunks[i].count;
-    cog_arena *arena = cog_get_thread_arena();
-    size_t start = cog_arena_mark(arena);
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t start = core_api->arena_mark(arena);
     // An insertion sort by order, then index, as cameras are few.
     cog_entity *sorted = COG_ARENA_ALLOC_ARRAY(arena, cog_entity, count);
     int32_t *orders = COG_ARENA_ALLOC_ARRAY(arena, int32_t, count);
@@ -64,12 +65,12 @@ void scene_cameras_sort(scene_cameras *cameras, cog_query query, bool reset) {
     }
     size_t size = count * sizeof *sorted;
     if (cameras->count != count || (size && memcmp(cameras->entities, sorted, size))) {
-        if (!cameras->arena) cameras->arena = cog_arena_create(1024);
-        void *entities = size ? cog_arena_alloc(cameras->arena, size, alignof(cog_entity)) : nullptr;
+        if (!cameras->arena) cameras->arena = core_api->arena_create(1024);
+        void *entities = size ? core_api->arena_alloc(cameras->arena, size, alignof(cog_entity)) : nullptr;
         cameras->entities = size ? memcpy(entities, sorted, size) : nullptr;
         cameras->count = count;
     }
-    cog_arena_reset_to(arena, start);
+    core_api->arena_reset_to(arena, start);
     if (!reset) return;
     // A camera's entity gone, or its camera, its last target size goes with it.
     uint32_t kept = 0;
@@ -90,7 +91,7 @@ void scene_camera_set_rendered(scene_cameras *cameras, cog_entity camera, cog_si
     if (i == cameras->rendered_count) {
         if (cameras->rendered_count == cameras->rendered_capacity) {
             cameras->rendered_capacity = cameras->rendered_capacity ? cameras->rendered_capacity * 2 : 4;
-            cameras->rendered = cog_realloc(cameras->rendered, cameras->rendered_capacity * sizeof *cameras->rendered);
+            cameras->rendered = core_api->realloc(cameras->rendered, cameras->rendered_capacity * sizeof *cameras->rendered);
         }
         cameras->rendered_count++;
     }

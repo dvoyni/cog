@@ -4,6 +4,7 @@
 
 #include "core/core.h"
 #include "gfx/gfx.h"
+#include "core/api.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -132,7 +133,7 @@ static bool span_is(struct span s, const char *text) {
 }
 
 static char *dup_in(cog_arena *arena, struct span s) {
-    char *copy = cog_arena_alloc(arena, s.len + 1, 1);
+    char *copy = core_api->arena_alloc(arena, s.len + 1, 1);
     if (s.len) memcpy(copy, s.ptr, s.len);
     copy[s.len] = '\0';
     return copy;
@@ -148,7 +149,7 @@ static const char *keep(struct pre *p, const char *text) {
 }
 
 static void *zeroed_in(cog_arena *arena, size_t size) {
-    return cog_arena_alloc_zero(arena, size, alignof(max_align_t));
+    return core_api->arena_alloc_zero(arena, size, alignof(max_align_t));
 }
 
 static void *zeroed(struct pre *p, size_t size) {
@@ -160,7 +161,7 @@ static void *zeroed(struct pre *p, size_t size) {
     va_copy(measure, args);
     int size = vsnprintf(nullptr, 0, fmt, measure);
     va_end(measure);
-    char *text = cog_arena_alloc(p->scratch, (size_t)size + 1, 1);
+    char *text = core_api->arena_alloc(p->scratch, (size_t)size + 1, 1);
     vsnprintf(text, (size_t)size + 1, fmt, args);
     return text;
 }
@@ -182,7 +183,7 @@ struct buf {
 static void put(struct pre *p, struct buf *b, struct span s) {
     if (b->len + s.len + 1 > b->cap) {
         size_t cap = 2 * (b->len + s.len + 1);
-        char *grown = cog_arena_alloc(p->scratch, cap, 1);
+        char *grown = core_api->arena_alloc(p->scratch, cap, 1);
         if (b->len) memcpy(grown, b->ptr, b->len);
         b->ptr = grown;
         b->cap = cap;
@@ -202,7 +203,7 @@ int cog_wgsl_place(cog_wgsl_location at, uint32_t column, char *buffer, size_t s
 
 static const char *where(struct pre *p, cog_wgsl_location at) {
     size_t size = (size_t)cog_wgsl_place(at, 0, nullptr, 0) + 1;
-    char *text = cog_arena_alloc(p->scratch, size, 1);
+    char *text = core_api->arena_alloc(p->scratch, size, 1);
     cog_wgsl_place(at, 0, text, size);
     return text;
 }
@@ -943,7 +944,7 @@ static void preprocess(struct pre *p, const char *root, cog_bytes root_text, con
 
     cog_wgsl *out = p->out;
     for (struct line *l = p->first; l; l = l->next) out->line_count++, out->size += strlen(l->text) + 1;
-    char *text = cog_arena_alloc(out->arena, out->size + 1, 1);
+    char *text = core_api->arena_alloc(out->arena, out->size + 1, 1);
     cog_wgsl_location *map = zeroed_in(out->arena, sizeof *map * (out->line_count ? out->line_count : 1));
     out->text = text;
     out->lines = map;
@@ -959,18 +960,18 @@ static void preprocess(struct pre *p, const char *root, cog_bytes root_text, con
 
 cog_wgsl *cog_wgsl_preprocess(const char *root, cog_bytes root_text, const char *const *defines,
                               uint32_t define_count, cog_wgsl_lookup_fn lookup, void *payload) {
-    cog_arena *arena = cog_arena_create(block_size);
+    cog_arena *arena = core_api->arena_create(block_size);
     cog_wgsl *out = zeroed_in(arena, sizeof *out);
     out->arena = arena;
-    struct pre p = {.out = out, .scratch = cog_arena_create(block_size), .lookup = lookup, .payload = payload};
+    struct pre p = {.out = out, .scratch = core_api->arena_create(block_size), .lookup = lookup, .payload = payload};
     preprocess(&p, root, root_text, defines, define_count);
-    cog_arena_destroy(p.scratch);
+    core_api->arena_destroy(p.scratch);
     return out;
 }
 
 void cog_wgsl_scan_includes(const char *name, bool root, cog_bytes text, cog_wgsl_found_fn found, void *payload) {
     // A run of its own, whose refusals go nowhere.
-    cog_arena *scratch = cog_arena_create(block_size);
+    cog_arena *scratch = core_api->arena_create(block_size);
     struct pre p = {.out = zeroed_in(scratch, sizeof *p.out), .scratch = scratch};
     p.out->arena = scratch;
     uint32_t count;
@@ -982,9 +983,9 @@ void cog_wgsl_scan_includes(const char *name, bool root, cog_bytes text, cog_wgs
         const char *path = resolve_include(&p, name, root, dup(&p, d.argument), (cog_wgsl_location){name, i + 1});
         if (path) found(payload, path);
     }
-    cog_arena_destroy(scratch);
+    core_api->arena_destroy(scratch);
 }
 
 void cog_wgsl_destroy(cog_wgsl *wgsl) {
-    if (wgsl) cog_arena_destroy(wgsl->arena);
+    if (wgsl) core_api->arena_destroy(wgsl->arena);
 }

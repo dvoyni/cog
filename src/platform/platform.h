@@ -33,7 +33,7 @@
 // and tests put a fake clock and surface in their place: with a fake acquire, the window opens without gfx's device and
 // surface. NULL does nothing, and acquire's NULL renders nothing.
 typedef struct cog_loop_hooks {
-    double (*clock)(void);              // the loop's time, in seconds: cog_get_time unless replaced
+    double (*clock)(void);              // the loop's time, in seconds: core_api->get_time unless replaced
     void (*begin_frame)(void);          // step 1
     cog_gfx_texture (*acquire)(void);   // step 3: this frame's target, or 0 to render nothing this frame
     void (*present)(void);              // step 3, after the render callback: submits and presents
@@ -712,8 +712,8 @@ void cog_macos_content_on_screen(double out[4]);
 
 #if TARGET_OS_IOS
 // ---- iOS's log (api.md, Logging): platform/ios/log.c's
-// Writes cog_log's line, "LEVEL: message", to the unified log under the subsystem com.dvoyni.cog, at level's type:
-// cog_log's default output, beside stderr.
+// Writes core_api->log's line, "LEVEL: message", to the unified log under the subsystem com.dvoyni.cog, at level's type:
+// core_api->log's default output, beside stderr.
 void cog_ios_log_write(cog_log_level level, const char *line);
 
 // ---- iOS's touches (architecture.md, Input): platform/ios/touches.c's
@@ -1032,7 +1032,7 @@ typedef struct cog_pack_file {
 
 // A pack's table of contents, sorted by path bytes.
 typedef struct cog_pack_toc {
-    cog_pack_file *files; // from cog_alloc; cog_free frees it
+    cog_pack_file *files; // from core_api->alloc; core_api->free frees it
     uint32_t count;
 } cog_pack_toc;
 
@@ -1046,7 +1046,7 @@ bool cog_pack_read(cog_bytes pack, cog_pack_toc *toc, char reason[cog_pack_reaso
 
 // ---- Disks (architecture.md, Files: Disk roots)
 
-// The disk file systems' folders (architecture.md, Files: Disk roots), each system's own, from cog_alloc, in UTF-8 with
+// The disk file systems' folders (architecture.md, Files: Disk roots), each system's own, from core_api->alloc, in UTF-8 with
 // "/" between names and without a trailing slash: the folder the game's files ship in, and the OS's per-user data
 // folder, which the apps' folders sit in. NULL when the system cannot tell, failing call with why.
 char *cog_disk_files_folder(const char *call);
@@ -1058,12 +1058,12 @@ char *cog_disk_user_folder(const char *call);
 
 constexpr size_t cog_disk_reason_size = 256;
 
-// The file's bytes into *bytes, from cog_alloc and NULL when empty, and their count into *size. A folder fails.
+// The file's bytes into *bytes, from core_api->alloc and NULL when empty, and their count into *size. A folder fails.
 cog_fs_result cog_disk_read_file(const char *full, void **bytes, size_t *size, char reason[cog_disk_reason_size]);
 
 cog_fs_result cog_disk_stat_file(const char *full, cog_fs_entry *info, char reason[cog_disk_reason_size]);
 
-// The folder's entries into *entries, from cog_alloc, their names in the calling thread's arena, and their count into
+// The folder's entries into *entries, from core_api->alloc, their names in the calling thread's arena, and their count into
 // *count. A name gone while it is listed, or a link to nothing, is left out.
 cog_fs_result cog_disk_list_folder(const char *full, cog_fs_entry **entries, uint32_t *count,
                                    char reason[cog_disk_reason_size]);
@@ -1089,7 +1089,7 @@ unsigned long cog_disk_process_id(void);
 const char *cog_disk_path_problem(const char *name);
 
 // POSIX's: the folder under, such as "Library/Application Support", in the user's home, HOME or else the user
-// database's, from cog_alloc and without a trailing slash; NULL when neither gives a home, failing call.
+// database's, from core_api->alloc and without a trailing slash; NULL when neither gives a home, failing call.
 char *cog_disk_home_folder(const char *call, const char *under);
 
 // Whether every name of full past its first from bytes, those the game gave, matches the one on disk exactly. A name
@@ -1097,7 +1097,7 @@ char *cog_disk_home_folder(const char *call, const char *under);
 // Windows' disks ignore case.
 bool cog_disk_same_case(char *full, size_t from);
 
-// Apple's: the folder an executable at path ships its files in, from cog_alloc. A macOS bundle's Contents/Resources
+// Apple's: the folder an executable at path ships its files in, from core_api->alloc. A macOS bundle's Contents/Resources
 // when path lies in its Contents/MacOS, else path's folder, as an iOS bundle has it.
 char *cog_disk_files_folder_of(const char *executable);
 
@@ -1112,7 +1112,7 @@ constexpr size_t cog_android_log_piece_limit = 4000;
 size_t cog_android_log_piece_length(const char *text, size_t length);
 
 // Writes length bytes of UTF-8 text to logcat under cog's tag, at level's priority, in the pieces
-// cog_android_log_piece_length cuts: cog_log's default output in an app, platform/android/log.c's.
+// cog_android_log_piece_length cuts: core_api->log's default output in an app, platform/android/log.c's.
 void cog_android_log_write(cog_log_level level, const char *text, size_t length);
 
 // Whether this process is an app, whose main() ANativeActivity_onCreate started, rather than a plain executable, as
@@ -1371,7 +1371,7 @@ cog_fs cog_android_assets_create(const char *root);
 // an empty name, a folder's own entry, and a second entry for one path are left out.
 typedef struct cog_android_asset_index cog_android_asset_index;
 
-// The index of the zip whose size bytes are at zip, from cog_alloc; NULL when they hold no zip directory, with why in
+// The index of the zip whose size bytes are at zip, from core_api->alloc; NULL when they hold no zip directory, with why in
 // reason.
 cog_android_asset_index *cog_android_asset_index_make(const void *zip, size_t size,
                                                       char reason[cog_disk_reason_size]);
@@ -1380,7 +1380,7 @@ void cog_android_asset_index_free(cog_android_asset_index *index);
 // What is at path, "" being assets/ itself, a folder: COG_FS_OK, or COG_FS_NOT_FOUND.
 cog_fs_result cog_android_asset_index_stat(const cog_android_asset_index *index, const char *path, cog_fs_entry *info);
 
-// The folder path's entries, sorted by name, into *entries, from cog_alloc, their names inside the index, and their
+// The folder path's entries, sorted by name, into *entries, from core_api->alloc, their names inside the index, and their
 // count into *count: COG_FS_OK, or COG_FS_NOT_FOUND where path is no folder.
 cog_fs_result cog_android_asset_index_list(const cog_android_asset_index *index, const char *path,
                                            cog_fs_entry **entries, uint32_t *count);

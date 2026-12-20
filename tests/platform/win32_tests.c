@@ -127,6 +127,8 @@ static void update_windowless(void *) {
 }
 
 TEST_CHILD(win32_runs_windowless) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_windowless, nullptr);
     cog_run();
     CHECK_EQ_STR("", heard);
@@ -146,7 +148,7 @@ static bool render_errors;
 static void render_clearing_and_counting(void *, cog_gfx_texture target) {
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
     cog_gfx_pass_end();
-    render_errors |= *cog_get_last_error() != 0;
+    render_errors |= *core_api->get_last_error() != 0;
     __atomic_fetch_add(&renders_counted, 1, __ATOMIC_RELEASE);
 }
 
@@ -156,6 +158,8 @@ static void update_until_rendered(void *) {
 }
 
 TEST_CHILD(win32_renders_through_the_surface) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_until_rendered, nullptr);
     cog_on_render(render_clearing_and_counting, nullptr);
     cog_run();
@@ -177,7 +181,7 @@ static const wchar_t title_wide[] = L"cog — café ✓ 日本";
 static void render_clearing_and_reading(void *, cog_gfx_texture target) {
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
     cog_gfx_pass_end();
-    render_errors |= *cog_get_last_error() != 0;
+    render_errors |= *core_api->get_last_error() != 0;
     probe_read(target);
 }
 
@@ -206,6 +210,8 @@ static int body_titling_sizing_and_clearing(void *) {
 }
 
 TEST_CHILD(win32_titles_sizes_and_clears) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_reading, nullptr);
     cog_on_render(render_clearing_and_reading, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_titling_sizing_and_clearing, nullptr));
@@ -243,6 +249,8 @@ static int body_closing(void *) {
 }
 
 TEST_CHILD(win32_closes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fake_surface_hearing_all();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_closing, nullptr));
     CHECK(steps_after_close[0]);
@@ -287,6 +295,8 @@ static int body_resizing_and_minimising(void *) {
 }
 
 TEST_CHILD(win32_resizes_and_minimises) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fake_surface_hearing_all();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_resizing_and_minimising, nullptr));
     CHECK_EQ_STR("resize 400x300 ", resizes_after_resize);
@@ -330,6 +340,8 @@ static int body_changing_dpi(void *) {
 }
 
 TEST_CHILD(win32_changes_dpi) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fake_surface_hearing_all();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_changing_dpi, nullptr));
     CHECK(dpi_at_open >= USER_DEFAULT_SCREEN_DPI);
@@ -358,6 +370,8 @@ static int body_sending_activation(void *) {
 }
 
 TEST_CHILD(win32_hears_activation) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fake_surface_hearing_all();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_sending_activation, nullptr));
     CHECK_EQ_STR("focus blur ", heard);
@@ -411,6 +425,8 @@ static int body_activating_windows(void *) {
 }
 
 TEST_CHILD(win32_activates_windows) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fake_surface_hearing_all();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_activating_windows, nullptr));
     if (foreground_refused) {
@@ -435,6 +451,8 @@ TEST(activating_a_window_of_the_tests_own_gives_a_focus_loss_and_activating_cogs
 // What cannot be made ends the process.
 
 TEST_CHILD(win32_fails_to_register_the_class) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_windows_class_refused = true;
     cog_set_window_title("cog");
     cog_run();
@@ -448,6 +466,8 @@ TEST(a_window_class_that_fails_to_register_logs_why_and_exits_with_1) {
 }
 
 TEST_CHILD(win32_fails_to_make_the_surface) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_gfx_surface_failure = "forced by a test";
     cog_set_window_title("cog");
     cog_run();

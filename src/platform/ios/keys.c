@@ -17,6 +17,7 @@
 // key, already read, and reads as nothing more; so do the text system's repeats of the held key.
 
 #include "platform/platform.h"
+#include "core/api.h"
 
 #include <string.h>
 
@@ -93,7 +94,7 @@ void cog_ios_delete_backward(void) {
     if (!down_now[COG_KEY_BACKSPACE]) tap(COG_KEY_BACKSPACE);
 }
 
-// The field's text as C was last told it, from cog_alloc, of told_length bytes and terminated where any is held.
+// The field's text as C was last told it, from core_api->alloc, of told_length bytes and terminated where any is held.
 static char *told;
 static size_t told_length, told_capacity;
 
@@ -131,7 +132,7 @@ void cog_ios_field_edited(const char *text, const char *marked, uint32_t selecti
     cog_ios_insert_text(text + common);
     if (length + 1 > told_capacity) {
         told_capacity = length + 1;
-        told = cog_realloc(told, told_capacity);
+        told = core_api->realloc(told, told_capacity);
     }
     memcpy(told, text, length + 1);
     told_length = length;

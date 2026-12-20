@@ -7,6 +7,8 @@
 #include <math.h>
 #include <string.h>
 
+static const cog_core_api *core_api; // got right after the composition
+
 static cog_scene scene;
 
 // A 440 Hz tone, fading out over a fifth of a second, as a WAV file of 16-bit mono samples at 48 kHz.
@@ -21,7 +23,7 @@ static cog_sound make_tone(void) {
              1, 1, RATE, RATE * 2, 2, 16, {'d', 'a', 't', 'a'}, FRAMES * 2, {}};   // PCM, mono
     for (int i = 0; i < FRAMES; i++)
         wav.samples[i] = (int16_t)(8000 * (1 - (float)i / FRAMES) * sinf(6.2831853f * 440 * i / RATE));
-    return cog_sound_create(cog_new_resource_id(), COG_BYTES(wav), false);   // copied
+    return cog_sound_create(core_api->new_resource_id(), COG_BYTES(wav), false);   // copied
 }
 
 // A 16 by 16 checkerboard of 4-pixel squares, inserted into an atlas sampled for pixel art.
@@ -30,9 +32,9 @@ static cog_gfx_sprite make_sprite(void) {
     static uint8_t pixels[16][16][4];
     for (int y = 0; y < 16; y++)
         for (int x = 0; x < 16; x++) memcpy(pixels[y][x], colors[(x / 4 + y / 4) % 2], 4);
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){16, 16}, nullptr);
+    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){16, 16}, nullptr);
 }
 
 // The scene derives what drawing needs from its entities once an update; the default render draws it.
@@ -41,6 +43,8 @@ static void update(void *) {
 }
 
 int main(void) {
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
     cog_set_window_title("cog: the thin slice");
     cog_sound_play(make_tone(), nullptr);   // starts once the tone is decoded
 
@@ -54,7 +58,7 @@ int main(void) {
     cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}};
     cog_transform below = {{0, -60, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_sprite sprite = {make_sprite(), {128, 128}, {255, 255, 255, 255}};
-    cog_text text = {.text = cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"),
+    cog_text text = {.text = cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"),
                                                  "Hello from cog", &(cog_gfx_text_style){.size = 48}),
                      .color = {255, 255, 255, 255}};
     cog_command_buffer_create_entities(buffer, 1,

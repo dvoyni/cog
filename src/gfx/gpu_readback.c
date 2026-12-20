@@ -7,6 +7,7 @@
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <string.h>
@@ -51,7 +52,7 @@ static void mapped(WGPUMapAsyncStatus status, WGPUStringView message, void *to, 
         status == WGPUMapAsyncStatus_Success ? wgpuBufferGetConstMappedRange(c->buffer, 0, c->bytes) : nullptr;
     if (rows) {
         size_t size = c->row_bytes * c->rows;
-        uint8_t *packed = cog_alloc(size);
+        uint8_t *packed = core_api->alloc(size);
         for (size_t y = 0; y < c->rows; y++)
             memcpy(packed + y * c->row_bytes, rows + c->first + y * c->padded_row_bytes, c->row_bytes);
         data = (cog_bytes){packed, size};
@@ -62,7 +63,7 @@ static void mapped(WGPUMapAsyncStatus status, WGPUStringView message, void *to, 
     wgpuBufferRelease(c->buffer);
     staging_buffers--;
     cog_gfx_readback_land(c->readback, data);
-    cog_free(c);
+    core_api->free(c);
 }
 
 bool cog_gfx_readbacks_map(void) {
@@ -89,7 +90,7 @@ static bool may_read(const char *call) {
 // A copy of the frame's, as planned, into a new staging buffer of its bytes, which the frame's commands are to fill,
 // and its readback, in a new handle given in readback.
 static copy *start_copy(const copy *planned, cog_gfx_readback *readback) {
-    copy *c = cog_alloc(sizeof *c);
+    copy *c = core_api->alloc(sizeof *c);
     *c = *planned;
     c->next = copies;
     c->device = cog_gfx_device();
@@ -174,7 +175,7 @@ void cog_gfx_readbacks_abandon(void) {
         wgpuBufferRelease(c->buffer);
         staging_buffers--;
         cog_gfx_readback_land(c->readback, (cog_bytes){});
-        cog_free(c);
+        core_api->free(c);
     }
     copies = nullptr;
 }

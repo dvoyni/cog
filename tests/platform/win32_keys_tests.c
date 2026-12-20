@@ -146,7 +146,7 @@ static uint32_t asked_on_thread;
 static void update(void *) {
     if (ask < 0) return;
     cog_set_text_input(ask ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
-    asked_on_thread = cog_job_get_thread_index();
+    asked_on_thread = core_api->job_get_thread_index();
     ask = -1;
 }
 
@@ -229,6 +229,8 @@ static int body_sending_each_key(void *) {
 }
 
 TEST_CHILD(win32_keys_sends_each_key) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_sending_each_key));
     for (int key = COG_KEY_A; key < COG_KEY_COUNT; key++) {
         CHECK(sent_key[key]);
@@ -280,6 +282,8 @@ static int body_holding_and_repeating(void *) {
 }
 
 TEST_CHILD(win32_keys_holds_and_repeats) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_holding_and_repeating));
     CHECK_EQ_STR("down pressed", held_read[0]);
     CHECK_EQ_STR("down repeated", held_read[1]);
@@ -321,6 +325,8 @@ static int body_reading_combined_downs(void *) {
 }
 
 TEST_CHILD(win32_keys_reads_combined_downs) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_reading_combined_downs));
     CHECK_EQ_STR("down pressed repeated", combined_read[0]);
     CHECK_EQ_STR("down repeated", combined_read[1]);
@@ -379,6 +385,8 @@ static int body_reading_altgr(void *) {
 }
 
 TEST_CHILD(win32_keys_reads_altgr) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_reading_altgr));
     CHECK_EQ_STR("down pressed repeated", altgr_read[0][0]);
     CHECK_EQ_STR("", altgr_read[0][1]);
@@ -412,6 +420,8 @@ static int body_reading_print_screen(void *) {
 }
 
 TEST_CHILD(win32_keys_reads_print_screen) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_reading_print_screen));
     CHECK_EQ_STR("pressed released", print_screen_read[0]);
     CHECK_EQ_STR("released", print_screen_read[1]);
@@ -450,6 +460,8 @@ static int body_losing_a_shift(void *) {
 }
 
 TEST_CHILD(win32_keys_loses_a_shift) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_losing_a_shift));
     CHECK_EQ_STR("down pressed", shifts_read[0][0]);
     CHECK_EQ_STR("down pressed", shifts_read[0][1]);
@@ -491,6 +503,8 @@ static int body_pressing_alt_alone(void *) {
 }
 
 TEST_CHILD(win32_keys_presses_alt_alone) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_pressing_alt_alone));
     CHECK_EQ_STR("pressed released", alt_read[0]);
     CHECK_EQ_STR("pressed released", alt_read[1]);
@@ -522,6 +536,8 @@ static int body_blurring(void *) {
 }
 
 TEST_CHILD(win32_keys_blurs) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_blurring));
     CHECK_EQ_STR("down pressed", before_blur[0]);
     CHECK_EQ_STR("down pressed", before_blur[1]);
@@ -561,6 +577,8 @@ static int body_reading_labels(void *) {
 }
 
 TEST_CHILD(win32_keys_reads_labels) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_reading_labels));
     for (int key = COG_KEY_A; key <= COG_KEY_9; key++) {
         CHECK(current[key][0]);
@@ -632,8 +650,10 @@ static int body_asking_for_text_input(void *) {
 }
 
 TEST_CHILD(win32_text_asks_from_the_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_asking_for_text_input));
-    if (cog_job_get_worker_count()) CHECK(asked_on_thread != 0);
+    if (core_api->job_get_worker_count()) CHECK(asked_on_thread != 0);
     CHECK(!contexts[0]);
     CHECK(!contexts[1]);
     CHECK(contexts[2]);
@@ -690,6 +710,8 @@ static int body_typing(void *) {
 }
 
 TEST_CHILD(win32_text_types) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_typing));
     CHECK_EQ_STR("", typed[0]);
     CHECK_EQ_STR("héllo 日本 😀", typed[1]);
@@ -781,6 +803,8 @@ static int body_reading_keys_with_text_input(void *) {
 }
 
 TEST_CHILD(win32_text_reads_keys) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_reading_keys_with_text_input));
     CHECK_EQ_STR("", processed_key);
     CHECK_EQ_INT(0, processed_key_events);
@@ -930,6 +954,8 @@ static int body_composing(void *) {
 }
 
 TEST_CHILD(win32_ime_composes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_windows_imm.read = read_ime;
     CHECK_EQ_INT(0, run_windowed(body_composing));
     CHECK_EQ_STR("composition 'かんじ' 6-6; now 'かんじ' 6-6", composed[0]);
@@ -972,6 +998,8 @@ static int body_completing(void *) {
 }
 
 TEST_CHILD(win32_ime_completes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_windows_imm.read = read_ime;
     cog_windows_imm.complete = complete_ime;
     CHECK_EQ_INT(0, run_windowed(body_completing));
@@ -1027,6 +1055,8 @@ static void check_placed(const CANDIDATEFORM *form, LONG x, LONG y, RECT area) {
 }
 
 TEST_CHILD(win32_ime_places_candidates) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_windows_imm.place_candidates = place_ime_candidates;
     CHECK_EQ_INT(0, run_windowed(body_placing_candidates));
     CHECK_EQ_INT(0, placements[0]);
@@ -1199,6 +1229,8 @@ static int body_inputting_each_key(void *) {
 }
 
 TEST_CHILD(win32_keys_inputs_each_key) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_inputting_each_key));
     if (refused) return;
     for (int key = COG_KEY_A; key < COG_KEY_COUNT; key++) {
@@ -1297,6 +1329,8 @@ static int body_inputting_taps_repeats_alt_and_blur(void *) {
 }
 
 TEST_CHILD(win32_keys_inputs_taps_repeats_alt_and_blur) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_window_close(count_close, nullptr);
     CHECK_EQ_INT(0, run_windowed(body_inputting_taps_repeats_alt_and_blur));
     if (refused) return;
@@ -1391,6 +1425,8 @@ static int body_inputting_under_german(void *) {
 }
 
 TEST_CHILD(win32_keys_inputs_under_german) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_inputting_under_german));
     if (refused) return;
     CHECK(german);
@@ -1443,6 +1479,8 @@ static int body_switching_to_french(void *) {
 }
 
 TEST_CHILD(win32_keys_switches_to_french) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_switching_to_french));
     if (refused) return;
     CHECK(french);
@@ -1543,6 +1581,8 @@ static int body_inputting_text(void *) {
 }
 
 TEST_CHILD(win32_text_inputs_text) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_inputting_text));
     if (refused) return;
     CHECK_EQ_STR("", unicode_typed[0]);

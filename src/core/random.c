@@ -15,7 +15,7 @@ static uint32_t next(cog_rng *rng) {
 }
 
 // pcg32_srandom_r(rng, seed, stream).
-cog_rng cog_rng_seed(uint64_t seed) {
+cog_rng core_rng_seed(uint64_t seed) {
     cog_rng rng = {0, stream << 1 | 1};
     next(&rng);
     rng.state += seed;
@@ -23,26 +23,26 @@ cog_rng cog_rng_seed(uint64_t seed) {
     return rng;
 }
 
-uint32_t cog_rng_u32(cog_rng *rng) {
+uint32_t core_rng_u32(cog_rng *rng) {
     if (!rng) {
-        cog_fail_at_call(__func__, "rng is NULL");
+        cog_fail_at_call("core_api->rng_u32", "rng is NULL");
         return 0;
     }
     return next(rng);
 }
 
-float cog_rng_float(cog_rng *rng) {
+float core_rng_float(cog_rng *rng) {
     if (!rng) {
-        cog_fail_at_call(__func__, "rng is NULL");
+        cog_fail_at_call("core_api->rng_float", "rng is NULL");
         return 0;
     }
     // The top 24 bits, which a float holds exactly.
     return (float)(next(rng) >> 8) * 0x1p-24f;
 }
 
-int32_t cog_rng_range(cog_rng *rng, int32_t min, int32_t max) {
+int32_t core_rng_range(cog_rng *rng, int32_t min, int32_t max) {
     if (!rng) {
-        cog_fail_at_call(__func__, "rng is NULL");
+        cog_fail_at_call("core_api->rng_range", "rng is NULL");
         return 0;
     }
     if (min > max) {

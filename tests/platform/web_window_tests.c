@@ -145,6 +145,8 @@ static void check_resizing_the_viewport(void) {
 }
 
 TEST_CHILD(web_window_follows_the_viewport) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_resizing_the_viewport));
 }
 
@@ -176,6 +178,8 @@ static void check_at_a_ratio_of_2(void) {
 }
 
 TEST_CHILD(web_window_at_a_ratio_of_2) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_at_a_ratio_of_2));
 }
 
@@ -225,6 +229,8 @@ static void check_the_keyboard_area(void) {
 }
 
 TEST_CHILD(web_window_reads_the_keyboard_area) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_the_keyboard_area));
 }
 
@@ -247,6 +253,8 @@ static void check_setting_the_title(void) {
 }
 
 TEST_CHILD(web_window_sets_the_title) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_setting_the_title));
 }
 
@@ -271,6 +279,8 @@ static void check_setting_the_ignored(void) {
 }
 
 TEST_CHILD(web_window_ignores_the_minimum_size_and_resizability) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_setting_the_ignored));
 }
 
@@ -305,6 +315,8 @@ static void check_losing_focus(void) {
 }
 
 TEST_CHILD(web_window_follows_the_pages_focus) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_losing_focus));
 }
 
@@ -340,6 +352,8 @@ static void check_hiding_the_page(void) {
 }
 
 TEST_CHILD(web_window_suspends_while_hidden) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_hiding_the_page));
 }
 
@@ -418,6 +432,8 @@ static void check_fullscreen_at_the_next_click(void) {
 }
 
 TEST_CHILD(web_window_goes_fullscreen_at_the_next_click) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_fullscreen_at_the_next_click));
 }
 
@@ -463,6 +479,8 @@ static void check_locking_at_the_next_click(void) {
 }
 
 TEST_CHILD(web_window_locks_the_pointer_at_the_next_click) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_locking_at_the_next_click));
 }
 
@@ -493,6 +511,8 @@ static void check_refusals(void) {
 }
 
 TEST_CHILD(web_window_logs_refusals) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_refusals));
 }
 
@@ -539,6 +559,8 @@ static void check_setting_the_cursor(void) {
 }
 
 TEST_CHILD(web_window_sets_the_cursor) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_setting_the_cursor));
 }
 
@@ -568,6 +590,8 @@ static void check_setting_the_cursor_windowless(void) {
 }
 
 TEST_CHILD(web_window_stays_closed_after_the_cursor_setters) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
     cog_hooks.begin_frame = cog_web_window_begin_frame;
@@ -607,6 +631,8 @@ static void check_the_display(void) {
 }
 
 TEST_CHILD(web_window_reads_the_display) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_the_display));
 }
 

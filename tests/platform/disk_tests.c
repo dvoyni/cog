@@ -383,6 +383,8 @@ static const cog_fs_reader game_reader = {game_read, game_stat, game_list, nullp
 // Reads the fixture beside the executable with no mount made, in a process of its own: the default mount, there from
 // the first call, then gone once unmounted.
 TEST_CHILD(default_mount_reads_beside_the_executable) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     const char *name = getenv("COG_DISK_TESTS_FIXTURE");
     CHECK(name != nullptr);
     CHECK(reads(cog_file_read(name), "beside"));
@@ -480,14 +482,14 @@ TEST(a_bundled_executable_ships_its_files_in_contents_resources_and_an_unbundled
 #if defined(__APPLE__)
     char *bundled = cog_disk_files_folder_of("/Applications/Game.app/Contents/MacOS/Game");
     CHECK_EQ_STR("/Applications/Game.app/Contents/Resources", bundled);
-    cog_free(bundled);
+    core_api->free(bundled);
     char *loose = cog_disk_files_folder_of("/Users/me/game/bin/game");
     CHECK_EQ_STR("/Users/me/game/bin", loose);
-    cog_free(loose);
+    core_api->free(loose);
     // An iOS bundle keeps its executable at its top.
     char *ios = cog_disk_files_folder_of("/var/containers/Bundle/Application/X/Game.app/Game");
     CHECK_EQ_STR("/var/containers/Bundle/Application/X/Game.app", ios);
-    cog_free(ios);
+    core_api->free(ios);
 #else
     SKIP("Apple's bundles only");
 #endif
@@ -533,11 +535,11 @@ TEST(a_missing_file_polls_not_found_unlogged_and_reading_a_folder_polls_failed_l
 #endif
     snprintf(reason, sizeof reason, "%s/%s/empty\": could not read it: %s", exe_folder, fixtures, why);
     heard.count = 0;
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     CHECK_EQ_INT(COG_FILE_FAILED, settled(cog_file_read("empty")));
     // The file space logs the failure after the read settles, on the thread completing it.
     wait_to_hear(2);
-    cog_on_log(nullptr, nullptr);
+    core_api->on_log(nullptr, nullptr);
     CHECK_EQ_INT(2, heard.count);
     CHECK(strstr(heard.said[0], reason) != nullptr);
     CHECK_EQ_STR("\"empty\": a file system failed to read it", heard.said[1]);
@@ -546,7 +548,7 @@ TEST(a_missing_file_polls_not_found_unlogged_and_reading_a_folder_polls_failed_l
 
 TEST(in_single_thread_mode_a_read_polls_pending_until_a_frames_background_work_runs_it) {
     NEEDS_FOLDERS();
-    if (cog_job_get_worker_count() != 0) SKIP("workers run the reads: single-thread mode or one core only");
+    if (core_api->job_get_worker_count() != 0) SKIP("workers run the reads: single-thread mode or one core only");
 #if HAS_DISKS
     begin();
     make_fixtures();
@@ -701,7 +703,7 @@ TEST(on_linux_the_user_data_folder_follows_xdg_data_home_when_it_is_set) {
 TEST(a_root_with_dot_dot_or_a_leading_slash_makes_cog_fs_create_disk_return_0_and_set_the_last_error) {
     EXPECT_ERROR("cog_fs_create_disk: \"../up\": the root may not contain \"..\"");
     CHECK_EQ_UINT(0, cog_fs_create_disk("../up").id);
-    CHECK_EQ_STR("cog_fs_create_disk: \"../up\": the root may not contain \"..\"", cog_get_last_error());
+    CHECK_EQ_STR("cog_fs_create_disk: \"../up\": the root may not contain \"..\"", core_api->get_last_error());
     EXPECT_ERROR("cog_fs_create_disk: \"/abs\": the root may not start with \"/\"");
     CHECK_EQ_UINT(0, cog_fs_create_disk("/abs").id);
     EXPECT_ERROR("cog_fs_create_disk: the root is NULL");
@@ -710,10 +712,12 @@ TEST(a_root_with_dot_dot_or_a_leading_slash_makes_cog_fs_create_disk_return_0_an
 
 // Each create refused logs its reason once, in a child, whose whole output is its log.
 TEST_CHILD(creates_disks_with_dot_dot) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_UINT(0, cog_fs_create_disk("../up").id);
-    CHECK_EQ_STR("cog_fs_create_disk: \"../up\": the root may not contain \"..\"", cog_get_last_error());
+    CHECK_EQ_STR("cog_fs_create_disk: \"../up\": the root may not contain \"..\"", core_api->get_last_error());
     CHECK_EQ_UINT(0, cog_fs_rw_create_disk("game", "saves/../up").id);
-    CHECK_EQ_STR("cog_fs_rw_create_disk: \"saves/../up\": the root may not contain \"..\"", cog_get_last_error());
+    CHECK_EQ_STR("cog_fs_rw_create_disk: \"saves/../up\": the root may not contain \"..\"", core_api->get_last_error());
 }
 
 TEST(a_root_with_dot_dot_fails_each_create_logging_its_reason_once) {
@@ -740,7 +744,7 @@ TEST(an_app_name_or_root_with_dot_dot_or_a_leading_slash_or_an_app_name_with_a_s
     CHECK_EQ_UINT(0, cog_fs_rw_create_disk("/game", "").id);
     EXPECT_ERROR("cog_fs_rw_create_disk: \"studio/game\": the app name may not contain \"/\"");
     CHECK_EQ_UINT(0, cog_fs_rw_create_disk("studio/game", "").id);
-    CHECK_EQ_STR("cog_fs_rw_create_disk: \"studio/game\": the app name may not contain \"/\"", cog_get_last_error());
+    CHECK_EQ_STR("cog_fs_rw_create_disk: \"studio/game\": the app name may not contain \"/\"", core_api->get_last_error());
     EXPECT_ERROR("cog_fs_rw_create_disk: \"\": the app name is empty");
     CHECK_EQ_UINT(0, cog_fs_rw_create_disk("", "").id);
 }
@@ -821,7 +825,7 @@ TEST(on_windows_a_backslash_or_colon_fails_a_root_or_app_name_at_the_create_and_
     EXPECT_ERROR("cog_fs_create_disk: \"a\\b\": the root may not contain \"\\\", which Windows reads as a separator");
     CHECK_EQ_UINT(0, cog_fs_create_disk("a\\b").id);
     CHECK_EQ_STR("cog_fs_create_disk: \"a\\b\": the root may not contain \"\\\", which Windows reads as a separator",
-                 cog_get_last_error());
+                 core_api->get_last_error());
     EXPECT_ERROR("cog_fs_create_disk: \"c:x\": the root may not contain \":\", which Windows reads as a drive or a "
                  "stream");
     CHECK_EQ_UINT(0, cog_fs_create_disk("c:x").id);
@@ -836,14 +840,14 @@ TEST(on_windows_a_backslash_or_colon_fails_a_root_or_app_name_at_the_create_and_
     CHECK_EQ_UINT(0, cog_fs_rw_create_disk("game", "saves\\x").id);
     CHECK_EQ_STR("cog_fs_rw_create_disk: \"saves\\x\": the root may not contain \"\\\", which Windows reads as a "
                  "separator",
-                 cog_get_last_error());
+                 core_api->get_last_error());
 
     // One with ".." or a leading "/" the file space refuses at the call, as on every system.
     EXPECT_ERROR("cog_file_write: \"x\\..\\escaped.txt\": paths may not contain \"..\"");
     CHECK_EQ_UINT(0, cog_file_write("x\\..\\escaped.txt", (cog_bytes){"x", 1}).id);
     EXPECT_ERROR("cog_file_read: \"/escaped.txt\": paths may not start with \"/\"");
     CHECK_EQ_UINT(0, cog_file_read("/escaped.txt").id);
-    CHECK_EQ_STR("cog_file_read: \"/escaped.txt\": paths may not start with \"/\"", cog_get_last_error());
+    CHECK_EQ_STR("cog_file_read: \"/escaped.txt\": paths may not start with \"/\"", core_api->get_last_error());
 
     // A path holding either fails at the disk, logged, and nothing is made: not even the app's folder.
     const char *app = unique_app();
@@ -856,14 +860,14 @@ TEST(on_windows_a_backslash_or_colon_fails_a_root_or_app_name_at_the_create_and_
              "reads as a separator",
              app_folder);
     heard.count = 0;
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     CHECK_EQ_INT(COG_FILE_FAILED, settled(cog_file_write("x\\escaped.txt", (cog_bytes){"x", 1})));
     CHECK_EQ_INT(COG_FILE_FAILED, settled(cog_file_write("c:escaped.txt", (cog_bytes){"x", 1})));
     CHECK_EQ_INT(COG_FILE_FAILED, settled(cog_file_read("x\\escaped.txt")));
     CHECK_EQ_INT(COG_FILE_FAILED, settled(cog_file_list("c:")));
     // Each logged by the disk, then by the file space.
     wait_to_hear(8);
-    cog_on_log(nullptr, nullptr);
+    core_api->on_log(nullptr, nullptr);
     CHECK_EQ_INT(8, heard.count);
     CHECK_EQ_STR(reason, heard.said[0]);
     CHECK(!exists(app_folder));

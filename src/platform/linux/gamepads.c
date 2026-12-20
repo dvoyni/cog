@@ -18,6 +18,7 @@
 #include "platform/platform.h"
 #include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -204,14 +205,14 @@ uint32_t cog_linux_gamepad_connect(const cog_linux_evdev_device *device, int nod
     cog_gamepad_guid guid =
         cog_gamepad_make_guid(device->bus, device->vendor, device->product, device->version, device->name);
     if (!cog_gamepad_find_mapping(guid, &mapping)) return COG_GAMEPAD_COUNT;
-    evdev_pad *pad = cog_alloc_zero(sizeof *pad);
+    evdev_pad *pad = core_api->alloc_zero(sizeof *pad);
     pad->node = node;
     pad->mapping = mapping;
     pad->effect = -1;
     number_inputs(pad, device);
     pad->slot = cog_input_gamepad_connect(device->name, can_rumble(node) ? rumble : nullptr, pad);
     if (pad->slot == COG_GAMEPAD_COUNT) {
-        cog_free(pad);
+        core_api->free(pad);
         return COG_GAMEPAD_COUNT;
     }
     gamepads.pads[pad->slot] = pad;
@@ -243,7 +244,7 @@ void cog_linux_gamepad_disconnect(uint32_t slot) {
     gamepads.pads[slot] = nullptr;
     cog_input_gamepad_disconnect(slot);
     if (pad->node >= 0) close(pad->node); // which erases its effects, ending a rumble playing
-    cog_free(pad);
+    core_api->free(pad);
 }
 
 // ---- the nodes
@@ -331,7 +332,7 @@ static void read_pad(uint32_t slot) {
 
 void cog_linux_gamepads_start(const char *folder) {
     size_t size = strlen(folder) + 1;
-    gamepads.folder = cog_alloc(size);
+    gamepads.folder = core_api->alloc(size);
     memcpy(gamepads.folder, folder, size);
     gamepads.watch = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     // Without the folder, as on a machine with no input devices, nothing is plugged.
@@ -356,7 +357,7 @@ void cog_linux_gamepads_read(void) {
 void cog_linux_gamepads_stop(void) {
     for (uint32_t i = 0; i < COG_GAMEPAD_COUNT; i++) cog_linux_gamepad_disconnect(i);
     if (gamepads.watch >= 0) close(gamepads.watch);
-    cog_free(gamepads.folder);
+    core_api->free(gamepads.folder);
     gamepads.folder = nullptr;
     gamepads.watch = -1;
     gamepads.left_out = false;

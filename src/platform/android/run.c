@@ -56,6 +56,7 @@
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <android/choreographer.h>
 #include <android/looper.h>
@@ -159,16 +160,16 @@ static bool main_has_returned(void) {
 // The UI thread's: waits until done holds, or answer_timeout has passed, when it logs that what it waited for, named by
 // what, had not come.
 static void wait_for_cog_thread(bool (*done)(void), const char *what) {
-    double until = cog_get_time() + answer_timeout;
+    double until = core_api->get_time() + answer_timeout;
     while (true) {
         pthread_mutex_lock(&app.lock);
         bool settled = done();
         uint32_t answers = app.answers;
         pthread_mutex_unlock(&app.lock);
         if (settled) return;
-        double left = until - cog_get_time();
+        double left = until - core_api->get_time();
         if (left <= 0) {
-            cog_log(COG_LOG_ERROR, "Android: %s had not come after waiting %g s for cog's thread", what,
+            core_api->log(COG_LOG_ERROR, "Android: %s had not come after waiting %g s for cog's thread", what,
                     answer_timeout);
             return;
         }
@@ -278,11 +279,11 @@ static void give_back_native_window(ANativeActivity *, ANativeWindow *window) {
     uint32_t drops = native_window.drops;
     if (held) ALooper_wake(cog_looper);
     pthread_mutex_unlock(&native_window.lock);
-    double until = cog_get_time() + release_timeout;
+    double until = core_api->get_time() + release_timeout;
     while (held) {
-        double left = until - cog_get_time();
+        double left = until - core_api->get_time();
         if (left <= 0) {
-            cog_log(COG_LOG_ERROR, "Android: the native window was taken back while the surface still held it, after "
+            core_api->log(COG_LOG_ERROR, "Android: the native window was taken back while the surface still held it, after "
                                    "waiting %g s for cog's thread",
                     release_timeout);
             break;
@@ -437,9 +438,9 @@ static void wait_for_tick(void) {
         AChoreographer_postFrameCallback64(AChoreographer_getInstance(), clear_tick_posted, nullptr);
         tick_posted = true;
     }
-    double until = cog_get_time() + tick_timeout;
+    double until = core_api->get_time() + tick_timeout;
     while (tick_posted && !native_window_changed()) {
-        double left = until - cog_get_time();
+        double left = until - core_api->get_time();
         if (left <= 0) return;
         ALooper_pollOnce((int)ceil(left * 1000), nullptr, nullptr, nullptr);
     }
@@ -524,7 +525,7 @@ static void *run_main(void *) {
     // The threads it starts, such as the job workers, take its name too.
     JavaVMAttachArgs attach = {.version = JNI_VERSION_1_6, .name = "cog"};
     if ((*java_vm)->AttachCurrentThread(java_vm, &env, &attach) != JNI_OK)
-        cog_log(COG_LOG_FATAL, "Android: the main thread cannot attach to the Java VM");
+        core_api->log(COG_LOG_FATAL, "Android: the main thread cannot attach to the Java VM");
     cog_looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
     ALooper_acquire(cog_looper);
     game_main(1, main_arguments);
@@ -588,7 +589,7 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity *activity, void *, size_
     }
     game_main = find_main();
     if (!game_main)
-        cog_log(COG_LOG_FATAL, "Android: the game's library exports no main, which libcog.so calls: link it without "
+        core_api->log(COG_LOG_FATAL, "Android: the game's library exports no main, which libcog.so calls: link it without "
                                "hiding main");
     Dl_info info;
     main_arguments[0] = (char *)(dladdr((void *)game_main, &info) && info.dli_fname ? info.dli_fname : "game");
@@ -599,6 +600,6 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity *activity, void *, size_
     pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
     pthread_t thread;
     if (pthread_create(&thread, &attributes, run_main, nullptr) != 0)
-        cog_log(COG_LOG_FATAL, "Android: the main thread cannot start");
+        core_api->log(COG_LOG_FATAL, "Android: the main thread cannot start");
     pthread_attr_destroy(&attributes);
 }

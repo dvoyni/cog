@@ -235,6 +235,8 @@ static void hear(void *, cog_log_level, const char *message) {
 #define POINTER_TEST(name, fn)                                                                                         \
     BODY(fn)                                                                                                           \
     TEST_CHILD(name##_child) {                                                                                         \
+        cog_plugin_register_builtins();                                                                                \
+        test_get_apis();                                                                                               \
         run_ui(body_##fn);                                                                                             \
     }                                                                                                                  \
     TEST(name) {                                                                                                       \
@@ -636,7 +638,7 @@ static void leaving_however(void) {
     STEP_TOLD_ALL(hovering(box, COG_UI_IN, 5, 5));
     // Drawn into a texture.
     cog_gfx_texture texture = cog_gfx_texture_create(
-        cog_new_resource_id(),
+        core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 64}, .render_target = true});
     ((cog_camera *)cog_entity_write(scene_world, scene_camera, cog_camera_component()))->target = texture;
     CHECK(cog_test_step());
@@ -955,7 +957,7 @@ POINTER_TEST(ui_takes_a_second_click_soon_after_another_near_it_as_a_double_one,
 
 static void setting(void) {
     heard.text = "cog_ui_set_settings: a setting of";
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     make_ui();
     cog_ui_settings settings = cog_ui_get_settings(ui);
     CHECK_EQ_FLOAT(0, settings.drag_threshold, 0);
@@ -964,7 +966,7 @@ static void setting(void) {
     CHECK_EQ_FLOAT(0, settings.dwell_time, 0);
     cog_ui_set_settings(ui, &(cog_ui_settings){.drag_threshold = 2, .dwell_time = 1});
     cog_ui_set_settings(ui, &(cog_ui_settings){.long_press_time = -1});
-    CHECK(strstr(cog_get_last_error(), "cog_ui_set_settings"));
+    CHECK(strstr(core_api->get_last_error(), "cog_ui_set_settings"));
     cog_ui_set_settings(ui, &(cog_ui_settings){.double_click_time = INFINITY});
     settings = cog_ui_get_settings(ui);
     CHECK_EQ_FLOAT(2, settings.drag_threshold, 0);
@@ -1019,7 +1021,7 @@ static void clicking_a_label(void) {
     cog_ui_element shape = button(40, 50, 240, 100);
     shape.align_x = shape.align_y = COG_UI_CENTER;
     cog_entity play = element(root, shape);
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "Play",
+    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "Play",
                                             &(cog_gfx_text_style){.size = 40});
     cog_entity label = element(play, (cog_ui_element){.text = text, .color = green, .flags = COG_UI_AUTO_SIZE});
     while (cog_gfx_text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
@@ -1045,7 +1047,7 @@ POINTER_TEST(ui_gives_a_click_on_a_buttons_label_to_the_button, clicking_a_label
 
 static void clicking_in_tests(void) {
     heard.text = "cog_test_ui_click: entity";
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     cog_entity root = make_ui();
     cog_entity covered = element(root, button(0, 0, 40, 40));
     cog_entity cover = element(root, panel(10, 10, 20, 20));
@@ -1061,7 +1063,7 @@ static void clicking_in_tests(void) {
     CHECK_EQ_FLOAT(0, rect.x, 0);
     CHECK_EQ_FLOAT(40, rect.w, 0);
     CHECK(!cog_test_ui_click(ui, covered));
-    CHECK(strstr(cog_get_last_error(), "cog_test_ui_click"));
+    CHECK(strstr(core_api->get_last_error(), "cog_test_ui_click"));
     STEP_TOLD_NONE(true);
     CHECK(!cog_ui_is_pointer_taken(ui));
     destroy(cover);
@@ -1188,6 +1190,8 @@ static void sliding(void) {
 BODY(sliding)
 
 TEST_CHILD(ui_slides_by_offset) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_ui(body_sliding);
 }
 
@@ -1642,7 +1646,7 @@ static void clicking_in_3d(void) {
     CHECK(!cog_ui_get_window_rect(ui, panel).w);
     CHECK(!cog_ui_get_focus(ui).index);
     cog_gfx_texture texture = cog_gfx_texture_create(
-        cog_new_resource_id(),
+        core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 64}, .render_target = true});
     cog_camera *drawn = cog_entity_write(scene_world, camera, cog_camera_component());
     drawn->layers = 2;
@@ -1762,7 +1766,7 @@ POINTER_TEST(ui_gives_the_cursor_the_holders_shape_while_a_button_is_held, holdi
 
 static void restoring_the_cursor(void) {
     heard.text = "cursor 99 is no cog_cursor";
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     cog_entity root = make_ui();
     cog_set_cursor(COG_CURSOR_CROSSHAIR);
     cog_entity field = element(root, with_cursor(button(0, 0, 100, 20), COG_CURSOR_TEXT));

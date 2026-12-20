@@ -207,7 +207,7 @@ function runTests(folder, program, { runnerOptions = [], args = [] } = {}) {
 }
 
 const scenarios = {
-  // main once, the version logged, and the default rate's 60 updates a second, cog_get_time never decreasing.
+  // main once, the version logged, and the default rate's 60 updates a second, core_api->get_time never decreasing.
   async "updates at 60 a second"(browser, origin, failures) {
     const { context, page, messages } = await load(browser, origin, "updates");
     check(failures, texts(messages).filter((t) => t === "INFO: main").length === 1, "main logged once");
@@ -220,8 +220,8 @@ const scenarios = {
     check(failures, first === 61, `61 updates by ${past1sAt60} ms, not ${first}`);
     check(failures, updates.length === 121, `121 updates by ${past2sAt60} ms, not ${updates.length}`);
     const times = updates.map((line) => Number(line.split(" ")[3]));
-    check(failures, times.every((time, i) => i === 0 || time >= times[i - 1]), "cog_get_time never decreases");
-    check(failures, times.at(-1) - times[0] > 1.9, `cog_get_time advances with the clock: ${times[0]} to ${times.at(-1)}`);
+    check(failures, times.every((time, i) => i === 0 || time >= times[i - 1]), "core_api->get_time never decreases");
+    check(failures, times.at(-1) - times[0] > 1.9, `core_api->get_time advances with the clock: ${times[0]} to ${times.at(-1)}`);
     checkNoErrors(failures, messages);
     await context.close();
   },
@@ -238,7 +238,7 @@ const scenarios = {
 
   // TRACE and DEBUG through console.debug, INFO console.info, WARN console.warn, ERROR console.error; below the
   // minimum, nothing. The second pass reads memory through a view taken again after it grew.
-  async "cog_log reaches the console at every level"(browser, origin, failures) {
+  async "core_api->log reaches the console at every level"(browser, origin, failures) {
     const { context, messages } = await load(browser, origin, "logs");
     const got = messages.map((m) => `${m.type} ${m.text}`);
     const expected = [
@@ -294,7 +294,7 @@ const scenarios = {
 
   // Hidden, the page's animation frames stop, so the last update runs inside the visibility change; none runs while
   // hidden; shown again, resume comes first, updates go on, and the time hidden is not caught up: each frame, 16 ms
-  // apart, owes at most one slot of 1/60 s, so no two updates share a frame's cog_get_time, where catching up would run
+  // apart, owes at most one slot of 1/60 s, so no two updates share a frame's core_api->get_time, where catching up would run
   // max_lag's worth, 15, in the first frame. The page is hidden for the game only, its visibilityState replaced, so the
   // frames go on and show that no update runs.
   async "a hidden page suspends inside its visibility change and resumes shown with nothing caught up"(browser, origin, failures) {

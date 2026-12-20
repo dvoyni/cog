@@ -8,6 +8,7 @@ static void update(void *payload) {
 }
 
 int main(void) {
+    cog_plugin_register_builtins();
     cog_on_update(update, NULL);
     cog_run();
     return 0;

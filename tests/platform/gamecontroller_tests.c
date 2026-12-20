@@ -79,6 +79,8 @@ static int body_connecting(void *) {
 }
 
 TEST_CHILD(connects_a_controller) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(update_nothing, body_connecting);
     char expected[256];
     snprintf(expected, sizeof expected, "connect 0; connect 1; slot 1 \"%s\" disconnect 1; freed", vendor);
@@ -169,6 +171,8 @@ static int body_setting_elements(void *) {
 }
 
 TEST_CHILD(sets_each_element) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(update_nothing, body_setting_elements);
     for (uint32_t i = 0; i < element_button_count; i++) {
         CHECK_EQ_INT((int)element_buttons[i].button, downs[i]);
@@ -209,6 +213,8 @@ static int body_tapping(void *) {
 }
 
 TEST_CHILD(taps_a_button) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(update_nothing, body_tapping);
     CHECK_EQ_STR("pr", tap);
 }
@@ -236,6 +242,8 @@ static int body_rumbling(void *) {
 }
 
 TEST_CHILD(rumbles_without_haptics) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(rumble_in_update, body_rumbling);
 }
 
@@ -303,6 +311,8 @@ static int body_returning(void *) {
 }
 
 TEST_CHILD(returns_from_the_background) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(update_nothing, body_returning);
     char expected[128];
     snprintf(expected, sizeof expected, "connect %u; | suspend; | | resume; disconnect %u; freed", away_slot, away_slot);
@@ -332,6 +342,8 @@ static int body_reading_a_real_pad(void *) {
 }
 
 TEST_CHILD(reads_a_real_pad) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(update_nothing, body_reading_a_real_pad);
     CHECK_EQ_STR(real_vendor, real_name);
 }

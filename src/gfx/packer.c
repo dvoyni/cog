@@ -5,6 +5,7 @@
 
 #include "core/core.h"
 #include "gfx/gfx.h"
+#include "core/api.h"
 
 #include <string.h>
 
@@ -12,7 +13,7 @@
 static void *insert_at(void **array, uint32_t *count, uint32_t *capacity, size_t size, uint32_t index) {
     if (*count == *capacity) {
         *capacity = *capacity ? *capacity * 2 : 4;
-        *array = cog_realloc(*array, *capacity * size);
+        *array = core_api->realloc(*array, *capacity * size);
     }
     char *at = (char *)*array + index * size;
     memmove(at + size, at, (*count - index) * size);
@@ -54,8 +55,8 @@ void cog_gfx_packer_init(cog_gfx_packer *packer, cog_gfx_cells cells) {
 }
 
 void cog_gfx_packer_release(cog_gfx_packer *packer) {
-    for (uint32_t i = 0; i < packer->count; i++) cog_free(packer->shelves[i].items);
-    cog_free(packer->shelves);
+    for (uint32_t i = 0; i < packer->count; i++) core_api->free(packer->shelves[i].items);
+    core_api->free(packer->shelves);
     *packer = (cog_gfx_packer){};
 }
 
@@ -154,12 +155,12 @@ static void merge_empty(cog_gfx_packer *packer, uint32_t index) {
     cog_gfx_shelf *shelves = packer->shelves;
     if (index + 1 < packer->count && is_empty(packer, &shelves[index + 1])) {
         shelves[index].height += shelves[index + 1].height;
-        cog_free(shelves[index + 1].items);
+        core_api->free(shelves[index + 1].items);
         remove_at(shelves, &packer->count, sizeof *shelves, index + 1);
     }
     if (index > 0 && is_empty(packer, &shelves[index - 1])) {
         shelves[index - 1].height += shelves[index].height;
-        cog_free(shelves[index].items);
+        core_api->free(shelves[index].items);
         remove_at(shelves, &packer->count, sizeof *shelves, index);
     }
 }
@@ -190,7 +191,7 @@ void cog_gfx_packer_free(cog_gfx_packer *packer, int32_t x, int32_t y) {
 
 void cog_gfx_pages_init(cog_gfx_pages *pages, cog_gfx_cells cells, uint32_t max) {
     *pages = (cog_gfx_pages){.cells = cells,
-                             .packers = cog_alloc(sizeof *pages->packers),
+                             .packers = core_api->alloc(sizeof *pages->packers),
                              .count = 1,
                              .max = max};
     cog_gfx_packer_init(&pages->packers[0], cells);
@@ -198,7 +199,7 @@ void cog_gfx_pages_init(cog_gfx_pages *pages, cog_gfx_cells cells, uint32_t max)
 
 void cog_gfx_pages_release(cog_gfx_pages *pages) {
     for (uint32_t i = 0; i < pages->count; i++) cog_gfx_packer_release(&pages->packers[i]);
-    cog_free(pages->packers);
+    core_api->free(pages->packers);
     *pages = (cog_gfx_pages){};
 }
 
@@ -211,7 +212,7 @@ bool cog_gfx_pages_place(cog_gfx_pages *pages, cog_size size, uint32_t *page, in
         return true;
     }
     if (pages->count == pages->max) return false;
-    pages->packers = cog_realloc(pages->packers, (pages->count + 1) * sizeof *pages->packers);
+    pages->packers = core_api->realloc(pages->packers, (pages->count + 1) * sizeof *pages->packers);
     cog_gfx_packer *added = &pages->packers[pages->count];
     cog_gfx_packer_init(added, pages->cells);
     *page = pages->count++;

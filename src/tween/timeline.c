@@ -4,6 +4,7 @@
 
 #include "core/core.h"
 #include "tween/tween.h"
+#include "core/api.h"
 
 static cog_handles timelines = {.name = "timeline"};
 
@@ -12,7 +13,7 @@ tween_timeline *tween_timeline_get(cog_timeline timeline, const char *call) {
 }
 
 cog_timeline tween_timeline_create(void) {
-    tween_timeline *timeline = cog_alloc_zero(sizeof *timeline);
+    tween_timeline *timeline = core_api->alloc_zero(sizeof *timeline);
     timeline->speed = 1;
     return (cog_timeline){cog_handle_make(&timelines, timeline)};
 }
@@ -22,7 +23,7 @@ void tween_timeline_destroy(cog_timeline timeline) {
     if (!retired) return;
     tween_overrides_free(retired);
     tween_markers_free(retired);
-    cog_free(retired);
+    core_api->free(retired);
 }
 
 void tween_timeline_step(cog_timeline handle, double seconds) {

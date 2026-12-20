@@ -27,6 +27,7 @@
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -94,7 +95,7 @@ scene_texts *scene_texts_make(cog_world world) {
 
     const cog_term removed_terms[] = {{scene_components.text, COG_TERM_REMOVED}};
 
-    scene_texts *system = cog_alloc_zero(sizeof *system);
+    scene_texts *system = core_api->alloc_zero(sizeof *system);
     system->world = world;
     system->changed = cog_query_create(world, changed_terms, sizeof changed_terms / sizeof *changed_terms);
     system->removed = cog_query_create(world, removed_terms, 1);
@@ -106,10 +107,10 @@ void scene_texts_free(scene_texts *system) {
     scene_query_destroy(system->world, system->changed);
     scene_query_destroy(system->world, system->removed);
     for (uint32_t i = 0; i < system->mesh_count; i++) cog_mesh_destroy(system->meshes[i].mesh);
-    cog_free(system->meshes);
-    cog_free(system->held);
+    core_api->free(system->meshes);
+    core_api->free(system->held);
     scene_waiting_free(&system->waiting);
-    cog_free(system);
+    core_api->free(system);
 }
 
 // Glyph meshes.
@@ -132,8 +133,8 @@ static glyph_mesh *find(scene_texts *system, cog_gfx_text text) {
 
 // Builds glyphs' mesh from layout, whole: made, updated in place, or made again in its handle after a device loss.
 static void build(glyph_mesh *glyphs, const cog_gfx_text_layout *layout) {
-    cog_arena *arena = cog_get_thread_arena();
-    size_t start = cog_arena_mark(arena);
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t start = core_api->arena_mark(arena);
     // One empty triangle at least, for a text drawing nothing.
     glyph_vertex *vertices = COG_ARENA_ALLOC_ARRAY(arena, glyph_vertex, layout->count ? layout->count * 6 : 3);
     uint32_t vertex_count = 0;
@@ -162,10 +163,10 @@ static void build(glyph_mesh *glyphs, const cog_gfx_text_layout *layout) {
     if (glyphs->mesh.id && !scene_mesh_lost(glyphs->mesh)) {
         cog_mesh_update(glyphs->mesh, bytes, (cog_bytes){});
     } else {
-        cog_resource res = glyphs->mesh.id ? (cog_resource){glyphs->mesh.id} : cog_new_resource_id();
+        cog_resource res = glyphs->mesh.id ? (cog_resource){glyphs->mesh.id} : core_api->new_resource_id();
         glyphs->mesh = cog_mesh_create(res, glyph_layout, bytes, (cog_bytes){});
     }
-    cog_arena_reset_to(arena, start);
+    core_api->arena_reset_to(arena, start);
     meshes_built++;
     glyphs->built = layout->generation;
     glyphs->font = layout->font;
@@ -193,7 +194,7 @@ static glyph_mesh *mesh_for(scene_texts *system, cog_gfx_text text) {
     uint32_t at = place_of(system, text);
     if (system->mesh_count == system->mesh_capacity) {
         system->mesh_capacity = system->mesh_capacity ? system->mesh_capacity * 2 : 16;
-        system->meshes = cog_realloc(system->meshes, system->mesh_capacity * sizeof *system->meshes);
+        system->meshes = core_api->realloc(system->meshes, system->mesh_capacity * sizeof *system->meshes);
     }
     memmove(&system->meshes[at + 1], &system->meshes[at], (system->mesh_count++ - at) * sizeof *system->meshes);
     glyphs = &system->meshes[at];
@@ -227,7 +228,7 @@ static bool hold(scene_texts *system, cog_entity entity, cog_gfx_text text) {
     if (entity.index >= system->held_capacity) {
         uint32_t capacity = system->held_capacity ? system->held_capacity : 64;
         while (capacity <= entity.index) capacity *= 2;
-        system->held = cog_realloc(system->held, capacity * sizeof *system->held);
+        system->held = core_api->realloc(system->held, capacity * sizeof *system->held);
         memset(system->held + system->held_capacity, 0, (capacity - system->held_capacity) * sizeof *system->held);
         system->held_capacity = capacity;
     }

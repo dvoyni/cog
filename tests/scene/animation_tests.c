@@ -30,19 +30,19 @@ TEST(an_animation_whose_duration_is_not_a_positive_finite_number_is_0_and_sets_t
                               "cog_animation_create: duration is nan, not a finite number above 0",
                               "cog_animation_create: duration is inf, not a finite number above 0"};
     for (int i = 0; i < 4; i++) {
-        CHECK_EQ_UINT(0, cog_animation_create(cog_new_resource_id(), COG_BYTES(red), durations[i]).id);
-        CHECK_EQ_STR(messages[i], cog_get_last_error());
+        CHECK_EQ_UINT(0, cog_animation_create(core_api->new_resource_id(), COG_BYTES(red), durations[i]).id);
+        CHECK_EQ_STR(messages[i], core_api->get_last_error());
     }
 }
 
 TEST(an_animation_whose_data_has_a_size_and_no_pointer_is_0_and_sets_the_last_error) {
     EXPECT_ERROR("cog_animation_create: data.ptr is NULL with a size of 16");
-    CHECK_EQ_UINT(0, cog_animation_create(cog_new_resource_id(), (cog_bytes){nullptr, 16}, 1).id);
-    CHECK_EQ_STR("cog_animation_create: data.ptr is NULL with a size of 16", cog_get_last_error());
+    CHECK_EQ_UINT(0, cog_animation_create(core_api->new_resource_id(), (cog_bytes){nullptr, 16}, 1).id);
+    CHECK_EQ_STR("cog_animation_create: data.ptr is NULL with a size of 16", core_api->get_last_error());
 }
 
 TEST(an_animation_with_no_data_is_created_into_a_new_resource_id_and_destroyed) {
-    cog_resource res = cog_new_resource_id();
+    cog_resource res = core_api->new_resource_id();
     cog_animation animation = cog_animation_create(res, (cog_bytes){}, 1);
     CHECK_EQ_UINT(res.id, animation.id);
     cog_animation_destroy(animation);
@@ -76,7 +76,7 @@ TEST(an_entity_playing_nothing_or_an_animation_on_a_scene_never_updated_reads_ti
     cog_entity entity;
     cog_scene made = bare_entity(&world, &entity);
     CHECK_EQ_FLOAT(0, cog_animation_get_time(made, entity), 0);
-    cog_animation animation = cog_animation_create(cog_new_resource_id(), COG_BYTES(red), 1);
+    cog_animation animation = cog_animation_create(core_api->new_resource_id(), COG_BYTES(red), 1);
     cog_animation_play(made, entity, animation, true, 0);
     cog_animation_set_speed(made, entity, 2);
     CHECK_EQ_FLOAT(0, cog_animation_get_time(made, entity), 0);
@@ -98,7 +98,7 @@ TEST(what_an_entity_plays_is_its_cog_animation_state_which_a_speed_alone_adds_an
     CHECK(state);
     CHECK_EQ_UINT(0, state->current.animation.id);
     CHECK_EQ_FLOAT(2, state->current.speed, 0);
-    cog_animation animation = cog_animation_create(cog_new_resource_id(), COG_BYTES(red), 1);
+    cog_animation animation = cog_animation_create(core_api->new_resource_id(), COG_BYTES(red), 1);
     cog_animation_play(made, entity, animation, true, 0);
     state = cog_entity_read(world, entity, cog_animation_state_component());
     CHECK_EQ_UINT(animation.id, state->current.animation.id);
@@ -120,13 +120,13 @@ TEST(a_fade_or_speed_that_is_not_a_finite_number_of_0_or_more_is_refused_and_set
     cog_world world;
     cog_entity entity;
     cog_scene made = bare_entity(&world, &entity);
-    cog_animation animation = cog_animation_create(cog_new_resource_id(), COG_BYTES(red), 1);
+    cog_animation animation = cog_animation_create(core_api->new_resource_id(), COG_BYTES(red), 1);
     cog_animation_play(made, entity, animation, true, -1);
-    CHECK_EQ_STR("cog_animation_play: fade_seconds is -1, not a finite number of 0 or more", cog_get_last_error());
+    CHECK_EQ_STR("cog_animation_play: fade_seconds is -1, not a finite number of 0 or more", core_api->get_last_error());
     cog_animation_play(made, entity, animation, true, NAN);
-    CHECK_EQ_STR("cog_animation_play: fade_seconds is nan, not a finite number of 0 or more", cog_get_last_error());
+    CHECK_EQ_STR("cog_animation_play: fade_seconds is nan, not a finite number of 0 or more", core_api->get_last_error());
     cog_animation_set_speed(made, entity, INFINITY);
-    CHECK_EQ_STR("cog_animation_set_speed: speed is inf, not a finite number", cog_get_last_error());
+    CHECK_EQ_STR("cog_animation_set_speed: speed is inf, not a finite number", core_api->get_last_error());
     CHECK(!cog_entity_read(world, entity, cog_animation_state_component()));
     cog_animation_destroy(animation);
     cog_scene_destroy(made);
@@ -141,18 +141,18 @@ TEST(a_stale_animation_or_scene_is_logged_while_a_stale_entity_and_handle_0_do_n
     cog_world world;
     cog_entity entity;
     cog_scene made = bare_entity(&world, &entity);
-    cog_animation stale = cog_animation_create(cog_new_resource_id(), COG_BYTES(red), 1);
+    cog_animation stale = cog_animation_create(core_api->new_resource_id(), COG_BYTES(red), 1);
     cog_animation_destroy(stale);
     cog_animation_play(made, entity, stale, true, 0);
     char expected[96];
     snprintf(expected, sizeof expected, "cog_animation_play: resource 0x%016llx is stale",
              (unsigned long long)stale.id);
-    CHECK_EQ_STR(expected, cog_get_last_error());
+    CHECK_EQ_STR(expected, core_api->get_last_error());
     // Nothing was added: the entity plays nothing.
     CHECK(!cog_entity_read(world, entity, cog_animation_state_component()));
     // A stale entity, one of another world, and handle 0, the scene's, the entity's or the animation's, log nothing
     // and leave the last error as it was.
-    cog_animation animation = cog_animation_create(cog_new_resource_id(), COG_BYTES(red), 1);
+    cog_animation animation = cog_animation_create(core_api->new_resource_id(), COG_BYTES(red), 1);
     cog_world other_world;
     cog_entity other;
     cog_scene elsewhere = bare_entity(&other_world, &other);
@@ -173,20 +173,20 @@ TEST(a_stale_animation_or_scene_is_logged_while_a_stale_entity_and_handle_0_do_n
     cog_animation_stop((cog_scene){}, entity);
     CHECK_EQ_FLOAT(0, cog_animation_get_time((cog_scene){}, entity), 0);
     cog_animation_play(made, entity, (cog_animation){}, true, 0);
-    CHECK_EQ_STR(expected, cog_get_last_error());
+    CHECK_EQ_STR(expected, core_api->get_last_error());
     CHECK(!cog_entity_read(world, entity, cog_animation_state_component()));
     CHECK(!cog_entity_read(other_world, other, cog_animation_state_component()));
     // A stale scene is logged.
     cog_scene_destroy(made);
     cog_animation_play(made, entity, animation, true, 0);
     snprintf(expected, sizeof expected, "cog_animation_play: scene 0x%016llx is stale", (unsigned long long)made.id);
-    CHECK_EQ_STR(expected, cog_get_last_error());
+    CHECK_EQ_STR(expected, core_api->get_last_error());
     cog_animation_set_speed(made, entity, 2);
     cog_animation_stop(made, entity);
     CHECK_EQ_FLOAT(0, cog_animation_get_time(made, entity), 0);
     snprintf(expected, sizeof expected, "cog_animation_get_time: scene 0x%016llx is stale",
              (unsigned long long)made.id);
-    CHECK_EQ_STR(expected, cog_get_last_error());
+    CHECK_EQ_STR(expected, core_api->get_last_error());
     cog_animation_destroy(animation);
     cog_scene_destroy(elsewhere);
 }
@@ -196,12 +196,12 @@ TEST(an_animation_handle_holding_another_type_or_nothing_is_not_played_and_is_lo
     cog_world world;
     cog_entity entity;
     cog_scene made = bare_entity(&world, &entity);
-    cog_resource empty = cog_new_resource_id();
+    cog_resource empty = core_api->new_resource_id();
     cog_animation_play(made, entity, (cog_animation){empty.id}, true, 0);
     char expected[96];
     snprintf(expected, sizeof expected, "cog_animation_play: resource 0x%016llx holds no animation",
              (unsigned long long)empty.id);
-    CHECK_EQ_STR(expected, cog_get_last_error());
+    CHECK_EQ_STR(expected, core_api->get_last_error());
     CHECK(!cog_entity_read(world, entity, cog_animation_state_component()));
     cog_scene_destroy(made);
 }
@@ -214,7 +214,7 @@ static struct {
 
 // The calls an item makes from a background job.
 static bool animate_entity(void *, uint32_t) {
-    cog_animation animation = cog_animation_create(cog_new_resource_id(), COG_BYTES(red), 1);
+    cog_animation animation = cog_animation_create(core_api->new_resource_id(), COG_BYTES(red), 1);
     cog_animation_play(played.scene, played.entity, animation, true, 0);
     cog_animation_set_speed(played.scene, played.entity, 2);
     cog_animation_stop(played.scene, played.entity);
@@ -229,9 +229,9 @@ TEST(animation_calls_from_a_background_job_do_nothing_and_log_it) {
     EXPECT_ERROR("cog_animation_get_time: scene calls do nothing in a background job");
     cog_world world;
     played.scene = bare_entity(&world, &played.entity);
-    cog_job job = cog_job_run(animate_entity, nullptr, 1, COG_JOB_BACKGROUND);
-    cog_job_wait(job);
-    cog_job_release(job);
+    cog_job job = core_api->job_run(animate_entity, nullptr, 1, COG_JOB_BACKGROUND);
+    core_api->job_wait(job);
+    core_api->job_release(job);
     CHECK(!cog_entity_read(world, played.entity, cog_animation_state_component()));
     cog_scene_destroy(played.scene);
 }
@@ -292,8 +292,8 @@ static const float red_color[] = {1, 0, 0, 0}, green[] = {0, 1, 0, 0}, yellow[] 
 // Makes the scene over black, and its test material in *material: false if the engine quit before its shader settled.
 static bool make_animated_scene(cog_material *material) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), animated_wgsl, nullptr, 0);
-    *material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = shader});
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), animated_wgsl, nullptr, 0);
+    *material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
     return settle_shader(shader);
 }
 
@@ -307,7 +307,7 @@ static cog_entity quad(float x, float y, cog_material material) {
 }
 
 static cog_animation animation_of(const float *data, float duration) {
-    return cog_animation_create(cog_new_resource_id(), (cog_bytes){data, 4 * sizeof(float)}, duration);
+    return cog_animation_create(core_api->new_resource_id(), (cog_bytes){data, 4 * sizeof(float)}, duration);
 }
 
 // Steps once, then checks entity's animation time.
@@ -334,6 +334,8 @@ static void reading_the_data(void) {
 BODY(reading_the_data)
 
 TEST_CHILD(reads_the_data) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_drawn(body_reading_the_data);
 }
 
@@ -376,6 +378,8 @@ static void timing(void) {
 BODY(timing)
 
 TEST_CHILD(times) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_drawn(body_timing);
 }
 
@@ -413,6 +417,8 @@ static void changing_speed(void) {
 BODY(changing_speed)
 
 TEST_CHILD(changes_speed) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_drawn(body_changing_speed);
 }
 
@@ -453,6 +459,8 @@ static void fading(void) {
 BODY(fading)
 
 TEST_CHILD(fades) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_drawn(body_fading);
 }
 
@@ -479,35 +487,37 @@ static void creating_elsewhere(void) {
     cog_material material;
     CHECK(make_animated_scene(&material));
     cog_entity from_job = quad(-200, 0, material), managed = quad(200, 0, material);
-    cog_resource res = cog_new_resource_id();
-    cog_job job = cog_job_run(create_yellow, &res, 1, COG_JOB_BACKGROUND);
-    while (!cog_job_is_done(job)) CHECK(cog_test_step());
-    cog_job_release(job);
+    cog_resource res = core_api->new_resource_id();
+    cog_job job = core_api->job_run(create_yellow, &res, 1, COG_JOB_BACKGROUND);
+    while (!core_api->job_is_done(job)) CHECK(cog_test_step());
+    core_api->job_release(job);
     cog_animation_play(scene, from_job, (cog_animation){res.id}, true, 0);
     // A managed one is played while it loads, and shows once it is READY.
     cog_plugin_register_loader(managed_id, false, load_grey, nullptr);
     cog_animation grey_one = cog_animation_get(managed_id);
-    CHECK_EQ_UINT(cog_resource_id(managed_id).id, grey_one.id);
+    CHECK_EQ_UINT(core_api->resource_id(managed_id).id, grey_one.id);
     cog_animation_play(scene, managed, grey_one, true, 0);
-    while (cog_get_resource_state(managed_id) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(managed_id));
+    while (core_api->get_resource_state(managed_id) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(managed_id));
     CHECK_EQ_UINT(grey_one.id, cog_animation_get(managed_id).id);
     PROBE({AT(-200, 0), YELLOW}, {AT(200, 0), {srgb_byte(0.5), srgb_byte(0.5), srgb_byte(0.5), 255}, 1});
     CHECK(cog_animation_get_time(scene, managed) > 0);
     // Unloading its id destroys it, keeping its handle: the entity plays nothing, silently, until it loads again.
     const char *ids[] = {managed_id};
-    cog_resources_unload(ids, 1);
-    CHECK_EQ_UINT(grey_one.id, cog_resource_id(managed_id).id);
+    core_api->resources_unload(ids, 1);
+    CHECK_EQ_UINT(grey_one.id, core_api->resource_id(managed_id).id);
     CHECK_EQ_FLOAT(0, cog_animation_get_time(scene, managed), 0);
     PROBE({AT(200, 0), BLUE}, {AT(-200, 0), YELLOW});
     CHECK_EQ_UINT(grey_one.id, cog_animation_get(managed_id).id);
-    while (cog_get_resource_state(managed_id) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (core_api->get_resource_state(managed_id) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     PROBE({AT(200, 0), {srgb_byte(0.5), srgb_byte(0.5), srgb_byte(0.5), 255}, 1});
 }
 
 BODY(creating_elsewhere)
 
 TEST_CHILD(creates_elsewhere) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_drawn(body_creating_elsewhere);
 }
 
@@ -549,6 +559,8 @@ static void keeping_time(void) {
 BODY(keeping_time)
 
 TEST_CHILD(keeps_time) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_while_updating, nullptr);
     cog_on_render(render_nothing, nullptr);
     run_in_quarters(body_keeping_time);

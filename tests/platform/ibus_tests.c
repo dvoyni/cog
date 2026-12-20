@@ -184,6 +184,8 @@ static char typed_without_bus[32];
 static bool awaited_without_bus;
 
 TEST_CHILD(ibus_without_session_bus) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     bool started = start_typing(false);
     CHECK(started);
     if (started) {
@@ -211,6 +213,8 @@ TEST(linux_ibus_with_no_session_bus_lets_compose_type_from_the_first_key_and_log
 static char typed_unanswered[32];
 
 TEST_CHILD(ibus_with_nothing_answering) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     bool started = start_typing(true);
     CHECK(started);
     CHECK(session_bus[0] != '\0');
@@ -239,6 +243,8 @@ static char keys_handed[256], typed_passed[32];
 static bool held_while_off;
 
 TEST_CHILD(ibus_hands_keys) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     bool started = start_typing(true) && standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES);
     CHECK(started);
     if (started) {
@@ -276,6 +282,8 @@ TEST(linux_ibus_gets_each_key_press_and_release_with_its_keysym_evdev_code_and_m
 static char typed_with_commit[32];
 
 TEST_CHILD(ibus_commits) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     standin.commit_keysym = XKB_KEY_n;
     standin.committed_text = "日本";
     bool started = start_typing(true) && standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_COMMITS);
@@ -305,6 +313,8 @@ TEST(linux_ibus_commit_and_the_passed_keys_characters_reach_the_text_input_in_ty
 static char keys_before_found[128], typed_before_found[32];
 
 TEST_CHILD(ibus_holds_keys_until_found) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     bool started = start_typing(true) && standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES);
     CHECK(started);
     if (started) {
@@ -337,6 +347,8 @@ static char typed_before_timeout[32], typed_at_timeout[32], typed_after_timeout[
 static bool held_after_timeout, held_after_turning_on_again;
 
 TEST_CHILD(ibus_never_answers) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     bool started = start_typing(true) && standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_NEVER_ANSWERS);
     CHECK(started);
     if (started) {
@@ -385,6 +397,8 @@ TEST(linux_ibus_never_answering_lets_the_held_keys_through_after_the_timeout_and
 static char focus_seen[64];
 
 TEST_CHILD(ibus_follows_focus) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     bool started = start_typing(true) && standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES);
     CHECK(started);
     if (started) {
@@ -416,6 +430,8 @@ TEST(linux_ibus_input_context_follows_the_windows_focus_in_and_out) {
 static char content_types_seen[64];
 
 TEST_CHILD(ibus_sets_content_types) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     bool started = start_typing(true) && standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES);
     CHECK(started);
     if (started) {
@@ -448,6 +464,8 @@ static char composing_events[512];
 static bool letter_pressed, return_pressed;
 
 TEST_CHILD(ibus_composes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     bool started = start_typing(true) && standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_COMPOSES);
     CHECK(started);
     if (started) {
@@ -484,6 +502,8 @@ TEST(linux_ibus_preedit_and_its_attributes_give_the_composition_and_its_range_an
 static char locations_seen[128];
 
 TEST_CHILD(ibus_places_candidates) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     bool started = start_typing(true) && standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES);
     CHECK(started);
     if (started) {
@@ -512,6 +532,8 @@ TEST(linux_ibus_input_context_gets_the_carets_location_as_it_is_made_and_as_it_c
 static char events_at_off[512], keys_at_off[128];
 
 TEST_CHILD(ibus_commits_as_text_input_turns_off) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     bool started = start_typing(true) && standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_COMPOSES);
     CHECK(started);
     if (started) {
@@ -546,6 +568,8 @@ TEST(linux_ibus_turning_text_input_off_types_the_preedit_ibus_commits_at_focus_o
 static char typed_before_start[32], typed_after_start[32], keys_after_start[128];
 
 TEST_CHILD(ibus_found_again) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     bool started = start_typing(true);
     CHECK(started);
     if (started) {
@@ -607,6 +631,8 @@ static void type_found(uint32_t code) {
 }
 
 TEST_CHILD(ibus_at_addresses) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     bool started = start_typing(true) && standin_start(COG_IBUS_SERVICE, STANDIN_PASSES);
     CHECK(started);
     if (started) {

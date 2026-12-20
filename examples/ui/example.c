@@ -266,7 +266,7 @@ static cog_entity add_field(screen_builder *builder, cog_entity parent, cog_ui_f
                             const char *placeholder_string, cog_entity *placeholder, float max_height) {
     cog_entity box = add_element(builder, parent, (cog_ui_element){.color = FIELD, .flags = COG_UI_AUTO_HEIGHT,
                                                              .width_share = 1, .padding = {2, 2, 2, 2}});
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), builder->font, "", &style);
+    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), builder->font, "", &style);
     bool multiline = field.flags & COG_UI_FIELD_MULTILINE;
     cog_entity entity = add_element(builder, box, (cog_ui_element){
         .text = text, .color = INK, .flags = COG_UI_AUTO_HEIGHT, .width_share = 1,
@@ -275,7 +275,7 @@ static cog_entity add_field(screen_builder *builder, cog_entity parent, cog_ui_f
     // Its colour is its text's, amber while focused; its background is the box around it.
     add_looks(builder, entity, (cog_ui_looks){{{COG_UI_FOCUSED, FOCUSED, {}}}});
     *placeholder = add_element(builder, entity, (cog_ui_element){
-        .text = cog_gfx_text_create(cog_new_resource_id(), builder->font, placeholder_string,
+        .text = cog_gfx_text_create(core_api->new_resource_id(), builder->font, placeholder_string,
                                     &(cog_gfx_text_style){.size = style.size}),
         .color = DIM_INK, .flags = COG_UI_FILL | (multiline ? COG_UI_WRAP : 0u),
         .align_y = multiline ? COG_UI_START : COG_UI_CENTER});

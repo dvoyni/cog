@@ -44,14 +44,14 @@ TEST(size_0_0_without_render_target_a_cube_mips_data_or_a_negative_scale_return_
     for (size_t i = 0; i < sizeof refusals / sizeof *refusals; i++) {
         snprintf(error, sizeof error, "cog_gfx_texture_create: %s", refusals[i].error);
         EXPECT_ERROR(strdup(error));
-        CHECK_EQ_UINT(0, cog_gfx_texture_create(cog_new_resource_id(), &refusals[i].desc).id);
-        CHECK_EQ_STR(error, cog_get_last_error());
+        CHECK_EQ_UINT(0, cog_gfx_texture_create(core_api->new_resource_id(), &refusals[i].desc).id);
+        CHECK_EQ_STR(error, core_api->get_last_error());
     }
 }
 
 TEST(with_no_window_nor_offscreen_target_a_screen_sized_target_reads_pending_and_size_0_0) {
     cog_gfx_texture target = cog_gfx_texture_create(
-        cog_new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .render_target = true});
+        core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .render_target = true});
     CHECK(target.id != 0);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(target));
     cog_size size = cog_gfx_texture_get_size(target);
@@ -69,7 +69,7 @@ TEST(with_no_window_nor_offscreen_target_a_screen_sized_target_reads_pending_and
 
 // A screen-sized RGBA8 render target at scale.
 static cog_gfx_texture make_target(float scale) {
-    return cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
+    return cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
                                                                                .screen_scale = scale,
                                                                                .render_target = true});
 }
@@ -139,6 +139,8 @@ static void resizing(void) {
 BODY(resizing)
 
 TEST_CHILD(resizes_targets) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_clearing, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {320, 200}}, body_resizing, nullptr));
 }
@@ -166,13 +168,15 @@ static void destroying(void) {
     char expected[96];
     snprintf(expected, sizeof expected, "cog_gfx_texture_get_state: resource 0x%016llx is stale",
              (unsigned long long)destroyed.id);
-    CHECK_EQ_STR(expected, cog_get_last_error());
+    CHECK_EQ_STR(expected, core_api->get_last_error());
     printf("stale 0x%016llx\n", (unsigned long long)destroyed.id);
 }
 
 BODY(destroying)
 
 TEST_CHILD(destroys_a_target) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {10, 10}}, body_destroying, nullptr));
 }
 
@@ -224,14 +228,14 @@ static void render_sampling(void *, cog_gfx_texture target) {
 
 static void sampling(void) {
     drawn.sampled = make_target(0);
-    drawn.sampler = cog_gfx_sampler_create(cog_new_resource_id(), &(cog_gfx_sampler_desc){
+    drawn.sampler = cog_gfx_sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){
                                                                       .filter = COG_GFX_FILTER_NEAREST,
                                                                       .mip_filter = COG_GFX_FILTER_NEAREST,
                                                                       .address = COG_GFX_ADDRESS_CLAMP,
                                                                   });
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), sampling_wgsl, nullptr, 0);
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), sampling_wgsl, nullptr, 0);
     drawn.pipeline = cog_gfx_pipeline_create(
-        cog_new_resource_id(),
+        core_api->new_resource_id(),
         &(cog_gfx_pipeline_desc){.shader = shader, .vertex = "vs", .fragment = "fs", .color[0] = COG_GFX_FORMAT_BGRA8_SRGB});
     drawn.colour = (cog_vec4){1, 0, 0, 1};
     while (cog_gfx_pipeline_get_state(drawn.pipeline) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
@@ -247,6 +251,8 @@ static void sampling(void) {
 BODY(sampling)
 
 TEST_CHILD(samples_a_target_across_a_resize) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_sampling, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {20, 20}}, body_sampling, nullptr));
 }

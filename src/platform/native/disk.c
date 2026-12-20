@@ -13,6 +13,7 @@
 #include "platform/platform.h"
 #include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -49,11 +50,11 @@ typedef struct task {
 
 // ---- paths
 
-// folder and name joined by a slash, or folder alone for an empty name, from cog_alloc.
+// folder and name joined by a slash, or folder alone for an empty name, from core_api->alloc.
 static char *join(const char *folder, const char *name) {
     size_t f = strlen(folder), n = strlen(name);
     while (n > 0 && name[n - 1] == '/') n--;
-    char *joined = cog_alloc(f + 1 + n + 1);
+    char *joined = core_api->alloc(f + 1 + n + 1);
     memcpy(joined, folder, f);
     if (n > 0) joined[f++] = '/';
     memcpy(joined + f, name, n);
@@ -95,13 +96,13 @@ static void read_file(disk *d, cog_fs_request request, const char *full) {
         fail(request, operation_read, full, result, reason);
         return;
     }
-    cog_mutex_lock(&d->lock);
+    core_api->mutex_lock(&d->lock);
     if (d->held_count == d->held_capacity) {
         d->held_capacity = d->held_capacity ? d->held_capacity * 2 : 16;
-        d->held = cog_realloc(d->held, d->held_capacity * sizeof *d->held);
+        d->held = core_api->realloc(d->held, d->held_capacity * sizeof *d->held);
     }
     d->held[d->held_count++] = (held_read){request.id, bytes};
-    cog_mutex_unlock(&d->lock);
+    core_api->mutex_unlock(&d->lock);
     cog_fs_complete_read(request, COG_FS_OK, (cog_bytes){bytes, size});
 }
 
@@ -120,7 +121,7 @@ static void list_folder(cog_fs_request request, const char *full) {
     cog_fs_result result = cog_disk_list_folder(full, &entries, &count, reason);
     if (result == COG_FS_OK) cog_fs_complete_list(request, COG_FS_OK, entries, count);
     else fail(request, operation_list, full, result, reason);
-    cog_free(entries);
+    core_api->free(entries);
 }
 
 // Makes the folders full lies in, those missing. What fails to be made, the write that follows reports.
@@ -139,7 +140,7 @@ static void write_file(cog_fs_request request, char *full, cog_bytes data) {
     char *slash = strrchr(full, '/');
     size_t folder = slash ? (size_t)(slash - full) + 1 : 0;
     size_t size = strlen(full) + 64;
-    char *hidden = cog_alloc(size);
+    char *hidden = core_api->alloc(size);
     snprintf(hidden, size, "%.*s.%s.cog-%lu-%u", (int)folder, full, full + folder, cog_disk_process_id(), n);
     char reason[cog_disk_reason_size];
     cog_fs_result result = cog_disk_write_new_file(hidden, data, reason);
@@ -153,7 +154,7 @@ static void write_file(cog_fs_request request, char *full, cog_bytes data) {
         char ignored[cog_disk_reason_size];
         if (result != COG_FS_OK) cog_disk_remove_file(hidden, ignored);
     }
-    cog_free(hidden);
+    core_api->free(hidden);
     if (result != COG_FS_OK) fail(request, operation_write, full, result, reason);
     else cog_fs_complete(request, COG_FS_OK);
 }
@@ -167,7 +168,7 @@ static void remove_file(cog_fs_request request, const char *full) {
 
 static bool run(void *payload, uint32_t) {
     task t = *(task *)payload;
-    cog_free(payload);
+    core_api->free(payload);
     char *full = join(t.disk->folder, t.path);
     // A name the system would read as a separator or a drive could lead out of the folder, so nothing is looked up.
     const char *problem = cog_disk_path_problem(t.path);
@@ -188,7 +189,7 @@ static bool run(void *payload, uint32_t) {
         case operation_remove: remove_file(t.request, full); break;
         }
     }
-    cog_free(full);
+    core_api->free(full);
     return true;
 }
 
@@ -196,9 +197,9 @@ static bool run(void *payload, uint32_t) {
 
 // Starts operation as a background job, released at once: nothing asks about it.
 static void start(void *payload, cog_fs_request request, operation operation, const char *path, cog_bytes data) {
-    task *t = cog_alloc(sizeof *t);
+    task *t = core_api->alloc(sizeof *t);
     *t = (task){payload, request, operation, path, data};
-    cog_job_release(cog_job_run(run, t, 1, COG_JOB_BACKGROUND));
+    core_api->job_release(core_api->job_run(run, t, 1, COG_JOB_BACKGROUND));
 }
 
 static void disk_read(void *payload, cog_fs_request request, const char *path) {
@@ -224,23 +225,23 @@ static void disk_remove(void *payload, cog_fs_request request, const char *path)
 static void disk_release(void *payload, cog_fs_request request) {
     disk *d = payload;
     void *bytes = nullptr;
-    cog_mutex_lock(&d->lock);
+    core_api->mutex_lock(&d->lock);
     for (uint32_t i = 0; i < d->held_count; i++) {
         if (d->held[i].request != request.id) continue;
         bytes = d->held[i].bytes;
         d->held[i] = d->held[--d->held_count];
         break;
     }
-    cog_mutex_unlock(&d->lock);
-    cog_free(bytes);
+    core_api->mutex_unlock(&d->lock);
+    core_api->free(bytes);
 }
 
 // The file space calls it once every read's bytes are released, so none is held.
 static void disk_destroy(void *payload) {
     disk *d = payload;
-    cog_free(d->held);
-    cog_free(d->folder);
-    cog_free(d);
+    core_api->free(d->held);
+    core_api->free(d->folder);
+    core_api->free(d);
 }
 
 static const cog_fs_writer disk_writer = {
@@ -266,17 +267,17 @@ static bool name_ok(const char *call, const char *what, const char *name, bool a
     return false;
 }
 
-// A disk over base, a system's folder from cog_alloc, which it takes, then app's folder unless NULL, then root.
+// A disk over base, a system's folder from core_api->alloc, which it takes, then app's folder unless NULL, then root.
 static disk *new_disk(char *base, const char *app, const char *root) {
-    disk *d = cog_alloc_zero(sizeof *d);
+    disk *d = core_api->alloc_zero(sizeof *d);
     d->checked = strlen(base);
     if (app) {
         char *in_app = join(base, app);
-        cog_free(base);
+        core_api->free(base);
         base = in_app;
     }
     d->folder = join(base, root);
-    cog_free(base);
+    core_api->free(base);
     return d;
 }
 

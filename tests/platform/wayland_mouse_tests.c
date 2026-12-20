@@ -130,6 +130,8 @@ static int body_moving(void *) {
 }
 
 TEST_CHILD(wayland_mouse_moves_at_scale_2) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_wayland(body_moving);
     check_vec2((cog_vec2){20, 40}, positions_read.entered);
     check_vec2((cog_vec2){0, 0}, positions_read.entered_delta);
@@ -194,6 +196,8 @@ static int body_pressing(void *) {
 }
 
 TEST_CHILD(wayland_mouse_presses_five_buttons) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_wayland(body_pressing);
     // Left, right, middle, back, forward.
     static const bool down[] = {true, true, false, true, false}, released[] = {false, false, true, false, true};
@@ -269,6 +273,8 @@ static int body_scrolling(void *) {
 }
 
 TEST_CHILD(wayland_mouse_scrolls) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_wayland(body_scrolling);
     check_vec2((cog_vec2){0, 0}, wheel_read.before_frame);
     check_vec2((cog_vec2){0, 1}, wheel_read.value120);
@@ -315,6 +321,8 @@ static int body_scrolling_precisely(void *) {
 }
 
 TEST_CHILD(wayland_mouse_scrolls_precisely) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_wayland(body_scrolling_precisely);
     CHECK_EQ_STR("move left 5,6 mouse | wheel 0,1 at 5,6 mouse | wheel 0,-1 at 5,6 mouse precise | "
                  "wheel 2,0 at 5,6 mouse precise | wheel 1,0 at 5,6 mouse | wheel 0,-0.5 at 5,6 mouse precise | "
@@ -456,6 +464,8 @@ static int body_locking(void *) {
 }
 
 TEST_CHILD(wayland_cursor_locks) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_reading_the_lock, nullptr);
     run_on_wayland(body_locking);
     CHECK_EQ_STR("lock ", lock_read.asked);
@@ -503,6 +513,8 @@ static int body_locking_unconstrained(void *) {
 }
 
 TEST_CHILD(wayland_cursor_locks_without_pointer_constraints) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_reading_the_lock, nullptr);
     run_on_wayland(body_locking_unconstrained);
     CHECK_EQ_STR("", unconstrained_read.heard_asked);
@@ -551,6 +563,8 @@ static int body_shaping(void *) {
 }
 
 TEST_CHILD(wayland_cursor_sets_shapes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_wayland(body_shaping);
     CHECK_EQ_STR("device shape 21 1 shape 21 9 shape 21 4 shape 21 8 shape 21 26 shape 21 27 shape 21 15 shape 21 6 "
                  "shape 21 29 shape 21 28 shape 21 13 shape 21 4 shape 22 4 cursor 22 none shape 22 9 shape 23 6 ",
@@ -585,6 +599,8 @@ static int body_using_the_theme(void *) {
 }
 
 TEST_CHILD(wayland_cursor_uses_the_theme) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_wayland(body_using_the_theme);
     CHECK_EQ_STR("cursor 31 surface ", theme_read.heard_entering);
     CHECK(theme_read.own_surface);
@@ -623,6 +639,8 @@ static int body_locking_and_shaping(void *) {
 }
 
 TEST_CHILD(wayland_cursor_locks_and_shapes_with_the_compositor) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_wayland(body_locking_and_shaping);
 }
 

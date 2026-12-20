@@ -485,7 +485,7 @@ TEST(the_node_functions_on_a_world_with_no_scene_do_nothing_and_log) {
     EXPECT_ERROR("cog_node_set_parent: world");
     EXPECT_ERROR("cog_node_destroy_subtree: world");
     CHECK(!cog_world_first_root(world).index);
-    CHECK(strstr(cog_get_last_error(), "has no scene") != nullptr);
+    CHECK(strstr(core_api->get_last_error(), "has no scene") != nullptr);
     CHECK(!cog_node_get_parent(world, nodes[1]).index);
     cog_node_set_parent(world, nodes[0], nodes[1]);
     buffer = cog_world_get_command_buffer(world);

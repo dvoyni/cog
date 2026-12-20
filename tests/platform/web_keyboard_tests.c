@@ -112,6 +112,8 @@ static void check_reading_the_code(void) {
 }
 
 TEST_CHILD(web_keyboard_reads_the_code) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_reading_the_code));
 }
 
@@ -182,6 +184,8 @@ static void check_every_code(void) {
 }
 
 TEST_CHILD(web_keyboard_reads_every_code) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_every_code));
 }
 
@@ -227,6 +231,8 @@ static void check_repeating_and_tapping(void) {
 }
 
 TEST_CHILD(web_keyboard_repeats_and_taps) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_repeating_and_tapping));
 }
 
@@ -281,6 +287,8 @@ static void check_the_browsers_layout(void) {
 }
 
 TEST_CHILD(web_keyboard_labels_from_the_browsers_layout) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     if (!test_web_run_script("return navigator.keyboard?.getLayoutMap !== undefined;")) return;
     test_web_run_script("const keyboard = navigator.keyboard, getLayoutMap = keyboard.getLayoutMap.bind(keyboard);"
                         "keyboard.getLayoutMap = () => getLayoutMap().then("
@@ -321,6 +329,8 @@ static void check_a_stubbed_layout(void) {
 }
 
 TEST_CHILD(web_keyboard_labels_from_a_stubbed_layout) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     stub_layout_map("[['KeyQ', 'a'], ['KeyA', 'q'], ['KeyW', 'z'], ['KeyZ', 'w'], ['Digit1', '&'], ['F1', 'x']]");
     CHECK_EQ_INT(0, run_windowed(check_a_stubbed_layout));
 }
@@ -341,6 +351,8 @@ static void check_no_layout(void) {
 }
 
 TEST_CHILD(web_keyboard_labels_without_a_layout_map) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     test_web_run_script("Object.defineProperty(navigator, 'keyboard', {configurable: true, value: undefined});");
     CHECK_EQ_INT(0, run_windowed(check_no_layout));
 }
@@ -395,6 +407,8 @@ static void check_typing(void) {
 }
 
 TEST_CHILD(web_keyboard_types_text) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_typing));
 }
 
@@ -422,6 +436,8 @@ static void check_enter(void) {
 }
 
 TEST_CHILD(web_keyboard_reads_enter_as_a_key) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_enter));
 }
 
@@ -462,6 +478,8 @@ static void check_kinds(void) {
 }
 
 TEST_CHILD(web_keyboard_follows_the_kind) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_kinds));
 }
 
@@ -492,6 +510,8 @@ static void check_turning_off(void) {
 }
 
 TEST_CHILD(web_keyboard_stops_typing_once_off) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_turning_off));
 }
 
@@ -546,6 +566,8 @@ static void check_composing(void) {
 }
 
 TEST_CHILD(web_keyboard_composes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_composing));
 }
 
@@ -573,6 +595,8 @@ static void check_turning_off_mid_composition(void) {
 }
 
 TEST_CHILD(web_keyboard_commits_as_it_goes_off) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_turning_off_mid_composition));
 }
 
@@ -610,6 +634,8 @@ static void check_the_area(void) {
 }
 
 TEST_CHILD(web_keyboard_places_the_input) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_the_area));
 }
 

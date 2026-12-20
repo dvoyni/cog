@@ -75,6 +75,8 @@ static void check_the_info(void) {
 }
 
 TEST_CHILD(web_device_reads_the_info) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_offscreen(check_the_info));
 }
 
@@ -96,6 +98,8 @@ static void check_the_gpu_once_the_device_exists(void) {
 }
 
 TEST_CHILD(web_device_reads_the_gpu) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_STR("", cog_get_platform_info().gpu_vendor);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {64, 64}}, body_checking,
                                  (void *)check_the_gpu_once_the_device_exists));
@@ -162,6 +166,8 @@ static void check_opening_urls(void) {
 }
 
 TEST_CHILD(web_device_opens_urls_at_the_next_input) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     test_web_run_script(stand_in_for_window_open);
     CHECK_EQ_INT(0, run_offscreen(check_opening_urls));
 }
@@ -189,6 +195,8 @@ static void check_refused_urls(void) {
 }
 
 TEST_CHILD(web_device_logs_refused_urls) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     test_web_run_script(stand_in_for_window_open);
     CHECK_EQ_INT(0, run_offscreen(check_refused_urls));
 }
@@ -280,6 +288,8 @@ static void check_keeping_awake(void) {
 }
 
 TEST_CHILD(web_device_keeps_awake) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     test_web_run_script(stand_in_for_the_wake_lock);
     CHECK_EQ_INT(0, run_offscreen(check_keeping_awake));
     CHECK(test_web_run_script("return cogWakeLocks.length === 5 && cogWakeLocksHeld() === 0;"));
@@ -302,6 +312,8 @@ static void check_keeping_awake_without_a_wake_lock(void) {
 }
 
 TEST_CHILD(web_device_keeps_awake_without_a_wake_lock) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     test_web_run_script("Object.defineProperty(navigator, 'wakeLock', {configurable: true, value: undefined});");
     CHECK_EQ_INT(0, run_offscreen(check_keeping_awake_without_a_wake_lock));
 }
@@ -322,6 +334,8 @@ static void check_vibrating(void) {
 }
 
 TEST_CHILD(web_device_vibrates) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     test_web_run_script("window.cogVibrations = [];"
                         "Object.defineProperty(navigator, 'vibrate', {configurable: true,"
                         "  value: (pattern) => { cogVibrations.push(pattern); return true; }});");
@@ -338,10 +352,12 @@ static void check_vibrating_without_vibrate(void) {
     cog_vibrate(0.5f, 0.2f);
     cog_test_step();
     cog_test_step();
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
 }
 
 TEST_CHILD(web_device_vibrates_without_vibrate) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     test_web_run_script("Object.defineProperty(navigator, 'vibrate', {configurable: true, value: undefined});");
     CHECK_EQ_INT(0, run_offscreen(check_vibrating_without_vibrate));
 }

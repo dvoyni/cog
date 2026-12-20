@@ -35,6 +35,8 @@ static const struct {
 constexpr uint32_t count = sizeof expected / sizeof *expected;
 
 TEST_CHILD(registers_before_the_first_scene) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     for (uint32_t i = 0; i < count; i++) CHECK_EQ_UINT(0, expected[i].id());
     CHECK_EQ_UINT(1, cog_component_register("first", 12));
     CHECK_EQ_UINT(2, cog_component_register("second", 0));
@@ -84,6 +86,8 @@ TEST(a_second_scene_registers_nothing_again) {
 }
 
 TEST_CHILD(scene_s_name_taken) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_UINT(1, cog_component_register("cog_transform", 40));
     cog_world world = cog_world_create();
     CHECK_EQ_UINT(0, cog_scene_create(world).id);

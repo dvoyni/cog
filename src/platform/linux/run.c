@@ -25,6 +25,7 @@
 #include "platform/linux/x11.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <stdio.h>
 
@@ -66,7 +67,7 @@ static const char *open_on_chosen_system(const cog_window_changes *changes) {
             snprintf(why_not, sizeof why_not, "Wayland: %s; X11: %s", choice.reason, no_x11);
             return why_not;
         }
-        cog_log(COG_LOG_WARN,
+        core_api->log(COG_LOG_WARN,
                 "cog_run: the window is Wayland's anyway, paced by frame callbacks: %s, and X11 cannot be used: %s",
                 choice.reason, no_x11);
     }

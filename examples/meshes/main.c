@@ -23,6 +23,8 @@
 
 #include <math.h>
 
+static const cog_core_api *core_api; // got right after the composition
+
 // Updates per second; each moves the scene on by one step of 1/RATE seconds.
 enum { RATE = 60 };
 
@@ -41,7 +43,7 @@ typedef struct lit_material {
 
 // A cog:shaders/lit material of base colour, metallic and roughness, glowing emissive, opaque.
 static cog_material lit(cog_vec3 base_color, float metallic, float roughness, cog_vec3 emissive) {
-    cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
+    cog_material material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
         .shader = cog_gfx_shader_get("cog:shaders/lit")});
     lit_material data = {{base_color.x, base_color.y, base_color.z, 1}, {emissive.x, emissive.y, emissive.z},
                          metallic, roughness, {0}};
@@ -100,7 +102,7 @@ static cog_mesh make_pyramid(void) {
         }
     }
     cog_mesh_layout layout = {{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3}};
-    return cog_mesh_create(cog_new_resource_id(), layout, COG_BYTES(vertices), (cog_bytes){0});   // copied
+    return cog_mesh_create(core_api->new_resource_id(), layout, COG_BYTES(vertices), (cog_bytes){0});   // copied
 }
 
 // A transform at position, turned by rotation, scaled by scale.
@@ -154,6 +156,8 @@ static void update(void *) {
 }
 
 int main(void) {
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
     cog_set_window_title("cog: lit meshes");
     cog_set_update_rate(RATE, 0);
 
@@ -190,8 +194,8 @@ int main(void) {
         {{0.10f, 0.30f, 0.90f, 1}, 0.5f, 0.35f, {0}},  // blue, half metal
     };
     cog_component surface_component = cog_component_register("surface", sizeof(surface));
-    cog_material surfaced = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
-        .shader = cog_gfx_shader_create(cog_new_resource_id(), surface_wgsl, nullptr, 0),
+    cog_material surfaced = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
+        .shader = cog_gfx_shader_create(core_api->new_resource_id(), surface_wgsl, nullptr, 0),
         .instance_component = surface_component});
     cog_mesh sphere = cog_mesh_get("cog:meshes/sphere");
     cog_transform row_transforms[ROW];

@@ -17,6 +17,7 @@
 
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <android/input.h>
 #include <android/keycodes.h>
@@ -153,7 +154,7 @@ static JNIEnv *java_env(void) {
         java.looked_up = true;
         java.usable = look_up_java(env);
         if (!java.usable)
-            cog_log(COG_LOG_WARN, "Android: KeyCharacterMap cannot be reached through JNI, so keys show their US labels "
+            core_api->log(COG_LOG_WARN, "Android: KeyCharacterMap cannot be reached through JNI, so keys show their US labels "
                                   "and type no text");
     }
     return java.usable ? env : nullptr;

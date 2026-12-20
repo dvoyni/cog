@@ -43,7 +43,7 @@ typedef struct cog_bytes { const void *ptr; size_t size; } cog_bytes;   // a vie
 typedef struct cog_resource { uint64_t id; } cog_resource;   // a handle a resource of any type is created into
 
 // A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
-// cog_resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
+// core_api->resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
 // loader and every read it started (cog_resource_read) have returned, and ready once everything it created is.
 // file: the bytes of the file at path id, valid during the call, when the loader was registered with read_file; otherwise empty.
 // reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,
@@ -70,13 +70,13 @@ COG_THREADSAFE void cog_plugin_register_loader(const char *pattern, bool read_fi
 void cog_plugin_register_builtins(void);
 ```
 
-Of the modules only tween is a builtin yet, so `cog_plugin_register_builtins` registers it alone, and the built-in loaders are registered as core's, before the game's first loader, until each module's plugin constructor registers its own. A NULL name, constructor or pattern does nothing and sets the last error (see core, Errors and version).
+Of the modules only core and tween are builtins yet, so `cog_plugin_register_builtins` registers those two, core first, and the built-in loaders are registered as core's, before the game's first loader, until each module's plugin constructor registers its own. A NULL name, constructor or pattern does nothing and sets the last error (see core, Errors and version).
 
 ## core
 
 In `cog/core.h`, which includes only `cog/plugin.h`.
 
-Basic types, handles, memory, jobs, sync primitives, time, random numbers, logging, errors, the version and resources. Time and log output have one backend per platform.
+Basic types, handles, memory, jobs, sync primitives, time, random numbers, logging, errors, the version and resources. Time and log output have one backend per platform. core is an api, `cog_core_api`, got as `core_api` from the registry by `cog_core_api_get()`, its fields named in this section by that pointer, `core_api->alloc`. A call's log lines name it by its field, as `core_api->job_wait: ...`. Every module reaches core through the registry, so a wrapper of core sees every module's allocations, logs and jobs. See architecture.md, Plugins.
 
 ### Thread safety
 
@@ -104,64 +104,30 @@ Each handle type is a struct wrapping the id, so the compiler rejects passing on
 typedef struct cog_<name> { uint64_t id; } cog_<name>;   // the pattern every handle type follows
 ```
 
-### Memory
+### Its types and constants
+
+Outside the struct, by area. The arena macros and `COG_ASSERT` call through `cog_core_api_get()`, so they work wherever core is registered.
+
+Memory: arenas, and their reset around each unit of work.
 
 ```c
-// General allocation. Never returns NULL: running out of memory, or a replacement allocator
-// returning NULL, logs at COG_LOG_FATAL, which ends the process.
-COG_THREADSAFE void *cog_alloc(size_t size);
-COG_THREADSAFE void *cog_alloc_zero(size_t size);
-COG_THREADSAFE void *cog_realloc(void *ptr, size_t size);
-COG_THREADSAFE void  cog_free(void *ptr);
-
-// A replacement allocator. cog and the C libraries compiled into it allocate through it; wgpu-native and
-// the system's libraries keep their own. Its memory must be aligned for any C type, as malloc's is.
-typedef struct cog_allocator {
-    COG_THREADSAFE void *(*alloc)(void *payload, size_t size);
-    COG_THREADSAFE void *(*realloc)(void *payload, void *ptr, size_t size);   // ptr NULL = alloc
-    COG_THREADSAFE void  (*free)(void *payload, void *ptr);                   // ptr NULL = nothing
-                   void   *payload;
-} cog_allocator;
-
-// Called first, from main(), before any other cog call. Once cog has allocated anything it does nothing and
-// reports an error, since every block is freed by the allocator that gave it. The struct is copied; NULL
-// restores the default.
-void cog_set_allocator(const cog_allocator *allocator);
-
 // Arenas: fast bump allocation, freed all at once. They grow by chaining blocks.
 // An arena is used by one thread at a time.
 typedef struct cog_arena cog_arena;
 
-COG_THREADSAFE cog_arena *cog_arena_create(size_t block_size);
-               void       cog_arena_destroy(cog_arena *arena);
-               void      *cog_arena_alloc(cog_arena *arena, size_t size, size_t align);        // bumps a pointer; no individual free
-               void      *cog_arena_alloc_zero(cog_arena *arena, size_t size, size_t align);
-               size_t     cog_arena_mark(const cog_arena *arena);
-               void       cog_arena_reset_to(cog_arena *arena, size_t mark);
-               void       cog_arena_reset(cog_arena *arena);
-COG_THREADSAFE cog_arena *cog_get_thread_arena(void);   // the calling thread's arena for temporary data
-
 // Thread arena reset: before each unit of work (the update callback, or one call of a job item)
 // the engine takes a mark, and afterwards resets the arena to it. Memory from the thread arena therefore
 // lives only until the current unit of work returns. Work that runs nested on the same thread, such as job
-// items run inside cog_job_wait, resets only to its own mark, so the outer work's memory survives.
+// items run inside job_wait, resets only to its own mark, so the outer work's memory survives.
 // A job item that returns false loses its thread-arena memory; state that must last until the next call
 // belongs elsewhere.
 
-#define COG_ARENA_ALLOC(arena, type)          ((type *)cog_arena_alloc((arena), sizeof(type), _Alignof(type)))
-#define COG_ARENA_ALLOC_ARRAY(arena, type, n) ((type *)cog_arena_alloc((arena), sizeof(type) * (n), _Alignof(type)))
+#define COG_ARENA_ALLOC(arena, type)          ((type *)cog_core_api_get()->arena_alloc((arena), sizeof(type), _Alignof(type)))
+#define COG_ARENA_ALLOC_ARRAY(arena, type, n) ((type *)cog_core_api_get()->arena_alloc((arena), sizeof(type) * (n), _Alignof(type)))
 // The arena macros work in C and in C++, MSVC included: under __cplusplus, cog/core.h gives them forms with alignof.
 ```
 
-### Jobs
-
-A job runs a function `count` times, once per index, spread across worker threads. An item returns true when finished, or false to be called again later. High-priority jobs split work inside an update; background jobs spread work such as loading across frames. See architecture.md.
-
-Never wait on a job whose items can return false: in the single-threaded web build that hangs forever. Poll it instead. A wait that finds an item's false return before the job is done logs it, and in single-thread mode returns with the job unfinished; where workers finish the job first, nothing is logged.
-
-A job's handle answers until the game releases it with `cog_job_release`: a finished job never released reads done with its count for good, and keeps 16 bytes for it, so a game that runs jobs every frame releases each once it no longer asks about it. Releasing a running job detaches it, as `pthread_detach` detaches a thread: its items run to the end, and its memory goes when it finishes. From the release on the handle is stale (see Handles): a call given it does nothing, returns its zero value and logs the stale use. Releasing job 0 does nothing; releasing a job twice is a stale use.
-
-The background budget is the main thread's time per frame for background work, 4 ms by default. It is soft: an item started within it finishes past it. With 0 no background item runs on the main thread, so in single-thread mode background jobs never progress; a negative budget does nothing and sets the last error.
+Jobs, the mutex and random numbers:
 
 ```c
 typedef struct cog_job { uint64_t id; } cog_job;
@@ -171,53 +137,15 @@ typedef enum cog_job_priority { COG_JOB_HIGH, COG_JOB_BACKGROUND } cog_job_prior
 // Items with different indices run at once; the same index never runs twice at once.
 typedef COG_THREADSAFE bool (*cog_job_fn)(void *payload, uint32_t index);   // true = item finished
 
-COG_THREADSAFE cog_job  cog_job_run(cog_job_fn fn, void *payload, uint32_t count, cog_job_priority priority);
-COG_THREADSAFE void     cog_job_wait(cog_job job);                // the waiting thread runs the job's items and other high-priority ones meanwhile
-COG_THREADSAFE bool     cog_job_is_done(cog_job job);
-COG_THREADSAFE uint32_t cog_job_get_progress(cog_job job);        // items finished so far
-COG_THREADSAFE void     cog_job_cancel(cog_job job);              // items already started finish, those returning false too; no new ones start
-COG_THREADSAFE void     cog_job_release(cog_job job);             // asks no more of the job: its handle goes stale, and a running one runs to the end
-COG_THREADSAFE void     cog_set_background_budget(float seconds); // main-thread time per frame for background work; 0.004 by default
-COG_THREADSAFE uint32_t cog_job_get_worker_count(void);           // 0 in single-thread mode
-COG_THREADSAFE uint32_t cog_job_get_thread_index(void);           // 0 = main thread, 1..n = workers
-```
-
-### Sync
-
-```c
-// Atomics. Add returns the old value.
-// Values must be 8-byte aligned, which 32-bit targets do not guarantee by default.
-COG_THREADSAFE uint64_t cog_atomic_load(volatile uint64_t *p);
-COG_THREADSAFE void     cog_atomic_store(volatile uint64_t *p, uint64_t v);
-COG_THREADSAFE uint64_t cog_atomic_add(volatile uint64_t *p, uint64_t v);
-COG_THREADSAFE bool     cog_atomic_cas(volatile uint64_t *p, uint64_t expected, uint64_t desired);
-
 // Mutex. Zero-initialised means unlocked; there is no init or destroy.
 // Does nothing in single-thread mode, where try-lock returns true.
 typedef struct cog_mutex { uint32_t state; } cog_mutex;
 
-COG_THREADSAFE void cog_mutex_lock(cog_mutex *mutex);
-COG_THREADSAFE bool cog_mutex_try_lock(cog_mutex *mutex);   // false at once while the mutex is taken, which is not an error
-COG_THREADSAFE void cog_mutex_unlock(cog_mutex *mutex);
-```
-
-### Time, random
-
-```c
-COG_THREADSAFE double cog_get_time(void);   // seconds, monotonic, since engine start
-
 // PCG32. Each caller owns its own generator, used by one thread at a time.
 typedef struct cog_rng { uint64_t state, inc; } cog_rng;
-
-COG_THREADSAFE cog_rng  cog_rng_seed(uint64_t seed);   // PCG's reference pcg32_srandom_r(seed, 54): every seed selects stream 54
-               uint32_t cog_rng_u32(cog_rng *rng);
-               float    cog_rng_float(cog_rng *rng);                          // 0 up to, not including, 1
-               int32_t  cog_rng_range(cog_rng *rng, int32_t min, int32_t max);  // min to max, both included, without bias; in either order
 ```
 
-### Logging
-
-Messages are formatted with `vsnprintf` and written by the platform backend: the console on desktop and in a plain Android executable, such as a test run through `adb shell`; on iOS both the console, for `xcrun simctl spawn` and launches with `--console`, and the unified log, for Xcode and Console.app, under the subsystem `com.dvoyni.cog`: the console's line, `COG_LOG_TRACE` and `COG_LOG_DEBUG` as debug entries, `COG_LOG_INFO` and `COG_LOG_WARN` as default ones, `COG_LOG_ERROR` as errors and `COG_LOG_FATAL` as faults, cut past the unified log's limit of about 1 KB, which the console's line is not; in an Android app, Android's log under the tag `cog`, each level at its priority and a line longer than an entry takes in pieces of at most 4000 bytes; and the browser's console on web, through the method of the message's level: `console.debug` for `COG_LOG_TRACE` and `COG_LOG_DEBUG`, then `console.info`, `console.warn`, and `console.error` for `COG_LOG_ERROR` and `COG_LOG_FATAL`. A replacement callback may be called from any thread. `COG_LOG_FATAL` ends the process with `abort()` once its message is written. On iOS an executable linked by Zig 0.17.1, as `zig build examples` links cog's examples, writes to the console alone: its linker merges `__TEXT,__oslogstring`, where the unified log reads each entry's format, into `__cstring`. One linked by Apple's toolchain, as the zip's README line links a game, writes to both.
+Logging, and the version:
 
 ```c
 typedef enum cog_log_level {
@@ -226,35 +154,15 @@ typedef enum cog_log_level {
 
 typedef COG_THREADSAFE void (*cog_log_fn)(void *payload, cog_log_level level, const char *message);
 
-COG_THREADSAFE void cog_log(cog_log_level level, const char *fmt, ...);
-COG_THREADSAFE void cog_set_log_level(cog_log_level min_level);   // drops messages below min_level; COG_LOG_INFO until set
-COG_THREADSAFE void cog_on_log(cog_log_fn fn, void *payload);   // replaces the default output
-
 #define COG_ASSERT(cond)   // unless NDEBUG: logs the failed condition, file and line at COG_LOG_FATAL; with NDEBUG: nothing
-```
-
-### Errors and version
-
-A call that fails at the call returns handle 0 or false or, if it returns nothing, does nothing; a failure found later shows in the object's state. Either way the error is logged. Debug and release builds behave the same. See architecture.md, Errors.
-
-```c
-// The calling thread's last error; "" if none. Set only by a call that fails at the call,
-// and valid until this thread's next failing call.
-COG_THREADSAFE const char *cog_get_last_error(void);
 
 #define COG_VERSION_MAJOR 0
 #define COG_VERSION_MINOR 1
 #define COG_VERSION_PATCH 0
 #define COG_VERSION COG_VERSION_NUM(COG_VERSION_MAJOR, COG_VERSION_MINOR, COG_VERSION_PATCH)   // this header's
-
-COG_THREADSAFE int cog_get_version(void);   // the linked library's, as COG_VERSION_NUM gives it
 ```
 
-Until 1.0, a minor release may break the API; a patch release never does.
-
-### Resources
-
-Every resource is created into a handle that exists before it does. An id, a name the game chooses, usually a path, gets its handle the first time it is used and keeps it for the life of the process: gets return it at once and load the id on first use, and the id's loader creates into it, and a container's loader into its sub-ids', `"<id>#<label>"`, each belonging to the id before its first `#`. An unmanaged resource is created into a handle from `cog_new_resource_id`. A create into any other handle, or into one holding a resource already, fails at the call, as does a get of an id holding a resource of another type, which gives 0. Using a resource before it is ready is never an error: draws skip it, creates that take it wait for it, and updates to it are held until it exists. See architecture.md.
+Resources:
 
 ```c
 typedef enum cog_resource_state {
@@ -263,34 +171,144 @@ typedef enum cog_resource_state {
     COG_RESOURCE_FAILED,    // could not be loaded, or not loaded
 } cog_resource_state;
 
-COG_THREADSAFE cog_resource cog_resource_id(const char *id);   // the id's handle, reserved on first use; loads nothing
-COG_THREADSAFE cog_resource cog_new_resource_id(void);         // a handle for an unmanaged resource
-
-COG_THREADSAFE void cog_resource_fail(cog_resource res, const char *fmt, ...);   // fails the id; the reason is logged with it
-
 // Event: overall progress of everything in flight, dependencies included, 0..1: the ids done loading, ready or failed,
 // over those that started loading since loading began, so it steps back as more start; once more with loading false
 // when done.
 typedef void (*cog_resource_progress_fn)(void *payload, bool loading, float progress);
 
-COG_THREADSAFE void cog_on_resource_progress(cog_resource_progress_fn fn, void *payload);
-
-// Preloading: gets load on first use by themselves, holding the id as one load would.
-COG_THREADSAFE void               cog_resources_load(const char *const *ids, uint32_t count);     // reference count +1 each
-COG_THREADSAFE void               cog_resources_unload(const char *const *ids, uint32_t count);   // -1; destroyed at 0, handles kept; an id not loaded is an error
-COG_THREADSAFE cog_resource_state cog_get_resource_state(const char *id);   // READY once its work is done and all it created is; FAILED if any fails. A sub-id gives its id's state
-
 #define COG_SOUND_STREAM_SIZE (1024 * 1024)   // built-in sound loaders: files larger than this are streamed
+```
 
-// CPU data: bytes kept in memory as a resource. The built-in "*" loader makes one for ids no other loader matches.
-COG_THREADSAFE void      cog_data_create(cog_resource res, cog_bytes data);   // copied
-COG_THREADSAFE cog_bytes cog_data_get(const char *id);                         // loads on first use; empty until ready
+### Memory
 
-// Gets: the id's handle at once, loading the id on first use and holding it as one cog_resources_load would;
-// 0 only if the id already holds a resource of another type.
-// Also: cog_gfx_buffer_get, cog_gfx_texture_get, cog_gfx_sampler_get, cog_gfx_shader_get, cog_gfx_pipeline_get,
-// cog_gfx_atlas_get, cog_gfx_sprite_get, cog_gfx_font_get (gfx); cog_sound_get (audio); cog_mesh_get, cog_material_get,
-// cog_animation_get (scene).
+Its struct, by area, starting here.
+
+`alloc`, `realloc` and `free` are malloc's family with running out of memory fatal. A game replaces allocation by wrapping them in its composition, first thing in `main()`, keeping the rest of core: cog's own code, its arenas and `alloc_zero` among it, and the C libraries compiled into it then allocate through its wrapper, while wgpu-native and the system's libraries keep their own. A replacement's memory must be aligned for any C type, as malloc's is, and it must never return NULL: running out, it logs at `COG_LOG_FATAL`, as core's does. See architecture.md, Errors.
+
+```c
+typedef struct cog_core_api {
+    // General allocation. Never returns NULL: running out of memory logs at COG_LOG_FATAL, which ends the process.
+    // A game replaces allocation by wrapping alloc, realloc and free; cog and the C libraries compiled into it then
+    // allocate through its wrapper, while wgpu-native and the system's libraries keep their own.
+    COG_THREADSAFE void *(*alloc)(size_t size);
+    COG_THREADSAFE void *(*alloc_zero)(size_t size);   // alloc's memory, zeroed
+    COG_THREADSAFE void *(*realloc)(void *ptr, size_t size);   // ptr NULL = alloc
+    COG_THREADSAFE void (*free)(void *ptr);   // ptr NULL = nothing
+
+    // Arenas: allocate their blocks through alloc.
+    COG_THREADSAFE cog_arena *(*arena_create)(size_t block_size);
+    void (*arena_destroy)(cog_arena *arena);
+    void *(*arena_alloc)(cog_arena *arena, size_t size, size_t align);   // bumps a pointer; no individual free
+    void *(*arena_alloc_zero)(cog_arena *arena, size_t size, size_t align);
+    size_t (*arena_mark)(const cog_arena *arena);
+    void (*arena_reset_to)(cog_arena *arena, size_t mark);
+    void (*arena_reset)(cog_arena *arena);
+    COG_THREADSAFE cog_arena *(*get_thread_arena)(void);   // the calling thread's arena for temporary data
+```
+
+### Jobs
+
+A job runs a function `count` times, once per index, spread across worker threads. An item returns true when finished, or false to be called again later. High-priority jobs split work inside an update; background jobs spread work such as loading across frames. See architecture.md.
+
+Never wait on a job whose items can return false: in the single-threaded web build that hangs forever. Poll it instead. A wait that finds an item's false return before the job is done logs it, and in single-thread mode returns with the job unfinished; where workers finish the job first, nothing is logged.
+
+A job's handle answers until the game releases it with `job_release`: a finished job never released reads done with its count for good, and keeps 16 bytes for it, so a game that runs jobs every frame releases each once it no longer asks about it. Releasing a running job detaches it, as `pthread_detach` detaches a thread: its items run to the end, and its memory goes when it finishes. From the release on the handle is stale (see Handles): a call given it does nothing, returns its zero value and logs the stale use. Releasing job 0 does nothing; releasing a job twice is a stale use.
+
+The background budget is the main thread's time per frame for background work, 4 ms by default. It is soft: an item started within it finishes past it. With 0 no background item runs on the main thread, so in single-thread mode background jobs never progress; a negative budget does nothing and sets the last error.
+
+```c
+    // Jobs.
+    COG_THREADSAFE cog_job (*job_run)(cog_job_fn fn, void *payload, uint32_t count, cog_job_priority priority);
+    COG_THREADSAFE void (*job_wait)(cog_job job);   // the waiting thread runs the job's items and other high-priority ones meanwhile
+    COG_THREADSAFE bool (*job_is_done)(cog_job job);
+    COG_THREADSAFE uint32_t (*job_get_progress)(cog_job job);   // items finished so far
+    COG_THREADSAFE void (*job_cancel)(cog_job job);   // items already started finish, those returning false too; no new ones start
+    COG_THREADSAFE void (*job_release)(cog_job job);   // asks no more of the job: its handle goes stale, and a running one runs to the end
+    COG_THREADSAFE void (*set_background_budget)(float seconds);   // main-thread time per frame for background work; 0.004 by default
+    COG_THREADSAFE uint32_t (*job_get_worker_count)(void);   // 0 in single-thread mode
+    COG_THREADSAFE uint32_t (*job_get_thread_index)(void);   // 0 = main thread, 1..n = workers
+```
+
+### Sync
+
+The atomics and the mutex are functions, not `<stdatomic.h>`: the headers compile as C++ and under MSVC's C, where it is not dependable.
+
+```c
+    // Atomics. Add returns the old value.
+    // Values must be 8-byte aligned, which 32-bit targets do not guarantee by default.
+    COG_THREADSAFE uint64_t (*atomic_load)(volatile uint64_t *p);
+    COG_THREADSAFE void (*atomic_store)(volatile uint64_t *p, uint64_t v);
+    COG_THREADSAFE uint64_t (*atomic_add)(volatile uint64_t *p, uint64_t v);
+    COG_THREADSAFE bool (*atomic_cas)(volatile uint64_t *p, uint64_t expected, uint64_t desired);
+
+    // Mutex.
+    COG_THREADSAFE void (*mutex_lock)(cog_mutex *mutex);
+    COG_THREADSAFE bool (*mutex_try_lock)(cog_mutex *mutex);   // false at once while the mutex is taken, which is not an error
+    COG_THREADSAFE void (*mutex_unlock)(cog_mutex *mutex);
+```
+
+### Time, random
+
+```c
+    // Time, random.
+    COG_THREADSAFE double (*get_time)(void);   // seconds, monotonic, since engine start
+    COG_THREADSAFE cog_rng (*rng_seed)(uint64_t seed);   // PCG's reference pcg32_srandom_r(seed, 54): every seed selects stream 54
+    uint32_t (*rng_u32)(cog_rng *rng);
+    float (*rng_float)(cog_rng *rng);   // 0 up to, not including, 1
+    int32_t (*rng_range)(cog_rng *rng, int32_t min, int32_t max);   // min to max, both included, without bias; in either order
+```
+
+### Logging
+
+Messages are formatted with `vsnprintf` and written by the platform backend: the console on desktop and in a plain Android executable, such as a test run through `adb shell`; on iOS both the console, for `xcrun simctl spawn` and launches with `--console`, and the unified log, for Xcode and Console.app, under the subsystem `com.dvoyni.cog`: the console's line, `COG_LOG_TRACE` and `COG_LOG_DEBUG` as debug entries, `COG_LOG_INFO` and `COG_LOG_WARN` as default ones, `COG_LOG_ERROR` as errors and `COG_LOG_FATAL` as faults, cut past the unified log's limit of about 1 KB, which the console's line is not; in an Android app, Android's log under the tag `cog`, each level at its priority and a line longer than an entry takes in pieces of at most 4000 bytes; and the browser's console on web, through the method of the message's level: `console.debug` for `COG_LOG_TRACE` and `COG_LOG_DEBUG`, then `console.info`, `console.warn`, and `console.error` for `COG_LOG_ERROR` and `COG_LOG_FATAL`. A replacement callback may be called from any thread. `COG_LOG_FATAL` ends the process with `abort()` once its message is written. On iOS an executable linked by Zig 0.17.1, as `zig build examples` links cog's examples, writes to the console alone: its linker merges `__TEXT,__oslogstring`, where the unified log reads each entry's format, into `__cstring`. One linked by Apple's toolchain, as the zip's README line links a game, writes to both.
+
+`log` formats nothing itself: it calls the registered core's `vlog`, which formats, filters by level and writes, so a wrapper replacing `vlog` alone sees every line, core's own errors and every module's included. `log` still ends the process at `COG_LOG_FATAL` whatever a wrapper of `vlog` did with the line. `on_log` stays the output's callback.
+
+```c
+    // Logging: log formats nothing itself but calls the registered core's vlog, so a wrapper of vlog alone sees every line.
+    COG_THREADSAFE void (*log)(cog_log_level level, const char *fmt, ...);
+    COG_THREADSAFE void (*vlog)(cog_log_level level, const char *fmt, va_list args);
+    COG_THREADSAFE void (*set_log_level)(cog_log_level min_level);   // drops messages below min_level; COG_LOG_INFO until set
+    COG_THREADSAFE void (*on_log)(cog_log_fn fn, void *payload);   // replaces the default output
+```
+
+### Errors and version
+
+A call that fails at the call returns handle 0 or false or, if it returns nothing, does nothing; a failure found later shows in the object's state. Either way the error is logged. Debug and release builds behave the same. See architecture.md, Errors.
+
+```c
+    // Errors and version.
+    // The calling thread's last error; "" if none. Set only by a call that fails at the call,
+    // and valid until this thread's next failing call.
+    COG_THREADSAFE const char *(*get_last_error)(void);
+    COG_THREADSAFE int (*get_version)(void);   // the linked library's, as COG_VERSION_NUM gives it
+```
+
+Until 1.0, a minor release may break the API; a patch release never does.
+
+### Resources
+
+Every resource is created into a handle that exists before it does. An id, a name the game chooses, usually a path, gets its handle the first time it is used and keeps it for the life of the process: gets return it at once and load the id on first use, and the id's loader creates into it, and a container's loader into its sub-ids', `"<id>#<label>"`, each belonging to the id before its first `#`. An unmanaged resource is created into a handle from `new_resource_id`. A create into any other handle, or into one holding a resource already, fails at the call, as does a get of an id holding a resource of another type, which gives 0. Using a resource before it is ready is never an error: draws skip it, creates that take it wait for it, and updates to it are held until it exists. See architecture.md.
+
+```c
+    // Resources.
+    COG_THREADSAFE cog_resource (*resource_id)(const char *id);   // the id's handle, reserved on first use; loads nothing
+    COG_THREADSAFE cog_resource (*new_resource_id)(void);   // a handle for an unmanaged resource
+    COG_THREADSAFE void (*resource_fail)(cog_resource res, const char *fmt, ...);   // fails the id; the reason is logged with it
+    COG_THREADSAFE void (*on_resource_progress)(cog_resource_progress_fn fn, void *payload);
+    // Preloading: gets load on first use by themselves, holding the id as one load would.
+    COG_THREADSAFE void (*resources_load)(const char *const *ids, uint32_t count);   // reference count +1 each
+    COG_THREADSAFE void (*resources_unload)(const char *const *ids, uint32_t count);   // -1; destroyed at 0, handles kept; an id not loaded is an error
+    COG_THREADSAFE cog_resource_state (*get_resource_state)(const char *id);   // READY once its work is done and all it created is; FAILED if any fails. A sub-id gives its id's state
+    // CPU data: bytes kept in memory as a resource. The built-in "*" loader makes one for ids no other loader matches.
+    COG_THREADSAFE void (*data_create)(cog_resource res, cog_bytes data);   // copied
+    COG_THREADSAFE cog_bytes (*data_get)(const char *id);   // loads on first use; empty until ready
+    // Gets: the id's handle at once, loading the id on first use and holding it as one resources_load would;
+    // 0 only if the id already holds a resource of another type.
+    // Also: cog_gfx_buffer_get, cog_gfx_texture_get, cog_gfx_sampler_get, cog_gfx_shader_get, cog_gfx_pipeline_get,
+    // cog_gfx_atlas_get, cog_gfx_sprite_get, cog_gfx_font_get (gfx); cog_sound_get (audio); cog_mesh_get,
+    // cog_material_get, cog_animation_get (scene).
+} cog_core_api;
 ```
 
 Embedded resources: ids starting with `cog:` are reserved, built into the engine and always loaded. Get them as usual, such as `cog_mesh_get("cog:meshes/quad")`.
@@ -328,6 +346,24 @@ The built-in scene shaders read group 1 of their materials by these names. A bin
 `cog:wgsl/lighting` includes `cog:wgsl/scene` and gives a custom shader `cog:shaders/lit`'s lighting: `CogSurface`, a point's world position, unit world normal, linear base colour, metallic and roughness; `cog_lighting(surface, layers)`, the light it sends toward the pass's viewer, the ambient light times its base colour plus each visible light sharing a bit with `layers`, an entity's, emission left to the shader; and the pieces lit is made of: `cog_handedness(world)`, `cog_normal_to_world(world, normal)`, `cog_tangent_to_world(world, tangent)`, `cog_flat_normal(position)`, `cog_normal_from_map(normal, tangent, texel)`, `cog_view_direction(position)`, `cog_light_sample(light, position)` and `cog_brdf(surface, view, to_light)`.
 
 Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own.
+
+
+### Its name, version and getter
+
+Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers first. `cog_core_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+
+```c
+#define COG_CORE_API         "cog.core"
+#define COG_CORE_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_core_api *cog_core_api_get(void);   // the registered core at this header's version, or NULL
+
+// core's plugin constructor, which cog_plugin_register_builtins registers under COG_CORE_API, first: it replaces
+// current with cog's core. Requires nothing.
+void *cog_core_plugin(const void *current, uint32_t *out_version);
+```
+
+**Requires:** none. **Uses if present:** none. core names no other module, and every other module requires it.
 
 ## math
 
@@ -732,7 +768,7 @@ COG_THREADSAFE void   cog_fs_destroy(cog_fs fs);
 // root is relative to the app's user data folder; NULL app_name means "cog-engine". Web: an IndexedDB database named after the app.
 COG_THREADSAFE cog_fs_rw cog_fs_rw_create_disk(const char *app_name, const char *root);
 // A disk root that is absolute or contains .., or an app name that is empty or contains / or .., makes its create return 0,
-// with the reason in cog_get_last_error; on Windows, so does either holding \ or :, a separator and a drive there.
+// with the reason in core_api->get_last_error; on Windows, so does either holding \ or :, a separator and a drive there.
 COG_THREADSAFE cog_fs_rw cog_fs_rw_create(const cog_fs_writer *writer, void *payload);   // the struct is copied
 COG_THREADSAFE void      cog_fs_rw_destroy(cog_fs_rw fs);
 
@@ -762,7 +798,7 @@ COG_THREADSAFE cog_file cog_file_stat(const char *path);                   // fi
 COG_THREADSAFE cog_file cog_file_list(const char *path);                   // merged from all matching mounts
 COG_THREADSAFE cog_file cog_file_write(const char *path, cog_bytes data);  // data is copied; first matching read-write mount
 COG_THREADSAFE cog_file cog_file_remove(const char *path);                 // first matching read-write mount
-// A path that is absolute or contains .. makes any of them return 0, with the reason in cog_get_last_error.
+// A path that is absolute or contains .. makes any of them return 0, with the reason in core_api->get_last_error.
 // Paths are UTF-8. On Windows, a disk file system fails a path holding \ or :, logging why.
 
 COG_THREADSAFE cog_file_state cog_file_poll(cog_file file);   // file 0 reads COG_FILE_FAILED
@@ -787,7 +823,7 @@ COG_THREADSAFE void cog_file_close(cog_file file);   // releases the results, or
 
 In `cog/gfx.h`, which includes `cog/core.h`, `cog/math.h` and `cog/platform.h`.
 
-Handle-based GPU layer over `webgpu.h`. Resource functions are thread-safe and queued, and GPU resources created before the window opens read PENDING until it, and with it the device, exists, as does an id holding one; in a windowless run they never become ready. Every create function takes the handle it creates into first: an id's, or one from `cog_new_resource_id` for an unmanaged resource (see core, Resources). Drawing functions are valid only inside the render callback, on the main thread, and go straight into WebGPU's command encoder; elsewhere they do nothing and set the last error. Zero-initialised fields in a desc mean the default. The device has WebGPU's default limits, each held to what the adapter has, so a shader or pipeline past one, such as a ninth storage buffer in a stage, fails, its reason logged. See architecture.md.
+Handle-based GPU layer over `webgpu.h`. Resource functions are thread-safe and queued, and GPU resources created before the window opens read PENDING until it, and with it the device, exists, as does an id holding one; in a windowless run they never become ready. Every create function takes the handle it creates into first: an id's, or one from `core_api->new_resource_id` for an unmanaged resource (see core, Resources). Drawing functions are valid only inside the render callback, on the main thread, and go straight into WebGPU's command encoder; elsewhere they do nothing and set the last error. Zero-initialised fields in a desc mean the default. The device has WebGPU's default limits, each held to what the adapter has, so a shader or pipeline past one, such as a ninth storage buffer in a stage, fails, its reason logged. See architecture.md.
 
 ### Handles and formats
 
@@ -955,7 +991,7 @@ typedef struct cog_gfx_sprite_desc {
 
 // pixels: tightly packed, in the atlas format. Returns at once; the upload follows.
 // Placed on the first page with room for it, adding a page when none has; 0 for a sprite larger than a page, and once all 256 pages are full.
-// res: a sprite is a resource, managed in an id's handle and unmanaged in one from cog_new_resource_id; its atlas may be another id's.
+// res: a sprite is a resource, managed in an id's handle and unmanaged in one from core_api->new_resource_id; its atlas may be another id's.
 COG_THREADSAFE cog_gfx_sprite cog_gfx_atlas_insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
                                                      const cog_gfx_sprite_desc *desc);
 // file: PNG or JPEG, decoded in the background into an atlas of 8-bit channels (R8, RG8, RGBA8 or BGRA8, sRGB or not),
@@ -2245,7 +2281,7 @@ Drawing: ui derives `cog_sprite` or `cog_text` from what an element shows, in it
 
 States and looks: an element is in the game's `states`, ui's `cog_ui_state` and its parent's, a `COG_UI_FLOATING` one in none of its anchor's. ui stamps `cog_ui_state` only where it changes, so a still screen stamps nothing. A `cog_ui_looks` beside the element gives the highest state it is in with an entry a sprite and a colour in place of its own, each 0 keeping its own; a look's sprite never changes a size, since layout reads the element's own. Materials: `material` gives the sprites and colour panels inside an element a `cog_material`, and `text_material` its texts, inherited down to the nearest element that sets its own: ui derives `cog_material` on each element inside that shows one, copies onto it the instance component the material's desc names from the element that set it, stamped only where it changed, so a value set there reaches the whole subtree, and takes both away once no material is set above it, leaving a game's own `cog_material` on an element under none. See architecture.md, UI, Drawing.
 
-The pointer: `cog_ui_input` takes the update's ordered events (see Input) against the last layout, following the mouse alone, which the first finger drives, and gives what happened to the targets, the elements with `COG_UI_TARGET`, through `cog_ui_get_interactions`. The pointer hits the topmost element that shows something or is a target, by scene's order reversed, where it is not clipped away; its target is the nearest target at or around it, so a button's label gives its presses to the button, and one with `COG_UI_PASS_POINTER` reached first lets the pointer through to what lies beneath. A disabled target takes the pointer and reports nothing, and a press it held is cancelled. Each press and release is tested where it happened, so two clicks in one update are two; the pointer's arriving, leaving and dwelling, and a hold kept for the long-press time, are told where the pointer is once the update's events are taken. When a finger lifts the pointer leaves until the mouse moves again, so nothing stays hovered after a tap. `cog_ui_update` gives `cog_ui_state` hovered for the target under the pointer in the layout it makes, and pressed for what holds a press. Times are `cog_get_time()`'s, and the steps' under `cog_test_run`. Cameras drawing into the window are tried topmost down, by `order`, those whose viewport holds the pointer and whose layers show the root; a root under an orthographic camera through that camera, a free root through each that shows it, by `cog_camera_get_ray` against its plane, z = 0 of its transform, so a panel in the 3D world takes clicks where it is drawn, the nearer of two on top. A `COG_UI_DRAGGABLE` target, settled as it is pressed, drags once its hold passes the drag threshold: `COG_UI_DRAG_START`, its `position` where the pointer is once past the threshold, not where it was pressed, then `COG_UI_DRAG` as each update ends, though nothing moved, and at the release `COG_UI_DRAG_END` before `COG_UI_UP`, and no click; `moved` is since the last report, in the root's units, and `over` the target under the pointer, disabled or not, so an item dragged under the pointer lets it through with `COG_UI_PASS_POINTER`, or is over itself. The cursor: `cog_ui_update` sets the shape of the first held target, else of the topmost element under the pointer, each its own `cursor` where it has `COG_UI_OWN_CURSOR`, a text field's the text shape without it, else its parent's, through `cog_set_cursor`, and gives the game's own back, read with `cog_get_cursor`, where none gives one, the pointer leaves, or the ui is destroyed. See architecture.md, UI, Pointer and touch.
+The pointer: `cog_ui_input` takes the update's ordered events (see Input) against the last layout, following the mouse alone, which the first finger drives, and gives what happened to the targets, the elements with `COG_UI_TARGET`, through `cog_ui_get_interactions`. The pointer hits the topmost element that shows something or is a target, by scene's order reversed, where it is not clipped away; its target is the nearest target at or around it, so a button's label gives its presses to the button, and one with `COG_UI_PASS_POINTER` reached first lets the pointer through to what lies beneath. A disabled target takes the pointer and reports nothing, and a press it held is cancelled. Each press and release is tested where it happened, so two clicks in one update are two; the pointer's arriving, leaving and dwelling, and a hold kept for the long-press time, are told where the pointer is once the update's events are taken. When a finger lifts the pointer leaves until the mouse moves again, so nothing stays hovered after a tap. `cog_ui_update` gives `cog_ui_state` hovered for the target under the pointer in the layout it makes, and pressed for what holds a press. Times are `core_api->get_time()`'s, and the steps' under `cog_test_run`. Cameras drawing into the window are tried topmost down, by `order`, those whose viewport holds the pointer and whose layers show the root; a root under an orthographic camera through that camera, a free root through each that shows it, by `cog_camera_get_ray` against its plane, z = 0 of its transform, so a panel in the 3D world takes clicks where it is drawn, the nearer of two on top. A `COG_UI_DRAGGABLE` target, settled as it is pressed, drags once its hold passes the drag threshold: `COG_UI_DRAG_START`, its `position` where the pointer is once past the threshold, not where it was pressed, then `COG_UI_DRAG` as each update ends, though nothing moved, and at the release `COG_UI_DRAG_END` before `COG_UI_UP`, and no click; `moved` is since the last report, in the root's units, and `over` the target under the pointer, disabled or not, so an item dragged under the pointer lets it through with `COG_UI_PASS_POINTER`, or is over itself. The cursor: `cog_ui_update` sets the shape of the first held target, else of the topmost element under the pointer, each its own `cursor` where it has `COG_UI_OWN_CURSOR`, a text field's the text shape without it, else its parent's, through `cog_set_cursor`, and gives the game's own back, read with `cog_get_cursor`, where none gives one, the pointer leaves, or the ui is destroyed. See architecture.md, UI, Pointer and touch.
 
 Focus: an element with `COG_UI_FOCUSABLE` takes focus, and is a target. One element of an object has it, from `cog_ui_focus` until the game clears it; a click by any button moves it onto the focusable target clicked, but only where something has it or the target is a text field. While something has focus, `cog_ui_input` reads ui's bindings among the update's events: a direction moves focus to the nearest focusable element that way by the laid-out rectangles in window pixels, preferring those in line, with no wrapping, or to the element `cog_ui_neighbours` names; next and previous move it in tree order, wrapping, through the roots in the order they draw; press is a left press and release of the focused element at its centre, told as `COG_UI_DOWN`, `COG_UI_UP` and `COG_UI_CLICK`, clicking only where the element still has focus at the release, two soon after each other a `COG_UI_DOUBLE_CLICK`. Navigation moves onto no disabled element, and a disabled one is not pressed. Each move is told as `COG_UI_FOCUS_OUT` and `COG_UI_FOCUS_IN`, and brings the newly focused element into view with `cog_ui_scroll_into_view`. The focused look, `COG_UI_FOCUSED`, shows only while the bindings were the last input used, hiding as the pointer moves or a button is pressed, unless `always_show_focus`; while it is hidden, the first direction, next, previous or press only shows it and brings the focused element into view, while dismissing and scrolling act at once. A focus keeper, an element with `COG_UI_KEEP_FOCUS_INSIDE`, appears in the first `cog_ui_update` that lays it out in sight with its flag, taking focus to the first element inside that navigation can move onto, or the first of those with `COG_UI_FOCUS_FIRST`, and bringing it into view, unless the game focused an element inside it since the last `cog_ui_update`, which keeps focus; it goes once it is destroyed, out of sight or without its flag, giving focus back to what had it, or to the nearest where that is gone. Keepers stack, the innermost the last to appear or one inside another; while one is up navigation and clicks move focus only inside it, and `cog_ui_focus` of an element outside it, or of {0}, says what has focus once it goes. With nothing inside to focus, the keeper itself has focus. Cancel tells `COG_UI_DISMISS` to the innermost keeper, unless it is disabled, and with none is the game's, showing nothing; `cog_ui_dismiss` does the same for a close request. While an element with `COG_UI_ADJUSTABLE_X` or `_ADJUSTABLE_Y` has focus and is not disabled, directions along that axis are told as `COG_UI_ADJUST`, `moved` -1 or 1 along it, before any neighbour named for them. The scroll stick moves the innermost area around what has focus, itself included, that is not disabled and has a range along each axis, at once, ending a glide or coast along that axis, by how far it is pushed past `stick_threshold`, at its end at `stick_scroll_speed`; page up and down glide that along Y, else along X, by its content box's length, as a notch does; and a focused area with nothing inside to focus is scrolled by the directions a `scroll_step` each, until its end. See architecture.md, UI, Focus.
 

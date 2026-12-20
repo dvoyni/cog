@@ -17,6 +17,7 @@
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -129,8 +130,8 @@ void cog_gfx_set_pipeline(cog_gfx_pipeline pipeline) {
     if (!p || p == draw.ordered_for) return;
     if (p->binding_count > draw.order_capacity) {
         draw.order_capacity = p->binding_count;
-        draw.order = cog_realloc(draw.order, draw.order_capacity * sizeof *draw.order);
-        draw.found = cog_realloc(draw.found, draw.order_capacity * sizeof *draw.found);
+        draw.order = core_api->realloc(draw.order, draw.order_capacity * sizeof *draw.order);
+        draw.found = core_api->realloc(draw.found, draw.order_capacity * sizeof *draw.found);
     }
     cog_gfx_order_bindings(p->bindings, p->binding_count, draw.order);
     draw.ordered_for = p;
@@ -225,7 +226,7 @@ static void set(cog_gfx_slot slot, const cog_gfx_bind *bind, const char *call) {
     } else {
         if (draw.count == draw.capacity) {
             draw.capacity = draw.capacity ? draw.capacity * 2 : 16;
-            draw.bindings = cog_realloc(draw.bindings, draw.capacity * sizeof *draw.bindings);
+            draw.bindings = core_api->realloc(draw.bindings, draw.capacity * sizeof *draw.bindings);
         }
         into = &draw.bindings[draw.count++];
     }

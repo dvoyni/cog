@@ -9,6 +9,7 @@
 #include "audio/audio.h"
 #include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 #include <string.h>
@@ -52,15 +53,15 @@ static void queue_locked(cog_voice voice, change c) {
     change_list *list = &changes.queued;
     if (list->count == list->capacity) {
         list->capacity = list->capacity ? list->capacity * 2 : 16;
-        list->items = cog_realloc(list->items, list->capacity * sizeof *list->items);
+        list->items = core_api->realloc(list->items, list->capacity * sizeof *list->items);
     }
     list->items[list->count++] = c;
 }
 
 static void queue(cog_voice voice, change c) {
-    cog_mutex_lock(&changes.lock);
+    core_api->mutex_lock(&changes.lock);
     queue_locked(voice, c);
-    cog_mutex_unlock(&changes.lock);
+    core_api->mutex_unlock(&changes.lock);
 }
 
 bool cog_audio_at_least_0(float value, const char *name, const char *call) {
@@ -115,7 +116,7 @@ static cog_voice make(cog_sound sound, const cog_voice_desc *desc, bool kept, co
     cog_resource_state state;
     cog_audio_sound *taken = cog_audio_sound_take(sound.id, call, &state);
     if (state == COG_RESOURCE_FAILED) return (cog_voice){};
-    cog_audio_voice *voice = cog_alloc(sizeof *voice);
+    cog_audio_voice *voice = core_api->alloc(sizeof *voice);
     float volume = d.volume ? d.volume : 1;
     *voice = (cog_audio_voice){
         .sound_handle = sound.id,
@@ -148,25 +149,25 @@ cog_voice cog_voice_create(cog_sound sound, const cog_voice_desc *desc) {
 }
 
 void cog_voice_play(cog_voice voice) {
-    cog_mutex_lock(&changes.lock);
+    core_api->mutex_lock(&changes.lock);
     cog_audio_voice *v = cog_handle_get(&voices_made, voice.id, __func__, nullptr);
     if (v && !v->destroying) {
         v->sounding = true;
         __atomic_add_fetch(&v->plays_queued, 1, __ATOMIC_ACQ_REL);
         queue_locked(voice, (change){.kind = PLAY});
     }
-    cog_mutex_unlock(&changes.lock);
+    core_api->mutex_unlock(&changes.lock);
 }
 
 void cog_voice_destroy(cog_voice voice) {
-    cog_mutex_lock(&changes.lock);
+    core_api->mutex_lock(&changes.lock);
     cog_audio_voice *v = cog_handle_get(&voices_made, voice.id, __func__, nullptr);
     if (v && !v->destroying) {
         v->sounding = false;
         v->destroying = true;
         queue_locked(voice, (change){.kind = DESTROY});
     }
-    cog_mutex_unlock(&changes.lock);
+    core_api->mutex_unlock(&changes.lock);
 }
 
 void cog_voice_stop(cog_voice voice, float fade_seconds) {
@@ -204,16 +205,16 @@ void cog_set_listener(cog_vec3 position, cog_quat orientation) {
                          (double)orientation.y, (double)orientation.z, (double)orientation.w);
         return;
     }
-    cog_mutex_lock(&changes.lock);
+    core_api->mutex_lock(&changes.lock);
     changes.listener = (cog_audio_listener){position, orientation};
-    cog_mutex_unlock(&changes.lock);
+    core_api->mutex_unlock(&changes.lock);
 }
 
 bool cog_voice_is_playing(cog_voice voice) {
-    cog_mutex_lock(&changes.lock);
+    core_api->mutex_lock(&changes.lock);
     const cog_audio_voice *v = cog_handle_get(&voices_made, voice.id, __func__, nullptr);
     bool sounding = v && v->sounding;
-    cog_mutex_unlock(&changes.lock);
+    core_api->mutex_unlock(&changes.lock);
     return sounding;
 }
 
@@ -262,18 +263,18 @@ void cog_audio_voices_end_where(cog_audio_voice **voices, bool (*ends)(cog_audio
         if (voice->kept && !voice->gone) {
             // It waits to be played again, sounding still if a play is queued.
             voice->running = voice->stopping = voice->ended = false;
-            cog_mutex_lock(&changes.lock);
+            core_api->mutex_lock(&changes.lock);
             voice->sounding = __atomic_load_n(&voice->plays_queued, __ATOMIC_ACQUIRE) > 0;
-            cog_mutex_unlock(&changes.lock);
+            core_api->mutex_unlock(&changes.lock);
             at = &voice->next;
             continue;
         }
         *at = voice->next;
-        cog_mutex_lock(&changes.lock);
+        core_api->mutex_lock(&changes.lock);
         cog_handle_retire(&voices_made, voice->handle, nullptr);
-        cog_mutex_unlock(&changes.lock);
+        core_api->mutex_unlock(&changes.lock);
         if (voice->sound) cog_audio_sound_drop(voice->sound);
-        cog_free(voice);
+        core_api->free(voice);
     }
 }
 
@@ -334,13 +335,13 @@ static void apply(cog_audio_voice *voice, const change *c, uint32_t rate) {
 }
 
 void cog_audio_voices_apply(uint32_t rate) {
-    cog_mutex_lock(&changes.lock);
+    core_api->mutex_lock(&changes.lock);
     change_list applying = changes.queued;
     changes.queued = changes.applying;
     changes.queued.count = 0;
     changes.applying = applying;
     listener = changes.listener;
-    cog_mutex_unlock(&changes.lock);
+    core_api->mutex_unlock(&changes.lock);
     for (uint32_t i = 0; i < applying.count; i++) {
         // Only this thread ends voices, so one read live here stays until it is done with.
         cog_audio_voice *voice = cog_handle_get(&voices_made, applying.items[i].voice, nullptr, nullptr);

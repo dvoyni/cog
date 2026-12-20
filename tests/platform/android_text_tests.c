@@ -73,6 +73,8 @@ static int body_editing(void *) {
 }
 
 TEST_CHILD(android_text_edits) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     // Step 1 takes what the field recorded, as Android's begin_frame does.
     cog_hooks.begin_frame = cog_android_take_text_edits;
     cog_hooks.acquire = acquire_fake;
@@ -143,6 +145,8 @@ static int body_composing(void *) {
 }
 
 TEST_CHILD(android_composition) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_hooks.begin_frame = cog_android_take_text_edits;
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
@@ -179,6 +183,8 @@ static int body_selecting(void *) {
 }
 
 TEST_CHILD(android_composition_selection) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_hooks.begin_frame = cog_android_take_text_edits;
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;

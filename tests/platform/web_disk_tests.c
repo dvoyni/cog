@@ -90,7 +90,7 @@ static void hear(void *, cog_log_level level, const char *message) {
 
 static void listen(void) {
     heard.count = 0;
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
 }
 
 // Whether the error heard at index, from 0, holds text.
@@ -137,7 +137,7 @@ static void read_over_http(void) {
     break_fetch();
     CHECK_EQ_INT(COG_FILE_FAILED, settle_and_close(cog_file_read("broken.txt")));
     CHECK_EQ_INT(COG_FILE_FAILED, settle_and_close(cog_file_read("offline.txt")));
-    cog_on_log(nullptr, nullptr);
+    core_api->on_log(nullptr, nullptr);
     CHECK_EQ_INT(4, heard.count);
     CHECK(has_heard(0, "\"broken.txt\": could not read it: HTTP 500 Internal Server Error"));
     CHECK(has_heard(1, "\"broken.txt\": a file system failed to read it"));
@@ -147,6 +147,8 @@ static void read_over_http(void) {
 }
 
 TEST_CHILD(web_disk_http_reads) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(read_over_http, true);
 }
 
@@ -170,7 +172,7 @@ static void stat_and_list_over_http(void) {
     CHECK_EQ_INT(COG_FILE_FAILED, settle_and_close(cog_file_stat("broken.txt")));
 
     CHECK_EQ_INT(COG_FILE_FAILED, settle_and_close(cog_file_list("data")));
-    cog_on_log(nullptr, nullptr);
+    core_api->on_log(nullptr, nullptr);
     CHECK_EQ_INT(3, heard.count);
     CHECK(has_heard(0, "\"broken.txt\": could not stat it: HTTP 500 Internal Server Error"));
     CHECK(has_heard(1, "\"broken.txt\": a file system failed to stat it"));
@@ -180,6 +182,8 @@ static void stat_and_list_over_http(void) {
 }
 
 TEST_CHILD(web_disk_http_stats) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(stat_and_list_over_http, false);
 }
 
@@ -211,6 +215,8 @@ static void read_pack_beside_the_page(void) {
 }
 
 TEST_CHILD(web_disk_pack_beside_the_page) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(read_pack_beside_the_page, false);
 }
 
@@ -223,7 +229,7 @@ TEST(on_the_web_a_pack_served_beside_the_page_and_mounted_through_cog_fs_create_
 TEST(on_the_web_a_path_with_dot_dot_makes_cog_file_read_return_0_and_set_the_last_error_naming_it) {
     EXPECT_ERROR("\"data/../hello.txt\"");
     CHECK_EQ_UINT(0, cog_file_read("data/../hello.txt").id);
-    CHECK(strstr(cog_get_last_error(), "\"data/../hello.txt\"") != nullptr);
+    CHECK(strstr(core_api->get_last_error(), "\"data/../hello.txt\"") != nullptr);
 }
 
 // ---- the read-write disk, in IndexedDB
@@ -263,6 +269,8 @@ static void write_and_read_back(void) {
 }
 
 TEST_CHILD(web_disk_written_reads_back) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(write_and_read_back, false);
 }
 
@@ -307,6 +315,8 @@ static void keep_roots_apart(void) {
 }
 
 TEST_CHILD(web_disk_roots_apart) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(keep_roots_apart, false);
 }
 
@@ -366,7 +376,7 @@ static void list_merged(void) {
     // A file never lies beneath another, nor where a directory is.
     CHECK_EQ_INT(COG_FILE_FAILED, settle_and_close(cog_file_write("saves/a.txt/below", make_bytes("x"))));
     CHECK_EQ_INT(COG_FILE_FAILED, settle_and_close(cog_file_write("saves/slot", make_bytes("x"))));
-    cog_on_log(nullptr, nullptr);
+    core_api->on_log(nullptr, nullptr);
     CHECK_EQ_INT(4, heard.count);
     CHECK(has_heard(0, "\"cog-engine/cog-web-disk-tests-lists/a.txt/below\": could not write it: "
                       "\"cog-web-disk-tests-lists/a.txt\" is a file"));
@@ -376,6 +386,8 @@ static void list_merged(void) {
 }
 
 TEST_CHILD(web_disk_lists_merged) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(list_merged, false);
 }
 

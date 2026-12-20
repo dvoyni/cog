@@ -26,20 +26,20 @@ TEST(debug_text_given_a_null_text_does_nothing_sets_the_last_error_and_logs_it) 
     EXPECT_ERROR("cog_scene_debug_text_2d: text is NULL");
     cog_scene scene = cog_scene_create(cog_world_create());
     cog_scene_debug_text(scene, (cog_vec3){0, 0, 0}, nullptr, white, 0);
-    CHECK_EQ_STR("cog_scene_debug_text: text is NULL", cog_get_last_error());
+    CHECK_EQ_STR("cog_scene_debug_text: text is NULL", core_api->get_last_error());
     cog_scene_debug_text_2d(scene, (cog_vec2){0, 0}, nullptr, white, 0);
-    CHECK_EQ_STR("cog_scene_debug_text_2d: text is NULL", cog_get_last_error());
+    CHECK_EQ_STR("cog_scene_debug_text_2d: text is NULL", core_api->get_last_error());
     cog_scene_destroy(scene);
 }
 
 TEST(debug_text_on_scene_0_logs_nothing_and_keeps_the_last_error_even_with_a_null_text) {
     char before[256];
-    snprintf(before, sizeof before, "%s", cog_get_last_error());
+    snprintf(before, sizeof before, "%s", core_api->get_last_error());
     cog_scene_debug_text((cog_scene){}, (cog_vec3){0, 0, 0}, "text", white, 0);
     cog_scene_debug_text_2d((cog_scene){}, (cog_vec2){0, 0}, "text", white, 0);
     cog_scene_debug_text((cog_scene){}, (cog_vec3){0, 0, 0}, nullptr, white, 0);
     cog_scene_debug_text_2d((cog_scene){}, (cog_vec2){0, 0}, nullptr, white, 0);
-    CHECK_EQ_STR(before, cog_get_last_error());
+    CHECK_EQ_STR(before, core_api->get_last_error());
 }
 
 static cog_scene stale;
@@ -57,12 +57,12 @@ TEST(debug_text_on_a_stale_scene_is_logged_from_the_main_thread_and_from_jobs) {
     stale = cog_scene_create(cog_world_create());
     cog_scene_destroy(stale);
     write_on_stale(nullptr, 0);
-    CHECK(strstr(cog_get_last_error(), "cog_scene_debug_text_2d: scene 0x"));
-    CHECK(strstr(cog_get_last_error(), " is stale"));
+    CHECK(strstr(core_api->get_last_error(), "cog_scene_debug_text_2d: scene 0x"));
+    CHECK(strstr(core_api->get_last_error(), " is stale"));
     for (int priority = 0; priority < 2; priority++) {
-        cog_job job = cog_job_run(write_on_stale, nullptr, 1, priority ? COG_JOB_BACKGROUND : COG_JOB_HIGH);
-        cog_job_wait(job);
-        cog_job_release(job);
+        cog_job job = core_api->job_run(write_on_stale, nullptr, 1, priority ? COG_JOB_BACKGROUND : COG_JOB_HIGH);
+        core_api->job_wait(job);
+        core_api->job_release(job);
     }
 }
 
@@ -70,7 +70,7 @@ TEST(debug_text_with_seconds_not_a_finite_number_at_least_0_is_refused) {
     EXPECT_ERROR("cog_scene_debug_text_2d: seconds is -1, not a finite number at least 0");
     cog_scene scene = cog_scene_create(cog_world_create());
     cog_scene_debug_text_2d(scene, (cog_vec2){0, 0}, "text", white, -1);
-    CHECK_EQ_STR("cog_scene_debug_text_2d: seconds is -1, not a finite number at least 0", cog_get_last_error());
+    CHECK_EQ_STR("cog_scene_debug_text_2d: seconds is -1, not a finite number at least 0", core_api->get_last_error());
     cog_scene_destroy(scene);
 }
 
@@ -184,7 +184,7 @@ static h_points h_points_of(const char *text, uint32_t index, float size, cog_ve
     while (first < raster.size.w && line[first] < 128) first++;
     for (last = first; last + 1 < raster.size.w && line[last + 1] >= 128;) last++;
     for (second = last + 1; second < raster.size.w && line[second] < 128;) second++;
-    cog_free(raster.pixels);
+    core_api->free(raster.pixels);
     float scale = size / cog_gfx_font_get_face(cog_gfx_font_get("cog:fonts/default")).raster_size;
     float x = anchor.x + rect.x, y = floorf(anchor.y - (rect.y + rect.h) + scale * ((float)row + 0.5f));
     return (h_points){{(int32_t)floorf(x + scale * (float)(first + last + 1) / 2), (int32_t)y},
@@ -258,6 +258,8 @@ static void drawing_overlays(void) {
 BODY(drawing_overlays)
 
 TEST_CHILD(draws_overlays) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(write_overlay, nullptr);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_overlays);
@@ -316,6 +318,8 @@ static void drawing_in_the_world(void) {
 BODY(drawing_in_the_world)
 
 TEST_CHILD(draws_in_the_world) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(write_in_world, nullptr);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_in_the_world);
@@ -337,11 +341,11 @@ static void write_behind(void *) {
 static void drawing_hidden_text(void) {
     make_debug_scene(orthographic);
     // Drawn opaque black, by a shader of its instance data's colour.
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
     const cog_transform transform = {{0, 0, -50}, cog_quat_identity(), {100, 100, 10}};
     const cog_mesh cube = cog_mesh_get("cog:meshes/cube");
     const cog_material material = cog_material_create(
-        cog_new_resource_id(), &(cog_material_desc){.shader = shader, .instance_component = sized_component(16)});
+        core_api->new_resource_id(), &(cog_material_desc){.shader = shader, .instance_component = sized_component(16)});
     const float black[4] = {0, 0, 0, 1};
     make_entity((const cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component(),
                                         sized_component(16)},
@@ -360,6 +364,8 @@ static void drawing_hidden_text(void) {
 BODY(drawing_hidden_text)
 
 TEST_CHILD(draws_hidden_text) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(write_behind, nullptr);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_hidden_text);
@@ -430,6 +436,8 @@ static void keeping_between_updates(void) {
 BODY(keeping_between_updates)
 
 TEST_CHILD(text_keeps_between_updates) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_set_update_rate(30, 0);
     cog_on_update(write_once, nullptr);
     cog_on_render(render_scene, nullptr);
@@ -472,6 +480,8 @@ static void placing_in_the_target(void) {
 BODY(placing_in_the_target)
 
 TEST_CHILD(places_in_the_target) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(write_in_viewport, nullptr);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_placing_in_the_target);
@@ -486,18 +496,18 @@ TEST(overlays_are_placed_in_the_targets_pixels_under_a_viewport_and_drawn_only_b
 // ---- text from a job item, its buffer freed right after the call
 
 static bool write_from_item(void *, uint32_t) {
-    char *text = cog_alloc(2);
+    char *text = core_api->alloc(2);
     memcpy(text, "H", 2);
     cog_scene_debug_text_2d(scene, (cog_vec2){100, 60}, text, green, 0);
     memset(text, 0, 2);
-    cog_free(text);
+    core_api->free(text);
     return true;
 }
 
 static void write_from_job(void *) {
-    cog_job job = cog_job_run(write_from_item, nullptr, 1, COG_JOB_HIGH);
-    cog_job_wait(job);
-    cog_job_release(job);
+    cog_job job = core_api->job_run(write_from_item, nullptr, 1, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    core_api->job_release(job);
 }
 
 static void drawing_from_a_job(void) {
@@ -512,6 +522,8 @@ static void drawing_from_a_job(void) {
 BODY(drawing_from_a_job)
 
 TEST_CHILD(draws_from_a_job) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(write_from_job, nullptr);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_from_a_job);

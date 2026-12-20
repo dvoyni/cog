@@ -15,6 +15,19 @@ package main
 #endif
 #include <stdlib.h>
 #include <string.h>
+#if defined(COG_CORE_API)
+// This tree's core is an api, got right after the composition, whose functions cgo cannot call through their pointers,
+// so each goes through a trampoline; v0.1.0's names them flat.
+static const cog_core_api *core_api;
+static void benchCompose(void) {
+	cog_plugin_register_builtins();
+	core_api = cog_core_api_get();
+}
+static cog_resource benchNewResourceId(void) { return core_api->new_resource_id(); }
+#else
+static void benchCompose(void) {}
+static cog_resource benchNewResourceId(void) { return cog_new_resource_id(); }
+#endif
 extern int benchBody(void *payload);
 extern void benchUpdate(void *payload);
 */
@@ -77,9 +90,9 @@ func benchUpdate(unsafe.Pointer) {
 func benchBody(unsafe.Pointer) C.int {
 	pixels := C.malloc(16 * 4)
 	C.memset(pixels, 255, 16*4)
-	atlas := C.cog_gfx_atlas_create(C.cog_new_resource_id(), &C.cog_gfx_atlas_desc{
+	atlas := C.cog_gfx_atlas_create(C.benchNewResourceId(), &C.cog_gfx_atlas_desc{
 		format: C.COG_GFX_FORMAT_RGBA8_SRGB, filter: C.COG_GFX_FILTER_NEAREST})
-	spark = C.cog_gfx_atlas_insert(C.cog_new_resource_id(), atlas, C.cog_bytes{ptr: pixels, size: 16 * 4}, C.cog_size{w: 4, h: 4}, nil)
+	spark = C.cog_gfx_atlas_insert(C.benchNewResourceId(), atlas, C.cog_bytes{ptr: pixels, size: 16 * 4}, C.cog_size{w: 4, h: 4}, nil)
 	C.free(pixels)
 
 	fmt.Printf("%-12s %8s %14s %6s %10s %10s\n", "side", "sprites", "calls a frame", "most", "update ms", "frame ms")
@@ -106,6 +119,7 @@ func benchBody(unsafe.Pointer) C.int {
 func main() {
 	// cog runs its frames on the thread that started it, main's.
 	runtime.LockOSThread()
+	C.benchCompose()
 	C.cog_set_update_rate(rate, 0)
 	desc := C.cog_test_desc{offscreen: true, no_audio: true}
 	os.Exit(int(C.cog_test_run(&desc, C.cog_test_fn(C.benchBody), nil)))

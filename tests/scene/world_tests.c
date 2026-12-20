@@ -48,21 +48,21 @@ TEST(destroying_a_world_leaves_its_scene_which_does_nothing_and_logs_until_destr
     EXPECT_ERROR(gone);
     CHECK(!scene_is_live(scene, nullptr));
     cog_scene_update(scene);
-    CHECK(strstr(cog_get_last_error(), "cog_scene_update: ") == cog_get_last_error());
-    CHECK(strstr(cog_get_last_error(), gone) != nullptr);
+    CHECK(strstr(core_api->get_last_error(), "cog_scene_update: ") == core_api->get_last_error());
+    CHECK(strstr(core_api->get_last_error(), gone) != nullptr);
     cog_scene_set_time_scale(scene, 2);
-    CHECK(strstr(cog_get_last_error(), "cog_scene_set_time_scale: ") == cog_get_last_error());
+    CHECK(strstr(core_api->get_last_error(), "cog_scene_set_time_scale: ") == core_api->get_last_error());
     uint32_t count = 7;
     CHECK(!cog_scene_get_cameras(scene, &count));
     CHECK_EQ_UINT(0, count);
-    CHECK(strstr(cog_get_last_error(), "cog_scene_get_cameras: ") == cog_get_last_error());
+    CHECK(strstr(core_api->get_last_error(), "cog_scene_get_cameras: ") == core_api->get_last_error());
 
     // Destroying it frees it, logging nothing.
     cog_scene_destroy(scene);
-    CHECK(strstr(cog_get_last_error(), "cog_scene_destroy") == nullptr);
+    CHECK(strstr(core_api->get_last_error(), "cog_scene_destroy") == nullptr);
     EXPECT_ERROR("cog_scene_update: scene 0x");
     cog_scene_update(scene);
-    CHECK(strstr(cog_get_last_error(), "is stale") != nullptr);
+    CHECK(strstr(core_api->get_last_error(), "is stale") != nullptr);
     cog_world other = cog_world_create();
     cog_scene again = cog_scene_create(other);
     CHECK(again.id);
@@ -78,7 +78,7 @@ TEST(a_second_scene_over_a_world_is_refused_and_logged_and_handle_0_is_ignored_s
              (unsigned long long)world.id, (unsigned long long)scene.id);
     EXPECT_ERROR(expected);
     CHECK_EQ_UINT(0, cog_scene_create(world).id);
-    CHECK_EQ_STR(expected, cog_get_last_error());
+    CHECK_EQ_STR(expected, core_api->get_last_error());
     CHECK_EQ_UINT(0, cog_scene_create((cog_world){}).id);
     cog_scene none = {};
     uint32_t count = 7;
@@ -90,7 +90,7 @@ TEST(a_second_scene_over_a_world_is_refused_and_logged_and_handle_0_is_ignored_s
     cog_scene_set_listener(none, (cog_entity){});
     CHECK(!cog_scene_get_cameras(none, &count));
     CHECK_EQ_UINT(0, count);
-    CHECK_EQ_STR(expected, cog_get_last_error());
+    CHECK_EQ_STR(expected, core_api->get_last_error());
     cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
@@ -121,16 +121,16 @@ static bool make_a_scene(void *payload, uint32_t) {
 // The scene make makes, run as a job of priority.
 static cog_scene made_by(cog_job_fn make, cog_job_priority priority) {
     cog_scene made = {};
-    cog_job job = cog_job_run(make, &made, 1, priority);
-    cog_job_wait(job);
-    cog_job_release(job);
+    cog_job job = core_api->job_run(make, &made, 1, priority);
+    core_api->job_wait(job);
+    core_api->job_release(job);
     return made;
 }
 
 static bool make_a_scene_in_a_high_priority_job(void *payload, uint32_t) {
-    cog_job job = cog_job_run(make_a_scene, payload, 1, COG_JOB_HIGH);
-    cog_job_wait(job);
-    cog_job_release(job);
+    cog_job job = core_api->job_run(make_a_scene, payload, 1, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    core_api->job_release(job);
     return true;
 }
 
@@ -168,6 +168,8 @@ static double zero_clock(void) {
 }
 
 TEST_CHILD(makes_a_scene_in_the_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_hooks = (cog_loop_hooks){.clock = zero_clock};
     cog_on_update(make_in_update, nullptr);
     cog_loop_start();

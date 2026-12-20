@@ -8,6 +8,7 @@
 #include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -18,7 +19,7 @@ constexpr cog_size open_size = {1280, 720};
 static struct {
     cog_mutex lock;             // guards the changes and the snapshot
     bool wanted;                // an atomic: a setter was called
-    cog_window_changes changes; // under the lock; its title from cog_alloc, owned here
+    cog_window_changes changes; // under the lock; its title from core_api->alloc, owned here
     cog_cursor cursor;          // under the lock: the shape last set, which the take leaves
     cog_rect text_input_area;   // under the lock: the candidates' place last set, which the take leaves
     float text_input_caret_x;
@@ -49,9 +50,9 @@ const char *cog_window_failure;
 // Records a change without asking for the window, as the cursor's setters and text input's do.
 #define RECORD(apply)                                                                                                  \
     do {                                                                                                               \
-        cog_mutex_lock(&window.lock);                                                                                  \
+        core_api->mutex_lock(&window.lock);                                                                                  \
         apply;                                                                                                         \
-        cog_mutex_unlock(&window.lock);                                                                                \
+        core_api->mutex_unlock(&window.lock);                                                                                \
     } while (0)
 
 void cog_set_window_title(const char *title) {
@@ -60,11 +61,11 @@ void cog_set_window_title(const char *title) {
         return;
     }
     size_t size = strlen(title) + 1;
-    char *copy = cog_alloc(size);
+    char *copy = core_api->alloc(size);
     memcpy(copy, title, size);
     char *replaced;
     CHANGE((replaced = (char *)window.changes.title, window.changes.title = copy));
-    cog_free(replaced);
+    core_api->free(replaced);
 }
 
 bool cog_size_ok(const char *call, cog_size size) {
@@ -107,9 +108,9 @@ void cog_set_cursor(cog_cursor cursor) {
 }
 
 cog_cursor cog_get_cursor(void) {
-    cog_mutex_lock(&window.lock);
+    core_api->mutex_lock(&window.lock);
     cog_cursor cursor = window.cursor;
-    cog_mutex_unlock(&window.lock);
+    core_api->mutex_unlock(&window.lock);
     return cursor;
 }
 
@@ -130,7 +131,7 @@ void cog_set_text_input(cog_text_input kind) {
 }
 
 void cog_set_text_input_area(cog_rect area, float caret_x) {
-    cog_mutex_lock(&window.lock);
+    core_api->mutex_lock(&window.lock);
     cog_rect last = window.text_input_area;
     if (area.x != last.x || area.y != last.y || area.w != last.w || area.h != last.h ||
         caret_x != window.text_input_caret_x) {
@@ -138,14 +139,14 @@ void cog_set_text_input_area(cog_rect area, float caret_x) {
         window.text_input_caret_x = window.changes.text_input_caret_x = caret_x;
         window.changes.text_input_area_set = true;
     }
-    cog_mutex_unlock(&window.lock);
+    core_api->mutex_unlock(&window.lock);
 }
 
 // The snapshot, read whole under the lock.
 static typeof(window.snapshot) snapshot(void) {
-    cog_mutex_lock(&window.lock);
+    core_api->mutex_lock(&window.lock);
     typeof(window.snapshot) taken = window.snapshot;
-    cog_mutex_unlock(&window.lock);
+    core_api->mutex_unlock(&window.lock);
     return taken;
 }
 
@@ -204,11 +205,11 @@ bool cog_is_cursor_locked(void) {
 
 // Takes the changes asked since the last take into *changes, leaving none: false when there are none.
 static bool take_changes(cog_window_changes *changes) {
-    cog_free(window.taken_title);
-    cog_mutex_lock(&window.lock);
+    core_api->free(window.taken_title);
+    core_api->mutex_lock(&window.lock);
     *changes = window.changes;
     window.changes = (cog_window_changes){};
-    cog_mutex_unlock(&window.lock);
+    core_api->mutex_unlock(&window.lock);
     window.taken_title = (char *)changes->title;
     return changes->title || changes->size.w || changes->min_size.w || changes->resizable_set ||
            changes->fullscreen_set || changes->orientation_set || changes->cursor_set || changes->cursor_visible_set ||
@@ -265,10 +266,10 @@ const cog_window_state *cog_window_reported(void) {
 }
 
 void cog_window_snapshot(void) {
-    cog_mutex_lock(&window.lock);
+    core_api->mutex_lock(&window.lock);
     window.snapshot.created = window.open;
     window.snapshot.state = window.state;
     window.snapshot.display = window.display;
     window.snapshot.cursor_locked = window.cursor_locked;
-    cog_mutex_unlock(&window.lock);
+    core_api->mutex_unlock(&window.lock);
 }

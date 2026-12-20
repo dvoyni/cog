@@ -7,12 +7,13 @@
 
 #include "gfx/gfx.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <stdio.h>
 
-#define STBI_MALLOC(size) cog_alloc(size)
-#define STBI_REALLOC(ptr, size) cog_realloc((ptr), (size))
-#define STBI_FREE(ptr) cog_free(ptr)
+#define STBI_MALLOC(size) core_api->alloc(size)
+#define STBI_REALLOC(ptr, size) core_api->realloc((ptr), (size))
+#define STBI_FREE(ptr) core_api->free(ptr)
 #define STBI_ASSERT(x) COG_ASSERT(x)
 #define STBI_FAILURE_USERMSG
 #define STBI_NO_STDIO
@@ -44,6 +45,6 @@ cog_gfx_image_state cog_gfx_image_decode(cog_bytes file, cog_gfx_image *image, c
 }
 
 void cog_gfx_image_release(cog_gfx_image *image) {
-    cog_free(image->pixels);
+    core_api->free(image->pixels);
     *image = (cog_gfx_image){};
 }

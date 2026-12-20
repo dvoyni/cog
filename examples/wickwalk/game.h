@@ -6,6 +6,9 @@
 
 #include <cog.h>
 
+// The core every file calls through: main.c gets it right after the composition; the tests' harness fills its own.
+extern const cog_core_api *core_api;
+
 // Updates per second; each moves the game on by one step of 1/RATE seconds.
 enum { RATE = 60 };
 

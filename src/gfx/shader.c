@@ -15,7 +15,9 @@
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
+#include <stdatomic.h>
 #include <string.h>
 
 typedef struct shader {
@@ -34,46 +36,54 @@ typedef struct embedded_source {
     const char *path, *text;
 } embedded_source;
 
-// The first sources stay in place, so registering them allocates nothing, as before main() runs, before a game sets
-// its allocator.
+// The first sources stay in place, so registering them allocates nothing, as before main() runs, before the game
+// composes. Their lock is gfx's own, not core's mutex, for the same reason: no core is registered yet.
 constexpr uint32_t first_sources = 16;
 static embedded_source first[first_sources];
 
 static struct {
-    cog_mutex lock;
+    atomic_flag lock;
     embedded_source *sources;
     uint32_t count, capacity;
-} embedded = {.sources = first, .capacity = first_sources};
+} embedded = {.lock = ATOMIC_FLAG_INIT, .sources = first, .capacity = first_sources};
+
+static void lock_embedded(void) {
+    while (atomic_flag_test_and_set_explicit(&embedded.lock, memory_order_acquire)) {}
+}
+
+static void unlock_embedded(void) {
+    atomic_flag_clear_explicit(&embedded.lock, memory_order_release);
+}
 
 void cog_gfx_embed_wgsl(const char *path, const char *text) {
-    cog_mutex_lock(&embedded.lock);
+    lock_embedded();
     uint32_t i = 0;
     while (i < embedded.count && strcmp(embedded.sources[i].path, path) != 0) i++;
     if (i == embedded.count) {
         if (embedded.count == embedded.capacity) {
             embedded.capacity *= 2;
-            embedded_source *more = cog_alloc(embedded.capacity * sizeof *more);
+            embedded_source *more = core_api->alloc(embedded.capacity * sizeof *more);
             memcpy(more, embedded.sources, embedded.count * sizeof *more);
-            if (embedded.sources != first) cog_free(embedded.sources);
+            if (embedded.sources != first) core_api->free(embedded.sources);
             embedded.sources = more;
         }
         embedded.count++;
     }
     embedded.sources[i] = (embedded_source){path, text};
-    cog_mutex_unlock(&embedded.lock);
+    unlock_embedded();
 }
 
 // cog_wgsl_read's lookup of cog: paths: the sources registered.
 static cog_file_state find_embedded(void *, const char *path, cog_bytes *text) {
     cog_file_state state = COG_FILE_NOT_FOUND;
-    cog_mutex_lock(&embedded.lock);
+    lock_embedded();
     for (uint32_t i = 0; i < embedded.count; i++)
         if (strcmp(embedded.sources[i].path, path) == 0) {
             *text = (cog_bytes){embedded.sources[i].text, strlen(embedded.sources[i].text)};
             state = COG_FILE_READY;
             break;
         }
-    cog_mutex_unlock(&embedded.lock);
+    unlock_embedded();
     return state;
 }
 
@@ -84,7 +94,7 @@ static void let_go(shader *s) {
     cog_gfx_made_remove(&s->made);
     cog_gfx_shader_release(s->gpu);
     cog_wgsl_reflection_destroy(s->reflection);
-    cog_free(s);
+    core_api->free(s);
 }
 
 static void let_go_queued(void *data) {
@@ -195,7 +205,7 @@ cog_gfx_shader cog_gfx_shader_create(cog_resource res, const char *wgsl, const c
         }
         if (!check_define(call, i, defines[i])) return (cog_gfx_shader){};
     }
-    shader *s = cog_alloc_zero(sizeof *s);
+    shader *s = core_api->alloc_zero(sizeof *s);
     s->holds = 2;
     // Refused or dropped, s was destroyed, and the work only lets go of it. Destroyed after, the work closes the
     // reading.

@@ -5,22 +5,24 @@
 
 #include <cog.h>
 
+static const cog_core_api *core_api; // got right after the composition
+
 static int updates, renders;
 static cog_gfx_readback pixel;
 
 static void update(void *) {
-    cog_log(COG_LOG_INFO, "update %d", ++updates);
+    core_api->log(COG_LOG_INFO, "update %d", ++updates);
     if (!pixel.id || cog_gfx_readback_poll(pixel) == COG_GFX_READBACK_PENDING) return;
     cog_bytes read = cog_gfx_readback_get_data(pixel);
     const uint8_t *bytes = read.ptr;
-    if (read.size == 4) cog_log(COG_LOG_INFO, "read %u %u %u %u", bytes[0], bytes[1], bytes[2], bytes[3]);
-    else cog_log(COG_LOG_INFO, "read nothing");
+    if (read.size == 4) core_api->log(COG_LOG_INFO, "read %u %u %u %u", bytes[0], bytes[1], bytes[2], bytes[3]);
+    else core_api->log(COG_LOG_INFO, "read nothing");
     cog_gfx_readback_close(pixel);
     pixel = (cog_gfx_readback){};
 }
 
 static void render(void *, cog_gfx_texture target) {
-    cog_log(COG_LOG_INFO, "render %d", ++renders);
+    core_api->log(COG_LOG_INFO, "render %d", ++renders);
     cog_vec4 clear = renders == 1 ? (cog_vec4){1, 0, 0, 1} : (cog_vec4){0, 1, 0, 1};
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = clear}});
     cog_gfx_pass_end();
@@ -29,10 +31,12 @@ static void render(void *, cog_gfx_texture target) {
 }
 
 static void lost(void *) {
-    cog_log(COG_LOG_INFO, "lost");
+    core_api->log(COG_LOG_INFO, "lost");
 }
 
 int main(void) {
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
     cog_set_window_title("lose");
     cog_on_update(update, nullptr);
     cog_on_render(render, nullptr);

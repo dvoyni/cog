@@ -28,6 +28,8 @@
 #include <stdio.h>
 #include <string.h>
 
+static const cog_core_api *core_api; // got right after the composition
+
 enum { RATE = 60 };   // updates per second
 
 static const cog_color background = {24, 24, 40, 255}, heading_color = {255, 200, 60, 255},
@@ -47,7 +49,7 @@ static const float left_column_x = -620;
 // A line of text, shown by an entity in color, its top left at x, y; the entity is alive once buffer is drained.
 static cog_gfx_text line_at(cog_command_buffer buffer, float x, float y, cog_color color) {
     cog_transform transform = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
-    cog_text text = {.text = cog_gfx_text_create(cog_new_resource_id(), font, "", &line_style), .color = color};
+    cog_text text = {.text = cog_gfx_text_create(core_api->new_resource_id(), font, "", &line_style), .color = color};
     cog_command_buffer_create_entities(buffer, 1,
                                        (const cog_component[]){cog_transform_component(), cog_text_component()},
                                        (const void *const[]){&transform, &text}, 2, nullptr);
@@ -183,7 +185,7 @@ static void read_text(void) {
     if (cog_is_key_pressed(COG_KEY_ENTER) || cog_is_key_pressed(COG_KEY_KP_ENTER) || text_lines_tapped()) {
         typing = !typing;
         cog_set_text_input(typing ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
-        cog_log(COG_LOG_INFO, "text input %s", typing ? "on" : "off");
+        core_api->log(COG_LOG_INFO, "text input %s", typing ? "on" : "off");
     }
     if (typing) {
         append_typed(cog_get_text_input());
@@ -297,7 +299,7 @@ static void on_gamepad_connect(void *, uint32_t slot, bool connected) {
         snprintf(event, sizeof event, "%u connected: %s", slot, pad_name(slot));
     else
         snprintf(event, sizeof event, "%u disconnected", slot);
-    cog_log(COG_LOG_INFO, "gamepad %s", event);
+    core_api->log(COG_LOG_INFO, "gamepad %s", event);
     show(pad_event, "last event: %s", event);
 }
 
@@ -306,7 +308,7 @@ static void on_gamepad_connect(void *, uint32_t slot, bool connected) {
 static cog_gfx_text focus_line;
 
 static void on_focus(void *, bool focused) {
-    cog_log(COG_LOG_INFO, focused ? "focus gained" : "focus lost: everything held is released");
+    core_api->log(COG_LOG_INFO, focused ? "focus gained" : "focus lost: everything held is released");
     show(focus_line, focused ? "focus gained" : "focus lost: every key, button and finger held was released");
 }
 
@@ -327,6 +329,8 @@ static void heading(cog_command_buffer buffer, float x, float y, const char *tex
 }
 
 int main(void) {
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
     cog_set_window_title("cog: input");
     cog_set_window_size((cog_size){1280, 720});
     cog_set_update_rate(RATE, 0);
@@ -344,11 +348,11 @@ int main(void) {
     font = cog_gfx_font_get("cog:fonts/default");
 
     memset(square_pixels, 255, sizeof square_pixels);
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
-    centred = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(square_pixels), (cog_size){SQUARE, SQUARE},
+    centred = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(square_pixels), (cog_size){SQUARE, SQUARE},
                                    nullptr);   // copied
-    from_left = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(square_pixels),
+    from_left = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(square_pixels),
                                      (cog_size){SQUARE, SQUARE}, &(cog_gfx_sprite_desc){.pivot = {-0.5f, 0}});
 
     // The left column, a heading and the lines under it for each device.

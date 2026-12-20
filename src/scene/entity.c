@@ -15,6 +15,7 @@
 #include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <string.h>
 
@@ -57,7 +58,7 @@ scene_entities *scene_entities_make(cog_world world) {
                   [ANIMATION] = {scene_components.animation_state, COG_TERM_READONLY | COG_TERM_OPTIONAL}},
     };
 
-    scene_entities *e = cog_alloc_zero(sizeof *e);
+    scene_entities *e = core_api->alloc_zero(sizeof *e);
     e->world = world;
     for (query_kind kind = 0; kind < QUERY_COUNT; kind++) {
         uint32_t count = 0;
@@ -69,9 +70,9 @@ scene_entities *scene_entities_make(cog_world world) {
 
 void scene_entities_free(scene_entities *e) {
     for (query_kind kind = 0; kind < QUERY_COUNT; kind++) scene_query_destroy(e->world, e->queries[kind]);
-    cog_free(e->add.items);
-    cog_free(e->drop.items);
-    cog_free(e);
+    core_api->free(e->add.items);
+    core_api->free(e->drop.items);
+    core_api->free(e);
 }
 
 // Every entity query hands out, into list.
@@ -82,7 +83,7 @@ static void collect(cog_query query, entities *list) {
         if (list->count + chunks[i].count > list->capacity) {
             while (list->count + chunks[i].count > list->capacity)
                 list->capacity = list->capacity ? list->capacity * 2 : 64;
-            list->items = cog_realloc(list->items, list->capacity * sizeof *list->items);
+            list->items = core_api->realloc(list->items, list->capacity * sizeof *list->items);
         }
         memcpy(list->items + list->count, ecs_chunk_ids(chunks[i].base), chunks[i].count * sizeof *list->items);
         list->count += chunks[i].count;
@@ -149,11 +150,11 @@ void scene_entities_update(scene_entities *e, const scene_animation_data *data) 
     uint32_t count;
     const cog_chunk *chunks = cog_query_chunks(e->queries[ROWS], &count);
     uint64_t version = ++world->version;
-    cog_arena *arena = cog_get_thread_arena();
+    cog_arena *arena = core_api->get_thread_arena();
     for (uint32_t i = 0; i < count; i++) {
-        size_t mark = cog_arena_mark(arena);
+        size_t mark = core_api->arena_mark(arena);
         derive_chunk(e, world, &chunks[i], data, version, arena);
-        cog_arena_reset_to(arena, mark);
+        core_api->arena_reset_to(arena, mark);
     }
     e->walked = world->version;
 }

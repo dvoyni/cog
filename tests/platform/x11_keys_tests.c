@@ -224,6 +224,8 @@ static int body_posting_every_key(void *) {
 }
 
 TEST_CHILD(x11_keys_posts_every_key) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_posting_every_key));
     CHECK_EQ_STR("", misread);
@@ -264,6 +266,8 @@ static int body_tapping(void *) {
 }
 
 TEST_CHILD(x11_keys_taps) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_tapping));
     CHECK_EQ_STR("pressed released", read_tapped);
@@ -319,6 +323,8 @@ static void check_held(void) {
 }
 
 TEST_CHILD(x11_keys_holds_with_detectable_autorepeat) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     check_held();
 }
@@ -337,6 +343,8 @@ static Bool refuse_detectable_autorepeat(Display *, Bool, Bool *supported) {
 }
 
 TEST_CHILD(x11_keys_holds_without_detectable_autorepeat) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK(!cog_xlib_load());
     cog_xlib.XkbSetDetectableAutoRepeat = refuse_detectable_autorepeat;
@@ -383,6 +391,8 @@ static int body_switching_layouts(void *) {
 }
 
 TEST_CHILD(x11_keys_switches_layouts) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_switching_layouts));
     CHECK_EQ_STR("A Z M", french_labels);
@@ -409,6 +419,8 @@ static int body_reading_labels(void *) {
 }
 
 TEST_CHILD(x11_keys_labels_without_xkbcommon) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     cog_xkbcommon_library = "libcog-test-no-such-library.so.0";
     CHECK_EQ_INT(0, run_window(body_reading_labels));
@@ -470,6 +482,8 @@ static int body_losing_focus(void *) {
 }
 
 TEST_CHILD(x11_keys_loses_focus) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_losing_focus));
     CHECK_EQ_STR("released", read_on_focus_loss);
@@ -593,6 +607,8 @@ static int body_typing_hello(void *) {
 }
 
 TEST_CHILD(x11_text_types_hello) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_typing_window(body_typing_hello));
     CHECK_EQ_STR("Hello, world!", typed_on);
     CHECK_EQ_STR("", typed_after);
@@ -633,6 +649,8 @@ static int body_typing_controls(void *) {
 }
 
 TEST_CHILD(x11_text_types_controls) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_typing_window(body_typing_controls));
     CHECK_EQ_STR("", typed_controls);
     CHECK_EQ_STR("", controls_unpressed);
@@ -677,6 +695,8 @@ static bool is_repeated_character(const char *text, char character) {
 }
 
 TEST_CHILD(x11_text_types_repeats) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_typing_window(body_holding_a_key));
     CHECK(is_repeated_character(typed_held, 'a'));
 }
@@ -739,6 +759,8 @@ static int body_composing(void *) {
 }
 
 TEST_CHILD(x11_text_composes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_typing_window(body_composing));
     CHECK_EQ_STR("é", typed_dead_acute);
     CHECK_EQ_STR("e", typed_cut_by_off);
@@ -805,6 +827,8 @@ static int body_handing_keys_to_ibus(void *) {
 }
 
 TEST_CHILD(x11_ibus_hands_keys) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_typing_window_with(body_handing_keys_to_ibus, true));
     CHECK_EQ_STR("ffe1 2a 0;48 23 1;48 23 40000001;ffe1 2a 40000001;", keys_handed_by_x11);
     CHECK(h_pressed_once_passed);
@@ -841,6 +865,8 @@ static int body_placing_candidates(void *) {
 }
 
 TEST_CHILD(x11_ibus_places_candidates) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_typing_window_with(body_placing_candidates, true));
     CHECK_EQ_STR(location_expected, locations_by_x11);
 }
@@ -884,6 +910,8 @@ static int body_moving_focus_under_ibus(void *) {
 }
 
 TEST_CHILD(x11_ibus_follows_focus) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_typing_window_with(body_moving_focus_under_ibus, true));
     // The window lost the focus the test moved away, then gained it again.
     CHECK(strstr(focus_seen_by_window, "out in ") != nullptr);

@@ -12,6 +12,7 @@
 #include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <string.h>
@@ -208,7 +209,7 @@ cog_scene cog_scene_create(cog_world world) {
     }
     if (!register_components(__func__)) return (cog_scene){};
     scene_embed();
-    scene *s = cog_alloc_zero(sizeof *s);
+    scene *s = core_api->alloc_zero(sizeof *s);
     s->handle = (cog_scene){cog_handle_make(&scenes, s)};
     s->world = world;
     s->buffer = cog_world_get_command_buffer(world);
@@ -238,7 +239,7 @@ cog_scene cog_scene_create(cog_world world) {
     s->debug.layers = UINT32_MAX;
     if (created.count == created.capacity) {
         created.capacity = created.capacity ? created.capacity * 2 : 4;
-        created.scenes = cog_realloc(created.scenes, created.capacity * sizeof *created.scenes);
+        created.scenes = core_api->realloc(created.scenes, created.capacity * sizeof *created.scenes);
     }
     created.scenes[created.count++] = s;
     return s->handle;
@@ -262,7 +263,7 @@ void cog_scene_destroy(cog_scene id) {
     for (scene_query which = 0; which < SCENE_QUERY_COUNT; which++) scene_query_destroy(s->world, s->queries[which]);
     scene_render_free(s->render);
     scene_debug_free(&s->debug);
-    cog_free(s);
+    core_api->free(s);
 }
 
 scene_tree *scene_tree_of(cog_world world, const char *call) {
@@ -361,7 +362,7 @@ void scene_waiting_add(scene_waiting *waiting, uint32_t index_count, cog_entity 
     if (index_count > waiting->listed_capacity) {
         uint32_t capacity = waiting->listed_capacity ? waiting->listed_capacity : 64;
         while (capacity < index_count) capacity *= 2;
-        waiting->listed = cog_realloc(waiting->listed, capacity * sizeof *waiting->listed);
+        waiting->listed = core_api->realloc(waiting->listed, capacity * sizeof *waiting->listed);
         memset(waiting->listed + waiting->listed_capacity, 0,
                (capacity - waiting->listed_capacity) * sizeof *waiting->listed);
         waiting->listed_capacity = capacity;
@@ -370,7 +371,7 @@ void scene_waiting_add(scene_waiting *waiting, uint32_t index_count, cog_entity 
     waiting->listed[entity.index] = entity.generation;
     if (waiting->count == waiting->capacity) {
         waiting->capacity = waiting->capacity ? waiting->capacity * 2 : 16;
-        waiting->entities = cog_realloc(waiting->entities, waiting->capacity * sizeof *waiting->entities);
+        waiting->entities = core_api->realloc(waiting->entities, waiting->capacity * sizeof *waiting->entities);
     }
     waiting->entities[waiting->count++] = entity;
 }
@@ -383,7 +384,7 @@ uint32_t scene_waiting_take(scene_waiting *waiting) {
 }
 
 void scene_waiting_free(scene_waiting *waiting) {
-    cog_free(waiting->entities);
-    cog_free(waiting->listed);
+    core_api->free(waiting->entities);
+    core_api->free(waiting->listed);
     *waiting = (scene_waiting){};
 }

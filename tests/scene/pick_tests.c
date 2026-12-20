@@ -39,7 +39,7 @@ TEST(a_box_under_a_transform_becomes_the_box_around_its_eight_corners_under_it) 
 // The thread's last error as it stands, for checking calls after it leave it.
 #define LAST_ERROR(name)                                                                                               \
     char name[256];                                                                                                    \
-    snprintf(name, sizeof name, "%s", cog_get_last_error())
+    snprintf(name, sizeof name, "%s", core_api->get_last_error())
 
 static const cog_ray along_x = {{0, 0, 0}, {1, 0, 0}};
 
@@ -50,14 +50,14 @@ TEST(scene_0_hits_nothing_silently_and_a_stale_scene_is_logged) {
     LAST_ERROR(last);
     CHECK(!cog_scene_raycast((cog_scene){}, along_x, UINT32_MAX, hits));
     CHECK_EQ_UINT(0, cog_scene_raycast_all((cog_scene){}, along_x, UINT32_MAX, hits, 2));
-    CHECK_EQ_STR(last, cog_get_last_error());
+    CHECK_EQ_STR(last, core_api->get_last_error());
     cog_scene stale = cog_scene_create(cog_world_create());
     cog_scene_destroy(stale);
     CHECK(!cog_scene_raycast(stale, along_x, UINT32_MAX, hits));
-    CHECK(strstr(cog_get_last_error(), "cog_scene_raycast: scene 0x") && strstr(cog_get_last_error(), " is stale"));
+    CHECK(strstr(core_api->get_last_error(), "cog_scene_raycast: scene 0x") && strstr(core_api->get_last_error(), " is stale"));
     CHECK_EQ_UINT(0, cog_scene_raycast_all(stale, along_x, UINT32_MAX, hits, 2));
-    CHECK(strstr(cog_get_last_error(), "cog_scene_raycast_all: scene 0x") &&
-          strstr(cog_get_last_error(), " is stale"));
+    CHECK(strstr(core_api->get_last_error(), "cog_scene_raycast_all: scene 0x") &&
+          strstr(core_api->get_last_error(), " is stale"));
 }
 
 TEST(null_hits_with_a_max_above_0_is_0_and_sets_the_last_error_and_with_max_0_is_0_silently) {
@@ -66,11 +66,11 @@ TEST(null_hits_with_a_max_above_0_is_0_and_sets_the_last_error_and_with_max_0_is
     cog_scene scene = cog_scene_create(cog_world_create());
     LAST_ERROR(last);
     CHECK_EQ_UINT(0, cog_scene_raycast_all(scene, along_x, UINT32_MAX, nullptr, 0));
-    CHECK_EQ_STR(last, cog_get_last_error());
+    CHECK_EQ_STR(last, core_api->get_last_error());
     CHECK_EQ_UINT(0, cog_scene_raycast_all(scene, along_x, UINT32_MAX, nullptr, 3));
-    CHECK_EQ_STR("cog_scene_raycast_all: hits is NULL", cog_get_last_error());
+    CHECK_EQ_STR("cog_scene_raycast_all: hits is NULL", core_api->get_last_error());
     CHECK(!cog_scene_raycast(scene, along_x, UINT32_MAX, nullptr));
-    CHECK_EQ_STR("cog_scene_raycast: hit is NULL", cog_get_last_error());
+    CHECK_EQ_STR("cog_scene_raycast: hit is NULL", core_api->get_last_error());
     cog_scene_destroy(scene);
 }
 
@@ -204,7 +204,7 @@ static void left_out(void) {
     check_hit(hits[3], layered, 39, (cog_vec3){39, 0, 0});
     // A mesh not ready yet has no bounds: its entity counts once it is, and the scene updated.
     static const float corners[] = {-1, -1, -1, 1, 1, 1, 1, -1, 1};
-    cog_mesh fresh = cog_mesh_create(cog_new_resource_id(), (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}},
+    cog_mesh fresh = cog_mesh_create(core_api->new_resource_id(), (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}},
                                      COG_BYTES(corners), (cog_bytes){});
     cog_entity waiting = make((cog_entity){}, (cog_transform){{5, 0, 0}, cog_quat_identity(), one}, fresh);
     cog_scene_update(scene);
@@ -273,7 +273,7 @@ static void missing(void) {
         CHECK(!cog_scene_raycast(scene, misses[i], UINT32_MAX, hits));
         CHECK_EQ_UINT(0, cog_scene_raycast_all(scene, misses[i], UINT32_MAX, hits, 2));
     }
-    CHECK_EQ_STR(last, cog_get_last_error());
+    CHECK_EQ_STR(last, core_api->get_last_error());
     cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
@@ -291,6 +291,8 @@ static int body(void *) {
 }
 
 TEST_CHILD(picks) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {64, 64}}, body, nullptr));
 }
 

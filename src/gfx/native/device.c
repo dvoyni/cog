@@ -10,6 +10,7 @@
 #include "gfx/gpu.h"
 #include "cog.h"
 #include "wgpu.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -360,7 +361,7 @@ static void make_screen(void) {
     gpu.screen->screen = true;
     gpu.screen->texture = (cog_gfx_texture_shape){.format = screen, .size = gpu.pixels(), .layers = 1, .mips = 1,
                                                   .samples = 1, .render_target = true};
-    cog_resource res = cog_new_resource_id();
+    cog_resource res = core_api->new_resource_id();
     gpu.screen->handle = res.id;
     gpu.screen_handle.id =
         cog_resource_put_part(res, &cog_gfx_texture_resource, gpu.screen, COG_RESOURCE_READY, "cog_run");

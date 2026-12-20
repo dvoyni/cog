@@ -203,6 +203,8 @@ static void use_fake_text_input(void) {
 static char label_in_french[16], label_in_us[16];
 
 TEST_CHILD(wayland_keys_labels) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(false);
     CHECK(deliver_keymap("fr", nullptr));
     cog_input_snapshot();
@@ -229,6 +231,8 @@ static struct {
 } keys_read;
 
 TEST_CHILD(wayland_keys_presses_and_leaves) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(false);
     CHECK(deliver_keymap("us", nullptr));
     cog_wayland_hear_keyboard_enter();
@@ -287,6 +291,8 @@ static void repeat_until(double at, int index) {
 }
 
 TEST_CHILD(wayland_keys_repeats) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(false);
     CHECK(deliver_keymap("us", nullptr));
     cog_wayland_hear_repeat_info(25, 600);
@@ -333,6 +339,8 @@ static struct {
 } text_input_read;
 
 TEST_CHILD(wayland_keys_text_input_v3) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(false);
     use_fake_text_input();
     CHECK(deliver_keymap("us", nullptr));
@@ -370,6 +378,8 @@ TEST(with_wayland_text_input_on_and_no_ibus_text_input_v3s_commit_gives_its_text
 static char content_types_heard[256];
 
 TEST_CHILD(wayland_keys_text_input_v3_content_types) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(false);
     use_fake_text_input();
     CHECK(deliver_keymap("us", nullptr));
@@ -403,6 +413,8 @@ TEST(with_wayland_text_input_v3_enabled_the_kinds_content_type_follows_it_after_
 static char preedit_events[512], preedit_events_off[256], heard_preedit_off[64];
 
 TEST_CHILD(wayland_keys_text_input_v3_preedit) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(false);
     use_fake_text_input();
     CHECK(deliver_keymap("us", nullptr));
@@ -446,6 +458,8 @@ TEST(wayland_text_input_v3s_preedit_is_the_composition_at_done_and_typed_out_as_
 static char rectangles_heard[512];
 
 TEST_CHILD(wayland_keys_text_input_v3_cursor_rectangle) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(false);
     use_fake_text_input();
     CHECK(deliver_keymap("us", nullptr));
@@ -477,6 +491,8 @@ TEST(wayland_text_input_v3_gets_the_candidate_areas_caret_as_its_cursor_rectangl
 static char composed[32];
 
 TEST_CHILD(wayland_keys_compose) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(false);
     CHECK(deliver_keymap("us", "intl"));
     cog_wayland_hear_keyboard_enter();
@@ -510,6 +526,8 @@ static struct {
 } ibus_read;
 
 TEST_CHILD(wayland_keys_ibus_answers) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(true);
     bool started = standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES);
     CHECK(started);
@@ -549,6 +567,8 @@ TEST(with_ibuss_stand_in_wayland_keys_go_to_ibus_with_the_candidate_areas_caret_
 static char heard_while_looking[64], heard_once_gone[64];
 
 TEST_CHILD(wayland_keys_ibus_not_found) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(true);
     use_fake_text_input();
     CHECK(deliver_keymap("us", nullptr));
@@ -630,6 +650,8 @@ static int body_toggling_text_input(void *) {
 }
 
 TEST_CHILD(wayland_keys_toggles_text_input) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     // Wayland's window, its display named by its path, so that the runtime folder can go: with it, and with the
     // session bus, IBus is looked up nowhere, so it counts as gone as text input turns on.
     const char *name = getenv("WAYLAND_DISPLAY"), *runtime = getenv("XDG_RUNTIME_DIR");
