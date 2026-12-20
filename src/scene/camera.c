@@ -39,7 +39,7 @@ void scene_cameras_sort(scene_cameras *cameras, cog_query query, bool reset) {
         cameras->count = 0;
     }
     uint32_t chunk_count, count = 0;
-    const cog_chunk *chunks = cog_query_chunks(query, &chunk_count);
+    const cog_chunk *chunks = ecs_api->query_chunks(query, &chunk_count);
     for (uint32_t i = 0; i < chunk_count; i++) count += chunks[i].count;
     cog_arena *arena = core_api->get_thread_arena();
     size_t start = core_api->arena_mark(arena);
@@ -134,7 +134,7 @@ const cog_camera *scene_camera_of(cog_scene scene, cog_entity camera, const char
     if (!scene.id || !camera.index) return nullptr;
     *world = scene_get_world(scene, call);
     if (!world->id) return nullptr;
-    const cog_camera *found = cog_entity_read(*world, camera, scene_components.camera);
+    const cog_camera *found = ecs_api->entity_read(*world, camera, scene_components.camera);
     if (!found) core_api->fail_at_call(call, "%s has no camera", name);
     return found;
 }

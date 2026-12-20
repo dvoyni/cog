@@ -54,7 +54,7 @@ static bool locate(const ui_object *u, const ui_sight *sight, cog_vec2 point, co
         return true;
     }
     cog_ray ray;
-    if (!cog_entity_read(u->world, sight->camera, cog_camera_component())) return false;
+    if (!ecs_api->entity_read(u->world, sight->camera, cog_camera_component())) return false;
     cog_camera_get_ray(u->scene, sight->camera, point, &ray);
     // An affine map keeps how far along the ray a point is, so the distance found in the root's space is the world's.
     cog_vec3 origin = cog_mat4_transform_point(sight->to_root, ray.origin);
@@ -479,13 +479,13 @@ bool cog_ui_is_pointer_taken(cog_ui id) {
 // Gives entity, an element, at hint in the flat array where it still is there, ui's own states, beside the others it
 // is in: recorded into u's buffer where they change. Whether it recorded any.
 static bool mark(ui_object *u, cog_entity entity, uint32_t hint, uint32_t states) {
-    const cog_ui_state *state = cog_entity_read(u->world, entity, cog_ui_state_component());
+    const cog_ui_state *state = ecs_api->entity_read(u->world, entity, cog_ui_state_component());
     uint32_t before = state ? state->states : 0;
     uint32_t after = (before & ~(uint32_t)(COG_UI_HOVERED | COG_UI_PRESSED | COG_UI_FOCUSED | COG_UI_EDITING)) | states;
     uint32_t item = find_item(u, entity, hint);
     if (item != UINT32_MAX) u->items[item].ui_states = after;
-    if (after == before || !cog_entity_read(u->world, entity, cog_ui_element_component())) return false;
-    cog_command_buffer_set_or_add(u->buffer, &entity, 1, cog_ui_state_component(), &(cog_ui_state){after});
+    if (after == before || !ecs_api->entity_read(u->world, entity, cog_ui_element_component())) return false;
+    ecs_api->command_buffer_set_or_add(u->buffer, &entity, 1, cog_ui_state_component(), &(cog_ui_state){after});
     return true;
 }
 

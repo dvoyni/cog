@@ -59,7 +59,7 @@ void ui_step_glides(ui_object *u, double now) {
     u->timed = true;
     for (uint32_t i = u->glide_count; i-- > 0;) {
         ui_glide *glide = &u->glides[i];
-        const cog_ui_scroll *at = cog_entity_read(u->world, glide->entity, cog_ui_scroll_component());
+        const cog_ui_scroll *at = ecs_api->entity_read(u->world, glide->entity, cog_ui_scroll_component());
         cog_vec2 position = at ? at->position : (cog_vec2){};
         if (!at || *ui_along(&position, glide->axis) != glide->written) {
             drop_glide(u, i);
@@ -287,7 +287,7 @@ bool ui_write_scroll(ui_object *u, uint32_t i) {
     const cog_ui_scroll scroll = {item->scroll, item->range};
     const cog_ui_scroll *at = ui_read(u, item->entity, cog_ui_scroll_component());
     if (at && !memcmp(at, &scroll, sizeof scroll)) return false;
-    cog_command_buffer_set_or_add(u->buffer, &item->entity, 1, cog_ui_scroll_component(), &scroll);
+    ecs_api->command_buffer_set_or_add(u->buffer, &item->entity, 1, cog_ui_scroll_component(), &scroll);
     return true;
 }
 

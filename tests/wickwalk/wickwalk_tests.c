@@ -341,19 +341,19 @@ static cog_vec2 player_at(void) {
 // The first entity query hands out, {0} for none: the game's own queries, walked as it walks them.
 static cog_entity first_of(cog_query query) {
     uint32_t count;
-    cog_chunk *chunks = cog_query_chunks(query, &count);
+    cog_chunk *chunks = ecs_api->query_chunks(query, &count);
     return count ? chunk_entities(&chunks[0])[0] : (cog_entity){};
 }
 
 // Destroys the wisps at once, so that none drifts over a pixel a test compares from step to step.
 static void destroy_wisps(void) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(game.world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(game.world);
     uint32_t count;
-    cog_chunk *chunks = cog_query_chunks(game.queries.wisps, &count);
+    cog_chunk *chunks = ecs_api->query_chunks(game.queries.wisps, &count);
     for (uint32_t i = 0; i < count; i++)
-        cog_command_buffer_destroy_entities(buffer, chunk_entities(&chunks[i]), chunks[i].count);
-    cog_world_submit(game.world, buffer);
-    cog_world_drain_buffers(game.world);
+        ecs_api->command_buffer_destroy_entities(buffer, chunk_entities(&chunks[i]), chunks[i].count);
+    ecs_api->world_submit(game.world, buffer);
+    ecs_api->world_drain_buffers(game.world);
 }
 
 // The target pixel at the top left of the art pixel whose bottom left is the yard's place at, expected in color.
@@ -589,7 +589,7 @@ static void throws(void) {
         CHECK(steps < 2 * RATE);
         CHECK(cog_test_step());
     }
-    CHECK(((const lantern *)cog_entity_read(game.world, aimed, game.components.lantern))->lit);
+    CHECK(((const lantern *)ecs_api->entity_read(game.world, aimed, game.components.lantern))->lit);
     CHECK_EQ_INT(1, game.lit_count);
     // Its glass glows: the art pixel 3 across and 3 down from the 8 by 14 lantern's top left.
     PROBE(at_pixel(cog_vec2_add(at, (cog_vec2){-1, 3}), (cog_color){255, 230, 140, 255}));
@@ -759,19 +759,19 @@ static void unloads(void) {
     // A cube of granite on an empty cell draws over the floor there.
     uint8_t floor[4], drawn[4];
     if (!read_at(empty_cell, floor)) return;
-    cog_command_buffer buffer = cog_world_get_command_buffer(game.world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(game.world);
     cog_transform transform = {{empty_cell.x, empty_cell.y, 0}, cog_quat_identity(),
                                {STONE_SIZE, STONE_SIZE, STONE_SIZE}};
     cog_mesh mesh = cog_mesh_get("cog:meshes/cube");
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_node_component(),
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){cog_transform_component(), cog_node_component(),
                                                                cog_visibility_component(), cog_mesh_component(),
                                                                cog_material_component()},
                                        (const void *const[]){&transform, &(cog_node){.parent = game.stage},
                                                              &(cog_visibility){true, LAYER_STONES}, &mesh, &granite},
                                        5, nullptr);
-    cog_world_submit(game.world, buffer);
-    cog_world_drain_buffers(game.world);
+    ecs_api->world_submit(game.world, buffer);
+    ecs_api->world_drain_buffers(game.world);
     if (!read_at(empty_cell, drawn)) return;
     CHECK(memcmp(floor, drawn, 4) != 0);
 
@@ -932,7 +932,7 @@ static void lit_cube(void) {
     cog_entity farthest = {};
     float distance = 0;
     uint32_t count;
-    cog_chunk *chunks = cog_query_chunks(game.queries.stones, &count);
+    cog_chunk *chunks = ecs_api->query_chunks(game.queries.stones, &count);
     for (uint32_t i = 0; i < count; i++) {
         const cog_entity *entities = chunk_entities(&chunks[i]);
         const stone *stones = cog_chunk_column(&chunks[i], 0);

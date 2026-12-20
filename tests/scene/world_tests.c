@@ -1,10 +1,13 @@
 // A scene over a world (api.md, scene; architecture.md, Scene, Scenes and updates, and Errors): one scene per world, a
 // scene destroyed leaving its world's entities, a world destroyed leaving its scene to log until destroyed, handle 0,
-// and scene calls from a background job, the update and before the engine starts.
+// scene calls from a background job, the update and before the engine starts; and scene reaching ecs through the
+// registry, so an ecs wrapped after the builtins sees a scene register its components, make its queries and command
+// buffer, and walk its queries as it updates.
 
 #include "platform/platform.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "ecs_calls.h"
 #include "entities.h"
 #include "test.h"
 
@@ -12,7 +15,7 @@
 #include <string.h>
 
 TEST(destroying_a_scene_leaves_its_worlds_entities_and_a_new_scene_may_be_made_over_it) {
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_component components[] = {cog_node_component(), cog_transform_component(), cog_camera_component()};
     cog_entity parent = entity_in(world, components, (const void *const[]){&(cog_node){}, nullptr, nullptr}, 1);
@@ -24,23 +27,23 @@ TEST(destroying_a_scene_leaves_its_worlds_entities_and_a_new_scene_may_be_made_o
     cog_scene_update(scene);
     cog_scene_destroy(scene);
     CHECK(!scene_is_live(scene, nullptr));
-    CHECK(cog_entity_is_alive(world, parent));
-    CHECK(cog_entity_is_alive(world, entity));
-    CHECK_EQ_FLOAT(2, ((const cog_transform *)cog_entity_read(world, entity, cog_transform_component()))->position.y,
+    CHECK(ecs_api->entity_is_alive(world, parent));
+    CHECK(ecs_api->entity_is_alive(world, entity));
+    CHECK_EQ_FLOAT(2, ((const cog_transform *)ecs_api->entity_read(world, entity, cog_transform_component()))->position.y,
                    0);
-    CHECK_EQ_INT(2, ((const cog_camera *)cog_entity_read(world, entity, cog_camera_component()))->order);
-    CHECK(same_entity(parent, ((const cog_node *)cog_entity_read(world, entity, cog_node_component()))->parent));
+    CHECK_EQ_INT(2, ((const cog_camera *)ecs_api->entity_read(world, entity, cog_camera_component()))->order);
+    CHECK(same_entity(parent, ((const cog_node *)ecs_api->entity_read(world, entity, cog_node_component()))->parent));
     cog_scene again = cog_scene_create(world);
     CHECK(again.id);
     CHECK(scene_is_live(again, nullptr));
     cog_scene_destroy(again);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(destroying_a_world_leaves_its_scene_which_does_nothing_and_logs_until_destroyed) {
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
     char gone[160];
     snprintf(gone, sizeof gone, "the world 0x%016llx of scene 0x%016llx is destroyed", (unsigned long long)world.id,
              (unsigned long long)scene.id);
@@ -62,15 +65,15 @@ TEST(destroying_a_world_leaves_its_scene_which_does_nothing_and_logs_until_destr
     EXPECT_ERROR("cog_scene_update: scene 0x");
     cog_scene_update(scene);
     CHECK(strstr(core_api->get_last_error(), "is stale") != nullptr);
-    cog_world other = cog_world_create();
+    cog_world other = ecs_api->world_create();
     cog_scene again = cog_scene_create(other);
     CHECK(again.id);
     cog_scene_destroy(again);
-    cog_world_destroy(other);
+    ecs_api->world_destroy(other);
 }
 
 TEST(a_second_scene_over_a_world_is_refused_and_logged_and_handle_0_is_ignored_silently) {
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     char expected[160];
     snprintf(expected, sizeof expected, "cog_scene_create: world 0x%016llx has a scene already, scene 0x%016llx",
@@ -91,29 +94,29 @@ TEST(a_second_scene_over_a_world_is_refused_and_logged_and_handle_0_is_ignored_s
     CHECK_EQ_UINT(0, count);
     CHECK_EQ_STR(expected, core_api->get_last_error());
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(an_update_settles_nodes_a_buffer_of_the_games_made_under_an_entity) {
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_component components[] = {cog_node_component()};
     cog_entity parent = entity_in(world, components, (const void *const[]){&(cog_node){}}, 1);
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     cog_entity child;
-    cog_command_buffer_create_entities(buffer, 1, components, (const void *const[]){&(cog_node){.parent = parent}}, 1,
-                                       &child);
+    ecs_api->command_buffer_create_entities(buffer, 1, components, (const void *const[]){&(cog_node){.parent = parent}}, 1,
+                                            &child);
     drain(world, buffer);
     cog_scene_update(scene);
-    CHECK(same_entity(child, ((const cog_node *)cog_entity_read(world, parent, cog_node_component()))->first_child));
+    CHECK(same_entity(child, ((const cog_node *)ecs_api->entity_read(world, parent, cog_node_component()))->first_child));
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 // Scene calls by thread, through making a scene, whose handle shows whether the call applied.
 
 static bool make_a_scene(void *payload, uint32_t) {
-    *(cog_scene *)payload = cog_scene_create(cog_world_create());
+    *(cog_scene *)payload = cog_scene_create(ecs_api->world_create());
     return true;
 }
 
@@ -181,6 +184,36 @@ TEST(a_scene_call_from_the_update_applies) {
     struct test_child child;
     SPAWN(makes_a_scene_in_the_update, &child);
     // The first line is the version's; anything after it is a failure's.
+    const char *rest = strchr(child.output, '\n');
+    CHECK_EQ_STR("", rest ? rest + 1 : child.output);
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
+// ---- scene reaching ecs through the registry
+
+TEST_CHILD(makes_and_updates_a_scene_through_a_counting_ecs) {
+    test_compose_counting_ecs();
+    cog_world world = ecs_api->world_create();
+    int64_t registered = TEST_ECS_CALLS(component_register), queries = TEST_ECS_CALLS(query_create);
+    int64_t buffers = TEST_ECS_CALLS(world_get_command_buffer);
+    // The first scene registers scene's components, and each makes its queries and its command buffer.
+    cog_scene scene = cog_scene_create(world);
+    CHECK(TEST_ECS_CALLS(component_register) > registered);
+    CHECK(TEST_ECS_CALLS(query_create) > queries);
+    CHECK_EQ_INT(buffers + 1, TEST_ECS_CALLS(world_get_command_buffer));
+    // An update walks its queries.
+    cog_component components[] = {cog_node_component(), cog_transform_component()};
+    entity_in(world, components, (const void *const[]){&(cog_node){}, &(cog_transform){.scale = {1, 1, 1}}}, 2);
+    int64_t walks = TEST_ECS_CALLS(query_chunks);
+    cog_scene_update(scene);
+    CHECK(TEST_ECS_CALLS(query_chunks) > walks);
+    cog_scene_destroy(scene);
+    ecs_api->world_destroy(world);
+}
+
+TEST(an_ecs_wrapped_after_the_builtins_sees_a_scene_register_its_components_make_its_queries_and_walk_them) {
+    struct test_child child;
+    SPAWN(makes_and_updates_a_scene_through_a_counting_ecs, &child);
     const char *rest = strchr(child.output, '\n');
     CHECK_EQ_STR("", rest ? rest + 1 : child.output);
     CHECK_EQ_INT(0, child.exit_code);

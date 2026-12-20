@@ -71,7 +71,7 @@ static void set_settings(cog_ui_settings settings) {
 // The scene and its ui, its glides of glide_time, under an orthographic camera at the origin of one unit a pixel, with
 // a root as large as the target, which shows nothing.
 static cog_entity make_ui(void) {
-    scene_world = cog_world_create();
+    scene_world = ecs_api->world_create();
     scene = cog_scene_create(scene_world);
     ui = cog_ui_create(scene);
     game = nullptr;
@@ -87,18 +87,18 @@ static cog_entity make_ui(void) {
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return cog_entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, cog_ui_element_component());
 }
 
 static cog_rect rect_of(cog_entity entity) {
-    const cog_ui_box *box = cog_entity_read(scene_world, entity, cog_ui_box_component());
+    const cog_ui_box *box = ecs_api->entity_read(scene_world, entity, cog_ui_box_component());
     test_check(box, __FILE__, __LINE__, "the element has a box");
     return box ? box->rect : (cog_rect){};
 }
 
 static void destroy(cog_entity entity) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_destroy_entities(buffer, &entity, 1);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_destroy_entities(buffer, &entity, 1);
     drain(scene_world, buffer);
 }
 
@@ -170,14 +170,14 @@ static void swipe(float x, float y, float points_x, float points_y) {
 }
 
 static cog_ui_scroll scroll_of(cog_entity area) {
-    const cog_ui_scroll *scroll = cog_entity_read(scene_world, area, cog_ui_scroll_component());
+    const cog_ui_scroll *scroll = ecs_api->entity_read(scene_world, area, cog_ui_scroll_component());
     test_check(scroll, __FILE__, __LINE__, "the area has a cog_ui_scroll");
     return scroll ? *scroll : (cog_ui_scroll){{NAN, NAN}, {NAN, NAN}};
 }
 
 // The game's jump: the area's position written.
 static void scroll_to(cog_entity area, float x, float y) {
-    const cog_ui_scroll *now = cog_entity_read(scene_world, area, cog_ui_scroll_component());
+    const cog_ui_scroll *now = ecs_api->entity_read(scene_world, area, cog_ui_scroll_component());
     cog_ui_scroll scroll = now ? *now : (cog_ui_scroll){};
     scroll.position = (cog_vec2){x, y};
     put(scene_world, area, cog_ui_scroll_component(), &scroll);
@@ -549,7 +549,7 @@ static void turning_sideways(void) {
             if (areas[i].generation) CHECK_AT(areas[i], test->expected[i].x, test->expected[i].y);
         cog_ui_destroy(ui);
         cog_scene_destroy(scene);
-        cog_world_destroy(scene_world);
+        ecs_api->world_destroy(scene_world);
     }
 }
 
@@ -1146,7 +1146,7 @@ static void every_area_around(void) {
             check_rect(rect, rect_of(target));
             cog_ui_destroy(ui);
             cog_scene_destroy(scene);
-            cog_world_destroy(scene_world);
+            ecs_api->world_destroy(scene_world);
         }
     }
 }
@@ -1245,14 +1245,14 @@ static void costing(void) {
     for (int i = 0; i < 100; i++) rows[i] = box(list, 20, 20, 0);
     platform_api->on_render(render_counting, nullptr);
     for (int i = 0; i < 3; i++) step();
-    const cog_transform far = *(const cog_transform *)cog_entity_read(scene_world, rows[99], cog_transform_component());
+    const cog_transform far = *(const cog_transform *)ecs_api->entity_read(scene_world, rows[99], cog_transform_component());
     uploaded_world = 0;
     // Row 0 goes out of sight, row 1 is cut at the top, row 6 comes to touch the bottom.
     scroll_to(list, 0, 20);
     step();
     CHECK_EQ_FLOAT(-20, rect_of(rows[0]).y, 0);
     CHECK_EQ_FLOAT(1960, rect_of(rows[99]).y, 0);
-    CHECK(!memcmp(&far, cog_entity_read(scene_world, rows[99], cog_transform_component()), sizeof far));
+    CHECK(!memcmp(&far, ecs_api->entity_read(scene_world, rows[99], cog_transform_component()), sizeof far));
     uint32_t moved = chunk_rows(rows, 0, 6);
     CHECK(moved < 100);
     CHECK(uploaded_world <= moved);
@@ -1282,14 +1282,14 @@ static void costing_rows_that_draw_nothing(void) {
     for (int i = 0; i < 3; i++) step();
     CHECK(ecs_entity_record(ecs_world_get(scene_world, "test"), header)->chunk ==
           ecs_entity_record(ecs_world_get(scene_world, "test"), rows[0])->chunk);
-    const cog_transform far = *(const cog_transform *)cog_entity_read(scene_world, rows[99], cog_transform_component());
+    const cog_transform far = *(const cog_transform *)ecs_api->entity_read(scene_world, rows[99], cog_transform_component());
     uploaded_world = 0;
     // Row 0 goes out of sight, row 1 is cut at the top, row 6 comes to touch the bottom.
     scroll_to(list, 0, 20);
     step();
     CHECK_EQ_FLOAT(0, rect_of(rows[0]).y, 0);
     CHECK_EQ_FLOAT(1980, rect_of(rows[99]).y, 0);
-    CHECK(!memcmp(&far, cog_entity_read(scene_world, rows[99], cog_transform_component()), sizeof far));
+    CHECK(!memcmp(&far, ecs_api->entity_read(scene_world, rows[99], cog_transform_component()), sizeof far));
     uint32_t moved = chunk_rows(shown, 0, 3 * 6 + 2);
     CHECK(moved < 300);
     CHECK(uploaded_world <= moved);

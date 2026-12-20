@@ -191,7 +191,7 @@ static void batching(void) {
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(4, pass->draws[0].instance_count);
-    CHECK_EQ_UINT(((const cog_material *)cog_entity_read(scene_world, plain, cog_material_component()))->id,
+    CHECK_EQ_UINT(((const cog_material *)ecs_api->entity_read(scene_world, plain, cog_material_component()))->id,
                   pass->draws[0].material.id);
 }
 
@@ -234,7 +234,7 @@ static const char dissolve_wgsl[] =
 // The dissolve's own component: how far across its sprite, 0..1, it is gone.
 static cog_component threshold_component(void) {
     static cog_component component;
-    if (!component) component = cog_component_register("sprite_slice_tests:threshold", sizeof(float));
+    if (!component) component = ecs_api->component_register("sprite_slice_tests:threshold", sizeof(float));
     return component;
 }
 
@@ -260,11 +260,11 @@ static void dissolving(void) {
                              sprite_entity(scene_world, wrapped, (cog_vec2){24, 24}, 100, 1)};
     const cog_material materials[] = {dissolve, dissolve};
     const float thresholds[] = {0.25f, 0.5f};
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_add(buffer, entities, 2, cog_material_component(), materials);
-    cog_command_buffer_add(buffer, entities, 2, threshold_component(), thresholds);
-    cog_world_submit(scene_world, buffer);
-    CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_add(buffer, entities, 2, cog_material_component(), materials);
+    ecs_api->command_buffer_add(buffer, entities, 2, threshold_component(), thresholds);
+    ecs_api->world_submit(scene_world, buffer);
+    CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(scene_world));
     scene_inspect(true);
     CHECK(settle_sprite(wrapped) && settle_shader(shader));
     // The frame: gone up to 12 pixels in, its corners, edges and stretched centre past it.
@@ -311,10 +311,10 @@ static void two_atlases(void) {
                              sprite_entity(scene_world, quarters, (cog_vec2){24, 24}, 50, 0),
                              sprite_entity(scene_world, quarters, (cog_vec2){24, 24}, 150, 0)};
     const cog_material materials[] = {dissolve, dissolve, dissolve, dissolve};
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_add(buffer, entities, 4, cog_material_component(), materials);
-    cog_world_submit(scene_world, buffer);
-    CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_add(buffer, entities, 4, cog_material_component(), materials);
+    ecs_api->world_submit(scene_world, buffer);
+    CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(scene_world));
     scene_inspect(true);
     CHECK(settle_sprite(sliced) && settle_sprite(quarters) && settle_shader(shader));
     PROBE({AT(-174, 24), RED}, {AT(-170, 21), GREEN}, {AT(-130, 20), CYAN}, {AT(-170, 20), WHITE},

@@ -3,6 +3,7 @@
 #ifndef COG_SCENE_H
 #define COG_SCENE_H
 
+#include "ecs/api.h"
 #include "ecs/ecs.h"
 #include "gfx/api.h"
 #include "cog.h"
@@ -52,8 +53,8 @@ static inline bool scene_sprite_placed(cog_gfx_sprite sprite, const char *call, 
 extern scene_component_ids scene_components;
 
 // Whether entity is alive in scene's world, with its component in *value, a pointer into its chunk valid as
-// cog_entity_read's, NULL where it lacks it: false for scene 0 or an entity not alive, silently, and for a stale scene
-// or a call from a background job's item, failing call. The calls on entities' first step.
+// ecs_api->entity_read's, NULL where it lacks it: false for scene 0 or an entity not alive, silently, and for a stale
+// scene or a call from a background job's item, failing call. The calls on entities' first step.
 bool scene_entity_get(cog_scene scene, cog_entity entity, cog_component component, const void **value,
                       const char *call);
 

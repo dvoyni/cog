@@ -22,6 +22,7 @@
 static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
 static const cog_gfx_api *gfx_api;           // got right after the composition
+static const cog_ecs_api *ecs_api;           // got right after the composition
 
 // The view, in pixels as Go's screenSize, and a unit of the camera a pixel.
 enum { WIDTH = 1280, HEIGHT = 720, RATE = 60 };
@@ -81,7 +82,7 @@ static void update(void *payload) {
     CALL(cog_ui_input(ui));
     uint32_t interaction_count;
     CALL(cog_ui_get_interactions(ui, &interaction_count));
-    CALL(cog_world_drain_buffers(world));
+    CALL(ecs_api->world_drain_buffers(world));
     double start = now();
     CALL(cog_ui_update(ui));
     double seconds = now() - start;
@@ -118,25 +119,25 @@ static cog_gfx_text text_of(const char *string) {
 static cog_entity add(cog_command_buffer buffer, cog_entity parent, cog_ui_element element) {
     const cog_node node = {.parent = parent};
     cog_entity entity;
-    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){cog_node_component(), cog_ui_element_component()},
-                                       (const void *const[]){&node, &element}, 2, &entity);
+    ecs_api->command_buffer_create_entities(buffer, 1, (const cog_component[]){cog_node_component(), cog_ui_element_component()},
+                                            (const void *const[]){&node, &element}, 2, &entity);
     element_count++;
     return entity;
 }
 
 // Go's screen with rows rows, as its declare builds it, under an orthographic camera of a unit a pixel.
 static void screen_start(uint32_t rows, bool scrolls) {
-    world = cog_world_create();
+    world = ecs_api->world_create();
     scene = cog_scene_create(world);
     ui = cog_ui_create(scene);
     texts = malloc((rows + 3) * sizeof *texts);
     text_count = element_count = 0;
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     const cog_node top = {0};
     const cog_transform at = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
     const cog_camera view = {.projection = COG_CAMERA_ORTHOGRAPHIC};
     cog_entity camera;
-    cog_command_buffer_create_entities(
+    ecs_api->command_buffer_create_entities(
         buffer, 1, (const cog_component[]){cog_node_component(), cog_transform_component(), cog_camera_component()},
         (const void *const[]){&top, &at, &view}, 3, &camera);
 
@@ -168,14 +169,14 @@ static void screen_start(uint32_t rows, bool scrolls) {
             add(buffer, tooltip, (cog_ui_element){.text = tip, .flags = COG_UI_AUTO_SIZE | COG_UI_WRAP});
         }
     }
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
 }
 
 static void screen_end(void) {
     cog_ui_destroy(ui);
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
     for (uint32_t i = 0; i < text_count; i++) gfx_api->text_destroy(texts[i]);
     free(texts);
 }
@@ -247,6 +248,7 @@ int main(void) {
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
     gfx_api = cog_gfx_api_get();
+    ecs_api = cog_ecs_api_get();
     platform_api->set_update_rate(RATE, 0);
     return cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {WIDTH, HEIGHT}}, body, NULL);
 }

@@ -63,8 +63,8 @@ static command *command_append(ecs_command_buffer *buffer, uint32_t kind, uint32
 
 // ---- taking, discarding, submitting
 
-cog_command_buffer cog_world_get_command_buffer(cog_world handle) {
-    ecs_world *world = ecs_world_get(handle, "cog_world_get_command_buffer");
+cog_command_buffer ecs_world_get_command_buffer(cog_world handle) {
+    ecs_world *world = ecs_world_get(handle, "ecs_api->world_get_command_buffer");
     if (!world) return (cog_command_buffer){};
     core_api->mutex_lock(&world->mutex);
     ecs_command_buffer *buffer = world->pool;
@@ -89,8 +89,8 @@ static void pool(ecs_command_buffer *buffer) {
     buffer->world->pool = buffer;
 }
 
-void cog_command_buffer_discard(cog_command_buffer handle) {
-    ecs_command_buffer *buffer = core_api->handle_retire(&buffers, handle.id, "cog_command_buffer_discard");
+void ecs_command_buffer_discard(cog_command_buffer handle) {
+    ecs_command_buffer *buffer = core_api->handle_retire(&buffers, handle.id, "ecs_api->command_buffer_discard");
     if (!buffer) return;
     ecs_world *world = buffer->world;
     core_api->mutex_lock(&world->mutex);
@@ -105,8 +105,8 @@ void cog_command_buffer_discard(cog_command_buffer handle) {
     core_api->mutex_unlock(&world->mutex);
 }
 
-void cog_world_submit(cog_world world_handle, cog_command_buffer handle) {
-    static const char call[] = "cog_world_submit";
+void ecs_world_submit(cog_world world_handle, cog_command_buffer handle) {
+    static const char call[] = "ecs_api->world_submit";
     ecs_world *world = ecs_world_get(world_handle, call);
     ecs_command_buffer *buffer = cog_handle_get(&buffers, handle.id, call, nullptr);
     if (!world || !buffer) return;
@@ -145,9 +145,9 @@ static bool components_fit(const cog_component *components, uint32_t count, cons
     return true;
 }
 
-void cog_command_buffer_create_entities(cog_command_buffer handle, uint32_t count, const cog_component *components,
+void ecs_command_buffer_create_entities(cog_command_buffer handle, uint32_t count, const cog_component *components,
                                         const void *const *values, uint32_t component_count, cog_entity *entities) {
-    static const char call[] = "cog_command_buffer_create_entities";
+    static const char call[] = "ecs_api->command_buffer_create_entities";
     if (entities) memset(entities, 0, count * sizeof *entities);
     ecs_command_buffer *buffer = cog_handle_get(&buffers, handle.id, call, nullptr);
     if (!buffer || !count) return;
@@ -191,8 +191,8 @@ void cog_command_buffer_create_entities(cog_command_buffer handle, uint32_t coun
     core_api->arena_reset_to(arena, mark);
 }
 
-void cog_command_buffer_destroy_entities(cog_command_buffer handle, const cog_entity *entities, uint32_t count) {
-    static const char call[] = "cog_command_buffer_destroy_entities";
+void ecs_command_buffer_destroy_entities(cog_command_buffer handle, const cog_entity *entities, uint32_t count) {
+    static const char call[] = "ecs_api->command_buffer_destroy_entities";
     ecs_command_buffer *buffer = cog_handle_get(&buffers, handle.id, call, nullptr);
     if (!buffer || !count) return;
     if (!entities) {
@@ -222,29 +222,29 @@ static void record_change(cog_command_buffer handle, uint32_t kind, const cog_en
     else memset(command_values(recorded), 0, values_size);
 }
 
-void cog_command_buffer_add(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
+void ecs_command_buffer_add(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
                             cog_component component, const void *values) {
-    record_change(buffer, COMMAND_ADD, entities, count, component, values, "cog_command_buffer_add");
+    record_change(buffer, COMMAND_ADD, entities, count, component, values, "ecs_api->command_buffer_add");
 }
 
-void cog_command_buffer_remove(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
+void ecs_command_buffer_remove(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
                                cog_component component) {
-    record_change(buffer, COMMAND_REMOVE, entities, count, component, nullptr, "cog_command_buffer_remove");
+    record_change(buffer, COMMAND_REMOVE, entities, count, component, nullptr, "ecs_api->command_buffer_remove");
 }
 
-void cog_command_buffer_set(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
+void ecs_command_buffer_set(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
                             cog_component component, const void *values) {
-    record_change(buffer, COMMAND_SET, entities, count, component, values, "cog_command_buffer_set");
+    record_change(buffer, COMMAND_SET, entities, count, component, values, "ecs_api->command_buffer_set");
 }
 
-void cog_command_buffer_set_or_add(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
+void ecs_command_buffer_set_or_add(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
                                    cog_component component, const void *values) {
-    record_change(buffer, COMMAND_SET_OR_ADD, entities, count, component, values, "cog_command_buffer_set_or_add");
+    record_change(buffer, COMMAND_SET_OR_ADD, entities, count, component, values, "ecs_api->command_buffer_set_or_add");
 }
 
 // ---- draining
 
-static const char drain_call[] = "cog_world_drain_buffers";
+static const char drain_call[] = "ecs_api->world_drain_buffers";
 
 // Writes value over an alive entity's component in place, where it has it with data, stamping its chunk's column of it
 // alone, as a query's term stamps, so a set marks no other component of the chunk changed.
@@ -318,7 +318,7 @@ static uint32_t apply(ecs_world *world, ecs_command_buffer *buffer) {
     return dropped;
 }
 
-uint32_t cog_world_drain_buffers(cog_world handle) {
+uint32_t ecs_world_drain_buffers(cog_world handle) {
     ecs_world *world = ecs_world_use(handle, drain_call);
     if (!world) return 0;
     uint32_t dropped = 0;

@@ -12,14 +12,14 @@ static cog_handles worlds = {.name = "world"};
 // The last generation given, in any world: each reserve takes the next, skipping 0.
 static _Atomic uint32_t last_generation;
 
-cog_world cog_world_create(void) {
+cog_world ecs_world_create(void) {
     ecs_world *world = core_api->alloc_zero(sizeof *world);
     world->next_index = 1;
     return (cog_world){core_api->handle_make(&worlds, world)};
 }
 
-void cog_world_destroy(cog_world handle) {
-    ecs_world *world = core_api->handle_retire(&worlds, handle.id, "cog_world_destroy");
+void ecs_world_destroy(cog_world handle) {
+    ecs_world *world = core_api->handle_retire(&worlds, handle.id, "ecs_api->world_destroy");
     if (!world) return;
     ecs_command_buffers_destroy(world);
     ecs_queries_destroy(world);
@@ -98,8 +98,8 @@ ecs_record *ecs_entity_record(ecs_world *world, cog_entity entity) {
     return record->generation == entity.generation ? record : nullptr;
 }
 
-bool cog_entity_is_alive(cog_world handle, cog_entity entity) {
-    ecs_world *world = ecs_world_use(handle, "cog_entity_is_alive");
+bool ecs_entity_is_alive(cog_world handle, cog_entity entity) {
+    ecs_world *world = ecs_world_use(handle, "ecs_api->entity_is_alive");
     if (!world) return false;
     ecs_record *record = ecs_entity_record(world, entity);
     return record && record->table;

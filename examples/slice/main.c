@@ -11,6 +11,7 @@ static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
 static const cog_gfx_api *gfx_api;           // got right after the composition
 static const cog_audio_api *audio_api;       // got right after the composition
+static const cog_ecs_api *ecs_api;           // got right after the composition
 
 static cog_scene scene;
 
@@ -51,14 +52,15 @@ int main(void) {
     platform_api = cog_platform_api_get();
     gfx_api = cog_gfx_api_get();
     audio_api = cog_audio_api_get();
+    ecs_api = cog_ecs_api_get();
     platform_api->set_window_title("cog: the thin slice");
     audio_api->sound_play(make_tone(), nullptr);   // starts once the tone is decoded
 
     // One unit is one pixel, the origin at the window's centre, +Y up. The camera, the sprite and the text are
     // entities, made through one command buffer and alive once it is drained.
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     scene = cog_scene_create(world);
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     cog_transform origin = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_transform above = {{0, 80, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}};
@@ -67,17 +69,17 @@ int main(void) {
     cog_text text = {.text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"),
                                                   "Hello from cog", &(cog_gfx_text_style){.size = 48}),
                      .color = {255, 255, 255, 255}};
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_camera_component()},
-                                       (const void *const[]){&origin, &camera}, 2, nullptr);
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_sprite_component()},
-                                       (const void *const[]){&above, &sprite}, 2, nullptr);
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_text_component()},
-                                       (const void *const[]){&below, &text}, 2, nullptr);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){cog_transform_component(), cog_camera_component()},
+                                            (const void *const[]){&origin, &camera}, 2, nullptr);
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){cog_transform_component(), cog_sprite_component()},
+                                            (const void *const[]){&above, &sprite}, 2, nullptr);
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){cog_transform_component(), cog_text_component()},
+                                            (const void *const[]){&below, &text}, 2, nullptr);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
 
     platform_api->on_update(update, nullptr);
     cog_run();

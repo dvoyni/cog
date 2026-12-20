@@ -26,7 +26,7 @@ static bool same(cog_entity one, cog_entity other) {
 static cog_entity element(cog_command_buffer buffer, cog_entity parent, cog_ui_element shape, bool shown) {
     cog_entity entity;
     cog_visibility visibility = {shown, LAYER_MENUS};
-    cog_command_buffer_create_entities(
+    ecs_api->command_buffer_create_entities(
         buffer, 1,
         (const cog_component[]){cog_node_component(), cog_ui_element_component(), cog_visibility_component()},
         (const void *const[]){&(cog_node){.parent = parent}, &shape, &visibility}, 3, &entity);
@@ -46,7 +46,7 @@ static void add_looks(cog_command_buffer buffer, cog_entity entity) {
     cog_ui_looks looks = {{{COG_UI_FOCUSED, button_color_focused, {}},
                            {COG_UI_HOVERED, button_color_hovered, {}},
                            {COG_UI_PRESSED, button_color_pressed, {}}}};
-    cog_command_buffer_add(buffer, &entity, 1, cog_ui_looks_component(), &looks);
+    ecs_api->command_buffer_add(buffer, &entity, 1, cog_ui_looks_component(), &looks);
 }
 
 // Records into buffer a button under a panel, labelled, shown or hidden: its entity.
@@ -102,14 +102,14 @@ static slider slider_row(cog_command_buffer buffer, cog_entity panel, const char
 // Sets a slider's value, held between 0 and 1: its thumb moves there, and its bus's volume follows.
 static void set_value(slider *control, float value) {
     control->value = cog_clamp(value, 0, 1);
-    cog_ui_element *thumb = cog_entity_write(game.world, control->thumb, cog_ui_element_component());
+    cog_ui_element *thumb = ecs_api->entity_write(game.world, control->thumb, cog_ui_element_component());
     *thumb = thumb_at(control->value);
     audio_api->bus_set_volume(control->bus, control->value, 0);
 }
 
 // The value a press at x, in the root's units, gives a slider: its thumb's middle there.
 static float value_at(const slider *control, float x) {
-    const cog_ui_box *box = cog_entity_read(game.world, control->track, cog_ui_box_component());
+    const cog_ui_box *box = ecs_api->entity_read(game.world, control->track, cog_ui_box_component());
     return box ? (x - box->rect.x - THUMB_WIDTH / 2.0f) / THUMB_ROOM : control->value;
 }
 
@@ -133,7 +133,7 @@ static void show_controls_list(void) {
 
 void menus_fit(void) {
     cog_size window = platform_api->get_window_size();
-    cog_camera *camera = cog_entity_write(game.world, game.menus.camera, cog_camera_component());
+    cog_camera *camera = ecs_api->entity_write(game.world, game.menus.camera, cog_camera_component());
     camera->height = (float)window.h / (float)game.zoom;
 }
 
@@ -143,7 +143,7 @@ void menus_create(cog_command_buffer buffer) {
     cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .layers = LAYER_MENUS, .order = 3,
                          .keep_color = true};
     // A node, as the parent of the menus' roots.
-    cog_command_buffer_create_entities(
+    ecs_api->command_buffer_create_entities(
         buffer, 1, (const cog_component[]){cog_transform_component(), cog_camera_component(), cog_node_component()},
         (const void *const[]){&origin, &camera, &(cog_node){}}, 3, &parts->camera);
     // Quit is hidden where a game never quits, on iOS and the web.
@@ -183,7 +183,7 @@ void menus_show(menu shown) {
     const cog_entity roots[] = {parts->title, parts->pause, parts->settings};
     const menu root_menus[] = {MENU_TITLE, MENU_PAUSE, MENU_SETTINGS};
     for (size_t i = 0; i < sizeof roots / sizeof roots[0]; i++) {
-        cog_visibility *visibility = cog_entity_write(game.world, roots[i], cog_visibility_component());
+        cog_visibility *visibility = ecs_api->entity_write(game.world, roots[i], cog_visibility_component());
         visibility->visible = root_menus[i] == shown && !game.closing;
     }
     bool showing = shown != MENU_NONE && !game.closing;

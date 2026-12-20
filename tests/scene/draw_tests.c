@@ -83,7 +83,7 @@ TEST(the_embedded_quad_and_unlit_shader_are_there_with_nothing_loaded) {
 TEST(rendering_or_drawing_a_scene_outside_the_render_callback_does_nothing_and_sets_the_last_error) {
     EXPECT_ERROR("cog_scene_render_forward: valid only inside the render callback");
     EXPECT_ERROR("cog_scene_draw: valid only inside the render callback");
-    cog_scene scene = cog_scene_create(cog_world_create());
+    cog_scene scene = cog_scene_create(ecs_api->world_create());
     cog_scene_render_forward(scene, (cog_gfx_texture){});
     CHECK_EQ_STR("cog_scene_render_forward: valid only inside the render callback", core_api->get_last_error());
     cog_scene_draw(scene, &(cog_scene_pass){.name = "color"});
@@ -304,7 +304,7 @@ static void set_visible(cog_entity entity, bool visible) {
 }
 
 static bool is_visible(cog_entity entity) {
-    return ((const cog_visibility *)cog_entity_read(scene_world, entity, cog_visibility_component()))->visible;
+    return ((const cog_visibility *)ecs_api->entity_read(scene_world, entity, cog_visibility_component()))->visible;
 }
 
 static void hiding_a_subtree(void) {
@@ -356,7 +356,7 @@ static void leaving_out_layers(void) {
     CHECK(settle());
     // The camera's layers 0 mean 1.
     PROBE({AT(-150, 0), WHITE}, {AT(0, 0), BLUE}, {AT(150, 0), WHITE});
-    ((cog_camera *)cog_entity_write(scene_world, scene_camera, cog_camera_component()))->layers = 2;
+    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, cog_camera_component()))->layers = 2;
     PROBE({AT(-150, 0), BLUE}, {AT(0, 0), WHITE}, {AT(150, 0), WHITE});
 }
 

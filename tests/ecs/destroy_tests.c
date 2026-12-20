@@ -1,6 +1,6 @@
 // Destroying entities: a destroyed row is filled by its table's last, its id goes stale, an emptied chunk goes to the
-// world's pool and new chunks come from it, and cog_world_shrink frees the pool and the empty tables, as ecs's private
-// header shows them.
+// world's pool and new chunks come from it, and ecs_api->world_shrink frees the pool and the empty tables, as ecs's
+// private header shows them.
 
 #include "test.h"
 
@@ -23,8 +23,8 @@ static cog_component position_component, health_component;
 
 static void register_components(void) {
     if (position_component) return;
-    position_component = cog_component_register("destroy_position", sizeof(position));
-    health_component = cog_component_register("destroy_health", sizeof(health));
+    position_component = ecs_api->component_register("destroy_position", sizeof(position));
+    health_component = ecs_api->component_register("destroy_health", sizeof(health));
 }
 
 static position position_of_index(uint32_t i) {
@@ -43,20 +43,20 @@ static void create(cog_world world, uint32_t count, cog_entity *entities) {
         positions[i] = position_of_index(i);
         healths[i] = health_of_index(i);
     }
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_create_entities(buffer, count, (cog_component[]){position_component, health_component},
-                                       (const void *const[]){positions, healths}, 2, entities);
-    cog_world_submit(world, buffer);
-    CHECK_EQ_UINT(0, cog_world_drain_buffers(world));
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_create_entities(buffer, count, (cog_component[]){position_component, health_component},
+                                            (const void *const[]){positions, healths}, 2, entities);
+    ecs_api->world_submit(world, buffer);
+    CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(world));
     free(healths);
     free(positions);
 }
 
 static void destroy(cog_world world, const cog_entity *entities, uint32_t count) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_destroy_entities(buffer, entities, count);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_destroy_entities(buffer, entities, count);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
 }
 
 static void *column(ecs_table *table, ecs_chunk *chunk, cog_component component, uint32_t row) {
@@ -83,14 +83,14 @@ static bool intact(ecs_world *world, cog_entity entity, uint32_t i) {
 
 TEST(destroying_a_middle_entity_moves_the_last_row_into_its_place) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     ecs_world *stored = ecs_world_get(world, "test");
     cog_entity entities[5];
     create(world, 5, entities);
     ecs_table *table = ecs_entity_record(stored, entities[0])->table;
 
     destroy(world, &entities[2], 1);
-    CHECK(!cog_entity_is_alive(world, entities[2]));
+    CHECK(!ecs_api->entity_is_alive(world, entities[2]));
     CHECK_EQ_UINT(4, table->chunks[0]->count);
     ecs_record *moved = ecs_entity_record(stored, entities[4]);
     CHECK_EQ_PTR(table->chunks[0], moved->chunk);
@@ -98,12 +98,12 @@ TEST(destroying_a_middle_entity_moves_the_last_row_into_its_place) {
     for (uint32_t i = 0; i < 5; i++) {
         if (i != 2) CHECK(intact(stored, entities[i], i));
     }
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(destroying_across_chunks_keeps_every_survivor_intact) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     ecs_world *stored = ecs_world_get(world, "test");
     constexpr uint32_t count = 2000;
     cog_entity *entities = malloc(count * sizeof *entities);
@@ -119,7 +119,7 @@ TEST(destroying_across_chunks_keeps_every_survivor_intact) {
 
     bool all_intact = true;
     for (uint32_t i = 0; i < count; i++) {
-        all_intact = all_intact && (i % 3 == 0 ? !cog_entity_is_alive(world, entities[i]) : intact(stored, entities[i], i));
+        all_intact = all_intact && (i % 3 == 0 ? !ecs_api->entity_is_alive(world, entities[i]) : intact(stored, entities[i], i));
     }
     CHECK(all_intact);
     uint32_t live = count - destroyed_count, full = live / table->capacity;
@@ -129,12 +129,12 @@ TEST(destroying_across_chunks_keeps_every_survivor_intact) {
     CHECK_EQ_UINT(1, stored->pooled_count);
     free(destroyed);
     free(entities);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(destroying_a_table_s_entities_and_creating_as_many_again_allocates_no_new_chunk) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     ecs_world *stored = ecs_world_get(world, "test");
     constexpr uint32_t count = 1000;
     cog_entity *entities = malloc(count * sizeof *entities);
@@ -159,22 +159,22 @@ TEST(destroying_a_table_s_entities_and_creating_as_many_again_allocates_no_new_c
     for (uint32_t i = 0; i < count; i++) all_intact = all_intact && intact(stored, entities[i], i);
     CHECK(all_intact);
     free(entities);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(shrinking_frees_the_pool_and_empty_tables_moving_nothing_live) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     ecs_world *stored = ecs_world_get(world, "test");
     constexpr uint32_t count = 1000;
     cog_entity *entities = malloc(count * sizeof *entities);
     create(world, count, entities);
     // A second table, emptied, and a chunk of the first pooled.
     cog_entity alone[3];
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_create_entities(buffer, 3, &health_component, nullptr, 1, alone);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_create_entities(buffer, 3, &health_component, nullptr, 1, alone);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
     destroy(world, alone, 3);
     ecs_table *table = ecs_entity_record(stored, entities[0])->table;
     uint32_t second_chunk = table->capacity;
@@ -184,7 +184,7 @@ TEST(shrinking_frees_the_pool_and_empty_tables_moving_nothing_live) {
 
     ecs_record *records = malloc(second_chunk * sizeof *records);
     for (uint32_t i = 0; i < second_chunk; i++) records[i] = *ecs_entity_record(stored, entities[i]);
-    cog_world_shrink(world);
+    ecs_api->world_shrink(world);
     CHECK_EQ_UINT(0, stored->pooled_count);
     CHECK_EQ_UINT(1, stored->table_count);
     CHECK_EQ_PTR(table, stored->tables[0]);
@@ -200,56 +200,56 @@ TEST(shrinking_frees_the_pool_and_empty_tables_moving_nothing_live) {
     CHECK_EQ_PTR(table, ecs_table_get(stored, table->components, table->component_count));
     ecs_table_get(stored, &health_component, 1);
     CHECK_EQ_UINT(2, stored->table_count);
-    cog_world_shrink(world); // the new table, empty, goes too
+    ecs_api->world_shrink(world); // the new table, empty, goes too
     CHECK_EQ_UINT(1, stored->table_count);
     free(records);
     free(entities);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(a_destroyed_id_is_stale_and_its_index_reused_carries_a_new_generation) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_entity first;
     create(world, 1, &first);
     destroy(world, &first, 1);
-    CHECK(!cog_entity_is_alive(world, first));
+    CHECK(!ecs_api->entity_is_alive(world, first));
 
     cog_entity second;
     create(world, 1, &second);
     CHECK_EQ_UINT(first.index, second.index);
     CHECK(first.generation != second.generation);
-    CHECK(!cog_entity_is_alive(world, first));
-    CHECK(cog_entity_is_alive(world, second));
+    CHECK(!ecs_api->entity_is_alive(world, first));
+    CHECK(ecs_api->entity_is_alive(world, second));
 
     destroy(world, &first, 1); // stale: dropped, the reuser untouched
-    CHECK(cog_entity_is_alive(world, second));
+    CHECK(ecs_api->entity_is_alive(world, second));
     CHECK(intact(ecs_world_get(world, "test"), second, 0));
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(a_destruction_applies_in_recording_order) {
     register_components();
-    cog_world world = cog_world_create();
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_world world = ecs_api->world_create();
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     cog_entity entities[2];
-    cog_command_buffer_create_entities(buffer, 2, &health_component, nullptr, 1, entities);
+    ecs_api->command_buffer_create_entities(buffer, 2, &health_component, nullptr, 1, entities);
     // Destroyed after its creation, and the other twice, the second dropped.
-    cog_command_buffer_destroy_entities(buffer, (cog_entity[]){entities[0], entities[1], entities[1]}, 3);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
-    CHECK(!cog_entity_is_alive(world, entities[0]));
-    CHECK(!cog_entity_is_alive(world, entities[1]));
+    ecs_api->command_buffer_destroy_entities(buffer, (cog_entity[]){entities[0], entities[1], entities[1]}, 3);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
+    CHECK(!ecs_api->entity_is_alive(world, entities[0]));
+    CHECK(!ecs_api->entity_is_alive(world, entities[1]));
     CHECK_EQ_UINT(1, ecs_world_get(world, "test")->pooled_count);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(destroying_null_entities_fails) {
-    cog_world world = cog_world_create();
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    EXPECT_ERROR("cog_command_buffer_destroy_entities: entities is NULL for 2 entities");
-    cog_command_buffer_destroy_entities(buffer, nullptr, 2);
-    cog_command_buffer_destroy_entities(buffer, nullptr, 0); // nothing to destroy
-    cog_command_buffer_discard(buffer);
-    cog_world_destroy(world);
+    cog_world world = ecs_api->world_create();
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    EXPECT_ERROR("ecs_api->command_buffer_destroy_entities: entities is NULL for 2 entities");
+    ecs_api->command_buffer_destroy_entities(buffer, nullptr, 2);
+    ecs_api->command_buffer_destroy_entities(buffer, nullptr, 0); // nothing to destroy
+    ecs_api->command_buffer_discard(buffer);
+    ecs_api->world_destroy(world);
 }

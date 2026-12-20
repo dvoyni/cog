@@ -69,10 +69,10 @@ static void create_quads(const cog_transform *transforms, uint32_t count, cog_ma
     const cog_component components[] = {cog_transform_component(), cog_mesh_component(), cog_material_component(),
                                         cog_visibility_component()};
     const void *values[] = {transforms, meshes, materials, visibilities};
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_create_entities(buffer, count, components, values, visible ? 4 : 3, entities);
-    cog_world_submit(scene_world, buffer);
-    CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_create_entities(buffer, count, components, values, visible ? 4 : 3, entities);
+    ecs_api->world_submit(scene_world, buffer);
+    CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(scene_world));
     core_api->free(meshes);
     core_api->free(materials);
     core_api->free(visibilities);
@@ -219,7 +219,7 @@ static void moving_one_of_a_thousand(void) {
     for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
 
     // Out of the frustum: culled, by the bounds its update derived.
-    cog_transform *moved = cog_entity_write(scene_world, cells[0], cog_transform_component());
+    cog_transform *moved = ecs_api->entity_write(scene_world, cells[0], cog_transform_component());
     moved->position.x = -1000;
     reset_uploads();
     PROBE({AT(CELL_X(0), CELL_Y(0)), BLACK}, {AT(CELL_X(1), CELL_Y(0)), WHITE});
@@ -359,7 +359,7 @@ TEST(blended_entities_outside_the_tree_draw_after_the_forest_by_entity_index) {
 // The game's component, a linear colour, which colored_wgsl reads as its instance data: registered once per process.
 static cog_component tint(void) {
     static cog_component component;
-    if (!component) component = cog_component_register("mirror_tests:tint", sizeof(cog_vec4));
+    if (!component) component = ecs_api->component_register("mirror_tests:tint", sizeof(cog_vec4));
     return component;
 }
 
@@ -375,10 +375,10 @@ static cog_material tinted(void) {
 
 // Adds tint to the count entities, each its own of values. Drained at once.
 static void add_tints(const cog_entity *entities, uint32_t count, const cog_vec4 *values) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_add(buffer, entities, count, tint(), values);
-    cog_world_submit(scene_world, buffer);
-    CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_add(buffer, entities, count, tint(), values);
+    ecs_api->world_submit(scene_world, buffer);
+    CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(scene_world));
 }
 
 static void tinting_each(void) {
@@ -451,7 +451,7 @@ static void changing_one_tint(void) {
     for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
     CHECK_EQ_UINT(0, tints_summed.chunks);
 
-    cog_vec4 *changed = cog_entity_write(scene_world, cells[0], tint());
+    cog_vec4 *changed = ecs_api->entity_write(scene_world, cells[0], tint());
     *changed = (cog_vec4){1, 0, 0, 1};
     reset_uploads();
     tints_summed = (scene_upload){};

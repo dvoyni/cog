@@ -24,19 +24,19 @@ static cog_component position_component, health_component, tag_component, larges
 
 static void register_components(void) {
     if (position_component) return;
-    position_component = cog_component_register("storage_position", sizeof(position));
-    health_component = cog_component_register("storage_health", sizeof(health));
-    tag_component = cog_component_register("storage_tag", 0);
-    largest_component = cog_component_register("storage_largest", ECS_COMPONENT_MAX_SIZE);
+    position_component = ecs_api->component_register("storage_position", sizeof(position));
+    health_component = ecs_api->component_register("storage_health", sizeof(health));
+    tag_component = ecs_api->component_register("storage_tag", 0);
+    largest_component = ecs_api->component_register("storage_largest", ECS_COMPONENT_MAX_SIZE);
 }
 
 // Creates count entities of components with values, drained at once.
 static void create(cog_world world, uint32_t count, const cog_component *components, const void *const *values,
                    uint32_t component_count, cog_entity *entities) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_create_entities(buffer, count, components, values, component_count, entities);
-    cog_world_submit(world, buffer);
-    CHECK_EQ_UINT(0, cog_world_drain_buffers(world));
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_create_entities(buffer, count, components, values, component_count, entities);
+    ecs_api->world_submit(world, buffer);
+    CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(world));
 }
 
 static uint32_t column_index(const ecs_table *table, cog_component component) {
@@ -48,7 +48,7 @@ static uint32_t column_index(const ecs_table *table, cog_component component) {
 
 TEST(a_thousand_entities_fill_chunks_to_their_capacity) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     constexpr uint32_t count = 1000;
     position *positions = malloc(count * sizeof *positions);
     health *healths = malloc(count * sizeof *healths);
@@ -97,12 +97,12 @@ TEST(a_thousand_entities_fill_chunks_to_their_capacity) {
     free(entities);
     free(healths);
     free(positions);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(two_sets_land_in_two_tables) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_entity first, second, third;
     create(world, 1, (cog_component[]){position_component}, nullptr, 1, &first);
     create(world, 1, (cog_component[]){position_component, health_component}, nullptr, 2, &second);
@@ -118,12 +118,12 @@ TEST(two_sets_land_in_two_tables) {
     CHECK_EQ_UINT(2, both->component_count);
     CHECK(both->components[0] < both->components[1]);
     CHECK_EQ_UINT(2, both->chunks[0]->count);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(a_tag_adds_no_column) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_entity untagged, tagged;
     create(world, 1, (cog_component[]){position_component}, nullptr, 1, &untagged);
     create(world, 1, (cog_component[]){position_component, tag_component}, nullptr, 2, &tagged);
@@ -135,35 +135,35 @@ TEST(a_tag_adds_no_column) {
     CHECK_EQ_UINT(without->capacity, with->capacity);
     CHECK_EQ_UINT(0, with->offsets[column_index(with, tag_component)]);
     CHECK_EQ_UINT(without->offsets[0], with->offsets[column_index(with, position_component)]);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(an_entity_of_no_components_has_a_table) {
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_entity entity;
     create(world, 1, nullptr, nullptr, 0, &entity);
-    CHECK(cog_entity_is_alive(world, entity));
+    CHECK(ecs_api->entity_is_alive(world, entity));
     ecs_table *table = ecs_entity_record(ecs_world_get(world, "test"), entity)->table;
     CHECK_EQ_UINT(0, table->component_count);
     CHECK_EQ_UINT((ECS_CHUNK_SIZE - ECS_CHUNK_HEADER_SIZE) / sizeof(cog_entity), table->capacity);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(the_largest_component_fits_one_row_beside_its_id) {
     register_components();
     CHECK(largest_component != 0);
     CHECK(ecs_row_fits(&largest_component, 1));
-    EXPECT_ERROR("cog_component_register: \"storage_too_large\"'s size 16257 is more than a chunk holds, 16256");
-    CHECK_EQ_UINT(0, cog_component_register("storage_too_large", ECS_COMPONENT_MAX_SIZE + 1));
+    EXPECT_ERROR("ecs_api->component_register: \"storage_too_large\"'s size 16257 is more than a chunk holds, 16256");
+    CHECK_EQ_UINT(0, ecs_api->component_register("storage_too_large", ECS_COMPONENT_MAX_SIZE + 1));
 
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_entity entities[3];
     create(world, 3, &largest_component, nullptr, 1, entities);
     ecs_table *table = ecs_entity_record(ecs_world_get(world, "test"), entities[2])->table;
     CHECK_EQ_UINT(1, table->capacity);
     CHECK_EQ_UINT(3, table->chunk_count);
     CHECK_EQ_UINT(ECS_CHUNK_HEADER_SIZE + ECS_COLUMN_ALIGN, table->offsets[0]);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(tables_are_found_through_the_hash_as_they_grow) {
@@ -173,9 +173,9 @@ TEST(tables_are_found_through_the_hash_as_they_grow) {
     for (uint32_t i = 0; i < tag_count && !tags[i]; i++) {
         char name[32];
         snprintf(name, sizeof name, "storage_hashed_%u", i);
-        tags[i] = cog_component_register(name, 0);
+        tags[i] = ecs_api->component_register(name, 0);
     }
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     ecs_world *stored = ecs_world_get(world, "test");
     for (uint32_t first = 0; first < tag_count; first++) {
         for (uint32_t second = first + 1; second < tag_count; second++) {
@@ -192,5 +192,5 @@ TEST(tables_are_found_through_the_hash_as_they_grow) {
     }
     CHECK(all_found);
     CHECK_EQ_UINT(pairs, stored->table_count);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }

@@ -23,10 +23,10 @@ struct ecs_query {
     uint32_t *offsets;
     uint32_t *columns;
     uint32_t table_count, table_capacity;
-    cog_chunk *chunks;      // the array cog_query_chunks hands out, reused by its next call
+    cog_chunk *chunks;      // the array ecs_api->query_chunks hands out, reused by its next call
     uint32_t *chunk_tables; // each chunk handed out's table, its index in tables
     uint32_t chunk_count, chunk_capacity;
-    uint64_t version;       // the world's at the query's last cog_query_chunks, 0 before
+    uint64_t version;       // the world's at the query's last ecs_api->query_chunks, 0 before
     bool stamping;          // the chunks handed out wait to be stamped
     ecs_removals *removals; // for a query of a REMOVED term, NULL otherwise
 };
@@ -166,7 +166,7 @@ void ecs_removals_buffer(ecs_table *table, ecs_chunk *chunk, uint32_t row, const
     }
 }
 
-// Hands out every row query's buffer holds, as cog_query_chunks does, and marks them to be emptied.
+// Hands out every row query's buffer holds, as ecs_api->query_chunks does, and marks them to be emptied.
 static cog_chunk *removals_hand_out(ecs_query *query, uint32_t *count) {
     ecs_removals *removals = query->removals;
     if (removals->handed_out) ecs_removals_empty(removals);
@@ -242,8 +242,8 @@ void ecs_queries_forget(ecs_world *world, ecs_table *table) {
     }
 }
 
-cog_query cog_query_create(cog_world world_handle, const cog_term *terms, uint32_t count) {
-    static const char call[] = "cog_query_create";
+cog_query ecs_query_create(cog_world world_handle, const cog_term *terms, uint32_t count) {
+    static const char call[] = "ecs_api->query_create";
     ecs_world *world = ecs_world_use(world_handle, call);
     if (!world) return (cog_query){};
     if (count && !terms) {
@@ -293,8 +293,8 @@ static void query_free(ecs_query *query) {
     core_api->free(query);
 }
 
-void cog_query_destroy(cog_query handle) {
-    ecs_query *query = core_api->handle_retire(&queries, handle.id, "cog_query_destroy");
+void ecs_query_destroy(cog_query handle) {
+    ecs_query *query = core_api->handle_retire(&queries, handle.id, "ecs_api->query_destroy");
     if (!query) return;
     ecs_world *world = query->world;
     ecs_stamps_land(world);
@@ -359,9 +359,9 @@ static bool changed_since(const ecs_query *query, const uint32_t *columns, const
     return false;
 }
 
-cog_chunk *cog_query_chunks(cog_query handle, uint32_t *count) {
+cog_chunk *ecs_query_chunks(cog_query handle, uint32_t *count) {
     if (count) *count = 0;
-    ecs_query *query = cog_handle_get(&queries, handle.id, "cog_query_chunks", nullptr);
+    ecs_query *query = cog_handle_get(&queries, handle.id, "ecs_api->query_chunks", nullptr);
     if (!query) return nullptr;
     ecs_world *world = query->world;
     ecs_stamps_land(world);
@@ -414,17 +414,17 @@ const void *ecs_record_read(const ecs_record *record, cog_component component) {
     return column == UINT32_MAX ? nullptr : value_at(record, column, component);
 }
 
-const void *ecs_entity_read(ecs_world *world, cog_entity entity, cog_component component) {
+const void *ecs_entity_read_in(ecs_world *world, cog_entity entity, cog_component component) {
     return ecs_record_read(ecs_entity_record(world, entity), component);
 }
 
-const void *cog_entity_read(cog_world world_handle, cog_entity entity, cog_component component) {
-    ecs_world *world = ecs_world_use(world_handle, "cog_entity_read");
-    return world ? ecs_entity_read(world, entity, component) : nullptr;
+const void *ecs_entity_read(cog_world world_handle, cog_entity entity, cog_component component) {
+    ecs_world *world = ecs_world_use(world_handle, "ecs_api->entity_read");
+    return world ? ecs_entity_read_in(world, entity, component) : nullptr;
 }
 
-void *cog_entity_write(cog_world world_handle, cog_entity entity, cog_component component) {
-    ecs_world *world = ecs_world_use(world_handle, "cog_entity_write");
+void *ecs_entity_write(cog_world world_handle, cog_entity entity, cog_component component) {
+    ecs_world *world = ecs_world_use(world_handle, "ecs_api->entity_write");
     uint32_t column;
     ecs_record *record = world ? record_with(world, entity, component, &column) : nullptr;
     if (!record) return nullptr;

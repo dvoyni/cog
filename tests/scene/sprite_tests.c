@@ -55,7 +55,7 @@ static cog_gfx_sprite quadrants(cog_gfx_atlas atlas) {
 
 // entity's cog_sprite_data in world, NULL for none.
 static const cog_sprite_data *data_of(cog_world world, cog_entity entity) {
-    return cog_entity_read(world, entity, cog_sprite_data_component());
+    return ecs_api->entity_read(world, entity, cog_sprite_data_component());
 }
 
 TEST(an_update_gives_a_sprite_entity_the_quad_the_sprite_material_and_its_cog_sprite_data_its_pixel_size_for_size_0) {
@@ -65,7 +65,7 @@ TEST(an_update_gives_a_sprite_entity_the_quad_the_sprite_material_and_its_cog_sp
     cog_gfx_sprite sprite =
         gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 6}, &desc);
     cog_gfx_sprite_info info = gfx_api->sprite_get_info(sprite);
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_entity entity = sprite_entity(world, sprite, (cog_vec2){0, 0}, 0, 0);
     // Nothing is derived before the update.
@@ -92,19 +92,19 @@ TEST(an_update_gives_a_sprite_entity_the_quad_the_sprite_material_and_its_cog_sp
     CHECK_EQ_FLOAT(8, data->size.y, 0);
     CHECK_EQ_UINT(0, data->flags);
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
     gfx_api->atlas_destroy(atlas);
 }
 
 // The texture of the atlas scene binds in group 3 for entity's batch, 0 for none.
 static uint64_t bound_texture(cog_world world, cog_entity entity) {
-    const scene_atlas *atlas = cog_entity_read(world, entity, scene_components.atlas);
+    const scene_atlas *atlas = ecs_api->entity_read(world, entity, scene_components.atlas);
     return atlas ? atlas->texture.id : 0;
 }
 
 TEST(sprite_entities_of_any_atlas_share_scenes_one_sprite_material_and_each_is_given_its_sprites_atlas) {
     cog_gfx_atlas first = make_atlas(), second = make_atlas();
-    cog_world world = cog_world_create(), other_world = cog_world_create();
+    cog_world world = ecs_api->world_create(), other_world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world), other = cog_scene_create(other_world);
     cog_entity one = sprite_entity(world, quadrants(first), (cog_vec2){0, 0}, 0, 0),
                two = sprite_entity(world, quadrants(first), (cog_vec2){0, 0}, 0, 0),
@@ -124,19 +124,19 @@ TEST(sprite_entities_of_any_atlas_share_scenes_one_sprite_material_and_each_is_g
     CHECK_EQ_UINT(second_texture, bound_texture(world, three));
     CHECK_EQ_UINT(second_texture, bound_texture(other_world, elsewhere));
     // Sampled with the atlas's nearest filter.
-    const scene_atlas *bound = cog_entity_read(world, one, scene_components.atlas);
+    const scene_atlas *bound = ecs_api->entity_read(world, one, scene_components.atlas);
     CHECK_EQ_UINT(gfx_api->sampler_get("cog:samplers/nearest_clamp").id, bound->sampler.id);
     cog_scene_destroy(other);
-    cog_world_destroy(other_world);
+    ecs_api->world_destroy(other_world);
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
     gfx_api->atlas_destroy(first);
     gfx_api->atlas_destroy(second);
 }
 
 TEST(an_entitys_own_material_stays_and_its_sprite_moved_to_another_atlas_is_given_that_atlas_as_the_others_are) {
     cog_gfx_atlas first = make_atlas(), second = make_atlas();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_material own = cog_material_create(core_api->new_resource_id(),
                                            &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/sprite")});
@@ -157,7 +157,7 @@ TEST(an_entitys_own_material_stays_and_its_sprite_moved_to_another_atlas_is_give
     CHECK_EQ_UINT(own.id, material_of(world, custom).id);
     CHECK_EQ_UINT(bound_texture(world, reference), bound_texture(world, custom));
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
     cog_material_destroy(own);
     gfx_api->atlas_destroy(first);
     gfx_api->atlas_destroy(second);
@@ -165,7 +165,7 @@ TEST(an_entitys_own_material_stays_and_its_sprite_moved_to_another_atlas_is_give
 
 TEST(removing_cog_sprite_removes_the_quad_the_sprite_material_and_cog_sprite_data_and_a_custom_material_stays) {
     cog_gfx_atlas atlas = make_atlas();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_material own = cog_material_create(core_api->new_resource_id(),
                                            &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/sprite")});
@@ -179,10 +179,10 @@ TEST(removing_cog_sprite_removes_the_quad_the_sprite_material_and_cog_sprite_dat
     CHECK(sprite_material.id && sprite_material.id != own.id);
     change_component(world, plain, cog_sprite_component(), nullptr, false);
     change_component(world, custom, cog_sprite_component(), nullptr, false);
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_destroy_entities(buffer, &destroyed, 1);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_destroy_entities(buffer, &destroyed, 1);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
     // What scene derived stays until the update.
     CHECK_EQ_UINT(sprite_material.id, material_of(world, plain).id);
     cog_scene_update(scene);
@@ -194,7 +194,7 @@ TEST(removing_cog_sprite_removes_the_quad_the_sprite_material_and_cog_sprite_dat
     CHECK_EQ_UINT(own.id, material_of(world, custom).id);
     CHECK(!data_of(world, custom));
     // Its transform stays; and the sprite entity left alone keeps all it had.
-    CHECK(cog_entity_read(world, plain, cog_transform_component()));
+    CHECK(ecs_api->entity_read(world, plain, cog_transform_component()));
     CHECK_EQ_UINT(cog_mesh_get("cog:meshes/quad").id, mesh_of(world, kept).id);
     CHECK_EQ_UINT(sprite_material.id, material_of(world, kept).id);
     CHECK(data_of(world, kept));
@@ -205,7 +205,7 @@ TEST(removing_cog_sprite_removes_the_quad_the_sprite_material_and_cog_sprite_dat
     CHECK_EQ_UINT(sprite_material.id, material_of(world, plain).id);
     CHECK(data_of(world, plain));
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
     cog_material_destroy(own);
     gfx_api->atlas_destroy(atlas);
 }
@@ -215,7 +215,7 @@ TEST(a_stale_sprite_fails_the_update_and_like_sprite_0_leaves_its_entity_nothing
     cog_gfx_atlas atlas = make_atlas(), doomed = make_atlas();
     cog_gfx_sprite sprite = quadrants(atlas), stale = quadrants(doomed);
     gfx_api->atlas_destroy(doomed);
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_entity staled = sprite_entity(world, sprite, (cog_vec2){0, 0}, 0, 0),
                zeroed = sprite_entity(world, sprite, (cog_vec2){0, 0}, 0, 0),
@@ -238,25 +238,25 @@ TEST(a_stale_sprite_fails_the_update_and_like_sprite_0_leaves_its_entity_nothing
         CHECK(!data_of(world, entity));
     }
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
     gfx_api->atlas_destroy(atlas);
 }
 
 TEST(a_mesh_set_on_a_sprite_entity_holds_until_its_cog_sprite_next_changes) {
     cog_gfx_atlas atlas = make_atlas();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_entity entity = sprite_entity(world, quadrants(atlas), (cog_vec2){0, 0}, 0, 0);
     cog_scene_update(scene);
     cog_mesh plane = cog_mesh_get("cog:meshes/plane");
-    *(cog_mesh *)cog_entity_write(world, entity, cog_mesh_component()) = plane;
+    *(cog_mesh *)ecs_api->entity_write(world, entity, cog_mesh_component()) = plane;
     cog_scene_update(scene);
     CHECK_EQ_UINT(plane.id, mesh_of(world, entity).id);
     write_sprite_color(world, entity, (cog_color){255, 0, 0, 255});
     cog_scene_update(scene);
     CHECK_EQ_UINT(cog_mesh_get("cog:meshes/quad").id, mesh_of(world, entity).id);
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
     gfx_api->atlas_destroy(atlas);
 }
 
@@ -265,7 +265,7 @@ TEST(a_sprite_whose_image_is_decoding_leaves_its_entity_no_mesh_and_keeps_its_ma
     cog_gfx_atlas atlas = make_atlas();
     cog_gfx_sprite decoding =
         gfx_api->atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(quadrants_jpg), nullptr);
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_entity entity = sprite_entity(world, decoding, (cog_vec2){0, 0}, 0, 0);
     cog_scene_update(scene);
@@ -287,7 +287,7 @@ TEST(a_sprite_whose_image_is_decoding_leaves_its_entity_no_mesh_and_keeps_its_ma
     gfx_api->sprite_destroy(decoding);
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
     gfx_api->atlas_destroy(atlas);
 }
 
@@ -296,7 +296,7 @@ TEST(a_sprite_entitys_bounds_are_its_meshs_scaled_to_its_size_around_its_pivot) 
     uint8_t pixels[4 * 4 * 4] = {};
     cog_gfx_sprite sprite = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4},
                                                   &(cog_gfx_sprite_desc){.pivot = {0.5f, -0.5f}});
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_entity entity = sprite_entity(world, sprite, (cog_vec2){20, -10}, 100, 50);
     cog_scene_update(scene);
@@ -308,7 +308,7 @@ TEST(a_sprite_entitys_bounds_are_its_meshs_scaled_to_its_size_around_its_pivot) 
     CHECK_EQ_FLOAT(-10, bounds.min.y, 1e-5f);
     CHECK_EQ_FLOAT(0, bounds.max.y, 1e-5f);
     // Its cog_bounds, once the quad is ready, are those at its world transform.
-    const cog_bounds *derived = cog_entity_read(world, entity, cog_bounds_component());
+    const cog_bounds *derived = ecs_api->entity_read(world, entity, cog_bounds_component());
     if (derived) {
         CHECK_EQ_FLOAT(80, derived->box.min.x, 1e-4f);
         CHECK_EQ_FLOAT(100, derived->box.max.x, 1e-4f);
@@ -316,14 +316,14 @@ TEST(a_sprite_entitys_bounds_are_its_meshs_scaled_to_its_size_around_its_pivot) 
         CHECK_EQ_FLOAT(50, derived->box.max.y, 1e-4f);
     }
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
     gfx_api->atlas_destroy(atlas);
 }
 
 // Read through its handle, since a cog: id reads READY by its id alone: held, and pending, as this process has no
 // device to compile it on.
 TEST(the_embedded_sprite_shader_is_there_with_nothing_loaded) {
-    cog_scene_destroy(cog_scene_create(cog_world_create()));
+    cog_scene_destroy(cog_scene_create(ecs_api->world_create()));
     CHECK(gfx_api->shader_get("cog:shaders/sprite").id != 0);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->shader_get_state(gfx_api->shader_get("cog:shaders/sprite")));
 }
@@ -336,7 +336,7 @@ TEST(the_white_sprite_is_placed_with_nothing_loaded_and_an_entity_given_it_is_de
     CHECK_EQ_INT(1, info.size.w);
     CHECK_EQ_INT(1, info.size.h);
     CHECK(info.atlas.id != 0);
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_entity entity = sprite_entity(world, white, (cog_vec2){40, 20}, 0, 0);
     write_sprite_color(world, entity, (cog_color){255, 0, 0, 255});
@@ -349,7 +349,7 @@ TEST(the_white_sprite_is_placed_with_nothing_loaded_and_an_entity_given_it_is_de
     CHECK(memcmp(&(cog_color){255, 0, 0, 255}, &data->color, sizeof data->color) == 0);
     CHECK_EQ_UINT(gfx_api->atlas_get_texture(info.atlas).id, bound_texture(world, entity));
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 // ---- drawn offscreen, read back at probe pixels
@@ -469,7 +469,7 @@ static void reading_instance_components(void) {
     // A write in place reaches the shader: y.
     cog_entity patched = square((cog_entity){}, 225, 0, sixteen);
     put(scene_world, patched, sized_component(16), written);
-    ((float *)cog_entity_write(scene_world, patched, sized_component(16)))[1] = 0;
+    ((float *)ecs_api->entity_write(scene_world, patched, sized_component(16)))[1] = 0;
     CHECK(settle_shader(shader) && settle_shader(three));
     PROBE({AT(-225, 0), YELLOW}, {AT(-75, 0), WHITE}, {AT(75, 0), BLACK}, {AT(225, 0), MAGENTA}, {AT(-150, 0), BLUE});
 }
@@ -754,21 +754,21 @@ static void drawing_a_thousand(void) {
     }
     CHECK(pages >= 3);
     // The entities first, then cog_sprite added to all of them in one buffer.
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_create_entities(buffer, columns * rows, (const cog_component[]){cog_transform_component()},
-                                       (const void *[]){transforms}, 1, entities);
-    cog_world_submit(scene_world, buffer);
-    CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
-    buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_add(buffer, entities, columns * rows, cog_sprite_component(), sprites);
-    cog_world_submit(scene_world, buffer);
-    CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_create_entities(buffer, columns * rows, (const cog_component[]){cog_transform_component()},
+                                            (const void *[]){transforms}, 1, entities);
+    ecs_api->world_submit(scene_world, buffer);
+    CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(scene_world));
+    buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_add(buffer, entities, columns * rows, cog_sprite_component(), sprites);
+    ecs_api->world_submit(scene_world, buffer);
+    CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(scene_world));
     // One update gives every one of them what it draws with.
     cog_scene_update(scene);
     cog_mesh quad = cog_mesh_get("cog:meshes/quad");
     for (int i = 0; i < columns * rows; i++) {
-        const cog_mesh *mesh = cog_entity_read(scene_world, entities[i], cog_mesh_component());
-        CHECK(mesh && mesh->id == quad.id && cog_entity_read(scene_world, entities[i], cog_sprite_data_component()));
+        const cog_mesh *mesh = ecs_api->entity_read(scene_world, entities[i], cog_mesh_component());
+        CHECK(mesh && mesh->id == quad.id && ecs_api->entity_read(scene_world, entities[i], cog_sprite_data_component()));
     }
     scene_inspect(true);
     CHECK(probe_check(points, columns * rows, __FILE__, __LINE__));
@@ -778,7 +778,7 @@ static void drawing_a_thousand(void) {
     CHECK_EQ_UINT(0, pass->culled_count);
     const scene_inspected_draw *draw = &pass->draws[0];
     CHECK_EQ_UINT(quad.id, draw->mesh.id);
-    CHECK_EQ_UINT(((const cog_material *)cog_entity_read(scene_world, entities[0], cog_material_component()))->id,
+    CHECK_EQ_UINT(((const cog_material *)ecs_api->entity_read(scene_world, entities[0], cog_material_component()))->id,
                   draw->material.id);
     CHECK_EQ_UINT(columns * rows, draw->instance_count);
     for (int i = 0; i < columns * rows; i++) CHECK_EQ_UINT(entities[i].index, draw->entities[i].index);
@@ -811,7 +811,7 @@ static void waiting(void) {
     for (int i = 0; i < 3; i++) CHECK(cog_test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->sprite_get_state(sprite));
     PROBE({AT(-4, 4), MAGENTA}, {AT(4, -4), MAGENTA}, {AT(0, 0), MAGENTA});
-    CHECK(!cog_entity_read(scene_world, entity, cog_mesh_component()));
+    CHECK(!ecs_api->entity_read(scene_world, entity, cog_mesh_component()));
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
     while (gfx_api->sprite_get_state(sprite) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->sprite_get_state(sprite));

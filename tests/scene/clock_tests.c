@@ -19,7 +19,7 @@
 // ---- calls refused, stale scenes and handle 0
 
 TEST(a_new_scene_is_at_time_0) {
-    cog_scene scene = cog_scene_create(cog_world_create());
+    cog_scene scene = cog_scene_create(ecs_api->world_create());
     CHECK_EQ_FLOAT(0, cog_scene_get_time(scene), 0);
     cog_scene_destroy(scene);
 }
@@ -27,7 +27,7 @@ TEST(a_new_scene_is_at_time_0) {
 TEST(a_time_scale_that_is_not_a_finite_number_is_refused_and_keeps_the_scale) {
     EXPECT_ERROR("cog_scene_set_time_scale: scale is nan, not a finite number");
     EXPECT_ERROR("cog_scene_set_time_scale: scale is inf, not a finite number");
-    cog_scene scene = cog_scene_create(cog_world_create());
+    cog_scene scene = cog_scene_create(ecs_api->world_create());
     cog_scene_set_time_scale(scene, NAN);
     CHECK_EQ_STR("cog_scene_set_time_scale: scale is nan, not a finite number", core_api->get_last_error());
     cog_scene_set_time_scale(scene, INFINITY);
@@ -39,7 +39,7 @@ TEST(a_stale_scene_is_logged_by_the_clock_and_ambient_calls_and_handle_0_is_igno
     EXPECT_ERROR("cog_scene_set_time_scale: scene 0x");
     EXPECT_ERROR("cog_scene_get_time: scene 0x");
     EXPECT_ERROR("cog_scene_set_ambient_light: scene 0x");
-    cog_scene scene = cog_scene_create(cog_world_create());
+    cog_scene scene = cog_scene_create(ecs_api->world_create());
     cog_scene_destroy(scene);
     char expected[96];
     snprintf(expected, sizeof expected, "cog_scene_set_time_scale: scene 0x%016llx is stale",

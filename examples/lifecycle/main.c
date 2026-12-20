@@ -31,6 +31,7 @@
 static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
 static const cog_gfx_api *gfx_api;           // got right after the composition
+static const cog_ecs_api *ecs_api;           // got right after the composition
 
 // Names the save folder, so a shipped game never changes it.
 #define APP_NAME "cog-example-lifecycle"
@@ -61,11 +62,11 @@ static bool minimized;
 
 // The run's counts; writing stamps them, as any write does.
 static const run_counts *read_counts(void) {
-    return cog_entity_read(world, run_entity, run);
+    return ecs_api->entity_read(world, run_entity, run);
 }
 
 static run_counts *write_counts(void) {
-    return cog_entity_write(world, run_entity, run);
+    return ecs_api->entity_write(world, run_entity, run);
 }
 
 // ---- pixels drawn in code
@@ -228,9 +229,9 @@ static cog_gfx_text text_at(cog_command_buffer buffer, float x, float y, const c
     cog_transform transform = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_gfx_text_style style = {.size = size};
     cog_text text = {.text = gfx_api->text_create(core_api->new_resource_id(), font, string, &style), .color = color};
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_text_component()},
-                                       (const void *const[]){&transform, &text}, 2, nullptr);
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){cog_transform_component(), cog_text_component()},
+                                            (const void *const[]){&transform, &text}, 2, nullptr);
     return text.text;
 }
 
@@ -249,7 +250,7 @@ static void texture_item(cog_command_buffer buffer, float x, const char *label, 
                              (cog_gfx_bind){.sampler = gfx_api->sampler_get("cog:samplers/nearest_clamp")});
     cog_transform transform = item(buffer, x, SHOWN, label);
     cog_mesh quad = cog_mesh_get("cog:meshes/quad");
-    cog_command_buffer_create_entities(
+    ecs_api->command_buffer_create_entities(
         buffer, 1, (const cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component()},
         (const void *const[]){&transform, &quad, &material}, 3, nullptr);
 }
@@ -258,9 +259,9 @@ static void texture_item(cog_command_buffer buffer, float x, const char *label, 
 static void sprite_item(cog_command_buffer buffer, float x, const char *label, cog_gfx_sprite sprite) {
     cog_transform transform = item(buffer, x, 1, label);
     cog_sprite shown = {sprite, {SHOWN, SHOWN}, {255, 255, 255, 255}};
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_sprite_component()},
-                                       (const void *const[]){&transform, &shown}, 2, nullptr);
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){cog_transform_component(), cog_sprite_component()},
+                                            (const void *const[]){&transform, &shown}, 2, nullptr);
 }
 
 int main(void) {
@@ -268,6 +269,7 @@ int main(void) {
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
     gfx_api = cog_gfx_api_get();
+    ecs_api = cog_ecs_api_get();
     platform_api->set_window_title("cog: the lifecycle and device loss");
     platform_api->set_update_rate(RATE, 0);
     platform_api->fs_mount_read_write(platform_api->fs_rw_create_disk(APP_NAME, ""), "saves/", 0);
@@ -275,16 +277,16 @@ int main(void) {
 
     // One unit is one pixel, the origin at the window's centre, +Y up. The camera, the items, the texts and the run's
     // counts are entities, made through one command buffer and alive once it is drained.
-    world = cog_world_create();
+    world = ecs_api->world_create();
     scene = cog_scene_create(world);
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     cog_transform origin = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = background};
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_camera_component()},
-                                       (const void *const[]){&origin, &camera}, 2, nullptr);
-    run = cog_component_register("lifecycle.run", sizeof(run_counts));
-    cog_command_buffer_create_entities(buffer, 1, &run, nullptr, 1, &run_entity);   // zeroed
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){cog_transform_component(), cog_camera_component()},
+                                            (const void *const[]){&origin, &camera}, 2, nullptr);
+    run = ecs_api->component_register("lifecycle.run", sizeof(run_counts));
+    ecs_api->command_buffer_create_entities(buffer, 1, &run, nullptr, 1, &run_entity);   // zeroed
 
     atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
@@ -311,8 +313,8 @@ int main(void) {
     text_at(buffer, 0, 260, "the device is lost every 5 seconds; close the window twice to quit", 24, white);
     status = text_at(buffer, 0, -180, "", status_style.size, yellow);
     last_event = text_at(buffer, 0, -240, "", status_style.size, white);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
     show_status();
     note("started");
 

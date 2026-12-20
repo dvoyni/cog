@@ -15,8 +15,8 @@ static cog_component left_tag, right_tag;
 // Tags putting subtrees in tables, so chunks, of their own.
 static void register_tags(void) {
     if (left_tag) return;
-    left_tag = cog_component_register("update_left", 0);
-    right_tag = cog_component_register("update_right", 0);
+    left_tag = ecs_api->component_register("update_left", 0);
+    right_tag = ecs_api->component_register("update_right", 0);
 }
 
 // What an entity is made with: a node under parent where node is set, a transform, a visibility and a tag, each where
@@ -39,11 +39,11 @@ static cog_entity make(cog_world world, made m) {
     if (m.transform) components[count] = cog_transform_component(), values[count++] = m.transform;
     if (m.visibility) components[count] = cog_visibility_component(), values[count++] = m.visibility;
     if (m.tag) components[count] = m.tag, values[count++] = nullptr;
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     cog_entity entity;
-    cog_command_buffer_create_entities(buffer, 1, components, values, count, &entity);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    ecs_api->command_buffer_create_entities(buffer, 1, components, values, count, &entity);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
     return entity;
 }
 
@@ -60,7 +60,7 @@ static void check_mat4(cog_mat4 expected, cog_mat4 actual) {
 }
 
 static const cog_world_transform *derived(cog_world world, cog_entity entity) {
-    return cog_entity_read(world, entity, cog_world_transform_component());
+    return ecs_api->entity_read(world, entity, cog_world_transform_component());
 }
 
 static bool same(cog_entity a, cog_entity b) {
@@ -68,7 +68,7 @@ static bool same(cog_entity a, cog_entity b) {
 }
 
 TEST(an_update_derives_world_transforms_down_the_tree_and_an_entity_outside_it_has_its_local_transform) {
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_transform pt = {{1, 2, 0}, cog_quat_from_axis_angle((cog_vec3){0, 0, 1}, 0.5f), {2, 2, 2}};
     cog_transform ct = {{0, 3, 1}, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, 0.3f), one};
@@ -97,10 +97,10 @@ TEST(an_update_derives_world_transforms_down_the_tree_and_an_entity_outside_it_h
     CHECK(derived(world, below_bare)->shown);
 
     // Losing cog_transform loses what was derived from it at the next update.
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_remove(buffer, &outside, 1, cog_transform_component());
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_remove(buffer, &outside, 1, cog_transform_component());
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
     CHECK(derived(world, outside));
     cog_scene_update(scene);
     CHECK(!derived(world, outside));
@@ -108,13 +108,13 @@ TEST(an_update_derives_world_transforms_down_the_tree_and_an_entity_outside_it_h
     // A scene destroyed leaves what it derived.
     cog_scene_destroy(scene);
     check_mat4(c, derived(world, child)->matrix);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 // Every entity of the chunks query hands out, in order, into entities, up to max; their count.
 static uint32_t handed_out(cog_query query, cog_entity *entities, uint32_t max, uint32_t *chunks) {
     uint32_t count, total = 0;
-    const cog_chunk *given = cog_query_chunks(query, &count);
+    const cog_chunk *given = ecs_api->query_chunks(query, &count);
     for (uint32_t i = 0; i < count; i++) {
         const cog_entity *ids = (const cog_entity *)((const char *)given[i].base + given[i].offsets[0]);
         for (uint32_t row = 0; row < given[i].count; row++)
@@ -132,7 +132,7 @@ static bool listed(cog_entity entity, const cog_entity *list, uint32_t count) {
 
 TEST(moving_a_parent_by_a_write_updates_its_descendants_at_the_next_update_and_stamps_no_sibling_subtrees_chunk) {
     register_tags();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_transform pt = at(1, 0, 0), ct = at(0, 2, 0), st = at(0, 0, 5), sct = at(3, 0, 0);
     cog_entity parent = make(world, (made){.node = true, .transform = &pt, .tag = left_tag});
@@ -141,7 +141,7 @@ TEST(moving_a_parent_by_a_write_updates_its_descendants_at_the_next_update_and_s
     cog_entity sibling = make(world, (made){.node = true, .transform = &st});
     cog_entity sibling_child = make(world, (made){.node = true, .parent = sibling, .transform = &sct});
     cog_term term = {cog_world_transform_component(), COG_TERM_READONLY | COG_TERM_CHANGED};
-    cog_query observed = cog_query_create(world, &term, 1);
+    cog_query observed = ecs_api->query_create(world, &term, 1);
     cog_scene_update(scene);
     cog_entity seen[16];
     uint32_t chunks;
@@ -151,7 +151,7 @@ TEST(moving_a_parent_by_a_write_updates_its_descendants_at_the_next_update_and_s
     CHECK_EQ_UINT(0, handed_out(observed, seen, 16, &chunks));
     cog_mat4 sibling_before = derived(world, sibling_child)->matrix;
 
-    cog_transform *moved = cog_entity_write(world, parent, cog_transform_component());
+    cog_transform *moved = ecs_api->entity_write(world, parent, cog_transform_component());
     moved->position = (cog_vec3){-4, 1, 0};
     moved->rotation = cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, 0.7f);
     // Not yet derived.
@@ -170,11 +170,11 @@ TEST(moving_a_parent_by_a_write_updates_its_descendants_at_the_next_update_and_s
     CHECK(listed(child, seen, count));
     CHECK(listed(grandchild, seen, count));
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(hiding_a_parent_through_cog_visibility_makes_its_subtree_not_shown_while_its_children_keep_their_own_flag) {
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_transform t = at(0, 0, 0);
     cog_visibility visible = {.visible = true, .layers = 1};
@@ -185,28 +185,28 @@ TEST(hiding_a_parent_through_cog_visibility_makes_its_subtree_not_shown_while_it
     cog_scene_update(scene);
     CHECK(derived(world, grandchild)->shown);
 
-    ((cog_visibility *)cog_entity_write(world, parent, cog_visibility_component()))->visible = false;
+    ((cog_visibility *)ecs_api->entity_write(world, parent, cog_visibility_component()))->visible = false;
     cog_scene_update(scene);
     CHECK(!derived(world, parent)->shown);
     CHECK(!derived(world, child)->shown);
     CHECK(!derived(world, grandchild)->shown);
     CHECK(derived(world, sibling)->shown);
-    CHECK(((const cog_visibility *)cog_entity_read(world, child, cog_visibility_component()))->visible);
+    CHECK(((const cog_visibility *)ecs_api->entity_read(world, child, cog_visibility_component()))->visible);
 
     // Hiding the child too, then showing the parent, leaves the child's subtree hidden.
-    ((cog_visibility *)cog_entity_write(world, child, cog_visibility_component()))->visible = false;
+    ((cog_visibility *)ecs_api->entity_write(world, child, cog_visibility_component()))->visible = false;
     cog_scene_update(scene);
-    ((cog_visibility *)cog_entity_write(world, parent, cog_visibility_component()))->visible = true;
+    ((cog_visibility *)ecs_api->entity_write(world, parent, cog_visibility_component()))->visible = true;
     cog_scene_update(scene);
     CHECK(derived(world, parent)->shown);
     CHECK(!derived(world, child)->shown);
     CHECK(!derived(world, grandchild)->shown);
-    ((cog_visibility *)cog_entity_write(world, child, cog_visibility_component()))->visible = true;
+    ((cog_visibility *)ecs_api->entity_write(world, child, cog_visibility_component()))->visible = true;
     cog_scene_update(scene);
     CHECK(derived(world, grandchild)->shown);
 
     // A node moved under a hidden one is hidden, and shown again moved out.
-    ((cog_visibility *)cog_entity_write(world, sibling, cog_visibility_component()))->visible = false;
+    ((cog_visibility *)ecs_api->entity_write(world, sibling, cog_visibility_component()))->visible = false;
     cog_node_set_parent(world, child, sibling);
     cog_scene_update(scene);
     CHECK(!derived(world, grandchild)->shown);
@@ -214,7 +214,7 @@ TEST(hiding_a_parent_through_cog_visibility_makes_its_subtree_not_shown_while_it
     cog_scene_update(scene);
     CHECK(derived(world, grandchild)->shown);
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 // Checks that cog_entity_world_transform gives each of the count entities what the next update derives.
@@ -226,7 +226,7 @@ static void check_composed_then_derived(cog_world world, cog_scene scene, const 
 }
 
 TEST(cog_entity_world_transform_gives_what_the_next_update_derives_before_it_runs) {
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_scene scene = cog_scene_create(world);
     cog_transform a_t = {{1, 0, 0}, cog_quat_from_axis_angle((cog_vec3){0, 0, 1}, 0.4f), one};
     cog_transform b_t = {{0, -3, 2}, cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, 1.1f), {2, 1, 1}};
@@ -241,17 +241,17 @@ TEST(cog_entity_world_transform_gives_what_the_next_update_derives_before_it_run
     check_mat4(local(b_t), cog_entity_world_transform(world, outside));
 
     // Moved by writes, reparented, and a parent destroyed: its children become roots at their local transforms.
-    ((cog_transform *)cog_entity_write(world, a, cog_transform_component()))->position = (cog_vec3){-2, 4, 0};
+    ((cog_transform *)ecs_api->entity_write(world, a, cog_transform_component()))->position = (cog_vec3){-2, 4, 0};
     check_composed_then_derived(world, scene, all, 5);
     cog_node_set_parent(world, node, b);
-    ((cog_transform *)cog_entity_write(world, b, cog_transform_component()))->scale = (cog_vec3){1, 1, 4};
+    ((cog_transform *)ecs_api->entity_write(world, b, cog_transform_component()))->scale = (cog_vec3){1, 1, 4};
     check_composed_then_derived(world, scene, all, 5);
     check_mat4(cog_mat4_mul(cog_mat4_mul(derived(world, b)->matrix, local(n_t)), local(n_t)),
                derived(world, child)->matrix);
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_destroy_entities(buffer, &node, 1);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_destroy_entities(buffer, &node, 1);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
     cog_entity left[] = {a, b, child};
     check_composed_then_derived(world, scene, left, 3);
     check_mat4(local(n_t), derived(world, child)->matrix);
@@ -260,7 +260,7 @@ TEST(cog_entity_world_transform_gives_what_the_next_update_derives_before_it_run
     check_mat4(cog_mat4_identity(), cog_entity_world_transform(world, node));
     check_mat4(cog_mat4_identity(), cog_entity_world_transform(world, (cog_entity){}));
     cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 // ---- bounds, offscreen
@@ -275,36 +275,36 @@ static void bounding(void) {
     cog_mesh none = {};
     cog_component components[] = {cog_transform_component(), cog_mesh_component()};
     cog_entity entities[2];
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_create_entities(buffer, 1, components, (const void *[]){&t, &quad}, 2, &entities[0]);
-    cog_command_buffer_create_entities(buffer, 1, components, (const void *[]){&t, &none}, 2, &entities[1]);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_create_entities(buffer, 1, components, (const void *[]){&t, &quad}, 2, &entities[0]);
+    ecs_api->command_buffer_create_entities(buffer, 1, components, (const void *[]){&t, &none}, 2, &entities[1]);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
     // The render's prepare updates the scene in each frame; the mesh is ready at one of them.
     const cog_bounds *bounds;
-    while (!(bounds = cog_entity_read(world, entities[0], cog_bounds_component()))) CHECK(cog_test_step());
+    while (!(bounds = ecs_api->entity_read(world, entities[0], cog_bounds_component()))) CHECK(cog_test_step());
     cog_box expected = scene_box_transform(cog_mesh_get_bounds(quad), local(t));
     CHECK_EQ_FLOAT(expected.min.x, bounds->box.min.x, 1e-4f);
     CHECK_EQ_FLOAT(expected.max.y, bounds->box.max.y, 1e-4f);
     // No mesh ready, no bounds.
-    CHECK(!cog_entity_read(world, entities[1], cog_bounds_component()));
+    CHECK(!ecs_api->entity_read(world, entities[1], cog_bounds_component()));
 
-    ((cog_transform *)cog_entity_write(world, entities[0], cog_transform_component()))->position =
+    ((cog_transform *)ecs_api->entity_write(world, entities[0], cog_transform_component()))->position =
         (cog_vec3){-30, 0, 0};
     CHECK(cog_test_step());
     t.position = (cog_vec3){-30, 0, 0};
     expected = scene_box_transform(cog_mesh_get_bounds(quad), local(t));
-    bounds = cog_entity_read(world, entities[0], cog_bounds_component());
+    bounds = ecs_api->entity_read(world, entities[0], cog_bounds_component());
     CHECK_EQ_FLOAT(expected.min.x, bounds->box.min.x, 1e-4f);
     CHECK_EQ_FLOAT(expected.max.x, bounds->box.max.x, 1e-4f);
 
     // Losing the mesh loses the bounds.
-    buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_remove(buffer, entities, 1, cog_mesh_component());
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_remove(buffer, entities, 1, cog_mesh_component());
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
     CHECK(cog_test_step());
-    CHECK(!cog_entity_read(world, entities[0], cog_bounds_component()));
+    CHECK(!ecs_api->entity_read(world, entities[0], cog_bounds_component()));
 }
 
 BODY(bounding)

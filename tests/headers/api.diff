@@ -172,8 +172,8 @@
 +#endif // COG_PUBLIC_AUDIO_H
 === cog/ecs.h
 @@
-+// cog/ecs.h: ecs's part of the Cog API: worlds, entities, components, queries and command buffers. Transcribed from
-+// docs/api.md, ecs; a change here changes api.md in the same commit.
++// cog/ecs.h: ecs's api: worlds, entities, components, queries and command buffers. Transcribed from docs/api.md, ecs;
++// a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_ECS_H
 +#define COG_PUBLIC_ECS_H
 +#include "core.h"
