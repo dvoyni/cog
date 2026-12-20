@@ -54,10 +54,19 @@ void cog_on_log(cog_log_fn fn, void *payload) {
 
 #if !defined(__wasm__)
 // Writes the console's line, length bytes with room for one more, ending it with "\n": one write per line, so lines
-// from several threads never interleave.
+// from several threads never interleave. Windows' C runtime writes a stream with no buffer, as stderr is, and stdout
+// where it is no console, in pieces: fwrite an odd length's last byte apart, printf each piece of its format. So there
+// the line is written holding stdout's lock too, which printf holds for all its pieces: where both streams reach one
+// console or pipe, neither another line nor a printf on another thread splits it, nor it them.
 static void write_to_stderr(char *line, size_t length) {
     line[length] = '\n';
+#if defined(_WIN32)
+    _lock_file(stdout);
+#endif
     fwrite(line, 1, length + 1, stderr);
+#if defined(_WIN32)
+    _unlock_file(stdout);
+#endif
 }
 #endif
 
