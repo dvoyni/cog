@@ -64,12 +64,27 @@ TEST(a_material_its_bindings_and_an_entitys_instance_component_are_as_they_were_
 // nearest; the custom material's shader; and the texture the second camera renders into.
 static const char *const game_ids[] = {"loss/linear", "loss/nearest", "loss/colored.wgsl", "loss/mirror"};
 
-// The embedded ids the scene draws with.
-static const char *const embedded_ids[] = {
-    "cog:meshes/quad",          "cog:meshes/cube",           "cog:meshes/sphere",   "cog:materials/default",
-    "cog:shaders/lit",          "cog:shaders/unlit",         "cog:shaders/sprite",  "cog:shaders/text",
-    "cog:shaders/debug",        "cog:fonts/default",         "cog:textures/white",  "cog:textures/normal",
-    "cog:samplers/linear_clamp", "cog:samplers/nearest_clamp", "cog:samplers/linear_repeat", "cog:sprites/white",
+// The embedded ids the scene draws with, each with its type. A cog: id reads READY by its id alone, always loaded, so
+// each is read through its handle, as its reload after a loss leaves it.
+static const struct {
+    const char *id;
+    const cog_resource_type *type;
+} embedded_ids[] = {
+    {"cog:meshes/quad", &scene_mesh_resource},
+    {"cog:meshes/cube", &scene_mesh_resource},
+    {"cog:meshes/sphere", &scene_mesh_resource},
+    {"cog:shaders/lit", &cog_gfx_shader_resource},
+    {"cog:shaders/unlit", &cog_gfx_shader_resource},
+    {"cog:shaders/sprite", &cog_gfx_shader_resource},
+    {"cog:shaders/text", &cog_gfx_shader_resource},
+    {"cog:shaders/debug", &cog_gfx_shader_resource},
+    {"cog:fonts/default", &cog_gfx_font_resource},
+    {"cog:textures/white", &cog_gfx_texture_resource},
+    {"cog:textures/normal", &cog_gfx_texture_resource},
+    {"cog:samplers/linear_clamp", &cog_gfx_sampler_resource},
+    {"cog:samplers/nearest_clamp", &cog_gfx_sampler_resource},
+    {"cog:samplers/linear_repeat", &cog_gfx_sampler_resource},
+    {"cog:sprites/white", &cog_gfx_sprite_resource},
 };
 
 // A sheet: an sRGB atlas of the payload's filter, and 4×4 frames of solid colours in its sub-ids, white and green for
@@ -121,6 +136,11 @@ static void lost(void *) {
 // rendering into the texture.
 constexpr uint32_t drawn_entities = 11;
 
+// The materials the scene draws with, the default first: each turns READY a frame after its shader, and only then does
+// a render ask for the variant of its shader it draws through.
+static cog_material materials[6];
+static uint32_t material_count;
+
 // The yellow text entity, its string and style, the tinted sprite's entity, and the custom material's entity and the
 // fields its instance component holds.
 static cog_entity yellow_text;
@@ -143,10 +163,14 @@ static void solid(cog_mesh mesh, cog_transform transform, cog_material material)
                 (const void *const[]){&transform, &mesh, &material}, material.id ? 3 : 2);
 }
 
+// A material of the game's made from desc, kept among the materials.
+static cog_material material(const cog_material_desc *desc) {
+    return materials[material_count++] = cog_material_create(cog_new_resource_id(), desc);
+}
+
 // An unlit material of colour, sampling texture, the white one for 0.
 static cog_material unlit(float r, float g, float b, cog_gfx_texture texture) {
-    cog_material m = cog_material_create(cog_new_resource_id(),
-                                         &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
+    cog_material m = material(&(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
     const float color[4] = {r, g, b, 1};
     cog_material_set_binding(m, "material", (cog_gfx_bind){.data = COG_BYTES(color)});
     if (texture.id) cog_material_set_binding(m, "base_color_texture", (cog_gfx_bind){.texture = texture});
@@ -157,6 +181,8 @@ static cog_material unlit(float r, float g, float b, cog_gfx_texture texture) {
 // entity.
 static void build_scene(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
+    materials[0] = cog_material_get("cog:materials/default");
+    material_count = 1;
     const cog_transform at_origin = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_light light = {.type = COG_LIGHT_DIRECTIONAL};
     make_entity((const cog_component[]){cog_transform_component(), cog_light_component()},
@@ -164,8 +190,7 @@ static void build_scene(void) {
     cog_quat turned = cog_quat_from_axis_angle(cog_vec3_normalize((cog_vec3){1, 1, 0}), 0.6f);
     // A cube under the default material, and a sphere under a lit material of the game's.
     solid(cog_mesh_get("cog:meshes/cube"), (cog_transform){{-260, 40, 0}, turned, {60, 60, 60}}, (cog_material){});
-    cog_material lit = cog_material_create(cog_new_resource_id(),
-                                           &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/lit")});
+    cog_material lit = material(&(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/lit")});
     solid(cog_mesh_get("cog:meshes/sphere"), (cog_transform){{-180, 40, 0}, cog_quat_identity(), {60, 60, 60}}, lit);
     // An unlit green quad.
     quad(-100, 40, 60, 1, unlit(0, 1, 0, (cog_gfx_texture){}));
@@ -181,10 +206,8 @@ static void build_scene(void) {
     quad(0, 0, 32, 2, unlit(1, 1, 0, (cog_gfx_texture){}));
     quad(-20, 40, 60, 1, unlit(1, 1, 1, mirror));
     // A custom material's entity, its fields its colour.
-    cog_material colored = cog_material_create(
-        cog_new_resource_id(),
-        &(cog_material_desc){.shader = cog_gfx_shader_get("loss/colored.wgsl"),
-                             .instance_component = sized_component(16)});
+    cog_material colored = material(&(cog_material_desc){.shader = cog_gfx_shader_get("loss/colored.wgsl"),
+                                                         .instance_component = sized_component(16)});
     custom = quad(60, 40, 60, 1, colored);
     put(scene_world, custom, sized_component(16), custom_fields);
     // Sprites from two atlases, the white one tinted magenta.
@@ -215,13 +238,26 @@ static uint32_t text_glyphs(cog_gfx_text_glyph glyphs[8]) {
     return cog_gfx_font_layout_text(cog_gfx_font_get("cog:fonts/default"), text, &text_style, glyphs, 8);
 }
 
-// Whether anything the scene draws with is still pending: an id, a shader variant of scene's, debug text's variant, a
-// glyph of the text, or the text's mesh.
+// Whether material is still pending: not ready, unless its shader failed, which fails it too.
+static bool material_pending(cog_material material) {
+    cog_component instance;
+    cog_material_desc desc;
+    if (scene_material_ready(material, &instance, "test")) return false;
+    // An id still loading holds no material yet.
+    if (!scene_material_desc(material, &desc, "test")) return true;
+    return cog_gfx_shader_get_state(desc.shader) != COG_RESOURCE_FAILED;
+}
+
+// Whether anything the scene draws with is still pending: an id, a material, a shader variant of scene's, debug text's
+// variant, a glyph of the text, or the text's mesh. A step that finds every material ready renders, asking for the
+// variants they draw through, before this is asked again.
 static bool pending(void) {
     for (size_t i = 0; i < sizeof game_ids / sizeof *game_ids; i++)
         if (cog_get_resource_state(game_ids[i]) == COG_RESOURCE_PENDING) return true;
     for (size_t i = 0; i < sizeof embedded_ids / sizeof *embedded_ids; i++)
-        if (cog_get_resource_state(embedded_ids[i]) == COG_RESOURCE_PENDING) return true;
+        if (state_of(cog_resource_id(embedded_ids[i].id).id, embedded_ids[i].type) == COG_RESOURCE_PENDING) return true;
+    for (uint32_t i = 0; i < material_count; i++)
+        if (material_pending(materials[i])) return true;
     if (scene_shader_variants_pending()) return true;
     if (cog_gfx_shader_get_state(scene_debug_text_shader()) == COG_RESOURCE_PENDING) return true;
     cog_gfx_text_glyph glyphs[8];
