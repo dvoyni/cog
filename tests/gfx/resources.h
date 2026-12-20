@@ -4,6 +4,7 @@
 
 #include "core/core.h"
 #include "cog.h"
+#include "test.h"
 
 // The state of handle, read through its type.
 static inline cog_resource_state state_of(uint64_t handle, const cog_resource_type *type) {
@@ -16,8 +17,8 @@ static inline cog_resource_state state_of(uint64_t handle, const cog_resource_ty
 // so nothing they create is uploaded meanwhile, or where there are none, in steps, which run background items after
 // applying the queue.
 static inline void run_job(cog_job_fn fn, void *payload, uint32_t count) {
-    cog_job job = cog_job_run(fn, payload, count, COG_JOB_BACKGROUND);
-    while (!cog_job_is_done(job))
-        if (!cog_job_get_worker_count()) cog_test_step();
-    cog_job_release(job);
+    cog_job job = core_api->job_run(fn, payload, count, COG_JOB_BACKGROUND);
+    while (!core_api->job_is_done(job))
+        if (!core_api->job_get_worker_count()) cog_test_step();
+    core_api->job_release(job);
 }

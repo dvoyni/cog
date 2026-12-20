@@ -5,7 +5,7 @@
 //
 // ui follows the mouse alone, which the first finger drives. Each press and release is tested where it happened, as
 // Go's ApplyInput at 6986f91c tests them, and what is hovered, whether a hold has become a long press or a drag, and
-// the dwell once the update's events are taken. Times are the loop's clock, cog_get_time() under cog_run and the steps'
+// the dwell once the update's events are taken. Times are the loop's clock, core_api->get_time() under cog_run and the steps'
 // under cog_test_run, read once at each cog_ui_input, so every event of an update happens at one time.
 
 #include "core/core.h"
@@ -13,6 +13,7 @@
 #include "scene/scene.h"
 #include "ui/ui.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 

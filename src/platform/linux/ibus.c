@@ -20,6 +20,7 @@
 #include "core/core.h"
 #include "platform/linux/keyboard.h"
 #include "platform/platform.h"
+#include "core/api.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,7 +49,7 @@ typedef struct held_entry {
     uint32_t evdev_code;   // a key's and a forwarded key's
     uint32_t modifiers;    // a key's and a forwarded key's, IBus's, the release mask included
     char typed_text[16];   // a key's, typed in its state as it went down; "" for a release
-    char *text;            // a commit's, or a preedit's, from cog_alloc; NULL for a preedit's none
+    char *text;            // a commit's, or a preedit's, from core_api->alloc; NULL for a preedit's none
     uint32_t selection_start, selection_end; // a preedit's caret or range, in bytes
 } held_entry;
 
@@ -73,7 +74,7 @@ static struct {
 
     bool preedit_shown; // a preedit IBus sent is the composition, so that IBus ends only its own
 
-    held_entry *held; // from cog_alloc, in typing order
+    held_entry *held; // from core_api->alloc, in typing order
     uint32_t held_count, held_capacity;
 } ibus;
 
@@ -319,7 +320,7 @@ static void use_context(const char *path) {
 static held_entry *insert_held(uint32_t at) {
     if (ibus.held_count == ibus.held_capacity) {
         ibus.held_capacity = ibus.held_capacity ? ibus.held_capacity * 2 : 16;
-        ibus.held = cog_realloc(ibus.held, ibus.held_capacity * sizeof *ibus.held);
+        ibus.held = core_api->realloc(ibus.held, ibus.held_capacity * sizeof *ibus.held);
     }
     memmove(&ibus.held[at + 1], &ibus.held[at], (ibus.held_count - at) * sizeof *ibus.held);
     ibus.held_count++;
@@ -363,13 +364,13 @@ static void give_entry(const held_entry *entry) {
     }
     case HELD_COMMIT:
         cog_input_text(entry->text);
-        cog_free(entry->text);
+        core_api->free(entry->text);
         break;
     case HELD_PREEDIT:
         if (entry->text || ibus.preedit_shown)
             cog_input_composition(entry->text ? entry->text : "", entry->selection_start, entry->selection_end);
         ibus.preedit_shown = entry->text != nullptr;
-        cog_free(entry->text);
+        core_api->free(entry->text);
         break;
     }
 }
@@ -516,7 +517,7 @@ static void read_preedit(DBusMessage *message) {
     if (!visible || !*text) return;
     if (!ranged) start = end = caret;
     size_t size = strlen(text) + 1;
-    entry->text = cog_alloc(size);
+    entry->text = core_api->alloc(size);
     memcpy(entry->text, text, size);
     entry->selection_start = byte_offset(text, start);
     entry->selection_end = byte_offset(text, end);
@@ -533,7 +534,7 @@ static void read_signal(DBusMessage *message) {
         if (!text) return;
         size_t size = strlen(text) + 1;
         held_entry *entry = insert_signal(HELD_COMMIT);
-        entry->text = cog_alloc(size);
+        entry->text = core_api->alloc(size);
         memcpy(entry->text, text, size);
     } else if (cog_dbus.dbus_message_is_signal(message, COG_IBUS_INPUT_CONTEXT_INTERFACE, "UpdatePreeditText")) {
         read_preedit(message);

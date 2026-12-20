@@ -100,10 +100,10 @@ static void render(void *, cog_gfx_texture target) {
 // A pipeline of an unmanaged shader of wgsl, with the quad's vertex buffer if vertices: stepped until it leaves
 // PENDING, 0 if it is not READY then.
 static cog_gfx_pipeline pipeline_of(const char *wgsl, bool vertices) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), wgsl, nullptr, 0);
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
     cog_gfx_pipeline_desc desc = {.shader = shader, .vertex = "vs", .fragment = "fs", .color[0] = COG_GFX_FORMAT_BGRA8_SRGB};
     if (vertices) desc.buffers[0] = (cog_gfx_vertex_layout){.stride = 8, .attributes = {{0, COG_GFX_VERTEX_FLOAT32X2, 0}}};
-    cog_gfx_pipeline pipeline = cog_gfx_pipeline_create(cog_new_resource_id(), &desc);
+    cog_gfx_pipeline pipeline = cog_gfx_pipeline_create(core_api->new_resource_id(), &desc);
     while (cog_gfx_pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
         if (!cog_test_step()) return (cog_gfx_pipeline){};
     return cog_gfx_pipeline_get_state(pipeline) == COG_RESOURCE_READY ? pipeline : (cog_gfx_pipeline){};
@@ -121,7 +121,7 @@ static bool draw(cog_gfx_texture texture, cog_gfx_buffer vertices) {
 // Steps, answering the reads held after each, until none of ids reads PENDING.
 static bool settle(const char *const *ids, uint32_t count) {
     for (uint32_t i = 0; i < count; i++)
-        while (cog_get_resource_state(ids[i]) == COG_RESOURCE_PENDING) {
+        while (core_api->get_resource_state(ids[i]) == COG_RESOURCE_PENDING) {
             if (!cog_test_step()) return false;
             answer_held();
         }
@@ -154,18 +154,18 @@ static void loading(void) {
     cog_gfx_shader fill = cog_gfx_shader_get(fill_id);
     cog_gfx_font font = cog_gfx_font_get(lato_id);
     cog_gfx_buffer vertices = cog_gfx_buffer_get(quarter_id);
-    CHECK_EQ_UINT(cog_resource_id(checker_id).id, checker.id);
-    CHECK_EQ_UINT(cog_resource_id(quadrants_id).id, quadrants.id);
-    CHECK_EQ_UINT(cog_resource_id(fill_id).id, fill.id);
-    CHECK_EQ_UINT(cog_resource_id(lato_id).id, font.id);
-    CHECK_EQ_UINT(cog_resource_id(quarter_id).id, vertices.id);
+    CHECK_EQ_UINT(core_api->resource_id(checker_id).id, checker.id);
+    CHECK_EQ_UINT(core_api->resource_id(quadrants_id).id, quadrants.id);
+    CHECK_EQ_UINT(core_api->resource_id(fill_id).id, fill.id);
+    CHECK_EQ_UINT(core_api->resource_id(lato_id).id, font.id);
+    CHECK_EQ_UINT(core_api->resource_id(quarter_id).id, vertices.id);
     // Drawn while their files are held: nothing drawn, nothing logged.
     CHECK(draw(checker, vertices));
     while (!held_count()) CHECK(cog_test_step());
     PROBE(TOP(MAGENTA), QUARTER(MAGENTA), CLEAR);
     CHECK(settle(loaded, COUNT(loaded)));
     for (size_t i = 0; i < COUNT(loaded); i++)
-        CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(loaded[i]));
+        CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(loaded[i]));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_shader_get_state(fill));
     // The shader's include was read beside it.
     CHECK_EQ_INT(1, reads_of("shaders/common.wgsl"));
@@ -180,15 +180,17 @@ static void loading(void) {
     cog_gfx_text_glyph glyphs[4];
     CHECK_EQ_UINT(2, cog_gfx_font_layout_text(font, "Hi", &(cog_gfx_text_style){.size = 1}, glyphs, 4));
     CHECK(glyphs[1].rect.x > glyphs[0].rect.x);
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), font, "Hi", &(cog_gfx_text_style){.size = 1});
+    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), font, "Hi", &(cog_gfx_text_style){.size = 1});
     CHECK(cog_gfx_text_get_info(text).size.x > 0);
     cog_gfx_text_destroy(text);
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
 }
 
 BODY(loading)
 
 TEST_CHILD(loads_each_kind) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_loading);
 }
 
@@ -209,7 +211,7 @@ static void failing_files(void) {
     cog_gfx_font font = cog_gfx_font_get(failing[2]);
     CHECK(texture.id && shader.id && font.id);
     CHECK(settle(failing, COUNT(failing)));
-    for (size_t i = 0; i < COUNT(failing); i++) CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(failing[i]));
+    for (size_t i = 0; i < COUNT(failing); i++) CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state(failing[i]));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_texture_get_state(texture));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_shader_get_state(shader));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_font_get_state(font));
@@ -220,6 +222,8 @@ static void failing_files(void) {
 BODY(failing_files)
 
 TEST_CHILD(fails_files) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_failing_files);
 }
 
@@ -275,7 +279,7 @@ static void overriding(void) {
     cog_gfx_font lato_font = cog_gfx_font_get(lato_id), proggy = cog_gfx_font_get("fonts/pixel/proggy.ttf");
     CHECK(settle(overridden, COUNT(overridden)));
     for (size_t i = 0; i < COUNT(overridden); i++)
-        CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(overridden[i]));
+        CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(overridden[i]));
     // Every PNG through the game's loader, and the JPEG still through the built-in.
     CHECK_EQ_UINT(2, __atomic_load_n(&pngs_loaded, __ATOMIC_RELAXED));
     CHECK_EQ_INT(1, cog_gfx_texture_get_size(checker).w);
@@ -284,12 +288,14 @@ static void overriding(void) {
     // The pixel font through the game's loader, and other TTFs still SDF.
     CHECK_EQ_INT(COG_GFX_FONT_PIXEL, cog_gfx_font_get_face(proggy).rendering);
     CHECK_EQ_INT(COG_GFX_FONT_SDF, cog_gfx_font_get_face(lato_font).rendering);
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
 }
 
 BODY(overriding)
 
 TEST_CHILD(overrides_the_built_ins) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     // As a game's main() registers them, before cog_run.
     cog_plugin_register_loader("*.png", true, load_png, nullptr);
     cog_plugin_register_loader("fonts/pixel/*.ttf", true, load_pixel_font, nullptr);
@@ -314,8 +320,8 @@ static void unloading(void) {
     CHECK(settle(reloaded, COUNT(reloaded)));
     PROBE(TOP(AVERAGE(1)), QUARTER(GREEN), CLEAR);
     // The get's hold released: each resource destroyed, its handle drawing nothing, logging nothing.
-    cog_resources_unload(reloaded, COUNT(reloaded));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(checker_id));
+    core_api->resources_unload(reloaded, COUNT(reloaded));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state(checker_id));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_texture_get_state(checker));
     PROBE(TOP(MAGENTA), QUARTER(MAGENTA), CLEAR);
     // Got again: loaded again, into the same handles.
@@ -325,12 +331,14 @@ static void unloading(void) {
     CHECK_EQ_INT(2, reads_of(checker_id));
     CHECK_EQ_INT(2, reads_of(quarter_id));
     PROBE(TOP(AVERAGE(1)), QUARTER(GREEN), CLEAR);
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
 }
 
 BODY(unloading)
 
 TEST_CHILD(unloads_and_gets_again) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_unloading);
 }
 

@@ -84,7 +84,7 @@ TEST(visible_lights_of_an_entity_without_a_camera_stale_or_not_are_null_and_0_an
     uint32_t count = 7;
     CHECK(!cog_scene_get_visible_lights(scene, entity, &count));
     CHECK_EQ_UINT(0, count);
-    CHECK_EQ_STR("cog_scene_get_visible_lights: camera has no camera", cog_get_last_error());
+    CHECK_EQ_STR("cog_scene_get_visible_lights: camera has no camera", core_api->get_last_error());
     // A camera destroyed is none.
     cog_entity stale = make(world, (made){.camera = &(cog_camera){}});
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
@@ -94,13 +94,13 @@ TEST(visible_lights_of_an_entity_without_a_camera_stale_or_not_are_null_and_0_an
     count = 7;
     CHECK(!cog_scene_get_visible_lights(scene, stale, &count));
     CHECK_EQ_UINT(0, count);
-    CHECK_EQ_STR("cog_scene_get_visible_lights: camera has no camera", cog_get_last_error());
+    CHECK_EQ_STR("cog_scene_get_visible_lights: camera has no camera", core_api->get_last_error());
     // Camera {0} is none, silently.
     other_error(scene);
     count = 7;
     CHECK(!cog_scene_get_visible_lights(scene, (cog_entity){}, &count));
     CHECK_EQ_UINT(0, count);
-    CHECK_EQ_STR("cog_scene_raycast: hit is NULL", cog_get_last_error());
+    CHECK_EQ_STR("cog_scene_raycast: hit is NULL", core_api->get_last_error());
     cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
@@ -116,7 +116,7 @@ TEST(visible_lights_of_a_camera_of_another_world_are_null_and_0_and_set_the_last
     uint32_t count = 7;
     CHECK(!cog_scene_get_visible_lights(scene, camera, &count));
     CHECK_EQ_UINT(0, count);
-    CHECK_EQ_STR("cog_scene_get_visible_lights: camera has no camera", cog_get_last_error());
+    CHECK_EQ_STR("cog_scene_get_visible_lights: camera has no camera", core_api->get_last_error());
     cog_scene_destroy(scene);
     cog_scene_destroy(other_scene);
     cog_world_destroy(world);
@@ -139,8 +139,8 @@ TEST(a_camera_never_updated_has_no_visible_lights_yet) {
 
 // A material of a shader made from wgsl, with an instance component of size bytes, none for 0, settled.
 static cog_material settled_material(const char *wgsl, uint32_t size) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), wgsl, nullptr, 0);
-    cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
+    cog_material material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
                                                                            .shader = shader,
                                                                            .instance_component = size ? sized_component(size) : 0,
                                                                        });
@@ -244,6 +244,8 @@ static void reading_fields(void) {
 BODY(reading_fields)
 
 TEST_CHILD(reads_fields) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_reading_fields);
 }
@@ -364,6 +366,8 @@ static void culling(void) {
 BODY(culling)
 
 TEST_CHILD(light_culls) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_culling);
 }
@@ -415,6 +419,8 @@ static void hiding(void) {
 BODY(hiding)
 
 TEST_CHILD(hides) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_hiding);
 }
@@ -446,6 +452,8 @@ static void layering(void) {
 BODY(layering)
 
 TEST_CHILD(light_layers) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_layering);
 }

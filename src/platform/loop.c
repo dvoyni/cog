@@ -13,6 +13,7 @@
 #include "platform/platform.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -24,7 +25,12 @@ constexpr double default_rate = 60, default_max_lag = 0.25;
 // exactly despite rounding.
 constexpr double slot_tolerance = 1e-6;
 
-cog_loop_hooks cog_hooks = {.clock = cog_get_time};
+// core's clock, the loop's unless a test replaces it.
+static double core_clock(void) {
+    return core_api->get_time();
+}
+
+cog_loop_hooks cog_hooks = {.clock = core_clock};
 
 volatile uint32_t cog_loop_signal;
 
@@ -95,17 +101,17 @@ static bool updating(void) {
 }
 
 void cog_on_update(cog_update_fn fn, void *payload) {
-    cog_mutex_lock(&loop.lock);
+    core_api->mutex_lock(&loop.lock);
     loop.update = fn;
     loop.update_payload = payload;
-    cog_mutex_unlock(&loop.lock);
+    core_api->mutex_unlock(&loop.lock);
 }
 
 void cog_on_render(cog_render_fn fn, void *payload) {
-    cog_mutex_lock(&loop.lock);
+    core_api->mutex_lock(&loop.lock);
     loop.render = fn;
     loop.render_payload = payload;
-    cog_mutex_unlock(&loop.lock);
+    core_api->mutex_unlock(&loop.lock);
 }
 
 void cog_set_update_rate(float rate, float max_lag) {
@@ -117,35 +123,35 @@ void cog_set_update_rate(float rate, float max_lag) {
         cog_fail_at_call(__func__, "max_lag is %g, not 0 or more", (double)max_lag);
         return;
     }
-    cog_mutex_lock(&loop.lock);
+    core_api->mutex_lock(&loop.lock);
     loop.rate = rate;
     loop.max_lag = max_lag;
-    cog_mutex_unlock(&loop.lock);
+    core_api->mutex_unlock(&loop.lock);
 }
 
 void cog_loop_queue(void (*fn)(void *data), const void *data, size_t size) {
     size_t entry = aligned(sizeof(queued)) + aligned(size);
-    cog_mutex_lock(&queue.lock);
+    core_api->mutex_lock(&queue.lock);
     if (queue.length + entry > queue.capacity) {
         queue.capacity = queue.capacity * 2 > queue.length + entry ? queue.capacity * 2 : queue.length + entry;
-        queue.bytes = cog_realloc(queue.bytes, queue.capacity);
+        queue.bytes = core_api->realloc(queue.bytes, queue.capacity);
     }
     unsigned char *at = queue.bytes + queue.length;
     *(queued *)at = (queued){fn, entry};
     if (size) memcpy(at + aligned(sizeof(queued)), data, size);
     queue.length += entry;
-    cog_mutex_unlock(&queue.lock);
+    core_api->mutex_unlock(&queue.lock);
 }
 
 // Step 2's first half: the work queued before it, in order. What it queues in turn waits for the next frame.
 static void apply_queue(void) {
-    cog_mutex_lock(&queue.lock);
+    core_api->mutex_lock(&queue.lock);
     unsigned char *bytes = queue.bytes;
     size_t length = queue.length, capacity = queue.capacity;
     queue.bytes = queue.spare;
     queue.capacity = queue.spare_capacity;
     queue.length = 0;
-    cog_mutex_unlock(&queue.lock);
+    core_api->mutex_unlock(&queue.lock);
     for (size_t at = 0; at < length; at += ((queued *)(bytes + at))->size)
         ((queued *)(bytes + at))->fn(bytes + at + aligned(sizeof(queued)));
     queue.spare = bytes;
@@ -158,10 +164,10 @@ static void apply_queue(void) {
 static bool run_updates(void *, uint32_t) {
     cog_events_deliver();
     for (uint32_t i = 0; i < loop.due && !quitting(); i++) {
-        cog_mutex_lock(&loop.lock);
+        core_api->mutex_lock(&loop.lock);
         cog_update_fn fn = loop.update;
         void *payload = loop.update_payload;
-        cog_mutex_unlock(&loop.lock);
+        core_api->mutex_unlock(&loop.lock);
         if (!fn) break;
         cog_input_snapshot();
         scene_debug_update(1 / loop.rate_used);
@@ -176,10 +182,10 @@ static bool run_updates(void *, uint32_t) {
 
 // The update rate and lag limit in use: the defaults for 0.
 static void get_rate(double *rate, double *max_lag) {
-    cog_mutex_lock(&loop.lock);
+    core_api->mutex_lock(&loop.lock);
     *rate = loop.rate > 0 ? loop.rate : default_rate;
     *max_lag = loop.max_lag > 0 ? loop.max_lag : default_max_lag;
-    cog_mutex_unlock(&loop.lock);
+    core_api->mutex_unlock(&loop.lock);
 }
 
 // How many updates are due at now, counting them as run, with those beyond max_lag's worth dropped. With before, only
@@ -205,9 +211,9 @@ static uint32_t count_due(double now, bool before) {
 }
 
 static bool has_update(void) {
-    cog_mutex_lock(&loop.lock);
+    core_api->mutex_lock(&loop.lock);
     bool has = loop.update;
-    cog_mutex_unlock(&loop.lock);
+    core_api->mutex_unlock(&loop.lock);
     return has;
 }
 
@@ -217,12 +223,12 @@ static void start_job(void) {
     cog_window_snapshot();
     cog_events_take();
     __atomic_store_n(&loop.updating, true, __ATOMIC_RELAXED);
-    if (cog_job_get_worker_count() == 0) {
+    if (core_api->job_get_worker_count() == 0) {
         run_updates(nullptr, 0);
         return;
     }
     // Asked nothing of: the updating flag tells when it ends.
-    cog_job_release(cog_job_run(run_updates, nullptr, 1, COG_JOB_HIGH));
+    core_api->job_release(core_api->job_run(run_updates, nullptr, 1, COG_JOB_HIGH));
 }
 
 // Step 4: starts the updates due. Without a callback, slots pass with nothing run, but a job still starts to deliver
@@ -234,7 +240,7 @@ static void start_updates(bool before) {
 
 void cog_loop_wait_for_update(void) {
 #ifndef COG_SINGLE_THREAD
-    // Not cog_job_wait, which would run the update on this thread if no worker had taken it yet.
+    // Not core_api->job_wait, which would run the update on this thread if no worker had taken it yet.
     for (;;) {
         uint32_t signal = __atomic_load_n(&cog_loop_signal, __ATOMIC_SEQ_CST);
         if (!updating()) return;
@@ -244,8 +250,8 @@ void cog_loop_wait_for_update(void) {
 }
 
 void cog_loop_start(void) {
-    int version = cog_get_version();
-    cog_log(COG_LOG_INFO, "cog %d.%d.%d", version / 1000000, version / 1000 % 1000, version % 1000);
+    int version = core_api->get_version();
+    core_api->log(COG_LOG_INFO, "cog %d.%d.%d", version / 1000000, version / 1000 % 1000, version % 1000);
     double rate, max_lag;
     get_rate(&rate, &max_lag);
     loop.origin = cog_hooks.clock();
@@ -318,10 +324,10 @@ static void render(void) {
     if (cog_window_reported()->minimized) return;
     cog_gfx_texture target = cog_hooks.acquire ? cog_hooks.acquire() : (cog_gfx_texture){};
     if (!target.id) return;
-    cog_mutex_lock(&loop.lock);
+    core_api->mutex_lock(&loop.lock);
     cog_render_fn fn = loop.render ? loop.render : render_default;
     void *payload = loop.render_payload;
-    cog_mutex_unlock(&loop.lock);
+    core_api->mutex_unlock(&loop.lock);
     fn(payload, target);
     if (cog_hooks.present) cog_hooks.present();
 }

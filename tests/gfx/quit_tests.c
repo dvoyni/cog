@@ -51,9 +51,9 @@ static void submitted_work_done(WGPUQueueWorkDoneStatus status, WGPUStringView, 
 
 // Makes the pipeline, steps the frame that dispatches it, and returns at once, asking to be told when the GPU is done.
 static int body_dispatching(void *) {
-    busy.out = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE, (cog_bytes){nullptr, 64 * 4});
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), busy_wgsl, nullptr, 0);
-    busy.pipeline = cog_gfx_pipeline_create(cog_new_resource_id(),
+    busy.out = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, (cog_bytes){nullptr, 64 * 4});
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), busy_wgsl, nullptr, 0);
+    busy.pipeline = cog_gfx_pipeline_create(core_api->new_resource_id(),
                                             &(cog_gfx_pipeline_desc){.shader = shader, .compute = "busy"});
     while (cog_gfx_pipeline_get_state(busy.pipeline) == COG_RESOURCE_PENDING)
         if (!cog_test_step()) return 1;
@@ -68,6 +68,8 @@ static int body_dispatching(void *) {
 }
 
 TEST_CHILD(quits_as_the_gpu_works) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_busy, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {20, 20}}, body_dispatching, nullptr));
     CHECK(work_done);
@@ -95,10 +97,14 @@ static void run_destroying(bool delivered) {
 }
 
 TEST_CHILD(quits_with_the_device_destroyed) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_destroying(false);
 }
 
 TEST_CHILD(quits_with_the_device_lost) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_destroying(true);
 }
 

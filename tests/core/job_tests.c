@@ -17,13 +17,13 @@
 // Workers are what most tests here need: single-thread mode and a machine of one core have none.
 #define NEED_WORKERS()                                                                                                 \
     do {                                                                                                               \
-        if (cog_job_get_worker_count() == 0) SKIP("no worker threads: single-thread mode or one core");                \
+        if (core_api->job_get_worker_count() == 0) SKIP("no worker threads: single-thread mode or one core");                \
     } while (0)
 
 // The main thread's steps run items only where there are no workers to.
 #define NEED_NO_WORKERS()                                                                                              \
     do {                                                                                                               \
-        if (cog_job_get_worker_count() != 0) SKIP("workers run the items: single-thread mode or one core only");       \
+        if (core_api->job_get_worker_count() != 0) SKIP("workers run the items: single-thread mode or one core only");       \
     } while (0)
 
 // Holds items until opened, and counts the items that came to it.
@@ -58,13 +58,13 @@ static bool wait_at_gate(uint32_t n) {
 
 // Polls job until it is done, however long that takes, without waiting on it, so only workers run its items.
 static void poll_until_done(cog_job job) {
-    while (!cog_job_is_done(job)) sleep_ms(1);
+    while (!core_api->job_is_done(job)) sleep_ms(1);
 }
 
 // Holds n workers at the gate in the job *held, so only the others run items. False if they did not all come.
 static bool hold_workers(uint32_t n, cog_job *held) {
     close_gate();
-    *held = cog_job_run(held_at_gate, nullptr, n, COG_JOB_HIGH);
+    *held = core_api->job_run(held_at_gate, nullptr, n, COG_JOB_HIGH);
     return wait_at_gate(n);
 }
 #endif
@@ -86,11 +86,11 @@ static bool count_call(void *payload, uint32_t index) {
 
 TEST(a_job_of_ten_thousand_items_calls_each_index_once_with_its_payload) {
     memset(&once, 0, sizeof once);
-    cog_job job = cog_job_run(count_call, &once, many, COG_JOB_HIGH);
+    cog_job job = core_api->job_run(count_call, &once, many, COG_JOB_HIGH);
     CHECK(job.id != 0);
-    cog_job_wait(job);
-    CHECK(cog_job_is_done(job));
-    CHECK_EQ_UINT(many, cog_job_get_progress(job));
+    core_api->job_wait(job);
+    CHECK(core_api->job_is_done(job));
+    CHECK_EQ_UINT(many, core_api->job_get_progress(job));
     CHECK_EQ_UINT(0, once.wrong_payloads);
     uint32_t wrong = 0;
     for (uint32_t i = 0; i < many; i++) wrong += once.calls[i] != 1;
@@ -98,37 +98,37 @@ TEST(a_job_of_ten_thousand_items_calls_each_index_once_with_its_payload) {
 }
 
 TEST(a_job_of_no_items_is_done_at_once) {
-    cog_job job = cog_job_run(count_call, &once, 0, COG_JOB_HIGH);
+    cog_job job = core_api->job_run(count_call, &once, 0, COG_JOB_HIGH);
     CHECK(job.id != 0);
-    CHECK(cog_job_is_done(job));
-    CHECK_EQ_UINT(0, cog_job_get_progress(job));
-    cog_job_wait(job);
+    CHECK(core_api->job_is_done(job));
+    CHECK_EQ_UINT(0, core_api->job_get_progress(job));
+    core_api->job_wait(job);
 }
 
 TEST(a_null_fn_returns_job_0_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_job_run: fn is NULL");
-    cog_job job = cog_job_run(nullptr, nullptr, 10, COG_JOB_HIGH);
+    EXPECT_ERROR("core_api->job_run: fn is NULL");
+    cog_job job = core_api->job_run(nullptr, nullptr, 10, COG_JOB_HIGH);
     CHECK_EQ_UINT(0, job.id);
-    CHECK(strstr(cog_get_last_error(), "cog_job_run: fn is NULL") != nullptr);
+    CHECK(strstr(core_api->get_last_error(), "core_api->job_run: fn is NULL") != nullptr);
 }
 
 TEST(a_priority_neither_high_nor_background_returns_job_0_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_job_run: priority 2 is not a cog_job_priority");
-    cog_job job = cog_job_run(count_call, &once, 10, (cog_job_priority)2);
+    EXPECT_ERROR("core_api->job_run: priority 2 is not a cog_job_priority");
+    cog_job job = core_api->job_run(count_call, &once, 10, (cog_job_priority)2);
     CHECK_EQ_UINT(0, job.id);
-    CHECK(strstr(cog_get_last_error(), "cog_job_run: priority 2") != nullptr);
+    CHECK(strstr(core_api->get_last_error(), "core_api->job_run: priority 2") != nullptr);
 }
 
 // ---- workers and thread indices
 
 TEST(the_workers_are_the_cores_but_one_and_the_main_thread_is_index_0) {
 #ifdef COG_SINGLE_THREAD
-    CHECK_EQ_UINT(0, cog_job_get_worker_count());
+    CHECK_EQ_UINT(0, core_api->job_get_worker_count());
 #else
     // The system's own count, not cog_cpu_count, so the check holds cog to the system.
-    CHECK_EQ_UINT((uint32_t)core_count() - 1, cog_job_get_worker_count());
+    CHECK_EQ_UINT((uint32_t)core_count() - 1, core_api->job_get_worker_count());
 #endif
-    CHECK_EQ_UINT(0, cog_job_get_thread_index());
+    CHECK_EQ_UINT(0, core_api->job_get_thread_index());
 }
 
 enum { max_workers = 1024 };
@@ -139,8 +139,8 @@ static struct {
 } indices;
 
 static bool note_thread_index(void *, uint32_t) {
-    uint32_t index = cog_job_get_thread_index();
-    if (index < 1 || index > cog_job_get_worker_count()) {
+    uint32_t index = core_api->job_get_thread_index();
+    if (index < 1 || index > core_api->job_get_worker_count()) {
         indices.out_of_range++;
         return true;
     }
@@ -153,9 +153,9 @@ static bool note_thread_index(void *, uint32_t) {
 TEST(items_on_workers_see_indices_1_to_the_worker_count_each_on_one_thread_at_a_time) {
     NEED_WORKERS();
 #if !defined(__wasm__)
-    if (cog_job_get_worker_count() > max_workers) SKIP("more than %d workers", max_workers);
+    if (core_api->job_get_worker_count() > max_workers) SKIP("more than %d workers", max_workers);
     memset(&indices, 0, sizeof indices);
-    cog_job job = cog_job_run(note_thread_index, nullptr, 20000, COG_JOB_HIGH);
+    cog_job job = core_api->job_run(note_thread_index, nullptr, 20000, COG_JOB_HIGH);
     poll_until_done(job);
     CHECK_EQ_UINT(0, indices.out_of_range);
     CHECK_EQ_UINT(0, indices.shared);
@@ -165,7 +165,7 @@ TEST(items_on_workers_see_indices_1_to_the_worker_count_each_on_one_thread_at_a_
 static _Atomic uint32_t off_main_thread;
 
 static bool note_off_main_thread(void *, uint32_t) {
-    if (cog_job_get_thread_index() != 0) off_main_thread++;
+    if (core_api->job_get_thread_index() != 0) off_main_thread++;
     return true;
 }
 
@@ -173,16 +173,16 @@ TEST(with_every_worker_held_the_main_threads_wait_runs_the_job_itself_at_index_0
     NEED_WORKERS();
 #if !defined(__wasm__)
     close_gate();
-    uint32_t workers = cog_job_get_worker_count();
-    cog_job held = cog_job_run(held_at_gate, nullptr, workers, COG_JOB_HIGH);
+    uint32_t workers = core_api->job_get_worker_count();
+    cog_job held = core_api->job_run(held_at_gate, nullptr, workers, COG_JOB_HIGH);
     CHECK(wait_at_gate(workers));
     off_main_thread = 0;
-    cog_job job = cog_job_run(note_off_main_thread, nullptr, 100, COG_JOB_HIGH);
-    cog_job_wait(job);
+    cog_job job = core_api->job_run(note_off_main_thread, nullptr, 100, COG_JOB_HIGH);
+    core_api->job_wait(job);
     open_gate();
-    cog_job_wait(held);
-    CHECK(cog_job_is_done(job));
-    CHECK_EQ_UINT(100, cog_job_get_progress(job));
+    core_api->job_wait(held);
+    CHECK(core_api->job_is_done(job));
+    CHECK_EQ_UINT(100, core_api->job_get_progress(job));
     CHECK_EQ_UINT(0, off_main_thread);
 #endif
 }
@@ -197,19 +197,19 @@ static bool count_inner(void *, uint32_t) {
 }
 
 static bool run_and_wait_inner(void *, uint32_t) {
-    cog_job inner = cog_job_run(count_inner, nullptr, 100, COG_JOB_HIGH);
-    cog_job_wait(inner);
-    if (!cog_job_is_done(inner) || cog_job_get_progress(inner) != 100) inner_unfinished++;
+    cog_job inner = core_api->job_run(count_inner, nullptr, 100, COG_JOB_HIGH);
+    core_api->job_wait(inner);
+    if (!core_api->job_is_done(inner) || core_api->job_get_progress(inner) != 100) inner_unfinished++;
     return true;
 }
 
 TEST(items_that_start_jobs_and_wait_on_them_finish) {
     inner_calls = 0;
     inner_unfinished = 0;
-    cog_job outer = cog_job_run(run_and_wait_inner, nullptr, 64, COG_JOB_HIGH);
-    cog_job_wait(outer);
-    CHECK(cog_job_is_done(outer));
-    CHECK_EQ_UINT(64, cog_job_get_progress(outer));
+    cog_job outer = core_api->job_run(run_and_wait_inner, nullptr, 64, COG_JOB_HIGH);
+    core_api->job_wait(outer);
+    CHECK(core_api->job_is_done(outer));
+    CHECK_EQ_UINT(64, core_api->job_get_progress(outer));
     CHECK_EQ_UINT(64 * 100, inner_calls);
     CHECK_EQ_UINT(0, inner_unfinished);
 }
@@ -227,17 +227,17 @@ TEST(progress_never_decreases_while_a_job_runs) {
     NEED_WORKERS();
 #if !defined(__wasm__)
     enum { count = 500 };
-    cog_job job = cog_job_run(sleep_a_moment, nullptr, count, COG_JOB_HIGH);
+    cog_job job = core_api->job_run(sleep_a_moment, nullptr, count, COG_JOB_HIGH);
     uint32_t last = 0, decreases = 0;
-    while (!cog_job_is_done(job)) {
-        uint32_t progress = cog_job_get_progress(job);
+    while (!core_api->job_is_done(job)) {
+        uint32_t progress = core_api->job_get_progress(job);
         if (progress < last || progress > count) decreases++;
         last = progress;
         sleep_ms(1);
     }
-    cog_job_wait(job);
+    core_api->job_wait(job);
     CHECK_EQ_UINT(0, decreases);
-    CHECK_EQ_UINT(count, cog_job_get_progress(job));
+    CHECK_EQ_UINT(count, core_api->job_get_progress(job));
 #endif
 }
 
@@ -248,17 +248,17 @@ TEST(a_cancelled_job_finishes_its_started_items_starts_no_more_and_is_done) {
 #if !defined(__wasm__)
     enum { count = 1000 };
     close_gate();
-    uint32_t workers = cog_job_get_worker_count();
-    cog_job job = cog_job_run(held_at_gate, nullptr, count, COG_JOB_HIGH);
+    uint32_t workers = core_api->job_get_worker_count();
+    cog_job job = core_api->job_run(held_at_gate, nullptr, count, COG_JOB_HIGH);
     CHECK(wait_at_gate(workers));
-    cog_job_cancel(job);
-    CHECK(!cog_job_is_done(job));
+    core_api->job_cancel(job);
+    CHECK(!core_api->job_is_done(job));
     open_gate();
-    cog_job_wait(job);
-    CHECK(cog_job_is_done(job));
+    core_api->job_wait(job);
+    CHECK(core_api->job_is_done(job));
     uint32_t started = at_gate;
     CHECK(started < count);
-    CHECK_EQ_UINT(started, cog_job_get_progress(job));
+    CHECK_EQ_UINT(started, core_api->job_get_progress(job));
 #endif
 }
 
@@ -266,42 +266,42 @@ TEST(a_cancelled_job_finishes_its_started_items_starts_no_more_and_is_done) {
 
 TEST(job_0_is_not_done_has_no_progress_and_waits_return_at_once_silently) {
     cog_job none = {};
-    CHECK(!cog_job_is_done(none));
-    CHECK_EQ_UINT(0, cog_job_get_progress(none));
-    cog_job_wait(none);
-    cog_job_cancel(none);
+    CHECK(!core_api->job_is_done(none));
+    CHECK_EQ_UINT(0, core_api->job_get_progress(none));
+    core_api->job_wait(none);
+    core_api->job_cancel(none);
 }
 
 TEST(a_finished_jobs_handle_reads_done_with_full_progress_later_without_a_log) {
-    cog_job first = cog_job_run(count_inner, nullptr, 300, COG_JOB_HIGH);
-    cog_job_wait(first);
-    for (int i = 0; i < 200; i++) cog_job_wait(cog_job_run(count_inner, nullptr, 10, COG_JOB_HIGH));
-    CHECK(cog_job_is_done(first));
-    CHECK_EQ_UINT(300, cog_job_get_progress(first));
-    cog_job_cancel(first);
-    cog_job_wait(first);
-    CHECK(cog_job_is_done(first));
-    CHECK_EQ_UINT(300, cog_job_get_progress(first));
+    cog_job first = core_api->job_run(count_inner, nullptr, 300, COG_JOB_HIGH);
+    core_api->job_wait(first);
+    for (int i = 0; i < 200; i++) core_api->job_wait(core_api->job_run(count_inner, nullptr, 10, COG_JOB_HIGH));
+    CHECK(core_api->job_is_done(first));
+    CHECK_EQ_UINT(300, core_api->job_get_progress(first));
+    core_api->job_cancel(first);
+    core_api->job_wait(first);
+    CHECK(core_api->job_is_done(first));
+    CHECK_EQ_UINT(300, core_api->job_get_progress(first));
 }
 
 TEST(a_job_id_no_run_returned_is_stale_and_logged) {
-    EXPECT_ERROR("cog_job_is_done: job 0x");
-    CHECK(!cog_job_is_done((cog_job){0x123456789}));
+    EXPECT_ERROR("core_api->job_is_done: job 0x");
+    CHECK(!core_api->job_is_done((cog_job){0x123456789}));
 }
 
 // ---- releasing
 
 TEST(a_released_finished_jobs_handle_is_stale_reads_zero_values_and_logs_each_call_setting_the_last_error) {
-    cog_job job = cog_job_run(count_inner, nullptr, 50, COG_JOB_HIGH);
-    cog_job_wait(job);
-    cog_job_release(job);
-    EXPECT_ERROR("cog_job_is_done: job 0x");
-    CHECK(!cog_job_is_done(job));
-    CHECK(strstr(cog_get_last_error(), "cog_job_is_done: job 0x") != nullptr);
-    CHECK(strstr(cog_get_last_error(), "is stale") != nullptr);
-    EXPECT_ERROR("cog_job_get_progress: job 0x");
-    CHECK_EQ_UINT(0, cog_job_get_progress(job));
-    CHECK(strstr(cog_get_last_error(), "cog_job_get_progress: job 0x") != nullptr);
+    cog_job job = core_api->job_run(count_inner, nullptr, 50, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    core_api->job_release(job);
+    EXPECT_ERROR("core_api->job_is_done: job 0x");
+    CHECK(!core_api->job_is_done(job));
+    CHECK(strstr(core_api->get_last_error(), "core_api->job_is_done: job 0x") != nullptr);
+    CHECK(strstr(core_api->get_last_error(), "is stale") != nullptr);
+    EXPECT_ERROR("core_api->job_get_progress: job 0x");
+    CHECK_EQ_UINT(0, core_api->job_get_progress(job));
+    CHECK(strstr(core_api->get_last_error(), "core_api->job_get_progress: job 0x") != nullptr);
 }
 
 static _Atomic uint32_t detached_returns;
@@ -320,20 +320,20 @@ TEST(a_released_running_job_runs_every_item_to_the_end_without_a_log_and_gives_u
     enum { count = 200 };
     close_gate();
     detached_returns = 0;
-    uint32_t workers = cog_job_get_worker_count();
-    cog_job job = cog_job_run(held_then_counted, nullptr, count, COG_JOB_HIGH);
+    uint32_t workers = core_api->job_get_worker_count();
+    cog_job job = core_api->job_run(held_then_counted, nullptr, count, COG_JOB_HIGH);
     CHECK(wait_at_gate(workers));
-    cog_job_release(job);
+    core_api->job_release(job);
     open_gate();
     while (detached_returns < count) sleep_ms(1);
     CHECK_EQ_UINT(count, detached_returns);
     CHECK_EQ_UINT(count, at_gate);
     // The next job takes the slot back under a new counter.
-    cog_job next = cog_job_run(count_inner, nullptr, 1, COG_JOB_HIGH);
+    cog_job next = core_api->job_run(count_inner, nullptr, 1, COG_JOB_HIGH);
     CHECK_EQ_UINT((uint32_t)job.id, (uint32_t)next.id);
     CHECK(next.id > job.id);
-    cog_job_wait(next);
-    cog_job_release(next);
+    core_api->job_wait(next);
+    core_api->job_release(next);
 #endif
 }
 
@@ -350,24 +350,24 @@ static void record_error(void *, cog_log_level level, const char *message) {
 }
 
 TEST(releasing_job_0_does_nothing_silently_and_releasing_a_job_twice_logs_one_stale_use) {
-    cog_job_release((cog_job){});
-    cog_job job = cog_job_run(count_inner, nullptr, 1, COG_JOB_HIGH);
-    cog_job_wait(job);
-    cog_job_release(job);
+    core_api->job_release((cog_job){});
+    cog_job job = core_api->job_run(count_inner, nullptr, 1, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    core_api->job_release(job);
     heard.count = 0;
-    cog_on_log(record_error, nullptr);
-    cog_job_release(job);
+    core_api->on_log(record_error, nullptr);
+    core_api->job_release(job);
     CHECK_EQ_INT(1, heard.count);
-    CHECK(strstr(heard.last, "cog_job_release: job 0x") != nullptr);
+    CHECK(strstr(heard.last, "core_api->job_release: job 0x") != nullptr);
     CHECK(strstr(heard.last, "is stale") != nullptr);
-    CHECK(strstr(cog_get_last_error(), "cog_job_release: job 0x") != nullptr);
+    CHECK(strstr(core_api->get_last_error(), "core_api->job_release: job 0x") != nullptr);
 }
 
 // Runs a job of ten items, waits on it and releases it, as a log sink writing its log out on a job would.
 static void run_a_job(void) {
-    cog_job job = cog_job_run(count_inner, nullptr, 10, COG_JOB_HIGH);
-    cog_job_wait(job);
-    cog_job_release(job);
+    cog_job job = core_api->job_run(count_inner, nullptr, 10, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    core_api->job_release(job);
 }
 
 static void record_error_running_a_job(void *, cog_log_level level, const char *message) {
@@ -378,11 +378,23 @@ static void record_error_running_a_job(void *, cog_log_level level, const char *
 typedef void (*stale_call)(cog_job job);
 
 static void call_is_done(cog_job job) {
-    cog_job_is_done(job);
+    core_api->job_is_done(job);
 }
 
 static void call_get_progress(cog_job job) {
-    cog_job_get_progress(job);
+    core_api->job_get_progress(job);
+}
+
+static void call_cancel(cog_job job) {
+    core_api->job_cancel(job);
+}
+
+static void call_wait(cog_job job) {
+    core_api->job_wait(job);
+}
+
+static void call_release(cog_job job) {
+    core_api->job_release(job);
 }
 
 TEST(a_log_sink_running_jobs_hears_each_job_calls_stale_use_with_the_last_error_set) {
@@ -390,27 +402,27 @@ TEST(a_log_sink_running_jobs_hears_each_job_calls_stale_use_with_the_last_error_
         stale_call call;
         const char *message;
     } calls[] = {
-        {call_is_done, "cog_job_is_done: job 0x"}, {call_get_progress, "cog_job_get_progress: job 0x"},
-        {cog_job_cancel, "cog_job_cancel: job 0x"}, {cog_job_wait, "cog_job_wait: job 0x"},
-        {cog_job_release, "cog_job_release: job 0x"},
+        {call_is_done, "core_api->job_is_done: job 0x"}, {call_get_progress, "core_api->job_get_progress: job 0x"},
+        {call_cancel, "core_api->job_cancel: job 0x"}, {call_wait, "core_api->job_wait: job 0x"},
+        {call_release, "core_api->job_release: job 0x"},
     };
     enum { call_count = sizeof calls / sizeof calls[0] };
-    cog_job job = cog_job_run(count_inner, nullptr, 10, COG_JOB_HIGH);
-    cog_job_wait(job);
-    cog_job_release(job);
+    cog_job job = core_api->job_run(count_inner, nullptr, 10, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    core_api->job_release(job);
     heard.count = 0;
-    cog_on_log(record_error_running_a_job, nullptr);
+    core_api->on_log(record_error_running_a_job, nullptr);
     for (int i = 0; i < call_count; i++) {
         calls[i].call(job);
         CHECK_EQ_INT(i + 1, heard.count);
         CHECK(strstr(heard.last, calls[i].message) == heard.last);
         CHECK(strstr(heard.last, "is stale") != nullptr);
-        CHECK(strstr(cog_get_last_error(), calls[i].message) == cog_get_last_error());
+        CHECK(strstr(core_api->get_last_error(), calls[i].message) == core_api->get_last_error());
     }
     // Repeats set the last error too.
     for (int i = 0; i < call_count; i++) {
         calls[i].call(job);
-        CHECK(strstr(cog_get_last_error(), calls[i].message) == cog_get_last_error());
+        CHECK(strstr(core_api->get_last_error(), calls[i].message) == core_api->get_last_error());
     }
 }
 
@@ -422,9 +434,9 @@ TEST(a_million_jobs_run_and_released_one_after_another_keep_a_few_slots_and_neve
     uint32_t used = 0, beyond = 0, repeats = 0;
     for (uint32_t i = 0; i < million; i++) {
         // Most have no items, done at once, so the test takes a moment; every 1024th runs one.
-        cog_job job = cog_job_run(count_inner, nullptr, i % 1024 == 0, COG_JOB_HIGH);
-        cog_job_wait(job);
-        cog_job_release(job);
+        cog_job job = core_api->job_run(count_inner, nullptr, i % 1024 == 0, COG_JOB_HIGH);
+        core_api->job_wait(job);
+        core_api->job_release(job);
         // A slot's handles come back under a counter grown past the one before, so they only rise.
         uint32_t slot = (uint32_t)job.id, at = 0;
         while (at < used && slots[at] != slot) at++;
@@ -444,15 +456,15 @@ TEST(a_million_jobs_run_and_released_one_after_another_keep_a_few_slots_and_neve
 }
 
 TEST(a_job_never_released_reads_done_with_its_count_while_others_are_released_without_a_log) {
-    cog_job kept = cog_job_run(count_inner, nullptr, 70, COG_JOB_HIGH);
-    cog_job_wait(kept);
+    cog_job kept = core_api->job_run(count_inner, nullptr, 70, COG_JOB_HIGH);
+    core_api->job_wait(kept);
     for (int i = 0; i < 200; i++) {
-        cog_job job = cog_job_run(count_inner, nullptr, 10, COG_JOB_HIGH);
-        cog_job_wait(job);
-        cog_job_release(job);
+        cog_job job = core_api->job_run(count_inner, nullptr, 10, COG_JOB_HIGH);
+        core_api->job_wait(job);
+        core_api->job_release(job);
     }
-    CHECK(cog_job_is_done(kept));
-    CHECK_EQ_UINT(70, cog_job_get_progress(kept));
+    CHECK(core_api->job_is_done(kept));
+    CHECK_EQ_UINT(70, core_api->job_get_progress(kept));
 }
 
 // ---- items that return false
@@ -482,10 +494,10 @@ TEST(an_item_returning_false_three_times_is_called_four_times_never_at_once_and_
     NEED_WORKERS();
 #if !defined(__wasm__)
     memset(&again, 0, sizeof again);
-    cog_job job = cog_job_run(true_on_fourth_call, nullptr, again_items, COG_JOB_HIGH);
+    cog_job job = core_api->job_run(true_on_fourth_call, nullptr, again_items, COG_JOB_HIGH);
     uint32_t progress_ahead = 0;
-    while (!cog_job_is_done(job)) {
-        uint32_t progress = cog_job_get_progress(job);
+    while (!core_api->job_is_done(job)) {
+        uint32_t progress = core_api->job_get_progress(job);
         if (progress > again.returned_true) progress_ahead++;
         sleep_ms(1);
     }
@@ -494,7 +506,7 @@ TEST(an_item_returning_false_three_times_is_called_four_times_never_at_once_and_
     CHECK_EQ_UINT(0, wrong_calls);
     CHECK_EQ_UINT(0, again.overlaps);
     CHECK_EQ_UINT(0, progress_ahead);
-    CHECK_EQ_UINT(again_items, cog_job_get_progress(job));
+    CHECK_EQ_UINT(again_items, core_api->job_get_progress(job));
 #endif
 }
 
@@ -511,17 +523,17 @@ TEST(while_an_item_waits_to_be_called_again_another_jobs_items_run_to_completion
 #if !defined(__wasm__)
     released = 0;
     calls_until_released = 0;
-    cog_job waiting = cog_job_run(false_until_released, nullptr, 1, COG_JOB_HIGH);
+    cog_job waiting = core_api->job_run(false_until_released, nullptr, 1, COG_JOB_HIGH);
     while (calls_until_released == 0) sleep_ms(1);
     memset(&once, 0, sizeof once);
-    cog_job other = cog_job_run(count_call, &once, 1000, COG_JOB_HIGH);
+    cog_job other = core_api->job_run(count_call, &once, 1000, COG_JOB_HIGH);
     poll_until_done(other);
-    CHECK_EQ_UINT(1000, cog_job_get_progress(other));
-    CHECK(!cog_job_is_done(waiting));
-    CHECK_EQ_UINT(0, cog_job_get_progress(waiting));
+    CHECK_EQ_UINT(1000, core_api->job_get_progress(other));
+    CHECK(!core_api->job_is_done(waiting));
+    CHECK_EQ_UINT(0, core_api->job_get_progress(waiting));
     __atomic_store_n(&released, 1, __ATOMIC_SEQ_CST);
     poll_until_done(waiting);
-    CHECK_EQ_UINT(1, cog_job_get_progress(waiting));
+    CHECK_EQ_UINT(1, core_api->job_get_progress(waiting));
 #endif
 }
 
@@ -530,24 +542,24 @@ TEST(a_cancelled_jobs_item_that_returned_false_is_called_until_it_returns_true) 
 #if !defined(__wasm__)
     released = 0;
     calls_until_released = 0;
-    cog_job job = cog_job_run(false_until_released, nullptr, 1, COG_JOB_HIGH);
+    cog_job job = core_api->job_run(false_until_released, nullptr, 1, COG_JOB_HIGH);
     while (calls_until_released == 0) sleep_ms(1);
-    cog_job_cancel(job);
+    core_api->job_cancel(job);
     uint32_t calls = calls_until_released;
     while (calls_until_released < calls + 2) sleep_ms(1);
-    CHECK(!cog_job_is_done(job));
+    CHECK(!core_api->job_is_done(job));
     __atomic_store_n(&released, 1, __ATOMIC_SEQ_CST);
     poll_until_done(job);
-    CHECK_EQ_UINT(1, cog_job_get_progress(job));
+    CHECK_EQ_UINT(1, core_api->job_get_progress(job));
 #endif
 }
 
 static _Atomic uint32_t wait_errors, other_errors;
 
-// Counts the errors cog_job_wait logs and the others, running a job on each as a sink writing its log out on one would.
+// Counts the errors core_api->job_wait logs and the others, running a job on each as a sink writing its log out on one would.
 static void count_wait_errors(void *, cog_log_level level, const char *message) {
     if (level < COG_LOG_ERROR) return;
-    if (strstr(message, "cog_job_wait") == message)
+    if (strstr(message, "core_api->job_wait") == message)
         wait_errors++;
     else
         other_errors++;
@@ -561,11 +573,11 @@ TEST(waiting_on_a_job_whose_items_return_false_returns_once_done_logging_no_erro
 #if !defined(__wasm__)
     memset(&again, 0, sizeof again);
     other_errors = 0;
-    cog_on_log(count_wait_errors, nullptr);
-    cog_job job = cog_job_run(true_on_fourth_call, nullptr, again_items, COG_JOB_HIGH);
-    cog_job_wait(job);
-    CHECK(cog_job_is_done(job));
-    CHECK_EQ_UINT(again_items, cog_job_get_progress(job));
+    core_api->on_log(count_wait_errors, nullptr);
+    cog_job job = core_api->job_run(true_on_fourth_call, nullptr, again_items, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    CHECK(core_api->job_is_done(job));
+    CHECK_EQ_UINT(again_items, core_api->job_get_progress(job));
     CHECK_EQ_UINT(0, other_errors);
 #endif
 }
@@ -582,36 +594,36 @@ static struct {
 
 // Notes the thread arena's mark it was called at, then allocates, every fifth item more than a block.
 static bool allocate_from_the_thread_arena(void *, uint32_t index) {
-    uint32_t thread = cog_job_get_thread_index();
+    uint32_t thread = core_api->job_get_thread_index();
     if (thread > max_workers) {
         marks.out_of_range++;
         return true;
     }
-    cog_arena *arena = cog_get_thread_arena();
-    size_t mark = cog_arena_mark(arena);
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t mark = core_api->arena_mark(arena);
     if (marks.first_mark[thread] == 0)
         marks.first_mark[thread] = mark + 1;
     else if (marks.first_mark[thread] != mark + 1)
         marks.moved++;
     size_t size = index % 5 == 0 ? 100 * 1024 : 100 + index;
-    memset(cog_arena_alloc(arena, size, 16), 0xcd, size);
+    memset(core_api->arena_alloc(arena, size, 16), 0xcd, size);
     return true;
 }
 
 TEST(the_thread_arenas_mark_is_the_same_before_and_after_each_item_call) {
     memset(&marks, 0, sizeof marks);
-    cog_arena *arena = cog_get_thread_arena();
-    size_t before = cog_arena_mark(arena);
-    cog_arena_alloc(arena, 64, 8);
-    size_t outer = cog_arena_mark(arena);
-    cog_job job = cog_job_run(allocate_from_the_thread_arena, nullptr, arena_items, COG_JOB_HIGH);
-    cog_job_wait(job);
-    CHECK_EQ_UINT(arena_items, cog_job_get_progress(job));
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t before = core_api->arena_mark(arena);
+    core_api->arena_alloc(arena, 64, 8);
+    size_t outer = core_api->arena_mark(arena);
+    cog_job job = core_api->job_run(allocate_from_the_thread_arena, nullptr, arena_items, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    CHECK_EQ_UINT(arena_items, core_api->job_get_progress(job));
     CHECK_EQ_UINT(0, marks.out_of_range);
     CHECK_EQ_UINT(0, marks.moved);
-    CHECK_EQ_UINT(outer, cog_arena_mark(arena));
+    CHECK_EQ_UINT(outer, core_api->arena_mark(arena));
     if (marks.first_mark[0]) CHECK_EQ_UINT(outer + 1, marks.first_mark[0]);
-    cog_arena_reset_to(arena, before);
+    core_api->arena_reset_to(arena, before);
 }
 
 static struct {
@@ -620,22 +632,22 @@ static struct {
 } nested;
 
 static bool allocate_on_the_outer_thread(void *, uint32_t index) {
-    if (cog_job_get_thread_index() == nested.thread) nested.inner_on_its_thread++;
+    if (core_api->job_get_thread_index() == nested.thread) nested.inner_on_its_thread++;
     size_t size = index % 5 == 0 ? 100 * 1024 : 4000;
-    memset(cog_arena_alloc(cog_get_thread_arena(), size, 16), 0xcd, size);
+    memset(core_api->arena_alloc(core_api->get_thread_arena(), size, 16), 0xcd, size);
     return true;
 }
 
 // Allocates and fills memory from its thread arena, waits on a job whose items allocate too, then checks it.
 static bool allocate_then_wait_on_allocating_items(void *, uint32_t) {
-    nested.thread = cog_job_get_thread_index();
-    cog_arena *arena = cog_get_thread_arena();
+    nested.thread = core_api->job_get_thread_index();
+    cog_arena *arena = core_api->get_thread_arena();
     enum { size = 1000 };
-    unsigned char *mine = cog_arena_alloc(arena, size, 16);
+    unsigned char *mine = core_api->arena_alloc(arena, size, 16);
     memset(mine, 0xab, size);
-    size_t mark = cog_arena_mark(arena);
-    cog_job_wait(cog_job_run(allocate_on_the_outer_thread, nullptr, 50, COG_JOB_HIGH));
-    if (cog_arena_mark(arena) != mark) nested.damaged++;
+    size_t mark = core_api->arena_mark(arena);
+    core_api->job_wait(core_api->job_run(allocate_on_the_outer_thread, nullptr, 50, COG_JOB_HIGH));
+    if (core_api->arena_mark(arena) != mark) nested.damaged++;
     for (int i = 0; i < size; i++) nested.damaged += mine[i] != 0xab;
     return true;
 }
@@ -645,15 +657,15 @@ TEST(an_item_waiting_on_items_run_on_its_thread_finds_its_thread_arena_memory_in
 #if !defined(__wasm__)
     // With every worker held, the main thread's wait runs the item, and the item's wait runs the inner items.
     cog_job held;
-    CHECK(hold_workers(cog_job_get_worker_count(), &held));
+    CHECK(hold_workers(core_api->job_get_worker_count(), &held));
 #endif
-    cog_job outer = cog_job_run(allocate_then_wait_on_allocating_items, nullptr, 1, COG_JOB_HIGH);
-    cog_job_wait(outer);
+    cog_job outer = core_api->job_run(allocate_then_wait_on_allocating_items, nullptr, 1, COG_JOB_HIGH);
+    core_api->job_wait(outer);
 #if !defined(__wasm__)
     open_gate();
-    cog_job_wait(held);
+    core_api->job_wait(held);
 #endif
-    CHECK(cog_job_is_done(outer));
+    CHECK(core_api->job_is_done(outer));
     CHECK_EQ_UINT(50, nested.inner_on_its_thread);
     CHECK_EQ_UINT(0, nested.damaged);
 }
@@ -667,16 +679,16 @@ static struct {
 } lost;
 
 static bool allocate_then_return_false_once(void *, uint32_t) {
-    cog_arena *arena = cog_get_thread_arena();
-    size_t mark = cog_arena_mark(arena);
-    void *block = cog_arena_alloc(arena, 1000, 16);
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t mark = core_api->arena_mark(arena);
+    void *block = core_api->arena_alloc(arena, 1000, 16);
     if (lost.calls++ == 0) {
         lost.first_mark = mark;
         lost.first_block = block;
-        lost.first_thread = cog_job_get_thread_index();
+        lost.first_thread = core_api->job_get_thread_index();
         return false;
     }
-    lost.same_thread = cog_job_get_thread_index() == lost.first_thread;
+    lost.same_thread = core_api->job_get_thread_index() == lost.first_thread;
     lost.released = mark == lost.first_mark && block == lost.first_block;
     return true;
 }
@@ -688,11 +700,11 @@ TEST(an_item_returning_false_finds_its_earlier_thread_arena_memory_released_on_i
     memset(&lost, 0, sizeof lost);
     // Every worker but one held, so that one makes both calls.
     cog_job held;
-    CHECK(hold_workers(cog_job_get_worker_count() - 1, &held));
-    cog_job job = cog_job_run(allocate_then_return_false_once, nullptr, 1, COG_JOB_HIGH);
+    CHECK(hold_workers(core_api->job_get_worker_count() - 1, &held));
+    cog_job job = core_api->job_run(allocate_then_return_false_once, nullptr, 1, COG_JOB_HIGH);
     poll_until_done(job);
     open_gate();
-    cog_job_wait(held);
+    core_api->job_wait(held);
     CHECK_EQ_UINT(2, lost.calls);
     CHECK(lost.same_thread);
     CHECK(lost.released);
@@ -726,7 +738,7 @@ static bool count_high_call(void *, uint32_t) {
 
 static bool note_background_call(void *, uint32_t) {
     if (order.high_calls < ordered_items) order.early++;
-    if (cog_job_get_thread_index() == 0) order.on_waiter++;
+    if (core_api->job_get_thread_index() == 0) order.on_waiter++;
     return true;
 }
 
@@ -735,17 +747,17 @@ TEST(a_worker_takes_every_high_priority_item_before_a_background_one_queued_befo
 #if !defined(__wasm__)
     memset(&order, 0, sizeof order);
     // Every worker held, then one let go, so the order is that one's.
-    uint32_t workers = cog_job_get_worker_count();
+    uint32_t workers = core_api->job_get_worker_count();
     close_gate();
-    cog_job held = cog_job_run(held_until_opened, nullptr, workers, COG_JOB_HIGH);
+    cog_job held = core_api->job_run(held_until_opened, nullptr, workers, COG_JOB_HIGH);
     CHECK(wait_at_gate(workers));
-    cog_job background = cog_job_run(note_background_call, nullptr, ordered_items, COG_JOB_BACKGROUND);
-    cog_job high = cog_job_run(count_high_call, nullptr, ordered_items, COG_JOB_HIGH);
+    cog_job background = core_api->job_run(note_background_call, nullptr, ordered_items, COG_JOB_BACKGROUND);
+    cog_job high = core_api->job_run(count_high_call, nullptr, ordered_items, COG_JOB_HIGH);
     __atomic_store_n(&order.opened, 1, __ATOMIC_SEQ_CST);
     poll_until_done(background);
     poll_until_done(high);
     __atomic_store_n(&order.opened, workers, __ATOMIC_SEQ_CST);
-    cog_job_wait(held);
+    core_api->job_wait(held);
     CHECK_EQ_UINT(ordered_items, order.high_calls);
     CHECK_EQ_UINT(0, order.early);
 #endif
@@ -756,14 +768,14 @@ TEST(a_thread_waiting_on_a_high_priority_job_runs_no_background_item) {
 #if !defined(__wasm__)
     memset(&order, 0, sizeof order);
     cog_job held;
-    CHECK(hold_workers(cog_job_get_worker_count(), &held));
-    cog_job background = cog_job_run(note_background_call, nullptr, ordered_items, COG_JOB_BACKGROUND);
-    cog_job high = cog_job_run(count_high_call, nullptr, ordered_items, COG_JOB_HIGH);
-    cog_job_wait(high);
-    uint32_t background_progress = cog_job_get_progress(background);
+    CHECK(hold_workers(core_api->job_get_worker_count(), &held));
+    cog_job background = core_api->job_run(note_background_call, nullptr, ordered_items, COG_JOB_BACKGROUND);
+    cog_job high = core_api->job_run(count_high_call, nullptr, ordered_items, COG_JOB_HIGH);
+    core_api->job_wait(high);
+    uint32_t background_progress = core_api->job_get_progress(background);
     open_gate();
-    cog_job_wait(held);
-    CHECK(cog_job_is_done(high));
+    core_api->job_wait(held);
+    CHECK(core_api->job_is_done(high));
     CHECK_EQ_UINT(0, background_progress);
     poll_until_done(background);
     CHECK_EQ_UINT(0, order.on_waiter);
@@ -774,16 +786,16 @@ TEST(a_wait_on_a_background_job_runs_its_items_itself_when_no_worker_is_free) {
     off_main_thread = 0;
 #if !defined(__wasm__)
     cog_job held = {};
-    if (cog_job_get_worker_count() > 0) CHECK(hold_workers(cog_job_get_worker_count(), &held));
+    if (core_api->job_get_worker_count() > 0) CHECK(hold_workers(core_api->job_get_worker_count(), &held));
 #endif
-    cog_job job = cog_job_run(note_off_main_thread, nullptr, 100, COG_JOB_BACKGROUND);
-    cog_job_wait(job);
+    cog_job job = core_api->job_run(note_off_main_thread, nullptr, 100, COG_JOB_BACKGROUND);
+    core_api->job_wait(job);
 #if !defined(__wasm__)
     open_gate();
-    cog_job_wait(held);
+    core_api->job_wait(held);
 #endif
-    CHECK(cog_job_is_done(job));
-    CHECK_EQ_UINT(100, cog_job_get_progress(job));
+    CHECK(core_api->job_is_done(job));
+    CHECK_EQ_UINT(100, core_api->job_get_progress(job));
     CHECK_EQ_UINT(0, off_main_thread);
 }
 
@@ -792,12 +804,12 @@ TEST(a_wait_on_a_background_job_runs_its_items_itself_when_no_worker_is_free) {
 TEST(in_single_thread_mode_items_run_at_index_0_and_a_waited_high_priority_job_is_done) {
     NEED_NO_WORKERS();
     off_main_thread = 0;
-    cog_job job = cog_job_run(note_off_main_thread, nullptr, 100, COG_JOB_HIGH);
-    cog_job_wait(job);
-    CHECK(cog_job_is_done(job));
-    CHECK_EQ_UINT(100, cog_job_get_progress(job));
+    cog_job job = core_api->job_run(note_off_main_thread, nullptr, 100, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    CHECK(core_api->job_is_done(job));
+    CHECK_EQ_UINT(100, core_api->job_get_progress(job));
     CHECK_EQ_UINT(0, off_main_thread);
-    CHECK_EQ_UINT(0, cog_job_get_worker_count());
+    CHECK_EQ_UINT(0, core_api->job_get_worker_count());
 }
 
 TEST(in_single_thread_mode_a_wait_on_a_job_whose_item_returned_false_logs_once_and_returns_it_unfinished) {
@@ -807,32 +819,32 @@ TEST(in_single_thread_mode_a_wait_on_a_job_whose_item_returned_false_logs_once_a
     memset(&again, 0, sizeof again);
     wait_errors = 0;
     other_errors = 0;
-    cog_on_log(count_wait_errors, nullptr);
-    cog_job job = cog_job_run(true_on_fourth_call, nullptr, again_items, COG_JOB_HIGH);
-    cog_job_wait(job);
-    CHECK(!cog_job_is_done(job));
-    CHECK_EQ_UINT(0, cog_job_get_progress(job));
+    core_api->on_log(count_wait_errors, nullptr);
+    cog_job job = core_api->job_run(true_on_fourth_call, nullptr, again_items, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    CHECK(!core_api->job_is_done(job));
+    CHECK_EQ_UINT(0, core_api->job_get_progress(job));
     CHECK_EQ_UINT(1, wait_errors);
     CHECK_EQ_UINT(0, other_errors);
-    CHECK(strstr(cog_get_last_error(), "cog_job_wait: job 0x") == cog_get_last_error());
+    CHECK(strstr(core_api->get_last_error(), "core_api->job_wait: job 0x") == core_api->get_last_error());
     // The items the update left run after it, those that return false once per call.
-    for (int i = 0; i < again_calls + 1 && !cog_job_is_done(job); i++) cog_job_run_high_items();
-    CHECK(cog_job_is_done(job));
-    CHECK_EQ_UINT(again_items, cog_job_get_progress(job));
+    for (int i = 0; i < again_calls + 1 && !core_api->job_is_done(job); i++) cog_job_run_high_items();
+    CHECK(core_api->job_is_done(job));
+    CHECK_EQ_UINT(again_items, core_api->job_get_progress(job));
 }
 
 TEST(without_workers_high_priority_items_left_unwaited_run_at_the_next_run_high_items_call) {
     NEED_NO_WORKERS();
     memset(&once, 0, sizeof once);
-    cog_job high = cog_job_run(count_call, &once, 100, COG_JOB_HIGH);
-    cog_job background = cog_job_run(count_call, &once, 1, COG_JOB_BACKGROUND);
-    CHECK_EQ_UINT(0, cog_job_get_progress(high));
+    cog_job high = core_api->job_run(count_call, &once, 100, COG_JOB_HIGH);
+    cog_job background = core_api->job_run(count_call, &once, 1, COG_JOB_BACKGROUND);
+    CHECK_EQ_UINT(0, core_api->job_get_progress(high));
     cog_job_run_high_items();
-    CHECK(cog_job_is_done(high));
-    CHECK_EQ_UINT(100, cog_job_get_progress(high));
-    CHECK_EQ_UINT(0, cog_job_get_progress(background));
-    cog_job_wait(background);
-    CHECK(cog_job_is_done(background));
+    CHECK(core_api->job_is_done(high));
+    CHECK_EQ_UINT(100, core_api->job_get_progress(high));
+    CHECK_EQ_UINT(0, core_api->job_get_progress(background));
+    core_api->job_wait(background);
+    CHECK(core_api->job_is_done(background));
 }
 
 // ---- the background budget, on a clock the items move
@@ -851,7 +863,7 @@ static bool take_item_seconds(void *, uint32_t) {
 
 // Sets the budget, how long each item takes, and the clock's start.
 static void time_items(float budget, double seconds) {
-    cog_set_background_budget(budget);
+    core_api->set_background_budget(budget);
     item_seconds = seconds;
     fake_now = 1000;
 }
@@ -859,7 +871,7 @@ static void time_items(float budget, double seconds) {
 // Runs frames until job is done, up to 100, and gives how many.
 static uint32_t frames_until_done(cog_job job) {
     uint32_t frames = 0;
-    while (!cog_job_is_done(job) && frames < 100) {
+    while (!core_api->job_is_done(job) && frames < 100) {
         cog_job_run_background(fake_clock);
         frames++;
     }
@@ -869,24 +881,24 @@ static uint32_t frames_until_done(cog_job job) {
 TEST(without_workers_a_frames_background_step_runs_items_until_the_budget_is_spent) {
     NEED_NO_WORKERS();
     time_items(4, 1);
-    cog_job job = cog_job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
-    CHECK_EQ_UINT(0, cog_job_get_progress(job));
+    cog_job job = core_api->job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
+    CHECK_EQ_UINT(0, core_api->job_get_progress(job));
     cog_job_run_background(fake_clock);
-    CHECK_EQ_UINT(4, cog_job_get_progress(job));
+    CHECK_EQ_UINT(4, core_api->job_get_progress(job));
     CHECK_EQ_FLOAT(1004, fake_now, 0);
     cog_job_run_background(fake_clock);
-    CHECK_EQ_UINT(8, cog_job_get_progress(job));
+    CHECK_EQ_UINT(8, core_api->job_get_progress(job));
     cog_job_run_background(fake_clock);
-    CHECK(cog_job_is_done(job));
-    CHECK_EQ_UINT(10, cog_job_get_progress(job));
+    CHECK(core_api->job_is_done(job));
+    CHECK_EQ_UINT(10, core_api->job_get_progress(job));
 }
 
 TEST(without_workers_an_item_started_within_the_budget_finishes_past_it) {
     NEED_NO_WORKERS();
     time_items(4, 3);
-    cog_job job = cog_job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
+    cog_job job = core_api->job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
     cog_job_run_background(fake_clock);
-    CHECK_EQ_UINT(2, cog_job_get_progress(job));
+    CHECK_EQ_UINT(2, core_api->job_get_progress(job));
     CHECK_EQ_FLOAT(1006, fake_now, 0);
     CHECK_EQ_UINT(4, frames_until_done(job));
 }
@@ -894,66 +906,68 @@ TEST(without_workers_an_item_started_within_the_budget_finishes_past_it) {
 TEST(without_workers_two_background_jobs_together_take_one_budget_per_frame) {
     NEED_NO_WORKERS();
     time_items(4, 1);
-    cog_job first = cog_job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
-    cog_job second = cog_job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
+    cog_job first = core_api->job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
+    cog_job second = core_api->job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
     cog_job_run_background(fake_clock);
-    CHECK_EQ_UINT(4, cog_job_get_progress(first) + cog_job_get_progress(second));
+    CHECK_EQ_UINT(4, core_api->job_get_progress(first) + core_api->job_get_progress(second));
     // Items of 3 s cross the budget with the second.
     item_seconds = 3;
     double before = fake_now;
     cog_job_run_background(fake_clock);
-    CHECK_EQ_UINT(6, cog_job_get_progress(first) + cog_job_get_progress(second));
+    CHECK_EQ_UINT(6, core_api->job_get_progress(first) + core_api->job_get_progress(second));
     CHECK_EQ_FLOAT(before + 6, fake_now, 0);
     frames_until_done(first);
     frames_until_done(second);
-    CHECK_EQ_UINT(20, cog_job_get_progress(first) + cog_job_get_progress(second));
+    CHECK_EQ_UINT(20, core_api->job_get_progress(first) + core_api->job_get_progress(second));
 }
 
 TEST(a_background_job_polled_across_frames_finishes_its_progress_reaching_its_count) {
     time_items(4, 1);
-    cog_job job = cog_job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
+    cog_job job = core_api->job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
     uint32_t last = 0, decreases = 0, frames = 0;
-    for (; !cog_job_is_done(job); frames++) {
+    for (; !core_api->job_is_done(job); frames++) {
         cog_job_run_background(fake_clock);
-        uint32_t progress = cog_job_get_progress(job);
+        uint32_t progress = core_api->job_get_progress(job);
         if (progress < last) decreases++;
         last = progress;
 #if !defined(__wasm__)
-        if (cog_job_get_worker_count() > 0) sleep_ms(1);
+        if (core_api->job_get_worker_count() > 0) sleep_ms(1);
 #endif
     }
-    CHECK_EQ_UINT(10, cog_job_get_progress(job));
+    CHECK_EQ_UINT(10, core_api->job_get_progress(job));
     CHECK_EQ_UINT(0, decreases);
-    if (cog_job_get_worker_count() == 0) CHECK_EQ_UINT(3, frames);
+    if (core_api->job_get_worker_count() == 0) CHECK_EQ_UINT(3, frames);
 }
 
 TEST(without_workers_a_background_item_returning_false_is_called_again_in_the_next_frame) {
     NEED_NO_WORKERS();
     memset(&again, 0, sizeof again);
     time_items(1000, 1);
-    cog_job job = cog_job_run(true_on_fourth_call, nullptr, 1, COG_JOB_BACKGROUND);
+    cog_job job = core_api->job_run(true_on_fourth_call, nullptr, 1, COG_JOB_BACKGROUND);
     CHECK_EQ_UINT(again_calls, frames_until_done(job));
     CHECK_EQ_UINT(again_calls, again.calls[0]);
 }
 
 TEST(a_negative_budget_changes_nothing_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_set_background_budget: seconds is -1, not 0 or more");
+    EXPECT_ERROR("core_api->set_background_budget: seconds is -1, not 0 or more");
     time_items(4, 1);
-    cog_set_background_budget(-1);
-    CHECK(strstr(cog_get_last_error(), "cog_set_background_budget: seconds is -1") == cog_get_last_error());
-    if (cog_job_get_worker_count() != 0) return; // the budget shows only without workers
-    cog_job job = cog_job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
+    core_api->set_background_budget(-1);
+    CHECK(strstr(core_api->get_last_error(), "core_api->set_background_budget: seconds is -1") == core_api->get_last_error());
+    if (core_api->job_get_worker_count() != 0) return; // the budget shows only without workers
+    cog_job job = core_api->job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
     cog_job_run_background(fake_clock);
-    CHECK_EQ_UINT(4, cog_job_get_progress(job));
+    CHECK_EQ_UINT(4, core_api->job_get_progress(job));
     frames_until_done(job);
 }
 
 TEST_CHILD(runs_a_background_step_on_the_default_budget) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     // Items of 1/1024 s, never setting the budget: 4 ms takes 4.096 of them, so the fifth crosses it.
     item_seconds = 1.0 / 1024;
-    cog_job job = cog_job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
+    cog_job job = core_api->job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
     cog_job_run_background(fake_clock);
-    CHECK_EQ_UINT(5, cog_job_get_progress(job));
+    CHECK_EQ_UINT(5, core_api->job_get_progress(job));
 }
 
 TEST(without_workers_the_default_budget_is_4_ms) {
@@ -974,24 +988,24 @@ static bool note_in_high(void *, uint32_t) {
 
 static bool note_in_background(void *, uint32_t) {
     in_background = cog_job_in_background_item();
-    cog_job inner = cog_job_run(note_in_high, nullptr, 1, COG_JOB_HIGH);
-    cog_job_wait(inner);
-    cog_job_release(inner);
+    cog_job inner = core_api->job_run(note_in_high, nullptr, 1, COG_JOB_HIGH);
+    core_api->job_wait(inner);
+    core_api->job_release(inner);
     in_background_after_wait = cog_job_in_background_item();
     return true;
 }
 
 TEST(a_background_jobs_items_and_the_items_of_jobs_they_start_run_in_a_background_item_and_nothing_else_does) {
     CHECK(!cog_job_in_background_item());
-    cog_job job = cog_job_run(note_in_background, nullptr, 1, COG_JOB_BACKGROUND);
-    cog_job_wait(job);
-    cog_job_release(job);
+    cog_job job = core_api->job_run(note_in_background, nullptr, 1, COG_JOB_BACKGROUND);
+    core_api->job_wait(job);
+    core_api->job_release(job);
     CHECK(in_background);
     CHECK(in_nested_high);
     CHECK(in_background_after_wait);
     CHECK(!cog_job_in_background_item());
-    job = cog_job_run(note_in_high, nullptr, 1, COG_JOB_HIGH);
-    cog_job_wait(job);
-    cog_job_release(job);
+    job = core_api->job_run(note_in_high, nullptr, 1, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    core_api->job_release(job);
     CHECK(!in_nested_high);
 }

@@ -11,6 +11,7 @@
 #include "core/core.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 
@@ -30,7 +31,7 @@ struct scene_sounds {
 scene_sounds *scene_sounds_make(cog_world world) {
     const cog_term moved_emitters[] = {{scene_components.sound_emitter, COG_TERM_READONLY | COG_TERM_CHANGED},
                                        {scene_components.world_transform, COG_TERM_READONLY | COG_TERM_CHANGED}};
-    scene_sounds *sounds = cog_alloc_zero(sizeof *sounds);
+    scene_sounds *sounds = core_api->alloc_zero(sizeof *sounds);
     sounds->world = world;
     sounds->moved = cog_query_create(world, moved_emitters, 2);
     return sounds;
@@ -38,7 +39,7 @@ scene_sounds *scene_sounds_make(cog_world world) {
 
 void scene_sounds_free(scene_sounds *sounds) {
     scene_query_destroy(sounds->world, sounds->moved);
-    cog_free(sounds);
+    core_api->free(sounds);
 }
 
 static void move_emitters(scene_sounds *sounds) {

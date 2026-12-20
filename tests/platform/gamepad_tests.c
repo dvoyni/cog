@@ -14,6 +14,8 @@
 // Slots, through the backend interface, read from a snapshot taken by hand.
 
 TEST_CHILD(connects_through_the_backend) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_UINT(0, cog_input_gamepad_connect("Pad A", nullptr, nullptr));
     CHECK_EQ_UINT(1, cog_input_gamepad_connect("Pad B", nullptr, nullptr));
     CHECK_EQ_UINT(2, cog_input_gamepad_connect("Pad C", nullptr, nullptr));
@@ -48,6 +50,8 @@ TEST(pads_connected_take_slots_0_1_and_2_and_after_slot_1s_disconnects_the_next_
 // A name longer than a slot holds is cut to 127 bytes, before a character it would split.
 
 TEST_CHILD(cuts_a_long_name) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     char name[200];
     memset(name, 'a', 126);
     strcpy(name + 126, "é and more"); // é is 2 bytes, at 126 and 127: the 128th byte would split it
@@ -70,8 +74,10 @@ TEST(a_name_longer_than_127_bytes_is_cut_at_a_characters_boundary) {
 // Slots, buttons and axes out of their range, in a child, whose main thread starts with no last error.
 
 TEST_CHILD(reads_out_of_range) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK(!cog_is_gamepad_connected(COG_GAMEPAD_COUNT));
-    CHECK_EQ_STR("cog_is_gamepad_connected: slot 4 is not a gamepad slot, 0 to 3", cog_get_last_error());
+    CHECK_EQ_STR("cog_is_gamepad_connected: slot 4 is not a gamepad slot, 0 to 3", core_api->get_last_error());
     CHECK_EQ_STR("", cog_gamepad_get_name(UINT32_MAX));
     CHECK(!cog_is_gamepad_button_down(4, COG_GAMEPAD_SOUTH));
     CHECK(!cog_is_gamepad_button_pressed(0, COG_GAMEPAD_BUTTON_COUNT));
@@ -79,7 +85,7 @@ TEST_CHILD(reads_out_of_range) {
     CHECK_EQ_FLOAT(0, cog_gamepad_get_axis(4, COG_GAMEPAD_LEFT_X), 0);
     CHECK_EQ_FLOAT(0, cog_gamepad_get_axis(0, (cog_gamepad_axis)-1), 0);
     cog_gamepad_rumble(4, 1, 1, 1);
-    CHECK_EQ_STR("cog_gamepad_rumble: slot 4 is not a gamepad slot, 0 to 3", cog_get_last_error());
+    CHECK_EQ_STR("cog_gamepad_rumble: slot 4 is not a gamepad slot, 0 to 3", core_api->get_last_error());
 }
 
 TEST(a_slot_of_4_or_more_and_a_button_or_axis_out_of_range_read_false_or_0_and_set_the_last_error) {
@@ -171,6 +177,8 @@ static int body_connecting(void *) {
 }
 
 TEST_CHILD(connects_and_disconnects) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_in_update, body_connecting);
     CHECK_EQ_UINT(4, updates_seen);
     CHECK_EQ_STR("- -", seen[0]);
@@ -202,6 +210,8 @@ static int body_tapping(void *) {
 }
 
 TEST_CHILD(taps_and_holds) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_in_update, body_tapping);
     CHECK_EQ_UINT(3, updates_seen);
     CHECK_EQ_STR("[pr 0.015625] -", seen[0]);
@@ -229,6 +239,8 @@ static int body_losing_focus(void *) {
 }
 
 TEST_CHILD(gamepad_loses_focus_while_holding) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_in_update, body_losing_focus);
     CHECK_EQ_UINT(3, updates_seen);
     CHECK_EQ_STR("[dp 0] -", seen[0]);
@@ -263,6 +275,8 @@ static void read_released_in_update(void *) {
 }
 
 TEST_CHILD(unplugs_while_holding) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_released_in_update, body_unplugging);
     CHECK_EQ_UINT(2, updates_seen);
     CHECK_EQ_STR("1 0 0.5", seen[0]);
@@ -279,7 +293,7 @@ TEST(a_pad_disconnected_while_a_button_is_held_reads_it_released_and_its_axes_0)
 
 // The last error after each injection.
 static void note_last_error(void) {
-    if (updates_seen < most_updates) snprintf(seen[updates_seen++], sizeof seen[0], "%s", cog_get_last_error());
+    if (updates_seen < most_updates) snprintf(seen[updates_seen++], sizeof seen[0], "%s", core_api->get_last_error());
 }
 
 static int body_refused(void *) {
@@ -298,6 +312,8 @@ static int body_refused(void *) {
 static void nothing(void *) {}
 
 TEST_CHILD(injects_into_wrong_slots) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(nothing, body_refused);
     CHECK_EQ_STR("cog_test_gamepad_connect: slot 2 has a gamepad already", seen[0]);
     CHECK_EQ_STR("cog_test_gamepad_button_down: slot 3 has no gamepad", seen[1]);
@@ -360,6 +376,8 @@ static int body_rumbling(void *) {
 }
 
 TEST_CHILD(rumbles) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     on_the_main_thread = true;
     RUN_OFFSCREEN(rumble_in_update, body_rumbling);
     CHECK_EQ_UINT(2, rumble_count);

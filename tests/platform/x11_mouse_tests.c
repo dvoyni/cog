@@ -88,6 +88,8 @@ static void feed_emulated_click(int button) {
 }
 
 TEST_CHILD(x11_mouse_scrolls_by_valuators) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_xi.XIQueryDevice = query_fed_device;
     cog_xi.XIFreeDeviceInfo = free_nothing;
     // The first values set where the changes count from.
@@ -267,6 +269,8 @@ static int body_moving(void *) {
 }
 
 TEST_CHILD(x11_mouse_moves) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_moving));
     check_vec2((cog_vec2){40, 30}, position_first);
@@ -306,6 +310,8 @@ static int body_moving_locked(void *) {
 }
 
 TEST_CHILD(x11_mouse_moves_locked) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_moving_locked));
     check_vec2((cog_vec2){160, 120}, position_before_lock);
@@ -384,6 +390,8 @@ static int body_pressing(void *) {
 }
 
 TEST_CHILD(x11_mouse_presses) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_pressing));
     CHECK_EQ_STR("", misread);
@@ -418,6 +426,8 @@ static int body_scrolling(void *) {
 }
 
 TEST_CHILD(x11_mouse_scrolls) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_scrolling));
     check_vec2((cog_vec2){0, 1}, wheel_read[0]);
@@ -457,6 +467,8 @@ static int body_losing_focus(void *) {
 }
 
 TEST_CHILD(x11_mouse_loses_focus) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_losing_focus));
     CHECK_EQ_STR("", held_on_focus_loss);

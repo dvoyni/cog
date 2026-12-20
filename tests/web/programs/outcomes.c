@@ -13,10 +13,10 @@ TEST(fails) {
 }
 
 TEST(logs_an_undeclared_error) {
-    cog_log(COG_LOG_ERROR, "an error no test declared");
+    core_api->log(COG_LOG_ERROR, "an error no test declared");
 }
 
 TEST(logs_a_declared_error) {
     EXPECT_ERROR("an error this test declared");
-    cog_log(COG_LOG_ERROR, "an error this test declared");
+    core_api->log(COG_LOG_ERROR, "an error this test declared");
 }

@@ -57,14 +57,14 @@ static void answer(cog_fs_request request, const char *path) {
 }
 
 static void game_read(void *, cog_fs_request request, const char *path) {
-    cog_mutex_lock(&game.lock);
+    core_api->mutex_lock(&game.lock);
     if (game.read_count < read_capacity) snprintf(game.read[game.read_count++], sizeof game.read[0], "%s", path);
     bool hold = game.later && game.held_count < held_capacity;
     if (hold) {
         game.held[game.held_count].request = request;
         snprintf(game.held[game.held_count++].path, sizeof game.held[0].path, "%s", path);
     }
-    cog_mutex_unlock(&game.lock);
+    core_api->mutex_unlock(&game.lock);
     if (!hold) answer(request, path);
 }
 
@@ -77,9 +77,9 @@ static void game_list(void *, cog_fs_request request, const char *) {
 }
 
 static void game_release(void *, cog_fs_request) {
-    cog_mutex_lock(&game.lock);
+    core_api->mutex_lock(&game.lock);
     game.releases++;
-    cog_mutex_unlock(&game.lock);
+    core_api->mutex_unlock(&game.lock);
 }
 
 static const cog_fs_reader game_reader = {game_read, game_stat, game_list, game_release, nullptr};
@@ -88,13 +88,13 @@ static const cog_fs_reader game_reader = {game_read, game_stat, game_list, game_
 static void begin(const game_file *files, int count) {
     cog_fs_unmount(cog_fs_get_default());
     cog_fs_destroy(game_fs);
-    cog_mutex_lock(&game.lock);
+    core_api->mutex_lock(&game.lock);
     game.files = files;
     game.file_count = count;
     game.failing = nullptr;
     game.later = false;
     game.held_count = game.read_count = game.releases = 0;
-    cog_mutex_unlock(&game.lock);
+    core_api->mutex_unlock(&game.lock);
     game_fs = cog_fs_create(&game_reader, nullptr);
     cog_fs_mount_read_only(game_fs, "", 0);
 }
@@ -104,28 +104,28 @@ static void begin(const game_file *files, int count) {
 // How many reads of path the file system was asked for.
 static int reads_of(const char *path) {
     int n = 0;
-    cog_mutex_lock(&game.lock);
+    core_api->mutex_lock(&game.lock);
     for (int i = 0; i < game.read_count; i++) n += strcmp(game.read[i], path) == 0;
-    cog_mutex_unlock(&game.lock);
+    core_api->mutex_unlock(&game.lock);
     return n;
 }
 
 static int held_count(void) {
-    cog_mutex_lock(&game.lock);
+    core_api->mutex_lock(&game.lock);
     int n = game.held_count;
-    cog_mutex_unlock(&game.lock);
+    core_api->mutex_unlock(&game.lock);
     return n;
 }
 
 // Answers the oldest read held, if any, and gives its path, or "" for none.
 static const char *answer_first(void) {
     static char path[64];
-    cog_mutex_lock(&game.lock);
+    core_api->mutex_lock(&game.lock);
     bool any = game.held_count > 0;
     cog_fs_request request = game.held[0].request;
     snprintf(path, sizeof path, "%s", any ? game.held[0].path : "");
     if (any) memmove(&game.held[0], &game.held[1], (size_t)--game.held_count * sizeof game.held[0]);
-    cog_mutex_unlock(&game.lock);
+    core_api->mutex_unlock(&game.lock);
     if (any) answer(request, path);
     return path;
 }
@@ -159,54 +159,54 @@ static struct {
 } noted;
 
 static void forget(void) {
-    cog_mutex_lock(&noted.lock);
+    core_api->mutex_lock(&noted.lock);
     noted.calls = noted.callbacks = 0;
     noted.file[0] = noted.errors[0][0] = noted.errors[1][0] = noted.data[0] = '\0';
     noted.had_file = noted.reload = false;
-    cog_mutex_unlock(&noted.lock);
+    core_api->mutex_unlock(&noted.lock);
 }
 
 static int calls(void) {
-    cog_mutex_lock(&noted.lock);
+    core_api->mutex_lock(&noted.lock);
     int n = noted.calls;
-    cog_mutex_unlock(&noted.lock);
+    core_api->mutex_unlock(&noted.lock);
     return n;
 }
 
 static int callbacks(void) {
-    cog_mutex_lock(&noted.lock);
+    core_api->mutex_lock(&noted.lock);
     int n = noted.callbacks;
-    cog_mutex_unlock(&noted.lock);
+    core_api->mutex_unlock(&noted.lock);
     return n;
 }
 
 static void note_call(cog_bytes file, bool reload) {
-    cog_mutex_lock(&noted.lock);
+    core_api->mutex_lock(&noted.lock);
     noted.calls++;
     snprintf(noted.file, sizeof noted.file, "%.*s", (int)file.size, (const char *)file.ptr);
     noted.had_file |= file.ptr || file.size;
     noted.reload |= reload;
-    cog_mutex_unlock(&noted.lock);
+    core_api->mutex_unlock(&noted.lock);
 }
 
 static void note_callback(cog_file_state state, cog_bytes data) {
-    cog_mutex_lock(&noted.lock);
+    core_api->mutex_lock(&noted.lock);
     noted.callbacks++;
     noted.state = state;
     snprintf(noted.data, sizeof noted.data, "%.*s", (int)data.size, (const char *)data.ptr);
-    cog_mutex_unlock(&noted.lock);
+    core_api->mutex_unlock(&noted.lock);
 }
 
 static void note_error(int turn) {
-    cog_mutex_lock(&noted.lock);
-    snprintf(noted.errors[turn], sizeof noted.errors[turn], "%s", cog_get_last_error());
-    cog_mutex_unlock(&noted.lock);
+    core_api->mutex_lock(&noted.lock);
+    snprintf(noted.errors[turn], sizeof noted.errors[turn], "%s", core_api->get_last_error());
+    core_api->mutex_unlock(&noted.lock);
 }
 
 // Notes its call, then makes the file's bytes the id's CPU data.
 static void note_and_create(void *, cog_resource res, const char *, cog_bytes file, bool reload) {
     note_call(file, reload);
-    cog_data_create(res, file);
+    core_api->data_create(res, file);
 }
 
 // ---- loaders given their file
@@ -221,7 +221,7 @@ TEST(a_read_file_loader_is_called_once_with_its_files_bytes_and_one_without_read
     CHECK_EQ_INT(1, calls());
     CHECK_EQ_STR("{\"level\": 1}", noted.file);
     CHECK_EQ_INT(1, reads_of("levels/1.json"));
-    CHECK(bytes_are(cog_data_get("levels/1.json"), "{\"level\": 1}"));
+    CHECK(bytes_are(core_api->data_get("levels/1.json"), "{\"level\": 1}"));
     unload("levels/1.json");
     forget_loader("levels/*.json");
 
@@ -244,7 +244,7 @@ TEST(a_missing_file_a_failed_read_and_an_id_with_dotdot_fail_the_id_logged_witho
     cog_plugin_register_loader("miss/*", true, note_and_create, nullptr);
     hear("\"miss/");
     static const char *const ids[] = {"miss/none", "miss/bad", "miss/../x"};
-    cog_resources_load(ids, 3);
+    core_api->resources_load(ids, 3);
     for (int i = 0; i < 3; i++) CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(ids[i]));
     CHECK_EQ_INT(4, errors_heard(4));
     CHECK(heard_one("\"miss/none\": file not found"));
@@ -253,7 +253,7 @@ TEST(a_missing_file_a_failed_read_and_an_id_with_dotdot_fail_the_id_logged_witho
     CHECK(heard_one("\"miss/../x\": not a path to read: paths may not contain \"..\""));
     CHECK_EQ_INT(0, calls());
     CHECK_EQ_INT(0, reads_of("miss/../x"));
-    cog_resources_unload(ids, 3);
+    core_api->resources_unload(ids, 3);
     forget_loader("miss/*");
 }
 
@@ -262,7 +262,7 @@ TEST(a_missing_file_a_failed_read_and_an_id_with_dotdot_fail_the_id_logged_witho
 static void second_read(void *, cog_resource res, cog_file_state state, cog_bytes data) {
     note_callback(state, data);
     // The callback decides: a missing file gets a default.
-    cog_data_create(res, state == COG_FILE_READY ? data : (cog_bytes){"default", 7});
+    core_api->data_create(res, state == COG_FILE_READY ? data : (cog_bytes){"default", 7});
 }
 
 static void first_read(void *, cog_resource res, cog_file_state state, cog_bytes data) {
@@ -286,26 +286,26 @@ TEST(reads_from_the_loader_and_from_a_callback_keep_the_id_pending_until_both_ca
     CHECK_EQ_STR("chain/a", answer_first());
     until_held(1);
     CHECK_EQ_INT(1, calls());
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("chain/a"));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("chain/a"));
     CHECK_EQ_STR("chain/more", answer_first());
     until_held(1);
     CHECK_EQ_INT(1, callbacks());
     CHECK_EQ_INT(COG_FILE_READY, noted.state);
     CHECK_EQ_STR("more", noted.data);
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("chain/a"));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("chain/a"));
     CHECK_EQ_STR("chain/missing", answer_first());
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("chain/a"));
     CHECK_EQ_INT(2, callbacks());
     CHECK_EQ_INT(COG_FILE_NOT_FOUND, noted.state);
-    CHECK(bytes_are(cog_data_get("chain/a"), "default"));
+    CHECK(bytes_are(core_api->data_get("chain/a"), "default"));
     unload("chain/a");
     forget_loader("chain/*");
 }
 
 static void get_in_callback(void *, cog_resource res, cog_file_state state, cog_bytes data) {
     note_callback(state, data);
-    cog_data_get("depgen/x");
-    cog_data_create(res, data);
+    core_api->data_get("depgen/x");
+    core_api->data_create(res, data);
 }
 
 static void read_then_get(void *, cog_resource res, const char *, cog_bytes file, bool reload) {
@@ -322,9 +322,9 @@ TEST(a_get_made_in_a_reads_callback_is_a_dependency_of_the_id_released_when_it_i
     load("deps/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("deps/a"));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("depgen/x"));
-    CHECK(bytes_are(cog_data_get("deps/a"), "extra"));
+    CHECK(bytes_are(core_api->data_get("deps/a"), "extra"));
     unload("deps/a");
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("depgen/x"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("depgen/x"));
     forget_loader("deps/*");
     forget_loader("depgen/*");
 }
@@ -340,18 +340,18 @@ static void misread(void *, cog_resource res, const char *, cog_bytes file, bool
     cog_resource_read(res, "../file", first_read, nullptr);
     cog_resource_read((cog_resource){}, "misuse/file", first_read, nullptr);
     note_error(1);
-    cog_data_create(res, file);
+    core_api->data_create(res, file);
 }
 
 TEST(cog_resource_read_outside_its_ids_loader_or_with_dotdot_does_nothing_and_sets_the_last_error_and_0_is_ignored) {
     static const game_file files[] = {{"misuse/a", "a"}, {"misuse/file", "file"}};
     BEGIN(files);
     forget();
-    other_handle = cog_resource_id("misuse/other");
+    other_handle = core_api->resource_id("misuse/other");
     EXPECT_ERROR("cog_resource_read: \"misuse/other\" reads files only from its id's loader or read callbacks");
     EXPECT_ERROR("cog_resource_read: \"../file\": paths may not contain \"..\"");
     cog_resource_read(other_handle, "misuse/file", first_read, nullptr);
-    CHECK(strstr(cog_get_last_error(), "cog_resource_read: \"misuse/other\" reads files only") != nullptr);
+    CHECK(strstr(core_api->get_last_error(), "cog_resource_read: \"misuse/other\" reads files only") != nullptr);
     cog_plugin_register_loader("misuse/*", true, misread, nullptr);
     load("misuse/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("misuse/a"));
@@ -368,9 +368,9 @@ TEST(cog_resource_read_outside_its_ids_loader_or_with_dotdot_does_nothing_and_se
 // ---- unloading while reads are pending
 
 static bool released_one(const void *) {
-    cog_mutex_lock(&game.lock);
+    core_api->mutex_lock(&game.lock);
     bool released = game.releases > 0;
-    cog_mutex_unlock(&game.lock);
+    core_api->mutex_unlock(&game.lock);
     return released;
 }
 
@@ -387,7 +387,7 @@ TEST(unloading_an_id_while_its_file_is_pending_closes_the_read_and_its_loader_is
     // Closed, so the file space releases what it was given.
     run_until(released_one, nullptr);
     CHECK_EQ_INT(0, calls());
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("pend/a"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("pend/a"));
     forget_loader("pend/*");
 }
 
@@ -409,14 +409,14 @@ TEST(unloading_an_id_while_a_read_is_pending_closes_it_and_its_callback_is_never
     CHECK_EQ_INT(1, calls());
     // The loader's own file was released once it returned.
     run_until(released_one, nullptr);
-    cog_mutex_lock(&game.lock);
+    core_api->mutex_lock(&game.lock);
     game.releases = 0;
-    cog_mutex_unlock(&game.lock);
+    core_api->mutex_unlock(&game.lock);
     unload("pendread/a");
     CHECK_EQ_STR("pendread/more", answer_first());
     run_until(released_one, nullptr);
     CHECK_EQ_INT(0, callbacks());
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("pendread/a"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("pendread/a"));
     forget_loader("pendread/*");
 }
 
@@ -425,15 +425,15 @@ TEST(unloading_an_id_while_a_read_is_pending_closes_it_and_its_callback_is_never
 TEST(with_only_the_built_in_loaders_cog_data_get_gives_empty_bytes_at_once_then_the_files_and_empty_after_an_unload) {
     static const game_file files[] = {{"config.txt", "volume=7"}};
     BEGIN(files);
-    cog_bytes at_once = cog_data_get("config.txt");
+    cog_bytes at_once = core_api->data_get("config.txt");
     CHECK_EQ_UINT(0, at_once.size);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("config.txt"));
-    CHECK(bytes_are(cog_data_get("config.txt"), "volume=7"));
+    CHECK(bytes_are(core_api->data_get("config.txt"), "volume=7"));
     CHECK_EQ_INT(1, reads_of("config.txt"));
     unload("config.txt");
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("config.txt"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("config.txt"));
     // The get loads it again, giving empty bytes until it is ready.
-    CHECK_EQ_UINT(0, cog_data_get("config.txt").size);
+    CHECK_EQ_UINT(0, core_api->data_get("config.txt").size);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("config.txt"));
     unload("config.txt");
 }
@@ -457,7 +457,7 @@ TEST(a_games_own_star_loader_replaces_the_built_in_one_and_a_more_specific_patte
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("special/b.txt"));
     CHECK_EQ_INT(2, calls());
     CHECK_EQ_INT(0, reads_of("special/b.txt"));
-    CHECK(bytes_are(cog_data_get("star/a.txt"), "a"));
+    CHECK(bytes_are(core_api->data_get("star/a.txt"), "a"));
     unload("star/a.txt");
     unload("special/b.txt");
     forget_loader("special/*");
@@ -468,7 +468,7 @@ TEST(a_games_own_star_loader_replaces_the_built_in_one_and_a_more_specific_patte
 
 static void reload_read(void *, cog_resource res, cog_file_state state, cog_bytes data) {
     note_callback(state, data);
-    cog_data_create(res, data);
+    core_api->data_create(res, data);
 }
 
 static void read_extra(void *, cog_resource res, const char *, cog_bytes file, bool reload) {
@@ -497,7 +497,7 @@ TEST(a_reload_of_an_id_with_read_file_reads_its_file_again_and_its_loaders_reads
     CHECK_EQ_STR("a", noted.file);
     CHECK_EQ_INT(2, reads_of("re/a"));
     CHECK_EQ_INT(2, reads_of("re/extra"));
-    CHECK(bytes_are(cog_data_get("re/a"), "extra"));
+    CHECK(bytes_are(core_api->data_get("re/a"), "extra"));
     unload("re/a");
     forget_loader("re/*");
 }

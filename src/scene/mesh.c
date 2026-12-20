@@ -26,6 +26,7 @@
 #include "platform/platform.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -67,15 +68,15 @@ static void destroy_parts_queued(void *data) {
 
 // Lets go of one of m's holds, freeing it with its parts after the last. The main thread's.
 static void let_go(mesh *m) {
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     bool last = !--m->holds;
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     if (!last) return;
     cog_gfx_made_remove(&m->made);
     destroy_parts(&m->drawn);
     for (uint32_t i = 0; i < m->count; i++) destroy_parts(&m->versions[i].drawn);
-    cog_free(m->versions);
-    cog_free(m);
+    core_api->free(m->versions);
+    core_api->free(m);
 }
 
 static void let_go_queued(void *data) {
@@ -94,11 +95,11 @@ const cog_resource_type scene_mesh_resource = {.name = "mesh", .destroy = destro
 // A device loss's release: m's parts went with the device, so m is lost, and the versions not drawn yet go.
 static bool lose(void *object) {
     mesh *m = object;
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     m->lost = true;
     for (uint32_t i = 0; i < m->count; i++) destroy_parts(&m->versions[i].drawn);
     m->count = 0;
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     return true;
 }
 
@@ -152,10 +153,10 @@ static bool settle(mesh *m) {
 // The queued settling: tries again at the next frame while a version's parts are pending, then lets go of its hold.
 static void settle_queued(void *data) {
     mesh *m = *(mesh **)data;
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     bool done = __atomic_load_n(&m->destroyed, __ATOMIC_ACQUIRE) || settle(m);
     if (done) m->settling = false;
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     if (!done) {
         cog_loop_queue(settle_queued, &m, sizeof m);
         return;
@@ -364,7 +365,7 @@ static cog_box bounds_of(const scene_mesh *drawn, cog_bytes vertices) {
 static cog_gfx_buffer make_part(uint32_t usage, cog_bytes data, const char *call) {
     cog_gfx_object *buffer = cog_gfx_object_new(COG_GFX_KIND_BUFFER, data.ptr, data.size);
     buffer->usage = usage;
-    return (cog_gfx_buffer){cog_gfx_put_part(cog_new_resource_id(), &cog_gfx_buffer_resource, buffer, call)};
+    return (cog_gfx_buffer){cog_gfx_put_part(core_api->new_resource_id(), &cog_gfx_buffer_resource, buffer, call)};
 }
 
 // Adds to m the version of vertices and indices, which fit drawn, its parts made: the indices in drawn's format.
@@ -372,19 +373,19 @@ static void add_version(mesh *m, scene_mesh drawn, cog_bytes vertices, cog_bytes
     version v = {.drawn = drawn, .bounds = bounds_of(&drawn, vertices)};
     v.drawn.vertices = make_part(COG_GFX_BUFFER_VERTEX, vertices, call);
     if (drawn.index_count && drawn.index_format == COG_GFX_INDEX_U16) {
-        cog_arena *arena = cog_get_thread_arena();
-        size_t start = cog_arena_mark(arena);
+        cog_arena *arena = core_api->get_thread_arena();
+        size_t start = core_api->arena_mark(arena);
         uint16_t *narrow = COG_ARENA_ALLOC_ARRAY(arena, uint16_t, drawn.index_count);
         for (uint32_t i = 0; i < drawn.index_count; i++) narrow[i] = (uint16_t)index_at(indices, i);
         v.drawn.indices =
             make_part(COG_GFX_BUFFER_INDEX, (cog_bytes){narrow, (size_t)drawn.index_count * sizeof *narrow}, call);
-        cog_arena_reset_to(arena, start);
+        core_api->arena_reset_to(arena, start);
     } else if (drawn.index_count) {
         v.drawn.indices = make_part(COG_GFX_BUFFER_INDEX, indices, call);
     }
     if (m->count == m->capacity) {
         m->capacity = m->capacity ? m->capacity * 2 : 2;
-        m->versions = cog_realloc(m->versions, m->capacity * sizeof *m->versions);
+        m->versions = core_api->realloc(m->versions, m->capacity * sizeof *m->versions);
     }
     m->versions[m->count++] = v;
 }
@@ -405,8 +406,8 @@ static struct {
 } holding;
 
 static void free_held(held *h) {
-    cog_free(h->vertices);
-    cog_free(h->indices);
+    core_api->free(h->vertices);
+    core_api->free(h->indices);
 }
 
 // Whether the update of a handle in state, holding m, reloading or not, waits for a create.
@@ -437,12 +438,12 @@ static void hold(uint64_t handle, cog_bytes vertices, cog_bytes indices) {
     if (holding.count == holding.capacity) drop_abandoned();
     if (holding.count == holding.capacity) {
         holding.capacity = holding.capacity ? holding.capacity * 2 : 16;
-        holding.items = cog_realloc(holding.items, holding.capacity * sizeof *holding.items);
+        holding.items = core_api->realloc(holding.items, holding.capacity * sizeof *holding.items);
     }
     holding.items[holding.count++] = (held){
         .handle = handle,
-        .vertices = memcpy(cog_alloc(vertices.size), vertices.ptr, vertices.size),
-        .indices = indices.size ? memcpy(cog_alloc(indices.size), indices.ptr, indices.size) : nullptr,
+        .vertices = memcpy(core_api->alloc(vertices.size), vertices.ptr, vertices.size),
+        .indices = indices.size ? memcpy(core_api->alloc(indices.size), indices.ptr, indices.size) : nullptr,
         .vertices_size = vertices.size,
         .indices_size = indices.size,
     };
@@ -495,7 +496,7 @@ cog_mesh cog_mesh_create(cog_resource res, cog_mesh_layout layout, cog_bytes ver
         cog_fail_at_call(call, "%s", wrong);
         return (cog_mesh){};
     }
-    mesh *m = cog_alloc_zero(sizeof *m);
+    mesh *m = core_api->alloc_zero(sizeof *m);
     m->handle = res.id;
     m->shape = shape;
     m->holds = 2;
@@ -507,10 +508,10 @@ cog_mesh cog_mesh_create(cog_resource res, cog_mesh_layout layout, cog_bytes ver
         cog_loop_queue(list_queued, &m, sizeof m);
     add_version(m, drawn, vertices, indices, call);
     // Refused or dropped, m was destroyed, and the settling only lets go of it. Once queued, m may be gone.
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     uint64_t handle = cog_resource_put(res, &scene_mesh_resource, m, COG_RESOURCE_PENDING, call);
     mesh *kept = take_held(res.id);
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     queue_settling(m);
     // A reload's create into a live mesh keeps it, and the updates held for it go to it.
     if (kept) queue_settling(kept);
@@ -526,7 +527,7 @@ void cog_mesh_update(cog_mesh mesh, cog_bytes vertices, cog_bytes indices) {
         return;
     }
     bool settling = false;
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     cog_resource_state state;
     bool reloading;
     struct mesh *m = cog_resource_object(mesh.id, &scene_mesh_resource, call, &state, &reloading);
@@ -540,17 +541,17 @@ void cog_mesh_update(cog_mesh mesh, cog_bytes vertices, cog_bytes indices) {
         add_version(m, drawn, vertices, indices, call);
         settling = start_settling(m);
     }
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     if (misfit) cog_fail_at_call(call, "%s", wrong);
     if (settling) queue_settling(m);
 }
 
 cog_box cog_mesh_get_bounds(cog_mesh mesh) {
     cog_box bounds = {};
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     struct mesh *m = cog_resource_object(mesh.id, &scene_mesh_resource, __func__, nullptr, nullptr);
     if (m && m->drawn.vertices.id) bounds = m->bounds;
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     return bounds;
 }
 
@@ -564,20 +565,20 @@ void cog_mesh_destroy(cog_mesh mesh) {
 }
 
 bool scene_mesh_lost(cog_mesh mesh) {
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     struct mesh *m = cog_resource_object(mesh.id, &scene_mesh_resource, nullptr, nullptr, nullptr);
     bool lost = m && m->lost;
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     return lost;
 }
 
 bool scene_mesh_bounds(cog_mesh mesh, cog_box *bounds) {
     cog_resource_state state;
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     struct mesh *m = cog_resource_object(mesh.id, &scene_mesh_resource, nullptr, &state, nullptr);
     bool ready = m && state == COG_RESOURCE_READY;
     if (ready) *bounds = m->bounds;
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     return ready;
 }
 

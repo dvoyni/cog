@@ -77,7 +77,7 @@ static void report_changed(void *) {
 }
 
 static void change_display_during_update(void) {
-    if (cog_job_get_worker_count() == 0) {
+    if (core_api->job_get_worker_count() == 0) {
         report_changed(nullptr);
         return;
     }
@@ -98,15 +98,17 @@ static void update_changing_the_display(void *) {
         before = read_display();
         change_display_during_update();
         after_change = read_display();
-        cog_job job = cog_job_run(read_in_job, nullptr, 1, COG_JOB_HIGH);
-        cog_job_wait(job);
-        cog_job_release(job);
+        cog_job job = core_api->job_run(read_in_job, nullptr, 1, COG_JOB_HIGH);
+        core_api->job_wait(job);
+        core_api->job_release(job);
     } else if (updates == 3) {
         next = read_display();
     }
 }
 
 TEST_CHILD(reads_one_display_for_a_whole_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     cog_display_report(&(cog_display_state){{1024, 768}, 60});
     cog_on_update(update_changing_the_display, nullptr);
@@ -114,7 +116,7 @@ TEST_CHILD(reads_one_display_for_a_whole_update) {
     for (uint32_t frame = 0; frame < 3; frame++) {
         now = frame / 60.0;
         cog_loop_frame();
-        if (frame == 1 && cog_job_get_worker_count() > 0) {
+        if (frame == 1 && core_api->job_get_worker_count() > 0) {
             while (!__atomic_load_n(&asked, __ATOMIC_ACQUIRE)) cog_wait(&asked, 0);
             cog_loop_frame();
         }
@@ -155,6 +157,8 @@ static void count_plainly(void *) {
 }
 
 TEST_CHILD(updates_at_the_rate_on_every_screens_frames) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     uint32_t screens = cog_macos_screen_count();
     CHECK(screens > 0);
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
@@ -195,6 +199,8 @@ static void update_reading_windowless(void *) {
 }
 
 TEST_CHILD(reads_the_main_screen_windowless) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_macos_screen_info main_screen;
     cog_macos_read_screen(0, &main_screen);
     cog_on_update(update_reading_windowless, nullptr);
@@ -235,7 +241,7 @@ static void read_the_window_screen_queued(void *) {
 // Counts the update and keeps the display it read; the first update after the window opened sets first_created.
 static void record_update(void) {
     updates++;
-    reads = cog_realloc(reads, updates * sizeof *reads);
+    reads = core_api->realloc(reads, updates * sizeof *reads);
     reads[updates - 1] = read_display();
     if (updates == 1) cog_set_window_title("cog display");
 }
@@ -253,6 +259,8 @@ static void update_reading_the_window_screen(void *) {
 }
 
 TEST_CHILD(reads_the_window_screen) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_reading_the_window_screen, nullptr);
     run();
     CHECK(first_created < updates);
@@ -303,6 +311,8 @@ static void update_moving_the_window(void *) {
 }
 
 TEST_CHILD(follows_the_window_to_another_screen) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     if (cog_macos_screen_count() < 2) {
         printf("one screen\n");
         return;

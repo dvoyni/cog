@@ -183,14 +183,14 @@ static void load_quad(void *, cog_resource res, const char *, cog_bytes, bool re
     __atomic_store_n(&loader.res, res.id, __ATOMIC_RELAXED);
     __atomic_store_n(&loader.reload, reload, __ATOMIC_RELAXED);
     if (reload) __atomic_store_n(&loader.held, cog_resource_work_hold(), __ATOMIC_RELEASE);
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_resource_id("loss/quad#shader"), quad_wgsl, nullptr, 0);
-    cog_gfx_texture_create(cog_resource_id("loss/quad#texture"), &texels_desc);
-    cog_gfx_sampler_create(cog_resource_id("loss/quad#sampler"), &nearest);
-    cog_gfx_buffer_create(cog_resource_id("loss/quad#vertices"), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->resource_id("loss/quad#shader"), quad_wgsl, nullptr, 0);
+    cog_gfx_texture_create(core_api->resource_id("loss/quad#texture"), &texels_desc);
+    cog_gfx_sampler_create(core_api->resource_id("loss/quad#sampler"), &nearest);
+    cog_gfx_buffer_create(core_api->resource_id("loss/quad#vertices"), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
     cog_gfx_pipeline_desc desc = quad_desc(shader);
     cog_gfx_pipeline_create(res, &desc);
     cog_gfx_pipeline_desc compute = {.shader = shader, .compute = "cs"};
-    cog_gfx_pipeline_create(cog_resource_id("loss/quad#compute"), &compute);
+    cog_gfx_pipeline_create(core_api->resource_id("loss/quad#compute"), &compute);
 }
 
 // The progress events heard: L for loading, D for done, a run of loading events heard as one L. Each update while an id
@@ -221,23 +221,23 @@ static bool loaded_then_done(const char *heard, int count) {
 
 // Steps until id reads READY: false if the engine quits first.
 static bool settle_id(const char *id) {
-    while (cog_get_resource_state(id) == COG_RESOURCE_PENDING)
+    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING)
         if (!cog_test_step()) return false;
     return true;
 }
 
 static void reloading_a_loaders_resources(void) {
     cog_plugin_register_loader("loss/quad", false, load_quad, nullptr);
-    cog_on_resource_progress(heard_progress, nullptr);
+    core_api->on_resource_progress(heard_progress, nullptr);
     const char *id = "loss/quad";
-    cog_resources_load(&id, 1);
-    quad.pipeline.id = cog_resource_id(id).id;
-    quad.shader.id = cog_resource_id("loss/quad#shader").id;
-    quad.texture.id = cog_resource_id("loss/quad#texture").id;
-    quad.sampler.id = cog_resource_id("loss/quad#sampler").id;
-    quad.vertices.id = cog_resource_id("loss/quad#vertices").id;
+    core_api->resources_load(&id, 1);
+    quad.pipeline.id = core_api->resource_id(id).id;
+    quad.shader.id = core_api->resource_id("loss/quad#shader").id;
+    quad.texture.id = core_api->resource_id("loss/quad#texture").id;
+    quad.sampler.id = core_api->resource_id("loss/quad#sampler").id;
+    quad.vertices.id = core_api->resource_id("loss/quad#vertices").id;
     CHECK(settle_id(id));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(id));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(id));
     PROBE(QUAD_DRAWN);
     CHECK_EQ_UINT(1, __atomic_load_n(&loader.calls, __ATOMIC_RELAXED));
     CHECK(!__atomic_load_n(&loader.reload, __ATOMIC_RELAXED));
@@ -248,13 +248,13 @@ static void reloading_a_loaders_resources(void) {
     size_t first_load = strlen(progress);
     // The lost event comes after the loss has asked for the reload, which then reads PENDING until it is let go.
     CHECK(lose_and_wait());
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state(id));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state(id));
     while (!__atomic_load_n(&loader.held, __ATOMIC_ACQUIRE)) CHECK(cog_test_step());
     // An update sees the reload in flight before it is let go.
     CHECK(cog_test_step());
     cog_resource_work_done(loader.held);
     CHECK(settle_id(id));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(id));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(id));
     PROBE(QUAD_DRAWN);
     CHECK_EQ_UINT(2, __atomic_load_n(&loader.calls, __ATOMIC_RELAXED));
     CHECK(__atomic_load_n(&loader.reload, __ATOMIC_RELAXED));
@@ -271,6 +271,8 @@ static void reloading_a_loaders_resources(void) {
 BODY(reloading_a_loaders_resources)
 
 TEST_CHILD(reloads_a_loaders_resources) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_reloading_a_loaders_resources);
 }
 
@@ -288,11 +290,11 @@ static const char *quad_source = quad_wgsl;
 // Creates the quad's resources into their handles, new ones at first.
 static void make_unmanaged(void) {
     if (!quad.shader.id) {
-        quad.shader.id = cog_new_resource_id().id;
-        quad.pipeline.id = cog_new_resource_id().id;
-        quad.texture.id = cog_new_resource_id().id;
-        quad.sampler.id = cog_new_resource_id().id;
-        quad.vertices.id = cog_new_resource_id().id;
+        quad.shader.id = core_api->new_resource_id().id;
+        quad.pipeline.id = core_api->new_resource_id().id;
+        quad.texture.id = core_api->new_resource_id().id;
+        quad.sampler.id = core_api->new_resource_id().id;
+        quad.vertices.id = core_api->new_resource_id().id;
     }
     cog_gfx_shader_create((cog_resource){quad.shader.id}, quad_source, nullptr, 0);
     cog_gfx_pipeline_desc desc = quad_desc(quad.shader);
@@ -327,12 +329,14 @@ static void making_unmanaged_ones_again(void) {
 
     // Made again, each is live: a second create into its handle is refused, as for any live resource.
     CHECK_EQ_UINT(0, cog_gfx_texture_create((cog_resource){quad.texture.id}, &texels_desc).id);
-    CHECK(strstr(cog_get_last_error(), "holds a texture already"));
+    CHECK(strstr(core_api->get_last_error(), "holds a texture already"));
 }
 
 BODY(making_unmanaged_ones_again)
 
 TEST_CHILD(makes_unmanaged_ones_again) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_making_unmanaged_ones_again);
 }
 
@@ -382,6 +386,8 @@ static void failing_a_pending_readback(void) {
 BODY(failing_a_pending_readback)
 
 TEST_CHILD(fails_a_pending_readback) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_with(render_reading, body_failing_a_pending_readback, false);
 }
 
@@ -413,6 +419,8 @@ static void calling_the_lost_event_once(void) {
 BODY(calling_the_lost_event_once)
 
 TEST_CHILD(calls_the_lost_event_once) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_calling_the_lost_event_once);
 }
 
@@ -444,6 +452,8 @@ static void losing_from_a_job(void) {
 BODY(losing_from_a_job)
 
 TEST_CHILD(loses_from_a_job) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_losing_from_a_job);
 }
 
@@ -459,13 +469,13 @@ static uint32_t data_loads;
 
 static void load_data(void *, cog_resource res, const char *, cog_bytes, bool) {
     data_loads++;
-    cog_data_create(res, COG_BYTES(texels));
+    core_api->data_create(res, COG_BYTES(texels));
 }
 
 static void keeping_cpu_data(void) {
     cog_plugin_register_loader("loss/data", false, load_data, nullptr);
     const char *id = "loss/data";
-    cog_resources_load(&id, 1);
+    core_api->resources_load(&id, 1);
     CHECK(settle_id(id));
     cog_test_lose_device();
     // The new device comes at once natively, some steps later on the web.
@@ -473,8 +483,8 @@ static void keeping_cpu_data(void) {
     for (int i = 0; i < 4; i++) CHECK(cog_test_step());
     CHECK_EQ_UINT(1, losses);
     CHECK_EQ_UINT(1, data_loads);
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(id));
-    cog_bytes data = cog_data_get(id);
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(id));
+    cog_bytes data = core_api->data_get(id);
     CHECK_EQ_UINT(sizeof texels, data.size);
     CHECK(memcmp(data.ptr, texels, sizeof texels) == 0);
 }
@@ -482,6 +492,8 @@ static void keeping_cpu_data(void) {
 BODY(keeping_cpu_data)
 
 TEST_CHILD(keeps_cpu_data) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_keeping_cpu_data);
 }
 
@@ -554,7 +566,7 @@ static void updating_a_reloading_texture(void) {
     on_lost = update_green;
     cog_test_lose_device();
     while (losses < 2 || !held_count()) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("loss/picture"));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("loss/picture"));
     answer_held();
     CHECK(settle_id("loss/picture"));
     CHECK(picture_reads(green));
@@ -563,6 +575,8 @@ static void updating_a_reloading_texture(void) {
 BODY(updating_a_reloading_texture)
 
 TEST_CHILD(updates_a_reloading_texture) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_with(render_picture, body_updating_a_reloading_texture, false);
 }
 
@@ -590,6 +604,8 @@ static void failing_to_make_the_device_again(void) {
 BODY(failing_to_make_the_device_again)
 
 TEST_CHILD(fails_to_make_the_device_again) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_failing_to_make_the_device_again);
 }
 
@@ -626,6 +642,8 @@ static void presenting_the_window_again(void) {
 BODY(presenting_the_window_again)
 
 TEST_CHILD(presents_the_window_again) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_with(render_window, body_presenting_the_window_again, true);
 }
 
@@ -686,6 +704,8 @@ static void drawing_bindings_again(void) {
 BODY(drawing_bindings_again)
 
 TEST_CHILD(draws_bindings_again) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_with(render_tinted, body_drawing_bindings_again, false);
 }
 
@@ -711,7 +731,7 @@ static void render_into_target(void *, cog_gfx_texture target) {
 }
 
 static void passing_into_a_lost_target(void) {
-    picture.texture.id = cog_new_resource_id().id;
+    picture.texture.id = core_api->new_resource_id().id;
     make_target();
     CHECK(picture_reads(green));
     CHECK(lose_and_wait());
@@ -727,6 +747,8 @@ static void passing_into_a_lost_target(void) {
 BODY(passing_into_a_lost_target)
 
 TEST_CHILD(passes_into_a_lost_target) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_with(render_into_target, body_passing_into_a_lost_target, false);
 }
 
@@ -760,11 +782,11 @@ static const uint16_t strip_indices[] = {0, 1, 2, 3};
 static bool strip_draws_indirect;
 
 static void load_strip(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_resource_id("loss/strip#shader"), strip_wgsl, nullptr, 0);
-    cog_gfx_buffer_create(cog_resource_id("loss/strip#vertices"), COG_GFX_BUFFER_VERTEX, COG_BYTES(halves));
-    cog_gfx_buffer_create(cog_resource_id("loss/strip#indices"), COG_GFX_BUFFER_INDEX, COG_BYTES(strip_indices));
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->resource_id("loss/strip#shader"), strip_wgsl, nullptr, 0);
+    cog_gfx_buffer_create(core_api->resource_id("loss/strip#vertices"), COG_GFX_BUFFER_VERTEX, COG_BYTES(halves));
+    cog_gfx_buffer_create(core_api->resource_id("loss/strip#indices"), COG_GFX_BUFFER_INDEX, COG_BYTES(strip_indices));
     if (strip_draws_indirect)
-        cog_gfx_buffer_create(cog_resource_id("loss/strip#arguments"),
+        cog_gfx_buffer_create(core_api->resource_id("loss/strip#arguments"),
                               COG_GFX_BUFFER_INDIRECT | COG_GFX_BUFFER_STORAGE, (cog_bytes){nullptr, 16});
     cog_gfx_pipeline_create(res, &(cog_gfx_pipeline_desc){
                                      .shader = shader,
@@ -775,8 +797,8 @@ static void load_strip(void *, cog_resource res, const char *, cog_bytes, bool) 
                                      .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
                                  });
     cog_gfx_shader arguments =
-        cog_gfx_shader_create(cog_resource_id("loss/strip#arguments_shader"), arguments_wgsl, nullptr, 0);
-    cog_gfx_pipeline_create(cog_resource_id("loss/strip#write"),
+        cog_gfx_shader_create(core_api->resource_id("loss/strip#arguments_shader"), arguments_wgsl, nullptr, 0);
+    cog_gfx_pipeline_create(core_api->resource_id("loss/strip#write"),
                             &(cog_gfx_pipeline_desc){.shader = arguments, .compute = "write"});
 }
 
@@ -787,17 +809,17 @@ static void set_color(cog_vec4 color) {
 // The dispatch writes the arguments; the left half is drawn red as an indexed strip, the right half green as a strip
 // whose arguments the dispatch wrote.
 static void render_strips(void *, cog_gfx_texture target) {
-    cog_gfx_buffer vertices = {cog_resource_id("loss/strip#vertices").id};
-    cog_gfx_buffer arguments = {cog_resource_id("loss/strip#arguments").id};
+    cog_gfx_buffer vertices = {core_api->resource_id("loss/strip#vertices").id};
+    cog_gfx_buffer arguments = {core_api->resource_id("loss/strip#arguments").id};
     if (strip_draws_indirect) {
-        cog_gfx_set_pipeline((cog_gfx_pipeline){cog_resource_id("loss/strip#write").id});
+        cog_gfx_set_pipeline((cog_gfx_pipeline){core_api->resource_id("loss/strip#write").id});
         cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = arguments});
         cog_gfx_dispatch(1, 1, 1);
     }
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
-    cog_gfx_set_pipeline((cog_gfx_pipeline){cog_resource_id("loss/strip").id});
+    cog_gfx_set_pipeline((cog_gfx_pipeline){core_api->resource_id("loss/strip").id});
     cog_gfx_set_vertex_buffers(&vertices, 1);
-    cog_gfx_set_index_buffer((cog_gfx_buffer){cog_resource_id("loss/strip#indices").id}, COG_GFX_INDEX_U16);
+    cog_gfx_set_index_buffer((cog_gfx_buffer){core_api->resource_id("loss/strip#indices").id}, COG_GFX_INDEX_U16);
     set_color((cog_vec4){1, 0, 0, 1});
     cog_gfx_draw_indexed(0, 4, 1);
     if (strip_draws_indirect) {
@@ -819,7 +841,7 @@ static void drawing_strips_again(void) {
     strip_draws_indirect = makes_indirect_buffers();
     cog_plugin_register_loader("loss/strip", false, load_strip, nullptr);
     const char *id = "loss/strip";
-    cog_resources_load(&id, 1);
+    core_api->resources_load(&id, 1);
     CHECK(settle_id(id));
     PROBE(HALVES);
     CHECK(lose_and_wait());
@@ -831,6 +853,8 @@ static void drawing_strips_again(void) {
 BODY(drawing_strips_again)
 
 TEST_CHILD(draws_strips_again) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_with(render_strips, body_drawing_strips_again, false);
 }
 
@@ -851,12 +875,12 @@ static void decoding_across_a_loss(void) {
     uint8_t expected[64];
     rgba_png_bytes(expected);
     // Decoded, uploaded and its mips made on the first device, whose mip objects a loss then releases.
-    picture.texture = cog_gfx_texture_create_image(cog_new_resource_id(), COG_BYTES(rgba_png), true);
+    picture.texture = cog_gfx_texture_create_image(core_api->new_resource_id(), COG_BYTES(rgba_png), true);
     while (cog_gfx_texture_get_state(picture.texture) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     CHECK(picture_reads_bytes(expected, sizeof expected));
     // Decoding while the device is lost, it lands on the new one.
     __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
-    picture.texture = cog_gfx_texture_create_image(cog_new_resource_id(), COG_BYTES(rgba_png), true);
+    picture.texture = cog_gfx_texture_create_image(core_api->new_resource_id(), COG_BYTES(rgba_png), true);
     CHECK(lose_and_wait());
     CHECK_EQ_UINT(1, losses);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(picture.texture));
@@ -869,6 +893,8 @@ static void decoding_across_a_loss(void) {
 BODY(decoding_across_a_loss)
 
 TEST_CHILD(decodes_across_a_loss) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_with(render_picture, body_decoding_across_a_loss, false);
 }
 
@@ -935,7 +961,7 @@ static void updating_a_reloading_buffer(void) {
     on_lost = update_numbers_in_lost;
     cog_test_lose_device();
     while (losses < 2 || !held_count()) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("loss/numbers"));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("loss/numbers"));
     answer_held();
     CHECK(settle_id("loss/numbers"));
     CHECK(numbers_read(updated_in_lost));
@@ -944,6 +970,8 @@ static void updating_a_reloading_buffer(void) {
 BODY(updating_a_reloading_buffer)
 
 TEST_CHILD(updates_a_reloading_buffer) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_with(render_numbers, body_updating_a_reloading_buffer, false);
 }
 
@@ -957,14 +985,14 @@ TEST(a_managed_buffers_update_is_lost_with_the_device_and_one_made_in_the_lost_e
 
 static void writing_an_atlas_as_the_device_is_lost(void) {
     cog_gfx_atlas atlas = cog_gfx_atlas_create(
-        cog_new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64, .mips = 3});
+        core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64, .mips = 3});
     uint8_t pixels[4 * 4 * 4];
     memset(pixels, 200, sizeof pixels);
-    cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+    cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
     while (!cog_gfx_layer_mips_generated[0]) CHECK(cog_test_step());
     uint32_t generated = cog_gfx_layer_mips_generated[0];
     // Written at step 2 of the step whose acquire takes the loss, before any end of frame generates its mips.
-    cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+    cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
     CHECK(lose_and_wait());
     for (int i = 0; i < 4; i++) CHECK(cog_test_step());
     CHECK_EQ_UINT(1, losses);
@@ -974,6 +1002,8 @@ static void writing_an_atlas_as_the_device_is_lost(void) {
 BODY(writing_an_atlas_as_the_device_is_lost)
 
 TEST_CHILD(writes_an_atlas_as_the_device_is_lost) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_with(render_picture, body_writing_an_atlas_as_the_device_is_lost, false);
 }
 
@@ -988,7 +1018,7 @@ TEST(an_atlas_layer_written_in_the_step_the_device_is_lost_has_no_mips_generated
 static cog_gfx_texture following;
 
 static void make_following(void) {
-    if (!following.id) following.id = cog_new_resource_id().id;
+    if (!following.id) following.id = core_api->new_resource_id().id;
     cog_gfx_texture_create((cog_resource){following.id}, &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
                                                                                .screen_scale = 0.5f,
                                                                                .render_target = true});
@@ -1029,6 +1059,8 @@ static void making_a_screen_sized_target_again(void) {
 BODY(making_a_screen_sized_target_again)
 
 TEST_CHILD(makes_a_screen_sized_target_again) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_making_a_screen_sized_target_again);
 }
 

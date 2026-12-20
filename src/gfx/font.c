@@ -18,6 +18,7 @@
 #include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 #include <string.h>
@@ -91,7 +92,7 @@ static void set_fallback(uint64_t handle, uint64_t to) {
     if (!to) return;
     if (fallbacks.count == fallbacks.capacity) {
         fallbacks.capacity = fallbacks.capacity ? 2 * fallbacks.capacity : 8;
-        fallbacks.list = cog_realloc(fallbacks.list, fallbacks.capacity * sizeof *fallbacks.list);
+        fallbacks.list = core_api->realloc(fallbacks.list, fallbacks.capacity * sizeof *fallbacks.list);
     }
     fallbacks.list[fallbacks.count++] = (fallback){handle, to};
 }
@@ -99,17 +100,17 @@ static void set_fallback(uint64_t handle, uint64_t to) {
 static void unref_font(font *f) {
     if (__atomic_sub_fetch(&f->refs, 1, __ATOMIC_ACQ_REL)) return;
     if (f->how.face) cog_gfx_face_close((cog_gfx_face *)f->how.face);
-    cog_free(f->file);
-    cog_free(f->glyphs);
-    cog_free(f->borrowed);
-    cog_free(f);
+    core_api->free(f->file);
+    core_api->free(f->glyphs);
+    core_api->free(f->borrowed);
+    core_api->free(f);
 }
 
 static void destroy_font(void *object) {
     font *f = object;
     // An id's handle stays its own, chains and all, and may hold its font again; another's is gone for good.
     bool gone = !cog_resource_managed(f->handle);
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     f->destroyed = true;
     if (gone && f->handle) {
         uint64_t to = fallback_of(f->handle);
@@ -123,7 +124,7 @@ static void destroy_font(void *object) {
                 fallbacks.list[i] = fallbacks.list[--fallbacks.count];
         }
     }
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     cog_resource_destroy(f->atlas.id, &cog_gfx_atlas_resource, "cog_gfx_font_destroy");
     unref_font(f);
 }
@@ -147,7 +148,7 @@ static cog_gfx_font create(cog_resource res, cog_bytes file, const cog_gfx_font_
                            const char *call) {
     cog_gfx_font_desc defaults = desc ? *desc : (cog_gfx_font_desc){};
     if (!res.id || !valid(call, file, &defaults)) return (cog_gfx_font){};
-    font *f = cog_alloc_zero(sizeof *f);
+    font *f = core_api->alloc_zero(sizeof *f);
     f->refs = 1;
     f->how.rendering = defaults.rendering;
     f->how.raster_size = defaults.raster_size                       ? defaults.raster_size
@@ -155,16 +156,16 @@ static cog_gfx_font create(cog_resource res, cog_bytes file, const cog_gfx_font_
                                                                     : default_raster_size;
     if (defaults.rendering == COG_GFX_FONT_SDF)
         f->how.spread = f->how.raster_size * (defaults.max_outline ? defaults.max_outline : default_max_outline);
-    if (!embedded) f->file = memcpy(cog_alloc(file.size), file.ptr, file.size);
+    if (!embedded) f->file = memcpy(core_api->alloc(file.size), file.ptr, file.size);
     char why[256];
     f->how.face = cog_gfx_face_open((cog_bytes){embedded ? file.ptr : f->file, file.size}, why, sizeof why);
     if (f->how.face) {
         f->metrics = cog_gfx_face_metrics(f->how.face);
         f->glyph_count = cog_gfx_face_glyph_count(f->how.face);
-        f->glyphs = cog_alloc_zero((f->glyph_count ? f->glyph_count : 1) * sizeof *f->glyphs);
+        f->glyphs = core_api->alloc_zero((f->glyph_count ? f->glyph_count : 1) * sizeof *f->glyphs);
         cog_gfx_filter filter =
             defaults.rendering == COG_GFX_FONT_PIXEL ? COG_GFX_FILTER_NEAREST : COG_GFX_FILTER_LINEAR;
-        f->atlas = cog_gfx_atlas_create_part(cog_new_resource_id(),
+        f->atlas = cog_gfx_atlas_create_part(core_api->new_resource_id(),
                                              &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_R8, .filter = filter}, call);
     }
     // Refused or dropped, the font is destroyed, and its atlas with it.
@@ -185,12 +186,12 @@ static void embed_default(void) {
     static uint32_t embedded;
     static cog_mutex embedding;
     if (__atomic_load_n(&embedded, __ATOMIC_ACQUIRE)) return;
-    cog_mutex_lock(&embedding);
+    core_api->mutex_lock(&embedding);
     if (!embedded) {
         cog_resource_embed(default_id, load_default, nullptr);
         __atomic_store_n(&embedded, 1, __ATOMIC_RELEASE);
     }
-    cog_mutex_unlock(&embedding);
+    core_api->mutex_unlock(&embedding);
 }
 
 // The font font holds, its state in *state, failing call for a stale handle.
@@ -243,11 +244,11 @@ static bool fontlike(cog_gfx_font font, const char *call) {
 
 void cog_gfx_font_set_fallback(cog_gfx_font font, cog_gfx_font fallback) {
     if (!fontlike(font, __func__) || (fallback.id && !fontlike(fallback, __func__))) return;
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     bool cycle = false;
     for (uint64_t in = fallback.id; in && !cycle; in = fallback_of(in)) cycle = in == font.id;
     if (!cycle) set_fallback(font.id, fallback.id);
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     if (cycle) cog_fail_at_call(__func__, "the fallback would close a cycle: the font is in its chain");
 }
 
@@ -280,12 +281,12 @@ static void make_glyph(void *payload, void *pixels) {
     glyph_job *job = payload;
     if (!pixels) {
         unref_font(job->from);
-        cog_free(job);
+        core_api->free(job);
         return;
     }
     cog_gfx_glyph_raster raster = cog_gfx_font_face_raster(job->how, job->glyph);
     memcpy(pixels, raster.pixels, (size_t)raster.size.w * (size_t)raster.size.h);
-    cog_free(raster.pixels);
+    core_api->free(raster.pixels);
     __atomic_add_fetch(&cog_gfx_glyphs_rasterized, 1, __ATOMIC_RELAXED);
 }
 
@@ -297,12 +298,12 @@ static uint64_t *borrowed_slot(font *f, uint64_t from, uint32_t glyph) {
         borrowed *old = f->borrowed;
         uint32_t old_capacity = f->borrowed_capacity;
         f->borrowed_capacity = old_capacity ? 2 * old_capacity : 64;
-        f->borrowed = cog_alloc_zero(f->borrowed_capacity * sizeof *f->borrowed);
+        f->borrowed = core_api->alloc_zero(f->borrowed_capacity * sizeof *f->borrowed);
         f->borrowed_count = 0;
         for (uint32_t i = 0; i < old_capacity; i++) {
             if (old[i].font) *borrowed_slot(f, old[i].font, old[i].glyph) = old[i].sprite;
         }
-        cog_free(old);
+        core_api->free(old);
     }
     uint32_t mask = f->borrowed_capacity - 1;
     uint64_t hash = (from ^ (uint64_t)glyph * 0x9E3779B97F4A7C15u) * 0xBF58476D1CE4E5B9u;
@@ -322,24 +323,24 @@ static cog_gfx_sprite glyph_sprite(font *f, font *from, uint32_t glyph, const ch
     cog_gfx_font_face how = f->how;
     how.face = from->how.face;
     *box = cog_gfx_font_face_box(how, glyph);
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     uint64_t *slot = f->destroyed ? nullptr : from == f ? &f->glyphs[glyph] : borrowed_slot(f, from->handle, glyph);
     uint64_t sprite = slot ? *slot : draws_nothing;
     // Asked for the first time. A glyph that draws nothing, or finds no room, is never asked about again.
     if (!sprite) {
         if (box->size.w) {
             __atomic_add_fetch(&from->refs, 1, __ATOMIC_ACQ_REL);
-            glyph_job *job = cog_alloc(sizeof *job);
+            glyph_job *job = core_api->alloc(sizeof *job);
             *job = (glyph_job){.from = from, .glyph = glyph, .how = how};
             // The pen, from the sprite's centre, in sprite sizes, +Y up.
             float w = (float)box->size.w, h = (float)box->size.h;
             cog_gfx_sprite_desc desc = {.pivot = {-((float)box->x + w / 2) / w, ((float)box->y + h / 2) / h}};
-            sprite = cog_gfx_atlas_insert_part(cog_new_resource_id(), f->atlas, box->size, &desc, make_glyph, job, call)
+            sprite = cog_gfx_atlas_insert_part(core_api->new_resource_id(), f->atlas, box->size, &desc, make_glyph, job, call)
                          .id;
         }
         sprite = *slot = sprite ? sprite : draws_nothing;
     }
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     return (cog_gfx_sprite){sprite == draws_nothing ? 0 : sprite};
 }
 
@@ -353,10 +354,10 @@ cog_gfx_sprite cog_gfx_font_glyph(cog_gfx_font font, uint32_t glyph) {
 // f, read, held while it is not destroyed: NULL for none.
 static font *hold(font *f) {
     if (!f) return nullptr;
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     bool held = !f->destroyed;
     if (held) __atomic_add_fetch(&f->refs, 1, __ATOMIC_ACQ_REL);
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     return held ? f : nullptr;
 }
 
@@ -366,9 +367,9 @@ static font *hold(font *f) {
 static font *glyph_from(font *f, uint32_t codepoint, uint32_t *glyph, const char *call) {
     *glyph = cog_gfx_face_glyph_index(f->how.face, codepoint);
     for (uint64_t in = f->handle; !*glyph;) {
-        cog_mutex_lock(&lock);
+        core_api->mutex_lock(&lock);
         in = fallback_of(in);
-        cog_mutex_unlock(&lock);
+        core_api->mutex_unlock(&lock);
         if (!in) break;
         font *from = hold(cog_resource_object(in, &cog_gfx_font_resource, call, nullptr, nullptr));
         if (!from) continue;

@@ -29,6 +29,7 @@
 
 #include "ui/ui.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -68,7 +69,7 @@ enum { EXACT, SHARE, LEAST, LEAST_SHARE, MOST, MOST_SHARE, PADDING_START, PADDIN
 // Logs a mistake of item's, value standing for what, unless *logged says one was already.
 static void mistake(const ui_item *item, const char *what, bool *logged) {
     if (*logged) return;
-    cog_log(COG_LOG_ERROR, "cog_ui_update: entity %u: %s, counted as 0", item->entity.index, what);
+    core_api->log(COG_LOG_ERROR, "cog_ui_update: entity %u: %s, counted as 0", item->entity.index, what);
     *logged = true;
 }
 
@@ -77,7 +78,7 @@ static float finite(const ui_item *item, uint32_t field, uint32_t axis_index, bo
     float value = *(const float *)((const char *)item->element + fields[field].offset[axis_index]);
     if (isfinite(value)) return value;
     if (!*logged) {
-        cog_log(COG_LOG_ERROR, "cog_ui_update: entity %u: %s is not a finite number, counted as 0", item->entity.index,
+        core_api->log(COG_LOG_ERROR, "cog_ui_update: entity %u: %s is not a finite number, counted as 0", item->entity.index,
                 fields[field].name[axis_index]);
         *logged = true;
     }

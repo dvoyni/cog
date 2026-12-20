@@ -40,6 +40,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+static const cog_core_api *core_api; // got right after the composition
+
 // Updates per second; each moves the scene on by one step of 1/RATE seconds.
 enum { RATE = 60 };
 
@@ -99,7 +101,7 @@ static cog_gfx_sprite insert_art(const char *const *rows, int h, const char *key
             const char *key = strchr(keys, rows[y][x]);
             if (key) plot(c, x, y, palette[key - keys]);
         }
-    return insert(cog_new_resource_id(), c, desc);
+    return insert(core_api->new_resource_id(), c, desc);
 }
 
 #define ROWS(rows) rows, (int)(sizeof rows / sizeof rows[0])
@@ -151,7 +153,7 @@ static cog_gfx_sprite make_panel(void) {
                           : edge < 3                                              ? gold
                                                                                   : middle);
         }
-    return insert(cog_new_resource_id(), c, &(cog_gfx_sprite_desc){.nine_slice = {6, 6, 6, 6}});
+    return insert(core_api->new_resource_id(), c, &(cog_gfx_sprite_desc){.nine_slice = {6, 6, 6, 6}});
 }
 
 // A 16 by 8 tile of grass over dirt whose ends meet, wrapped to repeat at its pixel size.
@@ -251,7 +253,7 @@ static void load_run_sheet(void *, cog_resource res, const char *, cog_bytes, bo
     for (int i = 0; i < RUN_FRAMES; i++) {
         char sub_id[64];
         snprintf(sub_id, sizeof sub_id, RUN_SHEET "#frame/%d", i);
-        frames[i] = insert_run_frame(cog_resource_id(sub_id), i);
+        frames[i] = insert_run_frame(core_api->resource_id(sub_id), i);
     }
     cog_animation_create_flipbook(res, frames, RUN_FRAMES, run_durations, 0);
 }
@@ -434,7 +436,7 @@ static void update(void *) {
     float time = CALL(cog_animation_get_time(scene, runner));
     uint32_t frame = CALL(cog_animation_get_flipbook_frame(run, time));
     if (frame != runner_frame && (frame == FOOT_DOWN_A || frame == FOOT_DOWN_B))
-        CALL(cog_log(COG_LOG_INFO, "run cycle: foot down, frame %u at %.3f s into the cycle, speed %.2f", frame, time,
+        CALL(core_api->log(COG_LOG_INFO, "run cycle: foot down, frame %u at %.3f s into the cycle, speed %.2f", frame, time,
                  speed));
     runner_frame = frame;
 
@@ -444,14 +446,16 @@ static void update(void *) {
     snprintf(text, sizeof text, "%u sprites, %u calls into cog an update", alive, last);
     CALL(cog_scene_debug_text_2d(scene, (cog_vec2){8, 8}, text, WHITE, 0));
     if (spawning)
-        CALL(cog_log(COG_LOG_INFO, "wave %u: %u sprites, %u calls into cog at the last update", wave_count, alive, last));
+        CALL(core_api->log(COG_LOG_INFO, "wave %u: %u sprites, %u calls into cog at the last update", wave_count, alive, last));
 }
 
 int main(void) {
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
     cog_set_window_title("cog: sprites and flipbooks");
     cog_set_update_rate(RATE, 0);
 
-    atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+    atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
     spark = make_spark();
     cog_gfx_sprite critter = make_critter(), panel = make_panel(), ground = make_ground();
@@ -468,8 +472,8 @@ int main(void) {
 
     // The dissolve binds nothing: scene binds each sprite's atlas in group 3, which cog:wgsl/sprite reads.
     cog_component dissolve_component = cog_component_register("dissolve", sizeof(dissolve_fields));
-    cog_material dissolve = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
-        .shader = cog_gfx_shader_create(cog_new_resource_id(), dissolve_wgsl, nullptr, 0),
+    cog_material dissolve = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
+        .shader = cog_gfx_shader_create(core_api->new_resource_id(), dissolve_wgsl, nullptr, 0),
         .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true, .instance_component = dissolve_component});
 
     // Everything but the waves, through one buffer. One unit is one art pixel, the origin at the window's centre, +Y up,

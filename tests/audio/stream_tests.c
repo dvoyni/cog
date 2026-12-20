@@ -97,6 +97,8 @@ static void check_streaming_a_wav(void) {
 }
 
 TEST_CHILD(streams_a_wav) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_streaming_a_wav);
 }
 
@@ -170,6 +172,8 @@ static void check_sines(void) {
 }
 
 TEST_CHILD(plays_sines) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_sines);
 }
 
@@ -190,6 +194,8 @@ static void check_streaming_a_loop(void) {
 }
 
 TEST_CHILD(streams_a_loop) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_streaming_a_loop);
 }
 
@@ -202,7 +208,7 @@ TEST(a_streamed_sound_played_with_loop_repeats_with_no_gap_at_the_seam) {
 // ---- Streamed: READY with nothing decoded, and two voices started apart each at its own place.
 
 static void check_streamed_voices_apart(void) {
-    cog_sound sound = cog_sound_create(cog_new_resource_id(), long_wav(), true);
+    cog_sound sound = cog_sound_create(core_api->new_resource_id(), long_wav(), true);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(sound));
     const cog_audio_sound *s = sound_of(sound);
     CHECK(!s->frames);
@@ -216,6 +222,8 @@ static void check_streamed_voices_apart(void) {
 }
 
 TEST_CHILD(streams_voices_apart) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_streamed_voices_apart);
 }
 
@@ -240,6 +248,8 @@ static void check_rendering_between_steps(void) {
 }
 
 TEST_CHILD(streams_between_steps) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_rendering_between_steps);
 }
 
@@ -268,6 +278,8 @@ static void check_stopping_a_stream(void) {
 }
 
 TEST_CHILD(streams_stopped_with_a_fade) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_stopping_a_stream);
 }
 
@@ -306,6 +318,8 @@ static void check_panning_streams(void) {
 }
 
 TEST_CHILD(streams_panned) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_panning_streams);
 }
 
@@ -323,6 +337,8 @@ static void check_no_format(void) {
 }
 
 TEST_CHILD(loads_no_format) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     static const char not_audio[] = "neither a page of Ogg, an MP3 frame nor a RIFF WAVE header";
     hear_errors();
     serve();
@@ -365,6 +381,8 @@ static void check_destroying_while_streaming(void) {
 }
 
 TEST_CHILD(destroys_while_streaming) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(update_destroying, check_destroying_while_streaming);
 }
 
@@ -405,6 +423,8 @@ static void check_loading(void) {
 }
 
 TEST_CHILD(loads_sounds) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     hear_errors();
     serve();
     long_wav();
@@ -442,6 +462,8 @@ static void check_loading_noise(void) {
 }
 
 TEST_CHILD(streams_noise_through_the_loaders) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     hear_errors();
     serve();
     // An Ogg page's capture pattern and no page after it: Ogg Vorbis alone is tried, and fails.

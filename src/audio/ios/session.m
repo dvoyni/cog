@@ -14,6 +14,7 @@
 #import <AVFoundation/AVFoundation.h>
 
 #include "audio/audio.h"
+#include "core/api.h"
 
 #include <stdio.h>
 
@@ -30,7 +31,7 @@ void cog_audio_ios_watch(bool watching) {
         AVAudioSession *session = AVAudioSession.sharedInstance;
         NSError *error = nil;
         if (![session setCategory:AVAudioSessionCategoryAmbient error:&error])
-            cog_log(COG_LOG_WARN, "audio: the session's category is not Ambient: %s",
+            core_api->log(COG_LOG_WARN, "audio: the session's category is not Ambient: %s",
                     error.localizedDescription.UTF8String);
         // On the thread posting it, which the notice may come from.
         interruptions = [NSNotificationCenter.defaultCenter

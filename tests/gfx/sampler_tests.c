@@ -18,8 +18,8 @@
 // ---- descs refused, with no device
 
 static void check_refused(const cog_gfx_sampler_desc *desc, const char *error) {
-    CHECK_EQ_UINT(0, cog_gfx_sampler_create(cog_new_resource_id(), desc).id);
-    CHECK_EQ_STR(error, cog_get_last_error());
+    CHECK_EQ_UINT(0, cog_gfx_sampler_create(core_api->new_resource_id(), desc).id);
+    CHECK_EQ_STR(error, core_api->get_last_error());
 }
 
 TEST(a_sampler_with_no_desc_or_an_unknown_filter_address_or_compare_is_refused_with_why) {
@@ -44,22 +44,22 @@ TEST(anisotropy_with_a_nearest_filter_or_mip_filter_is_refused_with_why_and_with
                   "cog_gfx_sampler_create: anisotropy 16 needs filter and mip_filter LINEAR");
     check_refused(&(cog_gfx_sampler_desc){.mip_filter = COG_GFX_FILTER_NEAREST, .anisotropy = 16},
                   "cog_gfx_sampler_create: anisotropy 16 needs filter and mip_filter LINEAR");
-    CHECK(cog_gfx_sampler_create(cog_new_resource_id(), &(cog_gfx_sampler_desc){.anisotropy = 16}).id != 0);
+    CHECK(cog_gfx_sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){.anisotropy = 16}).id != 0);
     // 1 is off, so any filter takes it.
-    CHECK(cog_gfx_sampler_create(cog_new_resource_id(),
+    CHECK(cog_gfx_sampler_create(core_api->new_resource_id(),
                                  &(cog_gfx_sampler_desc){.filter = COG_GFX_FILTER_NEAREST, .anisotropy = 1})
               .id != 0);
 }
 
 TEST(a_comparison_sampler_is_created) {
-    CHECK(cog_gfx_sampler_create(cog_new_resource_id(), &(cog_gfx_sampler_desc){.compare = COG_GFX_COMPARE_LESS}).id !=
+    CHECK(cog_gfx_sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){.compare = COG_GFX_COMPARE_LESS}).id !=
           0);
 }
 
 TEST(an_embedded_id_holds_its_type_from_its_first_get_and_a_get_of_another_type_is_0) {
     EXPECT_ERROR("cog_gfx_sampler_get: \"cog:textures/white\" holds a texture, not a sampler");
     CHECK(cog_gfx_texture_get("cog:textures/white").id != 0);
-    CHECK_EQ_UINT(cog_resource_id("cog:textures/white").id, cog_gfx_texture_get("cog:textures/white").id);
+    CHECK_EQ_UINT(core_api->resource_id("cog:textures/white").id, cog_gfx_texture_get("cog:textures/white").id);
     CHECK_EQ_UINT(0, cog_gfx_sampler_get("cog:textures/white").id);
 }
 
@@ -119,14 +119,14 @@ static cog_gfx_buffer quad_over(float u0, float u1) {
     const float vertices[] = {
         -1, 1, u0, 0, 1, 1, u1, 0, -1, -1, u0, 1, 1, 1, u1, 0, 1, -1, u1, 1, -1, -1, u0, 1,
     };
-    return cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
+    return cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
 }
 
 // A pipeline drawing the quad with shader's fs_entry into the screen format, stepped until it settles: 0 if the
 // engine quit first or it failed.
 static cog_gfx_pipeline pipeline_of(cog_gfx_shader shader, const char *fs_entry) {
     cog_gfx_pipeline pipeline = cog_gfx_pipeline_create(
-        cog_new_resource_id(),
+        core_api->new_resource_id(),
         &(cog_gfx_pipeline_desc){
             .shader = shader,
             .vertex = "vs",
@@ -142,7 +142,7 @@ static cog_gfx_pipeline pipeline_of(cog_gfx_shader shader, const char *fs_entry)
 
 // An RGBA8 texture of size from texels, row by row, its mips 0 for 1.
 static cog_gfx_texture texture_of(cog_size size, const uint8_t *texels, uint32_t mips) {
-    return cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){
+    return cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
                                                              .format = COG_GFX_FORMAT_RGBA8,
                                                              .size = size,
                                                              .mips = mips,
@@ -189,7 +189,7 @@ static struct {
 
 // Makes what the checks share, stepped until the pipelines settle: false if they never do.
 static bool make_shared(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), sample_wgsl, nullptr, 0);
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), sample_wgsl, nullptr, 0);
     shared.unit = quad_over(0, 1);
     shared.bands = quad_over(-1, 2);
     shared.two = texture_of((cog_size){2, 1}, red_blue, 0);
@@ -242,7 +242,7 @@ static void check_mips(cog_gfx_sampler sampler, cog_gfx_filter mip_filter) {
 }
 
 static cog_gfx_sampler sampler_of(cog_gfx_sampler_desc desc) {
-    return cog_gfx_sampler_create(cog_new_resource_id(), &desc);
+    return cog_gfx_sampler_create(core_api->new_resource_id(), &desc);
 }
 
 // ---- filters
@@ -260,6 +260,8 @@ static void filtering(void) {
 BODY(filtering)
 
 TEST_CHILD(filters) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_filtering);
 }
 
@@ -281,6 +283,8 @@ static void addressing(void) {
 BODY(addressing)
 
 TEST_CHILD(addresses) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_addressing);
 }
 
@@ -301,6 +305,8 @@ static void mipmapping(void) {
 BODY(mipmapping)
 
 TEST_CHILD(mipmaps) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_mipmapping);
 }
 
@@ -316,7 +322,7 @@ static void comparing(void) {
     // Depths of a quarter and three quarters, compared with 0.5.
     static const uint16_t depths[] = {16384, 49152};
     cog_gfx_texture depth = cog_gfx_texture_create(
-        cog_new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH16, .size = {2, 1}});
+        core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH16, .size = {2, 1}});
     cog_gfx_texture_update(depth, nullptr, COG_BYTES(depths));
     drawn.quad = quad_over(0, 1);
     drawn.texture = depth;
@@ -324,7 +330,7 @@ static void comparing(void) {
                                                       .mip_filter = COG_GFX_FILTER_NEAREST,
                                                       .address = COG_GFX_ADDRESS_CLAMP,
                                                       .compare = COG_GFX_COMPARE_LESS});
-    drawn.pipeline = pipeline_of(cog_gfx_shader_create(cog_new_resource_id(), compare_wgsl, nullptr, 0), "fs");
+    drawn.pipeline = pipeline_of(cog_gfx_shader_create(core_api->new_resource_id(), compare_wgsl, nullptr, 0), "fs");
     CHECK(drawn.pipeline.id);
     PROBE({2, 0, {0, 0, 0, 255}}, {9, 0, {255, 255, 255, 255}});
 }
@@ -332,6 +338,8 @@ static void comparing(void) {
 BODY(comparing)
 
 TEST_CHILD(compares) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_comparing);
 }
 
@@ -363,11 +371,11 @@ static void embedding(void) {
     for (int i = 0; i < 4; i++) samplers[i] = cog_gfx_sampler_get(embedded_samplers[i].id);
     CHECK(cog_test_step());
     for (int i = 0; i < 3; i++) {
-        CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(embedded_textures[i]));
+        CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(embedded_textures[i]));
         CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(textures[i]));
     }
     for (int i = 0; i < 4; i++) {
-        CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(embedded_samplers[i].id));
+        CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(embedded_samplers[i].id));
         CHECK_EQ_INT(COG_RESOURCE_READY, state_of(samplers[i].id, &cog_gfx_sampler_resource));
     }
     CHECK(make_shared());
@@ -390,6 +398,8 @@ static void embedding(void) {
 BODY(embedding)
 
 TEST_CHILD(embeds) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_embedding);
 }
 
@@ -427,6 +437,8 @@ static void losing(void) {
 BODY(losing)
 
 TEST_CHILD(loses_and_reloads) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_losing);
 }
 

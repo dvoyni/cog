@@ -11,6 +11,7 @@
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 #include <string.h>
@@ -46,13 +47,13 @@ void cog_locale_make_tag(char *locale) {
 }
 
 static const cog_system_info *system_info(void) {
-    cog_mutex_lock(&info.lock);
+    core_api->mutex_lock(&info.lock);
     if (!info.read) {
         cog_system_read_info(&info.system);
         cog_locale_make_tag(info.system.locale);
         info.read = true;
     }
-    cog_mutex_unlock(&info.lock);
+    core_api->mutex_unlock(&info.lock);
     return &info.system;
 }
 

@@ -80,6 +80,8 @@ static void *construct_dropping(const void *current, uint32_t *out_version) {
 }
 
 TEST_CHILD(registers_and_gets) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_PTR(nullptr, cog_plugin_get(GREETER_API, GREETER_API_VERSION));
     given_current = &first;
     given_version = 99;
@@ -97,6 +99,8 @@ TEST(a_registered_api_is_got_by_its_name_and_its_constructor_ran_at_once_with_no
 }
 
 TEST_CHILD(overrides) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_plugin_register(GREETER_API, construct_first);
     const greeter_api *before = cog_plugin_get(GREETER_API, GREETER_API_VERSION);
     cog_plugin_register(GREETER_API, construct_wrapping);
@@ -114,6 +118,8 @@ TEST(a_later_constructor_is_given_the_api_there_with_its_version_and_what_it_ret
 }
 
 TEST_CHILD(keeps) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_plugin_register(GREETER_API, construct_first);
     cog_plugin_register(GREETER_API, construct_keeping);
     CHECK_EQ_PTR(&first, given_current);
@@ -125,6 +131,8 @@ TEST(a_constructor_returning_what_it_was_given_with_its_version_as_given_keeps_i
 }
 
 TEST_CHILD(drops) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_plugin_register(GREETER_API, construct_first);
     cog_plugin_register(GREETER_API, construct_dropping);
     CHECK_EQ_PTR(&first, given_current);
@@ -141,6 +149,8 @@ TEST(a_constructor_returning_null_drops_the_api_and_the_next_is_given_nothing_wi
 }
 
 TEST_CHILD(matches_versions) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_plugin_register(GREETER_API, construct_first); // 1.2.3
     CHECK_EQ_PTR(&first, cog_plugin_get(GREETER_API, COG_VERSION_NUM(1, 0, 0)));
     CHECK_EQ_PTR(&first, cog_plugin_get(GREETER_API, COG_VERSION_NUM(1, 1, 999)));
@@ -157,6 +167,8 @@ TEST(a_get_matches_the_same_major_with_a_minor_at_least_the_one_asked_and_ignore
 }
 
 TEST_CHILD(misses) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_PTR(nullptr, cog_plugin_get(GREETER_API, GREETER_API_VERSION));
     cog_plugin_register(GREETER_API, construct_first);
     CHECK_EQ_PTR(nullptr, cog_plugin_get("game.unknown", GREETER_API_VERSION));
@@ -164,7 +176,7 @@ TEST_CHILD(misses) {
     CHECK_EQ_PTR(nullptr, cog_plugin_get("game.greete", GREETER_API_VERSION));
     CHECK_EQ_PTR(nullptr, cog_plugin_get(nullptr, GREETER_API_VERSION));
     CHECK_EQ_PTR(nullptr, cog_plugin_get(GREETER_API, COG_VERSION_NUM(2, 0, 0)));
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
 }
 
 TEST(a_miss_returns_null_logs_nothing_and_sets_no_error) {
@@ -172,11 +184,13 @@ TEST(a_miss_returns_null_logs_nothing_and_sets_no_error) {
 }
 
 TEST_CHILD(registers_null) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_plugin_register(GREETER_API, construct_first);
     cog_plugin_register(nullptr, construct_dropping);
-    CHECK_EQ_STR("cog_plugin_register: name is NULL", cog_get_last_error());
+    CHECK_EQ_STR("cog_plugin_register: name is NULL", core_api->get_last_error());
     cog_plugin_register(GREETER_API, nullptr);
-    CHECK_EQ_STR("cog_plugin_register: constructor is NULL", cog_get_last_error());
+    CHECK_EQ_STR("cog_plugin_register: constructor is NULL", core_api->get_last_error());
     CHECK_EQ_PTR(&first, cog_plugin_get(GREETER_API, GREETER_API_VERSION));
 }
 
@@ -204,6 +218,8 @@ static void name_of(char (*name)[32], int i) {
 }
 
 TEST_CHILD(grows) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     char name[32];
     for (int i = 0; i < many; i++) {
         name_of(&name, i);
@@ -230,9 +246,9 @@ static bool get_in_item(void *, uint32_t index) {
 }
 
 static void check_gets_from_jobs(void) {
-    cog_job job = cog_job_run(get_in_item, nullptr, items, COG_JOB_HIGH);
-    cog_job_wait(job);
-    cog_job_release(job);
+    cog_job job = core_api->job_run(get_in_item, nullptr, items, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    core_api->job_release(job);
     for (int i = 0; i < items; i++) CHECK_EQ_PTR(&first, got_by_item[i]);
 }
 
@@ -242,6 +258,8 @@ static int body_getting_from_jobs(void *) {
 }
 
 TEST_CHILD(gets_from_jobs) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_plugin_register(GREETER_API, construct_first);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_getting_from_jobs,
                                  nullptr));
@@ -263,23 +281,23 @@ static _Atomic int reached[loader_ids];
 // Notes its payload for the id's last character's index into reached, "a" 0 on, and creates the id as CPU data.
 static void note_loader(void *payload, cog_resource res, const char *id, cog_bytes, bool) {
     reached[id[strlen(id) - 1] - 'a'] = (int)(intptr_t)payload;
-    cog_data_create(res, (cog_bytes){"x", 1});
+    core_api->data_create(res, (cog_bytes){"x", 1});
 }
 
 // Runs frames' background steps, which the workers do where there are some, until id is no longer pending, however
 // long that takes, and gives its state.
 static cog_resource_state settle(const char *id) {
     cog_resource_state state;
-    while ((state = cog_get_resource_state(id)) == COG_RESOURCE_PENDING) cog_job_run_background(nullptr);
+    while ((state = core_api->get_resource_state(id)) == COG_RESOURCE_PENDING) cog_job_run_background(nullptr);
     return state;
 }
 
 // Loads id and gives the loader's payload it reached once it settled ready, or -1.
 static int loaded_by(const char *id) {
     reached[id[strlen(id) - 1] - 'a'] = -1;
-    cog_resources_load(&id, 1);
+    core_api->resources_load(&id, 1);
     int by = settle(id) == COG_RESOURCE_READY ? reached[id[strlen(id) - 1] - 'a'] : -1;
-    cog_resources_unload(&id, 1);
+    core_api->resources_unload(&id, 1);
     return by;
 }
 
@@ -294,6 +312,8 @@ static int body_loading_early(void *) {
 }
 
 TEST_CHILD(registers_loaders_early) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_plugin_register_loader("early/*", false, note_loader, (void *)1);
     cog_plugin_register_loader("early/x.dat/*", false, note_loader, (void *)2);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_loading_early, nullptr));
@@ -329,9 +349,9 @@ static bool remove_in_item(void *, uint32_t index) {
 }
 
 static void run_items(bool (*fn)(void *, uint32_t)) {
-    cog_job job = cog_job_run(fn, nullptr, 26, COG_JOB_HIGH);
-    cog_job_wait(job);
-    cog_job_release(job);
+    cog_job job = core_api->job_run(fn, nullptr, 26, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    core_api->job_release(job);
 }
 
 static void check_registering_from_jobs(void) {
@@ -355,6 +375,8 @@ static int body_registering_from_jobs(void *) {
 }
 
 TEST_CHILD(registers_loaders_from_jobs) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_registering_from_jobs,
                                  nullptr));
 }

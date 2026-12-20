@@ -209,9 +209,9 @@ TEST(reads_on_several_job_items_at_once_answer_alike) {
         tween_api->timeline_step(readers.timeline, 0.25);
         for (uint64_t unit = 0; unit < read_units; unit++)
             readers.expected[unit] = tween_api->get_float(readers.timeline, readers.path, &unit, 1, -1);
-        cog_job job = cog_job_run(read_every_unit, nullptr, reader_count, COG_JOB_HIGH);
-        cog_job_wait(job);
-        cog_job_release(job);
+        cog_job job = core_api->job_run(read_every_unit, nullptr, reader_count, COG_JOB_HIGH);
+        core_api->job_wait(job);
+        core_api->job_release(job);
     }
     CHECK_EQ_UINT(0, readers.mismatches);
     tween_api->timeline_destroy(readers.timeline);

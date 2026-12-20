@@ -18,7 +18,7 @@
 TEST(a_label_of_a_key_out_of_range_is_empty_and_sets_the_last_error) {
     EXPECT_ERROR("cog_key_get_label: key 106 is not a cog_key");
     CHECK_EQ_STR("", cog_key_get_label(COG_KEY_COUNT));
-    CHECK_EQ_STR("cog_key_get_label: key 106 is not a cog_key", cog_get_last_error());
+    CHECK_EQ_STR("cog_key_get_label: key 106 is not a cog_key", core_api->get_last_error());
 }
 
 TEST(before_any_layout_every_key_but_unknown_has_its_us_name) {
@@ -102,6 +102,8 @@ static int body_recording_labels(void *) {
 }
 
 TEST_CHILD(records_labels) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_offscreen(body_recording_labels));
     CHECK_EQ_STR("Q", before[0]);
     CHECK_EQ_STR("2", before[1]);
@@ -135,6 +137,8 @@ static int body_repeating_unheld(void *) {
 }
 
 TEST_CHILD(repeats_unheld) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_offscreen(body_repeating_unheld));
     CHECK_EQ_STR("repeated", repeated[0]);
     CHECK_EQ_STR("", repeated[1]);
@@ -158,6 +162,8 @@ static int body_reading_labels(void *) {
 }
 
 TEST_CHILD(reads_the_current_layout) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_reading_labels));
     for (int key = COG_KEY_A; key <= COG_KEY_9; key++) CHECK(current[key][0]);
     CHECK_EQ_STR("F1", current[COG_KEY_F1]);
@@ -271,6 +277,8 @@ static int body_posting_each_key(void *) {
 }
 
 TEST_CHILD(posts_each_key) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_posting_each_key));
     for (int key = COG_KEY_A; key < COG_KEY_COUNT; key++) {
         if (!posted_key[key]) continue;
@@ -332,6 +340,8 @@ static int body_posting_modifiers(void *) {
 }
 
 TEST_CHILD(posts_modifiers) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_posting_modifiers));
     for (size_t i = 0; i < side_count; i++) {
         CHECK_EQ_STR("down pressed", side_down[i]);
@@ -371,6 +381,8 @@ static int body_posting_a_repeat(void *) {
 }
 
 TEST_CHILD(posts_a_repeat) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_posting_a_repeat));
     CHECK_EQ_STR("repeated", repeat_read[0]);
     CHECK_EQ_STR("down pressed repeated", repeat_read[1]);
@@ -410,6 +422,8 @@ static int body_posting_command_keys(void *) {
 }
 
 TEST_CHILD(posts_command_keys) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_window_close(count_close, nullptr);
     CHECK_EQ_INT(0, run_windowed(body_posting_command_keys));
     CHECK_EQ_STR("down pressed", q_read);
@@ -543,6 +557,8 @@ static int body_switching_to_french(void *) {
 }
 
 TEST_CHILD(switches_to_french) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_switching_to_french));
     CHECK(switched);
     CHECK_EQ_STR("Q", us_q);

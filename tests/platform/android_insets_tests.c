@@ -49,6 +49,8 @@ static const cog_android_insets landscape_insets = {
 };
 
 TEST_CHILD(android_insets_deeper_edge) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     report_window(portrait);
     cog_android_insets_told(&portrait_insets);
     cog_android_report_insets();
@@ -66,6 +68,8 @@ static void count_resize(void *payload, cog_size) {
 }
 
 TEST_CHILD(android_insets_wait_for_their_size) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     report_window(portrait);
     cog_android_insets_told(&portrait_insets);
     cog_android_report_insets();
@@ -91,6 +95,8 @@ TEST(android_insets_told_for_another_size_wait_for_a_report_of_theirs) {
 }
 
 TEST_CHILD(android_insets_laid_out) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     // A window kept off the cutout, smaller than its metrics: its insets fit once the view's layout tells its size.
     cog_size letterboxed = {1080, 2310};
     report_window(letterboxed);
@@ -119,6 +125,8 @@ TEST(android_insets_fit_the_size_the_view_was_laid_out_at_as_well_as_the_window_
 }
 
 TEST_CHILD(android_insets_without_size) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     report_window(landscape);
     cog_android_insets_told(&(cog_android_insets){.cutout = {.left = 90}, .bars = {.top = 70, .right = 120}});
     cog_android_report_insets();
@@ -135,6 +143,8 @@ TEST(android_insets_told_with_no_size_as_at_api_29_fit_any_size) {
 }
 
 TEST_CHILD(android_insets_keyboard) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     report_window(portrait);
     cog_android_insets told = portrait_insets;
     told.keyboard_bottom = 900;
@@ -161,6 +171,8 @@ TEST(android_the_keyboards_inset_gives_the_strip_of_the_window_it_covers_at_the_
 }
 
 TEST_CHILD(android_insets_keyboard_without_size) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     // At API 29 the keyboard's inset comes with no size, so it fits any.
     report_window(landscape);
     cog_android_insets_told(&(cog_android_insets){.keyboard_bottom = 500});
@@ -175,6 +187,8 @@ TEST(android_the_keyboards_inset_told_with_no_size_as_at_api_29_fits_any_size) {
 }
 
 TEST_CHILD(android_insets_none_told) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     report_window(portrait);
     cog_android_report_insets();
     check_safe_area((cog_rect){0, 0, 1080, 2400});
@@ -188,6 +202,8 @@ TEST(android_with_no_insets_told_as_without_cog_activity_the_safe_area_is_the_wh
 }
 
 TEST_CHILD(android_insets_before_the_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_android_insets_told(&portrait_insets);
     cog_android_report_insets();
     CHECK_EQ_INT(0, cog_window_reported()->size.w);

@@ -89,6 +89,8 @@ static void check_starting_at_the_first_click(void) {
 }
 
 TEST_CHILD(web_audio_starts_at_the_first_click) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(check_starting_at_the_first_click);
 }
 
@@ -115,6 +117,8 @@ static void check_starting_at_the_first_key(void) {
 }
 
 TEST_CHILD(web_audio_starts_at_the_first_key) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(check_starting_at_the_first_key);
 }
 
@@ -153,6 +157,8 @@ static void check_pausing_while_hidden(void) {
 }
 
 TEST_CHILD(web_audio_pauses_while_hidden) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(check_pausing_while_hidden);
 }
 
@@ -176,6 +182,8 @@ static void check_running_silent(void) {
 }
 
 TEST_CHILD(web_audio_runs_silent) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(check_running_silent);
 }
 

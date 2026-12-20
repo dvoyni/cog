@@ -7,6 +7,7 @@
 
 #include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,8 +24,8 @@ static size_t entry_count, entry_capacity;
 
 // Ends the process: the system's allocator could not give call size bytes.
 [[noreturn]] static void out_of_memory(const char *call, size_t size) {
-    cog_log(COG_LOG_FATAL, "%s: out of memory: %zu bytes", call, size);
-    abort(); // cog_log has aborted already; this tells the compiler so
+    core_log(COG_LOG_FATAL, "%s: out of memory: %zu bytes", call, size);
+    abort(); // core_log has aborted already; this tells the compiler so
 }
 
 // A copy of text from the system's allocator, for call.
@@ -83,6 +84,7 @@ const void *cog_plugin_get(const char *name, uint32_t version) {
 
 void cog_plugin_register_builtins(void) {
     // Each module registers its plugin constructor here as it becomes an api, in dependency order.
+    cog_plugin_register(COG_CORE_API, cog_core_plugin);
     cog_plugin_register(COG_TWEEN_API, cog_tween_plugin);
 }
 
@@ -176,10 +178,10 @@ void cog_plugin_register_loader(const char *pattern, bool read_file, cog_resourc
         cog_fail_at_call(__func__, "pattern is NULL");
         return;
     }
-    cog_mutex_lock(&loaders.lock);
+    core_mutex_lock(&loaders.lock);
     put_builtin_loaders();
     put_loader(pattern, read_file, fn, payload);
-    cog_mutex_unlock(&loaders.lock);
+    core_mutex_unlock(&loaders.lock);
 }
 
 // Whether a loads ids before b: more literal characters, then registered later.
@@ -188,7 +190,7 @@ static bool beats(const loader *a, const loader *b) {
 }
 
 bool cog_plugin_match_loader(const char *id, cog_plugin_loader *out, char *tie, size_t tie_size) {
-    cog_mutex_lock(&loaders.lock);
+    core_mutex_lock(&loaders.lock);
     put_builtin_loaders();
     const loader *best = nullptr, *tied = nullptr; // tied: the best of those as specific as best, best aside
     for (uint32_t i = 0; i < loaders.count; i++) {
@@ -206,6 +208,6 @@ bool cog_plugin_match_loader(const char *id, cog_plugin_loader *out, char *tie, 
                  "\"%s\": loader patterns \"%s\" and \"%s\" match it equally well; \"%s\", registered later, loads it",
                  id, tied->pattern, best->pattern, best->pattern);
     if (best) *out = best->loader;
-    cog_mutex_unlock(&loaders.lock);
+    core_mutex_unlock(&loaders.lock);
     return best != nullptr;
 }

@@ -57,13 +57,13 @@ TEST(a_page_whose_every_sprite_is_freed_in_any_order_takes_a_page_sized_sprite_a
     constexpr int most = 400;
     static int32_t placed[most][2];
     for (uint64_t seed = 1; seed <= 8; seed++) {
-        cog_rng rng = cog_rng_seed(seed);
+        cog_rng rng = core_api->rng_seed(seed);
         cog_gfx_packer packer;
         cog_gfx_packer_init(&packer, (cog_gfx_cells){page, 1, 1});
         // Sprites of mixed sizes, as many as the page takes of a few hundred.
         int count = 0;
         for (int i = 0; i < most; i++) {
-            cog_size size = {cog_rng_range(&rng, 1, 24), cog_rng_range(&rng, 1, 24)};
+            cog_size size = {core_api->rng_range(&rng, 1, 24), core_api->rng_range(&rng, 1, 24)};
             if (cog_gfx_packer_place(&packer, size, &placed[count][0], &placed[count][1])) count++;
         }
         CHECK(count > 20);
@@ -71,7 +71,7 @@ TEST(a_page_whose_every_sprite_is_freed_in_any_order_takes_a_page_sized_sprite_a
         CHECK(!cog_gfx_packer_place(&packer, (cog_size){page - 2, page - 2}, &x, &y));
         // Freed in a shuffled order.
         for (int i = count - 1; i > 0; i--) {
-            int j = cog_rng_range(&rng, 0, i);
+            int j = core_api->rng_range(&rng, 0, i);
             int32_t swap[2] = {placed[i][0], placed[i][1]};
             memcpy(placed[i], placed[j], sizeof swap);
             memcpy(placed[j], swap, sizeof swap);
@@ -104,11 +104,11 @@ TEST(a_cell_given_back_on_a_page_is_taken_there_again_and_no_page_is_added) {
 // ---- refused at the call, and stale
 
 static cog_gfx_atlas atlas_of(cog_gfx_format format) {
-    return cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){.format = format, .page_size = 64});
+    return cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = format, .page_size = 64});
 }
 
 static cog_gfx_sprite insert_image(cog_gfx_atlas atlas, cog_bytes file) {
-    return cog_gfx_atlas_insert_image(cog_new_resource_id(), atlas, file, nullptr);
+    return cog_gfx_atlas_insert_image(core_api->new_resource_id(), atlas, file, nullptr);
 }
 
 TEST(an_empty_image_file_returns_0_sets_the_last_error_and_logs_it) {
@@ -116,9 +116,9 @@ TEST(an_empty_image_file_returns_0_sets_the_last_error_and_logs_it) {
     EXPECT_ERROR("cog_gfx_atlas_insert_image: file.ptr is NULL with a size of 5");
     cog_gfx_atlas atlas = atlas_of(COG_GFX_FORMAT_RGBA8_SRGB);
     CHECK_EQ_UINT(0, insert_image(atlas, (cog_bytes){rgba_png, 0}).id);
-    CHECK_EQ_STR("cog_gfx_atlas_insert_image: file is empty", cog_get_last_error());
+    CHECK_EQ_STR("cog_gfx_atlas_insert_image: file is empty", core_api->get_last_error());
     CHECK_EQ_UINT(0, insert_image(atlas, (cog_bytes){nullptr, 5}).id);
-    CHECK_EQ_STR("cog_gfx_atlas_insert_image: file.ptr is NULL with a size of 5", cog_get_last_error());
+    CHECK_EQ_STR("cog_gfx_atlas_insert_image: file.ptr is NULL with a size of 5", core_api->get_last_error());
     cog_gfx_atlas_destroy(atlas);
 }
 
@@ -129,14 +129,14 @@ TEST(an_image_into_an_atlas_of_other_than_8_bit_channels_or_with_flags_unnamed_r
     EXPECT_ERROR("cog_gfx_atlas_insert_image: desc->flags 0x4 has flags no COG_GFX_SPRITE_* names");
     cog_gfx_atlas floats = atlas_of(COG_GFX_FORMAT_RGBA16F);
     CHECK_EQ_UINT(0, insert_image(floats, COG_BYTES(rgba_png)).id);
-    CHECK_EQ_STR(refused, cog_get_last_error());
+    CHECK_EQ_STR(refused, core_api->get_last_error());
     cog_gfx_atlas_destroy(floats);
     cog_gfx_atlas atlas = atlas_of(COG_GFX_FORMAT_R8);
-    CHECK_EQ_UINT(0, cog_gfx_atlas_insert_image(cog_new_resource_id(), atlas, COG_BYTES(rgba_png),
+    CHECK_EQ_UINT(0, cog_gfx_atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(rgba_png),
                                                 &(cog_gfx_sprite_desc){.flags = 4})
                          .id);
     CHECK_EQ_STR("cog_gfx_atlas_insert_image: desc->flags 0x4 has flags no COG_GFX_SPRITE_* names",
-                 cog_get_last_error());
+                 core_api->get_last_error());
     cog_gfx_atlas_destroy(atlas);
 }
 
@@ -157,13 +157,13 @@ TEST(an_update_of_pixels_not_of_the_sprites_size_or_null_does_nothing_sets_the_l
     cog_gfx_atlas atlas = atlas_of(COG_GFX_FORMAT_RGBA8);
     static const unsigned char pixels[4 * 4 * 4] = {};
     cog_gfx_sprite sprite =
-        cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+        cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
     CHECK(sprite.id != 0);
     cog_gfx_sprite_update(sprite, (cog_bytes){pixels, 16});
     CHECK_EQ_STR("cog_gfx_sprite_update: pixels are 16 bytes, not the 64 of {4, 4} in the atlas's format",
-                 cog_get_last_error());
+                 core_api->get_last_error());
     cog_gfx_sprite_update(sprite, (cog_bytes){nullptr, 64});
-    CHECK_EQ_STR("cog_gfx_sprite_update: pixels.ptr is NULL", cog_get_last_error());
+    CHECK_EQ_STR("cog_gfx_sprite_update: pixels.ptr is NULL", core_api->get_last_error());
     cog_gfx_atlas_destroy(atlas);
 }
 
@@ -175,17 +175,17 @@ TEST(a_destroyed_sprites_handle_is_stale_and_each_use_of_it_is_logged) {
     cog_gfx_atlas atlas = atlas_of(COG_GFX_FORMAT_RGBA8);
     static const unsigned char pixels[4 * 4 * 4] = {};
     cog_gfx_sprite sprite =
-        cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+        cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
     CHECK(sprite.id != 0);
     cog_gfx_sprite_destroy(sprite);
     char stale[96];
     snprintf(stale, sizeof stale, "resource 0x%016" PRIx64 " is stale", sprite.id);
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_sprite_get_state(sprite));
-    CHECK(strstr(cog_get_last_error(), stale));
+    CHECK(strstr(core_api->get_last_error(), stale));
     cog_gfx_sprite_update(sprite, COG_BYTES(pixels));
-    CHECK(strstr(cog_get_last_error(), "cog_gfx_sprite_update: ") && strstr(cog_get_last_error(), stale));
+    CHECK(strstr(core_api->get_last_error(), "cog_gfx_sprite_update: ") && strstr(core_api->get_last_error(), stale));
     cog_gfx_sprite_destroy(sprite);
-    CHECK(strstr(cog_get_last_error(), "cog_gfx_sprite_destroy: ") && strstr(cog_get_last_error(), stale));
+    CHECK(strstr(core_api->get_last_error(), "cog_gfx_sprite_destroy: ") && strstr(core_api->get_last_error(), stale));
     cog_gfx_sprite_info info = cog_gfx_sprite_get_info(sprite);
     CHECK(info.atlas.id == 0 && info.size.w == 0);
     cog_gfx_atlas_destroy(atlas);
@@ -240,8 +240,8 @@ static bool show(cog_gfx_sprite sprite) {
     snprintf(y, sizeof y, "Y=%d", (int)(info.uv.y * page));
     snprintf(layer, sizeof layer, "LAYER=%u", info.layer);
     const char *defines[] = {x, y, layer};
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), page_wgsl, defines, 3);
-    shown.pipeline = cog_gfx_pipeline_create(cog_new_resource_id(), &(cog_gfx_pipeline_desc){
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), page_wgsl, defines, 3);
+    shown.pipeline = cog_gfx_pipeline_create(core_api->new_resource_id(), &(cog_gfx_pipeline_desc){
                                                                         .shader = shader,
                                                                         .vertex = "vs",
                                                                         .fragment = "fs",
@@ -300,13 +300,15 @@ static void check_decoded(void) {
           RGBA_PNG_AT(1, 3), RGBA_PNG_AT(3, 3));
     CHECK(show(jpeg));
     PROBE(QUADRANTS);
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
     cog_gfx_atlas_destroy(atlas);
 }
 
 BODY(check_decoded)
 
 TEST_CHILD(decodes_images_into_atlases) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_shown(body_check_decoded);
 }
 
@@ -332,7 +334,7 @@ static void check_channels(void) {
     CHECK(show(rgb));
     PROBE({0, 0, BGRA(LINEAR(10), LINEAR(20), 0, 255), 1}, {3, 0, BGRA(LINEAR(130), LINEAR(20), 0, 255), 1},
           {1, 2, BGRA(LINEAR(50), LINEAR(100), 0, 255), 1}, {3, 3, BGRA(LINEAR(130), LINEAR(140), 0, 255), 1});
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
     cog_gfx_atlas_destroy(r8);
     cog_gfx_atlas_destroy(rg8);
 }
@@ -340,6 +342,8 @@ static void check_channels(void) {
 BODY(check_channels)
 
 TEST_CHILD(keeps_channels_in_order) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_shown(body_check_channels);
 }
 
@@ -360,15 +364,15 @@ static struct {
 
 static void hear(void *, cog_log_level level, const char *message) {
     if (level != COG_LOG_ERROR) return;
-    cog_mutex_lock(&heard.lock);
+    core_api->mutex_lock(&heard.lock);
     if (heard.count < 8) snprintf(heard.messages[heard.count++], sizeof heard.messages[0], "%s", message);
-    cog_mutex_unlock(&heard.lock);
+    core_api->mutex_unlock(&heard.lock);
 }
 
 static int heard_count(void) {
-    cog_mutex_lock(&heard.lock);
+    core_api->mutex_lock(&heard.lock);
     int count = heard.count;
-    cog_mutex_unlock(&heard.lock);
+    core_api->mutex_unlock(&heard.lock);
     return count;
 }
 
@@ -389,7 +393,7 @@ static bool heard_starting(const char *start) {
 static const char not_an_image[] = "this is no image";
 
 static void check_failing(void) {
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     cog_gfx_atlas atlas = atlas_of(COG_GFX_FORMAT_RGBA8_SRGB);
     cog_gfx_sprite garbage = insert_image(atlas, COG_BYTES(not_an_image));
     cog_gfx_sprite truncated = insert_image(atlas, (cog_bytes){rgba_png, sizeof rgba_png / 2});
@@ -410,7 +414,7 @@ static void check_failing(void) {
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_sprite_get_state(held));
     // Found later: no call failed. The failures are logged once their sprites read FAILED, from the worker that
     // decoded them, so the sink waits for each.
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
     while (heard_count() < 4) CHECK(cog_test_step());
     CHECK_EQ_INT(4, heard_count());
     char expected[256];
@@ -430,13 +434,15 @@ static void check_failing(void) {
              ": pixels are 16 bytes, not the 64 of {4, 4} in the atlas's format",
              held.id);
     CHECK(heard_it(expected));
-    cog_on_log(nullptr, nullptr);
+    core_api->on_log(nullptr, nullptr);
     cog_gfx_atlas_destroy(atlas);
 }
 
 BODY(check_failing)
 
 TEST_CHILD(fails_images_into_atlases) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_shown(body_check_failing);
 }
 
@@ -449,11 +455,11 @@ TEST(a_file_no_image_a_truncated_one_and_one_larger_than_a_page_fail_logged_nami
 // ---- PENDING with size 0 until decoded, then READY at its size, or FAILED, undrawn
 
 static void check_settled(void) {
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     hold_images(true);
     cog_gfx_atlas rgba = atlas_of(COG_GFX_FORMAT_RGBA8_SRGB), r8 = atlas_of(COG_GFX_FORMAT_R8);
     cog_gfx_sprite png = insert_image(rgba, COG_BYTES(rgba_png)), grey = insert_image(r8, COG_BYTES(grey_png));
-    cog_gfx_sprite wrapped = cog_gfx_atlas_insert_image(cog_new_resource_id(), rgba, COG_BYTES(rgb_png),
+    cog_gfx_sprite wrapped = cog_gfx_atlas_insert_image(core_api->new_resource_id(), rgba, COG_BYTES(rgb_png),
                                                         &(cog_gfx_sprite_desc){.flags = COG_GFX_SPRITE_WRAP});
     cog_gfx_sprite webp = insert_image(rgba, COG_BYTES(dot_webp));
     cog_gfx_sprite truncated = insert_image(rgba, (cog_bytes){rgba_png, sizeof rgba_png / 2});
@@ -478,7 +484,7 @@ static void check_settled(void) {
     CHECK_EQ_INT(0, cog_gfx_sprite_get_info(webp).size.w);
     // Found later: no call failed. Each failure is logged once its sprite reads FAILED, from the worker that decoded
     // it, so the sink waits for both.
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
     while (heard_count() < 2) CHECK(cog_test_step());
     char expected[256];
     snprintf(expected, sizeof expected, "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64 ": not a PNG or JPEG",
@@ -487,7 +493,7 @@ static void check_settled(void) {
     snprintf(expected, sizeof expected,
              "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64 ": the PNG does not decode: ", truncated.id, rgba.id);
     CHECK(heard_starting(expected));
-    cog_on_log(nullptr, nullptr);
+    core_api->on_log(nullptr, nullptr);
     cog_gfx_atlas_destroy(rgba);
     cog_gfx_atlas_destroy(r8);
 }
@@ -495,6 +501,8 @@ static void check_settled(void) {
 BODY(check_settled)
 
 TEST_CHILD(sprite_settles_undrawn) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {16, 16}}, body_check_settled, nullptr));
 }
 
@@ -516,7 +524,7 @@ static void check_updates(void) {
     solid(red, 255, 0, 0), solid(green, 0, 255, 0), solid(blue, 0, 0, 255);
     cog_gfx_atlas atlas = atlas_of(COG_GFX_FORMAT_RGBA8_SRGB);
     cog_gfx_sprite sprite =
-        cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(red), (cog_size){4, 4}, nullptr);
+        cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(red), (cog_size){4, 4}, nullptr);
     CHECK(step_until_settled(sprite));
     CHECK(show(sprite));
     PROBE({0, 0, BGRA(255, 0, 0, 255)}, {3, 3, BGRA(255, 0, 0, 255)});
@@ -534,13 +542,15 @@ static void check_updates(void) {
     CHECK(step_until_settled(image));
     CHECK(show(image));
     PROBE({0, 0, BGRA(0, 0, 255, 255)}, {3, 3, BGRA(0, 0, 255, 255)});
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
     cog_gfx_atlas_destroy(atlas);
 }
 
 BODY(check_updates)
 
 TEST_CHILD(updates_sprites) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_shown(body_check_updates);
 }
 
@@ -559,14 +569,14 @@ static void check_freed(void) {
     // Nine 16×16 sprites in cells of 18 fill the 64-pixel page.
     cog_gfx_sprite sprites[9];
     for (int i = 0; i < 9; i++) {
-        sprites[i] = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){16, 16}, nullptr);
+        sprites[i] = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){16, 16}, nullptr);
         CHECK_EQ_UINT(0, cog_gfx_sprite_get_info(sprites[i]).layer);
     }
     for (int i = 0; i < 9; i++) CHECK(step_until_settled(sprites[i]));
     // The middle one destroyed, once written: a sprite of its size takes its place, on the same page.
     cog_gfx_sprite_info middle = cog_gfx_sprite_get_info(sprites[4]);
     cog_gfx_sprite_destroy(sprites[4]);
-    sprites[4] = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){16, 16}, nullptr);
+    sprites[4] = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){16, 16}, nullptr);
     cog_gfx_sprite_info again = cog_gfx_sprite_get_info(sprites[4]);
     CHECK_EQ_UINT(0, again.layer);
     CHECK_EQ_FLOAT(middle.uv.x, again.uv.x, 0);
@@ -575,20 +585,22 @@ static void check_freed(void) {
     // Every one destroyed: a page-sized sprite fits the page again, and no page is added.
     for (int i = 0; i < 9; i++) cog_gfx_sprite_destroy(sprites[i]);
     cog_gfx_sprite whole =
-        cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(page_pixels), (cog_size){62, 62}, nullptr);
+        cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(page_pixels), (cog_size){62, 62}, nullptr);
     cog_gfx_sprite_info info = cog_gfx_sprite_get_info(whole);
     CHECK_EQ_UINT(0, info.layer);
     CHECK_EQ_FLOAT(1.0f / 64, info.uv.x, 0);
     CHECK_EQ_FLOAT(1.0f / 64, info.uv.y, 0);
     CHECK(step_until_settled(whole));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_sprite_get_state(whole));
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
     cog_gfx_atlas_destroy(atlas);
 }
 
 BODY(check_freed)
 
 TEST_CHILD(frees_sprites_space) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_shown(body_check_freed);
 }
 

@@ -75,7 +75,7 @@ static bool complete_on_the_third_call(void *, uint32_t) {
 
 static void write_later(void *, cog_fs_request request, const char *, cog_bytes) {
     write_request = request;
-    cog_job_release(cog_job_run(complete_on_the_third_call, nullptr, 1, COG_JOB_BACKGROUND));
+    core_api->job_release(core_api->job_run(complete_on_the_third_call, nullptr, 1, COG_JOB_BACKGROUND));
 }
 
 static void read_nothing(void *, cog_fs_request request, const char *) {
@@ -160,6 +160,8 @@ static int body_suspending(void *) {
 }
 
 TEST_CHILD(suspends_after_one_last_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     mount_saves();
     hear_all();
     cog_on_app_suspend(save_on_suspend, nullptr);
@@ -178,6 +180,8 @@ TEST(the_step_after_a_suspend_calls_the_suspend_callback_then_one_update_and_wai
 // At 120 updates a second, the suspending step still runs one update.
 
 TEST_CHILD(suspends_after_one_update_at_120) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     hear_all();
     cog_set_update_rate(120, 0);
     RUN_OFFSCREEN(body_suspending);
@@ -213,6 +217,8 @@ static int body_suspended_then_resumed(void *) {
 }
 
 TEST_CHILD(runs_nothing_while_suspended) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     hear_all();
     RUN_OFFSCREEN(body_suspended_then_resumed);
     CHECK_EQ_STR("", heard_suspended);
@@ -241,6 +247,8 @@ static int body_suspending_without_a_callback(void *) {
 }
 
 TEST_CHILD(runs_the_last_update_without_a_suspend_callback) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(hear_update, nullptr);
     RUN_OFFSCREEN(body_suspending_without_a_callback);
     CHECK_EQ_STR("update ", heard_without_callback);
@@ -280,6 +288,8 @@ static void hear_numbered_update(void *) {
 }
 
 TEST_CHILD(ignores_a_suspend_while_suspended_and_a_resume_while_running) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     hear_all();
     cog_on_update(hear_numbered_update, nullptr);
     RUN_OFFSCREEN(body_suspending_and_resuming_twice);
@@ -310,6 +320,8 @@ static int body_warning_of_low_memory(void *) {
 }
 
 TEST_CHILD(warns_of_low_memory_once) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     hear_all();
     RUN_OFFSCREEN(body_warning_of_low_memory);
     CHECK_EQ_STR("low-memory update ", heard_low_memory[0]);
@@ -337,6 +349,8 @@ static int body_removing_the_callbacks(void *) {
 }
 
 TEST_CHILD(drops_the_app_events_with_no_callback) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     hear_all();
     RUN_OFFSCREEN(body_removing_the_callbacks);
     CHECK_EQ_STR("update update ", heard);
@@ -383,6 +397,8 @@ static int body_stepping_until_quit(void *) {
 }
 
 TEST_CHILD(quits_once_the_write_completed) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     mount_saves();
     cog_on_update(save_and_quit_on_the_second_update, nullptr);
     RUN_OFFSCREEN(body_stepping_until_quit);
@@ -399,6 +415,8 @@ TEST(a_step_whose_update_wrote_then_quit_returns_false_once_the_write_has_comple
 }
 
 TEST_CHILD(cog_run_returns_once_the_write_completed) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     mount_saves();
     cog_on_update(save_and_quit_on_the_second_update, nullptr);
     cog_run();
@@ -445,6 +463,8 @@ static uint32_t frame_at(double time) {
 }
 
 TEST_CHILD(suspends_and_resumes_frames) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     mount_saves();
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     cog_on_update(count_frame_update, nullptr);
@@ -524,6 +544,8 @@ static void enter_the_background_and_come_back(void) {
 }
 
 TEST_CHILD(ios_enters_the_background_and_comes_back) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(count_frame_update, nullptr);
     cog_on_app_suspend(save_on_suspend, nullptr);
     enter_the_background_and_come_back();
@@ -537,6 +559,8 @@ TEST(on_ios_entering_the_background_runs_the_last_update_and_its_write_before_re
 }
 
 TEST_CHILD(ios_enters_the_background_without_a_suspend_callback) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(save_on_the_second_update, nullptr);
     enter_the_background_and_come_back();
     CHECK_EQ_STR("resume ", heard);
@@ -568,6 +592,8 @@ static void check_frame_heard(double time, const char *expected) {
 }
 
 TEST_CHILD(lifecycle_polls_low_memory_on_windows) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     HANDLE low_memory = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     CHECK(low_memory);
     cog_windows_low_memory_notification = low_memory;

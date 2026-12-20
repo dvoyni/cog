@@ -23,6 +23,7 @@
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <stddef.h>
 #include <stdlib.h>
@@ -104,7 +105,7 @@ scene_mirror *scene_mirror_make(cog_world world) {
         [SCENE_MIRROR_ATLAS] = {scene_components.atlas, COG_TERM_READONLY | COG_TERM_OPTIONAL},
     };
 
-    scene_mirror *mirror = cog_alloc_zero(sizeof *mirror);
+    scene_mirror *mirror = core_api->alloc_zero(sizeof *mirror);
     mirror->world = world;
     mirror->query = cog_query_create(world, terms, sizeof terms / sizeof *terms);
     return mirror;
@@ -122,13 +123,13 @@ static void destroy_buffers(scene_mirror *mirror) {
 void scene_mirror_free(scene_mirror *mirror) {
     scene_query_destroy(mirror->world, mirror->query);
     destroy_buffers(mirror);
-    cog_free(mirror->ranges);
-    cog_free(mirror->next);
-    cog_free(mirror->free);
-    cog_free(mirror->starts);
-    cog_free(mirror->found);
-    cog_free(mirror->instances);
-    cog_free(mirror);
+    core_api->free(mirror->ranges);
+    core_api->free(mirror->next);
+    core_api->free(mirror->free);
+    core_api->free(mirror->starts);
+    core_api->free(mirror->found);
+    core_api->free(mirror->instances);
+    core_api->free(mirror);
 }
 
 // Ranges.
@@ -166,7 +167,7 @@ static void give_back(scene_mirror *mirror, uint32_t start, uint32_t count) {
     } else {
         if (mirror->free_count == mirror->free_capacity) {
             mirror->free_capacity = mirror->free_capacity ? mirror->free_capacity * 2 : 16;
-            mirror->free = cog_realloc(mirror->free, mirror->free_capacity * sizeof *mirror->free);
+            mirror->free = core_api->realloc(mirror->free, mirror->free_capacity * sizeof *mirror->free);
         }
         memmove(&mirror->free[i + 1], &mirror->free[i], (mirror->free_count++ - i) * sizeof *mirror->free);
         mirror->free[i] = (run){start, count};
@@ -191,8 +192,8 @@ static void match(scene_mirror *mirror, ecs_world *world, const cog_chunk *chunk
     if (count) qsort(mirror->found, count, sizeof *mirror->found, by_block);
     if (count > mirror->range_capacity) {
         mirror->range_capacity = count;
-        mirror->ranges = cog_realloc(mirror->ranges, count * sizeof *mirror->ranges);
-        mirror->next = cog_realloc(mirror->next, count * sizeof *mirror->next);
+        mirror->ranges = core_api->realloc(mirror->ranges, count * sizeof *mirror->ranges);
+        mirror->next = core_api->realloc(mirror->next, count * sizeof *mirror->next);
     }
     uint32_t kept = 0, old = 0;
     for (uint32_t i = 0; i < count; i++) {
@@ -230,10 +231,10 @@ static void make_buffers(scene_mirror *mirror) {
     destroy_buffers(mirror);
     mirror->capacity = capacity;
     for (int i = 0; i < SCENE_COLUMN_COUNT; i++)
-        mirror->buffers[i] = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE,
+        mirror->buffers[i] = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE,
                                               (cog_bytes){nullptr, (size_t)capacity * slot_sizes[i]});
     for (uint32_t i = 0; i < mirror->instance_count; i++)
-        mirror->instances[i].buffer = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE,
+        mirror->instances[i].buffer = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE,
                                                             (cog_bytes){nullptr, (size_t)capacity * mirror->instances[i].size});
     for (uint32_t i = 0; i < mirror->range_count; i++) mirror->ranges[i].copied = 0;
 }
@@ -267,7 +268,7 @@ static void copy_instances(instance_column *column, const range *r, const cog_ch
         copy_into(column->buffer, column->size, &column->upload, r, chunk->count, own);
         return;
     }
-    unsigned char *bytes = memset(cog_arena_alloc(arena, (size_t)chunk->count * column->size, 16), 0,
+    unsigned char *bytes = memset(core_api->arena_alloc(arena, (size_t)chunk->count * column->size, 16), 0,
                                   (size_t)chunk->count * column->size);
     copy_into(column->buffer, column->size, &column->upload, r, chunk->count, bytes);
 }
@@ -299,17 +300,17 @@ static void keep_instance_columns(scene_mirror *mirror) {
     uint32_t count = scene_instance_components(nullptr, 0);
     if (count == mirror->instance_count) return;
     if (count > mirror->instance_capacity) {
-        mirror->instances = cog_realloc(mirror->instances, count * sizeof *mirror->instances);
+        mirror->instances = core_api->realloc(mirror->instances, count * sizeof *mirror->instances);
         mirror->instance_capacity = count;
     }
     // Those named since the count was taken wait for the next sync.
-    cog_component *named = cog_alloc(count * sizeof *named);
+    cog_component *named = core_api->alloc(count * sizeof *named);
     scene_instance_components(named, count);
     destroy_buffers(mirror);
     for (uint32_t i = mirror->instance_count; i < count; i++)
         mirror->instances[i] = (instance_column){.component = named[i], .size = ecs_component_size(named[i])};
     mirror->instance_count = count;
-    cog_free(named);
+    core_api->free(named);
 }
 
 void scene_mirror_sync(scene_mirror *mirror, const char *call) {
@@ -321,23 +322,23 @@ void scene_mirror_sync(scene_mirror *mirror, const char *call) {
     const cog_chunk *chunks = cog_query_chunks(mirror->query, &count);
     if (count > mirror->chunk_capacity) {
         mirror->chunk_capacity = count;
-        mirror->starts = cog_realloc(mirror->starts, count * sizeof *mirror->starts);
-        mirror->found = cog_realloc(mirror->found, count * sizeof *mirror->found);
+        mirror->starts = core_api->realloc(mirror->starts, count * sizeof *mirror->starts);
+        mirror->found = core_api->realloc(mirror->found, count * sizeof *mirror->found);
     }
     match(mirror, world, chunks, count);
     // Those made before a device loss went with it.
     if (cog_gfx_lost_since(&mirror->losses)) destroy_buffers(mirror);
     keep_instance_columns(mirror);
     make_buffers(mirror);
-    cog_arena *arena = cog_get_thread_arena();
+    cog_arena *arena = core_api->get_thread_arena();
     for (uint32_t i = 0; i < count; i++) {
         range *r = &mirror->ranges[i];
         uint32_t at = mirror->found[i].at;
-        size_t mark = cog_arena_mark(arena);
+        size_t mark = core_api->arena_mark(arena);
         copy_chunk(mirror, r, &chunks[at], arena);
         for (uint32_t c = 0; c < mirror->instance_count; c++)
             copy_instances(&mirror->instances[c], r, &chunks[at], arena);
-        cog_arena_reset_to(arena, mark);
+        core_api->arena_reset_to(arena, mark);
         r->copied = world->version;
         mirror->starts[at] = r->start;
     }

@@ -15,6 +15,14 @@ package main
 #include <cog.h>
 #include <stdlib.h>
 #include <string.h>
+// Core is an api, got right after the composition, whose functions cgo cannot call through their pointers, so each
+// goes through a trampoline.
+static const cog_core_api *core_api;
+static void benchCompose(void) {
+	cog_plugin_register_builtins();
+	core_api = cog_core_api_get();
+}
+static cog_resource benchNewResourceId(void) { return core_api->new_resource_id(); }
 extern int benchBody(void *payload);
 extern void benchUpdate(void *payload);
 typedef struct uploads {
@@ -132,7 +140,7 @@ func textOf(text string) C.cog_gfx_text {
 	cString := C.CString(text)
 	defer C.free(unsafe.Pointer(cString))
 	style := C.cog_gfx_text_style{size: 20}
-	made := C.cog_gfx_text_create(C.cog_new_resource_id(), font, cString, &style)
+	made := C.cog_gfx_text_create(C.benchNewResourceId(), font, cString, &style)
 	texts = append(texts, made)
 	return made
 }
@@ -239,9 +247,9 @@ func benchBody(unsafe.Pointer) C.int {
 	// A 32 by 32 white square, Go's icon.
 	pixels := C.malloc(32 * 32 * 4)
 	C.memset(pixels, 255, 32*32*4)
-	atlas = C.cog_gfx_atlas_create(C.cog_new_resource_id(), &C.cog_gfx_atlas_desc{
+	atlas = C.cog_gfx_atlas_create(C.benchNewResourceId(), &C.cog_gfx_atlas_desc{
 		format: C.COG_GFX_FORMAT_RGBA8_SRGB, filter: C.COG_GFX_FILTER_NEAREST})
-	icon = C.cog_gfx_atlas_insert(C.cog_new_resource_id(), atlas, C.cog_bytes{ptr: pixels, size: 32 * 32 * 4}, C.cog_size{w: 32, h: 32}, nil)
+	icon = C.cog_gfx_atlas_insert(C.benchNewResourceId(), atlas, C.cog_bytes{ptr: pixels, size: 32 * 32 * 4}, C.cog_size{w: 32, h: 32}, nil)
 	C.free(pixels)
 	fontID := C.CString("cog:fonts/default")
 	font = C.cog_gfx_font_get(fontID)
@@ -296,6 +304,7 @@ func benchBody(unsafe.Pointer) C.int {
 func main() {
 	// cog runs its frames on the thread that started it, main's.
 	runtime.LockOSThread()
+	C.benchCompose()
 	C.cog_set_update_rate(rate, 0)
 	desc := C.cog_test_desc{offscreen: true, no_audio: true, size: C.cog_size{w: width, h: height}}
 	os.Exit(int(C.cog_test_run(&desc, C.cog_test_fn(C.benchBody), nil)))

@@ -3,6 +3,7 @@
 
 #include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 
@@ -41,9 +42,9 @@ void cog_handle_fail_stale(const cog_handles *handles, uint64_t id, const char *
 // A slot never used before, at the end of the table. Under the table's mutex.
 static uint32_t new_slot(cog_handles *handles) {
     if (handles->count == handles->capacity) {
-        if (handles->capacity > UINT32_MAX / 2) cog_log(COG_LOG_FATAL, "%s: every handle slot is taken", handles->name);
+        if (handles->capacity > UINT32_MAX / 2) core_log(COG_LOG_FATAL, "%s: every handle slot is taken", handles->name);
         uint32_t capacity = handles->capacity ? handles->capacity * 2 : 64;
-        cog_handle_slot *slots = cog_realloc(handles->slots, capacity * sizeof *slots);
+        cog_handle_slot *slots = core_api->realloc(handles->slots, capacity * sizeof *slots);
         handles->slots = slots;
         handles->capacity = capacity;
     }
@@ -52,10 +53,10 @@ static uint32_t new_slot(cog_handles *handles) {
 }
 
 uint64_t cog_handle_make(cog_handles *handles, void *object) {
-    cog_mutex_lock(&handles->mutex);
+    core_mutex_lock(&handles->mutex);
     if (!handles->tag) {
-        handles->tag = (uint32_t)cog_atomic_add(&tags_taken, 1) + 1;
-        if (handles->tag > 0xff) cog_log(COG_LOG_FATAL, "%s: more handle tables than ids can tell apart", handles->name);
+        handles->tag = (uint32_t)core_atomic_add(&tags_taken, 1) + 1;
+        if (handles->tag > 0xff) core_log(COG_LOG_FATAL, "%s: more handle tables than ids can tell apart", handles->name);
     }
     uint32_t index;
     if (handles->free) {
@@ -67,7 +68,7 @@ uint64_t cog_handle_make(cog_handles *handles, void *object) {
     cog_handle_slot *slot = &handles->slots[index];
     slot->object = object;
     uint64_t id = (uint64_t)slot->counter << 40 | (uint64_t)handles->tag << 32 | index;
-    cog_mutex_unlock(&handles->mutex);
+    core_mutex_unlock(&handles->mutex);
     return id;
 }
 
@@ -76,10 +77,10 @@ void *cog_handle_get(cog_handles *handles, uint64_t id, const char *call, bool *
         if (failed) *failed = true;
         return nullptr;
     }
-    cog_mutex_lock(&handles->mutex);
+    core_mutex_lock(&handles->mutex);
     cog_handle_slot *slot = live_slot(handles, id);
     void *object = slot ? slot->object : nullptr;
-    cog_mutex_unlock(&handles->mutex);
+    core_mutex_unlock(&handles->mutex);
     if (failed) *failed = !slot;
     if (!slot) cog_handle_fail_stale(handles, id, call);
     return object;
@@ -87,17 +88,17 @@ void *cog_handle_get(cog_handles *handles, uint64_t id, const char *call, bool *
 
 bool cog_handle_put(cog_handles *handles, uint64_t id, void *object, const char *call) {
     if (id == 0) return false;
-    cog_mutex_lock(&handles->mutex);
+    core_mutex_lock(&handles->mutex);
     cog_handle_slot *slot = live_slot(handles, id);
     if (slot) slot->object = object;
-    cog_mutex_unlock(&handles->mutex);
+    core_mutex_unlock(&handles->mutex);
     if (!slot) cog_handle_fail_stale(handles, id, call);
     return slot;
 }
 
 void *cog_handle_retire(cog_handles *handles, uint64_t id, const char *call) {
     if (id == 0) return nullptr;
-    cog_mutex_lock(&handles->mutex);
+    core_mutex_lock(&handles->mutex);
     cog_handle_slot *slot = live_slot(handles, id);
     void *object = nullptr;
     if (slot) {
@@ -109,7 +110,7 @@ void *cog_handle_retire(cog_handles *handles, uint64_t id, const char *call) {
             handles->free = index_of(id) + 1;
         }
     }
-    cog_mutex_unlock(&handles->mutex);
+    core_mutex_unlock(&handles->mutex);
     if (!slot) cog_handle_fail_stale(handles, id, call);
     return object;
 }

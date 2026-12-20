@@ -221,7 +221,7 @@ TEST(a_filter_runs_the_tests_whose_names_contain_it) {
 }
 
 static void logs_an_error(void) {
-    cog_log(COG_LOG_ERROR, "cog_file_read: \"%s\": no such file", "save.dat");
+    core_api->log(COG_LOG_ERROR, "cog_file_read: \"%s\": no such file", "save.dat");
     ran_past = true;
 }
 
@@ -232,8 +232,8 @@ TEST(an_undeclared_error_fails_its_test_naming_it) {
 }
 
 static void logs_two_errors(void) {
-    cog_log(COG_LOG_ERROR, "first");
-    cog_log(COG_LOG_ERROR, "second");
+    core_api->log(COG_LOG_ERROR, "first");
+    core_api->log(COG_LOG_ERROR, "second");
 }
 
 TEST(undeclared_errors_past_the_first_are_counted) {
@@ -273,8 +273,8 @@ TEST(an_error_unlike_the_declared_one_fails_its_test) {
 }
 
 static void fails_at_a_call(void) {
-    EXPECT_ERROR("cog_rng_u32: rng is NULL");
-    cog_rng_u32(nullptr);
+    EXPECT_ERROR("core_api->rng_u32: rng is NULL");
+    core_api->rng_u32(nullptr);
 }
 
 TEST(a_test_hears_the_error_the_test_before_it_logged_within_the_second) {
@@ -283,8 +283,8 @@ TEST(a_test_hears_the_error_the_test_before_it_logged_within_the_second) {
 }
 
 static void logs_below_error(void) {
-    cog_log(COG_LOG_WARN, "a warning");
-    cog_log(COG_LOG_INFO, "some news");
+    core_api->log(COG_LOG_WARN, "a warning");
+    core_api->log(COG_LOG_INFO, "some news");
 }
 
 TEST(messages_below_error_pass) {
@@ -294,8 +294,8 @@ TEST(messages_below_error_pass) {
 static void swallow(void *, cog_log_level, const char *) {}
 
 static void sets_its_own_sink(void) {
-    cog_on_log(swallow, nullptr);
-    cog_set_log_level(COG_LOG_FATAL);
+    core_api->on_log(swallow, nullptr);
+    core_api->set_log_level(COG_LOG_FATAL);
     logs_an_error();
 }
 
@@ -352,6 +352,8 @@ TEST(a_fifth_at_end_call_in_one_test_fails_it_and_the_four_before_it_run) {
 }
 
 TEST_CHILD(prints_two_lines) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     printf("one\ntwo\n");
 }
 
@@ -365,6 +367,8 @@ TEST(a_childs_lines_end_in_a_newline_on_every_system) {
 // Lines shaped as the system writes them: Apple's NSLog and CFLog lines, and Mali's Vulkan driver's, beside the
 // child's own, and near misses, which stay.
 TEST_CHILD(prints_lines_beside_the_systems) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     printf("2026-12-13 09:32:32.200 test-harness[10292:28752] TSM AdjustCapsLockLED - Auto\n"
            "ERROR: cog_set_cursor: cursor 11 is not a cog_cursor\n"
            "2026-12-13 09:32:32.201 test-harness[10292:a0b] another\n"
@@ -390,6 +394,8 @@ TEST(a_childs_output_drops_the_lines_the_system_wrote_and_keeps_its_own) {
 // this process gets no Metal either; with Metal, and elsewhere, the test goes on past the spawn, failing as it would.
 
 TEST_CHILD(finds_no_gpu_adapter) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_fail_engine("cog_run: no GPU adapter: forced by a test");
 }
 

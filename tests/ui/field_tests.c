@@ -86,7 +86,7 @@ static cog_ui_element *element_of(cog_entity entity) {
 
 // A text of string in the default font at 20 units an em, the game's own.
 static cog_gfx_text text_of(const char *string) {
-    return cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
+    return cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
                                &(cog_gfx_text_style){.size = 20});
 }
 
@@ -250,6 +250,8 @@ static uint32_t ui_states_of(cog_entity entity) {
 #define FIELD_TEST(name, fn)                                                                                           \
     BODY(fn)                                                                                                           \
     TEST_CHILD(name##_child) {                                                                                         \
+        cog_plugin_register_builtins();                                                                                \
+        test_get_apis();                                                                                               \
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true,                                               \
                                                       .size = {target_width, target_height},                           \
                                                       .frame_time = step_time},                                        \
@@ -855,7 +857,7 @@ static void starting_by_the_game(void) {
 
     // What is no field fails, and a disabled field is not edited.
     heard.text = "cog_ui_start_editing: ";
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     cog_ui_start_editing(ui, button);
     CHECK_EQ_UINT(1, heard.count);
     element_of(fields[0])->states = COG_UI_DISABLED;
@@ -961,7 +963,7 @@ FIELD_TEST(ui_places_the_caret_child_at_gfxs_caret_and_blinks_it_while_the_field
 static void refusing_blink_times(void) {
     make_ui();
     heard.text = "cog_ui_set_settings: a setting of";
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     cog_ui_set_settings(ui, &(cog_ui_settings){.caret_blink_time = -1});
     cog_ui_set_settings(ui, &(cog_ui_settings){.caret_blink_time = NAN});
     CHECK_EQ_UINT(2, heard.count);
@@ -1017,8 +1019,8 @@ FIELD_TEST(ui_shows_the_text_shape_over_a_field_without_its_own_cursor, showing_
 static void hearing_no_password(void) {
     make_screen("", (cog_ui_field){});
     heard.text = SECRET;
-    cog_on_log(hear, nullptr);
-    cog_set_log_level(COG_LOG_TRACE);
+    core_api->on_log(hear, nullptr);
+    core_api->set_log_level(COG_LOG_TRACE);
     cog_gfx_text text = element_of(fields[0])->text;
     cog_gfx_text_update(text, SECRET, &(cog_gfx_text_style){.size = 20, .mask = '*'});
     CHECK(cog_test_step());
@@ -1129,7 +1131,7 @@ static void driving_by_the_game(void) {
 
     // What is no field fails the call.
     heard.text = "is no element with cog_ui_field";
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     cog_ui_insert_text(ui, button, "x");
     cog_ui_delete_backward(ui, button);
     CHECK_EQ_UINT(2, heard.count);

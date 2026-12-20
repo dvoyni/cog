@@ -36,16 +36,16 @@ TEST(cog_scene_set_listener_logs_a_stale_scene_and_an_entity_not_alive_in_its_wo
              "cog_scene_set_listener: entity %u is not alive in the world of scene 0x%016llx",
              foreign.index, (unsigned long long)scene.id);
     cog_scene_set_listener(scene, foreign);
-    CHECK_EQ_STR(expected, cog_get_last_error());
+    CHECK_EQ_STR(expected, core_api->get_last_error());
     // {0} gives up nothing it had, silently.
     cog_scene_set_listener(scene, (cog_entity){});
-    CHECK_EQ_STR(expected, cog_get_last_error());
+    CHECK_EQ_STR(expected, core_api->get_last_error());
     cog_scene_destroy(scene);
     cog_scene_set_listener(scene, (cog_entity){});
-    CHECK(strstr(cog_get_last_error(), "is stale"));
+    CHECK(strstr(core_api->get_last_error(), "is stale"));
     // Handle 0 logs nothing, which the harness would fail, and leaves the last error as it was.
     cog_scene_set_listener((cog_scene){}, (cog_entity){1, 1});
-    CHECK(strstr(cog_get_last_error(), "is stale"));
+    CHECK(strstr(core_api->get_last_error(), "is stale"));
     cog_world_destroy(world);
     cog_world_destroy(other);
 }
@@ -61,9 +61,9 @@ TEST(cog_scene_set_listener_from_a_background_job_does_nothing_and_logs_it) {
     // The item's error is its own thread's last error, and any thread may run it, so the log alone is checked.
     cog_world world = cog_world_create();
     cog_scene scene = cog_scene_create(world);
-    cog_job job = cog_job_run(set_listener, &scene, 1, COG_JOB_BACKGROUND);
-    cog_job_wait(job);
-    cog_job_release(job);
+    cog_job job = core_api->job_run(set_listener, &scene, 1, COG_JOB_BACKGROUND);
+    core_api->job_wait(job);
+    core_api->job_release(job);
     cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
@@ -212,6 +212,8 @@ static void following(void) {
 BODY(following)
 
 TEST_CHILD(follows) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_updating(body_following);
 }
 
@@ -253,6 +255,8 @@ static void removing(void) {
 BODY(removing)
 
 TEST_CHILD(removes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_updating(body_removing);
 }
 
@@ -294,6 +298,8 @@ static void taking(void) {
 BODY(taking)
 
 TEST_CHILD(takes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_updating(body_taking);
 }
 
@@ -340,6 +346,8 @@ static void ending(void) {
 BODY(ending)
 
 TEST_CHILD(ends) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_updating(body_ending);
 }
 

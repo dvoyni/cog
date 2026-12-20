@@ -157,7 +157,7 @@ typedef struct cog_gfx_sprite_desc {
 
 // pixels: tightly packed, in the atlas format. Returns at once; the upload follows.
 // Placed on the first page with room for it, adding a page when none has; 0 for a sprite larger than a page, and once all 256 pages are full.
-// res: a sprite is a resource, managed in an id's handle and unmanaged in one from cog_new_resource_id; its atlas may be another id's.
+// res: a sprite is a resource, managed in an id's handle and unmanaged in one from core_api->new_resource_id; its atlas may be another id's.
 COG_API COG_THREADSAFE cog_gfx_sprite cog_gfx_atlas_insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
                                                              const cog_gfx_sprite_desc *desc);
 // file: PNG or JPEG, decoded in the background into an atlas of 8-bit channels (R8, RG8, RGBA8 or BGRA8, sRGB or not),

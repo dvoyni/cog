@@ -159,7 +159,7 @@ TEST(the_index_gives_the_folders_names_and_exact_sizes_under_assets_nested_folde
     CHECK_EQ_STR("data-x", entries[2].name);
     CHECK(!entries[2].is_directory);
     CHECK_EQ_UINT(2, entries[2].size);
-    cog_free(entries);
+    core_api->free(entries);
 
     // data-x sorts between data and data's files, and is no entry of data.
     CHECK_EQ_INT(COG_FS_OK, cog_android_asset_index_list(index, "data", &entries, &count));
@@ -169,7 +169,7 @@ TEST(the_index_gives_the_folders_names_and_exact_sizes_under_assets_nested_folde
     CHECK_EQ_UINT(4, entries[0].size);
     CHECK_EQ_STR("levels", entries[1].name);
     CHECK(entries[1].is_directory);
-    cog_free(entries);
+    core_api->free(entries);
 
     CHECK_EQ_INT(COG_FS_OK, cog_android_asset_index_list(index, "data/levels", &entries, &count));
     CHECK_EQ_UINT(2, count);
@@ -177,7 +177,7 @@ TEST(the_index_gives_the_folders_names_and_exact_sizes_under_assets_nested_folde
     CHECK_EQ_UINT(3, entries[0].size);
     CHECK_EQ_STR("two.txt", entries[1].name);
     CHECK_EQ_UINT(0, entries[1].size);
-    cog_free(entries);
+    core_api->free(entries);
 
     cog_android_asset_index_free(index);
 }
@@ -212,7 +212,7 @@ TEST(an_apk_with_no_assets_lists_an_empty_root_and_one_whose_directory_ends_in_a
     uint32_t count = 1;
     CHECK_EQ_INT(COG_FS_OK, cog_android_asset_index_list(index, "", &entries, &count));
     CHECK_EQ_UINT(0, count);
-    cog_free(entries);
+    core_api->free(entries);
     cog_android_asset_index_free(index);
 
     apk = (zip){};

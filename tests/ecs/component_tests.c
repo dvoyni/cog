@@ -41,7 +41,7 @@ TEST(no_component_gives_no_info) {
     EXPECT_ERROR("cog_component_info: component");
     CHECK(!cog_component_info(unregistered, &name, nullptr));
     CHECK_EQ_STR("kept", name);
-    CHECK(strstr(cog_get_last_error(), "is not registered") != nullptr);
+    CHECK(strstr(core_api->get_last_error(), "is not registered") != nullptr);
 }
 
 TEST(registering_a_name_twice_fails) {
@@ -51,7 +51,7 @@ TEST(registering_a_name_twice_fails) {
 
     EXPECT_ERROR("cog_component_register: \"twice\" is registered already");
     CHECK_EQ_UINT(0, cog_component_register("twice", 4));
-    CHECK(strstr(cog_get_last_error(), "\"twice\" is registered already") != nullptr);
+    CHECK(strstr(core_api->get_last_error(), "\"twice\" is registered already") != nullptr);
     CHECK_EQ_UINT(count, ecs_component_count());
 }
 

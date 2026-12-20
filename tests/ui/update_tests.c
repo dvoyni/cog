@@ -122,6 +122,8 @@ static void laid_out_in_the_safe_area(void) {
 BODY(laid_out_in_the_safe_area)
 
 TEST_CHILD(ui_lays_out_in_the_safe_area) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_laid_out_in_the_safe_area);
 }
 
@@ -155,6 +157,8 @@ static void laid_out_in_camera_units(void) {
 BODY(laid_out_in_camera_units)
 
 TEST_CHILD(ui_lays_out_in_camera_units) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_laid_out_in_camera_units);
 }
 
@@ -189,6 +193,8 @@ static void gathering_the_tree(void) {
 BODY(gathering_the_tree)
 
 TEST_CHILD(ui_gathers_the_tree) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_gathering_the_tree);
 }
 
@@ -241,6 +247,8 @@ static void hiding_elements(void) {
 BODY(hiding_elements)
 
 TEST_CHILD(ui_hides_elements) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_hiding_elements);
 }
 
@@ -298,6 +306,8 @@ static void laying_out_a_free_root(void) {
 BODY(laying_out_a_free_root)
 
 TEST_CHILD(ui_lays_out_a_free_root) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_laying_out_a_free_root);
 }
 
@@ -311,11 +321,11 @@ TEST(ui_update_lays_a_free_root_out_at_its_size_leaving_its_position) {
 
 static void showing_a_sprite_on_a_free_root(void) {
     make_ui(0);
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(),
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(core_api->new_resource_id(),
                                                &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64});
     uint8_t pixels[8 * 4][4] = {};
     // Pivoted at its bottom left.
-    cog_gfx_sprite sprite = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 4},
+    cog_gfx_sprite sprite = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 4},
                                                  &(cog_gfx_sprite_desc){.pivot = {-0.5f, -0.5f}});
     const cog_transform placed = {{5, 6, 0}, cog_quat_identity(), {1, 1, 1}};
     // Its own pivot is for a free root showing nothing: the sprite's names the point it lies at.
@@ -346,6 +356,8 @@ static void showing_a_sprite_on_a_free_root(void) {
 BODY(showing_a_sprite_on_a_free_root)
 
 TEST_CHILD(ui_shows_a_sprite_on_a_free_root) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_showing_a_sprite_on_a_free_root);
 }
 
@@ -384,6 +396,8 @@ static void covering_the_screen(void) {
 BODY(covering_the_screen)
 
 TEST_CHILD(ui_covers_the_screen) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_covering_the_screen);
 }
 
@@ -397,11 +411,11 @@ TEST(ui_update_lays_a_root_covering_the_screen_out_past_the_safe_area) {
 
 static void sizing_by_a_sprite(void) {
     cog_entity camera = make_ui(0);
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(),
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(core_api->new_resource_id(),
                                                &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64});
     uint8_t pixels[8 * 4][4] = {};
-    cog_gfx_sprite plain = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 4}, nullptr);
-    cog_gfx_sprite sliced = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 4},
+    cog_gfx_sprite plain = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 4}, nullptr);
+    cog_gfx_sprite sliced = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 4},
                                                  &(cog_gfx_sprite_desc){.nine_slice = {1, 1, 1, 1}});
     cog_entity column = element(camera, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_VERTICAL});
     cog_entity natural = element(column, (cog_ui_element){.sprite = plain, .flags = COG_UI_AUTO_SIZE});
@@ -419,6 +433,8 @@ static void sizing_by_a_sprite(void) {
 BODY(sizing_by_a_sprite)
 
 TEST_CHILD(ui_sizes_by_a_sprite) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_sizing_by_a_sprite);
 }
 
@@ -485,6 +501,8 @@ static void staying_still(void) {
 BODY(staying_still)
 
 TEST_CHILD(ui_stays_still) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_staying_still);
 }
 
@@ -525,6 +543,8 @@ static void removing_an_element(void) {
 BODY(removing_an_element)
 
 TEST_CHILD(ui_removes_an_element) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_removing_an_element);
 }
 
@@ -549,9 +569,9 @@ static void logging_a_mistake_once(void) {
     cog_entity camera = make_ui(0);
     cog_entity root = element(camera, (cog_ui_element){.width = 200, .height = 100});
     cog_entity child = element(root, (cog_ui_element){.width = NAN, .height = 20});
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     for (int i = 0; i < 3; i++) CHECK(cog_test_step());
-    cog_on_log(nullptr, nullptr);
+    core_api->on_log(nullptr, nullptr);
     check_rect((cog_rect){0, 0, 0, 20}, box_of(child).rect);
     CHECK_EQ_UINT(1, errors_heard);
     char expected[64];
@@ -562,6 +582,8 @@ static void logging_a_mistake_once(void) {
 BODY(logging_a_mistake_once)
 
 TEST_CHILD(ui_logs_a_mistake_once) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_logging_a_mistake_once);
 }
 
@@ -575,7 +597,7 @@ TEST(ui_update_counts_a_size_not_finite_as_zero_and_logs_it_once_with_its_entity
 
 // A text of string in the default font at 20 units an em, the game's own.
 static cog_gfx_text default_text(const char *string) {
-    return cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
+    return cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
                                &(cog_gfx_text_style){.size = 20});
 }
 
@@ -616,6 +638,8 @@ static void rewrapping(void) {
 BODY(rewrapping)
 
 TEST_CHILD(ui_rewraps_a_label) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_rewrapping);
 }
 
@@ -655,6 +679,8 @@ static void wrapping_to_a_ratio(void) {
 BODY(wrapping_to_a_ratio)
 
 TEST_CHILD(ui_wraps_to_a_ratio) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_wrapping_to_a_ratio);
 }
 
@@ -671,10 +697,10 @@ static void wrapping_at_two_widths(void) {
     cog_gfx_text text = default_text(paragraph);
     element(root, (cog_ui_element){.text = text, .width = 100, .flags = COG_UI_AUTO_HEIGHT | COG_UI_WRAP});
     element(root, (cog_ui_element){.text = text, .width = 200, .flags = COG_UI_AUTO_HEIGHT | COG_UI_WRAP});
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     step_until_measured(text);
     for (int i = 0; i < 3; i++) CHECK(cog_test_step());
-    cog_on_log(nullptr, nullptr);
+    core_api->on_log(nullptr, nullptr);
     CHECK_EQ_UINT(1, errors_heard);
     CHECK(strstr(error_heard, "two widths need two texts"));
     cog_gfx_text_destroy(text);
@@ -683,6 +709,8 @@ static void wrapping_at_two_widths(void) {
 BODY(wrapping_at_two_widths)
 
 TEST_CHILD(ui_logs_two_widths) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_wrapping_at_two_widths);
 }
 
@@ -695,6 +723,8 @@ TEST(ui_update_logs_one_text_wrapped_at_two_widths_once) {
 // ---- the components: registered at the first cog_ui_create in the process, their ids 0 before
 
 TEST_CHILD(ui_registers_its_components_at_its_first_create) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_UINT(0, cog_ui_element_component());
     CHECK_EQ_UINT(0, cog_ui_box_component());
     cog_world w = cog_world_create();

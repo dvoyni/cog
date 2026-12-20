@@ -71,6 +71,8 @@ constexpr float stick_rest = 1.0f / 65535;
 // A stand-in Xbox 360 pad through the backend interface, its snapshot taken by hand.
 
 TEST_CHILD(evdev_maps_a_stand_in) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_linux_evdev_device device = make_stand_in_xbox_360();
     device.ranges[ABS_X].value = 32767; // held right as it connects
     device.ranges[ABS_Z].value = 0;
@@ -137,6 +139,8 @@ TEST(an_evdev_stand_in_with_an_xbox_360_pads_identity_maps_to_the_standard_layou
 }
 
 TEST_CHILD(evdev_leaves_out_stand_ins) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     // An Xbox 360 pad's identity, but a keyboard's keys alone.
     cog_linux_evdev_device keyboard = {.bus = BUS_USB, .vendor = 0x045e, .product = 0x028e, .version = 0x0114};
     strcpy(keyboard.name, xbox_360_name);
@@ -398,6 +402,8 @@ static void *hear_rumble(void *data) {
 }
 
 TEST_CHILD(evdev_reads_a_virtual_pad) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     virtual_device pad;
     CHECK_EQ_STR("", make_virtual(&pad, &virtual_xbox_360));
     start_reading();
@@ -457,6 +463,8 @@ TEST(a_virtual_evdev_xbox_360_pad_connects_named_its_events_read_its_rumble_play
 }
 
 TEST_CHILD(evdev_leaves_out_virtual_devices) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     virtual_device unknown, keyboard, pad;
     CHECK_EQ_STR("", make_virtual(&unknown, &(virtual_kind){"cog's unmapped pad", {BUS_USB, 0xc0c0, 0x0001, 1}}));
     CHECK_EQ_STR("", make_virtual(&keyboard, &(virtual_kind){xbox_360_name, xbox_360_id, true}));
@@ -482,6 +490,8 @@ TEST(a_virtual_evdev_device_no_line_maps_or_with_a_keyboards_keys_alone_takes_no
 }
 
 TEST_CHILD(evdev_opens_a_node_once_it_changes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     virtual_device pad;
     CHECK_EQ_STR("", make_virtual(&pad, &virtual_xbox_360));
     start_reading();

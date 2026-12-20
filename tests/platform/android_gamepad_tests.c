@@ -137,6 +137,8 @@ static const char *poll_and_hear(void) {
 }
 
 TEST_CHILD(android_gamepads_connect) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_stand_ins();
     cog_on_gamepad_connect(hear_connection, nullptr);
     plug(-1, AINPUT_SOURCE_KEYBOARD | AINPUT_SOURCE_DPAD, "Virtual", 0);
@@ -210,6 +212,8 @@ static const char *button_flags(uint32_t slot, cog_gamepad_button button) {
 }
 
 TEST_CHILD(android_gamepad_keys) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_stand_ins();
     plug(10, pad_sources, "Pad A", 0);
     plug(11, pad_sources, "Pad B", 0);
@@ -280,6 +284,8 @@ static const char *dpad(uint32_t slot) {
 }
 
 TEST_CHILD(android_gamepad_motions) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_stand_ins();
     plug(10, pad_sources, "Pad", 0);
     cog_android_gamepads_start();
@@ -400,6 +406,8 @@ static int body_rumbling(void *) {
 }
 
 TEST_CHILD(android_gamepad_rumbles) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_rumbling, nullptr));

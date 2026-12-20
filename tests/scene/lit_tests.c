@@ -168,7 +168,7 @@ static d3 pixel_centre(int32_t x, int32_t y) {
 // A lit material of base colour, emissive, metallic and roughness, opaque.
 static cog_material lit(cog_vec3 base_color, cog_vec3 emissive, float metallic, float roughness) {
     cog_material material = cog_material_create(
-        cog_new_resource_id(), &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/lit")});
+        core_api->new_resource_id(), &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/lit")});
     const float data[12] = {base_color.x, base_color.y, base_color.z, 1, emissive.x, emissive.y, emissive.z,
                             metallic,     roughness};
     cog_material_set_binding(material, "material", (cog_gfx_bind){.data = COG_BYTES(data)});
@@ -261,6 +261,8 @@ static void under_a_directional_light(void) {
 BODY(under_a_directional_light)
 
 TEST_CHILD(lights_directionally) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_under_a_directional_light);
 }
@@ -306,6 +308,8 @@ static void under_point_and_spot_lights(void) {
 BODY(under_point_and_spot_lights)
 
 TEST_CHILD(lights_by_point_and_spot) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_under_point_and_spot_lights);
 }
@@ -334,6 +338,8 @@ static void in_ambient_light(void) {
 BODY(in_ambient_light)
 
 TEST_CHILD(lights_ambiently) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_in_ambient_light);
 }
@@ -387,6 +393,8 @@ static void adding_up(void) {
 BODY(adding_up)
 
 TEST_CHILD(adds_up) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_adding_up);
 }
@@ -401,7 +409,7 @@ TEST(lights_of_every_type_add_up_and_one_whose_layers_share_no_bit_with_an_entit
 
 // A 1 by 1 or 2 by 2 RGBA8 texture of pixels, row by row from the top.
 static cog_gfx_texture texture_of(int32_t size, const uint8_t *pixels) {
-    return cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
+    return cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
                                                                                  .size = {size, size},
                                                                                  .data = {pixels, size * size * 4}});
 }
@@ -427,7 +435,7 @@ static cog_entity square_mesh(float x, cog_mesh_layout layout, cog_material mate
             vertices[size++] = (1 - corner_y[i]) / 2;
         }
     }
-    cog_mesh mesh = cog_mesh_create(cog_new_resource_id(), layout, (cog_bytes){vertices, size * sizeof(float)},
+    cog_mesh mesh = cog_mesh_create(core_api->new_resource_id(), layout, (cog_bytes){vertices, size * sizeof(float)},
                                     COG_BYTES(indices));
     const cog_transform transform = {{x, 0, 0}, cog_quat_identity(), {40, 40, 1}};
     return make_entity(
@@ -440,7 +448,7 @@ static void texturing(void) {
     const light sun = directional((cog_vec3){1, 0, 0}, -35, 2, 1);
     const cog_vec3 white = {1, 1, 1};
     cog_gfx_sampler nearest =
-        cog_gfx_sampler_create(cog_new_resource_id(), &(cog_gfx_sampler_desc){.filter = COG_GFX_FILTER_NEAREST});
+        cog_gfx_sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){.filter = COG_GFX_FILTER_NEAREST});
     // A base colour texture: red and green on top, blue and grey below.
     static const uint8_t quadrants[] = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 128, 128, 128, 255};
     cog_material based = lit(white, (cog_vec3){}, 0, 1);
@@ -491,6 +499,8 @@ static void texturing(void) {
 BODY(texturing)
 
 TEST_CHILD(textures) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_texturing);
 }
@@ -516,6 +526,8 @@ static void by_default(void) {
 BODY(by_default)
 
 TEST_CHILD(lights_by_default) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_by_default);
 }
@@ -560,8 +572,8 @@ static void customizing(void) {
     };
     const cog_mesh_layout layout = {{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3}};
     cog_material lit_material = lit((cog_vec3){0.7f, 0.5f, 0.3f}, (cog_vec3){}, 0.5f, 0.5f);
-    cog_gfx_shader custom = cog_gfx_shader_create(cog_new_resource_id(), custom_wgsl, nullptr, 0);
-    cog_material custom_material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = custom});
+    cog_gfx_shader custom = cog_gfx_shader_create(core_api->new_resource_id(), custom_wgsl, nullptr, 0);
+    cog_material custom_material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = custom});
     square_mesh(-100, layout, lit_material);
     put(scene_world, square_mesh(100, layout, custom_material), cog_visibility_component(), &(cog_visibility){true, 2});
     probe_point points[10];
@@ -580,6 +592,8 @@ static void customizing(void) {
 BODY(customizing)
 
 TEST_CHILD(lights_custom) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_customizing);
 }

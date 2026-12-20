@@ -32,7 +32,7 @@ static void run_example(void (*checks)(void)) {
 
 // Steps until the default font is ready, then once more, so the screen is laid out with its texts measured.
 static void settle(void) {
-    while (cog_get_resource_state("cog:fonts/default") == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (core_api->get_resource_state("cog:fonts/default") == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     CHECK(cog_test_step());
     CHECK(cog_test_step());
 }
@@ -157,6 +157,8 @@ static void clicked(void) {
 }
 
 TEST_CHILD(ui_example_clicked) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_example(clicked);
 }
 
@@ -197,6 +199,8 @@ static void focus_moved(void) {
 }
 
 TEST_CHILD(ui_example_focus_moved) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_example(focus_moved);
 }
 
@@ -244,6 +248,8 @@ static void typed(void) {
 }
 
 TEST_CHILD(ui_example_typed) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_example(typed);
 }
 
@@ -316,6 +322,8 @@ static void dragged(void) {
 }
 
 TEST_CHILD(ui_example_dragged) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_example(dragged);
 }
 

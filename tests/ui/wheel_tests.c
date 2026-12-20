@@ -221,6 +221,8 @@ static void hear(void *, cog_log_level, const char *message) {
 #define WHEEL_TEST(name, fn)                                                                                           \
     BODY(fn)                                                                                                           \
     TEST_CHILD(name##_child) {                                                                                         \
+        cog_plugin_register_builtins();                                                                                \
+        test_get_apis();                                                                                               \
         run_ui(body_##fn);                                                                                             \
     }                                                                                                                  \
     TEST(name) {                                                                                                       \
@@ -315,7 +317,7 @@ WHEEL_TEST(ui_takes_the_step_and_the_glide_of_its_settings_and_0_for_their_defau
 
 static void refusing_settings(void) {
     heard.text = "cog_ui_set_settings: a setting of";
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     make_ui();
     set_settings((cog_ui_settings){.scroll_step = 5});
     const cog_ui_settings refused[] = {
@@ -698,7 +700,7 @@ WHEEL_TEST(ui_takes_a_position_of_flt_max_as_the_end_following_a_growing_log, fo
 
 static void not_finite(void) {
     heard.text = "a scroll position that is not finite";
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     cog_entity list = list_of(make_ui(), 10, 100, 0, nullptr);
     scroll_to(list, 0, NAN);
     step();

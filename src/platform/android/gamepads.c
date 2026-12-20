@@ -23,6 +23,7 @@
 #include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <android/input.h>
 #include <android/keycodes.h>
@@ -109,7 +110,7 @@ static JNIEnv *java_env(void) {
     if (!java.looked_up) {
         java.looked_up = true;
         java.usable = look_up_java(env);
-        if (!java.usable) cog_log(COG_LOG_WARN, "Android: InputDevice cannot be reached through JNI, so no gamepad "
+        if (!java.usable) core_api->log(COG_LOG_WARN, "Android: InputDevice cannot be reached through JNI, so no gamepad "
                                                 "connects");
     }
     return java.usable ? env : nullptr;

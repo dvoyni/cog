@@ -5,6 +5,7 @@
 
 #include "platform/linux/keyboard.h"
 #include "platform/platform.h"
+#include "core/api.h"
 
 #include <dlfcn.h>
 #include <stdio.h>
@@ -72,7 +73,7 @@ void cog_linux_read_labels(struct xkb_state *state) {
 
 void cog_linux_use_us_labels(const char *why_not) {
     static bool logged;
-    if (!logged) cog_log(COG_LOG_WARN, "keyboard: keys show their US labels, since %s", why_not);
+    if (!logged) core_api->log(COG_LOG_WARN, "keyboard: keys show their US labels, since %s", why_not);
     logged = true;
     cog_input_labels((const cog_key_label[COG_KEY_COUNT]){});
 }
@@ -102,7 +103,7 @@ static struct xkb_compose_state *compose_state(void) {
     struct xkb_compose_table *table = cog_xkbcommon.xkb_compose_table_new_from_locale(
         cog_xkbcommon_context(), locale, XKB_COMPOSE_COMPILE_NO_FLAGS);
     if (!table) {
-        cog_log(COG_LOG_WARN,
+        core_api->log(COG_LOG_WARN,
                 "keyboard: keys type their own characters, since xkbcommon has no Compose table for \"%s\"", locale);
         return nullptr;
     }

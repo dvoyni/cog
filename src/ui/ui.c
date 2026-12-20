@@ -22,6 +22,7 @@
 #include "scene/scene.h"
 #include "ui/ui.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -97,7 +98,7 @@ void *ui_grow(void *items, uint32_t *capacity, uint32_t count, size_t size) {
     while (grown < count) grown *= 2;
     *capacity = grown;
     allocations++;
-    return cog_realloc(items, grown * size);
+    return core_api->realloc(items, grown * size);
 }
 
 static cog_handles objects = {.name = "ui"};
@@ -123,7 +124,7 @@ cog_ui cog_ui_create(cog_scene scene) {
             return (cog_ui){};
         }
     }
-    ui_object *u = cog_alloc_zero(sizeof *u);
+    ui_object *u = core_api->alloc_zero(sizeof *u);
     allocations++;
     u->handle = (cog_ui){cog_handle_make(&objects, u)};
     u->scene = scene;
@@ -159,18 +160,18 @@ void cog_ui_destroy(cog_ui id) {
         cog_query_destroy(u->removed);
         cog_query_destroy(u->elements);
     }
-    cog_free(u->items);
-    cog_free(u->parents);
-    cog_free(u->roots);
-    cog_free(u->window_cameras);
-    cog_free(u->seen);
-    cog_free(u->interactions);
-    cog_free(u->glides);
-    cog_free(u->into_view);
+    core_api->free(u->items);
+    core_api->free(u->parents);
+    core_api->free(u->roots);
+    core_api->free(u->window_cameras);
+    core_api->free(u->seen);
+    core_api->free(u->interactions);
+    core_api->free(u->glides);
+    core_api->free(u->into_view);
     ui_field_destroy(u);
-    cog_free(u->focus.keepers);
-    cog_free(u->drag.areas);
-    cog_free(u);
+    core_api->free(u->focus.keepers);
+    core_api->free(u->drag.areas);
+    core_api->free(u);
 }
 
 const void *ui_read(const ui_object *u, cog_entity entity, cog_component component) {
@@ -366,7 +367,7 @@ static uint8_t fit_of(ui_object *u, const ui_item *item) {
     uint8_t fit = item->element->fit;
     if (fit <= COG_UI_FIT_COVER) return fit;
     if (!u->logged) {
-        cog_log(COG_LOG_ERROR, "cog_ui_update: entity %u: fit %u is unknown, counted as 0", item->entity.index, fit);
+        core_api->log(COG_LOG_ERROR, "cog_ui_update: entity %u: fit %u is unknown, counted as 0", item->entity.index, fit);
         u->logged = true;
     }
     return COG_UI_FIT_STRETCH;
@@ -510,7 +511,7 @@ static bool derive_shown(ui_object *u, ui_item *item, bool free_root) {
     bool panel = !element->sprite.id && !element->text.id;
     if (panel && is_zero(element->color)) return take_away(u, item->entity, item->record);
     if (element->sprite.id && element->text.id && !u->logged) {
-        cog_log(COG_LOG_ERROR, "cog_ui_update: entity %u shows a sprite and a text: the sprite draws",
+        core_api->log(COG_LOG_ERROR, "cog_ui_update: entity %u shows a sprite and a text: the sprite draws",
                 item->entity.index);
         u->logged = true;
     }
@@ -601,7 +602,7 @@ static void check_widths(ui_object *u) {
             if (other->wrapped < 0 || other->element->text.id != item->element->text.id ||
                 other->wrapped == item->wrapped)
                 continue;
-            cog_log(COG_LOG_ERROR,
+            core_api->log(COG_LOG_ERROR,
                     "cog_ui_update: entities %u and %u wrap one text at %g and %g, each overwriting the other: two "
                     "widths need two texts",
                     item->entity.index, other->entity.index, (double)item->wrapped, (double)other->wrapped);
@@ -622,7 +623,7 @@ static cog_vec2 offset_of(ui_object *u, const ui_item *item) {
     cog_vec2 offset = item->element->offset;
     if (isfinite(offset.x) && isfinite(offset.y)) return offset;
     if (!u->logged) {
-        cog_log(COG_LOG_ERROR, "cog_ui_update: entity %u: an offset that is not finite counts as 0", item->entity.index);
+        core_api->log(COG_LOG_ERROR, "cog_ui_update: entity %u: an offset that is not finite counts as 0", item->entity.index);
         u->logged = true;
     }
     return (cog_vec2){};
@@ -659,7 +660,7 @@ static void prepare(ui_object *u, uint32_t start, uint32_t root) {
         if (item->flags & COG_UI_OWN_CURSOR && element->cursor > COG_CURSOR_MOVE) {
             item->flags &= ~(uint32_t)COG_UI_OWN_CURSOR;
             if (!u->logged)
-                cog_log(COG_LOG_ERROR, "cog_ui_update: entity %u: cursor %u is no cog_cursor, counted as none",
+                core_api->log(COG_LOG_ERROR, "cog_ui_update: entity %u: cursor %u is no cog_cursor, counted as none",
                         item->entity.index, element->cursor);
             u->logged = true;
         }

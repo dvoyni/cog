@@ -107,10 +107,10 @@ static struct {
 } held;
 
 static inline void hold_read(void *, cog_fs_request request, const char *) {
-    cog_mutex_lock(&held.lock);
+    core_api->mutex_lock(&held.lock);
     held.asked = true;
     held.request = request;
-    cog_mutex_unlock(&held.lock);
+    core_api->mutex_unlock(&held.lock);
 }
 
 static inline void answer_none(void *, cog_fs_request request, const char *) {
@@ -125,10 +125,10 @@ static inline void mount_held(void) {
 // Steps until a held read is asked, then completes it with 4 bytes.
 static inline bool release_read(void) {
     for (;;) {
-        cog_mutex_lock(&held.lock);
+        core_api->mutex_lock(&held.lock);
         bool asked = held.asked;
         held.asked = false;
-        cog_mutex_unlock(&held.lock);
+        core_api->mutex_unlock(&held.lock);
         if (asked) break;
         if (!cog_test_step()) return false;
     }
@@ -202,7 +202,7 @@ static inline void change_component(cog_world world, cog_entity entity, cog_comp
 
 // Steps while id reads PENDING.
 static inline bool settle_id(const char *id) {
-    while (cog_get_resource_state(id) == COG_RESOURCE_PENDING)
+    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING)
         if (!cog_test_step()) return false;
     return true;
 }

@@ -7,6 +7,10 @@
 
 #include <cog.h>
 
+// The core the helpers and the example call through: main.c gets it right after the composition; the tests' harness
+// fills its own.
+extern const cog_core_api *core_api;
+
 // What the helpers build into: the world, the command buffer they record into, the cog_visibility layers each element
 // they add gets, those of the cameras that show its root, and the font labels are in.
 typedef struct screen_builder {

@@ -4,6 +4,7 @@
 
 #include "core/core.h"
 #include "ecs/ecs.h"
+#include "core/api.h"
 
 #include <string.h>
 
@@ -53,7 +54,7 @@ static command *command_append(ecs_command_buffer *buffer, uint32_t kind, uint32
                          count * sizeof(cog_entity) + values_size);
     if (buffer->size + size > buffer->capacity) {
         while (buffer->size + size > buffer->capacity) buffer->capacity = buffer->capacity ? buffer->capacity * 2 : 4096;
-        buffer->bytes = cog_realloc(buffer->bytes, buffer->capacity);
+        buffer->bytes = core_api->realloc(buffer->bytes, buffer->capacity);
     }
     command *appended = (command *)(buffer->bytes + buffer->size);
     buffer->size += size;
@@ -66,18 +67,18 @@ static command *command_append(ecs_command_buffer *buffer, uint32_t kind, uint32
 cog_command_buffer cog_world_get_command_buffer(cog_world handle) {
     ecs_world *world = ecs_world_get(handle, "cog_world_get_command_buffer");
     if (!world) return (cog_command_buffer){};
-    cog_mutex_lock(&world->mutex);
+    core_api->mutex_lock(&world->mutex);
     ecs_command_buffer *buffer = world->pool;
     if (buffer) {
         world->pool = buffer->next;
     } else {
-        buffer = cog_alloc_zero(sizeof *buffer);
+        buffer = core_api->alloc_zero(sizeof *buffer);
         buffer->world = world;
-        world->buffers = cog_realloc(world->buffers, (world->buffer_count + 1) * sizeof *world->buffers);
+        world->buffers = core_api->realloc(world->buffers, (world->buffer_count + 1) * sizeof *world->buffers);
         world->buffers[world->buffer_count++] = buffer;
     }
     buffer->handle = cog_handle_make(&buffers, buffer);
-    cog_mutex_unlock(&world->mutex);
+    core_api->mutex_unlock(&world->mutex);
     return (cog_command_buffer){buffer->handle};
 }
 
@@ -93,7 +94,7 @@ void cog_command_buffer_discard(cog_command_buffer handle) {
     ecs_command_buffer *buffer = cog_handle_retire(&buffers, handle.id, "cog_command_buffer_discard");
     if (!buffer) return;
     ecs_world *world = buffer->world;
-    cog_mutex_lock(&world->mutex);
+    core_api->mutex_lock(&world->mutex);
     for (size_t at = 0; at < buffer->size;) {
         command *recorded = (command *)(buffer->bytes + at);
         if (recorded->kind == COMMAND_CREATE) {
@@ -102,7 +103,7 @@ void cog_command_buffer_discard(cog_command_buffer handle) {
         at += recorded->size;
     }
     pool(buffer);
-    cog_mutex_unlock(&world->mutex);
+    core_api->mutex_unlock(&world->mutex);
 }
 
 void cog_world_submit(cog_world world_handle, cog_command_buffer handle) {
@@ -115,13 +116,13 @@ void cog_world_submit(cog_world world_handle, cog_command_buffer handle) {
         return;
     }
     cog_handle_retire(&buffers, handle.id, call);
-    cog_mutex_lock(&world->mutex);
+    core_api->mutex_lock(&world->mutex);
     buffer->handle = 0;
     buffer->next = nullptr;
     if (world->queue_last) world->queue_last->next = buffer;
     else world->queue_first = buffer;
     world->queue_last = buffer;
-    cog_mutex_unlock(&world->mutex);
+    core_api->mutex_unlock(&world->mutex);
 }
 
 // ---- recording
@@ -157,8 +158,8 @@ void cog_command_buffer_create_entities(cog_command_buffer handle, uint32_t coun
     }
 
     // The components in ascending order, and order's indices into the caller's arrays.
-    cog_arena *arena = cog_get_thread_arena();
-    size_t mark = cog_arena_mark(arena);
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t mark = core_api->arena_mark(arena);
     uint32_t *order = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, component_count);
     cog_component *sorted = COG_ARENA_ALLOC_ARRAY(arena, cog_component, component_count);
     size_t values_size = 0;
@@ -183,12 +184,12 @@ void cog_command_buffer_create_entities(cog_command_buffer handle, uint32_t coun
         }
         ecs_world *world = buffer->world;
         cog_entity *reserved = command_entities(recorded);
-        cog_mutex_lock(&world->mutex);
+        core_api->mutex_lock(&world->mutex);
         for (uint32_t i = 0; i < count; i++) reserved[i] = ecs_entity_reserve(world);
-        cog_mutex_unlock(&world->mutex);
+        core_api->mutex_unlock(&world->mutex);
         if (entities) memcpy(entities, reserved, count * sizeof *entities);
     }
-    cog_arena_reset_to(arena, mark);
+    core_api->arena_reset_to(arena, mark);
 }
 
 void cog_command_buffer_destroy_entities(cog_command_buffer handle, const cog_entity *entities, uint32_t count) {
@@ -322,7 +323,7 @@ uint32_t cog_world_drain_buffers(cog_world handle) {
     ecs_world *world = ecs_world_use(handle, drain_call);
     if (!world) return 0;
     uint32_t dropped = 0;
-    cog_mutex_lock(&world->mutex);
+    core_api->mutex_lock(&world->mutex);
     world->version++; // the version this drain stamps the chunks it changes with
     while (world->queue_first) {
         ecs_command_buffer *buffer = world->queue_first;
@@ -331,7 +332,7 @@ uint32_t cog_world_drain_buffers(cog_world handle) {
         pool(buffer);
     }
     world->queue_last = nullptr;
-    cog_mutex_unlock(&world->mutex);
+    core_api->mutex_unlock(&world->mutex);
     return dropped;
 }
 
@@ -340,11 +341,11 @@ uint32_t ecs_command_buffer_apply(cog_command_buffer handle, const char *call) {
     if (!buffer) return 0;
     ecs_world *world = buffer->world;
     ecs_stamps_land(world);
-    cog_mutex_lock(&world->mutex);
+    core_api->mutex_lock(&world->mutex);
     world->version++; // as a drain's
     uint32_t dropped = apply(world, buffer);
     buffer->size = 0;
-    cog_mutex_unlock(&world->mutex);
+    core_api->mutex_unlock(&world->mutex);
     return dropped;
 }
 
@@ -352,8 +353,8 @@ void ecs_command_buffers_destroy(ecs_world *world) {
     for (uint32_t i = 0; i < world->buffer_count; i++) {
         ecs_command_buffer *buffer = world->buffers[i];
         if (buffer->handle) cog_handle_retire(&buffers, buffer->handle, nullptr);
-        cog_free(buffer->bytes);
-        cog_free(buffer);
+        core_api->free(buffer->bytes);
+        core_api->free(buffer);
     }
-    cog_free(world->buffers);
+    core_api->free(world->buffers);
 }

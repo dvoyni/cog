@@ -9,16 +9,16 @@
 #include "core/threads.h"
 
 TEST(time_is_never_negative) {
-    CHECK(cog_get_time() >= 0);
+    CHECK(core_api->get_time() >= 0);
 }
 
 #if !defined(__wasm__)
 static _Atomic int decreases;
 
 static void read_clock(int) {
-    double last = cog_get_time();
+    double last = core_api->get_time();
     for (int i = 0; i < 1000000; i++) {
-        double now = cog_get_time();
+        double now = core_api->get_time();
         if (now < last) decreases++;
         last = now;
     }

@@ -11,6 +11,7 @@
 #include "platform/platform.h"
 #include "cog.h"
 #include "run.h"
+#include "allocations.h"
 #include "test.h"
 
 #if defined(__wasm__)
@@ -79,6 +80,8 @@ static int body_waiting_for_the_device(void *) {
 }
 
 TEST_CHILD(web_device_arrives) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     keep_the_last_adapter_and_device();
     cog_on_update(count_web_device_update, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_waiting_for_the_device, nullptr));
@@ -119,6 +122,8 @@ static int body_reading_the_formats(void *) {
 }
 
 TEST_CHILD(web_device_formats) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     keep_the_last_adapter_and_device();
     test_web_run_script("leftOut.push('texture-compression-etc2'); return 0;");
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_reading_the_formats, nullptr));
@@ -144,6 +149,8 @@ static int body_reading_no_compressed_format(void *) {
 }
 
 TEST_CHILD(web_device_without_compression) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_gfx_without_compression = true;
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_reading_no_compressed_format, nullptr));
 }
@@ -166,6 +173,8 @@ static int body_dispatching_an_uncaptured_error(void *) {
 }
 
 TEST_CHILD(web_device_uncaptured_error) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     keep_the_last_adapter_and_device();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_dispatching_an_uncaptured_error, nullptr));
 }
@@ -190,6 +199,8 @@ static int body_reading_the_device_at_once(void *) {
 }
 
 TEST_CHILD(web_device_offscreen) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_reading_the_device_at_once, nullptr));
 }
 
@@ -234,6 +245,8 @@ static int body_checking_the_canvas_configuration(void *) {
 }
 
 TEST_CHILD(web_canvas_configuration) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(COG_GFX_FORMAT_NONE, cog_gfx_get_screen_format());
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_checking_the_canvas_configuration, nullptr));
 }
@@ -292,6 +305,8 @@ static int body_following_the_canvas(void *) {
 }
 
 TEST_CHILD(web_canvas_target_size) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_reading_the_target, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_following_the_canvas, nullptr));
 }
@@ -310,7 +325,7 @@ static void step_until_settled(cog_gfx_texture texture) {
 
 static void follow_the_canvas_with_a_target(void) {
     cog_gfx_texture half = cog_gfx_texture_create(
-        cog_new_resource_id(),
+        core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .screen_scale = 0.5f, .render_target = true});
     step_until_settled(half);
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(half));
@@ -336,6 +351,8 @@ static int body_following_the_canvas_with_a_target(void *) {
 }
 
 TEST_CHILD(web_canvas_screen_sized_target) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_reading_the_target, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_following_the_canvas_with_a_target, nullptr));
 }
@@ -543,6 +560,8 @@ static int body_holding_and_releasing(void *) {
 }
 
 TEST_CHILD(web_webgpu_handles) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     keep_the_last_adapter_and_device();
     run_without_gfx(body_holding_and_releasing);
 }
@@ -554,25 +573,16 @@ TEST(on_the_web_webgpu_h_gives_its_answers_from_process_events_and_each_release_
 }
 
 // Buffers: bytes written into a map-read buffer come back in wasm memory once it is mapped, as a copy that unmapping
-// frees, which a counting allocator sees; a buffer mapped at creation takes what is written into its range; and an
+// frees, which a counting core sees; a buffer mapped at creation takes what is written into its range; and an
 // unmap before the map has answered aborts it.
 
-// The copy unmapping is to free, and whether the allocator has seen it freed.
+// The copy unmapping is to free, and whether the counting core has seen it freed.
 static const void *watched_copy;
 static bool watched_copy_freed;
 
-static void *watching_alloc(void *, size_t size) {
-    return malloc(size);
-}
-
-static void *watching_realloc(void *, void *ptr, size_t size) {
-    return realloc(ptr, size);
-}
-
-static void watching_free(void *, void *ptr) {
-    if (ptr && ptr == __atomic_load_n(&watched_copy, __ATOMIC_ACQUIRE))
-        __atomic_store_n(&watched_copy_freed, true, __ATOMIC_RELEASE);
-    free(ptr);
+// The counting core's on_free.
+static void watch_free(void *ptr) {
+    if (ptr == __atomic_load_n(&watched_copy, __ATOMIC_ACQUIRE)) __atomic_store_n(&watched_copy_freed, true, __ATOMIC_RELEASE);
 }
 
 static void buffer_mapped(WGPUMapAsyncStatus status, WGPUStringView message, void *to, void *) {
@@ -678,7 +688,8 @@ static int body_mapping_and_reading(void *) {
 }
 
 TEST_CHILD(web_webgpu_mapped_reads) {
-    cog_set_allocator(&(cog_allocator){watching_alloc, watching_realloc, watching_free, nullptr});
+    test_allocations.on_free = watch_free;
+    test_compose_counting_core();
     run_without_gfx(body_mapping_and_reading);
 }
 

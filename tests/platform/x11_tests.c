@@ -45,6 +45,8 @@ static void update_windowless(void *) {
 }
 
 TEST_CHILD(x11_runs_windowless_without_display) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     unsetenv("DISPLAY");
     cog_on_update(update_windowless, nullptr);
@@ -62,6 +64,8 @@ TEST(without_display_an_x11_run_with_no_window_setter_updates_reads_a_display_of
 }
 
 TEST_CHILD(x11_refuses_the_window_without_display) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     unsetenv("DISPLAY");
     cog_set_window_title("cog");
@@ -77,6 +81,8 @@ TEST(without_display_an_x11_window_setter_logs_that_no_display_opened_and_exits_
 }
 
 TEST_CHILD(x11_refuses_the_window_without_libx11) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     cog_xlib_library = "libcog-test-no-such-library.so.6";
     cog_set_window_title("cog");
@@ -263,6 +269,8 @@ static int body_reading_the_properties(void *) {
 }
 
 TEST_CHILD(x11_shows_the_properties) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     cog_on_update(update_reading, nullptr);
     use_fake_surface();
@@ -310,6 +318,8 @@ static int body_clearing(void *) {
 }
 
 TEST_CHILD(x11_reads_the_cleared_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     cog_on_render(render_clearing_red, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_clearing, nullptr));
@@ -360,6 +370,8 @@ static int body_closing(void *) {
 }
 
 TEST_CHILD(x11_closes_on_wm_delete_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     use_fake_surface();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_closing, nullptr));
@@ -402,6 +414,8 @@ static void update_closing_once_rendered(void *) {
 }
 
 TEST_CHILD(x11_run_ends_on_wm_delete_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     cog_on_update(update_closing_once_rendered, nullptr);
     cog_on_render(render_counting, nullptr);
@@ -438,6 +452,8 @@ static int body_resizing(void *) {
 }
 
 TEST_CHILD(x11_resizes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     cog_on_update(update_reading, nullptr);
     cog_on_window_resize(hear_resize, nullptr);
@@ -500,6 +516,8 @@ static int body_minimising(void *) {
 }
 
 TEST_CHILD(x11_minimises_under_a_window_manager) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     cog_on_update(update_reading, nullptr);
     use_fake_surface();
@@ -584,6 +602,8 @@ static int body_focusing(void *) {
 }
 
 TEST_CHILD(x11_focuses_without_a_window_manager) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     cog_on_update(update_reading, nullptr);
     use_fake_surface();
@@ -623,6 +643,8 @@ static int body_reading_the_scale(void *) {
 }
 
 TEST_CHILD(x11_reads_the_scale) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     unsetenv("GDK_SCALE");
     cog_on_update(update_reading, nullptr);
@@ -731,6 +753,8 @@ static int body_reading_the_size_hints(void *) {
     } while (0)
 
 TEST_CHILD(x11_sets_the_size_hints) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     cog_on_update(update_reading, nullptr);
     use_fake_surface();
@@ -816,6 +840,8 @@ static int body_going_fullscreen(void *) {
 }
 
 TEST_CHILD(x11_goes_fullscreen_under_a_window_manager) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     cog_on_update(update_reading, nullptr);
     use_fake_surface();
@@ -917,6 +943,8 @@ static int body_showing_the_cursors(void *) {
 }
 
 TEST_CHILD(x11_shows_the_cursors) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     load_xtest_and_xfixes();
     use_fake_surface();
@@ -956,6 +984,8 @@ static void update_setting_the_cursor(void *) {
 }
 
 TEST_CHILD(x11_runs_windowless_after_the_cursor_setters) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     cog_on_update(update_setting_the_cursor, nullptr);
     use_fake_surface();
@@ -1022,6 +1052,8 @@ static int body_locking_the_cursor(void *) {
 }
 
 TEST_CHILD(x11_locks_the_cursor) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     load_xtest_and_xfixes();
     cog_on_update(update_reading, nullptr);
@@ -1106,6 +1138,8 @@ static int body_reading_the_display(void *) {
 }
 
 TEST_CHILD(x11_reads_the_display_with_a_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     cog_on_update(update_reading, nullptr);
     use_fake_surface();
@@ -1122,6 +1156,8 @@ static void update_reading_the_display(void *) {
 }
 
 TEST_CHILD(x11_reads_the_display_without_a_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     cog_on_update(update_reading_the_display, nullptr);
     cog_run();

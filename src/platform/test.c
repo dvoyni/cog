@@ -12,12 +12,13 @@
 //
 // Time in a test is the loop's clock, which reads the frame time times the steps begun, so the updates each step runs
 // repeat exactly. With a clock that stands still through a step, the background items of a round all run, whatever
-// the budget, so their progress repeats too. cog_get_time stays the real clock.
+// the budget, so their progress repeats too. core_api->get_time stays the real clock.
 
 #include "audio/audio.h"
 #include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -97,7 +98,7 @@ int cog_test_body(cog_test_fn body, void *payload) {
 
 // Whether call may run: in cog_test_run's body, outside callbacks and jobs. If not, fails it.
 static bool in_body(const char *call) {
-    if (test.may_step && cog_job_get_thread_index() == 0) return true;
+    if (test.may_step && core_api->job_get_thread_index() == 0) return true;
     cog_fail_at_call(call, "valid only in cog_test_run's body, outside callbacks and jobs");
     return false;
 }

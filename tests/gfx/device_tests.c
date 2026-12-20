@@ -30,11 +30,13 @@ static char refused_with[96];
 
 static void update_beginning_a_pass(void *) {
     cog_gfx_pass_begin(&(cog_gfx_pass){});
-    snprintf(refused_with, sizeof refused_with, "%s", cog_get_last_error());
+    snprintf(refused_with, sizeof refused_with, "%s", core_api->get_last_error());
     cog_quit();
 }
 
 TEST_CHILD(begins_a_pass_from_the_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_beginning_a_pass, nullptr);
     cog_run();
     CHECK_EQ_STR("cog_gfx_pass_begin: valid only inside the render callback", refused_with);
@@ -65,6 +67,8 @@ static void update_reading_the_format(void *) {
 }
 
 TEST_CHILD(reads_the_screen_format) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_reading_the_format, nullptr);
     cog_run();
     CHECK_EQ_INT(COG_GFX_FORMAT_NONE, format_before_setter);
@@ -121,11 +125,13 @@ static void render_clearing(void *, cog_gfx_texture target) {
     targets_given &= target.id != 0;
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
     cog_gfx_pass_end();
-    errors_left |= *cog_get_last_error() != 0;
+    errors_left |= *core_api->get_last_error() != 0;
     renders++;
 }
 
 TEST_CHILD(clears_the_target) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     on_the_main_thread = true;
     cog_on_render(render_clearing, nullptr);
     if (!run_drawn(renders_wanted)) return;
@@ -150,14 +156,14 @@ static void render_stale_then_empty(void *, cog_gfx_texture target) {
     // Destroyed inside the render callback, it is gone at once.
     uint8_t pixel[4] = {};
     cog_gfx_texture destroyed = cog_gfx_texture_create(
-        cog_new_resource_id(),
+        core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .size = {1, 1}, .data = COG_BYTES(pixel)});
     cog_gfx_texture_destroy(destroyed);
     uint64_t stale = destroyed.id;
     char expected[96];
     snprintf(expected, sizeof expected, "cog_gfx_pass_begin: resource 0x%016llx is stale", (unsigned long long)stale);
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0].texture = {stale}});
-    stale_refused = strcmp(cog_get_last_error(), expected) == 0;
+    stale_refused = strcmp(core_api->get_last_error(), expected) == 0;
     // It draws nothing, and ends logging nothing; one with no attachment does the same, and a pass on the target
     // begins.
     cog_gfx_pass_end();
@@ -165,10 +171,12 @@ static void render_stale_then_empty(void *, cog_gfx_texture target) {
     cog_gfx_pass_end();
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0].texture = target});
     cog_gfx_pass_end();
-    stale_not_begun = strcmp(cog_get_last_error(), expected) == 0;
+    stale_not_begun = strcmp(core_api->get_last_error(), expected) == 0;
 }
 
 TEST_CHILD(begins_a_stale_pass_and_an_empty_one) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_stale_then_empty, nullptr);
     if (!run_drawn(1)) return;
     CHECK(stale_refused);
@@ -197,10 +205,12 @@ static void render_twice_begun(void *, cog_gfx_texture target) {
     cog_gfx_pass pass = {.color[0].texture = target};
     cog_gfx_pass_begin(&pass);
     cog_gfx_pass_begin(&pass);
-    second_refused = strcmp(cog_get_last_error(), "cog_gfx_pass_begin: a pass is begun already: end it first") == 0;
+    second_refused = strcmp(core_api->get_last_error(), "cog_gfx_pass_begin: a pass is begun already: end it first") == 0;
 }
 
 TEST_CHILD(begins_a_pass_twice_and_leaves_it_begun) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_twice_begun, nullptr);
     if (!run_drawn(1)) return;
     CHECK(second_refused);
@@ -222,6 +232,8 @@ static void run_opening_the_window(void) {
 }
 
 TEST_CHILD(fails_to_make_the_device) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_gfx_device_failure = "forced by a test";
     run_opening_the_window();
 }
@@ -235,6 +247,8 @@ TEST(a_device_that_cannot_be_made_logs_why_and_exits_with_1) {
 }
 
 TEST_CHILD(fails_to_make_the_surface) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_gfx_surface_failure = "forced by a test";
     run_opening_the_window();
 }
@@ -310,6 +324,8 @@ static int dropping_and_making_the_surface(void *) {
 }
 
 TEST_CHILD(drops_and_makes_the_surface) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_window, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, dropping_and_making_the_surface, nullptr));
 }

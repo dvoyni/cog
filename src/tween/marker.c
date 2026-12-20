@@ -4,13 +4,14 @@
 
 #include "core/core.h"
 #include "tween/tween.h"
+#include "core/api.h"
 
 uint64_t tween_mark(cog_timeline handle, double at, uint64_t value) {
     tween_timeline *timeline = tween_timeline_get(handle, "tween_api->mark");
     if (!timeline) return 0;
     if (timeline->marker_count == timeline->marker_capacity) {
         timeline->marker_capacity = timeline->marker_capacity ? timeline->marker_capacity * 2 : 16;
-        timeline->markers = cog_realloc(timeline->markers, timeline->marker_capacity * sizeof *timeline->markers);
+        timeline->markers = core_api->realloc(timeline->markers, timeline->marker_capacity * sizeof *timeline->markers);
         tween_count_allocation();
     }
     uint64_t id = ++timeline->last_marker_id;
@@ -64,5 +65,5 @@ double tween_markers_last_end(const tween_timeline *timeline) {
 }
 
 void tween_markers_free(tween_timeline *timeline) {
-    cog_free(timeline->markers);
+    core_api->free(timeline->markers);
 }

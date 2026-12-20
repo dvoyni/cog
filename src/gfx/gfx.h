@@ -201,8 +201,8 @@ COG_THREADSAFE const cog_wgsl_binding *cog_wgsl_find_binding(const cog_wgsl_refl
 // here, which need no file system.
 
 // Registers text as the embedded WGSL source at path, a "cog:" name, for shaders to include; registering a path again
-// replaces its text. Both stay valid for good. The first 16 paths allocate nothing, so a module's constructor can
-// register its sources before main(), ahead of any shader including them, without fixing the game's allocator.
+// replaces its text. Both stay valid for good. The first 16 paths allocate nothing and call no core, so a module's
+// constructor can register its sources before main(), ahead of any shader including them, before the game composes.
 COG_THREADSAFE void cog_gfx_embed_wgsl(const char *path, const char *text);
 
 // The shader resource type, which scene's materials check a shader handle against.
@@ -523,7 +523,7 @@ cog_gfx_object *cog_gfx_texture_ready(cog_gfx_texture handle, const char *call);
 // colour target cannot have yet.
 uint32_t cog_gfx_pixel_bytes(cog_gfx_format format);
 
-// A new object of kind, from cog_alloc, with a copy of size bytes from data unless data is NULL.
+// A new object of kind, from core_api->alloc, with a copy of size bytes from data unless data is NULL.
 cog_gfx_object *cog_gfx_object_new(cog_gfx_kind kind, const void *data, size_t size);
 
 // Puts object into res as cog_resource_put does, PENDING, and queues its upload: res's handle, or 0, failing call.
@@ -610,7 +610,7 @@ void cog_gfx_queue_buffer_update(uint64_t handle, uint64_t offset, cog_bytes dat
 // callback, waiting for the device as uploads do.
 void cog_gfx_queue_write(const cog_gfx_write *write);
 
-// cog_gfx_queue_write taking write's data, from cog_alloc, rather than copying it.
+// cog_gfx_queue_write taking write's data, from core_api->alloc, rather than copying it.
 void cog_gfx_queue_write_taking(const cog_gfx_write *write);
 
 // Embeds "cog:textures/white", "cog:textures/black", "cog:textures/normal", the four "cog:samplers/*" and
@@ -675,7 +675,7 @@ bool cog_gfx_rect_inside(cog_rect rect, cog_size size, const char *call);
 // copies into its place on the GPU (cog_gfx_write's bitmap), so its pixels never reach the game's memory.
 typedef struct cog_gfx_image {
     cog_size size;
-    uint8_t *pixels; // natively: RGBA8, rows from the top, tightly packed, from cog_alloc; NULL on the web
+    uint8_t *pixels; // natively: RGBA8, rows from the top, tightly packed, from core_api->alloc; NULL on the web
     // On the web, in pixels' place: cog.js's image, the browser's decode under way until it is DECODED, then what it
     // decoded; 0 before the decode starts, and natively.
     uint32_t browser_image;
@@ -801,7 +801,7 @@ bool cog_gfx_pages_place(cog_gfx_pages *pages, cog_size size, uint32_t *page, in
 void cog_gfx_pages_free(cog_gfx_pages *pages, uint32_t page, int32_t x, int32_t y);
 
 // Atlases (api.md, Atlases; architecture.md, Graphics, Atlases): pages, the layers of a 2D array texture whose handle,
-// from cog_new_resource_id, is put as the atlas's part, and never changes. A sprite inserted is placed at once, or,
+// from core_api->new_resource_id, is put as the atlas's part, and never changes. A sprite inserted is placed at once, or,
 // into an atlas whose id still loads, by a background job item once the atlas exists; its pixels are written after.
 // A sprite from an image is placed by a background job item once the atlas exists and its file has decoded, through
 // cog_gfx_image_decode, with cog_gfx_image_decodes_held holding it as it holds image textures. A sprite's updates are
@@ -821,7 +821,7 @@ extern const cog_resource_type cog_gfx_atlas_resource, cog_gfx_sprite_resource;
 void cog_gfx_atlases_lose(void);
 
 // cog_gfx_atlas_create for an atlas that is part of another resource, such as a font's, put as cog_resource_put_part
-// puts it into res, a handle from cog_new_resource_id, which its owner destroys with itself. Refusals fail call.
+// puts it into res, a handle from core_api->new_resource_id, which its owner destroys with itself. Refusals fail call.
 cog_gfx_atlas cog_gfx_atlas_create_part(cog_resource res, const cog_gfx_atlas_desc *desc, const char *call);
 
 // How atlas's sprites are sampled, as its desc gave it: LINEAR for 0, and for a stale atlas, failing the call.
@@ -832,7 +832,7 @@ cog_gfx_filter cog_gfx_atlas_get_filter(cog_gfx_atlas atlas);
 typedef void (*cog_gfx_sprite_make_fn)(void *payload, void *pixels);
 
 // cog_gfx_atlas_insert for a sprite that is part of its atlas's owner, such as a font's glyph, put as
-// cog_resource_put_part puts it into res, a handle from cog_new_resource_id, whose pixels a background job item makes
+// cog_resource_put_part puts it into res, a handle from core_api->new_resource_id, whose pixels a background job item makes
 // with make: placed at once, reading PENDING until they are written, and made again into its place after each device
 // loss, reading PENDING again until then. make is called with NULL exactly once, as the sprite goes or when the insert
 // is refused. Refusals fail call.
@@ -884,7 +884,7 @@ float cog_gfx_face_kern(const cog_gfx_face *face, uint32_t left, uint32_t right)
 typedef struct cog_gfx_glyph_raster {
     cog_size size;   // {0, 0} for a glyph that draws nothing, such as a space, and for a glyph index the face lacks
     int32_t x, y;    // its top left pixel from the pen on the baseline, +Y down
-    uint8_t *pixels; // size.w × size.h bytes, row by row, from cog_alloc, the caller's to free; NULL for none
+    uint8_t *pixels; // size.w × size.h bytes, row by row, from core_api->alloc, the caller's to free; NULL for none
 } cog_gfx_glyph_raster;
 
 // glyph's box alone, padded by padding, its pixels NULL: what layout needs, at once.
@@ -1086,7 +1086,7 @@ typedef struct cog_gfx_readback_object cog_gfx_readback_object;
 // A new pending readback, in a new handle given in handle.
 cog_gfx_readback_object *cog_gfx_readback_start(cog_gfx_readback *handle);
 
-// Lands readback with data, from cog_alloc, which it takes; with no data, FAILED. Gives up the copy's reference.
+// Lands readback with data, from core_api->alloc, which it takes; with no data, FAILED. Gives up the copy's reference.
 void cog_gfx_readback_land(cog_gfx_readback_object *readback, cog_bytes data);
 
 #endif // COG_GFX_H

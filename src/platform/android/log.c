@@ -1,8 +1,9 @@
-// Android's log: cog_log's lines written to logcat under cog's tag, each level at its priority, a line longer than an
+// Android's log: core_api->log's lines written to logcat under cog's tag, each level at its priority, a line longer than an
 // entry takes cut into pieces that split no UTF-8 character (api.md, Logging; architecture.md, Platform code).
 
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <android/log.h>
 #include <string.h>

@@ -26,10 +26,11 @@
 +#endif // COG_PUBLIC_PLUGIN_H
 === cog/core.h
 @@
-+// cog/core.h: core's part of the Cog API: basic types, handles, memory, jobs, sync, time, logging, errors, the version
++// cog/core.h: core's api: basic types, handles, memory, jobs, sync, time, logging, errors, the version
 +// and resources. Transcribed from docs/api.md, core; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_CORE_H
 +#define COG_PUBLIC_CORE_H
++#include <stdarg.h>
 +#include <stdbool.h>
 +#include <stddef.h>
 +#include <stdint.h>
@@ -55,13 +56,13 @@
 +#ifndef __cplusplus
 @@
 +#else
-+#define COG_ARENA_ALLOC(arena, type) (static_cast<type *>(cog_arena_alloc((arena), sizeof(type), alignof(type))))
-+#define COG_ARENA_ALLOC_ARRAY(arena, type, n) (static_cast<type *>(cog_arena_alloc((arena), sizeof(type) * (n), alignof(type))))
++#define COG_ARENA_ALLOC(arena, type) (static_cast<type *>(cog_core_api_get()->arena_alloc((arena), sizeof(type), alignof(type))))
++#define COG_ARENA_ALLOC_ARRAY(arena, type, n) (static_cast<type *>(cog_core_api_get()->arena_alloc((arena), sizeof(type) * (n), alignof(type))))
 +#endif
 @@
 -#define COG_ASSERT(cond) // unless NDEBUG: logs the failed condition, file and line at COG_LOG_FATAL; with NDEBUG: nothing
 +#ifndef NDEBUG
-+#define COG_ASSERT(cond) ((cond) ? (void)0 : cog_log(COG_LOG_FATAL, "assertion failed: %s at %s:%d", #cond, __FILE__, __LINE__)) // unless NDEBUG: logs the failed condition, file and line at COG_LOG_FATAL; with NDEBUG: nothing
++#define COG_ASSERT(cond) ((cond) ? (void)0 : cog_core_api_get()->log(COG_LOG_FATAL, "assertion failed: %s at %s:%d", #cond, __FILE__, __LINE__)) // unless NDEBUG: logs the failed condition, file and line at COG_LOG_FATAL; with NDEBUG: nothing
 +#else
 +#define COG_ASSERT(cond) ((void)0)
 +#endif

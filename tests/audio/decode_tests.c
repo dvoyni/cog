@@ -64,7 +64,7 @@ static void check_playing_the_sine(cog_sound sound) {
 
 static void check_decoding(cog_bytes data, double duration) {
     const int decode_count_before = browser_decode_count();
-    cog_sound sound = cog_sound_create(cog_new_resource_id(), data, false);
+    cog_sound sound = cog_sound_create(core_api->new_resource_id(), data, false);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_sound_get_state(sound));
     CHECK_EQ_FLOAT(0, cog_sound_get_duration(sound), 0);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(sound));
@@ -83,6 +83,8 @@ static void check_decoding_each_format(void) {
 }
 
 TEST_CHILD(decode_each_format) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_decoding_each_format);
 }
 
@@ -105,7 +107,7 @@ static void check_refused(void) {
                         "  return Promise.reject(new DOMException('refused by the test', 'EncodingError'));"
                         "};");
     for (uint32_t i = 0; i < sound_frames * 2; i++) waveform[i] = waveform_at(i);
-    cog_sound sound = cog_sound_create(cog_new_resource_id(), wav_of(waveform, sound_frames, 2), false);
+    cog_sound sound = cog_sound_create(core_api->new_resource_id(), wav_of(waveform, sound_frames, 2), false);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(sound));
     CHECK_EQ_INT(1, test_web_run_script("return decodesRefused;"));
     CHECK_EQ_FLOAT((double)sound_frames / rate, cog_sound_get_duration(sound), 1e-6);
@@ -117,6 +119,8 @@ static void check_refused(void) {
 }
 
 TEST_CHILD(decode_refused) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_refused);
 }
 
@@ -144,6 +148,8 @@ static void check_loading(void) {
 }
 
 TEST_CHILD(decode_loads) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_fs_unmount(cog_fs_get_default());
     serve(FILES(BINARY("music/small.ogg", sine_ogg)), false);
     run_without_device(nullptr, check_loading);
@@ -159,13 +165,13 @@ TEST(cog_sound_get_of_a_small_ogg_id_decodes_it_and_its_handle_reads_ready_after
 // is logged, before or after the decode would have settled, which a sound decoded after it waits past.
 
 static void check_destroying_while_decoding(void) {
-    cog_sound sound = cog_sound_create(cog_new_resource_id(), (cog_bytes){sine_ogg, sizeof sine_ogg}, false);
+    cog_sound sound = cog_sound_create(core_api->new_resource_id(), (cog_bytes){sine_ogg, sizeof sine_ogg}, false);
     CHECK(cog_test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_sound_get_state(sound));
     CHECK_EQ_UINT(1, cog_audio_web_sound_buffer_count());
     cog_sound_destroy(sound);
     while (cog_audio_web_sound_buffer_count()) cog_test_step();
-    cog_sound after = cog_sound_create(cog_new_resource_id(), (cog_bytes){sine_ogg, sizeof sine_ogg}, false);
+    cog_sound after = cog_sound_create(core_api->new_resource_id(), (cog_bytes){sine_ogg, sizeof sine_ogg}, false);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(after));
     CHECK_EQ_UINT(1, cog_audio_web_sound_buffer_count());
     cog_sound_destroy(after);
@@ -173,6 +179,8 @@ static void check_destroying_while_decoding(void) {
 }
 
 TEST_CHILD(decode_destroyed) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_destroying_while_decoding);
 }
 

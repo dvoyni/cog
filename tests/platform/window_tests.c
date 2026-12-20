@@ -37,6 +37,8 @@ static void update_windowless(void *) {
 }
 
 TEST_CHILD(runs_without_a_setter) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_windowless, nullptr);
     run();
     CHECK_EQ_UINT(15, updates);
@@ -88,6 +90,8 @@ static void check_quiet_child(struct test_child *child) {
 }
 
 TEST_CHILD(opens_with_the_last_values_then_applies_the_changes_since) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     char title[] = "first";
     cog_set_window_title(title);
     cog_set_window_title("second");
@@ -136,6 +140,8 @@ TEST(the_window_opens_with_the_last_value_of_each_setter_and_a_copy_of_the_title
 }
 
 TEST_CHILD(opens_with_the_defaults) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     begin_frame();
     CHECK_EQ_UINT(0, opens);
     cog_set_window_fullscreen(true);
@@ -155,6 +161,8 @@ TEST(without_a_setter_no_window_opens_and_the_first_opens_it_at_1280_by_720_resi
 }
 
 TEST_CHILD(records_text_input_without_asking_for_the_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_set_text_input(COG_TEXT_INPUT_EMAIL);
     begin_frame();
     CHECK_EQ_UINT(0, opens);
@@ -180,6 +188,8 @@ TEST(text_input_asked_opens_no_window_and_reaches_the_window_as_it_opens_then_as
 }
 
 TEST_CHILD(records_the_text_input_area_only_where_it_changed) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_set_window_title("cog");
     begin_frame();
     cog_set_text_input_area((cog_rect){0, 0, 0, 0}, 0);
@@ -215,16 +225,18 @@ TEST(the_text_input_area_reaches_the_window_at_the_next_frame_only_where_it_chan
 }
 
 TEST_CHILD(changes_nothing_for_bad_arguments) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_set_window_size((cog_size){0, 600});
-    CHECK_EQ_STR("cog_set_window_size: {0, 600}: a side is 0 or less", cog_get_last_error());
+    CHECK_EQ_STR("cog_set_window_size: {0, 600}: a side is 0 or less", core_api->get_last_error());
     cog_set_window_min_size((cog_size){320, -1});
-    CHECK_EQ_STR("cog_set_window_min_size: {320, -1}: a side is 0 or less", cog_get_last_error());
+    CHECK_EQ_STR("cog_set_window_min_size: {320, -1}: a side is 0 or less", core_api->get_last_error());
     cog_set_window_title(nullptr);
-    CHECK_EQ_STR("cog_set_window_title: title is NULL", cog_get_last_error());
+    CHECK_EQ_STR("cog_set_window_title: title is NULL", core_api->get_last_error());
     cog_set_window_orientation((cog_orientation)3);
-    CHECK_EQ_STR("cog_set_window_orientation: orientation 3 is not a cog_orientation", cog_get_last_error());
+    CHECK_EQ_STR("cog_set_window_orientation: orientation 3 is not a cog_orientation", core_api->get_last_error());
     cog_set_text_input((cog_text_input)(COG_TEXT_INPUT_PASSWORD + 1));
-    CHECK_EQ_STR("cog_set_text_input: kind 7 is not a cog_text_input", cog_get_last_error());
+    CHECK_EQ_STR("cog_set_text_input: kind 7 is not a cog_text_input", core_api->get_last_error());
     begin_frame();
     CHECK_EQ_UINT(0, opens);
     cog_set_window_title("cog");
@@ -281,6 +293,8 @@ static void update_with_bad_arguments(void *) {
 }
 
 TEST_CHILD(runs_windowless_after_bad_arguments) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_with_bad_arguments, nullptr);
     run();
     CHECK(!created_while_windowless);
@@ -365,6 +379,8 @@ static void update_setting_the_title(void *) {
 }
 
 TEST_CHILD(opens_the_window_from_the_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_setting_the_title, nullptr);
     run();
     CHECK(first_created > setter_update);
@@ -397,10 +413,10 @@ static bool set_one(void *, uint32_t index) {
 }
 
 static void set_from_several_threads(void) {
-    cog_job job = cog_job_run(set_one, nullptr, 48, COG_JOB_HIGH);
+    cog_job job = core_api->job_run(set_one, nullptr, 48, COG_JOB_HIGH);
     cog_set_window_title("cog");
-    cog_job_wait(job);
-    cog_job_release(job);
+    core_api->job_wait(job);
+    core_api->job_release(job);
 }
 
 static void update_setting_from_several_threads(void *) {
@@ -408,6 +424,8 @@ static void update_setting_from_several_threads(void *) {
 }
 
 TEST_CHILD(opens_one_window_for_setters_on_several_threads) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_setting_from_several_threads, nullptr);
     run();
     CHECK_EQ_UINT(first_reading_known(), first_created);
@@ -447,6 +465,8 @@ static void update_until_rendered(void *) {
 }
 
 TEST_CHILD(renders_reading_the_refresh_rate) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_until_rendered, nullptr);
     cog_on_render(render_reading_the_refresh_rate, nullptr);
     run();
@@ -496,6 +516,8 @@ TEST(a_rectangle_cut_to_the_window_is_empty_where_none_of_it_lies_inside) {
 }
 
 TEST_CHILD(fails_to_make_the_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_window_failure = "forced by a test";
     cog_set_window_title("cog");
     run();
@@ -542,6 +564,8 @@ static void run_until_ended_by(void (*end)(void *)) {
 }
 
 TEST_CHILD(ends_on_a_close_request) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_until_ended_by(close_window);
 }
 
@@ -553,6 +577,8 @@ TEST(a_close_request_ends_cog_run) {
 }
 
 TEST_CHILD(ends_on_terminate) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_until_ended_by(terminate);
 }
 
@@ -616,7 +642,7 @@ static bool first_open_update(void) {
 // Counts the update and keeps the size it read.
 static void record_update(void) {
     updates++;
-    sizes_read = cog_realloc(sizes_read, updates * sizeof *sizes_read);
+    sizes_read = core_api->realloc(sizes_read, updates * sizeof *sizes_read);
     sizes_read[updates - 1] = cog_get_window_size();
 }
 
@@ -657,6 +683,8 @@ static void update_setting_the_properties(void *) {
 }
 
 TEST_CHILD(applies_the_properties_at_a_frame_after_the_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_setting_the_properties, nullptr);
     run();
     uint64_t first = first_reading_known();
@@ -728,6 +756,8 @@ static void update_bounding_the_size(void *) {
 }
 
 TEST_CHILD(bounds_the_content_by_the_minimum_size) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_bounding_the_size, nullptr);
     run();
     uint64_t first = first_reading_known();

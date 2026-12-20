@@ -54,7 +54,7 @@ static void load_material(void *, cog_resource res, const char *id, cog_bytes, b
         cog_material_set_binding(material, "material", (cog_gfx_bind){.data = COG_BYTES(data)});   // copied
         return;
     }
-    cog_resource_fail(res, "no stone is made of %s", name);
+    core_api->resource_fail(res, "no stone is made of %s", name);
 }
 
 // ---- levels
@@ -97,7 +97,7 @@ static bool read_map(cog_resource res, level_draft *draft, cog_bytes file) {
         size_t length = next_line(&at, end, &line);
         if (length == 0 || line[0] == '#') continue;
         if (row == MAP_ROWS || length != MAP_COLUMNS) {
-            cog_resource_fail(res, "its map %s is not %d rows of %d cells", draft->map, MAP_ROWS, MAP_COLUMNS);
+            core_api->resource_fail(res, "its map %s is not %d rows of %d cells", draft->map, MAP_ROWS, MAP_COLUMNS);
             return false;
         }
         for (int column = 0; column < MAP_COLUMNS; column++) {
@@ -108,7 +108,7 @@ static bool read_map(cog_resource res, level_draft *draft, cog_bytes file) {
             else if ((c == 'C' || c == 'O') && l->stone_count < MOST_STONES)
                 l->stones[l->stone_count++] = (stone){c == 'C' ? STONE_CUBE : STONE_SPHERE, cell};
             else if (c != '.') {
-                cog_resource_fail(res, "its map %s has a '%c' too many or unknown at row %d, column %d", draft->map,
+                core_api->resource_fail(res, "its map %s has a '%c' too many or unknown at row %d, column %d", draft->map,
                                   c, row + 1, column + 1);
                 return false;
             }
@@ -116,7 +116,7 @@ static bool read_map(cog_resource res, level_draft *draft, cog_bytes file) {
         row++;
     }
     if (row != MAP_ROWS || lanterns != LANTERNS) {
-        cog_resource_fail(res, "its map %s is not %d rows of %d cells with %d lanterns", draft->map, MAP_ROWS,
+        core_api->resource_fail(res, "its map %s is not %d rows of %d cells with %d lanterns", draft->map, MAP_ROWS,
                           MAP_COLUMNS, LANTERNS);
         return false;
     }
@@ -127,11 +127,11 @@ static bool read_map(cog_resource res, level_draft *draft, cog_bytes file) {
 static void map_read(void *payload, cog_resource res, cog_file_state state, cog_bytes file) {
     level_draft *draft = payload;
     if (state != COG_FILE_READY) {
-        cog_resource_fail(res, "its map %s %s", draft->map,
+        core_api->resource_fail(res, "its map %s %s", draft->map,
                           state == COG_FILE_NOT_FOUND ? "is missing" : "is unreadable");
         return;
     }
-    if (read_map(res, draft, file)) cog_data_create(res, COG_BYTES(draft->level));   // copied
+    if (read_map(res, draft, file)) core_api->data_create(res, COG_BYTES(draft->level));   // copied
 }
 
 // Whether the key of key_length bytes is name.
@@ -161,7 +161,7 @@ static bool read_setting(cog_resource res, level_draft *draft, const char *key, 
             return true;
         }
     }
-    cog_resource_fail(res, "its setting \"%.*s %s\" is unknown or out of range", (int)key_length, key, value);
+    core_api->resource_fail(res, "its setting \"%.*s %s\" is unknown or out of range", (int)key_length, key, value);
     return false;
 }
 
@@ -171,7 +171,7 @@ static void load_level(void *, cog_resource res, const char *id, cog_bytes file,
     for (int i = 0; i < LEVEL_COUNT; i++)
         if (!strcmp(id, level_ids[i])) draft = &drafts[i];
     if (!draft) {
-        cog_resource_fail(res, "it is none of the game's levels");
+        core_api->resource_fail(res, "it is none of the game's levels");
         return;
     }
     *draft = (level_draft){};
@@ -184,14 +184,14 @@ static void load_level(void *, cog_resource res, const char *id, cog_bytes file,
         size_t key_length = space ? (size_t)(space - line) : length;
         char value[64] = "";
         if (space && !copy_value(value, sizeof value, space + 1, length - key_length - 1)) {
-            cog_resource_fail(res, "its %.*s is empty or too long", (int)key_length, line);
+            core_api->resource_fail(res, "its %.*s is empty or too long", (int)key_length, line);
             return;
         }
         if (!read_setting(res, draft, line, key_length, value)) return;
     }
     if (!draft->level.name[0] || !draft->map[0] || !draft->level.wisps || !draft->level.wisp_speed ||
         !draft->level.materials[STONE_CUBE].id || !draft->level.materials[STONE_SPHERE].id) {
-        cog_resource_fail(res, "it lacks one of its settings: name, map, wisps, speed, cube and sphere");
+        core_api->resource_fail(res, "it lacks one of its settings: name, map, wisps, speed, cube and sphere");
         return;
     }
     cog_resource_read(res, draft->map, map_read, draft);
