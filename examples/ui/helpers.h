@@ -7,10 +7,11 @@
 
 #include <cog.h>
 
-// The core and the platform the helpers and the example call through: main.c gets them right after the composition;
-// the tests' harness fills its own.
+// The core, the platform and the gfx the helpers and the example call through: main.c gets them right after the
+// composition; the tests' harness fills its own.
 extern const cog_core_api *core_api;
 extern const cog_platform_api *platform_api;
+extern const cog_gfx_api *gfx_api;
 
 // What the helpers build into: the world, the command buffer they record into, the cog_visibility layers each element
 // they add gets, those of the cameras that show its root, and the font labels are in.

@@ -49,11 +49,13 @@
 
 const cog_core_api *core_api;
 const cog_platform_api *platform_api;
+const cog_gfx_api *gfx_api;
 
 int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
+    gfx_api = cog_gfx_api_get();
     // The game's data, its font, levels and music, packed at build time into data.pack, which ships beside it; it
     // loads on its first read, from the disk beneath it.
     game_start(platform_api->fs_create_pack("data.pack"));

@@ -21,6 +21,7 @@
 
 static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
+static const cog_gfx_api *gfx_api;           // got right after the composition
 
 // The view, in pixels as Go's screenSize, and a unit of the camera a pixel.
 enum { WIDTH = 1280, HEIGHT = 720, RATE = 60 };
@@ -110,7 +111,7 @@ static const char *words(char *out, uint32_t characters) {
 
 static cog_gfx_text text_of(const char *string) {
     return texts[text_count++] =
-               cog_gfx_text_create(core_api->new_resource_id(), font, string, &(cog_gfx_text_style){.size = 20});
+               gfx_api->text_create(core_api->new_resource_id(), font, string, &(cog_gfx_text_style){.size = 20});
 }
 
 // Records an element under parent into buffer.
@@ -175,13 +176,13 @@ static void screen_end(void) {
     cog_ui_destroy(ui);
     cog_scene_destroy(scene);
     cog_world_destroy(world);
-    for (uint32_t i = 0; i < text_count; i++) cog_gfx_text_destroy(texts[i]);
+    for (uint32_t i = 0; i < text_count; i++) gfx_api->text_destroy(texts[i]);
     free(texts);
 }
 
 static bool texts_ready(void) {
     for (uint32_t i = 0; i < text_count; i++)
-        if (cog_gfx_text_get_state(texts[i]) != COG_RESOURCE_READY) return false;
+        if (gfx_api->text_get_state(texts[i]) != COG_RESOURCE_READY) return false;
     return true;
 }
 
@@ -190,11 +191,11 @@ static int body(void *payload) {
     // A 32 by 32 white square, Go's icon.
     static cog_color pixels[32 * 32];
     for (int i = 0; i < 32 * 32; i++) pixels[i] = (cog_color){255, 255, 255, 255};
-    atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
+    atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
-    icon = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, (cog_bytes){pixels, sizeof pixels}, (cog_size){32, 32},
-                                NULL);
-    font = cog_gfx_font_get("cog:fonts/default");
+    icon = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, (cog_bytes){pixels, sizeof pixels}, (cog_size){32, 32},
+                                 NULL);
+    font = gfx_api->font_get("cog:fonts/default");
 
     printf("%-6s %-12s %8s %14s %6s %12s %10s %10s %10s %14s %15s %6s %10s %10s\n", "side", "scenario", "elements",
            "calls a frame", "most", "ui update us", "least us", "layout us", "least us", "stood in least",
@@ -237,7 +238,7 @@ static int body(void *payload) {
                (double)uploaded.bytes / 1024 / FRAMES, 1e3 * frames / FRAMES);
         fflush(stdout);
     }
-    cog_gfx_atlas_destroy(atlas);
+    gfx_api->atlas_destroy(atlas);
     return 0;
 }
 
@@ -245,6 +246,7 @@ int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
+    gfx_api = cog_gfx_api_get();
     platform_api->set_update_rate(RATE, 0);
     return cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {WIDTH, HEIGHT}}, body, NULL);
 }

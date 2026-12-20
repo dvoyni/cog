@@ -255,8 +255,8 @@ static const char *why_no_x11_display(void) {
 // The window's surface cleared to red and read back at probe points.
 
 static void render_clearing_red(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 0, 1}}});
-    cog_gfx_pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 0, 1}}});
+    gfx_api->pass_end();
     probe_read(target);
 }
 
@@ -270,7 +270,7 @@ static void note_the_window_system(void) {
 static void check_cleared_red(void) {
     // Red in the screen format's byte order.
     uint8_t r = 255, b = 0;
-    if (cog_gfx_get_screen_format() == COG_GFX_FORMAT_BGRA8_SRGB) r = 0, b = 255;
+    if (gfx_api->get_screen_format() == COG_GFX_FORMAT_BGRA8_SRGB) r = 0, b = 255;
     PROBE({0, 0, {r, 0, b, 255}}, {319, 0, {r, 0, b, 255}}, {0, 239, {r, 0, b, 255}}, {319, 239, {r, 0, b, 255}},
           {160, 120, {r, 0, b, 255}});
 }
@@ -615,8 +615,8 @@ static void read_outputs(void) {
 // Fullscreen, asked of a window shown, cleared each frame, and left.
 
 static void render_clearing(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 1, 1}}});
-    cog_gfx_pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 1, 1}}});
+    gfx_api->pass_end();
 }
 
 static int resizes_heard;

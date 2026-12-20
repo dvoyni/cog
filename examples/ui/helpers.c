@@ -33,7 +33,7 @@ cog_entity add_element(screen_builder *builder, cog_entity parent, cog_ui_elemen
 
 cog_entity add_label(screen_builder *builder, cog_entity parent, const char *string, float size, cog_color color) {
     cog_gfx_text text =
-        cog_gfx_text_create(core_api->new_resource_id(), builder->font, string, &(cog_gfx_text_style){.size = size});
+        gfx_api->text_create(core_api->new_resource_id(), builder->font, string, &(cog_gfx_text_style){.size = size});
     return add_element(builder, parent, (cog_ui_element){.text = text, .color = color, .flags = COG_UI_AUTO_SIZE});
 }
 
@@ -62,13 +62,13 @@ void set_label(cog_world world, cog_entity element, const char *format, ...) {
     vsnprintf(string, sizeof string, format, arguments);
     va_end(arguments);
     cog_gfx_text text = text_of(world, element);
-    if (text.id && strcmp(cog_gfx_text_get_info(text).string, string) != 0) cog_gfx_text_update(text, string, nullptr);
+    if (text.id && strcmp(gfx_api->text_get_info(text).string, string) != 0) gfx_api->text_update(text, string, nullptr);
 }
 
 // Destroys the texts entity and everything below it show.
 static void destroy_texts(cog_world world, cog_entity entity) {
     cog_gfx_text text = text_of(world, entity);
-    if (text.id) cog_gfx_text_destroy(text);
+    if (text.id) gfx_api->text_destroy(text);
     for (cog_entity child = cog_node_get_first_child(world, entity); child.index;
          child = cog_node_get_next_sibling(world, child))
         destroy_texts(world, child);

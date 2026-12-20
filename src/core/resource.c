@@ -136,32 +136,11 @@ static void load_sound(void *, cog_resource res, const char *, cog_bytes file, b
     cog_sound_create(res, file, file.size > COG_SOUND_STREAM_SIZE);
 }
 
-// The built-in image loader: a texture, sRGB, with its full mip chain.
-static void load_image(void *, cog_resource res, const char *, cog_bytes file, bool) {
-    cog_gfx_texture_create_image(res, file, false);
-}
-
-// The built-in shader loader: a shader of the file's text, terminated, its relative includes resolved beside the file.
-static void load_shader(void *, cog_resource res, const char *, cog_bytes file, bool) {
-    char *wgsl = copy_string(file.ptr, file.size);
-    cog_gfx_shader_create(res, wgsl, nullptr, 0);
-    core_api->free(wgsl);
-}
-
-// The built-in font loader: an SDF font, of the defaults.
-static void load_font(void *, cog_resource res, const char *, cog_bytes file, bool) {
-    cog_gfx_font_create(res, file, nullptr);
-}
-
-// The built-in buffer loader: a GPU buffer of every usage, holding the file's bytes.
-static void load_buffer(void *, cog_resource res, const char *, cog_bytes file, bool) {
-    cog_gfx_buffer_create(res, COG_GFX_BUFFER_ALL, file);
-}
-
 const cog_builtin_loader cog_builtin_loaders[] = {
-    {"*", cog_data_load},     {"*.ogg", load_sound},  {"*.mp3", load_sound},  {"*.wav", load_sound},
-    {"*.png", load_image},    {"*.jpg", load_image},  {"*.wgsl", load_shader}, {"*.ttf", load_font},
-    {"*.otf", load_font},     {"*.bin", load_buffer},
+    {"*", cog_data_load},
+    {"*.ogg", load_sound},
+    {"*.mp3", load_sound},
+    {"*.wav", load_sound},
 };
 const uint32_t cog_builtin_loader_count = sizeof cog_builtin_loaders / sizeof *cog_builtin_loaders;
 

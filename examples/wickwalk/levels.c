@@ -49,7 +49,7 @@ static void load_material(void *, cog_resource res, const char *id, cog_bytes, b
         if (strcmp(name, stone_materials[i].name) != 0) continue;
         const float *color = stone_materials[i].base_color;
         cog_material material = cog_material_create(res, &(cog_material_desc){
-            .shader = cog_gfx_shader_get("cog:shaders/lit")});
+            .shader = gfx_api->shader_get("cog:shaders/lit")});
         lit_material data = {.base_color = {color[0], color[1], color[2], 1}, .roughness = 0.85f};
         cog_material_set_binding(material, "material", (cog_gfx_bind){.data = COG_BYTES(data)});   // copied
         return;

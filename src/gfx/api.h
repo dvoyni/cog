@@ -1,0 +1,33 @@
+// How the other modules' sources reach gfx: through the registry's gfx api, as every plugin does (architecture.md,
+// Plugins).
+//
+// `gfx_api` reads as the pointer the docs name gfx's functions by, `gfx_api->texture_create`: each source file gets the
+// registered gfx when it first calls it and keeps it, so a wrapper composed after the builtins is the one its calls go
+// through. Without gfx registered it ends the process with a fatal log, since what reaches it does not work without it.
+// gfx's own sources call its functions directly, but for its loaders, which reach it here so that a gfx a game
+// replaced is the one whose creates they call; and a test names its own `gfx_api`, which the harness fills.
+
+#ifndef COG_GFX_API_H
+#define COG_GFX_API_H
+
+#include "cog.h"
+#include "core/api.h"
+
+static const cog_gfx_api *gfx_api_kept;
+
+// The gfx this file keeps, got from the registry on its first call. Two threads getting it at once get the same
+// pointer, so either keeping it is the same.
+[[gnu::unused]] static inline const cog_gfx_api *gfx_api_reach(void) {
+    const cog_gfx_api *api = __atomic_load_n(&gfx_api_kept, __ATOMIC_RELAXED);
+    if (api) return api;
+    api = cog_gfx_api_get();
+    if (!api)
+        core_api->log(COG_LOG_FATAL, "cog requires " COG_GFX_API ", which is not registered: compose first, with "
+                                     "cog_plugin_register_builtins()");
+    __atomic_store_n(&gfx_api_kept, api, __ATOMIC_RELAXED);
+    return api;
+}
+
+#define gfx_api (gfx_api_reach())
+
+#endif

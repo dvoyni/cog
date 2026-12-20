@@ -98,7 +98,7 @@ static cog_gfx_text text_in(cog_entity entity) {
 }
 
 static const char *string_in(cog_entity entity) {
-    return cog_gfx_text_get_info(text_in(entity)).string;
+    return gfx_api->text_get_info(text_in(entity)).string;
 }
 
 // A field of string in the default font at 20 units an em under parent, of flags beside its own, its left and top
@@ -109,8 +109,8 @@ static cog_entity field_in(cog_entity parent, uint32_t flags, float left, float 
         .edges = {left, top, 0, 0},
         .width = width,
         .height = 30,
-        .text = cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
-                                    &(cog_gfx_text_style){.size = 20}),
+        .text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), string,
+                                     &(cog_gfx_text_style){.size = 20}),
     };
     const cog_ui_field limits = {};
     return node_with(parent, (const cog_component[]){cog_ui_element_component(), cog_ui_field_component()},
@@ -123,7 +123,7 @@ static cog_entity field_in(cog_entity parent, uint32_t flags, float left, float 
 static void settle_shown(cog_entity entity, uint32_t length) {
     cog_gfx_text text = text_in(entity);
     do CHECK(cog_test_step());
-    while (cog_gfx_text_get_state(text) != COG_RESOURCE_READY || cog_gfx_text_get_line(text, length).last != length);
+    while (gfx_api->text_get_state(text) != COG_RESOURCE_READY || gfx_api->text_get_line(text, length).last != length);
     CHECK(cog_test_step());
 }
 
@@ -235,13 +235,13 @@ static void composition_drawn(void) {
     CHECK_EQ_UINT(0, edits_of(field));
     CHECK_EQ_UINT(2, selection_of(field).caret);
     cog_gfx_text text = text_in(field);
-    cog_rect from = cog_gfx_text_get_caret(text, 2), to = cog_gfx_text_get_caret(text, 5);
+    cog_rect from = gfx_api->text_get_caret(text, 2), to = gfx_api->text_get_caret(text, 5);
     CHECK(to.x > from.x);
     // Underlined on one line, by the first child, the others hidden.
     CHECK(shows(underlines[0]) && !shows(underlines[1]) && !shows(underlines[2]));
     CHECK_RECT(in_root(field, (cog_rect){from.x, from.y, to.x - from.x, from.h}), box_of(underlines[0]));
     // The caret child at the composition's caret, and no selection.
-    cog_rect at = cog_gfx_text_get_caret(text, 3);
+    cog_rect at = gfx_api->text_get_caret(text, 3);
     CHECK(shows(caret));
     CHECK_RECT(in_root(field, (cog_rect){at.x, at.y, 2, at.h}), box_of(caret));
     for (uint32_t i = 0; i < 3; i++) CHECK(!shows(selections[i]));
@@ -254,7 +254,7 @@ static void composition_drawn(void) {
     cog_test_composition("xyz", 0, 2);
     CHECK(cog_test_step());
     CHECK(cog_test_step());
-    cog_rect end = cog_gfx_text_get_caret(text, 4);
+    cog_rect end = gfx_api->text_get_caret(text, 4);
     CHECK_RECT(in_root(field, (cog_rect){end.x, end.y, 2, end.h}), box_of(caret));
 
     // Committed, as platform lists it: the text typed, then the composition ended.
@@ -408,7 +408,7 @@ static void parts_children_laid_out(void) {
         CHECK_RECT(((cog_rect){part.x, part.y + part.h - 2, part.w, 2}), box_of(under_composition[i]));
     }
     cog_gfx_text text = text_in(field);
-    cog_rect at = cog_gfx_text_get_caret(text, 7);
+    cog_rect at = gfx_api->text_get_caret(text, 7);
     CHECK_RECT(in_root(field, (cog_rect){at.x, at.y, 2, at.h}), box_of(caret));
     CHECK_RECT(box_of(caret), box_of(in_caret));
 

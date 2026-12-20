@@ -310,7 +310,7 @@ COG_API void            cog_ui_set_settings(cog_ui ui, const cog_ui_settings *se
 
 // A text field: an element that also carries the game's cog_ui_field, focusable, and so a target, as though it had
 // COG_UI_FOCUSABLE, and showing the text cursor shape unless it has COG_UI_OWN_CURSOR. Its string is the game's cog_gfx_text the element shows: ui reads it through
-// cog_gfx_text_get_info's string, applies an edit, writes the result back with cog_gfx_text_update(text, new, NULL)
+// gfx_api->text_get_info's string, applies an edit, writes the result back with gfx_api->text_update(text, new, NULL)
 // and tells COG_UI_EDIT, so typing costs the game no calls; the game reads the string when it cares and may set it
 // at any time. Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it;
 // control characters and line and paragraph separators are never typed. The text never sets its width, but sets its

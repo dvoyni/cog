@@ -17,6 +17,7 @@
 // ui's calls are not thread-safe, as scene's are not: the game calls them from its update.
 
 #include "ecs/ecs.h"
+#include "gfx/api.h"
 #include "platform/api.h"
 #include "scene/scene.h"
 #include "ui/ui.h"
@@ -277,7 +278,7 @@ static uint32_t append(ui_object *u, cog_entity entity, const cog_ui_element *el
                                    .wrapped = -1};
     // A sprite's size is its content's, in units of its pixels, and its ratio is kept but with a 9-slice.
     if (element->sprite.id) {
-        cog_gfx_sprite_info info = cog_gfx_sprite_get_info(element->sprite);
+        cog_gfx_sprite_info info = gfx_api->sprite_get_info(element->sprite);
         cog_insets slice = info.desc.nine_slice;
         u->items[u->count].visual = (cog_vec2){(float)info.size.w, (float)info.size.h};
         if (info.size.h && !slice.left && !slice.top && !slice.right && !slice.bottom)
@@ -317,7 +318,7 @@ static void gather(ui_object *u, cog_entity root, const cog_ui_element *element)
 // whose size gives its pixels, in its units, and the window's safe area within it where it draws into the window. Its
 // near plane is scene's default, -1000, where 0.
 static ui_view view_of(const cog_camera *camera) {
-    cog_size size = camera->target.id ? cog_gfx_texture_get_size(camera->target) : platform_api->get_window_size();
+    cog_size size = camera->target.id ? gfx_api->texture_get_size(camera->target) : platform_api->get_window_size();
     cog_rect viewport = scene_camera_viewport(camera, size);
     float unit = camera->height && viewport.h ? camera->height / viewport.h : 1;
     ui_view view = {.whole = {0, 0, viewport.w * unit, viewport.h * unit},
@@ -527,9 +528,9 @@ static bool derive_shown(ui_object *u, ui_item *item, bool free_root) {
     bool written = derive_material(u, item, from, text, &shown);
     bool cover = false;
     if (!text) {
-        if (panel && !u->white.id) u->white = cog_gfx_sprite_get("cog:sprites/white");
+        if (panel && !u->white.id) u->white = gfx_api->sprite_get("cog:sprites/white");
         cog_gfx_sprite sprite = look && look->sprite.id ? look->sprite : panel ? u->white : element->sprite;
-        cog_gfx_sprite_info info = cog_gfx_sprite_get_info(sprite);
+        cog_gfx_sprite_info info = gfx_api->sprite_get_info(sprite);
         uint8_t fit = panel ? COG_UI_FIT_STRETCH : fit_of(u, item);
         cover = fit == COG_UI_FIT_COVER;
         cog_rect rect = fitted(panel ? item->box.rect : item->inner, info.size, fit);
@@ -682,8 +683,8 @@ static cog_vec2 free_root_anchor(ui_object *u, const ui_item *item) {
         return ui_pivot_in(item->text, ui_text_get_info(element->text).style.pivot);
     bool panel = !element->sprite.id && !is_zero(element->color);
     if (!element->sprite.id && !panel) return anchor_of(item, true);
-    if (panel && !u->white.id) u->white = cog_gfx_sprite_get("cog:sprites/white");
-    cog_gfx_sprite_info info = cog_gfx_sprite_get_info(panel ? u->white : element->sprite);
+    if (panel && !u->white.id) u->white = gfx_api->sprite_get("cog:sprites/white");
+    cog_gfx_sprite_info info = gfx_api->sprite_get_info(panel ? u->white : element->sprite);
     cog_rect rect = panel ? item->box.rect : fitted(item->box.content, info.size, fit_of(u, item));
     return ui_pivot_in(rect, info.desc.pivot);
 }

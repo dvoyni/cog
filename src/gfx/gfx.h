@@ -245,7 +245,7 @@ cog_gfx_compiled cog_gfx_shader_compile(cog_bytes text, const cog_wgsl_reflectio
                                         cog_gfx_refusal *refusal);
 void cog_gfx_shader_release(cog_gfx_shader_gpu *gpu);
 
-// What a pipeline is made from, on the main thread: the shader's state, as cog_gfx_shader_get_state reads it but
+// What a pipeline is made from, on the main thread: the shader's state, as gfx_api->shader_get_state reads it but
 // failing call for a stale handle, and once it is READY, its reflection and GPU objects, which stay valid until the
 // main thread lets the shader go; NULL before.
 cog_resource_state cog_gfx_shader_use(cog_gfx_shader shader, const char *call, const cog_wgsl_reflection **reflection,
@@ -384,7 +384,7 @@ extern const char *cog_gfx_surface_failure;
 extern bool cog_gfx_window_occluded;
 
 // For tests: while set, the device is made without the texture compression features the adapter has, so
-// cog_gfx_is_format_supported is false for every compressed format, and a compressed texture fails.
+// gfx_api->is_format_supported is false for every compressed format, and a compressed texture fails.
 extern bool cog_gfx_without_compression;
 
 // For tests: while set, the frames' readbacks' copies are not mapped, so their readbacks stay pending, as a window's do
@@ -704,11 +704,11 @@ void cog_gfx_image_release(cog_gfx_image *image);
 // Whether file may be given to a create from an image, failing call if not: one empty, or NULL with a size.
 bool cog_gfx_image_file_ok(cog_bytes file, const char *call);
 
-// A texture from cog_gfx_texture_create_image, image.c's, is put into its handle PENDING and decoding, with no upload
+// A texture from gfx_api->texture_create_image, image.c's, is put into its handle PENDING and decoding, with no upload
 // queued, and its file decoded by a background job item, which then calls one of these, under the background budget.
-// Decoded, it takes its image's size, RGBA8 or RGBA8_SRGB as it was made, and a full chain of mips, and its upload
-// with the pixels, or with a write of its browser image after it, which it takes, and the generation of its mips,
-// where it has more than one, are queued, then the updates held for it. Failed, it fails with why, logged with its id, and the
+// Decoded, it takes its image's size, RGBA8 or RGBA8_SRGB as it was made, and a full chain of mips, and its upload with
+// the pixels, or with a write of its browser image after it, which it takes, and the generation of its mips, where it
+// has more than one, are queued, then the updates held for it. Failed, it fails with why, logged with its id, and the
 // updates held for it are dropped. Each gives up the upload's reference.
 void cog_gfx_image_decoded(cog_gfx_object *texture, cog_gfx_image image);
 void cog_gfx_image_failed(cog_gfx_object *texture, const char *why);
@@ -820,8 +820,9 @@ extern const cog_resource_type cog_gfx_atlas_resource, cog_gfx_sprite_resource;
 // again. An unmanaged one stays as it is, empty, for the game to update. The main thread's.
 void cog_gfx_atlases_lose(void);
 
-// cog_gfx_atlas_create for an atlas that is part of another resource, such as a font's, put as core_api->resource_put_part
-// puts it into res, a handle from core_api->new_resource_id, which its owner destroys with itself. Refusals fail call.
+// gfx_api->atlas_create for an atlas that is part of another resource, such as a font's, put as
+// core_api->resource_put_part puts it into res, a handle from core_api->new_resource_id, which its owner destroys with
+// itself. Refusals fail call.
 cog_gfx_atlas cog_gfx_atlas_create_part(cog_resource res, const cog_gfx_atlas_desc *desc, const char *call);
 
 // How atlas's sprites are sampled, as its desc gave it: LINEAR for 0, and for a stale atlas, failing the call.
@@ -831,11 +832,11 @@ cog_gfx_filter cog_gfx_atlas_get_filter(cog_gfx_atlas atlas);
 // let go of payload.
 typedef void (*cog_gfx_sprite_make_fn)(void *payload, void *pixels);
 
-// cog_gfx_atlas_insert for a sprite that is part of its atlas's owner, such as a font's glyph, put as
-// core_api->resource_put_part puts it into res, a handle from core_api->new_resource_id, whose pixels a background job item makes
-// with make: placed at once, reading PENDING until they are written, and made again into its place after each device
-// loss, reading PENDING again until then. make is called with NULL exactly once, as the sprite goes or when the insert
-// is refused. Refusals fail call.
+// gfx_api->atlas_insert for a sprite that is part of its atlas's owner, such as a font's glyph, put as
+// core_api->resource_put_part puts it into res, a handle from core_api->new_resource_id, whose pixels a background job
+// item makes with make: placed at once, reading PENDING until they are written, and made again into its place after
+// each device loss, reading PENDING again until then. make is called with NULL exactly once, as the sprite goes or when
+// the insert is refused. Refusals fail call.
 cog_gfx_sprite cog_gfx_atlas_insert_part(cog_resource res, cog_gfx_atlas atlas, cog_size size,
                                          const cog_gfx_sprite_desc *desc, cog_gfx_sprite_make_fn make, void *payload,
                                          const char *call);
@@ -977,7 +978,7 @@ uint32_t cog_gfx_next_character(const char **text);
 extern uint32_t cog_gfx_glyphs_rasterized;
 
 // Texts (api.md, Fonts; architecture.md, Graphics, Fonts), text.c's: a font, a string and a style, laid out by
-// cog_gfx_font_layout_text on the main thread, at step 2 of the next frame after its create or update, or at once
+// gfx_api->font_layout_text on the main thread, at step 2 of the next frame after its create or update, or at once
 // inside the render callback, or at step 2 of the first frame after its font's id has loaded. Its layout waits there
 // until none of its glyphs is pending, and then becomes whole: the layout the text draws, which its first turns READY.
 // One whole layout replaces the one before, so an update keeps the layout before until the new one is whole. A font
@@ -1004,7 +1005,7 @@ typedef struct cog_gfx_text_layout {
     uint32_t place_count;         // 0 only where its font failed or went before it was laid out
     cog_gfx_caret_place *places;  // after its glyphs, in the same allocation
     uint32_t count;
-    cog_gfx_text_glyph glyphs[];  // as cog_gfx_font_layout_text gives them
+    cog_gfx_text_glyph glyphs[];  // as gfx_api->font_layout_text gives them
 } cog_gfx_text_layout;
 
 // The whole layout text draws, held until cog_gfx_text_layout_drop: NULL before its first, and for 0, a failed text
@@ -1088,5 +1089,87 @@ cog_gfx_readback_object *cog_gfx_readback_start(cog_gfx_readback *handle);
 
 // Lands readback with data, from core_api->alloc, which it takes; with no data, FAILED. Gives up the copy's reference.
 void cog_gfx_readback_land(cog_gfx_readback_object *readback, cog_bytes data);
+
+// ---- The api (architecture.md, Plugins): the functions cog_gfx_plugin puts in gfx's api, api.c's, each named gfx_ and
+// its field, in the struct's order. gfx's own code calls them directly; every other module through gfx_api,
+// src/gfx/api.h's.
+bool gfx_is_format_supported(cog_gfx_format format);
+cog_gfx_format gfx_get_screen_format(void);
+void gfx_on_lost(cog_event_fn fn, void *payload);
+cog_gfx_buffer gfx_buffer_create(cog_resource res, uint32_t usage, cog_bytes data);
+void gfx_buffer_update(cog_gfx_buffer buffer, uint64_t offset, cog_bytes data);
+cog_gfx_buffer gfx_buffer_get(const char *id);
+void gfx_buffer_destroy(cog_gfx_buffer buffer);
+cog_gfx_texture gfx_texture_create(cog_resource res, const cog_gfx_texture_desc *desc);
+cog_gfx_texture gfx_texture_create_image(cog_resource res, cog_bytes file, bool linear);
+void gfx_texture_update(cog_gfx_texture texture, const cog_gfx_texture_region *region, cog_bytes data);
+void gfx_texture_generate_mips(cog_gfx_texture texture);
+cog_size gfx_texture_get_size(cog_gfx_texture texture);
+cog_resource_state gfx_texture_get_state(cog_gfx_texture texture);
+cog_gfx_texture gfx_texture_get(const char *id);
+void gfx_texture_destroy(cog_gfx_texture texture);
+cog_gfx_sampler gfx_sampler_create(cog_resource res, const cog_gfx_sampler_desc *desc);
+cog_gfx_sampler gfx_sampler_get(const char *id);
+void gfx_sampler_destroy(cog_gfx_sampler sampler);
+cog_gfx_atlas gfx_atlas_create(cog_resource res, const cog_gfx_atlas_desc *desc);
+cog_gfx_texture gfx_atlas_get_texture(cog_gfx_atlas atlas);
+cog_gfx_atlas gfx_atlas_get(const char *id);
+void gfx_atlas_destroy(cog_gfx_atlas atlas);
+cog_gfx_sprite gfx_atlas_insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
+                                const cog_gfx_sprite_desc *desc);
+cog_gfx_sprite gfx_atlas_insert_image(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
+                                      const cog_gfx_sprite_desc *desc);
+cog_gfx_sprite gfx_sprite_get(const char *id);
+void gfx_sprite_update(cog_gfx_sprite sprite, cog_bytes pixels);
+void gfx_sprite_destroy(cog_gfx_sprite sprite);
+cog_gfx_sprite_info gfx_sprite_get_info(cog_gfx_sprite sprite);
+cog_resource_state gfx_sprite_get_state(cog_gfx_sprite sprite);
+cog_gfx_font gfx_font_create(cog_resource res, cog_bytes file, const cog_gfx_font_desc *desc);
+cog_gfx_font gfx_font_get(const char *id);
+void gfx_font_destroy(cog_gfx_font font);
+void gfx_font_set_fallback(cog_gfx_font font, cog_gfx_font fallback);
+cog_gfx_atlas gfx_font_get_atlas(cog_gfx_font font);
+cog_resource_state gfx_font_get_state(cog_gfx_font font);
+void gfx_font_preload(cog_gfx_font font, const char *text);
+cog_gfx_font_metrics gfx_font_get_metrics(cog_gfx_font font);
+uint32_t gfx_font_layout_text(cog_gfx_font font, const char *text, const cog_gfx_text_style *style,
+                              cog_gfx_text_glyph *glyphs, uint32_t max_glyphs);
+cog_gfx_text gfx_text_create(cog_resource res, cog_gfx_font font, const char *string, const cog_gfx_text_style *style);
+void gfx_text_update(cog_gfx_text text, const char *string, const cog_gfx_text_style *style);
+void gfx_text_destroy(cog_gfx_text text);
+cog_resource_state gfx_text_get_state(cog_gfx_text text);
+cog_gfx_text_info gfx_text_get_info(cog_gfx_text text);
+cog_rect gfx_text_get_caret(cog_gfx_text text, uint32_t byte_offset);
+uint32_t gfx_text_get_offset_at(cog_gfx_text text, cog_vec2 point);
+cog_gfx_text_line gfx_text_get_line(cog_gfx_text text, uint32_t byte_offset);
+void gfx_text_set_composition(cog_gfx_text text, uint32_t byte_offset, const char *utf8);
+cog_gfx_shader gfx_shader_create(cog_resource res, const char *wgsl, const char *const *defines, uint32_t define_count);
+cog_gfx_shader gfx_shader_get(const char *id);
+cog_resource_state gfx_shader_get_state(cog_gfx_shader shader);
+void gfx_shader_destroy(cog_gfx_shader shader);
+cog_gfx_pipeline gfx_pipeline_create(cog_resource res, const cog_gfx_pipeline_desc *desc);
+cog_gfx_pipeline gfx_pipeline_get(const char *id);
+cog_resource_state gfx_pipeline_get_state(cog_gfx_pipeline pipeline);
+void gfx_pipeline_destroy(cog_gfx_pipeline pipeline);
+void gfx_pass_begin(const cog_gfx_pass *pass);
+void gfx_pass_end(void);
+void gfx_set_pipeline(cog_gfx_pipeline pipeline);
+void gfx_set_vertex_buffers(const cog_gfx_buffer *buffers, uint32_t count);
+void gfx_set_index_buffer(cog_gfx_buffer buffer, cog_gfx_index_format format);
+void gfx_set_binding(cog_gfx_slot slot, cog_gfx_bind bind);
+void gfx_set_group(uint32_t group, const cog_gfx_bind *binds, uint32_t count);
+void gfx_set_viewport(cog_rect rect);
+void gfx_set_scissor(cog_rect rect);
+void gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t instance_count);
+void gfx_draw_indexed(uint32_t first_index, uint32_t index_count, uint32_t instance_count);
+void gfx_draw_indirect(cog_gfx_buffer buffer, uint64_t offset);
+void gfx_draw_indexed_indirect(cog_gfx_buffer buffer, uint64_t offset);
+void gfx_dispatch(uint32_t x, uint32_t y, uint32_t z);
+void gfx_dispatch_indirect(cog_gfx_buffer buffer, uint64_t offset);
+cog_gfx_readback gfx_read_texture(cog_gfx_texture texture, const cog_gfx_texture_region *region);
+cog_gfx_readback gfx_read_buffer(cog_gfx_buffer buffer, uint64_t offset, uint64_t size);
+cog_gfx_readback_state gfx_readback_poll(cog_gfx_readback readback);
+cog_bytes gfx_readback_get_data(cog_gfx_readback readback);
+void gfx_readback_close(cog_gfx_readback readback);
 
 #endif // COG_GFX_H

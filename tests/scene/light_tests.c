@@ -138,7 +138,7 @@ TEST(a_camera_never_updated_has_no_visible_lights_yet) {
 
 // A material of a shader made from wgsl, with an instance component of size bytes, none for 0, settled.
 static cog_material settled_material(const char *wgsl, uint32_t size) {
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
     cog_material material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
                                                                            .shader = shader,
                                                                            .instance_component = size ? sized_component(size) : 0,

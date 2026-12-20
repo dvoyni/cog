@@ -266,7 +266,7 @@ static cog_entity add_field(screen_builder *builder, cog_entity parent, cog_ui_f
                             const char *placeholder_string, cog_entity *placeholder, float max_height) {
     cog_entity box = add_element(builder, parent, (cog_ui_element){.color = FIELD, .flags = COG_UI_AUTO_HEIGHT,
                                                              .width_share = 1, .padding = {2, 2, 2, 2}});
-    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), builder->font, "", &style);
+    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), builder->font, "", &style);
     bool multiline = field.flags & COG_UI_FIELD_MULTILINE;
     cog_entity entity = add_element(builder, box, (cog_ui_element){
         .text = text, .color = INK, .flags = COG_UI_AUTO_HEIGHT, .width_share = 1,
@@ -275,8 +275,8 @@ static cog_entity add_field(screen_builder *builder, cog_entity parent, cog_ui_f
     // Its colour is its text's, amber while focused; its background is the box around it.
     add_looks(builder, entity, (cog_ui_looks){{{COG_UI_FOCUSED, FOCUSED, {}}}});
     *placeholder = add_element(builder, entity, (cog_ui_element){
-        .text = cog_gfx_text_create(core_api->new_resource_id(), builder->font, placeholder_string,
-                                    &(cog_gfx_text_style){.size = style.size}),
+        .text = gfx_api->text_create(core_api->new_resource_id(), builder->font, placeholder_string,
+                                     &(cog_gfx_text_style){.size = style.size}),
         .color = DIM_INK, .flags = COG_UI_FILL | (multiline ? COG_UI_WRAP : 0u),
         .align_y = multiline ? COG_UI_START : COG_UI_CENTER});
     add_field_parts(builder, entity, 2, CARET, SELECTION, COMPOSITION);
@@ -290,7 +290,7 @@ static bool show_placeholder(cog_entity field) {
                                        example.notes_placeholder};
     for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++)
         if (same_entity(field, fields[i])) {
-            show(example.world, placeholders[i], !cog_gfx_text_get_info(text_of(example.world, field)).string[0]);
+            show(example.world, placeholders[i], !gfx_api->text_get_info(text_of(example.world, field)).string[0]);
             return true;
         }
     return false;
@@ -401,7 +401,7 @@ static uint32_t tile_number(cog_entity entity) {
     if (!same_entity(cog_node_get_parent(example.world, cog_node_get_parent(example.world, entity)), example.tiles))
         return 0;
     uint32_t number = 0;
-    sscanf(cog_gfx_text_get_info(text_of(example.world, cog_node_get_first_child(example.world, entity))).string, "%u",
+    sscanf(gfx_api->text_get_info(text_of(example.world, cog_node_get_first_child(example.world, entity))).string, "%u",
            &number);
     return number;
 }
@@ -486,7 +486,7 @@ static void react(void) {
         else if (told->kind == COG_UI_EDIT) show_placeholder(entity);
         else if (told->kind == COG_UI_SUBMIT && same_entity(entity, example.name))
             set_label(example.world, example.last, "Hello, %s",
-                      cog_gfx_text_get_info(text_of(example.world, entity)).string);
+                      gfx_api->text_get_info(text_of(example.world, entity)).string);
         else if (told->kind != COG_UI_CLICK) continue;
         else if (of) open_dialog(of->item);
         else if (same_entity(entity, example.add)) add_item();
@@ -545,7 +545,7 @@ void example_start(void) {
     example.world = cog_world_create();
     example.scene = cog_scene_create(example.world);
     example.ui = cog_ui_create(example.scene);
-    example.font = cog_gfx_font_get("cog:fonts/default");
+    example.font = gfx_api->font_get("cog:fonts/default");
 
     screen_builder builder = {example.world, {}, LAYER_SCREEN, example.font};
     begin_building(&builder);

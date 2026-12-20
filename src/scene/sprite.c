@@ -22,6 +22,7 @@
 // the entity's bounds cover every frame.
 
 #include "ecs/ecs.h"
+#include "gfx/api.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
@@ -84,7 +85,7 @@ static cog_mesh quad(void) {
 
 static cog_gfx_shader sprite_shader(void) {
     static cog_gfx_shader shader;
-    if (!shader.id) shader = cog_gfx_shader_get("cog:shaders/sprite");
+    if (!shader.id) shader = gfx_api->shader_get("cog:shaders/sprite");
     return shader;
 }
 

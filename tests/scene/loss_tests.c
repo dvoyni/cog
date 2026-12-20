@@ -22,7 +22,7 @@
 static const uint8_t tint[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
 
 static void keeping_what_scene_holds(void) {
-    cog_gfx_shader unlit = cog_gfx_shader_get("cog:shaders/unlit");
+    cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");
     cog_material material =
         cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = unlit,
                                                                         .instance_component = sized_component(16)});
@@ -36,10 +36,10 @@ static void keeping_what_scene_holds(void) {
     // The embedded shader is lost with the device, and requested again: at the next step natively, once the new device
     // has come on the web.
     cog_test_lose_device();
-    while (cog_gfx_shader_get_state(unlit) == COG_RESOURCE_READY) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_shader_get_state(unlit));
+    while (gfx_api->shader_get_state(unlit) == COG_RESOURCE_READY) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->shader_get_state(unlit));
     CHECK(settle_shader(unlit));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_shader_get_state(unlit));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->shader_get_state(unlit));
 
     CHECK_EQ_UINT(material.id, material_of(scene_world, entity).id);
     CHECK_EQ_UINT(texture.id, scene_material_binding(material, "base_color_texture", "test").texture.id);
@@ -94,8 +94,8 @@ static const struct {
 static void load_sheet(void *payload, cog_resource res, const char *id, cog_bytes, bool) {
     cog_gfx_filter filter = *(const cog_gfx_filter *)payload;
     cog_gfx_atlas atlas =
-        cog_gfx_atlas_create(res, &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = filter,
-                                                        .page_size = 64});
+        gfx_api->atlas_create(res, &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = filter,
+                                                         .page_size = 64});
     typedef struct frame {
         const char *name;
         uint8_t rgb[3];
@@ -111,20 +111,20 @@ static void load_sheet(void *payload, cog_resource res, const char *id, cog_byte
         for (int p = 0; p < 16; p++) memcpy(&pixels[p * 4], (uint8_t[]){rgb[0], rgb[1], rgb[2], 255}, 4);
         char sub_id[64];
         snprintf(sub_id, sizeof sub_id, "%s#%s", id, frames[i].name);
-        cog_gfx_atlas_insert(core_api->resource_id(sub_id), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+        gfx_api->atlas_insert(core_api->resource_id(sub_id), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
     }
 }
 
 static const cog_gfx_filter linear_filter = COG_GFX_FILTER_LINEAR, nearest_filter = COG_GFX_FILTER_NEAREST;
 
 static void load_colored(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_gfx_shader_create(res, colored_wgsl, nullptr, 0);
+    gfx_api->shader_create(res, colored_wgsl, nullptr, 0);
 }
 
 // The texture the second camera renders into: 64 by 64.
 static void load_mirror(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_gfx_texture_create(res, &(cog_gfx_texture_desc){
-                                    .format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 64}, .render_target = true});
+    gfx_api->texture_create(res, &(cog_gfx_texture_desc){
+                                     .format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 64}, .render_target = true});
 }
 
 // The lost events heard.
@@ -172,7 +172,7 @@ static cog_material material(const cog_material_desc *desc) {
 
 // An unlit material of colour, sampling texture, the white one for 0.
 static cog_material unlit(float r, float g, float b, cog_gfx_texture texture) {
-    cog_material m = material(&(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
+    cog_material m = material(&(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit")});
     const float color[4] = {r, g, b, 1};
     cog_material_set_binding(m, "material", (cog_gfx_bind){.data = COG_BYTES(color)});
     if (texture.id) cog_material_set_binding(m, "base_color_texture", (cog_gfx_bind){.texture = texture});
@@ -192,12 +192,12 @@ static void build_scene(void) {
     cog_quat turned = cog_quat_from_axis_angle(cog_vec3_normalize((cog_vec3){1, 1, 0}), 0.6f);
     // A cube under the default material, and a sphere under a lit material of the game's.
     solid(cog_mesh_get("cog:meshes/cube"), (cog_transform){{-260, 40, 0}, turned, {60, 60, 60}}, (cog_material){});
-    cog_material lit = material(&(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/lit")});
+    cog_material lit = material(&(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/lit")});
     solid(cog_mesh_get("cog:meshes/sphere"), (cog_transform){{-180, 40, 0}, cog_quat_identity(), {60, 60, 60}}, lit);
     // An unlit green quad.
     quad(-100, 40, 60, 1, unlit(0, 1, 0, (cog_gfx_texture){}));
     // A camera rendering a yellow quad into the mirror, before the main camera, which shows the mirror on a quad.
-    cog_gfx_texture mirror = cog_gfx_texture_get("loss/mirror");
+    cog_gfx_texture mirror = gfx_api->texture_get("loss/mirror");
     const cog_camera second = {.projection = COG_CAMERA_ORTHOGRAPHIC,
                                .target = mirror,
                                .layers = 2,
@@ -208,23 +208,23 @@ static void build_scene(void) {
     quad(0, 0, 32, 2, unlit(1, 1, 0, (cog_gfx_texture){}));
     quad(-20, 40, 60, 1, unlit(1, 1, 1, mirror));
     // A custom material's entity, its fields its colour.
-    cog_material colored = material(&(cog_material_desc){.shader = cog_gfx_shader_get("loss/colored.wgsl"),
+    cog_material colored = material(&(cog_material_desc){.shader = gfx_api->shader_get("loss/colored.wgsl"),
                                                          .instance_component = sized_component(16)});
     custom = quad(60, 40, 60, 1, colored);
     put(scene_world, custom, sized_component(16), custom_fields);
     // Sprites from two atlases, the white one tinted magenta.
-    tinted = sprite_entity(scene_world, cog_gfx_sprite_get("loss/linear#white"), (cog_vec2){40, 40}, 140, 40);
+    tinted = sprite_entity(scene_world, gfx_api->sprite_get("loss/linear#white"), (cog_vec2){40, 40}, 140, 40);
     write_sprite_color(scene_world, tinted, (cog_color){255, 0, 255, 255});
-    sprite_entity(scene_world, cog_gfx_sprite_get("loss/linear#green"), (cog_vec2){40, 40}, 200, 40);
-    sprite_entity(scene_world, cog_gfx_sprite_get("loss/nearest#blue"), (cog_vec2){40, 40}, 260, 40);
+    sprite_entity(scene_world, gfx_api->sprite_get("loss/linear#green"), (cog_vec2){40, 40}, 200, 40);
+    sprite_entity(scene_world, gfx_api->sprite_get("loss/nearest#blue"), (cog_vec2){40, 40}, 260, 40);
     // The built-in white sprite, red.
     cog_entity red =
-        sprite_entity(scene_world, cog_gfx_sprite_get("cog:sprites/white"), (cog_vec2){30, 20}, -120, -60);
+        sprite_entity(scene_world, gfx_api->sprite_get("cog:sprites/white"), (cog_vec2){30, 20}, -120, -60);
     write_sprite_color(scene_world, red, (cog_color){255, 0, 0, 255});
     // A yellow text, an entity outside the tree.
     yellow_text = text_entity(
         scene_world,
-        cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), text, &text_style),
+        gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), text, &text_style),
         (cog_color){255, 255, 0, 255}, -200, -50);
     // Debug lines and texts, staying.
     cog_scene_debug_line(scene, (cog_vec3){100, -80, 0}, (cog_vec3){300, -30, 0}, (cog_color){255, 255, 255, 255},
@@ -237,7 +237,7 @@ static void build_scene(void) {
 
 // The text entity's glyphs, laid out as its text lays them out, and their count.
 static uint32_t text_glyphs(cog_gfx_text_glyph glyphs[8]) {
-    return cog_gfx_font_layout_text(cog_gfx_font_get("cog:fonts/default"), text, &text_style, glyphs, 8);
+    return gfx_api->font_layout_text(gfx_api->font_get("cog:fonts/default"), text, &text_style, glyphs, 8);
 }
 
 // Whether material is still pending: not ready, unless its shader failed, which fails it too.
@@ -247,7 +247,7 @@ static bool material_pending(cog_material material) {
     if (scene_material_ready(material, &instance, "test")) return false;
     // An id still loading holds no material yet.
     if (!scene_material_desc(material, &desc, "test")) return true;
-    return cog_gfx_shader_get_state(desc.shader) != COG_RESOURCE_FAILED;
+    return gfx_api->shader_get_state(desc.shader) != COG_RESOURCE_FAILED;
 }
 
 // Whether anything the scene draws with is still pending: an id, a material, a shader variant of scene's, debug text's
@@ -261,11 +261,11 @@ static bool pending(void) {
     for (uint32_t i = 0; i < material_count; i++)
         if (material_pending(materials[i])) return true;
     if (scene_shader_variants_pending()) return true;
-    if (cog_gfx_shader_get_state(scene_debug_text_shader()) == COG_RESOURCE_PENDING) return true;
+    if (gfx_api->shader_get_state(scene_debug_text_shader()) == COG_RESOURCE_PENDING) return true;
     cog_gfx_text_glyph glyphs[8];
     uint32_t count = text_glyphs(glyphs);
     for (uint32_t i = 0; i < count; i++)
-        if (glyphs[i].sprite.id && cog_gfx_sprite_get_state(glyphs[i].sprite) == COG_RESOURCE_PENDING) return true;
+        if (glyphs[i].sprite.id && gfx_api->sprite_get_state(glyphs[i].sprite) == COG_RESOURCE_PENDING) return true;
     const cog_mesh *mesh = cog_entity_read(scene_world, yellow_text, cog_mesh_component());
     return !mesh || !scene_mesh_ready(*mesh, "test");
 }
@@ -280,7 +280,7 @@ static bool settle_all(void) {
         uint32_t count = text_glyphs(glyphs);
         for (uint32_t i = 0; i < count; i++)
             if (glyphs[i].sprite.id &&
-                !test_check(cog_gfx_sprite_get_state(glyphs[i].sprite) == COG_RESOURCE_READY, __FILE__, __LINE__,
+                !test_check(gfx_api->sprite_get_state(glyphs[i].sprite) == COG_RESOURCE_READY, __FILE__, __LINE__,
                             "the text drew while a glyph was not ready"))
                 return false;
     }
@@ -392,7 +392,7 @@ static void run_loss(cog_test_fn body) {
     cog_plugin_register_loader("loss/nearest", false, load_sheet, (void *)&nearest_filter);
     cog_plugin_register_loader("loss/colored.wgsl", false, load_colored, nullptr);
     cog_plugin_register_loader("loss/mirror", false, load_mirror, nullptr);
-    cog_on_gfx_lost(lost, nullptr);
+    gfx_api->on_lost(lost, nullptr);
     scene_inspect(true);
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body);

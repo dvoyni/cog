@@ -23,6 +23,7 @@
 // Scene keeps one text material, scene_kept_material's for "cog:shaders/text", serving every font.
 
 #include "ecs/ecs.h"
+#include "gfx/api.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
@@ -140,7 +141,7 @@ static void build(glyph_mesh *glyphs, const cog_gfx_text_layout *layout) {
     for (uint32_t i = 0; i < layout->count; i++) {
         const cog_gfx_text_glyph *glyph = &layout->glyphs[i];
         if (!glyph->sprite.id) continue;
-        cog_gfx_sprite_info info = cog_gfx_sprite_get_info(glyph->sprite);
+        cog_gfx_sprite_info info = gfx_api->sprite_get_info(glyph->sprite);
         cog_rect r = glyph->rect, uv = info.uv;
         // Counter-clockwise seen from +Z; the rect's +Y is up and the UV's down.
         float left = r.x, right = r.x + r.w, bottom = r.y, top = r.y + r.h;
@@ -257,7 +258,7 @@ static derived derived_of(cog_world world, cog_entity entity) {
 // "cog:shaders/text": embedded, so loaded for good.
 static cog_gfx_shader text_shader(void) {
     static cog_gfx_shader shader;
-    if (!shader.id) shader = cog_gfx_shader_get("cog:shaders/text");
+    if (!shader.id) shader = gfx_api->shader_get("cog:shaders/text");
     return shader;
 }
 
@@ -327,7 +328,7 @@ static bool derive(scene_texts *system, cog_command_buffer buffer, cog_entity en
             any = true;
         }
     }
-    scene_atlas atlas = scene_atlas_of(cog_gfx_font_get_atlas(glyphs->font));
+    scene_atlas atlas = scene_atlas_of(gfx_api->font_get_atlas(glyphs->font));
     if (!has.atlas || memcmp(has.atlas, &atlas, sizeof atlas)) {
         cog_command_buffer_set_or_add(buffer, &entity, 1, scene_components.atlas, &atlas);
         any = true;

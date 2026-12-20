@@ -637,7 +637,7 @@ static void leaving_however(void) {
     CHECK(cog_test_step());
     STEP_TOLD_ALL(hovering(box, COG_UI_IN, 5, 5));
     // Drawn into a texture.
-    cog_gfx_texture texture = cog_gfx_texture_create(
+    cog_gfx_texture texture = gfx_api->texture_create(
         core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 64}, .render_target = true});
     ((cog_camera *)cog_entity_write(scene_world, scene_camera, cog_camera_component()))->target = texture;
@@ -660,7 +660,7 @@ static void leaving_however(void) {
     destroy(box);
     STEP_TOLD_NONE(true);
     STEP_TOLD_ALL(hovering(box, COG_UI_OUT, 112, 10));
-    cog_gfx_texture_destroy(texture);
+    gfx_api->texture_destroy(texture);
 }
 
 POINTER_TEST(ui_tells_of_the_pointer_leaving_a_target_however_it_comes_to_be_elsewhere, leaving_however)
@@ -1021,10 +1021,10 @@ static void clicking_a_label(void) {
     cog_ui_element shape = button(40, 50, 240, 100);
     shape.align_x = shape.align_y = COG_UI_CENTER;
     cog_entity play = element(root, shape);
-    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "Play",
-                                            &(cog_gfx_text_style){.size = 40});
+    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "Play",
+                                             &(cog_gfx_text_style){.size = 40});
     cog_entity label = element(play, (cog_ui_element){.text = text, .color = green, .flags = COG_UI_AUTO_SIZE});
-    while (cog_gfx_text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
+    while (gfx_api->text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
     CHECK(cog_test_step());
     cog_rect label_box = cog_ui_get_window_rect(ui, label);
     CHECK(label_box.w > 0 && label_box.h > 0);
@@ -1037,7 +1037,7 @@ static void clicking_a_label(void) {
     CHECK(cog_test_ui_click(ui, play));
     STEP_TOLD(of_left(play, COG_UI_DOWN, 160, 100), of_left(play, COG_UI_UP, 160, 100),
               of_left(play, COG_UI_CLICK, 160, 100), of_left(play, COG_UI_DOUBLE_CLICK, 160, 100));
-    cog_gfx_text_destroy(text);
+    gfx_api->text_destroy(text);
 }
 
 POINTER_TEST(ui_gives_a_click_on_a_buttons_label_to_the_button, clicking_a_label)
@@ -1164,7 +1164,7 @@ static void sliding(void) {
     shape.color = green;
     shape.offset = (cog_vec2){30, 0};
     cog_entity past = element(parent, shape);
-    CHECK(settle_sprite(cog_gfx_sprite_get("cog:sprites/white")));
+    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
     cog_rect rect = box_of(slid).rect;
     CHECK_EQ_FLOAT(130.5f, rect.x, 0);
     CHECK_EQ_FLOAT(60, rect.y, 0);
@@ -1645,7 +1645,7 @@ static void clicking_in_3d(void) {
     CHECK(!cog_ui_get_target_at(ui, centre).index);
     CHECK(!cog_ui_get_window_rect(ui, panel).w);
     CHECK(!cog_ui_get_focus(ui).index);
-    cog_gfx_texture texture = cog_gfx_texture_create(
+    cog_gfx_texture texture = gfx_api->texture_create(
         core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 64}, .render_target = true});
     cog_camera *drawn = cog_entity_write(scene_world, camera, cog_camera_component());
@@ -1654,7 +1654,7 @@ static void clicking_in_3d(void) {
     CHECK(cog_test_step());
     CHECK(!cog_ui_get_target_at(ui, centre).index);
     ((cog_camera *)cog_entity_write(scene_world, camera, cog_camera_component()))->target = (cog_gfx_texture){};
-    cog_gfx_texture_destroy(texture);
+    gfx_api->texture_destroy(texture);
 }
 
 POINTER_TEST(ui_takes_a_click_and_keeps_focus_on_a_panel_in_3d_at_its_projected_position, clicking_in_3d)

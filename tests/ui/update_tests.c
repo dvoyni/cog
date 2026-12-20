@@ -346,12 +346,12 @@ TEST(ui_update_lays_a_free_root_out_at_its_size_leaving_its_position) {
 
 static void showing_a_sprite_on_a_free_root(void) {
     make_ui(0);
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(core_api->new_resource_id(),
-                                               &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64});
+    cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(),
+                                                &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64});
     uint8_t pixels[8 * 4][4] = {};
     // Pivoted at its bottom left.
-    cog_gfx_sprite sprite = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 4},
-                                                 &(cog_gfx_sprite_desc){.pivot = {-0.5f, -0.5f}});
+    cog_gfx_sprite sprite = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 4},
+                                                  &(cog_gfx_sprite_desc){.pivot = {-0.5f, -0.5f}});
     const cog_transform placed = {{5, 6, 0}, cog_quat_identity(), {1, 1, 1}};
     // Its own pivot is for a free root showing nothing: the sprite's names the point it lies at.
     const cog_ui_element shape = {.sprite = sprite, .flags = COG_UI_AUTO_SIZE, .padding = {1, 2, 3, 4},
@@ -375,7 +375,7 @@ static void showing_a_sprite_on_a_free_root(void) {
     transform = cog_entity_read(world, child, cog_transform_component());
     CHECK_EQ_FLOAT(0, transform->position.x, 0);
     CHECK_EQ_FLOAT(4, transform->position.y, 0);
-    cog_gfx_atlas_destroy(atlas);
+    gfx_api->atlas_destroy(atlas);
 }
 
 BODY(showing_a_sprite_on_a_free_root)
@@ -436,12 +436,12 @@ TEST(ui_update_lays_a_root_covering_the_screen_out_past_the_safe_area) {
 
 static void sizing_by_a_sprite(void) {
     cog_entity camera = make_ui(0);
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(core_api->new_resource_id(),
-                                               &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64});
+    cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(),
+                                                &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64});
     uint8_t pixels[8 * 4][4] = {};
-    cog_gfx_sprite plain = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 4}, nullptr);
-    cog_gfx_sprite sliced = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 4},
-                                                 &(cog_gfx_sprite_desc){.nine_slice = {1, 1, 1, 1}});
+    cog_gfx_sprite plain = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 4}, nullptr);
+    cog_gfx_sprite sliced = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 4},
+                                                  &(cog_gfx_sprite_desc){.nine_slice = {1, 1, 1, 1}});
     cog_entity column = element(camera, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_VERTICAL});
     cog_entity natural = element(column, (cog_ui_element){.sprite = plain, .flags = COG_UI_AUTO_SIZE});
     cog_entity icon = element(column, (cog_ui_element){.sprite = plain, .flags = COG_UI_AUTO_HEIGHT, .width = 32});
@@ -452,7 +452,7 @@ static void sizing_by_a_sprite(void) {
     check_rect((cog_rect){0, 4, 32, 16}, box_of(icon).rect);
     check_rect((cog_rect){0, 20, 32, 4}, box_of(panel).rect);
     check_rect((cog_rect){0, 24, 0, 0}, box_of(ignored).rect);
-    cog_gfx_atlas_destroy(atlas);
+    gfx_api->atlas_destroy(atlas);
 }
 
 BODY(sizing_by_a_sprite)
@@ -622,15 +622,15 @@ TEST(ui_update_counts_a_size_not_finite_as_zero_and_logs_it_once_with_its_entity
 
 // A text of string in the default font at 20 units an em, the game's own.
 static cog_gfx_text default_text(const char *string) {
-    return cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
-                               &(cog_gfx_text_style){.size = 20});
+    return gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), string,
+                                &(cog_gfx_text_style){.size = 20});
 }
 
 static const char paragraph[] = "A paragraph of words long enough to wrap onto several lines in a narrow box";
 
 // Steps until text is measured, its font ready, then once more for a layout of the measures.
 static void step_until_measured(cog_gfx_text text) {
-    while (cog_gfx_text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
+    while (gfx_api->text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
     CHECK(cog_test_step());
 }
 
@@ -640,24 +640,24 @@ static void rewrapping(void) {
     cog_gfx_text text = default_text(paragraph);
     cog_entity label = element(root, (cog_ui_element){.text = text, .flags = COG_UI_AUTO_SIZE | COG_UI_WRAP});
     step_until_measured(text);
-    cog_gfx_text_info info = cog_gfx_text_get_info(text);
+    cog_gfx_text_info info = gfx_api->text_get_info(text);
     CHECK_EQ_FLOAT(300, info.style.max_width, 0);
     CHECK(info.size.y > info.unwrapped_size.y);
     // The box lies on whole pixels, the text's height rounded up.
     check_rect((cog_rect){0, 0, 300, ceilf(info.size.y)}, box_of(label).rect);
     // A still screen writes nothing, so the text's revision stays.
     for (int i = 0; i < 3; i++) CHECK(cog_test_step());
-    CHECK_EQ_UINT(info.revision, cog_gfx_text_get_info(text).revision);
+    CHECK_EQ_UINT(info.revision, gfx_api->text_get_info(text).revision);
     // The box narrows, and the text wraps again at its width, taller.
     cog_ui_element *narrowed = cog_entity_write(world, root, cog_ui_element_component());
     narrowed->width = 150;
     CHECK(cog_test_step());
-    cog_gfx_text_info rewrapped = cog_gfx_text_get_info(text);
+    cog_gfx_text_info rewrapped = gfx_api->text_get_info(text);
     CHECK_EQ_FLOAT(150, rewrapped.style.max_width, 0);
     CHECK(rewrapped.size.y > info.size.y);
     check_rect((cog_rect){0, 0, 150, ceilf(rewrapped.size.y)}, box_of(label).rect);
     check_rect((cog_rect){0, 0, 150, ceilf(rewrapped.size.y)}, box_of(root).rect);
-    cog_gfx_text_destroy(text);
+    gfx_api->text_destroy(text);
 }
 
 BODY(rewrapping)
@@ -682,23 +682,23 @@ static void wrapping_to_a_ratio(void) {
     cog_entity label = element(root, (cog_ui_element){.text = text, .aspect = 3,
                                                       .flags = COG_UI_AUTO_SIZE | COG_UI_WRAP});
     step_until_measured(text);
-    cog_gfx_text_info info = cog_gfx_text_get_info(text);
+    cog_gfx_text_info info = gfx_api->text_get_info(text);
     cog_rect chosen = box_of(label).rect;
     CHECK(chosen.w < info.unwrapped_size.x);
     CHECK(chosen.w >= 3 * chosen.h);
     CHECK_EQ_FLOAT(chosen.w, info.style.max_width, 0);
     // The width chosen is kept: a still screen searches nothing, so the revision stays.
     for (int i = 0; i < 3; i++) CHECK(cog_test_step());
-    CHECK_EQ_UINT(info.revision, cog_gfx_text_get_info(text).revision);
+    CHECK_EQ_UINT(info.revision, gfx_api->text_get_info(text).revision);
     check_rect(chosen, box_of(label).rect);
     // A shorter string, written with a NULL style, is searched again.
-    cog_gfx_text_update(text, "A shorter paragraph of words", nullptr);
+    gfx_api->text_update(text, "A shorter paragraph of words", nullptr);
     CHECK(cog_test_step());
     cog_rect again = box_of(label).rect;
     CHECK(again.w < chosen.w);
     CHECK(again.w >= 3 * again.h);
-    CHECK_EQ_FLOAT(again.w, cog_gfx_text_get_info(text).style.max_width, 0);
-    cog_gfx_text_destroy(text);
+    CHECK_EQ_FLOAT(again.w, gfx_api->text_get_info(text).style.max_width, 0);
+    gfx_api->text_destroy(text);
 }
 
 BODY(wrapping_to_a_ratio)
@@ -728,7 +728,7 @@ static void wrapping_at_two_widths(void) {
     core_api->on_log(nullptr, nullptr);
     CHECK_EQ_UINT(1, errors_heard);
     CHECK(strstr(error_heard, "two widths need two texts"));
-    cog_gfx_text_destroy(text);
+    gfx_api->text_destroy(text);
 }
 
 BODY(wrapping_at_two_widths)

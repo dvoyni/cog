@@ -18,7 +18,7 @@
 // ---- variants, with no device
 
 TEST(lit_adapts_to_the_normal_uv_tangent_and_color_and_leaves_out_what_it_does_not_read) {
-    cog_gfx_shader lit = cog_gfx_shader_get("cog:shaders/lit");
+    cog_gfx_shader lit = gfx_api->shader_get("cog:shaders/lit");
     CHECK_EQ_UINT(lit.id, scene_shader_variant(lit, &(cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}).id);
     const cog_mesh_layout all = {{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X2,
                                   COG_GFX_VERTEX_FLOAT32X4, COG_GFX_VERTEX_UNORM8X4}};
@@ -168,7 +168,7 @@ static d3 pixel_centre(int32_t x, int32_t y) {
 // A lit material of base colour, emissive, metallic and roughness, opaque.
 static cog_material lit(cog_vec3 base_color, cog_vec3 emissive, float metallic, float roughness) {
     cog_material material = cog_material_create(
-        core_api->new_resource_id(), &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/lit")});
+        core_api->new_resource_id(), &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/lit")});
     const float data[12] = {base_color.x, base_color.y, base_color.z, 1, emissive.x, emissive.y, emissive.z,
                             metallic,     roughness};
     cog_material_set_binding(material, "material", (cog_gfx_bind){.data = COG_BYTES(data)});
@@ -210,7 +210,7 @@ static cog_entity square_of(float x, float y, float size, uint32_t layers, cog_m
 
 // Steps until lit and its variants are ready, so the next render draws through them.
 static bool settle_lit(void) {
-    return settle_shader(cog_gfx_shader_get("cog:shaders/lit"));
+    return settle_shader(gfx_api->shader_get("cog:shaders/lit"));
 }
 
 // A white directional light shining down -Z turned about axis by degrees, of intensity, in layers.
@@ -409,9 +409,9 @@ TEST(lights_of_every_type_add_up_and_one_whose_layers_share_no_bit_with_an_entit
 
 // A 1 by 1 or 2 by 2 RGBA8 texture of pixels, row by row from the top.
 static cog_gfx_texture texture_of(int32_t size, const uint8_t *pixels) {
-    return cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
-                                                                                 .size = {size, size},
-                                                                                 .data = {pixels, size * size * 4}});
+    return gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
+                                                                                  .size = {size, size},
+                                                                                  .data = {pixels, size * size * 4}});
 }
 
 // An entity of a mesh, 80 by 80, at x, with material: a square from -1 to 1 in XY facing +Z, of layout, its vertices
@@ -448,7 +448,7 @@ static void texturing(void) {
     const light sun = directional((cog_vec3){1, 0, 0}, -35, 2, 1);
     const cog_vec3 white = {1, 1, 1};
     cog_gfx_sampler nearest =
-        cog_gfx_sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){.filter = COG_GFX_FILTER_NEAREST});
+        gfx_api->sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){.filter = COG_GFX_FILTER_NEAREST});
     // A base colour texture: red and green on top, blue and grey below.
     static const uint8_t quadrants[] = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 128, 128, 128, 255};
     cog_material based = lit(white, (cog_vec3){}, 0, 1);
@@ -572,7 +572,7 @@ static void customizing(void) {
     };
     const cog_mesh_layout layout = {{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3}};
     cog_material lit_material = lit((cog_vec3){0.7f, 0.5f, 0.3f}, (cog_vec3){}, 0.5f, 0.5f);
-    cog_gfx_shader custom = cog_gfx_shader_create(core_api->new_resource_id(), custom_wgsl, nullptr, 0);
+    cog_gfx_shader custom = gfx_api->shader_create(core_api->new_resource_id(), custom_wgsl, nullptr, 0);
     cog_material custom_material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = custom});
     square_mesh(-100, layout, lit_material);
     put(scene_world, square_mesh(100, layout, custom_material), cog_visibility_component(), &(cog_visibility){true, 2});

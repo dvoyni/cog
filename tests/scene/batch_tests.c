@@ -98,12 +98,12 @@ static void check_draws(const expected_draw *expected, uint32_t count) {
 // An unlit material, opaque, or blending with blend.
 static cog_material unlit(cog_gfx_blend blend) {
     return cog_material_create(core_api->new_resource_id(),
-                               &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit"), .blend = blend});
+                               &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit"), .blend = blend});
 }
 
 // Steps until the unlit shader is ready, then once more, so its materials are too.
 static bool settle_unlit(void) {
-    return settle_shader(cog_gfx_shader_get("cog:shaders/unlit"));
+    return settle_shader(gfx_api->shader_get("cog:shaders/unlit"));
 }
 
 // ---- a thousand entities sharing a mesh and a material: one draw, each instance at its place with its own colour
@@ -131,7 +131,7 @@ static void cell_color(int column, int row, float color[4]) {
 
 static void drawing_a_thousand(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
     cog_material material =
         cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader,
                                                                         .instance_component = sized_component(16)});
@@ -493,7 +493,7 @@ static void load_mesh(void *, cog_resource res, const char *, cog_bytes, bool) {
 }
 
 static void load_material(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_material_create(res, &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
+    cog_material_create(res, &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit")});
 }
 
 static void drawing_what_loads(void) {
@@ -544,13 +544,13 @@ TEST(an_entity_whose_mesh_still_loads_or_whose_material_was_unloaded_with_its_id
 static cog_gfx_sprite solid(cog_gfx_atlas atlas, uint8_t r, uint8_t g, uint8_t b) {
     uint8_t pixels[4 * 4][4];
     for (int i = 0; i < 16; i++) memcpy(pixels[i], (uint8_t[]){r, g, b, 255}, 4);
-    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
 }
 
 static cog_gfx_atlas make_atlas(void) {
-    return cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                             .filter = COG_GFX_FILTER_NEAREST,
-                                                                             .page_size = 64});
+    return gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                              .filter = COG_GFX_FILTER_NEAREST,
+                                                                              .page_size = 64});
 }
 
 // A sprite node under parent, a root for {0}, last among its children, drawing sprite 40 by 40, at x.
@@ -577,7 +577,7 @@ static void drawing_sprites_in_order(void) {
     cog_entity child = sprite_at(s1, yellow, 10);
     scene_inspect(true);
     while (state_of(yellow.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/sprite")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/sprite")));
     // Each later one covers the earlier where they overlap.
     PROBE({AT(-55, 0), RED}, {AT(-45, 0), YELLOW}, {AT(-35, 0), GREEN}, {AT(-15, 0), BLUE}, {AT(5, 0), RED},
           {AT(25, 0), GREEN}, {AT(55, 0), GREEN});
@@ -613,7 +613,7 @@ static void reordering_sprites(void) {
     cog_entity b = sprite_at((cog_entity){}, green, 10);
     scene_inspect(true);
     while (state_of(green.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/sprite")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/sprite")));
     PROBE({AT(-25, 0), RED}, {AT(0, 0), GREEN}, {AT(25, 0), GREEN});
     cog_material material = material_of(scene_world, a);
     CHECK_DRAWS({material, 2, {a, b}});
@@ -654,7 +654,7 @@ static void ordering_sprites(void) {
     cog_entity b = sprite_at((cog_entity){}, green, 10);
     scene_inspect(true);
     while (state_of(green.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/sprite")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/sprite")));
     PROBE({AT(0, 0), GREEN});
     cog_material material = material_of(scene_world, a);
     CHECK_DRAWS({material, 2, {a, b}});
@@ -711,7 +711,7 @@ static void sorting_tiles(void) {
     place_tile(high, 20, 20);
     scene_inspect(true);
     while (state_of(blue.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/sprite")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/sprite")));
     // The lower on screen covers the higher where they overlap.
     PROBE({AT(5, -5), RED}, {AT(15, 15), GREEN}, {AT(25, 35), BLUE});
     cog_material material = material_of(scene_world, low);

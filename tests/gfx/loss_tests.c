@@ -2,9 +2,9 @@
 // lifecycle; Testing): each in a child stepping a cog_test_run, offscreen but for the window's own test,
 // cog_test_lose_device losing the device at the next step, from the body or a worker's job; a loader's texture,
 // sampler, buffer, shader, and render and compute pipelines requested again into their handles and drawing again;
-// unmanaged ones lost until cog_on_gfx_lost creates them again into their handles; the event once, before the update,
+// unmanaged ones lost until gfx_api->on_lost creates them again into their handles; the event once, before the update,
 // with no frame rendered for the loss; an id holding only CPU data not requested again; a readback pending at the loss
-// failing; a texture's and a buffer's updates lost with the device, and one made again in cog_on_gfx_lost kept over
+// failing; a texture's and a buffer's updates lost with the device, and one made again in gfx_api->on_lost kept over
 // its reload; bindings with a data binding, a pass into a render target, an indexed strip, an indirect draw from
 // dispatched arguments and an image decoding across the loss, each drawing or landing again; an atlas written as the
 // device is lost; a render target following the screen, made again at the screen's size; the window's surface
@@ -93,15 +93,15 @@ static void call(char letter) {
 
 static void render_quad(void *, cog_gfx_texture target) {
     call('R');
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
     if (quad.pipeline.id) {
-        cog_gfx_set_pipeline(quad.pipeline);
-        cog_gfx_set_vertex_buffers(&quad.vertices, 1);
-        cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = quad.texture});
-        cog_gfx_set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.sampler = quad.sampler});
-        cog_gfx_draw(0, 6, 1);
+        gfx_api->set_pipeline(quad.pipeline);
+        gfx_api->set_vertex_buffers(&quad.vertices, 1);
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = quad.texture});
+        gfx_api->set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.sampler = quad.sampler});
+        gfx_api->draw(0, 6, 1);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
@@ -116,7 +116,7 @@ static void lost(void *);
 static void run_with(cog_render_fn render, cog_test_fn body, bool windowed) {
     platform_api->on_render(render, nullptr);
     platform_api->on_update(update, nullptr);
-    cog_on_gfx_lost(lost, nullptr);
+    gfx_api->on_lost(lost, nullptr);
     cog_test_desc desc = {.offscreen = !windowed, .size = windowed ? (cog_size){320, 240} : (cog_size){20, 20}};
     CHECK_EQ_INT(0, cog_test_run(&desc, body, nullptr));
 }
@@ -143,7 +143,7 @@ static void run_offscreen(cog_test_fn body) {
 
 // Steps while pipeline reads PENDING: false if the engine quits first.
 static bool settle(cog_gfx_pipeline pipeline) {
-    while (cog_gfx_pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
+    while (gfx_api->pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
         if (!cog_test_step()) return false;
     return true;
 }
@@ -184,14 +184,14 @@ static void load_quad(void *, cog_resource res, const char *, cog_bytes, bool re
     __atomic_store_n(&loader.res, res.id, __ATOMIC_RELAXED);
     __atomic_store_n(&loader.reload, reload, __ATOMIC_RELAXED);
     if (reload) __atomic_store_n(&loader.held, cog_resource_work_hold(), __ATOMIC_RELEASE);
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->resource_id("loss/quad#shader"), quad_wgsl, nullptr, 0);
-    cog_gfx_texture_create(core_api->resource_id("loss/quad#texture"), &texels_desc);
-    cog_gfx_sampler_create(core_api->resource_id("loss/quad#sampler"), &nearest);
-    cog_gfx_buffer_create(core_api->resource_id("loss/quad#vertices"), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->resource_id("loss/quad#shader"), quad_wgsl, nullptr, 0);
+    gfx_api->texture_create(core_api->resource_id("loss/quad#texture"), &texels_desc);
+    gfx_api->sampler_create(core_api->resource_id("loss/quad#sampler"), &nearest);
+    gfx_api->buffer_create(core_api->resource_id("loss/quad#vertices"), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
     cog_gfx_pipeline_desc desc = quad_desc(shader);
-    cog_gfx_pipeline_create(res, &desc);
+    gfx_api->pipeline_create(res, &desc);
     cog_gfx_pipeline_desc compute = {.shader = shader, .compute = "cs"};
-    cog_gfx_pipeline_create(core_api->resource_id("loss/quad#compute"), &compute);
+    gfx_api->pipeline_create(core_api->resource_id("loss/quad#compute"), &compute);
 }
 
 // The progress events heard: L for loading, D for done, a run of loading events heard as one L. Each update while an id
@@ -260,9 +260,9 @@ static void reloading_a_loaders_resources(void) {
     CHECK_EQ_UINT(2, __atomic_load_n(&loader.calls, __ATOMIC_RELAXED));
     CHECK(__atomic_load_n(&loader.reload, __ATOMIC_RELAXED));
     CHECK_EQ_UINT(quad.pipeline.id, __atomic_load_n(&loader.res, __ATOMIC_RELAXED));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_shader_get_state(quad.shader));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(quad.texture));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(cog_gfx_pipeline_get("loss/quad#compute")));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->shader_get_state(quad.shader));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(quad.texture));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(gfx_api->pipeline_get("loss/quad#compute")));
     // Loading while it reloads, then done.
     while (heard_done() < 2) CHECK(cog_test_step());
     CHECK(loaded_then_done(progress + first_load, 1));
@@ -297,12 +297,12 @@ static void make_unmanaged(void) {
         quad.sampler.id = core_api->new_resource_id().id;
         quad.vertices.id = core_api->new_resource_id().id;
     }
-    cog_gfx_shader_create((cog_resource){quad.shader.id}, quad_source, nullptr, 0);
+    gfx_api->shader_create((cog_resource){quad.shader.id}, quad_source, nullptr, 0);
     cog_gfx_pipeline_desc desc = quad_desc(quad.shader);
-    cog_gfx_pipeline_create((cog_resource){quad.pipeline.id}, &desc);
-    cog_gfx_texture_create((cog_resource){quad.texture.id}, &texels_desc);
-    cog_gfx_sampler_create((cog_resource){quad.sampler.id}, &nearest);
-    cog_gfx_buffer_create((cog_resource){quad.vertices.id}, COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
+    gfx_api->pipeline_create((cog_resource){quad.pipeline.id}, &desc);
+    gfx_api->texture_create((cog_resource){quad.texture.id}, &texels_desc);
+    gfx_api->sampler_create((cog_resource){quad.sampler.id}, &nearest);
+    gfx_api->buffer_create((cog_resource){quad.vertices.id}, COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
 }
 
 static void making_unmanaged_ones_again(void) {
@@ -314,8 +314,8 @@ static void making_unmanaged_ones_again(void) {
     CHECK(lose_and_wait());
     for (int i = 0; i < 4; i++) CHECK(cog_test_step());
     CHECK_EQ_UINT(1, losses);
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_pipeline_get_state(quad.pipeline));
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(quad.texture));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->pipeline_get_state(quad.pipeline));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(quad.texture));
     PROBE(ALL_CLEAR);
 
     // Made again by the lost event, into the same handles, they draw again.
@@ -325,11 +325,11 @@ static void making_unmanaged_ones_again(void) {
     CHECK(settle(quad.pipeline));
     CHECK_EQ_UINT(2, losses);
     CHECK_EQ_UINT(before.id, quad.pipeline.id);
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(quad.pipeline));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(quad.pipeline));
     PROBE(QUAD_DRAWN);
 
     // Made again, each is live: a second create into its handle is refused, as for any live resource.
-    CHECK_EQ_UINT(0, cog_gfx_texture_create((cog_resource){quad.texture.id}, &texels_desc).id);
+    CHECK_EQ_UINT(0, gfx_api->texture_create((cog_resource){quad.texture.id}, &texels_desc).id);
     CHECK(strstr(core_api->get_last_error(), "holds a texture already"));
 }
 
@@ -347,7 +347,7 @@ TEST(unmanaged_resources_draw_nothing_after_a_loss_until_the_lost_event_creates_
     const char *output = after_version(&child);
     CHECK_EQ_INT(0, child.exit_code);
     // The refused create alone is logged.
-    CHECK(strstr(output, "ERROR: cog_gfx_texture_create: ") == output);
+    CHECK(strstr(output, "ERROR: gfx_api->texture_create: ") == output);
     const char *end = strstr(output, " holds a texture already\n");
     CHECK(end);
     CHECK_EQ_STR("", end + strlen(" holds a texture already\n"));
@@ -364,7 +364,7 @@ static void render_reading(void *, cog_gfx_texture target) {
     render_quad(nullptr, target);
     if (!reading.wanted) return;
     reading.wanted = false;
-    reading.readback = cog_gfx_read_texture(target, nullptr);
+    reading.readback = gfx_api->read_texture(target, nullptr);
 }
 
 static void failing_a_pending_readback(void) {
@@ -374,14 +374,14 @@ static void failing_a_pending_readback(void) {
     cog_gfx_readbacks_held = true;
     reading.wanted = true;
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_GFX_READBACK_PENDING, cog_gfx_readback_poll(reading.readback));
+    CHECK_EQ_INT(COG_GFX_READBACK_PENDING, gfx_api->readback_poll(reading.readback));
     CHECK_EQ_UINT(1, cog_gfx_staging_buffer_count());
     cog_test_lose_device();
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_GFX_READBACK_FAILED, cog_gfx_readback_poll(reading.readback));
+    CHECK_EQ_INT(COG_GFX_READBACK_FAILED, gfx_api->readback_poll(reading.readback));
     CHECK_EQ_UINT(0, cog_gfx_staging_buffer_count());
-    CHECK_EQ_UINT(0, cog_gfx_readback_get_data(reading.readback).size);
-    cog_gfx_readback_close(reading.readback);
+    CHECK_EQ_UINT(0, gfx_api->readback_get_data(reading.readback).size);
+    gfx_api->readback_close(reading.readback);
 }
 
 BODY(failing_a_pending_readback)
@@ -445,7 +445,7 @@ static void losing_from_a_job(void) {
     run_job(lose_from_job, nullptr, 1);
     while (!losses) CHECK(cog_test_step());
     CHECK(settle(quad.pipeline));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(quad.pipeline));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(quad.pipeline));
     PROBE(QUAD_DRAWN);
     CHECK_EQ_UINT(1, losses);
 }
@@ -510,7 +510,7 @@ static const uint8_t white[16] = {255, 255, 255, 255, 255, 255, 255, 255, 255, 2
 static const uint8_t green[16] = {0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255};
 
 static void load_picture(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_gfx_texture_create(res, &texels_desc);
+    gfx_api->texture_create(res, &texels_desc);
 }
 
 // The picture's handle, and its read: asked for, then started by the render callback.
@@ -523,17 +523,17 @@ static struct {
 static void render_picture(void *, cog_gfx_texture) {
     if (!picture.wanted) return;
     picture.wanted = false;
-    picture.readback = cog_gfx_read_texture(picture.texture, nullptr);
+    picture.readback = gfx_api->read_texture(picture.texture, nullptr);
 }
 
 // Whether the picture reads back size bytes of expected, read at the next render.
 static bool picture_reads_bytes(const uint8_t *expected, size_t size) {
     picture.wanted = true;
-    while (picture.wanted || cog_gfx_readback_poll(picture.readback) == COG_GFX_READBACK_PENDING)
+    while (picture.wanted || gfx_api->readback_poll(picture.readback) == COG_GFX_READBACK_PENDING)
         if (!cog_test_step()) return false;
-    cog_bytes data = cog_gfx_readback_get_data(picture.readback);
+    cog_bytes data = gfx_api->readback_get_data(picture.readback);
     bool same = data.size == size && memcmp(data.ptr, expected, size) == 0;
-    cog_gfx_readback_close(picture.readback);
+    gfx_api->readback_close(picture.readback);
     return same;
 }
 
@@ -543,16 +543,16 @@ static bool picture_reads(const uint8_t expected[16]) {
 }
 
 static void update_green(void) {
-    cog_gfx_texture_update(picture.texture, nullptr, COG_BYTES(green));
+    gfx_api->texture_update(picture.texture, nullptr, COG_BYTES(green));
 }
 
 static void updating_a_reloading_texture(void) {
     serve(FILES({"loss/picture", "-"}), false);
     cog_plugin_register_loader("loss/picture", true, load_picture, nullptr);
-    picture.texture = cog_gfx_texture_get("loss/picture");
+    picture.texture = gfx_api->texture_get("loss/picture");
     CHECK(settle_id("loss/picture"));
     CHECK(picture_reads(texels));
-    cog_gfx_texture_update(picture.texture, nullptr, COG_BYTES(white));
+    gfx_api->texture_update(picture.texture, nullptr, COG_BYTES(white));
     CHECK(picture_reads(white));
 
     // Its update is lost with the device: it comes back as its loader makes it.
@@ -561,7 +561,7 @@ static void updating_a_reloading_texture(void) {
     CHECK(picture_reads(texels));
 
     // Updated in the lost event while its reload's file is still read, the update is held, and lands after its data.
-    cog_gfx_texture_update(picture.texture, nullptr, COG_BYTES(white));
+    gfx_api->texture_update(picture.texture, nullptr, COG_BYTES(white));
     CHECK(picture_reads(white));
     served.later = true;
     on_lost = update_green;
@@ -622,8 +622,8 @@ TEST(a_lost_device_that_cannot_be_made_again_logs_why_and_exits_with_1) {
 static cog_vec4 window_clear;
 
 static void render_window(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = window_clear}});
-    cog_gfx_pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = window_clear}});
+    gfx_api->pass_end();
     probe_read(target);
 }
 
@@ -672,14 +672,14 @@ static const char tinted_wgsl[] = "@group(0) @binding(0) var picture: texture_2d
 // Draws the quad tinted without red, its bindings set before its pipeline.
 static void render_tinted(void *, cog_gfx_texture target) {
     static const float no_red[4] = {0, 1, 1, 1};
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
-    cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = quad.texture});
-    cog_gfx_set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.sampler = quad.sampler});
-    cog_gfx_set_binding((cog_gfx_slot){1, 0}, (cog_gfx_bind){.data = COG_BYTES(no_red)});
-    cog_gfx_set_pipeline(quad.pipeline);
-    cog_gfx_set_vertex_buffers(&quad.vertices, 1);
-    cog_gfx_draw(0, 6, 1);
-    cog_gfx_pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
+    gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = quad.texture});
+    gfx_api->set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.sampler = quad.sampler});
+    gfx_api->set_binding((cog_gfx_slot){1, 0}, (cog_gfx_bind){.data = COG_BYTES(no_red)});
+    gfx_api->set_pipeline(quad.pipeline);
+    gfx_api->set_vertex_buffers(&quad.vertices, 1);
+    gfx_api->draw(0, 6, 1);
+    gfx_api->pass_end();
     probe_read(target);
 }
 
@@ -721,13 +721,13 @@ TEST(bindings_set_before_the_pipeline_a_data_binding_among_them_draw_again_after
 static const cog_gfx_texture_desc target_desc = {.format = COG_GFX_FORMAT_RGBA8, .size = {2, 2}, .render_target = true};
 
 static void make_target(void) {
-    cog_gfx_texture_create((cog_resource){picture.texture.id}, &target_desc);
+    gfx_api->texture_create((cog_resource){picture.texture.id}, &target_desc);
 }
 
 // Clears the picture, a render target, to green in a pass of its own, then reads it as render_picture does.
 static void render_into_target(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = picture.texture, .clear = {0, 1, 0, 1}}});
-    cog_gfx_pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = picture.texture, .clear = {0, 1, 0, 1}}});
+    gfx_api->pass_end();
     render_picture(nullptr, target);
 }
 
@@ -737,10 +737,10 @@ static void passing_into_a_lost_target(void) {
     CHECK(picture_reads(green));
     CHECK(lose_and_wait());
     for (int i = 0; i < 4; i++) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(picture.texture));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(picture.texture));
     on_lost = make_target;
     CHECK(lose_and_wait());
-    while (cog_gfx_texture_get_state(picture.texture) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (gfx_api->texture_get_state(picture.texture) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     CHECK(picture_reads(green));
     CHECK_EQ_UINT(2, losses);
 }
@@ -783,28 +783,28 @@ static const uint16_t strip_indices[] = {0, 1, 2, 3};
 static bool strip_draws_indirect;
 
 static void load_strip(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->resource_id("loss/strip#shader"), strip_wgsl, nullptr, 0);
-    cog_gfx_buffer_create(core_api->resource_id("loss/strip#vertices"), COG_GFX_BUFFER_VERTEX, COG_BYTES(halves));
-    cog_gfx_buffer_create(core_api->resource_id("loss/strip#indices"), COG_GFX_BUFFER_INDEX, COG_BYTES(strip_indices));
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->resource_id("loss/strip#shader"), strip_wgsl, nullptr, 0);
+    gfx_api->buffer_create(core_api->resource_id("loss/strip#vertices"), COG_GFX_BUFFER_VERTEX, COG_BYTES(halves));
+    gfx_api->buffer_create(core_api->resource_id("loss/strip#indices"), COG_GFX_BUFFER_INDEX, COG_BYTES(strip_indices));
     if (strip_draws_indirect)
-        cog_gfx_buffer_create(core_api->resource_id("loss/strip#arguments"),
-                              COG_GFX_BUFFER_INDIRECT | COG_GFX_BUFFER_STORAGE, (cog_bytes){nullptr, 16});
-    cog_gfx_pipeline_create(res, &(cog_gfx_pipeline_desc){
-                                     .shader = shader,
-                                     .vertex = "vs",
-                                     .fragment = "fs",
-                                     .buffers[0] = {.stride = 8, .attributes = {{0, COG_GFX_VERTEX_FLOAT32X2, 0}}},
-                                     .primitive = COG_GFX_TRIANGLE_STRIP,
-                                     .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
-                                 });
+        gfx_api->buffer_create(core_api->resource_id("loss/strip#arguments"),
+                               COG_GFX_BUFFER_INDIRECT | COG_GFX_BUFFER_STORAGE, (cog_bytes){nullptr, 16});
+    gfx_api->pipeline_create(res, &(cog_gfx_pipeline_desc){
+                                      .shader = shader,
+                                      .vertex = "vs",
+                                      .fragment = "fs",
+                                      .buffers[0] = {.stride = 8, .attributes = {{0, COG_GFX_VERTEX_FLOAT32X2, 0}}},
+                                      .primitive = COG_GFX_TRIANGLE_STRIP,
+                                      .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
+                                  });
     cog_gfx_shader arguments =
-        cog_gfx_shader_create(core_api->resource_id("loss/strip#arguments_shader"), arguments_wgsl, nullptr, 0);
-    cog_gfx_pipeline_create(core_api->resource_id("loss/strip#write"),
-                            &(cog_gfx_pipeline_desc){.shader = arguments, .compute = "write"});
+        gfx_api->shader_create(core_api->resource_id("loss/strip#arguments_shader"), arguments_wgsl, nullptr, 0);
+    gfx_api->pipeline_create(core_api->resource_id("loss/strip#write"),
+                             &(cog_gfx_pipeline_desc){.shader = arguments, .compute = "write"});
 }
 
 static void set_color(cog_vec4 color) {
-    cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = {&color, sizeof color}});
+    gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = {&color, sizeof color}});
 }
 
 // The dispatch writes the arguments; the left half is drawn red as an indexed strip, the right half green as a strip
@@ -813,21 +813,21 @@ static void render_strips(void *, cog_gfx_texture target) {
     cog_gfx_buffer vertices = {core_api->resource_id("loss/strip#vertices").id};
     cog_gfx_buffer arguments = {core_api->resource_id("loss/strip#arguments").id};
     if (strip_draws_indirect) {
-        cog_gfx_set_pipeline((cog_gfx_pipeline){core_api->resource_id("loss/strip#write").id});
-        cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = arguments});
-        cog_gfx_dispatch(1, 1, 1);
+        gfx_api->set_pipeline((cog_gfx_pipeline){core_api->resource_id("loss/strip#write").id});
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = arguments});
+        gfx_api->dispatch(1, 1, 1);
     }
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
-    cog_gfx_set_pipeline((cog_gfx_pipeline){core_api->resource_id("loss/strip").id});
-    cog_gfx_set_vertex_buffers(&vertices, 1);
-    cog_gfx_set_index_buffer((cog_gfx_buffer){core_api->resource_id("loss/strip#indices").id}, COG_GFX_INDEX_U16);
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
+    gfx_api->set_pipeline((cog_gfx_pipeline){core_api->resource_id("loss/strip").id});
+    gfx_api->set_vertex_buffers(&vertices, 1);
+    gfx_api->set_index_buffer((cog_gfx_buffer){core_api->resource_id("loss/strip#indices").id}, COG_GFX_INDEX_U16);
     set_color((cog_vec4){1, 0, 0, 1});
-    cog_gfx_draw_indexed(0, 4, 1);
+    gfx_api->draw_indexed(0, 4, 1);
     if (strip_draws_indirect) {
         set_color((cog_vec4){0, 1, 0, 1});
-        cog_gfx_draw_indirect(arguments, 0);
+        gfx_api->draw_indirect(arguments, 0);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
@@ -876,18 +876,18 @@ static void decoding_across_a_loss(void) {
     uint8_t expected[64];
     rgba_png_bytes(expected);
     // Decoded, uploaded and its mips made on the first device, whose mip objects a loss then releases.
-    picture.texture = cog_gfx_texture_create_image(core_api->new_resource_id(), COG_BYTES(rgba_png), true);
-    while (cog_gfx_texture_get_state(picture.texture) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    picture.texture = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(rgba_png), true);
+    while (gfx_api->texture_get_state(picture.texture) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     CHECK(picture_reads_bytes(expected, sizeof expected));
     // Decoding while the device is lost, it lands on the new one.
     __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
-    picture.texture = cog_gfx_texture_create_image(core_api->new_resource_id(), COG_BYTES(rgba_png), true);
+    picture.texture = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(rgba_png), true);
     CHECK(lose_and_wait());
     CHECK_EQ_UINT(1, losses);
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(picture.texture));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(picture.texture));
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
-    while (cog_gfx_texture_get_state(picture.texture) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(picture.texture));
+    while (gfx_api->texture_get_state(picture.texture) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(picture.texture));
     CHECK(picture_reads_bytes(expected, sizeof expected));
 }
 
@@ -910,7 +910,7 @@ TEST(an_image_decoding_at_a_loss_is_uploaded_with_its_mips_on_the_new_device) {
 static const uint32_t loaded[4] = {1, 2, 3, 4}, updated_once[4] = {5, 6, 7, 8}, updated_in_lost[4] = {9, 10, 11, 12};
 
 static void load_numbers(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_gfx_buffer_create(res, COG_GFX_BUFFER_STORAGE, COG_BYTES(loaded));
+    gfx_api->buffer_create(res, COG_GFX_BUFFER_STORAGE, COG_BYTES(loaded));
 }
 
 // The numbers' buffer, and its read: asked for, then started by the render callback.
@@ -923,31 +923,31 @@ static struct {
 static void render_numbers(void *, cog_gfx_texture) {
     if (!numbers.wanted) return;
     numbers.wanted = false;
-    numbers.readback = cog_gfx_read_buffer(numbers.buffer, 0, sizeof loaded);
+    numbers.readback = gfx_api->read_buffer(numbers.buffer, 0, sizeof loaded);
 }
 
 // Whether the buffer reads back expected, read at the next render.
 static bool numbers_read(const uint32_t expected[4]) {
     numbers.wanted = true;
-    while (numbers.wanted || cog_gfx_readback_poll(numbers.readback) == COG_GFX_READBACK_PENDING)
+    while (numbers.wanted || gfx_api->readback_poll(numbers.readback) == COG_GFX_READBACK_PENDING)
         if (!cog_test_step()) return false;
-    cog_bytes data = cog_gfx_readback_get_data(numbers.readback);
+    cog_bytes data = gfx_api->readback_get_data(numbers.readback);
     bool same = data.size == sizeof loaded && memcmp(data.ptr, expected, sizeof loaded) == 0;
-    cog_gfx_readback_close(numbers.readback);
+    gfx_api->readback_close(numbers.readback);
     return same;
 }
 
 static void update_numbers_in_lost(void) {
-    cog_gfx_buffer_update(numbers.buffer, 0, COG_BYTES(updated_in_lost));
+    gfx_api->buffer_update(numbers.buffer, 0, COG_BYTES(updated_in_lost));
 }
 
 static void updating_a_reloading_buffer(void) {
     serve(FILES({"loss/numbers", "-"}), false);
     cog_plugin_register_loader("loss/numbers", true, load_numbers, nullptr);
-    numbers.buffer = cog_gfx_buffer_get("loss/numbers");
+    numbers.buffer = gfx_api->buffer_get("loss/numbers");
     CHECK(settle_id("loss/numbers"));
     CHECK(numbers_read(loaded));
-    cog_gfx_buffer_update(numbers.buffer, 0, COG_BYTES(updated_once));
+    gfx_api->buffer_update(numbers.buffer, 0, COG_BYTES(updated_once));
     CHECK(numbers_read(updated_once));
 
     // Its update is lost with the device: it comes back as its loader makes it.
@@ -956,7 +956,7 @@ static void updating_a_reloading_buffer(void) {
     CHECK(numbers_read(loaded));
 
     // Updated in the lost event while its reload's file is still read, the update is held, and lands after its data.
-    cog_gfx_buffer_update(numbers.buffer, 0, COG_BYTES(updated_once));
+    gfx_api->buffer_update(numbers.buffer, 0, COG_BYTES(updated_once));
     CHECK(numbers_read(updated_once));
     served.later = true;
     on_lost = update_numbers_in_lost;
@@ -985,15 +985,15 @@ TEST(a_managed_buffers_update_is_lost_with_the_device_and_one_made_in_the_lost_e
 // ---- an atlas's layer written in the step its device is lost: no mips generated for the texture the loss released
 
 static void writing_an_atlas_as_the_device_is_lost(void) {
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(
+    cog_gfx_atlas atlas = gfx_api->atlas_create(
         core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64, .mips = 3});
     uint8_t pixels[4 * 4 * 4];
     memset(pixels, 200, sizeof pixels);
-    cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+    gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
     while (!cog_gfx_layer_mips_generated[0]) CHECK(cog_test_step());
     uint32_t generated = cog_gfx_layer_mips_generated[0];
     // Written at step 2 of the step whose acquire takes the loss, before any end of frame generates its mips.
-    cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+    gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
     CHECK(lose_and_wait());
     for (int i = 0; i < 4; i++) CHECK(cog_test_step());
     CHECK_EQ_UINT(1, losses);
@@ -1020,17 +1020,17 @@ static cog_gfx_texture following;
 
 static void make_following(void) {
     if (!following.id) following.id = core_api->new_resource_id().id;
-    cog_gfx_texture_create((cog_resource){following.id}, &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
-                                                                               .screen_scale = 0.5f,
-                                                                               .render_target = true});
+    gfx_api->texture_create((cog_resource){following.id}, &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
+                                                                                .screen_scale = 0.5f,
+                                                                                .render_target = true});
 }
 
 // Whether the texture following the screen settles ready at w by h.
 static bool following_is(int32_t w, int32_t h) {
-    while (cog_gfx_texture_get_state(following) == COG_RESOURCE_PENDING)
+    while (gfx_api->texture_get_state(following) == COG_RESOURCE_PENDING)
         if (!cog_test_step()) return false;
-    cog_size size = cog_gfx_texture_get_size(following);
-    return cog_gfx_texture_get_state(following) == COG_RESOURCE_READY && size.w == w && size.h == h;
+    cog_size size = gfx_api->texture_get_size(following);
+    return gfx_api->texture_get_state(following) == COG_RESOURCE_READY && size.w == w && size.h == h;
 }
 
 static void making_a_screen_sized_target_again(void) {
@@ -1044,7 +1044,7 @@ static void making_a_screen_sized_target_again(void) {
     cog_test_window_resize((cog_size){40, 30});
     CHECK(cog_test_step());
     CHECK_EQ_UINT(remakes, cog_gfx_screen_remakes);
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(following));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(following));
 
     // Made again by the lost event into its handle, it is the screen's size now, and follows it from then on alone.
     on_lost = make_following;
@@ -1081,9 +1081,9 @@ static void reaching_a_counting_platform(void) {
     CHECK(TEST_PLATFORM_CALLS(loop_queue) > 0);
     int64_t checked = TEST_PLATFORM_CALLS(size_ok);
     CHECK(TEST_PLATFORM_CALLS(size_ok) > 0);
-    cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .size = {0, 4}});
+    gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .size = {0, 4}});
     CHECK_EQ_INT(checked + 1, TEST_PLATFORM_CALLS(size_ok));
-    cog_gfx_texture following = cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
+    cog_gfx_texture following = gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
         .format = COG_GFX_FORMAT_RGBA8, .render_target = true});
     CHECK(following.id);
     CHECK(cog_test_step());
@@ -1107,5 +1107,5 @@ TEST(a_platform_wrapped_after_the_builtins_sees_gfxs_queued_work_size_checks_scr
     SPAWN(reaches_a_counting_platform, &child);
     const char *output = after_version(&child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(output, "ERROR: cog_gfx_texture_create: {0, 4}: a side is 0 or less\n") == output);
+    CHECK(strstr(output, "ERROR: gfx_api->texture_create: {0, 4}: a side is 0 or less\n") == output);
 }

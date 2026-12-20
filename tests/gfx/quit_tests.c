@@ -35,9 +35,9 @@ static struct {
 static void render_busy(void *, cog_gfx_texture) {
     if (!busy.dispatch) return;
     busy.dispatch = false;
-    cog_gfx_set_pipeline(busy.pipeline);
+    gfx_api->set_pipeline(busy.pipeline);
     COG_GFX_SET_GROUP(0, {.buffer = busy.out});
-    cog_gfx_dispatch(1, 1, 1);
+    gfx_api->dispatch(1, 1, 1);
 }
 
 // Whether the GPU has told it has finished the work submitted before the body returned. Only a poll that waits for the
@@ -50,13 +50,13 @@ static void submitted_work_done(WGPUQueueWorkDoneStatus status, WGPUStringView, 
 
 // Makes the pipeline, steps the frame that dispatches it, and returns at once, asking to be told when the GPU is done.
 static int body_dispatching(void *) {
-    busy.out = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, (cog_bytes){nullptr, 64 * 4});
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), busy_wgsl, nullptr, 0);
-    busy.pipeline = cog_gfx_pipeline_create(core_api->new_resource_id(),
-                                            &(cog_gfx_pipeline_desc){.shader = shader, .compute = "busy"});
-    while (cog_gfx_pipeline_get_state(busy.pipeline) == COG_RESOURCE_PENDING)
+    busy.out = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, (cog_bytes){nullptr, 64 * 4});
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), busy_wgsl, nullptr, 0);
+    busy.pipeline = gfx_api->pipeline_create(core_api->new_resource_id(),
+                                             &(cog_gfx_pipeline_desc){.shader = shader, .compute = "busy"});
+    while (gfx_api->pipeline_get_state(busy.pipeline) == COG_RESOURCE_PENDING)
         if (!cog_test_step()) return 1;
-    if (cog_gfx_pipeline_get_state(busy.pipeline) != COG_RESOURCE_READY) return 1;
+    if (gfx_api->pipeline_get_state(busy.pipeline) != COG_RESOURCE_READY) return 1;
     busy.dispatch = true;
     if (!cog_test_step()) return 1;
     wgpuQueueOnSubmittedWorkDone(cog_gfx_queue(), (WGPUQueueWorkDoneCallbackInfo){

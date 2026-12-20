@@ -13,16 +13,21 @@
 #include <time.h>
 
 #if defined(COG_CORE_API)
-// This tree's core and platform are apis, got right after the composition; v0.1.0's names their functions flat.
+// This tree's core, platform and gfx are apis, got right after the composition; v0.1.0's names their functions flat.
 static const cog_core_api *core_api;
 static const cog_platform_api *platform_api;
+static const cog_gfx_api *gfx_api;
 #define NEW_RESOURCE_ID() core_api->new_resource_id()
 #define ON_UPDATE(fn) platform_api->on_update(fn, NULL)
 #define SET_UPDATE_RATE(rate) platform_api->set_update_rate(rate, 0)
+#define ATLAS_CREATE(res, desc) gfx_api->atlas_create(res, desc)
+#define ATLAS_INSERT(res, atlas, pixels, size, desc) gfx_api->atlas_insert(res, atlas, pixels, size, desc)
 #else
 #define NEW_RESOURCE_ID() cog_new_resource_id()
 #define ON_UPDATE(fn) cog_on_update(fn, NULL)
 #define SET_UPDATE_RATE(rate) cog_set_update_rate(rate, 0)
+#define ATLAS_CREATE(res, desc) cog_gfx_atlas_create(res, desc)
+#define ATLAS_INSERT(res, atlas, pixels, size, desc) cog_gfx_atlas_insert(res, atlas, pixels, size, desc)
 #endif
 
 enum { FRAMES = 8 * WAVE_UPDATES };
@@ -57,10 +62,9 @@ static int body(void *payload) {
     // A 4 by 4 white square, tinted by each sprite.
     cog_color pixels[16];
     for (int i = 0; i < 16; i++) pixels[i] = (cog_color){255, 255, 255, 255};
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(NEW_RESOURCE_ID(), &(cog_gfx_atlas_desc){
+    cog_gfx_atlas atlas = ATLAS_CREATE(NEW_RESOURCE_ID(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
-    spark = cog_gfx_atlas_insert(NEW_RESOURCE_ID(), atlas, (cog_bytes){pixels, sizeof pixels}, (cog_size){4, 4},
-                                 NULL);
+    spark = ATLAS_INSERT(NEW_RESOURCE_ID(), atlas, (cog_bytes){pixels, sizeof pixels}, (cog_size){4, 4}, NULL);
 
     printf("%-12s %8s %14s %6s %10s %10s\n", "side", "sprites", "calls a frame", "most", "update ms", "frame ms");
     const uint32_t counts[] = {100, 1000, 10000};
@@ -87,6 +91,7 @@ int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
+    gfx_api = cog_gfx_api_get();
 #endif
     SET_UPDATE_RATE(RATE);
     return cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body, NULL);

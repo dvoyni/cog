@@ -179,8 +179,8 @@ static bool errors_left;
 
 static void render_clearing(void *, cog_gfx_texture target) {
     count_render(nullptr, target);
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
-    cog_gfx_pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
+    gfx_api->pass_end();
     errors_left |= *core_api->get_last_error() != 0;
     probe_read(target);
 }
@@ -199,7 +199,7 @@ static void probe_the_clear(void) {
 }
 
 static int body_rendering(void *) {
-    format_in_body = cog_gfx_get_screen_format();
+    format_in_body = gfx_api->get_screen_format();
     check_renders_per_step();
     probe_the_clear();
     return 0;

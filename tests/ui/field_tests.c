@@ -86,12 +86,12 @@ static cog_ui_element *element_of(cog_entity entity) {
 
 // A text of string in the default font at 20 units an em, the game's own.
 static cog_gfx_text text_of(const char *string) {
-    return cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
-                               &(cog_gfx_text_style){.size = 20});
+    return gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), string,
+                                &(cog_gfx_text_style){.size = 20});
 }
 
 static const char *string_in(cog_entity field) {
-    return cog_gfx_text_get_info(element_of(field)->text).string;
+    return gfx_api->text_get_info(element_of(field)->text).string;
 }
 
 // A field of field's showing a text of string, placed by its left and top edges at x, y, 200 by 30, higher than a
@@ -126,8 +126,8 @@ static void make_screen(const char *string, cog_ui_field limits) {
     fields[1] = field_at(root, 0, 80, "", (cog_ui_field){});
     CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     // Carets answer once the texts are READY.
-    while (cog_gfx_text_get_state(element_of(fields[0])->text) != COG_RESOURCE_READY ||
-           cog_gfx_text_get_state(element_of(fields[1])->text) != COG_RESOURCE_READY)
+    while (gfx_api->text_get_state(element_of(fields[0])->text) != COG_RESOURCE_READY ||
+           gfx_api->text_get_state(element_of(fields[1])->text) != COG_RESOURCE_READY)
         CHECK(cog_test_step());
     CHECK(cog_test_step());
 }
@@ -229,7 +229,7 @@ static void select_in(cog_entity field, uint32_t anchor, uint32_t caret) {
 
 // Sets field's string, as the game may at any time.
 static void set_string(cog_entity field, const char *string) {
-    cog_gfx_text_update(element_of(field)->text, string, nullptr);
+    gfx_api->text_update(element_of(field)->text, string, nullptr);
 }
 
 // What the children's log sink heard: the messages holding heard.text.
@@ -529,8 +529,8 @@ static void make_kept_screen(void) {
     fields[1] = field_at(root, 0, 80, "", (cog_ui_field){});
     button = (cog_entity){};
     CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
-    while (cog_gfx_text_get_state(element_of(fields[0])->text) != COG_RESOURCE_READY ||
-           cog_gfx_text_get_state(element_of(fields[1])->text) != COG_RESOURCE_READY)
+    while (gfx_api->text_get_state(element_of(fields[0])->text) != COG_RESOURCE_READY ||
+           gfx_api->text_get_state(element_of(fields[1])->text) != COG_RESOURCE_READY)
         CHECK(cog_test_step());
     CHECK(cog_test_step());
 }
@@ -875,7 +875,7 @@ FIELD_TEST(ui_starts_and_stops_editing_as_the_game_asks, starting_by_the_game)
 static void masking(void) {
     make_screen("ab", (cog_ui_field){});
     cog_gfx_text text = element_of(fields[1])->text;
-    cog_gfx_text_update(text, nullptr, &(cog_gfx_text_style){.size = 20, .mask = '*'});
+    gfx_api->text_update(text, nullptr, &(cog_gfx_text_style){.size = 20, .mask = '*'});
     CHECK(cog_test_step());
     press_at(5, 85);
     STEP_TOLD("start 3");
@@ -904,7 +904,7 @@ static bool caret_shows(void) {
 // the root's top left, +Y up, two wide as the game set it and a line high.
 static bool caret_placed(cog_entity field) {
     const cog_ui_box *box = cog_entity_read(scene_world, caret, cog_ui_box_component());
-    cog_rect at = cog_gfx_text_get_caret(element_of(field)->text, selection_of(field).caret);
+    cog_rect at = gfx_api->text_get_caret(element_of(field)->text, selection_of(field).caret);
     const cog_transform *drawn = cog_entity_read(scene_world, field, cog_transform_component());
     cog_rect want = {drawn->position.x + at.x, -drawn->position.y - at.y - at.h, 2, at.h};
     return !memcmp(&box->rect, &want, sizeof want);
@@ -920,7 +920,7 @@ static void placing_the_caret(void) {
     CHECK(cog_test_step());
     CHECK(caret_shows());
     CHECK(caret_placed(fields[0]));
-    CHECK(cog_gfx_text_get_caret(element_of(fields[0])->text, 2).x > 0);
+    CHECK(gfx_api->text_get_caret(element_of(fields[0])->text, 2).x > 0);
     for (int i = 0; i < 3; i++) {
         CHECK(cog_test_step());
         CHECK(caret_shows());
@@ -1022,7 +1022,7 @@ static void hearing_no_password(void) {
     core_api->on_log(hear, nullptr);
     core_api->set_log_level(COG_LOG_TRACE);
     cog_gfx_text text = element_of(fields[0])->text;
-    cog_gfx_text_update(text, SECRET, &(cog_gfx_text_style){.size = 20, .mask = '*'});
+    gfx_api->text_update(text, SECRET, &(cog_gfx_text_style){.size = 20, .mask = '*'});
     CHECK(cog_test_step());
     press_at_end();
     cog_test_text(SECRET);
@@ -1062,7 +1062,7 @@ static void driving_by_the_game(void) {
     CHECK_EDITING((cog_entity){});
     // The press finds its place once gfx has laid the text out anew.
     cog_gfx_text text = element_of(fields[0])->text;
-    while (cog_gfx_text_get_line(text, 3).last != 3) CHECK(cog_test_step());
+    while (gfx_api->text_get_line(text, 3).last != 3) CHECK(cog_test_step());
 
     // At the caret of the field edited, before what the player types in the same update.
     press_at_end();

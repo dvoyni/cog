@@ -49,23 +49,23 @@ static cog_gfx_readback_object *lock_readback(cog_gfx_readback handle, const cha
     return nullptr;
 }
 
-cog_gfx_readback_state cog_gfx_readback_poll(cog_gfx_readback handle) {
-    cog_gfx_readback_object *readback = lock_readback(handle, __func__);
+cog_gfx_readback_state gfx_readback_poll(cog_gfx_readback handle) {
+    cog_gfx_readback_object *readback = lock_readback(handle, "gfx_api->readback_poll");
     if (!readback) return COG_GFX_READBACK_FAILED;
     cog_gfx_readback_state state = readback->state;
     core_api->mutex_unlock(&lock);
     return state;
 }
 
-cog_bytes cog_gfx_readback_get_data(cog_gfx_readback handle) {
-    cog_gfx_readback_object *readback = lock_readback(handle, __func__);
+cog_bytes gfx_readback_get_data(cog_gfx_readback handle) {
+    cog_gfx_readback_object *readback = lock_readback(handle, "gfx_api->readback_get_data");
     if (!readback) return (cog_bytes){};
     cog_bytes data = readback->data;
     core_api->mutex_unlock(&lock);
     return data;
 }
 
-void cog_gfx_readback_close(cog_gfx_readback handle) {
+void gfx_readback_close(cog_gfx_readback handle) {
     core_api->mutex_lock(&lock);
     cog_gfx_readback_object *readback = core_api->handle_retire(&readbacks, handle.id, nullptr);
     if (readback) {
@@ -73,5 +73,5 @@ void cog_gfx_readback_close(cog_gfx_readback handle) {
         return;
     }
     core_api->mutex_unlock(&lock);
-    if (handle.id) core_api->handle_fail_stale(&readbacks, handle.id, __func__);
+    if (handle.id) core_api->handle_fail_stale(&readbacks, handle.id, "gfx_api->readback_close");
 }
