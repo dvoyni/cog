@@ -44,6 +44,7 @@ The build needs exactly Zig 0.17.1. On a fresh checkout nothing else is set up: 
 - `zig build check-headers` checks the headers against `api.md`, C11, C++ and the libraries.
 - `zig build check-wgpu` checks that `libcog.a` carries wgpu-native and the dynamic library hides it.
 - `zig build check-vendor` checks the vendored libraries' internal linkage, and that Linux's binaries need glibc's libraries alone, since cog loads X11, xkbcommon, Wayland, libdecor and D-Bus at run time, and `zig build check-web` the web's `libcog.a` for WASI imports. Both read the libraries with `llvm-nm`, else `nm`: macOS's reads them all, and on Linux CI installs llvm.
+- `zig build check-plugins` links a program composed of every builtin but audio against `libcog.a` and checks it holds none of audio's or miniaudio's symbols, read with `llvm-nm`, else `nm`, as `check-vendor` reads them. The web's linked program needs llvm-nm 19 or later, which it finds as `llvm-nm-19` first, since an older one reads only its exports; a Windows program has no symbol table, so it reads the publics of the program's PDB with `llvm-pdbutil`. CI's Linux job installs llvm and llvm-19 for them.
 - `zig build zip check-zip -Dtarget=<triple> -Doptimize=<Debug or the release mode>` packs `zig-out/cog-<version>-<target>-<debug|release>.zip` and checks it, linking a program with its README's lines. The release mode is ReleaseFast, and ReleaseSmall for `wasm32-wasi`. It needs the host's `zip` and `unzip`.
 - `zig build tools-zip check-tools-zip` packs `cogtool` for each desktop host into `zig-out/cog-tools-<version>-<host>.zip` and checks them, whatever `-Dtarget` and `-Doptimize` say, running the one for this host. It needs the host's `zip` and `unzip`. `zig build` installs `cogtool` into `zig-out/bin` where the target is a desktop host, and `zig build test` runs its tests there.
 - `zig build dex` rebuilds Android's `src/platform/android/classes.dex` from `CogActivity.java`, which a change to that source commits with it. It needs JDK 25, through `JAVA_HOME` or else `PATH`, and an Android SDK with build-tools 37.0.0 and platform 35, through `ANDROID_HOME` or `ANDROID_SDK_ROOT`, and refuses another JDK. CI's Linux job runs it and fails where the dex differs from the committed one.
@@ -56,8 +57,8 @@ The build needs exactly Zig 0.17.1. On a fresh checkout nothing else is set up: 
 The suite is what CI runs (`.github/workflows/ci.yml`), and it passes before work is handed over. On a Mac, for the host:
 
 ```sh
-zig build install test check-headers check-wgpu check-vendor check-web examples run-minimal run-files
-zig build install test check-headers check-wgpu check-vendor run-files -Doptimize=ReleaseFast
+zig build install test check-headers check-wgpu check-vendor check-plugins check-web examples run-minimal run-files
+zig build install test check-headers check-wgpu check-vendor check-plugins run-files -Doptimize=ReleaseFast
 zig build test check-headers check-wgpu examples run-files -Dsingle-thread
 zig build test -Doptimize=ReleaseSmall
 ```
@@ -70,12 +71,12 @@ for target in x86_64-linux-gnu aarch64-linux-gnu x86_64-windows-gnu aarch64-wind
   release=ReleaseFast
   if [ "$target" = wasm32-wasi ]; then release=ReleaseSmall; fi
   for optimize in Debug "$release"; do
-    zig build zip check-zip check-headers check-vendor examples -Dtarget="$target" -Doptimize="$optimize"
+    zig build zip check-zip check-headers check-vendor check-plugins examples -Dtarget="$target" -Doptimize="$optimize"
   done
 done
 for target in aarch64-macos aarch64-ios aarch64-ios-simulator; do
   for optimize in Debug ReleaseFast; do
-    zig build zip check-zip check-vendor examples -Dtarget="$target" -Doptimize="$optimize"
+    zig build zip check-zip check-vendor check-plugins examples -Dtarget="$target" -Doptimize="$optimize"
   done
 done
 ```
