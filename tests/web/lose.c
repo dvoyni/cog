@@ -7,6 +7,7 @@
 
 static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
+static const cog_gfx_api *gfx_api; // got right after the composition
 
 static int updates, renders;
 static cog_gfx_readback pixel;
@@ -39,6 +40,7 @@ int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
+    gfx_api = cog_gfx_api_get();
     platform_api->set_window_title("lose");
     platform_api->on_update(update, nullptr);
     platform_api->on_render(render, nullptr);
