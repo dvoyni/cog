@@ -4,10 +4,12 @@
 #include "example.h"
 
 const cog_core_api *core_api;
+const cog_platform_api *platform_api;
 
 int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
+    platform_api = cog_platform_api_get();
     example_start();
     cog_run();
     return 0;

@@ -17,7 +17,7 @@
 
 #include "ecs/ecs.h"
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "scene/scene.h"
 #include "ui/ui.h"
 #include "cog.h"
@@ -30,8 +30,17 @@
 // far as the pointer is past it in this many.
 static const float default_caret_blink_time = 0.53f, default_text_drag_scroll_time = 0.2f;
 
-void (*ui_set_text_input)(cog_text_input kind) = cog_set_text_input;
-void (*ui_set_text_input_area)(cog_rect area, float caret_x) = cog_set_text_input_area;
+// Platform's own calls, through its api, until a test puts stand-ins in place.
+static void set_text_input(cog_text_input kind) {
+    platform_api->set_text_input(kind);
+}
+
+static void set_text_input_area(cog_rect area, float caret_x) {
+    platform_api->set_text_input_area(area, caret_x);
+}
+
+void (*ui_set_text_input)(cog_text_input kind) = set_text_input;
+void (*ui_set_text_input_area)(cog_rect area, float caret_x) = set_text_input_area;
 
 static cog_component field_component, selection_component;
 
@@ -80,7 +89,11 @@ bool ui_field_edits(const ui_object *u, cog_entity entity) {
 
 // ---- the system's habits
 
-cog_platform_info (*ui_platform_info)(void) = cog_get_platform_info;
+static cog_platform_info platform_info(void) {
+    return platform_api->get_platform_info();
+}
+
+cog_platform_info (*ui_platform_info)(void) = platform_info;
 
 ui_habits ui_read_habits(void) {
     cog_platform_info info = ui_platform_info();
@@ -745,7 +758,7 @@ void ui_field_begin(ui_object *u) {
     const ui_focus *f = &u->focus;
     if (e->entity.index && !scene_same_entity(f->told, f->entity) && !scene_same_entity(f->entity, e->entity))
         stop(u, false);
-    double now = cog_hooks.clock();
+    double now = platform_api->clock();
     const cog_ui_selection *selection =
         e->entity.index && !e->dirty ? cog_entity_read(u->world, e->entity, selection_component) : nullptr;
     if (selection && memcmp(selection, &e->selection, sizeof *selection)) {
@@ -1186,7 +1199,7 @@ static uint32_t shown_rects(const ui_object *u, uint32_t field, uint32_t kind, c
 // orthographic camera and not covering the screen, is laid out again higher by the rest, on whole pixels, for this
 // update alone. Go's keepClearOf.
 static void keep_clear(ui_object *u, uint32_t i) {
-    cog_rect covered = cog_get_window_keyboard_area();
+    cog_rect covered = platform_api->get_window_keyboard_area();
     ui_sight sight;
     uint32_t root = u->items[i].root;
     if (!(covered.w > 0 && covered.h > 0) || ui_root_rank(u, root, &sight) == UINT32_MAX) return;
@@ -1280,7 +1293,7 @@ void cog_ui_start_editing(cog_ui id, cog_entity entity) {
     const cog_ui_selection *selection = cog_entity_read(u->world, entity, selection_component);
     cog_ui_selection kept =
         selection ? *selection : caret_at((uint32_t)strlen(string_of(text_of(u, u->items[item].entity))));
-    start(u, item, kept, cog_hooks.clock());
+    start(u, item, kept, platform_api->clock());
 }
 
 void cog_ui_stop_editing(cog_ui id) {

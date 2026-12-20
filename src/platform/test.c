@@ -69,7 +69,7 @@ bool cog_test_begin(const cog_test_desc *given, cog_test_fn body, cog_test_desc 
     }
     *desc = *given;
     if (!desc->size.w && !desc->size.h) desc->size = default_size;
-    if (!cog_size_ok(call, desc->size)) return false;
+    if (!platform_size_ok(call, desc->size)) return false;
     if (!(desc->frame_time >= 0 && isfinite(desc->frame_time))) {
         core_api->fail_at_call(call, "frame_time is %g, not 0 or more", (double)desc->frame_time);
         return false;
@@ -121,7 +121,7 @@ bool cog_test_step(void) {
     } while (0)
 
 void cog_test_window_resize(cog_size size) {
-    if (cog_size_ok(__func__, size)) INJECT(__func__, (state.size = size, state.safe_area = whole(size)));
+    if (platform_size_ok(__func__, size)) INJECT(__func__, (state.size = size, state.safe_area = whole(size)));
 }
 
 void cog_test_window_focus(bool focused) {

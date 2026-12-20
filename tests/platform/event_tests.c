@@ -78,10 +78,10 @@ static void hear_update(void *) {
 }
 
 static void hear_all(void) {
-    cog_on_window_close(hear_close, nullptr);
-    cog_on_window_resize(hear_resize, nullptr);
-    cog_on_window_focus(hear_focus, nullptr);
-    cog_on_update(hear_update, nullptr);
+    platform_api->on_window_close(hear_close, nullptr);
+    platform_api->on_window_resize(hear_resize, nullptr);
+    platform_api->on_window_focus(hear_focus, nullptr);
+    platform_api->on_update(hear_update, nullptr);
 }
 
 // A fake surface, so engine tests that read no pixels make no GPU device, and the renders it counts.
@@ -100,7 +100,7 @@ static void count_render(void *, cog_gfx_texture) {
 static void use_fake_surface(void) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_render(count_render, nullptr);
+    platform_api->on_render(count_render, nullptr);
 }
 
 // Runs body offscreen on the fake surface, checking it returned 0.
@@ -143,7 +143,8 @@ TEST(resize_focus_and_close_injected_in_one_step_reach_their_callbacks_in_order_
     check_child(&child);
 }
 
-// Close: with no callback the next step quits, running no update; with one, the engine runs on until cog_quit.
+// Close: with no callback the next step quits, running no update; with one, the engine runs on until
+// platform_api->quit.
 
 static bool stepped[3];
 
@@ -158,7 +159,7 @@ static int body_closing(void *) {
 TEST_CHILD(quits_on_close_without_a_callback) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(hear_update, nullptr);
+    platform_api->on_update(hear_update, nullptr);
     RUN_OFFSCREEN(body_closing);
     CHECK(stepped[0]);
     CHECK(!stepped[1]);
@@ -185,7 +186,7 @@ static void quit_two_updates_after_the_close(void *) {
     hear_update(nullptr);
     static uint64_t closed_at;
     if (closes && !closed_at) closed_at = updates_heard;
-    if (closed_at && updates_heard == closed_at + 2) cog_quit();
+    if (closed_at && updates_heard == closed_at + 2) platform_api->quit();
 }
 
 static int body_closing_then_stepping(void *) {
@@ -197,8 +198,8 @@ static int body_closing_then_stepping(void *) {
 TEST_CHILD(runs_on_after_close_with_a_callback) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_window_close(count_close, nullptr);
-    cog_on_update(quit_two_updates_after_the_close, nullptr);
+    platform_api->on_window_close(count_close, nullptr);
+    platform_api->on_update(quit_two_updates_after_the_close, nullptr);
     RUN_OFFSCREEN(body_closing_then_stepping);
     CHECK_EQ_UINT(1, closes);
     CHECK(steps_after_close[0]);
@@ -230,7 +231,7 @@ static int body_closing_without_update(void *) {
 TEST_CHILD(delivers_without_an_update_callback) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_window_focus(hear_focus, nullptr);
+    platform_api->on_window_focus(hear_focus, nullptr);
     RUN_OFFSCREEN(body_closing_without_update);
     CHECK_EQ_STR("blur ", heard);
     CHECK(stepped_without_update[0]);
@@ -250,13 +251,13 @@ static int body_removing_callbacks(void *) {
     cog_test_window_resize((cog_size){800, 600});
     cog_test_window_focus(false);
     cog_test_step();
-    cog_on_window_resize(nullptr, nullptr);
+    platform_api->on_window_resize(nullptr, nullptr);
     cog_test_window_resize((cog_size){640, 480});
     cog_test_window_focus(true);
     cog_test_step();
     // Removed after the event, before its delivery.
     cog_test_window_focus(false);
-    cog_on_window_focus(nullptr, nullptr);
+    platform_api->on_window_focus(nullptr, nullptr);
     cog_test_step();
     cog_test_window_resize((cog_size){320, 240});
     cog_test_window_focus(true);
@@ -314,8 +315,8 @@ typedef struct window_read {
 } window_read;
 
 static window_read read_now(void) {
-    return (window_read){cog_get_window_size(),    cog_get_window_safe_area(), cog_get_window_keyboard_area(),
-                         cog_has_window_focus(),   cog_is_window_minimized(), cog_get_window_scale()};
+    return (window_read){platform_api->get_window_size(),    platform_api->get_window_safe_area(), platform_api->get_window_keyboard_area(),
+                         platform_api->has_window_focus(),   platform_api->is_window_minimized(), platform_api->get_window_scale()};
 }
 
 static window_read read_in_update;
@@ -358,7 +359,7 @@ static int body_injecting_state(void *) {
 TEST_CHILD(reads_the_injected_state) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(update_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
     use_fake_surface();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {640, 360}}, body_injecting_state,
                                  nullptr));
@@ -411,7 +412,7 @@ static int body_minimising(void *) {
 TEST_CHILD(stops_rendering_while_minimised) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(update_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
     RUN_OFFSCREEN(body_minimising);
     CHECK_EQ_UINT(5, updates_minimised);
     CHECK_EQ_UINT(1, renders_minimised);
@@ -449,7 +450,7 @@ static int body_resizing_the_target(void *) {
     cog_test_step();
     cog_test_window_resize((cog_size){96, 48});
     cog_test_step();
-    size_after_resize = cog_get_window_size();
+    size_after_resize = platform_api->get_window_size();
     cog_test_window_resize((cog_size){20, 30});
     cog_test_step();
     return 0;
@@ -458,8 +459,8 @@ static int body_resizing_the_target(void *) {
 TEST_CHILD(resizes_the_offscreen_target) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_window_resize(hear_resize, nullptr);
-    cog_on_render(render_reading_the_target, nullptr);
+    platform_api->on_window_resize(hear_resize, nullptr);
+    platform_api->on_render(render_reading_the_target, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {64, 32}}, body_resizing_the_target,
                                  nullptr));
     CHECK_EQ_STR("resize 96x48 resize 20x30 ", heard);
@@ -499,8 +500,8 @@ static int body_injecting_wrong_arguments(void *) {
 TEST_CHILD(refuses_wrong_arguments) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(update_reading, nullptr);
-    cog_on_window_resize(hear_resize, nullptr);
+    platform_api->on_update(update_reading, nullptr);
+    platform_api->on_window_resize(hear_resize, nullptr);
     RUN_OFFSCREEN(body_injecting_wrong_arguments);
     CHECK_EQ_STR("", heard);
     CHECK_EQ_INT(1280, after_bad.size.w);
@@ -537,7 +538,7 @@ static void count_close_real(void *) {
 // Steps a millisecond apart until the window reads minimised as asked, however long that takes: AppKit minimises with
 // an animation, whose end comes as an event. False if the engine quits first.
 static bool step_until_minimised(bool minimised) {
-    while (cog_is_window_minimized() != minimised) {
+    while (platform_api->is_window_minimized() != minimised) {
         if (!cog_test_step()) return false;
         usleep(1000);
     }
@@ -573,12 +574,12 @@ static int body_driving_the_real_window(void *) {
     for (int i = 0; i < 3; i++) cog_test_step();
     renders_restored_real = renders - renders_at;
 
-    cog_on_window_close(count_close_real, nullptr);
+    platform_api->on_window_close(count_close_real, nullptr);
     cog_macos_close_window();
     steps_on_close[0] = cog_test_step();
     cog_macos_terminate();
     steps_on_close[1] = cog_test_step();
-    cog_on_window_close(nullptr, nullptr);
+    platform_api->on_window_close(nullptr, nullptr);
     cog_macos_close_window();
     step_without_callback = cog_test_step();
     return 0;
@@ -587,8 +588,8 @@ static int body_driving_the_real_window(void *) {
 TEST_CHILD(drives_the_real_window) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(update_reading, nullptr);
-    cog_on_window_resize(hear_resize, nullptr);
+    platform_api->on_update(update_reading, nullptr);
+    platform_api->on_window_resize(hear_resize, nullptr);
     use_fake_surface();
     int code = cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_driving_the_real_window, nullptr);
     CHECK_EQ_STR("", never_came);

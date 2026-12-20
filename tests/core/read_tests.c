@@ -1,7 +1,7 @@
 // Loaders' reads through cog.h: loaders registered with read_file given their file, missing, failed and invalid files
-// failing the id, cog_resource_read's reads and their callbacks, reads closed by an unload, the built-in "*" loader's
-// CPU data, and reloads reading again. Files come from a game file system mounted alone at the root. Frames' background
-// steps and reloads come through core's private header, as the main loop and device loss give them.
+// failing the id, platform_api->resource_read's reads and their callbacks, reads closed by an unload, the built-in "*"
+// loader's CPU data, and reloads reading again. Files come from a game file system mounted alone at the root. Frames'
+// background steps and reloads come through core's private header, as the main loop and device loss give them.
 
 // threads.h's nanosleep and sysconf, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
@@ -11,6 +11,7 @@
 #include "cog.h"
 #include "core/threads.h"
 #include "core/resources.h"
+#include "platform_calls.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -52,7 +53,7 @@ static void answer(cog_fs_request request, const char *path) {
         result = COG_FS_OK;
         data = (cog_bytes){game.files[i].text, strlen(game.files[i].text)};
     }
-    cog_fs_complete_read(request, result, data);
+    platform_api->fs_complete_read(request, result, data);
 }
 
 static void game_read(void *, cog_fs_request request, const char *path) {
@@ -68,11 +69,11 @@ static void game_read(void *, cog_fs_request request, const char *path) {
 }
 
 static void game_stat(void *, cog_fs_request request, const char *) {
-    cog_fs_complete_stat(request, COG_FS_NOT_FOUND, (cog_fs_entry){});
+    platform_api->fs_complete_stat(request, COG_FS_NOT_FOUND, (cog_fs_entry){});
 }
 
 static void game_list(void *, cog_fs_request request, const char *) {
-    cog_fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
+    platform_api->fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
 }
 
 static void game_release(void *, cog_fs_request) {
@@ -85,8 +86,8 @@ static const cog_fs_reader game_reader = {game_read, game_stat, game_list, game_
 
 // Mounts a new game file system holding files alone at the root, the last test's destroyed and the default unmounted.
 static void begin(const game_file *files, int count) {
-    cog_fs_unmount(cog_fs_get_default());
-    cog_fs_destroy(game_fs);
+    platform_api->fs_unmount(platform_api->fs_get_default());
+    platform_api->fs_destroy(game_fs);
     core_api->mutex_lock(&game.lock);
     game.files = files;
     game.file_count = count;
@@ -94,8 +95,8 @@ static void begin(const game_file *files, int count) {
     game.later = false;
     game.held_count = game.read_count = game.releases = 0;
     core_api->mutex_unlock(&game.lock);
-    game_fs = cog_fs_create(&game_reader, nullptr);
-    cog_fs_mount_read_only(game_fs, "", 0);
+    game_fs = platform_api->fs_create(&game_reader, nullptr);
+    platform_api->fs_mount_read_only(game_fs, "", 0);
 }
 
 #define BEGIN(files) begin((files), sizeof(files) / sizeof *(files))
@@ -256,7 +257,7 @@ TEST(a_missing_file_a_failed_read_and_an_id_with_dotdot_fail_the_id_logged_witho
     forget_loader("miss/*");
 }
 
-// ---- cog_resource_read
+// ---- platform_api->resource_read
 
 static void second_read(void *, cog_resource res, cog_file_state state, cog_bytes data) {
     note_callback(state, data);
@@ -266,12 +267,12 @@ static void second_read(void *, cog_resource res, cog_file_state state, cog_byte
 
 static void first_read(void *, cog_resource res, cog_file_state state, cog_bytes data) {
     note_callback(state, data);
-    cog_resource_read(res, "chain/missing", second_read, nullptr);
+    platform_api->resource_read(res, "chain/missing", second_read, nullptr);
 }
 
 static void read_on(void *, cog_resource res, const char *, cog_bytes file, bool reload) {
     note_call(file, reload);
-    cog_resource_read(res, "chain/more", first_read, nullptr);
+    platform_api->resource_read(res, "chain/more", first_read, nullptr);
 }
 
 TEST(reads_from_the_loader_and_from_a_callback_keep_the_id_pending_until_both_callbacks_have_returned) {
@@ -309,7 +310,7 @@ static void get_in_callback(void *, cog_resource res, cog_file_state state, cog_
 
 static void read_then_get(void *, cog_resource res, const char *, cog_bytes file, bool reload) {
     note_call(file, reload);
-    cog_resource_read(res, "deps/extra", get_in_callback, nullptr);
+    platform_api->resource_read(res, "deps/extra", get_in_callback, nullptr);
 }
 
 TEST(a_get_made_in_a_reads_callback_is_a_dependency_of_the_id_released_when_it_is_unloaded) {
@@ -334,10 +335,10 @@ static cog_resource other_handle;
 // creates its own.
 static void misread(void *, cog_resource res, const char *, cog_bytes file, bool reload) {
     note_call(file, reload);
-    cog_resource_read(other_handle, "misuse/file", first_read, nullptr);
+    platform_api->resource_read(other_handle, "misuse/file", first_read, nullptr);
     note_error(0);
-    cog_resource_read(res, "../file", first_read, nullptr);
-    cog_resource_read((cog_resource){}, "misuse/file", first_read, nullptr);
+    platform_api->resource_read(res, "../file", first_read, nullptr);
+    platform_api->resource_read((cog_resource){}, "misuse/file", first_read, nullptr);
     note_error(1);
     core_api->data_create(res, file);
 }
@@ -347,17 +348,17 @@ TEST(cog_resource_read_outside_its_ids_loader_or_with_dotdot_does_nothing_and_se
     BEGIN(files);
     forget();
     other_handle = core_api->resource_id("misuse/other");
-    EXPECT_ERROR("cog_resource_read: \"misuse/other\" reads files only from its id's loader or read callbacks");
-    EXPECT_ERROR("cog_resource_read: \"../file\": paths may not contain \"..\"");
-    cog_resource_read(other_handle, "misuse/file", first_read, nullptr);
-    CHECK(strstr(core_api->get_last_error(), "cog_resource_read: \"misuse/other\" reads files only") != nullptr);
+    EXPECT_ERROR("platform_api->resource_read: \"misuse/other\" reads files only from its id's loader or read callbacks");
+    EXPECT_ERROR("platform_api->resource_read: \"../file\": paths may not contain \"..\"");
+    platform_api->resource_read(other_handle, "misuse/file", first_read, nullptr);
+    CHECK(strstr(core_api->get_last_error(), "platform_api->resource_read: \"misuse/other\" reads files only") != nullptr);
     cog_plugin_register_loader("misuse/*", true, misread, nullptr);
     load("misuse/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("misuse/a"));
-    CHECK_EQ_STR("cog_resource_read: \"misuse/other\" reads files only from its id's loader or read callbacks",
+    CHECK_EQ_STR("platform_api->resource_read: \"misuse/other\" reads files only from its id's loader or read callbacks",
                  noted.errors[0]);
     // Handle 0 left the last error as the ".." path set it.
-    CHECK_EQ_STR("cog_resource_read: \"../file\": paths may not contain \"..\"", noted.errors[1]);
+    CHECK_EQ_STR("platform_api->resource_read: \"../file\": paths may not contain \"..\"", noted.errors[1]);
     CHECK_EQ_INT(0, callbacks());
     CHECK_EQ_INT(0, reads_of("misuse/file"));
     unload("misuse/a");
@@ -392,7 +393,7 @@ TEST(unloading_an_id_while_its_file_is_pending_closes_the_read_and_its_loader_is
 
 static void read_more(void *, cog_resource res, const char *, cog_bytes file, bool reload) {
     note_call(file, reload);
-    cog_resource_read(res, "pendread/more", second_read, nullptr);
+    platform_api->resource_read(res, "pendread/more", second_read, nullptr);
 }
 
 TEST(unloading_an_id_while_a_read_is_pending_closes_it_and_its_callback_is_never_called) {
@@ -472,7 +473,7 @@ static void reload_read(void *, cog_resource res, cog_file_state state, cog_byte
 
 static void read_extra(void *, cog_resource res, const char *, cog_bytes file, bool reload) {
     note_call(file, reload);
-    cog_resource_read(res, "re/extra", reload_read, nullptr);
+    platform_api->resource_read(res, "re/extra", reload_read, nullptr);
 }
 
 static bool second_callback(const void *) {
@@ -499,4 +500,29 @@ TEST(a_reload_of_an_id_with_read_file_reads_its_file_again_and_its_loaders_reads
     CHECK(bytes_are(core_api->data_get("re/a"), "extra"));
     unload("re/a");
     forget_loader("re/*");
+}
+
+// ---- core reaching platform through the registry
+
+// A loader's file, its read's, the id's path checked, and a line logged, all through the counting platform.
+TEST_CHILD(loads_and_logs_through_a_counting_platform) {
+    test_compose_counting_platform();
+    static const game_file files[] = {{"re/a", "a"}, {"re/extra", "extra"}};
+    BEGIN(files);
+    cog_plugin_register_loader("re/*", true, read_extra, nullptr);
+    load("re/a");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("re/a"));
+    CHECK_EQ_INT(1, TEST_PLATFORM_CALLS(file_path_problem));
+    CHECK_EQ_INT(1, TEST_PLATFORM_CALLS(file_path_ok));
+    CHECK_EQ_INT(2, TEST_PLATFORM_CALLS(file_read));
+    CHECK_EQ_INT(0, TEST_PLATFORM_CALLS(log_write));
+    core_api->log(COG_LOG_INFO, "logged through platform");
+    CHECK_EQ_INT(1, TEST_PLATFORM_CALLS(log_write));
+}
+
+TEST(a_platform_wrapped_after_the_builtins_sees_cores_reads_path_checks_and_log_lines_reach_it) {
+    struct test_child child;
+    SPAWN(loads_and_logs_through_a_counting_platform, &child);
+    CHECK_EQ_STR("INFO: logged through platform\n", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
 }

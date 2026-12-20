@@ -32,7 +32,7 @@
 // and its unmanaged sprites, and fails its managed ones, which goes with their id.
 
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -728,7 +728,7 @@ static uint64_t put_sprite(cog_resource res, sprite *s, const void *pixels, put_
 static cog_gfx_sprite insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
                              const cog_gfx_sprite_desc *desc, cog_gfx_sprite_make_fn make, void *make_payload,
                              put_fn put, const char *call) {
-    bool ok = res.id && atlas.id && cog_size_ok(call, size);
+    bool ok = res.id && atlas.id && platform_api->size_ok(call, size);
     if (ok && !make && !pixels.ptr) {
         core_api->fail_at_call(call, "pixels.ptr is NULL");
         ok = false;

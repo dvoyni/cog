@@ -4,6 +4,7 @@
 #include <cog.h>
 
 static const cog_core_api *core_api; // got right after the composition
+static const cog_platform_api *platform_api; // got right after the composition
 
 static int updates;
 
@@ -22,9 +23,10 @@ static void resume(void *) {
 int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
-    cog_on_update(update, nullptr);
-    cog_on_app_suspend(suspend, nullptr);
-    cog_on_app_resume(resume, nullptr);
+    platform_api = cog_platform_api_get();
+    platform_api->on_update(update, nullptr);
+    platform_api->on_app_suspend(suspend, nullptr);
+    platform_api->on_app_resume(resume, nullptr);
     cog_run();
     return 0;
 }

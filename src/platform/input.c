@@ -23,7 +23,7 @@
 // stays until the next snapshot copies it again.
 //
 // A gamepad's slot holds its pad's state, and beside the recorded state its backend's rumble, which only the main
-// thread reads, at the next frame after cog_gamepad_rumble queues it there.
+// thread reads, at the next frame after platform_api->gamepad_rumble queues it there.
 
 #include "platform/platform.h"
 #include "cog.h"
@@ -93,7 +93,7 @@ static struct {
     uint32_t touch_count, touch_capacity;
     uint64_t last_touch_id;
     uint64_t mouse_finger;   // the touch id of the finger driving the mouse, 0 for none
-    bool touch_leaves_mouse; // cog_set_touch_drives_mouse(false)
+    bool touch_leaves_mouse; // platform_api->set_touch_drives_mouse(false)
     gamepad_backend backends[COG_GAMEPAD_COUNT]; // the recorded pads'
     event_list recorded_events; // since the last snapshot
     event_list events;          // the running update's
@@ -422,7 +422,7 @@ void cog_input_touch_cancel(uint64_t id) {
     touch_up(id, true);
 }
 
-void cog_set_touch_drives_mouse(bool enabled) {
+void platform_set_touch_drives_mouse(bool enabled) {
     core_api->mutex_lock(&input.lock);
     input.touch_leaves_mouse = !enabled;
     // The finger driving the mouse lets go of it, the left button it held cancelled, and goes on as a finger alone.
@@ -618,32 +618,32 @@ static uint8_t button_flags(const char *call, cog_mouse_button button) {
     return cog_mouse_button_ok(call, button) ? snapshot_flags(&input.snapshot.buttons[button]) : 0;
 }
 
-bool cog_is_key_down(cog_key key) {
-    return key_flags(__func__, key) & DOWN;
+bool platform_is_key_down(cog_key key) {
+    return key_flags("platform_api->is_key_down", key) & DOWN;
 }
 
-bool cog_is_key_pressed(cog_key key) {
-    return key_flags(__func__, key) & PRESSED;
+bool platform_is_key_pressed(cog_key key) {
+    return key_flags("platform_api->is_key_pressed", key) & PRESSED;
 }
 
-bool cog_is_key_released(cog_key key) {
-    return key_flags(__func__, key) & RELEASED;
+bool platform_is_key_released(cog_key key) {
+    return key_flags("platform_api->is_key_released", key) & RELEASED;
 }
 
-bool cog_is_key_repeated(cog_key key) {
-    return key_flags(__func__, key) & REPEATED;
+bool platform_is_key_repeated(cog_key key) {
+    return key_flags("platform_api->is_key_repeated", key) & REPEATED;
 }
 
-bool cog_is_mouse_button_down(cog_mouse_button button) {
-    return button_flags(__func__, button) & DOWN;
+bool platform_is_mouse_button_down(cog_mouse_button button) {
+    return button_flags("platform_api->is_mouse_button_down", button) & DOWN;
 }
 
-bool cog_is_mouse_button_pressed(cog_mouse_button button) {
-    return button_flags(__func__, button) & PRESSED;
+bool platform_is_mouse_button_pressed(cog_mouse_button button) {
+    return button_flags("platform_api->is_mouse_button_pressed", button) & PRESSED;
 }
 
-bool cog_is_mouse_button_released(cog_mouse_button button) {
-    return button_flags(__func__, button) & RELEASED;
+bool platform_is_mouse_button_released(cog_mouse_button button) {
+    return button_flags("platform_api->is_mouse_button_released", button) & RELEASED;
 }
 
 // One of the snapshot's vectors, read under the lock.
@@ -654,26 +654,26 @@ static cog_vec2 snapshot_vec2(const cog_vec2 *field) {
     return value;
 }
 
-cog_vec2 cog_get_mouse_position(void) {
+cog_vec2 platform_get_mouse_position(void) {
     return snapshot_vec2(&input.snapshot.position);
 }
 
-cog_vec2 cog_get_mouse_delta(void) {
+cog_vec2 platform_get_mouse_delta(void) {
     return snapshot_vec2(&input.snapshot.delta);
 }
 
-cog_vec2 cog_get_mouse_wheel(void) {
+cog_vec2 platform_get_mouse_wheel(void) {
     return snapshot_vec2(&input.snapshot.wheel);
 }
 
-const char *cog_get_text_input(void) {
+const char *platform_get_text_input(void) {
     core_api->mutex_lock(&input.lock);
     const char *text = input.snapshot.length ? input.snapshot.text : "";
     core_api->mutex_unlock(&input.lock);
     return text;
 }
 
-cog_text_composition cog_get_text_composition(void) {
+cog_text_composition platform_get_text_composition(void) {
     core_api->mutex_lock(&input.lock);
     composition *at = &input.composition;
     cog_text_composition taken = {at->length ? at->text : "", at->selection_start, at->selection_end};
@@ -681,9 +681,9 @@ cog_text_composition cog_get_text_composition(void) {
     return taken;
 }
 
-const cog_touch *cog_get_touches(uint32_t *count) {
+const cog_touch *platform_get_touches(uint32_t *count) {
     if (!count) {
-        core_api->fail_at_call(__func__, "count is NULL");
+        core_api->fail_at_call("platform_api->get_touches", "count is NULL");
         return nullptr;
     }
     core_api->mutex_lock(&input.lock);
@@ -693,9 +693,9 @@ const cog_touch *cog_get_touches(uint32_t *count) {
     return touches;
 }
 
-const cog_input_event *cog_get_input_events(uint32_t *count) {
+const cog_input_event *platform_get_input_events(uint32_t *count) {
     if (!count) {
-        core_api->fail_at_call(__func__, "count is NULL");
+        core_api->fail_at_call("platform_api->get_input_events", "count is NULL");
         return nullptr;
     }
     core_api->mutex_lock(&input.lock);
@@ -711,32 +711,34 @@ static uint8_t gamepad_button_flags(const char *call, uint32_t slot, cog_gamepad
     return snapshot_flags(&input.snapshot.gamepads[slot].buttons[button]);
 }
 
-bool cog_is_gamepad_connected(uint32_t slot) {
-    if (!cog_gamepad_slot_ok(__func__, slot)) return false;
+bool platform_is_gamepad_connected(uint32_t slot) {
+    if (!cog_gamepad_slot_ok("platform_api->is_gamepad_connected", slot)) return false;
     core_api->mutex_lock(&input.lock);
     bool connected = input.snapshot.gamepads[slot].connected;
     core_api->mutex_unlock(&input.lock);
     return connected;
 }
 
-const char *cog_gamepad_get_name(uint32_t slot) {
-    return cog_gamepad_slot_ok(__func__, slot) ? input.snapshot.gamepads[slot].name : "";
+const char *platform_gamepad_get_name(uint32_t slot) {
+    return cog_gamepad_slot_ok("platform_api->gamepad_get_name", slot) ? input.snapshot.gamepads[slot].name : "";
 }
 
-bool cog_is_gamepad_button_down(uint32_t slot, cog_gamepad_button button) {
-    return gamepad_button_flags(__func__, slot, button) & DOWN;
+bool platform_is_gamepad_button_down(uint32_t slot, cog_gamepad_button button) {
+    return gamepad_button_flags("platform_api->is_gamepad_button_down", slot, button) & DOWN;
 }
 
-bool cog_is_gamepad_button_pressed(uint32_t slot, cog_gamepad_button button) {
-    return gamepad_button_flags(__func__, slot, button) & PRESSED;
+bool platform_is_gamepad_button_pressed(uint32_t slot, cog_gamepad_button button) {
+    return gamepad_button_flags("platform_api->is_gamepad_button_pressed", slot, button) & PRESSED;
 }
 
-bool cog_is_gamepad_button_released(uint32_t slot, cog_gamepad_button button) {
-    return gamepad_button_flags(__func__, slot, button) & RELEASED;
+bool platform_is_gamepad_button_released(uint32_t slot, cog_gamepad_button button) {
+    return gamepad_button_flags("platform_api->is_gamepad_button_released", slot, button) & RELEASED;
 }
 
-float cog_gamepad_get_axis(uint32_t slot, cog_gamepad_axis axis) {
-    if (!cog_gamepad_slot_ok(__func__, slot) || !cog_gamepad_axis_ok(__func__, axis)) return 0;
+float platform_gamepad_get_axis(uint32_t slot, cog_gamepad_axis axis) {
+    if (!cog_gamepad_slot_ok("platform_api->gamepad_get_axis", slot) ||
+        !cog_gamepad_axis_ok("platform_api->gamepad_get_axis", axis))
+        return 0;
     core_api->mutex_lock(&input.lock);
     float value = input.snapshot.gamepads[slot].axes[axis];
     core_api->mutex_unlock(&input.lock);
@@ -763,10 +765,10 @@ static float clamp_strength(float value) {
     return value > 0 ? (value < 1 ? value : 1) : 0;
 }
 
-void cog_gamepad_rumble(uint32_t slot, float low, float high, float seconds) {
-    if (!cog_gamepad_slot_ok(__func__, slot)) return;
+void platform_gamepad_rumble(uint32_t slot, float low, float high, float seconds) {
+    if (!cog_gamepad_slot_ok("platform_api->gamepad_rumble", slot)) return;
     rumble asked = {slot, clamp_strength(low), clamp_strength(high), seconds > 0 ? seconds : 0};
-    cog_loop_queue(rumble_now, &asked, sizeof asked);
+    platform_loop_queue(rumble_now, &asked, sizeof asked);
 }
 
 // Each key's name on the US layout, as on its cap, which every system gives for the keys that type nothing and where
@@ -804,8 +806,8 @@ static const char *const us_labels[COG_KEY_COUNT] = {
     [COG_KEY_KP_SUBTRACT] = "Keypad -", [COG_KEY_KP_ADD] = "Keypad +", [COG_KEY_KP_ENTER] = "Keypad Enter",
 };
 
-const char *cog_key_get_label(cog_key key) {
-    if (!cog_key_ok(__func__, key)) return "";
+const char *platform_key_get_label(cog_key key) {
+    if (!cog_key_ok("platform_api->key_get_label", key)) return "";
     core_api->mutex_lock(&input.lock);
     const char *label = input.snapshot.labels[key][0] ? input.snapshot.labels[key] : us_labels[key];
     core_api->mutex_unlock(&input.lock);

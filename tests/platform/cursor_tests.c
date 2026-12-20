@@ -44,13 +44,13 @@ static void check_quiet_child(struct test_child *child) {
 TEST_CHILD(records_the_cursor_without_opening) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_set_cursor(COG_CURSOR_TEXT);
-    cog_set_cursor(COG_CURSOR_HAND);
-    cog_set_cursor_visible(false);
-    cog_set_cursor_locked(true);
+    platform_api->set_cursor(COG_CURSOR_TEXT);
+    platform_api->set_cursor(COG_CURSOR_HAND);
+    platform_api->set_cursor_visible(false);
+    platform_api->set_cursor_locked(true);
     begin_frame();
     CHECK_EQ_UINT(0, opens);
-    cog_set_window_title("cog");
+    platform_api->set_window_title("cog");
     begin_frame();
     CHECK_EQ_UINT(1, opens);
     CHECK(opened_with.cursor_set);
@@ -59,7 +59,7 @@ TEST_CHILD(records_the_cursor_without_opening) {
     CHECK(opened_with.cursor_locked_set && opened_with.cursor_locked);
     begin_frame();
     CHECK_EQ_UINT(0, applies);
-    cog_set_cursor(COG_CURSOR_WAIT);
+    platform_api->set_cursor(COG_CURSOR_WAIT);
     begin_frame();
     CHECK_EQ_UINT(1, applies);
     CHECK(applied_with.cursor_set);
@@ -76,33 +76,33 @@ TEST(cursor_setters_open_no_window_and_the_window_opens_with_their_last_values_t
 TEST_CHILD(gives_the_shape_last_set) {
     cog_plugin_register_builtins();
     test_get_apis();
-    CHECK_EQ_INT(COG_CURSOR_ARROW, cog_get_cursor());
-    cog_set_cursor(COG_CURSOR_MOVE);
-    CHECK_EQ_INT(COG_CURSOR_MOVE, cog_get_cursor());
-    cog_set_window_title("cog");
+    CHECK_EQ_INT(COG_CURSOR_ARROW, platform_api->get_cursor());
+    platform_api->set_cursor(COG_CURSOR_MOVE);
+    CHECK_EQ_INT(COG_CURSOR_MOVE, platform_api->get_cursor());
+    platform_api->set_window_title("cog");
     begin_frame();
-    CHECK_EQ_INT(COG_CURSOR_MOVE, cog_get_cursor());
-    cog_set_cursor(COG_CURSOR_RESIZE_NORTHWEST_SOUTHEAST);
-    CHECK_EQ_INT(COG_CURSOR_RESIZE_NORTHWEST_SOUTHEAST, cog_get_cursor());
-    cog_set_cursor((cog_cursor)(COG_CURSOR_MOVE + 1));
-    CHECK_EQ_INT(COG_CURSOR_RESIZE_NORTHWEST_SOUTHEAST, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_MOVE, platform_api->get_cursor());
+    platform_api->set_cursor(COG_CURSOR_RESIZE_NORTHWEST_SOUTHEAST);
+    CHECK_EQ_INT(COG_CURSOR_RESIZE_NORTHWEST_SOUTHEAST, platform_api->get_cursor());
+    platform_api->set_cursor((cog_cursor)(COG_CURSOR_MOVE + 1));
+    CHECK_EQ_INT(COG_CURSOR_RESIZE_NORTHWEST_SOUTHEAST, platform_api->get_cursor());
 }
 
 TEST(the_cursor_read_is_the_arrow_until_set_then_the_shape_last_set_at_once_kept_past_the_window_taking_it) {
     struct test_child child;
     SPAWN(gives_the_shape_last_set, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(child.output, "cog_set_cursor: cursor 11 is not a cog_cursor\n"));
+    CHECK(strstr(child.output, "platform_api->set_cursor: cursor 11 is not a cog_cursor\n"));
 }
 
 TEST_CHILD(refuses_a_cursor_out_of_range) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_set_window_title("cog");
+    platform_api->set_window_title("cog");
     begin_frame();
-    cog_set_cursor((cog_cursor)(COG_CURSOR_MOVE + 1));
-    CHECK_EQ_STR("cog_set_cursor: cursor 11 is not a cog_cursor", core_api->get_last_error());
-    cog_set_cursor((cog_cursor)-1);
+    platform_api->set_cursor((cog_cursor)(COG_CURSOR_MOVE + 1));
+    CHECK_EQ_STR("platform_api->set_cursor: cursor 11 is not a cog_cursor", core_api->get_last_error());
+    platform_api->set_cursor((cog_cursor)-1);
     begin_frame();
     CHECK_EQ_UINT(0, applies);
 }
@@ -111,8 +111,8 @@ TEST(a_cursor_out_of_range_changes_nothing_and_sets_the_last_error) {
     struct test_child child;
     SPAWN(refuses_a_cursor_out_of_range, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(child.output, "cog_set_cursor: cursor 11 is not a cog_cursor\n"));
-    CHECK(strstr(child.output, "cog_set_cursor: cursor -1 is not a cog_cursor\n"));
+    CHECK(strstr(child.output, "platform_api->set_cursor: cursor 11 is not a cog_cursor\n"));
+    CHECK(strstr(child.output, "platform_api->set_cursor: cursor -1 is not a cog_cursor\n"));
 }
 
 static void report_focus(bool focused) {
@@ -122,11 +122,11 @@ static void report_focus(bool focused) {
 TEST_CHILD(asks_the_lock_off_on_a_focus_loss) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_set_window_title("cog");
+    platform_api->set_window_title("cog");
     begin_frame();
     report_focus(true);
     // A lock asked before the loss is let go.
-    cog_set_cursor_locked(true);
+    platform_api->set_cursor_locked(true);
     report_focus(false);
     begin_frame();
     CHECK_EQ_UINT(1, applies);
@@ -134,7 +134,7 @@ TEST_CHILD(asks_the_lock_off_on_a_focus_loss) {
     // One asked after it is kept.
     report_focus(true);
     report_focus(false);
-    cog_set_cursor_locked(true);
+    platform_api->set_cursor_locked(true);
     begin_frame();
     CHECK_EQ_UINT(2, applies);
     CHECK(applied_with.cursor_locked_set && applied_with.cursor_locked);
@@ -153,14 +153,14 @@ TEST(a_focus_loss_reported_asks_the_lock_off_overriding_a_lock_asked_before_it_b
 TEST_CHILD(reads_the_lock_held_from_the_snapshot) {
     cog_plugin_register_builtins();
     test_get_apis();
-    CHECK(!cog_is_cursor_locked());
+    CHECK(!platform_api->is_cursor_locked());
     cog_window_report_cursor_locked(true);
-    CHECK(!cog_is_cursor_locked());
+    CHECK(!platform_api->is_cursor_locked());
     cog_window_snapshot();
-    CHECK(cog_is_cursor_locked());
+    CHECK(platform_api->is_cursor_locked());
     cog_window_report_cursor_locked(false);
     cog_window_snapshot();
-    CHECK(!cog_is_cursor_locked());
+    CHECK(!platform_api->is_cursor_locked());
 }
 
 TEST(cog_is_cursor_locked_reads_the_lock_the_system_reported_held_as_of_the_last_snapshot) {
@@ -189,19 +189,19 @@ static bool created_while_windowless;
 
 static void update_setting_the_cursor(void *) {
     updates++;
-    created_while_windowless |= cog_is_window_created();
+    created_while_windowless |= platform_api->is_window_created();
     if (updates == 1) {
-        cog_set_cursor(COG_CURSOR_HAND);
-        cog_set_cursor_visible(false);
-        cog_set_cursor_locked(true);
+        platform_api->set_cursor(COG_CURSOR_HAND);
+        platform_api->set_cursor_visible(false);
+        platform_api->set_cursor_locked(true);
     }
-    if (updates == 5) cog_quit();
+    if (updates == 5) platform_api->quit();
 }
 
 TEST_CHILD(runs_windowless_after_the_cursor_setters) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(update_setting_the_cursor, nullptr);
+    platform_api->on_update(update_setting_the_cursor, nullptr);
     use_fake_surface();
     cog_run();
     CHECK(!created_while_windowless);
@@ -238,7 +238,7 @@ static bool set_in_update;
 static void update_setting_the_shape(void *) {
     if (!set_in_update) return;
     set_in_update = false;
-    cog_set_cursor(wanted);
+    platform_api->set_cursor(wanted);
 }
 
 static cog_macos_cursor_info read_cursor(void) {
@@ -266,7 +266,7 @@ static int body_setting_each_shape(void *) {
 TEST_CHILD(shows_each_shape_set_from_the_update) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(update_setting_the_shape, nullptr);
+    platform_api->on_update(update_setting_the_shape, nullptr);
     RUN_WINDOWED(body_setting_each_shape);
     CHECK_EQ_INT(COG_CURSOR_ARROW, at_start.shape);
     CHECK(at_start.visible && !at_start.locked);
@@ -297,7 +297,7 @@ static int body_reading_the_cursor(void *) {
 TEST_CHILD(shows_the_shape_set_before_the_window) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_set_cursor(COG_CURSOR_CROSSHAIR);
+    platform_api->set_cursor(COG_CURSOR_CROSSHAIR);
     RUN_WINDOWED(body_reading_the_cursor);
     CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, as_opened.shape);
     CHECK(as_opened.visible);
@@ -326,14 +326,14 @@ static cog_macos_cursor_info hidden_at_open, shown_again, hidden_with_a_new_shap
 
 static int body_hiding_and_showing(void *) {
     hidden_at_open = read_cursor();
-    cog_set_cursor_visible(true);
+    platform_api->set_cursor_visible(true);
     cog_test_step();
     shown_again = read_cursor();
-    cog_set_cursor_visible(false);
-    cog_set_cursor(COG_CURSOR_HAND);
+    platform_api->set_cursor_visible(false);
+    platform_api->set_cursor(COG_CURSOR_HAND);
     cog_test_step();
     hidden_with_a_new_shape = read_cursor();
-    cog_set_cursor_visible(true);
+    platform_api->set_cursor_visible(true);
     cog_test_step();
     shown_with_it = read_cursor();
     return 0;
@@ -342,8 +342,8 @@ static int body_hiding_and_showing(void *) {
 TEST_CHILD(hides_and_shows_the_cursor) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_set_cursor(COG_CURSOR_TEXT);
-    cog_set_cursor_visible(false);
+    platform_api->set_cursor(COG_CURSOR_TEXT);
+    platform_api->set_cursor_visible(false);
     RUN_WINDOWED(body_hiding_and_showing);
     CHECK(!hidden_at_open.visible);
     CHECK_EQ_INT(COG_CURSOR_TEXT, hidden_at_open.shape);
@@ -370,10 +370,10 @@ static bool lock_in_update;
 static bool locked_in_update; // as the last update read it
 
 static void update_locking(void *) {
-    locked_in_update = cog_is_cursor_locked();
+    locked_in_update = platform_api->is_cursor_locked();
     if (!lock_in_update) return;
     lock_in_update = false;
-    cog_set_cursor_locked(true);
+    platform_api->set_cursor_locked(true);
 }
 
 // What the body read after each step: the cursor, and whether that step's update read it locked.
@@ -405,7 +405,7 @@ static int body_locking(void *) {
 TEST_CHILD(locks_and_releases_on_a_focus_loss) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(update_locking, nullptr);
+    platform_api->on_update(update_locking, nullptr);
     RUN_WINDOWED(body_locking);
     CHECK(!asked.read_locked && !asked.cursor.locked);
     CHECK(held.read_locked && held.cursor.locked);

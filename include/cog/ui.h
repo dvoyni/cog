@@ -244,7 +244,7 @@ COG_API bool       cog_ui_is_navigation_taken(cog_ui ui);
 // Whether the focused look shows, cog_ui_state's COG_UI_FOCUSED on what has focus: while something has focus and ui's
 // bindings were the last input used, or always with always_show_focus.
 COG_API bool       cog_ui_is_focus_shown(cog_ui ui);
-// Sends COG_UI_DISMISS to the innermost focus keeper, told at the next cog_ui_input, which a cog_on_window_close
+// Sends COG_UI_DISMISS to the innermost focus keeper, told at the next cog_ui_input, which a platform_api->on_window_close
 // callback, as Android's Back calls, comes before: whether there is one, so the callback quits where there is none.
 // A disabled keeper counts, and is told nothing.
 COG_API bool       cog_ui_dismiss(cog_ui ui);

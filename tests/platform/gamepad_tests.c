@@ -20,24 +20,24 @@ TEST_CHILD(connects_through_the_backend) {
     CHECK_EQ_UINT(1, cog_input_gamepad_connect("Pad B", nullptr, nullptr));
     CHECK_EQ_UINT(2, cog_input_gamepad_connect("Pad C", nullptr, nullptr));
     cog_input_snapshot();
-    CHECK(cog_is_gamepad_connected(1));
-    CHECK(!cog_is_gamepad_connected(3));
-    CHECK_EQ_STR("Pad B", cog_gamepad_get_name(1));
+    CHECK(platform_api->is_gamepad_connected(1));
+    CHECK(!platform_api->is_gamepad_connected(3));
+    CHECK_EQ_STR("Pad B", platform_api->gamepad_get_name(1));
 
     cog_input_gamepad_disconnect(1);
     cog_input_snapshot();
-    CHECK(!cog_is_gamepad_connected(1));
-    CHECK_EQ_STR("", cog_gamepad_get_name(1));
+    CHECK(!platform_api->is_gamepad_connected(1));
+    CHECK_EQ_STR("", platform_api->gamepad_get_name(1));
 
     CHECK_EQ_UINT(1, cog_input_gamepad_connect("Pad D", nullptr, nullptr));
     CHECK_EQ_UINT(3, cog_input_gamepad_connect(nullptr, nullptr, nullptr));
     CHECK_EQ_UINT(COG_GAMEPAD_COUNT, cog_input_gamepad_connect("Pad F", nullptr, nullptr));
     cog_input_snapshot();
-    CHECK_EQ_STR("Pad A", cog_gamepad_get_name(0));
-    CHECK_EQ_STR("Pad D", cog_gamepad_get_name(1));
-    CHECK_EQ_STR("Pad C", cog_gamepad_get_name(2));
-    CHECK_EQ_STR("", cog_gamepad_get_name(3));
-    CHECK(cog_is_gamepad_connected(3));
+    CHECK_EQ_STR("Pad A", platform_api->gamepad_get_name(0));
+    CHECK_EQ_STR("Pad D", platform_api->gamepad_get_name(1));
+    CHECK_EQ_STR("Pad C", platform_api->gamepad_get_name(2));
+    CHECK_EQ_STR("", platform_api->gamepad_get_name(3));
+    CHECK(platform_api->is_gamepad_connected(3));
 }
 
 TEST(pads_connected_take_slots_0_1_and_2_and_after_slot_1s_disconnects_the_next_takes_slot_1) {
@@ -60,8 +60,8 @@ TEST_CHILD(cuts_a_long_name) {
     strcpy(name + 127, "é");
     cog_input_gamepad_connect(name, nullptr, nullptr);
     cog_input_snapshot();
-    CHECK_EQ_UINT(126, strlen(cog_gamepad_get_name(0)));
-    CHECK_EQ_UINT(127, strlen(cog_gamepad_get_name(1)));
+    CHECK_EQ_UINT(126, strlen(platform_api->gamepad_get_name(0)));
+    CHECK_EQ_UINT(127, strlen(platform_api->gamepad_get_name(1)));
 }
 
 TEST(a_name_longer_than_127_bytes_is_cut_at_a_characters_boundary) {
@@ -76,16 +76,16 @@ TEST(a_name_longer_than_127_bytes_is_cut_at_a_characters_boundary) {
 TEST_CHILD(reads_out_of_range) {
     cog_plugin_register_builtins();
     test_get_apis();
-    CHECK(!cog_is_gamepad_connected(COG_GAMEPAD_COUNT));
-    CHECK_EQ_STR("cog_is_gamepad_connected: slot 4 is not a gamepad slot, 0 to 3", core_api->get_last_error());
-    CHECK_EQ_STR("", cog_gamepad_get_name(UINT32_MAX));
-    CHECK(!cog_is_gamepad_button_down(4, COG_GAMEPAD_SOUTH));
-    CHECK(!cog_is_gamepad_button_pressed(0, COG_GAMEPAD_BUTTON_COUNT));
-    CHECK(!cog_is_gamepad_button_released(5, COG_GAMEPAD_SOUTH));
-    CHECK_EQ_FLOAT(0, cog_gamepad_get_axis(4, COG_GAMEPAD_LEFT_X), 0);
-    CHECK_EQ_FLOAT(0, cog_gamepad_get_axis(0, (cog_gamepad_axis)-1), 0);
-    cog_gamepad_rumble(4, 1, 1, 1);
-    CHECK_EQ_STR("cog_gamepad_rumble: slot 4 is not a gamepad slot, 0 to 3", core_api->get_last_error());
+    CHECK(!platform_api->is_gamepad_connected(COG_GAMEPAD_COUNT));
+    CHECK_EQ_STR("platform_api->is_gamepad_connected: slot 4 is not a gamepad slot, 0 to 3", core_api->get_last_error());
+    CHECK_EQ_STR("", platform_api->gamepad_get_name(UINT32_MAX));
+    CHECK(!platform_api->is_gamepad_button_down(4, COG_GAMEPAD_SOUTH));
+    CHECK(!platform_api->is_gamepad_button_pressed(0, COG_GAMEPAD_BUTTON_COUNT));
+    CHECK(!platform_api->is_gamepad_button_released(5, COG_GAMEPAD_SOUTH));
+    CHECK_EQ_FLOAT(0, platform_api->gamepad_get_axis(4, COG_GAMEPAD_LEFT_X), 0);
+    CHECK_EQ_FLOAT(0, platform_api->gamepad_get_axis(0, (cog_gamepad_axis)-1), 0);
+    platform_api->gamepad_rumble(4, 1, 1, 1);
+    CHECK_EQ_STR("platform_api->gamepad_rumble: slot 4 is not a gamepad slot, 0 to 3", core_api->get_last_error());
 }
 
 TEST(a_slot_of_4_or_more_and_a_button_or_axis_out_of_range_read_false_or_0_and_set_the_last_error) {
@@ -93,14 +93,14 @@ TEST(a_slot_of_4_or_more_and_a_button_or_axis_out_of_range_read_false_or_0_and_s
     struct test_child child;
     SPAWN(reads_out_of_range, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: cog_is_gamepad_connected: slot 4 is not a gamepad slot, 0 to 3\n"
-                 "ERROR: cog_gamepad_get_name: slot 4294967295 is not a gamepad slot, 0 to 3\n"
-                 "ERROR: cog_is_gamepad_button_down: slot 4 is not a gamepad slot, 0 to 3\n"
-                 "ERROR: cog_is_gamepad_button_pressed: button 15 is not a cog_gamepad_button\n"
-                 "ERROR: cog_is_gamepad_button_released: slot 5 is not a gamepad slot, 0 to 3\n"
-                 "ERROR: cog_gamepad_get_axis: slot 4 is not a gamepad slot, 0 to 3\n"
-                 "ERROR: cog_gamepad_get_axis: axis -1 is not a cog_gamepad_axis\n"
-                 "ERROR: cog_gamepad_rumble: slot 4 is not a gamepad slot, 0 to 3\n",
+    CHECK_EQ_STR("ERROR: platform_api->is_gamepad_connected: slot 4 is not a gamepad slot, 0 to 3\n"
+                 "ERROR: platform_api->gamepad_get_name: slot 4294967295 is not a gamepad slot, 0 to 3\n"
+                 "ERROR: platform_api->is_gamepad_button_down: slot 4 is not a gamepad slot, 0 to 3\n"
+                 "ERROR: platform_api->is_gamepad_button_pressed: button 15 is not a cog_gamepad_button\n"
+                 "ERROR: platform_api->is_gamepad_button_released: slot 5 is not a gamepad slot, 0 to 3\n"
+                 "ERROR: platform_api->gamepad_get_axis: slot 4 is not a gamepad slot, 0 to 3\n"
+                 "ERROR: platform_api->gamepad_get_axis: axis -1 is not a cog_gamepad_axis\n"
+                 "ERROR: platform_api->gamepad_rumble: slot 4 is not a gamepad slot, 0 to 3\n",
                  child.output);
 }
 
@@ -121,7 +121,7 @@ static void present_nothing(void) {}
     do {                                                                                                               \
         cog_hooks.acquire = acquire_fake;                                                                              \
         cog_hooks.present = present_nothing;                                                                           \
-        cog_on_update((update), nullptr);                                                                              \
+        platform_api->on_update((update), nullptr);                                                                              \
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, (body), nullptr));                         \
     } while (0)
 
@@ -146,11 +146,11 @@ static void hear_connection(void *, uint32_t slot, bool connected) {
 // Slot's state: "-" without a pad, else its south button's flags and its left stick's X.
 static void read_slot(uint32_t slot) {
     char text[64] = "-";
-    if (cog_is_gamepad_connected(slot))
-        snprintf(text, sizeof text, "[%s%s%s %g]", cog_is_gamepad_button_down(slot, COG_GAMEPAD_SOUTH) ? "d" : "",
-                 cog_is_gamepad_button_pressed(slot, COG_GAMEPAD_SOUTH) ? "p" : "",
-                 cog_is_gamepad_button_released(slot, COG_GAMEPAD_SOUTH) ? "r" : "",
-                 (double)cog_gamepad_get_axis(slot, COG_GAMEPAD_LEFT_X));
+    if (platform_api->is_gamepad_connected(slot))
+        snprintf(text, sizeof text, "[%s%s%s %g]", platform_api->is_gamepad_button_down(slot, COG_GAMEPAD_SOUTH) ? "d" : "",
+                 platform_api->is_gamepad_button_pressed(slot, COG_GAMEPAD_SOUTH) ? "p" : "",
+                 platform_api->is_gamepad_button_released(slot, COG_GAMEPAD_SOUTH) ? "r" : "",
+                 (double)platform_api->gamepad_get_axis(slot, COG_GAMEPAD_LEFT_X));
     append(text);
 }
 
@@ -163,7 +163,7 @@ static void read_in_update(void *) {
 // Connections and disconnections, from the backend and injected, delivered at the next update, in order.
 
 static int body_connecting(void *) {
-    cog_on_gamepad_connect(hear_connection, nullptr);
+    platform_api->on_gamepad_connect(hear_connection, nullptr);
     cog_test_step();
     cog_input_gamepad_connect("Pad", nullptr, nullptr);
     cog_test_gamepad_connect(1);
@@ -205,7 +205,7 @@ static int body_tapping(void *) {
     cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, -1);
     cog_test_step();
     cog_test_step();
-    snprintf(seen[updates_seen], sizeof seen[0], "\"%s\"", cog_gamepad_get_name(0));
+    snprintf(seen[updates_seen], sizeof seen[0], "\"%s\"", platform_api->gamepad_get_name(0));
     return 0;
 }
 
@@ -268,9 +268,9 @@ static int body_unplugging(void *) {
 
 static void read_released_in_update(void *) {
     if (updates_seen < most_updates)
-        snprintf(seen[updates_seen], sizeof seen[0], "%d %d %g", cog_is_gamepad_connected(1),
-                 cog_is_gamepad_button_released(1, COG_GAMEPAD_SOUTH),
-                 (double)cog_gamepad_get_axis(1, COG_GAMEPAD_LEFT_X));
+        snprintf(seen[updates_seen], sizeof seen[0], "%d %d %g", platform_api->is_gamepad_connected(1),
+                 platform_api->is_gamepad_button_released(1, COG_GAMEPAD_SOUTH),
+                 (double)platform_api->gamepad_get_axis(1, COG_GAMEPAD_LEFT_X));
     updates_seen++;
 }
 
@@ -357,10 +357,10 @@ static void fake_rumble(void *device, float low, float high, float seconds) {
 
 static void rumble_in_update(void *) {
     if (updates_seen++) return;
-    cog_gamepad_rumble(0, -1, 2, 0.5f);
-    cog_gamepad_rumble(1, 0.25f, 0.75f, -1); // a pad without motors
-    cog_gamepad_rumble(2, 1, 1, 1);          // no pad
-    cog_gamepad_rumble(3, 0.5f, 0.5f, -2);
+    platform_api->gamepad_rumble(0, -1, 2, 0.5f);
+    platform_api->gamepad_rumble(1, 0.25f, 0.75f, -1); // a pad without motors
+    platform_api->gamepad_rumble(2, 1, 1, 1);          // no pad
+    platform_api->gamepad_rumble(3, 0.5f, 0.5f, -2);
 }
 
 static int body_rumbling(void *) {

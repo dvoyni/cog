@@ -1,8 +1,8 @@
-// Logging: levels, a replaceable sink and the console, Android's log through platform's backend in an app, iOS's
-// unified log beside the console, and COG_LOG_FATAL's abort (api.md, Logging; architecture.md, Errors).
+// Logging: levels, a replaceable sink and the console, the system's own log through platform's api where it keeps one,
+// Android's in an app and iOS's unified log beside the console, and COG_LOG_FATAL's abort (api.md, Logging;
+// architecture.md, Errors).
 
 #include "core/core.h"
-#include "platform/platform.h"
 #include "cog.h"
 
 #include <stdarg.h>
@@ -105,19 +105,12 @@ void core_vlog(cog_log_level level, const char *fmt, va_list args) {
     } else {
 #if defined(__wasm__)
         cog_web_console(level, line, (size_t)prefix + length);
-#elif defined(__ANDROID__)
-        // An app writes to logcat, which shows the level as the entry's priority; a plain executable, as run through
-        // adb shell, to its stderr.
-        if (cog_android_is_app())
-            cog_android_log_write(level, message, length);
-        else
-            write_to_stderr(line, (size_t)prefix + length);
-#elif TARGET_OS_IOS
-        // The unified log, for Xcode and Console.app, and stderr, for simctl spawn and --console launches.
-        cog_ios_log_write(level, line);
-        write_to_stderr(line, (size_t)prefix + length);
 #else
-        write_to_stderr(line, (size_t)prefix + length);
+        // The system's own log, where platform is registered and the system keeps one, as Android's in an app, which
+        // takes the console's place, and iOS's unified log, beside it. Got at each line, not kept, since core logs
+        // before platform is registered too, and a platform reached that way would end the process for want of it.
+        const cog_platform_api *platform = cog_platform_api_get();
+        if (!platform || !platform->log_write(level, line)) write_to_stderr(line, (size_t)prefix + length);
 #endif
     }
 

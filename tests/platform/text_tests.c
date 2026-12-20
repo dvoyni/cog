@@ -39,7 +39,7 @@ static uint32_t asked_on_thread;
 
 static void update(void *) {
     if (ask < 0) return;
-    cog_set_text_input(ask ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
+    platform_api->set_text_input(ask ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
     asked_on_thread = core_api->job_get_thread_index();
     ask = -1;
 }
@@ -47,7 +47,7 @@ static void update(void *) {
 static int run_windowed(cog_test_fn body) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(update, nullptr);
+    platform_api->on_update(update, nullptr);
     return cog_test_run(&(cog_test_desc){.size = {320, 240}}, body, nullptr);
 }
 
@@ -60,7 +60,7 @@ static void turn(bool enabled) {
 
 // The text the last update read.
 static void copy_text(char out[64]) {
-    snprintf(out, 64, "%s", cog_get_text_input());
+    snprintf(out, 64, "%s", platform_api->get_text_input());
 }
 
 // Asked from the update, applied at the next frame.
@@ -80,8 +80,8 @@ static int body_asking_from_the_update(void *) {
     responds[3] = cog_macos_text_view_responds();
     cog_test_step();
     responds[4] = cog_macos_text_view_responds();
-    cog_set_text_input(COG_TEXT_INPUT_TEXT);
-    cog_set_text_input(COG_TEXT_INPUT_OFF);
+    platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
+    platform_api->set_text_input(COG_TEXT_INPUT_OFF);
     cog_test_step();
     responds[5] = cog_macos_text_view_responds();
     return 0;
@@ -181,7 +181,7 @@ static int body_turning_off(void *) {
     marked_after = cog_macos_has_marked_text();
     responds_after = cog_macos_text_view_responds();
     copy_text(committed_off);
-    snprintf(composition_off, sizeof composition_off, "%s", cog_get_text_composition().text);
+    snprintf(composition_off, sizeof composition_off, "%s", platform_api->get_text_composition().text);
     return 0;
 }
 
@@ -213,7 +213,7 @@ static char composition_texts[4][64];
 
 static void read_composition(int at) {
     describe_input_events(composition_events[at], sizeof composition_events[at]);
-    compositions[at] = cog_get_text_composition();
+    compositions[at] = platform_api->get_text_composition();
     snprintf(composition_texts[at], sizeof composition_texts[at], "%s", compositions[at].text);
 }
 
@@ -268,7 +268,7 @@ static int body_replacing(void *) {
     cog_test_step();
     describe_input_events(replaced_events, sizeof replaced_events);
     uint32_t count = 0;
-    const cog_input_event *events = cog_get_input_events(&count);
+    const cog_input_event *events = platform_api->get_input_events(&count);
     size_t length = 0;
     for (uint32_t i = 0; i < count; i++) {
         if (events[i].kind == COG_INPUT_TEXT) {
@@ -304,11 +304,11 @@ static float scale;
 
 static int body_placing(void *) {
     turn(true);
-    cog_set_text_input_area((cog_rect){40, 60, 100, 20}, 12);
+    platform_api->set_text_input_area((cog_rect){40, 60, 100, 20}, 12);
     cog_test_step();
     cog_macos_first_rect(first_rect);
     cog_macos_content_on_screen(content);
-    scale = cog_get_window_scale();
+    scale = platform_api->get_window_scale();
     return 0;
 }
 
@@ -344,14 +344,14 @@ static int body_withholding(void *) {
     cog_macos_read_made_key(COG_MACOS_KEY_DOWN, kVK_ANSI_A, "a");
     cog_test_step();
     describe_input_events(withheld_events[0], sizeof withheld_events[0]);
-    enter_pressed = cog_is_key_pressed(COG_KEY_ENTER);
-    letter_pressed = cog_is_key_pressed(COG_KEY_A);
+    enter_pressed = platform_api->is_key_pressed(COG_KEY_ENTER);
+    letter_pressed = platform_api->is_key_pressed(COG_KEY_A);
     cog_macos_read_made_key(COG_MACOS_KEY_UP, kVK_ANSI_A, "a");
     cog_macos_unmark_text();
     cog_macos_read_made_key(COG_MACOS_KEY_DOWN, kVK_LeftArrow, "\xef\x9c\x82"); // NSLeftArrowFunctionKey
     cog_test_step();
     describe_input_events(withheld_events[1], sizeof withheld_events[1]);
-    left_pressed = cog_is_key_pressed(COG_KEY_LEFT);
+    left_pressed = platform_api->is_key_pressed(COG_KEY_LEFT);
     return 0;
 }
 
@@ -383,8 +383,8 @@ TEST(a_key_read_while_text_is_marked_is_withheld_and_one_that_types_nothing_is_r
 
 // What a key read, as words.
 static void describe(char out[48], cog_key key) {
-    snprintf(out, 48, "%s%s%s", cog_is_key_down(key) ? "down " : "", cog_is_key_pressed(key) ? "pressed " : "",
-             cog_is_key_released(key) ? "released " : "");
+    snprintf(out, 48, "%s%s%s", platform_api->is_key_down(key) ? "down " : "", platform_api->is_key_pressed(key) ? "pressed " : "",
+             platform_api->is_key_released(key) ? "released " : "");
     size_t length = strlen(out);
     if (length) out[length - 1] = 0;
 }

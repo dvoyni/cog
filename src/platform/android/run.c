@@ -506,7 +506,7 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
         use_window_hooks();
         answer_ui_thread(&app.looping, true);
         cog_loop_start();
-        cog_set_window_size(desc.size);
+        platform_set_window_size(desc.size);
         cog_window_begin_frame(open_window, apply_window_changes);
         wait_for_native_window();
     }
@@ -559,7 +559,7 @@ static void end_activity(ANativeActivity *activity) {
     bool main_returned = read_app_field(&app.main_returned);
     if (!alive_finished && !main_returned) return;
     if (!main_returned) {
-        cog_quit();
+        platform_quit();
         wake_cog_thread();
         wait_for_cog_thread(main_has_returned, "main()'s return at a finish the game did not ask for");
     }

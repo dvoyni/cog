@@ -41,8 +41,8 @@ constexpr short tick_subtype = 0x636f;
 // stops, as while the display sleeps.
 constexpr double tick_timeout = 0.1;
 
-// ⌘Q and the Dock's Quit are the close event, as the close button is, rather than ending the process at once: with
-// no close callback, they end cog_run as cog_quit does. A change of the screens' parameters, such as a display's
+// ⌘Q and the Dock's Quit are the close event, as the close button is, rather than ending the process at once: with no
+// close callback, they end cog_run as platform_api->quit does. A change of the screens' parameters, such as a display's
 // mode, reports the display anew.
 @interface CogApplicationDelegate : NSObject <NSApplicationDelegate>
 @end
@@ -307,7 +307,7 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     } else {
         use_window_hooks();
         cog_loop_start();
-        cog_set_window_size(desc.size);
+        platform_set_window_size(desc.size);
         cog_window_begin_frame(open_test_window, cog_macos_apply_window_changes);
         wait_until_shown();
     }

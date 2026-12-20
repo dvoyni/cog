@@ -227,7 +227,7 @@ BODY(drawing_attributes)
 TEST_CHILD(draws_attributes) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_attributes);
 }
 
@@ -286,7 +286,7 @@ BODY(drawing_primitives)
 TEST_CHILD(draws_primitives) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_primitives);
 }
 
@@ -321,7 +321,7 @@ BODY(culling)
 TEST_CHILD(culls) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_culling);
 }
 
@@ -386,7 +386,7 @@ BODY(blending)
 TEST_CHILD(blends) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_blending);
 }
 
@@ -559,7 +559,7 @@ BODY(refusing_mismatches)
 TEST_CHILD(refuses_mismatched_pipelines) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_mismatched, nullptr);
+    platform_api->on_render(render_mismatched, nullptr);
     run_offscreen(body_refusing_mismatches);
 }
 

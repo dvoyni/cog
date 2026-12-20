@@ -18,6 +18,7 @@
 #include "gfx/lacks.h"
 #include "gfx/resources.h"
 #include "gfx/served.h"
+#include "platform_calls.h"
 #include "probe.h"
 #include "run.h"
 #include "test.h"
@@ -113,8 +114,8 @@ static void lost(void *);
 // Runs body with render, offscreen in a 20 by 20 target or in a 320 by 240 window, hearing the updates and the lost
 // event, failing the child if cog_test_run does.
 static void run_with(cog_render_fn render, cog_test_fn body, bool windowed) {
-    cog_on_render(render, nullptr);
-    cog_on_update(update, nullptr);
+    platform_api->on_render(render, nullptr);
+    platform_api->on_update(update, nullptr);
     cog_on_gfx_lost(lost, nullptr);
     cog_test_desc desc = {.offscreen = !windowed, .size = windowed ? (cog_size){320, 240} : (cog_size){20, 20}};
     CHECK_EQ_INT(0, cog_test_run(&desc, body, nullptr));
@@ -1068,4 +1069,43 @@ TEST(a_screen_sized_target_lost_follows_the_screen_no_more_and_made_again_in_the
     struct test_child child;
     SPAWN(makes_a_screen_sized_target_again, &child);
     check_child(&child);
+}
+
+// ---- gfx reaching platform through the registry
+
+// Unmanaged resources made, their uploads queued, a texture of no size refused, a screen-sized target following the
+// target, and a loss's event recorded, all through the counting platform.
+static void reaching_a_counting_platform(void) {
+    make_unmanaged();
+    CHECK(settle(quad.pipeline));
+    CHECK(TEST_PLATFORM_CALLS(loop_queue) > 0);
+    int64_t checked = TEST_PLATFORM_CALLS(size_ok);
+    CHECK(TEST_PLATFORM_CALLS(size_ok) > 0);
+    cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .size = {0, 4}});
+    CHECK_EQ_INT(checked + 1, TEST_PLATFORM_CALLS(size_ok));
+    cog_gfx_texture following = cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
+        .format = COG_GFX_FORMAT_RGBA8, .render_target = true});
+    CHECK(following.id);
+    CHECK(cog_test_step());
+    CHECK(TEST_PLATFORM_CALLS(window_reported_size) > 0);
+    CHECK_EQ_INT(0, TEST_PLATFORM_CALLS(event_record));
+    on_lost = make_unmanaged;
+    CHECK(lose_and_wait());
+    CHECK_EQ_INT(1, TEST_PLATFORM_CALLS(event_record));
+    CHECK_EQ_UINT(1, losses);
+}
+
+BODY(reaching_a_counting_platform)
+
+TEST_CHILD(reaches_a_counting_platform) {
+    test_compose_counting_platform();
+    run_offscreen(body_reaching_a_counting_platform);
+}
+
+TEST(a_platform_wrapped_after_the_builtins_sees_gfxs_queued_work_size_checks_screen_size_and_lost_event_reach_it) {
+    struct test_child child;
+    SPAWN(reaches_a_counting_platform, &child);
+    const char *output = after_version(&child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK(strstr(output, "ERROR: cog_gfx_texture_create: {0, 4}: a side is 0 or less\n") == output);
 }

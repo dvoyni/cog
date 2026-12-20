@@ -56,9 +56,9 @@ TEST(a_new_thread_reads_no_last_error) {
 }
 
 TEST(a_failure_at_the_call_sets_the_last_error_and_logs_it) {
-    EXPECT_ERROR("cog_file_read: \"../save.dat\": paths may not contain \"..\"");
-    core_api->fail_at_call("cog_file_read", "\"%s\": paths may not contain \"..\"", "../save.dat");
-    CHECK_EQ_STR("cog_file_read: \"../save.dat\": paths may not contain \"..\"", core_api->get_last_error());
+    EXPECT_ERROR("platform_api->file_read: \"../save.dat\": paths may not contain \"..\"");
+    core_api->fail_at_call("platform_api->file_read", "\"%s\": paths may not contain \"..\"", "../save.dat");
+    CHECK_EQ_STR("platform_api->file_read: \"../save.dat\": paths may not contain \"..\"", core_api->get_last_error());
 }
 
 TEST(a_successful_call_leaves_the_last_error_and_the_next_failure_replaces_it) {

@@ -259,7 +259,7 @@ static bool step_until_settled(cog_gfx_sprite sprite) {
 
 // Runs body offscreen in a 16 by 16 target, drawing what is shown, failing the child if cog_test_run does.
 static void run_shown(cog_test_fn body) {
-    cog_on_render(render_shown, nullptr);
+    platform_api->on_render(render_shown, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {16, 16}}, body, nullptr));
 }
 

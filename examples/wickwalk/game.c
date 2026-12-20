@@ -227,8 +227,8 @@ static void prompt_walk(void) {
     if (game.input == INPUT_GAMEPAD) snprintf(prompt, sizeof prompt, "Tilt the stick to walk");
     else if (game.input == INPUT_TOUCH) snprintf(prompt, sizeof prompt, "Drag the stick to walk");
     else
-        snprintf(prompt, sizeof prompt, "Press %s %s %s %s to walk", cog_key_get_label(COG_KEY_W),
-                 cog_key_get_label(COG_KEY_A), cog_key_get_label(COG_KEY_S), cog_key_get_label(COG_KEY_D));
+        snprintf(prompt, sizeof prompt, "Press %s %s %s %s to walk", platform_api->key_get_label(COG_KEY_W),
+                 platform_api->key_get_label(COG_KEY_A), platform_api->key_get_label(COG_KEY_S), platform_api->key_get_label(COG_KEY_D));
     show_message(prompt);
 }
 
@@ -583,7 +583,7 @@ static void touch_wisps(void) {
 
 // The window pixel under the cursor as a place in the yard, in art pixels.
 static cog_vec2 to_yard(cog_vec2 pixel) {
-    cog_size window = cog_get_window_size();
+    cog_size window = platform_api->get_window_size();
     return (cog_vec2){(pixel.x - (float)window.w / 2) / (float)game.zoom,
                       ((float)window.h / 2 - pixel.y) / (float)game.zoom};
 }
@@ -592,7 +592,7 @@ static cog_vec2 to_yard(cog_vec2 pixel) {
 // square pixels; the perspective camera as far above the yard as makes one unit at its floor one pixel, as the
 // orthographic cameras show it; and the lantern's light scaled with the stage.
 static void fit_view(void) {
-    cog_size window = cog_get_window_size();
+    cog_size window = platform_api->get_window_size();
     if (window.w == game.fitted_size.w && window.h == game.fitted_size.h) return;
     game.fitted_size = window;
     int fits = (int)fminf((float)window.w / YARD_WIDTH, (float)window.h / YARD_HEIGHT);
@@ -640,18 +640,18 @@ static void save_progress(void) {
                           (unsigned)game.yard, (unsigned)game.yard_score);
     // The data is copied at the call. Closed at once, the write still completes, and suspending and quitting wait for
     // it.
-    cog_file_close(cog_file_write(SAVE_PATH, (cog_bytes){text, (size_t)length}));
+    platform_api->file_close(platform_api->file_write(SAVE_PATH, (cog_bytes){text, (size_t)length}));
 }
 
 // Starts the game from the save once its read is done, or from the first level where there is none: false until then.
 static bool read_save(void) {
     if (!game.save_read.id) return true;
-    cog_file_state state = cog_file_poll(game.save_read);
+    cog_file_state state = platform_api->file_poll(game.save_read);
     if (state == COG_FILE_PENDING) return false;
     int level = 0;
     unsigned yard = 1, score = 0;
     if (state == COG_FILE_READY) {
-        cog_bytes data = cog_file_get_data(game.save_read);
+        cog_bytes data = platform_api->file_get_data(game.save_read);
         char text[96] = "";
         memcpy(text, data.ptr, data.size < sizeof text - 1 ? data.size : sizeof text - 1);
         if (sscanf(text, "wickwalk 1 level %d yard %u score %u", &level, &yard, &score) != 3 || level < 0 ||
@@ -660,7 +660,7 @@ static bool read_save(void) {
             level = 0, yard = 1, score = 0;
         }
     }
-    cog_file_close(game.save_read);
+    platform_api->file_close(game.save_read);
     game.save_read = (cog_file){};
     game.yard = yard - 1;   // the level laid out lays the next yard out
     game.score = score;
@@ -696,7 +696,7 @@ static bool choose(menu_choice choice) {
         menus_show(MENU_TITLE);
         break;
     case CHOICE_QUIT:
-        cog_quit();
+        platform_api->quit();
         return false;
     }
     return true;
@@ -706,7 +706,7 @@ static bool choose(menu_choice choice) {
 // pressed twice does on phones.
 static void on_close(void *) {
     if (game.closing) {
-        cog_quit();
+        platform_api->quit();
         return;
     }
     game.closing = true;
@@ -716,7 +716,7 @@ static void on_close(void *) {
 static void answer_close(const controls *c) {
     if (c->save) save_progress();
     if (c->save || c->quit) {
-        cog_quit();
+        platform_api->quit();
     } else if (c->back) {
         game.closing = false;
         menus_show(game.menu);
@@ -758,10 +758,10 @@ static void step(void) {
     // The menus first: what they took this update, the controls leave.
     menu_choice choice = menus_react();
     controls c = controls_read();
-    if (cog_is_key_pressed(COG_KEY_H)) game.hitboxes = !game.hitboxes;
-    bool alt = cog_is_key_down(COG_KEY_LEFT_ALT) || cog_is_key_down(COG_KEY_RIGHT_ALT);
-    if (cog_is_key_pressed(COG_KEY_F11) || (alt && cog_is_key_pressed(COG_KEY_ENTER)))
-        cog_set_window_fullscreen(!cog_is_window_fullscreen());
+    if (platform_api->is_key_pressed(COG_KEY_H)) game.hitboxes = !game.hitboxes;
+    bool alt = platform_api->is_key_down(COG_KEY_LEFT_ALT) || platform_api->is_key_down(COG_KEY_RIGHT_ALT);
+    if (platform_api->is_key_pressed(COG_KEY_F11) || (alt && platform_api->is_key_pressed(COG_KEY_ENTER)))
+        platform_api->set_window_fullscreen(!platform_api->is_window_fullscreen());
     if (c.lose_device) cog_test_lose_device();
     start_music();
     show_score();
@@ -819,11 +819,11 @@ static void update(void *) {
 }
 
 void game_start(cog_fs data) {
-    cog_set_window_title("Wickwalk");
-    cog_set_window_size((cog_size){1280, 720});
-    cog_set_window_min_size((cog_size){YARD_WIDTH, YARD_HEIGHT});
-    cog_set_window_orientation(COG_ORIENTATION_LANDSCAPE);
-    cog_set_update_rate(RATE, 0);
+    platform_api->set_window_title("Wickwalk");
+    platform_api->set_window_size((cog_size){1280, 720});
+    platform_api->set_window_min_size((cog_size){YARD_WIDTH, YARD_HEIGHT});
+    platform_api->set_window_orientation(COG_ORIENTATION_LANDSCAPE);
+    platform_api->set_update_rate(RATE, 0);
 
     // One atlas, sampled nearest for pixel art, which the game's loaders draw every sprite into by id.
     art_register(cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
@@ -833,7 +833,7 @@ void game_start(cog_fs data) {
     game.walk = cog_animation_get(WALK_SHEET);
 
     // The game's data, mounted over the disk before anything reads it.
-    cog_fs_mount_read_only(data, "", 10);
+    platform_api->fs_mount_read_only(data, "", 10);
     cog_plugin_register_loader(HELP_FONT, true, load_font, nullptr);
     game.font = cog_gfx_font_get(HELP_FONT);
     game.hud_font = cog_gfx_font_get(HUD_FONT);
@@ -842,8 +842,8 @@ void game_start(cog_fs data) {
 
     // Saves go to the game's own folder in the user's data folder, mounted at "saves" and asked before anything else.
     // Where there is none, the game plays without saves.
-    game.saves = cog_fs_rw_create_disk(APP_NAME, "");
-    if (game.saves.id) cog_fs_mount_read_write(game.saves, "saves", 100);
+    game.saves = platform_api->fs_rw_create_disk(APP_NAME, "");
+    if (game.saves.id) platform_api->fs_mount_read_write(game.saves, "saves", 100);
 
     game.effects = cog_bus_create((cog_bus){});
     game.sounds.hit = sound_hit();
@@ -939,17 +939,17 @@ void game_start(cog_fs data) {
     cog_scene_set_listener(game.scene, game.camera);
     menus_show(MENU_TITLE);
 
-    cog_on_window_close(on_close, nullptr);
-    cog_on_window_focus(on_focus, nullptr);
-    cog_on_app_suspend(on_suspend, nullptr);
-    cog_on_app_resume(on_resume, nullptr);
-    cog_on_app_low_memory(on_low_memory, nullptr);
-    cog_on_gamepad_connect(on_gamepad, nullptr);
+    platform_api->on_window_close(on_close, nullptr);
+    platform_api->on_window_focus(on_focus, nullptr);
+    platform_api->on_app_suspend(on_suspend, nullptr);
+    platform_api->on_app_resume(on_resume, nullptr);
+    platform_api->on_app_low_memory(on_low_memory, nullptr);
+    platform_api->on_gamepad_connect(on_gamepad, nullptr);
     cog_on_gfx_lost(on_gfx_lost, nullptr);
 
     // The first level loads once the save has been read: the saved one, or the first without a save.
     game.level_index = game.loading_index = game.preloaded_index = -1;
     game.facing = (cog_vec2){1, 0};
-    game.save_read = cog_file_read(SAVE_PATH);
-    cog_on_update(update, nullptr);
+    game.save_read = platform_api->file_read(SAVE_PATH);
+    platform_api->on_update(update, nullptr);
 }

@@ -173,7 +173,7 @@ BODY(drawing_zeros)
 TEST_CHILD(draws_a_zero_filled_uniform) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render, nullptr);
+    platform_api->on_render(render, nullptr);
     run_offscreen(body_drawing_zeros);
 }
 
@@ -208,7 +208,7 @@ BODY(drawing_from_one_buffer)
 TEST_CHILD(draws_from_one_buffer) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render, nullptr);
+    platform_api->on_render(render, nullptr);
     run_offscreen(body_drawing_from_one_buffer);
 }
 
@@ -305,7 +305,7 @@ BODY(serving_every_usage)
 TEST_CHILD(serves_every_usage_from_one_buffer) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_summed, nullptr);
+    platform_api->on_render(render_summed, nullptr);
     run_offscreen(body_serving_every_usage);
 }
 
@@ -341,7 +341,7 @@ BODY(refusing_indirect)
 TEST_CHILD(refuses_indirect_without_indirect_buffers) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_summed, nullptr);
+    platform_api->on_render(render_summed, nullptr);
     run_offscreen(body_refusing_indirect);
 }
 
@@ -384,7 +384,7 @@ BODY(updating_from_a_job)
 TEST_CHILD(updates_from_a_job) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render, nullptr);
+    platform_api->on_render(render, nullptr);
     run_offscreen(body_updating_from_a_job);
 }
 
@@ -412,7 +412,7 @@ BODY(updating_between_draws)
 TEST_CHILD(updates_between_draws) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render, nullptr);
+    platform_api->on_render(render, nullptr);
     run_offscreen(body_updating_between_draws);
 }
 
@@ -479,7 +479,7 @@ TEST_CHILD(gets_a_buffer) {
     test_get_apis();
     cog_plugin_register_loader(colour_id, true, load_colour, nullptr);
     cog_plugin_register_loader(sampler_id, false, load_sampler, nullptr);
-    cog_on_render(render, nullptr);
+    platform_api->on_render(render, nullptr);
     run_offscreen(body_getting);
 }
 
@@ -522,7 +522,7 @@ BODY(destroying)
 TEST_CHILD(destroys_buffers) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render, nullptr);
+    platform_api->on_render(render, nullptr);
     run_offscreen(body_destroying);
 }
 
@@ -578,7 +578,7 @@ TEST_CHILD(updates_a_loading_buffer) {
     cog_plugin_register_builtins();
     test_get_apis();
     cog_plugin_register_loader(held_id, true, load_held, nullptr);
-    cog_on_render(render, nullptr);
+    platform_api->on_render(render, nullptr);
     run_offscreen(body_holding);
 }
 

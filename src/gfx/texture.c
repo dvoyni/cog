@@ -5,7 +5,7 @@
 
 #include "core/api.h"
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "cog.h"
 
 #include <inttypes.h>
@@ -258,7 +258,7 @@ bool cog_gfx_texture_resolve(const char *call, const cog_gfx_texture_desc *desc,
         return false;
     }
     bool screen_sized = !desc->size.w && !desc->size.h;
-    if (!screen_sized && !cog_size_ok(call, desc->size)) return false;
+    if (!screen_sized && !platform_api->size_ok(call, desc->size)) return false;
     char why[256];
     if ((screen_sized && screen_sized_wrong(desc, why, sizeof why)) || layers_and_usage_wrong(desc, why, sizeof why)) {
         core_api->fail_at_call(call, "%s", why);

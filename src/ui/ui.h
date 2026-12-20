@@ -640,9 +640,9 @@ cog_vec2 ui_pivot_in(cog_rect rect, cog_vec2 pivot);
 // u's buffer where cog_ui_state changes. Whether it recorded any.
 bool ui_settle_states(ui_object *u);
 
-// Sets the cursor's shape that the elements give, through cog_set_cursor, where it changes: the first held target's,
-// else that of the topmost under the pointer, in the flat array just laid out, each its own or the nearest around it
-// that has one; and gives the game's own shape back where neither gives one.
+// Sets the cursor's shape that the elements give, through platform_api->set_cursor, where it changes: the first held
+// target's, else that of the topmost under the pointer, in the flat array just laid out, each its own or the nearest
+// around it that has one; and gives the game's own shape back where neither gives one.
 void ui_settle_cursor(ui_object *u);
 
 // Gives the game's own cursor shape back where ui shows one of its own, unless the game set another since.

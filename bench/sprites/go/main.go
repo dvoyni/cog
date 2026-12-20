@@ -16,17 +16,23 @@ package main
 #include <stdlib.h>
 #include <string.h>
 #if defined(COG_CORE_API)
-// This tree's core is an api, got right after the composition, whose functions cgo cannot call through their pointers,
-// so each goes through a trampoline; v0.1.0's names them flat.
+// This tree's core and platform are apis, got right after the composition, whose functions cgo cannot call through
+// their pointers, so each goes through a trampoline; v0.1.0's names them flat.
 static const cog_core_api *core_api;
+static const cog_platform_api *platform_api;
 static void benchCompose(void) {
 	cog_plugin_register_builtins();
 	core_api = cog_core_api_get();
+	platform_api = cog_platform_api_get();
 }
 static cog_resource benchNewResourceId(void) { return core_api->new_resource_id(); }
+static void benchOnUpdate(cog_update_fn fn) { platform_api->on_update(fn, NULL); }
+static void benchSetUpdateRate(float rate) { platform_api->set_update_rate(rate, 0); }
 #else
 static void benchCompose(void) {}
 static cog_resource benchNewResourceId(void) { return cog_new_resource_id(); }
+static void benchOnUpdate(cog_update_fn fn) { cog_on_update(fn, NULL); }
+static void benchSetUpdateRate(float rate) { cog_set_update_rate(rate, 0); }
 #endif
 extern int benchBody(void *payload);
 extern void benchUpdate(void *payload);
@@ -98,7 +104,7 @@ func benchBody(unsafe.Pointer) C.int {
 	fmt.Printf("%-12s %8s %14s %6s %10s %10s\n", "side", "sprites", "calls a frame", "most", "update ms", "frame ms")
 	for _, count := range []uint32{100, 1000, 10000} {
 		scenarioStart(count / waves)
-		C.cog_on_update(C.cog_update_fn(C.benchUpdate), nil)
+		C.benchOnUpdate(C.cog_update_fn(C.benchUpdate))
 		for range waves*waveUpdates + 1 {
 			C.cog_test_step()
 		}
@@ -108,7 +114,7 @@ func benchBody(unsafe.Pointer) C.int {
 			C.cog_test_step()
 		}
 		elapsed := time.Since(start).Seconds()
-		C.cog_on_update(nil, nil)
+		C.benchOnUpdate(nil)
 		scenarioEnd()
 		fmt.Printf("%-12s %8d %14.1f %6d %10.3f %10.3f\n", sideName, count, float64(measured.calls)/frames,
 			measured.most, 1e3*measured.seconds/frames, 1e3*elapsed/frames)
@@ -120,7 +126,7 @@ func main() {
 	// cog runs its frames on the thread that started it, main's.
 	runtime.LockOSThread()
 	C.benchCompose()
-	C.cog_set_update_rate(rate, 0)
+	C.benchSetUpdateRate(rate)
 	desc := C.cog_test_desc{offscreen: true, no_audio: true}
 	os.Exit(int(C.cog_test_run(&desc, C.cog_test_fn(C.benchBody), nil)))
 }

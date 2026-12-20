@@ -53,7 +53,7 @@ TEST(every_cog_key_but_the_iso_one_is_placed_by_a_key_code_on_android) {
     for (int key = COG_KEY_A; key < COG_KEY_COUNT; key++) {
         size_t length = strlen(without_code);
         if (!has_code[key] && key != COG_KEY_INTL_BACKSLASH)
-            snprintf(without_code + length, sizeof without_code - length, "%s ", cog_key_get_label((cog_key)key));
+            snprintf(without_code + length, sizeof without_code - length, "%s ", platform_api->key_get_label((cog_key)key));
     }
     CHECK_EQ_STR("", without_code);
 }
@@ -67,8 +67,8 @@ static bool read_key(int32_t action, int32_t key_code, int32_t scan_code, int32_
 
 // The flags of key as the next update reads them, as words.
 static void read_flags(cog_key key, char *flags, size_t size) {
-    snprintf(flags, size, "%s%s%s%s", cog_is_key_down(key) ? "down " : "", cog_is_key_pressed(key) ? "pressed " : "",
-             cog_is_key_released(key) ? "released " : "", cog_is_key_repeated(key) ? "repeated " : "");
+    snprintf(flags, size, "%s%s%s%s", platform_api->is_key_down(key) ? "down " : "", platform_api->is_key_pressed(key) ? "pressed " : "",
+             platform_api->is_key_released(key) ? "released " : "", platform_api->is_key_repeated(key) ? "repeated " : "");
 }
 
 TEST_CHILD(android_input_keys) {
@@ -119,7 +119,7 @@ TEST_CHILD(android_input_keys) {
         if (flags[0]) snprintf(any_flags + strlen(any_flags), sizeof any_flags - strlen(any_flags), "%s", flags);
     }
     CHECK_EQ_STR("", any_flags);
-    CHECK_EQ_STR("", cog_get_text_input());
+    CHECK_EQ_STR("", platform_api->get_text_input());
 }
 
 TEST(android_key_events_read_as_presses_releases_and_repeats_and_keys_cog_names_none_for_are_left_unhandled) {
@@ -146,7 +146,7 @@ static void read_motion(int32_t action, uint32_t index, uint32_t count, const in
 static void read_touches(char *listed, size_t size, uint64_t ids[4]) {
     cog_input_snapshot();
     uint32_t count;
-    const cog_touch *touches = cog_get_touches(&count);
+    const cog_touch *touches = platform_api->get_touches(&count);
     listed[0] = 0;
     for (uint32_t i = 0; i < count; i++) {
         size_t length = strlen(listed);
@@ -169,10 +169,10 @@ TEST_CHILD(android_input_touches) {
     CHECK_EQ_STR("1 100,200 pressed released", listed);
     describe_input_events(events, sizeof events);
     CHECK_EQ_STR("press #1 100,200 mouse | release #1 100,200 mouse", events);
-    CHECK(cog_is_mouse_button_pressed(COG_MOUSE_LEFT));
-    CHECK(cog_is_mouse_button_released(COG_MOUSE_LEFT));
-    CHECK_EQ_FLOAT(100, cog_get_mouse_position().x, 0);
-    CHECK_EQ_FLOAT(200, cog_get_mouse_position().y, 0);
+    CHECK(platform_api->is_mouse_button_pressed(COG_MOUSE_LEFT));
+    CHECK(platform_api->is_mouse_button_released(COG_MOUSE_LEFT));
+    CHECK_EQ_FLOAT(100, platform_api->get_mouse_position().x, 0);
+    CHECK_EQ_FLOAT(200, platform_api->get_mouse_position().y, 0);
     read_touches(listed, sizeof listed, ids);
     CHECK_EQ_STR("", listed);
 
@@ -184,7 +184,7 @@ TEST_CHILD(android_input_touches) {
     read_motion(AMOTION_EVENT_ACTION_MOVE, 0, 2, (int32_t[]){0, 1}, (cog_vec2[]){{11, 21}, {31, 41}});
     read_touches(listed, sizeof listed, ids);
     CHECK_EQ_STR("2 11,21 | 3 31,41", listed);
-    CHECK_EQ_FLOAT(11, cog_get_mouse_position().x, 0);
+    CHECK_EQ_FLOAT(11, platform_api->get_mouse_position().x, 0);
 
     // The first lifts by a pointer up, at its last position, and a new finger takes Android's freed pointer id 0: it
     // is a new touch, with a fresh id.
@@ -207,7 +207,7 @@ TEST_CHILD(android_input_touches) {
     CHECK_EQ_STR("cancel #4 50,60 | cancel #3 31,41", events);
     read_touches(listed, sizeof listed, ids);
     CHECK_EQ_STR("", listed);
-    CHECK(!cog_is_mouse_button_down(COG_MOUSE_LEFT));
+    CHECK(!platform_api->is_mouse_button_down(COG_MOUSE_LEFT));
 
     // A down whose gesture's end never came cancels what is left down first.
     read_motion(AMOTION_EVENT_ACTION_DOWN, 0, 1, (int32_t[]){0}, (cog_vec2[]){{1, 2}});

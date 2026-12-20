@@ -162,8 +162,8 @@ TEST_CHILD(draws_shapes) {
     cog_plugin_register_builtins();
     test_get_apis();
     make_colored();
-    cog_on_update(add_shapes, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_update(add_shapes, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_shapes);
 }
 
@@ -233,10 +233,10 @@ BODY(keeping_between_updates)
 TEST_CHILD(keeps_between_updates) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_set_update_rate(30, 0);
+    platform_api->set_update_rate(30, 0);
     make_colored();
-    cog_on_update(add_once, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_update(add_once, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_keeping_between_updates);
 }
 
@@ -278,10 +278,10 @@ BODY(showing_the_last_update)
 TEST_CHILD(shows_the_last_update) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_set_update_rate(120, 0);
+    platform_api->set_update_rate(120, 0);
     make_colored();
-    cog_on_update(add_by_parity, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_update(add_by_parity, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_showing_the_last_update);
 }
 
@@ -313,8 +313,8 @@ TEST_CHILD(draws_hidden_parts) {
     cog_plugin_register_builtins();
     test_get_apis();
     make_colored();
-    cog_on_update(add_line_behind, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_update(add_line_behind, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_hidden_parts);
 }
 
@@ -370,8 +370,8 @@ TEST_CHILD(draws_from_elsewhere) {
     cog_plugin_register_builtins();
     test_get_apis();
     make_colored();
-    cog_on_update(add_from_elsewhere, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_update(add_from_elsewhere, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_from_elsewhere);
 }
 
@@ -409,8 +409,8 @@ TEST_CHILD(keeps_to_layers) {
     cog_plugin_register_builtins();
     test_get_apis();
     make_colored();
-    cog_on_update(add_green_line, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_update(add_green_line, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_keeping_to_layers);
 }
 
@@ -475,8 +475,8 @@ TEST_CHILD(debug_draws_own_pipeline) {
     cog_plugin_register_builtins();
     test_get_apis();
     make_colored();
-    cog_on_update(add_when_asked, nullptr);
-    cog_on_render(render_own_with_debug, nullptr);
+    platform_api->on_update(add_when_asked, nullptr);
+    platform_api->on_render(render_own_with_debug, nullptr);
     run_offscreen(body_drawing_own_pipeline);
 }
 
@@ -501,7 +501,7 @@ static int drawing_stale(void *) {
 TEST_CHILD(draws_stale) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_stale, nullptr);
+    platform_api->on_render(render_stale, nullptr);
     run_offscreen(drawing_stale);
 }
 

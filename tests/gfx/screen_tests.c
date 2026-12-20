@@ -140,7 +140,7 @@ BODY(resizing)
 TEST_CHILD(resizes_targets) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_clearing, nullptr);
+    platform_api->on_render(render_clearing, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {320, 200}}, body_resizing, nullptr));
 }
 
@@ -252,7 +252,7 @@ BODY(sampling)
 TEST_CHILD(samples_a_target_across_a_resize) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_sampling, nullptr);
+    platform_api->on_render(render_sampling, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {20, 20}}, body_sampling, nullptr));
 }
 

@@ -33,8 +33,6 @@ typedef struct callbacks {
     void *resume_payload;
     cog_event_fn low_memory;
     void *low_memory_payload;
-    cog_event_fn gfx_lost;
-    void *gfx_lost_payload;
 } callbacks;
 
 static struct {
@@ -44,59 +42,52 @@ static struct {
     event_list taken;    // the update job's, while it runs
 } events;
 
-void cog_on_window_close(cog_event_fn fn, void *payload) {
+void platform_on_window_close(cog_event_fn fn, void *payload) {
     core_api->mutex_lock(&events.lock);
     events.set.close = fn;
     events.set.close_payload = payload;
     core_api->mutex_unlock(&events.lock);
 }
 
-void cog_on_window_resize(cog_window_resize_fn fn, void *payload) {
+void platform_on_window_resize(cog_window_resize_fn fn, void *payload) {
     core_api->mutex_lock(&events.lock);
     events.set.resize = fn;
     events.set.resize_payload = payload;
     core_api->mutex_unlock(&events.lock);
 }
 
-void cog_on_window_focus(cog_window_focus_fn fn, void *payload) {
+void platform_on_window_focus(cog_window_focus_fn fn, void *payload) {
     core_api->mutex_lock(&events.lock);
     events.set.focus = fn;
     events.set.focus_payload = payload;
     core_api->mutex_unlock(&events.lock);
 }
 
-void cog_on_gamepad_connect(cog_gamepad_fn fn, void *payload) {
+void platform_on_gamepad_connect(cog_gamepad_fn fn, void *payload) {
     core_api->mutex_lock(&events.lock);
     events.set.gamepad = fn;
     events.set.gamepad_payload = payload;
     core_api->mutex_unlock(&events.lock);
 }
 
-void cog_on_app_suspend(cog_event_fn fn, void *payload) {
+void platform_on_app_suspend(cog_event_fn fn, void *payload) {
     core_api->mutex_lock(&events.lock);
     events.set.suspend = fn;
     events.set.suspend_payload = payload;
     core_api->mutex_unlock(&events.lock);
 }
 
-void cog_on_app_resume(cog_event_fn fn, void *payload) {
+void platform_on_app_resume(cog_event_fn fn, void *payload) {
     core_api->mutex_lock(&events.lock);
     events.set.resume = fn;
     events.set.resume_payload = payload;
     core_api->mutex_unlock(&events.lock);
 }
 
-void cog_on_app_low_memory(cog_event_fn fn, void *payload) {
+void platform_on_app_low_memory(cog_event_fn fn, void *payload) {
     core_api->mutex_lock(&events.lock);
     events.set.low_memory = fn;
     events.set.low_memory_payload = payload;
-    core_api->mutex_unlock(&events.lock);
-}
-
-void cog_on_gfx_lost(cog_event_fn fn, void *payload) {
-    core_api->mutex_lock(&events.lock);
-    events.set.gfx_lost = fn;
-    events.set.gfx_lost_payload = payload;
     core_api->mutex_unlock(&events.lock);
 }
 
@@ -110,6 +101,14 @@ static void grow(event_list *list) {
 void cog_event_record(cog_event event) {
     grow(&events.recorded);
     events.recorded.events[events.recorded.count++] = event;
+}
+
+void platform_event_record(cog_event_fn fn, void *payload) {
+    if (!fn) {
+        core_api->fail_at_call("platform_api->event_record", "fn is NULL");
+        return;
+    }
+    cog_event_record((cog_event){.kind = COG_EVENT_CALL, .call = {fn, payload}});
 }
 
 void cog_event_record_first(cog_event event) {
@@ -140,7 +139,7 @@ static void deliver(const cog_event *event) {
         if (set.close)
             set.close(set.close_payload);
         else
-            cog_quit();
+            platform_quit();
         break;
     case COG_EVENT_RESIZE:
         if (set.resize) set.resize(set.resize_payload, event->size);
@@ -160,8 +159,8 @@ static void deliver(const cog_event *event) {
     case COG_EVENT_LOW_MEMORY:
         if (set.low_memory) set.low_memory(set.low_memory_payload);
         break;
-    case COG_EVENT_GFX_LOST:
-        if (set.gfx_lost) set.gfx_lost(set.gfx_lost_payload);
+    case COG_EVENT_CALL:
+        event->call.fn(event->call.payload);
         break;
     }
 }

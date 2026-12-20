@@ -535,14 +535,14 @@ TEST(while_suspended_the_mix_is_silent_and_at_the_resume_each_voice_goes_on_from
     check_child(&child);
 }
 
-// Focus loss pauses nothing: the game decides, through cog_on_window_focus.
+// Focus loss pauses nothing: the game decides, through platform_api->on_window_focus.
 
 static void check_losing_focus(void) {
     cog_sound_play(decoded(), nullptr);
     render(100);
     cog_test_window_focus(false);
     CHECK(cog_test_step());
-    CHECK(!cog_has_window_focus());
+    CHECK(!platform_api->has_window_focus());
     render(100);
     CHECK_EQ_UINT(200, first_unlike(100, 100, 1));
 }

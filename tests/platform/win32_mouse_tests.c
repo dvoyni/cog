@@ -36,7 +36,7 @@ static bool lock_in_update;
 static void update_locking(void *) {
     if (!lock_in_update) return;
     lock_in_update = false;
-    cog_set_cursor_locked(true);
+    platform_api->set_cursor_locked(true);
 }
 
 static cog_gfx_texture acquire_fake(void) {
@@ -55,7 +55,7 @@ static void use_fakes(void) {
     cog_hooks.present = present_nothing;
     cog_windows_clip_cursor = clip_cursor_fake;
     cog_windows_set_cursor = set_cursor_fake;
-    cog_on_update(update_locking, nullptr);
+    platform_api->on_update(update_locking, nullptr);
 }
 
 // Turns the mouse's messages Windows posts into WM_NULL before the window procedure is handed them, leaving the ones a
@@ -105,21 +105,21 @@ static int body_moving(void *) {
     cog_test_step();
     send_move(40, 30);
     cog_test_step();
-    first_position = cog_get_mouse_position();
-    first_delta = cog_get_mouse_delta();
+    first_position = platform_api->get_mouse_position();
+    first_delta = platform_api->get_mouse_delta();
     describe_input_events(first_events, sizeof first_events);
     send_move(61, 22);
     send_move(70, 25);
     cog_test_step();
-    moved_position = cog_get_mouse_position();
-    moved_delta = cog_get_mouse_delta();
+    moved_position = platform_api->get_mouse_position();
+    moved_delta = platform_api->get_mouse_delta();
     describe_input_events(moved_events, sizeof moved_events);
     send_move(-5, 300);
     cog_test_step();
-    outside_position = cog_get_mouse_position();
+    outside_position = platform_api->get_mouse_position();
     describe_input_events(outside_events, sizeof outside_events);
     cog_test_step();
-    still_delta = cog_get_mouse_delta();
+    still_delta = platform_api->get_mouse_delta();
     return 0;
 }
 
@@ -175,8 +175,8 @@ typedef struct button_read {
 } button_read;
 
 static button_read read_button(cog_mouse_button button) {
-    return (button_read){cog_is_mouse_button_down(button), cog_is_mouse_button_pressed(button),
-                         cog_is_mouse_button_released(button)};
+    return (button_read){platform_api->is_mouse_button_down(button), platform_api->is_mouse_button_pressed(button),
+                         platform_api->is_mouse_button_released(button)};
 }
 
 static button_read after_down[COG_MOUSE_BUTTON_COUNT], after_up[COG_MOUSE_BUTTON_COUNT];
@@ -247,17 +247,17 @@ static int body_scrolling(void *) {
     send_wheel(WM_MOUSEWHEEL, 120);
     send_wheel(WM_MOUSEWHEEL, 240);
     cog_test_step();
-    wheel_away = cog_get_mouse_wheel();
+    wheel_away = platform_api->get_mouse_wheel();
     describe_input_events(away_events, sizeof away_events);
     send_wheel(WM_MOUSEWHEEL, -60);
     cog_test_step();
-    wheel_half_toward = cog_get_mouse_wheel();
+    wheel_half_toward = platform_api->get_mouse_wheel();
     describe_input_events(half_toward_events, sizeof half_toward_events);
     send_wheel(WM_MOUSEHWHEEL, 120);
     cog_test_step();
-    wheel_right = cog_get_mouse_wheel();
+    wheel_right = platform_api->get_mouse_wheel();
     cog_test_step();
-    wheel_after = cog_get_mouse_wheel();
+    wheel_after = platform_api->get_mouse_wheel();
     return 0;
 }
 
@@ -324,44 +324,44 @@ static int body_moving_locked(void *) {
     give_focus(true);
     send_move(40, 30);
     cog_test_step();
-    position_before = cog_get_mouse_position();
+    position_before = platform_api->get_mouse_position();
     registered_before = raw_mouse_window();
     lock_in_update = true;
     cog_test_step();
     cog_test_step();
-    read_locked = cog_is_cursor_locked();
+    read_locked = platform_api->is_cursor_locked();
     registered_locked = raw_mouse_window();
     window_locked = cog_window();
     send_move(160, 120);
     send_raw(MOUSE_MOVE_RELATIVE, 15, -7);
     send_raw(MOUSE_MOVE_RELATIVE, 5, 0);
     cog_test_step();
-    position_locked = cog_get_mouse_position();
-    delta_locked = cog_get_mouse_delta();
+    position_locked = platform_api->get_mouse_position();
+    delta_locked = platform_api->get_mouse_delta();
     // An absolute device's first position places it; the next reads its change in the desktop's pixels.
     virtual_width = (float)GetSystemMetrics(SM_CXVIRTUALSCREEN);
     virtual_height = (float)GetSystemMetrics(SM_CYVIRTUALSCREEN);
     send_raw(MOUSE_MOVE_ABSOLUTE | MOUSE_VIRTUAL_DESKTOP, 30000, 30000);
     send_raw(MOUSE_MOVE_ABSOLUTE | MOUSE_VIRTUAL_DESKTOP, 36000, 27000);
     cog_test_step();
-    delta_absolute = cog_get_mouse_delta();
+    delta_absolute = platform_api->get_mouse_delta();
     raw_input_is_keyboard[raw_inputs_sent] = true;
     send_raw(MOUSE_MOVE_RELATIVE, 9, 9);
     cog_test_step();
-    position_after_keyboard = cog_get_mouse_position();
-    delta_after_keyboard = cog_get_mouse_delta();
+    position_after_keyboard = platform_api->get_mouse_position();
+    delta_after_keyboard = platform_api->get_mouse_delta();
     give_focus(false);
     cog_test_step();
     registered_after = raw_mouse_window();
     send_raw(MOUSE_MOVE_RELATIVE, 3, 3);
     cog_test_step();
-    delta_unlocked_raw = cog_get_mouse_delta();
+    delta_unlocked_raw = platform_api->get_mouse_delta();
     // The first move after the lock places the mouse with no delta; the next reads its change.
     send_move(100, 100);
     send_move(110, 104);
     cog_test_step();
-    position_unlocked = cog_get_mouse_position();
-    delta_unlocked = cog_get_mouse_delta();
+    position_unlocked = platform_api->get_mouse_position();
+    delta_unlocked = platform_api->get_mouse_delta();
     return 0;
 }
 
@@ -518,8 +518,8 @@ static bool is_near(cog_vec2 a, cog_vec2 b) {
 
 // Steps until the position reads expected; what it read last, the engine quitting or the foreground going first.
 static cog_vec2 step_until_position(cog_vec2 expected) {
-    while (!is_near(cog_get_mouse_position(), expected) && keeps_foreground() && cog_test_step()) {}
-    return cog_get_mouse_position();
+    while (!is_near(platform_api->get_mouse_position(), expected) && keeps_foreground() && cog_test_step()) {}
+    return platform_api->get_mouse_position();
 }
 
 // Whether total has come as far as expected along one axis, so a wait for it ends even where more arrives.
@@ -543,9 +543,9 @@ static cog_vec2 step_until_total(cog_vec2 (*read)(void), cog_vec2 expected) {
 // Steps until button reads down, or up, or the foreground goes; whether it was pressed, or released, meanwhile.
 static bool step_until_button(cog_mouse_button button, bool down) {
     bool seen = false;
-    while (cog_is_mouse_button_down(button) != down && keeps_foreground() && cog_test_step())
-        seen |= down ? cog_is_mouse_button_pressed(button) : cog_is_mouse_button_released(button);
-    return seen && cog_is_mouse_button_down(button) == down;
+    while (platform_api->is_mouse_button_down(button) != down && keeps_foreground() && cog_test_step())
+        seen |= down ? platform_api->is_mouse_button_pressed(button) : platform_api->is_mouse_button_released(button);
+    return seen && platform_api->is_mouse_button_down(button) == down;
 }
 
 // An absolute move over the client area reads its pixel, and a second its change as the delta.
@@ -559,9 +559,9 @@ static int body_moving_the_real_pointer(void *) {
     real_first = step_until_position((cog_vec2){40, 30});
     if (!move_pointer_to(100, 70)) return 2;
     cog_vec2 delta = {};
-    while (!is_near(cog_get_mouse_position(), (cog_vec2){100, 70}) && cog_test_step())
-        delta = cog_vec2_add(delta, cog_get_mouse_delta());
-    real_second = cog_get_mouse_position();
+    while (!is_near(platform_api->get_mouse_position(), (cog_vec2){100, 70}) && cog_test_step())
+        delta = cog_vec2_add(delta, platform_api->get_mouse_delta());
+    real_second = platform_api->get_mouse_position();
     real_delta = delta;
     return 0;
 }
@@ -598,11 +598,11 @@ static int body_moving_the_real_mouse_locked(void *) {
     real_before_lock = step_until_position((cog_vec2){40, 30});
     lock_in_update = true;
     // The lock holds once the activation's focus has reached the window, in its own time.
-    while (!cog_is_cursor_locked() && keeps_foreground() && cog_test_step()) {}
-    real_locked = cog_is_cursor_locked();
+    while (!platform_api->is_cursor_locked() && keeps_foreground() && cog_test_step()) {}
+    real_locked = platform_api->is_cursor_locked();
     if (!send_input(MOUSEEVENTF_MOVE, 15, -7, 0) || !send_input(MOUSEEVENTF_MOVE, 5, 0, 0)) return 2;
-    real_locked_delta = step_until_total(cog_get_mouse_delta, (cog_vec2){20, -7});
-    real_locked_position = cog_get_mouse_position();
+    real_locked_delta = step_until_total(platform_api->get_mouse_delta, (cog_vec2){20, -7});
+    real_locked_position = platform_api->get_mouse_position();
     return keeps_foreground() ? 0 : 2;
 }
 
@@ -709,11 +709,11 @@ static int body_scrolling_the_real_wheel(void *) {
     if (!move_pointer_to(40, 30)) return 2;
     step_until_position((cog_vec2){40, 30});
     if (!send_input(MOUSEEVENTF_WHEEL, 0, 0, 120) || !send_input(MOUSEEVENTF_WHEEL, 0, 0, 240)) return 2;
-    real_wheel_away = step_until_total(cog_get_mouse_wheel, (cog_vec2){0, 3});
+    real_wheel_away = step_until_total(platform_api->get_mouse_wheel, (cog_vec2){0, 3});
     if (!send_input(MOUSEEVENTF_WHEEL, 0, 0, (DWORD)-60)) return 2;
-    real_wheel_toward = step_until_total(cog_get_mouse_wheel, (cog_vec2){0, -0.5f});
+    real_wheel_toward = step_until_total(platform_api->get_mouse_wheel, (cog_vec2){0, -0.5f});
     if (!send_input(MOUSEEVENTF_HWHEEL, 0, 0, 120)) return 2;
-    real_wheel_right = step_until_total(cog_get_mouse_wheel, (cog_vec2){1, 0});
+    real_wheel_right = step_until_total(platform_api->get_mouse_wheel, (cog_vec2){1, 0});
     return keeps_foreground() ? 0 : 2;
 }
 

@@ -121,7 +121,7 @@ static FILE *open_no_file(const char *, const char *) {
 // ---- cog's code calling them.
 
 #include "audio/audio.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 
 #include <inttypes.h>
 #include <string.h>
@@ -572,7 +572,7 @@ static void follow_output(void *) {
 
 void cog_audio_output_changed(void) {
     if (__atomic_load_n(&mix.closing, __ATOMIC_SEQ_CST)) return;
-    if (!__atomic_exchange_n(&mix.following, true, __ATOMIC_SEQ_CST)) cog_loop_queue(follow_output, nullptr, 0);
+    if (!__atomic_exchange_n(&mix.following, true, __ATOMIC_SEQ_CST)) platform_api->loop_queue(follow_output, nullptr, 0);
 }
 
 void cog_audio_start(bool device) {
@@ -600,7 +600,7 @@ void cog_audio_mix_add(cog_audio_voice *voice) {
     bool ask = mix.mode == ON_DEVICE && !mix.output_asked;
     mix.output_asked |= ask;
     core_api->mutex_unlock(&mix.lock);
-    if (ask) cog_loop_queue(open_asked, nullptr, 0);
+    if (ask) platform_api->loop_queue(open_asked, nullptr, 0);
 }
 
 uint32_t cog_audio_render(float *samples, uint32_t frames) {

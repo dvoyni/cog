@@ -172,7 +172,7 @@ BODY(drawing_an_outline)
 TEST_CHILD(draws_an_outline) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_outline, nullptr);
+    platform_api->on_render(render_outline, nullptr);
     run_offscreen(body_drawing_an_outline);
 }
 
@@ -222,7 +222,7 @@ BODY(drawing_a_shadow)
 TEST_CHILD(draws_a_shadow) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_shadowed, nullptr);
+    platform_api->on_render(render_shadowed, nullptr);
     run_offscreen(body_drawing_a_shadow);
 }
 
@@ -321,7 +321,7 @@ TEST_CHILD(makes_pipelines_once) {
     cog_plugin_register_builtins();
     test_get_apis();
     cog_plugin_register_loader("held/*.shader", true, load_late, nullptr);
-    cog_on_render(render_asking, nullptr);
+    platform_api->on_render(render_asking, nullptr);
     run_offscreen(body_making_pipelines_once);
 }
 
@@ -379,7 +379,7 @@ BODY(blending)
 TEST_CHILD(pass_blends) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_blending);
 }
 
@@ -430,7 +430,7 @@ BODY(drawing_with_state)
 TEST_CHILD(draws_with_state) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_with_state);
 }
 
@@ -462,7 +462,7 @@ BODY(hiding_behind)
 TEST_CHILD(hides_behind) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_hiding_behind);
 }
 
@@ -513,7 +513,7 @@ BODY(tinting_by_pass)
 TEST_CHILD(tints_by_pass) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_tinted, nullptr);
+    platform_api->on_render(render_tinted, nullptr);
     run_offscreen(body_tinting_by_pass);
 }
 
@@ -576,7 +576,7 @@ BODY(tinting_sprites_by_pass)
 TEST_CHILD(tints_sprites_by_pass) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_tinted, nullptr);
+    platform_api->on_render(render_tinted, nullptr);
     run_offscreen(body_tinting_sprites_by_pass);
 }
 
@@ -644,7 +644,7 @@ BODY(refusing)
 TEST_CHILD(refuses) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_refused, nullptr);
+    platform_api->on_render(render_refused, nullptr);
     run_offscreen(body_refusing);
 }
 

@@ -132,7 +132,7 @@ static void show_controls_list(void) {
 }
 
 void menus_fit(void) {
-    cog_size window = cog_get_window_size();
+    cog_size window = platform_api->get_window_size();
     cog_camera *camera = cog_entity_write(game.world, game.menus.camera, cog_camera_component());
     camera->height = (float)window.h / (float)game.zoom;
 }
@@ -147,7 +147,7 @@ void menus_create(cog_command_buffer buffer) {
         buffer, 1, (const cog_component[]){cog_transform_component(), cog_camera_component(), cog_node_component()},
         (const void *const[]){&origin, &camera, &(cog_node){}}, 3, &parts->camera);
     // Quit is hidden where a game never quits, on iOS and the web.
-    cog_platform platform = cog_get_platform_info().platform;
+    cog_platform platform = platform_api->get_platform_info().platform;
     cog_entity panel;
     parts->title = menu_root(buffer, "Wickwalk", &panel);
     parts->play = button(buffer, panel, "Play", true);
@@ -188,7 +188,7 @@ void menus_show(menu shown) {
     }
     bool showing = shown != MENU_NONE && !game.closing;
     // A finger on the touch controls is no click, which would throw a spark at the stick; on a menu it is.
-    cog_set_touch_drives_mouse(showing);
+    platform_api->set_touch_drives_mouse(showing);
     cog_bus_set_paused(game.effects, shown != MENU_NONE || game.closing);
     if (shown == MENU_SETTINGS) show_controls_list();
 }

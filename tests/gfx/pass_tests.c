@@ -52,7 +52,7 @@ static const char full_wgsl[] = FULL_WGSL;
 
 // Runs body offscreen in a target of size, rendering with render, failing the child if cog_test_run does.
 static void run_offscreen(cog_size size, cog_render_fn render, cog_test_fn body) {
-    cog_on_render(render, nullptr);
+    platform_api->on_render(render, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = size}, body, nullptr));
 }
 

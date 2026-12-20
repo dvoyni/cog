@@ -16,27 +16,27 @@
 #include <string.h>
 
 TEST(a_label_of_a_key_out_of_range_is_empty_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_key_get_label: key 106 is not a cog_key");
-    CHECK_EQ_STR("", cog_key_get_label(COG_KEY_COUNT));
-    CHECK_EQ_STR("cog_key_get_label: key 106 is not a cog_key", core_api->get_last_error());
+    EXPECT_ERROR("platform_api->key_get_label: key 106 is not a cog_key");
+    CHECK_EQ_STR("", platform_api->key_get_label(COG_KEY_COUNT));
+    CHECK_EQ_STR("platform_api->key_get_label: key 106 is not a cog_key", core_api->get_last_error());
 }
 
 TEST(before_any_layout_every_key_but_unknown_has_its_us_name) {
-    CHECK_EQ_STR("", cog_key_get_label(COG_KEY_UNKNOWN));
-    for (int key = COG_KEY_A; key < COG_KEY_COUNT; key++) CHECK(cog_key_get_label((cog_key)key)[0]);
-    CHECK_EQ_STR("Q", cog_key_get_label(COG_KEY_Q));
-    CHECK_EQ_STR("1", cog_key_get_label(COG_KEY_1));
-    CHECK_EQ_STR("F1", cog_key_get_label(COG_KEY_F1));
-    CHECK_EQ_STR("Enter", cog_key_get_label(COG_KEY_ENTER));
-    CHECK_EQ_STR("Space", cog_key_get_label(COG_KEY_SPACE));
-    CHECK_EQ_STR("\\", cog_key_get_label(COG_KEY_BACKSLASH));
-    CHECK_EQ_STR("Keypad Enter", cog_key_get_label(COG_KEY_KP_ENTER));
+    CHECK_EQ_STR("", platform_api->key_get_label(COG_KEY_UNKNOWN));
+    for (int key = COG_KEY_A; key < COG_KEY_COUNT; key++) CHECK(platform_api->key_get_label((cog_key)key)[0]);
+    CHECK_EQ_STR("Q", platform_api->key_get_label(COG_KEY_Q));
+    CHECK_EQ_STR("1", platform_api->key_get_label(COG_KEY_1));
+    CHECK_EQ_STR("F1", platform_api->key_get_label(COG_KEY_F1));
+    CHECK_EQ_STR("Enter", platform_api->key_get_label(COG_KEY_ENTER));
+    CHECK_EQ_STR("Space", platform_api->key_get_label(COG_KEY_SPACE));
+    CHECK_EQ_STR("\\", platform_api->key_get_label(COG_KEY_BACKSLASH));
+    CHECK_EQ_STR("Keypad Enter", platform_api->key_get_label(COG_KEY_KP_ENTER));
 }
 
 // What a key read, as words.
 static void describe(char *words, size_t size, cog_key key) {
-    snprintf(words, size, "%s%s%s%s", cog_is_key_down(key) ? "down " : "", cog_is_key_pressed(key) ? "pressed " : "",
-             cog_is_key_released(key) ? "released " : "", cog_is_key_repeated(key) ? "repeated " : "");
+    snprintf(words, size, "%s%s%s%s", platform_api->is_key_down(key) ? "down " : "", platform_api->is_key_pressed(key) ? "pressed " : "",
+             platform_api->is_key_released(key) ? "released " : "", platform_api->is_key_repeated(key) ? "repeated " : "");
     size_t length = strlen(words);
     if (length) words[length - 1] = 0;
 }
@@ -54,7 +54,7 @@ static void update_nothing(void *) {}
 static int run_with(cog_test_desc desc, cog_test_fn body) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(update_nothing, nullptr);
+    platform_api->on_update(update_nothing, nullptr);
     return cog_test_run(&desc, body, nullptr);
 }
 
@@ -68,7 +68,7 @@ static int run_windowed(cog_test_fn body) {
 
 // A key's label now, kept.
 static void copy_label(char out[16], cog_key key) {
-    snprintf(out, 16, "%s", cog_key_get_label(key));
+    snprintf(out, 16, "%s", platform_api->key_get_label(key));
 }
 
 // The layout's labels, recorded between updates: the snapshot keeps the labels it has until the next update, and a
@@ -78,7 +78,7 @@ static char before[3][16], after[7][16];
 
 static int body_recording_labels(void *) {
     cog_test_step();
-    const char *q = cog_key_get_label(COG_KEY_Q);
+    const char *q = platform_api->key_get_label(COG_KEY_Q);
     cog_key_label labels[COG_KEY_COUNT] = {};
     strcpy(labels[COG_KEY_Q], "A");
     strcpy(labels[COG_KEY_2], "É");
@@ -282,7 +282,7 @@ TEST_CHILD(posts_each_key) {
     CHECK_EQ_INT(0, run_windowed(body_posting_each_key));
     for (int key = COG_KEY_A; key < COG_KEY_COUNT; key++) {
         if (!posted_key[key]) continue;
-        if (strcmp("pressed released", each_key[key]) != 0) printf("%s: %s\n", cog_key_get_label(key), each_key[key]);
+        if (strcmp("pressed released", each_key[key]) != 0) printf("%s: %s\n", platform_api->key_get_label(key), each_key[key]);
         CHECK_EQ_STR("pressed released", each_key[key]);
     }
     CHECK(posted_key[COG_KEY_A] && posted_key[COG_KEY_KP_ENTER] && posted_key[COG_KEY_INTL_BACKSLASH]);
@@ -424,7 +424,7 @@ static int body_posting_command_keys(void *) {
 TEST_CHILD(posts_command_keys) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_window_close(count_close, nullptr);
+    platform_api->on_window_close(count_close, nullptr);
     CHECK_EQ_INT(0, run_windowed(body_posting_command_keys));
     CHECK_EQ_STR("down pressed", q_read);
     CHECK_EQ_UINT(1, closes);

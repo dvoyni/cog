@@ -185,7 +185,7 @@ BODY(drawing_a_thousand)
 TEST_CHILD(batch_draws_a_thousand) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_a_thousand);
 }
 
@@ -264,7 +264,7 @@ BODY(culling)
 TEST_CHILD(batch_culls) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_culling);
 }
 
@@ -297,7 +297,7 @@ BODY(leaving_out)
 TEST_CHILD(leaves_out) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_leaving_out);
 }
 
@@ -349,7 +349,7 @@ BODY(sorting)
 TEST_CHILD(sorts) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_sorting);
 }
 
@@ -399,7 +399,7 @@ BODY(separating)
 TEST_CHILD(separates) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_separating);
 }
 
@@ -435,7 +435,7 @@ BODY(drawing_a_destroyed_mesh)
 TEST_CHILD(draws_a_destroyed_mesh) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_a_destroyed_mesh);
     printf("stale 0x%016llx\n", (unsigned long long)stale_handle);
 }
@@ -459,7 +459,7 @@ BODY(drawing_a_destroyed_material)
 TEST_CHILD(draws_a_destroyed_material) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_a_destroyed_material);
     printf("stale 0x%016llx\n", (unsigned long long)stale_handle);
 }
@@ -528,7 +528,7 @@ TEST_CHILD(draws_what_loads) {
     test_get_apis();
     cog_plugin_register_loader("held/*.mesh", true, load_mesh, nullptr);
     cog_plugin_register_loader("materials/*.mat", false, load_material, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_what_loads);
 }
 
@@ -592,7 +592,7 @@ BODY(drawing_sprites_in_order)
 TEST_CHILD(draws_sprites_in_order) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_sprites_in_order);
 }
 
@@ -628,7 +628,7 @@ BODY(reordering_sprites)
 TEST_CHILD(reorders_sprites) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_reordering_sprites);
 }
 
@@ -681,7 +681,7 @@ BODY(ordering_sprites)
 TEST_CHILD(orders_sprites) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_ordering_sprites);
 }
 
@@ -727,7 +727,7 @@ BODY(sorting_tiles)
 TEST_CHILD(sorts_tiles) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_sorting_tiles);
 }
 
@@ -768,7 +768,7 @@ BODY(hiding_a_parent)
 TEST_CHILD(hides_a_parent) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_hiding_a_parent);
 }
 

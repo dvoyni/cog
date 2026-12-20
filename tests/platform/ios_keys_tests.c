@@ -76,8 +76,8 @@ TEST(on_ios_each_cog_key_but_unknown_has_a_hid_usage_by_its_place_and_backslash_
 
 // What a key read, as words.
 static void describe(char out[48], cog_key key) {
-    snprintf(out, 48, "%s%s%s%s", cog_is_key_down(key) ? "down " : "", cog_is_key_pressed(key) ? "pressed " : "",
-             cog_is_key_released(key) ? "released " : "", cog_is_key_repeated(key) ? "repeated " : "");
+    snprintf(out, 48, "%s%s%s%s", platform_api->is_key_down(key) ? "down " : "", platform_api->is_key_pressed(key) ? "pressed " : "",
+             platform_api->is_key_released(key) ? "released " : "", platform_api->is_key_repeated(key) ? "repeated " : "");
     size_t length = strlen(out);
     if (length) out[length - 1] = 0;
 }
@@ -95,7 +95,7 @@ static void update_nothing(void *) {}
 static int run_offscreen(cog_test_fn body) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(update_nothing, nullptr);
+    platform_api->on_update(update_nothing, nullptr);
     return cog_test_run(&(cog_test_desc){.offscreen = true}, body, nullptr);
 }
 
@@ -156,7 +156,7 @@ static char labels_before[2][16], labels_after[10][16], labels_back[16];
 static char w_read[48];
 
 static void copy_label(char out[16], cog_key key) {
-    snprintf(out, 16, "%s", cog_key_get_label(key));
+    snprintf(out, 16, "%s", platform_api->key_get_label(key));
 }
 
 static int body_learning_labels(void *) {
