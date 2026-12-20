@@ -97,17 +97,17 @@ void core_handle_fail_stale(const cog_handles *handles, uint64_t id, const char 
 // loads, unloads, fails and reads its state with it. A handle from core_api->new_resource_id holds an unmanaged resource.
 //
 // Loading an id neither loaded nor in flight starts a request: the patterns are matched once, then the loader runs once
-// as a background job item, on its thread as the request's work. A loader registered with read_file is given the
-// file at the id's path, read through the file space by a background job item that returns false while the file is
-// pending, and closed once the loader returns; a file not found, failed or at no valid path fails the id instead,
-// logged as "\"<id>\": ...", with no loader called. A cog_resource_read is such an item too, holding the request's
-// work open until its callback has returned, which runs as the request's work. Unloading the id closes its pending
-// reads, calling nothing. The built-in loaders, registered before the game's first registration, are the "*" loader,
-// making CPU data, and "*.ogg", "*.mp3" and "*.wav", making sounds. The request's work is done once the loader and all
-// the work held open on it have returned. The id is then READY once every resource created under it is, or FAILED if
-// it was failed, nothing was created under it or one of its resources failed, even after. Unloading the id to 0, or
-// its failing, destroys every resource under it, and its handles hold nothing until it loads again; unloading also
-// drops its request: a loader not yet started is never called, and the creates of its running work are dropped.
+// as a background job item, on its thread as the request's work. A loader registered with read_file is given the file
+// at the id's path, read through the file space by a background job item that returns false while the file is pending,
+// and closed once the loader returns; a file not found, failed or at no valid path fails the id instead, logged as
+// "\"<id>\": ...", with no loader called. A platform_api->resource_read is such an item too, holding the request's work
+// open until its callback has returned, which runs as the request's work. Unloading the id closes its pending reads,
+// calling nothing. The built-in loaders, registered before the game's first registration, are the "*" loader, making
+// CPU data, and "*.ogg", "*.mp3" and "*.wav", making sounds. The request's work is done once the loader and all the
+// work held open on it have returned. The id is then READY once every resource created under it is, or FAILED if it was
+// failed, nothing was created under it or one of its resources failed, even after. Unloading the id to 0, or its
+// failing, destroys every resource under it, and its handles hold nothing until it loads again; unloading also drops
+// its request: a loader not yet started is never called, and the creates of its running work are dropped.
 //
 // Inside a request's work, every get or load of an id makes it a dependency of the request's id, once, whether it was
 // loaded already or not: the dependency holds one reference for its dependent until the dependent is unloaded, and an
@@ -226,6 +226,10 @@ typedef struct cog_resource_request cog_resource_request;
 // called with what it gave; NULL outside any request's work.
 cog_resource_request *cog_resource_work_hold(void);
 void cog_resource_work_done(cog_resource_request *request);
+
+// platform_api->resource_read, which platform's api holds over the requests kept here: reads path through the file
+// space for res's id, from inside its loader or read callbacks, as api.md, Files, says.
+void core_resource_read(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload);
 
 // Loads id, an embedded "cog:" one, for good, with fn as its loader, which no pattern matched or registered replaces:
 // its request runs at once on the calling thread, so what fn creates is in the id's handles when this returns, and

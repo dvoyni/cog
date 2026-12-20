@@ -2,7 +2,7 @@
 // written against cog.h alone, its square pixels made in code, so it reads no files. What to try:
 //
 // - Keys: hold the keys at W, A, S and D on a US keyboard to move the marker, an entity the update finds through a
-//   query. The prompt names them with cog_key_get_label, so it reads Z Q S D on AZERTY, and those same keys move it.
+//   query. The prompt names them with platform_api->key_get_label, so it reads Z Q S D on AZERTY, and those same keys move it.
 //   Tap a key quickly: its press and its release both count, even for a tap shorter than an update. Every key held
 //   is listed by its label.
 // - Text: press Enter, or tap the text lines on a touch screen, to turn text input on, type, and press Enter or tap
@@ -29,6 +29,7 @@
 #include <string.h>
 
 static const cog_core_api *core_api; // got right after the composition
+static const cog_platform_api *platform_api; // got right after the composition
 
 enum { RATE = 60 };   // updates per second
 
@@ -124,22 +125,22 @@ static void move_marker(cog_transform *transform, void *payload) {
 }
 
 static void read_keys(void) {
-    show(keys_prompt, "move the marker with %s %s %s %s, the keys at W A S D", cog_key_get_label(COG_KEY_W),
-         cog_key_get_label(COG_KEY_A), cog_key_get_label(COG_KEY_S), cog_key_get_label(COG_KEY_D));
+    show(keys_prompt, "move the marker with %s %s %s %s, the keys at W A S D", platform_api->key_get_label(COG_KEY_W),
+         platform_api->key_get_label(COG_KEY_A), platform_api->key_get_label(COG_KEY_S), platform_api->key_get_label(COG_KEY_D));
 
     char down[200] = "";
     for (cog_key key = COG_KEY_UNKNOWN + 1; key < COG_KEY_COUNT; key++) {
-        presses += cog_is_key_pressed(key);
-        releases += cog_is_key_released(key);
-        if (cog_is_key_down(key)) list_add(down, sizeof down, cog_key_get_label(key));
+        presses += platform_api->is_key_pressed(key);
+        releases += platform_api->is_key_released(key);
+        if (platform_api->is_key_down(key)) list_add(down, sizeof down, platform_api->key_get_label(key));
     }
     show(keys_counts, "presses %u, releases %u", presses, releases);
     show(keys_down, "down: %s", *down ? down : "none");
 
     if (typing) return;
     const float speed = 240.0f / RATE;   // pixels per update
-    cog_vec2 step = {(float)(cog_is_key_down(COG_KEY_D) - cog_is_key_down(COG_KEY_A)) * speed,
-                     (float)(cog_is_key_down(COG_KEY_W) - cog_is_key_down(COG_KEY_S)) * speed};
+    cog_vec2 step = {(float)(platform_api->is_key_down(COG_KEY_D) - platform_api->is_key_down(COG_KEY_A)) * speed,
+                     (float)(platform_api->is_key_down(COG_KEY_W) - platform_api->is_key_down(COG_KEY_S)) * speed};
     each_transform(markers, move_marker, &step);
 }
 
@@ -170,9 +171,9 @@ static void delete_typed(void) {
 // Whether a finger went down on the text lines: the prompt and the typed line, across the left column. Touches are
 // in window pixels from the top left, +Y down; the world's origin is the window's centre, +Y up.
 static bool text_lines_tapped(void) {
-    cog_size window = cog_get_window_size();
+    cog_size window = platform_api->get_window_size();
     uint32_t count;
-    const cog_touch *touches = cog_get_touches(&count);
+    const cog_touch *touches = platform_api->get_touches(&count);
     for (uint32_t i = 0; i < count; i++) {
         if (!touches[i].pressed) continue;
         float x = touches[i].position.x - window.w / 2.0f, y = window.h / 2.0f - touches[i].position.y;
@@ -182,14 +183,14 @@ static bool text_lines_tapped(void) {
 }
 
 static void read_text(void) {
-    if (cog_is_key_pressed(COG_KEY_ENTER) || cog_is_key_pressed(COG_KEY_KP_ENTER) || text_lines_tapped()) {
+    if (platform_api->is_key_pressed(COG_KEY_ENTER) || platform_api->is_key_pressed(COG_KEY_KP_ENTER) || text_lines_tapped()) {
         typing = !typing;
-        cog_set_text_input(typing ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
+        platform_api->set_text_input(typing ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
         core_api->log(COG_LOG_INFO, "text input %s", typing ? "on" : "off");
     }
     if (typing) {
-        append_typed(cog_get_text_input());
-        if (cog_is_key_pressed(COG_KEY_BACKSPACE) || cog_is_key_repeated(COG_KEY_BACKSPACE)) delete_typed();
+        append_typed(platform_api->get_text_input());
+        if (platform_api->is_key_pressed(COG_KEY_BACKSPACE) || platform_api->is_key_repeated(COG_KEY_BACKSPACE)) delete_typed();
     }
     show(text_prompt, typing ? "text input on: type, Backspace deletes, Enter or a tap here stops"
                              : "text input off: Enter or a tap here turns it on");
@@ -214,17 +215,17 @@ static void turn_pointer(cog_transform *transform, void *) {
 static void read_mouse(void) {
     char down[64] = "", counts[128] = "";
     for (cog_mouse_button button = 0; button < COG_MOUSE_BUTTON_COUNT; button++) {
-        button_presses[button] += cog_is_mouse_button_pressed(button);
-        if (cog_is_mouse_button_down(button)) list_add(down, sizeof down, button_names[button]);
+        button_presses[button] += platform_api->is_mouse_button_pressed(button);
+        if (platform_api->is_mouse_button_down(button)) list_add(down, sizeof down, button_names[button]);
         char count[32];
         snprintf(count, sizeof count, "%s %u", button_names[button], button_presses[button]);
         list_add(counts, sizeof counts, count);
     }
-    cog_vec2 position = cog_get_mouse_position();
+    cog_vec2 position = platform_api->get_mouse_position();
     show(mouse_position, "at (%.0f, %.0f), down: %s", position.x, position.y, *down ? down : "none");
     show(mouse_presses, "presses: %s", counts);
 
-    cog_vec2 wheel = cog_get_mouse_wheel();
+    cog_vec2 wheel = platform_api->get_mouse_wheel();
     if (wheel.x != 0 || wheel.y != 0) {
         wheel_last = wheel;
         wheel_total = cog_vec2_add(wheel_total, wheel);
@@ -233,11 +234,11 @@ static void read_mouse(void) {
          wheel_total.x, wheel_total.y);
 
     // The lock is asked for here and holds from a later frame, while the window has focus.
-    bool locked = cog_is_cursor_locked();
-    if (!locked && cog_is_mouse_button_pressed(COG_MOUSE_LEFT)) cog_set_cursor_locked(true);
-    if (cog_is_key_pressed(COG_KEY_ESCAPE)) cog_set_cursor_locked(false);
+    bool locked = platform_api->is_cursor_locked();
+    if (!locked && platform_api->is_mouse_button_pressed(COG_MOUSE_LEFT)) platform_api->set_cursor_locked(true);
+    if (platform_api->is_key_pressed(COG_KEY_ESCAPE)) platform_api->set_cursor_locked(false);
     if (locked) {
-        cog_vec2 delta = cog_get_mouse_delta();
+        cog_vec2 delta = platform_api->get_mouse_delta();
         pointer_angle -= (delta.x + delta.y) * 0.01f;   // right or down turns it clockwise
         each_transform(pointers, turn_pointer, nullptr);
     }
@@ -251,7 +252,7 @@ static cog_gfx_text touch_line;
 
 static void read_touches(void) {
     uint32_t count;
-    const cog_touch *touches = cog_get_touches(&count);
+    const cog_touch *touches = platform_api->get_touches(&count);
     char list[200] = "";
     for (uint32_t i = 0; i < count; i++) {
         const cog_touch *touch = &touches[i];
@@ -268,26 +269,26 @@ static void read_touches(void) {
 static cog_gfx_text pad_lines[COG_GAMEPAD_COUNT], pad_event;
 
 static const char *pad_name(uint32_t slot) {
-    const char *name = cog_gamepad_get_name(slot);
+    const char *name = platform_api->gamepad_get_name(slot);
     return *name ? name : "(unnamed)";
 }
 
 static void read_gamepads(void) {
     static const char *const faces[] = {"south", "east", "west", "north"};
     for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) {
-        if (!cog_is_gamepad_connected(slot)) {
+        if (!platform_api->is_gamepad_connected(slot)) {
             show(pad_lines[slot], "%u  empty", slot);
             continue;
         }
         char down[40] = "";
         for (cog_gamepad_button face = COG_GAMEPAD_SOUTH; face <= COG_GAMEPAD_NORTH; face++)
-            if (cog_is_gamepad_button_down(slot, face)) list_add(down, sizeof down, faces[face]);
-        if (cog_is_gamepad_button_pressed(slot, COG_GAMEPAD_SOUTH)) cog_gamepad_rumble(slot, 0.5f, 0.5f, 0.25f);
+            if (platform_api->is_gamepad_button_down(slot, face)) list_add(down, sizeof down, faces[face]);
+        if (platform_api->is_gamepad_button_pressed(slot, COG_GAMEPAD_SOUTH)) platform_api->gamepad_rumble(slot, 0.5f, 0.5f, 0.25f);
         show(pad_lines[slot], "%u  %-24.24s  L %+.2f %+.2f  R %+.2f %+.2f  LT %.2f  RT %.2f  %s", slot,
              pad_name(slot),
-             cog_gamepad_get_axis(slot, COG_GAMEPAD_LEFT_X), cog_gamepad_get_axis(slot, COG_GAMEPAD_LEFT_Y),
-             cog_gamepad_get_axis(slot, COG_GAMEPAD_RIGHT_X), cog_gamepad_get_axis(slot, COG_GAMEPAD_RIGHT_Y),
-             cog_gamepad_get_axis(slot, COG_GAMEPAD_LEFT_TRIGGER), cog_gamepad_get_axis(slot, COG_GAMEPAD_RIGHT_TRIGGER),
+             platform_api->gamepad_get_axis(slot, COG_GAMEPAD_LEFT_X), platform_api->gamepad_get_axis(slot, COG_GAMEPAD_LEFT_Y),
+             platform_api->gamepad_get_axis(slot, COG_GAMEPAD_RIGHT_X), platform_api->gamepad_get_axis(slot, COG_GAMEPAD_RIGHT_Y),
+             platform_api->gamepad_get_axis(slot, COG_GAMEPAD_LEFT_TRIGGER), platform_api->gamepad_get_axis(slot, COG_GAMEPAD_RIGHT_TRIGGER),
              down);
     }
 }
@@ -331,9 +332,10 @@ static void heading(cog_command_buffer buffer, float x, float y, const char *tex
 int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
-    cog_set_window_title("cog: input");
-    cog_set_window_size((cog_size){1280, 720});
-    cog_set_update_rate(RATE, 0);
+    platform_api = cog_platform_api_get();
+    platform_api->set_window_title("cog: input");
+    platform_api->set_window_size((cog_size){1280, 720});
+    platform_api->set_update_rate(RATE, 0);
 
     // One unit is one pixel, the origin at the window's centre, +Y up. The camera, the lines and the squares are
     // entities, made through one command buffer and alive once it is drained.
@@ -398,10 +400,10 @@ int main(void) {
     cog_world_submit(world, buffer);
     cog_world_drain_buffers(world);
 
-    cog_on_gamepad_connect(on_gamepad_connect, nullptr);
-    cog_on_window_focus(on_focus, nullptr);
+    platform_api->on_gamepad_connect(on_gamepad_connect, nullptr);
+    platform_api->on_window_focus(on_focus, nullptr);
     cog_on_gfx_lost(on_gfx_lost, nullptr);
-    cog_on_update(update, nullptr);
+    platform_api->on_update(update, nullptr);
     cog_run();
     return 0;
 }

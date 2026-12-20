@@ -13,11 +13,16 @@
 #include <time.h>
 
 #if defined(COG_CORE_API)
-// This tree's core is an api, got right after the composition; v0.1.0's names its functions flat.
+// This tree's core and platform are apis, got right after the composition; v0.1.0's names their functions flat.
 static const cog_core_api *core_api;
+static const cog_platform_api *platform_api;
 #define NEW_RESOURCE_ID() core_api->new_resource_id()
+#define ON_UPDATE(fn) platform_api->on_update(fn, NULL)
+#define SET_UPDATE_RATE(rate) platform_api->set_update_rate(rate, 0)
 #else
 #define NEW_RESOURCE_ID() cog_new_resource_id()
+#define ON_UPDATE(fn) cog_on_update(fn, NULL)
+#define SET_UPDATE_RATE(rate) cog_set_update_rate(rate, 0)
 #endif
 
 enum { FRAMES = 8 * WAVE_UPDATES };
@@ -61,14 +66,14 @@ static int body(void *payload) {
     const uint32_t counts[] = {100, 1000, 10000};
     for (int i = 0; i < 3; i++) {
         scenario_start(counts[i] / WAVES);
-        cog_on_update(update, NULL);
+        ON_UPDATE(update);
         for (int frame = 0; frame <= WAVES * WAVE_UPDATES; frame++) cog_test_step();
         measured.calls = measured.most = 0;
         measured.seconds = 0;
         double start = now();
         for (int frame = 0; frame < FRAMES; frame++) cog_test_step();
         double frames = now() - start;
-        cog_on_update(NULL, NULL);
+        ON_UPDATE(NULL);
         scenario_end();
         printf("%-12s %8u %14.1f %6u %10.3f %10.3f\n", side, counts[i], (double)measured.calls / FRAMES, measured.most,
                1e3 * measured.seconds / FRAMES, 1e3 * frames / FRAMES);
@@ -81,7 +86,8 @@ int main(void) {
 #if defined(COG_CORE_API)
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
+    platform_api = cog_platform_api_get();
 #endif
-    cog_set_update_rate(RATE, 0);
+    SET_UPDATE_RATE(RATE);
     return cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body, NULL);
 }

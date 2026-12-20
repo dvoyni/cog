@@ -12,7 +12,7 @@
 // releases its GPU objects and marks it lost: its id's reload, or the game's create, puts a new shader in its place.
 
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -103,7 +103,7 @@ static void let_go_queued(void *data) {
 static void destroy(void *object) {
     shader *s = object;
     __atomic_store_n(&s->destroyed, true, __ATOMIC_RELEASE);
-    cog_loop_queue(let_go_queued, &s, sizeof s);
+    platform_api->loop_queue(let_go_queued, &s, sizeof s);
 }
 
 const cog_resource_type cog_gfx_shader_resource = {.name = "shader", .destroy = destroy};
@@ -147,14 +147,14 @@ static void compile(void *data) {
     if (!__atomic_load_n(&s->destroyed, __ATOMIC_ACQUIRE) && s->reading) {
         const cog_wgsl *w = cog_wgsl_reading_poll(s->reading);
         if (!w) {
-            cog_loop_queue(compile, &s, sizeof s);
+            platform_api->loop_queue(compile, &s, sizeof s);
             return;
         }
         if (prepare(s, w)) {
             cog_gfx_refusal refusal;
             switch (cog_gfx_shader_compile((cog_bytes){w->text, w->size}, s->reflection, &s->gpu, &refusal)) {
             case COG_GFX_NO_DEVICE:
-            case COG_GFX_ANSWER_AWAITED: cog_loop_queue(compile, &s, sizeof s); return;
+            case COG_GFX_ANSWER_AWAITED: platform_api->loop_queue(compile, &s, sizeof s); return;
             case COG_GFX_COMPILED:
                 cog_gfx_made_add(&s->made, s->handle, s, release_gpu);
                 core_api->resource_ready(s->handle, s);
@@ -213,7 +213,7 @@ cog_gfx_shader cog_gfx_shader_create(cog_resource res, const char *wgsl, const c
     if (handle && !__atomic_load_n(&s->destroyed, __ATOMIC_ACQUIRE))
         s->reading = cog_wgsl_read(core_api->resource_id_of(handle), (cog_bytes){wgsl, strlen(wgsl)}, defines, define_count,
                                    find_embedded, nullptr);
-    cog_loop_queue(compile, &s, sizeof s);
+    platform_api->loop_queue(compile, &s, sizeof s);
     return (cog_gfx_shader){handle};
 }
 

@@ -44,7 +44,7 @@ typedef struct cog_resource { uint64_t id; } cog_resource;   // a handle a resou
 
 // A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
 // core_api->resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
-// loader and every read it started (cog_resource_read) have returned, and ready once everything it created is.
+// loader and every read it started (platform_api->resource_read) have returned, and ready once everything it created is.
 // file: the bytes of the file at path id, valid during the call, when the loader was registered with read_file; otherwise empty.
 // reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,
 // loads and unloads then change no reference counts.
@@ -70,7 +70,7 @@ COG_THREADSAFE void cog_plugin_register_loader(const char *pattern, bool read_fi
 void cog_plugin_register_builtins(void);
 ```
 
-Of the modules only core and tween are builtins yet, so `cog_plugin_register_builtins` registers those two, core first, and the built-in loaders are registered as core's, before the game's first loader, until each module's plugin constructor registers its own. A NULL name, constructor or pattern does nothing and sets the last error (see core, Errors and version).
+Of the modules only core, platform and tween are builtins yet, so `cog_plugin_register_builtins` registers those three, core first, then platform, and the built-in loaders are registered as core's, before the game's first loader, until each module's plugin constructor registers its own. A NULL name, constructor or pattern does nothing and sets the last error (see core, Errors and version).
 
 ## core
 
@@ -462,11 +462,11 @@ const cog_core_api *cog_core_api_get(void);   // the registered core at this hea
 void *cog_handle_get(cog_handles *handles, uint64_t id, const char *call, bool *failed);
 
 // core's plugin constructor, which cog_plugin_register_builtins registers under COG_CORE_API, first: it replaces
-// current with cog's core. Requires nothing.
+// current with cog's core. Requires platform for its file reads.
 void *cog_core_plugin(const void *current, uint32_t *out_version);
 ```
 
-**Requires:** none. **Uses if present:** none. core names no other module, and every other module requires it.
+**Requires:** platform, whose file space a loader's file and `platform_api->resource_read` are read through and whose path validation checks an id. **Uses if present:** platform's system log output, which the default log output writes through where the system keeps a log of its own; before platform is registered, it writes to the console alone. Every other module requires core.
 
 ## math
 
@@ -542,48 +542,20 @@ COG_THREADSAFE cog_vec3 cog_mat4_transform_direction(cog_mat4 m, cog_vec3 direct
 
 In `cog/platform.h`, which includes `cog/core.h` and `cog/math.h`.
 
-Main loop, window, events and lifecycle, input, platform info, device features, file systems and files.
+Main loop, window, events and lifecycle, input, platform info, device features, file systems and files, and what other plugins reach of platform. platform is an api, `cog_platform_api`, got as `platform_api` from the registry by `cog_platform_api_get()`, its fields named in this section by that pointer, `platform_api->set_window_size`. A call's log lines name it by its field, as `platform_api->file_read: ...`. `cog_run`, which the game calls once from `main()`, stays a plain export. Every other module reaches platform through the registry, so a wrapper of platform sees what gfx, audio, scene and ui ask of it, and a game's plugin in their place gets from it what they get. See architecture.md, Plugins.
 
-### Main loop
+### Its types and constants
+
+Outside the struct, by area.
 
 ```c
-typedef void (*cog_update_fn)(void *payload);   // one fixed step of 1/rate seconds; see cog_set_update_rate
+// Main loop
+typedef void (*cog_update_fn)(void *payload);   // one fixed step of 1/rate seconds; see set_update_rate
 // Main thread, never during an update. target: the window's surface texture.
 typedef void (*cog_render_fn)(void *payload, cog_gfx_texture target);
 
-// If the engine cannot start or go on (no GPU device, no window), it logs the error and exits the process with code 1.
-               void cog_run(void);                                      // called once from the game's main(); see architecture.md
-COG_THREADSAFE void cog_quit(void);                                     // cog_run returns once the running update ends and the writes in flight complete
-COG_THREADSAFE void cog_on_update(cog_update_fn fn, void *payload);    // NULL stops updates
-COG_THREADSAFE void cog_on_render(cog_render_fn fn, void *payload);    // NULL = default: every scene with cog_scene_render_forward
-// Updates per second, each one fixed step of 1/rate seconds. Behind schedule, the updates due run back to back;
-// lag beyond max_lag seconds is dropped, so the game slows down rather than spiralling. rate 0 = 60; max_lag 0 = 0.25.
-COG_THREADSAFE void cog_set_update_rate(float rate, float max_lag);
-```
-
-On iOS `cog_run` never returns: it hands the process to UIKit, whose app and scene delegates are cog's, so the bundle's scene manifest names cog's scene delegate, `CogSceneDelegate`, as `cogtool bundle ios` writes it, and `cog_quit` does nothing, since iOS apps never quit themselves. On Android the engine calls the game's `main()` on a thread of its own. A game shipping `libcog.so` beside its library exports `main` from it, since `libcog.so` finds it there at run time (architecture.md, Entry points).
-
-
-### Window
-
-One window, created by the first window setter call. All setters are applied at the start of the next frame; getters read the update snapshot, so before the first update, as in `main()` before `cog_run`, they read zeros, the display's included. Sizes are in pixels; a size set in fullscreen is applied once the window leaves it. Where the system animates fullscreen, as macOS does, `cog_is_window_fullscreen` changes once the animation ends, and on macOS a window whose application is not active goes fullscreen once it becomes key. The cursor setters open no window: set before it opens, they apply as it opens. `cog_get_cursor` reads the shape last set at once, not the snapshot, so code that sets its own shape for a while gives the one before back. A cursor lock is held only while the window has focus: asked without it, it waits for it, and losing focus lets it go, so `cog_is_cursor_locked` reads false until the game locks again. On Wayland a lock needs the compositor's pointer-constraints, without which `cog_is_cursor_locked` reads false. On X11 fullscreen is the window manager's, so on a bare X server it is never entered, and the display's refresh rate reads 0 where the display's mode gives none, as a virtual X server's such as Xvfb. On the web the window is the page's canvas: its size is its box times the device pixel ratio, a change of either a resize, and `cog_set_window_size` sizes the box; the title stays the page's own until set, and the minimum size and resizability are ignored. Fullscreen and the cursor lock are asked of the browser at the next click or key press but Escape, which alone allow them, and their getters follow the browser, so the user's Escape, or a refusal, which is logged, reads false; the cursor is the canvas's CSS cursor; the display is the screen, and its refresh rate is measured from the animation frames, 0 until two have come. On iOS the window is the whole screen, its size the screen's in pixels, its scale the view's, such as 3, and its safe area what UIKit's safe-area insets leave; its orientation is locked within those the bundle's `Info.plist` lists, and one sharing none with them keeps the bundle's and logs an error. A window locked before it opens to orientations the bundle lists among others reads turned from the first update, its safe area and the display following a moment later where UIKit turns the scene only then, as iOS 27 does, so a game locked from the start bundles with its lock's orientations alone, as `cogtool bundle ios --orientation` writes them. The display's rate is its maximum, which ProMotion iPhones reach above 60 Hz only where the bundle's `Info.plist` sets `CADisableMinimumFrameDurationOnPhone`, as `cogtool bundle ios` does. On Android the window is the activity's, its size the activity's native window's in pixels: a turn the manifest handles in place is a resize, and while the app is away and has no native window the size stays, so its return gives a resize at most. Its orientation is asked within the player's rotation lock, fullscreen hides the status and navigation bars, which a swipe shows for a moment, and reads true from the next update, and the scale is the density over 160. The on-screen keyboard's area is the part of the window the keyboard covers, which the safe area never leaves out: empty while it is hidden, where there is none, and on macOS and Linux, which tell none. On Windows it is read through WinRT, so the main thread is made a single-threaded COM apartment while the window is open, unless the game initialised COM there first. See architecture.md.
-
-```c
+// Window
 typedef enum cog_orientation { COG_ORIENTATION_ANY, COG_ORIENTATION_LANDSCAPE, COG_ORIENTATION_PORTRAIT } cog_orientation;
-
-// Window setters; the first one called creates the window
-COG_THREADSAFE void cog_set_window_title(const char *title);              // the string is copied; default: empty
-COG_THREADSAFE void cog_set_window_size(cog_size size);                   // desktop and web only; until set, the window opens at 1280×720 pixels
-COG_THREADSAFE void cog_set_window_min_size(cog_size size);               // desktop only; default: none; a smaller window grows to it
-COG_THREADSAFE void cog_set_window_resizable(bool resizable);             // desktop only; default: true
-COG_THREADSAFE void cog_set_window_fullscreen(bool fullscreen);          // reads true once the system has entered it
-COG_THREADSAFE void cog_set_window_orientation(cog_orientation orientation);   // mobile only; default: any
-
-COG_THREADSAFE bool     cog_is_window_created(void);
-COG_THREADSAFE cog_size cog_get_window_size(void);
-COG_THREADSAFE bool     cog_is_window_fullscreen(void);
-COG_THREADSAFE cog_rect cog_get_window_safe_area(void);   // pixels not covered by notches, rounded corners or system bars
-COG_THREADSAFE cog_rect cog_get_window_keyboard_area(void);   // pixels the on-screen keyboard covers; empty where none shows
 
 // Cursor; does not create the window
 typedef enum cog_cursor {
@@ -592,51 +564,11 @@ typedef enum cog_cursor {
     COG_CURSOR_RESIZE_NORTHWEST_SOUTHEAST, COG_CURSOR_RESIZE_NORTHEAST_SOUTHWEST, COG_CURSOR_MOVE
 } cog_cursor;
 
-COG_THREADSAFE void cog_set_cursor(cog_cursor cursor);          // default: arrow
-COG_THREADSAFE cog_cursor cog_get_cursor(void);                 // the shape last set, at once
-COG_THREADSAFE void cog_set_cursor_visible(bool visible);       // over the window; default: true
-COG_THREADSAFE void cog_set_cursor_locked(bool locked);         // hidden, held in place; mouse delta keeps working
-COG_THREADSAFE bool cog_is_cursor_locked(void);                 // the user or the OS can release a lock
-
-// Display the window is on, or the main display when there is no window
-COG_THREADSAFE cog_size cog_get_display_size(void);
-COG_THREADSAFE float    cog_get_display_refresh_rate(void); // Hz; a game that wants an update per display frame sets its rate from it
-```
-
-### Window events and lifecycle
-
-Events are callbacks, called on the update's thread at the start of the next update, before the update callback, in the order they happened, each to the callback set when it is delivered; with no update callback, they are still delivered when an update would have run. Resize comes whenever the size in pixels changes, but not as the window opens. They are never called concurrently. State is read with getters from the update snapshot. On the web, focus is the page's, the scale is the device pixel ratio, a hidden tab suspends the app, its last update run inside the visibility change, and closing the tab calls no close callback, since it cannot be intercepted. On Android, the activity's stop suspends the app, waiting for the last update's writes for a few seconds at most, and its start resumes it, while a trip to the recent apps suspends nothing; Back is a close request; from Android 14 low memory is a trim of memory at `TRIM_MEMORY_BACKGROUND` or above, which comes only once the app is in the background; and once `main()` returns the process ends, so the next launch runs `main()` again. On iOS, the scene's trip to the background suspends the app, its last update run and its writes waited for before UIKit's background handler returns, after which nothing renders until it is back, and its return resumes it; the scene's resigning active, as for the app switcher, is a focus loss; the system's memory warning is low memory; and no close request comes. See architecture.md.
-
-```c
+// Window events and lifecycle
 typedef void (*cog_event_fn)(void *payload);
 typedef void (*cog_window_resize_fn)(void *payload, cog_size size);
 typedef void (*cog_window_focus_fn)(void *payload, bool focused);
 
-// Events. Each setter replaces the previous callback; NULL removes it.
-COG_THREADSAFE void cog_on_window_close(cog_event_fn fn, void *payload);           // while set, closing does not quit
-COG_THREADSAFE void cog_on_window_resize(cog_window_resize_fn fn, void *payload);
-COG_THREADSAFE void cog_on_window_focus(cog_window_focus_fn fn, void *payload);
-COG_THREADSAFE void cog_on_app_suspend(cog_event_fn fn, void *payload);            // save now: the writes started are waited for; updates stop after it
-COG_THREADSAFE void cog_on_app_resume(cog_event_fn fn, void *payload);
-COG_THREADSAFE void cog_on_app_low_memory(cog_event_fn fn, void *payload);
-
-// State
-COG_THREADSAFE bool  cog_has_window_focus(void);
-COG_THREADSAFE bool  cog_is_window_minimized(void);
-COG_THREADSAFE float cog_get_window_scale(void);   // display scale factor; sizes stay in pixels
-```
-
-### Input
-
-Polled from a snapshot taken when each update starts. Down is the state at that moment; pressed and released mean it happened at least once since the previous update. Beside it, `cog_get_input_events` lists the update's pointer presses, releases, moves and cancels, key presses, repeats, releases and cancels, typed text, the wheel's turns and the composition's changes, each with the modifiers in force, in the order they happened, so two clicks within one update are two, a Backspace between two letters stays between them, and a commit and the composition after it keep their order. The composition is the IME's text not yet committed, whole each time, with its caret or selected range in UTF-8 bytes; keys the IME takes are withheld, from `cog_is_key_pressed` and the list alike, so the Enter that commits a composition submits nothing. Text input turned on or off, or to another kind, takes effect at the next frame, and turning it off commits a composition rather than dropping it: its text comes as typed text, in that update or a later one. `cog_set_text_input_area` is recorded as the window's setters are and sent on at the next frame only where it changed; each system places its own candidates by it. See architecture.md.
-
-On Android, `cog_gamepad_rumble` needs the `VIBRATE` permission in the game's manifest, as `cog_vibrate` does: without it, Android's refusal is logged once and no pad rumbles. See architecture.md.
-
-On iOS, no key reads repeated, since UIKit repeats none, and a key's label is its US one until the key has gone down once with no modifier, since iOS tells no hardware layout. Its on-screen keyboard offers cog's text field every keyboard and language but no suggestions or autocorrection, and an input method's marked text is the composition. See architecture.md.
-
-On iOS, pads are read from `cog_run`'s start, windowless or not. iOS tells of no pad that comes or goes while the app is in the background, so such a pad connects or disconnects, with its event, at the first update after the resume. See architecture.md.
-
-```c
 // Keyboard: physical keys, named after their position on the US layout
 typedef enum cog_key {
     COG_KEY_UNKNOWN,
@@ -657,22 +589,12 @@ typedef enum cog_key {
     COG_KEY_COUNT
 } cog_key;
 
-COG_THREADSAFE bool        cog_is_key_down(cog_key key);
-COG_THREADSAFE bool        cog_is_key_pressed(cog_key key);
-COG_THREADSAFE bool        cog_is_key_released(cog_key key);
-COG_THREADSAFE bool        cog_is_key_repeated(cog_key key);   // the system repeated the held key since the previous update; a repeat is never a press
-COG_THREADSAFE const char *cog_key_get_label(cog_key key);   // UTF-8 label in the current layout, or the US name, such as "F1", of a key typing nothing; valid until the next update
-
 // Text input's kinds: each chooses the on-screen keyboard and what the IME offers, where the system has kinds
 typedef enum cog_text_input {
     COG_TEXT_INPUT_OFF,
     COG_TEXT_INPUT_TEXT, COG_TEXT_INPUT_NUMBER, COG_TEXT_INPUT_DECIMAL, COG_TEXT_INPUT_EMAIL, COG_TEXT_INPUT_URL,
     COG_TEXT_INPUT_PASSWORD
 } cog_text_input;
-
-// Text: UTF-8 typed since the previous update, without control keys; valid until the update returns
-COG_THREADSAFE void        cog_set_text_input(cog_text_input kind);   // default off; on enables the IME, shows the on-screen keyboard
-COG_THREADSAFE const char *cog_get_text_input(void);
 
 // The composition: the text an IME is composing and has not committed, whole, as it stands when the update starts
 typedef struct cog_text_composition {
@@ -681,21 +603,11 @@ typedef struct cog_text_composition {
     uint32_t selection_end;
 } cog_text_composition;
 
-COG_THREADSAFE cog_text_composition cog_get_text_composition(void);
-COG_THREADSAFE void cog_set_text_input_area(cog_rect area, float caret_x);   // window pixels: the field's line, the caret in from its left; places the candidates
-
 // Mouse: window pixels, origin at the top left
 typedef enum cog_mouse_button {
     COG_MOUSE_LEFT, COG_MOUSE_RIGHT, COG_MOUSE_MIDDLE, COG_MOUSE_BACK, COG_MOUSE_FORWARD,
     COG_MOUSE_BUTTON_COUNT
 } cog_mouse_button;
-
-COG_THREADSAFE bool     cog_is_mouse_button_down(cog_mouse_button button);
-COG_THREADSAFE bool     cog_is_mouse_button_pressed(cog_mouse_button button);
-COG_THREADSAFE bool     cog_is_mouse_button_released(cog_mouse_button button);
-COG_THREADSAFE cog_vec2 cog_get_mouse_position(void);
-COG_THREADSAFE cog_vec2 cog_get_mouse_delta(void);   // movement since the previous update; works while the cursor is locked
-COG_THREADSAFE cog_vec2 cog_get_mouse_wheel(void);   // notches since the previous update; +Y = away from the user, +X = right
 
 // Touch
 typedef struct cog_touch {
@@ -704,11 +616,6 @@ typedef struct cog_touch {
     bool     pressed;     // went down since the previous update
     bool     released;    // lifted since the previous update; listed this one last time
 } cog_touch;
-
-COG_THREADSAFE const cog_touch *cog_get_touches(uint32_t *count);   // valid until the update returns
-COG_THREADSAFE void             cog_set_touch_drives_mouse(bool enabled);   // default on: the first finger drives the mouse
-// The first finger is one that goes down while no other is down: it moves the mouse and holds the left button until
-// it lifts, and a finger down beside it never takes over. Turned off, a finger holding the left button lets it go.
 
 // Ordered input: the update's events in the order they happened, beside the snapshot. A finger driving the mouse is
 // listed once, mouse set. A focus loss cancels every key, button and finger held, as does a cancelled touch its finger,
@@ -746,8 +653,6 @@ typedef struct cog_input_event {
     uint32_t selection_start, selection_end;   // the composition's caret or selected range in text, in bytes
 } cog_input_event;
 
-COG_THREADSAFE const cog_input_event *cog_get_input_events(uint32_t *count);   // valid until the next update
-
 // Gamepads: four slots, one standard layout. On macOS, pads are read once the window is open; on the web, a pad
 // connects only once it has been used on the page, as browsers show it.
 #define COG_GAMEPAD_COUNT 4
@@ -767,23 +672,10 @@ typedef enum cog_gamepad_axis {
     COG_GAMEPAD_AXIS_COUNT
 } cog_gamepad_axis;
 
-COG_THREADSAFE bool        cog_is_gamepad_connected(uint32_t slot);
-COG_THREADSAFE const char *cog_gamepad_get_name(uint32_t slot);   // device name; valid until the next update
-COG_THREADSAFE bool        cog_is_gamepad_button_down(uint32_t slot, cog_gamepad_button button);
-COG_THREADSAFE bool        cog_is_gamepad_button_pressed(uint32_t slot, cog_gamepad_button button);
-COG_THREADSAFE bool        cog_is_gamepad_button_released(uint32_t slot, cog_gamepad_button button);
-COG_THREADSAFE float       cog_gamepad_get_axis(uint32_t slot, cog_gamepad_axis axis);   // raw, no dead zone
-COG_THREADSAFE void        cog_gamepad_rumble(uint32_t slot, float low, float high, float seconds);   // strengths clamped to 0..1, seconds below 0 read as 0; at the next frame; ignored by a pad without motors, as DirectInput's on Windows
-
 // Event: a gamepad connected or disconnected
 typedef void (*cog_gamepad_fn)(void *payload, uint32_t slot, bool connected);
 
-COG_THREADSAFE void cog_on_gamepad_connect(cog_gamepad_fn fn, void *payload);
-```
-
-### Platform info
-
-```c
+// Platform info
 typedef enum cog_platform {
     COG_PLATFORM_WINDOWS, COG_PLATFORM_LINUX, COG_PLATFORM_MACOS,
     COG_PLATFORM_IOS, COG_PLATFORM_ANDROID, COG_PLATFORM_WEB
@@ -805,26 +697,7 @@ typedef struct cog_platform_info {
     const char  *locale;          // the user's preferred language, e.g. "en-US"
 } cog_platform_info;
 
-COG_THREADSAFE cog_platform_info cog_get_platform_info(void);
-```
-
-### Device
-
-On Android, `cog_vibrate` needs the `VIBRATE` permission in the game's manifest: without it, Android's refusal is logged once and nothing vibrates. See architecture.md.
-
-```c
-COG_THREADSAFE void cog_open_url(const char *url);           // system browser, url with its scheme ("https:"); on web a new tab, at the next click or key press, of the last url asked
-COG_THREADSAFE void cog_set_keep_awake(bool awake);          // default true: the screen does not sleep while the game runs
-COG_THREADSAFE void cog_vibrate(float strength, float seconds);   // phone haptics; strength 0..1; nothing where unsupported
-```
-
-### File systems
-
-A file system is created read-only or read-write, either built in or provided by the game as a set of callbacks, and then mounted at a path with a priority. Suspending and quitting wait for pending writes and removes, so a game's writer completes them through its own work, such as a background job, never by waiting for a later update or frame. See architecture.md.
-
-On Android, an app's read-only disk reads its APK's assets, and its read-write disk writes into its internal storage. A plain executable, such as a test run through `adb shell`, has neither, so both disks are rooted at its own folder.
-
-```c
+// File systems
 typedef struct cog_fs         { uint64_t id; } cog_fs;      // read-only
 typedef struct cog_fs_rw      { uint64_t id; } cog_fs_rw;   // read-write
 typedef struct cog_fs_request { uint64_t id; } cog_fs_request;
@@ -838,7 +711,7 @@ typedef struct cog_fs_entry {
 } cog_fs_entry;
 
 // Callbacks of a game-provided file system. Each operation is started by the engine and finished by the
-// backend calling the matching cog_fs_complete_* function, at once or later, from any thread. The path it is given
+// backend calling the matching fs_complete_* function, at once or later, from any thread. The path it is given
 // stays valid until then.
 typedef struct cog_fs_reader {
     COG_THREADSAFE void (*read)(void *payload, cog_fs_request request, const char *path);
@@ -854,34 +727,190 @@ typedef struct cog_fs_writer {
     COG_THREADSAFE void (*remove)(void *payload, cog_fs_request request, const char *path);
 } cog_fs_writer;
 
-COG_THREADSAFE void cog_fs_complete_read(cog_fs_request request, cog_fs_result result, cog_bytes data);   // data valid until released
-COG_THREADSAFE void cog_fs_complete_stat(cog_fs_request request, cog_fs_result result, cog_fs_entry info);
-COG_THREADSAFE void cog_fs_complete_list(cog_fs_request request, cog_fs_result result,
-                                         const cog_fs_entry *entries, uint32_t count);                   // copied by the engine
-COG_THREADSAFE void cog_fs_complete(cog_fs_request request, cog_fs_result result);                       // write and remove
+// Files
+typedef struct cog_file { uint64_t id; } cog_file;
 
-// Read-only file systems. Destroying one unmounts it; it is freed once no request is pending.
-COG_THREADSAFE cog_fs cog_fs_create_disk(const char *root);    // native: a folder; web: HTTP from a base URL, fetching each read; cannot list
-COG_THREADSAFE cog_fs cog_fs_create_memory(cog_bytes pack);    // a pack file in memory; must stay valid until destroyed; 0 if malformed
-COG_THREADSAFE cog_fs cog_fs_create_pack(const char *path);    // a pack read through the file space on its first operation, past every pack file system, then held in memory
-COG_THREADSAFE cog_fs cog_fs_create(const cog_fs_reader *reader, void *payload);   // the struct is copied
-COG_THREADSAFE void   cog_fs_destroy(cog_fs fs);
+typedef enum cog_file_state { COG_FILE_PENDING, COG_FILE_READY, COG_FILE_NOT_FOUND, COG_FILE_FAILED } cog_file_state;
 
-// Read-write file systems
-// root is relative to the app's user data folder; NULL app_name means "cog-engine". Web: an IndexedDB database named after the app.
-COG_THREADSAFE cog_fs_rw cog_fs_rw_create_disk(const char *app_name, const char *root);
-// A disk root that is absolute or contains .., or an app name that is empty or contains / or .., makes its create return 0,
-// with the reason in core_api->get_last_error; on Windows, so does either holding \ or :, a separator and a drive there.
-COG_THREADSAFE cog_fs_rw cog_fs_rw_create(const cog_fs_writer *writer, void *payload);   // the struct is copied
-COG_THREADSAFE void      cog_fs_rw_destroy(cog_fs_rw fs);
+// resource_read's callback: see resource_read.
+typedef COG_THREADSAFE void (*cog_resource_read_fn)(void *payload, cog_resource res, cog_file_state state, cog_bytes data);
+```
 
-// Mounting. A file system is mounted at most once; mounting it again moves it.
-// Higher priority is asked first; with equal priority, the later mount is asked first.
-COG_THREADSAFE void cog_fs_mount_read_only(cog_fs fs, const char *mount_path, int32_t priority);
-COG_THREADSAFE cog_fs cog_fs_get_default(void);   // the read-only disk cog mounts at the root at start, priority 0; unmount it for another layout
-COG_THREADSAFE void cog_fs_mount_read_write(cog_fs_rw fs, const char *mount_path, int32_t priority);   // also readable
-COG_THREADSAFE void cog_fs_unmount(cog_fs fs);
-COG_THREADSAFE void cog_fs_rw_unmount(cog_fs_rw fs);
+### Main loop
+
+Its struct, by area, starting here. The game sets its callbacks with `on_update` and `on_render` after its composition, then calls `cog_run`, a plain export, which is given with platform's name and version at the end of this section.
+
+On iOS `cog_run` never returns: it hands the process to UIKit, whose app and scene delegates are cog's, so the bundle's scene manifest names cog's scene delegate, `CogSceneDelegate`, as `cogtool bundle ios` writes it, and `platform_api->quit` does nothing, since iOS apps never quit themselves. On Android the engine calls the game's `main()` on a thread of its own. A game shipping `libcog.so` beside its library exports `main` from it, since `libcog.so` finds it there at run time (architecture.md, Entry points).
+
+```c
+typedef struct cog_platform_api {
+    // Main loop.
+    COG_THREADSAFE void (*quit)(void);   // cog_run returns once the running update ends and the writes in flight complete
+    COG_THREADSAFE void (*on_update)(cog_update_fn fn, void *payload);   // NULL stops updates
+    COG_THREADSAFE void (*on_render)(cog_render_fn fn, void *payload);   // NULL = default: every scene with cog_scene_render_forward
+    // Updates per second, each one fixed step of 1/rate seconds. Behind schedule, the updates due run back to back;
+    // lag beyond max_lag seconds is dropped, so the game slows down rather than spiralling. rate 0 = 60; max_lag 0 = 0.25.
+    COG_THREADSAFE void (*set_update_rate)(float rate, float max_lag);
+```
+
+### Window
+
+One window, created by the first window setter call. All setters are applied at the start of the next frame; getters read the update snapshot, so before the first update, as in `main()` before `cog_run`, they read zeros, the display's included. Sizes are in pixels; a size set in fullscreen is applied once the window leaves it. Where the system animates fullscreen, as macOS does, `platform_api->is_window_fullscreen` changes once the animation ends, and on macOS a window whose application is not active goes fullscreen once it becomes key. The cursor setters open no window: set before it opens, they apply as it opens. `platform_api->get_cursor` reads the shape last set at once, not the snapshot, so code that sets its own shape for a while gives the one before back. A cursor lock is held only while the window has focus: asked without it, it waits for it, and losing focus lets it go, so `platform_api->is_cursor_locked` reads false until the game locks again. On Wayland a lock needs the compositor's pointer-constraints, without which `platform_api->is_cursor_locked` reads false. On X11 fullscreen is the window manager's, so on a bare X server it is never entered, and the display's refresh rate reads 0 where the display's mode gives none, as a virtual X server's such as Xvfb. On the web the window is the page's canvas: its size is its box times the device pixel ratio, a change of either a resize, and `platform_api->set_window_size` sizes the box; the title stays the page's own until set, and the minimum size and resizability are ignored. Fullscreen and the cursor lock are asked of the browser at the next click or key press but Escape, which alone allow them, and their getters follow the browser, so the user's Escape, or a refusal, which is logged, reads false; the cursor is the canvas's CSS cursor; the display is the screen, and its refresh rate is measured from the animation frames, 0 until two have come. On iOS the window is the whole screen, its size the screen's in pixels, its scale the view's, such as 3, and its safe area what UIKit's safe-area insets leave; its orientation is locked within those the bundle's `Info.plist` lists, and one sharing none with them keeps the bundle's and logs an error. A window locked before it opens to orientations the bundle lists among others reads turned from the first update, its safe area and the display following a moment later where UIKit turns the scene only then, as iOS 27 does, so a game locked from the start bundles with its lock's orientations alone, as `cogtool bundle ios --orientation` writes them. The display's rate is its maximum, which ProMotion iPhones reach above 60 Hz only where the bundle's `Info.plist` sets `CADisableMinimumFrameDurationOnPhone`, as `cogtool bundle ios` does. On Android the window is the activity's, its size the activity's native window's in pixels: a turn the manifest handles in place is a resize, and while the app is away and has no native window the size stays, so its return gives a resize at most. Its orientation is asked within the player's rotation lock, fullscreen hides the status and navigation bars, which a swipe shows for a moment, and reads true from the next update, and the scale is the density over 160. The on-screen keyboard's area is the part of the window the keyboard covers, which the safe area never leaves out: empty while it is hidden, where there is none, and on macOS and Linux, which tell none. On Windows it is read through WinRT, so the main thread is made a single-threaded COM apartment while the window is open, unless the game initialised COM there first. See architecture.md.
+
+```c
+    // Window setters; the first one called creates the window.
+    COG_THREADSAFE void (*set_window_title)(const char *title);   // the string is copied; default: empty
+    COG_THREADSAFE void (*set_window_size)(cog_size size);   // desktop and web only; until set, the window opens at 1280×720 pixels
+    COG_THREADSAFE void (*set_window_min_size)(cog_size size);   // desktop only; default: none; a smaller window grows to it
+    COG_THREADSAFE void (*set_window_resizable)(bool resizable);   // desktop only; default: true
+    COG_THREADSAFE void (*set_window_fullscreen)(bool fullscreen);   // reads true once the system has entered it
+    COG_THREADSAFE void (*set_window_orientation)(cog_orientation orientation);   // mobile only; default: any
+
+    COG_THREADSAFE bool (*is_window_created)(void);
+    COG_THREADSAFE cog_size (*get_window_size)(void);
+    COG_THREADSAFE bool (*is_window_fullscreen)(void);
+    COG_THREADSAFE cog_rect (*get_window_safe_area)(void);   // pixels not covered by notches, rounded corners or system bars
+    COG_THREADSAFE cog_rect (*get_window_keyboard_area)(void);   // pixels the on-screen keyboard covers; empty where none shows
+
+    // Cursor; does not create the window.
+    COG_THREADSAFE void (*set_cursor)(cog_cursor cursor);   // default: arrow
+    COG_THREADSAFE cog_cursor (*get_cursor)(void);   // the shape last set, at once
+    COG_THREADSAFE void (*set_cursor_visible)(bool visible);   // over the window; default: true
+    COG_THREADSAFE void (*set_cursor_locked)(bool locked);   // hidden, held in place; mouse delta keeps working
+    COG_THREADSAFE bool (*is_cursor_locked)(void);   // the user or the OS can release a lock
+
+    // Display the window is on, or the main display when there is no window.
+    COG_THREADSAFE cog_size (*get_display_size)(void);
+    COG_THREADSAFE float (*get_display_refresh_rate)(void); // Hz; a game that wants an update per display frame sets its rate from it
+```
+
+### Window events and lifecycle
+
+Events are callbacks, called on the update's thread at the start of the next update, before the update callback, in the order they happened, each to the callback set when it is delivered; with no update callback, they are still delivered when an update would have run. Resize comes whenever the size in pixels changes, but not as the window opens. They are never called concurrently. State is read with getters from the update snapshot. On the web, focus is the page's, the scale is the device pixel ratio, a hidden tab suspends the app, its last update run inside the visibility change, and closing the tab calls no close callback, since it cannot be intercepted. On Android, the activity's stop suspends the app, waiting for the last update's writes for a few seconds at most, and its start resumes it, while a trip to the recent apps suspends nothing; Back is a close request; from Android 14 low memory is a trim of memory at `TRIM_MEMORY_BACKGROUND` or above, which comes only once the app is in the background; and once `main()` returns the process ends, so the next launch runs `main()` again. On iOS, the scene's trip to the background suspends the app, its last update run and its writes waited for before UIKit's background handler returns, after which nothing renders until it is back, and its return resumes it; the scene's resigning active, as for the app switcher, is a focus loss; the system's memory warning is low memory; and no close request comes. See architecture.md.
+
+```c
+    // Events. Each setter replaces the previous callback; NULL removes it.
+    COG_THREADSAFE void (*on_window_close)(cog_event_fn fn, void *payload);   // while set, closing does not quit
+    COG_THREADSAFE void (*on_window_resize)(cog_window_resize_fn fn, void *payload);
+    COG_THREADSAFE void (*on_window_focus)(cog_window_focus_fn fn, void *payload);
+    COG_THREADSAFE void (*on_app_suspend)(cog_event_fn fn, void *payload);   // save now: the writes started are waited for; updates stop after it
+    COG_THREADSAFE void (*on_app_resume)(cog_event_fn fn, void *payload);
+    COG_THREADSAFE void (*on_app_low_memory)(cog_event_fn fn, void *payload);
+
+    // State.
+    COG_THREADSAFE bool (*has_window_focus)(void);
+    COG_THREADSAFE bool (*is_window_minimized)(void);
+    COG_THREADSAFE float (*get_window_scale)(void);   // display scale factor; sizes stay in pixels
+```
+
+### Input
+
+Polled from a snapshot taken when each update starts. Down is the state at that moment; pressed and released mean it happened at least once since the previous update. Beside it, `platform_api->get_input_events` lists the update's pointer presses, releases, moves and cancels, key presses, repeats, releases and cancels, typed text, the wheel's turns and the composition's changes, each with the modifiers in force, in the order they happened, so two clicks within one update are two, a Backspace between two letters stays between them, and a commit and the composition after it keep their order. The composition is the IME's text not yet committed, whole each time, with its caret or selected range in UTF-8 bytes; keys the IME takes are withheld, from `platform_api->is_key_pressed` and the list alike, so the Enter that commits a composition submits nothing. Text input turned on or off, or to another kind, takes effect at the next frame, and turning it off commits a composition rather than dropping it: its text comes as typed text, in that update or a later one. `platform_api->set_text_input_area` is recorded as the window's setters are and sent on at the next frame only where it changed; each system places its own candidates by it. See architecture.md.
+
+On Android, `platform_api->gamepad_rumble` needs the `VIBRATE` permission in the game's manifest, as `platform_api->vibrate` does: without it, Android's refusal is logged once and no pad rumbles. See architecture.md.
+
+On iOS, no key reads repeated, since UIKit repeats none, and a key's label is its US one until the key has gone down once with no modifier, since iOS tells no hardware layout. Its on-screen keyboard offers cog's text field every keyboard and language but no suggestions or autocorrection, and an input method's marked text is the composition. See architecture.md.
+
+On iOS, pads are read from `cog_run`'s start, windowless or not. iOS tells of no pad that comes or goes while the app is in the background, so such a pad connects or disconnects, with its event, at the first update after the resume. See architecture.md.
+
+```c
+    // Keyboard.
+    COG_THREADSAFE bool (*is_key_down)(cog_key key);
+    COG_THREADSAFE bool (*is_key_pressed)(cog_key key);
+    COG_THREADSAFE bool (*is_key_released)(cog_key key);
+    COG_THREADSAFE bool (*is_key_repeated)(cog_key key);   // the system repeated the held key since the previous update; a repeat is never a press
+    COG_THREADSAFE const char *(*key_get_label)(cog_key key);   // UTF-8 label in the current layout, or the US name, such as "F1", of a key typing nothing; valid until the next update
+
+    // Text: UTF-8 typed since the previous update, without control keys; valid until the update returns
+    COG_THREADSAFE void (*set_text_input)(cog_text_input kind);   // default off; on enables the IME, shows the on-screen keyboard
+    COG_THREADSAFE const char *(*get_text_input)(void);
+
+    // The composition.
+    COG_THREADSAFE cog_text_composition (*get_text_composition)(void);
+    COG_THREADSAFE void (*set_text_input_area)(cog_rect area, float caret_x);   // window pixels: the field's line, the caret in from its left; places the candidates
+
+    // Mouse.
+    COG_THREADSAFE bool (*is_mouse_button_down)(cog_mouse_button button);
+    COG_THREADSAFE bool (*is_mouse_button_pressed)(cog_mouse_button button);
+    COG_THREADSAFE bool (*is_mouse_button_released)(cog_mouse_button button);
+    COG_THREADSAFE cog_vec2 (*get_mouse_position)(void);
+    COG_THREADSAFE cog_vec2 (*get_mouse_delta)(void);   // movement since the previous update; works while the cursor is locked
+    COG_THREADSAFE cog_vec2 (*get_mouse_wheel)(void);   // notches since the previous update; +Y = away from the user, +X = right
+
+    // Touch.
+    COG_THREADSAFE const cog_touch *(*get_touches)(uint32_t *count);   // valid until the update returns
+    COG_THREADSAFE void (*set_touch_drives_mouse)(bool enabled);   // default on: the first finger drives the mouse
+    // The first finger is one that goes down while no other is down: it moves the mouse and holds the left button until
+    // it lifts, and a finger down beside it never takes over. Turned off, a finger holding the left button lets it go.
+
+    // Ordered input.
+    COG_THREADSAFE const cog_input_event *(*get_input_events)(uint32_t *count);   // valid until the next update
+
+    // Gamepads.
+    COG_THREADSAFE bool (*is_gamepad_connected)(uint32_t slot);
+    COG_THREADSAFE const char *(*gamepad_get_name)(uint32_t slot);   // device name; valid until the next update
+    COG_THREADSAFE bool (*is_gamepad_button_down)(uint32_t slot, cog_gamepad_button button);
+    COG_THREADSAFE bool (*is_gamepad_button_pressed)(uint32_t slot, cog_gamepad_button button);
+    COG_THREADSAFE bool (*is_gamepad_button_released)(uint32_t slot, cog_gamepad_button button);
+    COG_THREADSAFE float (*gamepad_get_axis)(uint32_t slot, cog_gamepad_axis axis);   // raw, no dead zone
+    COG_THREADSAFE void (*gamepad_rumble)(uint32_t slot, float low, float high, float seconds);   // strengths clamped to 0..1, seconds below 0 read as 0; at the next frame; ignored by a pad without motors, as DirectInput's on Windows
+    COG_THREADSAFE void (*on_gamepad_connect)(cog_gamepad_fn fn, void *payload);
+```
+
+### Platform info
+
+```c
+    // Platform info.
+    COG_THREADSAFE cog_platform_info (*get_platform_info)(void);
+```
+
+### Device
+
+On Android, `platform_api->vibrate` needs the `VIBRATE` permission in the game's manifest: without it, Android's refusal is logged once and nothing vibrates. See architecture.md.
+
+```c
+    // Device.
+    COG_THREADSAFE void (*open_url)(const char *url);   // system browser, url with its scheme ("https:"); on web a new tab, at the next click or key press, of the last url asked
+    COG_THREADSAFE void (*set_keep_awake)(bool awake);   // default true: the screen does not sleep while the game runs
+    COG_THREADSAFE void (*vibrate)(float strength, float seconds);   // phone haptics; strength 0..1; nothing where unsupported
+```
+
+### File systems
+
+A file system is created read-only or read-write, either built in or provided by the game as a set of callbacks, and then mounted at a path with a priority. Suspending and quitting wait for pending writes and removes, so a game's writer completes them through its own work, such as a background job, never by waiting for a later update or frame. See architecture.md.
+
+On Android, an app's read-only disk reads its APK's assets, and its read-write disk writes into its internal storage. A plain executable, such as a test run through `adb shell`, has neither, so both disks are rooted at its own folder.
+
+```c
+    // File systems: a game-provided one's backend completes each operation.
+    COG_THREADSAFE void (*fs_complete_read)(cog_fs_request request, cog_fs_result result, cog_bytes data);   // data valid until released
+    COG_THREADSAFE void (*fs_complete_stat)(cog_fs_request request, cog_fs_result result, cog_fs_entry info);
+    COG_THREADSAFE void (*fs_complete_list)(cog_fs_request request, cog_fs_result result,
+        const cog_fs_entry *entries, uint32_t count);   // copied by the engine
+    COG_THREADSAFE void (*fs_complete)(cog_fs_request request, cog_fs_result result);   // write and remove
+
+    // Read-only file systems. Destroying one unmounts it; it is freed once no request is pending.
+    COG_THREADSAFE cog_fs (*fs_create_disk)(const char *root);   // native: a folder; web: HTTP from a base URL, fetching each read; cannot list
+    COG_THREADSAFE cog_fs (*fs_create_memory)(cog_bytes pack);   // a pack file in memory; must stay valid until destroyed; 0 if malformed
+    COG_THREADSAFE cog_fs (*fs_create_pack)(const char *path);   // a pack read through the file space on its first operation, past every pack file system, then held in memory
+    COG_THREADSAFE cog_fs (*fs_create)(const cog_fs_reader *reader, void *payload);   // the struct is copied
+    COG_THREADSAFE void (*fs_destroy)(cog_fs fs);
+
+    // Read-write file systems
+    // root is relative to the app's user data folder; NULL app_name means "cog-engine". Web: an IndexedDB database named after the app.
+    COG_THREADSAFE cog_fs_rw (*fs_rw_create_disk)(const char *app_name, const char *root);
+    // A disk root that is absolute or contains .., or an app name that is empty or contains / or .., makes its create return 0,
+    // with the reason in core_api->get_last_error; on Windows, so does either holding \ or :, a separator and a drive there.
+    COG_THREADSAFE cog_fs_rw (*fs_rw_create)(const cog_fs_writer *writer, void *payload);   // the struct is copied
+    COG_THREADSAFE void (*fs_rw_destroy)(cog_fs_rw fs);
+
+    // Mounting. A file system is mounted at most once; mounting it again moves it.
+    // Higher priority is asked first; with equal priority, the later mount is asked first.
+    COG_THREADSAFE void (*fs_mount_read_only)(cog_fs fs, const char *mount_path, int32_t priority);
+    COG_THREADSAFE cog_fs (*fs_get_default)(void);   // the read-only disk cog mounts at the root at start, priority 0; unmount it for another layout
+    COG_THREADSAFE void (*fs_mount_read_write)(cog_fs_rw fs, const char *mount_path, int32_t priority);   // also readable
+    COG_THREADSAFE void (*fs_unmount)(cog_fs fs);
+    COG_THREADSAFE void (*fs_rw_unmount)(cog_fs_rw fs);
 ```
 
 ### Files
@@ -891,36 +920,79 @@ Every operation is asynchronous, because on web reads go through `fetch` and cus
 A list is ready, sorted by name, when any matching mount lists the directory or a mount path lies beneath it; not found when every mount answers so; failed otherwise, a failing mount left out while another lists it. Closing a pending write or remove abandons its result, not the change, which its file system still completes.
 
 ```c
-typedef struct cog_file { uint64_t id; } cog_file;
+    // One file space made of all mounts. Paths include mount paths, e.g. "saves/slot1.bin".
+    COG_THREADSAFE cog_file (*file_read)(const char *path);   // first mount that has the file
+    COG_THREADSAFE cog_file (*file_stat)(const char *path);   // first mount that has the path
+    COG_THREADSAFE cog_file (*file_list)(const char *path);   // merged from all matching mounts
+    COG_THREADSAFE cog_file (*file_write)(const char *path, cog_bytes data);   // data is copied; first matching read-write mount
+    COG_THREADSAFE cog_file (*file_remove)(const char *path);   // first matching read-write mount
+    // A path that is absolute or contains .. makes any of them return 0, with the reason in core_api->get_last_error.
+    // Paths are UTF-8. On Windows, a disk file system fails a path holding \ or :, logging why.
 
-typedef enum cog_file_state { COG_FILE_PENDING, COG_FILE_READY, COG_FILE_NOT_FOUND, COG_FILE_FAILED } cog_file_state;
+    COG_THREADSAFE cog_file_state (*file_poll)(cog_file file);   // file 0 reads COG_FILE_FAILED
 
-// One file space made of all mounts. Paths include mount paths, e.g. "saves/slot1.bin".
-COG_THREADSAFE cog_file cog_file_read(const char *path);                   // first mount that has the file
-COG_THREADSAFE cog_file cog_file_stat(const char *path);                   // first mount that has the path
-COG_THREADSAFE cog_file cog_file_list(const char *path);                   // merged from all matching mounts
-COG_THREADSAFE cog_file cog_file_write(const char *path, cog_bytes data);  // data is copied; first matching read-write mount
-COG_THREADSAFE cog_file cog_file_remove(const char *path);                 // first matching read-write mount
-// A path that is absolute or contains .. makes any of them return 0, with the reason in core_api->get_last_error.
-// Paths are UTF-8. On Windows, a disk file system fails a path holding \ or :, logging why.
+    // Inside a loader: reads a file through the file space for res's id. fn runs as a background job item, as the loader
+    // does, and gets the bytes, valid during the call, or the NOT_FOUND or FAILED state, and does the rest; the reads it
+    // starts and the ids it gets count for the id too. Unloading the id while the read is pending closes it, and fn is
+    // not called. Outside res's id's loader and read callbacks, or with a path that is absolute or contains .., it does
+    // nothing and sets the last error.
+    COG_THREADSAFE void (*resource_read)(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload);
 
-COG_THREADSAFE cog_file_state cog_file_poll(cog_file file);   // file 0 reads COG_FILE_FAILED
+    // Results, valid once READY, until closed
+    COG_THREADSAFE cog_bytes (*file_get_data)(cog_file file);   // after a read
+    COG_THREADSAFE cog_fs_entry (*file_get_info)(cog_file file);   // after a stat
+    COG_THREADSAFE const cog_fs_entry *(*file_get_entries)(cog_file file, uint32_t *count);   // after a list
 
-// Inside a loader: reads a file through the file space for res's id. fn runs as a background job item, as the loader
-// does, and gets the bytes, valid during the call, or the NOT_FOUND or FAILED state, and does the rest; the reads it
-// starts and the ids it gets count for the id too. Unloading the id while the read is pending closes it, and fn is
-// not called. Outside res's id's loader and read callbacks, or with a path that is absolute or contains .., it does
-// nothing and sets the last error.
-typedef COG_THREADSAFE void (*cog_resource_read_fn)(void *payload, cog_resource res, cog_file_state state, cog_bytes data);
-COG_THREADSAFE void cog_resource_read(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload);
-
-// Results, valid once READY, until closed
-COG_THREADSAFE cog_bytes           cog_file_get_data(cog_file file);                      // after a read
-COG_THREADSAFE cog_fs_entry        cog_file_get_info(cog_file file);                      // after a stat
-COG_THREADSAFE const cog_fs_entry *cog_file_get_entries(cog_file file, uint32_t *count);  // after a list
-
-COG_THREADSAFE void cog_file_close(cog_file file);   // releases the results, or abandons a pending operation
+    COG_THREADSAFE void (*file_close)(cog_file file);   // releases the results, or abandons a pending operation
 ```
+
+### What other plugins reach
+
+What cog's gfx, audio, scene, ui and core take of platform, public so that a game's plugin in their place takes the same (architecture.md, Plugins: No privileged reaches): the main thread's queue, which resource uploads and whatever else belongs on the main thread go through; the loop's time, less the time spent suspended, which scene's clocks advance by, and its frame count; the loop's clock, which ui's carets and double clicks read and a test's steps replace; the window's size as the system last reported it, which the surface follows; the size check the window's setters make; recording an event, delivered with the system's in order at the start of the next update, as gfx's device loss is; the file space's path validation; and the system log's output, which core's default log output writes through where the system keeps a log of its own.
+
+```c
+    // What other plugins reach of platform, as cog's gfx, audio, scene and ui do, so a plugin in their place does the
+    // same. The main thread's queue: fn runs on the main thread at the start of the next frame, after the work queued
+    // before it, with a copy of size bytes from data, aligned for any C type, which lives until fn returns. Work queued
+    // before cog_run runs in its first frame, before the first update and render.
+    COG_THREADSAFE void (*loop_queue)(void (*fn)(void *data), const void *data, size_t size);
+    double (*loop_time)(void);   // the main thread's or an update's: the loop's clock less the time spent suspended
+    uint64_t (*loop_frames)(void);   // the main thread's: the frames, or cog_test_run's steps, begun so far
+    COG_THREADSAFE double (*clock)(void);   // the loop's clock, in seconds: core_api->get_time, or the steps' time under cog_test_run
+    cog_size (*window_reported_size)(void);   // the main thread's: the window's size as the system last reported it, not the snapshot's
+    COG_THREADSAFE bool (*size_ok)(const char *call, cog_size size);   // whether both sides are above 0; if not, fails call
+    // The main thread's: records an event, delivered with the system's in the order they were recorded: fn is called
+    // with payload on the update's thread at the start of the next update, before the update callback.
+    void (*event_record)(cog_event_fn fn, void *payload);
+    // Path validation: why path, not NULL, names no file or mount, absolute or holding "..", or NULL where it may.
+    COG_THREADSAFE const char *(*file_path_problem)(const char *path);
+    COG_THREADSAFE bool (*file_path_ok)(const char *call, const char *path);   // fails call with the reason, or for NULL, where not
+    // The system log's output: writes line, "LEVEL: message", to the system's own log, where it keeps one beside the
+    // console: logcat in an Android app, in the console's place, which it returns true for; the unified log on iOS. False
+    // where the console still gets the line, which core's default output then writes it to.
+    COG_THREADSAFE bool (*log_write)(cog_log_level level, const char *line);
+} cog_platform_api;
+```
+
+### Its name, version and getter
+
+Its name, version and getter, `cog_run`, and its plugin constructor, which `cog_plugin_register_builtins` registers after core's. `cog_platform_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+
+```c
+#define COG_PLATFORM_API         "cog.platform"
+#define COG_PLATFORM_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_platform_api *cog_platform_api_get(void);   // the registered platform at this header's version, or NULL
+
+// If the engine cannot start or go on (no GPU device, no window), it logs the error and exits the process with code 1.
+void cog_run(void);   // called once from the game's main(), after the composition; see architecture.md
+
+// platform's plugin constructor, which cog_plugin_register_builtins registers under COG_PLATFORM_API, after core's: it
+// replaces current with cog's platform. Requires core.
+void *cog_platform_plugin(const void *current, uint32_t *out_version);
+```
+
+**Requires:** core. **Uses if present:** none. platform calls gfx, audio and scene's start, stop, acquire and present from `cog_run` and `cog_test_run` directly until those reach them through the registry.
 
 ## gfx
 
@@ -2233,7 +2305,7 @@ bool       cog_ui_is_navigation_taken(cog_ui ui);
 // Whether the focused look shows, cog_ui_state's COG_UI_FOCUSED on what has focus: while something has focus and ui's
 // bindings were the last input used, or always with always_show_focus.
 bool       cog_ui_is_focus_shown(cog_ui ui);
-// Sends COG_UI_DISMISS to the innermost focus keeper, told at the next cog_ui_input, which a cog_on_window_close
+// Sends COG_UI_DISMISS to the innermost focus keeper, told at the next cog_ui_input, which a platform_api->on_window_close
 // callback, as Android's Back calls, comes before: whether there is one, so the callback quits where there is none.
 // A disabled keeper counts, and is told nothing.
 bool       cog_ui_dismiss(cog_ui ui);
@@ -2384,13 +2456,13 @@ Drawing: ui derives `cog_sprite` or `cog_text` from what an element shows, in it
 
 States and looks: an element is in the game's `states`, ui's `cog_ui_state` and its parent's, a `COG_UI_FLOATING` one in none of its anchor's. ui stamps `cog_ui_state` only where it changes, so a still screen stamps nothing. A `cog_ui_looks` beside the element gives the highest state it is in with an entry a sprite and a colour in place of its own, each 0 keeping its own; a look's sprite never changes a size, since layout reads the element's own. Materials: `material` gives the sprites and colour panels inside an element a `cog_material`, and `text_material` its texts, inherited down to the nearest element that sets its own: ui derives `cog_material` on each element inside that shows one, copies onto it the instance component the material's desc names from the element that set it, stamped only where it changed, so a value set there reaches the whole subtree, and takes both away once no material is set above it, leaving a game's own `cog_material` on an element under none. See architecture.md, UI, Drawing.
 
-The pointer: `cog_ui_input` takes the update's ordered events (see Input) against the last layout, following the mouse alone, which the first finger drives, and gives what happened to the targets, the elements with `COG_UI_TARGET`, through `cog_ui_get_interactions`. The pointer hits the topmost element that shows something or is a target, by scene's order reversed, where it is not clipped away; its target is the nearest target at or around it, so a button's label gives its presses to the button, and one with `COG_UI_PASS_POINTER` reached first lets the pointer through to what lies beneath. A disabled target takes the pointer and reports nothing, and a press it held is cancelled. Each press and release is tested where it happened, so two clicks in one update are two; the pointer's arriving, leaving and dwelling, and a hold kept for the long-press time, are told where the pointer is once the update's events are taken. When a finger lifts the pointer leaves until the mouse moves again, so nothing stays hovered after a tap. `cog_ui_update` gives `cog_ui_state` hovered for the target under the pointer in the layout it makes, and pressed for what holds a press. Times are `core_api->get_time()`'s, and the steps' under `cog_test_run`. Cameras drawing into the window are tried topmost down, by `order`, those whose viewport holds the pointer and whose layers show the root; a root under an orthographic camera through that camera, a free root through each that shows it, by `cog_camera_get_ray` against its plane, z = 0 of its transform, so a panel in the 3D world takes clicks where it is drawn, the nearer of two on top. A `COG_UI_DRAGGABLE` target, settled as it is pressed, drags once its hold passes the drag threshold: `COG_UI_DRAG_START`, its `position` where the pointer is once past the threshold, not where it was pressed, then `COG_UI_DRAG` as each update ends, though nothing moved, and at the release `COG_UI_DRAG_END` before `COG_UI_UP`, and no click; `moved` is since the last report, in the root's units, and `over` the target under the pointer, disabled or not, so an item dragged under the pointer lets it through with `COG_UI_PASS_POINTER`, or is over itself. The cursor: `cog_ui_update` sets the shape of the first held target, else of the topmost element under the pointer, each its own `cursor` where it has `COG_UI_OWN_CURSOR`, a text field's the text shape without it, else its parent's, through `cog_set_cursor`, and gives the game's own back, read with `cog_get_cursor`, where none gives one, the pointer leaves, or the ui is destroyed. See architecture.md, UI, Pointer and touch.
+The pointer: `cog_ui_input` takes the update's ordered events (see Input) against the last layout, following the mouse alone, which the first finger drives, and gives what happened to the targets, the elements with `COG_UI_TARGET`, through `cog_ui_get_interactions`. The pointer hits the topmost element that shows something or is a target, by scene's order reversed, where it is not clipped away; its target is the nearest target at or around it, so a button's label gives its presses to the button, and one with `COG_UI_PASS_POINTER` reached first lets the pointer through to what lies beneath. A disabled target takes the pointer and reports nothing, and a press it held is cancelled. Each press and release is tested where it happened, so two clicks in one update are two; the pointer's arriving, leaving and dwelling, and a hold kept for the long-press time, are told where the pointer is once the update's events are taken. When a finger lifts the pointer leaves until the mouse moves again, so nothing stays hovered after a tap. `cog_ui_update` gives `cog_ui_state` hovered for the target under the pointer in the layout it makes, and pressed for what holds a press. Times are `core_api->get_time()`'s, and the steps' under `cog_test_run`. Cameras drawing into the window are tried topmost down, by `order`, those whose viewport holds the pointer and whose layers show the root; a root under an orthographic camera through that camera, a free root through each that shows it, by `cog_camera_get_ray` against its plane, z = 0 of its transform, so a panel in the 3D world takes clicks where it is drawn, the nearer of two on top. A `COG_UI_DRAGGABLE` target, settled as it is pressed, drags once its hold passes the drag threshold: `COG_UI_DRAG_START`, its `position` where the pointer is once past the threshold, not where it was pressed, then `COG_UI_DRAG` as each update ends, though nothing moved, and at the release `COG_UI_DRAG_END` before `COG_UI_UP`, and no click; `moved` is since the last report, in the root's units, and `over` the target under the pointer, disabled or not, so an item dragged under the pointer lets it through with `COG_UI_PASS_POINTER`, or is over itself. The cursor: `cog_ui_update` sets the shape of the first held target, else of the topmost element under the pointer, each its own `cursor` where it has `COG_UI_OWN_CURSOR`, a text field's the text shape without it, else its parent's, through `platform_api->set_cursor`, and gives the game's own back, read with `platform_api->get_cursor`, where none gives one, the pointer leaves, or the ui is destroyed. See architecture.md, UI, Pointer and touch.
 
 Focus: an element with `COG_UI_FOCUSABLE` takes focus, and is a target. One element of an object has it, from `cog_ui_focus` until the game clears it; a click by any button moves it onto the focusable target clicked, but only where something has it or the target is a text field. While something has focus, `cog_ui_input` reads ui's bindings among the update's events: a direction moves focus to the nearest focusable element that way by the laid-out rectangles in window pixels, preferring those in line, with no wrapping, or to the element `cog_ui_neighbours` names; next and previous move it in tree order, wrapping, through the roots in the order they draw; press is a left press and release of the focused element at its centre, told as `COG_UI_DOWN`, `COG_UI_UP` and `COG_UI_CLICK`, clicking only where the element still has focus at the release, two soon after each other a `COG_UI_DOUBLE_CLICK`. Navigation moves onto no disabled element, and a disabled one is not pressed. Each move is told as `COG_UI_FOCUS_OUT` and `COG_UI_FOCUS_IN`, and brings the newly focused element into view with `cog_ui_scroll_into_view`. The focused look, `COG_UI_FOCUSED`, shows only while the bindings were the last input used, hiding as the pointer moves or a button is pressed, unless `always_show_focus`; while it is hidden, the first direction, next, previous or press only shows it and brings the focused element into view, while dismissing and scrolling act at once. A focus keeper, an element with `COG_UI_KEEP_FOCUS_INSIDE`, appears in the first `cog_ui_update` that lays it out in sight with its flag, taking focus to the first element inside that navigation can move onto, or the first of those with `COG_UI_FOCUS_FIRST`, and bringing it into view, unless the game focused an element inside it since the last `cog_ui_update`, which keeps focus; it goes once it is destroyed, out of sight or without its flag, giving focus back to what had it, or to the nearest where that is gone. Keepers stack, the innermost the last to appear or one inside another; while one is up navigation and clicks move focus only inside it, and `cog_ui_focus` of an element outside it, or of {0}, says what has focus once it goes. With nothing inside to focus, the keeper itself has focus. Cancel tells `COG_UI_DISMISS` to the innermost keeper, unless it is disabled, and with none is the game's, showing nothing; `cog_ui_dismiss` does the same for a close request. While an element with `COG_UI_ADJUSTABLE_X` or `_ADJUSTABLE_Y` has focus and is not disabled, directions along that axis are told as `COG_UI_ADJUST`, `moved` -1 or 1 along it, before any neighbour named for them. The scroll stick moves the innermost area around what has focus, itself included, that is not disabled and has a range along each axis, at once, ending a glide or coast along that axis, by how far it is pushed past `stick_threshold`, at its end at `stick_scroll_speed`; page up and down glide that along Y, else along X, by its content box's length, as a notch does; and a focused area with nothing inside to focus is scrolled by the directions a `scroll_step` each, until its end. See architecture.md, UI, Focus.
 
 Scroll areas: an element with `COG_UI_SCROLL_X` or `COG_UI_SCROLL_Y` shows its content moved by the `cog_ui_scroll` ui adds beside it, its `position` from the content's start in its root's units and its `range`, how far it can go, which ui writes. Along a scrolled axis its parent sees its content's size and its minimum is 0, and its content is never shrunk. The game writes `position` to jump, ending any glide or coast along that axis; ui holds it within the range, a position past the end meaning the end, so a log follows its end by writing `FLT_MAX` as it adds a row. The wheel, in the update's ordered events, moves the innermost area from the topmost element under the pointer up that can still go that way and is not disabled, each axis on its own, a notch along Y going sideways where nothing there scrolls along Y, and Shift turning it sideways: a notch glides a `scroll_step` from where a glide is headed for `scroll_glide`, slowing by the square of the time left, and a precise turn applies at once. `cog_ui_scroll_into_view` brings an element into view at the next `cog_ui_update`, gliding every area around it from the innermost outwards just far enough; `instant` has nothing glide or coast. Glides and coasts step by the time passed between `cog_ui_input`s. With `COG_UI_DRAG_SCROLL` the left button drags an area's content: pressed on it, or on anything in it, once the pointer is past the drag threshold the innermost such area around the press that is not disabled and can still move that way takes the drag, along both axes it scrolls, and what holds the button gets `COG_UI_CANCEL`, but a `COG_UI_DRAGGABLE` target or a text field, which keeps its hold; released, the content coasts on at the pointer's speed for `scroll_coast`, slowing evenly and stopping at an end, and a press by any button on the area or in it stops the coast and tells of nothing. Scrollbars are the game's own elements: a child of an area with `COG_UI_TRACK_X` or `COG_UI_TRACK_Y` is its track along that axis, lying over the area's bottom or right edge, as long as the area less the other bar where both show and as thick as its own width or height says, and a child of the track with `COG_UI_THUMB` its thumb, filling the track's content box across, as much of its length as shows of the content and no shorter than its own minimum or else the track's thickness, as far along as the area has scrolled. Both are targets, out of the area's layout and unmoved by its scroll, hidden with all inside them while there is nothing to scroll along their axis, and a track takes its area's states but hovered and pressed. The left button held on the thumb drags it, from the press, with no threshold; pressed on the track, it brings the thumb's middle there and drags it. An element wholly out of sight keeps its transform, so a scroll uploads only the rows in sight and at the area's edges. See architecture.md, UI, Scroll areas.
 
-Text fields: a text field is an element that also carries the game's `cog_ui_field`, focusable as though it had `COG_UI_FOCUSABLE`. Its string is the game's own `cog_gfx_text` the element shows: `cog_ui_input` reads it through `cog_gfx_text_get_info`'s `string`, applies each edit of the update's ordered key and text events in their order, writes the result back with `cog_gfx_text_update(text, new, NULL)` and tells `COG_UI_EDIT`, so typing costs the game no calls; the game reads the string when it cares, usually on `COG_UI_EDIT` or `COG_UI_SUBMIT`, and may set it at any time, the caret's place kept until the text reaches it. Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it, over the selection, `cog_ui_selection` in bytes, which ui adds as editing starts, writes as it edits and keeps once editing ends, and the game writes to set it. Control characters and line and paragraph separators are never typed; `allow`, where set, is asked of each code point typed, and `max_length` takes the whole characters that fit once the selection is gone, where none fit changing nothing and keeping the selection, so a text the game set longer takes nothing new. Editing is apart from focus, one field at a time: a left press on a field starts it, `COG_UI_EDIT_START`, placing the caret at the nearest place, and the press action on a focused field at its release, the caret at the end; a click on a field moves focus onto it though nothing has it, and that focus goes back to what had it as editing ends. Enter, or the press action on the field edited, submits and ends it, `COG_UI_SUBMIT` then `COG_UI_EDIT_END`, a repeat never submitting, but in a field with `COG_UI_FIELD_MULTILINE`, where Enter breaks the line, held or not, and the press action ends editing unsubmitted, unless it has `COG_UI_FIELD_SUBMIT_ON_ENTER`, where Shift+Enter breaks it; dismiss, a press anywhere else, focus moving, and the field disabled, gone or out of sight end it without submitting. While a field is edited its keys are its own, so they move no focus, but for next and previous, which end editing and move focus, and a key held as editing starts types nothing until it is released; `cog_ui_is_navigation_taken` is true. ui turns platform's text input on as editing starts, of the field's `kind`, a masked text's a password's where it is `COG_TEXT_INPUT_OFF`, and off as it ends, and gives the field edited `COG_UI_EDITING`. `cog_ui_start_editing` and `cog_ui_stop_editing` move no focus, and what they do is told at the next `cog_ui_input`. A child of a field with `COG_UI_CARET` stands at the caret, from gfx's caret calls on the layout the text draws, as high as its line and as wide as the game set it, cut to the field's box, while the field is edited, blinking each `caret_blink_time` and solid while typing unless `steady_caret`; otherwise ui hides it with an empty `cog_clip`. While a field is edited its keys follow the system's habits, Go's table, picked by `cog_get_platform_info()` as the ui object is created, and on the web by the browser's OS: macOS's on macOS and iOS, Windows' on Windows and Linux's elsewhere. The arrows move the caret by characters, and Up and Down by lines, keeping the column the first of several started from, Home and End to the line's ends; Ctrl on Windows and Linux, or Option and Cmd on macOS, moves by words and to the text's ends, deletes by words, and with A, by its key's place, selects all; Shift selects from where the caret was. Up from the first line and down from the last go nowhere, but to the text's ends on macOS, a word forward ends where the next one starts on Windows and where it ends elsewhere, and words split at spaces and punctuation, each ideograph one of its own. Nothing typed with Ctrl or Cmd held types, but with Ctrl and Alt, as AltGr; there is no clipboard, so copy, cut and paste change nothing. The left button places the caret at the nearest place on the line under it, a drag selects at once, by words after two clicks and by lines after three, two clicks select all of a masked field, Shift and a press on the field edited extend the selection, and a drag past the content box's side selects on by itself, as far in `text_drag_scroll_time` as the pointer is past it; a key that moves the caret or edits, or the game's `cog_ui_selection`, ends the drag. Children of a field with `COG_UI_SELECTION` cover its selection while it is edited, used in order, at most three: the rest of its first line, the block of whole lines between, as wide as the text's block, and the start of its last; ui hides the rest, and all of them for a bare caret. They draw over the text, as the tree draws a child after its parent, so the game gives them a translucent colour: an opaque one hides the text it selects. The text never sets the field's width, but sets its height, and is cut to the field's box where it sticks out. A single line sits in the middle of the content box and, while it is edited, slides across on whole pixels just far enough to keep the caret in view, with room for the caret behind its end. A multi-line field wraps, as `COG_UI_WRAP` has it, its text at the top, and is a scroll area along Y, as `COG_UI_SCROLL_Y` has it, growing up to its maximum height and then scrolling through `cog_ui_scroll`; typing, moving the caret, the game's selection and a press bring the caret into view at once, moving no area around the field, while the wheel and scrollbars move it freely until the caret moves. Page Up and Page Down move its caret by as many lines as show whole, at least one, no further than its first line or its last, and do nothing in a field of one line; a line break counts as a character and is put to `allow`; a drag past its top or bottom selects on by itself, scrolling it, and past a side stays on its line. A masked field, its text's style's `mask` set, shows a mask glyph for each character, which gfx alone lays out, so no password reaches the log. `cog_ui_insert_text` and `cog_ui_delete_backward` act as typing and Backspace do, limits included, at the next `cog_ui_input` before the player's input, in the order called, telling `COG_UI_EDIT` in its interactions: at the caret of the field edited, at the selection a field edited before kept, which they then write, or at the end of a field with no `cog_ui_selection`, which they leave without one; a disabled field takes none. An IME's composition is set on the text of the field edited, at its caret, with `cog_gfx_text_set_composition`, so the string never holds it and no `COG_UI_EDIT` is told for it; children with `COG_UI_COMPOSITION` underline it, in order, at most three as the selection's are, and the caret child stands at the composition's caret, at the end of its range. A caret, selection or composition child's own children are laid out within the box ui gives it and hidden with it, so a game draws an underline as a thin child, as wide as its composition child and at its bottom. A composition starting over a selection deletes the selection first, told as `COG_UI_EDIT`. Leaving a field mid-composition turns text input off, which commits the composition, and the committed text, coming while no field is edited, goes to the field left, at the selection it kept, told as `COG_UI_EDIT`, until another field starts editing or the composition changes again; other text typed while no field is edited goes nowhere. Each update ui gives platform the line of the field edited, across its content box, and its caret within it, in window pixels, through `cog_set_text_input_area`. While a field is edited and `cog_get_window_keyboard_area` covers part of it across, the scroll areas around it scroll it above the keyboard's top as `cog_ui_scroll_into_view` would, and what still reaches below that top moves its root up by the rest, on whole pixels, until editing ends or the keyboard goes; a `COG_UI_COVER_SCREEN` root and a free root never move. See architecture.md, UI, Text fields.
+Text fields: a text field is an element that also carries the game's `cog_ui_field`, focusable as though it had `COG_UI_FOCUSABLE`. Its string is the game's own `cog_gfx_text` the element shows: `cog_ui_input` reads it through `cog_gfx_text_get_info`'s `string`, applies each edit of the update's ordered key and text events in their order, writes the result back with `cog_gfx_text_update(text, new, NULL)` and tells `COG_UI_EDIT`, so typing costs the game no calls; the game reads the string when it cares, usually on `COG_UI_EDIT` or `COG_UI_SUBMIT`, and may set it at any time, the caret's place kept until the text reaches it. Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it, over the selection, `cog_ui_selection` in bytes, which ui adds as editing starts, writes as it edits and keeps once editing ends, and the game writes to set it. Control characters and line and paragraph separators are never typed; `allow`, where set, is asked of each code point typed, and `max_length` takes the whole characters that fit once the selection is gone, where none fit changing nothing and keeping the selection, so a text the game set longer takes nothing new. Editing is apart from focus, one field at a time: a left press on a field starts it, `COG_UI_EDIT_START`, placing the caret at the nearest place, and the press action on a focused field at its release, the caret at the end; a click on a field moves focus onto it though nothing has it, and that focus goes back to what had it as editing ends. Enter, or the press action on the field edited, submits and ends it, `COG_UI_SUBMIT` then `COG_UI_EDIT_END`, a repeat never submitting, but in a field with `COG_UI_FIELD_MULTILINE`, where Enter breaks the line, held or not, and the press action ends editing unsubmitted, unless it has `COG_UI_FIELD_SUBMIT_ON_ENTER`, where Shift+Enter breaks it; dismiss, a press anywhere else, focus moving, and the field disabled, gone or out of sight end it without submitting. While a field is edited its keys are its own, so they move no focus, but for next and previous, which end editing and move focus, and a key held as editing starts types nothing until it is released; `cog_ui_is_navigation_taken` is true. ui turns platform's text input on as editing starts, of the field's `kind`, a masked text's a password's where it is `COG_TEXT_INPUT_OFF`, and off as it ends, and gives the field edited `COG_UI_EDITING`. `cog_ui_start_editing` and `cog_ui_stop_editing` move no focus, and what they do is told at the next `cog_ui_input`. A child of a field with `COG_UI_CARET` stands at the caret, from gfx's caret calls on the layout the text draws, as high as its line and as wide as the game set it, cut to the field's box, while the field is edited, blinking each `caret_blink_time` and solid while typing unless `steady_caret`; otherwise ui hides it with an empty `cog_clip`. While a field is edited its keys follow the system's habits, Go's table, picked by `platform_api->get_platform_info()` as the ui object is created, and on the web by the browser's OS: macOS's on macOS and iOS, Windows' on Windows and Linux's elsewhere. The arrows move the caret by characters, and Up and Down by lines, keeping the column the first of several started from, Home and End to the line's ends; Ctrl on Windows and Linux, or Option and Cmd on macOS, moves by words and to the text's ends, deletes by words, and with A, by its key's place, selects all; Shift selects from where the caret was. Up from the first line and down from the last go nowhere, but to the text's ends on macOS, a word forward ends where the next one starts on Windows and where it ends elsewhere, and words split at spaces and punctuation, each ideograph one of its own. Nothing typed with Ctrl or Cmd held types, but with Ctrl and Alt, as AltGr; there is no clipboard, so copy, cut and paste change nothing. The left button places the caret at the nearest place on the line under it, a drag selects at once, by words after two clicks and by lines after three, two clicks select all of a masked field, Shift and a press on the field edited extend the selection, and a drag past the content box's side selects on by itself, as far in `text_drag_scroll_time` as the pointer is past it; a key that moves the caret or edits, or the game's `cog_ui_selection`, ends the drag. Children of a field with `COG_UI_SELECTION` cover its selection while it is edited, used in order, at most three: the rest of its first line, the block of whole lines between, as wide as the text's block, and the start of its last; ui hides the rest, and all of them for a bare caret. They draw over the text, as the tree draws a child after its parent, so the game gives them a translucent colour: an opaque one hides the text it selects. The text never sets the field's width, but sets its height, and is cut to the field's box where it sticks out. A single line sits in the middle of the content box and, while it is edited, slides across on whole pixels just far enough to keep the caret in view, with room for the caret behind its end. A multi-line field wraps, as `COG_UI_WRAP` has it, its text at the top, and is a scroll area along Y, as `COG_UI_SCROLL_Y` has it, growing up to its maximum height and then scrolling through `cog_ui_scroll`; typing, moving the caret, the game's selection and a press bring the caret into view at once, moving no area around the field, while the wheel and scrollbars move it freely until the caret moves. Page Up and Page Down move its caret by as many lines as show whole, at least one, no further than its first line or its last, and do nothing in a field of one line; a line break counts as a character and is put to `allow`; a drag past its top or bottom selects on by itself, scrolling it, and past a side stays on its line. A masked field, its text's style's `mask` set, shows a mask glyph for each character, which gfx alone lays out, so no password reaches the log. `cog_ui_insert_text` and `cog_ui_delete_backward` act as typing and Backspace do, limits included, at the next `cog_ui_input` before the player's input, in the order called, telling `COG_UI_EDIT` in its interactions: at the caret of the field edited, at the selection a field edited before kept, which they then write, or at the end of a field with no `cog_ui_selection`, which they leave without one; a disabled field takes none. An IME's composition is set on the text of the field edited, at its caret, with `cog_gfx_text_set_composition`, so the string never holds it and no `COG_UI_EDIT` is told for it; children with `COG_UI_COMPOSITION` underline it, in order, at most three as the selection's are, and the caret child stands at the composition's caret, at the end of its range. A caret, selection or composition child's own children are laid out within the box ui gives it and hidden with it, so a game draws an underline as a thin child, as wide as its composition child and at its bottom. A composition starting over a selection deletes the selection first, told as `COG_UI_EDIT`. Leaving a field mid-composition turns text input off, which commits the composition, and the committed text, coming while no field is edited, goes to the field left, at the selection it kept, told as `COG_UI_EDIT`, until another field starts editing or the composition changes again; other text typed while no field is edited goes nowhere. Each update ui gives platform the line of the field edited, across its content box, and its caret within it, in window pixels, through `platform_api->set_text_input_area`. While a field is edited and `platform_api->get_window_keyboard_area` covers part of it across, the scroll areas around it scroll it above the keyboard's top as `cog_ui_scroll_into_view` would, and what still reaches below that top moves its root up by the rest, on whole pixels, until editing ends or the keyboard goes; a `COG_UI_COVER_SCREEN` root and a free root never move. See architecture.md, UI, Text fields.
 
 ## tween
 
@@ -2556,7 +2628,7 @@ void *cog_tween_plugin(const void *current, uint32_t *out_version);
 
 ## Tests
 
-Declared in `cog/test.h`, which includes `cog/core.h`, `cog/math.h`, `cog/platform.h`, `cog/ecs.h` and `cog/ui.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these calls, so games may test their own code with them. On Android, a plain executable run through `adb shell` runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs on cog's thread. Some Android GPU drivers, Mali's among them, crash in their static destructors when a process exits normally with its device alive, so a test program run there ends with `_Exit` once its output is flushed, as cog's harness does. On iOS, a plain executable, as `xcrun simctl spawn` runs one in the Simulator, runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs inside UIKit's launch, each step pumping the main run loop; there `cog_quit` does nothing, so `cog_test_step` never returns false. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137: each step waits for the browser's next animation frame, and `cog_test_audio_render` for the browser to render the mix, and in a browser without JSPI the first of them traps. All are called from the test's body, on the thread `cog_test_run` calls it on, except `cog_test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key.
+Declared in `cog/test.h`, which includes `cog/core.h`, `cog/math.h`, `cog/platform.h`, `cog/ecs.h` and `cog/ui.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these calls, so games may test their own code with them. On Android, a plain executable run through `adb shell` runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs on cog's thread. Some Android GPU drivers, Mali's among them, crash in their static destructors when a process exits normally with its device alive, so a test program run there ends with `_Exit` once its output is flushed, as cog's harness does. On iOS, a plain executable, as `xcrun simctl spawn` runs one in the Simulator, runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs inside UIKit's launch, each step pumping the main run loop; there `platform_api->quit` does nothing, so `cog_test_step` never returns false. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137: each step waits for the browser's next animation frame, and `cog_test_audio_render` for the browser to render the mix, and in a browser without JSPI the first of them traps. All are called from the test's body, on the thread `cog_test_run` calls it on, except `cog_test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key.
 
 ```c
 typedef struct cog_test_desc {

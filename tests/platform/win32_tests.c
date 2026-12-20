@@ -65,10 +65,10 @@ static uint64_t updates_run, renders;
 
 static void update_reading(void *) {
     updates_run++;
-    read_in_update.size = cog_get_window_size();
-    read_in_update.minimized = cog_is_window_minimized();
-    read_in_update.focused = cog_has_window_focus();
-    read_in_update.scale = cog_get_window_scale();
+    read_in_update.size = platform_api->get_window_size();
+    read_in_update.minimized = platform_api->is_window_minimized();
+    read_in_update.focused = platform_api->has_window_focus();
+    read_in_update.scale = platform_api->get_window_scale();
 }
 
 static cog_gfx_texture acquire_fake(void) {
@@ -85,11 +85,11 @@ static void count_render(void *, cog_gfx_texture) {
 static void use_fake_surface_hearing_all(void) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_render(count_render, nullptr);
-    cog_on_update(update_reading, nullptr);
-    cog_on_window_close(hear_close, nullptr);
-    cog_on_window_resize(hear_resize, nullptr);
-    cog_on_window_focus(hear_focus, nullptr);
+    platform_api->on_render(count_render, nullptr);
+    platform_api->on_update(update_reading, nullptr);
+    platform_api->on_window_close(hear_close, nullptr);
+    platform_api->on_window_resize(hear_resize, nullptr);
+    platform_api->on_window_focus(hear_focus, nullptr);
 }
 
 static HWND cog_window(void) {
@@ -122,14 +122,14 @@ static cog_size client_area(HWND window) {
 
 static void update_windowless(void *) {
     updates++;
-    if (cog_is_window_created() || cog_windows_window()) hear("window");
-    if (updates == 15) cog_quit();
+    if (platform_api->is_window_created() || cog_windows_window()) hear("window");
+    if (updates == 15) platform_api->quit();
 }
 
 TEST_CHILD(win32_runs_windowless) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(update_windowless, nullptr);
+    platform_api->on_update(update_windowless, nullptr);
     cog_run();
     CHECK_EQ_STR("", heard);
 }
@@ -153,15 +153,15 @@ static void render_clearing_and_counting(void *, cog_gfx_texture target) {
 }
 
 static void update_until_rendered(void *) {
-    if (updates++ == 0) cog_set_window_title("cog");
-    if (__atomic_load_n(&renders_counted, __ATOMIC_ACQUIRE) >= renders_wanted) cog_quit();
+    if (updates++ == 0) platform_api->set_window_title("cog");
+    if (__atomic_load_n(&renders_counted, __ATOMIC_ACQUIRE) >= renders_wanted) platform_api->quit();
 }
 
 TEST_CHILD(win32_renders_through_the_surface) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(update_until_rendered, nullptr);
-    cog_on_render(render_clearing_and_counting, nullptr);
+    platform_api->on_update(update_until_rendered, nullptr);
+    platform_api->on_render(render_clearing_and_counting, nullptr);
     cog_run();
     CHECK(__atomic_load_n(&renders_counted, __ATOMIC_ACQUIRE) >= renders_wanted);
     CHECK(!render_errors);
@@ -199,12 +199,12 @@ static void probe_the_clear(void) {
 
 static int body_titling_sizing_and_clearing(void *) {
     client_shown = client_area(cog_window());
-    cog_set_window_title(title);
-    cog_set_window_size((cog_size){640, 480});
+    platform_api->set_window_title(title);
+    platform_api->set_window_size((cog_size){640, 480});
     cog_test_step();
     GetWindowTextW(cog_window(), title_shown, sizeof title_shown / sizeof *title_shown);
     client_set = client_area(cog_window());
-    info_with_window = cog_get_platform_info();
+    info_with_window = platform_api->get_platform_info();
     probe_the_clear();
     return 0;
 }
@@ -212,8 +212,8 @@ static int body_titling_sizing_and_clearing(void *) {
 TEST_CHILD(win32_titles_sizes_and_clears) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(update_reading, nullptr);
-    cog_on_render(render_clearing_and_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
+    platform_api->on_render(render_clearing_and_reading, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_titling_sizing_and_clearing, nullptr));
     CHECK_SIZE(320, 240, client_shown);
     CHECK_SIZE(640, 480, client_set);
@@ -242,7 +242,7 @@ static int body_closing(void *) {
     cog_test_step();
     SendMessageW(cog_window(), WM_SYSCOMMAND, SC_CLOSE, 0);
     steps_after_close[0] = cog_test_step();
-    cog_on_window_close(nullptr, nullptr);
+    platform_api->on_window_close(nullptr, nullptr);
     SendMessageW(cog_window(), WM_SYSCOMMAND, SC_CLOSE, 0);
     steps_after_close[1] = cog_test_step();
     return 0;
@@ -460,7 +460,7 @@ TEST_CHILD(win32_fails_to_register_the_class) {
     cog_plugin_register_builtins();
     test_get_apis();
     cog_windows_class_refused = true;
-    cog_set_window_title("cog");
+    platform_api->set_window_title("cog");
     cog_run();
 }
 
@@ -475,7 +475,7 @@ TEST_CHILD(win32_fails_to_make_the_surface) {
     cog_plugin_register_builtins();
     test_get_apis();
     cog_gfx_surface_failure = "forced by a test";
-    cog_set_window_title("cog");
+    platform_api->set_window_title("cog");
     cog_run();
 }
 

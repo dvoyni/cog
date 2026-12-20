@@ -25,7 +25,7 @@
 // and its node ends once its worklet has played the last frame of a sound that does not loop.
 
 #include "audio/audio.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -317,7 +317,7 @@ static void feed(cog_audio_voice *voice, uint32_t frames) {
 static void apply_frame(void *data) {
     uint32_t generation = *(const uint32_t *)data;
     if (!mix.started || generation != mix.generation) return;
-    cog_loop_queue(apply_frame, &generation, sizeof generation);
+    platform_api->loop_queue(apply_frame, &generation, sizeof generation);
     if (!mix.open) {
         if (!mix.queued) return;
         mix.rate = cog_web_audio_open();
@@ -348,7 +348,7 @@ void cog_audio_start(bool device) {
     }
     mix.started = true;
     mix.generation++;
-    cog_loop_queue(apply_frame, &mix.generation, sizeof mix.generation);
+    platform_api->loop_queue(apply_frame, &mix.generation, sizeof mix.generation);
 }
 
 void cog_audio_mix_add(cog_audio_voice *voice) {

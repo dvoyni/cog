@@ -15,14 +15,18 @@ package main
 #include <cog.h>
 #include <stdlib.h>
 #include <string.h>
-// Core is an api, got right after the composition, whose functions cgo cannot call through their pointers, so each
-// goes through a trampoline.
+// Core and platform are apis, got right after the composition, whose functions cgo cannot call through their
+// pointers, so each goes through a trampoline.
 static const cog_core_api *core_api;
+static const cog_platform_api *platform_api;
 static void benchCompose(void) {
 	cog_plugin_register_builtins();
 	core_api = cog_core_api_get();
+	platform_api = cog_platform_api_get();
 }
 static cog_resource benchNewResourceId(void) { return core_api->new_resource_id(); }
+static void benchOnUpdate(cog_update_fn fn) { platform_api->on_update(fn, NULL); }
+static void benchSetUpdateRate(float rate) { platform_api->set_update_rate(rate, 0); }
 extern int benchBody(void *payload);
 extern void benchUpdate(void *payload);
 typedef struct uploads {
@@ -260,7 +264,7 @@ func benchBody(unsafe.Pointer) C.int {
 		"uploaded a frame", "most", "KiB", "frame ms")
 	for _, current := range scenarios {
 		screenStart(current.rows, current.scrolls)
-		C.cog_on_update(C.cog_update_fn(C.benchUpdate), nil)
+		C.benchOnUpdate(C.cog_update_fn(C.benchUpdate))
 		C.uploads_count(scene)
 		// Until every text is laid out, then a second for layout and the mirror to settle.
 		for !textsReady() {
@@ -290,7 +294,7 @@ func benchBody(unsafe.Pointer) C.int {
 		}
 		elapsed := time.Since(start).Seconds() - measured.probing
 		C.uploads_count(C.cog_scene{})
-		C.cog_on_update(nil, nil)
+		C.benchOnUpdate(nil)
 		screenEnd()
 		fmt.Printf("%-6s %-12s %8d %14.1f %6d %12.1f %10.1f %10.1f %10.1f %14.1f %15.1f %6d %10.1f %10.3f\n", "Go",
 			current.name, elementCount, float64(measured.calls)/frames, measured.most, 1e6*measured.uiSeconds/frames,
@@ -305,7 +309,7 @@ func main() {
 	// cog runs its frames on the thread that started it, main's.
 	runtime.LockOSThread()
 	C.benchCompose()
-	C.cog_set_update_rate(rate, 0)
+	C.benchSetUpdateRate(rate)
 	desc := C.cog_test_desc{offscreen: true, no_audio: true, size: C.cog_size{w: width, h: height}}
 	os.Exit(int(C.cog_test_run(&desc, C.cog_test_fn(C.benchBody), nil)))
 }

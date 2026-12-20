@@ -16,7 +16,7 @@
 // several atlases. Its settling holds it, as its resource does, each hold let go on the main thread.
 
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "core/api.h"
@@ -55,7 +55,7 @@ static void destroy(void *object) {
     __atomic_store_n(&a->destroyed, true, __ATOMIC_RELEASE);
     // A flipbook's frames bound the sprites playing it.
     scene_bounds_changed();
-    cog_loop_queue(let_go_queued, &a, sizeof a);
+    platform_api->loop_queue(let_go_queued, &a, sizeof a);
 }
 
 static const cog_resource_type animation_type = {.name = "animation", .destroy = destroy};
@@ -170,7 +170,7 @@ static bool settle(animation *a) {
 static void settle_queued(void *data) {
     animation *a = *(animation **)data;
     if (!__atomic_load_n(&a->destroyed, __ATOMIC_ACQUIRE) && !settle(a)) {
-        cog_loop_queue(settle_queued, &a, sizeof a);
+        platform_api->loop_queue(settle_queued, &a, sizeof a);
         return;
     }
     scene_bounds_changed();
@@ -256,7 +256,7 @@ cog_animation cog_animation_create_flipbook(cog_resource res, const cog_gfx_spri
     a->holds = 2;
     a->waiting = memcpy(core_api->alloc(count * sizeof *frames), frames, count * sizeof *frames);
     uint64_t handle = core_api->resource_put(res, &animation_type, a, COG_RESOURCE_PENDING, call);
-    cog_loop_queue(settle_queued, &a, sizeof a);
+    platform_api->loop_queue(settle_queued, &a, sizeof a);
     return (cog_animation){handle};
 }
 

@@ -22,6 +22,7 @@
 #include <string.h>
 
 static const cog_core_api *core_api; // got right after the composition
+static const cog_platform_api *platform_api; // got right after the composition
 
 // JetBrains Mono, subset to Latin-1: the TTF cog:fonts/default is made from.
 static const unsigned char default_ttf[] = {
@@ -221,9 +222,10 @@ static void render(void *, cog_gfx_texture target) {
 int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
-    cog_set_window_title("cog: text");
-    cog_set_window_size((cog_size){1280, 720});
-    cog_set_update_rate(RATE, 0);
+    platform_api = cog_platform_api_get();
+    platform_api->set_window_title("cog: text");
+    platform_api->set_window_size((cog_size){1280, 720});
+    platform_api->set_update_rate(RATE, 0);
 
     world = cog_world_create();
     scene = cog_scene_create(world);
@@ -251,8 +253,8 @@ int main(void) {
     cog_world_submit(world, buffer);
     cog_world_drain_buffers(world);
 
-    cog_on_update(update, nullptr);
-    cog_on_render(render, nullptr);
+    platform_api->on_update(update, nullptr);
+    platform_api->on_render(render, nullptr);
     cog_run();
     return 0;
 }

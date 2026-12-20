@@ -147,7 +147,7 @@ static void check_the_picture_made_again(void *before) {
 
 static void run_web_loss(cog_test_fn body) {
     watch_the_adapters_and_devices();
-    cog_on_update(web_loss_update, nullptr);
+    platform_api->on_update(web_loss_update, nullptr);
     cog_on_gfx_lost(web_loss_lost, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {20, 20}}, body, nullptr));
 }

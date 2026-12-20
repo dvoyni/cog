@@ -90,7 +90,7 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
         cog_web_watch_keyboard();
         use_window_hooks();
         if (!test_begin_frame) test_begin_frame = cog_web_window_begin_frame;
-        cog_set_window_size(desc.size);
+        platform_set_window_size(desc.size);
         cog_web_window_begin_frame();
     }
     int code = cog_test_body(body, payload);

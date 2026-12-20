@@ -18,7 +18,7 @@
 
 #include "ecs/ecs.h"
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "core/api.h"
@@ -96,7 +96,7 @@ static void let_go_queued(void *data) {
 static void destroy(void *object) {
     material *m = object;
     __atomic_store_n(&m->destroyed, true, __ATOMIC_RELEASE);
-    cog_loop_queue(let_go_queued, &m, sizeof m);
+    platform_api->loop_queue(let_go_queued, &m, sizeof m);
 }
 
 static const cog_resource_type material_type = {.name = "material", .destroy = destroy};
@@ -179,7 +179,7 @@ static bool settle(material *m) {
 static void settle_queued(void *data) {
     material *m = *(material **)data;
     if (!__atomic_load_n(&m->destroyed, __ATOMIC_ACQUIRE) && !settle(m)) {
-        cog_loop_queue(settle_queued, &m, sizeof m);
+        platform_api->loop_queue(settle_queued, &m, sizeof m);
         return;
     }
     let_go(m);
@@ -247,7 +247,7 @@ static void apply(material *m, binding_set *b) {
     if (cog_gfx_rendering())
         set_binding(b);
     else
-        cog_loop_queue(set_binding, b, sizeof *b);
+        platform_api->loop_queue(set_binding, b, sizeof *b);
 }
 
 // The bindings set on materials whose ids still load, in the order they were set. The lock also covers a create's put
@@ -389,7 +389,7 @@ cog_material scene_material_create(cog_resource res, const cog_material_desc *de
     if (cog_gfx_rendering())
         settle_queued(&m);
     else
-        cog_loop_queue(settle_queued, &m, sizeof m);
+        platform_api->loop_queue(settle_queued, &m, sizeof m);
     return (cog_material){handle};
 }
 

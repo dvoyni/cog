@@ -21,7 +21,7 @@ const sources = [_]Sources{
     .{ .dir = "core/apple", .files = &.{"wait.c"} },
     .{ .dir = "core/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/web", .files = &.{ "time.c", "wait.c" } },
-    .{ .dir = "platform", .files = &.{ "device.c", "events.c", "files.c", "input.c", "loop.c", "pack.c", "test.c", "window.c" } },
+    .{ .dir = "platform", .files = &.{ "api.c", "device.c", "events.c", "files.c", "input.c", "loop.c", "pack.c", "test.c", "window.c" } },
     // The disk file systems: native/disk.c's backend over each system's calls, folders and names' case, and on
     // Android the APK's assets too.
     .{ .dir = "platform/native", .files = &.{"disk.c"} },

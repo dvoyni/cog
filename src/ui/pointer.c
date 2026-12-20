@@ -8,7 +8,7 @@
 // the dwell once the update's events are taken. Times are the loop's clock, core_api->get_time() under cog_run and the steps'
 // under cog_test_run, read once at each cog_ui_input, so every event of an update happens at one time.
 
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "scene/scene.h"
 #include "ui/ui.h"
 #include "cog.h"
@@ -192,7 +192,7 @@ static uint32_t find_item(const ui_object *u, cog_entity entity, uint32_t hint) 
 
 // The drag threshold in window pixels.
 static float threshold_of(const ui_object *u) {
-    return (u->settings.drag_threshold ? u->settings.drag_threshold : default_threshold) * cog_get_window_scale();
+    return (u->settings.drag_threshold ? u->settings.drag_threshold : default_threshold) * platform_api->get_window_scale();
 }
 
 // Whether seconds have passed from then to now, compared as the setting is, so a time a whole number of steps long is
@@ -400,7 +400,7 @@ void cog_ui_input(cog_ui id) {
     if (!u) return;
     u->interaction_count = 0;
     ui_pointer *pointer = &u->pointer;
-    double now = cog_hooks.clock();
+    double now = platform_api->clock();
     float passed = u->timed ? (float)(now - u->time) : 0;
     ui_field_begin(u);
     ui_focus_begin(u, now);
@@ -410,7 +410,7 @@ void cog_ui_input(cog_ui id) {
         if (follow(u, &pointer->holds[i])) i++;
         else cancel(u, i);
     uint32_t count;
-    const cog_input_event *events = cog_get_input_events(&count);
+    const cog_input_event *events = platform_api->get_input_events(&count);
     for (uint32_t i = 0; i < count; i++) {
         const cog_input_event *event = &events[i];
         if (event->kind >= COG_INPUT_KEY_PRESS && event->kind <= COG_INPUT_KEY_CANCEL && !ui_field_key(u, event, now))
@@ -546,7 +546,7 @@ void ui_give_cursor_back(ui_object *u) {
     if (!u->showing_cursor) return;
     u->showing_cursor = false;
     // A shape the game set meanwhile stays.
-    if (cog_get_cursor() == u->shown_cursor) cog_set_cursor(u->game_cursor);
+    if (platform_api->get_cursor() == u->shown_cursor) platform_api->set_cursor(u->game_cursor);
 }
 
 void ui_settle_cursor(ui_object *u) {
@@ -567,9 +567,9 @@ void ui_settle_cursor(ui_object *u) {
         return;
     }
     // The game's is the shape set before ui's, or one the game set since, which differs from ui's.
-    cog_cursor now = cog_get_cursor();
+    cog_cursor now = platform_api->get_cursor();
     if (!u->showing_cursor || now != u->shown_cursor) u->game_cursor = now;
-    if (now != (cog_cursor)shape) cog_set_cursor((cog_cursor)shape);
+    if (now != (cog_cursor)shape) platform_api->set_cursor((cog_cursor)shape);
     u->showing_cursor = true;
     u->shown_cursor = (cog_cursor)shape;
 }

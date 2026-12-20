@@ -169,7 +169,7 @@ static void settle(void) {
 // What was typed since the last call, as the next update reads it.
 static void read_typed(char *typed, size_t size) {
     cog_input_snapshot();
-    snprintf(typed, size, "%s", cog_get_text_input());
+    snprintf(typed, size, "%s", platform_api->get_text_input());
 }
 
 // A child that exited with 0 having written nothing: no failed check and no log, error or other.
@@ -478,8 +478,8 @@ TEST_CHILD(ibus_composes) {
         settle();
         cog_input_snapshot();
         describe_input_events(composing_events, sizeof composing_events);
-        letter_pressed = cog_is_key_pressed(COG_KEY_A) || cog_is_key_pressed(COG_KEY_B);
-        return_pressed = cog_is_key_pressed(COG_KEY_ENTER);
+        letter_pressed = platform_api->is_key_pressed(COG_KEY_A) || platform_api->is_key_pressed(COG_KEY_B);
+        return_pressed = platform_api->is_key_pressed(COG_KEY_ENTER);
     }
     remove_home();
     CHECK_EQ_STR("composition \"あ\" 3-3 | composition \"ああ\" 3-6 | text \"ああ\" | composition \"\" 0-0 | "

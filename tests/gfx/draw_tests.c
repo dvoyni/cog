@@ -160,7 +160,7 @@ BODY(drawing_the_quad)
 TEST_CHILD(draws_a_textured_quad) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_quad, nullptr);
+    platform_api->on_render(render_quad, nullptr);
     run_offscreen(body_drawing_the_quad);
 }
 
@@ -199,7 +199,7 @@ BODY(creating_in_the_render_callback)
 TEST_CHILD(creates_a_pipeline_in_the_render_callback) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_creating, nullptr);
+    platform_api->on_render(render_creating, nullptr);
     run_offscreen(body_creating_in_the_render_callback);
 }
 
@@ -229,7 +229,7 @@ BODY(blending_half_alpha)
 TEST_CHILD(blends_the_quad) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_quad, nullptr);
+    platform_api->on_render(render_quad, nullptr);
     run_offscreen(body_blending_half_alpha);
 }
 
@@ -338,7 +338,7 @@ static void hold_read(void *, cog_fs_request request, const char *path) {
 }
 
 static void answer_none(void *, cog_fs_request request, const char *) {
-    cog_fs_complete(request, COG_FS_NOT_FOUND);
+    platform_api->fs_complete(request, COG_FS_NOT_FOUND);
 }
 
 // Steps until the read of reads[i] is asked, then completes it.
@@ -350,7 +350,7 @@ static bool release_read(int i) {
         if (asked) break;
         if (!cog_test_step()) return false;
     }
-    cog_fs_complete_read(held.reads[i].request, COG_FS_OK, (cog_bytes){"held", 4});
+    platform_api->fs_complete_read(held.reads[i].request, COG_FS_OK, (cog_bytes){"held", 4});
     return true;
 }
 
@@ -363,8 +363,8 @@ static void load_texture(void *, cog_resource res, const char *, cog_bytes, bool
 }
 
 static void waiting_for_loads(void) {
-    cog_fs fs = cog_fs_create(&(cog_fs_reader){.read = hold_read, .stat = answer_none, .list = answer_none}, nullptr);
-    cog_fs_mount_read_only(fs, "held", 10);
+    cog_fs fs = platform_api->fs_create(&(cog_fs_reader){.read = hold_read, .stat = answer_none, .list = answer_none}, nullptr);
+    platform_api->fs_mount_read_only(fs, "held", 10);
     make_resources((cog_vec4){1, 0, 1, 1});
     // A pipeline of a shader whose id still loads draws nothing, logging nothing, until the shader is ready.
     const char *ids[] = {held_shader};
@@ -398,7 +398,7 @@ TEST_CHILD(draws_what_still_loads) {
     test_get_apis();
     cog_plugin_register_loader("held/*.wgsl", true, load_shader, nullptr);
     cog_plugin_register_loader("held/*.tex", true, load_texture, nullptr);
-    cog_on_render(render_quad, nullptr);
+    platform_api->on_render(render_quad, nullptr);
     run_offscreen(body_waiting_for_loads);
 }
 
@@ -471,7 +471,7 @@ BODY(refusing_draws)
 TEST_CHILD(refuses_draws) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_refused, nullptr);
+    platform_api->on_render(render_refused, nullptr);
     run_offscreen(body_refusing_draws);
     printf("stale 0x%016llx\n", (unsigned long long)refused.stale.id);
 }

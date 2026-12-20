@@ -23,7 +23,7 @@
 // generated once a frame, however many writes land on each.
 
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -250,7 +250,7 @@ static void on_main(void (*fn)(void *data), void *pointer) {
     if (cog_gfx_rendering())
         fn(&pointer);
     else
-        cog_loop_queue(fn, &pointer, sizeof pointer);
+        platform_api->loop_queue(fn, &pointer, sizeof pointer);
 }
 
 // An update of a texture's region or a buffer's bytes at an offset, or a generation of a texture's mips.
@@ -593,5 +593,5 @@ static void release_queued(void *data) {
 // once the frame's commands, which may use it, are submitted.
 void cog_gfx_release(void *object) {
     __atomic_store_n(&((cog_gfx_object *)object)->released, true, __ATOMIC_RELEASE);
-    cog_loop_queue(release_queued, &object, sizeof object);
+    platform_api->loop_queue(release_queued, &object, sizeof object);
 }

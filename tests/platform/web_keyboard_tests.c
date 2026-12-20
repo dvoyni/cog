@@ -33,22 +33,22 @@ static struct {
 } read_in_update;
 
 static void copy_label(char out[16], cog_key key) {
-    snprintf(out, 16, "%s", cog_key_get_label(key));
+    snprintf(out, 16, "%s", platform_api->key_get_label(key));
 }
 
 static void update_reading(void *) {
-    read_in_update.down = cog_is_key_down(watched_key);
-    read_in_update.pressed = cog_is_key_pressed(watched_key);
-    read_in_update.released = cog_is_key_released(watched_key);
-    read_in_update.repeated = cog_is_key_repeated(watched_key);
+    read_in_update.down = platform_api->is_key_down(watched_key);
+    read_in_update.pressed = platform_api->is_key_pressed(watched_key);
+    read_in_update.released = platform_api->is_key_released(watched_key);
+    read_in_update.repeated = platform_api->is_key_repeated(watched_key);
     read_in_update.pressed_count = 0;
     read_in_update.first_pressed = COG_KEY_UNKNOWN;
     for (cog_key key = COG_KEY_UNKNOWN; key < COG_KEY_COUNT; key++) {
-        if (!cog_is_key_pressed(key)) continue;
+        if (!platform_api->is_key_pressed(key)) continue;
         if (!read_in_update.pressed_count++) read_in_update.first_pressed = key;
     }
-    snprintf(read_in_update.text, sizeof read_in_update.text, "%s", cog_get_text_input());
-    cog_text_composition composition = cog_get_text_composition();
+    snprintf(read_in_update.text, sizeof read_in_update.text, "%s", platform_api->get_text_input());
+    cog_text_composition composition = platform_api->get_text_composition();
     snprintf(read_in_update.composition, sizeof read_in_update.composition, "\"%s\" %u-%u", composition.text,
              composition.selection_start, composition.selection_end);
     describe_input_events(read_in_update.events, sizeof read_in_update.events);
@@ -75,7 +75,7 @@ static int body_checking(void *payload) {
 static int run_windowed(void (*checks)(void)) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(update_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
     return cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_checking, (void *)checks);
 }
 
@@ -386,7 +386,7 @@ static void dispatch_at_the_input(const char *constructor, const char *type, con
 static void check_typing(void) {
     cog_test_step();
     CHECK(!hidden_input_focused());
-    cog_set_text_input(COG_TEXT_INPUT_TEXT);
+    platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
     cog_test_step();
     CHECK(hidden_input_focused());
     dispatch_at_the_input("InputEvent", "input", "{data: 'é', inputType: 'insertText'}");
@@ -423,7 +423,7 @@ TEST(on_the_web_text_input_types_the_hidden_inputs_text_and_a_composition_only_a
 
 static void check_enter(void) {
     watched_key = COG_KEY_ENTER;
-    cog_set_text_input(COG_TEXT_INPUT_TEXT);
+    platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
     cog_test_step();
     CHECK(hidden_input_focused());
     dispatch_key("keydown", "Enter", "Enter", false);
@@ -470,7 +470,7 @@ static void check_kinds(void) {
         {COG_TEXT_INPUT_URL, "url", "text"},         {COG_TEXT_INPUT_PASSWORD, "text", "password"},
     };
     for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
-        cog_set_text_input(kinds[i].kind);
+        platform_api->set_text_input(kinds[i].kind);
         cog_test_step();
         CHECK(hidden_input_focused());
         CHECK(hidden_input_is(kinds[i].input_mode, kinds[i].type));
@@ -494,9 +494,9 @@ TEST(on_the_web_the_hidden_inputs_inputmode_and_type_follow_the_kind_changed_whi
 // text, nor does a composition ending there.
 
 static void check_turning_off(void) {
-    cog_set_text_input(COG_TEXT_INPUT_TEXT);
+    platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
     cog_test_step();
-    cog_set_text_input(COG_TEXT_INPUT_OFF);
+    platform_api->set_text_input(COG_TEXT_INPUT_OFF);
     CHECK(hidden_input_focused());
     cog_test_step();
     CHECK(!hidden_input_focused());
@@ -543,7 +543,7 @@ static void devtools_enter(const char *type) {
 
 static void check_composing(void) {
     watched_key = COG_KEY_ENTER;
-    cog_set_text_input(COG_TEXT_INPUT_TEXT);
+    platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
     cog_test_step();
     set_composition("にほん", 1, 1);
     cog_test_step();
@@ -581,12 +581,12 @@ TEST(on_the_web_chromiums_composition_is_read_with_its_caret_and_its_enter_commi
 // Text input turned off mid-composition types the composition, and ends it, in the update after.
 
 static void check_turning_off_mid_composition(void) {
-    cog_set_text_input(COG_TEXT_INPUT_TEXT);
+    platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
     cog_test_step();
     set_composition("한", 1, 1);
     cog_test_step();
     CHECK_EQ_STR("\"한\" 3-3", read_in_update.composition);
-    cog_set_text_input(COG_TEXT_INPUT_OFF);
+    platform_api->set_text_input(COG_TEXT_INPUT_OFF);
     cog_test_step();
     CHECK(!hidden_input_focused());
     CHECK_EQ_STR("한", read_in_update.text);
@@ -624,11 +624,11 @@ static bool hidden_input_at(float x, float y, float h) {
 }
 
 static void check_the_area(void) {
-    cog_set_text_input_area((cog_rect){40, 60, 200, 30}, 50);
-    cog_set_text_input(COG_TEXT_INPUT_TEXT);
+    platform_api->set_text_input_area((cog_rect){40, 60, 200, 30}, 50);
+    platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
     cog_test_step();
     CHECK(hidden_input_at(90, 60, 30));
-    cog_set_text_input_area((cog_rect){10, 100, 200, 20}, 5);
+    platform_api->set_text_input_area((cog_rect){10, 100, 200, 20}, 5);
     cog_test_step();
     CHECK(hidden_input_at(15, 100, 20));
 }

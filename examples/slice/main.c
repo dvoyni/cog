@@ -8,6 +8,7 @@
 #include <string.h>
 
 static const cog_core_api *core_api; // got right after the composition
+static const cog_platform_api *platform_api; // got right after the composition
 
 static cog_scene scene;
 
@@ -45,7 +46,8 @@ static void update(void *) {
 int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
-    cog_set_window_title("cog: the thin slice");
+    platform_api = cog_platform_api_get();
+    platform_api->set_window_title("cog: the thin slice");
     cog_sound_play(make_tone(), nullptr);   // starts once the tone is decoded
 
     // One unit is one pixel, the origin at the window's centre, +Y up. The camera, the sprite and the text are
@@ -73,7 +75,7 @@ int main(void) {
     cog_world_submit(world, buffer);
     cog_world_drain_buffers(world);
 
-    cog_on_update(update, nullptr);
+    platform_api->on_update(update, nullptr);
     cog_run();
     return 0;
 }

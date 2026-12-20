@@ -3,9 +3,9 @@
 // where each system's cog_system_ calls answer them (api.md, Platform info, Device; architecture.md, Platform info
 // and device; platform.h).
 //
-// The system's answers are read once, at the first cog_get_platform_info, and kept for good, so the strings one call
-// gives stay valid and unchanged whatever thread calls next. Keep-awake's wish is an atomic any thread sets; the main
-// thread makes the system's state follow it while the engine runs.
+// The system's answers are read once, at the first platform_api->get_platform_info, and kept for good, so the strings
+// one call gives stay valid and unchanged whatever thread calls next. Keep-awake's wish is an atomic any thread sets;
+// the main thread makes the system's state follow it while the engine runs.
 
 #include "gfx/gfx.h"
 #include "platform/platform.h"
@@ -56,7 +56,7 @@ static const cog_system_info *system_info(void) {
     return &info.system;
 }
 
-cog_platform_info cog_get_platform_info(void) {
+cog_platform_info platform_get_platform_info(void) {
     const cog_system_info *system = system_info();
     return (cog_platform_info){
         .platform = platform,
@@ -88,17 +88,17 @@ static bool has_scheme(const char *url) {
     return letter_first && length >= 2 && url[length] == ':';
 }
 
-void cog_open_url(const char *url) {
+void platform_open_url(const char *url) {
     if (!url || !*url) {
-        core_api->fail_at_call(__func__, "url is %s", url ? "empty" : "NULL");
+        core_api->fail_at_call("platform_api->open_url", "url is %s", url ? "empty" : "NULL");
         return;
     }
     // Windows' ShellExecuteW would run a bare path as a program.
     if (!has_scheme(url)) {
-        core_api->fail_at_call(__func__, "url \"%s\" has no scheme, such as https:", url);
+        core_api->fail_at_call("platform_api->open_url", "url \"%s\" has no scheme, such as https:", url);
         return;
     }
-    cog_loop_queue(open_queued_url, url, strlen(url) + 1);
+    platform_loop_queue(open_queued_url, url, strlen(url) + 1);
 }
 
 // Whether the game wants keep-awake, an atomic. Queued work runs only in frames, between cog_device_start and
@@ -109,9 +109,9 @@ static void apply_keep_awake(void *) {
     cog_system_keep_awake(__atomic_load_n(&keep_awake, __ATOMIC_ACQUIRE));
 }
 
-void cog_set_keep_awake(bool awake) {
+void platform_set_keep_awake(bool awake) {
     if (__atomic_exchange_n(&keep_awake, awake, __ATOMIC_ACQ_REL) != awake)
-        cog_loop_queue(apply_keep_awake, nullptr, 0);
+        platform_loop_queue(apply_keep_awake, nullptr, 0);
 }
 
 void cog_device_start(void) {
@@ -131,14 +131,14 @@ static void vibrate_queued(void *data) {
     cog_system_vibrate(v->strength, v->seconds);
 }
 
-void cog_vibrate(float strength, float seconds) {
+void platform_vibrate(float strength, float seconds) {
     if (!(strength >= 0 && strength <= 1)) {
-        core_api->fail_at_call(__func__, "strength is %g, not from 0 to 1", (double)strength);
+        core_api->fail_at_call("platform_api->vibrate", "strength is %g, not from 0 to 1", (double)strength);
         return;
     }
     if (!(seconds >= 0 && isfinite(seconds))) {
-        core_api->fail_at_call(__func__, "seconds is %g, not 0 or more", (double)seconds);
+        core_api->fail_at_call("platform_api->vibrate", "seconds is %g, not 0 or more", (double)seconds);
         return;
     }
-    cog_loop_queue(vibrate_queued, &(vibration){strength, seconds}, sizeof(vibration));
+    platform_loop_queue(vibrate_queued, &(vibration){strength, seconds}, sizeof(vibration));
 }

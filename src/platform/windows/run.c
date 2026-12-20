@@ -102,7 +102,7 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     } else {
         use_window_hooks();
         cog_loop_start();
-        cog_set_window_size(desc.size);
+        platform_set_window_size(desc.size);
         cog_window_begin_frame(open_test_window, cog_windows_apply_window_changes);
     }
     int code = cog_test_body(body, payload);

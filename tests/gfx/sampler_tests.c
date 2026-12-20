@@ -174,7 +174,7 @@ static const uint8_t red_red_blue_blue[] = {RED, RED, BLUE, BLUE};
 
 // Runs body offscreen into the target with render drawing, failing the child if cog_test_run does.
 static void run_offscreen(cog_test_fn body) {
-    cog_on_render(render, nullptr);
+    platform_api->on_render(render, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = target}, body, nullptr));
 }
 

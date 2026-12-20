@@ -64,9 +64,9 @@ static cog_entity make_ui(void) {
     ui_platform_info = platform_info;
     ui = cog_ui_create(scene);
     ui_set_text_input = ignore_text_input;
-    cog_set_update_rate(1 / step_time, 0);
-    cog_on_update(update_ui, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->set_update_rate(1 / step_time, 0);
+    platform_api->on_update(update_ui, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
     scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
                              (const void *const[]){&at_origin, &camera}, 2);
@@ -630,7 +630,7 @@ HABITS_TEST(ui_selects_all_and_types_nothing_with_a_shortcut, shortcuts)
 
 // ---- the habits by the system
 // The plugin's TestAKeyDoesInAFieldWhatItsSystemHasItDo, as to which habits a system has. Changed: they follow
-// cog_get_platform_info(), and on the web the browser's OS.
+// platform_api->get_platform_info(), and on the web the browser's OS.
 
 TEST(ui_picks_the_habits_by_the_system_and_on_the_web_by_the_browsers_os) {
     cog_platform_info (*before)(void) = ui_platform_info;

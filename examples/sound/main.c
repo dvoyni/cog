@@ -17,6 +17,7 @@
 #include <math.h>
 
 static const cog_core_api *core_api; // got right after the composition
+static const cog_platform_api *platform_api; // got right after the composition
 
 enum {
     RATE = 48000,                       // the sounds' sample rate, the mix's
@@ -156,8 +157,9 @@ static void update(void *) {
 int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
-    cog_set_window_title("cog: sound");
-    cog_set_update_rate(UPDATES, 0);
+    platform_api = cog_platform_api_get();
+    platform_api->set_window_title("cog: sound");
+    platform_api->set_update_rate(UPDATES, 0);
     rng = core_api->rng_seed(1580);
     music = cog_bus_create((cog_bus){0});
     effects = cog_bus_create((cog_bus){0});
@@ -198,7 +200,7 @@ int main(void) {
     cog_world_drain_buffers(world);
     cog_scene_set_listener(scene, listener);
 
-    cog_on_update(update, nullptr);
+    platform_api->on_update(update, nullptr);
     cog_run();
     return 0;
 }

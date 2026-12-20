@@ -207,7 +207,7 @@ static bool settle_text(const char *text) {
 // Injects the window's scale and steps until an update has taken it, so the renders from then on draw at it.
 static bool scale_window(float scale) {
     cog_test_window_scale(scale);
-    while (cog_get_window_scale() != scale)
+    while (platform_api->get_window_scale() != scale)
         if (!cog_test_step()) return false;
     return true;
 }
@@ -259,8 +259,8 @@ BODY(drawing_overlays)
 TEST_CHILD(draws_overlays) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(write_overlay, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_update(write_overlay, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_overlays);
 }
 
@@ -319,8 +319,8 @@ BODY(drawing_in_the_world)
 TEST_CHILD(draws_in_the_world) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(write_in_world, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_update(write_in_world, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_in_the_world);
 }
 
@@ -365,8 +365,8 @@ BODY(drawing_hidden_text)
 TEST_CHILD(draws_hidden_text) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(write_behind, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_update(write_behind, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_hidden_text);
 }
 
@@ -437,9 +437,9 @@ BODY(keeping_between_updates)
 TEST_CHILD(text_keeps_between_updates) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_set_update_rate(30, 0);
-    cog_on_update(write_once, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->set_update_rate(30, 0);
+    platform_api->on_update(write_once, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_keeping_between_updates);
 }
 
@@ -481,8 +481,8 @@ BODY(placing_in_the_target)
 TEST_CHILD(places_in_the_target) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(write_in_viewport, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_update(write_in_viewport, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_placing_in_the_target);
 }
 
@@ -523,8 +523,8 @@ BODY(drawing_from_a_job)
 TEST_CHILD(draws_from_a_job) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(write_from_job, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_update(write_from_job, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_from_a_job);
 }
 

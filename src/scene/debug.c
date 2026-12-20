@@ -23,7 +23,7 @@
 // A device loss takes the buffers and the pipelines: each is made again on the new device as it is first drawn after.
 
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "core/api.h"
@@ -330,7 +330,7 @@ static void lay_out(const text *t, cog_gfx_font font, const cog_gfx_text_style *
 // The vertex buffer of scene's texts' glyph quads in d, the world's texts' first, made again once they or the window's
 // scale have changed since it was made, or while it waited for the font or a glyph.
 static void make_text_buffer(scene_debug *d, cog_scene scene) {
-    float scale = cog_get_window_scale();
+    float scale = platform_api->get_window_scale();
     if (!(scale > 0)) scale = 1;
     if (!d->waiting && d->scale == scale && d->text_version == __atomic_load_n(&shapes.text_version, __ATOMIC_ACQUIRE))
         return;

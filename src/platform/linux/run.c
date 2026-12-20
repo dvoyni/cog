@@ -151,7 +151,7 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     } else {
         use_window_hooks();
         cog_loop_start();
-        cog_set_window_size(desc.size);
+        platform_set_window_size(desc.size);
         cog_window_begin_frame(open_window, apply_window_changes);
         if (!on_wayland) cog_x11_wait_until_mapped();
     }

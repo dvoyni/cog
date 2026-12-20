@@ -40,8 +40,8 @@ static uint64_t updates_without_display;
 static cog_display_state display_without_display;
 
 static void update_windowless(void *) {
-    display_without_display = (cog_display_state){cog_get_display_size(), cog_get_display_refresh_rate()};
-    if (++updates_without_display == 15) cog_quit();
+    display_without_display = (cog_display_state){platform_api->get_display_size(), platform_api->get_display_refresh_rate()};
+    if (++updates_without_display == 15) platform_api->quit();
 }
 
 TEST_CHILD(x11_runs_windowless_without_display) {
@@ -49,7 +49,7 @@ TEST_CHILD(x11_runs_windowless_without_display) {
     test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     unsetenv("DISPLAY");
-    cog_on_update(update_windowless, nullptr);
+    platform_api->on_update(update_windowless, nullptr);
     cog_run();
     CHECK_EQ_UINT(15, updates_without_display);
     CHECK_EQ_INT(0, display_without_display.size.w);
@@ -68,7 +68,7 @@ TEST_CHILD(x11_refuses_the_window_without_display) {
     test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     unsetenv("DISPLAY");
-    cog_set_window_title("cog");
+    platform_api->set_window_title("cog");
     cog_run();
 }
 
@@ -85,7 +85,7 @@ TEST_CHILD(x11_refuses_the_window_without_libx11) {
     test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     cog_xlib_library = "libcog-test-no-such-library.so.6";
-    cog_set_window_title("cog");
+    platform_api->set_window_title("cog");
     cog_run();
 }
 
@@ -197,13 +197,13 @@ static struct {
 
 static void update_reading(void *) {
     updates_read++;
-    read_in_update.size = cog_get_window_size();
-    read_in_update.focused = cog_has_window_focus();
-    read_in_update.minimized = cog_is_window_minimized();
-    read_in_update.fullscreen = cog_is_window_fullscreen();
-    read_in_update.cursor_locked = cog_is_cursor_locked();
-    read_in_update.scale = cog_get_window_scale();
-    read_in_update.display = (cog_display_state){cog_get_display_size(), cog_get_display_refresh_rate()};
+    read_in_update.size = platform_api->get_window_size();
+    read_in_update.focused = platform_api->has_window_focus();
+    read_in_update.minimized = platform_api->is_window_minimized();
+    read_in_update.fullscreen = platform_api->is_window_fullscreen();
+    read_in_update.cursor_locked = platform_api->is_cursor_locked();
+    read_in_update.scale = platform_api->get_window_scale();
+    read_in_update.display = (cog_display_state){platform_api->get_display_size(), platform_api->get_display_refresh_rate()};
 }
 
 // A fake surface, so tests that read no pixels make no GPU device, and the renders it counts.
@@ -222,7 +222,7 @@ static void count_render(void *, cog_gfx_texture) {
 static void use_fake_surface(void) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_render(count_render, nullptr);
+    platform_api->on_render(count_render, nullptr);
 }
 
 // Steps, the test's requests synced first, until done reads true, giving the window manager time between steps where
@@ -258,8 +258,8 @@ static int body_reading_the_properties(void *) {
     read_text_property(XA_WM_CLASS, XA_STRING, wm_class, sizeof wm_class);
     wm_class[strlen(wm_class)] = ' ';
 
-    cog_set_window_title("second");
-    cog_set_window_size((cog_size){400, 300});
+    platform_api->set_window_title("second");
+    platform_api->set_window_size((cog_size){400, 300});
     if (!step_until(is_resized_to_400_by_300)) return 1;
     resized_read_in_update = read_in_update.size;
     resized_size = read_x11_size();
@@ -272,9 +272,9 @@ TEST_CHILD(x11_shows_the_properties) {
     cog_plugin_register_builtins();
     test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
-    cog_on_update(update_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
     use_fake_surface();
-    cog_set_window_title(title);
+    platform_api->set_window_title(title);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_reading_the_properties, nullptr));
     CHECK_EQ_INT(320, opened_size.w);
     CHECK_EQ_INT(240, opened_size.h);
@@ -321,7 +321,7 @@ TEST_CHILD(x11_reads_the_cleared_window) {
     cog_plugin_register_builtins();
     test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
-    cog_on_render(render_clearing_red, nullptr);
+    platform_api->on_render(render_clearing_red, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_clearing, nullptr));
 }
 
@@ -357,12 +357,12 @@ static void count_close(void *) {
 static int body_closing(void *) {
     open_test_connection();
     cog_test_step();
-    cog_on_window_close(count_close, nullptr);
+    platform_api->on_window_close(count_close, nullptr);
     send_delete_window();
     steps_on_close[0] = cog_test_step();
     send_delete_window();
     steps_on_close[1] = cog_test_step();
-    cog_on_window_close(nullptr, nullptr);
+    platform_api->on_window_close(nullptr, nullptr);
     send_delete_window();
     step_without_callback = cog_test_step();
     close_test_connection();
@@ -407,18 +407,18 @@ static void close_from_the_main_thread(void *) {
 
 static void update_closing_once_rendered(void *) {
     static bool asked;
-    if (++updates == 1) cog_set_window_title("cog");
+    if (++updates == 1) platform_api->set_window_title("cog");
     if (asked || !__atomic_load_n(&renders_in_run, __ATOMIC_ACQUIRE)) return;
     asked = true;
-    cog_loop_queue(close_from_the_main_thread, nullptr, 0);
+    platform_loop_queue(close_from_the_main_thread, nullptr, 0);
 }
 
 TEST_CHILD(x11_run_ends_on_wm_delete_window) {
     cog_plugin_register_builtins();
     test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
-    cog_on_update(update_closing_once_rendered, nullptr);
-    cog_on_render(render_counting, nullptr);
+    platform_api->on_update(update_closing_once_rendered, nullptr);
+    platform_api->on_render(render_counting, nullptr);
     cog_run();
     CHECK(renders_in_run > 0);
 }
@@ -455,8 +455,8 @@ TEST_CHILD(x11_resizes) {
     cog_plugin_register_builtins();
     test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
-    cog_on_update(update_reading, nullptr);
-    cog_on_window_resize(hear_resize, nullptr);
+    platform_api->on_update(update_reading, nullptr);
+    platform_api->on_window_resize(hear_resize, nullptr);
     use_fake_surface();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_resizing, nullptr));
     CHECK_EQ_STR("resize 400x300 ", heard_resizing);
@@ -519,7 +519,7 @@ TEST_CHILD(x11_minimises_under_a_window_manager) {
     cog_plugin_register_builtins();
     test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
-    cog_on_update(update_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
     use_fake_surface();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_minimising, nullptr));
     CHECK_EQ_UINT(0, renders_while_minimised);
@@ -591,7 +591,7 @@ static int body_focusing(void *) {
     Window root = DefaultRootWindow(test_connection);
     cog_xlib.XSetInputFocus(test_connection, root, RevertToNone, CurrentTime);
     if (!step_until(is_unfocused)) return 1;
-    cog_on_window_focus(hear_focus, nullptr);
+    platform_api->on_window_focus(hear_focus, nullptr);
     cog_xlib.XSetInputFocus(test_connection, cog_x11_window(), RevertToNone, CurrentTime);
     if (!step_until(is_focused)) return 2;
     cog_xlib.XSetInputFocus(test_connection, root, RevertToNone, CurrentTime);
@@ -605,7 +605,7 @@ TEST_CHILD(x11_focuses_without_a_window_manager) {
     cog_plugin_register_builtins();
     test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
-    cog_on_update(update_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
     use_fake_surface();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_focusing, nullptr));
     CHECK_EQ_STR("focus blur ", heard_focusing);
@@ -647,7 +647,7 @@ TEST_CHILD(x11_reads_the_scale) {
     test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     unsetenv("GDK_SCALE");
-    cog_on_update(update_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
     use_fake_surface();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_reading_the_scale, nullptr));
     CHECK_EQ_FLOAT(1, scale_without_dpi, 0);
@@ -726,18 +726,18 @@ static int body_reading_the_size_hints(void *) {
     open_test_connection();
     step_and_sync();
     hints_at_open = read_size_hints();
-    cog_set_window_resizable(false);
+    platform_api->set_window_resizable(false);
     step_and_sync();
     hints_fixed = read_size_hints();
     // Narrower than the minimum, so widened to it.
-    cog_set_window_size((cog_size){200, 400});
+    platform_api->set_window_size((cog_size){200, 400});
     if (!step_until(is_resized_to_300_by_400)) return 1;
     size_raised = read_x11_size();
     cog_x11_sync();
     hints_fixed_resized = read_size_hints();
-    cog_set_window_resizable(true);
+    platform_api->set_window_resizable(true);
     // A minimum above the window's size grows it.
-    cog_set_window_min_size((cog_size){600, 450});
+    platform_api->set_window_min_size((cog_size){600, 450});
     if (!step_until(is_resized_to_600_by_450)) return 2;
     size_grown = read_x11_size();
     cog_x11_sync();
@@ -756,9 +756,9 @@ TEST_CHILD(x11_sets_the_size_hints) {
     cog_plugin_register_builtins();
     test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
-    cog_on_update(update_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
     use_fake_surface();
-    cog_set_window_min_size((cog_size){300, 200});
+    platform_api->set_window_min_size((cog_size){300, 200});
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_reading_the_size_hints, nullptr));
     CHECK(hints_at_open.has_min && !hints_at_open.has_max);
     CHECK_SIZE(300, 200, hints_at_open.min);
@@ -821,8 +821,8 @@ static int body_going_fullscreen(void *) {
     open_test_connection();
     screen_size = (cog_size){DisplayWidth(test_connection, 0), DisplayHeight(test_connection, 0)};
     step_and_sync();
-    cog_on_window_resize(hear_resize, nullptr);
-    cog_set_window_fullscreen(true);
+    platform_api->on_window_resize(hear_resize, nullptr);
+    platform_api->set_window_fullscreen(true);
     if (!step_until(is_fullscreen_at_screen_size)) return 1;
     for (int i = 0; i < 2; i++) {
         sync_both();
@@ -831,7 +831,7 @@ static int body_going_fullscreen(void *) {
     snprintf(heard_entering, sizeof heard_entering, "%s", heard);
     fullscreen_size = read_x11_size();
     fullscreen_in_wm_state = wm_state_holds_fullscreen();
-    cog_set_window_fullscreen(false);
+    platform_api->set_window_fullscreen(false);
     if (!step_until(is_windowed_at_320_by_240)) return 2;
     restored_size = read_x11_size();
     fullscreen_left_wm_state = !wm_state_holds_fullscreen();
@@ -843,7 +843,7 @@ TEST_CHILD(x11_goes_fullscreen_under_a_window_manager) {
     cog_plugin_register_builtins();
     test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
-    cog_on_update(update_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
     use_fake_surface();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_going_fullscreen, nullptr));
     char expected[64];
@@ -927,15 +927,15 @@ static int body_showing_the_cursors(void *) {
     move_pointer_to_window_centre();
     shown_at_open = read_shown_cursor();
     for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_MOVE; shape++) {
-        cog_set_cursor(shape);
+        platform_api->set_cursor(shape);
         step_and_sync();
         shown_shapes[shape] = read_shown_cursor();
     }
-    cog_set_cursor(COG_CURSOR_HAND);
-    cog_set_cursor_visible(false);
+    platform_api->set_cursor(COG_CURSOR_HAND);
+    platform_api->set_cursor_visible(false);
     step_and_sync();
     shown_hidden = read_shown_cursor();
-    cog_set_cursor_visible(true);
+    platform_api->set_cursor_visible(true);
     step_and_sync();
     shown_again = read_shown_cursor();
     close_test_connection();
@@ -974,20 +974,20 @@ TEST(over_the_x11_window_each_shape_shows_the_cursor_themes_cursor_of_its_css_na
 static bool created_after_the_cursor_setters;
 
 static void update_setting_the_cursor(void *) {
-    created_after_the_cursor_setters |= cog_is_window_created();
+    created_after_the_cursor_setters |= platform_api->is_window_created();
     if (++updates == 1) {
-        cog_set_cursor(COG_CURSOR_HAND);
-        cog_set_cursor_visible(false);
-        cog_set_cursor_locked(true);
+        platform_api->set_cursor(COG_CURSOR_HAND);
+        platform_api->set_cursor_visible(false);
+        platform_api->set_cursor_locked(true);
     }
-    if (updates == 5) cog_quit();
+    if (updates == 5) platform_api->quit();
 }
 
 TEST_CHILD(x11_runs_windowless_after_the_cursor_setters) {
     cog_plugin_register_builtins();
     test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
-    cog_on_update(update_setting_the_cursor, nullptr);
+    platform_api->on_update(update_setting_the_cursor, nullptr);
     use_fake_surface();
     cog_run();
     CHECK(!created_after_the_cursor_setters);
@@ -1029,7 +1029,7 @@ static int body_locking_the_cursor(void *) {
     cog_xlib.XSetInputFocus(test_connection, cog_x11_window(), RevertToNone, CurrentTime);
     if (!step_until(is_focused)) return 1;
     move_pointer_to_window_centre();
-    cog_set_cursor_locked(true);
+    platform_api->set_cursor_locked(true);
     sync_both();
     cog_test_step();
     lock_read_at_next_update = read_in_update.cursor_locked;
@@ -1056,7 +1056,7 @@ TEST_CHILD(x11_locks_the_cursor) {
     test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     load_xtest_and_xfixes();
-    cog_on_update(update_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
     use_fake_surface();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_locking_the_cursor, nullptr));
     CHECK(lock_read_at_next_update);
@@ -1141,7 +1141,7 @@ TEST_CHILD(x11_reads_the_display_with_a_window) {
     cog_plugin_register_builtins();
     test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
-    cog_on_update(update_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
     use_fake_surface();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_reading_the_display, nullptr));
     CHECK(display_with_window.size.w > 0);
@@ -1151,15 +1151,15 @@ TEST_CHILD(x11_reads_the_display_with_a_window) {
 static cog_display_state display_windowless;
 
 static void update_reading_the_display(void *) {
-    display_windowless = (cog_display_state){cog_get_display_size(), cog_get_display_refresh_rate()};
-    if (++updates == 3) cog_quit();
+    display_windowless = (cog_display_state){platform_api->get_display_size(), platform_api->get_display_refresh_rate()};
+    if (++updates == 3) platform_api->quit();
 }
 
 TEST_CHILD(x11_reads_the_display_without_a_window) {
     cog_plugin_register_builtins();
     test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
-    cog_on_update(update_reading_the_display, nullptr);
+    platform_api->on_update(update_reading_the_display, nullptr);
     cog_run();
     open_test_connection();
     cog_display_state expected = xrandr_display(false, 0, 0);

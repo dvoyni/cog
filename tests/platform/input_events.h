@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "test.h"
+
 #include "cog.h"
 
 #include <stdio.h>
@@ -20,7 +22,7 @@ static inline void describe_input_events(char *words, size_t size) {
                                         "composition"};
     static const char *const modifiers[] = {"shift", "ctrl", "alt", "super"};
     uint32_t count = 0;
-    const cog_input_event *events = cog_get_input_events(&count);
+    const cog_input_event *events = platform_api->get_input_events(&count);
     size_t length = 0;
     words[0] = 0;
     for (uint32_t i = 0; i < count && length < size; i++) {
@@ -33,7 +35,7 @@ static inline void describe_input_events(char *words, size_t size) {
             length += (size_t)snprintf(words + length, size - length, " \"%s\" %u-%u", event->text,
                                        event->selection_start, event->selection_end);
         } else if (event->kind >= COG_INPUT_KEY_PRESS && event->kind <= COG_INPUT_KEY_CANCEL) {
-            length += (size_t)snprintf(words + length, size - length, " %s", cog_key_get_label(event->key));
+            length += (size_t)snprintf(words + length, size - length, " %s", platform_api->key_get_label(event->key));
         } else if (event->kind == COG_INPUT_WHEEL) {
             length += (size_t)snprintf(words + length, size - length, " %g,%g at %g,%g mouse%s",
                                        (double)event->notches.x + 0.0, (double)event->notches.y + 0.0,

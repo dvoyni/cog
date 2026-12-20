@@ -30,13 +30,13 @@ static char refused_with[96];
 static void update_beginning_a_pass(void *) {
     cog_gfx_pass_begin(&(cog_gfx_pass){});
     snprintf(refused_with, sizeof refused_with, "%s", core_api->get_last_error());
-    cog_quit();
+    platform_api->quit();
 }
 
 TEST_CHILD(begins_a_pass_from_the_update) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(update_beginning_a_pass, nullptr);
+    platform_api->on_update(update_beginning_a_pass, nullptr);
     cog_run();
     CHECK_EQ_STR("cog_gfx_pass_begin: valid only inside the render callback", refused_with);
 }
@@ -58,17 +58,17 @@ static void update_reading_the_format(void *) {
     updates++;
     if (updates == 1) {
         format_before_setter = cog_gfx_get_screen_format();
-        cog_set_window_title("cog");
-    } else if (cog_is_window_created()) {
+        platform_api->set_window_title("cog");
+    } else if (platform_api->is_window_created()) {
         format_once_created = cog_gfx_get_screen_format();
-        cog_quit();
+        platform_api->quit();
     }
 }
 
 TEST_CHILD(reads_the_screen_format) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(update_reading_the_format, nullptr);
+    platform_api->on_update(update_reading_the_format, nullptr);
     cog_run();
     CHECK_EQ_INT(COG_GFX_FORMAT_NONE, format_before_setter);
     CHECK_EQ_INT(COG_GFX_FORMAT_BGRA8_SRGB, format_once_created);
@@ -132,7 +132,7 @@ TEST_CHILD(clears_the_target) {
     cog_plugin_register_builtins();
     test_get_apis();
     on_the_main_thread = true;
-    cog_on_render(render_clearing, nullptr);
+    platform_api->on_render(render_clearing, nullptr);
     if (!run_drawn(renders_wanted)) return;
     CHECK_EQ_UINT(renders_wanted, renders);
     CHECK(renders_on_the_main_thread);
@@ -176,7 +176,7 @@ static void render_stale_then_empty(void *, cog_gfx_texture target) {
 TEST_CHILD(begins_a_stale_pass_and_an_empty_one) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_stale_then_empty, nullptr);
+    platform_api->on_render(render_stale_then_empty, nullptr);
     if (!run_drawn(1)) return;
     CHECK(stale_refused);
     CHECK(stale_not_begun);
@@ -210,7 +210,7 @@ static void render_twice_begun(void *, cog_gfx_texture target) {
 TEST_CHILD(begins_a_pass_twice_and_leaves_it_begun) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_twice_begun, nullptr);
+    platform_api->on_render(render_twice_begun, nullptr);
     if (!run_drawn(1)) return;
     CHECK(second_refused);
 }
@@ -226,7 +226,7 @@ TEST(a_pass_begun_while_one_is_fails_and_one_left_begun_ends_with_the_render_cal
 // A device or surface that cannot be made.
 
 static void run_opening_the_window(void) {
-    cog_set_window_title("cog");
+    platform_api->set_window_title("cog");
     cog_run();
 }
 
@@ -325,7 +325,7 @@ static int dropping_and_making_the_surface(void *) {
 TEST_CHILD(drops_and_makes_the_surface) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_window, nullptr);
+    platform_api->on_render(render_window, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, dropping_and_making_the_surface, nullptr));
 }
 

@@ -121,16 +121,16 @@ static cog_bytes data_file(const char *path) {
 // tests.
 static void data_read(void *, cog_fs_request request, const char *path) {
     cog_bytes file = data_file(path);
-    cog_fs_complete_read(request, file.size ? COG_FS_OK : COG_FS_NOT_FOUND, file);
+    platform_api->fs_complete_read(request, file.size ? COG_FS_OK : COG_FS_NOT_FOUND, file);
 }
 
 static void data_stat(void *, cog_fs_request request, const char *path) {
     cog_bytes file = data_file(path);
-    cog_fs_complete_stat(request, file.size ? COG_FS_OK : COG_FS_NOT_FOUND, (cog_fs_entry){.size = file.size});
+    platform_api->fs_complete_stat(request, file.size ? COG_FS_OK : COG_FS_NOT_FOUND, (cog_fs_entry){.size = file.size});
 }
 
 static void data_list(void *, cog_fs_request request, const char *) {
-    cog_fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
+    platform_api->fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
 }
 
 static const cog_fs_reader data_reader = {data_read, data_stat, data_list, nullptr, nullptr};
@@ -270,8 +270,8 @@ static void use_saves(bool) {
 static void run_game_saved(void (*checks)(void), bool from_last_save) {
     checks_run = checks;
     use_saves(from_last_save);
-    game_start(cog_fs_create(&data_reader, nullptr));
-    cog_on_render(render, nullptr);
+    game_start(platform_api->fs_create(&data_reader, nullptr));
+    platform_api->on_render(render, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {width, height}}, body,
                                  nullptr));
 }
@@ -437,7 +437,7 @@ static bool silent_step(void) {
 
 // Holds key while want, and lets it go otherwise, injecting only changes.
 static void hold(cog_key key, bool want) {
-    if (want == cog_is_key_down(key)) return;
+    if (want == platform_api->is_key_down(key)) return;
     if (want) cog_test_key_down(key);
     else cog_test_key_up(key);
 }
@@ -1035,19 +1035,19 @@ TEST_CHILD(wickwalk_closes) {
 #if defined(__wasm__)
 // On the web the save is in IndexedDB, which the engine reads alone, so a child of its own prints it.
 static void printing_the_save(void) {
-    cog_file save = cog_file_read(SAVE_PATH);
-    while (cog_file_poll(save) == COG_FILE_PENDING) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_FILE_READY, cog_file_poll(save));
-    cog_bytes data = cog_file_get_data(save);
+    cog_file save = platform_api->file_read(SAVE_PATH);
+    while (platform_api->file_poll(save) == COG_FILE_PENDING) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(save));
+    cog_bytes data = platform_api->file_get_data(save);
     printf("%.*s", (int)data.size, (const char *)data.ptr);
-    cog_file_close(save);
+    platform_api->file_close(save);
 }
 
 TEST_CHILD(wickwalk_prints_the_save) {
     cog_plugin_register_builtins();
     test_get_apis();
     checks_run = printing_the_save;
-    cog_fs_mount_read_write(cog_fs_rw_create_disk(APP_NAME, ""), "saves", 0);
+    platform_api->fs_mount_read_write(platform_api->fs_rw_create_disk(APP_NAME, ""), "saves", 0);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {16, 16}}, body,
                                  nullptr));
 }
@@ -1281,13 +1281,13 @@ static void saves(void) {
     cog_test_app_resume();
     CHECK(cog_test_step());
     CHECK_EQ_INT(MENU_PAUSE, game.menu);
-    cog_file save = cog_file_read(SAVE_PATH);
-    while (cog_file_poll(save) == COG_FILE_PENDING) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_FILE_READY, cog_file_poll(save));
-    cog_bytes data = cog_file_get_data(save);
+    cog_file save = platform_api->file_read(SAVE_PATH);
+    while (platform_api->file_poll(save) == COG_FILE_PENDING) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(save));
+    cog_bytes data = platform_api->file_get_data(save);
     char text[64] = "";
     memcpy(text, data.ptr, data.size < sizeof text - 1 ? data.size : sizeof text - 1);
-    cog_file_close(save);
+    platform_api->file_close(save);
     CHECK_EQ_STR("wickwalk 1\nlevel 1\nyard 2\nscore 10\n", text);
 }
 
@@ -1539,7 +1539,7 @@ static bool has_focus(cog_entity entity) {
 
 // Whether a game quits here: everywhere but iOS and the web, where the title hides Quit.
 static bool quits_here(void) {
-    cog_platform platform = cog_get_platform_info().platform;
+    cog_platform platform = platform_api->get_platform_info().platform;
     return platform != COG_PLATFORM_IOS && platform != COG_PLATFORM_WEB;
 }
 
@@ -1704,7 +1704,7 @@ static void resumes_without_acting(void) {
     tap_key(COG_KEY_ENTER);
     CHECK_EQ_INT(MENU_NONE, game.menu);
     CHECK(!game.closing);
-    CHECK(!cog_is_window_fullscreen());
+    CHECK(!platform_api->is_window_fullscreen());
     CHECK_EQ_INT(0, game.spark_left);
     // Paused by start, south on Resume plays on, and throws no spark, though south throws one in play.
     press(COG_GAMEPAD_START);

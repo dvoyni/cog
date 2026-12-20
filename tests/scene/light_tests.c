@@ -245,7 +245,7 @@ BODY(reading_fields)
 TEST_CHILD(reads_fields) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_reading_fields);
 }
 
@@ -367,7 +367,7 @@ BODY(culling)
 TEST_CHILD(light_culls) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_culling);
 }
 
@@ -420,7 +420,7 @@ BODY(hiding)
 TEST_CHILD(hides) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_hiding);
 }
 
@@ -453,7 +453,7 @@ BODY(layering)
 TEST_CHILD(light_layers) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_layering);
 }
 

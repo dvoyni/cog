@@ -9,7 +9,7 @@
 // for a device loss, which releases its GPU pipeline and marks it lost, as a shader's.
 
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -41,7 +41,7 @@ static void let_go_queued(void *data) {
 static void destroy(void *object) {
     pipeline *p = object;
     __atomic_store_n(&p->destroyed, true, __ATOMIC_RELEASE);
-    cog_loop_queue(let_go_queued, &p, sizeof p);
+    platform_api->loop_queue(let_go_queued, &p, sizeof p);
 }
 
 static const cog_resource_type pipeline_type = {.name = "pipeline", .destroy = destroy};
@@ -131,7 +131,7 @@ static bool build(pipeline *p) {
 static void build_queued(void *data) {
     pipeline *p = *(pipeline **)data;
     if (!__atomic_load_n(&p->destroyed, __ATOMIC_ACQUIRE) && !build(p)) {
-        cog_loop_queue(build_queued, &p, sizeof p);
+        platform_api->loop_queue(build_queued, &p, sizeof p);
         return;
     }
     let_go(p);
@@ -283,7 +283,7 @@ cog_gfx_pipeline cog_gfx_pipeline_create(cog_resource res, const cog_gfx_pipelin
     if (cog_gfx_rendering())
         build_queued(&p);
     else
-        cog_loop_queue(build_queued, &p, sizeof p);
+        platform_api->loop_queue(build_queued, &p, sizeof p);
     return (cog_gfx_pipeline){handle};
 }
 

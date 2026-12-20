@@ -345,10 +345,11 @@ TEST(a_sound_still_loading_plays_at_once_logging_nothing_and_starts_in_the_mix_r
     check_child(&child);
 }
 
-// Under cog_run, the default output plays a voice to its end, decoded or streamed, its stream decoded ahead by background
-// job items; on a runner with no output, miniaudio's null backend does, silently. Opening an output may make sound, so
-// this runs only on GitHub Actions' disposable runner, and not in single-thread mode, which opens none, nor on iOS, where
-// the update's cog_quit does nothing, so cog_run never returns. With no time limit: it ends once the voice has.
+// Under cog_run, the default output plays a voice to its end, decoded or streamed, its stream decoded ahead by
+// background job items; on a runner with no output, miniaudio's null backend does, silently. Opening an output may make
+// sound, so this runs only on GitHub Actions' disposable runner, and not in single-thread mode, which opens none, nor
+// on iOS, where the update's platform_api->quit does nothing, so cog_run never returns. With no time limit: it ends
+// once the voice has.
 
 static cog_sound on_device;
 static cog_voice device_voice;
@@ -359,13 +360,13 @@ static void update_playing_on_the_device(void *) {
         if (cog_sound_get_state(on_device) == COG_RESOURCE_READY) device_voice = cog_sound_play(on_device, nullptr);
     } else if (!cog_voice_is_playing(device_voice)) {
         device_played = true;
-        cog_quit();
+        platform_api->quit();
     }
 }
 
 static void play_on_the_device(bool stream) {
     on_device = cog_sound_create(core_api->new_resource_id(), make_wav(), stream);
-    cog_on_update(update_playing_on_the_device, nullptr);
+    platform_api->on_update(update_playing_on_the_device, nullptr);
     cog_run();
     CHECK(device_played);
 }

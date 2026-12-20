@@ -10,10 +10,10 @@
 // at each of its ticks.
 //
 // UIKit's lifecycle drives the loop's (architecture.md, Window events and lifecycle). The scene's resigning active, as
-// for a call's banner, Control Center or the app switcher, is a focus loss, and its becoming active the gain; frames
-// go on meanwhile. Its trip to the background suspends the loop, and the first frame after its return resumes it. The
-// app delegate hears the memory warning, which the loop delivers at the next update. cog_quit does nothing on iOS,
-// whose apps never quit themselves, so the frames run as long as the app does.
+// for a call's banner, Control Center or the app switcher, is a focus loss, and its becoming active the gain; frames go
+// on meanwhile. Its trip to the background suspends the loop, and the first frame after its return resumes it. The app
+// delegate hears the memory warning, which the loop delivers at the next update. platform_api->quit does nothing on
+// iOS, whose apps never quit themselves, so the frames run as long as the app does.
 //
 // cog_run follows the GameController framework's gamepads from the loop's start, windowless or not, for the app's
 // life: their changes come on the main queue, which UIKit's run loop serves. A test follows none, so a pad connected to
@@ -343,7 +343,7 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     windowed_test.body = body;
     windowed_test.payload = payload;
     // The window, asked for as a game's setter in main() asks, opens once the scene has connected.
-    cog_set_window_size(desc.size);
+    platform_set_window_size(desc.size);
     use_window_hooks(begin_test_frame);
     launch_uikit();
 }
