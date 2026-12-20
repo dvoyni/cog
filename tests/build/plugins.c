@@ -41,6 +41,20 @@ static int compare(const void *left, const void *right) {
     return strcmp(*(char *const *)left, *(char *const *)right);
 }
 
+// Whether symbol is one the toolchain makes, which any object may define under the same name: one no C identifier
+// makes, such as MinGW's .refptr.__stack_chk_guard, or a block's descriptor or helper, which clang names by the block's
+// signature, so that platform's and audio's alike share one, such as ___block_descriptor_32_e24_v16@?0@"NSNotification"8l.
+static bool toolchains(const char *symbol) {
+    static const char *const made[] = {"__block_descriptor_", "__copy_helper_block_", "__destroy_helper_block_"};
+    for (const char *at = symbol; *at; at++)
+        if (!(*at == '_' || *at == '$' || (*at >= '0' && *at <= '9') || (*at >= 'a' && *at <= 'z') ||
+              (*at >= 'A' && *at <= 'Z')))
+            return true;
+    for (size_t i = 0; i < sizeof made / sizeof *made; i++)
+        if (!strncmp(c_name(symbol), made[i], strlen(made[i]))) return true;
+    return false;
+}
+
 // The symbols of nm's output at path, sorted, or false where it cannot be read.
 static bool read_names(const char *path, names *out) {
     FILE *file = fopen(path, "r");
@@ -51,9 +65,7 @@ static bool read_names(const char *path, names *out) {
     char line[4096];
     while (fgets(line, sizeof line, file)) {
         const char *symbol = symbol_of(line);
-        // A name no C identifier makes is the toolchain's, which every object may define, such as MinGW's
-        // .refptr.__stack_chk_guard.
-        if (!symbol || !*symbol || *symbol == '.') continue;
+        if (!symbol || !*symbol || toolchains(symbol)) continue;
         if (out->count == out->capacity) {
             out->capacity = out->capacity ? out->capacity * 2 : 1024;
             out->items = realloc(out->items, out->capacity * sizeof *out->items);

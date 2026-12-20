@@ -1,7 +1,7 @@
 // zig build check-zip: game.c, linked from a zip with its README's lines as a
 // game links. It calls into cog and into cog/math.h's libm calls, and linked
 // statically, with CHECK_WGPU, into wgpu-native, whose system libraries the
-// static line adds.
+// static line adds; the web has none, so its line leaves CHECK_WGPU out.
 
 #include <cog.h>
 #include <cog/math.h>
