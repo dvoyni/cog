@@ -26,6 +26,7 @@
 #include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <stdarg.h>
@@ -123,7 +124,7 @@ static bool dropped(const cog_resource_request *r) {
 
 // A copy of text's first length characters, terminated.
 static char *copy_string(const char *text, size_t length) {
-    char *copy = memcpy(cog_alloc(length + 1), text, length);
+    char *copy = memcpy(core_api->alloc(length + 1), text, length);
     copy[length] = '\0';
     return copy;
 }
@@ -144,7 +145,7 @@ static void load_image(void *, cog_resource res, const char *, cog_bytes file, b
 static void load_shader(void *, cog_resource res, const char *, cog_bytes file, bool) {
     char *wgsl = copy_string(file.ptr, file.size);
     cog_gfx_shader_create(res, wgsl, nullptr, 0);
-    cog_free(wgsl);
+    core_api->free(wgsl);
 }
 
 // The built-in font loader: an SDF font, of the defaults.
@@ -204,11 +205,11 @@ static void grow_names(void) {
     entry **old = registry.by_name;
     uint32_t old_capacity = registry.name_capacity;
     registry.name_capacity = old_capacity ? old_capacity * 2 : 64;
-    registry.by_name = cog_alloc(registry.name_capacity * sizeof *registry.by_name);
+    registry.by_name = core_api->alloc(registry.name_capacity * sizeof *registry.by_name);
     memset(registry.by_name, 0, registry.name_capacity * sizeof *registry.by_name);
     for (uint32_t i = 0; i < old_capacity; i++)
         if (old[i]) *name_slot(old[i]->id, old[i]->length, old[i]->hash) = old[i];
-    cog_free(old);
+    core_api->free(old);
 }
 
 // The entry of the id made of id's first length characters, made with its handle on its first use, as its own root.
@@ -220,7 +221,7 @@ static entry *reserve_one(const char *id, size_t length) {
         if (e) return e;
     }
     grow_names();
-    entry *e = cog_alloc(sizeof *e);
+    entry *e = core_api->alloc(sizeof *e);
     *e = (entry){.id = copy_string(id, length), .length = length, .hash = hash};
     e->root = e;
     e->holder.entry = e;
@@ -292,7 +293,7 @@ static void empty(holder *h, after *a) {
     if (!h->type) return;
     if (a->doomed_count == a->doomed_capacity) {
         a->doomed_capacity = a->doomed_capacity ? a->doomed_capacity * 2 : 8;
-        a->doomed = cog_realloc(a->doomed, a->doomed_capacity * sizeof *a->doomed);
+        a->doomed = core_api->realloc(a->doomed, a->doomed_capacity * sizeof *a->doomed);
     }
     a->doomed[a->doomed_count++] = (doomed){h->type, h->object};
     *h = (holder){.entry = h->entry};
@@ -316,7 +317,7 @@ static void finish(after *a) {
     if (a->stale) cog_handle_fail_stale(&handles, a->stale, a->call);
     if (*a->refusal) cog_fail_at_call(a->call, "%s", a->refusal);
     for (uint32_t i = 0; i < a->doomed_count; i++) a->doomed[i].type->destroy(a->doomed[i].object);
-    cog_free(a->doomed);
+    core_api->free(a->doomed);
 }
 
 // Counts root as no longer in flight if it was, before it leaves PENDING: ready, failed or unloaded, its reload with
@@ -347,19 +348,19 @@ static void maybe_ready(entry *root) {
     }
 }
 
-cog_resource cog_resource_id(const char *id) {
+cog_resource core_resource_id(const char *id) {
     if (!id) {
-        cog_fail_at_call(__func__, "id is NULL");
+        cog_fail_at_call("core_api->resource_id", "id is NULL");
         return (cog_resource){};
     }
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     cog_resource res = {reserve(id)->handle};
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     return res;
 }
 
-cog_resource cog_new_resource_id(void) {
-    return (cog_resource){cog_handle_make(&handles, cog_alloc_zero(sizeof(holder)))};
+cog_resource core_new_resource_id(void) {
+    return (cog_resource){cog_handle_make(&handles, core_api->alloc_zero(sizeof(holder)))};
 }
 
 // ---- requests
@@ -378,7 +379,7 @@ static cog_resource_request *start_request(entry *root, bool reload, after *a) {
         fail_root(root, a, "\"%s\": not a path to read: %s", root->id, problem);
         return nullptr;
     }
-    cog_resource_request *r = root->active = cog_alloc(sizeof *r);
+    cog_resource_request *r = root->active = core_api->alloc(sizeof *r);
     *r = (cog_resource_request){
         .entry = root, .fn = p->fn, .payload = p->payload, .open = 1, .reload = reload, .read_file = p->read_file};
     return r;
@@ -430,7 +431,7 @@ static cog_resource_request *work_done(cog_resource_request *r, after *a) {
             owed = reload_root(root, a);
         }
     }
-    cog_free(r);
+    core_api->free(r);
     return owed;
 }
 
@@ -438,20 +439,20 @@ static void run_request(cog_resource_request *r);
 
 static void end_work(cog_resource_request *r) {
     after a = {};
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     cog_resource_request *owed = work_done(r, &a);
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
     run_request(owed);
 }
 
 // Calls r's loader with file, as r's work, unless the id was unloaded first.
 static void call_loader(cog_resource_request *r, cog_bytes file) {
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     bool run = !dropped(r);
     // A loader starting now makes what a reload asked for before it would.
     if (run) r->entry->owed = false;
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     if (!run) return;
     cog_resource_request *outer = current;
     current = r;
@@ -486,11 +487,11 @@ static void read_loader_file(void *, cog_resource, cog_file_state state, cog_byt
         return;
     }
     after a = {};
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     if (!dropped(r))
         fail_root(r->entry, &a, "\"%s\": %s", r->entry->id,
                   state == COG_FILE_NOT_FOUND ? "file not found" : "file could not be read");
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
 }
 
@@ -501,9 +502,9 @@ static bool run_read(void *payload, uint32_t) {
     resource_read *read = payload;
     cog_resource_request *r = read->request;
     cog_file_state state = cog_file_poll(read->file);
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     bool gone = dropped(r);
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     if (state == COG_FILE_PENDING && !gone) return false;
     if (!gone) {
         cog_resource_request *outer = current;
@@ -513,7 +514,7 @@ static bool run_read(void *payload, uint32_t) {
         current = outer;
     }
     cog_file_close(read->file);
-    cog_free(read);
+    core_api->free(read);
     end_work(r);
     return true;
 }
@@ -522,9 +523,9 @@ static bool run_read(void *payload, uint32_t) {
 // Its piece of r's work is open already.
 static void start_read(cog_resource_request *r, uint64_t res, const char *path, cog_resource_read_fn fn,
                        void *payload) {
-    resource_read *read = cog_alloc(sizeof *read);
+    resource_read *read = core_api->alloc(sizeof *read);
     *read = (resource_read){.request = r, .res = res, .fn = fn, .payload = payload, .file = cog_file_read(path)};
-    cog_job_release(cog_job_run(run_read, read, 1, COG_JOB_BACKGROUND));
+    core_job_release(core_job_run(run_read, read, 1, COG_JOB_BACKGROUND));
 }
 
 // Runs r's loader as a background job item, after reading its id's file when its pattern asked for it; nothing for
@@ -534,7 +535,7 @@ static void run_request(cog_resource_request *r) {
     if (r->read_file)
         start_read(r, r->entry->handle, r->entry->id, read_loader_file, nullptr);
     else
-        cog_job_release(cog_job_run(run_loader, r, 1, COG_JOB_BACKGROUND));
+        core_job_release(core_job_run(run_loader, r, 1, COG_JOB_BACKGROUND));
 }
 
 // Adds a reference to root, starting its request on its load from 0 references, which it gives to be run once the lock
@@ -557,7 +558,7 @@ static void release(entry *root, after *a) {
     empty_all(root, a);
     // No cycle leads back here.
     for (uint32_t i = 0; i < root->dep_count; i++) release(root->deps[i], a);
-    cog_free(root->deps);
+    core_api->free(root->deps);
     root->deps = nullptr;
     root->dep_count = root->dep_capacity = 0;
 }
@@ -596,7 +597,7 @@ static cog_resource_request *depend(cog_resource_request *r, entry *root, after 
     }
     if (dependent->dep_count == dependent->dep_capacity) {
         dependent->dep_capacity = dependent->dep_capacity ? dependent->dep_capacity * 2 : 4;
-        dependent->deps = cog_realloc(dependent->deps, dependent->dep_capacity * sizeof *dependent->deps);
+        dependent->deps = core_api->realloc(dependent->deps, dependent->dep_capacity * sizeof *dependent->deps);
     }
     dependent->deps[dependent->dep_count++] = root;
     return add_ref(root, a);
@@ -619,7 +620,7 @@ static void hold_and_unlock(entry *root) {
         r = add_ref(root, &a);
     else if (!current->reload && !dropped(current) && current->entry->state != COG_RESOURCE_FAILED)
         r = depend(current, root, &a);
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
     run_request(r);
 }
@@ -630,11 +631,11 @@ cog_resource cog_resource_get(const char *id, const cog_resource_type *type, con
         cog_fail_at_call(call, "id is NULL");
         return (cog_resource){};
     }
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     entry *e = reserve(id);
     const cog_resource_type *held = e->holder.type;
     if (type && held && held != type) {
-        cog_mutex_unlock(&registry.lock);
+        core_mutex_unlock(&registry.lock);
         fail_holds_another(call, id, e->handle, held, type);
         return (cog_resource){};
     }
@@ -646,7 +647,7 @@ cog_resource cog_resource_get(const char *id, const cog_resource_type *type, con
     // Gets come every frame, so the game's get of an id loaded already, or always, goes no further. A loader's get is a
     // dependency, whether the id is loaded or not, unless it is a sub-id of its own.
     if (reserved(id) || (!current && e->root->refs) || own_sub_id(id, e->root))
-        cog_mutex_unlock(&registry.lock);
+        core_mutex_unlock(&registry.lock);
     else
         hold_and_unlock(e->root);
     return res;
@@ -654,10 +655,10 @@ cog_resource cog_resource_get(const char *id, const cog_resource_type *type, con
 
 static void load_one(const char *id) {
     if (reserved(id)) return;
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     entry *root = reserve(id)->root;
     if (own_sub_id(id, root))
-        cog_mutex_unlock(&registry.lock);
+        core_mutex_unlock(&registry.lock);
     else
         hold_and_unlock(root);
 }
@@ -676,16 +677,16 @@ static void undepend(entry *dependent, const entry *root) {
 static void unload_one(const char *id) {
     if (reserved(id) || (current && current->reload)) return;
     after a = {};
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     entry *root = find_root(id);
     bool loaded = root && root->refs;
     if (loaded && !own_sub_id(id, root)) {
         if (current && !dropped(current)) undepend(current->entry, root);
         release(root, &a);
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
-    if (!loaded) cog_fail_at_call("cog_resources_unload", "\"%s\" is not loaded", id);
+    if (!loaded) cog_fail_at_call("core_api->resources_unload", "\"%s\" is not loaded", id);
 }
 
 // Calls one with each of ids, failing call for NULL ones.
@@ -702,45 +703,45 @@ static void each_id(const char *const *ids, uint32_t count, const char *call, vo
     }
 }
 
-void cog_resources_load(const char *const *ids, uint32_t count) {
-    each_id(ids, count, __func__, load_one);
+void core_resources_load(const char *const *ids, uint32_t count) {
+    each_id(ids, count, "core_api->resources_load", load_one);
 }
 
-void cog_resources_unload(const char *const *ids, uint32_t count) {
-    each_id(ids, count, __func__, unload_one);
+void core_resources_unload(const char *const *ids, uint32_t count) {
+    each_id(ids, count, "core_api->resources_unload", unload_one);
 }
 
 void cog_resource_embed(const char *id, cog_resource_loader_fn fn, void *payload) {
     after a = {};
     cog_resource_request *r = nullptr;
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     entry *root = reserve(id)->root;
     if (!root->embed) {
         root->embed = fn;
         root->embed_payload = payload;
         r = add_ref(root, &a);
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
     if (!r) return;
     call_loader(r, (cog_bytes){});
     end_work(r);
 }
 
-cog_resource_state cog_get_resource_state(const char *id) {
+cog_resource_state core_get_resource_state(const char *id) {
     if (!id) {
-        cog_fail_at_call(__func__, "id is NULL");
+        cog_fail_at_call("core_api->get_resource_state", "id is NULL");
         return COG_RESOURCE_FAILED;
     }
     if (reserved(id)) return COG_RESOURCE_READY;
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     entry *root = find_root(id);
     cog_resource_state state = root && root->refs ? root->state : COG_RESOURCE_FAILED;
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     return state;
 }
 
-void cog_resource_fail(cog_resource res, const char *fmt, ...) {
+void core_resource_fail(cog_resource res, const char *fmt, ...) {
     char reason[message_size] = "";
     if (fmt) {
         va_list args;
@@ -749,42 +750,42 @@ void cog_resource_fail(cog_resource res, const char *fmt, ...) {
         va_end(args);
     }
     after a = {};
-    cog_mutex_lock(&registry.lock);
-    holder *h = holder_of(res.id, &a, __func__);
+    core_mutex_lock(&registry.lock);
+    holder *h = holder_of(res.id, &a, "core_api->resource_fail");
     if (h && !h->entry) {
-        refuse(&a, __func__, h, res.id, " is unmanaged: only an id fails");
+        refuse(&a, "core_api->resource_fail", h, res.id, " is unmanaged: only an id fails");
     } else if (h) {
         // A dropped request's work and an id not loaded change nothing.
         entry *root = h->entry->root;
         if (root->refs && !(current && dropped(current))) fail_root(root, &a, "\"%s\": %s", root->id, reason);
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
 }
 
-void cog_on_resource_progress(cog_resource_progress_fn fn, void *payload) {
-    cog_mutex_lock(&registry.lock);
+void core_on_resource_progress(cog_resource_progress_fn fn, void *payload) {
+    core_mutex_lock(&registry.lock);
     registry.progress = fn;
     registry.progress_payload = payload;
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
 }
 
 void cog_resource_deliver_progress(void) {
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     uint32_t started = registry.started, finished = registry.finished;
     bool loading = finished < started;
     if (!loading) registry.started = registry.finished = 0;
     cog_resource_progress_fn fn = registry.progress;
     void *payload = registry.progress_payload;
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     if (fn && started) fn(payload, loading, loading ? (float)finished / (float)started : 1.0f);
 }
 
 cog_resource_request *cog_resource_work_hold(void) {
     if (!current) return nullptr;
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     current->open++;
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     return current;
 }
 
@@ -799,11 +800,11 @@ void cog_resource_read(cog_resource res, const char *path, cog_resource_read_fn 
         return;
     }
     after a = {};
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     holder *h = holder_of(res.id, &a, __func__);
     bool own = h && current && h->entry && h->entry->root == current->entry;
     if (h && !own) refuse(&a, __func__, h, res.id, " reads files only from its id's loader or read callbacks");
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
     // The caller's own piece of the work keeps its request until it returns.
     if (own) start_read(cog_resource_work_hold(), res.id, path, fn, payload);
@@ -852,7 +853,7 @@ uint64_t cog_resource_put(cog_resource res, const cog_resource_type *type, void 
                           const char *call) {
     after a = {};
     outcome done = REFUSED;
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     holder *h = holder_of(res.id, &a, call);
     if (h) done = may_put(h, res.id, type, call, &a);
     if (done == KEPT) {
@@ -868,7 +869,7 @@ uint64_t cog_resource_put(cog_resource res, const cog_resource_type *type, void 
             if (state == COG_RESOURCE_PENDING) h->entry->root->pending++;
         }
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
     if (done != PUT) type->destroy(object);
     return done != REFUSED ? res.id : 0;
@@ -884,18 +885,18 @@ uint64_t cog_resource_put_part(cog_resource res, const cog_resource_type *type, 
 }
 
 bool cog_resource_managed(uint64_t handle) {
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     const holder *h = cog_handle_get(&handles, handle, nullptr, nullptr);
     bool managed = h && h->entry;
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     return managed;
 }
 
 const char *cog_resource_id_of(uint64_t handle) {
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     const holder *h = cog_handle_get(&handles, handle, nullptr, nullptr);
     const char *id = h && h->entry ? h->entry->id : nullptr;
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     return id;
 }
 
@@ -906,7 +907,7 @@ static holder *holding(uint64_t handle, const void *object) {
 }
 
 void cog_resource_ready(uint64_t handle, const void *object) {
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     holder *h = holding(handle, object);
     if (h && h->state == COG_RESOURCE_PENDING) {
         h->state = COG_RESOURCE_READY;
@@ -915,7 +916,7 @@ void cog_resource_ready(uint64_t handle, const void *object) {
             maybe_ready(h->entry->root);
         }
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
 }
 
 void cog_resource_failed(uint64_t handle, const void *object, const char *fmt, ...) {
@@ -925,7 +926,7 @@ void cog_resource_failed(uint64_t handle, const void *object, const char *fmt, .
     vsnprintf(reason, sizeof reason, fmt, args);
     va_end(args);
     after a = {};
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     holder *h = holding(handle, object);
     if (h && h->entry) {
         fail_root(h->entry->root, &a, "\"%s\": %s: %s", h->entry->id, h->type->name, reason);
@@ -933,7 +934,7 @@ void cog_resource_failed(uint64_t handle, const void *object, const char *fmt, .
         h->state = COG_RESOURCE_FAILED;
         snprintf(a.failure, message_size, "%s 0x%016" PRIx64 ": %s", h->type->name, handle, reason);
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
 }
 
@@ -962,7 +963,7 @@ static void *read_object(uint64_t handle, const cog_resource_type *type, const c
     const cog_resource_type *held = nullptr;
     const char *id = nullptr;
     if (why) *why = '\0';
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     holder *h = cog_handle_get(&handles, handle, nullptr, &stale);
     if (h && h->type == type) {
         object = h->object;
@@ -975,7 +976,7 @@ static void *read_object(uint64_t handle, const cog_resource_type *type, const c
         got = COG_RESOURCE_PENDING;
     }
     if (why && h && !held && got == COG_RESOURCE_FAILED) why_failed(h, handle, type, why);
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     if (stale && handle) cog_handle_fail_stale(&handles, handle, call);
     if (held) fail_holds_another(call, id, handle, held, type);
     if (state) *state = got;
@@ -998,7 +999,7 @@ void cog_resource_destroy(uint64_t handle, const cog_resource_type *type, const 
     holder *retired = nullptr;
     const cog_resource_type *held = nullptr;
     const char *id = nullptr;
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     holder *h = holder_of(handle, &a, call);
     if (h && h->type && h->type != type) {
         held = h->type;
@@ -1010,16 +1011,16 @@ void cog_resource_destroy(uint64_t handle, const cog_resource_type *type, const 
         cog_handle_retire(&handles, handle, nullptr);
         retired = h;
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
     if (held) fail_holds_another(call, id, handle, held, type);
-    cog_free(retired);
+    core_api->free(retired);
 }
 
 // ---- reloads
 
 void cog_resource_lost(uint64_t handle, const void *object) {
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     holder *h = holding(handle, object);
     if (h) {
         // Pending until a create puts another in its place.
@@ -1027,23 +1028,23 @@ void cog_resource_lost(uint64_t handle, const void *object) {
         h->state = COG_RESOURCE_PENDING;
         h->lost = true;
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
 }
 
 void *cog_resource_awaited(uint64_t handle, const cog_resource_type *type, bool *lost) {
     *lost = false;
     // Only a reload's work finds one, so any other thread is answered without the lock.
     if (!current || !current->reload) return nullptr;
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     const holder *h = cog_handle_get(&handles, handle, nullptr, nullptr);
     void *object = h && h->type == type && h->awaiting ? h->object : nullptr;
     *lost = object && h->lost;
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     return object;
 }
 
 bool cog_resource_keep(uint64_t handle, const void *object) {
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     holder *h = cog_handle_get(&handles, handle, nullptr, nullptr);
     const entry *root = h && h->entry ? h->entry->root : nullptr;
     bool kept = root && h->type && h->object == object && h->awaiting && current && current->entry == root &&
@@ -1054,32 +1055,32 @@ bool cog_resource_keep(uint64_t handle, const void *object) {
         // Still counted as pending, as it was while lost.
         h->lost = false;
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     return kept;
 }
 
 void cog_resource_pending(uint64_t handle, const void *object) {
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     holder *h = holding(handle, object);
     if (h && !h->entry) h->state = COG_RESOURCE_PENDING;
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
 }
 
 // Reloads root, as cog_resource_reload does.
 static void reload_one(entry *root) {
     after a = {};
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     cog_resource_request *r = reload_root(root, &a);
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
     run_request(r);
 }
 
 void cog_resource_reload(const char *id) {
     if (!id || reserved(id)) return;
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     entry *root = find_root(id);
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     // An entry stays for the life of the process.
     if (root) reload_one(root);
 }
@@ -1094,18 +1095,18 @@ static bool holds_lost(const entry *root) {
 void cog_resource_reload_lost(void) {
     entry **roots = nullptr;
     uint32_t count = 0, capacity = 0;
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     for (uint32_t i = 0; i < registry.name_capacity; i++) {
         entry *root = registry.by_name[i];
         if (!root || root->root != root || !root->refs || !holds_lost(root)) continue;
         if (count == capacity) {
             capacity = capacity ? capacity * 2 : 16;
-            roots = cog_realloc(roots, capacity * sizeof *roots);
+            roots = core_api->realloc(roots, capacity * sizeof *roots);
         }
         roots[count++] = root;
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     // One at a time, so each failure is logged.
     for (uint32_t i = 0; i < count; i++) reload_one(roots[i]);
-    cog_free(roots);
+    core_api->free(roots);
 }

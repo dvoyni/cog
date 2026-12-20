@@ -7,6 +7,8 @@
 
 #include <stdio.h>
 
+static const cog_core_api *core_api; // got right after the composition
+
 static const char *const paths[] = {"level.txt", "NOTICES.txt"};
 constexpr int path_count = sizeof paths / sizeof *paths;
 
@@ -39,10 +41,12 @@ static bool read_each(void *, uint32_t) {
 }
 
 int main(void) {
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
     // The disk where the bundle's files ship, made here in the place of cog's own mount of it.
     cog_fs_unmount(cog_fs_get_default());
     cog_fs_mount_read_only(cog_fs_create_disk(""), "", 0);
-    cog_job_release(cog_job_run(read_each, nullptr, 1, COG_JOB_BACKGROUND));
+    core_api->job_release(core_api->job_run(read_each, nullptr, 1, COG_JOB_BACKGROUND));
     cog_run();
     return failed ? 1 : 0;
 }

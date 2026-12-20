@@ -30,13 +30,13 @@ TEST(handle_0_reads_nothing_polls_failed_and_gives_no_data_silently) {
 TEST(a_read_outside_the_render_callback_returns_0_names_the_call_and_is_logged) {
     EXPECT_ERROR("cog_gfx_read_texture: valid only inside the render callback");
     CHECK_EQ_UINT(0, cog_gfx_read_texture((cog_gfx_texture){1}, nullptr).id);
-    CHECK_EQ_STR("cog_gfx_read_texture: valid only inside the render callback", cog_get_last_error());
+    CHECK_EQ_STR("cog_gfx_read_texture: valid only inside the render callback", core_api->get_last_error());
 }
 
 TEST(a_buffer_read_outside_the_render_callback_returns_0_names_the_call_and_is_logged) {
     EXPECT_ERROR("cog_gfx_read_buffer: valid only inside the render callback");
     CHECK_EQ_UINT(0, cog_gfx_read_buffer((cog_gfx_buffer){1}, 0, 4).id);
-    CHECK_EQ_STR("cog_gfx_read_buffer: valid only inside the render callback", cog_get_last_error());
+    CHECK_EQ_STR("cog_gfx_read_buffer: valid only inside the render callback", core_api->get_last_error());
 }
 
 TEST(a_buffer_read_of_handle_0_returns_0_silently) {
@@ -81,6 +81,8 @@ static int body_clearing(void *) {
 }
 
 TEST_CHILD(reads_the_offscreen_target) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_clearing, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {70, 33}}, body_clearing, nullptr));
 }
@@ -105,6 +107,8 @@ static int body_clearing_the_window(void *) {
 }
 
 TEST_CHILD(reads_the_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_clearing, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_clearing_the_window, nullptr));
 }
@@ -161,6 +165,8 @@ static int body_polling(void *) {
 }
 
 TEST_CHILD(polls_a_readback) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_reading_once, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {4, 3}}, body_polling, nullptr));
 }
@@ -188,7 +194,7 @@ static void render_reading_the_texture(void *, cog_gfx_texture) {
 }
 
 static void check_texture_read(void) {
-    rgba8 = cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){
+    rgba8 = cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
                                                               .format = COG_GFX_FORMAT_RGBA8,
                                                               .size = {2, 2},
                                                               .data = COG_BYTES(pixels),
@@ -209,6 +215,8 @@ static int body_reading_the_texture(void *) {
 }
 
 TEST_CHILD(reads_an_rgba8_texture) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_reading_the_texture, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_reading_the_texture, nullptr));
 }
@@ -228,9 +236,9 @@ static void render_refused(void *, cog_gfx_texture target) {
     if (in_pass[0]) return;
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0].texture = target});
     in_pass_0 = !cog_gfx_read_texture(target, nullptr).id;
-    snprintf(in_pass, sizeof in_pass, "%s", cog_get_last_error());
+    snprintf(in_pass, sizeof in_pass, "%s", core_api->get_last_error());
     cog_gfx_pass_end();
-    cog_gfx_texture stale = cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){
+    cog_gfx_texture stale = cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
                                                                               .format = COG_GFX_FORMAT_RGBA8,
                                                                               .size = {2, 2},
                                                                           });
@@ -238,9 +246,9 @@ static void render_refused(void *, cog_gfx_texture target) {
     snprintf(expected_stale, sizeof expected_stale, "cog_gfx_read_texture: resource 0x%016llx is stale",
              (unsigned long long)stale.id);
     stale_0 = !cog_gfx_read_texture(stale, nullptr).id;
-    snprintf(of_stale, sizeof of_stale, "%s", cog_get_last_error());
+    snprintf(of_stale, sizeof of_stale, "%s", core_api->get_last_error());
     zero_0 = !cog_gfx_read_texture((cog_gfx_texture){}, nullptr).id;
-    zero_silent = strcmp(of_stale, cog_get_last_error()) == 0;
+    zero_silent = strcmp(of_stale, core_api->get_last_error()) == 0;
 }
 
 static int body_stepping_once(void *) {
@@ -249,6 +257,8 @@ static int body_stepping_once(void *) {
 }
 
 TEST_CHILD(reads_in_a_pass_and_a_stale_texture) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_refused, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_stepping_once, nullptr));
     CHECK(in_pass_0);
@@ -284,6 +294,8 @@ static int body_probing_wrong(void *) {
 }
 
 TEST_CHILD(probes_a_wrong_pixel) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_clearing, nullptr);
     cog_test_run(&(cog_test_desc){.offscreen = true, .size = {4, 3}}, body_probing_wrong, nullptr);
 }
@@ -332,7 +344,7 @@ static void render_reads(void *, cog_gfx_texture target) {
             r->readback = cog_gfx_read_buffer(r->buffer, r->offset, r->size);
         else
             r->readback = cog_gfx_read_texture(r->screen ? target : r->texture, &r->region);
-        snprintf(r->error, sizeof r->error, "%s", cog_get_last_error());
+        snprintf(r->error, sizeof r->error, "%s", core_api->get_last_error());
     }
 }
 
@@ -373,7 +385,7 @@ static void close_reads(void) {
 
 static cog_gfx_texture texture_of(cog_gfx_texture_type type, cog_gfx_format format, cog_size size, uint32_t layers,
                                   uint32_t mips) {
-    return cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){
+    return cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
                                                               .type = type,
                                                               .format = format,
                                                               .size = size,
@@ -390,6 +402,8 @@ static cog_gfx_texture texture_of(cog_gfx_texture_type type, cog_gfx_format form
         return 0;                                                                                                      \
     }                                                                                                                  \
     TEST_CHILD(child) {                                                                                                \
+        cog_plugin_register_builtins();                                                                                \
+        test_get_apis();                                                                                               \
         cog_on_render(render, nullptr);                                                                                \
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {w, h}}, body_##checks, nullptr));    \
     }
@@ -460,11 +474,11 @@ static void check_formats(void) {
         sizes[i] = 3 * 2 * cog_gfx_pixel_bytes(color_formats[i]);
         fill(stored[i], sizes[i], i);
         cog_gfx_texture texture = cog_gfx_texture_create(
-            cog_new_resource_id(),
+            core_api->new_resource_id(),
             &(cog_gfx_texture_desc){.format = color_formats[i], .size = {3, 2}, .data = {stored[i], sizes[i]}});
         read_region(texture, (cog_gfx_texture_region){});
     }
-    depth_target = cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){
+    depth_target = cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
                                                                       .format = COG_GFX_FORMAT_DEPTH32F,
                                                                       .size = {5, 3},
                                                                       .render_target = true,
@@ -550,29 +564,29 @@ static bool read_in_job(void *payload, uint32_t) {
     cog_bytes data = cog_gfx_readback_get_data(j->readback);
     j->size = data.size;
     if (data.size <= sizeof j->data) memcpy(j->data, data.ptr, data.size);
-    j->thread = cog_job_get_thread_index();
+    j->thread = core_api->job_get_thread_index();
     return true;
 }
 
 static void check_buffer(void) {
     uint8_t contents[64];
     fill(contents, sizeof contents, 5);
-    cog_gfx_buffer buffer = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE, COG_BYTES(contents));
+    cog_gfx_buffer buffer = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, COG_BYTES(contents));
     uint32_t range = queue_read((queued_read){.buffer = buffer, .offset = 8, .size = 20});
     uint32_t whole = queue_read((queued_read){.buffer = buffer, .size = sizeof contents});
     CHECK(cog_test_step());
     CHECK(read_gave(range, contents + 8, 20));
     CHECK(read_gave(whole, contents, sizeof contents));
     job_read in_job = {.readback = reads[range].readback};
-    cog_job job = cog_job_run(read_in_job, &in_job, 1, COG_JOB_HIGH);
+    cog_job job = core_api->job_run(read_in_job, &in_job, 1, COG_JOB_HIGH);
     // Where there are workers, one runs it, the main thread waiting on its being done.
-    if (cog_job_get_worker_count()) {
-        while (!cog_job_is_done(job)) {}
+    if (core_api->job_get_worker_count()) {
+        while (!core_api->job_is_done(job)) {}
         CHECK(in_job.thread != 0);
     } else {
-        cog_job_wait(job);
+        core_api->job_wait(job);
     }
-    cog_job_release(job);
+    core_api->job_release(job);
     CHECK_EQ_INT(COG_GFX_READBACK_READY, in_job.state);
     CHECK_EQ_UINT(20, in_job.size);
     CHECK(memcmp(in_job.data, contents + 8, 20) == 0);
@@ -612,7 +626,7 @@ static const struct {
 constexpr uint32_t texture_refusal_count = sizeof texture_refusals / sizeof texture_refusals[0];
 
 static cog_gfx_texture render_target_of(cog_gfx_format format, uint32_t samples) {
-    return cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){
+    return cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
                                                               .format = format,
                                                               .size = {4, 4},
                                                               .samples = samples,
@@ -622,7 +636,7 @@ static cog_gfx_texture render_target_of(cog_gfx_format format, uint32_t samples)
 
 static void check_texture_refusals(void) {
     static const uint8_t block[8] = {};
-    bc1 = cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){
+    bc1 = cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
                                                             .format = COG_GFX_FORMAT_BC1,
                                                             .size = {4, 4},
                                                             .data = COG_BYTES(block),
@@ -692,16 +706,16 @@ static void render_refusing_buffers(void *, cog_gfx_texture target) {
     for (uint32_t i = 0; i < buffer_refusal_count; i++) {
         if (buffer_refusals[i].in_pass) cog_gfx_pass_begin(&(cog_gfx_pass){.color[0].texture = target});
         buffer_reads_0 &= !cog_gfx_read_buffer(refused_buffer, buffer_refusals[i].offset, buffer_refusals[i].size).id;
-        snprintf(buffer_errors[i], sizeof buffer_errors[i], "%s", cog_get_last_error());
+        snprintf(buffer_errors[i], sizeof buffer_errors[i], "%s", core_api->get_last_error());
         if (buffer_refusals[i].in_pass) cog_gfx_pass_end();
     }
     buffer_reads_0 &= !cog_gfx_read_buffer((cog_gfx_buffer){}, 0, 4).id;
-    zero_buffer_silent = strcmp(buffer_errors[buffer_refusal_count - 1], cog_get_last_error()) == 0;
+    zero_buffer_silent = strcmp(buffer_errors[buffer_refusal_count - 1], core_api->get_last_error()) == 0;
 }
 
 static void check_buffer_refusals(void) {
     uint8_t contents[64] = {};
-    refused_buffer = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE, COG_BYTES(contents));
+    refused_buffer = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, COG_BYTES(contents));
     CHECK(cog_test_step());
     CHECK(buffer_reads_0);
     for (uint32_t i = 0; i < buffer_refusal_count; i++) CHECK_EQ_STR(buffer_refusals[i].error, buffer_errors[i]);

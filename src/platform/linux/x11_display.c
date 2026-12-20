@@ -14,6 +14,7 @@
 #include "platform/linux/x11.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <stdlib.h>
 
@@ -23,7 +24,7 @@ typedef struct monitor {
 } monitor;
 
 static struct {
-    monitor *monitors; // from cog_realloc
+    monitor *monitors; // from core_api->realloc
     uint32_t count;
     uint32_t primary;
     bool randr;     // whether the window's connection has RandR, its library loaded and the server offering it
@@ -50,7 +51,7 @@ static float mode_rate(const XRRScreenResources *resources, RRMode id) {
 }
 
 static void add_monitor(monitor added) {
-    displays.monitors = cog_realloc(displays.monitors, (displays.count + 1) * sizeof *displays.monitors);
+    displays.monitors = core_api->realloc(displays.monitors, (displays.count + 1) * sizeof *displays.monitors);
     displays.monitors[displays.count++] = added;
 }
 

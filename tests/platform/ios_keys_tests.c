@@ -129,6 +129,8 @@ static int body_pressing_each_key(void *) {
 }
 
 TEST_CHILD(ios_presses_each_key) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_offscreen(body_pressing_each_key));
     CHECK_EQ_STR("", each_key[COG_KEY_UNKNOWN]);
     for (int key = COG_KEY_A; key < COG_KEY_COUNT; key++) {
@@ -191,6 +193,8 @@ static int body_learning_labels(void *) {
 }
 
 TEST_CHILD(ios_learns_labels) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_offscreen(body_learning_labels));
     CHECK_EQ_STR("Q", labels_before[0]);
     CHECK_EQ_STR("Q", labels_before[1]);
@@ -290,6 +294,8 @@ static int body_editing(void *) {
 }
 
 TEST_CHILD(ios_edits) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_offscreen(body_editing));
     CHECK_EQ_STR("text \"a\" | text \"é\" | text \"漢😀\"", edits[0]);
     CHECK_EQ_STR("key-press Backspace | key-release Backspace | key-press Backspace | key-release Backspace | text "

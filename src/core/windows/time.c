@@ -13,7 +13,7 @@ static LARGE_INTEGER start, frequency;
     QueryPerformanceCounter(&start);
 }
 
-double cog_get_time(void) {
+double core_get_time(void) {
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
     return (double)(now.QuadPart - start.QuadPart) / (double)frequency.QuadPart;

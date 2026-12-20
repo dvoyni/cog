@@ -1,8 +1,9 @@
-// iOS's log: cog_log's lines written to the unified log, for Xcode and Console.app, under cog's subsystem, each level at
+// iOS's log: core_api->log's lines written to the unified log, for Xcode and Console.app, under cog's subsystem, each level at
 // its type (api.md, Logging). core's log.c writes them to stderr too.
 
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <dispatch/dispatch.h>
 #include <os/log.h>

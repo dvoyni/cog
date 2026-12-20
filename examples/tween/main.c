@@ -61,6 +61,7 @@ static uint32_t acts;
 
 // ---- the timeline and the paths of the values it overrides, each with the unit's id as its hole
 
+static const cog_core_api *core_api;     // got right after the composition
 static const cog_tween_api *tween_api;   // got right after the composition
 static cog_timeline timeline;
 static uint64_t position_path;   // "units[].position": a cog_vec2, the unit's tile as its column and row
@@ -214,7 +215,7 @@ static void wander(unit *walker, double start) {
 // flashes red and fades out, shrinking; then its marker comes due, and its drain purges it.
 static void kill(unit *victim, double start) {
     victim->dead = true;
-    cog_log(COG_LOG_INFO, "unit %llu dies: marked dead in the model, fading", (unsigned long long)victim->id);
+    core_api->log(COG_LOG_INFO, "unit %llu dies: marked dead in the model, fading", (unsigned long long)victim->id);
     static constexpr cog_color flash = {255, 60, 60, 255}, gone = {255, 60, 60, 0};
     cog_tween_sequence death = tween_api->sequence_make(timeline, fmax(start, unit_end(victim->id)));
     tween_api->sequence_color(&death, color_path, &victim->id, 1, color_of(victim->id), flash, 0.15, COG_EASE_QUAD_OUT);
@@ -266,7 +267,7 @@ static void drain_markers(void) {
         case MARKER_ACT: act(due); break;
         case MARKER_SEND_BACK:
             if (marked && !marked->dead && !unit_at(column, row)) {
-                cog_log(COG_LOG_INFO,
+                core_api->log(COG_LOG_INFO,
                         "unit %llu sent back before it arrived: its walk back blends out of the step it was taking",
                         (unsigned long long)id);
                 walk(marked, column, row, due);
@@ -275,7 +276,7 @@ static void drain_markers(void) {
         case MARKER_PURGE:
             if (marked) {
                 *marked = units[--unit_count];
-                cog_log(COG_LOG_INFO, "unit %llu purged from the model as its fade ended, %d left",
+                core_api->log(COG_LOG_INFO, "unit %llu purged from the model as its fade ended, %d left",
                         (unsigned long long)id, unit_count);
                 tween_api->mark(timeline, due + SPAWN_SECONDS, marker_value(MARKER_SPAWN, 0, 0, 0));
             }
@@ -388,7 +389,7 @@ static cog_gfx_sprite insert_art(const char *const *rows, int height, const char
             const char *key = strchr(keys, rows[y][x]);
             if (key) pixels[y * width + x] = palette[key - keys];
         }
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas,
+    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas,
                                 (cog_bytes){pixels, (size_t)(width * height) * sizeof(cog_color)},
                                 (cog_size){width, height}, nullptr);   // copied
 }
@@ -421,12 +422,13 @@ static cog_gfx_sprite make_unit(void) {
 
 int main(void) {
     cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
     tween_api = cog_tween_api_get();
 
     cog_set_window_title("cog: tweens");
     cog_set_update_rate(RATE, 0);
 
-    atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+    atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
     cog_gfx_sprite tile = make_tile(), body = make_unit();
 

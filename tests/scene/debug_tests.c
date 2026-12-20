@@ -25,20 +25,20 @@ TEST(drawing_debug_shapes_outside_the_render_callback_does_nothing_and_sets_the_
     cog_scene_debug_line(scene, (cog_vec3){0, 0, 0}, (cog_vec3){1, 0, 0}, white, 0);
     uint64_t draws = scene_debug_draws();
     cog_scene_draw_debug(scene, &(cog_scene_pass){.name = "color"});
-    CHECK_EQ_STR("cog_scene_draw_debug: valid only inside the render callback", cog_get_last_error());
+    CHECK_EQ_STR("cog_scene_draw_debug: valid only inside the render callback", core_api->get_last_error());
     CHECK_EQ_UINT(draws, scene_debug_draws());
     cog_scene_destroy(scene);
 }
 
 TEST(debug_calls_on_scene_0_log_nothing_and_keep_the_last_error) {
     char before[256];
-    snprintf(before, sizeof before, "%s", cog_get_last_error());
+    snprintf(before, sizeof before, "%s", core_api->get_last_error());
     cog_scene_debug_line((cog_scene){}, (cog_vec3){0, 0, 0}, (cog_vec3){1, 0, 0}, white, 0);
     cog_scene_debug_box((cog_scene){}, (cog_box){{0, 0, 0}, {1, 1, 1}}, cog_mat4_identity(), white, 0);
     cog_scene_debug_sphere((cog_scene){}, (cog_vec3){0, 0, 0}, 1, white, 0);
     cog_scene_set_debug_layers((cog_scene){}, 2);
     cog_scene_draw_debug((cog_scene){}, &(cog_scene_pass){.name = "color"});
-    CHECK_EQ_STR(before, cog_get_last_error());
+    CHECK_EQ_STR(before, core_api->get_last_error());
 }
 
 static cog_scene stale;
@@ -59,14 +59,14 @@ TEST(debug_shapes_on_a_stale_scene_are_logged_from_the_main_thread_and_from_jobs
     stale = cog_scene_create(cog_world_create());
     cog_scene_destroy(stale);
     cog_scene_set_debug_layers(stale, 2);
-    CHECK(strstr(cog_get_last_error(), " is stale"));
+    CHECK(strstr(core_api->get_last_error(), " is stale"));
     add_to_stale(nullptr, 0);
-    CHECK(strstr(cog_get_last_error(), "cog_scene_debug_sphere: scene 0x"));
+    CHECK(strstr(core_api->get_last_error(), "cog_scene_debug_sphere: scene 0x"));
     // From a background item and a high-priority one, whose thread's last error is its own.
     for (int priority = 0; priority < 2; priority++) {
-        cog_job job = cog_job_run(add_to_stale, nullptr, 1, priority ? COG_JOB_BACKGROUND : COG_JOB_HIGH);
-        cog_job_wait(job);
-        cog_job_release(job);
+        cog_job job = core_api->job_run(add_to_stale, nullptr, 1, priority ? COG_JOB_BACKGROUND : COG_JOB_HIGH);
+        core_api->job_wait(job);
+        core_api->job_release(job);
     }
 }
 
@@ -76,7 +76,7 @@ TEST(debug_shapes_with_seconds_or_a_radius_not_a_finite_number_at_least_0_are_re
     cog_scene scene = cog_scene_create(cog_world_create());
     cog_scene_debug_line(scene, (cog_vec3){0, 0, 0}, (cog_vec3){1, 0, 0}, white, -1);
     cog_scene_debug_sphere(scene, (cog_vec3){0, 0, 0}, __builtin_nanf(""), white, 0);
-    CHECK_EQ_STR("cog_scene_debug_sphere: radius is nan, not a finite number at least 0", cog_get_last_error());
+    CHECK_EQ_STR("cog_scene_debug_sphere: radius is nan, not a finite number at least 0", core_api->get_last_error());
     cog_scene_destroy(scene);
 }
 
@@ -89,9 +89,9 @@ static cog_gfx_shader colored_shader;
 static cog_material colored_material;
 
 static void make_colored(void) {
-    colored_shader = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
+    colored_shader = cog_gfx_shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
     colored_material =
-        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = colored_shader,
+        cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = colored_shader,
                                                                         .instance_component = sized_component(16)});
 }
 
@@ -160,6 +160,8 @@ static void drawing_shapes(void) {
 BODY(drawing_shapes)
 
 TEST_CHILD(draws_shapes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     make_colored();
     cog_on_update(add_shapes, nullptr);
     cog_on_render(render_scene, nullptr);
@@ -230,6 +232,8 @@ static void keeping_between_updates(void) {
 BODY(keeping_between_updates)
 
 TEST_CHILD(keeps_between_updates) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_set_update_rate(30, 0);
     make_colored();
     cog_on_update(add_once, nullptr);
@@ -273,6 +277,8 @@ static void showing_the_last_update(void) {
 BODY(showing_the_last_update)
 
 TEST_CHILD(shows_the_last_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_set_update_rate(120, 0);
     make_colored();
     cog_on_update(add_by_parity, nullptr);
@@ -305,6 +311,8 @@ static void drawing_hidden_parts(void) {
 BODY(drawing_hidden_parts)
 
 TEST_CHILD(draws_hidden_parts) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     make_colored();
     cog_on_update(add_line_behind, nullptr);
     cog_on_render(render_scene, nullptr);
@@ -335,13 +343,13 @@ static void *add_from_thread(void *) {
 #endif
 
 static void add_from_elsewhere(void *) {
-    cog_job job = cog_job_run(add_from_item, nullptr, 2, COG_JOB_HIGH);
+    cog_job job = core_api->job_run(add_from_item, nullptr, 2, COG_JOB_HIGH);
 #ifndef COG_SINGLE_THREAD
     pthread_t thread;
     pthread_create(&thread, nullptr, add_from_thread, nullptr);
 #endif
-    cog_job_wait(job);
-    cog_job_release(job);
+    core_api->job_wait(job);
+    core_api->job_release(job);
 #ifndef COG_SINGLE_THREAD
     pthread_join(thread, nullptr);
 #endif
@@ -360,6 +368,8 @@ static void drawing_from_elsewhere(void) {
 BODY(drawing_from_elsewhere)
 
 TEST_CHILD(draws_from_elsewhere) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     make_colored();
     cog_on_update(add_from_elsewhere, nullptr);
     cog_on_render(render_scene, nullptr);
@@ -397,6 +407,8 @@ static void keeping_to_layers(void) {
 BODY(keeping_to_layers)
 
 TEST_CHILD(keeps_to_layers) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     make_colored();
     cog_on_update(add_green_line, nullptr);
     cog_on_render(render_scene, nullptr);
@@ -437,7 +449,7 @@ static void render_own_with_debug(void *, cog_gfx_texture target) {
 static void drawing_own_pipeline(void) {
     make_debug_scene(0);
     colored("cog:meshes/quad", (cog_vec3){0, 0, -10}, (cog_vec3){200, 100, 1}, red);
-    own_depth = cog_gfx_texture_create(cog_new_resource_id(),
+    own_depth = cog_gfx_texture_create(core_api->new_resource_id(),
                                        &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F,
                                                                .size = {target_width, target_height},
                                                                .render_target = true});
@@ -461,6 +473,8 @@ static void drawing_own_pipeline(void) {
 BODY(drawing_own_pipeline)
 
 TEST_CHILD(debug_draws_own_pipeline) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     make_colored();
     cog_on_update(add_when_asked, nullptr);
     cog_on_render(render_own_with_debug, nullptr);
@@ -486,6 +500,8 @@ static int drawing_stale(void *) {
 }
 
 TEST_CHILD(draws_stale) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_stale, nullptr);
     run_offscreen(drawing_stale);
 }

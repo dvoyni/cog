@@ -124,6 +124,8 @@ static int body_moving(void *) {
 }
 
 TEST_CHILD(win32_mouse_moves) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fakes();
     shut_out_the_real_mouse();
     CHECK_EQ_INT(0, run_windowed(body_moving));
@@ -204,6 +206,8 @@ static int body_pressing_each_button(void *) {
 }
 
 TEST_CHILD(win32_mouse_presses_each_button) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fakes();
     shut_out_the_real_mouse();
     CHECK_EQ_INT(0, run_windowed(body_pressing_each_button));
@@ -258,6 +262,8 @@ static int body_scrolling(void *) {
 }
 
 TEST_CHILD(win32_mouse_scrolls) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fakes();
     shut_out_the_real_mouse();
     CHECK_EQ_INT(0, run_windowed(body_scrolling));
@@ -360,6 +366,8 @@ static int body_moving_locked(void *) {
 }
 
 TEST_CHILD(win32_mouse_moves_locked) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fakes();
     shut_out_the_real_mouse();
     CHECK_EQ_INT(0, run_windowed(body_moving_locked));
@@ -407,6 +415,8 @@ static int body_losing_focus_with_buttons_down(void *) {
 }
 
 TEST_CHILD(win32_mouse_releases_on_a_focus_loss) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fakes();
     shut_out_the_real_mouse();
     CHECK_EQ_INT(0, run_windowed(body_losing_focus_with_buttons_down));
@@ -541,6 +551,8 @@ static int body_moving_the_real_pointer(void *) {
 }
 
 TEST_CHILD(win32_mouse_moves_the_real_pointer) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fakes();
     CHECK_EQ_INT(0, run_windowed(body_moving_the_real_pointer));
     check_vec2((cog_vec2){40, 30}, real_first);
@@ -579,6 +591,8 @@ static int body_moving_the_real_mouse_locked(void *) {
 }
 
 TEST_CHILD(win32_mouse_moves_the_real_mouse_locked) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fakes();
     CHECK_EQ_INT(0, run_windowed(body_moving_the_real_mouse_locked));
     if (real_refused) {
@@ -645,6 +659,8 @@ static int body_clicking_the_real_buttons(void *) {
 }
 
 TEST_CHILD(win32_mouse_clicks_the_real_buttons) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fakes();
     CHECK_EQ_INT(0, run_windowed(body_clicking_the_real_buttons));
     for (cog_mouse_button button = COG_MOUSE_LEFT; button < COG_MOUSE_BUTTON_COUNT; button++) {
@@ -682,6 +698,8 @@ static int body_scrolling_the_real_wheel(void *) {
 }
 
 TEST_CHILD(win32_mouse_scrolls_the_real_wheel) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fakes();
     CHECK_EQ_INT(0, run_windowed(body_scrolling_the_real_wheel));
     if (real_refused) {
@@ -729,6 +747,8 @@ static int body_moving_focus_with_a_button_down(void *) {
 }
 
 TEST_CHILD(win32_mouse_releases_the_real_button_on_a_focus_move) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fakes();
     CHECK_EQ_INT(0, run_windowed(body_moving_focus_with_a_button_down));
     if (real_refused) {

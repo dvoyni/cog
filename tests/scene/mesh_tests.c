@@ -27,8 +27,8 @@ static const float triangle[] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
 TEST(a_mesh_of_vertices_that_are_not_whole_strides_is_0_and_sets_the_last_error) {
     EXPECT_ERROR("cog_mesh_create: vertices.size is no whole number of vertices");
     cog_bytes short_one = {triangle, sizeof triangle - 4};
-    CHECK_EQ_UINT(0, cog_mesh_create(cog_new_resource_id(), position_only, short_one, (cog_bytes){}).id);
-    CHECK_EQ_STR("cog_mesh_create: vertices.size is no whole number of vertices", cog_get_last_error());
+    CHECK_EQ_UINT(0, cog_mesh_create(core_api->new_resource_id(), position_only, short_one, (cog_bytes){}).id);
+    CHECK_EQ_STR("cog_mesh_create: vertices.size is no whole number of vertices", core_api->get_last_error());
 }
 
 TEST(an_update_of_vertices_not_whole_strides_or_indices_not_in_threes_or_past_the_last_vertex_sets_the_last_error) {
@@ -36,44 +36,44 @@ TEST(an_update_of_vertices_not_whole_strides_or_indices_not_in_threes_or_past_th
     EXPECT_ERROR("cog_mesh_update: indices are no whole number of triangles");
     EXPECT_ERROR("cog_mesh_update: indices[1] is 3, past the 3 vertices");
     EXPECT_ERROR("cog_mesh_update: vertices is empty");
-    cog_mesh mesh = cog_mesh_create(cog_new_resource_id(), position_only, COG_BYTES(triangle), (cog_bytes){});
+    cog_mesh mesh = cog_mesh_create(core_api->new_resource_id(), position_only, COG_BYTES(triangle), (cog_bytes){});
     CHECK(mesh.id != 0);
     cog_mesh_update(mesh, (cog_bytes){triangle, sizeof triangle - 4}, (cog_bytes){});
-    CHECK_EQ_STR("cog_mesh_update: vertices.size is no whole number of vertices", cog_get_last_error());
+    CHECK_EQ_STR("cog_mesh_update: vertices.size is no whole number of vertices", core_api->get_last_error());
     const uint32_t two[] = {0, 1}, past[] = {0, 3, 1};
     cog_mesh_update(mesh, COG_BYTES(triangle), COG_BYTES(two));
-    CHECK_EQ_STR("cog_mesh_update: indices are no whole number of triangles", cog_get_last_error());
+    CHECK_EQ_STR("cog_mesh_update: indices are no whole number of triangles", core_api->get_last_error());
     cog_mesh_update(mesh, COG_BYTES(triangle), COG_BYTES(past));
-    CHECK_EQ_STR("cog_mesh_update: indices[1] is 3, past the 3 vertices", cog_get_last_error());
+    CHECK_EQ_STR("cog_mesh_update: indices[1] is 3, past the 3 vertices", core_api->get_last_error());
     cog_mesh_update(mesh, (cog_bytes){}, (cog_bytes){});
-    CHECK_EQ_STR("cog_mesh_update: vertices is empty", cog_get_last_error());
+    CHECK_EQ_STR("cog_mesh_update: vertices is empty", core_api->get_last_error());
     cog_mesh_destroy(mesh);
 }
 
 TEST(a_stale_mesh_in_update_or_get_bounds_changes_nothing_and_is_logged_and_0_is_ignored_silently) {
     EXPECT_ERROR("cog_mesh_update: resource 0x");
     EXPECT_ERROR("cog_mesh_get_bounds: resource 0x");
-    cog_mesh stale = cog_mesh_create(cog_new_resource_id(), position_only, COG_BYTES(triangle), (cog_bytes){});
+    cog_mesh stale = cog_mesh_create(core_api->new_resource_id(), position_only, COG_BYTES(triangle), (cog_bytes){});
     cog_mesh_destroy(stale);
     cog_mesh_update(stale, COG_BYTES(triangle), (cog_bytes){});
-    CHECK(strstr(cog_get_last_error(), "cog_mesh_update: resource 0x") && strstr(cog_get_last_error(), " is stale"));
+    CHECK(strstr(core_api->get_last_error(), "cog_mesh_update: resource 0x") && strstr(core_api->get_last_error(), " is stale"));
     cog_box bounds = cog_mesh_get_bounds(stale);
     CHECK_EQ_FLOAT(0, bounds.min.x, 0);
     CHECK_EQ_FLOAT(0, bounds.max.x, 0);
     // Handle 0: nothing, and nothing logged.
     char last[256];
-    snprintf(last, sizeof last, "%s", cog_get_last_error());
+    snprintf(last, sizeof last, "%s", core_api->get_last_error());
     cog_mesh_update((cog_mesh){}, COG_BYTES(triangle), (cog_bytes){});
     bounds = cog_mesh_get_bounds((cog_mesh){});
     CHECK_EQ_FLOAT(0, bounds.max.y, 0);
-    CHECK_EQ_STR(last, cog_get_last_error());
+    CHECK_EQ_STR(last, core_api->get_last_error());
 }
 
 TEST(the_built_in_meshes_are_there_with_nothing_loaded) {
     static const char *const ids[] = {"cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube", "cog:meshes/sphere"};
     for (int i = 0; i < 4; i++) {
         CHECK(cog_mesh_get(ids[i]).id != 0);
-        CHECK_EQ_UINT(cog_mesh_get(ids[i]).id, cog_resource_id(ids[i]).id);
+        CHECK_EQ_UINT(cog_mesh_get(ids[i]).id, core_api->resource_id(ids[i]).id);
     }
 }
 
@@ -91,9 +91,9 @@ static cog_entity pick(cog_mesh mesh, cog_material material, float x, float y, f
 
 // A material of a test shader's source, reading a u32 instance component, settled.
 static cog_material settled_material(const char *source) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), source, nullptr, 0);
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), source, nullptr, 0);
     cog_material material =
-        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = shader,
+        cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader,
                                                                         .instance_component = sized_component(4)});
     settle_shader(shader);
     return material;
@@ -166,7 +166,7 @@ static void drawing_mixed_formats(void) {
     for (int i = 0; i < 6; i++)
         vertices[i] = (mixed_vertex){{square_x[i], square_y[i], 0}, {-32767, 0, 16384, 32767}, {0.25f, 0.75f},
                                      {51, 102, 153, 204}};
-    cog_mesh mesh = cog_mesh_create(cog_new_resource_id(), mixed_layout, COG_BYTES(vertices), (cog_bytes){});
+    cog_mesh mesh = cog_mesh_create(core_api->new_resource_id(), mixed_layout, COG_BYTES(vertices), (cog_bytes){});
     cog_material material = settled_material(mixed_wgsl);
     pick(mesh, material, -200, 0, 100, 0);
     pick(mesh, material, 0, 0, 100, 1);
@@ -180,6 +180,8 @@ static void drawing_mixed_formats(void) {
 BODY(drawing_mixed_formats)
 
 TEST_CHILD(draws_mixed_formats) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_mixed_formats);
 }
@@ -298,7 +300,7 @@ static void drawing_every_location(void) {
         for (int location = 1; location < 16; location++)
             memcpy(vertices[i] + every_offset[location], every_value[location].bytes, every_value[location].size);
     }
-    cog_mesh mesh = cog_mesh_create(cog_new_resource_id(), every_location, COG_BYTES(vertices), (cog_bytes){});
+    cog_mesh mesh = cog_mesh_create(core_api->new_resource_id(), every_location, COG_BYTES(vertices), (cog_bytes){});
     cog_material material = settled_material(every_wgsl);
     for (uint32_t location = 1; location < 16; location++)
         pick(mesh, material, -320 + 40.0f * (float)location, 0, 30, location);
@@ -313,6 +315,8 @@ static void drawing_every_location(void) {
 BODY(drawing_every_location)
 
 TEST_CHILD(draws_every_location) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_every_location);
 }
@@ -347,13 +351,13 @@ static void square_at(float x, uint32_t count, float *vertices, uint32_t *indice
 static cog_mesh square_ending(uint32_t count) {
     uint32_t indices[6];
     square_at(0, count, positions, indices);
-    return cog_mesh_create(cog_new_resource_id(), position_only, (cog_bytes){positions, count * 3 * sizeof(float)},
+    return cog_mesh_create(core_api->new_resource_id(), position_only, (cog_bytes){positions, count * 3 * sizeof(float)},
                            COG_BYTES(indices));
 }
 
 static void drawing_index_sizes(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    cog_material unlit = cog_material_create(cog_new_resource_id(),
+    cog_material unlit = cog_material_create(core_api->new_resource_id(),
                                              &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
     cog_mesh narrow = square_ending(many - 1), wide = square_ending(many);
     float unindexed[18];
@@ -362,7 +366,7 @@ static void drawing_index_sizes(void) {
         unindexed[i * 3 + 1] = square_y[i];
         unindexed[i * 3 + 2] = 0;
     }
-    cog_mesh none = cog_mesh_create(cog_new_resource_id(), position_only, COG_BYTES(unindexed), (cog_bytes){});
+    cog_mesh none = cog_mesh_create(core_api->new_resource_id(), position_only, COG_BYTES(unindexed), (cog_bytes){});
     pick(narrow, unlit, -200, 0, 100, 0);
     pick(wide, unlit, 0, 0, 100, 0);
     pick(none, unlit, 200, 0, 100, 0);
@@ -382,6 +386,8 @@ static void drawing_index_sizes(void) {
 BODY(drawing_index_sizes)
 
 TEST_CHILD(draws_index_sizes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_index_sizes);
 }
@@ -401,14 +407,14 @@ static void bounding(void) {
     const uint8_t u8x4[] = {0, 51, 255, 0, 102, 0, 0, 0};
     const float f32x2[] = {1, 2, 3, -4};
     cog_mesh meshes[] = {
-        cog_mesh_create(cog_new_resource_id(), position_only, COG_BYTES(f32x3), (cog_bytes){}),
-        cog_mesh_create(cog_new_resource_id(), (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT16X4}}, COG_BYTES(f16x4),
+        cog_mesh_create(core_api->new_resource_id(), position_only, COG_BYTES(f32x3), (cog_bytes){}),
+        cog_mesh_create(core_api->new_resource_id(), (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT16X4}}, COG_BYTES(f16x4),
                         (cog_bytes){}),
-        cog_mesh_create(cog_new_resource_id(), (cog_mesh_layout){{COG_GFX_VERTEX_SNORM16X4}}, COG_BYTES(s16x4),
+        cog_mesh_create(core_api->new_resource_id(), (cog_mesh_layout){{COG_GFX_VERTEX_SNORM16X4}}, COG_BYTES(s16x4),
                         (cog_bytes){}),
-        cog_mesh_create(cog_new_resource_id(), (cog_mesh_layout){{COG_GFX_VERTEX_UNORM8X4}}, COG_BYTES(u8x4),
+        cog_mesh_create(core_api->new_resource_id(), (cog_mesh_layout){{COG_GFX_VERTEX_UNORM8X4}}, COG_BYTES(u8x4),
                         (cog_bytes){}),
-        cog_mesh_create(cog_new_resource_id(), (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X2}}, COG_BYTES(f32x2),
+        cog_mesh_create(core_api->new_resource_id(), (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X2}}, COG_BYTES(f32x2),
                         (cog_bytes){}),
     };
     // Empty until ready.
@@ -426,6 +432,8 @@ static void bounding(void) {
 BODY(bounding)
 
 TEST_CHILD(bounds) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_bounding);
 }
 
@@ -450,12 +458,12 @@ static bool update_in_the_background(void *, uint32_t) {
 
 static void updating(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    cog_material unlit = cog_material_create(cog_new_resource_id(),
+    cog_material unlit = cog_material_create(core_api->new_resource_id(),
                                              &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
     float vertices[12];
     uint32_t indices[6];
     square_at(-2, 4, vertices, indices);
-    updated = cog_mesh_create(cog_new_resource_id(), position_only, COG_BYTES(vertices), COG_BYTES(indices));
+    updated = cog_mesh_create(core_api->new_resource_id(), position_only, COG_BYTES(vertices), COG_BYTES(indices));
     cog_entity entity = pick(updated, unlit, 0, 0, 100, 0);
     CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
     CHECK(step_until_ready(updated));
@@ -475,15 +483,15 @@ static void updating(void) {
     // Wrong data changes nothing.
     const uint32_t past[] = {0, 1, 4};
     cog_mesh_update(updated, COG_BYTES(vertices), COG_BYTES(past));
-    CHECK_EQ_STR("cog_mesh_update: indices[2] is 4, past the 4 vertices", cog_get_last_error());
+    CHECK_EQ_STR("cog_mesh_update: indices[2] is 4, past the 4 vertices", core_api->get_last_error());
     cog_mesh_update(updated, (cog_bytes){vertices, 8}, (cog_bytes){});
-    CHECK_EQ_STR("cog_mesh_update: vertices.size is no whole number of vertices", cog_get_last_error());
+    CHECK_EQ_STR("cog_mesh_update: vertices.size is no whole number of vertices", core_api->get_last_error());
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), WHITE}, {AT(200, 0), BLUE});
     CHECK_EQ_UINT(many, scene_mesh_ready(updated, "test")->vertex_count);
     // From a background job's item: drawn once uploaded.
-    cog_job job = cog_job_run(update_in_the_background, nullptr, 1, COG_JOB_BACKGROUND);
-    while (!cog_job_is_done(job)) CHECK(cog_test_step());
-    cog_job_release(job);
+    cog_job job = core_api->job_run(update_in_the_background, nullptr, 1, COG_JOB_BACKGROUND);
+    while (!core_api->job_is_done(job)) CHECK(cog_test_step());
+    core_api->job_release(job);
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), BLUE}, {AT(200, 0), WHITE});
     check_box(cog_mesh_get_bounds(updated), (cog_vec3){1.5f, -0.5f, 0}, (cog_vec3){2.5f, 0.5f, 0}, 0);
     CHECK_EQ_INT(COG_GFX_INDEX_U16, scene_mesh_ready(updated, "test")->index_format);
@@ -492,6 +500,8 @@ static void updating(void) {
 BODY(updating)
 
 TEST_CHILD(updates) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_updating);
 }
@@ -540,7 +550,7 @@ static void move_mesh_to(cog_mesh mesh, float x) {
 static void managing(void) {
     serve(FILES({managed, "mesh"}), true);
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    cog_material unlit = cog_material_create(cog_new_resource_id(),
+    cog_material unlit = cog_material_create(core_api->new_resource_id(),
                                              &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
     // Given to an entity before it is ready: nothing drawn, nothing logged.
     cog_mesh mesh = cog_mesh_get(managed);
@@ -552,8 +562,8 @@ static void managing(void) {
     move_mesh_to(mesh, 0);
     move_mesh_to(mesh, 2);
     CHECK(release_managed());
-    while (cog_get_resource_state(managed) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(managed));
+    while (core_api->get_resource_state(managed) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(managed));
     CHECK_EQ_UINT(mesh.id, created);
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), BLUE}, {AT(200, 0), WHITE});
     // Lost, as with the device, and reloading: the update waits for the reload's data.
@@ -561,20 +571,22 @@ static void managing(void) {
     cog_resource_reload(managed);
     move_mesh_to(mesh, 0);
     CHECK(release_managed());
-    while (cog_get_resource_state(managed) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (core_api->get_resource_state(managed) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), WHITE}, {AT(200, 0), BLUE});
     // Unloaded: gone, drawing nothing, its handle kept.
-    cog_resources_unload((const char *const[]){managed}, 1);
+    core_api->resources_unload((const char *const[]){managed}, 1);
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), BLUE}, {AT(200, 0), BLUE});
     CHECK_EQ_UINT(mesh.id, cog_mesh_get(managed).id);
     CHECK(release_managed());
-    while (cog_get_resource_state(managed) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (core_api->get_resource_state(managed) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     PROBE({AT(-200, 0), WHITE}, {AT(0, 0), BLUE}, {AT(200, 0), BLUE});
 }
 
 BODY(managing)
 
 TEST_CHILD(mesh_manages) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_plugin_register_loader("held/*.mesh", true, load_managed, nullptr);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_managing);
@@ -685,6 +697,8 @@ static void showing_built_ins(void) {
 BODY(showing_built_ins)
 
 TEST_CHILD(shows_built_ins) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_showing_built_ins);
 }

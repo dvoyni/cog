@@ -302,7 +302,7 @@ static bool load_under_title(void) {
                                       "art/lantern-lit", "art/wisp", "art/spark", "art/stick", "art/knob",
                                       "art/button", HELP_FONT, MUSIC};
     for (size_t i = 0; i < sizeof ids / sizeof ids[0]; i++)
-        while (cog_get_resource_state(ids[i]) == COG_RESOURCE_PENDING)
+        while (core_api->get_resource_state(ids[i]) == COG_RESOURCE_PENDING)
             if (!cog_test_step()) return false;
     while (game.level_index < 0 || game.loading_index >= 0 || game.resources_loading || !game.music_voice.id)
         if (!cog_test_step()) return false;
@@ -382,6 +382,8 @@ static void hold_d(void) {
 }
 
 TEST_CHILD(wickwalk_holds_d) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(hold_d);
 }
 
@@ -408,6 +410,8 @@ static void drawn(void) {
 }
 
 TEST_CHILD(wickwalk_drawn) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(drawn);
 }
 
@@ -460,6 +464,8 @@ static void touched(void) {
 }
 
 TEST_CHILD(wickwalk_touched) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(touched);
 }
 
@@ -503,6 +509,8 @@ static void walk_frames(void) {
 }
 
 TEST_CHILD(wickwalk_walk_frames) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(walk_frames);
 }
 
@@ -553,6 +561,8 @@ static void resizes(void) {
 }
 
 TEST_CHILD(wickwalk_resizes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(resizes);
 }
 
@@ -586,6 +596,8 @@ static void throws(void) {
 }
 
 TEST_CHILD(wickwalk_throws) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(throws);
 }
 
@@ -680,6 +692,8 @@ static void helps(void) {
 }
 
 TEST_CHILD(wickwalk_helps) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(helps);
 }
 
@@ -704,11 +718,13 @@ static void loads_next(void) {
         CHECK(cog_test_step());
     }
     CHECK(!silent_step());
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(level_ids[1]));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(level_ids[1]));
     CHECK_EQ_STR("The Mossy Court", game.level.name);
 }
 
 TEST_CHILD(wickwalk_loads_next) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(loads_next);
 }
 
@@ -738,8 +754,8 @@ static void unloads(void) {
     destroy_wisps();
     // Level 1's materials: granite, its cubes' alone, and moss, its spheres', which level 2 shares.
     cog_material granite = game.level.materials[STONE_CUBE];
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/granite"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/moss"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/granite"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/moss"));
     // A cube of granite on an empty cell draws over the floor there.
     uint8_t floor[4], drawn[4];
     if (!read_at(empty_cell, floor)) return;
@@ -763,10 +779,10 @@ static void unloads(void) {
     game.resources_loading = true;
     while (game.level_index != 1 || game.resources_loading) CHECK(cog_test_step());
     // Level 1 and granite read as ids not loaded do; moss stays, held by level 2.
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(level_ids[0]));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("materials/granite"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/moss"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/jade"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state(level_ids[0]));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("materials/granite"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/moss"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/jade"));
     // Granite's handle draws nothing now, and logs nothing: the floor shows again where the cube is.
     destroy_wisps();
     uint8_t after[4];
@@ -775,6 +791,8 @@ static void unloads(void) {
 }
 
 TEST_CHILD(wickwalk_unloads) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(unloads);
 }
 
@@ -796,13 +814,15 @@ static void misses(void) {
         told |= !strcmp(game.message_line, "levels/2.level failed to load");
     }
     CHECK(told);
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(level_ids[1]));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state(level_ids[1]));
     CHECK_EQ_STR("The Verdigris Walk", game.level.name);
     // The level after it, round again, is the first, loaded ahead.
     CHECK_EQ_INT(0, game.preloaded_index);
 }
 
 TEST_CHILD(wickwalk_misses) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     missing_path = "levels/2.level";
     run_game(misses);
 }
@@ -885,6 +905,8 @@ static void score_whole(void) {
 }
 
 TEST_CHILD(wickwalk_score_whole) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(score_whole);
 }
 
@@ -952,6 +974,8 @@ static void lit_cube(void) {
 }
 
 TEST_CHILD(wickwalk_lit_cube) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(lit_cube);
 }
 
@@ -1003,6 +1027,8 @@ static void closes(void) {
 }
 
 TEST_CHILD(wickwalk_closes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(closes);
 }
 
@@ -1018,6 +1044,8 @@ static void printing_the_save(void) {
 }
 
 TEST_CHILD(wickwalk_prints_the_save) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     checks_run = printing_the_save;
     cog_fs_mount_read_write(cog_fs_rw_create_disk(APP_NAME, ""), "saves", 0);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {16, 16}}, body,
@@ -1074,6 +1102,8 @@ static void two_fingers(void) {
 }
 
 TEST_CHILD(wickwalk_two_fingers) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(two_fingers);
 }
 
@@ -1120,6 +1150,8 @@ static void safe_area(void) {
 }
 
 TEST_CHILD(wickwalk_safe_area) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(safe_area);
 }
 
@@ -1180,6 +1212,8 @@ static void gamepad(void) {
 }
 
 TEST_CHILD(wickwalk_gamepad) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(gamepad);
 }
 
@@ -1214,6 +1248,8 @@ static void unfocused(void) {
 }
 
 TEST_CHILD(wickwalk_unfocused) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(unfocused);
 }
 
@@ -1256,6 +1292,8 @@ static void saves(void) {
 }
 
 TEST_CHILD(wickwalk_saves) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(saves);
 }
 
@@ -1268,6 +1306,8 @@ static void starts_from_save(void) {
 }
 
 TEST_CHILD(wickwalk_starts_from_save) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game_saved(starts_from_save, true);
 }
 
@@ -1402,6 +1442,8 @@ static void loses_device(void) {
 }
 
 TEST_CHILD(wickwalk_loses_device) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(loses_device);
 }
 
@@ -1417,20 +1459,20 @@ static void low_memory(void) {
     CHECK(settle());
     // The next level is loaded ahead, with jade, its material alone.
     CHECK_EQ_INT(1, game.preloaded_index);
-    while (cog_get_resource_state(level_ids[1]) == COG_RESOURCE_PENDING ||
-           cog_get_resource_state("materials/jade") == COG_RESOURCE_PENDING)
+    while (core_api->get_resource_state(level_ids[1]) == COG_RESOURCE_PENDING ||
+           core_api->get_resource_state("materials/jade") == COG_RESOURCE_PENDING)
         CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(level_ids[1]));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/jade"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(level_ids[1]));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/jade"));
     cog_test_app_low_memory();
     CHECK(cog_test_step());
     // They go; the level played and its materials stay.
     CHECK_EQ_INT(-1, game.preloaded_index);
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(level_ids[1]));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("materials/jade"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(level_ids[0]));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/granite"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/moss"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state(level_ids[1]));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("materials/jade"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(level_ids[0]));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/granite"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/moss"));
     // The next level loads again as its yard comes.
     level_load(1);
     while (game.level_index != 1) CHECK(cog_test_step());
@@ -1438,6 +1480,8 @@ static void low_memory(void) {
 }
 
 TEST_CHILD(wickwalk_low_memory) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(low_memory);
 }
 
@@ -1559,6 +1603,8 @@ static void menus_clicked(void) {
 }
 
 TEST_CHILD(wickwalk_menus_clicked) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(menus_clicked);
 }
 
@@ -1633,6 +1679,8 @@ static void menus_by_gamepad(void) {
 }
 
 TEST_CHILD(wickwalk_menus_by_gamepad) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(menus_by_gamepad);
 }
 
@@ -1673,6 +1721,8 @@ static void resumes_without_acting(void) {
 }
 
 TEST_CHILD(wickwalk_resumes_without_acting) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(resumes_without_acting);
 }
 
@@ -1717,6 +1767,8 @@ static void sliders_and_taps(void) {
 }
 
 TEST_CHILD(wickwalk_sliders_and_taps) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(sliders_and_taps);
 }
 

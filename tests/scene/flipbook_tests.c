@@ -22,7 +22,7 @@
 
 // An atlas of RGBA8_SRGB pages of 64 pixels, sampled with nearest filtering.
 static cog_gfx_atlas make_atlas(void) {
-    return cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
+    return cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
                                                                              .filter = COG_GFX_FILTER_NEAREST,
                                                                              .page_size = 64});
 }
@@ -31,7 +31,7 @@ static cog_gfx_atlas make_atlas(void) {
 static cog_gfx_sprite solid(cog_gfx_atlas atlas, int w, int h, const uint8_t rgba[4], cog_vec2 pivot) {
     uint8_t pixels[32 * 32][4];
     for (int i = 0; i < w * h; i++) memcpy(pixels[i], rgba, 4);
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, (cog_bytes){pixels, (size_t)(w * h * 4)},
+    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, (cog_bytes){pixels, (size_t)(w * h * 4)},
                                 (cog_size){w, h}, &(cog_gfx_sprite_desc){.pivot = pivot});
 }
 
@@ -52,21 +52,21 @@ static const float uneven[] = {0.5f, 0.25f, 0.75f};
 TEST(a_flipbook_of_uneven_durations_or_one_frame_rate_names_the_frame_shown_at_each_time_and_the_last_past_its_end) {
     cog_gfx_atlas atlas = make_atlas();
     cog_gfx_sprite frames[] = {square_of(atlas, red_rgba), square_of(atlas, green_rgba), square_of(atlas, blue_rgba)};
-    cog_animation run = cog_animation_create_flipbook(cog_new_resource_id(), frames, 3, uneven, 0);
+    cog_animation run = cog_animation_create_flipbook(core_api->new_resource_id(), frames, 3, uneven, 0);
     CHECK(run.id != 0);
     const float times[] = {-1, 0, 0.49f, 0.5f, 0.74f, 0.75f, 1.49f, 1.5f, 100};
     const uint32_t shown[] = {0, 0, 0, 1, 1, 2, 2, 2, 2};
     for (size_t i = 0; i < sizeof times / sizeof times[0]; i++)
         CHECK_EQ_UINT(shown[i], cog_animation_get_flipbook_frame(run, times[i]));
     // One rate for all: frames end at 0.25, 0.5 and 0.75; durations given win over it.
-    cog_animation even = cog_animation_create_flipbook(cog_new_resource_id(), frames, 3, nullptr, 4);
+    cog_animation even = cog_animation_create_flipbook(core_api->new_resource_id(), frames, 3, nullptr, 4);
     CHECK_EQ_UINT(0, cog_animation_get_flipbook_frame(even, 0.24f));
     CHECK_EQ_UINT(1, cog_animation_get_flipbook_frame(even, 0.25f));
     CHECK_EQ_UINT(2, cog_animation_get_flipbook_frame(even, 0.5f));
     CHECK_EQ_UINT(2, cog_animation_get_flipbook_frame(even, 0.8f));
-    cog_animation both = cog_animation_create_flipbook(cog_new_resource_id(), frames, 3, uneven, 4);
+    cog_animation both = cog_animation_create_flipbook(core_api->new_resource_id(), frames, 3, uneven, 4);
     CHECK_EQ_UINT(0, cog_animation_get_flipbook_frame(both, 0.3f));
-    cog_animation one = cog_animation_create_flipbook(cog_new_resource_id(), frames, 1, nullptr, 10);
+    cog_animation one = cog_animation_create_flipbook(core_api->new_resource_id(), frames, 1, nullptr, 10);
     CHECK_EQ_UINT(0, cog_animation_get_flipbook_frame(one, 5));
     cog_animation_destroy(run);
     cog_animation_destroy(even);
@@ -79,7 +79,7 @@ TEST(a_flipbook_of_uneven_durations_or_one_frame_rate_names_the_frame_shown_at_e
 #define REFUSED(expected, animation)                                                                                   \
     do {                                                                                                               \
         CHECK_EQ_UINT(0, (animation).id);                                                                              \
-        CHECK_EQ_STR(expected, cog_get_last_error());                                                                  \
+        CHECK_EQ_STR(expected, core_api->get_last_error());                                                                  \
     } while (0)
 
 #define CREATE "cog_animation_create_flipbook: "
@@ -97,7 +97,7 @@ TEST(a_flipbook_of_no_frames_frames_of_several_atlases_a_stale_or_0_frame_or_no_
     cog_gfx_sprite a = square_of(atlas, red_rgba), b = square_of(atlas, green_rgba),
                    elsewhere = square_of(other, red_rgba), stale = square_of(doomed, red_rgba);
     cog_gfx_atlas_destroy(doomed);
-    cog_resource res = cog_new_resource_id();
+    cog_resource res = core_api->new_resource_id();
     cog_gfx_sprite frames[] = {a, b, elsewhere};
     REFUSED(CREATE "frames is NULL", cog_animation_create_flipbook(res, nullptr, 2, nullptr, 10));
     REFUSED(CREATE "count is 0", cog_animation_create_flipbook(res, frames, 0, nullptr, 10));
@@ -124,24 +124,24 @@ TEST(the_frame_of_animation_0_is_0_silently_and_of_a_stale_animation_or_one_of_a
     EXPECT_ERROR("cog_animation_get_flipbook_frame: resource 0x");
     EXPECT_ERROR("is no flipbook");
     char before[256];
-    snprintf(before, sizeof before, "%s", cog_get_last_error());
+    snprintf(before, sizeof before, "%s", core_api->get_last_error());
     CHECK_EQ_UINT(0, cog_animation_get_flipbook_frame((cog_animation){}, 1));
-    CHECK_EQ_STR(before, cog_get_last_error());
+    CHECK_EQ_STR(before, core_api->get_last_error());
     cog_gfx_atlas atlas = make_atlas();
     cog_gfx_sprite frames[] = {square_of(atlas, red_rgba), square_of(atlas, green_rgba)};
-    cog_animation gone = cog_animation_create_flipbook(cog_new_resource_id(), frames, 2, nullptr, 10);
+    cog_animation gone = cog_animation_create_flipbook(core_api->new_resource_id(), frames, 2, nullptr, 10);
     cog_animation_destroy(gone);
     char expected[128];
     snprintf(expected, sizeof expected, "cog_animation_get_flipbook_frame: resource 0x%016llx is stale",
              (unsigned long long)gone.id);
     CHECK_EQ_UINT(0, cog_animation_get_flipbook_frame(gone, 0.15f));
-    CHECK_EQ_STR(expected, cog_get_last_error());
+    CHECK_EQ_STR(expected, core_api->get_last_error());
     const float data[] = {1, 2, 3};
-    cog_animation plain = cog_animation_create(cog_new_resource_id(), COG_BYTES(data), 1);
+    cog_animation plain = cog_animation_create(core_api->new_resource_id(), COG_BYTES(data), 1);
     snprintf(expected, sizeof expected, "cog_animation_get_flipbook_frame: animation 0x%016llx is no flipbook",
              (unsigned long long)plain.id);
     CHECK_EQ_UINT(0, cog_animation_get_flipbook_frame(plain, 0.5f));
-    CHECK_EQ_STR(expected, cog_get_last_error());
+    CHECK_EQ_STR(expected, core_api->get_last_error());
     cog_animation_destroy(plain);
     cog_gfx_atlas_destroy(atlas);
 }
@@ -150,13 +150,13 @@ TEST(a_flipbook_of_a_frame_still_decoding_returns_its_handle_at_once_with_no_err
     __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
     cog_gfx_atlas atlas = make_atlas();
     cog_gfx_sprite decoding =
-        cog_gfx_atlas_insert_image(cog_new_resource_id(), atlas, COG_BYTES(quadrants_jpg), nullptr);
+        cog_gfx_atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(quadrants_jpg), nullptr);
     cog_gfx_sprite frames[] = {square_of(atlas, red_rgba), decoding};
     char before[256];
-    snprintf(before, sizeof before, "%s", cog_get_last_error());
-    cog_animation run = cog_animation_create_flipbook(cog_new_resource_id(), frames, 2, nullptr, 10);
+    snprintf(before, sizeof before, "%s", core_api->get_last_error());
+    cog_animation run = cog_animation_create_flipbook(core_api->new_resource_id(), frames, 2, nullptr, 10);
     CHECK(run.id != 0);
-    CHECK_EQ_STR(before, cog_get_last_error());
+    CHECK_EQ_STR(before, core_api->get_last_error());
     CHECK_EQ_UINT(0, cog_animation_get_flipbook_frame(run, 0.15f));
     cog_animation_destroy(run);
     // Gone before its decode is let go, so its item ends without reading the atlas destroyed next.
@@ -182,7 +182,7 @@ TEST(a_sprite_entity_playing_a_flipbook_is_bounded_by_every_frame_at_its_own_siz
     cog_gfx_sprite small = solid(atlas, 4, 4, red_rgba, (cog_vec2){0, 0}),
                    wide = solid(atlas, 32, 8, green_rgba, (cog_vec2){0.5f, 0});
     cog_animation run =
-        cog_animation_create_flipbook(cog_new_resource_id(), (cog_gfx_sprite[]){small, wide}, 2, nullptr, 4);
+        cog_animation_create_flipbook(core_api->new_resource_id(), (cog_gfx_sprite[]){small, wide}, 2, nullptr, 4);
     cog_world world = cog_world_create();
     cog_scene scene = cog_scene_create(world);
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
@@ -242,7 +242,7 @@ static void timing(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     cog_gfx_atlas atlas = make_atlas();
     cog_gfx_sprite frames[] = {square_of(atlas, red_rgba), square_of(atlas, green_rgba), square_of(atlas, blue_rgba)};
-    cog_animation run = cog_animation_create_flipbook(cog_new_resource_id(), frames, 3, uneven, 0);
+    cog_animation run = cog_animation_create_flipbook(core_api->new_resource_id(), frames, 3, uneven, 0);
     cog_entity looping = sprite_entity(scene_world, frames[0], (cog_vec2){0, 0}, -100, 0),
                held = sprite_entity(scene_world, frames[0], (cog_vec2){0, 0}, 100, 0);
     CHECK(settle_sprite(frames[2]));
@@ -274,6 +274,8 @@ static void timing(void) {
 BODY(timing)
 
 TEST_CHILD(flipbook_times) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_in_quarters(body_timing);
 }
@@ -299,7 +301,7 @@ static void sizing(void) {
     cog_gfx_sprite small = solid(atlas, 4, 4, red_rgba, (cog_vec2){0, 0}),
                    wide = solid(atlas, 32, 8, green_rgba, (cog_vec2){0.5f, 0});
     cog_animation run =
-        cog_animation_create_flipbook(cog_new_resource_id(), (cog_gfx_sprite[]){small, wide}, 2, nullptr, 4);
+        cog_animation_create_flipbook(core_api->new_resource_id(), (cog_gfx_sprite[]){small, wide}, 2, nullptr, 4);
     cog_entity entity = sprite_entity(scene_world, small, (cog_vec2){0, 0}, 0, 0);
     // Past the target's right edge, at 320: its small frame lies outside the view, its wide one reaches into it. The
     // still sprite beside it, of the small frame alone, is culled.
@@ -325,6 +327,8 @@ static void sizing(void) {
 BODY(sizing)
 
 TEST_CHILD(flipbook_sizes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_in_quarters(body_sizing);
 }
@@ -341,7 +345,7 @@ static void batching(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     cog_gfx_atlas atlas = make_atlas();
     cog_gfx_sprite white = square_of(atlas, white_rgba), cyan = square_of(atlas, cyan_rgba);
-    cog_animation run = cog_animation_create_flipbook(cog_new_resource_id(), (cog_gfx_sprite[]){white, cyan}, 2,
+    cog_animation run = cog_animation_create_flipbook(core_api->new_resource_id(), (cog_gfx_sprite[]){white, cyan}, 2,
                                                       nullptr, 4);
     cog_entity before = sprite_entity(scene_world, white, (cog_vec2){0, 0}, -100, 0),
                entity = sprite_entity(scene_world, white, (cog_vec2){0, 0}, 0, 0),
@@ -364,6 +368,8 @@ static void batching(void) {
 BODY(batching)
 
 TEST_CHILD(flipbook_batches) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_in_quarters(body_batching);
 }
@@ -381,8 +387,8 @@ static void cutting(void) {
     cog_gfx_atlas atlas = make_atlas();
     cog_gfx_sprite own = square_of(atlas, yellow_rgba), red = square_of(atlas, red_rgba),
                    blue = square_of(atlas, blue_rgba);
-    cog_animation reds = cog_animation_create_flipbook(cog_new_resource_id(), &red, 1, nullptr, 1),
-                  blues = cog_animation_create_flipbook(cog_new_resource_id(), &blue, 1, nullptr, 1);
+    cog_animation reds = cog_animation_create_flipbook(core_api->new_resource_id(), &red, 1, nullptr, 1),
+                  blues = cog_animation_create_flipbook(core_api->new_resource_id(), &blue, 1, nullptr, 1);
     cog_entity entity = sprite_entity(scene_world, own, (cog_vec2){0, 0}, 0, 0);
     CHECK(settle_sprite(blue));
     PROBE({AT(0, 0), YELLOW});
@@ -398,6 +404,8 @@ static void cutting(void) {
 BODY(cutting)
 
 TEST_CHILD(flipbook_cuts) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_in_quarters(body_cutting);
 }
@@ -430,11 +438,11 @@ static void waiting(void) {
     cog_gfx_atlas atlas = make_atlas(), other = make_atlas();
     cog_gfx_sprite own = square_of(atlas, yellow_rgba), green = square_of(atlas, green_rgba);
     cog_gfx_sprite decoding =
-                       cog_gfx_atlas_insert_image(cog_new_resource_id(), atlas, COG_BYTES(quadrants_jpg), nullptr),
+                       cog_gfx_atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(quadrants_jpg), nullptr),
                    elsewhere =
-                       cog_gfx_atlas_insert_image(cog_new_resource_id(), other, COG_BYTES(quadrants_jpg), nullptr);
+                       cog_gfx_atlas_insert_image(core_api->new_resource_id(), other, COG_BYTES(quadrants_jpg), nullptr);
     const uint8_t garbage[] = {0xff, 0xd8, 1, 2, 3};
-    cog_gfx_sprite failing = cog_gfx_atlas_insert_image(cog_new_resource_id(), atlas, COG_BYTES(garbage), nullptr);
+    cog_gfx_sprite failing = cog_gfx_atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(garbage), nullptr);
     static flipbook_of ready, mixed, broken;
     ready = (flipbook_of){{decoding, green}, {0.5f, 0.25f}};
     mixed = (flipbook_of){{elsewhere, green}, {0.5f, 0.25f}};
@@ -449,15 +457,15 @@ static void waiting(void) {
     cog_animation_play(scene, entity, run, true, 0);
     CHECK(settle_sprite(own));
     // While its frames decode, it is PENDING, the entity shows its own sprite, and the frame at any time is 0.
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state(ready_id));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state(ready_id));
     PROBE({AT(0, 0), YELLOW});
     CHECK_EQ_UINT(0, cog_animation_get_flipbook_frame(run, 0.6f));
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
     CHECK(settle_id(ready_id) && settle_id(mixed_id) && settle_id(broken_id));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(ready_id));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(mixed_id));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(broken_id));
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(ready_id));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state(mixed_id));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state(broken_id));
+    CHECK_EQ_STR("", core_api->get_last_error());
     // Played from now at its timings: the decoded quadrants for 0.5, then green for 0.25.
     cog_animation_play(scene, entity, run, true, 0);
     const uint8_t t = jpeg_tolerance;
@@ -469,6 +477,8 @@ static void waiting(void) {
 BODY(waiting)
 
 TEST_CHILD(flipbook_waits) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_in_quarters(body_waiting);
 }

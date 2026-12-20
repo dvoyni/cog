@@ -33,7 +33,7 @@ cog_entity add_element(screen_builder *builder, cog_entity parent, cog_ui_elemen
 
 cog_entity add_label(screen_builder *builder, cog_entity parent, const char *string, float size, cog_color color) {
     cog_gfx_text text =
-        cog_gfx_text_create(cog_new_resource_id(), builder->font, string, &(cog_gfx_text_style){.size = size});
+        cog_gfx_text_create(core_api->new_resource_id(), builder->font, string, &(cog_gfx_text_style){.size = size});
     return add_element(builder, parent, (cog_ui_element){.text = text, .color = color, .flags = COG_UI_AUTO_SIZE});
 }
 

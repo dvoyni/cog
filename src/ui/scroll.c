@@ -12,6 +12,7 @@
 #include "scene/scene.h"
 #include "ui/ui.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 #include <string.h>
@@ -206,7 +207,7 @@ void ui_read_scroll(ui_object *u, ui_item *item) {
     }
     if (!isfinite(position.x) || !isfinite(position.y)) {
         if (!u->logged) {
-            cog_log(COG_LOG_ERROR, "cog_ui_update: entity %u: a scroll position that is not finite counts as 0",
+            core_api->log(COG_LOG_ERROR, "cog_ui_update: entity %u: a scroll position that is not finite counts as 0",
                     item->entity.index);
             u->logged = true;
         }

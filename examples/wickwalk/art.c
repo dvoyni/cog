@@ -80,7 +80,7 @@ static void load_walk(void *, cog_resource res, const char *, cog_bytes, bool) {
     for (int i = 0; i < WALK_FRAMES; i++) {
         char sub_id[64];
         snprintf(sub_id, sizeof sub_id, WALK_SHEET "#walk/%d", i);
-        frames[i] = insert_walk_frame(cog_resource_id(sub_id), i);
+        frames[i] = insert_walk_frame(core_api->resource_id(sub_id), i);
     }
     cog_animation_create_flipbook(res, frames, WALK_FRAMES, walk_durations, 0);
 }
@@ -194,7 +194,7 @@ static void load_art(void *, cog_resource res, const char *id, cog_bytes, bool) 
         draw_disc(res, CONTROL_PIXELS / 2, 1, control_ring, (cog_color){206, 198, 228, 160}, 0);
     else if (!strcmp(name, "button")) draw_disc(res, CONTROL_PIXELS, 2, (cog_color){255, 140, 40, 220},
                                                 (cog_color){255, 140, 40, 120}, 4);
-    else cog_resource_fail(res, "no sprite is drawn for %s", id);
+    else core_api->resource_fail(res, "no sprite is drawn for %s", id);
 }
 
 void art_register(cog_gfx_atlas into) {

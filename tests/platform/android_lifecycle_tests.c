@@ -61,6 +61,8 @@ static int android_body_warning_of_low_memory(void *) {
 }
 
 TEST_CHILD(android_hears_low_memory_once) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(android_hear_update, nullptr);
     cog_on_app_low_memory(android_hear_low_memory, nullptr);
     ANDROID_RUN_OFFSCREEN(android_body_warning_of_low_memory);
@@ -85,6 +87,8 @@ static int android_body_pressing_back(void *) {
 }
 
 TEST_CHILD(android_quits_at_back) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(android_hear_update, nullptr);
     ANDROID_RUN_OFFSCREEN(android_body_pressing_back);
     CHECK_EQ_STR("update ", android_heard_at[0]);
@@ -112,6 +116,8 @@ static int android_body_pressing_back_twice(void *) {
 }
 
 TEST_CHILD(android_asks_the_close_callback_at_back) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(android_hear_update, nullptr);
     cog_on_window_close(android_hear_close, nullptr);
     ANDROID_RUN_OFFSCREEN(android_body_pressing_back_twice);

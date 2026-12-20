@@ -4,6 +4,7 @@
 
 #include "core/core.h"
 #include "gfx/gpu.h"
+#include "core/api.h"
 
 #include <string.h>
 
@@ -16,16 +17,16 @@ uint32_t cog_gfx_unread_answer_count(void) {
 
 cog_gfx_answer *cog_gfx_answer_create(void) {
     unread_answer_count++;
-    cog_gfx_answer *answer = cog_alloc_zero(sizeof *answer);
+    cog_gfx_answer *answer = core_api->alloc_zero(sizeof *answer);
     answer->error = WGPUErrorType_NoError;
     return answer;
 }
 
 static void free_answer(cog_gfx_answer *answer) {
     unread_answer_count--;
-    cog_free(answer->message);
-    cog_free(answer->compilation_message);
-    cog_free(answer);
+    core_api->free(answer->message);
+    core_api->free(answer->compilation_message);
+    core_api->free(answer);
 }
 
 // One part of answer has come: the last of a released one frees it.
@@ -44,7 +45,7 @@ void cog_gfx_answer_release(cog_gfx_answer *answer) {
 // A copy of text, NUL-terminated, "" for none.
 static char *copy_text(WGPUStringView text) {
     size_t length = !text.data ? 0 : text.length == WGPU_STRLEN ? strlen(text.data) : text.length;
-    char *copy = cog_alloc(length + 1);
+    char *copy = core_api->alloc(length + 1);
     if (length) memcpy(copy, text.data, length);
     copy[length] = '\0';
     return copy;

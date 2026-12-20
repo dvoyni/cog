@@ -26,6 +26,7 @@
 #include "gfx/gpu.h"
 #include "gfx/web/web.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -130,7 +131,7 @@ static void make_screen(void) {
     gpu.screen->screen = true;
     gpu.screen->texture = (cog_gfx_texture_shape){
         .format = screen, .layers = 1, .mips = 1, .samples = 1, .render_target = true};
-    cog_resource res = cog_new_resource_id();
+    cog_resource res = core_api->new_resource_id();
     gpu.screen->handle = res.id;
     gpu.screen_handle.id =
         cog_resource_put_part(res, &cog_gfx_texture_resource, gpu.screen, COG_RESOURCE_READY, "cog_run");
@@ -430,7 +431,7 @@ static void scope_answered(WGPUPopErrorScopeStatus status, WGPUErrorType type, W
     } else if (c->failed) {
         cog_fail_later("the GPU device: %s", c->why);
     }
-    cog_free(c);
+    core_api->free(c);
 }
 
 void cog_gfx_catch_errors(void) {
@@ -447,14 +448,14 @@ static void pop_scopes(caught *c) {
 }
 
 bool cog_gfx_caught(char *) {
-    pop_scopes(cog_alloc_zero(sizeof(caught)));
+    pop_scopes(core_api->alloc_zero(sizeof(caught)));
     return true;
 }
 
 bool cog_gfx_object_caught(cog_gfx_object *object, void (*fill)(cog_gfx_object *object),
                            void (*refused)(cog_gfx_object *object, const char *why), char *) {
     if (fill && object->gpu) fill(object);
-    caught *c = cog_alloc(sizeof *c);
+    caught *c = core_api->alloc(sizeof *c);
     *c = (caught){.object = object->gpu ? object : nullptr, .gpu = object->gpu, .refused = refused};
     if (c->object) cog_gfx_object_hold(object);
     pop_scopes(c);

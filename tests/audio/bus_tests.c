@@ -21,13 +21,13 @@ TEST(a_negative_or_unbounded_bus_volume_or_fade_fails_the_setter_the_masters_too
     };
     for (size_t i = 0; i < sizeof errors / sizeof *errors; i++) EXPECT_ERROR(errors[i]);
     cog_bus_set_volume((cog_bus){}, -1, 0);
-    CHECK_EQ_STR(errors[0], cog_get_last_error());
+    CHECK_EQ_STR(errors[0], core_api->get_last_error());
     cog_bus bus = cog_bus_create((cog_bus){});
     CHECK(bus.id != 0);
     cog_bus_set_volume(bus, 1, -0.5f);
-    CHECK_EQ_STR(errors[1], cog_get_last_error());
+    CHECK_EQ_STR(errors[1], core_api->get_last_error());
     cog_bus_set_volume(bus, NAN, 0);
-    CHECK_EQ_STR(errors[2], cog_get_last_error());
+    CHECK_EQ_STR(errors[2], core_api->get_last_error());
     cog_bus_destroy(bus);
 }
 
@@ -53,16 +53,16 @@ TEST(calls_on_a_destroyed_bus_do_nothing_and_are_logged_as_stale_and_playing_on_
         EXPECT_ERROR(errors[i]);
     }
     cog_bus_destroy(bus);
-    CHECK_EQ_STR(errors[0], cog_get_last_error());
+    CHECK_EQ_STR(errors[0], core_api->get_last_error());
     cog_bus_set_volume(bus, 0.5f, 0);
-    CHECK_EQ_STR(errors[1], cog_get_last_error());
+    CHECK_EQ_STR(errors[1], core_api->get_last_error());
     cog_bus_set_paused(bus, true);
-    CHECK_EQ_STR(errors[2], cog_get_last_error());
+    CHECK_EQ_STR(errors[2], core_api->get_last_error());
     // The bus is checked before the sound, which this one is no handle of.
     CHECK_EQ_UINT(0, cog_sound_play((cog_sound){1}, &(cog_voice_desc){.bus = bus}).id);
-    CHECK_EQ_STR(errors[3], cog_get_last_error());
+    CHECK_EQ_STR(errors[3], core_api->get_last_error());
     CHECK_EQ_UINT(0, cog_bus_create(bus).id);
-    CHECK_EQ_STR(errors[4], cog_get_last_error());
+    CHECK_EQ_STR(errors[4], core_api->get_last_error());
     cog_bus_destroy(parent);
 }
 
@@ -122,6 +122,8 @@ static void check_levels(void) {
 }
 
 TEST_CHILD(levels) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_levels);
 }
 
@@ -149,6 +151,8 @@ static void check_fading_a_bus(void) {
 }
 
 TEST_CHILD(fades_a_bus) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_fading_a_bus);
 }
 
@@ -188,6 +192,8 @@ static void check_pausing_a_bus(void) {
 }
 
 TEST_CHILD(pauses_a_bus) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_pausing_a_bus);
 }
 
@@ -229,6 +235,8 @@ static void check_destroying_a_bus(void) {
 }
 
 TEST_CHILD(destroys_a_bus) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_destroying_a_bus);
 }
 

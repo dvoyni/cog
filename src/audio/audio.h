@@ -61,7 +61,7 @@ typedef struct cog_audio_sound {
     // The file's copy: until it is decoded, or for good when streamed.
     void *file;
     size_t file_size;
-    // Once READY: its format, and for a decoded sound its interleaved 32-bit float frames, from cog_alloc; on the web
+    // Once READY: its format, and for a decoded sound its interleaved 32-bit float frames, from core_api->alloc; on the web
     // they are cog.js's instead.
     float *frames;
     uint64_t frame_count;

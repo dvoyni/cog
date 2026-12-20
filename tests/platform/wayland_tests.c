@@ -156,6 +156,8 @@ TEST(wayland_connects_to_no_compositor_without_wayland_display_or_where_its_disp
 }
 
 TEST_CHILD(wayland_connects_to_nothing_without_libwayland) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     setenv("WAYLAND_DISPLAY", "cog-test-display", 1);
     cog_wayland_library = "libcog-test-no-such-wayland.so.0";
     const char *reason = cog_wayland_connect();
@@ -171,6 +173,8 @@ TEST(without_libwayland_wayland_connects_to_no_compositor_saying_the_library_cou
 // Where neither Wayland nor X11 can be used, the first window setter logs both reasons and exits with 1.
 
 TEST_CHILD(wayland_and_x11_both_refuse_the_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     setenv("WAYLAND_DISPLAY", "cog-test-display", 1);
     cog_wayland_library = "libcog-test-no-such-wayland.so.0";
     cog_xlib_library = "libcog-test-no-such-x11.so.6";
@@ -279,6 +283,8 @@ static int body_clearing(void *) {
 }
 
 TEST_CHILD(wayland_reads_the_cleared_window_without_display) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("DISPLAY");
     cog_on_render(render_clearing_red, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_clearing, nullptr));
@@ -307,6 +313,8 @@ static int drop_anyway_lines(struct test_child *child) {
 }
 
 TEST_CHILD(wayland_reads_the_cleared_window_anyway) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("DISPLAY");
     cog_on_render(render_clearing_red, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_clearing, nullptr));
@@ -345,6 +353,8 @@ static int body_noting_the_window_system(void *) {
 }
 
 TEST_CHILD(wayland_leaves_the_window_to_x11_without_fifo_v1) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fake_surface();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_noting_the_window_system, nullptr));
     CHECK(opened_on_x11);
@@ -416,6 +426,8 @@ static int body_configuring_and_closing(void *) {
 }
 
 TEST_CHILD(wayland_configures_and_closes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("DISPLAY");
     use_fake_surface();
     cog_on_window_resize(hear_resize, nullptr);
@@ -479,6 +491,8 @@ static int body_reading_the_window(void *) {
 }
 
 TEST_CHILD(wayland_frames_the_window_with_libdecor) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("DISPLAY");
     cog_on_update(update_reading, nullptr);
     use_fake_surface();
@@ -522,6 +536,8 @@ static void destroy_fake_decoration(struct zxdg_toplevel_decoration_v1 *decorati
 }
 
 TEST_CHILD(wayland_asks_for_server_side_decorations) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("DISPLAY");
     cog_on_update(update_reading, nullptr);
     use_fake_surface();
@@ -633,6 +649,8 @@ static int body_going_fullscreen(void *) {
 }
 
 TEST_CHILD(wayland_goes_fullscreen) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("DISPLAY");
     cog_on_update(update_reading, nullptr);
     read_outputs();
@@ -680,6 +698,8 @@ static int body_sizing(void *) {
 }
 
 TEST_CHILD(wayland_sizes_the_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("DISPLAY");
     cog_on_update(update_reading, nullptr);
     use_fake_surface();
@@ -731,6 +751,8 @@ static int body_taking_configures(void *) {
 }
 
 TEST_CHILD(wayland_takes_configures) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("DISPLAY");
     cog_on_update(update_reading, nullptr);
     use_fake_surface();
@@ -777,6 +799,8 @@ static int body_rescaling(void *) {
 }
 
 TEST_CHILD(wayland_scales_the_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("DISPLAY");
     cog_on_update(update_reading, nullptr);
     ask_compositor();

@@ -24,6 +24,7 @@
 #include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <string.h>
 
@@ -98,7 +99,7 @@ scene_derived *scene_derived_make(cog_world world) {
                     {scene_components.bounds, COG_TERM_READONLY | COG_TERM_OPTIONAL}},
     };
 
-    scene_derived *d = cog_alloc_zero(sizeof *d);
+    scene_derived *d = core_api->alloc_zero(sizeof *d);
     d->world = world;
     for (query_kind kind = 0; kind < QUERY_COUNT; kind++) {
         uint32_t count = 0;
@@ -106,23 +107,23 @@ scene_derived *scene_derived_make(cog_world world) {
         d->queries[kind] = cog_query_create(world, terms[kind], count);
     }
     d->stack_capacity = 16;
-    d->stack = cog_alloc(d->stack_capacity * sizeof *d->stack);
+    d->stack = core_api->alloc(d->stack_capacity * sizeof *d->stack);
     return d;
 }
 
 void scene_derived_free(scene_derived *d) {
     for (query_kind kind = 0; kind < QUERY_COUNT; kind++) scene_query_destroy(d->world, d->queries[kind]);
     entities *lists[] = {&d->changed, &d->add_world, &d->drop_world, &d->add_bounds, &d->drop_bounds, &d->bounded};
-    for (size_t i = 0; i < sizeof lists / sizeof *lists; i++) cog_free(lists[i]->items);
-    cog_free(d->found);
-    cog_free(d->stack);
-    cog_free(d);
+    for (size_t i = 0; i < sizeof lists / sizeof *lists; i++) core_api->free(lists[i]->items);
+    core_api->free(d->found);
+    core_api->free(d->stack);
+    core_api->free(d);
 }
 
 static void push(entities *list, cog_entity entity) {
     if (list->count == list->capacity) {
         list->capacity = list->capacity ? list->capacity * 2 : 64;
-        list->items = cog_realloc(list->items, list->capacity * sizeof *list->items);
+        list->items = core_api->realloc(list->items, list->capacity * sizeof *list->items);
     }
     list->items[list->count++] = entity;
 }
@@ -266,7 +267,7 @@ static void derive_below(scene_derived *d, ecs_world *world, cog_entity top, pla
         if (links && links->first_child.index) {
             if (++depth == d->stack_capacity) {
                 d->stack_capacity *= 2;
-                d->stack = cog_realloc(d->stack, d->stack_capacity * sizeof *d->stack);
+                d->stack = core_api->realloc(d->stack, d->stack_capacity * sizeof *d->stack);
             }
             d->stack[depth] = own;
             at = links->first_child;
@@ -311,7 +312,7 @@ void scene_derived_update(scene_derived *d, cog_command_buffer buffer) {
     if (world->next_index > d->found_capacity) {
         uint32_t capacity = d->found_capacity ? d->found_capacity : 64;
         while (capacity < world->next_index) capacity *= 2;
-        d->found = cog_realloc(d->found, capacity * sizeof *d->found);
+        d->found = core_api->realloc(d->found, capacity * sizeof *d->found);
         memset(d->found + d->found_capacity, 0, (capacity - d->found_capacity) * sizeof *d->found);
         d->found_capacity = capacity;
     }

@@ -3,6 +3,7 @@
 
 #include "core/core.h"
 #include "ecs/ecs.h"
+#include "core/api.h"
 
 #include <string.h>
 
@@ -46,10 +47,10 @@ cog_component cog_component_register(const char *name, uint32_t size) {
     }
     if (registered_count == registered_capacity) {
         registered_capacity = registered_capacity ? registered_capacity * 2 : 32;
-        registered = cog_realloc(registered, registered_capacity * sizeof *registered);
+        registered = core_api->realloc(registered, registered_capacity * sizeof *registered);
     }
     size_t length = strlen(name) + 1;
-    registered[registered_count++] = (component){memcpy(cog_alloc(length), name, length), size};
+    registered[registered_count++] = (component){memcpy(core_api->alloc(length), name, length), size};
     return ecs_component_count();
 }
 

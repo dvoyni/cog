@@ -28,6 +28,8 @@
 #include <stdio.h>
 #include <string.h>
 
+static const cog_core_api *core_api; // got right after the composition
+
 // Names the save folder, so a shipped game never changes it.
 #define APP_NAME "cog-example-lifecycle"
 
@@ -145,7 +147,7 @@ static cog_gfx_texture create_unmanaged_texture(void) {
     va_start(args, fmt);
     vsnprintf(text, sizeof text, fmt, args);
     va_end(args);
-    cog_log(COG_LOG_INFO, "%s", text);
+    core_api->log(COG_LOG_INFO, "%s", text);
     cog_gfx_text_update(last_event, text, &status_style);
 }
 
@@ -223,7 +225,7 @@ static cog_gfx_text text_at(cog_command_buffer buffer, float x, float y, const c
                             cog_color color) {
     cog_transform transform = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_gfx_text_style style = {.size = size};
-    cog_text text = {.text = cog_gfx_text_create(cog_new_resource_id(), font, string, &style), .color = color};
+    cog_text text = {.text = cog_gfx_text_create(core_api->new_resource_id(), font, string, &style), .color = color};
     cog_command_buffer_create_entities(buffer, 1,
                                        (const cog_component[]){cog_transform_component(), cog_text_component()},
                                        (const void *const[]){&transform, &text}, 2, nullptr);
@@ -238,7 +240,7 @@ static cog_transform item(cog_command_buffer buffer, float x, float scale, const
 
 // An entity at x showing texture on a quad SHOWN pixels wide, unlit and sampled nearest; alive once buffer is drained.
 static void texture_item(cog_command_buffer buffer, float x, const char *label, cog_gfx_texture texture) {
-    cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
+    cog_material material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
         .shader = cog_gfx_shader_get("cog:shaders/unlit")});
     cog_material_set_binding(material, "base_color_texture", (cog_gfx_bind){.texture = texture});
     cog_material_set_binding(material, "material_sampler",
@@ -260,6 +262,8 @@ static void sprite_item(cog_command_buffer buffer, float x, const char *label, c
 }
 
 int main(void) {
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
     cog_set_window_title("cog: the lifecycle and device loss");
     cog_set_update_rate(RATE, 0);
     cog_fs_mount_read_write(cog_fs_rw_create_disk(APP_NAME, ""), "saves/", 0);
@@ -278,7 +282,7 @@ int main(void) {
     run = cog_component_register("lifecycle.run", sizeof(run_counts));
     cog_command_buffer_create_entities(buffer, 1, &run, nullptr, 1, &run_entity);   // zeroed
 
-    atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+    atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
     cog_plugin_register_loader("gen/checker", false, load_checker, nullptr);
     cog_plugin_register_loader("gen/gems/*", false, load_gem, nullptr);
@@ -289,14 +293,14 @@ int main(void) {
     write_band();
     texture_item(buffer, -480, "managed texture", managed_texture);
 
-    unmanaged_res = cog_new_resource_id();
+    unmanaged_res = core_api->new_resource_id();
     texture_item(buffer, -240, "unmanaged texture", create_unmanaged_texture());
 
     sprite_item(buffer, 0, "managed sprite", cog_gfx_sprite_get("gen/gems/ruby"));
     sprite_item(buffer, 240, "managed sprite", cog_gfx_sprite_get("gen/gems/emerald"));
 
     disc(ring, (cog_color){235, 235, 245, 255}, SIZE / 4.0f);
-    unmanaged_sprite = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(ring), (cog_size){SIZE, SIZE},
+    unmanaged_sprite = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(ring), (cog_size){SIZE, SIZE},
                                             nullptr);   // copied
     sprite_item(buffer, 480, "unmanaged sprite", unmanaged_sprite);
 

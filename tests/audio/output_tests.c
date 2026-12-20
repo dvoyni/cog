@@ -98,7 +98,7 @@ static void run_on_the_fake(const char *default_output, void (*check)(void)) {
     real = cog_audio_output;
     fake.default_output = default_output;
     cog_audio_output = (cog_audio_outputs){fake_open, fake_close, fake.watch};
-    cog_on_log(hear_log, nullptr);
+    core_api->on_log(hear_log, nullptr);
     checks = check;
     cog_hooks.acquire = acquire_none;
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_checking, nullptr));
@@ -132,6 +132,8 @@ static void check_playing_with_no_output(void) {
 }
 
 TEST_CHILD(plays_with_no_output) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_the_fake(nullptr, check_playing_with_no_output);
 }
 
@@ -155,6 +157,8 @@ static void check_playing_on_the_null_backend(void) {
 }
 
 TEST_CHILD(plays_on_the_null_backend) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     fake.real_silent = true;
     run_on_the_fake(nullptr, check_playing_on_the_null_backend);
 }
@@ -195,6 +199,8 @@ static void check_an_output_appearing(void) {
 }
 
 TEST_CHILD(follows_an_output_appearing) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_the_fake(nullptr, check_an_output_appearing);
 }
 
@@ -228,6 +234,8 @@ static void check_a_changed_default(void) {
 }
 
 TEST_CHILD(follows_a_changed_default) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_the_fake("speakers", check_a_changed_default);
 }
 
@@ -255,6 +263,8 @@ static void check_a_notice_as_the_output_closes(void) {
 }
 
 TEST_CHILD(ignores_a_notice_as_the_output_closes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_the_fake("speakers", check_a_notice_as_the_output_closes);
 }
 
@@ -286,6 +296,8 @@ static void check_a_disconnected_stream(void) {
 }
 
 TEST_CHILD(reopens_a_disconnected_stream) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_the_fake("headphones", check_a_disconnected_stream);
 }
 #endif
@@ -315,6 +327,8 @@ static void check_the_category(void) {
 }
 
 TEST_CHILD(sets_the_category) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_audio_ios_category(category, sizeof category);
     CHECK(strcmp(category, "AVAudioSessionCategoryAmbient") != 0);
     fake.watch = cog_audio_ios_watch;
@@ -334,6 +348,8 @@ static void check_the_category_on_the_output(void) {
 }
 
 TEST_CHILD(keeps_the_category_on_the_output) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     checks = check_the_category_on_the_output;
     cog_hooks.acquire = acquire_none;
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_checking, nullptr));
@@ -363,6 +379,8 @@ static void check_interruptions(void) {
 }
 
 TEST_CHILD(follows_interruptions) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     fake.watch = cog_audio_ios_watch;
     run_on_the_fake("speakers", check_interruptions);
 }
@@ -377,7 +395,7 @@ static void check_an_old_output_gone(void) {
     cog_voice voice = cog_sound_play(decoded(), nullptr);
     CHECK(cog_test_step());
     pull(100);
-    cog_on_log(count_lines, nullptr);
+    core_api->on_log(count_lines, nullptr);
     cog_audio_ios_post_old_output_gone();
     CHECK(cog_test_step());
     CHECK(cog_test_step());
@@ -389,6 +407,8 @@ static void check_an_old_output_gone(void) {
 }
 
 TEST_CHILD(keeps_playing_as_the_old_output_goes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     fake.watch = cog_audio_ios_watch;
     run_on_the_fake("speakers", check_an_old_output_gone);
 }
@@ -460,6 +480,8 @@ static void check_suspending_on_an_output(void) {
 }
 
 TEST_CHILD(suspends_on_an_output) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_the_fake("speakers", check_suspending_on_an_output);
 }
 
@@ -502,6 +524,8 @@ static void check_suspending(void) {
 }
 
 TEST_CHILD(suspends) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_suspending);
 }
 
@@ -524,6 +548,8 @@ static void check_losing_focus(void) {
 }
 
 TEST_CHILD(loses_focus) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_losing_focus);
 }
 

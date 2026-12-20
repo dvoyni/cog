@@ -63,7 +63,7 @@ static void answer_change_or_list(test_fs *t, cog_fs_request request, asked_for 
                              listed ? t->entry_count : 0);
         return;
     }
-    cog_mutex_lock(&t->mutex);
+    core_api->mutex_lock(&t->mutex);
     bool has = t->file && strcmp(t->file, path) == 0;
     cog_fs_result result = t->fails ? COG_FS_ERROR : what == asked_write || has ? COG_FS_OK : COG_FS_NOT_FOUND;
     if (result == COG_FS_OK && what == asked_write) {
@@ -75,7 +75,7 @@ static void answer_change_or_list(test_fs *t, cog_fs_request request, asked_for 
         t->removes++;
         t->file = nullptr;
     }
-    cog_mutex_unlock(&t->mutex);
+    core_api->mutex_unlock(&t->mutex);
     cog_fs_complete(request, result);
 }
 
@@ -99,7 +99,7 @@ static void answer(test_fs *t, cog_fs_request request, asked_for what, const cha
 }
 
 static void ask(test_fs *t, cog_fs_request request, asked_for what, const char *path, cog_bytes data) {
-    cog_mutex_lock(&t->mutex);
+    core_api->mutex_lock(&t->mutex);
     size_t n = strlen(asked);
     if (n + 1 < sizeof asked) {
         asked[n] = t->letter;
@@ -112,7 +112,7 @@ static void ask(test_fs *t, cog_fs_request request, asked_for what, const char *
         *h = (held_request){request, what, "", data};
         snprintf(h->path, sizeof h->path, "%s", path);
     }
-    cog_mutex_unlock(&t->mutex);
+    core_api->mutex_unlock(&t->mutex);
     if (hold) return;
     answer(t, request, what, path, data);
 }
@@ -131,9 +131,9 @@ static void test_list(void *payload, cog_fs_request request, const char *path) {
 
 static void test_write(void *payload, cog_fs_request request, const char *path, cog_bytes data) {
     test_fs *t = payload;
-    cog_mutex_lock(&t->mutex);
+    core_api->mutex_lock(&t->mutex);
     t->write_data = data.ptr;
-    cog_mutex_unlock(&t->mutex);
+    core_api->mutex_unlock(&t->mutex);
     ask(t, request, asked_write, path, data);
 }
 
@@ -143,10 +143,10 @@ static void test_remove(void *payload, cog_fs_request request, const char *path)
 
 static void test_release(void *payload, cog_fs_request request) {
     test_fs *t = payload;
-    cog_mutex_lock(&t->mutex);
+    core_api->mutex_lock(&t->mutex);
     t->releases++;
     t->released = request;
-    cog_mutex_unlock(&t->mutex);
+    core_api->mutex_unlock(&t->mutex);
 }
 
 static void test_destroy(void *payload) {
@@ -158,22 +158,22 @@ static const cog_fs_writer test_writer = {test_reader, test_write, test_remove};
 
 // Answers the requests t holds, oldest first, as it would have at once.
 static void answer_held(test_fs *t) {
-    cog_mutex_lock(&t->mutex);
+    core_api->mutex_lock(&t->mutex);
     held_request held[held_capacity];
     int count = t->held_count;
     memcpy(held, t->held, sizeof held);
     t->held_count = 0;
-    cog_mutex_unlock(&t->mutex);
+    core_api->mutex_unlock(&t->mutex);
     for (int i = 0; i < count; i++) answer(t, held[i].request, held[i].what, held[i].path, held[i].data);
 }
 
 // Answers the oldest request t holds, if any.
 static void answer_first(test_fs *t) {
-    cog_mutex_lock(&t->mutex);
+    core_api->mutex_lock(&t->mutex);
     held_request first = t->held[0];
     bool any = t->held_count > 0;
     if (any) memmove(&t->held[0], &t->held[1], --t->held_count * sizeof *t->held);
-    cog_mutex_unlock(&t->mutex);
+    core_api->mutex_unlock(&t->mutex);
     if (any) answer(t, first.request, first.what, first.path, first.data);
 }
 
@@ -700,7 +700,7 @@ TEST(a_list_completed_with_null_entries_or_a_nameless_entry_does_nothing_and_fai
     cog_fs_entry nameless[] = {{"named", false, 1}, {nullptr, false, 1}};
     EXPECT_ERROR("cog_fs_complete_list: entry 1 has no name");
     cog_fs_complete_list(a->held[0].request, COG_FS_OK, nameless, 2);
-    CHECK_EQ_STR("cog_fs_complete_list: entry 1 has no name", cog_get_last_error());
+    CHECK_EQ_STR("cog_fs_complete_list: entry 1 has no name", core_api->get_last_error());
     CHECK_EQ_INT(COG_FILE_PENDING, cog_file_poll(f));
     answer_held(a);
     CHECK_EQ_STR("shared/ y.txt:3", entries_text(f));
@@ -818,10 +818,10 @@ TEST(a_write_or_remove_no_read_write_mount_covers_returns_0_sets_the_last_error_
     make_rw('W', "saves", 0, nullptr);
     EXPECT_ERROR("cog_file_write: \"assets/a\": no read-write mount covers it");
     CHECK_EQ_UINT(0, cog_file_write("assets/a", text_bytes("x")).id);
-    CHECK_EQ_STR("cog_file_write: \"assets/a\": no read-write mount covers it", cog_get_last_error());
+    CHECK_EQ_STR("cog_file_write: \"assets/a\": no read-write mount covers it", core_api->get_last_error());
     EXPECT_ERROR("cog_file_remove: \"saves2/a\": no read-write mount covers it");
     CHECK_EQ_UINT(0, cog_file_remove("saves2/a").id);
-    CHECK_EQ_STR("cog_file_remove: \"saves2/a\": no read-write mount covers it", cog_get_last_error());
+    CHECK_EQ_STR("cog_file_remove: \"saves2/a\": no read-write mount covers it", core_api->get_last_error());
     CHECK_EQ_STR("", asked);
     CHECK_EQ_UINT(0, cog_file_writes_in_flight());
 }
@@ -831,10 +831,10 @@ TEST(a_write_or_remove_of_a_path_with_dot_dot_or_a_leading_slash_returns_0_sets_
     make_rw('W', "", 0, nullptr);
     EXPECT_ERROR("cog_file_write: \"../save.dat\": paths may not contain \"..\"");
     CHECK_EQ_UINT(0, cog_file_write("../save.dat", text_bytes("x")).id);
-    CHECK_EQ_STR("cog_file_write: \"../save.dat\": paths may not contain \"..\"", cog_get_last_error());
+    CHECK_EQ_STR("cog_file_write: \"../save.dat\": paths may not contain \"..\"", core_api->get_last_error());
     EXPECT_ERROR("cog_file_remove: \"/save.dat\": paths may not start with \"/\"");
     CHECK_EQ_UINT(0, cog_file_remove("/save.dat").id);
-    CHECK_EQ_STR("cog_file_remove: \"/save.dat\": paths may not start with \"/\"", cog_get_last_error());
+    CHECK_EQ_STR("cog_file_remove: \"/save.dat\": paths may not start with \"/\"", core_api->get_last_error());
     EXPECT_ERROR("cog_file_list: \"a/../b\": paths may not contain \"..\"");
     CHECK_EQ_UINT(0, cog_file_list("a/../b").id);
     EXPECT_ERROR("cog_file_write: \"a\": data is NULL with size 3");
@@ -919,7 +919,7 @@ TEST(cog_fs_rw_create_with_a_null_writer_or_one_missing_a_callback_returns_0_and
     begin();
     EXPECT_ERROR("cog_fs_rw_create: writer is NULL");
     CHECK_EQ_UINT(0, cog_fs_rw_create(nullptr, nullptr).id);
-    CHECK_EQ_STR("cog_fs_rw_create: writer is NULL", cog_get_last_error());
+    CHECK_EQ_STR("cog_fs_rw_create: writer is NULL", core_api->get_last_error());
 
     const char *missing[] = {"read", "stat", "list", "write", "remove"};
     for (int i = 0; i < 5; i++) {
@@ -933,7 +933,7 @@ TEST(cog_fs_rw_create_with_a_null_writer_or_one_missing_a_callback_returns_0_and
         snprintf(expected, sizeof expected, "cog_fs_rw_create: writer has no %s", missing[i]);
         EXPECT_ERROR(expected);
         CHECK_EQ_UINT(0, cog_fs_rw_create(&writer, nullptr).id);
-        CHECK_EQ_STR(expected, cog_get_last_error());
+        CHECK_EQ_STR(expected, core_api->get_last_error());
     }
 }
 
@@ -969,7 +969,7 @@ TEST(a_destroyed_read_write_file_system_is_stale) {
     destroy(w);
     EXPECT_ERROR("cog_fs_mount_read_write: read-write file system 0x");
     cog_fs_mount_read_write(w->rw, "", 0);
-    CHECK(strstr(cog_get_last_error(), "is stale"));
+    CHECK(strstr(core_api->get_last_error(), "is stale"));
     EXPECT_ERROR("cog_fs_rw_unmount: read-write file system 0x");
     cog_fs_rw_unmount(w->rw);
     EXPECT_ERROR("cog_fs_rw_destroy: read-write file system 0x");
@@ -1044,15 +1044,15 @@ TEST(a_path_with_dot_dot_or_a_leading_slash_returns_0_sets_the_last_error_and_lo
     make('A', "", 0, "save.dat");
     EXPECT_ERROR("cog_file_read: \"../save.dat\": paths may not contain \"..\"");
     CHECK_EQ_UINT(0, cog_file_read("../save.dat").id);
-    CHECK_EQ_STR("cog_file_read: \"../save.dat\": paths may not contain \"..\"", cog_get_last_error());
+    CHECK_EQ_STR("cog_file_read: \"../save.dat\": paths may not contain \"..\"", core_api->get_last_error());
 
     EXPECT_ERROR("cog_file_stat: \"saves/../save.dat\": paths may not contain \"..\"");
     CHECK_EQ_UINT(0, cog_file_stat("saves/../save.dat").id);
-    CHECK_EQ_STR("cog_file_stat: \"saves/../save.dat\": paths may not contain \"..\"", cog_get_last_error());
+    CHECK_EQ_STR("cog_file_stat: \"saves/../save.dat\": paths may not contain \"..\"", core_api->get_last_error());
 
     EXPECT_ERROR("cog_file_read: \"/save.dat\": paths may not start with \"/\"");
     CHECK_EQ_UINT(0, cog_file_read("/save.dat").id);
-    CHECK_EQ_STR("cog_file_read: \"/save.dat\": paths may not start with \"/\"", cog_get_last_error());
+    CHECK_EQ_STR("cog_file_read: \"/save.dat\": paths may not start with \"/\"", core_api->get_last_error());
 
     EXPECT_ERROR("cog_file_stat: \"/save.dat\": paths may not start with \"/\"");
     CHECK_EQ_UINT(0, cog_file_stat("/save.dat").id);
@@ -1067,7 +1067,7 @@ TEST(a_mount_at_a_path_with_dot_dot_or_a_leading_slash_does_nothing_and_reports_
     test_fs *a = make('A', "", 0, "a.txt");
     EXPECT_ERROR("cog_fs_mount_read_only: \"../up\": paths may not contain \"..\"");
     cog_fs_mount_read_only(a->fs, "../up", 0);
-    CHECK_EQ_STR("cog_fs_mount_read_only: \"../up\": paths may not contain \"..\"", cog_get_last_error());
+    CHECK_EQ_STR("cog_fs_mount_read_only: \"../up\": paths may not contain \"..\"", core_api->get_last_error());
     EXPECT_ERROR("cog_fs_mount_read_only: \"/abs\": paths may not start with \"/\"");
     cog_fs_mount_read_only(a->fs, "/abs", 0);
     EXPECT_ERROR("cog_fs_mount_read_only: path is NULL");
@@ -1084,13 +1084,13 @@ TEST(cog_fs_create_with_a_null_reader_or_one_missing_read_stat_or_list_returns_0
     begin();
     EXPECT_ERROR("cog_fs_create: reader is NULL");
     CHECK_EQ_UINT(0, cog_fs_create(nullptr, nullptr).id);
-    CHECK_EQ_STR("cog_fs_create: reader is NULL", cog_get_last_error());
+    CHECK_EQ_STR("cog_fs_create: reader is NULL", core_api->get_last_error());
 
     cog_fs_reader reader = test_reader;
     reader.read = nullptr;
     EXPECT_ERROR("cog_fs_create: reader has no read");
     CHECK_EQ_UINT(0, cog_fs_create(&reader, nullptr).id);
-    CHECK_EQ_STR("cog_fs_create: reader has no read", cog_get_last_error());
+    CHECK_EQ_STR("cog_fs_create: reader has no read", core_api->get_last_error());
 
     reader = test_reader;
     reader.stat = nullptr;
@@ -1144,7 +1144,7 @@ TEST(a_closed_file_is_stale) {
     cog_file_close(f);
     EXPECT_ERROR("cog_file_get_data: file 0x");
     CHECK_EQ_UINT(0, cog_file_get_data(f).size);
-    CHECK(strstr(cog_get_last_error(), "is stale"));
+    CHECK(strstr(core_api->get_last_error(), "is stale"));
 }
 
 TEST(a_destroyed_file_system_is_stale) {
@@ -1153,7 +1153,7 @@ TEST(a_destroyed_file_system_is_stale) {
     destroy(a);
     EXPECT_ERROR("cog_fs_mount_read_only: file system 0x");
     cog_fs_mount_read_only(a->fs, "", 0);
-    CHECK(strstr(cog_get_last_error(), "is stale"));
+    CHECK(strstr(core_api->get_last_error(), "is stale"));
     EXPECT_ERROR("cog_fs_unmount: file system 0x");
     cog_fs_unmount(a->fs);
     EXPECT_ERROR("cog_fs_destroy: file system 0x");
@@ -1170,7 +1170,7 @@ TEST(a_request_completed_twice_is_stale) {
     answer_held(a);
     EXPECT_ERROR("cog_fs_complete_read: file system request 0x");
     cog_fs_complete_read(request, COG_FS_NOT_FOUND, (cog_bytes){});
-    CHECK(strstr(cog_get_last_error(), "is stale"));
+    CHECK(strstr(core_api->get_last_error(), "is stale"));
     CHECK_EQ_INT(COG_FILE_READY, cog_file_poll(f));
     cog_file_close(f);
     CHECK_EQ_INT(1, a->releases);
@@ -1195,7 +1195,7 @@ TEST(a_stale_use_is_logged_once_the_file_space_lets_go_so_a_log_sink_may_reach_i
     cog_file_close(f);
     destroy(a);
     sink_heard = 0;
-    cog_on_log(sink_polling, nullptr);
+    core_api->on_log(sink_polling, nullptr);
     CHECK_EQ_INT(COG_FILE_FAILED, cog_file_poll(f));
     cog_file_close(f);
     cog_fs_complete_read(request, COG_FS_OK, (cog_bytes){});
@@ -1243,9 +1243,9 @@ static void churn(int index) {
     }
     for (;;) {
         answer_held(answered);
-        cog_mutex_lock(&answered->mutex);
+        core_api->mutex_lock(&answered->mutex);
         bool done = answered->releases == rounds;
-        cog_mutex_unlock(&answered->mutex);
+        core_api->mutex_unlock(&answered->mutex);
         if (done) return;
     }
 }
@@ -1268,9 +1268,9 @@ static void churn_writes(int index) {
     }
     for (;;) {
         answer_held(answered);
-        cog_mutex_lock(&answered->mutex);
+        core_api->mutex_lock(&answered->mutex);
         bool done = answered->writes == rounds;
-        cog_mutex_unlock(&answered->mutex);
+        core_api->mutex_unlock(&answered->mutex);
         if (done) return;
     }
 }

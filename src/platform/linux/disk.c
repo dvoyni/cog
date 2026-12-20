@@ -8,6 +8,7 @@
 #include "platform/platform.h"
 #include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <limits.h>
 #include <stdlib.h>
@@ -23,7 +24,7 @@ char *cog_disk_files_folder(const char *call) {
     }
     while (length > 0 && path[length - 1] != '/') length--;
     while (length > 0 && path[length - 1] == '/') length--;
-    char *folder = cog_alloc((size_t)length + 1);
+    char *folder = core_api->alloc((size_t)length + 1);
     memcpy(folder, path, (size_t)length);
     folder[length] = '\0';
     return folder;
@@ -35,7 +36,7 @@ char *cog_disk_user_folder(const char *call) {
     if (data_home && data_home[0] == '/') {
         size_t length = strlen(data_home);
         while (length > 1 && data_home[length - 1] == '/') length--;
-        char *folder = cog_alloc(length + 1);
+        char *folder = core_api->alloc(length + 1);
         memcpy(folder, data_home, length);
         folder[length] = '\0';
         return folder;

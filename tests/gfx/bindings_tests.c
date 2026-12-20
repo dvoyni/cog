@@ -20,9 +20,9 @@ TEST(binding_calls_outside_the_render_callback_do_nothing_and_set_the_last_error
     EXPECT_ERROR("cog_gfx_set_binding: valid only inside the render callback");
     EXPECT_ERROR("cog_gfx_set_group: valid only inside the render callback");
     cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = {"data", 4}});
-    CHECK_EQ_STR("cog_gfx_set_binding: valid only inside the render callback", cog_get_last_error());
+    CHECK_EQ_STR("cog_gfx_set_binding: valid only inside the render callback", core_api->get_last_error());
     COG_GFX_SET_GROUP(0, {.data = {"data", 4}});
-    CHECK_EQ_STR("cog_gfx_set_group: valid only inside the render callback", cog_get_last_error());
+    CHECK_EQ_STR("cog_gfx_set_group: valid only inside the render callback", core_api->get_last_error());
 }
 
 // A cog_test_run body running checks, whose CHECKs return from it.
@@ -48,8 +48,8 @@ static bool settle(cog_gfx_pipeline pipeline) {
 // A pipeline from a new shader of wgsl, its vertex entry point vs and fragment entry point fragment, into the screen
 // format, with no vertex buffers: its vertices come from its bindings.
 static cog_gfx_pipeline make_pipeline(const char *wgsl, const char *fragment) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), wgsl, nullptr, 0);
-    return cog_gfx_pipeline_create(cog_new_resource_id(), &(cog_gfx_pipeline_desc){
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
+    return cog_gfx_pipeline_create(core_api->new_resource_id(), &(cog_gfx_pipeline_desc){
                                                               .shader = shader,
                                                               .vertex = "vs",
                                                               .fragment = fragment,
@@ -141,7 +141,7 @@ static void render_shared(void *, cog_gfx_texture target) {
         cog_gfx_set_pipeline(shared.plain);
         cog_gfx_set_binding((cog_gfx_slot){1, 0}, (cog_gfx_bind){.data = quad_bytes(&middle)});
         cog_gfx_draw(0, 6, 1);
-        snprintf(shared.missing, sizeof shared.missing, "%s", cog_get_last_error());
+        snprintf(shared.missing, sizeof shared.missing, "%s", core_api->get_last_error());
         cog_gfx_pass_end();
     }
     probe_read(target);
@@ -150,12 +150,12 @@ static void render_shared(void *, cog_gfx_texture target) {
 static void sharing_a_group(void) {
     shared.plain = make_pipeline(sampled_wgsl, "fs");
     shared.inverted = make_pipeline(sampled_wgsl, "fs_inverted");
-    shared.red = cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){
+    shared.red = cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
                                                                    .format = COG_GFX_FORMAT_RGBA8,
                                                                    .size = {1, 1},
                                                                    .data = {(uint8_t[]){255, 0, 0, 255}, 4},
                                                                });
-    shared.nearest = cog_gfx_sampler_create(cog_new_resource_id(), &(cog_gfx_sampler_desc){});
+    shared.nearest = cog_gfx_sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){});
     CHECK(settle(shared.plain) && settle(shared.inverted));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(shared.inverted));
     // Red on the left, its inverse on the right, and the middle drawn without group 0 left as they were.
@@ -167,6 +167,8 @@ static void sharing_a_group(void) {
 BODY(sharing_a_group)
 
 TEST_CHILD(shares_a_group) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_shared, nullptr);
     run_offscreen((cog_size){20, 20}, body_sharing_a_group);
 }
@@ -233,6 +235,8 @@ static void drawing_many(void) {
 BODY(drawing_many)
 
 TEST_CHILD(draws_many) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_many, nullptr);
     run_offscreen((cog_size){many_width, many_height}, body_drawing_many);
 }
@@ -265,7 +269,7 @@ static struct {
 } cached;
 
 static cog_gfx_texture one_texel(const uint8_t rgba[4]) {
-    return cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){
+    return cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
                                                              .format = COG_GFX_FORMAT_RGBA8,
                                                              .size = {1, 1},
                                                              .data = {rgba, 4},
@@ -334,7 +338,7 @@ static void caching_groups(void) {
     cached.pipeline = make_pipeline(tinted_wgsl, "fs");
     cached.white = one_texel((uint8_t[]){255, 255, 255, 255});
     cached.green = one_texel((uint8_t[]){0, 255, 0, 255});
-    cached.nearest = cog_gfx_sampler_create(cog_new_resource_id(), &(cog_gfx_sampler_desc){});
+    cached.nearest = cog_gfx_sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){});
     CHECK(settle(cached.pipeline));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(cached.pipeline));
     // The top left drawn white, then red over it once replaced; the top right before the replacing, magenta.
@@ -360,6 +364,8 @@ static void caching_groups(void) {
 BODY(caching_groups)
 
 TEST_CHILD(caches_groups) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_cached, nullptr);
     run_offscreen((cog_size){20, 20}, body_caching_groups);
 }
@@ -396,31 +402,31 @@ static void render_refused(void *, cog_gfx_texture target) {
             refused.tried = true;
             cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = refused.texture});
             cog_gfx_draw(0, 6, 1);
-            snprintf(refused.wrong_kind, sizeof refused.wrong_kind, "%s", cog_get_last_error());
+            snprintf(refused.wrong_kind, sizeof refused.wrong_kind, "%s", core_api->get_last_error());
             cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = refused.vertex_only});
             cog_gfx_draw(0, 6, 1);
-            snprintf(refused.no_usage, sizeof refused.no_usage, "%s", cog_get_last_error());
+            snprintf(refused.no_usage, sizeof refused.no_usage, "%s", core_api->get_last_error());
             cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = refused.colors, .offset = 16});
             cog_gfx_draw(0, 6, 1);
-            snprintf(refused.misaligned, sizeof refused.misaligned, "%s", cog_get_last_error());
+            snprintf(refused.misaligned, sizeof refused.misaligned, "%s", core_api->get_last_error());
 
             // Refused binds leave the left half's data set.
             cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = quad_bytes(&left)});
             cog_gfx_set_binding((cog_gfx_slot){0, 0},
                                 (cog_gfx_bind){.buffer = refused.colors, .data = quad_bytes(&left)});
-            snprintf(refused.two_set, sizeof refused.two_set, "%s", cog_get_last_error());
+            snprintf(refused.two_set, sizeof refused.two_set, "%s", core_api->get_last_error());
             static uint8_t large[cog_gfx_max_uniform_size + 1];
             cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = {large, sizeof large}});
-            snprintf(refused.too_large, sizeof refused.too_large, "%s", cog_get_last_error());
+            snprintf(refused.too_large, sizeof refused.too_large, "%s", core_api->get_last_error());
             COG_GFX_SET_GROUP(0, {.buffer = refused.colors, .offset = 256},
                               {.texture = refused.texture, .sampler = {1}});
-            snprintf(refused.group_two_set, sizeof refused.group_two_set, "%s", cog_get_last_error());
+            snprintf(refused.group_two_set, sizeof refused.group_two_set, "%s", core_api->get_last_error());
             cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){});
             COG_GFX_SET_GROUP(0, {});
-            snprintf(refused.after_zero, sizeof refused.after_zero, "%s", cog_get_last_error());
+            snprintf(refused.after_zero, sizeof refused.after_zero, "%s", core_api->get_last_error());
             cog_gfx_draw(0, 6, 1);
             cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = refused.stale});
-            snprintf(refused.stale_error, sizeof refused.stale_error, "%s", cog_get_last_error());
+            snprintf(refused.stale_error, sizeof refused.stale_error, "%s", core_api->get_last_error());
         } else {
             cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = quad_bytes(&left)});
             cog_gfx_draw(0, 6, 1);
@@ -436,14 +442,14 @@ static void refusing(void) {
     refused.pipeline = make_pipeline(rect_wgsl, "fs");
     quad right = pixels(20, 20, 10, 0, 10, 20, (cog_vec4){0, 1, 0, 1});
     memcpy(colors + 256, &right, sizeof right);
-    refused.colors = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_UNIFORM, COG_BYTES(colors));
-    refused.vertex_only = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(colors));
-    refused.texture = cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){
+    refused.colors = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_UNIFORM, COG_BYTES(colors));
+    refused.vertex_only = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(colors));
+    refused.texture = cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
                                                                         .format = COG_GFX_FORMAT_RGBA8,
                                                                         .size = {1, 1},
                                                                         .data = {(uint8_t[]){0, 0, 0, 255}, 4},
                                                                     });
-    refused.stale = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_UNIFORM, COG_BYTES(colors));
+    refused.stale = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_UNIFORM, COG_BYTES(colors));
     cog_gfx_buffer_destroy(refused.stale);
     CHECK(settle(refused.pipeline));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(refused.pipeline));
@@ -475,6 +481,8 @@ static void refusing(void) {
 BODY(refusing)
 
 TEST_CHILD(refuses_bindings) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_refused, nullptr);
     run_offscreen((cog_size){20, 20}, body_refusing);
     printf("stale 0x%016llx\n", (unsigned long long)refused.stale.id);
@@ -553,7 +561,7 @@ static void render_typed(void *, cog_gfx_texture target) {
                 cog_gfx_set_group(0, typed.binds, 8);
                 cog_gfx_set_binding((cog_gfx_slot){0, wrong[i].binding}, (cog_gfx_bind){.texture = wrong[i].texture});
                 cog_gfx_draw(0, 3, 1);
-                snprintf(typed.errors[i], sizeof typed.errors[i], "%s", cog_get_last_error());
+                snprintf(typed.errors[i], sizeof typed.errors[i], "%s", core_api->get_last_error());
             }
         }
         cog_gfx_set_group(0, typed.binds, 8);
@@ -565,7 +573,7 @@ static void render_typed(void *, cog_gfx_texture target) {
 
 // A texture of desc, in a new handle.
 static cog_gfx_texture texture_of(cog_gfx_texture_desc desc) {
-    return cog_gfx_texture_create(cog_new_resource_id(), &desc);
+    return cog_gfx_texture_create(core_api->new_resource_id(), &desc);
 }
 
 static void binding_types(void) {
@@ -591,7 +599,7 @@ static void binding_types(void) {
     b[5].texture = texture_of(
         (cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F, .size = {1, 1}, .render_target = true});
     b[6].texture = texture_of((cog_gfx_texture_desc){.format = rgba8, .size = {1, 1}, .storage = true});
-    b[7].sampler = cog_gfx_sampler_create(cog_new_resource_id(), &(cog_gfx_sampler_desc){
+    b[7].sampler = cog_gfx_sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){
                                                                      .filter = COG_GFX_FILTER_NEAREST,
                                                                      .mip_filter = COG_GFX_FILTER_NEAREST,
                                                                  });
@@ -615,6 +623,8 @@ static void binding_types(void) {
 BODY(binding_types)
 
 TEST_CHILD(binds_texture_types) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_typed, nullptr);
     run_offscreen((cog_size){20, 20}, body_binding_types);
 }

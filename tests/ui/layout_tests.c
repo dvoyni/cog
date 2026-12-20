@@ -3884,7 +3884,7 @@ static void hear(void *, cog_log_level level, const char *message) {
 
 TEST(layout_counts_a_value_not_finite_as_zero_and_logs_the_first_with_its_entity) {
     heard.count = 0;
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     tree t = {};
     uint32_t root = add(&t, NONE, box(100, 100));
     uint32_t child = add(&t, root, (cog_ui_element){.width = NAN, .height = INFINITY, .edges.left = -INFINITY});
@@ -3900,7 +3900,7 @@ TEST(layout_counts_a_value_not_finite_as_zero_and_logs_the_first_with_its_entity
 // A layout or an alignment that is none of cog's counts as 0, an overlay and start, the first logged with its entity.
 TEST(layout_counts_an_unknown_layout_or_alignment_as_zero_and_logs_the_first) {
     heard.count = 0;
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     tree t = {};
     uint32_t root = add(&t, NONE, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = 9, .align_x = 8});
     uint32_t first = add(&t, root, box(10, 10));
@@ -3918,7 +3918,7 @@ TEST(layout_counts_an_unknown_layout_or_alignment_as_zero_and_logs_the_first) {
 // An aspect that is not finite counts as 0, which keeps the sprite's ratio, and is logged with its entity.
 TEST(layout_counts_an_aspect_not_finite_as_zero_and_logs_it) {
     heard.count = 0;
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     tree t = {};
     uint32_t image = add_image(&t, NONE, 40, 20,
                                (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .width = 80, .aspect = INFINITY});

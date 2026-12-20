@@ -22,6 +22,7 @@
 #include "scene/scene.h"
 #include "ui/ui.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 #include <string.h>
@@ -67,11 +68,11 @@ void ui_field_destroy(ui_object *u) {
     if (u->editing.entity.index) ui_set_text_input(COG_TEXT_INPUT_OFF);
     u->editing.entity = (cog_entity){};
     show_composition(u);
-    cog_free(u->editing.composition);
-    cog_free(u->editing.typed);
-    cog_free(u->editing.result);
-    cog_free(u->editing.requests);
-    cog_free(u->editing.request_text);
+    core_api->free(u->editing.composition);
+    core_api->free(u->editing.typed);
+    core_api->free(u->editing.result);
+    core_api->free(u->editing.requests);
+    core_api->free(u->editing.request_text);
 }
 
 bool ui_field_edits(const ui_object *u, cog_entity entity) {

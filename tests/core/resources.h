@@ -34,7 +34,7 @@ typedef struct settling {
 
 static bool is_settled(const void *arg) {
     settling *s = (settling *)arg;
-    s->state = cog_get_resource_state(s->id);
+    s->state = core_api->get_resource_state(s->id);
     return s->state != COG_RESOURCE_PENDING;
 }
 
@@ -62,22 +62,22 @@ static struct {
 
 static void record(void *, cog_log_level level, const char *message) {
     if (level != COG_LOG_ERROR || strncmp(message, heard.prefix, strlen(heard.prefix)) != 0) return;
-    cog_mutex_lock(&heard.lock);
+    core_api->mutex_lock(&heard.lock);
     int n = heard.count;
     if (n < heard_kept) snprintf(heard.first[n], sizeof heard.first[n], "%s", message);
     snprintf(heard.last, sizeof heard.last, "%s", message);
     heard.count = n + 1;
-    cog_mutex_unlock(&heard.lock);
+    core_api->mutex_unlock(&heard.lock);
 }
 
 static void hear(const char *prefix) {
-    cog_mutex_lock(&heard.lock);
+    core_api->mutex_lock(&heard.lock);
     heard.prefix = prefix;
     heard.count = 0;
     memset(heard.first, 0, sizeof heard.first);
     heard.last[0] = '\0';
-    cog_mutex_unlock(&heard.lock);
-    cog_on_log(record, nullptr);
+    core_api->mutex_unlock(&heard.lock);
+    core_api->on_log(record, nullptr);
 }
 
 // Whether one of the first errors heard holds text.
@@ -95,7 +95,7 @@ static bool heard_enough(const void *count) {
 // An error found on a worker can be logged after its id settles.
 static int errors_heard(int count) {
     run_until(heard_enough, &count);
-    cog_on_log(nullptr, nullptr);
+    core_api->on_log(nullptr, nullptr);
     return heard.count;
 }
 
@@ -109,9 +109,9 @@ static void restore_builtin_loader(void) {
 }
 
 static void load(const char *id) {
-    cog_resources_load(&id, 1);
+    core_api->resources_load(&id, 1);
 }
 
 static void unload(const char *id) {
-    cog_resources_unload(&id, 1);
+    core_api->resources_unload(&id, 1);
 }

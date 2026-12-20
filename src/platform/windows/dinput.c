@@ -17,6 +17,7 @@
 #include "platform/platform.h"
 #include "platform/windows/win32.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -113,14 +114,14 @@ static void list_raw_inputs_of_system(void (*found)(uint16_t vendor, uint16_t pr
     UINT count = 0;
     for (;;) {
         if (GetRawInputDeviceList(nullptr, &count, sizeof *list) != 0 || !count) return;
-        list = cog_realloc(list, count * sizeof *list);
+        list = core_api->realloc(list, count * sizeof *list);
         UINT read = GetRawInputDeviceList(list, &count, sizeof *list);
         if (read != (UINT)-1) {
             count = read;
             break;
         }
         if (GetLastError() != ERROR_INSUFFICIENT_BUFFER) {
-            cog_free(list);
+            core_api->free(list);
             return;
         }
     }
@@ -135,7 +136,7 @@ static void list_raw_inputs_of_system(void (*found)(uint16_t vendor, uint16_t pr
         name[sizeof name - 1] = '\0';
         found((uint16_t)info.hid.dwVendorId, (uint16_t)info.hid.dwProductId, name, payload);
     }
-    cog_free(list);
+    core_api->free(list);
 }
 
 typedef struct object_enumeration {
@@ -331,7 +332,7 @@ static void open_device(const cog_dinput_device *device, void *) {
     uint32_t object_count = 0;
     void *opened = cog_windows_dinput.open(device->instance, objects, &object_count);
     if (!opened) return;
-    dinput_pad *pad = cog_alloc_zero(sizeof *pad);
+    dinput_pad *pad = core_api->alloc_zero(sizeof *pad);
     pad->device = opened;
     pad->description = *device;
     pad->slot = COG_GAMEPAD_COUNT;
@@ -383,7 +384,7 @@ static void close_pad(uint32_t index) {
     pads[index] = nullptr;
     if (pad->slot < COG_GAMEPAD_COUNT) cog_input_gamepad_disconnect(pad->slot);
     cog_windows_dinput.close(pad->device);
-    cog_free(pad);
+    core_api->free(pad);
 }
 
 void cog_windows_dinput_start(void) {

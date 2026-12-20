@@ -26,6 +26,7 @@
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -46,7 +47,7 @@ typedef struct works {
 static void works_add(works *list, work w) {
     if (list->count == list->capacity) {
         list->capacity = list->capacity ? list->capacity * 2 : 16;
-        list->items = cog_realloc(list->items, list->capacity * sizeof *list->items);
+        list->items = core_api->realloc(list->items, list->capacity * sizeof *list->items);
     }
     list->items[list->count++] = w;
 }
@@ -55,14 +56,14 @@ static void works_add(works *list, work w) {
 static works waiting;
 
 cog_gfx_object *cog_gfx_object_new(cog_gfx_kind kind, const void *data, size_t size) {
-    cog_gfx_object *object = cog_alloc(sizeof *object);
+    cog_gfx_object *object = core_api->alloc(sizeof *object);
     *object = (cog_gfx_object){.kind = kind, .size = size, .refs = 2};
-    if (data) object->data = memcpy(cog_alloc(size), data, size);
+    if (data) object->data = memcpy(core_api->alloc(size), data, size);
     return object;
 }
 
 static void free_data(cog_gfx_object *object) {
-    cog_free((void *)object->data);
+    core_api->free((void *)object->data);
     object->data = nullptr;
 }
 
@@ -73,7 +74,7 @@ void cog_gfx_object_hold(cog_gfx_object *object) {
 void cog_gfx_object_drop(cog_gfx_object *object) {
     if (__atomic_sub_fetch(&object->refs, 1, __ATOMIC_ACQ_REL)) return;
     free_data(object);
-    cog_free(object);
+    core_api->free(object);
 }
 
 // A released object's release, and a device loss's, which loses it: a texture following the screen follows it no
@@ -130,7 +131,7 @@ static void note_written(cog_gfx_object *texture, uint32_t layer) {
     if (!w) {
         if (written_mips.count == written_mips.capacity) {
             written_mips.capacity = written_mips.capacity ? written_mips.capacity * 2 : 8;
-            written_mips.items = cog_realloc(written_mips.items, written_mips.capacity * sizeof *written_mips.items);
+            written_mips.items = core_api->realloc(written_mips.items, written_mips.capacity * sizeof *written_mips.items);
         }
         w = &written_mips.items[written_mips.count++];
         *w = (written){.texture = texture};
@@ -196,9 +197,9 @@ static void run_write(cog_gfx_write *write) {
     if (ok && write->layer_mips) note_written(object, write->layer);
     write->done(write->payload, ok, why);
     cog_gfx_object_drop(object);
-    cog_free((void *)write->data);
+    core_api->free((void *)write->data);
     cog_gfx_image_release(&(cog_gfx_image){.browser_image = write->bitmap.bitmap});
-    cog_free(write);
+    core_api->free(write);
 }
 
 static void run(work w) {
@@ -219,7 +220,7 @@ static void run_or_wait(work w) {
 // Runs list's work in order, each as soon as the device can, and frees the list. The main thread's.
 static void run_all_or_wait(works *list) {
     for (uint32_t i = 0; i < list->count; i++) run_or_wait(list->items[i]);
-    cog_free(list->items);
+    core_api->free(list->items);
     *list = (works){};
 }
 
@@ -240,7 +241,7 @@ static void write_queued(void *data) {
 
 void cog_gfx_upload_waiting(void) {
     for (uint32_t i = 0; i < waiting.count; i++) run(waiting.items[i]);
-    cog_free(waiting.items);
+    core_api->free(waiting.items);
     waiting = (works){};
 }
 
@@ -308,9 +309,9 @@ static void mips_made(void *payload, bool ok, const char *why) {
 
 // write, holding its object, with a copy of its data, or its data itself when not copy, to be queued.
 static cog_gfx_write *queued_write(const cog_gfx_write *write, bool copy) {
-    cog_gfx_write *queued = cog_alloc(sizeof *queued);
+    cog_gfx_write *queued = core_api->alloc(sizeof *queued);
     *queued = *write;
-    if (write->data && copy) queued->data = memcpy(cog_alloc(write->bytes), write->data, write->bytes);
+    if (write->data && copy) queued->data = memcpy(core_api->alloc(write->bytes), write->data, write->bytes);
     cog_gfx_object_hold(write->object);
     return queued;
 }
@@ -368,7 +369,7 @@ static void take_held(uint64_t handle, works *into) {
             continue;
         }
         if (object) fail_later(object, h->to.mips, why);
-        cog_free(h->data);
+        core_api->free(h->data);
     }
     holding.count = kept;
 }
@@ -378,7 +379,7 @@ static void drop_held(uint64_t handle) {
     uint32_t kept = 0;
     for (uint32_t i = 0; i < holding.count; i++) {
         if (holding.items[i].handle == handle)
-            cog_free(holding.items[i].data);
+            core_api->free(holding.items[i].data);
         else
             holding.items[kept++] = holding.items[i];
     }
@@ -397,7 +398,7 @@ static void drop_abandoned(void) {
         if (object ? reloading || object->decoding : state == COG_RESOURCE_PENDING)
             holding.items[kept++] = *h;
         else
-            cog_free(h->data);
+            core_api->free(h->data);
     }
     holding.count = kept;
 }
@@ -408,7 +409,7 @@ static void hold(uint64_t handle, const update *to, void *data, size_t bytes) {
     if (holding.count == holding.capacity) drop_abandoned();
     if (holding.count == holding.capacity) {
         holding.capacity = holding.capacity ? holding.capacity * 2 : 16;
-        holding.items = cog_realloc(holding.items, holding.capacity * sizeof *holding.items);
+        holding.items = core_api->realloc(holding.items, holding.capacity * sizeof *holding.items);
     }
     holding.items[holding.count++] = (held){
         .handle = handle,
@@ -424,8 +425,8 @@ static void queue_or_hold(uint64_t handle, const update *to, cog_bytes data, con
     bool reloading;
     char why[cog_gfx_why_size] = "";
     // Copied before the lock, so no update waits on another's copy.
-    void *copy = to->mips ? nullptr : memcpy(cog_alloc(data.size ? data.size : 1), data.ptr, data.size);
-    cog_mutex_lock(&holding.lock);
+    void *copy = to->mips ? nullptr : memcpy(core_api->alloc(data.size ? data.size : 1), data.ptr, data.size);
+    core_api->mutex_lock(&holding.lock);
     cog_gfx_object *object = cog_resource_object(handle, type_of(to->kind), call, &state, &reloading);
     bool waits = object ? reloading || object->decoding : state == COG_RESOURCE_PENDING;
     cog_gfx_write write = {};
@@ -440,13 +441,13 @@ static void queue_or_hold(uint64_t handle, const update *to, cog_bytes data, con
         cog_gfx_object_hold(object);
     else if (taken)
         hold(handle, to, copy, data.size);
-    cog_mutex_unlock(&holding.lock);
+    core_api->mutex_unlock(&holding.lock);
     if (now) {
         // Its upload was queued under the lock before the object could be found, so the write follows it.
         on_main(write_queued, update_write(object, &write, copy, data.size));
         cog_gfx_object_drop(object);
     }
-    if (!taken) cog_free(copy);
+    if (!taken) core_api->free(copy);
     if (!fits) cog_fail_at_call(call, "%s", why);
 }
 
@@ -473,7 +474,7 @@ static void put_queued(void *data) {
     put_work *p = pointer_at(data);
     if (p->upload) run_or_wait((work){.upload = p->upload});
     run_all_or_wait(&p->held);
-    cog_free(p);
+    core_api->free(p);
 }
 
 // Puts object into res with put, and queues its upload, then the updates held for res, as one piece of the main
@@ -482,20 +483,20 @@ static uint64_t put_with(uint64_t (*put)(cog_resource, const cog_resource_type *
                                          const char *),
                          cog_resource res, const cog_resource_type *type, cog_gfx_object *object, const char *call) {
     object->handle = res.id;
-    cog_mutex_lock(&holding.lock);
+    core_api->mutex_lock(&holding.lock);
     uint64_t handle = put(res, type, object, COG_RESOURCE_PENDING, call);
     // An image's upload is queued once it has decoded.
     cog_gfx_object *upload = handle && !object->decoding ? object : nullptr;
     works held = {};
     take_held(res.id, &held);
     if (held.count) {
-        put_work *p = cog_alloc(sizeof *p);
+        put_work *p = core_api->alloc(sizeof *p);
         *p = (put_work){upload, held};
         on_main(put_queued, p);
     } else if (upload) {
         on_main(upload_queued, upload);
     }
-    cog_mutex_unlock(&holding.lock);
+    core_api->mutex_unlock(&holding.lock);
     // Refused: the object's release is under way already, and no upload follows it.
     if (!handle) cog_gfx_object_drop(object);
     return handle;
@@ -546,29 +547,29 @@ static void image_queued(void *data) {
     if (texture->texture.mips > 1)
         run_held_or_wait(texture, (cog_gfx_write){.mips = true, .done = mips_made, .payload = texture});
     run_all_or_wait(&l->held);
-    cog_free(l);
+    core_api->free(l);
 }
 
 void cog_gfx_image_decoded(cog_gfx_object *texture, cog_gfx_image image) {
-    landed *l = cog_alloc(sizeof *l);
+    landed *l = core_api->alloc(sizeof *l);
     *l = (landed){texture, image};
-    cog_mutex_lock(&holding.lock);
+    core_api->mutex_lock(&holding.lock);
     texture->texture.size = image.size;
     texture->texture.mips = cog_gfx_full_chain((uint32_t)(image.size.w > image.size.h ? image.size.w : image.size.h));
     texture->decoding = false;
     // Taken before its upload's reference goes to the main thread, which may let it go, and run with the upload.
     take_held(texture->handle, &l->held);
     on_main(image_queued, l);
-    cog_mutex_unlock(&holding.lock);
+    core_api->mutex_unlock(&holding.lock);
 }
 
 void cog_gfx_image_failed(cog_gfx_object *texture, const char *why) {
     // Failed first, so no update finds it decoded with no shape.
     cog_resource_failed(texture->handle, texture, "%s", why);
-    cog_mutex_lock(&holding.lock);
+    core_api->mutex_lock(&holding.lock);
     texture->decoding = false;
     drop_held(texture->handle);
-    cog_mutex_unlock(&holding.lock);
+    core_api->mutex_unlock(&holding.lock);
     cog_gfx_object_drop(texture);
 }
 

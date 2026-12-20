@@ -109,7 +109,7 @@ static cog_entity field_in(cog_entity parent, uint32_t flags, float left, float 
         .edges = {left, top, 0, 0},
         .width = width,
         .height = 30,
-        .text = cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
+        .text = cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
                                     &(cog_gfx_text_style){.size = 20}),
     };
     const cog_ui_field limits = {};
@@ -185,6 +185,8 @@ static void tap(cog_key key) {
 #define COMPOSITION_TEST(name, fn)                                                                                     \
     BODY(fn)                                                                                                           \
     TEST_CHILD(name##_child) {                                                                                         \
+        cog_plugin_register_builtins();                                                                                \
+        test_get_apis();                                                                                               \
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true,                                               \
                                                       .size = {target_width, target_height},                           \
                                                       .frame_time = step_time},                                        \

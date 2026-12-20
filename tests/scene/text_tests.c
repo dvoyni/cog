@@ -36,7 +36,7 @@ static const cog_gfx_text_style size_32 = {.size = 32};
 
 // A new font of file, in rendering at raster_size, 0 for its default.
 static cog_gfx_font font_of(cog_bytes file, cog_gfx_font_rendering rendering, float raster_size) {
-    return cog_gfx_font_create(cog_new_resource_id(), file,
+    return cog_gfx_font_create(core_api->new_resource_id(), file,
                                &(cog_gfx_font_desc){.rendering = rendering, .raster_size = raster_size});
 }
 
@@ -44,7 +44,7 @@ static cog_gfx_font font_of(cog_bytes file, cog_gfx_font_rendering rendering, fl
 
 // A new text of string laid out by font in style.
 static cog_gfx_text text_in(cog_gfx_font font, const char *string, const cog_gfx_text_style *style) {
-    return cog_gfx_text_create(cog_new_resource_id(), font, string, style);
+    return cog_gfx_text_create(core_api->new_resource_id(), font, string, style);
 }
 
 static const cog_color white = {255, 255, 255, 255};
@@ -70,7 +70,7 @@ TEST(an_update_leaves_an_entity_showing_text_0_nothing_and_one_showing_a_stale_t
     cog_gfx_text_destroy(stale);
     cog_entity gone = text_entity(world, stale, white, 0, 0);
     cog_scene_update(scene);
-    CHECK(strstr(cog_get_last_error(), "cog_scene_update: ") && strstr(cog_get_last_error(), "is stale"));
+    CHECK(strstr(core_api->get_last_error(), "cog_scene_update: ") && strstr(core_api->get_last_error(), "is stale"));
     for (int i = 0; i < 2; i++) {
         cog_entity entity = i ? gone : none;
         CHECK_EQ_UINT(0, mesh_of(world, entity).id);
@@ -106,7 +106,7 @@ static cog_vec2 first_stroke(cog_gfx_font font, uint32_t codepoint, cog_rect rec
     cog_gfx_glyph_raster raster = coverage_of(font, codepoint);
     int32_t row = raster.size.h / 4, first, last;
     first_run(&raster, row, &first, &last);
-    cog_free(raster.pixels);
+    core_api->free(raster.pixels);
     float scale = size / cog_gfx_font_get_face(font).raster_size;
     return (cog_vec2){rect.x + scale * (float)(first + last + 1) / 2, rect.y + rect.h - scale * ((float)row + 0.5f)};
 }
@@ -134,7 +134,7 @@ static bool settle_text(uint64_t count) {
 // Whether mesh is gone: its handle stale, which a use of it logs.
 static bool gone(cog_mesh mesh) {
     cog_mesh_get_bounds(mesh);
-    return strstr(cog_get_last_error(), "cog_mesh_get_bounds: ") && strstr(cog_get_last_error(), " is stale");
+    return strstr(core_api->get_last_error(), "cog_mesh_get_bounds: ") && strstr(core_api->get_last_error(), " is stale");
 }
 
 // ---- "Hello" drawn
@@ -168,6 +168,8 @@ static void drawing_hello(void) {
 BODY(drawing_hello)
 
 TEST_CHILD(draws_hello) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_hello);
 }
@@ -216,6 +218,8 @@ static void drawing_laid_out(void) {
 BODY(drawing_laid_out)
 
 TEST_CHILD(draws_laid_out) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_laid_out);
 }
@@ -259,6 +263,8 @@ static void sharing(void) {
 BODY(sharing)
 
 TEST_CHILD(shares) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     scene_inspect(true);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_sharing);
@@ -286,7 +292,7 @@ static uint64_t bound_texture(cog_entity entity) {
 }
 
 static void rebuilding(void) {
-    cog_on_log(count_errors, nullptr);
+    core_api->on_log(count_errors, nullptr);
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_gfx_font font = cog_gfx_font_get("cog:fonts/default");
     cog_gfx_font other = FONT(jetbrains_mono, COG_GFX_FONT_SDF, 0);
@@ -346,7 +352,7 @@ static void rebuilding(void) {
 
     // Removing cog_text takes its glyph mesh, its material, its atlas and its cog_text_data away; a material of its own
     // stays.
-    cog_material custom = cog_material_create(cog_new_resource_id(),
+    cog_material custom = cog_material_create(core_api->new_resource_id(),
                                               &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/text"),
                                                                    .blend = COG_GFX_BLEND_ALPHA});
     put(scene_world, second, cog_material_component(), &custom);
@@ -372,7 +378,7 @@ static void rebuilding(void) {
     cog_gfx_text_destroy(stale);
     put(scene_world, second, cog_text_component(), &(cog_text){.text = stale, .color = white});
     CHECK(cog_test_step());
-    CHECK(strstr(cog_get_last_error(), "cog_scene_update: ") && strstr(cog_get_last_error(), "is stale"));
+    CHECK(strstr(core_api->get_last_error(), "cog_scene_update: ") && strstr(core_api->get_last_error(), "is stale"));
     CHECK_EQ_UINT(3, errors_logged);
     CHECK(!data_of(scene_world, second));
 
@@ -397,6 +403,8 @@ static void rebuilding(void) {
 BODY(rebuilding)
 
 TEST_CHILD(rebuilds) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     scene_inspect(true);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_rebuilding);
@@ -444,6 +452,8 @@ static void appearing_whole(void) {
 BODY(appearing_whole)
 
 TEST_CHILD(appears_whole) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     scene_inspect(true);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_appearing_whole);
@@ -491,6 +501,8 @@ static void updating_whole(void) {
 BODY(updating_whole)
 
 TEST_CHILD(updates_whole) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     scene_inspect(true);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_updating_whole);
@@ -518,9 +530,9 @@ static void loading_the_font(void) {
     for (bool asked = false; !asked;) {
         CHECK(cog_test_step());
         CHECK(!was_drawn(entity));
-        cog_mutex_lock(&held.lock);
+        core_api->mutex_lock(&held.lock);
         asked = held.asked;
-        cog_mutex_unlock(&held.lock);
+        core_api->mutex_unlock(&held.lock);
     }
     for (int i = 0; i < 4; i++) {
         CHECK(cog_test_step());
@@ -540,6 +552,8 @@ static void loading_the_font(void) {
 BODY(loading_the_font)
 
 TEST_CHILD(loads_the_font) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     scene_inspect(true);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_loading_the_font);
@@ -593,6 +607,8 @@ static void drawing_large_sdf(void) {
 BODY(drawing_large_sdf)
 
 TEST_CHILD(draws_large_sdf) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_large_sdf);
 }
@@ -626,7 +642,7 @@ static void drawing_bitmap(void) {
             const uint8_t *p = pixel_at(target_width / 2 + (int32_t)x + i, target_height / 2 - (int32_t)top + j);
             if (fabsf(scene_linear(p[2]) - coverage / 255.0f) > 0.02f) wrong++;
         }
-    cog_free(raster.pixels);
+    core_api->free(raster.pixels);
     CHECK(partial >= 8);
     CHECK_EQ_INT(0, wrong);
 }
@@ -634,6 +650,8 @@ static void drawing_bitmap(void) {
 BODY(drawing_bitmap)
 
 TEST_CHILD(draws_bitmap) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_bitmap);
 }
@@ -666,6 +684,8 @@ static void drawing_pixel(void) {
 BODY(drawing_pixel)
 
 TEST_CHILD(draws_pixel) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_pixel);
 }
@@ -692,7 +712,7 @@ static h_points h_points_of(cog_gfx_font font, cog_rect rect) {
     first_run(&raster, row, &first, &last);
     const uint8_t *line = raster.pixels + (size_t)row * (size_t)raster.size.w;
     for (second = last + 1; second < raster.size.w && line[second] < 128;) second++;
-    cog_free(raster.pixels);
+    core_api->free(raster.pixels);
     float y = rect.y + rect.h - (float)row - 0.5f;
     return (h_points){
         {AT((int32_t)floorf(rect.x + (float)(first + last + 1) / 2), (int32_t)floorf(y))},
@@ -714,7 +734,7 @@ static void set_outline(cog_entity entity, cog_color color, float width) {
 static void colouring(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     // At 64 pixels to the em, its widest outline 1/16 em, 4 pixels.
-    cog_gfx_font font = cog_gfx_font_create(cog_new_resource_id(), COG_BYTES(jetbrains_mono),
+    cog_gfx_font font = cog_gfx_font_create(core_api->new_resource_id(), COG_BYTES(jetbrains_mono),
                                             &(cog_gfx_font_desc){.raster_size = 64, .max_outline = 1.0f / 16});
     const cog_gfx_text_style size_64 = {.size = 64};
     cog_gfx_text text = text_in(font, "H", &size_64);
@@ -755,6 +775,8 @@ static void colouring(void) {
 BODY(colouring)
 
 TEST_CHILD(colours) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_colouring);
 }
@@ -791,10 +813,10 @@ static const char tinted_text_wgsl[] =
 static void drawing_custom(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_gfx_font font = cog_gfx_font_get("cog:fonts/default");
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), tinted_text_wgsl, nullptr, 0);
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), tinted_text_wgsl, nullptr, 0);
     cog_component tint = cog_component_register("tint", 16);
     cog_material custom = cog_material_create(
-        cog_new_resource_id(),
+        core_api->new_resource_id(),
         &(cog_material_desc){.shader = shader, .blend = COG_GFX_BLEND_ALPHA, .instance_component = tint});
     cog_gfx_text text = text_in(font, "H", &size_32);
     cog_entity entity = text_entity(scene_world, text, white, 0, 0);
@@ -822,6 +844,8 @@ static void drawing_custom(void) {
 BODY(drawing_custom)
 
 TEST_CHILD(draws_custom) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_custom);
 }

@@ -17,20 +17,22 @@
 // Keys and buttons out of their enums' range, in a child, whose main thread starts with no last error.
 
 TEST_CHILD(reads_keys_and_buttons_out_of_range) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK(!cog_is_key_down(COG_KEY_COUNT));
-    CHECK_EQ_STR("cog_is_key_down: key 106 is not a cog_key", cog_get_last_error());
+    CHECK_EQ_STR("cog_is_key_down: key 106 is not a cog_key", core_api->get_last_error());
     CHECK(!cog_is_key_pressed((cog_key)-1));
-    CHECK_EQ_STR("cog_is_key_pressed: key -1 is not a cog_key", cog_get_last_error());
+    CHECK_EQ_STR("cog_is_key_pressed: key -1 is not a cog_key", core_api->get_last_error());
     CHECK(!cog_is_key_released(COG_KEY_COUNT));
-    CHECK_EQ_STR("cog_is_key_released: key 106 is not a cog_key", cog_get_last_error());
+    CHECK_EQ_STR("cog_is_key_released: key 106 is not a cog_key", core_api->get_last_error());
     CHECK(!cog_is_key_repeated(COG_KEY_COUNT));
-    CHECK_EQ_STR("cog_is_key_repeated: key 106 is not a cog_key", cog_get_last_error());
+    CHECK_EQ_STR("cog_is_key_repeated: key 106 is not a cog_key", core_api->get_last_error());
     CHECK(!cog_is_mouse_button_down(COG_MOUSE_BUTTON_COUNT));
-    CHECK_EQ_STR("cog_is_mouse_button_down: button 5 is not a cog_mouse_button", cog_get_last_error());
+    CHECK_EQ_STR("cog_is_mouse_button_down: button 5 is not a cog_mouse_button", core_api->get_last_error());
     CHECK(!cog_is_mouse_button_pressed((cog_mouse_button)-1));
-    CHECK_EQ_STR("cog_is_mouse_button_pressed: button -1 is not a cog_mouse_button", cog_get_last_error());
+    CHECK_EQ_STR("cog_is_mouse_button_pressed: button -1 is not a cog_mouse_button", core_api->get_last_error());
     CHECK(!cog_is_mouse_button_released(COG_MOUSE_BUTTON_COUNT));
-    CHECK_EQ_STR("cog_is_mouse_button_released: button 5 is not a cog_mouse_button", cog_get_last_error());
+    CHECK_EQ_STR("cog_is_mouse_button_released: button 5 is not a cog_mouse_button", core_api->get_last_error());
 }
 
 TEST(keys_and_buttons_out_of_their_enums_range_read_false_and_set_the_last_error) {
@@ -49,8 +51,10 @@ TEST(keys_and_buttons_out_of_their_enums_range_read_false_and_set_the_last_error
 }
 
 TEST_CHILD(reads_touches_into_null) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK(!cog_get_touches(nullptr));
-    CHECK_EQ_STR("cog_get_touches: count is NULL", cog_get_last_error());
+    CHECK_EQ_STR("cog_get_touches: count is NULL", core_api->get_last_error());
     uint32_t count = 1;
     CHECK(!cog_get_touches(&count));
     CHECK_EQ_UINT(0, count);
@@ -111,9 +115,9 @@ static bool read_in_job(void *read, uint32_t) {
 
 static void read_in_update_and_job(void *) {
     if (updates_read < most_readings) {
-        cog_job job = cog_job_run(read_in_job, &job_readings[updates_read], 1, COG_JOB_HIGH);
-        cog_job_wait(job);
-        cog_job_release(job);
+        cog_job job = core_api->job_run(read_in_job, &job_readings[updates_read], 1, COG_JOB_HIGH);
+        core_api->job_wait(job);
+        core_api->job_release(job);
     }
     read_in_update(nullptr);
 }
@@ -151,6 +155,8 @@ static int body_tapping(void *) {
 }
 
 TEST_CHILD(taps_w) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_in_update, body_tapping);
     CHECK_EQ_UINT(3, updates_read);
     CHECK_EQ_STR("", readings[0].w);
@@ -178,6 +184,8 @@ static int body_holding(void *) {
 }
 
 TEST_CHILD(holds_w) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_in_update, body_holding);
     CHECK_EQ_UINT(5, updates_read);
     CHECK_EQ_STR("down pressed", readings[0].w);
@@ -205,6 +213,8 @@ static int body_repeating(void *) {
 }
 
 TEST_CHILD(repeats_w) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_in_update, body_repeating);
     CHECK_EQ_UINT(3, updates_read);
     CHECK_EQ_STR("down pressed", readings[0].w);
@@ -229,6 +239,8 @@ static int body_moving(void *) {
 }
 
 TEST_CHILD(moves_twice) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_in_update, body_moving);
     CHECK_EQ_UINT(2, updates_read);
     check_vec2((cog_vec2){15, 5}, readings[0].position);
@@ -256,6 +268,8 @@ static int body_scrolling_and_typing(void *) {
 }
 
 TEST_CHILD(scrolls_and_types) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_in_update, body_scrolling_and_typing);
     CHECK_EQ_UINT(2, updates_read);
     check_vec2((cog_vec2){0, 3}, readings[0].wheel);
@@ -283,6 +297,8 @@ static int body_losing_focus(void *) {
 }
 
 TEST_CHILD(input_loses_focus_while_holding) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_in_update, body_losing_focus);
     CHECK_EQ_UINT(3, updates_read);
     CHECK_EQ_STR("down pressed", readings[0].w);
@@ -323,6 +339,8 @@ static void check_same(const reading *expected, const reading *actual) {
 }
 
 TEST_CHILD(reads_in_a_job) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_in_update_and_job, body_for_the_job);
     CHECK_EQ_UINT(2, updates_read);
     CHECK_EQ_STR("down pressed", readings[0].w);
@@ -393,6 +411,8 @@ static int body_touching_twice(void *) {
 }
 
 TEST_CHILD(touches_twice) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_touches, body_touching_twice);
     CHECK_EQ_UINT(2, updates_read);
     CHECK_EQ_STR("a 10,20 pressed | b 30,40 pressed", touch_readings[0].touches);
@@ -424,6 +444,8 @@ static int body_lifting(void *) {
 }
 
 TEST_CHILD(lifts_and_taps) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_touches, body_lifting);
     CHECK_EQ_UINT(6, updates_read);
     CHECK_EQ_STR("a 5,5 pressed", touch_readings[0].touches);
@@ -461,6 +483,8 @@ static int body_driving_the_mouse(void *) {
 }
 
 TEST_CHILD(drives_the_mouse) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_touches, body_driving_the_mouse);
     CHECK_EQ_UINT(5, updates_read);
     CHECK_EQ_STR("down pressed", touch_readings[0].left);
@@ -501,6 +525,8 @@ static int body_turning_driving_off(void *) {
 }
 
 TEST_CHILD(turns_driving_off) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_touches, body_turning_driving_off);
     CHECK_EQ_UINT(3, updates_read);
     CHECK_EQ_STR("down pressed", touch_readings[0].left);
@@ -533,6 +559,8 @@ static int body_losing_focus_while_touching(void *) {
 }
 
 TEST_CHILD(loses_focus_while_touching) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_touches, body_losing_focus_while_touching);
     CHECK_EQ_UINT(3, updates_read);
     CHECK_EQ_STR("a 5,5 pressed | b 8,8 pressed", touch_readings[0].touches);
@@ -560,8 +588,10 @@ static void read_events(void *) {
 }
 
 TEST_CHILD(reads_events_into_null) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK(!cog_get_input_events(nullptr));
-    CHECK_EQ_STR("cog_get_input_events: count is NULL", cog_get_last_error());
+    CHECK_EQ_STR("cog_get_input_events: count is NULL", core_api->get_last_error());
     uint32_t count = 1;
     CHECK(!cog_get_input_events(&count));
     CHECK_EQ_UINT(0, count);
@@ -593,6 +623,8 @@ static int body_clicking_twice(void *) {
 }
 
 TEST_CHILD(clicks_twice) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_events, body_clicking_twice);
     CHECK_EQ_UINT(2, updates_read);
     CHECK_EQ_STR("move left 10,20 mouse | press left 10,20 mouse | release left 10,20 mouse | move left 30,40 mouse | "
@@ -621,6 +653,8 @@ static int body_losing_focus_while_clicking(void *) {
 }
 
 TEST_CHILD(loses_focus_while_clicking) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_events, body_losing_focus_while_clicking);
     CHECK_EQ_UINT(2, updates_read);
     CHECK_EQ_STR("move left 5,6 mouse | press left 5,6 mouse", event_readings[0]);
@@ -649,6 +683,8 @@ static int body_listing_fingers(void *) {
 }
 
 TEST_CHILD(lists_fingers) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_events, body_listing_fingers);
     CHECK_EQ_UINT(1, updates_read);
     CHECK_EQ_STR("press #1 10,20 mouse | press #2 30,40 | move #1 11,21 mouse | move #2 31,41 | "
@@ -680,6 +716,8 @@ static int body_cancelling_fingers(void *) {
 }
 
 TEST_CHILD(cancels_fingers) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_events, body_cancelling_fingers);
     CHECK_EQ_UINT(2, updates_read);
     CHECK_EQ_STR("press #1 5,5 mouse | press #2 8,8 | cancel #1 5,5 mouse | cancel #2 8,8", event_readings[0]);
@@ -717,6 +755,8 @@ static int body_typing_a_backspace_b(void *) {
 }
 
 TEST_CHILD(types_a_backspace_b) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_events_and_text, body_typing_a_backspace_b);
     CHECK_EQ_UINT(1, updates_read);
     CHECK_EQ_STR("key-press A | text \"a\" | key-release A | key-press Backspace | key-release Backspace | "
@@ -750,6 +790,8 @@ static int body_holding_a_key(void *) {
 }
 
 TEST_CHILD(holds_a_key) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_events, body_holding_a_key);
     CHECK_EQ_UINT(3, updates_read);
     CHECK_EQ_STR("key-press X | text \"x\"", event_readings[0]);
@@ -785,6 +827,8 @@ static int body_typing_with_modifiers(void *) {
 }
 
 TEST_CHILD(types_with_modifiers) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_events, body_typing_with_modifiers);
     CHECK_EQ_UINT(2, updates_read);
     CHECK_EQ_STR("key-press Left Shift +shift | key-press A +shift | text \"A\" +shift | key-release A +shift | "
@@ -823,6 +867,8 @@ static int body_scrolling_between_presses(void *) {
 }
 
 TEST_CHILD(scrolls_between_presses) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_events, body_scrolling_between_presses);
     CHECK_EQ_UINT(2, updates_read);
     CHECK_EQ_STR("move left 10,20 mouse | press left 10,20 mouse | wheel 0,1 at 10,20 mouse | "
@@ -871,6 +917,8 @@ static int body_composing(void *) {
 }
 
 TEST_CHILD(composes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_events_and_composition, body_composing);
     CHECK_EQ_UINT(4, updates_read);
     CHECK_EQ_STR("text \"a\" | composition \"に\" 3-3 | composition \"にほ\" 6-6", event_readings[0]);
@@ -900,6 +948,8 @@ static int body_composing_out_of_range(void *) {
 }
 
 TEST_CHILD(composes_out_of_range) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_events_and_composition, body_composing_out_of_range);
     CHECK_EQ_UINT(1, updates_read);
     CHECK_EQ_STR("composition \"😀a\" 0-5 | composition \"ab\" 1-1", event_readings[0]);
@@ -920,6 +970,8 @@ static int body_reading_no_composition(void *) {
 }
 
 TEST_CHILD(reads_no_composition) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_OFFSCREEN(read_events_and_composition, body_reading_no_composition);
     CHECK_EQ_UINT(1, updates_read);
     CHECK_EQ_STR("\"\" 0-0", composition_read[0]);

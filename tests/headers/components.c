@@ -8,6 +8,8 @@
 #include <stdio.h>
 #include <string.h>
 
+static const cog_core_api *core_api; // got right after the composition
+
 static int failures;
 
 static void expect(cog_component component, const char *name, uint32_t size) {
@@ -33,6 +35,8 @@ static int body(void *payload) {
 }
 
 int main(void) {
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
     expect_id(0, cog_transform_component(), "cog_transform before the first scene");
     expect_id(1, cog_component_register("velocity", 8), "velocity");
     expect_id(2, cog_component_register("frozen", 0), "frozen");
@@ -62,6 +66,6 @@ int main(void) {
     // Run as a game runs, offscreen and quiet, so the check opens no window and prints nothing.
     cog_test_desc desc = {0};
     desc.offscreen = true;
-    cog_set_log_level(COG_LOG_WARN);
+    core_api->set_log_level(COG_LOG_WARN);
     return cog_test_run(&desc, body, NULL);
 }

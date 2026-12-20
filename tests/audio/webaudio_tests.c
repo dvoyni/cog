@@ -71,6 +71,8 @@ static void check_playing_to_the_end(void) {
 }
 
 TEST_CHILD(webaudio_plays_to_the_end) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_checking(check_playing_to_the_end);
 }
 
@@ -96,6 +98,8 @@ static void check_looping_until_stopped(void) {
 }
 
 TEST_CHILD(webaudio_loops_until_stopped) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_checking(check_looping_until_stopped);
 }
 
@@ -124,6 +128,8 @@ static void check_pausing(void) {
 }
 
 TEST_CHILD(webaudio_pauses) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_checking(check_pausing);
 }
 
@@ -152,6 +158,8 @@ static void check_pausing_a_bus(void) {
 }
 
 TEST_CHILD(webaudio_pauses_a_bus) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_checking(check_pausing_a_bus);
 }
 
@@ -186,6 +194,8 @@ static void check_destroying(void) {
 }
 
 TEST_CHILD(webaudio_destroys) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_checking(check_destroying);
 }
 
@@ -201,16 +211,18 @@ static const char not_a_wav[] = "certainly not a RIFF WAVE file";
 static char play_error[160];
 
 static void check_playing_a_failed_sound(void) {
-    cog_sound sound = cog_sound_create(cog_new_resource_id(), (cog_bytes){not_a_wav, sizeof not_a_wav}, false);
+    cog_sound sound = cog_sound_create(core_api->new_resource_id(), (cog_bytes){not_a_wav, sizeof not_a_wav}, false);
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(sound));
     CHECK_EQ_UINT(0, cog_sound_play(sound, nullptr).id);
-    snprintf(play_error, sizeof play_error, "%s", cog_get_last_error());
+    snprintf(play_error, sizeof play_error, "%s", core_api->get_last_error());
     char expected[160];
     snprintf(expected, sizeof expected, "cog_sound_play: sound 0x%016" PRIx64 " failed", sound.id);
     CHECK_EQ_STR(expected, play_error);
 }
 
 TEST_CHILD(webaudio_plays_a_failed_sound) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_checking(check_playing_a_failed_sound);
 }
 
@@ -230,6 +242,8 @@ static void run_streaming(void (*check)(void)) {
 }
 
 TEST_CHILD(webaudio_streams_to_the_end) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_streaming(check_playing_to_the_end);
 }
 
@@ -240,6 +254,8 @@ TEST(a_one_second_streamed_voice_plays_for_a_second_then_ends_its_handle_going_s
 }
 
 TEST_CHILD(webaudio_streams_a_loop_until_stopped) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_streaming(check_looping_until_stopped);
 }
 
@@ -250,6 +266,8 @@ TEST(a_looping_streamed_voice_plays_until_stopped_and_ends_once_the_stops_fade_h
 }
 
 TEST_CHILD(webaudio_pauses_a_stream) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_streaming(check_pausing);
 }
 
@@ -274,6 +292,8 @@ static void check_pitching_a_stream(void) {
 }
 
 TEST_CHILD(webaudio_pitches_a_stream) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_streaming(check_pitching_a_stream);
 }
 

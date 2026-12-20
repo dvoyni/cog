@@ -36,7 +36,7 @@ constexpr uint32_t ri = 0x65E5, ben = 0x672C, knight = 0x265E, ko_kai = 0x0E01;
 
 static cog_gfx_font font_of(const unsigned char *file, size_t size, cog_gfx_font_rendering rendering,
                             float raster_size) {
-    cog_gfx_font font = cog_gfx_font_create(cog_new_resource_id(), (cog_bytes){file, size},
+    cog_gfx_font font = cog_gfx_font_create(core_api->new_resource_id(), (cog_bytes){file, size},
                                             &(cog_gfx_font_desc){.rendering = rendering, .raster_size = raster_size});
     test_check(cog_gfx_font_get_state(font) == COG_RESOURCE_READY, __FILE__, __LINE__, "the font is READY");
     return font;
@@ -96,7 +96,7 @@ static void check_coverage(const unsigned char *file, cog_gfx_font_face how, con
         for (int i = 0; same && i < w * h; i++)
             same = raster.pixels[i] == (threshold ? expected[i] >= 128 ? 255 : 0 : expected[i]);
         CHECK(same);
-        cog_free(raster.pixels);
+        core_api->free(raster.pixels);
         stbtt_FreeBitmap(expected, nullptr);
     }
 }
@@ -111,7 +111,7 @@ TEST(a_bitmap_glyph_is_stb_truetypes_coverage_at_its_raster_size_unpadded) {
         uint32_t soft = 0;
         for (int32_t i = 0; i < o.size.w * o.size.h; i++) soft += o.pixels[i] != 0 && o.pixels[i] != 255;
         CHECK(soft > 0);
-        cog_free(o.pixels);
+        core_api->free(o.pixels);
         cog_gfx_font_destroy(font);
     }
 }
@@ -133,8 +133,8 @@ TEST(proggyclean_as_a_pixel_font_at_16_pixels_per_em_has_no_soft_pixel_and_holds
             same &= raster.pixels[i] == coverage.pixels[i];
         }
         CHECK(hard && same);
-        cog_free(coverage.pixels);
-        cog_free(raster.pixels);
+        core_api->free(coverage.pixels);
+        core_api->free(raster.pixels);
     }
     check_coverage(proggy_clean, how, printable, true);
     cog_gfx_font_destroy(font);
@@ -294,7 +294,7 @@ TEST(a_text_mixing_three_scripts_lays_out_from_the_three_fonts_of_the_chain_ever
         advances += cog_gfx_face_advance(cog_gfx_font_get_face(*mixed[i].from).face, placed.glyph);
     }
     // The line is as wide as the advances of the three fonts, each its own.
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), chain.latin, mixed_text, &style);
+    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), chain.latin, mixed_text, &style);
     CHECK_EQ_FLOAT(advances * style.size, cog_gfx_text_get_info(text).size.x, 1e-4);
     cog_gfx_text_destroy(text);
     destroy_chain();
@@ -332,10 +332,10 @@ TEST(a_fallback_closing_a_cycle_does_nothing_and_sets_the_last_error) {
     EXPECT_ERROR(error);
     make_chain(COG_GFX_FONT_SDF);
     cog_gfx_font_set_fallback(chain.latin, chain.latin);
-    CHECK_EQ_STR(error, cog_get_last_error());
+    CHECK_EQ_STR(error, core_api->get_last_error());
     cog_gfx_font_set_fallback(chain.symbols, chain.latin);
     cog_gfx_font_set_fallback(chain.cjk, chain.latin);
-    CHECK_EQ_STR(error, cog_get_last_error());
+    CHECK_EQ_STR(error, core_api->get_last_error());
     // The chain is as it was: the symbol font has no fallback, and the CJK one falls back to it.
     CHECK_EQ_UINT(chain.symbols.id, place(chain.symbols, 'K', (cog_vec2){}).font.id);
     CHECK_EQ_UINT(chain.symbols.id, place(chain.cjk, knight, (cog_vec2){}).font.id);
@@ -366,10 +366,10 @@ TEST(an_ids_font_set_as_a_fallback_gives_its_glyph_once_loaded_and_none_silently
     cog_gfx_font cjk = cog_gfx_font_get(id);
     CHECK(cjk.id != 0);
     cog_gfx_font_set_fallback(latin, cjk);
-    while (cog_get_resource_state(id) == COG_RESOURCE_PENDING) cog_job_run_background(nullptr);
+    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING) cog_job_run_background(nullptr);
     CHECK_EQ_UINT(cjk.id, place(latin, ri, (cog_vec2){}).font.id);
     const char *ids[] = {id};
-    cog_resources_unload(ids, 1);
+    core_api->resources_unload(ids, 1);
     CHECK_EQ_UINT(latin.id, place(latin, ri, (cog_vec2){}).font.id);
     cog_plugin_register_loader(id, false, nullptr, nullptr);
     cog_gfx_font_destroy(latin);
@@ -399,7 +399,7 @@ TEST(preload_ignores_font_0_silently_and_refuses_a_null_text) {
     cog_gfx_font_preload((cog_gfx_font){}, nullptr);
     cog_gfx_font font = FONT(jetbrains_mono, COG_GFX_FONT_SDF, 0);
     cog_gfx_font_preload(font, nullptr);
-    CHECK_EQ_STR("cog_gfx_font_preload: text is NULL", cog_get_last_error());
+    CHECK_EQ_STR("cog_gfx_font_preload: text is NULL", core_api->get_last_error());
     cog_gfx_font_destroy(font);
 }
 
@@ -454,6 +454,8 @@ static int body_preloaded(void *) {
 }
 
 TEST_CHILD(preloads_a_text) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_preloaded, nullptr));
 }
 
@@ -493,6 +495,8 @@ static int body_pixel_and_bitmap_atlases(void *) {
 }
 
 TEST_CHILD(reads_pixel_and_bitmap_atlases) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_pixel_and_bitmap_atlases, nullptr));
 }
 

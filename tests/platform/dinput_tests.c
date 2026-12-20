@@ -215,6 +215,8 @@ static int body_finding(void *) {
 }
 
 TEST_CHILD(dinput_finds_pads) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_finding);
     CHECK_EQ_STR("connect 0; 0:Wireless Controller 1:- connect 1; 1:Wireless Controller", seen);
     CHECK_EQ_UINT(0, unasked_enumeration_count);
@@ -249,6 +251,8 @@ static int body_pressing(void *) {
 }
 
 TEST_CHILD(dinput_maps_face_buttons) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_pressing);
     CHECK_EQ_STR("connect 0; [s] [e] [w] [n] []", seen);
 }
@@ -296,6 +300,8 @@ static int body_hat_and_axes(void *) {
 }
 
 TEST_CHILD(dinput_maps_hat_and_axes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_hat_and_axes);
     CHECK_EQ_STR("connect 0; [u] [ur] [r] [dr] [d] [dl] [l] [ul] []", seen);
     // An axis's raw 0 reads half a step past the middle of -32768 to 32767, as GLFW scales it.
@@ -344,6 +350,8 @@ static int body_skipping_xinput(void *) {
 }
 
 TEST_CHILD(dinput_skips_xinput_pads) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_skipping_xinput);
     CHECK_EQ_STR("connect 0; 0:Wireless Controller 1:-", seen);
     CHECK_EQ_UINT(0, fake_devices[0].open_count);
@@ -367,6 +375,8 @@ static int body_unmapped(void *) {
 }
 
 TEST_CHILD(dinput_leaves_unmapped_devices_out) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_unmapped);
     CHECK_EQ_STR("0:-", seen);
     CHECK_EQ_UINT(0, fake_devices[0].open_count);
@@ -407,6 +417,8 @@ static int body_losing(void *) {
 }
 
 TEST_CHILD(dinput_acquires_again_and_disconnects_failing_pads) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_losing);
     CHECK_EQ_STR("connect 0; connect 1; [s] disconnect 0; 0:- [e] [n]", seen);
     CHECK_EQ_UINT(1, acquire_count_after_loss);
@@ -436,6 +448,8 @@ static int body_left_out(void *) {
 }
 
 TEST_CHILD(dinput_connects_a_pad_left_out) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_left_out);
     CHECK_EQ_STR("connect 0; connect 1; connect 2; connect 3; disconnect 2; connect 2; 2:Wireless Controller", seen);
 }
@@ -461,6 +475,8 @@ static int body_rumbling(void *) {
 }
 
 TEST_CHILD(dinput_ignores_rumble) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_rumbling);
     CHECK_EQ_STR("connect 0; 0:Wireless Controller", seen);
 }
@@ -494,6 +510,8 @@ static int body_reading_real_dinput(void *) {
 }
 
 TEST_CHILD(dinput_reads_the_real_one) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_xinput_without_pads();
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;

@@ -22,6 +22,7 @@
 #include "platform/platform.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <stdarg.h>
@@ -67,26 +68,26 @@ typedef struct material {
 // A binding of name to bind, unresolved, its name and bind's data copied.
 static named copy_named(const char *name, cog_gfx_bind bind) {
     size_t length = strlen(name) + 1;
-    if (bind.data.size) bind.data.ptr = memcpy(cog_alloc(bind.data.size), bind.data.ptr, bind.data.size);
-    return (named){.name = memcpy(cog_alloc(length), name, length), .bind = bind, .slot = unresolved};
+    if (bind.data.size) bind.data.ptr = memcpy(core_api->alloc(bind.data.size), bind.data.ptr, bind.data.size);
+    return (named){.name = memcpy(core_api->alloc(length), name, length), .bind = bind, .slot = unresolved};
 }
 
 // Frees a binding's name and its copy of data.
 static void free_named(const named *n) {
-    cog_free(n->name);
-    cog_free((void *)n->bind.data.ptr);
+    core_api->free(n->name);
+    core_api->free((void *)n->bind.data.ptr);
 }
 
 static void let_go(material *m) {
     if (__atomic_sub_fetch(&m->holds, 1, __ATOMIC_ACQ_REL)) return;
     for (uint32_t i = 0; i < m->count; i++) {
         cog_gfx_pipeline_destroy(m->variants[i].pipeline);
-        cog_free(m->variants[i].pass);
+        core_api->free(m->variants[i].pass);
     }
-    cog_free(m->variants);
+    core_api->free(m->variants);
     for (uint32_t i = 0; i < m->binding_count; i++) free_named(&m->bindings[i]);
-    cog_free(m->bindings);
-    cog_free(m);
+    core_api->free(m->bindings);
+    core_api->free(m);
 }
 
 static void let_go_queued(void *data) {
@@ -128,7 +129,7 @@ static void resolve(const material *m, named *n, const cog_wgsl_reflection *refl
 static void add_binding(material *m, named n) {
     if (m->binding_count == m->binding_capacity) {
         m->binding_capacity = m->binding_capacity ? m->binding_capacity * 2 : 4;
-        m->bindings = cog_realloc(m->bindings, m->binding_capacity * sizeof *m->bindings);
+        m->bindings = core_api->realloc(m->bindings, m->binding_capacity * sizeof *m->bindings);
     }
     m->bindings[m->binding_count++] = n;
 }
@@ -229,8 +230,8 @@ static void set_binding(void *data) {
         uint32_t i = binding_named(m, b->set.name);
         if (i < m->binding_count) {
             // Replaced: its name and resolved slot stay.
-            cog_free(b->set.name);
-            cog_free((void *)m->bindings[i].bind.data.ptr);
+            core_api->free(b->set.name);
+            core_api->free((void *)m->bindings[i].bind.data.ptr);
             m->bindings[i].bind = b->set.bind;
         } else {
             add_binding(m, b->set);
@@ -289,7 +290,7 @@ static void hold(binding_set *b) {
         // hold.
         if (holding.count * 2 >= holding.capacity) {
             holding.capacity = holding.capacity ? holding.capacity * 2 : 8;
-            holding.items = cog_realloc(holding.items, holding.capacity * sizeof *holding.items);
+            holding.items = core_api->realloc(holding.items, holding.capacity * sizeof *holding.items);
         }
     }
     holding.items[holding.count++] = *b;
@@ -299,7 +300,7 @@ void scene_material_set_binding(cog_material material, const char *name, cog_gfx
     if (!material.id) return;
     binding_set b = {.handle = material.id, .set = copy_named(name, bind)};
     cog_resource_state state;
-    cog_mutex_lock(&holding.lock);
+    core_api->mutex_lock(&holding.lock);
     struct material *m = cog_resource_object(material.id, &material_type, call, &state, nullptr);
     if (m)
         apply(m, &b);
@@ -307,7 +308,7 @@ void scene_material_set_binding(cog_material material, const char *name, cog_gfx
         hold(&b);
     else
         free_named(&b.set);
-    cog_mutex_unlock(&holding.lock);
+    core_api->mutex_unlock(&holding.lock);
 }
 
 // Whether bind sets exactly one of its four members, data with bytes, failing call if not.
@@ -350,42 +351,42 @@ static struct {
 
 static void name_component(cog_component component) {
     if (!component) return;
-    cog_mutex_lock(&named_components.lock);
+    core_api->mutex_lock(&named_components.lock);
     bool found = false;
     for (uint32_t i = 0; i < named_components.count && !found; i++) found = named_components.components[i] == component;
     if (!found) {
         if (named_components.count == named_components.capacity) {
             named_components.capacity = named_components.capacity ? named_components.capacity * 2 : 8;
-            named_components.components = cog_realloc(
+            named_components.components = core_api->realloc(
                 named_components.components, named_components.capacity * sizeof *named_components.components);
         }
         named_components.components[named_components.count++] = component;
     }
-    cog_mutex_unlock(&named_components.lock);
+    core_api->mutex_unlock(&named_components.lock);
 }
 
 uint32_t scene_instance_components(cog_component *components, uint32_t capacity) {
-    cog_mutex_lock(&named_components.lock);
+    core_api->mutex_lock(&named_components.lock);
     uint32_t count = named_components.count;
     if (capacity)
         memcpy(components, named_components.components, (count < capacity ? count : capacity) * sizeof *components);
-    cog_mutex_unlock(&named_components.lock);
+    core_api->mutex_unlock(&named_components.lock);
     return count;
 }
 
 cog_material scene_material_create(cog_resource res, const cog_material_desc *desc, const char *call) {
     if (!res.id || !valid(call, desc)) return (cog_material){};
     name_component(desc->instance_component);
-    material *m = cog_alloc_zero(sizeof *m);
+    material *m = core_api->alloc_zero(sizeof *m);
     m->desc = *desc;
     if (m->desc.depth_compare == COG_GFX_COMPARE_DEFAULT) m->desc.depth_compare = COG_GFX_COMPARE_LESS;
     m->holds = 2;
     m->handle = res.id;
     // Refused or dropped, m was destroyed, and the settling only lets go of it. Once queued, m may be gone.
-    cog_mutex_lock(&holding.lock);
+    core_api->mutex_lock(&holding.lock);
     uint64_t handle = cog_resource_put(res, &material_type, m, COG_RESOURCE_PENDING, call);
     if (handle) take_held(m);
-    cog_mutex_unlock(&holding.lock);
+    core_api->mutex_unlock(&holding.lock);
     if (cog_gfx_rendering())
         settle_queued(&m);
     else
@@ -460,7 +461,7 @@ static cog_gfx_pipeline make_pipeline(const material *m, cog_gfx_shader shader, 
             location, (cog_gfx_vertex_format)mesh->layout.formats[location], mesh->offsets[location]};
     }
     pipelines_made++;
-    return cog_gfx_pipeline_create(cog_new_resource_id(), &desc);
+    return cog_gfx_pipeline_create(core_api->new_resource_id(), &desc);
 }
 
 cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
@@ -472,7 +473,7 @@ cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass
     if (cog_gfx_lost_since(&m->losses)) {
         for (uint32_t i = 0; i < m->count; i++) {
             cog_gfx_pipeline_destroy(m->variants[i].pipeline);
-            cog_free(m->variants[i].pass);
+            core_api->free(m->variants[i].pass);
         }
         m->count = 0;
     }
@@ -487,12 +488,12 @@ cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass
     if (cog_gfx_shader_get_state(shader) == COG_RESOURCE_PENDING) return (cog_gfx_pipeline){};
     if (m->count == m->capacity) {
         m->capacity = m->capacity ? m->capacity * 2 : 4;
-        m->variants = cog_realloc(m->variants, m->capacity * sizeof *m->variants);
+        m->variants = core_api->realloc(m->variants, m->capacity * sizeof *m->variants);
     }
     size_t length = strlen(pass) + 1;
     variant *v = &m->variants[m->count++];
     *v = (variant){
-        .pass = memcpy(cog_alloc(length), pass, length),
+        .pass = memcpy(core_api->alloc(length), pass, length),
         .layout = mesh->layout,
         .targets = *targets,
         .pipeline = make_pipeline(m, shader, pass, mesh, targets),
@@ -514,7 +515,7 @@ cog_material scene_kept_material(cog_gfx_shader shader) {
     for (uint32_t i = 0; i < kept.count; i++)
         if (kept.entries[i].shader.id == shader.id) return kept.entries[i].material;
     // Writing no depth, so sprites at one z draw over each other in tree order.
-    cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
+    cog_material material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
                                                                             .shader = shader,
                                                                             .blend = COG_GFX_BLEND_ALPHA,
                                                                             .no_depth_write = true,

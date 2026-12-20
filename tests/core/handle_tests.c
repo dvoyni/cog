@@ -52,7 +52,7 @@ static void record(void *, cog_log_level level, const char *message) {
 static void hear(void) {
     heard.count = 0;
     heard.last[0] = '\0';
-    cog_on_log(record, nullptr);
+    core_api->on_log(record, nullptr);
 }
 
 // Fails a call the test declared, so a later check can tell the last error was left as it was. The harness fails the
@@ -116,7 +116,7 @@ TEST(a_stale_handle_gives_the_zero_value_reads_failed_logs_and_sets_the_last_err
     CHECK_EQ_INT(0, widget_get_value(h));
     CHECK_EQ_INT(1, heard.count);
     CHECK_EQ_STR(expected, heard.last);
-    CHECK_EQ_STR(expected, cog_get_last_error());
+    CHECK_EQ_STR(expected, core_api->get_last_error());
     CHECK_EQ_INT(COG_RESOURCE_FAILED, widget_get_state(h));
     CHECK_EQ_INT(2, heard.count);
     // A put or a retire given it is a stale use too.
@@ -136,7 +136,7 @@ TEST(a_silent_types_stale_use_logs_nothing) {
     CHECK(!cog_handle_put(&voices, h, nullptr, "put"));
     CHECK(cog_handle_retire(&voices, h, "retire") == nullptr);
     cog_handle_fail_stale(&voices, h, "report");
-    CHECK_EQ_STR("before: failed", cog_get_last_error());
+    CHECK_EQ_STR("before: failed", core_api->get_last_error());
 }
 
 TEST(a_stale_use_given_no_call_fails_nothing_until_the_caller_reports_it) {
@@ -148,7 +148,7 @@ TEST(a_stale_use_given_no_call_fails_nothing_until_the_caller_reports_it) {
     CHECK(failed);
     CHECK(!cog_handle_put(&widgets, h, nullptr, nullptr));
     CHECK(cog_handle_retire(&widgets, h, nullptr) == nullptr);
-    CHECK_EQ_STR("before: failed", cog_get_last_error());
+    CHECK_EQ_STR("before: failed", core_api->get_last_error());
 
     char expected[128];
     snprintf(expected, sizeof expected, "report: widget 0x%016llx is stale", (unsigned long long)h);
@@ -156,7 +156,7 @@ TEST(a_stale_use_given_no_call_fails_nothing_until_the_caller_reports_it) {
     cog_handle_fail_stale(&widgets, h, "report");
     CHECK_EQ_INT(1, heard.count);
     CHECK_EQ_STR(expected, heard.last);
-    CHECK_EQ_STR(expected, cog_get_last_error());
+    CHECK_EQ_STR(expected, core_api->get_last_error());
 }
 
 // ---- handle 0
@@ -167,7 +167,7 @@ TEST(handle_0_gives_the_zero_value_and_reads_failed_with_no_log_and_no_last_erro
     CHECK_EQ_INT(COG_RESOURCE_FAILED, widget_get_state(0));
     CHECK(!cog_handle_put(&widgets, 0, nullptr, "put"));
     CHECK(cog_handle_retire(&widgets, 0, "retire") == nullptr);
-    CHECK_EQ_STR("before: failed", cog_get_last_error());
+    CHECK_EQ_STR("before: failed", core_api->get_last_error());
 }
 
 // ---- empty handles
@@ -178,7 +178,7 @@ TEST(a_handle_reserved_before_its_object_gives_the_zero_value_quietly_and_finds_
     fail_before();
     CHECK_EQ_INT(0, widget_get_value(h));
     CHECK_EQ_INT(COG_RESOURCE_PENDING, widget_get_state(h));
-    CHECK_EQ_STR("before: failed", cog_get_last_error());
+    CHECK_EQ_STR("before: failed", core_api->get_last_error());
     CHECK(cog_handle_put(&widgets, h, &w, "put"));
     CHECK_EQ_INT(3, widget_get_value(h));
     widget_destroy(h);

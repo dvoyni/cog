@@ -22,6 +22,7 @@
 #include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <pthread.h>
 #include <string.h>
@@ -30,10 +31,10 @@
 typedef struct text_edits {
     uint32_t backspaces;
     uint32_t action_keys;
-    char *text; // UTF-8, terminated once anything was typed; from cog_alloc
+    char *text; // UTF-8, terminated once anything was typed; from core_api->alloc
     size_t length, capacity;
     bool composed; // the composition below was told
-    char *composition; // UTF-8, terminated, from cog_alloc
+    char *composition; // UTF-8, terminated, from core_api->alloc
     size_t composition_capacity;
     uint32_t selection_start, selection_end; // in bytes
 } text_edits;
@@ -75,7 +76,7 @@ static const int32_t input_types[] = {
 static void make_room(char **buffer, size_t *capacity, size_t needed) {
     if (needed <= *capacity) return;
     *capacity = *capacity * 2 > needed ? *capacity * 2 : needed;
-    *buffer = cog_realloc(*buffer, *capacity);
+    *buffer = core_api->realloc(*buffer, *capacity);
 }
 
 // The byte offset in length bytes of UTF-8 of an offset in UTF-16 units: the end past it, and a character's start

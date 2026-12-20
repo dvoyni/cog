@@ -18,6 +18,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+static const cog_core_api *core_api; // got right after the composition
+
 // Names the save folder, so a shipped game never changes it.
 #define APP_NAME "cog-example-files"
 
@@ -35,7 +37,7 @@ static example walk_state;
 
 // Logs a failed operation, which makes the example exit with 1.
 static void fail(example *ex, const char *what, const char *path, cog_file_state state) {
-    cog_log(COG_LOG_ERROR, "%s %s: %s", what, path, state == COG_FILE_NOT_FOUND ? "not found" : "failed");
+    core_api->log(COG_LOG_ERROR, "%s %s: %s", what, path, state == COG_FILE_NOT_FOUND ? "not found" : "failed");
     ex->failed = true;
 }
 
@@ -46,10 +48,10 @@ static void log_listing(example *ex, const char *path, cog_file_state state) {
     }
     uint32_t count = 0;
     const cog_fs_entry *entries = cog_file_get_entries(ex->file, &count);
-    cog_log(COG_LOG_INFO, "the root lists %u entries, from the disk, data.pack, patch/ and the saves/ mount merged:", count);
+    core_api->log(COG_LOG_INFO, "the root lists %u entries, from the disk, data.pack, patch/ and the saves/ mount merged:", count);
     for (uint32_t i = 0; i < count; i++) {
-        if (entries[i].is_directory) cog_log(COG_LOG_INFO, "  %s/", entries[i].name);
-        else cog_log(COG_LOG_INFO, "  %s, %llu bytes", entries[i].name, (unsigned long long)entries[i].size);
+        if (entries[i].is_directory) core_api->log(COG_LOG_INFO, "  %s/", entries[i].name);
+        else core_api->log(COG_LOG_INFO, "  %s, %llu bytes", entries[i].name, (unsigned long long)entries[i].size);
     }
 }
 
@@ -63,7 +65,7 @@ static void log_text(example *ex, const char *path, cog_file_state state) {
     // The text without its line break.
     int length = (int)data.size;
     if (length > 0 && ((const char *)data.ptr)[length - 1] == '\n') length--;
-    cog_log(COG_LOG_INFO, "%s reads \"%.*s\"", path, length, (const char *)data.ptr);
+    core_api->log(COG_LOG_INFO, "%s reads \"%.*s\"", path, length, (const char *)data.ptr);
 }
 
 static void log_size(example *ex, const char *path, cog_file_state state) {
@@ -72,9 +74,9 @@ static void log_size(example *ex, const char *path, cog_file_state state) {
         return;
     }
     uint64_t size = cog_file_get_info(ex->file).size;
-    cog_log(COG_LOG_INFO, "%s is %llu bytes, as read", path, (unsigned long long)size);
+    core_api->log(COG_LOG_INFO, "%s is %llu bytes, as read", path, (unsigned long long)size);
     if (size != ex->read_size) {
-        cog_log(COG_LOG_ERROR, "the stat of %s gives %llu bytes, the read %llu", path, (unsigned long long)size,
+        core_api->log(COG_LOG_ERROR, "the stat of %s gives %llu bytes, the read %llu", path, (unsigned long long)size,
                 (unsigned long long)ex->read_size);
         ex->failed = true;
     }
@@ -119,8 +121,8 @@ static bool walk(void *payload, uint32_t index) {
             ex->file = cog_file_read("settings.txt");
             continue;
         case 6:
-            if (state == COG_FILE_NOT_FOUND) cog_log(COG_LOG_INFO, "settings.txt is not there: the defaults stand");
-            else if (state == COG_FILE_READY) cog_log(COG_LOG_INFO, "settings.txt is there");
+            if (state == COG_FILE_NOT_FOUND) core_api->log(COG_LOG_INFO, "settings.txt is not there: the defaults stand");
+            else if (state == COG_FILE_READY) core_api->log(COG_LOG_INFO, "settings.txt is there");
             else fail(ex, "reading", "settings.txt", state);
             cog_file_close(ex->file);
             ex->file = cog_file_read("data.pack");
@@ -146,7 +148,7 @@ static bool walk(void *payload, uint32_t index) {
                 cog_fs_unmount(ex->dlc);
                 cog_fs_destroy(ex->dlc);
                 cog_file_close(ex->dlc_file);
-                cog_log(COG_LOG_INFO, "dlc/ is unmounted and destroyed");
+                core_api->log(COG_LOG_INFO, "dlc/ is unmounted and destroyed");
             }
             ex->file = cog_file_read("saves/runs.txt");
             continue;
@@ -168,15 +170,15 @@ static bool walk(void *payload, uint32_t index) {
             ex->file = cog_file_write("saves/runs.txt", (cog_bytes){text, (size_t)length});
             continue;
         case 10:
-            if (state == COG_FILE_READY) cog_log(COG_LOG_INFO, "this is run %u, counted in saves/runs.txt", ex->runs);
+            if (state == COG_FILE_READY) core_api->log(COG_LOG_INFO, "this is run %u, counted in saves/runs.txt", ex->runs);
             else fail(ex, "writing", "saves/runs.txt", state);
             cog_file_close(ex->file);
             // No path reaches outside the file space: cog refuses it at the call, logging why.
             cog_file outside = cog_file_read("../outside.txt");
             if (outside.id == 0) {
-                cog_log(COG_LOG_INFO, "../outside.txt is refused: %s", cog_get_last_error());
+                core_api->log(COG_LOG_INFO, "../outside.txt is refused: %s", core_api->get_last_error());
             } else {
-                cog_log(COG_LOG_ERROR, "../outside.txt was not refused");
+                core_api->log(COG_LOG_ERROR, "../outside.txt was not refused");
                 ex->failed = true;
                 cog_file_close(outside);
             }
@@ -187,6 +189,8 @@ static bool walk(void *payload, uint32_t index) {
 }
 
 int main(void) {
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
     // data.pack, over the disk; it loads on its first operation, read from the disk beneath it.
     cog_fs_mount_read_only(cog_fs_create_pack("data.pack"), "", 10);
     // patch/, beside the executable, over the pack.
@@ -195,7 +199,7 @@ int main(void) {
     cog_fs_mount_read_write(cog_fs_rw_create_disk(APP_NAME, ""), "saves/", 0);
 
     // Released at once, since nothing asks about it: it runs to the end, and quits.
-    cog_job_release(cog_job_run(walk, &walk_state, 1, COG_JOB_BACKGROUND));
+    core_api->job_release(core_api->job_run(walk, &walk_state, 1, COG_JOB_BACKGROUND));
     cog_run();
     return walk_state.failed ? 1 : 0;
 }

@@ -2,6 +2,7 @@
 
 #include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <windows.h>
 
@@ -26,7 +27,7 @@ static BOOL CALLBACK look_up(INIT_ONCE *, void *, void **) {
         synch.wake_all = (wake_fn)(void *)GetProcAddress(module, "WakeByAddressAll");
     }
     if (!synch.wait || !synch.wake_one || !synch.wake_all)
-        cog_log(COG_LOG_FATAL, "WaitOnAddress is missing, which Windows 8 and later have");
+        core_log(COG_LOG_FATAL, "WaitOnAddress is missing, which Windows 8 and later have");
     return TRUE;
 }
 

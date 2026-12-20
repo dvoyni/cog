@@ -77,14 +77,14 @@ static cog_ui_element panel(float x, float y, float width, float height, cog_col
 
 // A sprite of width by height pixels, at most 16 by 16, in an atlas of its own, red.
 static cog_gfx_sprite test_sprite(uint32_t width, uint32_t height) {
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
                                                                           .format = COG_GFX_FORMAT_RGBA8_SRGB,
                                                                           .filter = COG_GFX_FILTER_NEAREST,
                                                                           .page_size = 64,
                                                                       });
     uint8_t pixels[16 * 16][4];
     for (uint32_t i = 0; i < width * height; i++) memcpy(pixels[i], (uint8_t[4]){255, 0, 0, 255}, 4);
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, (cog_bytes){pixels, width * height * 4},
+    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, (cog_bytes){pixels, width * height * 4},
                                 (cog_size){width, height}, &(cog_gfx_sprite_desc){});
 }
 
@@ -167,6 +167,8 @@ static void inheriting_states(void) {
 BODY(inheriting_states)
 
 TEST_CHILD(ui_inherits_states) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_inheriting_states);
 }
 
@@ -219,6 +221,8 @@ static void finding_states_anew(void) {
 BODY(finding_states_anew)
 
 TEST_CHILD(ui_finds_states_anew) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_finding_states_anew);
 }
 
@@ -308,6 +312,8 @@ static void choosing_looks(void) {
 BODY(choosing_looks)
 
 TEST_CHILD(ui_chooses_looks) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_choosing_looks);
 }
 
@@ -344,7 +350,7 @@ static void replacing_with_looks(void) {
     cog_ui_element colored = panel(100, 0, 20, 20, own);
     colored.states = COG_UI_ACTIVE;
     cog_entity panel_replaced = element_with_looks(root, colored, whole);
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "Text",
+    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "Text",
                                             &(cog_gfx_text_style){.size = 20});
     cog_entity label = element_with_looks(
         root, (cog_ui_element){.text = text, .flags = COG_UI_AUTO_SIZE, .states = COG_UI_ACTIVE}, whole);
@@ -390,6 +396,8 @@ static void replacing_with_looks(void) {
 BODY(replacing_with_looks)
 
 TEST_CHILD(ui_replaces_with_looks) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_replacing_with_looks);
 }
 
@@ -426,6 +434,8 @@ static void disabling_a_parent(void) {
 BODY(disabling_a_parent)
 
 TEST_CHILD(ui_disables_a_parent) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_disabling_a_parent);
 }
 
@@ -467,11 +477,11 @@ static void fading_a_window(void) {
     make_ui();
     cog_entity root = make_root();
     cog_component fade_component = cog_component_register("fade", sizeof(fade_fields));
-    cog_gfx_shader fade_shader = cog_gfx_shader_create(cog_new_resource_id(), fade_wgsl, nullptr, 0);
-    cog_material fade = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
+    cog_gfx_shader fade_shader = cog_gfx_shader_create(core_api->new_resource_id(), fade_wgsl, nullptr, 0);
+    cog_material fade = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
         .shader = fade_shader,
         .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true, .instance_component = fade_component});
-    cog_material text_fade = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
+    cog_material text_fade = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
         .shader = cog_gfx_shader_get("cog:shaders/text"), .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true});
     const cog_color red = {255, 0, 0, 255};
     cog_ui_element shape = panel(10, 10, 300, 100, red);
@@ -487,7 +497,7 @@ static void fading_a_window(void) {
     cog_entity deep = element(row, panel(20, 20, 50, 50, red));
     shape = panel(200, 20, 0, 0, (cog_color){});
     shape.flags |= COG_UI_AUTO_SIZE;
-    shape.text = cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "Label",
+    shape.text = cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "Label",
                                      &(cog_gfx_text_style){.size = 20});
     cog_entity label = element(window, shape);
     CHECK(settle_sprite(cog_gfx_sprite_get("cog:sprites/white")));
@@ -552,6 +562,8 @@ static void fading_a_window(void) {
 BODY(fading_a_window)
 
 TEST_CHILD(ui_fades_a_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_fading_a_window);
 }
 
@@ -567,7 +579,7 @@ static void staying_still(void) {
     make_ui();
     cog_entity root = make_root();
     cog_component fade_component = cog_component_register("still_fade", sizeof(fade_fields));
-    cog_material fade = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
+    cog_material fade = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
         .shader = cog_gfx_shader_get("cog:shaders/sprite"), .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true,
         .instance_component = fade_component});
     cog_ui_element shape = panel(0, 0, 100, 100, own);
@@ -594,6 +606,8 @@ static void staying_still(void) {
 BODY(staying_still)
 
 TEST_CHILD(ui_stays_still_in_states) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_staying_still);
 }
 

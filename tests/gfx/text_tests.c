@@ -31,7 +31,7 @@ static const unsigned char noto_sans_sc[] = {
 };
 
 static cog_gfx_font font_of(const unsigned char *file, size_t size, cog_gfx_font_rendering rendering) {
-    cog_gfx_font font = cog_gfx_font_create(cog_new_resource_id(), (cog_bytes){file, size},
+    cog_gfx_font font = cog_gfx_font_create(core_api->new_resource_id(), (cog_bytes){file, size},
                                             &(cog_gfx_font_desc){.rendering = rendering});
     test_check(cog_gfx_font_get_state(font) == COG_RESOURCE_READY, __FILE__, __LINE__, "the font is READY");
     return font;
@@ -50,7 +50,7 @@ static const cog_vec2 top_left = {-0.5f, 0.5f};
 
 // string's block at style, measured as a string is: by making a text of it.
 static cog_vec2 measure(cog_gfx_font font, const char *string, const cog_gfx_text_style *style) {
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), font, string, style);
+    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), font, string, style);
     cog_vec2 size = cog_gfx_text_get_info(text).size;
     cog_gfx_text_destroy(text);
     return size;
@@ -190,7 +190,7 @@ TEST(a_word_wider_than_max_width_breaks_between_characters_no_line_wider_than_ma
     CHECK_EQ_FLOAT(long_word / 2, size.x, 0);
     CHECK_EQ_FLOAT((float)lines * cog_gfx_font_get_metrics(font).line_height * 10, size.y, 1e-3);
     // Broken, it is still the widest word, whole.
-    cog_gfx_text measured = cog_gfx_text_create(cog_new_resource_id(), font, text, &wrapped);
+    cog_gfx_text measured = cog_gfx_text_create(core_api->new_resource_id(), font, text, &wrapped);
     CHECK(cog_gfx_text_get_info(measured).word_width == long_word);
     cog_gfx_text_destroy(measured);
     for (const char *line = broken; line;) {
@@ -420,7 +420,7 @@ TEST(a_null_text_gives_no_glyphs_and_sets_the_last_error) {
     cog_gfx_text_style style = {.size = 32};
     cog_gfx_text_glyph glyphs[4];
     CHECK_EQ_UINT(0, LAY(font, nullptr, &style, glyphs));
-    CHECK_EQ_STR("cog_gfx_font_layout_text: text is NULL", cog_get_last_error());
+    CHECK_EQ_STR("cog_gfx_font_layout_text: text is NULL", core_api->get_last_error());
     cog_gfx_font_destroy(font);
 }
 
@@ -442,9 +442,9 @@ static bool measure_in_background(void *, uint32_t) {
 }
 
 TEST(hello_measured_from_a_background_job_is_its_five_advances_by_the_line_height_times_its_size) {
-    cog_job job = cog_job_run(measure_in_background, nullptr, 1, COG_JOB_BACKGROUND);
-    cog_job_wait(job);
-    cog_job_release(job);
+    cog_job job = core_api->job_run(measure_in_background, nullptr, 1, COG_JOB_BACKGROUND);
+    core_api->job_wait(job);
+    core_api->job_release(job);
     CHECK(measured.in_background);
     cog_gfx_font font = cog_gfx_font_get("cog:fonts/default");
     float advances = 0;
@@ -488,11 +488,11 @@ static bool lay_out_in_job(void *payload, uint32_t) {
 // Creates the font and, right after, lays the text out from a job and from the update itself.
 static void update_creating_and_laying_out(void *) {
     if (both.done) return;
-    both.font = cog_gfx_font_create(cog_new_resource_id(), COG_BYTES(lato), nullptr);
-    cog_job job = cog_job_run(lay_out_in_job, &both.job, 1, COG_JOB_HIGH);
+    both.font = cog_gfx_font_create(core_api->new_resource_id(), COG_BYTES(lato), nullptr);
+    cog_job job = core_api->job_run(lay_out_in_job, &both.job, 1, COG_JOB_HIGH);
     lay_out(&both.update);
-    cog_job_wait(job);
-    cog_job_release(job);
+    core_api->job_wait(job);
+    core_api->job_release(job);
     both.done = true;
 }
 
@@ -514,6 +514,8 @@ static int body_laying_out(void *) {
 }
 
 TEST_CHILD(lays_out_from_a_job_and_the_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_laying_out, nullptr));
 }
 
@@ -530,15 +532,15 @@ TEST(a_text_refuses_a_null_string_or_style_and_a_stale_font_and_ignores_font_and
     EXPECT_ERROR("cog_gfx_text_create: style is NULL");
     EXPECT_ERROR("is stale");
     cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
-    CHECK_EQ_UINT(0, cog_gfx_text_create(cog_new_resource_id(), (cog_gfx_font){}, "A", &size_32).id);
-    CHECK_EQ_UINT(0, cog_gfx_text_create(cog_new_resource_id(), font, nullptr, &size_32).id);
-    CHECK_EQ_STR("cog_gfx_text_create: string is NULL", cog_get_last_error());
-    CHECK_EQ_UINT(0, cog_gfx_text_create(cog_new_resource_id(), font, "A", nullptr).id);
-    CHECK_EQ_STR("cog_gfx_text_create: style is NULL", cog_get_last_error());
+    CHECK_EQ_UINT(0, cog_gfx_text_create(core_api->new_resource_id(), (cog_gfx_font){}, "A", &size_32).id);
+    CHECK_EQ_UINT(0, cog_gfx_text_create(core_api->new_resource_id(), font, nullptr, &size_32).id);
+    CHECK_EQ_STR("cog_gfx_text_create: string is NULL", core_api->get_last_error());
+    CHECK_EQ_UINT(0, cog_gfx_text_create(core_api->new_resource_id(), font, "A", nullptr).id);
+    CHECK_EQ_STR("cog_gfx_text_create: style is NULL", core_api->get_last_error());
     cog_gfx_font stale = FONT(lato, COG_GFX_FONT_SDF);
     cog_gfx_font_destroy(stale);
-    CHECK_EQ_UINT(0, cog_gfx_text_create(cog_new_resource_id(), stale, "A", &size_32).id);
-    CHECK(strstr(cog_get_last_error(), "cog_gfx_text_create: ") && strstr(cog_get_last_error(), "is stale"));
+    CHECK_EQ_UINT(0, cog_gfx_text_create(core_api->new_resource_id(), stale, "A", &size_32).id);
+    CHECK(strstr(core_api->get_last_error(), "cog_gfx_text_create: ") && strstr(core_api->get_last_error(), "is stale"));
     // Text 0 is ignored silently.
     cog_gfx_text_update((cog_gfx_text){}, "A", &size_32);
     cog_gfx_text_destroy((cog_gfx_text){});
@@ -546,7 +548,7 @@ TEST(a_text_refuses_a_null_string_or_style_and_a_stale_font_and_ignores_font_and
     cog_gfx_text_info none = cog_gfx_text_get_info((cog_gfx_text){});
     CHECK(!none.font.id && !none.string && !none.revision);
     // Created, it reads PENDING with no layout until the main thread lays it out.
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), font, "A", &size_32);
+    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), font, "A", &size_32);
     CHECK(text.id != 0);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_text_get_state(text));
     bool settled;
@@ -555,7 +557,7 @@ TEST(a_text_refuses_a_null_string_or_style_and_a_stale_font_and_ignores_font_and
     cog_gfx_text_destroy(text);
     // Destroyed, it is stale.
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_text_get_state(text));
-    CHECK(strstr(cog_get_last_error(), "cog_gfx_text_get_state: ") && strstr(cog_get_last_error(), "is stale"));
+    CHECK(strstr(core_api->get_last_error(), "cog_gfx_text_get_state: ") && strstr(core_api->get_last_error(), "is stale"));
     cog_gfx_font_destroy(font);
 }
 
@@ -584,7 +586,7 @@ TEST(a_texts_info_gives_its_size_unwrapped_size_widest_word_and_baseline_as_layo
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
         cog_gfx_font font = cases[i].font;
         cog_gfx_text_style unwrapped = cases[i].style;
-        cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), font, string, &unwrapped);
+        cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), font, string, &unwrapped);
         cog_gfx_text_info info = cog_gfx_text_get_info(text);
         CHECK_EQ_UINT(font.id, info.font.id);
         CHECK(!memcmp(&unwrapped, &info.style, sizeof unwrapped));
@@ -626,7 +628,7 @@ TEST(a_texts_info_gives_its_size_unwrapped_size_widest_word_and_baseline_as_layo
 TEST(a_texts_revision_moves_at_each_change_of_its_string_or_style_and_at_nothing_else) {
     cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
     cog_gfx_text_style wide = {.size = 32, .max_width = 400};
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), font, "Hello", &size_32);
+    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), font, "Hello", &size_32);
     uint64_t revision = cog_gfx_text_get_info(text).revision;
     CHECK(revision != 0);
     // Asked again, and given the same string and style, whole or by NULL, it keeps its revision.
@@ -652,7 +654,7 @@ TEST(a_texts_revision_moves_at_each_change_of_its_string_or_style_and_at_nothing
 TEST(a_null_string_keeps_the_texts_string_and_a_null_style_its_style_and_its_own_string_may_be_given_back) {
     cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
     cog_gfx_text_style wide = {.size = 32, .max_width = 400};
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), font, "Hello", &size_32);
+    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), font, "Hello", &size_32);
     cog_gfx_text_update(text, "Hello world", nullptr);
     cog_gfx_text_info info = cog_gfx_text_get_info(text);
     CHECK_EQ_STR("Hello world", info.string);
@@ -713,7 +715,7 @@ static void check_ready_and_updated(void) {
     cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
     cog_gfx_font cjk = FONT(noto_sans_sc_for_texts, COG_GFX_FONT_SDF);
     cog_gfx_font_set_fallback(font, cjk);
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), font, first, &first_style);
+    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), font, first, &first_style);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_text_get_state(text));
     // READY once every glyph is uploaded, and never before.
     while (cog_gfx_text_get_state(text) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
@@ -754,6 +756,8 @@ static int body_ready_and_updated(void *) {
 }
 
 TEST_CHILD(texts_ready_and_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0,
                  cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_ready_and_updated, nullptr));
 }
@@ -797,7 +801,7 @@ static void check_font_loading(void) {
     serve(FILES(BINARY("fonts/lato.ttf", lato)), true);
     cog_gfx_font font = cog_gfx_font_get("fonts/lato.ttf");
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_font_get_state(font));
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), font, first, &first_style);
+    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), font, first, &first_style);
     CHECK(text.id != 0);
     // Pending, with no error, while the font's file is held, measuring 0 on any thread.
     while (!held_count()) CHECK(cog_test_step());
@@ -831,6 +835,8 @@ static int body_font_loading(void *) {
 }
 
 TEST_CHILD(texts_wait_for_their_font) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_font_loading, nullptr));
 }
 
@@ -849,7 +855,7 @@ static struct {
 
 static bool create_in_background(void *, uint32_t) {
     asked.in_background = cog_job_in_background_item();
-    asked.text = cog_gfx_text_create(cog_new_resource_id(), asked.font, first, &first_style);
+    asked.text = cog_gfx_text_create(core_api->new_resource_id(), asked.font, first, &first_style);
     return true;
 }
 
@@ -902,6 +908,8 @@ static int body_from_a_job(void *) {
 }
 
 TEST_CHILD(texts_from_a_job) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_from_a_job, nullptr));
 }
 

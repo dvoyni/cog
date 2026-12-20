@@ -34,9 +34,9 @@ TEST(a_hundred_sprites_of_mixed_sizes_go_inside_the_page_apart_by_their_padding_
     cog_gfx_packer packer;
     cog_gfx_packer_init(&packer, (cog_gfx_cells){page, padding, 1});
     int32_t placed[count][4];
-    cog_rng rng = cog_rng_seed(1);
+    cog_rng rng = core_api->rng_seed(1);
     for (int i = 0; i < count; i++) {
-        cog_size size = {cog_rng_range(&rng, 1, 96), cog_rng_range(&rng, 1, 64)};
+        cog_size size = {core_api->rng_range(&rng, 1, 96), core_api->rng_range(&rng, 1, 64)};
         int32_t x = -1, y = -1;
         CHECK(cog_gfx_packer_place(&packer, size, &x, &y));
         int32_t *rect = placed[i];
@@ -92,9 +92,9 @@ TEST(a_thousand_sprites_of_mixed_sizes_fill_pages_without_overlapping_adding_a_p
     cog_gfx_packer_init(&mirrors[0], (cog_gfx_cells){page, padding, 1});
     static int32_t placed[count][5];
     bool into_a_gap = false;
-    cog_rng rng = cog_rng_seed(7);
+    cog_rng rng = core_api->rng_seed(7);
     for (int i = 0; i < count; i++) {
-        cog_size size = {cog_rng_range(&rng, 1, 64), cog_rng_range(&rng, 1, 64)};
+        cog_size size = {core_api->rng_range(&rng, 1, 64), core_api->rng_range(&rng, 1, 64)};
         uint32_t layer = UINT32_MAX;
         int32_t x = -1, y = -1;
         CHECK(cog_gfx_pages_place(&pages, size, &layer, &x, &y));
@@ -151,14 +151,14 @@ TEST(for_1_to_4_mips_every_sprite_starts_on_a_multiple_of_2_to_the_n_minus_1_pad
     constexpr int32_t page = 256;
     constexpr int count = 300;
     static int32_t placed[count][5];
-    cog_rng rng = cog_rng_seed(3);
+    cog_rng rng = core_api->rng_seed(3);
     for (int32_t mips = 1; mips <= 4; mips++) {
         int32_t align = 1 << (mips - 1);
         for (int32_t padding = align; padding <= align * 2 + 1; padding += align + 1) {
             cog_gfx_pages pages;
             cog_gfx_pages_init(&pages, (cog_gfx_cells){page, padding, align}, cog_gfx_max_pages);
             for (int i = 0; i < count; i++) {
-                cog_size size = {cog_rng_range(&rng, 1, 40), cog_rng_range(&rng, 1, 40)};
+                cog_size size = {core_api->rng_range(&rng, 1, 40), core_api->rng_range(&rng, 1, 40)};
                 uint32_t layer;
                 int32_t x, y;
                 CHECK(cog_gfx_pages_place(&pages, size, &layer, &x, &y));
@@ -177,13 +177,13 @@ TEST(for_1_to_4_mips_every_sprite_starts_on_a_multiple_of_2_to_the_n_minus_1_pad
 // page, so its place is the padding before it.
 static void check_padded(uint32_t mips, uint32_t padding, int32_t before, int32_t apart) {
     cog_gfx_atlas atlas = cog_gfx_atlas_create(
-        cog_new_resource_id(),
+        core_api->new_resource_id(),
         &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_R8, .page_size = 256, .mips = mips, .padding = padding});
     static const unsigned char pixels[9] = {};
     cog_gfx_sprite_info info[2];
     for (int i = 0; i < 2; i++)
         info[i] = cog_gfx_sprite_get_info(
-            cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){3, 3}, nullptr));
+            cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){3, 3}, nullptr));
     CHECK_EQ_INT(before, (int32_t)(info[0].uv.x * 256));
     CHECK_EQ_INT(before, (int32_t)(info[0].uv.y * 256));
     CHECK_EQ_INT(apart, (int32_t)((info[1].uv.x - info[0].uv.x) * 256) - 3);
@@ -233,8 +233,8 @@ TEST(a_cells_padding_copies_the_nearest_edge_pixel_corners_included_and_a_wrappe
 // ---- creates and inserts refused with why
 
 static void check_atlas_refused(const cog_gfx_atlas_desc *desc, const char *error) {
-    CHECK_EQ_UINT(0, cog_gfx_atlas_create(cog_new_resource_id(), desc).id);
-    CHECK_EQ_STR(error, cog_get_last_error());
+    CHECK_EQ_UINT(0, cog_gfx_atlas_create(core_api->new_resource_id(), desc).id);
+    CHECK_EQ_STR(error, core_api->get_last_error());
 }
 
 TEST(an_atlas_of_a_compressed_format_format_none_or_a_page_above_8192_is_refused_with_why) {
@@ -274,24 +274,24 @@ TEST(an_atlas_of_more_mips_than_its_pages_have_mips_its_format_has_not_or_paddin
                         "cog_gfx_atlas_create: mips 6 pads each sprite by 32, leaving no room on a page of 64");
     // 6 mips of a 128-pixel page pad by 32, leaving room.
     cog_gfx_atlas atlas = cog_gfx_atlas_create(
-        cog_new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_R8, .page_size = 128, .mips = 6});
+        core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_R8, .page_size = 128, .mips = 6});
     CHECK(atlas.id != 0);
     cog_gfx_atlas_destroy(atlas);
 }
 
 static cog_gfx_atlas rgba8_atlas(uint32_t page_size) {
-    return cog_gfx_atlas_create(cog_new_resource_id(),
+    return cog_gfx_atlas_create(core_api->new_resource_id(),
                                 &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = page_size});
 }
 
 // An unmanaged sprite of size from pixels, with the default desc.
 static cog_gfx_sprite insert(cog_gfx_atlas atlas, cog_bytes pixels, cog_size size) {
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, pixels, size, nullptr);
+    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, pixels, size, nullptr);
 }
 
 static void check_insert_refused(cog_gfx_atlas atlas, cog_bytes pixels, cog_size size, const char *error) {
     CHECK_EQ_UINT(0, insert(atlas, pixels, size).id);
-    CHECK_EQ_STR(error, cog_get_last_error());
+    CHECK_EQ_STR(error, core_api->get_last_error());
 }
 
 TEST(inserting_pixels_of_the_wrong_length_or_a_sprite_larger_than_the_page_returns_0_with_why) {
@@ -310,10 +310,10 @@ TEST(inserting_pixels_of_the_wrong_length_or_a_sprite_larger_than_the_page_retur
     check_insert_refused(atlas, (cog_bytes){nullptr, 64}, (cog_size){4, 4}, "cog_gfx_atlas_insert: pixels.ptr is NULL");
     check_insert_refused(atlas, COG_BYTES(pixels_4x4), (cog_size){0, 4},
                          "cog_gfx_atlas_insert: {0, 4}: a side is 0 or less");
-    CHECK_EQ_UINT(0, cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels_4x4), (cog_size){4, 4},
+    CHECK_EQ_UINT(0, cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels_4x4), (cog_size){4, 4},
                                           &(cog_gfx_sprite_desc){.flags = 4})
                          .id);
-    CHECK_EQ_STR("cog_gfx_atlas_insert: desc->flags 0x4 has flags no COG_GFX_SPRITE_* names", cog_get_last_error());
+    CHECK_EQ_STR("cog_gfx_atlas_insert: desc->flags 0x4 has flags no COG_GFX_SPRITE_* names", core_api->get_last_error());
     cog_gfx_atlas_destroy(atlas);
 }
 
@@ -329,7 +329,7 @@ TEST(sprites_past_the_first_pages_room_go_on_a_page_added_and_once_every_page_is
     CHECK_EQ_FLOAT(1.0f / 64, tenth.uv.y, 0);
     cog_gfx_atlas_destroy(atlas);
     // A 62×62 sprite in its cell of 64 fills a page: once every page is full, the next is refused.
-    atlas = cog_gfx_atlas_create(cog_new_resource_id(),
+    atlas = cog_gfx_atlas_create(core_api->new_resource_id(),
                                  &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_R8, .page_size = 64});
     static const unsigned char page_r8[62 * 62] = {};
     for (uint32_t i = 0; i < cog_gfx_max_pages; i++)
@@ -343,7 +343,7 @@ TEST(a_sprite_keeps_its_desc_and_reads_its_place_as_a_uv_rectangle_on_layer_0) {
     cog_gfx_atlas atlas = rgba8_atlas(64);
     cog_gfx_sprite_desc desc = {.flags = COG_GFX_SPRITE_WRAP, .pivot = {0, -0.5f}, .nine_slice = {1, 2, 3, 4}};
     cog_gfx_sprite sprite =
-        cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels_4x4), (cog_size){4, 4}, &desc);
+        cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels_4x4), (cog_size){4, 4}, &desc);
     cog_gfx_sprite_info info = cog_gfx_sprite_get_info(sprite);
     CHECK_EQ_UINT(atlas.id, info.atlas.id);
     CHECK_EQ_UINT(0, info.layer);
@@ -376,7 +376,7 @@ TEST(after_its_atlas_is_destroyed_a_sprite_is_stale_and_its_info_zero) {
         snprintf(stale, sizeof stale, "cog_gfx_sprite_get_info: resource 0x%016llx is stale",
                  (unsigned long long)sprites[i].id);
         cog_gfx_sprite_info info = cog_gfx_sprite_get_info(sprites[i]);
-        CHECK_EQ_STR(stale, cog_get_last_error());
+        CHECK_EQ_STR(stale, core_api->get_last_error());
         CHECK(info.atlas.id == 0 && info.size.w == 0 && info.uv.w == 0);
     }
     CHECK_EQ_UINT(0, cog_gfx_atlas_get_texture(atlas).id);
@@ -464,6 +464,8 @@ static int body_inserting_from_a_job(void *) {
 }
 
 TEST_CHILD(inserts_from_a_job) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_inserting_from_a_job, nullptr));
 }
 
@@ -618,6 +620,8 @@ static int body_growing(void *) {
 }
 
 TEST_CHILD(grows_by_pages) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_growing, nullptr));
 }
 
@@ -683,7 +687,7 @@ static void quad_over(uint32_t i, float u0, float v0, float u1, float v1, float 
         left, top, u0, v0, layer, right, top, u1, v0, layer, left, bottom, u0, v1, layer,
         right, top, u1, v0, layer, right, bottom, u1, v1, layer, left, bottom, u0, v1, layer,
     };
-    drawn.quads[i] = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
+    drawn.quads[i] = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
 }
 
 // Sprite i's quad over its cell.
@@ -729,7 +733,7 @@ static bool cells_drawn(uint32_t shown, uint8_t tolerance, const char *file, int
 // An sRGB atlas of pages of page_size and of mips: sampled linear and drawn into the sRGB target, its pages keep each
 // byte.
 static cog_gfx_atlas srgb_atlas(uint32_t page_size, uint32_t mips) {
-    return cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
+    return cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
                                                                              .page_size = page_size,
                                                                              .mips = mips});
 }
@@ -737,14 +741,14 @@ static cog_gfx_atlas srgb_atlas(uint32_t page_size, uint32_t mips) {
 // Draws from atlas's pages through wgsl, sampled with filter, at the next render, once the pipeline is ready.
 static void draw_through(cog_gfx_atlas atlas, const char *wgsl, cog_gfx_filter filter) {
     drawn.pages = cog_gfx_atlas_get_texture(atlas);
-    drawn.sampler = cog_gfx_sampler_create(cog_new_resource_id(), &(cog_gfx_sampler_desc){
+    drawn.sampler = cog_gfx_sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){
                                                                       .filter = filter,
                                                                       .mip_filter = COG_GFX_FILTER_NEAREST,
                                                                       .address = COG_GFX_ADDRESS_CLAMP,
                                                                   });
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), wgsl, nullptr, 0);
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
     drawn.pipeline = cog_gfx_pipeline_create(
-        cog_new_resource_id(), &(cog_gfx_pipeline_desc){
+        core_api->new_resource_id(), &(cog_gfx_pipeline_desc){
                                    .shader = shader,
                                    .vertex = "vs",
                                    .fragment = "fs",
@@ -797,6 +801,8 @@ static void check_drawing_pages(void) {
 }
 
 TEST_CHILD(draws_sprites_from_their_pages) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_drawn(check_drawing_pages);
 }
 
@@ -824,6 +830,8 @@ static void check_filtering(void) {
 }
 
 TEST_CHILD(draws_sprites_filtered) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_drawn(check_filtering);
 }
 
@@ -849,6 +857,8 @@ static void check_smallest_mip(void) {
 }
 
 TEST_CHILD(draws_sprites_at_the_smallest_mip) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_drawn(check_smallest_mip);
 }
 
@@ -888,8 +898,8 @@ static void check_wrapping(void) {
     cog_gfx_sprite wrapped[2], plain[2];
     for (int i = 0; i < 2; i++) {
         cog_bytes pixels = i ? COG_BYTES(rows) : COG_BYTES(columns);
-        wrapped[i] = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, pixels, (cog_size){4, 4}, &wrap);
-        plain[i] = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, pixels, (cog_size){4, 4}, nullptr);
+        wrapped[i] = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, pixels, (cog_size){4, 4}, &wrap);
+        plain[i] = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, pixels, (cog_size){4, 4}, nullptr);
     }
     uint8_t half = srgb_byte(0.5);
     probe_point blended = {.bytes = {half, 0, half, 255}, .tolerance = 1}, red = {.bytes = {0, 0, 255, 255}},
@@ -917,6 +927,8 @@ static void check_wrapping(void) {
 }
 
 TEST_CHILD(draws_wrapped_sprites) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_drawn(check_wrapping);
 }
 
@@ -932,7 +944,7 @@ static void check_mips_per_frame(void) {
     // On pages of 64 with four mips, cells are 8 + 8 + 8 = 24 for 8×8 sprites and 8 + 40 + 8 = 56 for 40×40 ones: a
     // small sprite on the first page leaves no room there for a large one, which goes on a second.
     cog_gfx_atlas atlas = cog_gfx_atlas_create(
-        cog_new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64, .mips = 4});
+        core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64, .mips = 4});
     static const unsigned char small[8 * 8 * 4] = {}, large[40 * 40 * 4] = {};
     cog_gfx_sprite first[2] = {insert(atlas, COG_BYTES(small), (cog_size){8, 8}),
                                insert(atlas, COG_BYTES(large), (cog_size){40, 40})};
@@ -964,6 +976,8 @@ static int body_mips_per_frame(void *) {
 }
 
 TEST_CHILD(generates_mips_per_frame) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_mips_per_frame, nullptr));
 }
 
@@ -986,19 +1000,19 @@ static void check_managed_and_unmanaged(void) {
     shared_atlas = rgba8_atlas(64);
     cog_gfx_sprite unmanaged = insert(shared_atlas, COG_BYTES(pixels_4x4), (cog_size){4, 4});
     cog_gfx_sprite managed = cog_gfx_sprite_get(sprites_id);
-    CHECK_EQ_UINT(cog_resource_id(sprites_id).id, managed.id);
-    while (cog_get_resource_state(sprites_id) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(sprites_id));
+    CHECK_EQ_UINT(core_api->resource_id(sprites_id).id, managed.id);
+    while (core_api->get_resource_state(sprites_id) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(sprites_id));
     CHECK_EQ_UINT(managed.id, cog_gfx_sprite_get(sprites_id).id);
     cog_gfx_sprite_info info = cog_gfx_sprite_get_info(managed);
     CHECK_EQ_UINT(shared_atlas.id, info.atlas.id);
     CHECK_EQ_INT(4, info.size.w);
     // Unloading the id destroys its sprite, and keeps its handle, which reads nothing, silently.
     const char *ids[] = {sprites_id};
-    cog_resources_unload(ids, 1);
+    core_api->resources_unload(ids, 1);
     info = cog_gfx_sprite_get_info(managed);
     CHECK(info.atlas.id == 0 && info.size.w == 0);
-    CHECK_EQ_UINT(managed.id, cog_resource_id(sprites_id).id);
+    CHECK_EQ_UINT(managed.id, core_api->resource_id(sprites_id).id);
     CHECK_EQ_INT(COG_RESOURCE_FAILED, state_of(managed.id, &cog_gfx_sprite_resource));
     // The unmanaged one survives it.
     CHECK(cog_test_step());
@@ -1016,6 +1030,8 @@ static int body_managed_and_unmanaged(void *) {
 }
 
 TEST_CHILD(inserts_managed_and_unmanaged_sprites) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_plugin_register_loader(sprites_id, false, load_sprite, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_managed_and_unmanaged, nullptr));
 }
@@ -1035,10 +1051,10 @@ static struct {
 } held_read;
 
 static void hold_read(void *, cog_fs_request request, const char *) {
-    cog_mutex_lock(&held_read.lock);
+    core_api->mutex_lock(&held_read.lock);
     held_read.asked = true;
     held_read.request = request;
-    cog_mutex_unlock(&held_read.lock);
+    core_api->mutex_unlock(&held_read.lock);
 }
 
 static void answer_none(void *, cog_fs_request request, const char *) {
@@ -1046,9 +1062,9 @@ static void answer_none(void *, cog_fs_request request, const char *) {
 }
 
 static bool read_asked(void) {
-    cog_mutex_lock(&held_read.lock);
+    core_api->mutex_lock(&held_read.lock);
     bool asked = held_read.asked;
-    cog_mutex_unlock(&held_read.lock);
+    core_api->mutex_unlock(&held_read.lock);
     return asked;
 }
 
@@ -1067,7 +1083,7 @@ static void check_waiting_for_the_atlas(void) {
     // While the atlas's file is held, its id loads and the sprite waits, unplaced.
     while (!read_asked()) CHECK(cog_test_step());
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state(held_atlas));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state(held_atlas));
     cog_gfx_sprite_info info = cog_gfx_sprite_get_info(sprite);
     CHECK_EQ_UINT(atlas.id, info.atlas.id);
     CHECK_EQ_INT(4, info.size.w);
@@ -1078,8 +1094,8 @@ static void check_waiting_for_the_atlas(void) {
     step_until_ready(sprite);
     info = cog_gfx_sprite_get_info(sprite);
     CHECK(on_whole_pixels(info, 64, (cog_size){4, 4}));
-    while (cog_get_resource_state(held_atlas) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(held_atlas));
+    while (core_api->get_resource_state(held_atlas) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(held_atlas));
 }
 
 static int body_waiting_for_the_atlas(void *) {
@@ -1088,6 +1104,8 @@ static int body_waiting_for_the_atlas(void *) {
 }
 
 TEST_CHILD(inserts_into_an_atlas_still_loading) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_plugin_register_loader("held/*.atlas", true, load_atlas, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_waiting_for_the_atlas, nullptr));
 }

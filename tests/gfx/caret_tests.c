@@ -60,7 +60,7 @@ static float advance, line_height;
 // A text of string at style with the default font, once READY.
 static cog_gfx_text ready_text(const char *string, const cog_gfx_text_style *style) {
     cog_gfx_text text =
-        cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string, style);
+        cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string, style);
     while (cog_gfx_text_get_state(text) == COG_RESOURCE_PENDING)
         if (!cog_test_step()) break;
     test_check(cog_gfx_text_get_state(text) == COG_RESOURCE_READY, __FILE__, __LINE__, "the text is READY");
@@ -233,7 +233,7 @@ static void check_before_ready(void) {
     // Before its first layout, the caret is at the text's origin.
     cog_gfx_text_style style = three_lines();
     cog_gfx_text text =
-        cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), words, &style);
+        cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), words, &style);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_text_get_state(text));
     cog_rect caret = cog_gfx_text_get_caret(text, 5);
     CHECK(!caret.x && !caret.y && !caret.w && !caret.h);
@@ -350,6 +350,8 @@ static int body_carets(void *) {
 }
 
 TEST_CHILD(carets_on_texts) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_carets, nullptr));
 }
 
@@ -413,6 +415,8 @@ static int body_masked(void *) {
 }
 
 TEST_CHILD(masked_texts) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_masked, nullptr));
 }
 

@@ -40,12 +40,12 @@ static uint32_t event_thread = UINT32_MAX;
 static uint32_t updates_unlike_their_events, updates_like_their_events;
 
 static void heard_on_this_thread(void) {
-    event_thread = cog_job_get_thread_index();
+    event_thread = core_api->job_get_thread_index();
 }
 
 static void check_the_events_thread(void) {
     if (event_thread == UINT32_MAX) return;
-    if (event_thread == cog_job_get_thread_index())
+    if (event_thread == core_api->job_get_thread_index())
         updates_like_their_events++;
     else
         updates_unlike_their_events++;
@@ -127,6 +127,8 @@ static int body_injecting_three(void *) {
 }
 
 TEST_CHILD(delivers_three_in_order) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     hear_all();
     RUN_OFFSCREEN(body_injecting_three);
     CHECK_EQ_STR("update ", heard_after_first);
@@ -154,6 +156,8 @@ static int body_closing(void *) {
 }
 
 TEST_CHILD(quits_on_close_without_a_callback) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(hear_update, nullptr);
     RUN_OFFSCREEN(body_closing);
     CHECK(stepped[0]);
@@ -191,6 +195,8 @@ static int body_closing_then_stepping(void *) {
 }
 
 TEST_CHILD(runs_on_after_close_with_a_callback) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_window_close(count_close, nullptr);
     cog_on_update(quit_two_updates_after_the_close, nullptr);
     RUN_OFFSCREEN(body_closing_then_stepping);
@@ -222,6 +228,8 @@ static int body_closing_without_update(void *) {
 }
 
 TEST_CHILD(delivers_without_an_update_callback) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_window_focus(hear_focus, nullptr);
     RUN_OFFSCREEN(body_closing_without_update);
     CHECK_EQ_STR("blur ", heard);
@@ -257,6 +265,8 @@ static int body_removing_callbacks(void *) {
 }
 
 TEST_CHILD(drops_events_with_no_callback) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     hear_all();
     RUN_OFFSCREEN(body_removing_callbacks);
     CHECK_EQ_STR("resize 800x600 blur update focus update update update ", heard);
@@ -280,6 +290,8 @@ static int body_reporting_the_same(void *) {
 }
 
 TEST_CHILD(records_no_event_for_the_same_state) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     hear_all();
     RUN_OFFSCREEN(body_reporting_the_same);
     CHECK_EQ_STR("update ", heard);
@@ -344,6 +356,8 @@ static int body_injecting_state(void *) {
     } while (0)
 
 TEST_CHILD(reads_the_injected_state) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_reading, nullptr);
     use_fake_surface();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {640, 360}}, body_injecting_state,
@@ -395,6 +409,8 @@ static int body_minimising(void *) {
 }
 
 TEST_CHILD(stops_rendering_while_minimised) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_reading, nullptr);
     RUN_OFFSCREEN(body_minimising);
     CHECK_EQ_UINT(5, updates_minimised);
@@ -424,7 +440,7 @@ static void render_reading_the_target(void *, cog_gfx_texture target) {
     target_renders++;
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
     cog_gfx_pass_end();
-    errors_left |= *cog_get_last_error() != 0;
+    errors_left |= *core_api->get_last_error() != 0;
 }
 
 static cog_size size_after_resize;
@@ -440,6 +456,8 @@ static int body_resizing_the_target(void *) {
 }
 
 TEST_CHILD(resizes_the_offscreen_target) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_window_resize(hear_resize, nullptr);
     cog_on_render(render_reading_the_target, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {64, 32}}, body_resizing_the_target,
@@ -479,6 +497,8 @@ static int body_injecting_wrong_arguments(void *) {
 }
 
 TEST_CHILD(refuses_wrong_arguments) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_reading, nullptr);
     cog_on_window_resize(hear_resize, nullptr);
     RUN_OFFSCREEN(body_injecting_wrong_arguments);
@@ -565,6 +585,8 @@ static int body_driving_the_real_window(void *) {
 }
 
 TEST_CHILD(drives_the_real_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_update(update_reading, nullptr);
     cog_on_window_resize(hear_resize, nullptr);
     use_fake_surface();

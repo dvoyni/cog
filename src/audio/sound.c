@@ -9,6 +9,7 @@
 #include "audio/audio.h"
 #include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <string.h>
 
@@ -19,28 +20,28 @@ void cog_audio_sound_drop(cog_audio_sound *sound) {
 #if defined(__wasm__)
     cog_audio_web_free_buffer(sound);
 #endif
-    cog_free(sound->file);
-    cog_free(sound->frames);
-    cog_free(sound);
+    core_api->free(sound->file);
+    core_api->free(sound->frames);
+    core_api->free(sound);
 }
 
 // The handle lets its sound go: unloaded, failed, destroyed, or its create refused or dropped.
 static void release(void *object) {
     cog_audio_sound *sound = object;
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     __atomic_store_n(&sound->released, true, __ATOMIC_RELEASE);
     cog_audio_sound_drop(sound);
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
 }
 
 static const cog_resource_type sound_resource = {.name = "sound", .destroy = release};
 
 cog_audio_sound *cog_audio_sound_take(uint64_t handle, const char *call, cog_resource_state *state) {
     char why[cog_resource_why_size];
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     cog_audio_sound *sound = cog_resource_object_why(handle, &sound_resource, call, state, why);
     if (sound && *state != COG_RESOURCE_FAILED) __atomic_add_fetch(&sound->refs, 1, __ATOMIC_RELAXED);
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     if (*state != COG_RESOURCE_FAILED) return sound;
     if (call && *why) cog_fail_at_call(call, "%s", why);
     return nullptr;
@@ -54,10 +55,10 @@ static bool read_file(cog_audio_sound *sound, bool decode_frames, char why[cog_a
     if (!reader) return false;
     bool read = true;
     if (decode_frames) {
-        float *frames = cog_alloc((format.frame_count ? format.frame_count : 1) * format.channels * sizeof *frames);
+        float *frames = core_api->alloc((format.frame_count ? format.frame_count : 1) * format.channels * sizeof *frames);
         read = cog_audio_reader_read(reader, frames, format.frame_count, &format.frame_count, why);
         if (read) sound->frames = frames;
-        else cog_free(frames);
+        else core_api->free(frames);
     }
     cog_audio_reader_close(reader);
     sound->frame_count = format.frame_count;
@@ -102,7 +103,7 @@ static bool read_item(void *payload, uint32_t) {
         }
     }
     if (!sound->streamed) {
-        cog_free(sound->file);
+        core_api->free(sound->file);
         sound->file = nullptr;
     }
     cog_audio_sound_drop(sound);
@@ -115,17 +116,17 @@ cog_sound cog_sound_create(cog_resource res, cog_bytes data, bool stream) {
         cog_fail_at_call(__func__, "data.ptr is NULL with a size of %zu", data.size);
         return (cog_sound){};
     }
-    cog_audio_sound *sound = cog_alloc(sizeof *sound);
+    cog_audio_sound *sound = core_api->alloc(sizeof *sound);
     *sound = (cog_audio_sound){.handle = res.id, .refs = 2, .state = COG_RESOURCE_PENDING, .streamed = stream,
                                 .file_size = data.size};
-    if (data.size) sound->file = memcpy(cog_alloc(data.size), data.ptr, data.size);
+    if (data.size) sound->file = memcpy(core_api->alloc(data.size), data.ptr, data.size);
     uint64_t handle = cog_resource_put(res, &sound_resource, sound, COG_RESOURCE_PENDING, __func__);
     if (!handle) {
         // Refused: its handle let it go already, and no decode follows.
         cog_audio_sound_drop(sound);
         return (cog_sound){};
     }
-    cog_job_release(cog_job_run(read_item, sound, 1, COG_JOB_BACKGROUND));
+    core_api->job_release(core_api->job_run(read_item, sound, 1, COG_JOB_BACKGROUND));
     return (cog_sound){handle};
 }
 
@@ -134,11 +135,11 @@ float cog_sound_get_duration(cog_sound sound) {
     cog_resource_state state;
     if (!cog_resource_object(sound.id, &sound_resource, __func__, &state, nullptr)) return 0;
     float duration = 0;
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     const cog_audio_sound *s = cog_resource_object(sound.id, &sound_resource, nullptr, &state, nullptr);
     if (s && __atomic_load_n(&s->state, __ATOMIC_ACQUIRE) == COG_RESOURCE_READY && s->sample_rate)
         duration = (float)((double)s->frame_count / s->sample_rate);
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     return duration;
 }
 

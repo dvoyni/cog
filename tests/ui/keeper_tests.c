@@ -313,6 +313,8 @@ static void hear(void *, cog_log_level, const char *message) {
 #define KEEPER_TEST(name, fn)                                                                                          \
     BODY(fn)                                                                                                           \
     TEST_CHILD(name##_child) {                                                                                         \
+        cog_plugin_register_builtins();                                                                                \
+        test_get_apis();                                                                                               \
         run_ui(body_##fn);                                                                                             \
     }                                                                                                                  \
     TEST(name) {                                                                                                       \
@@ -895,7 +897,7 @@ static void asking_for_the_keeper(void) {
     d = first_dialog(m.root);
     CHECK(cog_test_step());
     heard.text = "cog_ui_focus: ";
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     cog_ui_focus(ui, d.entity);
     CHECK_EQ_UINT(1, heard.count);
     CHECK(cog_test_step());
@@ -973,7 +975,7 @@ KEEPER_TEST(ui_has_a_keeper_without_its_flag_give_focus_back, losing_the_flag)
 static void not_being_there(void) {
     menu m = make_menu();
     cog_gfx_texture texture =
-        cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
+        cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
                                                                               .size = {64, 64},
                                                                               .render_target = true});
     cog_entity camera = camera_of((cog_camera){.target = texture, .order = -1});

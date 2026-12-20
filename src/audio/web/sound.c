@@ -4,6 +4,7 @@
 // natively, and cog.js takes their frames (architecture.md, Audio and External libraries; audio.h).
 
 #include "audio/audio.h"
+#include "core/api.h"
 
 // The rate the browser decodes at: the mix's, its AudioContext's or offline.
 constexpr uint32_t decode_rate = 48000;
@@ -44,7 +45,7 @@ void cog_audio_web_frames_to_buffer(cog_audio_sound *sound) {
     if (sound->frame_count)
         sound->buffer = cog_web_audio_buffer_make(sound->frames, (uint32_t)sound->frame_count, sound->channels,
                                                   sound->sample_rate);
-    cog_free(sound->frames);
+    core_api->free(sound->frames);
     sound->frames = nullptr;
 }
 

@@ -21,16 +21,16 @@ TEST(rendering_forward_outside_the_render_callback_does_nothing_and_sets_the_las
     cog_scene scene = cog_scene_create(cog_world_create());
     uint64_t prepared = scene_frames_prepared();
     cog_scene_render_forward(scene, (cog_gfx_texture){});
-    CHECK_EQ_STR("cog_scene_render_forward: valid only inside the render callback", cog_get_last_error());
+    CHECK_EQ_STR("cog_scene_render_forward: valid only inside the render callback", core_api->get_last_error());
     CHECK_EQ_UINT(prepared, scene_frames_prepared());
     cog_scene_destroy(scene);
 }
 
 TEST(rendering_scene_0_forward_logs_nothing_and_keeps_the_last_error) {
     char before[256];
-    snprintf(before, sizeof before, "%s", cog_get_last_error());
+    snprintf(before, sizeof before, "%s", core_api->get_last_error());
     cog_scene_render_forward((cog_scene){}, (cog_gfx_texture){});
-    CHECK_EQ_STR(before, cog_get_last_error());
+    CHECK_EQ_STR(before, core_api->get_last_error());
 }
 
 #include "offscreen.h"
@@ -43,8 +43,8 @@ static cog_material colored_material;
 // The shader and the material drawing each entity in its instance component's linear colour, settling once there is
 // a device.
 static void make_colored(void) {
-    colored_shader = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
-    colored_material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
+    colored_shader = cog_gfx_shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
+    colored_material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
                                                                       .shader = colored_shader,
                                                                       .instance_component = sized_component(16),
                                                                   });
@@ -170,6 +170,8 @@ static void rendering_by_default(void) {
 BODY(rendering_by_default)
 
 TEST_CHILD(renders_by_default) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     // Set up as a game's main() does before cog_run: the world, then a UI scene created after it, updated each update.
     make_colored();
     make_world_then_ui();
@@ -220,6 +222,8 @@ static void passing_per_camera(void) {
 BODY(passing_per_camera)
 
 TEST_CHILD(passes_per_camera) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     make_colored();
     cog_on_render(render_with_cameraless, nullptr);
     run_offscreen(body_passing_per_camera);
@@ -269,7 +273,7 @@ static void render_forward_or_own(void *, cog_gfx_texture target) {
 }
 
 static void make_own_depth(void) {
-    own_depth = cog_gfx_texture_create(cog_new_resource_id(),
+    own_depth = cog_gfx_texture_create(core_api->new_resource_id(),
                                        &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F,
                                                                .size = {target_width, target_height},
                                                                .render_target = true});
@@ -294,6 +298,8 @@ static void drawing_own_pipeline(void) {
 BODY(drawing_own_pipeline)
 
 TEST_CHILD(forward_draws_own_pipeline) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     make_colored();
     cog_on_render(render_forward_or_own, nullptr);
     run_offscreen(body_drawing_own_pipeline);
@@ -330,6 +336,8 @@ static void mixing_pipelines(void) {
 BODY(mixing_pipelines)
 
 TEST_CHILD(mixes_pipelines) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     make_colored();
     cog_on_render(render_own_then_forward, nullptr);
     run_offscreen(body_mixing_pipelines);
@@ -357,6 +365,8 @@ static int rendering_stale(void *) {
 }
 
 TEST_CHILD(renders_stale) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_stale_and_0, nullptr);
     run_offscreen(rendering_stale);
 }

@@ -24,7 +24,7 @@ function readText(pointer, length) {
   return utf8Decoder.decode(memoryBytes().subarray(pointer, pointer + length));
 }
 
-// cog_get_time's seconds count from when cog.js loaded.
+// core_api->get_time's seconds count from when cog.js loaded.
 const timeOrigin = performance.now();
 
 cogImports.time = () => (performance.now() - timeOrigin) / 1000;

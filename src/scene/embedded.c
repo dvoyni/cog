@@ -12,6 +12,7 @@
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 
@@ -117,8 +118,8 @@ constexpr float pi = 3.14159265358979323846f;
 // poles only where they have area.
 static void load_sphere(void *, cog_resource res, const char *, cog_bytes, bool) {
     constexpr uint32_t vertex_count = (rings + 1) * (segments + 1), index_count = segments * (rings - 1) * 6;
-    vertex *vertices = cog_alloc(vertex_count * sizeof *vertices);
-    uint32_t *indices = cog_alloc(index_count * sizeof *indices), n = 0;
+    vertex *vertices = core_api->alloc(vertex_count * sizeof *vertices);
+    uint32_t *indices = core_api->alloc(index_count * sizeof *indices), n = 0;
     for (uint32_t ring = 0; ring <= rings; ring++) {
         float theta = pi * (float)ring / rings, y = cosf(theta), r = sinf(theta);
         for (uint32_t segment = 0; segment <= segments; segment++) {
@@ -149,8 +150,8 @@ static void load_sphere(void *, cog_resource res, const char *, cog_bytes, bool)
     }
     cog_mesh_create(res, built_in_layout, (cog_bytes){vertices, vertex_count * sizeof *vertices},
                     (cog_bytes){indices, n * sizeof *indices});
-    cog_free(vertices);
-    cog_free(indices);
+    core_api->free(vertices);
+    core_api->free(indices);
 }
 
 // A built-in shader, its source the payload.
@@ -237,7 +238,7 @@ static cog_gfx_shader make_variant(const struct built_in *b, uint16_t has) {
     uint32_t count = 0;
     for (int location = 1; location < 16; location++)
         if (has >> location & 1) defines[count++] = attribute_defines[location];
-    return cog_gfx_shader_create(cog_new_resource_id(), b->source, defines, count);
+    return cog_gfx_shader_create(core_api->new_resource_id(), b->source, defines, count);
 }
 
 cog_gfx_shader scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout *layout) {
@@ -253,7 +254,7 @@ cog_gfx_shader scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout
         if (variants.items[i].of == b && variants.items[i].has == has) return variants.items[i].shader;
     if (variants.count == variants.capacity) {
         variants.capacity = variants.capacity ? variants.capacity * 2 : 4;
-        variants.items = cog_realloc(variants.items, variants.capacity * sizeof *variants.items);
+        variants.items = core_api->realloc(variants.items, variants.capacity * sizeof *variants.items);
     }
     cog_gfx_shader made = make_variant(b, has);
     variants.items[variants.count++] = (struct variant){b, has, made};
@@ -265,7 +266,7 @@ static cog_gfx_shader debug_text;
 
 cog_gfx_shader scene_debug_text_shader(void) {
     if (!debug_text.id)
-        debug_text = cog_gfx_shader_create(cog_new_resource_id(), debug_wgsl, (const char *[]){"TEXT"}, 1);
+        debug_text = cog_gfx_shader_create(core_api->new_resource_id(), debug_wgsl, (const char *[]){"TEXT"}, 1);
     return debug_text;
 }
 
@@ -307,7 +308,7 @@ void scene_embed(void) {
     static uint32_t embedded;
     static cog_mutex embedding;
     if (__atomic_load_n(&embedded, __ATOMIC_ACQUIRE)) return;
-    cog_mutex_lock(&embedding);
+    core_api->mutex_lock(&embedding);
     if (!embedded) {
         for (size_t i = 0; i < built_in_count; i++)
             cog_resource_embed(built_in_shaders[i].id, load_shader, (void *)built_in_shaders[i].source);
@@ -318,5 +319,5 @@ void scene_embed(void) {
         cog_resource_embed("cog:materials/default", load_default_material, nullptr);
         __atomic_store_n(&embedded, 1, __ATOMIC_RELEASE);
     }
-    cog_mutex_unlock(&embedding);
+    core_api->mutex_unlock(&embedding);
 }

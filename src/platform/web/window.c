@@ -12,6 +12,7 @@
 #include "platform/platform.h"
 #include "platform/web/web.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <string.h>
 
@@ -97,11 +98,11 @@ void cog_web_window_begin_frame(void) {
 COG_JS("refusal_reason") void cog_web_refusal_reason(char *destination);
 
 void cog_web_log_refusal(const char *call, const char *what, size_t length) {
-    char *reason = cog_alloc(length + 1);
+    char *reason = core_api->alloc(length + 1);
     cog_web_refusal_reason(reason);
     reason[length] = 0;
     cog_fail_later("%s: the browser refused %s: %s", call, what, reason);
-    cog_free(reason);
+    core_api->free(reason);
 }
 
 // cog.js's, as the browser refuses fullscreen, the reason length bytes: the canvas stays as it is.

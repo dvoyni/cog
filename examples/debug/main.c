@@ -21,6 +21,8 @@
 #include <math.h>
 #include <stdio.h>
 
+static const cog_core_api *core_api; // got right after the composition
+
 // Updates per second; each moves the example on by one step of 1/RATE seconds.
 enum { RATE = 60 };
 
@@ -67,7 +69,7 @@ typedef struct lit_material {
 
 // A matte cog:shaders/lit material of base colour, opaque.
 static cog_material lit(cog_vec3 base_color) {
-    cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
+    cog_material material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
         .shader = cog_gfx_shader_get("cog:shaders/lit")});
     lit_material data = {{base_color.x, base_color.y, base_color.z, 1}, {0}, 0, 0.6f, {0}};
     cog_material_set_binding(material, "material", (cog_gfx_bind){.data = COG_BYTES(data)});   // copied
@@ -160,9 +162,9 @@ static void update(void *payload) {
 
     // The ring of posts, from a high-priority job's items. Its items all finish at once, so waiting for it is safe;
     // releasing it lets its handle go.
-    cog_job job = cog_job_run(draw_post, &seconds, POSTS, COG_JOB_HIGH);
-    cog_job_wait(job);
-    cog_job_release(job);
+    cog_job job = core_api->job_run(draw_post, &seconds, POSTS, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    core_api->job_release(job);
 
     // The scene time at the target's top left, and the legend under it.
     char text[256];
@@ -178,6 +180,8 @@ static void update(void *payload) {
 }
 
 int main(void) {
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
     cog_set_window_title("cog: debug shapes");
     cog_set_update_rate(RATE, 0);
 

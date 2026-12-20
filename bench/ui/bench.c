@@ -19,6 +19,8 @@
 #include <stdlib.h>
 #include <time.h>
 
+static const cog_core_api *core_api; // got right after the composition
+
 // The view, in pixels as Go's screenSize, and a unit of the camera a pixel.
 enum { WIDTH = 1280, HEIGHT = 720, RATE = 60 };
 
@@ -107,7 +109,7 @@ static const char *words(char *out, uint32_t characters) {
 
 static cog_gfx_text text_of(const char *string) {
     return texts[text_count++] =
-               cog_gfx_text_create(cog_new_resource_id(), font, string, &(cog_gfx_text_style){.size = 20});
+               cog_gfx_text_create(core_api->new_resource_id(), font, string, &(cog_gfx_text_style){.size = 20});
 }
 
 // Records an element under parent into buffer.
@@ -187,9 +189,9 @@ static int body(void *payload) {
     // A 32 by 32 white square, Go's icon.
     static cog_color pixels[32 * 32];
     for (int i = 0; i < 32 * 32; i++) pixels[i] = (cog_color){255, 255, 255, 255};
-    atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+    atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
-    icon = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, (cog_bytes){pixels, sizeof pixels}, (cog_size){32, 32},
+    icon = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, (cog_bytes){pixels, sizeof pixels}, (cog_size){32, 32},
                                 NULL);
     font = cog_gfx_font_get("cog:fonts/default");
 
@@ -239,6 +241,8 @@ static int body(void *payload) {
 }
 
 int main(void) {
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
     cog_set_update_rate(RATE, 0);
     return cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {WIDTH, HEIGHT}}, body, NULL);
 }

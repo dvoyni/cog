@@ -19,9 +19,9 @@ TEST(dispatches_outside_the_render_callback_do_nothing_and_set_the_last_error_na
     EXPECT_ERROR("cog_gfx_dispatch: valid only inside the render callback");
     EXPECT_ERROR("cog_gfx_dispatch_indirect: valid only inside the render callback");
     cog_gfx_dispatch(1, 1, 1);
-    CHECK_EQ_STR("cog_gfx_dispatch: valid only inside the render callback", cog_get_last_error());
+    CHECK_EQ_STR("cog_gfx_dispatch: valid only inside the render callback", core_api->get_last_error());
     cog_gfx_dispatch_indirect((cog_gfx_buffer){}, 0);
-    CHECK_EQ_STR("cog_gfx_dispatch_indirect: valid only inside the render callback", cog_get_last_error());
+    CHECK_EQ_STR("cog_gfx_dispatch_indirect: valid only inside the render callback", core_api->get_last_error());
 }
 
 // A cog_test_run body running checks, whose CHECKs return from it.
@@ -45,15 +45,15 @@ static bool settle(cog_gfx_pipeline pipeline) {
 }
 
 static cog_gfx_pipeline compute_pipeline(const char *wgsl, const char *entry) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), wgsl, nullptr, 0);
-    return cog_gfx_pipeline_create(cog_new_resource_id(), &(cog_gfx_pipeline_desc){.shader = shader, .compute = entry});
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
+    return cog_gfx_pipeline_create(core_api->new_resource_id(), &(cog_gfx_pipeline_desc){.shader = shader, .compute = entry});
 }
 
 // A pipeline from wgsl's vs and fs, into the screen format, with no vertex buffers: its vertices come from its
 // bindings.
 static cog_gfx_pipeline render_pipeline(const char *wgsl) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), wgsl, nullptr, 0);
-    return cog_gfx_pipeline_create(cog_new_resource_id(), &(cog_gfx_pipeline_desc){
+    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
+    return cog_gfx_pipeline_create(core_api->new_resource_id(), &(cog_gfx_pipeline_desc){
                                                               .shader = shader,
                                                               .vertex = "vs",
                                                               .fragment = "fs",
@@ -116,8 +116,8 @@ static struct {
 // Makes the storage buffer and texture, and the pipelines writing and reading them: false if the engine quits before
 // they are ready or failed.
 static bool make_storage(void) {
-    storage.corners = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE, (cog_bytes){nullptr, 96});
-    storage.color = cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){
+    storage.corners = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, (cog_bytes){nullptr, 96});
+    storage.color = cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
                                                                       .format = COG_GFX_FORMAT_RGBA8,
                                                                       .size = {1, 1},
                                                                       .storage = true,
@@ -162,6 +162,8 @@ static void dispatching_into_storage(void) {
 BODY(dispatching_into_storage)
 
 TEST_CHILD(dispatches_into_storage) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_storage, nullptr);
     run_offscreen(body_dispatching_into_storage);
 }
@@ -215,8 +217,8 @@ static void dispatching_indirect(void) {
     if (!makes_indirect_buffers()) return;
     // 3 by 1 by 1 workgroups at byte 4.
     const uint32_t args[4] = {0, 3, 1, 1};
-    columns.args = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(args));
-    columns.columns = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE, (cog_bytes){nullptr, 64});
+    columns.args = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(args));
+    columns.columns = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, (cog_bytes){nullptr, 64});
     columns.write = compute_pipeline(columns_wgsl, "write");
     columns.draw = render_pipeline(draw_columns_wgsl);
     CHECK(settle(columns.write) && settle(columns.draw));
@@ -227,6 +229,8 @@ static void dispatching_indirect(void) {
 BODY(dispatching_indirect)
 
 TEST_CHILD(dispatches_indirect) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_columns, nullptr);
     run_offscreen(body_dispatching_indirect);
 }
@@ -248,7 +252,7 @@ static struct {
 
 // Keeps the last error, the count's.
 static void keep_error(int *count) {
-    snprintf(refused.errors[*count], sizeof refused.errors[0], "%s", cog_get_last_error());
+    snprintf(refused.errors[*count], sizeof refused.errors[0], "%s", core_api->get_last_error());
     ++*count;
 }
 
@@ -313,11 +317,11 @@ constexpr int refusal_count = sizeof refusals / sizeof refusals[0];
 
 static void refusing(void) {
     const uint32_t args[4] = {1, 1, 1, 1};
-    refused.storage_only = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE, COG_BYTES(args));
+    refused.storage_only = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, COG_BYTES(args));
     refused.indirect = makes_indirect_buffers();
     if (refused.indirect)
-        refused.args = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(args));
-    refused.plain = cog_gfx_texture_create(cog_new_resource_id(),
+        refused.args = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(args));
+    refused.plain = cog_gfx_texture_create(core_api->new_resource_id(),
                                            &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .size = {1, 1}});
     CHECK(make_storage());
     PROBE({0, 0, RED}, {10, 10, RED}, {19, 19, RED});
@@ -331,6 +335,8 @@ static void refusing(void) {
 BODY(refusing)
 
 TEST_CHILD(refuses_dispatches) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_on_render(render_refused, nullptr);
     run_offscreen(body_refusing);
 }

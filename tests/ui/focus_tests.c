@@ -252,6 +252,8 @@ static void hear(void *, cog_log_level, const char *message) {
 #define FOCUS_TEST_AT(name, fn, step)                                                                                  \
     BODY(fn)                                                                                                           \
     TEST_CHILD(name##_child) {                                                                                         \
+        cog_plugin_register_builtins();                                                                                \
+        test_get_apis();                                                                                               \
         step_time = (step);                                                                                            \
         run_ui(body_##fn);                                                                                             \
     }                                                                                                                  \
@@ -324,7 +326,7 @@ static void focusing_only_focusable(void) {
     cog_entity not_focusable = element(root, plain);
     cog_entity bare = node_with(root, nullptr, nullptr, 0);
     cog_gfx_texture texture =
-        cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
+        cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
                                                                               .size = {64, 64},
                                                                               .render_target = true});
     cog_entity on_texture =
@@ -332,7 +334,7 @@ static void focusing_only_focusable(void) {
     cog_entity box = element(root, focusable(20, 0, 10, 10));
     CHECK(cog_test_step());
     heard.text = "cog_ui_focus: entity";
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     cog_ui_focus(ui, not_focusable);
     cog_ui_focus(ui, bare);
     CHECK(!cog_ui_get_focus(ui).index);
@@ -484,7 +486,7 @@ static void skipping_what_cannot_take_focus(void) {
     element(grid, box);
     cog_entity last = element(row, box);
     cog_gfx_texture texture =
-        cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
+        cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
                                                                               .size = {64, 64},
                                                                               .render_target = true});
     element(root_under(camera_of((cog_camera){.target = texture, .order = 1}), 64, 64), focusable(55, 0, 10, 10));
@@ -870,7 +872,7 @@ static void refusing_bindings(void) {
     CHECK_EQ_UINT(COG_UI_STICK_LEFT, defaults.move_stick);
     CHECK_EQ_UINT(COG_UI_ANY_GAMEPAD, defaults.gamepad);
     heard.text = "cog_ui_set_bindings: ";
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     cog_ui_bindings wrong = defaults;
     wrong.actions[COG_UI_ACTION_UP].keys[1] = COG_KEY_COUNT;
     cog_ui_set_bindings(ui, &wrong);

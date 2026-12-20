@@ -27,6 +27,7 @@
 #include "platform/platform.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 #include <string.h>
@@ -105,16 +106,16 @@ static bool addable(cog_scene scene, float seconds, const char *call) {
 
 // Adds count lines, from pairs of points, to scene in color, for seconds.
 static void add(cog_scene scene, const cog_vec3 *points, uint32_t count, cog_color color, float seconds) {
-    cog_mutex_lock(&shapes.lock);
+    core_api->mutex_lock(&shapes.lock);
     if (shapes.count + count > shapes.capacity) {
         while (shapes.count + count > shapes.capacity) shapes.capacity = shapes.capacity ? shapes.capacity * 2 : 256;
-        shapes.lines = cog_realloc(shapes.lines, shapes.capacity * sizeof *shapes.lines);
+        shapes.lines = core_api->realloc(shapes.lines, shapes.capacity * sizeof *shapes.lines);
     }
     for (uint32_t i = 0; i < count; i++)
         shapes.lines[shapes.count + i] = (line){
             scene, shapes.clock, seconds, {{points[i * 2], color}, {points[i * 2 + 1], color}}};
     changed(shapes.count + count);
-    cog_mutex_unlock(&shapes.lock);
+    core_api->mutex_unlock(&shapes.lock);
 }
 
 void cog_scene_debug_line(cog_scene scene, cog_vec3 from, cog_vec3 to, cog_color color, float seconds) {
@@ -184,15 +185,15 @@ static void add_text(cog_scene scene, bool overlay, cog_vec3 anchor, const char 
     }
     if (!chars[0]) return;
     size_t size = strlen(chars) + 1;
-    char *copy = memcpy(cog_alloc(size), chars, size);
-    cog_mutex_lock(&shapes.lock);
+    char *copy = memcpy(core_api->alloc(size), chars, size);
+    core_api->mutex_lock(&shapes.lock);
     if (shapes.text_count == shapes.text_capacity) {
         shapes.text_capacity = shapes.text_capacity ? shapes.text_capacity * 2 : 16;
-        shapes.texts = cog_realloc(shapes.texts, shapes.text_capacity * sizeof *shapes.texts);
+        shapes.texts = core_api->realloc(shapes.texts, shapes.text_capacity * sizeof *shapes.texts);
     }
     shapes.texts[shapes.text_count] = (text){scene, shapes.clock, seconds, overlay, anchor, color, copy};
     texts_changed(shapes.text_count + 1);
-    cog_mutex_unlock(&shapes.lock);
+    core_api->mutex_unlock(&shapes.lock);
 }
 
 void cog_scene_debug_text(cog_scene scene, cog_vec3 position, const char *text, cog_color color, float seconds) {
@@ -227,7 +228,7 @@ static bool stays(cog_scene scene, double added, float seconds, liveness *l) {
 
 void scene_debug_update(double step) {
     if (!any_shapes()) return;
-    cog_mutex_lock(&shapes.lock);
+    core_api->mutex_lock(&shapes.lock);
     shapes.clock += step;
     uint32_t kept = 0;
     liveness l = {};
@@ -241,10 +242,10 @@ void scene_debug_update(double step) {
         if (stays(t->scene, t->added, t->seconds, &l))
             shapes.texts[kept++] = *t;
         else
-            cog_free(t->chars);
+            core_api->free(t->chars);
     }
     if (kept != shapes.text_count) texts_changed(kept);
-    cog_mutex_unlock(&shapes.lock);
+    core_api->mutex_unlock(&shapes.lock);
 }
 
 // Drawing.
@@ -261,9 +262,9 @@ static void make_buffer(scene_debug *d, cog_scene scene) {
     if (d->buffer.id) cog_gfx_buffer_destroy(d->buffer);
     d->buffer = (cog_gfx_buffer){};
     d->vertex_count = 0;
-    cog_arena *arena = cog_get_thread_arena();
-    size_t start = cog_arena_mark(arena);
-    cog_mutex_lock(&shapes.lock);
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t start = core_api->arena_mark(arena);
+    core_api->mutex_lock(&shapes.lock);
     d->version = shapes.version;
     vertex *vertices = COG_ARENA_ALLOC_ARRAY(arena, vertex, shapes.count * 2);
     for (uint32_t i = 0; i < shapes.count; i++) {
@@ -271,11 +272,11 @@ static void make_buffer(scene_debug *d, cog_scene scene) {
         memcpy(vertices + d->vertex_count, shapes.lines[i].ends, sizeof shapes.lines[i].ends);
         d->vertex_count += 2;
     }
-    cog_mutex_unlock(&shapes.lock);
+    core_api->mutex_unlock(&shapes.lock);
     if (d->vertex_count)
-        d->buffer = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX,
+        d->buffer = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX,
                                           (cog_bytes){vertices, d->vertex_count * sizeof *vertices});
-    cog_arena_reset_to(arena, start);
+    core_api->arena_reset_to(arena, start);
 }
 
 // A glyph quad's corner, as cog:shaders/debug's variant made with TEXT reads it.
@@ -340,11 +341,11 @@ static void make_text_buffer(scene_debug *d, cog_scene scene) {
     d->world_vertices = d->overlay_vertices = 0;
     d->scale = scale;
     d->waiting = false;
-    cog_arena *arena = cog_get_thread_arena();
-    size_t start = cog_arena_mark(arena);
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t start = core_api->arena_mark(arena);
     // Copied out, so layout runs without the lock, and the vertices they can make: 6 for each character. Their
     // characters stay, as only an update frees them, and render never runs during one.
-    cog_mutex_lock(&shapes.lock);
+    core_api->mutex_lock(&shapes.lock);
     d->text_version = shapes.text_version;
     text *texts = COG_ARENA_ALLOC_ARRAY(arena, text, shapes.text_count);
     uint32_t count = 0, most = 0;
@@ -353,12 +354,12 @@ static void make_text_buffer(scene_debug *d, cog_scene scene) {
         texts[count] = shapes.texts[i];
         most += 6 * (uint32_t)strlen(texts[count++].chars);
     }
-    cog_mutex_unlock(&shapes.lock);
+    core_api->mutex_unlock(&shapes.lock);
     cog_gfx_font font = count ? default_font() : (cog_gfx_font){};
     cog_resource_state state = count ? cog_gfx_font_get_state(font) : COG_RESOURCE_FAILED;
     d->waiting = state == COG_RESOURCE_PENDING;
     if (state != COG_RESOURCE_READY) {
-        cog_arena_reset_to(arena, start);
+        core_api->arena_reset_to(arena, start);
         return;
     }
     // The block's top left at the anchor.
@@ -372,9 +373,9 @@ static void make_text_buffer(scene_debug *d, cog_scene scene) {
         if (texts[i].overlay) lay_out(&texts[i], font, &style, vertices, &made, &d->waiting, arena);
     d->overlay_vertices = made - d->world_vertices;
     if (made)
-        d->text_buffer = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX,
+        d->text_buffer = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX,
                                                (cog_bytes){vertices, made * sizeof *vertices});
-    cog_arena_reset_to(arena, start);
+    core_api->arena_reset_to(arena, start);
 }
 
 const scene_debug *scene_debug_shown(cog_scene scene, uint32_t layers, const char *call) {
@@ -443,7 +444,7 @@ static cog_gfx_pipeline make_pipeline(const cog_gfx_targets *targets, const draw
         bool blends = targets->color[i] != COG_GFX_FORMAT_NONE && targets->color[i] != COG_GFX_FORMAT_R32U;
         desc.blend[i] = blends ? COG_GFX_BLEND_ALPHA : COG_GFX_BLEND_NONE;
     }
-    return cog_gfx_pipeline_create(cog_new_resource_id(), &desc);
+    return cog_gfx_pipeline_create(core_api->new_resource_id(), &desc);
 }
 
 static const cog_gfx_vertex_layout line_layout = {
@@ -474,7 +475,7 @@ static pipelines *pipelines_for(const cog_gfx_targets *targets) {
         if (!memcmp(&made.items[i].targets, targets, sizeof *targets)) return &made.items[i];
     if (made.count == made.capacity) {
         made.capacity = made.capacity ? made.capacity * 2 : 4;
-        made.items = cog_realloc(made.items, made.capacity * sizeof *made.items);
+        made.items = core_api->realloc(made.items, made.capacity * sizeof *made.items);
     }
     drawing lines = {cog_gfx_shader_get("cog:shaders/debug"), &line_layout, COG_GFX_LINES};
     made.items[made.count] = (pipelines){

@@ -8,6 +8,7 @@
 #include "core/core.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
+#include "core/api.h"
 
 #include <string.h>
 
@@ -39,14 +40,14 @@ static block *free_block(void) {
     }
     if (uniforms.count == uniforms.capacity) {
         uniforms.capacity = uniforms.capacity ? uniforms.capacity * 2 : 4;
-        uniforms.blocks = cog_realloc(uniforms.blocks, uniforms.capacity * sizeof *uniforms.blocks);
+        uniforms.blocks = core_api->realloc(uniforms.blocks, uniforms.capacity * sizeof *uniforms.blocks);
     }
-    block *b = cog_alloc(sizeof *b);
+    block *b = core_api->alloc(sizeof *b);
     *b = (block){
         .buffer = wgpuDeviceCreateBuffer(
             cog_gfx_device(), &(WGPUBufferDescriptor){.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst,
                                                       .size = cog_gfx_uniform_block_size}),
-        .bytes = cog_alloc(cog_gfx_uniform_block_size),
+        .bytes = core_api->alloc(cog_gfx_uniform_block_size),
     };
     uniforms.blocks[uniforms.count++] = b;
     return b;
@@ -93,8 +94,8 @@ void cog_gfx_uniforms_submit(WGPUQueue queue, WGPUCommandBuffer commands) {
 void cog_gfx_uniforms_lose(void) {
     for (uint32_t i = 0; i < uniforms.count; i++) {
         wgpuBufferRelease(uniforms.blocks[i]->buffer);
-        cog_free(uniforms.blocks[i]->bytes);
-        cog_free(uniforms.blocks[i]);
+        core_api->free(uniforms.blocks[i]->bytes);
+        core_api->free(uniforms.blocks[i]);
     }
     uniforms.count = 0;
     uniforms.current = nullptr;

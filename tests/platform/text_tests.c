@@ -40,7 +40,7 @@ static uint32_t asked_on_thread;
 static void update(void *) {
     if (ask < 0) return;
     cog_set_text_input(ask ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
-    asked_on_thread = cog_job_get_thread_index();
+    asked_on_thread = core_api->job_get_thread_index();
     ask = -1;
 }
 
@@ -88,8 +88,10 @@ static int body_asking_from_the_update(void *) {
 }
 
 TEST_CHILD(asks_from_the_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_asking_from_the_update));
-    if (cog_job_get_worker_count()) CHECK(asked_on_thread != 0);
+    if (core_api->job_get_worker_count()) CHECK(asked_on_thread != 0);
     CHECK(!responds[0]);
     CHECK(!responds[1]);
     CHECK(responds[2]);
@@ -141,6 +143,8 @@ static int body_calling_the_client(void *) {
 }
 
 TEST_CHILD(calls_the_client) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_calling_the_client));
     CHECK_EQ_STR("aé漢😀\xef\xa3\xbf", committed[0]);
     CHECK(marked[0]);
@@ -182,6 +186,8 @@ static int body_turning_off(void *) {
 }
 
 TEST_CHILD(turns_off) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_turning_off));
     CHECK_EQ_UINT(0, discards[0]);
     CHECK_EQ_UINT(1, discards[1]);
@@ -229,6 +235,8 @@ static int body_composing(void *) {
 }
 
 TEST_CHILD(marks_text) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_composing));
     CHECK_EQ_STR("composition \"かん\" 3-6", composition_events[0]);
     CHECK_EQ_STR("かん", composition_texts[0]);
@@ -275,6 +283,8 @@ static int body_replacing(void *) {
 }
 
 TEST_CHILD(replaces_a_letter) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_replacing));
     CHECK_EQ_STR("text \"e\" | key-press Backspace | key-release Backspace | text \"é\"", replaced_events);
     CHECK_EQ_STR("é", replaced_field);
@@ -303,6 +313,8 @@ static int body_placing(void *) {
 }
 
 TEST_CHILD(places_candidates) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_placing));
     CHECK_EQ_FLOAT(content[0] + 52 / scale, first_rect[0], 1e-6);
     CHECK_EQ_FLOAT(content[1] + content[3] - 80 / scale, first_rect[1], 1e-6);
@@ -344,6 +356,8 @@ static int body_withholding(void *) {
 }
 
 TEST_CHILD(withholds_keys) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_withholding));
     CHECK(!enter_pressed);
     CHECK(!letter_pressed);
@@ -437,6 +451,8 @@ static int body_posting(void *) {
 }
 
 TEST_CHILD(posts_keys) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_posting));
     CHECK_EQ_STR("aé漢", on_reading.typed);
     CHECK_EQ_STR("", on_reading.typed_by_controls);

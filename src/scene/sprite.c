@@ -26,6 +26,7 @@
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -53,7 +54,7 @@ scene_sprites *scene_sprites_make(cog_world world) {
 
     const cog_term removed_terms[] = {{scene_components.sprite, COG_TERM_REMOVED}};
 
-    scene_sprites *system = cog_alloc_zero(sizeof *system);
+    scene_sprites *system = core_api->alloc_zero(sizeof *system);
     system->world = world;
     system->changed = cog_query_create(world, changed_terms, sizeof changed_terms / sizeof *changed_terms);
     system->removed = cog_query_create(world, removed_terms, 1);
@@ -64,7 +65,7 @@ void scene_sprites_free(scene_sprites *system) {
     scene_query_destroy(system->world, system->changed);
     scene_query_destroy(system->world, system->removed);
     scene_waiting_free(&system->waiting);
-    cog_free(system);
+    core_api->free(system);
 }
 
 // What an entity has of what scene derives for its sprite, each NULL where it lacks it.
