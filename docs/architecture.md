@@ -44,7 +44,7 @@ Each module but math is a plugin: it publishes one api, a versioned struct of fu
 
 - **Names are strings.** `cog.` is reserved for cog's: `"cog.core"`, `"cog.platform"`, `"cog.gfx"`, `"cog.audio"`, `"cog.ecs"`, `"cog.scene"`, `"cog.ui"` and `"cog.tween"`, each by a `#define`, `COG_SCENE_API` and the rest. A game names its own apis freely.
 - **Each api** is a struct, `cog_scene_api`, with its version, `COG_SCENE_API_VERSION`, and a typed getter in its header, `static inline const cog_scene_api *cog_scene_api_get(void)`, which calls `cog_plugin_get` with both and returns NULL on a miss. A game writes its own apis the same way.
-- **A field** is the function's name without `cog_` and without its module's own prefix: `cog_gfx_texture_create` is gfx's `texture_create`, `cog_entity_write` ecs's `entity_write`, `cog_alloc` core's `alloc`. A field whose name would be a C or C++ keyword takes another: `cog_tween_float` is tween's `f32`. The docs and the code name a function by the pointer that holds its api, `gfx_api->texture_create`, and so do its log lines, `tween_api->timeline_step: ...`.
+- **A field** is named for what the function does, with neither `cog_` nor its module's own prefix: gfx's `texture_create`, ecs's `entity_write`, core's `alloc`. A field whose name would be a C or C++ keyword takes another: tween's float tween is `f32`. The docs and the code name a function by the pointer that holds its api, `gfx_api->texture_create`, and so do its log lines, `tween_api->timeline_step: ...`.
 - **A game calls through the struct it got,** `scene_api->sprite_component(world)`; there are no flat names and no forwarders. A game keeps the pointers where it likes; the examples get them into file statics right after the composition, and the tests' harness fills `<module>_api` for them. A language binding brings its own glue from the headers: cgo cannot call a C function pointer, so a Go program writes a `static inline` trampoline for each function it calls, as `bench/`'s do.
 - **Headers:** one per api under `include/cog/`: `plugin.h` for the registry, `core.h`, `platform.h`, `gfx.h`, `audio.h`, `ecs.h`, `scene.h`, `ui.h`, `tween.h`, `math.h` and `test.h`, each including only the headers of the apis whose types it names. `plugin.h` includes no other of cog's headers and holds `COG_API`, `COG_THREADSAFE` and `COG_VERSION_NUM`, and core's `cog_bytes`, `cog_resource` and `cog_resource_loader_fn`, which `cog_plugin_register_loader` names; `core.h` includes it, and so every header but `math.h`. `cog.h` includes them all.
 
@@ -67,7 +67,7 @@ Each module but math is a plugin: it publishes one api, a versioned struct of fu
 ### No privileged reaches
 
 - **What one builtin uses of another is in that api's public struct,** so a game's plugin does what a builtin does: a renderer in scene's place gets from gfx what scene gets. A reach no game should make moves into the one plugin that uses it. There is one api per module, with no private part.
-- **No per-entity, per-glyph or per-character call crosses the registry:** such a reader is `static inline` over a published layout, or a call per chunk or batch. Per-frame and rarer calls go through the pointer: a call through an api's pointer costs about 0.2 ns more than a direct one, and cog is built without LTO, so no inlining was lost across modules ([the measurement](https://github.com/dvoyni/cog/issues/1812)).
+- **No per-entity, per-glyph or per-character call crosses the registry** but core's `resource_object` and audio's `voice_set_position`, per moved emitter: such a reader is `static inline` over a published layout, or a call per chunk or batch. Per-frame and rarer calls go through the pointer: a call through an api's pointer costs about 0.2 ns more than a direct one, and cog is built without LTO, so no inlining was lost across modules ([the measurement](https://github.com/dvoyni/cog/issues/1812)). `resource_object` gives the object an inline reader reads, and scene's own meshes and materials: on `bench-sprites` about four a sprite a frame, 41 000 at 10 000 sprites, which cost about 8 µs at 0.2 ns each, within the update's noise; a text entity crosses with gfx's `text_hold_layout`, `text_layout_drop` and `font_get_atlas` only as its text changes ([the re-run](https://github.com/dvoyni/cog/issues/1836)).
 - **What goes public:**
   - core: error reporting (`fail_at_call`, `fail_later`, `fail_engine`), handle tables, their layout published, and resource types, each a `cog_resource_type` a plugin defines statically, with no call registering it: put, get, object, ready, failed, destroy, embed, and device loss's lost, keep and reload;
   - ecs: its chunk, record and table layout with inline readers and stamps, removals, and applying a command buffer at once;
@@ -164,11 +164,11 @@ Display:
 
 ## Window events and lifecycle
 
-Something that happens is an event, delivered to a `cog_on_*` callback. Something that is, is state, read with a getter from the update snapshot.
+Something that happens is an event, delivered to a callback an api's `on_*` setter sets, `platform_api->on_window_close` and the rest. Something that is, is state, read with a getter from the update snapshot.
 
 - Events are recorded on the main thread and delivered on the update's thread at the start of the next update, before the update callback, in the order they happened. Event callbacks are therefore never called concurrently with each other or with the update.
 - With no update callback, events are still delivered on the update's thread when an update would have run, so closing still quits while updates are stopped.
-- Each `cog_on_*` setter replaces the previous callback; NULL removes it. An event goes to the callback set when it is delivered, so one removed after the event happened drops it. An event with no callback is dropped, except close, whose default is to quit.
+- Each `on_*` setter replaces the previous callback; NULL removes it. An event goes to the callback set when it is delivered, so one removed after the event happened drops it. An event with no callback is dropped, except close, whose default is to quit.
 - Input comes to no callback: it is read from the snapshot and the update's ordered events (see Input).
 
 Window events:
