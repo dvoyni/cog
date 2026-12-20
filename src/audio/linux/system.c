@@ -1,7 +1,7 @@
 // What audio frees for the system's libraries on Linux (linux.h).
 
 #include "audio/linux/linux.h"
-#include "core/core.h"
+#include "core/api.h"
 
 #include <stdlib.h>
 

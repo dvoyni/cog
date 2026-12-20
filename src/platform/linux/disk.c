@@ -6,7 +6,6 @@
 #define _DEFAULT_SOURCE
 
 #include "platform/platform.h"
-#include "core/core.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -19,7 +18,7 @@ char *cog_disk_files_folder(const char *call) {
     char path[PATH_MAX];
     ssize_t length = readlink("/proc/self/exe", path, sizeof path);
     if (length <= 0 || length == sizeof path) {
-        cog_fail_at_call(call, "could not find the executable's folder from /proc/self/exe");
+        core_api->fail_at_call(call, "could not find the executable's folder from /proc/self/exe");
         return nullptr;
     }
     while (length > 0 && path[length - 1] != '/') length--;

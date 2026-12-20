@@ -15,7 +15,6 @@
 // what the game's calls and a layout do between inputs is told at the next, as the difference between what the game
 // was last told is edited and what is.
 
-#include "core/core.h"
 #include "ecs/ecs.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
@@ -1268,7 +1267,7 @@ static bool is_field(const ui_object *u, cog_entity entity, const char *function
     if (cog_entity_read(u->world, entity, cog_ui_element_component()) &&
         cog_entity_read(u->world, entity, field_component))
         return true;
-    cog_fail_at_call(function, "entity %u is no element with cog_ui_field", entity.index);
+    core_api->fail_at_call(function, "entity %u is no element with cog_ui_field", entity.index);
     return false;
 }
 
@@ -1314,7 +1313,7 @@ void cog_ui_insert_text(cog_ui id, cog_entity entity, const char *utf8) {
     ui_object *u = ui_usable(id, __func__);
     if (!u) return;
     if (!utf8) {
-        cog_fail_at_call(__func__, "utf8 is NULL");
+        core_api->fail_at_call(__func__, "utf8 is NULL");
         return;
     }
     if (is_field(u, entity, __func__)) ask(u, entity, utf8);

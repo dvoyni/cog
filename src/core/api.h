@@ -8,6 +8,8 @@
 #ifndef COG_CORE_API_H
 #define COG_CORE_API_H
 
+#include "core/promises.h"
+
 #include "cog.h"
 
 #if !defined(__wasm__)

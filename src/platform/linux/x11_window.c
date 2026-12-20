@@ -25,7 +25,7 @@
 // readlink and PATH_MAX, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
 
-#include "core/core.h"
+#include "core/api.h"
 #include "platform/linux/ibus.h"
 #include "platform/linux/keyboard.h"
 #include "platform/linux/x11.h"

@@ -5,7 +5,6 @@
 // a destroyed scene dropping out, one color pass per camera in order with no group 2, a game's own pipeline giving the
 // forward pipeline's pixels, and a custom and a forward pipeline drawing one frame, each scene's GPU work done once.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "scene/scene.h"

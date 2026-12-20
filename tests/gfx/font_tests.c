@@ -389,7 +389,7 @@ static void check_a_glyph_from_the_update(void) {
     // The atlas is R8, with one mip level.
     cog_gfx_texture texture = cog_gfx_atlas_get_texture(atlas);
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(texture));
-    const cog_gfx_object *page = cog_resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);
+    const cog_gfx_object *page = core_api->resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);
     CHECK(page != nullptr);
     CHECK_EQ_INT(COG_GFX_FORMAT_R8, page->texture.format);
     CHECK_EQ_UINT(1, wgpuTextureGetMipLevelCount(page->gpu));

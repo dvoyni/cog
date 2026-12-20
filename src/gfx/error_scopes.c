@@ -2,7 +2,6 @@
 // answers): natively wgpu-native answers as each scope is popped, and on the web cog.js delivers each answer from
 // wgpuInstanceProcessEvents, at a later frame's acquire, with the module's compilation info besides.
 
-#include "core/core.h"
 #include "gfx/gpu.h"
 #include "core/api.h"
 

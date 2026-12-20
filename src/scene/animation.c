@@ -15,7 +15,6 @@
 // for the main thread each frame until they are, which turns it READY, or FAILED for a frame that failed or frames of
 // several atlases. Its settling holds it, as its resource does, each hold let go on the main thread.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "scene/scene.h"
@@ -65,15 +64,15 @@ cog_animation cog_animation_create(cog_resource res, cog_bytes data, float durat
     static const char call[] = "cog_animation_create";
     if (!res.id) return (cog_animation){};
     if (!(duration > 0) || !isfinite(duration)) {
-        cog_fail_at_call(call, "duration is %g, not a finite number above 0", (double)duration);
+        core_api->fail_at_call(call, "duration is %g, not a finite number above 0", (double)duration);
         return (cog_animation){};
     }
     if (data.size && !data.ptr) {
-        cog_fail_at_call(call, "data.ptr is NULL with a size of %zu", data.size);
+        core_api->fail_at_call(call, "data.ptr is NULL with a size of %zu", data.size);
         return (cog_animation){};
     }
     if (data.size > largest_data) {
-        cog_fail_at_call(call, "data.size is %zu, past the %zu bytes a storage binding holds", data.size,
+        core_api->fail_at_call(call, "data.size is %zu, past the %zu bytes a storage binding holds", data.size,
                          largest_data);
         return (cog_animation){};
     }
@@ -82,22 +81,22 @@ cog_animation cog_animation_create(cog_resource res, cog_bytes data, float durat
     a->duration = duration;
     a->size = (uint32_t)data.size;
     if (data.size) memcpy(a->data, data.ptr, data.size);
-    return (cog_animation){cog_resource_put(res, &animation_type, a, COG_RESOURCE_READY, call)};
+    return (cog_animation){core_api->resource_put(res, &animation_type, a, COG_RESOURCE_READY, call)};
 }
 
 cog_animation cog_animation_get(const char *id) {
-    return (cog_animation){cog_resource_get(id, &animation_type, __func__, nullptr).id};
+    return (cog_animation){core_api->resource_get(id, &animation_type, __func__, nullptr).id};
 }
 
 void cog_animation_destroy(cog_animation animation) {
-    cog_resource_destroy(animation.id, &animation_type, __func__);
+    core_api->resource_destroy(animation.id, &animation_type, __func__);
 }
 
 // animation's object while it is READY, NULL otherwise: silently for 0 and one still loading, failing call for a stale
 // handle or one holding another type.
 static animation *ready(cog_animation id, const char *call) {
     cog_resource_state state;
-    animation *a = cog_resource_object(id.id, &animation_type, call, &state, nullptr);
+    animation *a = core_api->resource_object(id.id, &animation_type, call, &state, nullptr);
     return state == COG_RESOURCE_READY ? a : nullptr;
 }
 
@@ -157,10 +156,10 @@ static bool settle(animation *a) {
     uint32_t frame = 0, first = 0;
     switch (fill_table(a, a->waiting, &frame, &first, "cog_animation_create_flipbook")) {
     case WAITING: return false;
-    case FILLED: cog_resource_ready(a->handle, a); return true;
-    case FAILED: cog_resource_failed(a->handle, a, "frame %" PRIu32 " failed", frame); return true;
+    case FILLED: core_api->resource_ready(a->handle, a); return true;
+    case FAILED: core_api->resource_failed(a->handle, a, "frame %" PRIu32 " failed", frame); return true;
     case MIXED:
-        cog_resource_failed(a->handle, a, "frames %" PRIu32 " and %" PRIu32 " are of different atlases", first, frame);
+        core_api->resource_failed(a->handle, a, "frames %" PRIu32 " and %" PRIu32 " are of different atlases", first, frame);
         return true;
     }
     return true;
@@ -186,39 +185,39 @@ static bool flipbook_valid(const char *call, const cog_gfx_sprite *frames, uint3
     constexpr uint32_t most = (largest_data - sizeof(scene_flipbook)) / sizeof(scene_flipbook_frame);
     if (!frames || !count || count > most) {
         if (!frames)
-            cog_fail_at_call(call, "frames is NULL");
+            core_api->fail_at_call(call, "frames is NULL");
         else if (!count)
-            cog_fail_at_call(call, "count is 0");
+            core_api->fail_at_call(call, "count is 0");
         else
-            cog_fail_at_call(call, "count is %" PRIu32 ", past the %" PRIu32 " frames a storage binding holds", count,
+            core_api->fail_at_call(call, "count is %" PRIu32 ", past the %" PRIu32 " frames a storage binding holds", count,
                              most);
         return false;
     }
     if (!durations && (!(fps > 0) || !isfinite(fps))) {
-        cog_fail_at_call(call, "durations is NULL and fps is %g, not a finite number above 0", (double)fps);
+        core_api->fail_at_call(call, "durations is NULL and fps is %g, not a finite number above 0", (double)fps);
         return false;
     }
     double sum = 0;
     for (uint32_t i = 0; durations && i < count; i++) {
         if (!(durations[i] > 0) || !isfinite(durations[i])) {
-            cog_fail_at_call(call, "durations[%" PRIu32 "] is %g, not a finite number above 0", i,
+            core_api->fail_at_call(call, "durations[%" PRIu32 "] is %g, not a finite number above 0", i,
                              (double)durations[i]);
             return false;
         }
         sum += durations[i];
     }
     if (!isfinite((float)(durations ? sum : count / (double)fps))) {
-        cog_fail_at_call(call, "the frames' durations add up to more than a float holds");
+        core_api->fail_at_call(call, "the frames' durations add up to more than a float holds");
         return false;
     }
     for (uint32_t i = 0; i < count; i++) {
         if (!frames[i].id) {
-            cog_fail_at_call(call, "frames[%" PRIu32 "] is 0", i);
+            core_api->fail_at_call(call, "frames[%" PRIu32 "] is 0", i);
             return false;
         }
         cog_resource_state state;
-        char why[cog_resource_why_size];
-        cog_resource_object_why(frames[i].id, &cog_gfx_sprite_resource, call, &state, why);
+        char why[COG_RESOURCE_WHY_SIZE];
+        core_api->resource_object_why(frames[i].id, &cog_gfx_sprite_resource, call, &state, why);
         if (state == COG_RESOURCE_FAILED && !why[0]) return false;
     }
     return true;
@@ -246,17 +245,17 @@ cog_animation cog_animation_create_flipbook(cog_resource res, const cog_gfx_spri
     filling how = fill_table(a, frames, &frame, &first, call);
     if (how == MIXED) {
         core_api->free(a);
-        cog_fail_at_call(call, "frames[%" PRIu32 "] and frames[%" PRIu32 "] are of different atlases", first, frame);
+        core_api->fail_at_call(call, "frames[%" PRIu32 "] and frames[%" PRIu32 "] are of different atlases", first, frame);
         return (cog_animation){};
     }
     if (how == FILLED) {
         a->holds = 1;
-        return (cog_animation){cog_resource_put(res, &animation_type, a, COG_RESOURCE_READY, call)};
+        return (cog_animation){core_api->resource_put(res, &animation_type, a, COG_RESOURCE_READY, call)};
     }
     // Refused or dropped, a was destroyed, and the settling only lets go of it. Once queued, a may be gone.
     a->holds = 2;
     a->waiting = memcpy(core_api->alloc(count * sizeof *frames), frames, count * sizeof *frames);
-    uint64_t handle = cog_resource_put(res, &animation_type, a, COG_RESOURCE_PENDING, call);
+    uint64_t handle = core_api->resource_put(res, &animation_type, a, COG_RESOURCE_PENDING, call);
     cog_loop_queue(settle_queued, &a, sizeof a);
     return (cog_animation){handle};
 }
@@ -267,7 +266,7 @@ uint32_t cog_animation_get_flipbook_frame(cog_animation id, float time) {
     const animation *a = ready(id, call);
     if (!a) return 0;
     if (!a->frames) {
-        cog_fail_at_call(call, "animation 0x%016" PRIx64 " is no flipbook", id.id);
+        core_api->fail_at_call(call, "animation 0x%016" PRIx64 " is no flipbook", id.id);
         return 0;
     }
     return scene_flipbook_frame_at(table_of(a), a->frames, time);
@@ -297,15 +296,15 @@ static void play(cog_scene scene, cog_entity entity, cog_animation id, bool loop
     const cog_animation_state *carried;
     if (!id.id || !state_of(scene, entity, &record, &carried, call)) return;
     if (!(fade_seconds >= 0) || !isfinite(fade_seconds)) {
-        cog_fail_at_call(call, "fade_seconds is %g, not a finite number of 0 or more", (double)fade_seconds);
+        core_api->fail_at_call(call, "fade_seconds is %g, not a finite number of 0 or more", (double)fade_seconds);
         return;
     }
     // A managed animation still loading is played from now, and shaders see it once it is READY.
-    char why[cog_resource_why_size];
+    char why[COG_RESOURCE_WHY_SIZE];
     cog_resource_state state;
-    cog_resource_object_why(id.id, &animation_type, call, &state, why);
+    core_api->resource_object_why(id.id, &animation_type, call, &state, why);
     if (state == COG_RESOURCE_FAILED) {
-        if (why[0]) cog_fail_at_call(call, "%s", why);
+        if (why[0]) core_api->fail_at_call(call, "%s", why);
         return;
     }
     double time = cog_scene_get_time(scene);
@@ -323,7 +322,7 @@ static void set_speed(cog_scene scene, cog_entity entity, float speed, const cha
     const cog_animation_state *carried;
     if (!state_of(scene, entity, &record, &carried, call)) return;
     if (!isfinite(speed)) {
-        cog_fail_at_call(call, "speed is %g, not a finite number", (double)speed);
+        core_api->fail_at_call(call, "speed is %g, not a finite number", (double)speed);
         return;
     }
     // The start moves so that the time into the animation is the same at the new speed.

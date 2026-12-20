@@ -17,7 +17,6 @@
 // either changes, and its whole layout; what the work takes and lays out is the main thread's. A text lives while its
 // handle or its queued work holds it.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
@@ -97,11 +96,11 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
     *measured = (measures){};
     if (!font.id) return 0;
     if (!text || !style) {
-        cog_fail_at_call(call, "%s is NULL", !text ? "text" : "style");
+        core_api->fail_at_call(call, "%s is NULL", !text ? "text" : "style");
         return 0;
     }
     cog_resource_state state;
-    if (!cog_resource_object(font.id, &cog_gfx_font_resource, call, &state, nullptr) || state != COG_RESOURCE_READY)
+    if (!core_api->resource_object(font.id, &cog_gfx_font_resource, call, &state, nullptr) || state != COG_RESOURCE_READY)
         return 0;
     cog_gfx_font_face how = cog_gfx_font_get_face(font);
     cog_gfx_font_metrics metrics = cog_gfx_font_get_metrics(font);
@@ -217,7 +216,7 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
 uint32_t cog_gfx_font_layout_text(cog_gfx_font font, const char *text, const cog_gfx_text_style *style,
                                   cog_gfx_text_glyph *glyphs, uint32_t max_glyphs) {
     if (max_glyphs && !glyphs) {
-        cog_fail_at_call(__func__, "glyphs is NULL");
+        core_api->fail_at_call(__func__, "glyphs is NULL");
         return 0;
     }
     measures measured;
@@ -261,7 +260,7 @@ bool cog_gfx_text_layout_pending(const cog_gfx_text_layout *layout, uint32_t *fr
     // A glyph that failed is drawn as none.
     for (cog_resource_state state; *from < layout->count; ++*from) {
         cog_gfx_sprite sprite = layout->glyphs[*from].sprite;
-        if (sprite.id && cog_resource_object(sprite.id, &cog_gfx_sprite_resource, nullptr, &state, nullptr) &&
+        if (sprite.id && core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, nullptr, &state, nullptr) &&
             state == COG_RESOURCE_PENDING)
             return true;
     }
@@ -338,11 +337,11 @@ uint64_t cog_gfx_text_layouts_made(void) {
 static bool advance(text *t) {
     if (t->taken) {
         cog_resource_state state;
-        cog_resource_object(t->font.id, &cog_gfx_font_resource, nullptr, &state, nullptr);
+        core_api->resource_object(t->font.id, &cog_gfx_font_resource, nullptr, &state, nullptr);
         if (state == COG_RESOURCE_FAILED) {
             core_api->free(t->taken);
             t->taken = nullptr;
-            cog_resource_failed(t->handle, t, "its font 0x%016" PRIx64 " failed or is gone", t->font.id);
+            core_api->resource_failed(t->handle, t, "its font 0x%016" PRIx64 " failed or is gone", t->font.id);
             return false;
         }
         if (state == COG_RESOURCE_PENDING) return true;
@@ -361,7 +360,7 @@ static bool advance(text *t) {
     core_api->mutex_unlock(&lock);
     __atomic_add_fetch(&layouts_made, 1, __ATOMIC_RELEASE);
     cog_gfx_text_layout_drop(before);
-    if (!before) cog_resource_ready(t->handle, t);
+    if (!before) core_api->resource_ready(t->handle, t);
     return false;
 }
 
@@ -406,14 +405,14 @@ cog_gfx_text cog_gfx_text_create(cog_resource res, cog_gfx_font font, const char
     static const char call[] = "cog_gfx_text_create";
     if (!res.id || !font.id) return (cog_gfx_text){};
     if (!string || !style) {
-        cog_fail_at_call(call, "%s is NULL", !string ? "string" : "style");
+        core_api->fail_at_call(call, "%s is NULL", !string ? "string" : "style");
         return (cog_gfx_text){};
     }
     // A stale font, or a handle holding another type, is refused, logged as it is read; one that failed, or an id's
     // not loaded, fails the text once its work reads it.
     cog_resource_state state;
-    char why[cog_resource_why_size];
-    if (!cog_resource_object_why(font.id, &cog_gfx_font_resource, call, &state, why) && state == COG_RESOURCE_FAILED &&
+    char why[COG_RESOURCE_WHY_SIZE];
+    if (!core_api->resource_object_why(font.id, &cog_gfx_font_resource, call, &state, why) && state == COG_RESOURCE_FAILED &&
         !*why)
         return (cog_gfx_text){};
     text *t = core_api->alloc_zero(sizeof *t);
@@ -424,7 +423,7 @@ cog_gfx_text cog_gfx_text_create(cog_resource res, cog_gfx_font font, const char
     t->style = *style;
     t->revision = 1;
     t->changed = t->queued = true;
-    uint64_t handle = t->handle = cog_resource_put(res, &cog_gfx_text_resource, t, COG_RESOURCE_PENDING, call);
+    uint64_t handle = t->handle = core_api->resource_put(res, &cog_gfx_text_resource, t, COG_RESOURCE_PENDING, call);
     if (handle)
         start_work(t);
     else
@@ -442,7 +441,7 @@ static bool ask(text *t) {
 }
 
 void cog_gfx_text_update(cog_gfx_text text, const char *string, const cog_gfx_text_style *style) {
-    struct text *t = cog_resource_object(text.id, &cog_gfx_text_resource, __func__, nullptr, nullptr);
+    struct text *t = core_api->resource_object(text.id, &cog_gfx_text_resource, __func__, nullptr, nullptr);
     if (!t) return;
     core_api->mutex_lock(&lock);
     // A NULL string or style keeps the text's own, and the same as last asked for changes nothing. The string is
@@ -465,7 +464,7 @@ void cog_gfx_text_update(cog_gfx_text text, const char *string, const cog_gfx_te
 }
 
 void cog_gfx_text_set_composition(cog_gfx_text text, uint32_t byte_offset, const char *utf8) {
-    struct text *t = cog_resource_object(text.id, &cog_gfx_text_resource, __func__, nullptr, nullptr);
+    struct text *t = core_api->resource_object(text.id, &cog_gfx_text_resource, __func__, nullptr, nullptr);
     if (!t) return;
     if (utf8 && !*utf8) utf8 = nullptr;
     core_api->mutex_lock(&lock);
@@ -483,14 +482,14 @@ void cog_gfx_text_set_composition(cog_gfx_text text, uint32_t byte_offset, const
 }
 
 void cog_gfx_text_destroy(cog_gfx_text text) {
-    cog_resource_destroy(text.id, &cog_gfx_text_resource, __func__);
+    core_api->resource_destroy(text.id, &cog_gfx_text_resource, __func__);
 }
 
 cog_gfx_text_info cog_gfx_text_get_info(cog_gfx_text text) {
-    struct text *t = cog_resource_object(text.id, &cog_gfx_text_resource, __func__, nullptr, nullptr);
+    struct text *t = core_api->resource_object(text.id, &cog_gfx_text_resource, __func__, nullptr, nullptr);
     if (!t) return (cog_gfx_text_info){};
     cog_resource_state font_state;
-    cog_resource_object(t->font.id, &cog_gfx_font_resource, nullptr, &font_state, nullptr);
+    core_api->resource_object(t->font.id, &cog_gfx_font_resource, nullptr, &font_state, nullptr);
     core_api->mutex_lock(&lock);
     // Measured once its font is READY, and kept until the string or style changes: the widest word and the first
     // baseline are the same wrapped or not.
@@ -519,13 +518,13 @@ cog_gfx_text_info cog_gfx_text_get_info(cog_gfx_text text) {
 
 cog_resource_state cog_gfx_text_get_state(cog_gfx_text text) {
     cog_resource_state state;
-    cog_resource_object(text.id, &cog_gfx_text_resource, __func__, &state, nullptr);
+    core_api->resource_object(text.id, &cog_gfx_text_resource, __func__, &state, nullptr);
     return state;
 }
 
 const cog_gfx_text_layout *cog_gfx_text_hold_layout(cog_gfx_text text, const char *call, bool *settled) {
     cog_resource_state state;
-    struct text *t = cog_resource_object(text.id, &cog_gfx_text_resource, call, &state, nullptr);
+    struct text *t = core_api->resource_object(text.id, &cog_gfx_text_resource, call, &state, nullptr);
     *settled = !t || state == COG_RESOURCE_FAILED;
     if (*settled) return nullptr;
     core_api->mutex_lock(&lock);

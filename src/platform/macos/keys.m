@@ -22,7 +22,7 @@
 #import <Carbon/Carbon.h>
 #include <IOKit/hidsystem/IOLLEvent.h>
 
-#include "core/core.h"
+#include "core/api.h"
 #include "platform/macos/macos.h"
 #include "platform/platform.h"
 #include "cog.h"

@@ -4,7 +4,6 @@
 // device was destroyed, the loss delivered or not. The web's browser finishes the work itself, and its page never exits
 // under it.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "cog.h"

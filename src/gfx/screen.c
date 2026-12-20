@@ -4,7 +4,6 @@
 // window last reported, which a test's offscreen target follows too, and the frame's target has once acquired, so
 // every system's window shares this. All of it is the main thread's.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
@@ -65,7 +64,7 @@ void cog_gfx_follow_screen(cog_size screen) {
         __atomic_add_fetch(&cog_gfx_screen_remakes, 1, __ATOMIC_RELAXED);
         char why[cog_gfx_why_size];
         if (!cog_gfx_make(object, why))
-            cog_fail_later("texture 0x%016" PRIx64 ": not made again at {%" PRId32 ", %" PRId32 "}: %s",
+            core_api->fail_later("texture 0x%016" PRIx64 ": not made again at {%" PRId32 ", %" PRId32 "}: %s",
                            object->handle, size.w, size.h, why);
     }
 }

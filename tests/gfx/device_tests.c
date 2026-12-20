@@ -3,7 +3,6 @@
 // or surface that cannot be made, and the surface dropped and made again on the same device, as Android's native window
 // goes and comes (api.md, Handles and formats, Passes; architecture.md, Graphics, Window and Errors), each in a child.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "platform/platform.h"

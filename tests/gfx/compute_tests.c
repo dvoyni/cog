@@ -4,7 +4,6 @@
 // dispatch before it, an indirect dispatch running the workgroups a buffer holds, and dispatches and a storage binding
 // refused for what WebGPU would refuse, all read back at probe pixels.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "gfx/lacks.h"

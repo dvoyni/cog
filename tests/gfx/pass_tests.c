@@ -5,7 +5,6 @@
 // with a colour target writing depth alone in a pass drawing colour, the viewport and scissor, a draw sampling a
 // texture its pass renders into, and refused passes while the frame's other passes draw.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "probe.h"

@@ -6,7 +6,6 @@
 // material, layers, order and clears of a world and a UI camera, a viewport's own clears, and keep_depth in the first
 // camera drawing into a target.
 
-#include "core/core.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "entities.h"

@@ -1,7 +1,6 @@
 // Tables and chunks (architecture.md, ECS, Storage): a world's archetype tables, found by their sorted components
 // through a hash, the 16 KiB chunks their rows fill, and the world's pool of emptied chunks, which shrinking frees.
 
-#include "core/core.h"
 #include "ecs/ecs.h"
 #include "core/api.h"
 

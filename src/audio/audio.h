@@ -4,7 +4,7 @@
 #ifndef COG_AUDIO_H
 #define COG_AUDIO_H
 
-#include "core/core.h"
+#include "core/api.h"
 #include "cog.h"
 
 #include <stddef.h>
@@ -74,7 +74,7 @@ typedef struct cog_audio_sound {
 } cog_audio_sound;
 
 // The sound handle holds, with a reference taken, unless it reads FAILED, when it is NULL: a sound still decoding, and
-// NULL while its id loads, reading PENDING. Reading FAILED fails call, naming why, by cog_resource_object_why; the
+// NULL while its id loads, reading PENDING. Reading FAILED fails call, naming why, by core_api->resource_object_why; the
 // mix's take, with call NULL, adds nothing for a failed sound, logged when it failed.
 cog_audio_sound *cog_audio_sound_take(uint64_t handle, const char *call, cog_resource_state *state);
 

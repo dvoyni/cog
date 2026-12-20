@@ -5,7 +5,6 @@
 // to a texture still loading or reloading held until its loader's data (api.md, Textures, Handles and formats;
 // architecture.md, Graphics, Resources and Errors). Engine tests run in a child each.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "gfx/lacks.h"
@@ -668,8 +667,8 @@ static void check_held(void) {
     PROBE({0, 0, {255, 0, 0, 255}}, {1, 0, {255, 0, 0, 255}}, {1, 1, {0, 0, 255, 255}}, {2, 2, {0, 0, 255, 255}},
           {3, 3, {0, 0, 0, 255}});
     // Lost, as with the device, and reloading: green waits for the reload's black.
-    cog_resource_lost(probed.id, cog_resource_object(probed.id, &cog_gfx_texture_resource, "test", nullptr, nullptr));
-    cog_resource_reload(held_id);
+    core_api->resource_lost(probed.id, core_api->resource_object(probed.id, &cog_gfx_texture_resource, "test", nullptr, nullptr));
+    core_api->resource_reload(held_id);
     cog_gfx_texture_update(probed, &(cog_gfx_texture_region){.x = 2, .y = 2, .size = {2, 2}}, COG_BYTES(greens));
     step_until_read();
     answer_held();

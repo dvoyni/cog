@@ -6,7 +6,6 @@
 // analytic field on average, right for CFF outlines and overlapping contours alike, as Mapbox's TinySDF builds its
 // fields from a canvas's raster.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "core/api.h"

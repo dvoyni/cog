@@ -1,7 +1,6 @@
 // Readbacks' handles, polled, read and closed from any thread (api.md, Readback; architecture.md, Graphics, Readback;
 // gfx.h). The device starts and lands them.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "core/api.h"
@@ -20,7 +19,7 @@ static cog_mutex lock;
 cog_gfx_readback_object *cog_gfx_readback_start(cog_gfx_readback *handle) {
     cog_gfx_readback_object *readback = core_api->alloc(sizeof *readback);
     *readback = (cog_gfx_readback_object){.state = COG_GFX_READBACK_PENDING, .refs = 2};
-    handle->id = cog_handle_make(&readbacks, readback);
+    handle->id = core_api->handle_make(&readbacks, readback);
     return readback;
 }
 
@@ -46,7 +45,7 @@ static cog_gfx_readback_object *lock_readback(cog_gfx_readback handle, const cha
     cog_gfx_readback_object *readback = cog_handle_get(&readbacks, handle.id, nullptr, nullptr);
     if (readback) return readback;
     core_api->mutex_unlock(&lock);
-    if (handle.id) cog_handle_fail_stale(&readbacks, handle.id, call);
+    if (handle.id) core_api->handle_fail_stale(&readbacks, handle.id, call);
     return nullptr;
 }
 
@@ -68,11 +67,11 @@ cog_bytes cog_gfx_readback_get_data(cog_gfx_readback handle) {
 
 void cog_gfx_readback_close(cog_gfx_readback handle) {
     core_api->mutex_lock(&lock);
-    cog_gfx_readback_object *readback = cog_handle_retire(&readbacks, handle.id, nullptr);
+    cog_gfx_readback_object *readback = core_api->handle_retire(&readbacks, handle.id, nullptr);
     if (readback) {
         drop_and_unlock(readback);
         return;
     }
     core_api->mutex_unlock(&lock);
-    if (handle.id) cog_handle_fail_stale(&readbacks, handle.id, __func__);
+    if (handle.id) core_api->handle_fail_stale(&readbacks, handle.id, __func__);
 }

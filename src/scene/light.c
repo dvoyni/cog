@@ -3,7 +3,6 @@
 // (api.md, scene; architecture.md, Scene, Lights). Shading by them is the shaders'; a light's layers apply per entity
 // there, since one array serves every entity of a view.
 
-#include "core/core.h"
 #include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"

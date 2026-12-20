@@ -5,7 +5,6 @@
 // loop, Window, Resources and Errors).
 // All of it is the main thread's, but the screen format, which any thread reads.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "cog.h"
@@ -67,11 +66,11 @@ static int length(WGPUStringView text) {
 }
 
 [[noreturn]] static void cannot_go_on(const char *what, const char *why) {
-    cog_fail_engine("cog_run: %s: %s", what, why);
+    core_api->fail_engine("cog_run: %s: %s", what, why);
 }
 
 static void uncaptured_error(WGPUDevice const *, WGPUErrorType type, WGPUStringView message, void *, void *) {
-    cog_fail_later("the GPU device: %s error: %.*s", cog_gfx_error_name(type), length(message), message.data);
+    core_api->fail_later("the GPU device: %s error: %.*s", cog_gfx_error_name(type), length(message), message.data);
 }
 
 // ---- Making the device
@@ -364,7 +363,7 @@ static void make_screen(void) {
     cog_resource res = core_api->new_resource_id();
     gpu.screen->handle = res.id;
     gpu.screen_handle.id =
-        cog_resource_put_part(res, &cog_gfx_texture_resource, gpu.screen, COG_RESOURCE_READY, "cog_run");
+        core_api->resource_put_part(res, &cog_gfx_texture_resource, gpu.screen, COG_RESOURCE_READY, "cog_run");
     __atomic_store_n(&screen_format, screen, __ATOMIC_RELEASE);
 }
 

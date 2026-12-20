@@ -4,7 +4,6 @@
 #include "test.h"
 
 #include "cog.h"
-#include "core/core.h"
 
 #include <math.h>
 #include <string.h>
@@ -396,7 +395,7 @@ TEST(a_childs_output_drops_the_lines_the_system_wrote_and_keeps_its_own) {
 TEST_CHILD(finds_no_gpu_adapter) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_fail_engine("cog_run: no GPU adapter: forced by a test");
+    core_api->fail_engine("cog_run: no GPU adapter: forced by a test");
 }
 
 static void spawns_a_child_finding_no_gpu_adapter(void) {

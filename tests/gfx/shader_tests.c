@@ -4,7 +4,6 @@
 // read from a game file system, variants from defines, loaders' shaders and their gets, errors at file and line, and
 // a shader destroyed while its includes load.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "gfx/served.h"
 #include "cog.h"

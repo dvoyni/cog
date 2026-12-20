@@ -7,7 +7,6 @@
 // sprites' places taken again. Each probe draws the 16 x 16 pixels of a sprite's page from the sprite's top left, a
 // pixel for each texel.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "gfx/images.h"

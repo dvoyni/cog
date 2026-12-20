@@ -89,7 +89,7 @@ static struct block *chain(cog_arena *arena, size_t size, size_t align) {
 // The next power of two from align, failing the call where align is not one.
 static size_t checked_align(const char *call, size_t align) {
     if (align && (align & (align - 1)) == 0) return align;
-    cog_fail_at_call(call, "align (%zu) is not a power of two", align);
+    core_fail_at_call(call, "align (%zu) is not a power of two", align);
     size_t power = 1;
     while (power < align && power <= SIZE_MAX / 2) power <<= 1;
     return power;
@@ -116,7 +116,7 @@ void *core_arena_alloc_zero(cog_arena *arena, size_t size, size_t align) {
 
 size_t core_arena_mark(const cog_arena *arena) {
     if (!arena) {
-        cog_fail_at_call("core_api->arena_mark", "arena is NULL");
+        core_fail_at_call("core_api->arena_mark", "arena is NULL");
         return 0;
     }
     return arena->current ? arena->current->start + arena->current->used : 0;
@@ -124,12 +124,12 @@ size_t core_arena_mark(const cog_arena *arena) {
 
 static void reset_to(const char *call, cog_arena *arena, size_t mark) {
     if (!arena) {
-        cog_fail_at_call(call, "arena is NULL");
+        core_fail_at_call(call, "arena is NULL");
         return;
     }
     size_t end = core_arena_mark(arena);
     if (mark > end) {
-        cog_fail_at_call(call, "mark (%zu) is past the arena's end (%zu)", mark, end);
+        core_fail_at_call(call, "mark (%zu) is past the arena's end (%zu)", mark, end);
         return;
     }
     struct block *block = arena->current;

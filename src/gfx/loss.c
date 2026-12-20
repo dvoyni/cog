@@ -6,7 +6,7 @@
 //
 // The list is the main thread's: resources are made, released and lost there.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
@@ -60,9 +60,9 @@ void cog_gfx_lose_made(void) {
     while (losing.next != &losing) {
         cog_gfx_made *made = losing.next;
         cog_gfx_made_remove(made);
-        if (made->release(made->object)) cog_resource_lost(made->handle, made->object);
+        if (made->release(made->object)) core_api->resource_lost(made->handle, made->object);
     }
     cog_gfx_atlases_lose();
-    cog_resource_reload_lost();
+    core_api->resource_reload_lost();
     cog_event_record((cog_event){.kind = COG_EVENT_GFX_LOST});
 }

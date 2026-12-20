@@ -11,7 +11,7 @@
 // cog_test_run opens a windowed test's window before the body, shown without being activated, so the keyboard stays
 // with the window in front. An offscreen test's target makes no window.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "platform/windows/win32.h"

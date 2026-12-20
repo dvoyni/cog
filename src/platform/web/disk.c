@@ -9,7 +9,6 @@
 // them.
 
 #include "platform/platform.h"
-#include "core/core.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -145,7 +144,7 @@ static void end_task(disk_task *task, cog_fs_result result) {
 // Any operation failed, logged with the path and the reason, length bytes of UTF-8 from cog_web_disk_alloc.
 [[clang::export_name("cog_web_disk_fail")]] void cog_web_disk_fail(disk_task *task, char *reason, size_t length) {
     const char *database = task->disk->database;
-    cog_fail_later("\"%s%s%s\": could not %s it: %.*s", database ? database : "", database ? "/" : "", task->location,
+    core_api->fail_later("\"%s%s%s\": could not %s it: %.*s", database ? database : "", database ? "/" : "", task->location,
                    operation_names[task->operation], (int)length, reason);
     core_api->free(reason);
     end_task(task, COG_FS_ERROR);
@@ -235,8 +234,8 @@ static bool check_name(const char *call, const char *what, const char *name, boo
                         : app && strchr(name, '/') ? "may not contain \"/\""
                                                    : nullptr;
     if (!wrong) return true;
-    if (name) cog_fail_at_call(call, "\"%s\": the %s %s", name, what, wrong);
-    else cog_fail_at_call(call, "the %s %s", what, wrong);
+    if (name) core_api->fail_at_call(call, "\"%s\": the %s %s", name, what, wrong);
+    else core_api->fail_at_call(call, "the %s %s", what, wrong);
     return false;
 }
 

@@ -5,7 +5,6 @@
 // open through ShellExecuteW with COM initialised, keep-awake is the main thread's execution state, and low memory is
 // a LowMemoryResourceNotification polled as each frame begins. A PC does not vibrate.
 
-#include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "core/api.h"
@@ -90,13 +89,13 @@ bool (*cog_windows_launch_url)(const wchar_t *url) = open_with_shell_execute;
 void cog_system_open_url(const char *url) {
     int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, url, -1, nullptr, 0);
     if (!length) {
-        cog_fail_later("%s: not UTF-8", url);
+        core_api->fail_later("%s: not UTF-8", url);
         return;
     }
     wchar_t *wide = core_api->alloc((size_t)length * sizeof *wide);
     MultiByteToWideChar(CP_UTF8, 0, url, -1, wide, length);
     HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    if (!cog_windows_launch_url(wide)) cog_fail_later("%s: the system browser does not open it", url);
+    if (!cog_windows_launch_url(wide)) core_api->fail_later("%s: the system browser does not open it", url);
     if (SUCCEEDED(com)) CoUninitialize();
     core_api->free(wide);
 }

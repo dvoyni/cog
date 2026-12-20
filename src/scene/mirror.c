@@ -18,7 +18,6 @@
 // which only a row arriving or leaving changes. A component named for the first time makes the buffers again, so every
 // chunk is copied into its buffer as into the others'.
 
-#include "core/core.h"
 #include "ecs/ecs.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"

@@ -6,7 +6,6 @@
 // off, a light's layers leaving entities outside them unlit, and cast_shadows changing nothing the forward pipeline
 // draws.
 
-#include "core/core.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "entities.h"

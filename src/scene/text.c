@@ -22,7 +22,6 @@
 //
 // Scene keeps one text material, scene_kept_material's for "cog:shaders/text", serving every font.
 
-#include "core/core.h"
 #include "ecs/ecs.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"

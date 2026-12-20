@@ -8,7 +8,6 @@
 // have, and debug text draws through debug's variant made with TEXT. The variants are scene's own shaders, which no
 // id's reload makes again: the first prepare after a device loss makes them again, into handles of their own.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
@@ -311,12 +310,12 @@ void scene_embed(void) {
     core_api->mutex_lock(&embedding);
     if (!embedded) {
         for (size_t i = 0; i < built_in_count; i++)
-            cog_resource_embed(built_in_shaders[i].id, load_shader, (void *)built_in_shaders[i].source);
-        cog_resource_embed("cog:meshes/quad", load_face, (void *)&quad_normal);
-        cog_resource_embed("cog:meshes/plane", load_face, (void *)&plane_normal);
-        cog_resource_embed("cog:meshes/cube", load_cube, nullptr);
-        cog_resource_embed("cog:meshes/sphere", load_sphere, nullptr);
-        cog_resource_embed("cog:materials/default", load_default_material, nullptr);
+            core_api->resource_embed(built_in_shaders[i].id, load_shader, (void *)built_in_shaders[i].source);
+        core_api->resource_embed("cog:meshes/quad", load_face, (void *)&quad_normal);
+        core_api->resource_embed("cog:meshes/plane", load_face, (void *)&plane_normal);
+        core_api->resource_embed("cog:meshes/cube", load_cube, nullptr);
+        core_api->resource_embed("cog:meshes/sphere", load_sphere, nullptr);
+        core_api->resource_embed("cog:materials/default", load_default_material, nullptr);
         __atomic_store_n(&embedded, 1, __ATOMIC_RELEASE);
     }
     core_api->mutex_unlock(&embedding);

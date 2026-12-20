@@ -15,7 +15,7 @@
 //
 // A focus loss releases the buttons through the shared code, which hears it from the window's report.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "platform/platform.h"
 #include "platform/windows/win32.h"
 #include "cog.h"
@@ -53,7 +53,7 @@ void cog_windows_set_mouse_locked(bool locked) {
                              .dwFlags = locked ? 0 : RIDEV_REMOVE,
                              .hwndTarget = locked ? cog_windows_window() : nullptr};
     if (!RegisterRawInputDevices(&device, 1, sizeof device) && locked)
-        cog_fail_later("RegisterRawInputDevices failed with error %lu, so the mouse moves no delta while locked",
+        core_api->fail_later("RegisterRawInputDevices failed with error %lu, so the mouse moves no delta while locked",
                        GetLastError());
     mouse.locked = locked;
     mouse.position_known = false;

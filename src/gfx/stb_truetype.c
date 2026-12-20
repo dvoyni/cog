@@ -5,7 +5,6 @@
 // glyph rasters (gfx.h, Fonts). It allocates through cog's allocator
 // (architecture.md, Errors).
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "core/api.h"

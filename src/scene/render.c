@@ -46,7 +46,6 @@
 // pipelines and the viewport clears' are made again as they are first drawn with, and debug's buffers and pipelines as
 // they are first drawn.
 
-#include "core/core.h"
 #include "ecs/ecs.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
@@ -239,7 +238,7 @@ void cog_scene_set_time_scale(cog_scene scene, float scale) {
     scene_render *r = scene_get_render(scene, __func__);
     if (!r) return;
     if (!isfinite(scale)) {
-        cog_fail_at_call(__func__, "scale is %g, not a finite number", (double)scale);
+        core_api->fail_at_call(__func__, "scale is %g, not a finite number", (double)scale);
         return;
     }
     r->time_scale = scale;
@@ -812,7 +811,7 @@ static void inspect(cog_scene scene, const cog_scene_pass *pass, const scene_ren
 // Whether the render callback runs, failing call if not.
 static bool rendering(const char *call) {
     if (cog_gfx_rendering()) return true;
-    cog_fail_at_call(call, "valid only inside the render callback");
+    core_api->fail_at_call(call, "valid only inside the render callback");
     return false;
 }
 
@@ -823,9 +822,9 @@ static bool pass_valid(const cog_scene_pass *pass, const char *call) {
                         : !pass->name[0] ? "pass->name is empty"
                                          : nullptr;
     if (wrong)
-        cog_fail_at_call(call, "%s", wrong);
+        core_api->fail_at_call(call, "%s", wrong);
     else if (pass->binding_count > 8)
-        cog_fail_at_call(call, "pass->binding_count is %u, more than its 8 bindings", pass->binding_count);
+        core_api->fail_at_call(call, "pass->binding_count is %u, more than its 8 bindings", pass->binding_count);
     return !wrong && pass->binding_count <= 8;
 }
 
@@ -942,7 +941,7 @@ void cog_scene_draw_debug(cog_scene scene, const cog_scene_pass *pass) {
     static const char call[] = "cog_scene_draw_debug";
     if (!scene.id || !rendering(call)) return;
     if (!pass) {
-        cog_fail_at_call(call, "pass is NULL");
+        core_api->fail_at_call(call, "pass is NULL");
         return;
     }
     view v;

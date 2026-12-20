@@ -2,7 +2,6 @@
 // scene destroyed leaving its world's entities, a world destroyed leaving its scene to log until destroyed, handle 0,
 // and scene calls from a background job, the update and before the engine starts.
 
-#include "core/core.h"
 #include "platform/platform.h"
 #include "scene/scene.h"
 #include "cog.h"
