@@ -47,7 +47,7 @@ static uint32_t screen_format;
 // The formats a texture can be made in, a bit for each cog_gfx_format, set once the device is made, atomically.
 static uint64_t supported_formats;
 
-cog_gfx_format cog_gfx_get_screen_format(void) {
+cog_gfx_format gfx_get_screen_format(void) {
     return (cog_gfx_format)__atomic_load_n(&screen_format, __ATOMIC_ACQUIRE);
 }
 
@@ -142,9 +142,9 @@ static void keep_supported_formats(WGPUDevice device) {
     __atomic_store_n(&supported_formats, formats, __ATOMIC_RELEASE);
 }
 
-bool cog_gfx_is_format_supported(cog_gfx_format format) {
+bool gfx_is_format_supported(cog_gfx_format format) {
     return format <= COG_GFX_FORMAT_ASTC_4X4 &&
-           __atomic_load_n(&supported_formats, __ATOMIC_ACQUIRE) & ((uint64_t)1 << format);
+       __atomic_load_n(&supported_formats, __ATOMIC_ACQUIRE) & ((uint64_t)1 << format);
 }
 
 // Whether the device makes indirect buffers, asked as it is made. The main thread's.

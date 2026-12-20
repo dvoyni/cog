@@ -30,18 +30,18 @@ static bool valid(const char *call, const cog_gfx_sampler_desc *desc) {
     return true;
 }
 
-cog_gfx_sampler cog_gfx_sampler_create(cog_resource res, const cog_gfx_sampler_desc *desc) {
-    if (!res.id || !valid(__func__, desc)) return (cog_gfx_sampler){};
+cog_gfx_sampler gfx_sampler_create(cog_resource res, const cog_gfx_sampler_desc *desc) {
+    if (!res.id || !valid("gfx_api->sampler_create", desc)) return (cog_gfx_sampler){};
     cog_gfx_object *sampler = cog_gfx_object_new(COG_GFX_KIND_SAMPLER, nullptr, 0);
     sampler->sampler = *desc;
-    return (cog_gfx_sampler){cog_gfx_put(res, &cog_gfx_sampler_resource, sampler, __func__)};
+    return (cog_gfx_sampler){cog_gfx_put(res, &cog_gfx_sampler_resource, sampler, "gfx_api->sampler_create")};
 }
 
-cog_gfx_sampler cog_gfx_sampler_get(const char *id) {
+cog_gfx_sampler gfx_sampler_get(const char *id) {
     cog_gfx_embed_defaults();
-    return (cog_gfx_sampler){core_api->resource_get(id, &cog_gfx_sampler_resource, __func__, nullptr).id};
+    return (cog_gfx_sampler){core_api->resource_get(id, &cog_gfx_sampler_resource, "gfx_api->sampler_get", nullptr).id};
 }
 
-void cog_gfx_sampler_destroy(cog_gfx_sampler sampler) {
-    core_api->resource_destroy(sampler.id, &cog_gfx_sampler_resource, __func__);
+void gfx_sampler_destroy(cog_gfx_sampler sampler) {
+    core_api->resource_destroy(sampler.id, &cog_gfx_sampler_resource, "gfx_api->sampler_destroy");
 }

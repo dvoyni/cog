@@ -36,19 +36,19 @@ static cog_gfx_pipeline_desc white_desc(cog_gfx_shader shader) {
 // Checks that each of count descs is refused with refusals[i].
 static void check_refused(const cog_gfx_pipeline_desc *descs, const char *const *refusals, size_t count) {
     for (size_t i = 0; i < count; i++) {
-        CHECK_EQ_UINT(0, cog_gfx_pipeline_create(core_api->new_resource_id(), &descs[i]).id);
+        CHECK_EQ_UINT(0, gfx_api->pipeline_create(core_api->new_resource_id(), &descs[i]).id);
         CHECK_EQ_STR(refusals[i], core_api->get_last_error());
     }
 }
 
 TEST(a_pipeline_with_no_entry_point_or_vertex_buffers_webgpu_would_refuse_is_0_and_sets_the_last_error_naming_why) {
     static const char *const refusals[] = {
-        "cog_gfx_pipeline_create: desc->vertex and desc->compute are NULL",
-        "cog_gfx_pipeline_create: desc->buffers[0].attributes[0] ends at byte 12, past the stride of 8",
-        "cog_gfx_pipeline_create: desc->buffers[1].stride is 6, not a multiple of 4",
-        "cog_gfx_pipeline_create: desc->buffers[1].attributes[0].location 0 is used twice",
+        "gfx_api->pipeline_create: desc->vertex and desc->compute are NULL",
+        "gfx_api->pipeline_create: desc->buffers[0].attributes[0] ends at byte 12, past the stride of 8",
+        "gfx_api->pipeline_create: desc->buffers[1].stride is 6, not a multiple of 4",
+        "gfx_api->pipeline_create: desc->buffers[1].attributes[0].location 0 is used twice",
     };
-    EXPECT_ERROR("cog_gfx_pipeline_create: desc is NULL");
+    EXPECT_ERROR("gfx_api->pipeline_create: desc is NULL");
     for (size_t i = 0; i < 4; i++) EXPECT_ERROR(refusals[i]);
     cog_gfx_pipeline_desc descs[4];
     for (size_t i = 0; i < 4; i++) descs[i] = white_desc((cog_gfx_shader){1});
@@ -56,19 +56,19 @@ TEST(a_pipeline_with_no_entry_point_or_vertex_buffers_webgpu_would_refuse_is_0_a
     descs[1].buffers[0].attributes[0].format = COG_GFX_VERTEX_FLOAT32X3;
     descs[2].buffers[1] = (cog_gfx_vertex_layout){.stride = 6, .attributes = {{1, COG_GFX_VERTEX_UNORM8X2, 0}}};
     descs[3].buffers[1] = (cog_gfx_vertex_layout){.stride = 4, .attributes = {{0, COG_GFX_VERTEX_UNORM8X4, 0}}};
-    CHECK_EQ_UINT(0, cog_gfx_pipeline_create(core_api->new_resource_id(), nullptr).id);
-    CHECK_EQ_STR("cog_gfx_pipeline_create: desc is NULL", core_api->get_last_error());
+    CHECK_EQ_UINT(0, gfx_api->pipeline_create(core_api->new_resource_id(), nullptr).id);
+    CHECK_EQ_STR("gfx_api->pipeline_create: desc is NULL", core_api->get_last_error());
     check_refused(descs, refusals, 4);
 }
 
 TEST(a_pipeline_with_targets_or_fixed_state_webgpu_would_refuse_is_0_and_sets_the_last_error_naming_why) {
     static const char *const refusals[] = {
-        "cog_gfx_pipeline_create: a depth bias is set on lines or points",
-        "cog_gfx_pipeline_create: desc->blend[0] blends into desc->color[0], an integer format",
-        "cog_gfx_pipeline_create: desc->samples is 2, not 0, 1 or 4",
-        "cog_gfx_pipeline_create: desc has no colour target and no depth",
-        "cog_gfx_pipeline_create: desc->color[1] is no colour target format",
-        "cog_gfx_pipeline_create: desc->depth is no depth format",
+        "gfx_api->pipeline_create: a depth bias is set on lines or points",
+        "gfx_api->pipeline_create: desc->blend[0] blends into desc->color[0], an integer format",
+        "gfx_api->pipeline_create: desc->samples is 2, not 0, 1 or 4",
+        "gfx_api->pipeline_create: desc has no colour target and no depth",
+        "gfx_api->pipeline_create: desc->color[1] is no colour target format",
+        "gfx_api->pipeline_create: desc->depth is no depth format",
     };
     for (size_t i = 0; i < 6; i++) EXPECT_ERROR(refusals[i]);
     cog_gfx_pipeline_desc descs[6];
@@ -86,13 +86,13 @@ TEST(a_pipeline_with_targets_or_fixed_state_webgpu_would_refuse_is_0_and_sets_th
 }
 
 TEST(a_pipeline_of_shader_0_is_0_silently) {
-    EXPECT_ERROR("cog_gfx_pipeline_create: desc is NULL");
-    cog_gfx_pipeline_create(core_api->new_resource_id(), nullptr);
+    EXPECT_ERROR("gfx_api->pipeline_create: desc is NULL");
+    gfx_api->pipeline_create(core_api->new_resource_id(), nullptr);
     cog_gfx_pipeline_desc desc = white_desc((cog_gfx_shader){});
-    CHECK_EQ_UINT(0, cog_gfx_pipeline_create(core_api->new_resource_id(), &desc).id);
+    CHECK_EQ_UINT(0, gfx_api->pipeline_create(core_api->new_resource_id(), &desc).id);
     desc.compute = "cs";
-    CHECK_EQ_UINT(0, cog_gfx_pipeline_create(core_api->new_resource_id(), &desc).id);
-    CHECK_EQ_STR("cog_gfx_pipeline_create: desc is NULL", core_api->get_last_error());
+    CHECK_EQ_UINT(0, gfx_api->pipeline_create(core_api->new_resource_id(), &desc).id);
+    CHECK_EQ_STR("gfx_api->pipeline_create: desc is NULL", core_api->get_last_error());
 }
 
 // A cog_test_run body running checks, whose CHECKs return from it.
@@ -110,7 +110,7 @@ static void run_offscreen(cog_test_fn body) {
 // Steps while pipeline reads PENDING, as its shader is preprocessed in the background, reflected and compiled: false
 // if the engine quits first.
 static bool settle(cog_gfx_pipeline pipeline) {
-    while (cog_gfx_pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
+    while (gfx_api->pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
         if (!cog_test_step()) return false;
     return true;
 }
@@ -118,9 +118,9 @@ static bool settle(cog_gfx_pipeline pipeline) {
 // Creates a pipeline of desc and settles it: READY, or a failed CHECK.
 #define CREATE_READY(pipeline, desc)                                                                                   \
     do {                                                                                                               \
-        (pipeline) = cog_gfx_pipeline_create(core_api->new_resource_id(), (desc));                                           \
+        (pipeline) = gfx_api->pipeline_create(core_api->new_resource_id(), (desc));                                           \
         CHECK(settle(pipeline));                                                                                       \
-        CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(pipeline));                                        \
+        CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(pipeline));                                        \
     } while (0)
 
 // What the render callback draws: vertex_count vertices and instance_count instances of pipeline from the vertex
@@ -133,21 +133,21 @@ static struct {
 } scene = {.clear = {0, 0, 0, 1}};
 
 static void render_scene(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = scene.clear}});
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = scene.clear}});
     if (scene.pipeline.id) {
-        cog_gfx_set_pipeline(scene.pipeline);
-        cog_gfx_set_vertex_buffers(scene.buffers, scene.buffer_count);
-        cog_gfx_draw(0, scene.vertex_count, scene.instance_count);
+        gfx_api->set_pipeline(scene.pipeline);
+        gfx_api->set_vertex_buffers(scene.buffers, scene.buffer_count);
+        gfx_api->draw(0, scene.vertex_count, scene.instance_count);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
 // Draws count vertices of pipeline from a new buffer of the floats at vertices, from the next render on.
 static void draw_floats(cog_gfx_pipeline pipeline, const float *vertices, uint32_t count) {
     scene.pipeline = pipeline;
-    scene.buffers[0] = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX,
-                                             (cog_bytes){vertices, count * 2 * sizeof(float)});
+    scene.buffers[0] = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX,
+                                              (cog_bytes){vertices, count * 2 * sizeof(float)});
     scene.buffer_count = 1;
     scene.vertex_count = count;
     scene.instance_count = 1;
@@ -194,7 +194,7 @@ static void drawing_attributes(void) {
     // Shifted left and right, tagged 7 and 9: what each instance's index makes of 7 + 2 * index.
     static const instance instances[] = {{-0.5f, 7}, {0.5f, 9}};
     static_assert(sizeof(vertex) == 20 && sizeof(instance) == 8);
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), attributes_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), attributes_wgsl, nullptr, 0);
     cog_gfx_pipeline_desc desc = {
         .shader = shader,
         .vertex = "vs",
@@ -212,8 +212,8 @@ static void drawing_attributes(void) {
     cog_gfx_pipeline pipeline;
     CREATE_READY(pipeline, &desc);
     scene.pipeline = pipeline;
-    scene.buffers[0] = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
-    scene.buffers[1] = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(instances));
+    scene.buffers[0] = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
+    scene.buffers[1] = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(instances));
     scene.buffer_count = 2;
     scene.vertex_count = 6;
     scene.instance_count = 2;
@@ -244,7 +244,7 @@ TEST(attributes_of_several_formats_across_two_slots_one_per_instance_reach_the_s
 #define ROW(y) (1 - ((y) + 0.5f) / 10)
 
 static void drawing_primitives(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), white_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), white_wgsl, nullptr, 0);
     cog_gfx_pipeline_desc desc = white_desc(shader);
     cog_gfx_pipeline pipelines[5];
     for (int i = 0; i < 5; i++) {
@@ -299,7 +299,7 @@ TEST(each_primitive_draws_its_shape) {
 // ---- culling
 
 static void culling(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), white_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), white_wgsl, nullptr, 0);
     cog_gfx_pipeline_desc desc = white_desc(shader);
     cog_gfx_pipeline pipelines[3];
     for (int i = 0; i < 3; i++) {
@@ -362,7 +362,7 @@ static probe_point blended(cog_gfx_blend blend) {
 }
 
 static void blending(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), blend_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), blend_wgsl, nullptr, 0);
     scene.clear = background;
     scene.buffer_count = 0;
     scene.vertex_count = 3;
@@ -407,7 +407,7 @@ static const char targets_wgsl[] =
     "@compute @workgroup_size(1) fn cs(@builtin(global_invocation_id) id: vec3u) { counts[id.x] += 1u; }\n";
 
 static void readying(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), targets_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), targets_wgsl, nullptr, 0);
     cog_gfx_pipeline pipeline;
     cog_gfx_pipeline_desc depth = white_desc(shader);
     depth.depth = COG_GFX_FORMAT_DEPTH32F;
@@ -462,13 +462,13 @@ TEST(depth_depth_only_four_target_four_sample_and_compute_pipelines_read_ready_o
 
 // white_wgsl's vertex entry point reads @location(0) as a vec2f, and the layout gives it unsigned integers.
 static void refusing_a_layout(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), white_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), white_wgsl, nullptr, 0);
     cog_gfx_pipeline_desc desc = white_desc(shader);
     desc.buffers[0].attributes[0].format = COG_GFX_VERTEX_UINT32X2;
-    cog_gfx_pipeline pipeline = cog_gfx_pipeline_create(core_api->new_resource_id(), &desc);
+    cog_gfx_pipeline pipeline = gfx_api->pipeline_create(core_api->new_resource_id(), &desc);
     CHECK(pipeline.id != 0);
     CHECK(settle(pipeline));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_pipeline_get_state(pipeline));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->pipeline_get_state(pipeline));
     CHECK_EQ_STR("", core_api->get_last_error());
 }
 
@@ -504,32 +504,32 @@ static struct {
 static void render_mismatched(void *, cog_gfx_texture target) {
     if (!mismatch.tried && probe.wanted) {
         mismatch.tried = true;
-        cog_gfx_set_pipeline(mismatch.colour);
-        cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}}});
-        cog_gfx_set_vertex_buffers(&mismatch.quad, 1);
-        cog_gfx_draw(0, 4, 1);
+        gfx_api->set_pipeline(mismatch.colour);
+        gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}}});
+        gfx_api->set_vertex_buffers(&mismatch.quad, 1);
+        gfx_api->draw(0, 4, 1);
         snprintf(mismatch.errors[0], sizeof mismatch.errors[0], "%s", core_api->get_last_error());
-        cog_gfx_set_pipeline(mismatch.good);
+        gfx_api->set_pipeline(mismatch.good);
         const cog_gfx_pipeline refused[] = {mismatch.colour, mismatch.samples, mismatch.depth, mismatch.compute};
         for (int i = 0; i < 4; i++) {
-            cog_gfx_set_pipeline(refused[i]);
+            gfx_api->set_pipeline(refused[i]);
             snprintf(mismatch.errors[i + 1], sizeof mismatch.errors[i + 1], "%s", core_api->get_last_error());
         }
-        cog_gfx_draw(0, 4, 1);
+        gfx_api->draw(0, 4, 1);
     } else {
-        cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}}});
+        gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}}});
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
 static const char compute_wgsl[] = "@compute @workgroup_size(1) fn cs() {}\n";
 
 static void refusing_mismatches(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), white_wgsl, nullptr, 0);
-    cog_gfx_shader computing = cog_gfx_shader_create(core_api->new_resource_id(), compute_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), white_wgsl, nullptr, 0);
+    cog_gfx_shader computing = gfx_api->shader_create(core_api->new_resource_id(), compute_wgsl, nullptr, 0);
     static const float strip[] = {-0.5f, 0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f, -0.5f};
-    mismatch.quad = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(strip));
+    mismatch.quad = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(strip));
     cog_gfx_pipeline_desc desc = white_desc(shader);
     desc.primitive = COG_GFX_TRIANGLE_STRIP;
     CREATE_READY(mismatch.good, &desc);
@@ -545,11 +545,11 @@ static void refusing_mismatches(void) {
     PROBE({6, 6, WHITE}, {13, 13, WHITE}, {2, 2, BLACK}, {17, 17, BLACK});
     CHECK(mismatch.tried);
     static const char *const expected[] = {
-        "cog_gfx_draw: the pipeline's colour target 0 is RGBA8, the pass's BGRA8_SRGB",
-        "cog_gfx_set_pipeline: the pipeline's colour target 0 is RGBA8, the pass's BGRA8_SRGB",
-        "cog_gfx_set_pipeline: the pipeline takes 4 samples, the pass's targets have 1",
-        "cog_gfx_set_pipeline: the pipeline's depth is DEPTH32F, the pass's NONE",
-        "cog_gfx_set_pipeline: the pipeline is a compute one, which is set and dispatched outside passes",
+        "gfx_api->draw: the pipeline's colour target 0 is RGBA8, the pass's BGRA8_SRGB",
+        "gfx_api->set_pipeline: the pipeline's colour target 0 is RGBA8, the pass's BGRA8_SRGB",
+        "gfx_api->set_pipeline: the pipeline takes 4 samples, the pass's targets have 1",
+        "gfx_api->set_pipeline: the pipeline's depth is DEPTH32F, the pass's NONE",
+        "gfx_api->set_pipeline: the pipeline is a compute one, which is set and dispatched outside passes",
     };
     for (int i = 0; i < 5; i++) CHECK_EQ_STR(expected[i], mismatch.errors[i]);
 }
@@ -567,11 +567,11 @@ TEST(a_pipeline_not_matching_the_passs_targets_is_refused_and_logged_and_the_fra
     struct test_child child;
     SPAWN(refuses_mismatched_pipelines, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: cog_gfx_draw: the pipeline's colour target 0 is RGBA8, the pass's BGRA8_SRGB\n"
-                 "ERROR: cog_gfx_set_pipeline: the pipeline's colour target 0 is RGBA8, the pass's BGRA8_SRGB\n"
-                 "ERROR: cog_gfx_set_pipeline: the pipeline takes 4 samples, the pass's targets have 1\n"
-                 "ERROR: cog_gfx_set_pipeline: the pipeline's depth is DEPTH32F, the pass's NONE\n"
-                 "ERROR: cog_gfx_set_pipeline: the pipeline is a compute one, which is set and dispatched outside "
+    CHECK_EQ_STR("ERROR: gfx_api->draw: the pipeline's colour target 0 is RGBA8, the pass's BGRA8_SRGB\n"
+                 "ERROR: gfx_api->set_pipeline: the pipeline's colour target 0 is RGBA8, the pass's BGRA8_SRGB\n"
+                 "ERROR: gfx_api->set_pipeline: the pipeline takes 4 samples, the pass's targets have 1\n"
+                 "ERROR: gfx_api->set_pipeline: the pipeline's depth is DEPTH32F, the pass's NONE\n"
+                 "ERROR: gfx_api->set_pipeline: the pipeline is a compute one, which is set and dispatched outside "
                  "passes\n",
                  after_version(&child));
 }
@@ -584,27 +584,27 @@ static uint64_t loaded_into;
 
 static void load_pipeline(void *, cog_resource res, const char *, cog_bytes, bool) {
     cog_gfx_pipeline_desc desc = white_desc(unmanaged);
-    __atomic_store_n(&loaded_into, cog_gfx_pipeline_create(res, &desc).id, __ATOMIC_RELEASE);
+    __atomic_store_n(&loaded_into, gfx_api->pipeline_create(res, &desc).id, __ATOMIC_RELEASE);
 }
 
 static void load_shader(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_gfx_shader_create(res, white_wgsl, nullptr, 0);
+    gfx_api->shader_create(res, white_wgsl, nullptr, 0);
 }
 
 static void getting(void) {
-    unmanaged = cog_gfx_shader_create(core_api->new_resource_id(), white_wgsl, nullptr, 0);
-    cog_gfx_pipeline pipeline = cog_gfx_pipeline_get(piped);
+    unmanaged = gfx_api->shader_create(core_api->new_resource_id(), white_wgsl, nullptr, 0);
+    cog_gfx_pipeline pipeline = gfx_api->pipeline_get(piped);
     CHECK_EQ_UINT(core_api->resource_id(piped).id, pipeline.id);
     while (core_api->get_resource_state(piped) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(piped));
     CHECK_EQ_UINT(pipeline.id, __atomic_load_n(&loaded_into, __ATOMIC_ACQUIRE));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(pipeline));
-    CHECK_EQ_UINT(pipeline.id, cog_gfx_pipeline_get(piped).id);
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(pipeline));
+    CHECK_EQ_UINT(pipeline.id, gfx_api->pipeline_get(piped).id);
 
-    cog_gfx_shader shader = cog_gfx_shader_get(shaded);
+    cog_gfx_shader shader = gfx_api->shader_get(shaded);
     while (core_api->get_resource_state(shaded) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_shader_get_state(shader));
-    CHECK_EQ_UINT(0, cog_gfx_pipeline_get(shaded).id);
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->shader_get_state(shader));
+    CHECK_EQ_UINT(0, gfx_api->pipeline_get(shaded).id);
 }
 
 BODY(getting)
@@ -621,6 +621,6 @@ TEST(a_pipeline_get_gives_the_handle_its_loader_creates_into_and_0_for_an_id_hol
     struct test_child child;
     SPAWN(gets_pipelines, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: cog_gfx_pipeline_get: \"pipes/white.wgsl\" holds a shader, not a pipeline\n",
+    CHECK_EQ_STR("ERROR: gfx_api->pipeline_get: \"pipes/white.wgsl\" holds a shader, not a pipeline\n",
                  after_version(&child));
 }

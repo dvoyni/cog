@@ -20,14 +20,14 @@
 
 // A 4 by 4 white sprite in an atlas of its own sampled with nearest filtering.
 static cog_gfx_sprite white_sprite(void) {
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
-                                                                          .format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                          .filter = COG_GFX_FILTER_NEAREST,
-                                                                          .page_size = 64,
-                                                                      });
+    cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
+                                                                           .format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                           .filter = COG_GFX_FILTER_NEAREST,
+                                                                           .page_size = 64,
+                                                                       });
     uint8_t pixels[4 * 4][4];
     memset(pixels, 255, sizeof pixels);
-    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
 }
 
 // Gives entity cog_clip of rect, or takes it away for NULL, drained at once.
@@ -145,17 +145,17 @@ static bool inked(int32_t left, int32_t right, int32_t top, int32_t bottom) {
 
 static void clipping_alike(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
-    cog_gfx_font font = cog_gfx_font_get("cog:fonts/default");
-    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), font, "HHHHHH", &(cog_gfx_text_style){.size = 32});
+    cog_gfx_font font = gfx_api->font_get("cog:fonts/default");
+    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), font, "HHHHHH", &(cog_gfx_text_style){.size = 32});
     cog_entity label = text_entity(scene_world, text, (cog_color){255, 255, 255, 255}, 0, 50);
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), clipped_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), clipped_wgsl, nullptr, 0);
     cog_material material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
     cog_entity panel = square((cog_entity){}, 0, -50, material);
     // Both cut where their own X passes 0: the text's in its units, the quad's 1 by 1 under its scale.
     clip_to(label, &(cog_rect){-1000, -1000, 1000, 2000});
     clip_to(panel, &(cog_rect){-1, -1, 1, 2});
     CHECK(settle_shader(shader));
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/text")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/text")));
     while (!mesh_of(scene_world, label).id) CHECK(cog_test_step());
     CHECK(cog_test_step());
     CHECK(read_whole_target(drawn));

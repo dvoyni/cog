@@ -23,6 +23,7 @@
 
 static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
+static const cog_gfx_api *gfx_api;           // got right after the composition
 
 // Updates per second; each moves the example on by one step of 1/RATE seconds.
 enum { RATE = 60 };
@@ -71,7 +72,7 @@ typedef struct lit_material {
 // A matte cog:shaders/lit material of base colour, opaque.
 static cog_material lit(cog_vec3 base_color) {
     cog_material material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
-        .shader = cog_gfx_shader_get("cog:shaders/lit")});
+        .shader = gfx_api->shader_get("cog:shaders/lit")});
     lit_material data = {{base_color.x, base_color.y, base_color.z, 1}, {0}, 0, 0.6f, {0}};
     cog_material_set_binding(material, "material", (cog_gfx_bind){.data = COG_BYTES(data)});   // copied
     return material;
@@ -184,6 +185,7 @@ int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
+    gfx_api = cog_gfx_api_get();
     platform_api->set_window_title("cog: debug shapes");
     platform_api->set_update_rate(RATE, 0);
 

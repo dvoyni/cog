@@ -119,8 +119,8 @@ static bool matches_pass(const cog_gfx_pipeline_object *p, const char *call) {
 
 // In a pass, a ready pipeline whose targets don't match the pass's is refused, and the one set before stays. Outside
 // one, it is checked by each draw in the next.
-void cog_gfx_set_pipeline(cog_gfx_pipeline pipeline) {
-    static const char call[] = "cog_gfx_set_pipeline";
+void gfx_set_pipeline(cog_gfx_pipeline pipeline) {
+    static const char call[] = "gfx_api->set_pipeline";
     if (!cog_gfx_may_draw(call) || !pipeline.id) return;
     const cog_gfx_pipeline_object *ready = cog_gfx_pipeline_ready(pipeline, call);
     if (ready && cog_gfx_pass_begun() && !matches_pass(ready, call)) return;
@@ -136,8 +136,8 @@ void cog_gfx_set_pipeline(cog_gfx_pipeline pipeline) {
     draw.ordered_for = p;
 }
 
-void cog_gfx_set_vertex_buffers(const cog_gfx_buffer *buffers, uint32_t count) {
-    static const char call[] = "cog_gfx_set_vertex_buffers";
+void gfx_set_vertex_buffers(const cog_gfx_buffer *buffers, uint32_t count) {
+    static const char call[] = "gfx_api->set_vertex_buffers";
     if (!cog_gfx_may_draw(call)) return;
     if (count > 4) {
         core_api->fail_at_call(call, "count is %u, more than the 4 vertex buffer slots", count);
@@ -153,8 +153,8 @@ void cog_gfx_set_vertex_buffers(const cog_gfx_buffer *buffers, uint32_t count) {
     }
 }
 
-void cog_gfx_set_index_buffer(cog_gfx_buffer buffer, cog_gfx_index_format format) {
-    static const char call[] = "cog_gfx_set_index_buffer";
+void gfx_set_index_buffer(cog_gfx_buffer buffer, cog_gfx_index_format format) {
+    static const char call[] = "gfx_api->set_index_buffer";
     if (!cog_gfx_may_draw(call)) return;
     if (format != COG_GFX_INDEX_U16 && format != COG_GFX_INDEX_U32) {
         core_api->fail_at_call(call, "format is %u, no cog_gfx_index_format", format);
@@ -232,13 +232,13 @@ static void set(cog_gfx_slot slot, const cog_gfx_bind *bind, const char *call) {
     *into = b;
 }
 
-void cog_gfx_set_binding(cog_gfx_slot slot, cog_gfx_bind bind) {
-    static const char call[] = "cog_gfx_set_binding";
+void gfx_set_binding(cog_gfx_slot slot, cog_gfx_bind bind) {
+    static const char call[] = "gfx_api->set_binding";
     if (cog_gfx_may_draw(call) && bind_ok(&bind, -1, call)) set(slot, &bind, call);
 }
 
-void cog_gfx_set_group(uint32_t group, const cog_gfx_bind *binds, uint32_t count) {
-    static const char call[] = "cog_gfx_set_group";
+void gfx_set_group(uint32_t group, const cog_gfx_bind *binds, uint32_t count) {
+    static const char call[] = "gfx_api->set_group";
     if (!cog_gfx_may_draw(call)) return;
     if (count && !binds) {
         core_api->fail_at_call(call, "binds is NULL with a count of %u", count);
@@ -595,8 +595,8 @@ static WGPURenderPassEncoder encode_draw(const cog_gfx_pipeline_object *p, WGPUR
     return pass;
 }
 
-void cog_gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t instance_count) {
-    static const char call[] = "cog_gfx_draw";
+void gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t instance_count) {
+    static const char call[] = "gfx_api->draw";
     if (!cog_gfx_may_draw(call)) return;
     const cog_gfx_pipeline_object *p = draw_ready(call);
     if (!p || !vertices_fit(p, (uint64_t)first_vertex + vertex_count, instance_count, call)) return;
@@ -604,8 +604,8 @@ void cog_gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t instanc
     if (pass) wgpuRenderPassEncoderDraw(pass, vertex_count, instance_count, first_vertex, 0);
 }
 
-void cog_gfx_draw_indexed(uint32_t first_index, uint32_t index_count, uint32_t instance_count) {
-    static const char call[] = "cog_gfx_draw_indexed";
+void gfx_draw_indexed(uint32_t first_index, uint32_t index_count, uint32_t instance_count) {
+    static const char call[] = "gfx_api->draw_indexed";
     if (!cog_gfx_may_draw(call)) return;
     const cog_gfx_pipeline_object *p = draw_ready(call);
     WGPURenderPipeline render;
@@ -619,8 +619,8 @@ void cog_gfx_draw_indexed(uint32_t first_index, uint32_t index_count, uint32_t i
 // or index, an indexed draw's base vertex, and first instance, 32 bits each, as WebGPU lays them out.
 constexpr uint64_t draw_arguments = 16, indexed_arguments = 20;
 
-void cog_gfx_draw_indirect(cog_gfx_buffer buffer, uint64_t offset) {
-    static const char call[] = "cog_gfx_draw_indirect";
+void gfx_draw_indirect(cog_gfx_buffer buffer, uint64_t offset) {
+    static const char call[] = "gfx_api->draw_indirect";
     if (!cog_gfx_may_draw(call)) return;
     const cog_gfx_pipeline_object *p = draw_ready(call);
     WGPUBuffer args = p ? arguments(buffer, offset, draw_arguments, call) : nullptr;
@@ -628,8 +628,8 @@ void cog_gfx_draw_indirect(cog_gfx_buffer buffer, uint64_t offset) {
     if (pass) wgpuRenderPassEncoderDrawIndirect(pass, args, offset);
 }
 
-void cog_gfx_draw_indexed_indirect(cog_gfx_buffer buffer, uint64_t offset) {
-    static const char call[] = "cog_gfx_draw_indexed_indirect";
+void gfx_draw_indexed_indirect(cog_gfx_buffer buffer, uint64_t offset) {
+    static const char call[] = "gfx_api->draw_indexed_indirect";
     if (!cog_gfx_may_draw(call)) return;
     const cog_gfx_pipeline_object *p = draw_ready(call);
     WGPURenderPipeline render;
@@ -678,14 +678,14 @@ static void encode_dispatch(const cog_gfx_pipeline_object *p, uint32_t x, uint32
     wgpuComputePassEncoderRelease(pass);
 }
 
-void cog_gfx_dispatch(uint32_t x, uint32_t y, uint32_t z) {
-    static const char call[] = "cog_gfx_dispatch";
+void gfx_dispatch(uint32_t x, uint32_t y, uint32_t z) {
+    static const char call[] = "gfx_api->dispatch";
     if (!cog_gfx_may_draw(call)) return;
     const cog_gfx_pipeline_object *p = dispatch_ready(call);
     if (!p) return;
     if (x > cog_gfx_max_workgroups || y > cog_gfx_max_workgroups || z > cog_gfx_max_workgroups) {
         core_api->fail_at_call(call, "%u by %u by %u workgroups is more than the %u a dispatch takes along each dimension", x,
-                         y, z, cog_gfx_max_workgroups);
+                     y, z, cog_gfx_max_workgroups);
         return;
     }
     encode_dispatch(p, x, y, z, nullptr, 0, call);
@@ -694,8 +694,8 @@ void cog_gfx_dispatch(uint32_t x, uint32_t y, uint32_t z) {
 // The bytes of an indirect dispatch's arguments: its workgroups along x, y and z, 32 bits each.
 constexpr uint64_t dispatch_arguments = 12;
 
-void cog_gfx_dispatch_indirect(cog_gfx_buffer buffer, uint64_t offset) {
-    static const char call[] = "cog_gfx_dispatch_indirect";
+void gfx_dispatch_indirect(cog_gfx_buffer buffer, uint64_t offset) {
+    static const char call[] = "gfx_api->dispatch_indirect";
     if (!cog_gfx_may_draw(call)) return;
     const cog_gfx_pipeline_object *p = dispatch_ready(call);
     WGPUBuffer args = p ? arguments(buffer, offset, dispatch_arguments, call) : nullptr;
@@ -703,8 +703,8 @@ void cog_gfx_dispatch_indirect(cog_gfx_buffer buffer, uint64_t offset) {
 }
 
 // The viewport and the scissor are WebGPU's own state of the pass, which each pass starts as the whole target.
-void cog_gfx_set_viewport(cog_rect rect) {
-    static const char call[] = "cog_gfx_set_viewport";
+void gfx_set_viewport(cog_rect rect) {
+    static const char call[] = "gfx_api->set_viewport";
     if (!cog_gfx_may_draw(call)) return;
     WGPURenderPassEncoder pass = in_pass(call);
     if (!pass || !cog_gfx_rect_inside(rect, cog_gfx_pass_size(), call)) return;
@@ -712,12 +712,12 @@ void cog_gfx_set_viewport(cog_rect rect) {
 }
 
 // The scissor's edges are rounded to whole pixels.
-void cog_gfx_set_scissor(cog_rect rect) {
-    static const char call[] = "cog_gfx_set_scissor";
+void gfx_set_scissor(cog_rect rect) {
+    static const char call[] = "gfx_api->set_scissor";
     if (!cog_gfx_may_draw(call)) return;
     WGPURenderPassEncoder pass = in_pass(call);
     if (!pass || !cog_gfx_rect_inside(rect, cog_gfx_pass_size(), call)) return;
     float left = roundf(rect.x), top = roundf(rect.y);
     wgpuRenderPassEncoderSetScissorRect(pass, (uint32_t)left, (uint32_t)top, (uint32_t)(roundf(rect.x + rect.w) - left),
-                                        (uint32_t)(roundf(rect.y + rect.h) - top));
+                                    (uint32_t)(roundf(rect.y + rect.h) - top));
 }

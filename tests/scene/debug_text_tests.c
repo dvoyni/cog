@@ -96,10 +96,10 @@ static uint8_t drawn[target_width * target_height * 4];
 // Steps until the next render's read of the target has landed, and keeps it in drawn.
 static bool read_target(void) {
     if (!probe_step_until_read(__FILE__, __LINE__)) return false;
-    cog_bytes data = cog_gfx_readback_get_data(probe.readback);
+    cog_bytes data = gfx_api->readback_get_data(probe.readback);
     bool whole = data.size == sizeof drawn;
     if (whole) memcpy(drawn, data.ptr, sizeof drawn);
-    cog_gfx_readback_close(probe.readback);
+    gfx_api->readback_close(probe.readback);
     probe = (typeof(probe)){};
     return test_check(whole, __FILE__, __LINE__, "the whole target was read");
 }
@@ -138,7 +138,7 @@ constexpr float em = 16;
 // The default font's layout of text at size, its block's top left at the origin.
 static uint32_t lay_out(const char *text, float size, cog_gfx_text_glyph *glyphs, uint32_t max) {
     cog_gfx_text_style style = {.size = size, .pivot = {-0.5f, 0.5f}};
-    return cog_gfx_font_layout_text(cog_gfx_font_get("cog:fonts/default"), text, &style, glyphs, max);
+    return gfx_api->font_layout_text(gfx_api->font_get("cog:fonts/default"), text, &style, glyphs, max);
 }
 
 // The target pixels the glyph quads of text at size cover with its top left at anchor, a target pixel: the box ink
@@ -159,7 +159,7 @@ static box quads_of(const char *text, float size, cog_vec2 anchor) {
 // The coverage of the default font's glyph for codepoint at its raster size, 32, padded as SDF pads it, its rows from
 // its top: drawn at 32 pixels to the em it lies pixel for pixel on its rect.
 static cog_gfx_glyph_raster coverage_of(uint32_t codepoint) {
-    cog_gfx_font_face how = cog_gfx_font_get_face(cog_gfx_font_get("cog:fonts/default"));
+    cog_gfx_font_face how = cog_gfx_font_get_face(gfx_api->font_get("cog:fonts/default"));
     return cog_gfx_face_coverage(how.face, cog_gfx_face_glyph_index(how.face, codepoint), how.raster_size,
                                  cog_gfx_sdf_padding(how.spread));
 }
@@ -184,7 +184,7 @@ static h_points h_points_of(const char *text, uint32_t index, float size, cog_ve
     for (last = first; last + 1 < raster.size.w && line[last + 1] >= 128;) last++;
     for (second = last + 1; second < raster.size.w && line[second] < 128;) second++;
     core_api->free(raster.pixels);
-    float scale = size / cog_gfx_font_get_face(cog_gfx_font_get("cog:fonts/default")).raster_size;
+    float scale = size / cog_gfx_font_get_face(gfx_api->font_get("cog:fonts/default")).raster_size;
     float x = anchor.x + rect.x, y = floorf(anchor.y - (rect.y + rect.h) + scale * ((float)row + 0.5f));
     return (h_points){{(int32_t)floorf(x + scale * (float)(first + last + 1) / 2), (int32_t)y},
                       {(int32_t)floorf(x + scale * (float)(last + second + 1) / 2), (int32_t)y}};
@@ -194,12 +194,12 @@ static h_points h_points_of(const char *text, uint32_t index, float size, cog_ve
 
 // Steps until "cog:shaders/debug", its text variant and the glyphs of text are ready, so the next render draws it.
 static bool settle_text(const char *text) {
-    if (!settle_shader(cog_gfx_shader_get("cog:shaders/debug")) || !settle_shader(scene_debug_text_shader()))
+    if (!settle_shader(gfx_api->shader_get("cog:shaders/debug")) || !settle_shader(scene_debug_text_shader()))
         return false;
     cog_gfx_text_glyph glyphs[16];
     uint32_t count = lay_out(text, em, glyphs, 16);
     for (uint32_t i = 0; i < count; i++)
-        while (glyphs[i].sprite.id && cog_gfx_sprite_get_state(glyphs[i].sprite) == COG_RESOURCE_PENDING)
+        while (glyphs[i].sprite.id && gfx_api->sprite_get_state(glyphs[i].sprite) == COG_RESOURCE_PENDING)
             if (!cog_test_step()) return false;
     return true;
 }
@@ -340,7 +340,7 @@ static void write_behind(void *) {
 static void drawing_hidden_text(void) {
     make_debug_scene(orthographic);
     // Drawn opaque black, by a shader of its instance data's colour.
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
     const cog_transform transform = {{0, 0, -50}, cog_quat_identity(), {100, 100, 10}};
     const cog_mesh cube = cog_mesh_get("cog:meshes/cube");
     const cog_material material = cog_material_create(

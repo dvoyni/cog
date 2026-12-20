@@ -104,7 +104,7 @@ static bool build(pipeline *p) {
     const cog_gfx_pipeline_desc *desc = &p->object.desc;
     const cog_wgsl_reflection *reflection;
     const cog_gfx_shader_gpu *shader;
-    switch (cog_gfx_shader_use(desc->shader, "cog_gfx_pipeline_create", &reflection, &shader)) {
+    switch (cog_gfx_shader_use(desc->shader, "gfx_api->pipeline_create", &reflection, &shader)) {
     case COG_RESOURCE_PENDING: return false;
     case COG_RESOURCE_FAILED: core_api->resource_failed(p->handle, p, "its shader failed"); return true;
     case COG_RESOURCE_READY: break;
@@ -268,8 +268,8 @@ static cog_gfx_pipeline_desc kept(const cog_gfx_pipeline_desc *desc, cog_arena *
     return keep;
 }
 
-cog_gfx_pipeline cog_gfx_pipeline_create(cog_resource res, const cog_gfx_pipeline_desc *desc) {
-    static const char call[] = "cog_gfx_pipeline_create";
+cog_gfx_pipeline gfx_pipeline_create(cog_resource res, const cog_gfx_pipeline_desc *desc) {
+    static const char call[] = "gfx_api->pipeline_create";
     if (!res.id || !valid(call, desc)) return (cog_gfx_pipeline){};
     pipeline *p = core_api->alloc_zero(sizeof *p);
     p->holds = 2;
@@ -287,18 +287,18 @@ cog_gfx_pipeline cog_gfx_pipeline_create(cog_resource res, const cog_gfx_pipelin
     return (cog_gfx_pipeline){handle};
 }
 
-cog_gfx_pipeline cog_gfx_pipeline_get(const char *id) {
-    return (cog_gfx_pipeline){core_api->resource_get(id, &pipeline_type, __func__, nullptr).id};
+cog_gfx_pipeline gfx_pipeline_get(const char *id) {
+    return (cog_gfx_pipeline){core_api->resource_get(id, &pipeline_type, "gfx_api->pipeline_get", nullptr).id};
 }
 
-cog_resource_state cog_gfx_pipeline_get_state(cog_gfx_pipeline pipeline) {
+cog_resource_state gfx_pipeline_get_state(cog_gfx_pipeline pipeline) {
     cog_resource_state state;
-    core_api->resource_object(pipeline.id, &pipeline_type, "cog_gfx_pipeline_get_state", &state, nullptr);
+    core_api->resource_object(pipeline.id, &pipeline_type, "gfx_api->pipeline_get_state", &state, nullptr);
     return state;
 }
 
-void cog_gfx_pipeline_destroy(cog_gfx_pipeline pipeline) {
-    core_api->resource_destroy(pipeline.id, &pipeline_type, "cog_gfx_pipeline_destroy");
+void gfx_pipeline_destroy(cog_gfx_pipeline pipeline) {
+    core_api->resource_destroy(pipeline.id, &pipeline_type, "gfx_api->pipeline_destroy");
 }
 
 static const char *const format_names[] = {

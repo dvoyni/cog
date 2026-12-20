@@ -27,7 +27,7 @@ static struct {
     void *payload;
 } lost_event;
 
-void cog_on_gfx_lost(cog_event_fn fn, void *payload) {
+void gfx_on_lost(cog_event_fn fn, void *payload) {
     core_api->mutex_lock(&lost_event.lock);
     lost_event.fn = fn;
     lost_event.payload = payload;

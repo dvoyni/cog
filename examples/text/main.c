@@ -7,11 +7,11 @@
 // - one paragraph three times, wrapped at 360 pixels and aligned left, centre and right, its lines 1.4 font line
 //   heights apart and its characters 0.05 em further apart than the font sets them;
 // - a counter whose text is updated every second, which never shows half drawn;
-// - the same line in a bitmap font and in a pixel font, both made with cog_gfx_font_create from the default font's
+// - the same line in a bitmap font and in a pixel font, both made with gfx_api->font_create from the default font's
 //   TTF, embedded in this file;
 // - a custom text material, a wave, drawing its CogText with fields of its own, its entity's instance component;
 // - a caret, itself a text entity, stepping through a line twice a second, its transform written to place it after
-//   the byte offset of each of the line's characters in turn as cog_gfx_font_layout_text gives them, with that offset
+//   the byte offset of each of the line's characters in turn as gfx_api->font_layout_text gives them, with that offset
 //   written beside it.
 // Every entity is made through one command buffer, drained once; an update writes the caret's transform, updates two
 // texts and calls cog_scene_update. Closing the window, or Cmd-Q, ends it.
@@ -23,6 +23,7 @@
 
 static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
+static const cog_gfx_api *gfx_api;           // got right after the composition
 
 // JetBrains Mono, subset to Latin-1: the TTF cog:fonts/default is made from.
 static const unsigned char default_ttf[] = {
@@ -45,7 +46,7 @@ static constexpr cog_vec2 top_left = {-0.5f, 0.5f};
 // A text of string laid out by in, in style, its block placed by its top left.
 static cog_gfx_text text_of(cog_gfx_font in, const char *string, cog_gfx_text_style style) {
     style.pivot = top_left;
-    return cog_gfx_text_create(core_api->new_resource_id(), in, string, &style);   // copied
+    return gfx_api->text_create(core_api->new_resource_id(), in, string, &style);   // copied
 }
 
 // An entity showing shown, its text's top left at x, y, recorded into buffer.
@@ -106,10 +107,10 @@ static void add_paragraphs(void) {
 
 // The same line in a bitmap font, drawn at its raster size, and in a pixel font, drawn at twice its raster size.
 static void add_bitmap_and_pixel_fonts(void) {
-    cog_gfx_font bitmap = cog_gfx_font_create(core_api->new_resource_id(), COG_BYTES(default_ttf),
-                                              &(cog_gfx_font_desc){.rendering = COG_GFX_FONT_BITMAP, .raster_size = 24});
-    cog_gfx_font pixel = cog_gfx_font_create(core_api->new_resource_id(), COG_BYTES(default_ttf),
-                                             &(cog_gfx_font_desc){.rendering = COG_GFX_FONT_PIXEL, .raster_size = 16});
+    cog_gfx_font bitmap = gfx_api->font_create(core_api->new_resource_id(), COG_BYTES(default_ttf),
+                                               &(cog_gfx_font_desc){.rendering = COG_GFX_FONT_BITMAP, .raster_size = 24});
+    cog_gfx_font pixel = gfx_api->font_create(core_api->new_resource_id(), COG_BYTES(default_ttf),
+                                              &(cog_gfx_font_desc){.rendering = COG_GFX_FONT_PIXEL, .raster_size = 16});
     text_at(-100, 205, bitmap, "Bitmap font, raster 24, at 24", (cog_gfx_text_style){.size = 24});
     text_at(-100, 170, pixel, "Pixel font, raster 16, at 32", (cog_gfx_text_style){.size = 32});
 }
@@ -145,7 +146,7 @@ typedef struct wave_fields {
 } wave_fields;
 
 static void add_wave(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), wave_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), wave_wgsl, nullptr, 0);
     cog_component waving = cog_component_register("wave", sizeof(wave_fields));
     cog_material wave = cog_material_create(core_api->new_resource_id(),
                                             &(cog_material_desc){.shader = shader,
@@ -170,7 +171,7 @@ static uint64_t updates;
 static void count(void) {
     char text[48];
     snprintf(text, sizeof text, "Updated every second: %llu", (unsigned long long)(updates / RATE));
-    cog_gfx_text_update(counter, text, &counter_style);
+    gfx_api->text_update(counter, text, &counter_style);
 }
 
 // The caret: a text entity of its own, a "|", moved along the line after each character's byte offset in turn, and
@@ -191,8 +192,8 @@ static float right_of(cog_gfx_text_glyph glyph) {
 // is not ready to lay text out.
 static bool place_caret(void) {
     cog_gfx_text_glyph glyphs[sizeof caret_line], bar;
-    uint32_t n = cog_gfx_font_layout_text(font, caret_line, &caret_style, glyphs, sizeof caret_line);
-    if (!n || !cog_gfx_font_layout_text(font, "|", &caret_style, &bar, 1)) return false;
+    uint32_t n = gfx_api->font_layout_text(font, caret_line, &caret_style, glyphs, sizeof caret_line);
+    if (!n || !gfx_api->font_layout_text(font, "|", &caret_style, &bar, 1)) return false;
     uint32_t at = caret_step % (n + 1);
     uint32_t byte = at < n ? glyphs[at].byte_offset : (uint32_t)strlen(caret_line);
     float x = at == 0   ? glyphs[0].rect.x
@@ -204,7 +205,7 @@ static bool place_caret(void) {
     placed->position = (cog_vec3){caret_line_at.x + x - bar_centre, caret_line_at.y, 0};
     char label[48];
     snprintf(label, sizeof label, "caret after byte %u of %u", byte, (unsigned)strlen(caret_line));
-    cog_gfx_text_update(caret_label, label, &caret_label_style);
+    gfx_api->text_update(caret_label, label, &caret_label_style);
     return true;
 }
 
@@ -223,13 +224,14 @@ int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
+    gfx_api = cog_gfx_api_get();
     platform_api->set_window_title("cog: text");
     platform_api->set_window_size((cog_size){1280, 720});
     platform_api->set_update_rate(RATE, 0);
 
     world = cog_world_create();
     scene = cog_scene_create(world);
-    font = cog_gfx_font_get("cog:fonts/default");
+    font = gfx_api->font_get("cog:fonts/default");
     buffer = cog_world_get_command_buffer(world);
 
     // One unit is one pixel, the origin at the window's centre, +Y up.

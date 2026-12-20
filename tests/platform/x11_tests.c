@@ -298,15 +298,15 @@ TEST(the_x11_windows_size_utf8_title_and_class_read_through_another_connection_a
 // The window's surface, on the GPU, cleared to red and read back at probe points.
 
 static void render_clearing_red(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 0, 1}}});
-    cog_gfx_pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 0, 1}}});
+    gfx_api->pass_end();
     probe_read(target);
 }
 
 static void check_cleared_red(void) {
     // Red in the screen format's byte order.
     uint8_t r = 255, b = 0;
-    if (cog_gfx_get_screen_format() == COG_GFX_FORMAT_BGRA8_SRGB) r = 0, b = 255;
+    if (gfx_api->get_screen_format() == COG_GFX_FORMAT_BGRA8_SRGB) r = 0, b = 255;
     PROBE({0, 0, {r, 0, b, 255}}, {319, 0, {r, 0, b, 255}}, {0, 239, {r, 0, b, 255}}, {319, 239, {r, 0, b, 255}},
           {160, 120, {r, 0, b, 255}});
 }
@@ -394,8 +394,8 @@ TEST(wm_delete_window_to_the_x11_window_calls_only_the_close_callback_set_and_wi
 static uint64_t renders_in_run;
 
 static void render_counting(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 1, 1}}});
-    cog_gfx_pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 1, 1}}});
+    gfx_api->pass_end();
     __atomic_fetch_add(&renders_in_run, 1, __ATOMIC_RELEASE);
 }
 

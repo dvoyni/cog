@@ -30,6 +30,7 @@
 
 static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
+static const cog_gfx_api *gfx_api;           // got right after the composition
 
 enum { RATE = 60 };   // updates per second
 
@@ -50,7 +51,7 @@ static const float left_column_x = -620;
 // A line of text, shown by an entity in color, its top left at x, y; the entity is alive once buffer is drained.
 static cog_gfx_text line_at(cog_command_buffer buffer, float x, float y, cog_color color) {
     cog_transform transform = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
-    cog_text text = {.text = cog_gfx_text_create(core_api->new_resource_id(), font, "", &line_style), .color = color};
+    cog_text text = {.text = gfx_api->text_create(core_api->new_resource_id(), font, "", &line_style), .color = color};
     cog_command_buffer_create_entities(buffer, 1,
                                        (const cog_component[]){cog_transform_component(), cog_text_component()},
                                        (const void *const[]){&transform, &text}, 2, nullptr);
@@ -64,7 +65,7 @@ static cog_gfx_text line_at(cog_command_buffer buffer, float x, float y, cog_col
     va_start(args, fmt);
     vsnprintf(text, sizeof text, fmt, args);
     va_end(args);
-    cog_gfx_text_update(line, text, &line_style);
+    gfx_api->text_update(line, text, &line_style);
 }
 
 // Appends ", " and item to list, a buffer of size bytes, unless it would overflow.
@@ -102,8 +103,8 @@ static void each_transform(cog_query query, void (*visit)(cog_transform *transfo
 
 // Unmanaged sprites lose their pixels with the GPU device: they are filled again.
 static void on_gfx_lost(void *) {
-    cog_gfx_sprite_update(centred, COG_BYTES(square_pixels));   // copied
-    cog_gfx_sprite_update(from_left, COG_BYTES(square_pixels));
+    gfx_api->sprite_update(centred, COG_BYTES(square_pixels));   // copied
+    gfx_api->sprite_update(from_left, COG_BYTES(square_pixels));
 }
 
 // ---- keys: the marker
@@ -333,6 +334,7 @@ int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
+    gfx_api = cog_gfx_api_get();
     platform_api->set_window_title("cog: input");
     platform_api->set_window_size((cog_size){1280, 720});
     platform_api->set_update_rate(RATE, 0);
@@ -347,15 +349,15 @@ int main(void) {
     cog_command_buffer_create_entities(buffer, 1,
                                        (const cog_component[]){cog_transform_component(), cog_camera_component()},
                                        (const void *const[]){&origin, &camera}, 2, nullptr);
-    font = cog_gfx_font_get("cog:fonts/default");
+    font = gfx_api->font_get("cog:fonts/default");
 
     memset(square_pixels, 255, sizeof square_pixels);
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
+    cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
-    centred = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(square_pixels), (cog_size){SQUARE, SQUARE},
-                                   nullptr);   // copied
-    from_left = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(square_pixels),
-                                     (cog_size){SQUARE, SQUARE}, &(cog_gfx_sprite_desc){.pivot = {-0.5f, 0}});
+    centred = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(square_pixels), (cog_size){SQUARE, SQUARE},
+                                    nullptr);   // copied
+    from_left = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(square_pixels),
+                                      (cog_size){SQUARE, SQUARE}, &(cog_gfx_sprite_desc){.pivot = {-0.5f, 0}});
 
     // The left column, a heading and the lines under it for each device.
     const float x = left_column_x, indent = x + 20, gap = LINE + 12;
@@ -402,7 +404,7 @@ int main(void) {
 
     platform_api->on_gamepad_connect(on_gamepad_connect, nullptr);
     platform_api->on_window_focus(on_focus, nullptr);
-    cog_on_gfx_lost(on_gfx_lost, nullptr);
+    gfx_api->on_lost(on_gfx_lost, nullptr);
     platform_api->on_update(update, nullptr);
     cog_run();
     return 0;

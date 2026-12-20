@@ -975,9 +975,9 @@ KEEPER_TEST(ui_has_a_keeper_without_its_flag_give_focus_back, losing_the_flag)
 static void not_being_there(void) {
     menu m = make_menu();
     cog_gfx_texture texture =
-        cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                              .size = {64, 64},
-                                                                              .render_target = true});
+        gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                               .size = {64, 64},
+                                                                               .render_target = true});
     cog_entity camera = camera_of((cog_camera){.target = texture, .order = -1});
     dialog unseen = first_dialog(root_under(camera));
     CHECK(cog_test_step());
@@ -1004,7 +1004,7 @@ static void not_being_there(void) {
     destroy(window_camera);
     destroy(camera);
     CHECK(cog_test_step());
-    cog_gfx_texture_destroy(texture);
+    gfx_api->texture_destroy(texture);
 }
 
 KEEPER_TEST(ui_has_no_keeper_out_of_sight, not_being_there)

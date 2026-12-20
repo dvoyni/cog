@@ -409,11 +409,11 @@ static cog_material colored_material;
 
 // The shader and material drawing each entity in the linear colour of its instance component, settled.
 static bool make_colored(void) {
-    colored_shader = cog_gfx_shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
+    colored_shader = gfx_api->shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
     colored_material =
         cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = colored_shader,
                                                                         .instance_component = sized_component(16)});
-    return settle_shader(colored_shader) && settle_shader(cog_gfx_shader_get("cog:shaders/clear"));
+    return settle_shader(colored_shader) && settle_shader(gfx_api->shader_get("cog:shaders/clear"));
 }
 
 // An entity outside the tree drawing the quad in colour, w by h, at x, y, z, in layers.
@@ -582,19 +582,19 @@ static const char imaged_wgsl[] = "#include cog:wgsl/scene\n"
 
 static void drawing_into_a_texture(void) {
     CHECK(make_colored_scene());
-    cog_gfx_texture image = cog_gfx_texture_create(
+    cog_gfx_texture image = gfx_api->texture_create(
         core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 64}, .render_target = true});
     // The first camera draws a green entity in its layers on red into the image.
     camera((cog_camera){PIXELS, .target = image, .layers = 2, .clear_color = red});
     quad(0, 0, -10, 20, 20, green, 2);
     // The second, keeping what the target holds, draws a quad showing the image, 200 pixels wide.
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), imaged_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), imaged_wgsl, nullptr, 0);
     cog_material material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
     cog_material_set_binding(material, "image", (cog_gfx_bind){.texture = image});
     cog_gfx_sampler_desc nearest = {.filter = COG_GFX_FILTER_NEAREST, .address = COG_GFX_ADDRESS_CLAMP};
     cog_material_set_binding(material, "image_sampler",
-                             (cog_gfx_bind){.sampler = cog_gfx_sampler_create(core_api->new_resource_id(), &nearest)});
+                             (cog_gfx_bind){.sampler = gfx_api->sampler_create(core_api->new_resource_id(), &nearest)});
     camera((cog_camera){PIXELS, .order = 1, .keep_color = true});
     cog_entity shown = square((cog_entity){}, 0, 0, material);
     transform_of(scene_world, shown)->scale = (cog_vec3){200, 200, 1};
@@ -756,7 +756,7 @@ static void anchoring(void) {
         cog_mat4_transform_point(cog_entity_world_transform(scene_world, eye), (cog_vec3){-25, 10, -80});
     cog_entity marker = quad(position.x, position.y, position.z, 8, 8, red, 1);
     transform_of(scene_world, marker)->rotation = turned;
-    cog_gfx_texture image = cog_gfx_texture_create(
+    cog_gfx_texture image = gfx_api->texture_create(
         core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 48}, .render_target = true});
     cog_entity own = camera((cog_camera){PIXELS, .target = image, .layers = 2});

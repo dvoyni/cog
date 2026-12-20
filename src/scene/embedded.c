@@ -8,6 +8,7 @@
 // have, and debug text draws through debug's variant made with TEXT. The variants are scene's own shaders, which no
 // id's reload makes again: the first prepare after a device loss makes them again, into handles of their own.
 
+#include "gfx/api.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
@@ -155,7 +156,7 @@ static void load_sphere(void *, cog_resource res, const char *, cog_bytes, bool)
 
 // A built-in shader, its source the payload.
 static void load_shader(void *source, cog_resource res, const char *, cog_bytes, bool) {
-    cog_gfx_shader_create(res, source, nullptr, 0);
+    gfx_api->shader_create(res, source, nullptr, 0);
 }
 
 // What the built-in material shaders' group 1 defaults to (api.md, Resources).
@@ -207,7 +208,7 @@ static const struct built_in *built_in_of(cog_gfx_shader shader) {
     static cog_gfx_shader handles[built_in_count];
     if (!handles[0].id) {
         scene_embed();
-        for (size_t i = 0; i < built_in_count; i++) handles[i] = cog_gfx_shader_get(built_in_shaders[i].id);
+        for (size_t i = 0; i < built_in_count; i++) handles[i] = gfx_api->shader_get(built_in_shaders[i].id);
     }
     for (size_t i = 0; shader.id && i < built_in_count; i++)
         if (handles[i].id == shader.id) return &built_in_shaders[i];
@@ -237,7 +238,7 @@ static cog_gfx_shader make_variant(const struct built_in *b, uint16_t has) {
     uint32_t count = 0;
     for (int location = 1; location < 16; location++)
         if (has >> location & 1) defines[count++] = attribute_defines[location];
-    return cog_gfx_shader_create(core_api->new_resource_id(), b->source, defines, count);
+    return gfx_api->shader_create(core_api->new_resource_id(), b->source, defines, count);
 }
 
 cog_gfx_shader scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout *layout) {
@@ -265,7 +266,7 @@ static cog_gfx_shader debug_text;
 
 cog_gfx_shader scene_debug_text_shader(void) {
     if (!debug_text.id)
-        debug_text = cog_gfx_shader_create(core_api->new_resource_id(), debug_wgsl, (const char *[]){"TEXT"}, 1);
+        debug_text = gfx_api->shader_create(core_api->new_resource_id(), debug_wgsl, (const char *[]){"TEXT"}, 1);
     return debug_text;
 }
 
@@ -276,23 +277,23 @@ void scene_shader_variants_renew(void) {
     // anew instead.
     for (uint32_t i = 0; i < variants.count; i++) {
         struct variant *v = &variants.items[i];
-        cog_gfx_shader_destroy(v->shader);
+        gfx_api->shader_destroy(v->shader);
         v->shader = make_variant(v->of, v->has);
     }
     // Made again as it is next asked for, by debug drawing in the same frame.
-    cog_gfx_shader_destroy(debug_text);
+    gfx_api->shader_destroy(debug_text);
     debug_text = (cog_gfx_shader){};
 }
 
 bool scene_shader_variants_pending(void) {
     for (uint32_t i = 0; i < variants.count; i++)
-        if (cog_gfx_shader_get_state(variants.items[i].shader) == COG_RESOURCE_PENDING) return true;
+        if (gfx_api->shader_get_state(variants.items[i].shader) == COG_RESOURCE_PENDING) return true;
     return false;
 }
 
 // "cog:materials/default": "cog:shaders/lit", opaque.
 static void load_default_material(void *, cog_resource res, const char *, cog_bytes, bool) {
-    scene_material_create(res, &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/lit")},
+    scene_material_create(res, &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/lit")},
                           "cog:materials/default");
 }
 

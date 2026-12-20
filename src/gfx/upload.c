@@ -283,11 +283,11 @@ static const cog_resource_type *type_of(cog_gfx_kind kind) {
 }
 
 // Logs an update refused once its object landed, or by the device, as its call: cog_gfx_<type>_update, or
-// cog_gfx_texture_generate_mips for a generation of mips.
+// gfx_api->texture_generate_mips for a generation of mips.
 static void fail_later(const cog_gfx_object *object, bool mips, const char *why) {
     const char *name = type_of(object->kind)->name;
     if (mips)
-        core_api->fail_later("cog_gfx_texture_generate_mips: texture 0x%016" PRIx64 ": %s", object->handle, why);
+        core_api->fail_later("gfx_api->texture_generate_mips: texture 0x%016" PRIx64 ": %s", object->handle, why);
     else
         core_api->fail_later("cog_gfx_%s_update: %s 0x%016" PRIx64 ": %s", name, name, object->handle, why);
 }

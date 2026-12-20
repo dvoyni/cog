@@ -53,8 +53,8 @@ bool cog_gfx_image_file_ok(cog_bytes file, const char *call) {
     return true;
 }
 
-cog_gfx_texture cog_gfx_texture_create_image(cog_resource res, cog_bytes file, bool linear) {
-    if (!res.id || !cog_gfx_image_file_ok(file, __func__)) return (cog_gfx_texture){};
+cog_gfx_texture gfx_texture_create_image(cog_resource res, cog_bytes file, bool linear) {
+    if (!res.id || !cog_gfx_image_file_ok(file, "gfx_api->texture_create_image")) return (cog_gfx_texture){};
     cog_gfx_object *texture = cog_gfx_object_new(COG_GFX_KIND_TEXTURE, nullptr, 0);
     texture->texture = (cog_gfx_texture_shape){
         .type = COG_GFX_TEXTURE_2D,
@@ -68,7 +68,7 @@ cog_gfx_texture cog_gfx_texture_create_image(cog_resource res, cog_bytes file, b
     // Copied before the put, as a refused put destroys the texture.
     decode *d = core_api->alloc(sizeof *d);
     *d = (decode){.texture = texture, .file = memcpy(core_api->alloc(file.size), file.ptr, file.size), .size = file.size};
-    cog_gfx_texture made = {cog_gfx_put(res, &cog_gfx_texture_resource, texture, __func__)};
+    cog_gfx_texture made = {cog_gfx_put(res, &cog_gfx_texture_resource, texture, "gfx_api->texture_create_image")};
     if (!made.id) {
         core_api->free(d->file);
         core_api->free(d);

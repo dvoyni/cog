@@ -439,8 +439,8 @@ static void render_reading_the_target(void *, cog_gfx_texture target) {
         target_ids[target_renders] = target.id;
     }
     target_renders++;
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
-    cog_gfx_pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
+    gfx_api->pass_end();
     errors_left |= *core_api->get_last_error() != 0;
 }
 

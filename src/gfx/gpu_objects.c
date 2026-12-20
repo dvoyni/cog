@@ -205,7 +205,7 @@ static void fill_texture(cog_gfx_object *object) {
 // Whether the device makes textures in object's format, with why if not.
 static bool format_made(const cog_gfx_object *object, char why[cog_gfx_why_size]) {
     cog_gfx_format format = object->texture.format;
-    if (cog_gfx_is_format_supported(format)) return true;
+    if (gfx_is_format_supported(format)) return true;
     snprintf(why, cog_gfx_why_size, "the device lacks %s, which %s needs",
              cog_gfx_feature_name(cog_gfx_format_feature(format)), cog_gfx_format_name(format));
     return false;

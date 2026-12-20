@@ -160,7 +160,7 @@ TEST(a_platform_wrapped_after_the_builtins_sees_scenes_clock_and_frame_reads_rea
 
 static void drawing_twice(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    cog_gfx_shader unlit = cog_gfx_shader_get("cog:shaders/unlit");
+    cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");
     square((cog_entity){}, 0, 0, cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = unlit}));
     CHECK(settle_shader(unlit));
     rendering = twice;
@@ -256,7 +256,7 @@ static void reading_the_scene(void) {
                                       &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .layers = 2, .order = 1,
                                                     .keep_color = true}},
                 2);
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), scene_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), scene_wgsl, nullptr, 0);
     cog_material material = cog_material_create(core_api->new_resource_id(),
                                                 &(cog_material_desc){.shader = shader,
                                                                      .instance_component = sized_component(16)});
@@ -306,7 +306,7 @@ static void update(void *) {
 
 static void moving(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    cog_gfx_shader unlit = cog_gfx_shader_get("cog:shaders/unlit");
+    cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");
     cog_material material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = unlit});
     // 40 pixels across, a child 80 pixels to its right and a grandchild 80 pixels to its left, in the parent's units.
     moved = square((cog_entity){}, -150, 0, material);

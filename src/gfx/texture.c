@@ -388,30 +388,30 @@ bool cog_gfx_read_resolve(const cog_gfx_texture_shape *shape, const cog_gfx_text
     return true;
 }
 
-cog_gfx_texture cog_gfx_texture_create(cog_resource res, const cog_gfx_texture_desc *desc) {
+cog_gfx_texture gfx_texture_create(cog_resource res, const cog_gfx_texture_desc *desc) {
     cog_gfx_texture_shape shape;
-    if (!res.id || !cog_gfx_texture_resolve(__func__, desc, &shape)) return (cog_gfx_texture){};
+    if (!res.id || !cog_gfx_texture_resolve("gfx_api->texture_create", desc, &shape)) return (cog_gfx_texture){};
     cog_gfx_object *texture = cog_gfx_object_new(COG_GFX_KIND_TEXTURE, desc->data.ptr, desc->data.size);
     texture->texture = shape;
-    return (cog_gfx_texture){cog_gfx_put(res, &cog_gfx_texture_resource, texture, __func__)};
+    return (cog_gfx_texture){cog_gfx_put(res, &cog_gfx_texture_resource, texture, "gfx_api->texture_create")};
 }
 
-void cog_gfx_texture_update(cog_gfx_texture texture, const cog_gfx_texture_region *region, cog_bytes data) {
+void gfx_texture_update(cog_gfx_texture texture, const cog_gfx_texture_region *region, cog_bytes data) {
     if (!texture.id) return;
     if (!data.ptr) {
-        core_api->fail_at_call(__func__, "data.ptr is NULL");
+        core_api->fail_at_call("gfx_api->texture_update", "data.ptr is NULL");
         return;
     }
-    cog_gfx_queue_update(texture.id, region, data, __func__);
+    cog_gfx_queue_update(texture.id, region, data, "gfx_api->texture_update");
 }
 
-void cog_gfx_texture_generate_mips(cog_gfx_texture texture) {
-    if (texture.id) cog_gfx_queue_mips(texture.id, __func__);
+void gfx_texture_generate_mips(cog_gfx_texture texture) {
+    if (texture.id) cog_gfx_queue_mips(texture.id, "gfx_api->texture_generate_mips");
 }
 
-cog_size cog_gfx_texture_get_size(cog_gfx_texture texture) {
+cog_size gfx_texture_get_size(cog_gfx_texture texture) {
     cog_resource_state state;
-    const cog_gfx_object *object = core_api->resource_object(texture.id, &cog_gfx_texture_resource, __func__, &state, nullptr);
+    const cog_gfx_object *object = core_api->resource_object(texture.id, &cog_gfx_texture_resource, "gfx_api->texture_get_size", &state, nullptr);
     return object && state == COG_RESOURCE_READY ? cog_gfx_mip_size(&object->texture, 0) : (cog_size){};
 }
 
@@ -421,17 +421,17 @@ cog_gfx_object *cog_gfx_texture_ready(cog_gfx_texture handle, const char *call) 
     return object && state == COG_RESOURCE_READY && object->gpu ? object : nullptr;
 }
 
-cog_resource_state cog_gfx_texture_get_state(cog_gfx_texture texture) {
+cog_resource_state gfx_texture_get_state(cog_gfx_texture texture) {
     cog_resource_state state;
-    core_api->resource_object(texture.id, &cog_gfx_texture_resource, __func__, &state, nullptr);
+    core_api->resource_object(texture.id, &cog_gfx_texture_resource, "gfx_api->texture_get_state", &state, nullptr);
     return state;
 }
 
-cog_gfx_texture cog_gfx_texture_get(const char *id) {
+cog_gfx_texture gfx_texture_get(const char *id) {
     cog_gfx_embed_defaults();
-    return (cog_gfx_texture){core_api->resource_get(id, &cog_gfx_texture_resource, __func__, nullptr).id};
+    return (cog_gfx_texture){core_api->resource_get(id, &cog_gfx_texture_resource, "gfx_api->texture_get", nullptr).id};
 }
 
-void cog_gfx_texture_destroy(cog_gfx_texture texture) {
-    core_api->resource_destroy(texture.id, &cog_gfx_texture_resource, __func__);
+void gfx_texture_destroy(cog_gfx_texture texture) {
+    core_api->resource_destroy(texture.id, &cog_gfx_texture_resource, "gfx_api->texture_destroy");
 }

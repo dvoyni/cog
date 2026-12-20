@@ -356,11 +356,11 @@ static void cutting_a_label(void) {
     cog_ui_element shape = {.flags = COG_UI_LEFT | COG_UI_TOP, .edges = {40, 50, 0, 0}, .width = 60, .height = 60};
     cog_entity box = element(root, shape);
     cog_gfx_text text =
-        cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "WWWWWWWWWWWWWWWW",
-                            &(cog_gfx_text_style){.size = 40});
+        gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "WWWWWWWWWWWWWWWW",
+                             &(cog_gfx_text_style){.size = 40});
     cog_entity label = element(box, (cog_ui_element){.text = text, .color = green, .flags = COG_UI_AUTO_SIZE});
-    while (cog_gfx_text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/text")));
+    while (gfx_api->text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/text")));
     CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     const cog_ui_box *label_box = cog_entity_read(scene_world, label, cog_ui_box_component());
     CHECK(label_box && label_box->rect.w > 100);
@@ -383,7 +383,7 @@ static void cutting_a_label(void) {
                 greens = true;
             }
     }
-    cog_gfx_text_destroy(text);
+    gfx_api->text_destroy(text);
 }
 
 BODY(cutting_a_label)
@@ -416,7 +416,7 @@ static void floating_past(void) {
     shape.edges.top = 20;
     shape.color = red;
     cog_entity cut = element(parent, shape);
-    CHECK(settle_sprite(cog_gfx_sprite_get("cog:sprites/white")));
+    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
     CHECK(!clip_of(floating));
     CHECK(clip_of(cut));
     // The floating one in the parent's whole box, from (70, 40), and the other in its content box, from (75, 65), cut
@@ -450,7 +450,7 @@ static void clipping_away(void) {
                                                        .height = 40});
     cog_ui_element shape = {.flags = COG_UI_LEFT, .edges = {.left = 50}, .width = 20, .height = 20, .color = red};
     cog_entity away = element(parent, shape);
-    CHECK(settle_sprite(cog_gfx_sprite_get("cog:sprites/white")));
+    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
     const cog_clip *clip = clip_of(away);
     CHECK(clip);
     check_rect((cog_rect){0, 0, 0, 0}, clip->rect);
@@ -486,7 +486,7 @@ static void bringing_back(void) {
                                                        .height = 40});
     cog_ui_element shape = {.flags = COG_UI_LEFT, .edges = {.left = 30}, .width = 20, .height = 20, .color = red};
     cog_entity past = element(parent, shape);
-    CHECK(settle_sprite(cog_gfx_sprite_get("cog:sprites/white")));
+    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
     // Cut to its parent, in its own space around its centre, where the white sprite's pivot puts it: (80, 50).
     const cog_clip *clip = clip_of(past);
     CHECK(clip);
@@ -526,15 +526,15 @@ static void looking_past(void) {
                                                        .width = 40,
                                                        .height = 40});
     // A blue sprite of 4 by 4 pixels, in an atlas of its own.
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
-                                                                          .format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                          .filter = COG_GFX_FILTER_NEAREST,
-                                                                          .page_size = 64,
-                                                                      });
+    cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
+                                                                           .format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                           .filter = COG_GFX_FILTER_NEAREST,
+                                                                           .page_size = 64,
+                                                                       });
     uint8_t pixels[16][4];
     for (int i = 0; i < 16; i++) memcpy(pixels[i], (uint8_t[4]){0, 0, 255, 255}, 4);
-    cog_gfx_sprite blue = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, (cog_bytes){pixels, sizeof pixels},
-                                               (cog_size){4, 4}, &(cog_gfx_sprite_desc){});
+    cog_gfx_sprite blue = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, (cog_bytes){pixels, sizeof pixels},
+                                                (cog_size){4, 4}, &(cog_gfx_sprite_desc){});
     const cog_ui_element shape = {.flags = COG_UI_LEFT,
                                   .edges = {.left = 30},
                                   .width = 20,

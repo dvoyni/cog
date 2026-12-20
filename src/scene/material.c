@@ -17,6 +17,7 @@
 // then applied after it, in order, as a texture's updates are.
 
 #include "ecs/ecs.h"
+#include "gfx/api.h"
 #include "gfx/gfx.h"
 #include "platform/api.h"
 #include "scene/scene.h"
@@ -80,7 +81,7 @@ static void free_named(const named *n) {
 static void let_go(material *m) {
     if (__atomic_sub_fetch(&m->holds, 1, __ATOMIC_ACQ_REL)) return;
     for (uint32_t i = 0; i < m->count; i++) {
-        cog_gfx_pipeline_destroy(m->variants[i].pipeline);
+        gfx_api->pipeline_destroy(m->variants[i].pipeline);
         core_api->free(m->variants[i].pass);
     }
     core_api->free(m->variants);
@@ -149,8 +150,8 @@ static void add_defaults(material *m, const cog_wgsl_reflection *reflection) {
         const scene_default_binding *d = &defaults[i];
         const cog_wgsl_binding *declared = cog_wgsl_find_binding(reflection, d->name);
         if (!declared || declared->group != 1 || binding_named(m, d->name) < m->binding_count) continue;
-        cog_gfx_bind bind = d->texture   ? (cog_gfx_bind){.texture = cog_gfx_texture_get(d->texture)}
-                            : d->sampler ? (cog_gfx_bind){.sampler = cog_gfx_sampler_get(d->sampler)}
+        cog_gfx_bind bind = d->texture   ? (cog_gfx_bind){.texture = gfx_api->texture_get(d->texture)}
+                            : d->sampler ? (cog_gfx_bind){.sampler = gfx_api->sampler_get(d->sampler)}
                                          : (cog_gfx_bind){.data = d->data};
         named n = copy_named(d->name, bind);
         resolve(m, &n, reflection);
@@ -161,7 +162,7 @@ static void add_defaults(material *m, const cog_wgsl_reflection *reflection) {
 // Turns m READY once its shader is, its bindings resolved and the built-in shaders' defaults added, or FAILED with
 // it: true once it has, false while the shader is pending.
 static bool settle(material *m) {
-    switch (cog_gfx_shader_get_state(m->desc.shader)) {
+    switch (gfx_api->shader_get_state(m->desc.shader)) {
     case COG_RESOURCE_PENDING: return false;
     case COG_RESOURCE_READY: {
         const cog_wgsl_reflection *reflection = cog_gfx_shader_reflection(m->desc.shader);
@@ -460,7 +461,7 @@ static cog_gfx_pipeline make_pipeline(const material *m, cog_gfx_shader shader, 
             location, (cog_gfx_vertex_format)mesh->layout.formats[location], mesh->offsets[location]};
     }
     pipelines_made++;
-    return cog_gfx_pipeline_create(core_api->new_resource_id(), &desc);
+    return gfx_api->pipeline_create(core_api->new_resource_id(), &desc);
 }
 
 cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
@@ -471,7 +472,7 @@ cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass
     // Those made before a device loss went with it.
     if (cog_gfx_lost_since(&m->losses)) {
         for (uint32_t i = 0; i < m->count; i++) {
-            cog_gfx_pipeline_destroy(m->variants[i].pipeline);
+            gfx_api->pipeline_destroy(m->variants[i].pipeline);
             core_api->free(m->variants[i].pass);
         }
         m->count = 0;
@@ -484,7 +485,7 @@ cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass
     }
     // Asked for again at the next frame while the variant is pending.
     cog_gfx_shader shader = scene_shader_variant(m->desc.shader, &mesh->layout);
-    if (cog_gfx_shader_get_state(shader) == COG_RESOURCE_PENDING) return (cog_gfx_pipeline){};
+    if (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) return (cog_gfx_pipeline){};
     if (m->count == m->capacity) {
         m->capacity = m->capacity ? m->capacity * 2 : 4;
         m->variants = core_api->realloc(m->variants, m->capacity * sizeof *m->variants);
@@ -526,10 +527,10 @@ cog_material scene_kept_material(cog_gfx_shader shader) {
 scene_atlas scene_atlas_of(cog_gfx_atlas atlas) {
     // Embedded samplers, so loaded for good, which a device loss reloads by themselves.
     static cog_gfx_sampler nearest, linear;
-    if (!nearest.id) nearest = cog_gfx_sampler_get("cog:samplers/nearest_clamp");
-    if (!linear.id) linear = cog_gfx_sampler_get("cog:samplers/linear_clamp");
+    if (!nearest.id) nearest = gfx_api->sampler_get("cog:samplers/nearest_clamp");
+    if (!linear.id) linear = gfx_api->sampler_get("cog:samplers/linear_clamp");
     bool pixels = cog_gfx_atlas_get_filter(atlas) == COG_GFX_FILTER_NEAREST;
-    return (scene_atlas){cog_gfx_atlas_get_texture(atlas), pixels ? nearest : linear};
+    return (scene_atlas){gfx_api->atlas_get_texture(atlas), pixels ? nearest : linear};
 }
 
 bool scene_material_kept(cog_material material) {
@@ -562,6 +563,6 @@ void scene_material_set_group_1(cog_material material, const char *call) {
     if (!m || state != COG_RESOURCE_READY) return;
     for (uint32_t i = 0; i < m->binding_count; i++) {
         const named *n = &m->bindings[i];
-        if (n->slot >= 0) cog_gfx_set_binding((cog_gfx_slot){1, (uint32_t)n->slot}, n->bind);
+        if (n->slot >= 0) gfx_api->set_binding((cog_gfx_slot){1, (uint32_t)n->slot}, n->bind);
     }
 }

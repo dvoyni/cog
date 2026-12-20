@@ -2,12 +2,14 @@
 // the embedded mesh and shader, and calls outside the render callback, in this process; then, each in a child stepping
 // an offscreen cog_test_run, a quad drawn white through cog:shaders/unlit under a pixel-perfect orthographic camera and
 // moved, an indexed mesh drawn beside an unindexed one, entities with no mesh or a mesh still loading drawing nothing,
-// a hidden subtree and an entity outside the camera's layers left out, all read back at probe pixels.
+// a hidden subtree and an entity outside the camera's layers left out, all read back at probe pixels; and the quad's
+// pass and draw reaching a gfx wrapped after the builtins, through the registry.
 
 #include "gfx/gfx.h"
 #include "gfx/resources.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "gfx_calls.h"
 #include "probe.h"
 #include "run.h"
 #include "test.h"
@@ -54,7 +56,7 @@ TEST(a_mesh_and_a_material_are_created_into_new_resource_ids_and_destroyed) {
     CHECK_EQ_UINT(res.id, mesh.id);
     cog_mesh_destroy(mesh);
     res = core_api->new_resource_id();
-    cog_material_desc desc = {.shader = cog_gfx_shader_get("cog:shaders/unlit")};
+    cog_material_desc desc = {.shader = gfx_api->shader_get("cog:shaders/unlit")};
     cog_material material = cog_material_create(res, &desc);
     CHECK_EQ_UINT(res.id, material.id);
     cog_material_destroy(material);
@@ -73,9 +75,9 @@ TEST(a_material_without_a_shader_or_desc_is_0_and_sets_the_last_error) {
 // no device to make them on.
 TEST(the_embedded_quad_and_unlit_shader_are_there_with_nothing_loaded) {
     CHECK(cog_mesh_get("cog:meshes/quad").id != 0);
-    CHECK(cog_gfx_shader_get("cog:shaders/unlit").id != 0);
+    CHECK(gfx_api->shader_get("cog:shaders/unlit").id != 0);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, state_of(core_api->resource_id("cog:meshes/quad").id, &scene_mesh_resource));
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_shader_get_state(cog_gfx_shader_get("cog:shaders/unlit")));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->shader_get_state(gfx_api->shader_get("cog:shaders/unlit")));
 }
 
 TEST(rendering_or_drawing_a_scene_outside_the_render_callback_does_nothing_and_sets_the_last_error) {
@@ -97,12 +99,12 @@ TEST(rendering_or_drawing_a_scene_outside_the_render_callback_does_nothing_and_s
 static cog_material make_scene(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     return cog_material_create(core_api->new_resource_id(),
-                               &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
+                               &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit")});
 }
 
 // Steps until the unlit shader is ready, then once more, so the material is too and the next render draws with it.
 static bool settle(void) {
-    return settle_shader(cog_gfx_shader_get("cog:shaders/unlit"));
+    return settle_shader(gfx_api->shader_get("cog:shaders/unlit"));
 }
 
 // ---- a game's own scene shader, created before any scene call, sharing unlit's group 0 layout
@@ -120,12 +122,12 @@ static const char tinted_wgsl[] = "#include cog:wgsl/scene\n"
                                   "@fragment fn fs_color() -> @location(0) vec4f { return instances[0].color; }\n";
 
 static void sharing_group_0(void) {
-    cog_gfx_shader tinted = cog_gfx_shader_create(core_api->new_resource_id(), tinted_wgsl, nullptr, 0);
+    cog_gfx_shader tinted = gfx_api->shader_create(core_api->new_resource_id(), tinted_wgsl, nullptr, 0);
     // Its first scene call: the material embeds unlit.
-    cog_gfx_shader unlit = cog_gfx_shader_get("cog:shaders/unlit");
+    cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");
     CHECK(cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = unlit}).id != 0);
-    while (cog_gfx_shader_get_state(tinted) == COG_RESOURCE_PENDING ||
-           cog_gfx_shader_get_state(unlit) == COG_RESOURCE_PENDING)
+    while (gfx_api->shader_get_state(tinted) == COG_RESOURCE_PENDING ||
+           gfx_api->shader_get_state(unlit) == COG_RESOURCE_PENDING)
         CHECK(cog_test_step());
     const cog_gfx_shader_gpu *of_tinted = cog_gfx_shader_get_gpu(tinted), *of_unlit = cog_gfx_shader_get_gpu(unlit);
     CHECK(of_tinted && of_unlit);
@@ -173,6 +175,34 @@ TEST_CHILD(draws_a_quad) {
 TEST(a_quad_scaled_to_100_under_a_pixel_camera_reads_white_at_its_centre_and_clear_60_pixels_away_and_moves_with_it) {
     struct test_child child;
     SPAWN(draws_a_quad, &child);
+    check_child(&child);
+}
+
+// ---- scene reaching gfx through the registry
+
+// The quad drawn, its pass begun and its draw made through the counting gfx: the render callback's only passes and
+// draws are scene's.
+static void drawing_through_a_counting_gfx(void) {
+    cog_material unlit = make_scene();
+    square((cog_entity){}, 0, 0, unlit);
+    CHECK(settle());
+    int64_t passes = TEST_GFX_CALLS(pass_begin), draws = TEST_GFX_CALLS(draws);
+    PROBE({AT(0, 0), WHITE}, {AT(60, 0), BLUE});
+    CHECK(TEST_GFX_CALLS(pass_begin) > passes);
+    CHECK(TEST_GFX_CALLS(draws) > draws);
+}
+
+BODY(drawing_through_a_counting_gfx)
+
+TEST_CHILD(draws_through_a_counting_gfx) {
+    test_compose_counting_gfx();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_through_a_counting_gfx);
+}
+
+TEST(a_gfx_wrapped_after_the_builtins_sees_scenes_passes_and_draws_reach_it) {
+    struct test_child child;
+    SPAWN(draws_through_a_counting_gfx, &child);
     check_child(&child);
 }
 
