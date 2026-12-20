@@ -825,6 +825,9 @@ static int body_locking_the_real_cursor(void *) {
         DestroyWindow(own);
         return 0;
     }
+    // Given the foreground, the window is activated in its own time, so this steps with no limit until an update reads
+    // the focus, or until another window takes the foreground; then the lock asked is held from the next update.
+    while (!cog_has_window_focus() && GetForegroundWindow() == cog_window() && cog_test_step()) {}
     lock_in_update = true;
     cog_test_step();
     cog_test_step();
