@@ -51,7 +51,7 @@ static void step_until_suspended(void) {
 
 // Plays sound, which opens the context at the next step.
 static cog_voice open_playing(cog_sound sound, bool loop) {
-    cog_voice voice = cog_sound_play(sound, &(cog_voice_desc){.loop = loop});
+    cog_voice voice = audio_api->sound_play(sound, &(cog_voice_desc){.loop = loop});
     cog_test_step();
     cog_test_step();
     return voice;
@@ -80,11 +80,11 @@ static void check_starting_at_the_first_click(void) {
     CHECK(cog_test_step());
     CHECK(cog_test_step());
     CHECK(test_web_run_script(context_is_suspended));
-    CHECK(cog_voice_is_playing(voice));
+    CHECK(audio_api->voice_is_playing(voice));
     CHECK_EQ_FLOAT(0, cog_audio_web_time(), 0);
     test_web_trusted_click(10, 10);
     step_until_running();
-    while (cog_voice_is_playing(voice)) cog_test_step();
+    while (audio_api->voice_is_playing(voice)) cog_test_step();
     CHECK(cog_audio_web_time() >= 1 - render_quantum);
 }
 
@@ -153,7 +153,7 @@ static void check_pausing_while_hidden(void) {
     step_until_suspended();
     test_web_run_script(dispatch_visibility("visible"));
     step_until_running();
-    CHECK(cog_voice_is_playing(voice));
+    CHECK(audio_api->voice_is_playing(voice));
 }
 
 TEST_CHILD(web_audio_pauses_while_hidden) {
@@ -174,11 +174,11 @@ TEST(on_the_web_a_hidden_page_suspends_the_audio_and_shown_resumes_it_while_a_bl
 static void check_running_silent(void) {
     test_web_run_script("delete window.AudioContext;");
     cog_sound sound = decoded_of(0.1);
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_sound_get_state(sound));
+    CHECK_EQ_INT(COG_RESOURCE_READY, audio_api->sound_get_state(sound));
     cog_voice voice = open_playing(sound, true);
-    CHECK(!cog_voice_is_playing(voice));
+    CHECK(!audio_api->voice_is_playing(voice));
     voice = open_playing(sound, true);
-    CHECK(!cog_voice_is_playing(voice));
+    CHECK(!audio_api->voice_is_playing(voice));
 }
 
 TEST_CHILD(web_audio_runs_silent) {

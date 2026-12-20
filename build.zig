@@ -41,7 +41,7 @@ const sources = [_]Sources{
     .{ .dir = "gfx", .files = &.{ "api.c", "atlas.c", "buffer.c", "embedded.c", "error_scopes.c", "font.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/native", .files = &.{"device.c"} },
     .{ .dir = "gfx/web", .files = &.{ "device.c", "image.c", "webgpu.c" } },
-    .{ .dir = "audio", .files = &.{ "bus.c", "sound.c", "spatial.c", "stream.c", "voice.c" } },
+    .{ .dir = "audio", .files = &.{ "api.c", "bus.c", "sound.c", "spatial.c", "stream.c", "voice.c" } },
     .{ .dir = "audio/android", .files = &.{"outputs.c"} },
     .{ .dir = "audio/ios", .files = &.{"session.m"} },
     .{ .dir = "audio/linux", .files = &.{"system.c"} },

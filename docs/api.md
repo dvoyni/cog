@@ -71,7 +71,7 @@ COG_THREADSAFE void cog_plugin_register_loader(const char *pattern, bool read_fi
 void cog_plugin_register_builtins(void);
 ```
 
-Of the modules only core, platform, gfx and tween are builtins yet, so `cog_plugin_register_builtins` registers those four, core first, then platform, then gfx. gfx's plugin constructor registers gfx's loaders, and the rest of the built-in loaders are registered as core's, before the game's first loader, until each module's plugin constructor registers its own. A NULL name, constructor or pattern does nothing and sets the last error (see core, Errors and version).
+Of the modules only core, platform, gfx, audio and tween are builtins yet, so `cog_plugin_register_builtins` registers those five, core first, then platform, gfx and audio. gfx's and audio's plugin constructors register their loaders, and core's `"*"` is registered as core's, before the game's first loader, until core's plugin constructor registers it. A NULL name, constructor or pattern does nothing and sets the last error (see core, Errors and version).
 
 ## core
 
@@ -204,8 +204,6 @@ typedef enum cog_resource_state {
 // over those that started loading since loading began, so it steps back as more start; once more with loading false
 // when done.
 typedef void (*cog_resource_progress_fn)(void *payload, bool loading, float progress);
-
-#define COG_SOUND_STREAM_SIZE (1024 * 1024)   // built-in sound loaders: files larger than this are streamed
 
 // A plugin's type of resource, such as a texture, defined statically: its address tells types apart. destroy runs on
 // the thread that unloads, fails or destroys the resource, or whose create was refused or dropped, with no lock of
@@ -405,7 +403,7 @@ Resource types: a plugin makes its own resources as cog's modules make theirs, w
     // Gets: the id's handle at once, loading the id on first use and holding it as one resources_load would;
     // 0 only if the id already holds a resource of another type.
     // Also: gfx_api->buffer_get, gfx_api->texture_get, gfx_api->sampler_get, gfx_api->shader_get, gfx_api->pipeline_get,
-    // gfx_api->atlas_get, gfx_api->sprite_get, gfx_api->font_get (gfx); cog_sound_get (audio); cog_mesh_get,
+    // gfx_api->atlas_get, gfx_api->sprite_get, gfx_api->font_get (gfx); audio_api->sound_get (audio); cog_mesh_get,
     // cog_material_get, cog_animation_get (scene).
 } cog_core_api;
 ```
@@ -1749,20 +1747,18 @@ void *cog_gfx_plugin(const void *current, uint32_t *out_version);
 
 In `cog/audio.h`, which includes `cog/core.h` and `cog/math.h`.
 
-Sounds, voices and buses. Every function is thread-safe and queued; the game never waits on audio. On the web, audio starts at the first click or key press, since browsers allow it only then: voices played before begin at that input, from their start. A hidden tab pauses audio with the app. On iOS, sound mixes with other apps' audio and follows the silent switch, and an interruption, such as a call, pauses it until it ends. See architecture.md.
+Sounds, voices and buses. Every function is thread-safe and queued; the game never waits on audio. On the web, audio starts at the first click or key press, since browsers allow it only then: voices played before begin at that input, from their start. A hidden tab pauses audio with the app. On iOS, sound mixes with other apps' audio and follows the silent switch, and an interruption, such as a call, pauses it until it ends. See architecture.md. audio is an api, `cog_audio_api`, got as `audio_api` from the registry by `cog_audio_api_get()`, its fields named in this section by that pointer, `audio_api->sound_play`. A call's log lines name it by its field, as `audio_api->sound_create: ...`. Every other module reaches audio through the registry, its loaders included, so a wrapper of audio sees the voices scene's emitters move, the listener scene's listener entity sets and what the sound files load into. See architecture.md, Plugins.
+
+### Its types and constants
+
+Outside the struct.
 
 ```c
 typedef struct cog_sound { uint64_t id; } cog_sound;   // a resource: audio data
 typedef struct cog_voice { uint64_t id; } cog_voice;   // one instance of a sound, playing or kept to play
 typedef struct cog_bus   { uint64_t id; } cog_bus;     // a mixing group; 0 = master
 
-// Sounds. data: an encoded file (Ogg Vorbis, MP3 or WAV), copied.
-// stream: keep it compressed and decode while playing (music); otherwise decode once up front (effects).
-COG_THREADSAFE cog_sound cog_sound_create(cog_resource res, cog_bytes data, bool stream);
-COG_THREADSAFE float     cog_sound_get_duration(cog_sound sound); // seconds; 0 until it reads READY
-COG_THREADSAFE cog_resource_state cog_sound_get_state(cog_sound sound);   // PENDING until decoded, or opened if streamed; FAILED if not
-COG_THREADSAFE cog_sound cog_sound_get(const char *id);          // loads on first use; 0 if the id holds another type
-COG_THREADSAFE void      cog_sound_destroy(cog_sound sound);      // stops its voices
+#define COG_SOUND_STREAM_SIZE (1024 * 1024)   // audio's sound loaders: files larger than this are streamed
 
 // Voices. A played voice ends by itself unless looping, and its handle is then stale; a created one is the game's own,
 // played whenever it likes, until it destroys it. A voice plays one sound at a time: overlapping sounds are several voices.
@@ -1777,28 +1773,90 @@ typedef struct cog_voice_desc {
     float    min_distance;   // full volume up to here; 0 = default 1
     float    max_distance;   // no further attenuation beyond here, not below min_distance; 0 = default 100
 } cog_voice_desc;
-
-COG_THREADSAFE cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *desc);   // desc may be NULL; a voice of a sound still loading starts once it is ready; 0 if the sound failed or the bus is destroyed
-COG_THREADSAFE cog_voice cog_voice_create(cog_sound sound, const cog_voice_desc *desc);   // as cog_sound_play, but silent until played; it stays when its sound ends, until destroyed
-COG_THREADSAFE void      cog_voice_play(cog_voice voice);      // from the start, at its volume, also while playing, cutting what it played; its pitch, pan, position and pause kept
-COG_THREADSAFE void      cog_voice_destroy(cog_voice voice);   // stops it at once; its handle goes stale
-COG_THREADSAFE void      cog_voice_stop(cog_voice voice, float fade_seconds);   // fades to silence, then ends it, a created one ready to play again; at once if paused or not yet started
-COG_THREADSAFE void      cog_voice_set_volume(cog_voice voice, float volume, float fade_seconds);   // fades from the volume now; ignored while a stop fades
-COG_THREADSAFE void      cog_voice_set_pitch(cog_voice voice, float pitch);   // more than 0: 2 is an octave up, in half the time
-COG_THREADSAFE void      cog_voice_set_pan(cog_voice voice, float pan);
-COG_THREADSAFE void      cog_voice_set_position(cog_voice voice, cog_vec3 position);   // a spatial voice's; never its pitch: no doppler
-COG_THREADSAFE void      cog_voice_set_paused(cog_voice voice, bool paused);   // silent, holding its place and its fade
-COG_THREADSAFE bool      cog_voice_is_playing(cog_voice voice);   // from its play until it ends, paused or not
-
-// Buses: a tree under the master bus
-COG_THREADSAFE cog_bus cog_bus_create(cog_bus parent);   // 0 = under master; 0 if parent is destroyed
-COG_THREADSAFE void    cog_bus_destroy(cog_bus bus);     // stops its voices; child buses move to its parent; 0, the master, stays
-COG_THREADSAFE void    cog_bus_set_volume(cog_bus bus, float volume, float fade_seconds);   // 0 = master; a voice plays at its volume times its buses'
-COG_THREADSAFE void    cog_bus_set_paused(cog_bus bus, bool paused);   // holds every voice and bus under it; their own pauses stay
-
-// Listener for spatial voices, facing -Z with +Y up as a camera does; usually the camera
-COG_THREADSAFE void cog_set_listener(cog_vec3 position, cog_quat orientation);
 ```
+
+### Sounds
+
+Its struct, by area, starting here.
+
+```c
+typedef struct cog_audio_api {
+    // Sounds. data: an encoded file (Ogg Vorbis, MP3 or WAV), copied.
+    // stream: keep it compressed and decode while playing (music); otherwise decode once up front (effects).
+    COG_THREADSAFE cog_sound (*sound_create)(cog_resource res, cog_bytes data, bool stream);
+    COG_THREADSAFE float (*sound_get_duration)(cog_sound sound);   // seconds; 0 until it reads READY
+    COG_THREADSAFE cog_resource_state (*sound_get_state)(cog_sound sound);   // PENDING until decoded, or opened if streamed; FAILED if not
+    COG_THREADSAFE cog_sound (*sound_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE void (*sound_destroy)(cog_sound sound);   // stops its voices
+```
+
+### Voices
+
+```c
+    // Voices.
+    COG_THREADSAFE cog_voice (*sound_play)(cog_sound sound, const cog_voice_desc *desc);   // desc may be NULL; a voice of a sound still loading starts once it is ready; 0 if the sound failed or the bus is destroyed
+    COG_THREADSAFE cog_voice (*voice_create)(cog_sound sound, const cog_voice_desc *desc);   // as sound_play, but silent until played; it stays when its sound ends, until destroyed
+    COG_THREADSAFE void (*voice_play)(cog_voice voice);   // from the start, at its volume, also while playing, cutting what it played; its pitch, pan, position and pause kept
+    COG_THREADSAFE void (*voice_destroy)(cog_voice voice);   // stops it at once; its handle goes stale
+    COG_THREADSAFE void (*voice_stop)(cog_voice voice, float fade_seconds);   // fades to silence, then ends it, a created one ready to play again; at once if paused or not yet started
+    COG_THREADSAFE void (*voice_set_volume)(cog_voice voice, float volume, float fade_seconds);   // fades from the volume now; ignored while a stop fades
+    COG_THREADSAFE void (*voice_set_pitch)(cog_voice voice, float pitch);   // more than 0: 2 is an octave up, in half the time
+    COG_THREADSAFE void (*voice_set_pan)(cog_voice voice, float pan);
+    COG_THREADSAFE void (*voice_set_position)(cog_voice voice, cog_vec3 position);   // a spatial voice's; never its pitch: no doppler
+    COG_THREADSAFE void (*voice_set_paused)(cog_voice voice, bool paused);   // silent, holding its place and its fade
+    COG_THREADSAFE bool (*voice_is_playing)(cog_voice voice);   // from its play until it ends, paused or not
+```
+
+### Buses
+
+```c
+    // Buses: a tree under the master bus.
+    COG_THREADSAFE cog_bus (*bus_create)(cog_bus parent);   // 0 = under master; 0 if parent is destroyed
+    COG_THREADSAFE void (*bus_destroy)(cog_bus bus);   // stops its voices; child buses move to its parent; 0, the master, stays
+    COG_THREADSAFE void (*bus_set_volume)(cog_bus bus, float volume, float fade_seconds);   // 0 = master; a voice plays at its volume times its buses'
+    COG_THREADSAFE void (*bus_set_paused)(cog_bus bus, bool paused);   // holds every voice and bus under it; their own pauses stay
+```
+
+### Listener
+
+```c
+    // Listener for spatial voices, facing -Z with +Y up as a camera does; usually the camera.
+    COG_THREADSAFE void (*set_listener)(cog_vec3 position, cog_quat orientation);
+```
+
+### What `cog_run` calls
+
+The mix's start and stop, which `cog_run` and `cog_test_run` call as the loop starts, stops, suspends and resumes. The registry runs nothing: they are in the api so that an audio in cog's place starts and stops as cog's does.
+
+```c
+    // The mix's start and stop, the main thread's: cog_run calls these; a game does not. start opens the mix as the loop
+    // starts, to the system's default output, opened once the first voice is played or created, or with device false
+    // without one; stop closes it as the loop stops, ending its voices; suspend holds it as the app suspends, its output
+    // closed, and resume goes on at the resume, on the default output opened anew.
+    void (*start)(bool device);
+    void (*stop)(void);
+    void (*suspend)(void);
+    void (*resume)(void);
+} cog_audio_api;
+```
+
+### Its name, version and getter
+
+Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers after gfx's and which registers audio's loaders, by Resources' rules: `"*.ogg"`, `"*.mp3"` and `"*.wav"` as sounds, streamed when the file is larger than `COG_SOUND_STREAM_SIZE`. Each loader gets audio from the registry, so an audio composed in cog's place is the one whose creates it calls; a composition without audio registers none of them, and its sound files load as core's `"*"` loads any file. `cog_audio_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+
+```c
+#define COG_AUDIO_API         "cog.audio"
+#define COG_AUDIO_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_audio_api *cog_audio_api_get(void);   // the registered audio at this header's version, or NULL
+
+// audio's plugin constructor, which cog_plugin_register_builtins registers under COG_AUDIO_API, after gfx's: it
+// replaces current with cog's audio, and registers audio's loaders for "*.ogg", "*.mp3" and "*.wav". Requires core and
+// platform.
+void *cog_audio_plugin(const void *current, uint32_t *out_version);
+```
+
+**Requires:** core, platform. **Uses if present:** none.
 
 ## ecs
 
@@ -1921,8 +1979,9 @@ void      cog_scene_set_time_scale(cog_scene scene, float scale);      // 0 = pa
 double    cog_scene_get_time(cog_scene scene);                         // seconds; advanced by cog_scene_update
 void      cog_scene_set_ambient_light(cog_scene scene, cog_vec3 color); // linear RGB; default black
 // Audio's one listener follows entity, at each update of scene, to its world position and rotation, over what
-// cog_set_listener gave: taken from whichever scene had it; {0} gives up scene's, if scene has it. Logs for an entity
-// not alive in scene's world. A listener entity destroyed, or a scene not updated, leaves the listener where it was.
+// audio_api->set_listener gave: taken from whichever scene had it; {0} gives up scene's, if scene has it. Logs for an
+// entity not alive in scene's world. A listener entity destroyed, or a scene not updated, leaves the listener where it
+// was.
 void      cog_scene_set_listener(cog_scene scene, cog_entity entity);
 
 // Meshes. Vertex attribute i is read in the shader as @location(i); location 0 is the position.

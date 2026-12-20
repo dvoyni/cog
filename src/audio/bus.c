@@ -61,7 +61,7 @@ bool cog_audio_bus_check(uint64_t handle, const char *call) {
     return !handle || cog_handle_get(&buses, handle, call, nullptr);
 }
 
-cog_bus cog_bus_create(cog_bus parent) {
+cog_bus audio_bus_create(cog_bus parent) {
     core_api->mutex_lock(&changes.lock);
     cog_audio_bus *above = cog_audio_bus_of(parent.id), *bus = nullptr;
     if (above) {
@@ -71,27 +71,28 @@ cog_bus cog_bus_create(cog_bus parent) {
         push((change){.bus = bus, .kind = CREATE});
     }
     core_api->mutex_unlock(&changes.lock);
-    if (!above) core_api->handle_fail_stale(&buses, parent.id, __func__);
+    if (!above) core_api->handle_fail_stale(&buses, parent.id, "audio_api->bus_create");
     return (cog_bus){bus ? bus->handle : 0};
 }
 
-void cog_bus_destroy(cog_bus bus) {
+void audio_bus_destroy(cog_bus bus) {
     if (!bus.id) return;
     core_api->mutex_lock(&changes.lock);
     cog_audio_bus *destroyed = core_api->handle_retire(&buses, bus.id, nullptr);
     if (destroyed) push((change){.bus = destroyed, .kind = DESTROY});
     core_api->mutex_unlock(&changes.lock);
-    if (!destroyed) core_api->handle_fail_stale(&buses, bus.id, __func__);
+    if (!destroyed) core_api->handle_fail_stale(&buses, bus.id, "audio_api->bus_destroy");
 }
 
-void cog_bus_set_volume(cog_bus bus, float volume, float fade_seconds) {
-    if (cog_audio_at_least_0(volume, "volume", __func__) &&
-        cog_audio_at_least_0(fade_seconds, "fade_seconds", __func__))
-        queue(bus.id, (change){.kind = VOLUME, .value = volume, .fade_seconds = fade_seconds}, __func__);
+void audio_bus_set_volume(cog_bus bus, float volume, float fade_seconds) {
+    if (cog_audio_at_least_0(volume, "volume", "audio_api->bus_set_volume") &&
+        cog_audio_at_least_0(fade_seconds, "fade_seconds", "audio_api->bus_set_volume"))
+        queue(bus.id, (change){.kind = VOLUME, .value = volume, .fade_seconds = fade_seconds},
+              "audio_api->bus_set_volume");
 }
 
-void cog_bus_set_paused(cog_bus bus, bool paused) {
-    queue(bus.id, (change){.kind = PAUSE, .value = paused}, __func__);
+void audio_bus_set_paused(cog_bus bus, bool paused) {
+    queue(bus.id, (change){.kind = PAUSE, .value = paused}, "audio_api->bus_set_paused");
 }
 
 cog_audio_bus *cog_audio_bus_of(uint64_t handle) {

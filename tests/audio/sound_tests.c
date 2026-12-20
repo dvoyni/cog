@@ -35,26 +35,28 @@ static const char not_a_wav[] = "certainly not a RIFF WAVE file";
 // Calls refused, and handle 0, in this process.
 
 TEST(playing_handle_0_returns_0_silently_and_voice_0_is_not_playing) {
-    CHECK_EQ_UINT(0, cog_sound_play((cog_sound){}, nullptr).id);
-    CHECK(!cog_voice_is_playing((cog_voice){}));
-    CHECK_EQ_UINT(0, cog_sound_create((cog_resource){}, make_wav(), false).id);
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_sound_get_state((cog_sound){}));
-    cog_sound_destroy((cog_sound){});
+    CHECK_EQ_UINT(0, audio_api->sound_play((cog_sound){}, nullptr).id);
+    CHECK(!audio_api->voice_is_playing((cog_voice){}));
+    CHECK_EQ_UINT(0, audio_api->sound_create((cog_resource){}, make_wav(), false).id);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, audio_api->sound_get_state((cog_sound){}));
+    audio_api->sound_destroy((cog_sound){});
 }
 
 TEST(a_create_into_a_handle_neither_a_loading_ids_nor_from_cog_new_resource_id_returns_0_and_is_logged) {
-    EXPECT_ERROR("cog_sound_create: \"audio/not loading.wav\" is an id's handle, which only its loader creates into");
-    CHECK_EQ_UINT(0, cog_sound_create(core_api->resource_id("audio/not loading.wav"), make_wav(), false).id);
-    CHECK_EQ_STR("cog_sound_create: \"audio/not loading.wav\" is an id's handle, which only its loader creates into",
+    EXPECT_ERROR("audio_api->sound_create: \"audio/not loading.wav\" is an id's handle, which only its loader "
+                 "creates into");
+    CHECK_EQ_UINT(0, audio_api->sound_create(core_api->resource_id("audio/not loading.wav"), make_wav(), false).id);
+    CHECK_EQ_STR("audio_api->sound_create: \"audio/not loading.wav\" is an id's handle, which only its loader "
+                 "creates into",
                  core_api->get_last_error());
 }
 
 TEST(data_with_no_bytes_is_refused_with_why_decoded_or_streamed) {
-    EXPECT_ERROR("cog_sound_create: data.ptr is NULL with a size of 4");
-    CHECK_EQ_UINT(0, cog_sound_create(core_api->new_resource_id(), (cog_bytes){nullptr, 4}, false).id);
-    CHECK_EQ_STR("cog_sound_create: data.ptr is NULL with a size of 4", core_api->get_last_error());
-    CHECK_EQ_UINT(0, cog_sound_create(core_api->new_resource_id(), (cog_bytes){nullptr, 4}, true).id);
-    CHECK_EQ_STR("cog_sound_create: data.ptr is NULL with a size of 4", core_api->get_last_error());
+    EXPECT_ERROR("audio_api->sound_create: data.ptr is NULL with a size of 4");
+    CHECK_EQ_UINT(0, audio_api->sound_create(core_api->new_resource_id(), (cog_bytes){nullptr, 4}, false).id);
+    CHECK_EQ_STR("audio_api->sound_create: data.ptr is NULL with a size of 4", core_api->get_last_error());
+    CHECK_EQ_UINT(0, audio_api->sound_create(core_api->new_resource_id(), (cog_bytes){nullptr, 4}, true).id);
+    CHECK_EQ_STR("audio_api->sound_create: data.ptr is NULL with a size of 4", core_api->get_last_error());
 }
 
 TEST(rendering_the_mix_outside_cog_test_run_fails) {
@@ -84,25 +86,25 @@ static bool play_now;
 static void update_playing(void *) {
     if (!play_now) return;
     play_now = false;
-    played = cog_sound_play(to_play, nullptr);
+    played = audio_api->sound_play(to_play, nullptr);
 }
 
 static void check_playing_to_the_end(void) {
     to_play = decoded();
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_sound_get_state(to_play));
+    CHECK_EQ_INT(COG_RESOURCE_READY, audio_api->sound_get_state(to_play));
     render(256);
     CHECK_EQ_UINT(512, first_sound(0, 512));
     play_now = true;
     CHECK(cog_test_step());
     CHECK(played.id);
-    CHECK(cog_voice_is_playing(played));
+    CHECK(audio_api->voice_is_playing(played));
     render(600);
     CHECK_EQ_UINT(1200, first_unlike(0, 0, 1200));
-    CHECK(cog_voice_is_playing(played));
+    CHECK(audio_api->voice_is_playing(played));
     render(900);
     CHECK_EQ_UINT(800, first_unlike(0, 600, 800));
     CHECK_EQ_UINT(1000, first_sound(800, 1000));
-    CHECK(!cog_voice_is_playing(played));
+    CHECK(!audio_api->voice_is_playing(played));
     render(256);
     CHECK_EQ_UINT(512, first_sound(0, 512));
 }
@@ -123,7 +125,7 @@ TEST(a_wav_played_from_an_update_opens_the_mix_after_its_step_sample_for_sample_
 
 static void check_playing_twice(void) {
     cog_sound sound = decoded();
-    cog_voice a = cog_sound_play(sound, nullptr), b = cog_sound_play(sound, nullptr);
+    cog_voice a = audio_api->sound_play(sound, nullptr), b = audio_api->sound_play(sound, nullptr);
     CHECK(a.id && b.id && a.id != b.id);
     render(100);
     for (uint32_t i = 0; i < 200; i++) CHECK_EQ_FLOAT(2 * waveform[i], rendered[i], 1e-6);
@@ -150,7 +152,7 @@ typedef struct from_a_job {
 
 static bool create_in_a_job(void *payload, uint32_t) {
     from_a_job *f = payload;
-    f->sound = cog_sound_create(core_api->new_resource_id(), f->data, false);
+    f->sound = audio_api->sound_create(core_api->new_resource_id(), f->data, false);
     return true;
 }
 
@@ -170,7 +172,7 @@ static void check_creating_from_a_job(void) {
     cog_sound sound = create_from_a_job(make_wav());
     CHECK(sound.id);
     // Workers may have decoded it already; the steps decode it otherwise.
-    if (!core_api->job_get_worker_count()) CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_sound_get_state(sound));
+    if (!core_api->job_get_worker_count()) CHECK_EQ_INT(COG_RESOURCE_PENDING, audio_api->sound_get_state(sound));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(sound));
     failed = create_from_a_job((cog_bytes){not_a_wav, sizeof not_a_wav});
     CHECK(failed.id);
@@ -205,14 +207,15 @@ TEST(a_sound_created_from_a_job_reads_pending_then_ready_and_bytes_of_no_format_
 static char play_error[160];
 
 static void check_playing_a_failed_sound(void) {
-    cog_sound sound = cog_sound_create(core_api->new_resource_id(), (cog_bytes){not_a_wav, sizeof not_a_wav}, false);
+    cog_sound sound =
+        audio_api->sound_create(core_api->new_resource_id(), (cog_bytes){not_a_wav, sizeof not_a_wav}, false);
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(sound));
     wait_for_errors(1);
     CHECK_EQ_STR("", core_api->get_last_error());
-    CHECK_EQ_UINT(0, cog_sound_play(sound, nullptr).id);
+    CHECK_EQ_UINT(0, audio_api->sound_play(sound, nullptr).id);
     snprintf(play_error, sizeof play_error, "%s", core_api->get_last_error());
     char expected[160];
-    snprintf(expected, sizeof expected, "cog_sound_play: sound 0x%016" PRIx64 " failed", sound.id);
+    snprintf(expected, sizeof expected, "audio_api->sound_play: sound 0x%016" PRIx64 " failed", sound.id);
     CHECK_EQ_STR(expected, play_error);
 }
 
@@ -232,8 +235,8 @@ TEST(a_failed_sound_is_logged_once_with_its_id_and_playing_it_returns_0_and_sets
     CHECK(sscanf(output, "ERROR: sound 0x%" SCNx64, &handle) == 1);
     char expected[200];
     snprintf(expected, sizeof expected,
-             "ERROR: sound 0x%016" PRIx64 ": not Ogg Vorbis, MP3 or WAV\nERROR: cog_sound_play: sound 0x%016" PRIx64
-             " failed\n",
+             "ERROR: sound 0x%016" PRIx64 ": not Ogg Vorbis, MP3 or WAV\nERROR: audio_api->sound_play: sound "
+             "0x%016" PRIx64 " failed\n",
              handle, handle);
     CHECK_EQ_STR(expected, output);
 }
@@ -241,15 +244,15 @@ TEST(a_failed_sound_is_logged_once_with_its_id_and_playing_it_returns_0_and_sets
 // A sound whose id failed, since its loader's bytes are of no format: playing it returns 0 with the id in the last error.
 
 static void load_no_wav(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_sound_create(res, (cog_bytes){not_a_wav, sizeof not_a_wav}, false);
+    audio_api->sound_create(res, (cog_bytes){not_a_wav, sizeof not_a_wav}, false);
 }
 
 static void check_playing_a_failed_id(void) {
-    cog_sound sound = cog_sound_get("audio/no wav.wav");
+    cog_sound sound = audio_api->sound_get("audio/no wav.wav");
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(sound));
     wait_for_errors(1);
-    CHECK_EQ_UINT(0, cog_sound_play(sound, nullptr).id);
-    CHECK_EQ_STR("cog_sound_play: \"audio/no wav.wav\" failed", core_api->get_last_error());
+    CHECK_EQ_UINT(0, audio_api->sound_play(sound, nullptr).id);
+    CHECK_EQ_STR("audio_api->sound_play: \"audio/no wav.wav\" failed", core_api->get_last_error());
 }
 
 TEST_CHILD(plays_a_failed_id) {
@@ -265,7 +268,7 @@ TEST(playing_a_sound_whose_id_failed_returns_0_and_sets_the_last_error) {
     SPAWN(plays_a_failed_id, &child);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK_EQ_STR("ERROR: \"audio/no wav.wav\": sound: not Ogg Vorbis, MP3 or WAV\n"
-                 "ERROR: cog_sound_play: \"audio/no wav.wav\" failed\n",
+                 "ERROR: audio_api->sound_play: \"audio/no wav.wav\" failed\n",
                  after_version(&child));
 }
 
@@ -276,19 +279,19 @@ static bool destroy_now;
 static void update_destroying(void *) {
     if (!destroy_now) return;
     destroy_now = false;
-    cog_sound_destroy(to_play);
+    audio_api->sound_destroy(to_play);
 }
 
 static void check_destroying_while_playing(void) {
     to_play = decoded();
-    cog_voice voice = cog_sound_play(to_play, nullptr);
+    cog_voice voice = audio_api->sound_play(to_play, nullptr);
     render(100);
     CHECK_EQ_UINT(200, first_unlike(0, 0, 200));
     destroy_now = true;
     CHECK(cog_test_step());
     render(100);
     CHECK_EQ_UINT(200, first_sound(0, 200));
-    CHECK(!cog_voice_is_playing(voice));
+    CHECK(!audio_api->voice_is_playing(voice));
 }
 
 TEST_CHILD(destroys_while_playing) {
@@ -304,26 +307,26 @@ TEST(a_sound_destroyed_while_its_voice_plays_leaves_the_mix_silent_from_the_next
 }
 
 // Pending: an id whose loader waits for the test plays at once, logging nothing, and its voice starts in the mix
-// rendered after the sound reads READY. The loader creates into its id's handle, which cog_sound_get gave.
+// rendered after the sound reads READY. The loader creates into its id's handle, which audio_api->sound_get gave.
 
 static uint32_t loader_gate;
 
 static void load_when_let(void *, cog_resource res, const char *, cog_bytes, bool) {
     // Where there are workers it waits on one; the steps run it only once the test lets it.
     while (!__atomic_load_n(&loader_gate, __ATOMIC_ACQUIRE)) cog_wait(&loader_gate, 0);
-    cog_sound_create(res, make_wav(), false);
+    audio_api->sound_create(res, make_wav(), false);
 }
 
 static void check_playing_while_pending(void) {
-    cog_sound sound = cog_sound_get("audio/pending.wav");
+    cog_sound sound = audio_api->sound_get("audio/pending.wav");
     CHECK_EQ_UINT(core_api->resource_id("audio/pending.wav").id, sound.id);
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_sound_get_state(sound));
-    cog_voice voice = cog_sound_play(sound, nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, audio_api->sound_get_state(sound));
+    cog_voice voice = audio_api->sound_play(sound, nullptr);
     CHECK(voice.id);
-    CHECK(cog_voice_is_playing(voice));
+    CHECK(audio_api->voice_is_playing(voice));
     render(100);
     CHECK_EQ_UINT(200, first_sound(0, 200));
-    CHECK(cog_voice_is_playing(voice));
+    CHECK(audio_api->voice_is_playing(voice));
     __atomic_store_n(&loader_gate, 1, __ATOMIC_RELEASE);
     cog_wake_all(&loader_gate);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(sound));
@@ -357,15 +360,16 @@ static bool device_played;
 
 static void update_playing_on_the_device(void *) {
     if (!device_voice.id) {
-        if (cog_sound_get_state(on_device) == COG_RESOURCE_READY) device_voice = cog_sound_play(on_device, nullptr);
-    } else if (!cog_voice_is_playing(device_voice)) {
+        if (audio_api->sound_get_state(on_device) == COG_RESOURCE_READY)
+            device_voice = audio_api->sound_play(on_device, nullptr);
+    } else if (!audio_api->voice_is_playing(device_voice)) {
         device_played = true;
         platform_api->quit();
     }
 }
 
 static void play_on_the_device(bool stream) {
-    on_device = cog_sound_create(core_api->new_resource_id(), make_wav(), stream);
+    on_device = audio_api->sound_create(core_api->new_resource_id(), make_wav(), stream);
     platform_api->on_update(update_playing_on_the_device, nullptr);
     cog_run();
     CHECK(device_played);
