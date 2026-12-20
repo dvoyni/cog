@@ -214,7 +214,7 @@ static cog_vec2 pointer_in(const ui_object *u, uint32_t i, ui_sight sight) {
 // Tells of focus leaving what the game was last told has it and coming onto what has it, where they differ.
 static void tell_moved(ui_object *u) {
     ui_focus *f = &u->focus;
-    if (scene_same_entity(f->told, f->entity)) return;
+    if (cog_entity_equal(f->told, f->entity)) return;
     if (f->told.index) {
         uint32_t item = ui_find_item(u, f->told, f->told_item);
         ui_tell(u, f->told, COG_UI_FOCUS_OUT, 0, pointer_in(u, item, f->told_sight));
@@ -260,7 +260,7 @@ static uint32_t navigated(const ui_object *u, uint32_t from, cog_ui_action actio
         const cog_entity neighbours[] = {named->up, named->down, named->left, named->right};
         cog_entity neighbour = neighbours[action];
         // An element that names itself keeps focus, and one that cannot be moved onto names nothing.
-        if (scene_same_entity(neighbour, entity)) return UINT32_MAX;
+        if (cog_entity_equal(neighbour, entity)) return UINT32_MAX;
         uint32_t item = neighbour.index ? ui_find_item(u, neighbour, UINT32_MAX) : UINT32_MAX;
         if (item != UINT32_MAX && navigable(u, item)) return item;
     }
@@ -296,7 +296,7 @@ static void press_focused(ui_object *u, double now) {
     u->pointer.clicked = false;
     float double_click_time = u->settings.double_click_time ? u->settings.double_click_time : default_double_click_time;
     f->press = (ui_hold){.entity = f->entity, .item = item, .button = COG_MOUSE_LEFT, .time = now, .clicks = 1};
-    if (clicked && scene_same_entity(f->last_click.entity, f->entity) &&
+    if (clicked && cog_entity_equal(f->last_click.entity, f->entity) &&
         (float)(now - f->last_click.time) <= double_click_time)
         f->press.clicks = f->last_click.clicks + 1;
     f->press_at = centre_of(u, item);
@@ -313,7 +313,7 @@ static void release_press(ui_object *u) {
     uint32_t item = ui_find_item(u, hold.entity, hold.item);
     if (item != UINT32_MAX) f->press_at = centre_of(u, item);
     ui_tell(u, hold.entity, COG_UI_UP, COG_MOUSE_LEFT, f->press_at);
-    if (item == UINT32_MAX || u->items[item].disabled || !scene_same_entity(hold.entity, f->entity)) return;
+    if (item == UINT32_MAX || u->items[item].disabled || !cog_entity_equal(hold.entity, f->entity)) return;
     ui_tell(u, hold.entity, COG_UI_CLICK, COG_MOUSE_LEFT, f->press_at);
     if (hold.clicks % 2 == 0) ui_tell(u, hold.entity, COG_UI_DOUBLE_CLICK, COG_MOUSE_LEFT, f->press_at);
     f->last_click = hold;
@@ -580,7 +580,7 @@ void ui_focus_end(ui_object *u, double now) {
 
 void ui_focus_clicked(ui_object *u, uint32_t item) {
     if ((u->focus.entity.index || u->items[item].field) && navigable(u, item) &&
-        !scene_same_entity(u->focus.entity, u->items[item].entity))
+        !cog_entity_equal(u->focus.entity, u->items[item].entity))
         move_to(u, item);
 }
 
@@ -630,7 +630,7 @@ static bool keeps(const ui_object *u, uint32_t i) {
 // The index among the keepers of entity's, the keepers' count for none.
 static uint32_t keeper_of(const ui_focus *f, cog_entity entity) {
     uint32_t k = 0;
-    while (k < f->keeper_count && !scene_same_entity(f->keepers[k].entity, entity)) k++;
+    while (k < f->keeper_count && !cog_entity_equal(f->keepers[k].entity, entity)) k++;
     return k;
 }
 
@@ -698,7 +698,7 @@ void ui_focus_settle(ui_object *u) {
         place(u, item);
     } else {
         // A keeper that has focus passes it to the first inside, not the nearest.
-        bool on_keeper = keeper != UINT32_MAX && scene_same_entity(f->entity, u->items[keeper].entity);
+        bool on_keeper = keeper != UINT32_MAX && cog_entity_equal(f->entity, u->items[keeper].entity);
         uint32_t to = f->placed && !on_keeper ? nearest(u, f->rect, false, COG_UI_ACTION_UP, UINT32_MAX) : UINT32_MAX;
         if (to == UINT32_MAX && keeper != UINT32_MAX) to = first_inside(u, keeper);
         place(u, to);
@@ -708,7 +708,7 @@ void ui_focus_settle(ui_object *u) {
 
 // Whether entity is keeper or inside it, by the world's nodes.
 static bool kept_by(cog_world world, cog_entity entity, cog_entity keeper) {
-    while (entity.index && !scene_same_entity(entity, keeper)) {
+    while (entity.index && !cog_entity_equal(entity, keeper)) {
         const cog_node *node = ecs_api->entity_read(world, entity, cog_node_component());
         entity = node ? node->parent : (cog_entity){};
     }

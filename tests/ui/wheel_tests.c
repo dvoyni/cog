@@ -13,7 +13,6 @@
 // step set to match, since cog lists a fraction of a notch precise, as points; and its trees, windows and pointer
 // locks, inspections and reports have no counterpart.
 
-#include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "test.h"
@@ -1227,12 +1226,12 @@ static void render_counting(void *, cog_gfx_texture target) {
 
 // The entities of the chunks that hold rows from first to last, each chunk once.
 static uint32_t chunk_rows(const cog_entity *rows, int first, int last) {
-    ecs_world *world = ecs_world_get(scene_world, "test");
+    const cog_world_head *world = ecs_api->world_head(scene_world, "test");
     uint32_t count = 0;
     for (int i = first; i <= last; i++) {
-        const ecs_chunk *chunk = ecs_entity_record(world, rows[i])->chunk;
+        const cog_chunk_head *chunk = cog_world_record(world, rows[i])->chunk;
         bool counted = false;
-        for (int before = first; before < i; before++) counted |= ecs_entity_record(world, rows[before])->chunk == chunk;
+        for (int before = first; before < i; before++) counted |= cog_world_record(world, rows[before])->chunk == chunk;
         if (!counted) count += chunk->count;
     }
     return count;
@@ -1280,8 +1279,8 @@ static void costing_rows_that_draw_nothing(void) {
     }
     platform_api->on_render(render_counting, nullptr);
     for (int i = 0; i < 3; i++) step();
-    CHECK(ecs_entity_record(ecs_world_get(scene_world, "test"), header)->chunk ==
-          ecs_entity_record(ecs_world_get(scene_world, "test"), rows[0])->chunk);
+    const cog_world_head *head = ecs_api->world_head(scene_world, "test");
+    CHECK(cog_world_record(head, header)->chunk == cog_world_record(head, rows[0])->chunk);
     const cog_transform far = *(const cog_transform *)ecs_api->entity_read(scene_world, rows[99], cog_transform_component());
     uploaded_world = 0;
     // Row 0 goes out of sight, row 1 is cut at the top, row 6 comes to touch the bottom.

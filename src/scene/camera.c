@@ -2,7 +2,6 @@
 // last rendered into, a camera's viewport and projection over a target, and its rays and target pixels over the target
 // of its last render (api.md, scene; architecture.md, Scene, Cameras).
 
-#include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "core/api.h"
@@ -21,14 +20,14 @@ void scene_cameras_free(scene_cameras *cameras) {
 // The index of camera among those rendered so far, rendered_count for none.
 static uint32_t rendered_index(const scene_cameras *cameras, cog_entity camera) {
     uint32_t i = 0;
-    while (i < cameras->rendered_count && !scene_same_entity(cameras->rendered[i].camera, camera)) i++;
+    while (i < cameras->rendered_count && !cog_entity_equal(cameras->rendered[i].camera, camera)) i++;
     return i;
 }
 
 // Whether camera is among the count entities of list.
 static bool listed(cog_entity camera, const cog_entity *list, uint32_t count) {
     for (uint32_t i = 0; i < count; i++)
-        if (scene_same_entity(list[i], camera)) return true;
+        if (cog_entity_equal(list[i], camera)) return true;
     return false;
 }
 
@@ -48,7 +47,7 @@ void scene_cameras_sort(scene_cameras *cameras, cog_query query, bool reset) {
     int32_t *orders = COG_ARENA_ALLOC_ARRAY(arena, int32_t, count);
     uint32_t placed = 0;
     for (uint32_t i = 0; i < chunk_count; i++) {
-        const cog_entity *ids = ecs_chunk_ids(chunks[i].base);
+        const cog_entity *ids = cog_chunk_ids(&chunks[i]);
         const cog_camera *column = cog_chunk_column(&chunks[i], 0);
         for (uint32_t row = 0; row < chunks[i].count; row++, placed++) {
             uint32_t at = placed;

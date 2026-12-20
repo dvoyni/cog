@@ -6,7 +6,6 @@
 #include "test.h"
 
 #include "cog.h"
-#include "ecs/ecs.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -330,7 +329,7 @@ TEST(a_reparent_stamps_cog_node_so_a_changed_query_sees_the_moved_nodes_chunk) {
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     record_nodes(buffer, parents[0], 1, tag_component, &moved);
     CHECK_EQ_UINT(0, drain(world, buffer));
-    void *moved_chunk = ecs_entity_record(ecs_world_get(world, "test"), moved)->chunk;
+    void *moved_chunk = cog_world_record(ecs_api->world_head(world, "test"), moved)->chunk;
     cog_world_first_root(world); // settled, so the links the settle writes are stamped before the query's first call
 
     cog_query changed =

@@ -21,7 +21,6 @@
 // size and pivot from the flipbook's table, the size only where the data's flags hold scene_sprite_pixel_size, and
 // the entity's bounds cover every frame.
 
-#include "ecs/ecs.h"
 #include "gfx/api.h"
 #include "scene/scene.h"
 #include "cog.h"
@@ -174,16 +173,17 @@ static derived derived_of(cog_world world, cog_entity entity) {
 }
 
 void scene_sprites_update(scene_sprites *system, cog_command_buffer buffer) {
-    ecs_world *world = ecs_world_use(system->world, call);
+    const cog_world_head *world = ecs_api->world_head(system->world, call);
     if (!world) return;
     bool recorded = false;
     uint32_t count;
     const cog_chunk *chunks = ecs_api->query_chunks(system->removed, &count);
     for (uint32_t i = 0; i < count; i++)
         for (uint32_t row = 0; row < chunks[i].count; row++) {
-            cog_entity entity = ecs_chunk_ids(chunks[i].base)[row];
+            cog_entity entity = cog_chunk_ids(&chunks[i])[row];
             // A destroyed entity leaves nothing, and one given cog_sprite again since keeps what it has.
-            if (!ecs_entity_record(world, entity) || ecs_api->entity_read(system->world, entity, scene_components.sprite))
+            if (!cog_world_record(world, entity) ||
+                ecs_api->entity_read(system->world, entity, scene_components.sprite))
                 continue;
             recorded |= strip(buffer, entity, derived_of(system->world, entity));
         }
@@ -206,7 +206,7 @@ void scene_sprites_update(scene_sprites *system, cog_command_buffer buffer) {
         const cog_sprite_data *data = cog_chunk_column(chunk, DATA_TERM);
         const scene_atlas *atlases = cog_chunk_column(chunk, ATLAS_TERM);
         for (uint32_t row = 0; row < chunk->count; row++) {
-            cog_entity entity = ecs_chunk_ids(chunk->base)[row];
+            cog_entity entity = cog_chunk_ids(chunk)[row];
             derived has = {meshes ? &meshes[row] : nullptr, materials ? &materials[row] : nullptr,
                            data ? &data[row] : nullptr, atlases ? &atlases[row] : nullptr};
             outcome result;
@@ -214,7 +214,7 @@ void scene_sprites_update(scene_sprites *system, cog_command_buffer buffer) {
             if (result == WAITS) scene_waiting_add(&system->waiting, world->next_index, entity);
         }
     }
-    if (recorded) ecs_command_buffer_apply(buffer, call);
+    if (recorded) ecs_api->command_buffer_apply(buffer, call);
 }
 
 // The span from low to high scaled by size around pivot, (position - pivot) * size, as cog_sprite_position places it,

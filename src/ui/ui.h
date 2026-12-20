@@ -35,7 +35,7 @@ typedef struct ui_item {
     cog_entity entity;
     const cog_ui_element *element; // what the game wrote, read for the layout alone
     cog_entity next_sibling;       // its node's, from which gathering goes on
-    const struct ecs_record *record; // its entity's in the world, found as it is gathered, read until the update ends
+    const cog_record *record;      // its entity's in the world, found as it is gathered, read until the update ends
     uint32_t children;             // its children's count
     uint32_t length;               // its subtree's, itself included
     cog_ui_box box;                // what the layout gives it
@@ -437,7 +437,7 @@ typedef struct ui_object {
     cog_ui handle;
     cog_scene scene;
     cog_world world;
-    struct ecs_world *ecs; // the world's own, which an update reads entities through once it found the world alive
+    const cog_world_head *ecs; // the world's own, which an update reads entities through once it found the world alive
     cog_command_buffer buffer;
     cog_query cameras;  // cog_camera and cog_node, read-only
     cog_query removed;  // the rows that lost cog_ui_element

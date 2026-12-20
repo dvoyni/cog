@@ -3,7 +3,6 @@
 // (api.md, scene; architecture.md, Scene, Lights). Shading by them is the shaders'; a light's layers apply per entity
 // there, since one array serves every entity of a view.
 
-#include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "core/api.h"
@@ -21,7 +20,7 @@ const cog_entity *cog_scene_get_visible_lights(cog_scene scene, cog_entity camer
     if (!lights || !scene_camera_of(scene, camera, "camera", &world, call)) return nullptr;
     // A camera given after the last update has none listed yet.
     for (uint32_t i = 0; i < lights->camera_count; i++) {
-        if (!scene_same_entity(lights->cameras[i], camera)) continue;
+        if (!cog_entity_equal(lights->cameras[i], camera)) continue;
         if (count) *count = lights->visible_counts[i];
         return lights->visible_counts[i] ? lights->visible + (size_t)i * lights->count : nullptr;
     }
@@ -71,7 +70,7 @@ void scene_lights_collect(scene_lights *l, cog_query query) {
     l->count = 0;
     l->camera_count = 0;
     for (uint32_t i = 0; i < chunk_count; i++) {
-        const cog_entity *ids = ecs_chunk_ids(chunks[i].base);
+        const cog_entity *ids = cog_chunk_ids(&chunks[i]);
         const cog_light *light = cog_chunk_column(&chunks[i], 0);
         const cog_world_transform *world = cog_chunk_column(&chunks[i], 1);
         for (uint32_t row = 0; row < chunks[i].count; row++) {

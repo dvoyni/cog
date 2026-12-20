@@ -22,7 +22,6 @@
 //
 // Scene keeps one text material, scene_kept_material's for "cog:shaders/text", serving every font.
 
-#include "ecs/ecs.h"
 #include "gfx/api.h"
 #include "scene/scene.h"
 #include "cog.h"
@@ -337,16 +336,16 @@ static bool derive(scene_texts *system, cog_command_buffer buffer, cog_entity en
 }
 
 void scene_texts_update(scene_texts *system, cog_command_buffer buffer) {
-    ecs_world *world = ecs_world_use(system->world, call);
+    const cog_world_head *world = ecs_api->world_head(system->world, call);
     if (!world) return;
     bool recorded = false;
     uint32_t count;
     const cog_chunk *chunks = ecs_api->query_chunks(system->removed, &count);
     for (uint32_t i = 0; i < count; i++)
         for (uint32_t row = 0; row < chunks[i].count; row++) {
-            cog_entity entity = ecs_chunk_ids(chunks[i].base)[row];
+            cog_entity entity = cog_chunk_ids(&chunks[i])[row];
             // A destroyed entity only lets go of its glyph mesh, and one given cog_text again since keeps what it has.
-            if (!ecs_entity_record(world, entity)) hold(system, entity, (cog_gfx_text){});
+            if (!cog_world_record(world, entity)) hold(system, entity, (cog_gfx_text){});
             else if (!ecs_api->entity_read(system->world, entity, scene_components.text))
                 recorded |= strip(system, buffer, entity, derived_of(system->world, entity));
         }
@@ -359,7 +358,7 @@ void scene_texts_update(scene_texts *system, cog_command_buffer buffer) {
         const cog_text_data *data = cog_chunk_column(chunk, DATA_TERM);
         const scene_atlas *atlases = cog_chunk_column(chunk, ATLAS_TERM);
         for (uint32_t row = 0; row < chunk->count; row++) {
-            cog_entity entity = ecs_chunk_ids(chunk->base)[row];
+            cog_entity entity = cog_chunk_ids(chunk)[row];
             derived has = {meshes ? &meshes[row] : nullptr, materials ? &materials[row] : nullptr,
                            data ? &data[row] : nullptr, atlases ? &atlases[row] : nullptr};
             bool waits;
@@ -391,5 +390,5 @@ void scene_texts_update(scene_texts *system, cog_command_buffer buffer) {
         recorded |= derive(system, buffer, entity, text, derived_of(system->world, entity), &waits);
         if (waits) scene_waiting_add(&system->waiting, world->next_index, entity);
     }
-    if (recorded) ecs_command_buffer_apply(buffer, call);
+    if (recorded) ecs_api->command_buffer_apply(buffer, call);
 }

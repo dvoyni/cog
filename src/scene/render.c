@@ -46,7 +46,6 @@
 // pipelines and the viewport clears' are made again as they are first drawn with, and debug's buffers and pipelines as
 // they are first drawn.
 
-#include "ecs/ecs.h"
 #include "gfx/api.h"
 #include "platform/api.h"
 #include "scene/scene.h"
@@ -303,7 +302,7 @@ static void keep(scene_render *r, const cog_chunk *chunk, uint32_t row, uint32_t
         r->capacity = r->capacity ? r->capacity * 2 : 64;
         r->nodes = core_api->realloc(r->nodes, r->capacity * sizeof *r->nodes);
     }
-    cog_entity entity = ecs_chunk_ids(chunk->base)[row];
+    cog_entity entity = cog_chunk_ids(chunk)[row];
     // Bounds its update derived, or those under its world transform.
     cog_box box = bounds ? bounds[row].box : scene_box_transform(placed, world->matrix);
     const cog_draw_order *draw_orders = cog_chunk_column(chunk, SCENE_MIRROR_DRAW_ORDER);
@@ -326,15 +325,12 @@ static void keep(scene_render *r, const cog_chunk *chunk, uint32_t row, uint32_t
 }
 
 // The links of an alive entity of world, NULL for one outside the tree.
-static const cog_node *links_of(ecs_world *world, cog_entity entity) {
-    const ecs_record *record = ecs_entity_record(world, entity);
-    const char *column =
-        record && record->table ? ecs_chunk_column(record->table, record->chunk, scene_components.node) : nullptr;
-    return column ? (const cog_node *)(column + (size_t)record->row * sizeof(cog_node)) : nullptr;
+static const cog_node *links_of(const cog_world_head *world, cog_entity entity) {
+    return cog_record_value(cog_world_record(world, entity), scene_components.node);
 }
 
 // Numbers tree's nodes, of world, in r's tree by entity index, depth first over the forest with its roots in order.
-static void number_tree(scene_render *r, ecs_world *world, const scene_tree *tree) {
+static void number_tree(scene_render *r, const cog_world_head *world, const scene_tree *tree) {
     if (world->next_index > r->tree_capacity) {
         r->tree_capacity = world->next_index;
         r->tree = core_api->realloc(r->tree, r->tree_capacity * sizeof *r->tree);
@@ -361,7 +357,7 @@ static int by_tree_order(const void *a_, const void *b_) {
 
 // Keeps the entities of the chunks r's mirror holds in r, in tree order, then those outside the tree by entity index.
 static void gather(scene_render *r, const scene_tree *tree, const char *call) {
-    ecs_world *world = ecs_world_get(r->world, call);
+    const cog_world_head *world = ecs_api->world_head(r->world, call);
     if (!world) return;
     number_tree(r, world, tree);
     const uint32_t *starts;
@@ -423,7 +419,7 @@ void cog_scene_update(cog_scene scene) {
     static const char call[] = "cog_scene_update";
     scene_render *r = scene_get_render(scene, call);
     if (!r) return;
-    scene_tree_settle(scene_get_tree(scene, call), ecs_world_get(r->world, call));
+    scene_tree_settle(scene_get_tree(scene, call), ecs_api->world_head(r->world, call));
     double now = platform_api->loop_time();
     r->time += (now - r->updated_at) * r->time_scale;
     r->updated_at = now;

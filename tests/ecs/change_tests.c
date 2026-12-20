@@ -21,10 +21,7 @@ static void register_components(void) {
 
 // The value of an alive entity's component with data, NULL where it is not alive or lacks it.
 static void *value_of(cog_world world, cog_entity entity, cog_component component) {
-    ecs_record *record = ecs_entity_record(ecs_world_get(world, "test"), entity);
-    if (!record || !record->table) return nullptr;
-    uint8_t *column = ecs_chunk_column(record->table, record->chunk, component);
-    return column ? column + record->row * ecs_component_size(component) : nullptr;
+    return cog_record_value(ecs_entity_record(ecs_world_get(world, "test"), entity), component);
 }
 
 static uint32_t score_of(cog_world world, cog_entity entity) {
@@ -38,7 +35,7 @@ static float speed_of(cog_world world, cog_entity entity) {
 }
 
 static ecs_table *table_of(cog_world world, cog_entity entity) {
-    return ecs_entity_record(ecs_world_get(world, "test"), entity)->table;
+    return ecs_table_of(ecs_entity_record(ecs_world_get(world, "test"), entity));
 }
 
 // Submits buffer and drains it; the number of commands dropped.
@@ -64,11 +61,11 @@ static void check_rows(cog_world world, ecs_table *table, uint32_t expected) {
     for (uint32_t i = 0; i < table->chunk_count; i++) {
         ecs_chunk *chunk = table->chunks[i];
         CHECK(chunk->count > 0);
-        if (i + 1 < table->chunk_count) CHECK_EQ_UINT(table->capacity, chunk->count);
+        if (i + 1 < table->chunk_count) CHECK_EQ_UINT(table->layout.capacity, chunk->count);
         for (uint32_t row = 0; row < chunk->count; row++) {
             ecs_record *record = ecs_entity_record(stored, ecs_chunk_ids(chunk)[row]);
             CHECK(record != nullptr);
-            CHECK(record->table == table);
+            CHECK(ecs_table_of(record) == table);
             CHECK(record->chunk == chunk);
             CHECK_EQ_UINT(row, record->row);
         }
@@ -93,7 +90,7 @@ TEST(adding_a_component_to_a_hundred_entities_moves_them_to_one_new_table) {
 
     ecs_table *moved = table_of(world, entities[0]);
     CHECK(moved != scored);
-    CHECK_EQ_UINT(2, moved->component_count);
+    CHECK_EQ_UINT(2, moved->layout.component_count);
     for (uint32_t i = 0; i < count; i++) {
         CHECK(ecs_api->entity_is_alive(world, entities[i]));
         CHECK(table_of(world, entities[i]) == moved);
@@ -378,14 +375,14 @@ TEST(a_tag_is_added_and_removed_without_a_column) {
     ecs_api->command_buffer_add(buffer, &entity, 1, flag_component, nullptr);
     CHECK_EQ_UINT(0, drain(world, buffer));
     ecs_table *flagged = table_of(world, entity);
-    CHECK_EQ_UINT(2, flagged->component_count);
+    CHECK_EQ_UINT(2, flagged->layout.component_count);
     CHECK(ecs_chunk_column(flagged, flagged->chunks[0], flag_component) == nullptr);
     CHECK_EQ_UINT(1, score_of(world, entity));
 
     buffer = ecs_api->world_get_command_buffer(world);
     ecs_api->command_buffer_remove(buffer, &entity, 1, flag_component);
     CHECK_EQ_UINT(0, drain(world, buffer));
-    CHECK_EQ_UINT(1, table_of(world, entity)->component_count);
+    CHECK_EQ_UINT(1, table_of(world, entity)->layout.component_count);
     CHECK_EQ_UINT(1, score_of(world, entity));
     ecs_api->world_destroy(world);
 }
@@ -399,7 +396,7 @@ TEST(removing_the_last_component_leaves_an_entity_of_none) {
     ecs_api->command_buffer_remove(buffer, &entity, 1, score_component);
     CHECK_EQ_UINT(0, drain(world, buffer));
     CHECK(ecs_api->entity_is_alive(world, entity));
-    CHECK_EQ_UINT(0, table_of(world, entity)->component_count);
+    CHECK_EQ_UINT(0, table_of(world, entity)->layout.component_count);
     ecs_api->world_destroy(world);
 }
 
@@ -491,6 +488,6 @@ TEST(shrinking_frees_an_emptied_table_the_edges_led_to) {
     CHECK_EQ_UINT(0, drain(world, buffer));
     CHECK_EQ_UINT(1, score_of(world, entity));
     CHECK(speed_of(world, entity) == 3);
-    CHECK_EQ_UINT(2, table_of(world, entity)->component_count);
+    CHECK_EQ_UINT(2, table_of(world, entity)->layout.component_count);
     ecs_api->world_destroy(world);
 }
