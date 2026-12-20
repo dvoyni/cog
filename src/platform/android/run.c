@@ -53,7 +53,6 @@
 // time limit, before the body; its steps follow the native window as cog_run's frames do.
 
 #include "core/core.h"
-#include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "core/api.h"
@@ -219,7 +218,7 @@ static void report_window(bool always) {
 
 // cog's thread's: drops the surface and lets go of the native window it is on, waking onNativeWindowDestroyed.
 static void drop_native_window(void) {
-    cog_gfx_drop_surface();
+    cog_loop_drop_surface();
     pthread_mutex_lock(&native_window.lock);
     ANativeWindow *dropped = native_window.held;
     native_window.held = nullptr;
@@ -256,8 +255,7 @@ static void follow_native_window(void) {
         return;
     }
     report_window(true);
-    if (cog_hooks.acquire == cog_gfx_acquire_window)
-        cog_gfx_open_window(&(cog_gfx_window){.android_window = taken, .pixels = reported_pixels});
+    cog_loop_open_window(&(cog_gfx_window){.android_window = taken, .pixels = reported_pixels});
 }
 
 // The UI thread's onNativeWindowCreated.
@@ -412,8 +410,8 @@ static void begin_frame(void) {
 // The hooks of the window and its surface, but those a test put in place.
 static void use_window_hooks(void) {
     cog_hooks.begin_frame = begin_frame;
-    if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_window;
-    if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_window;
+    if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_window;
+    if (!cog_hooks.present) cog_hooks.present = cog_loop_present_window;
 }
 
 // Ends the loop: the last update waited for, what the engine held let go, and the surface dropped, so a native window
@@ -447,6 +445,7 @@ static void wait_for_tick(void) {
 }
 
 void cog_run(void) {
+    cog_loop_require("cog_run");
     use_window_hooks();
     // onStop waits only for a running loop to suspend.
     answer_ui_thread(&app.looping, true);
@@ -498,10 +497,10 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     }
     if (desc.offscreen) {
         // The offscreen target, unless a test put its own in place; no begin_frame, so no window opens.
-        if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_offscreen;
-        if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_offscreen;
+        if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_offscreen;
+        if (!cog_hooks.present) cog_hooks.present = cog_loop_present_offscreen;
         cog_loop_start();
-        if (cog_hooks.acquire == cog_gfx_acquire_offscreen) cog_gfx_open_offscreen(reported_pixels);
+        cog_loop_open_offscreen(reported_pixels);
     } else {
         use_window_hooks();
         answer_ui_thread(&app.looping, true);

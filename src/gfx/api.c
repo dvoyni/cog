@@ -149,6 +149,17 @@ static const cog_gfx_api api = {
     .text_layout_drop = cog_gfx_text_layout_drop,
     .text_layouts_made = cog_gfx_text_layouts_made,
     .text_layout_pending = cog_gfx_text_layout_pending,
+    .open_window = cog_gfx_open_window,
+    .drop_surface = cog_gfx_drop_surface,
+    .acquire_window = cog_gfx_acquire_window,
+    .present_window = cog_gfx_present_window,
+    .open_offscreen = cog_gfx_open_offscreen,
+    .acquire_offscreen = cog_gfx_acquire_offscreen,
+    .present_offscreen = cog_gfx_present_offscreen,
+    .has_device = cog_gfx_has_device,
+    .wait_for_gpu = cog_gfx_wait_for_gpu,
+    .adapter_vendor = cog_gfx_adapter_vendor,
+    .adapter_name = cog_gfx_adapter_name,
 };
 
 void *cog_gfx_plugin(const void *current, uint32_t *out_version) {
