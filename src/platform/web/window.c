@@ -7,7 +7,6 @@
 // the next input giving user activation and left at once, and read from the browser as each frame begins, so the
 // user's Escape reads windowed. The cursor and the display are reported as each frame begins too.
 
-#include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "platform/web/web.h"
 #include "cog.h"
@@ -72,7 +71,7 @@ static const char *open_window(const cog_window_changes *changes) {
     apply_window_changes(changes);
     report_canvas(cog_web_page_has_focus());
     cog_web_watch_pointer();
-    if (cog_hooks.acquire == cog_gfx_acquire_window) cog_gfx_open_window(&(cog_gfx_window){});
+    cog_loop_open_window(&(cog_gfx_window){});
     return nullptr;
 }
 

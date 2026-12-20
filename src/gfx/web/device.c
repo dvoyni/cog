@@ -297,6 +297,9 @@ void cog_gfx_open_window(const cog_gfx_window *) {
     request_adapter();
 }
 
+// The canvas's surface is never taken back, so there is none to let go of.
+void cog_gfx_drop_surface(void) {}
+
 // The device, with no surface, and the offscreen target in the screen format desktops have, BGRA8_SRGB, made once the
 // device comes, of the test's size.
 void cog_gfx_open_offscreen(cog_size (*pixels)(void)) {

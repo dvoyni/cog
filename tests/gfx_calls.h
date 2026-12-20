@@ -1,6 +1,6 @@
 // A gfx wrapper counting some of the calls made of gfx, for a test that composes it after the builtins in a child, as a
 // game's plugin wraps an api (architecture.md, Plugins): it wraps the registered gfx and passes every call on, so it sees
-// gfx's loaders, scene and ui reach gfx through the registry.
+// gfx's loaders, scene, ui and cog_test_run's frames reach gfx through the registry.
 
 #pragma once
 
@@ -11,7 +11,7 @@
 // The calls the wrapper saw since the child composed it, counted atomically, since loaders run on workers.
 static struct test_gfx_calls {
     int64_t texture_create_image, shader_create, font_create, buffer_create, pass_begin, draws, text_get_offset_at,
-        buffer_create_part, pass_targets;
+        buffer_create_part, pass_targets, open_offscreen, acquire_offscreen, present_offscreen, wait_for_gpu;
 } test_gfx_calls;
 
 static const cog_gfx_api *test_gfx_calls_wrapped;
@@ -71,6 +71,26 @@ static cog_gfx_targets test_gfx_calls_pass_targets(void) {
     return test_gfx_calls_wrapped->pass_targets();
 }
 
+static void test_gfx_calls_open_offscreen(cog_size (*pixels)(void)) {
+    TEST_GFX_CALLS_COUNT(open_offscreen);
+    test_gfx_calls_wrapped->open_offscreen(pixels);
+}
+
+static cog_gfx_texture test_gfx_calls_acquire_offscreen(void) {
+    TEST_GFX_CALLS_COUNT(acquire_offscreen);
+    return test_gfx_calls_wrapped->acquire_offscreen();
+}
+
+static void test_gfx_calls_present_offscreen(void) {
+    TEST_GFX_CALLS_COUNT(present_offscreen);
+    test_gfx_calls_wrapped->present_offscreen();
+}
+
+static void test_gfx_calls_wait_for_gpu(void) {
+    TEST_GFX_CALLS_COUNT(wait_for_gpu);
+    test_gfx_calls_wrapped->wait_for_gpu();
+}
+
 // The plugin constructor: current with those calls counted, at current's version.
 static void *test_gfx_calls_gfx(const void *current, uint32_t *out_version) {
     (void)out_version; // current's, which the wrapper reports as it is
@@ -86,6 +106,10 @@ static void *test_gfx_calls_gfx(const void *current, uint32_t *out_version) {
     test_gfx_calls_api.text_get_offset_at = test_gfx_calls_text_get_offset_at;
     test_gfx_calls_api.buffer_create_part = test_gfx_calls_buffer_create_part;
     test_gfx_calls_api.pass_targets = test_gfx_calls_pass_targets;
+    test_gfx_calls_api.open_offscreen = test_gfx_calls_open_offscreen;
+    test_gfx_calls_api.acquire_offscreen = test_gfx_calls_acquire_offscreen;
+    test_gfx_calls_api.present_offscreen = test_gfx_calls_present_offscreen;
+    test_gfx_calls_api.wait_for_gpu = test_gfx_calls_wait_for_gpu;
     return &test_gfx_calls_api;
 }
 

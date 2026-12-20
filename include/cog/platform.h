@@ -159,7 +159,7 @@ typedef struct cog_platform_info {
     const char  *device_name;     // model
     const char  *cpu_name;
     uint32_t     cpu_cores;       // logical cores
-    const char  *gpu_vendor;      // "" until the window, and with it the GPU device, exists
+    const char  *gpu_vendor;      // "" until the window, and with it the GPU device, exists, and without gfx
     const char  *gpu_name;
     uint64_t     ram_total;       // bytes
     uint64_t     ram_available;   // bytes, when the info was taken

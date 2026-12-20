@@ -29,7 +29,6 @@
 #import <CoreVideo/CoreVideo.h>
 
 #include "core/api.h"
-#include "gfx/gfx.h"
 #include "platform/macos/macos.h"
 #include "platform/platform.h"
 #include "cog.h"
@@ -191,8 +190,7 @@ static const char *open_unpaced_window(const cog_window_changes *changes, bool f
     const char *reason = cog_macos_open_window(changes, for_test);
     if (reason) return reason;
     cog_macos_report_display();
-    if (cog_hooks.acquire == cog_gfx_acquire_window)
-        cog_gfx_open_window(&(cog_gfx_window){.metal_layer = cog_macos_metal_layer(), .pixels = reported_pixels});
+    cog_loop_open_window(&(cog_gfx_window){.metal_layer = cog_macos_metal_layer(), .pixels = reported_pixels});
     return nullptr;
 }
 
@@ -238,8 +236,8 @@ static void begin_frame(void) {
 static void use_window_hooks(void) {
     cog_macos_follow_layout();
     cog_hooks.begin_frame = begin_frame;
-    if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_window;
-    if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_window;
+    if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_window;
+    if (!cog_hooks.present) cog_hooks.present = cog_loop_present_window;
 }
 
 // Ends the loop: the last update waited for, what the engine held let go, and the window closed if it opened.
@@ -260,6 +258,7 @@ static void wait_for_tick(void) {
 }
 
 void cog_run(void) {
+    cog_loop_require("cog_run");
     use_window_hooks();
     cog_macos_report_display();
     start_memory_warnings();
@@ -300,10 +299,10 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     if (!cog_test_begin(given, body, &desc)) return 1;
     if (desc.offscreen) {
         // The offscreen target, unless a test put its own in place; no begin_frame, so no window opens.
-        if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_offscreen;
-        if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_offscreen;
+        if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_offscreen;
+        if (!cog_hooks.present) cog_hooks.present = cog_loop_present_offscreen;
         cog_loop_start();
-        if (cog_hooks.acquire == cog_gfx_acquire_offscreen) cog_gfx_open_offscreen(reported_pixels);
+        cog_loop_open_offscreen(reported_pixels);
     } else {
         use_window_hooks();
         cog_loop_start();

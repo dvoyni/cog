@@ -1,4 +1,4 @@
-// Platform info and the device calls, shared by every system: the strings' storage, the GPU fields from gfx, the
+// Platform info and the device calls, shared by every system: the strings' storage, the GPU fields from gfx's api, the
 // locale tag's form, the arguments' checks, a URL's scheme among them, and the device calls queued to the main thread,
 // where each system's cog_system_ calls answer them (api.md, Platform info, Device; architecture.md, Platform info
 // and device; platform.h).
@@ -7,7 +7,6 @@
 // one call gives stay valid and unchanged whatever thread calls next. Keep-awake's wish is an atomic any thread sets;
 // the main thread makes the system's state follow it while the engine runs.
 
-#include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "core/api.h"
@@ -58,6 +57,7 @@ static const cog_system_info *system_info(void) {
 
 cog_platform_info platform_get_platform_info(void) {
     const cog_system_info *system = system_info();
+    const cog_gfx_api *gfx = cog_loop_gfx(); // "" for the GPU without gfx
     return (cog_platform_info){
         .platform = platform,
         .os_name = system->os_name,
@@ -66,8 +66,8 @@ cog_platform_info platform_get_platform_info(void) {
         .device_name = system->device_name,
         .cpu_name = system->cpu_name,
         .cpu_cores = system->cpu_cores,
-        .gpu_vendor = cog_gfx_adapter_vendor(),
-        .gpu_name = cog_gfx_adapter_name(),
+        .gpu_vendor = gfx ? gfx->adapter_vendor() : "",
+        .gpu_name = gfx ? gfx->adapter_name() : "",
         .ram_total = system->ram_total,
         .ram_available = cog_system_ram_available(),
         .locale = system->locale,

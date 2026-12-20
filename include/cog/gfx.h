@@ -434,6 +434,18 @@ typedef struct cog_gfx_text_layout {
     const cog_gfx_text_glyph   *glyphs;        // as gfx_api->font_layout_text gives them
 } cog_gfx_text_layout;
 
+// What the system's window gives gfx to draw into, for gfx_api->open_window: its native surface, and its size now.
+typedef struct cog_gfx_window {
+    void     *metal_layer;       // macOS and iOS: the CAMetalLayer the window's view hosts
+    void     *xlib_display;      // Linux on X11: the window's Display, opened after XInitThreads
+    uint64_t  xlib_window;       // and its Window
+    void     *wayland_display;   // Linux on Wayland: the window's wl_display
+    void     *wayland_surface;   // and its wl_surface
+    void     *hwnd, *hinstance;  // Windows: the window's HWND, and the HINSTANCE of the module that registered its class
+    void     *android_window;    // Android: the activity's ANativeWindow
+    cog_size (*pixels)(void);    // the window's drawable size in pixels now
+} cog_gfx_window;
+
 typedef struct cog_gfx_api {
     // Handles and formats.
     COG_THREADSAFE bool (*is_format_supported)(cog_gfx_format format);   // false until the device exists; compressed formats vary by device
@@ -645,6 +657,26 @@ typedef struct cog_gfx_api {
     // Whether a glyph of layout from *from on is pending, as until it is uploaded or after a device loss until
     // rasterized again; *from moves past those before it that are not, a failed one drawn as none.
     COG_THREADSAFE bool (*text_layout_pending)(const cog_gfx_text_layout *layout, uint32_t *from);
+
+    // The device and the frames, the main thread's but for the adapter's strings: cog_run and cog_test_run call these;
+    // a game does not. open_window makes the device and window's surface once the system's window has opened, or, after
+    // drop_surface, which lets go of the surface and keeps the device, only the new surface; acquire_window gives the
+    // frame's target, 0 to render nothing, and present_window submits and presents it. open_offscreen makes the device
+    // and a target of pixels' size for an offscreen cog_test_run, which acquire_offscreen gives and present_offscreen
+    // submits, its readbacks landed. Where the device cannot be made, the engine cannot go on: the reason is logged and
+    // the process exits with code 1. has_device says whether the device is made; wait_for_gpu waits for the work
+    // submitted, as the loop stops. adapter_vendor and adapter_name are "" until the device exists, then fixed.
+    void (*open_window)(const cog_gfx_window *window);
+    void (*drop_surface)(void);
+    cog_gfx_texture (*acquire_window)(void);
+    void (*present_window)(void);
+    void (*open_offscreen)(cog_size (*pixels)(void));
+    cog_gfx_texture (*acquire_offscreen)(void);
+    void (*present_offscreen)(void);
+    bool (*has_device)(void);
+    void (*wait_for_gpu)(void);
+    COG_THREADSAFE const char *(*adapter_vendor)(void);
+    COG_THREADSAFE const char *(*adapter_name)(void);
 } cog_gfx_api;
 
 #define COG_GFX_API         "cog.gfx"

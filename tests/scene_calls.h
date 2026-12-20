@@ -1,6 +1,6 @@
-// A scene wrapper counting the calls ui reaches scene by, for a test that composes it after the builtins in a child,
-// as a game's plugin wraps an api (architecture.md, Plugins): it wraps the registered scene and passes every call on,
-// so it sees ui reach scene through the registry.
+// A scene wrapper counting the calls ui and cog_test_run's loop reach scene by, for a test that composes it after the
+// builtins in a child, as a game's plugin wraps an api (architecture.md, Plugins): it wraps the registered scene and
+// passes every call on, so it sees ui and the loop reach scene through the registry.
 
 #pragma once
 
@@ -8,9 +8,10 @@
 
 #include "cog.h"
 
-// The calls the wrapper saw since the child composed it.
+// The calls the wrapper saw since the child composed it: debug_update's counted atomically, since updates run on
+// workers.
 static struct test_scene_calls {
-    int64_t get_world, get_tree, tree_settle, camera_viewport, material_desc;
+    int64_t get_world, get_tree, tree_settle, camera_viewport, material_desc, render_default, debug_update;
 } test_scene_calls;
 
 static const cog_scene_api *test_scene_calls_wrapped;
@@ -41,6 +42,16 @@ static bool test_scene_calls_material_desc(cog_material material, cog_material_d
     return test_scene_calls_wrapped->material_desc(material, desc, call);
 }
 
+static void test_scene_calls_render_default(cog_gfx_texture target) {
+    test_scene_calls.render_default++;
+    test_scene_calls_wrapped->render_default(target);
+}
+
+static void test_scene_calls_debug_update(double step) {
+    __atomic_add_fetch(&test_scene_calls.debug_update, 1, __ATOMIC_RELAXED);
+    test_scene_calls_wrapped->debug_update(step);
+}
+
 // The plugin constructor: current with those calls counted, at current's version.
 static void *test_scene_calls_scene(const void *current, uint32_t *out_version) {
     (void)out_version; // current's, which the wrapper reports as it is
@@ -51,6 +62,8 @@ static void *test_scene_calls_scene(const void *current, uint32_t *out_version) 
     test_scene_calls_api.tree_settle = test_scene_calls_tree_settle;
     test_scene_calls_api.camera_viewport = test_scene_calls_camera_viewport;
     test_scene_calls_api.material_desc = test_scene_calls_material_desc;
+    test_scene_calls_api.render_default = test_scene_calls_render_default;
+    test_scene_calls_api.debug_update = test_scene_calls_debug_update;
     return &test_scene_calls_api;
 }
 
@@ -62,4 +75,4 @@ static inline void test_compose_counting_scene(void) {
 }
 
 // How many calls of field the wrapper has seen.
-#define TEST_SCENE_CALLS(field) (test_scene_calls.field)
+#define TEST_SCENE_CALLS(field) __atomic_load_n(&test_scene_calls.field, __ATOMIC_RELAXED)

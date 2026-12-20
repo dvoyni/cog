@@ -218,17 +218,7 @@ cog_gfx_targets cog_gfx_pass_targets(void);
 // target at the canvas's size then, and the offscreen target is a BGRA8_SRGB texture of the test's size, as on
 // desktops. All of it is the main thread's.
 
-// What the system's window gives gfx to draw into: its native surface, and its size now.
-typedef struct cog_gfx_window {
-    void *metal_layer;        // macOS and iOS: the CAMetalLayer the window's view hosts
-    void *xlib_display;       // Linux on X11: the window's Display, opened after XInitThreads
-    uint64_t xlib_window;     // and its Window
-    void *wayland_display;    // Linux on Wayland: the window's wl_display
-    void *wayland_surface;    // and its wl_surface
-    void *hwnd, *hinstance;   // Windows: the window's HWND, and the HINSTANCE of the module that registered its class
-    void *android_window;     // Android: the activity's ANativeWindow
-    cog_size (*pixels)(void); // the window's drawable size in pixels now
-} cog_gfx_window;
+// cog_gfx_window, what the system's window gives gfx, is cog/gfx.h's, for gfx_api->open_window.
 
 // Called by the system's window code once the window has opened: makes the GPU instance, adapter and device, and the
 // window's surface, configured opaque where it offers that, else in the first alpha mode it offers, as a copy source,
@@ -240,7 +230,7 @@ typedef struct cog_gfx_window {
 void cog_gfx_open_window(const cog_gfx_window *window);
 
 // Lets go of the window's surface, its swapchain ended, keeping the device, as Android takes the native window back:
-// acquiring renders nothing until cog_gfx_open_window gives a new one. Nothing without a surface.
+// acquiring renders nothing until cog_gfx_open_window gives a new one. Nothing without a surface, and on the web.
 void cog_gfx_drop_surface(void);
 
 // Waits for the GPU to finish the work submitted to it, as cog_run and cog_test_run end, so the process can exit with
@@ -248,8 +238,8 @@ void cog_gfx_drop_surface(void);
 // device or once it is lost, whose work may never finish; nothing on the web, whose browser finishes it.
 void cog_gfx_wait_for_gpu(void);
 
-// cog_hooks' acquire and present for the window. Acquiring gives the frame's target, the window's texture, or 0 to
-// render nothing: before the window opens, while it has no area, and when its texture cannot be acquired. A surface
+// gfx_api's acquire_window and present_window, which cog_run's frames call. Acquiring gives the frame's target, the
+// window's texture, or 0 to render nothing: before the window opens, while it has no area, and when its texture cannot be acquired. A surface
 // outdated, or no longer the window's size, is configured again at the window's size, and the textures following the
 // screen are made again at it, as cog_gfx_follow_screen makes them. Presenting ends a pass the render left open,
 // submits the frame's commands and presents the target.
@@ -262,9 +252,9 @@ void cog_gfx_present_window(void);
 // cog_gfx_open_window does.
 void cog_gfx_open_offscreen(cog_size (*pixels)(void));
 
-// cog_hooks' acquire and present offscreen. Acquiring gives the offscreen target, or 0 before it is made, made again
-// under the same handle once pixels gives another size, as the textures following the screen are; presenting ends a
-// pass the render left open and submits the frame's commands, and where the frame started readbacks, waits for the GPU
+// gfx_api's acquire_offscreen and present_offscreen, which an offscreen cog_test_run's steps call. Acquiring gives
+// the offscreen target, or 0 before it is made, made again under the same handle once pixels gives another size, as
+// the textures following the screen are; presenting ends a pass the render left open and submits the frame's commands, and where the frame started readbacks, waits for the GPU
 // to finish them, so they have landed once it returns.
 cog_gfx_texture cog_gfx_acquire_offscreen(void);
 void cog_gfx_present_offscreen(void);

@@ -689,7 +689,7 @@ typedef struct cog_platform_info {
     const char  *device_name;     // model
     const char  *cpu_name;
     uint32_t     cpu_cores;       // logical cores
-    const char  *gpu_vendor;      // "" until the window, and with it the GPU device, exists
+    const char  *gpu_vendor;      // "" until the window, and with it the GPU device, exists, and without gfx
     const char  *gpu_name;
     uint64_t     ram_total;       // bytes
     uint64_t     ram_available;   // bytes, when the info was taken
@@ -991,7 +991,7 @@ void cog_run(void);   // called once from the game's main(), after the compositi
 void *cog_platform_plugin(const void *current, uint32_t *out_version);
 ```
 
-**Requires:** core. **Uses if present:** none. platform calls gfx, audio and scene's start, stop, acquire and present from `cog_run` and `cog_test_run` directly until those reach them through the registry.
+**Requires:** core. **Uses if present:** gfx, audio and scene, which `cog_run` and `cog_test_run` reach through the registry, each by what its section's What `cog_run` calls gives: without gfx they run headless, no window opening and nothing rendered, and a windowed `cog_test_run` runs offscreen; without audio there is no audio device; without scene the default render draws nothing and there are no debug shapes. `cog_run` and `cog_test_run` require core and platform, and stop at once where either is missing, with a fatal log naming it.
 
 ## gfx
 
@@ -1416,6 +1416,18 @@ typedef struct cog_gfx_text_layout {
     uint32_t                    count;
     const cog_gfx_text_glyph   *glyphs;        // as gfx_api->font_layout_text gives them
 } cog_gfx_text_layout;
+
+// What the system's window gives gfx to draw into, for gfx_api->open_window: its native surface, and its size now.
+typedef struct cog_gfx_window {
+    void     *metal_layer;       // macOS and iOS: the CAMetalLayer the window's view hosts
+    void     *xlib_display;      // Linux on X11: the window's Display, opened after XInitThreads
+    uint64_t  xlib_window;       // and its Window
+    void     *wayland_display;   // Linux on Wayland: the window's wl_display
+    void     *wayland_surface;   // and its wl_surface
+    void     *hwnd, *hinstance;  // Windows: the window's HWND, and the HINSTANCE of the module that registered its class
+    void     *android_window;    // Android: the activity's ANativeWindow
+    cog_size (*pixels)(void);    // the window's drawable size in pixels now
+} cog_gfx_window;
 ```
 
 ### Handles and formats
@@ -1709,6 +1721,32 @@ What cog's scene and ui take of gfx, public so that a renderer in scene's place 
     // Whether a glyph of layout from *from on is pending, as until it is uploaded or after a device loss until
     // rasterized again; *from moves past those before it that are not, a failed one drawn as none.
     COG_THREADSAFE bool (*text_layout_pending)(const cog_gfx_text_layout *layout, uint32_t *from);
+```
+
+### What `cog_run` calls
+
+The device and the frames, which `cog_run` and `cog_test_run` call as the window opens and each frame renders, the offscreen target in a test, and the adapter's strings, which platform's `get_platform_info` gives. The registry runs nothing: they are in the api so that a gfx in cog's place draws the frames as cog's does. Without gfx, `cog_run` and `cog_test_run` run headless: no window opens and nothing renders.
+
+```c
+    // The device and the frames, the main thread's but for the adapter's strings: cog_run and cog_test_run call these;
+    // a game does not. open_window makes the device and window's surface once the system's window has opened, or, after
+    // drop_surface, which lets go of the surface and keeps the device, only the new surface; acquire_window gives the
+    // frame's target, 0 to render nothing, and present_window submits and presents it. open_offscreen makes the device
+    // and a target of pixels' size for an offscreen cog_test_run, which acquire_offscreen gives and present_offscreen
+    // submits, its readbacks landed. Where the device cannot be made, the engine cannot go on: the reason is logged and
+    // the process exits with code 1. has_device says whether the device is made; wait_for_gpu waits for the work
+    // submitted, as the loop stops. adapter_vendor and adapter_name are "" until the device exists, then fixed.
+    void (*open_window)(const cog_gfx_window *window);
+    void (*drop_surface)(void);
+    cog_gfx_texture (*acquire_window)(void);
+    void (*present_window)(void);
+    void (*open_offscreen)(cog_size (*pixels)(void));
+    cog_gfx_texture (*acquire_offscreen)(void);
+    void (*present_offscreen)(void);
+    bool (*has_device)(void);
+    void (*wait_for_gpu)(void);
+    COG_THREADSAFE const char *(*adapter_vendor)(void);
+    COG_THREADSAFE const char *(*adapter_name)(void);
 } cog_gfx_api;
 ```
 
@@ -3222,7 +3260,7 @@ void *cog_tween_plugin(const void *current, uint32_t *out_version);
 
 ## Tests
 
-Declared in `cog/test.h`, which includes `cog/core.h`, `cog/math.h`, `cog/platform.h`, `cog/ecs.h` and `cog/ui.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these calls, so games may test their own code with them. On Android, a plain executable run through `adb shell` runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs on cog's thread. Some Android GPU drivers, Mali's among them, crash in their static destructors when a process exits normally with its device alive, so a test program run there ends with `_Exit` once its output is flushed, as cog's harness does. On iOS, a plain executable, as `xcrun simctl spawn` runs one in the Simulator, runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs inside UIKit's launch, each step pumping the main run loop; there `platform_api->quit` does nothing, so `cog_test_step` never returns false. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137: each step waits for the browser's next animation frame, and `cog_test_audio_render` for the browser to render the mix, and in a browser without JSPI the first of them traps. All are called from the test's body, on the thread `cog_test_run` calls it on, except `cog_test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key.
+Declared in `cog/test.h`, which includes `cog/core.h`, `cog/math.h`, `cog/platform.h`, `cog/ecs.h` and `cog/ui.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Composed without gfx, a test runs headless: offscreen whatever its desc says, with no target, so nothing renders. Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these calls, so games may test their own code with them. On Android, a plain executable run through `adb shell` runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs on cog's thread. Some Android GPU drivers, Mali's among them, crash in their static destructors when a process exits normally with its device alive, so a test program run there ends with `_Exit` once its output is flushed, as cog's harness does. On iOS, a plain executable, as `xcrun simctl spawn` runs one in the Simulator, runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs inside UIKit's launch, each step pumping the main run loop; there `platform_api->quit` does nothing, so `cog_test_step` never returns false. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137: each step waits for the browser's next animation frame, and `cog_test_audio_render` for the browser to render the mix, and in a browser without JSPI the first of them traps. All are called from the test's body, on the thread `cog_test_run` calls it on, except `cog_test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key.
 
 ```c
 typedef struct cog_test_desc {
