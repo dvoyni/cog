@@ -82,18 +82,6 @@ const void *cog_plugin_get(const char *name, uint32_t version) {
     return same_major && minor_at_least ? entries[i].api : nullptr;
 }
 
-void cog_plugin_register_builtins(void) {
-    // Each module registers its plugin constructor here as it becomes an api, in dependency order.
-    cog_plugin_register(COG_CORE_API, cog_core_plugin);
-    cog_plugin_register(COG_PLATFORM_API, cog_platform_plugin);
-    cog_plugin_register(COG_GFX_API, cog_gfx_plugin);
-    cog_plugin_register(COG_AUDIO_API, cog_audio_plugin);
-    cog_plugin_register(COG_ECS_API, cog_ecs_plugin);
-    cog_plugin_register(COG_SCENE_API, cog_scene_plugin);
-    cog_plugin_register(COG_UI_API, cog_ui_plugin);
-    cog_plugin_register(COG_TWEEN_API, cog_tween_plugin);
-}
-
 // ---- loaders
 //
 // The loaders by pattern, under a lock of their own, since a game registers them from any thread at any time while the

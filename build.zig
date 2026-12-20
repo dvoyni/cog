@@ -16,7 +16,7 @@ comptime {
 /// cog's C sources, by directory under `src/`. A directory named after an
 /// `OsDir` compiles only for that OS or group; any other, for every target.
 const sources = [_]Sources{
-    .{ .dir = "core", .files = &.{ "api.c", "arena.c", "data.c", "error.c", "handle.c", "job.c", "log.c", "memory.c", "plugin.c", "random.c", "resource.c", "sync.c" } },
+    .{ .dir = "core", .files = &.{ "api.c", "arena.c", "builtins.c", "data.c", "error.c", "handle.c", "job.c", "log.c", "memory.c", "plugin.c", "random.c", "resource.c", "sync.c" } },
     .{ .dir = "core/posix", .files = &.{ "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/apple", .files = &.{"wait.c"} },
     .{ .dir = "core/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },
@@ -250,6 +250,7 @@ pub fn build(b: *std.Build) !void {
     wgpuCheck(b, options, static, dynamic);
     addHeaderChecks(b, options, static, dynamic, update_api_diff);
     addVendorChecks(b, options, static, dynamic);
+    addPluginsCheck(b, options, static);
     addZip(b, options, static, dynamic);
     addToolsZips(b);
     addDex(b);
@@ -680,6 +681,13 @@ fn kcovRun(b: *std.Build, exe: *std.Build.Step.Compile, merge: *std.Build.Step.R
 
 /// cog's sources for the target, as one kind of library.
 fn cogLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode) *std.Build.Step.Compile {
+    return cogModuleLibrary(b, o, linkage, null);
+}
+
+/// What `cogLibrary` builds, of one module's sources alone, its vendored
+/// libraries' included, where `module` names it: `"audio"` holds
+/// `src/audio/` and its OS directories.
+fn cogModuleLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, module: ?[]const u8) *std.Build.Step.Compile {
     const t = o.target.result;
     const debug = o.optimize == .debug;
     const mod = b.createModule(.{
@@ -702,11 +710,13 @@ fn cogLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode) *std.Bui
     if (linkage == .dynamic) mod.addCMacro("COG_EXPORTS", "1");
     for (sources ++ vendor_sources) |s| {
         if (!s.buildsFor(t)) continue;
+        if (module) |name| if (!std.mem.eql(u8, s.dir, name) and !std.mem.startsWith(u8, s.dir, b.fmt("{s}/", .{name}))) continue;
         mod.addCSourceFiles(.{ .root = b.path(b.fmt("src/{s}", .{s.dir})), .files = s.files, .flags = &c_flags });
     }
     // The web's checks the layout cog.js reads webgpu.h at against the compiler's.
-    if (OsDir.web.builds(t)) mod.addCSourceFile(.{ .file = makeWebgpuLayoutCheck(b), .flags = &c_flags });
-    const lib = b.addLibrary(.{ .name = "cog", .linkage = linkage, .root_module = mod });
+    if (module == null and OsDir.web.builds(t)) mod.addCSourceFile(.{ .file = makeWebgpuLayoutCheck(b), .flags = &c_flags });
+    const name = if (module) |module_name| b.fmt("cog-{s}", .{module_name}) else "cog";
+    const lib = b.addLibrary(.{ .name = name, .linkage = linkage, .root_module = mod });
     useNdk(o, lib);
     if (linkage == .dynamic) if (o.wgpu) |wgpu| {
         mod.addObjectFile(wgpu.library);
@@ -1183,6 +1193,62 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
         const lib = b.addLibrary(.{ .name = b.fmt("vendor-linux-{t}", .{arch}), .root_module = mod });
         step.dependOn(&lib.step);
     }
+}
+
+/// `zig build check-plugins`: a program whose composition leaves audio out,
+/// `tests/build/no_audio.c`, linked against `libcog.a` as an example is, holds
+/// none of audio's or miniaudio's symbols: none of those audio's sources for
+/// the target define globally, its vendored libraries' included
+/// (tests/build/plugins.c; architecture.md, Plugins). llvm-nm, else nm, reads
+/// both; on the web llvm-nm 19 or later is found first, since only it reads a
+/// linked module's name section; on Windows, where Zig's linker writes no
+/// symbol table into the program, llvm-pdbutil reads the publics of the PDB
+/// beside it.
+fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
+    const step = b.step("check-plugins", "Check that a program composed without audio links none of audio's or miniaudio's symbols");
+    const t = o.target.result;
+    const web = OsDir.web.builds(t);
+    const nm = b.findProgramLazy(.{ .names = if (web) &.{ "llvm-nm-19", "llvm-nm", "nm" } else &.{ "llvm-nm", "nm" } });
+
+    // Audio's symbols: its sources alone, compiled as libcog.a's are.
+    const audio = cogModuleLibrary(b, o, .static, "audio");
+    const audio_symbols = b.addRunFile(nm);
+    audio_symbols.addArgs(&.{ "--extern-only", "--defined-only" });
+    audio_symbols.addFileArg(audio.getEmittedBin());
+    _ = audio_symbols.captureStdErr(.{});
+
+    // The program, built as an example is and unstripped, so its symbols can be read.
+    const mod = exampleModule(b, o, static, "tests/build", &.{"no_audio.c"});
+    mod.strip = false;
+    const program = if (t.abi.isAndroid())
+        b.addLibrary(.{ .name = "no_audio", .linkage = .dynamic, .root_module = mod })
+    else
+        b.addExecutable(.{ .name = "no_audio", .root_module = mod });
+    useNdk(o, program);
+    if (web) program.wasi_exec_model = .reactor;
+    const program_symbols = if (t.os.tag == .windows) symbols: {
+        const pdbutil = b.findProgramLazy(.{ .names = &.{ "llvm-pdbutil", "llvm-pdbutil-19" } });
+        const publics = b.addRunFile(pdbutil);
+        publics.addArgs(&.{ "dump", "-publics" });
+        publics.addFileArg(program.getEmittedPdb());
+        break :symbols publics;
+    } else symbols: {
+        const list = b.addRunFile(nm);
+        list.addArg("--defined-only");
+        list.addFileArg(program.getEmittedBin());
+        break :symbols list;
+    };
+    _ = program_symbols.captureStdErr(.{});
+
+    const checker = b.addExecutable(.{
+        .name = "plugins-symbols",
+        .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
+    });
+    checker.root_module.addCSourceFile(.{ .file = b.path("tests/build/plugins.c"), .flags = &c_flags });
+    const check = b.addRunArtifact(checker);
+    check.addFileArg(audio_symbols.captureStdOut(.{}));
+    check.addFileArg(program_symbols.captureStdOut(.{}));
+    step.dependOn(&check.step);
 }
 
 /// Runs `checker` on `lib`, failing `step` unless `lib` holds
