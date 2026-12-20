@@ -110,7 +110,7 @@ static void run_updating(cog_test_fn body) {
 // right.
 #define HEAR(left, right)                                                                                              \
     do {                                                                                                               \
-        CHECK(cog_test_step());                                                                                        \
+        CHECK(platform_api->test_step());                                                                              \
         render(100);                                                                                                   \
         for (uint32_t i_ = 0; i_ < 100; i_++) {                                                                        \
             CHECK_EQ_FLOAT(left, rendered[i_ * 2], 1e-6);                                                              \
@@ -327,12 +327,12 @@ static void ending(void) {
     render(sound_frames);
     CHECK(!audio_api->voice_is_playing(voice));
     // The harness fails any error logged.
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(ecs_api->entity_is_alive(world, entity));
     CHECK_EQ_UINT(voice.id, voice_of(entity));
     // Moved while it is silent, it is heard from its entity's new place when played again.
     place(entity, 4, 0, 0);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     audio_api->voice_play(voice);
     HEAR(0, level / 4);
     // Its entity destroyed, it plays on where it was, for the game to stop.

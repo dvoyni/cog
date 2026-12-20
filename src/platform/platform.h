@@ -79,7 +79,7 @@ bool cog_loop_frame(void);
 // Waits for the running update job, if any, to finish: for tests' steps, and for cog_run as it ends.
 void cog_loop_wait_for_update(void);
 
-// cog_test_step's frame, its steps in the order a test reads them: step 1 and the queued work; the updates due before
+// platform_api->test_step's frame, its steps in the order a test reads them: step 1 and the queued work; the updates due before
 // cog_hooks.clock's time, not one falling at it, started and waited for, so a step advancing over n slots runs n; the
 // work they queued; the background items within the budget; then, unless the engine has quit, render and present,
 // drawing what the updates left. False once the engine has quit, returned once the writes in flight have completed;
@@ -192,6 +192,39 @@ int cog_test_body(cog_test_fn body, void *payload);
 // Whether cog_test_run's desc asked for no_audio, so that cog_loop_start starts the mix without a device: false under
 // cog_run.
 bool cog_test_no_audio(void);
+
+// platform_api's test calls: the step, the device loss asked of the registry's gfx, from any thread and under cog_run
+// too, the injected events, and the check of the body, each failing its field's call, as platform_api->test_step,
+// outside the body.
+bool platform_test_body_ok(const char *call);
+bool platform_test_step(void);
+void platform_test_lose_device(void);
+void platform_test_window_resize(cog_size size);
+void platform_test_window_focus(bool focused);
+void platform_test_window_minimize(bool minimized);
+void platform_test_window_scale(float scale);
+void platform_test_window_safe_area(cog_rect area);
+void platform_test_window_keyboard_area(cog_rect area);
+void platform_test_window_close(void);
+void platform_test_key_down(cog_key key);
+void platform_test_key_up(cog_key key);
+void platform_test_text(const char *utf8);
+void platform_test_composition(const char *utf8, uint32_t start, uint32_t end);
+void platform_test_mouse_move(cog_vec2 position);
+void platform_test_mouse_button_down(cog_mouse_button button);
+void platform_test_mouse_button_up(cog_mouse_button button);
+void platform_test_mouse_wheel(cog_vec2 notches);
+void platform_test_touch_down(uint64_t id, cog_vec2 position);
+void platform_test_touch_move(uint64_t id, cog_vec2 position);
+void platform_test_touch_up(uint64_t id);
+void platform_test_gamepad_connect(uint32_t slot);
+void platform_test_gamepad_disconnect(uint32_t slot);
+void platform_test_gamepad_button_down(uint32_t slot, cog_gamepad_button button);
+void platform_test_gamepad_button_up(uint32_t slot, cog_gamepad_button button);
+void platform_test_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value);
+void platform_test_app_suspend(void);
+void platform_test_app_resume(void);
+void platform_test_app_low_memory(void);
 
 // ---- Events (architecture.md, Window events and lifecycle)
 

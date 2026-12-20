@@ -108,7 +108,7 @@ static cog_gfx_pipeline pipeline_of(const char *wgsl, bool vertices) {
     if (vertices) desc.buffers[0] = (cog_gfx_vertex_layout){.stride = 8, .attributes = {{0, COG_GFX_VERTEX_FLOAT32X2, 0}}};
     cog_gfx_pipeline pipeline = gfx_api->pipeline_create(core_api->new_resource_id(), &desc);
     while (gfx_api->pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return (cog_gfx_pipeline){};
+        if (!platform_api->test_step()) return (cog_gfx_pipeline){};
     return gfx_api->pipeline_get_state(pipeline) == COG_RESOURCE_READY ? pipeline : (cog_gfx_pipeline){};
 }
 
@@ -125,7 +125,7 @@ static bool draw(cog_gfx_texture texture, cog_gfx_buffer vertices) {
 static bool settle(const char *const *ids, uint32_t count) {
     for (uint32_t i = 0; i < count; i++)
         while (core_api->get_resource_state(ids[i]) == COG_RESOURCE_PENDING) {
-            if (!cog_test_step()) return false;
+            if (!platform_api->test_step()) return false;
             answer_held();
         }
     return true;
@@ -164,7 +164,7 @@ static void loading(void) {
     CHECK_EQ_UINT(core_api->resource_id(quarter_id).id, vertices.id);
     // Drawn while their files are held: nothing drawn, nothing logged.
     CHECK(draw(checker, vertices));
-    while (!held_count()) CHECK(cog_test_step());
+    while (!held_count()) CHECK(platform_api->test_step());
     PROBE(TOP(MAGENTA), QUARTER(MAGENTA), CLEAR);
     CHECK(settle(loaded, COUNT(loaded)));
     for (size_t i = 0; i < COUNT(loaded); i++)
@@ -219,7 +219,7 @@ static void failing_files(void) {
     CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->shader_get_state(shader));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->font_get_state(font));
     // Some more steps, logging nothing more.
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
 }
 
 BODY(failing_files)

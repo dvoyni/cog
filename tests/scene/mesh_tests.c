@@ -101,7 +101,7 @@ static cog_material settled_material(const char *source) {
 // Steps until mesh is ready to draw: false if the engine quits first.
 static bool step_until_ready(cog_mesh mesh) {
     while (!scene_mesh_ready(mesh, "test"))
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
@@ -489,7 +489,7 @@ static void updating(void) {
     CHECK_EQ_UINT(many, scene_mesh_ready(updated, "test")->vertex_count);
     // From a background job's item: drawn once uploaded.
     cog_job job = core_api->job_run(update_in_the_background, nullptr, 1, COG_JOB_BACKGROUND);
-    while (!core_api->job_is_done(job)) CHECK(cog_test_step());
+    while (!core_api->job_is_done(job)) CHECK(platform_api->test_step());
     core_api->job_release(job);
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), BLUE}, {AT(200, 0), WHITE});
     check_box(scene_api->mesh_get_bounds(updated), (cog_vec3){1.5f, -0.5f, 0}, (cog_vec3){2.5f, 0.5f, 0}, 0);
@@ -522,7 +522,7 @@ static const char managed[] = "held/managed.mesh";
 // Steps until the read of managed is held, then answers it.
 static bool release_managed(void) {
     while (!held_count())
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     answer_held();
     return true;
 }
@@ -561,7 +561,7 @@ static void managing(void) {
     move_mesh_to(mesh, 0);
     move_mesh_to(mesh, 2);
     CHECK(release_managed());
-    while (core_api->get_resource_state(managed) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (core_api->get_resource_state(managed) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(managed));
     CHECK_EQ_UINT(mesh.id, created);
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), BLUE}, {AT(200, 0), WHITE});
@@ -570,14 +570,14 @@ static void managing(void) {
     core_api->resource_reload(managed);
     move_mesh_to(mesh, 0);
     CHECK(release_managed());
-    while (core_api->get_resource_state(managed) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (core_api->get_resource_state(managed) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), WHITE}, {AT(200, 0), BLUE});
     // Unloaded: gone, drawing nothing, its handle kept.
     core_api->resources_unload((const char *const[]){managed}, 1);
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), BLUE}, {AT(200, 0), BLUE});
     CHECK_EQ_UINT(mesh.id, scene_api->mesh_get(managed).id);
     CHECK(release_managed());
-    while (core_api->get_resource_state(managed) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (core_api->get_resource_state(managed) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     PROBE({AT(-200, 0), WHITE}, {AT(0, 0), BLUE}, {AT(200, 0), BLUE});
 }
 
@@ -673,7 +673,7 @@ static void showing_built_ins(void) {
         entities[i] = pick(scene_api->mesh_get(faces[i].id), material, shown_x(i), 0, 60, 0);
         transform_of(scene_world, entities[i])->rotation = cog_quat_from_axis_angle(faces[i].axis, faces[i].angle);
     }
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     // The normals and the tangents at each centre; the UVs up and left of it, from the top left of the face.
     probe_point points[face_count];
     for (uint32_t which = 0; which < 3; which++) {

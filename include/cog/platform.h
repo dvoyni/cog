@@ -356,6 +356,43 @@ typedef struct cog_platform_api {
 
     COG_THREADSAFE void (*file_close)(cog_file file);   // releases the results, or abandons a pending operation
 
+    // Tests: cog_test_run's body drives the engine with these, in place of cog_run's loop.
+    // One display frame: the injected events, every update due (waited for), background jobs within the budget, render
+    // and present, which draws what the updates left. Time advances by frame_time, and the updates due are those whose
+    // slots fall within it. false once the engine has quit; the step whose update quit renders nothing.
+    bool (*test_step)(void);
+
+    COG_THREADSAFE void (*test_lose_device)(void);   // the device is lost at the next step, or the next frame under cog_run, as a real loss
+
+    // Injected events: queued as if the system sent them; the next step's update sees them. No real gamepad is read.
+    void (*test_key_down)(cog_key key);                        // of a key already down: the system's repeat
+    void (*test_key_up)(cog_key key);
+    void (*test_text)(const char *utf8);                       // typed text, as an IME commits it
+    void (*test_composition)(const char *utf8, uint32_t start, uint32_t end);   // the IME's composition, whole, its caret or range in bytes; "" ends it
+    void (*test_mouse_move)(cog_vec2 position);                // window pixels; the delta is the move from the last
+    void (*test_mouse_button_down)(cog_mouse_button button);
+    void (*test_mouse_button_up)(cog_mouse_button button);
+    // A wheel's turn of a fraction of a notch on either axis is listed precise, as on a system that does not tell.
+    void (*test_mouse_wheel)(cog_vec2 notches);                // +Y = away from the user, +X = right
+    void (*test_touch_down)(uint64_t id, cog_vec2 position);
+    void (*test_touch_move)(uint64_t id, cog_vec2 position);
+    void (*test_touch_up)(uint64_t id);
+    void (*test_gamepad_connect)(uint32_t slot);               // into a slot without a pad: named "", without motors
+    void (*test_gamepad_disconnect)(uint32_t slot);            // this and the three below: of a slot with a pad
+    void (*test_gamepad_button_down)(uint32_t slot, cog_gamepad_button button);
+    void (*test_gamepad_button_up)(uint32_t slot, cog_gamepad_button button);
+    void (*test_gamepad_axis)(uint32_t slot, cog_gamepad_axis axis, float value);
+    void (*test_window_resize)(cog_size size);
+    void (*test_window_focus)(bool focused);
+    void (*test_window_close)(void);                           // the user asked to close it
+    void (*test_window_minimize)(bool minimized);
+    void (*test_window_scale)(float scale);
+    void (*test_window_safe_area)(cog_rect area);
+    void (*test_window_keyboard_area)(cog_rect area);
+    void (*test_app_suspend)(void);
+    void (*test_app_resume)(void);
+    void (*test_app_low_memory)(void);
+
     // What other plugins reach of platform, as cog's gfx, audio, scene and ui do, so a plugin in their place does the
     // same. The main thread's queue: fn runs on the main thread at the start of the next frame, after the work queued
     // before it, with a copy of size bytes from data, aligned for any C type, which lives until fn returns. Work queued
@@ -376,6 +413,9 @@ typedef struct cog_platform_api {
     // console: logcat in an Android app, in the console's place, which it returns true for; the unified log on iOS. False
     // where the console still gets the line, which core's default output then writes it to.
     COG_THREADSAFE bool (*log_write)(cog_log_level level, const char *line);
+    // Whether call runs where the tests' calls may, in cog_test_run's body, outside callbacks and jobs; if not, fails
+    // call. Checked by what a plugin gives tests, as audio's test_render.
+    bool (*test_body_ok)(const char *call);
 } cog_platform_api;
 
 #define COG_PLATFORM_API         "cog.platform"

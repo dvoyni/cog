@@ -54,8 +54,8 @@ static int run_windowed(cog_test_fn body) {
 // Text input asked through the update, then the step that applies it.
 static void turn(bool enabled) {
     ask = enabled;
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
 }
 
 // The text the last update read.
@@ -68,21 +68,21 @@ static void copy_text(char out[64]) {
 static bool responds[6];
 
 static int body_asking_from_the_update(void *) {
-    cog_test_step();
+    platform_api->test_step();
     responds[0] = cog_macos_text_view_responds();
     ask = true;
-    cog_test_step();
+    platform_api->test_step();
     responds[1] = cog_macos_text_view_responds();
-    cog_test_step();
+    platform_api->test_step();
     responds[2] = cog_macos_text_view_responds();
     ask = false;
-    cog_test_step();
+    platform_api->test_step();
     responds[3] = cog_macos_text_view_responds();
-    cog_test_step();
+    platform_api->test_step();
     responds[4] = cog_macos_text_view_responds();
     platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
     platform_api->set_text_input(COG_TEXT_INPUT_OFF);
-    cog_test_step();
+    platform_api->test_step();
     responds[5] = cog_macos_text_view_responds();
     return 0;
 }
@@ -119,25 +119,25 @@ static int body_calling_the_client(void *) {
     cog_macos_insert_text("é", true);
     cog_macos_insert_text("\x01\t\r\x1b\x7f\xc2\x85\xef\x9c\x84\xef\x9f\xbf", false); // controls, U+F704, U+F7FF
     cog_macos_insert_text("漢😀\xef\xa3\xbf", false); // U+F8FF, the Apple logo
-    cog_test_step();
+    platform_api->test_step();
     copy_text(committed[0]);
     cog_macos_mark_text("かん", 2, 0);
     marked[0] = cog_macos_has_marked_text();
-    cog_test_step();
+    platform_api->test_step();
     copy_text(committed[1]);
     cog_macos_unmark_text();
     marked[1] = cog_macos_has_marked_text();
-    cog_test_step();
+    platform_api->test_step();
     copy_text(committed[2]);
     cog_macos_mark_text("x", 1, 0);
     cog_macos_insert_text("y", false);
     marked[2] = cog_macos_has_marked_text();
-    cog_test_step();
+    platform_api->test_step();
     copy_text(committed[3]);
     turn(false);
     cog_macos_insert_text("z", false);
     cog_macos_mark_text("z", 1, 0);
-    cog_test_step();
+    platform_api->test_step();
     copy_text(committed[4]);
     return 0;
 }
@@ -220,16 +220,16 @@ static void read_composition(int at) {
 static int body_composing(void *) {
     turn(true);
     cog_macos_mark_text("かん", 1, 1);
-    cog_test_step();
+    platform_api->test_step();
     read_composition(0);
     cog_macos_mark_text("漢😀", 1, 1); // its range ends inside 😀's surrogate pair
-    cog_test_step();
+    platform_api->test_step();
     read_composition(1);
     cog_macos_mark_text("ab", 10, 0);
-    cog_test_step();
+    platform_api->test_step();
     read_composition(2);
     cog_macos_insert_text("漢", true);
-    cog_test_step();
+    platform_api->test_step();
     read_composition(3);
     return 0;
 }
@@ -265,7 +265,7 @@ static int body_replacing(void *) {
     turn(true);
     cog_macos_insert_text("e", false);
     cog_macos_replace_text("é", false, 0, 1);
-    cog_test_step();
+    platform_api->test_step();
     describe_input_events(replaced_events, sizeof replaced_events);
     uint32_t count = 0;
     const cog_input_event *events = platform_api->get_input_events(&count);
@@ -305,7 +305,7 @@ static float scale;
 static int body_placing(void *) {
     turn(true);
     platform_api->set_text_input_area((cog_rect){40, 60, 100, 20}, 12);
-    cog_test_step();
+    platform_api->test_step();
     cog_macos_first_rect(first_rect);
     cog_macos_content_on_screen(content);
     scale = platform_api->get_window_scale();
@@ -342,14 +342,14 @@ static int body_withholding(void *) {
     cog_macos_read_made_key(COG_MACOS_KEY_UP, kVK_Return, "\r");
     cog_macos_mark_text("か", 1, 0);
     cog_macos_read_made_key(COG_MACOS_KEY_DOWN, kVK_ANSI_A, "a");
-    cog_test_step();
+    platform_api->test_step();
     describe_input_events(withheld_events[0], sizeof withheld_events[0]);
     enter_pressed = platform_api->is_key_pressed(COG_KEY_ENTER);
     letter_pressed = platform_api->is_key_pressed(COG_KEY_A);
     cog_macos_read_made_key(COG_MACOS_KEY_UP, kVK_ANSI_A, "a");
     cog_macos_unmark_text();
     cog_macos_read_made_key(COG_MACOS_KEY_DOWN, kVK_LeftArrow, "\xef\x9c\x82"); // NSLeftArrowFunctionKey
-    cog_test_step();
+    platform_api->test_step();
     describe_input_events(withheld_events[1], sizeof withheld_events[1]);
     left_pressed = platform_api->is_key_pressed(COG_KEY_LEFT);
     return 0;
@@ -433,17 +433,17 @@ static reading on_reading, off_reading;
 
 static void post_and_read(reading *read) {
     post(typing, typing_count);
-    cog_test_step();
+    platform_api->test_step();
     copy_text(read->typed);
     for (size_t i = 0; i < typing_count; i++) describe(read->typing[i], typing[i].key);
     post(controls, control_count);
-    cog_test_step();
+    platform_api->test_step();
     copy_text(read->typed_by_controls);
     for (size_t i = 0; i < control_count; i++) describe(read->controls[i], controls[i].key);
 }
 
 static int body_posting(void *) {
-    cog_test_step();
+    platform_api->test_step();
     post_and_read(&off_reading);
     turn(true);
     post_and_read(&on_reading);

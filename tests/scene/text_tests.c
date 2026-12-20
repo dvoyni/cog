@@ -126,8 +126,8 @@ static const uint8_t *pixel_at(int32_t x, int32_t y) {
 static bool settle_text(uint64_t count) {
     if (!settle_shader(gfx_api->shader_get("cog:shaders/text"))) return false;
     while (scene_text_meshes_built() < count)
-        if (!cog_test_step()) return false;
-    return cog_test_step();
+        if (!platform_api->test_step()) return false;
+    return platform_api->test_step();
 }
 
 // Whether mesh is gone: its handle stale, which a use of it logs.
@@ -239,7 +239,7 @@ static void sharing(void) {
     cog_entity red = text_entity(scene_world, text, (cog_color){255, 0, 0, 255}, -100, 0);
     cog_entity green = text_entity(scene_world, text, (cog_color){0, 255, 0, 255}, 100, 0);
     CHECK(settle_text(built + 1));
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     // Built once, and held by both.
     CHECK_EQ_UINT(built + 1, scene_text_meshes_built());
     cog_mesh mesh = mesh_of(scene_world, red);
@@ -323,9 +323,9 @@ static void rebuilding(void) {
     CHECK_EQ_UINT(COG_GFX_FONT_SDF, data->rendering);
 
     // Frames, and the same string and style again, build nothing.
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     gfx_api->text_update(hello, "Hello", &size_32);
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     CHECK_EQ_UINT(built, scene_text_meshes_built());
 
     // Each update of string or style builds it once, into the same mesh, with no change to the entity.
@@ -333,14 +333,14 @@ static void rebuilding(void) {
     CHECK(settle_text(++built));
     gfx_api->text_update(hello, "Hello!", &(cog_gfx_text_style){.size = 16});
     CHECK(settle_text(++built));
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     CHECK_EQ_UINT(built, scene_text_meshes_built());
     CHECK_EQ_UINT(mesh.id, mesh_of(scene_world, first).id);
     CHECK(was_drawn(first));
 
     // Another text, of the other font, takes its glyph mesh and its font's atlas.
     text_component(scene_world, first)->text = elsewhere;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(mesh_of(scene_world, third).id, mesh_of(scene_world, first).id);
     CHECK_EQ_UINT(material_of(scene_world, third).id, material_of(scene_world, first).id);
     CHECK_EQ_UINT(other_atlas, bound_texture(first));
@@ -355,12 +355,12 @@ static void rebuilding(void) {
                                               &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/text"),
                                                                    .blend = COG_GFX_BLEND_ALPHA});
     put(scene_world, second, scene_api->material_component(), &custom);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(custom.id, material_of(scene_world, second).id);
     cog_mesh of_second = mesh_of(scene_world, second);
     put(scene_world, second, scene_api->text_component(), nullptr);
     put(scene_world, first, scene_api->text_component(), nullptr);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(0, mesh_of(scene_world, second).id);
     CHECK_EQ_UINT(custom.id, material_of(scene_world, second).id);
     CHECK(!data_of(scene_world, second));
@@ -376,7 +376,7 @@ static void rebuilding(void) {
     cog_gfx_text stale = text_in(font, "stale", &size_32);
     gfx_api->text_destroy(stale);
     put(scene_world, second, scene_api->text_component(), &(cog_text){.text = stale, .color = white});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(strstr(core_api->get_last_error(), "scene_api->update: ") && strstr(core_api->get_last_error(), "is stale"));
     CHECK_EQ_UINT(3, errors_logged);
     CHECK(!data_of(scene_world, second));
@@ -386,7 +386,7 @@ static void rebuilding(void) {
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
     ecs_api->command_buffer_destroy_entities(buffer, &third, 1);
     drain(scene_world, buffer);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(gone(of_third));
     CHECK_EQ_UINT(4, errors_logged);
     cog_entity last = text_entity(scene_world, world, white, 0, 0);
@@ -438,11 +438,11 @@ static void appearing_whole(void) {
     CHECK_EQ_UINT(0, mesh_of(scene_world, entity).id);
     // Until its last glyph is rasterized it draws nothing, and then all of it, from the frame it is whole.
     for (bool whole = false; !whole;) {
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         whole = all_ready(glyphs, 4);
         if (was_drawn(entity)) CHECK(whole);
     }
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(was_drawn(entity));
     cog_vec2 stem = first_stroke(latin, 'K', glyphs[0].rect, 32);
     PROBE({AT((int32_t)floorf(stem.x), (int32_t)floorf(stem.y)), WHITE, 8});
@@ -485,14 +485,14 @@ static void updating_whole(void) {
     // Each frame until the new layout is whole draws the entity, its mesh still the old glyphs', which are rebuilt
     // once, only when every new glyph is ready.
     for (bool whole = false; !whole;) {
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK(was_drawn(entity));
         whole = scene_text_meshes_built() > built;
         if (whole) CHECK(all_ready(glyphs, 4));
     }
     CHECK_EQ_UINT(built + 1, scene_text_meshes_built());
     CHECK_EQ_UINT(mesh.id, mesh_of(scene_world, entity).id);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     cog_vec2 new_stem = first_stroke(latin, 'K', glyphs[0].rect, 32);
     PROBE({AT((int32_t)floorf(new_stem.x), (int32_t)floorf(new_stem.y)), WHITE, 8});
 }
@@ -527,20 +527,20 @@ static void loading_the_font(void) {
     cog_entity entity = text_entity(scene_world, text_in(font, "H", &size_32), white, 0, 0);
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/text")));
     for (bool asked = false; !asked;) {
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK(!was_drawn(entity));
         core_api->mutex_lock(&held.lock);
         asked = held.asked;
         core_api->mutex_unlock(&held.lock);
     }
     for (int i = 0; i < 4; i++) {
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK(!was_drawn(entity));
     }
     CHECK_EQ_UINT(0, mesh_of(scene_world, entity).id);
     platform_api->fs_complete_read(held.request, COG_FS_OK, COG_BYTES(jetbrains_mono));
     CHECK(settle_id("held/text.ttf"));
-    while (!was_drawn(entity)) CHECK(cog_test_step());
+    while (!was_drawn(entity)) CHECK(platform_api->test_step());
     cog_gfx_text_glyph glyph;
     CHECK_EQ_UINT(1, gfx_api->font_layout_text(font, "H", &size_32, &glyph, 1));
     // An SDF font at its default 48 pixels to the em, drawn at 32.
@@ -833,7 +833,7 @@ static void drawing_custom(void) {
     gfx_api->text_update(text, "HH", &size_32);
     CHECK(settle_text(2));
     text_component(scene_world, entity)->color = (cog_color){255, 0, 0, 255};
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(custom.id, material_of(scene_world, entity).id);
     CHECK_EQ_UINT(2, gfx_api->font_layout_text(font, "HH", &size_32, glyphs, 2));
     h_points first = h_points_of(font, glyphs[0].rect), second = h_points_of(font, glyphs[1].rect);

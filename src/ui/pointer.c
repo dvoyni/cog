@@ -1,7 +1,7 @@
 // The pointer (api.md, ui; architecture.md, UI, Pointer and touch): hit tests against the last layout, through the
 // cameras drawing into the window, topmost first, a free root by the camera's ray onto its plane, the interactions
 // ui_api->input finds in platform's ordered events, drags among them, the states hovered and pressed and the cursor's
-// shape ui_api->update gives, the settings, and cog_test_ui_click.
+// shape ui_api->update gives, the settings, and ui_api->test_click.
 //
 // ui follows the mouse alone, which the first finger drives. Each press and release is tested where it happened, as
 // Go's ApplyInput at 6986f91c tests them, and what is hovered, whether a hold has become a long press or a drag, and
@@ -655,24 +655,25 @@ void ui_set_settings(cog_ui id, const cog_ui_settings *settings) {
     u->settings = *settings;
 }
 
-bool cog_test_ui_click(cog_ui id, cog_entity entity) {
-    ui_object *u = ui_usable(id, __func__);
+bool ui_test_click(cog_ui id, cog_entity entity) {
+    static const char call[] = "ui_api->test_click";
+    ui_object *u = ui_usable(id, call);
     if (!u) return false;
     cog_rect rect = ui_get_window_rect(id, entity);
     if (rect.w <= 0 || rect.h <= 0) {
-        core_api->fail_at_call(__func__, "entity %u is out of sight", entity.index);
+        core_api->fail_at_call(call, "entity %u is out of sight", entity.index);
         return false;
     }
     cog_vec2 centre = {rect.x + rect.w / 2, rect.y + rect.h / 2};
     uint32_t target = ui_hit(u, centre, nullptr, nullptr, nullptr);
     if (target == UINT32_MAX || !cog_entity_equal(u->items[target].entity, entity)) {
-        core_api->fail_at_call(__func__, "entity %u: at its centre the pointer would hit %s", entity.index,
+        core_api->fail_at_call(call, "entity %u: at its centre the pointer would hit %s", entity.index,
                          target == UINT32_MAX ? "no target" : "another target");
         return false;
     }
-    cog_test_mouse_move(centre);
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    platform_api->test_mouse_move(centre);
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
     return true;
 }
 

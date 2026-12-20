@@ -90,14 +90,14 @@ static inline void run_without_device(cog_update_fn update, void (*check)(void))
 
 // Steps until sound is no longer pending, however long its decode takes, and gives its state.
 static inline cog_resource_state settle(cog_sound sound) {
-    while (audio_api->sound_get_state(sound) == COG_RESOURCE_PENDING) cog_test_step();
+    while (audio_api->sound_get_state(sound) == COG_RESOURCE_PENDING) platform_api->test_step();
     return audio_api->sound_get_state(sound);
 }
 
 // Steps until the id is no longer pending, however long its loader's work takes, and gives its state. An id's sound
 // reads READY before the id does, which waits for its loader to return.
 static inline cog_resource_state settle_id(const char *id) {
-    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING) cog_test_step();
+    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING) platform_api->test_step();
     return core_api->get_resource_state(id);
 }
 
@@ -120,7 +120,7 @@ static inline void hear_errors(void) {
 
 // Steps until count errors have been logged since hear_errors, however long the threads logging them take.
 static inline void wait_for_errors(uint32_t count) {
-    while (__atomic_load_n(&errors_logged, __ATOMIC_ACQUIRE) < count) cog_test_step();
+    while (__atomic_load_n(&errors_logged, __ATOMIC_ACQUIRE) < count) platform_api->test_step();
 }
 
 // A sound decoded from data, or streamed, settled.
@@ -140,7 +140,7 @@ static float rendered[most_frames * 2];
 // Renders frames into rendered, which must all be written.
 static inline void render(uint32_t frames) {
     memset(rendered, 0xff, (size_t)frames * 2 * sizeof *rendered);
-    CHECK_EQ_UINT(frames, cog_test_audio_render(rendered, frames));
+    CHECK_EQ_UINT(frames, audio_api->test_render(rendered, frames));
 }
 
 // The first index of count samples rendered from at that is not silent, or count.

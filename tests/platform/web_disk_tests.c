@@ -40,7 +40,7 @@ static void check_child(const struct test_child *child) {
 // Steps frames until file is no longer pending, however many that takes, and gives its state.
 static cog_file_state settle(cog_file file) {
     cog_file_state state;
-    while ((state = platform_api->file_poll(file)) == COG_FILE_PENDING && cog_test_step()) {}
+    while ((state = platform_api->file_poll(file)) == COG_FILE_PENDING && platform_api->test_step()) {}
     return state;
 }
 

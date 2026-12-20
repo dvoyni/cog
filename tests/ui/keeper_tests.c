@@ -183,33 +183,33 @@ static void destroy(cog_entity entity) {
 static void navigate_from(cog_entity entity) {
     ui_api->set_settings(ui, &(cog_ui_settings){.always_show_focus = true});
     ui_api->focus(ui, entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
 }
 
 static void point_to(float x, float y) {
-    cog_test_mouse_move((cog_vec2){x, y});
+    platform_api->test_mouse_move((cog_vec2){x, y});
 }
 
 static void click(float x, float y) {
     point_to(x, y);
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
 }
 
 static void tap(cog_key key) {
-    cog_test_key_down(key);
-    cog_test_key_up(key);
+    platform_api->test_key_down(key);
+    platform_api->test_key_up(key);
 }
 
 static void tap_shifted(cog_key key) {
-    cog_test_key_down(COG_KEY_LEFT_SHIFT);
+    platform_api->test_key_down(COG_KEY_LEFT_SHIFT);
     tap(key);
-    cog_test_key_up(COG_KEY_LEFT_SHIFT);
+    platform_api->test_key_up(COG_KEY_LEFT_SHIFT);
 }
 
 static void tap_step(cog_key key) {
     tap(key);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
 }
 
 // ---- what was told
@@ -260,14 +260,14 @@ static bool told_of(const want *wants, uint32_t count, const char *file, int lin
 
 #define STEP_TOLD(...)                                                                                                 \
     do {                                                                                                               \
-        CHECK(cog_test_step());                                                                                        \
+        CHECK(platform_api->test_step());                                                                              \
         const want wants_[] = {__VA_ARGS__};                                                                           \
         if (!told_of(wants_, sizeof wants_ / sizeof wants_[0], __FILE__, __LINE__)) return;                            \
     } while (0)
 
 #define STEP_TOLD_NONE()                                                                                               \
     do {                                                                                                               \
-        CHECK(cog_test_step());                                                                                        \
+        CHECK(platform_api->test_step());                                                                              \
         if (!told_of(nullptr, 0, __FILE__, __LINE__)) return;                                                         \
     } while (0)
 
@@ -282,7 +282,7 @@ static want of(cog_entity entity, cog_ui_interaction_kind kind, float x, float y
 // pointer where it has not moved, at the origin.
 #define CHECK_DISMISSED(keeper)                                                                                        \
     do {                                                                                                               \
-        CHECK(cog_test_step());                                                                                        \
+        CHECK(platform_api->test_step());                                                                              \
         tap(COG_KEY_ESCAPE);                                                                                           \
         STEP_TOLD(of((keeper), COG_UI_DISMISS, 0, 0));                                                                 \
     } while (0)
@@ -290,7 +290,7 @@ static want of(cog_entity entity, cog_ui_interaction_kind kind, float x, float y
 // Go's expectNotDismissed.
 #define CHECK_NOT_DISMISSED()                                                                                          \
     do {                                                                                                               \
-        CHECK(cog_test_step());                                                                                        \
+        CHECK(platform_api->test_step());                                                                              \
         tap(COG_KEY_ESCAPE);                                                                                           \
         STEP_TOLD_NONE();                                                                                              \
     } while (0)
@@ -328,19 +328,19 @@ static void hear(void *, cog_log_level, const char *message) {
 
 static void moving_in_and_back(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     navigate_from(m.boxes[1]);
     dialog d = first_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     STEP_TOLD(of(m.boxes[1], COG_UI_FOCUS_OUT, 0, 0), of(d.boxes[0], COG_UI_FOCUS_IN, 0, 0));
     STEP_TOLD_NONE();
     tap_step(COG_KEY_RIGHT);
     CHECK_FOCUS(d.boxes[1]);
     // It is not moved anew to the first while the dialog stays.
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(d.boxes[1]);
     destroy(d.entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     STEP_TOLD(of(d.boxes[1], COG_UI_FOCUS_OUT, 0, 0), of(m.boxes[1], COG_UI_FOCUS_IN, 0, 0));
     CHECK_NOT_DISMISSED();
 }
@@ -353,14 +353,14 @@ KEEPER_TEST(ui_moves_focus_into_a_keeper_and_back_once_it_goes, moving_in_and_ba
 
 static void taking_focus_from_nothing(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     dialog d = first_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(d.boxes[0]);
     const cog_entity all[] = {m.boxes[0], m.boxes[1], d.entity, d.boxes[0], d.boxes[1]};
     for (uint32_t i = 0; i < 5; i++) CHECK_EQ_UINT(0, ui_states_of(all[i]));
     destroy(d.entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!ui_api->get_focus(ui).index);
 }
 
@@ -372,7 +372,7 @@ KEEPER_TEST(ui_has_a_keeper_take_focus_where_nothing_has_it_and_leave_nothing_wi
 
 static void first_inside_cases(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     const char *names[] = {"the first in the tree",      "the one marked",
                            "the first of those marked",  "none disabled or not focusable",
                            "one deep inside",            "one that floats on what is inside",
@@ -414,10 +414,10 @@ static void first_inside_cases(void) {
             made = dialog_at(m.root, 20, COG_UI_FOCUSABLE | COG_UI_FOCUS_FIRST);
             want = focusable_box(made);
         }
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         test_check(same_entity(want, ui_api->get_focus(ui)), __FILE__, __LINE__, names[c]);
         destroy(made);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK(!ui_api->get_focus(ui).index);
     }
 }
@@ -438,7 +438,7 @@ static void staying_inside(void) {
     put(scene_world, eleven, ui_api->neighbours_component(), &named);
     focusable_at(root, 50, 0, 10, 10);
     focusable_at(root, 25, 20, 10, 10);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     const struct {
         cog_entity from, to;
         cog_key key;
@@ -453,7 +453,7 @@ static void staying_inside(void) {
         navigate_from(cases[c].from);
         if (cases[c].shifted) tap_shifted(cases[c].key);
         else tap(cases[c].key);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         char message[64];
         snprintf(message, sizeof message, "case %u", c);
         test_check(same_entity(cases[c].to, ui_api->get_focus(ui)), __FILE__, __LINE__, message);
@@ -472,11 +472,11 @@ static void passing_inside(void) {
     element(dialog, (cog_ui_element){.width = 50});
     cog_entity twelve = focusable_box(dialog);
     focusable_at(root, 80, 10, 10, 10);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     navigate_from(twelve);
     CHECK_FOCUS(twelve);
     destroy(twelve);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(eleven);
 }
 
@@ -489,14 +489,14 @@ KEEPER_TEST(ui_passes_focus_to_the_nearest_inside_a_keeper, passing_inside)
 static void clicking_outside(void) {
     menu m = make_menu();
     dialog d = first_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     navigate_from(d.boxes[0]);
     click(15, 5);
     STEP_TOLD((want){m.boxes[1], COG_UI_DOWN, COG_MOUSE_LEFT, 15, 5}, (want){m.boxes[1], COG_UI_UP, COG_MOUSE_LEFT, 15, 5},
               (want){m.boxes[1], COG_UI_CLICK, COG_MOUSE_LEFT, 15, 5});
     CHECK_FOCUS(d.boxes[0]);
     click(15, 25);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(d.boxes[1]);
 }
 
@@ -510,29 +510,29 @@ KEEPER_TEST(ui_takes_no_focus_outside_a_keeper_by_a_click, clicking_outside)
 static void dismissing(void) {
     menu m = make_menu();
     dialog d = first_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     point_to(7, 8);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!ui_api->is_focus_shown(ui));
     // It acts at once, though the look is hidden, and shows it.
-    cog_test_key_down(COG_KEY_ESCAPE);
+    platform_api->test_key_down(COG_KEY_ESCAPE);
     STEP_TOLD(of(d.entity, COG_UI_DISMISS, 7, 8));
     CHECK(ui_api->is_focus_shown(ui));
-    cog_test_key_down(COG_KEY_ESCAPE);
+    platform_api->test_key_down(COG_KEY_ESCAPE);
     STEP_TOLD_NONE();
-    cog_test_key_up(COG_KEY_ESCAPE);
+    platform_api->test_key_up(COG_KEY_ESCAPE);
     STEP_TOLD_NONE();
     tap(COG_KEY_ENTER);
     STEP_TOLD((want){d.boxes[0], COG_UI_DOWN, COG_MOUSE_LEFT, 5, 25}, (want){d.boxes[0], COG_UI_UP, COG_MOUSE_LEFT, 5, 25},
               (want){d.boxes[0], COG_UI_CLICK, COG_MOUSE_LEFT, 5, 25});
     // The pointer hides the look again; the gamepad's cancel acts at once, and once while held.
     point_to(9, 8);
-    CHECK(cog_test_step());
-    cog_test_gamepad_connect(0);
-    cog_test_gamepad_button_down(0, COG_GAMEPAD_EAST);
+    CHECK(platform_api->test_step());
+    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_button_down(0, COG_GAMEPAD_EAST);
     STEP_TOLD(of(d.entity, COG_UI_DISMISS, 9, 8));
     for (int i = 0; i < 8; i++) STEP_TOLD_NONE();
-    cog_test_gamepad_button_up(0, COG_GAMEPAD_EAST);
+    platform_api->test_gamepad_button_up(0, COG_GAMEPAD_EAST);
     STEP_TOLD_NONE();
 }
 
@@ -543,7 +543,7 @@ KEEPER_TEST(ui_tells_the_innermost_keeper_of_cancel_at_once_and_once_a_press, di
 
 static void dismissing_nothing(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     ui_api->focus(ui, m.boxes[0]);
     CHECK_NOT_DISMISSED();
     CHECK(!ui_api->is_focus_shown(ui));
@@ -560,7 +560,7 @@ static void dismissing_disabled(void) {
     menu m = make_menu();
     dialog d = first_dialog(m.root);
     element_of(d.entity)->states = COG_UI_DISABLED;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(d.entity);
     CHECK_NOT_DISMISSED();
 }
@@ -572,23 +572,23 @@ KEEPER_TEST(ui_neither_dismisses_a_disabled_keeper_nor_takes_its_focus, dismissi
 
 static void stacking(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     navigate_from(m.boxes[1]);
     dialog one = first_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     tap_step(COG_KEY_RIGHT);
     dialog two = second_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(two.boxes[0]);
     CHECK_DISMISSED(two.entity);
     tap_step(COG_KEY_UP);
     CHECK_FOCUS(two.boxes[0]);
     destroy(two.entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(one.boxes[1]);
     CHECK_DISMISSED(one.entity);
     destroy(one.entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(m.boxes[1]);
 }
 
@@ -599,15 +599,15 @@ KEEPER_TEST(ui_stacks_keepers, stacking)
 
 static void going_together(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     navigate_from(m.boxes[1]);
     dialog one = first_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     dialog two = second_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     destroy(one.entity);
     destroy(two.entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(m.boxes[1]);
 }
 
@@ -619,18 +619,18 @@ KEEPER_TEST(ui_has_keepers_that_go_together_give_focus_back_to_what_had_it_befor
 
 static void going_from_under(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     navigate_from(m.boxes[1]);
     dialog one = first_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     dialog two = second_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     destroy(one.entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(two.boxes[0]);
     CHECK_DISMISSED(two.entity);
     destroy(two.entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(m.boxes[1]);
 }
 
@@ -642,17 +642,17 @@ KEEPER_TEST(ui_has_a_keeper_that_goes_from_under_another_leave_focus_there, goin
 
 static void appearing_last(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     navigate_from(m.boxes[1]);
     dialog two = second_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     dialog one = first_dialog(m.root);
     scene_api->node_set_parent_after(scene_world, one.entity, m.root, scene_api->node_get_first_child(scene_world, m.root));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(one.boxes[0]);
     CHECK_DISMISSED(one.entity);
     destroy(one.entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(two.boxes[0]);
 }
 
@@ -663,23 +663,23 @@ KEEPER_TEST(ui_has_the_keeper_that_appeared_last_innermost, appearing_last)
 
 static void appearing_at_once(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     navigate_from(m.boxes[1]);
     dialog one = first_dialog(m.root);
     dialog two = second_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(two.boxes[0]);
     CHECK_DISMISSED(two.entity);
     destroy(two.entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(one.boxes[0]);
     destroy(one.entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(m.boxes[1]);
 
     one = first_dialog(m.root);
     two = second_dialog(root_under(scene_camera));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(two.boxes[0]);
 }
 
@@ -691,19 +691,19 @@ KEEPER_TEST(ui_has_the_later_of_keepers_that_appear_at_once_innermost, appearing
 
 static void nesting(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     navigate_from(m.boxes[1]);
     const char *arrivals[] = {"at once", "the outer first", "the inner first"};
     for (uint32_t a = 0; a < 3; a++) {
         cog_entity outer = row_at(m.root, 0, 20, a == 2 ? 0 : COG_UI_KEEP_FOCUS_INSIDE);
         cog_entity eleven = focusable_box(outer);
-        if (a == 1) CHECK(cog_test_step());
+        if (a == 1) CHECK(platform_api->test_step());
         cog_entity inner = dialog_at(outer, 0, 0);
         cog_entity twenty_one = focusable_box(inner);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         if (a == 2) {
             element_of(outer)->flags |= COG_UI_KEEP_FOCUS_INSIDE;
-            CHECK(cog_test_step());
+            CHECK(platform_api->test_step());
         }
         test_check(same_entity(twenty_one, ui_api->get_focus(ui)), __FILE__, __LINE__, arrivals[a]);
         CHECK_DISMISSED(inner);
@@ -711,11 +711,11 @@ static void nesting(void) {
         tap_step(COG_KEY_LEFT);
         CHECK_FOCUS(twenty_one);
         destroy(inner);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_FOCUS(eleven);
         CHECK_DISMISSED(outer);
         destroy(outer);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_FOCUS(m.boxes[1]);
     }
 }
@@ -727,10 +727,10 @@ KEEPER_TEST(ui_has_a_keeper_inside_another_innermost_whenever_the_outer_appeared
 
 static void having_focus_itself(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     navigate_from(m.boxes[1]);
     cog_entity dialog = empty_dialog(m.root, 20);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     STEP_TOLD(of(m.boxes[1], COG_UI_FOCUS_OUT, 0, 0), of(dialog, COG_UI_FOCUS_IN, 0, 0));
     CHECK_FOCUS(dialog);
     tap(COG_KEY_UP);
@@ -741,12 +741,12 @@ static void having_focus_itself(void) {
     STEP_TOLD_NONE();
     STEP_TOLD_NONE();
     CHECK_DISMISSED(dialog);
-    cog_test_key_down(COG_KEY_ENTER);
-    CHECK(cog_test_step());
+    platform_api->test_key_down(COG_KEY_ENTER);
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(COG_UI_PRESSED | COG_UI_FOCUSED, ui_states_of(dialog));
-    cog_test_key_up(COG_KEY_ENTER);
+    platform_api->test_key_up(COG_KEY_ENTER);
     destroy(dialog);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(m.boxes[1]);
 }
 
@@ -757,17 +757,17 @@ KEEPER_TEST(ui_has_a_keeper_with_nothing_inside_to_focus_have_focus_itself, havi
 
 static void filling(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     cog_entity dialog = empty_dialog(m.root, 20);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(dialog);
     cog_entity first = focusable_box(dialog);
     cog_entity marked = box(dialog, COG_UI_FOCUSABLE | COG_UI_FOCUS_FIRST);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(marked);
     destroy(first);
     destroy(marked);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(dialog);
 }
 
@@ -779,7 +779,7 @@ KEEPER_TEST(ui_has_a_keeper_with_focus_pass_it_to_what_appears_inside, filling)
 
 static void asking_outside(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     dialog d = first_dialog(m.root);
     ui_api->focus(ui, m.boxes[0]);
     STEP_TOLD(of(m.boxes[0], COG_UI_FOCUS_IN, 0, 0));
@@ -790,43 +790,43 @@ static void asking_outside(void) {
     CHECK_FOCUS(d.boxes[0]);
     CHECK_DISMISSED(d.entity);
     destroy(d.entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(m.boxes[1]);
 
     // Focus cleared is cleared once it goes.
     d = first_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     ui_api->focus(ui, (cog_entity){});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(d.boxes[0]);
     destroy(d.entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!ui_api->get_focus(ui).index);
 
     // In the update it goes in, it is outside no more.
     d = first_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     destroy(d.entity);
     ui_api->focus(ui, m.boxes[0]);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(m.boxes[0]);
     d = first_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     destroy(d.entity);
     ui_api->focus(ui, (cog_entity){});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!ui_api->get_focus(ui).index);
 
     // And in that it appears in, what is inside it keeps focus, giving it back to what had it before.
     ui_api->focus(ui, m.boxes[1]);
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
     d = first_dialog(m.root);
     ui_api->focus(ui, d.boxes[1]);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(d.boxes[1]);
     destroy(d.entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(m.boxes[1]);
 }
 
@@ -837,24 +837,24 @@ KEEPER_TEST(ui_has_focus_asked_for_outside_a_keeper_once_it_goes, asking_outside
 
 static void asking_inside(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     navigate_from(m.boxes[1]);
     dialog one = first_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     dialog two = second_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     ui_api->focus(ui, two.boxes[1]);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(two.boxes[1]);
     ui_api->focus(ui, one.boxes[1]);
     ui_api->focus(ui, m.boxes[0]);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(two.boxes[1]);
     destroy(two.entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(one.boxes[1]);
     destroy(one.entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(m.boxes[0]);
 
     // Inside one that is inside another.
@@ -862,15 +862,15 @@ static void asking_inside(void) {
     cog_entity eleven = focusable_box(outer);
     cog_entity inner = dialog_at(outer, 0, 0);
     cog_entity twenty_one = focusable_box(inner);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     ui_api->focus(ui, twenty_one);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(twenty_one);
     ui_api->focus(ui, eleven);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(twenty_one);
     destroy(inner);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(eleven);
 }
 
@@ -882,28 +882,28 @@ KEEPER_TEST(ui_meets_a_focus_asked_for_by_the_keeper_its_element_is_in, asking_i
 
 static void asking_for_the_keeper(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     navigate_from(m.boxes[1]);
     dialog d = first_dialog(m.root);
     element_of(d.entity)->flags |= COG_UI_FOCUSABLE;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     ui_api->focus(ui, d.entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(d.boxes[0]);
     destroy(d.entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(m.boxes[1]);
 
     d = first_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     heard.text = "ui_api->focus: ";
     core_api->on_log(hear, nullptr);
     ui_api->focus(ui, d.entity);
     CHECK_EQ_UINT(1, heard.count);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(d.boxes[0]);
     destroy(d.entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(m.boxes[1]);
 }
 
@@ -914,17 +914,17 @@ KEEPER_TEST(ui_leaves_focus_inside_a_keeper_asked_for_itself, asking_for_the_kee
 
 static void leaving_the_keeper(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     navigate_from(m.boxes[1]);
     dialog one = first_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(one.boxes[0]);
     dialog two = second_dialog(m.root);
     scene_api->node_set_parent(scene_world, one.boxes[0], row_at(m.root, 0, 60, 0));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(two.boxes[0]);
     scene_api->node_set_parent(scene_world, two.boxes[0], row_at(m.root, 0, 80, 0));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(two.boxes[1]);
 }
 
@@ -937,15 +937,15 @@ static void giving_back_to_the_nearest(void) {
     cog_entity root = make_ui();
     cog_entity boxes[4];
     for (uint32_t i = 0; i < 4; i++) boxes[i] = focusable_at(root, (float)(i + 1) * 20, 0, 10, 10);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     navigate_from(boxes[1]);
     dialog d = dialog_of_two(root, 100);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     destroy(boxes[2]);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     destroy(boxes[1]);
     destroy(d.entity);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(boxes[0]);
 }
 
@@ -956,13 +956,13 @@ KEEPER_TEST(ui_gives_focus_back_to_the_nearest_where_what_had_it_is_gone, giving
 
 static void losing_the_flag(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     navigate_from(m.boxes[1]);
     dialog d = first_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(d.boxes[0]);
     element_of(d.entity)->flags &= ~(uint32_t)COG_UI_KEEP_FOCUS_INSIDE;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(m.boxes[1]);
 }
 
@@ -980,30 +980,30 @@ static void not_being_there(void) {
                                                                                .render_target = true});
     cog_entity camera = camera_of((cog_camera){.target = texture, .order = -1});
     dialog unseen = first_dialog(root_under(camera));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!ui_api->get_focus(ui).index);
     destroy(unseen.entity);
     cog_entity grid =
         element(m.root, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_GRID, .columns = 1, .rows = 1});
     box(grid, 0);
     dialog without_cell = first_dialog(grid);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!ui_api->get_focus(ui).index);
     destroy(grid);
 
     navigate_from(m.boxes[1]);
     cog_entity window_camera = camera_of((cog_camera){.order = 1});
     dialog shown = first_dialog(root_under(window_camera));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(shown.boxes[0]);
     cog_camera turned = *(const cog_camera *)ecs_api->entity_read(scene_world, window_camera, scene_api->camera_component());
     turned.target = texture;
     put(scene_world, window_camera, scene_api->camera_component(), &turned);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(m.boxes[1]);
     destroy(window_camera);
     destroy(camera);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     gfx_api->texture_destroy(texture);
 }
 
@@ -1020,23 +1020,23 @@ static void show(cog_entity entity, bool visible) {
 
 static void hiding(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     navigate_from(m.boxes[1]);
     // A keeper hidden as it is made never appears.
     cog_entity holder = row_at(m.root, 0, 20, 0);
     show(holder, false);
     dialog d = dialog_of_two(holder, 0);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(m.boxes[1]);
     CHECK(!ui_api->get_target_at(ui, (cog_vec2){25, 25}).index);
     CHECK_EQ_FLOAT(0, ui_api->get_window_rect(ui, d.boxes[0]).w, 0);
     // Shown, it takes focus; hidden again, it gives it back.
     show(holder, true);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(d.boxes[0]);
     CHECK(same_entity(d.boxes[0], ui_api->get_target_at(ui, (cog_vec2){5, 25})));
     show(holder, false);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(m.boxes[1]);
     CHECK_NOT_DISMISSED();
     // Focus on what is hidden passes to the nearest; a box hidden takes no room in its row.
@@ -1045,11 +1045,11 @@ static void hiding(void) {
     CHECK_FOCUS(m.boxes[1]);
     CHECK(same_entity(m.boxes[1], ui_api->get_target_at(ui, (cog_vec2){5, 5})));
     show(m.boxes[1], false);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!ui_api->get_focus(ui).index);
     show(m.boxes[0], true);
     show(m.boxes[1], true);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(same_entity(m.boxes[1], ui_api->get_target_at(ui, (cog_vec2){15, 5})));
 }
 
@@ -1064,29 +1064,29 @@ static void going_back_to_a_keeper(void) {
     dialog title = dialog_of_two(root, 0);
     dialog settings = dialog_of_two(root, 20);
     show(settings.entity, false);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(title.boxes[0]);
     ui_api->focus(ui, title.boxes[1]);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     show(title.entity, false);
     show(settings.entity, true);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(settings.boxes[0]);
     ui_api->focus(ui, title.boxes[1]);
     show(settings.entity, false);
     show(title.entity, true);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(title.boxes[1]);
     // And with no step between the request and the swap, nor one shown before.
     show(title.entity, false);
     show(settings.entity, true);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(settings.boxes[0]);
     ui_api->focus(ui, title.boxes[0]);
     CHECK_FOCUS(settings.boxes[0]);
     show(settings.entity, false);
     show(title.entity, true);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(title.boxes[0]);
 }
 
@@ -1105,10 +1105,10 @@ static void closing_on_dismiss(void) {
 
 static void closing_at_once(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     navigate_from(m.boxes[1]);
     dismissed = first_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_FOCUS(dismissed.boxes[0]);
     react = closing_on_dismiss;
     tap_step(COG_KEY_ESCAPE);
@@ -1131,22 +1131,22 @@ static void dismissing_by_close(void) {
     menu m = make_menu();
     platform_api->on_window_close(close_requested, nullptr);
     dialog d = first_dialog(m.root);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     point_to(3, 4);
-    CHECK(cog_test_step());
-    cog_test_window_close();
+    CHECK(platform_api->test_step());
+    platform_api->test_window_close();
     STEP_TOLD(of(d.entity, COG_UI_DISMISS, 3, 4));
     CHECK(!quit_asked);
     CHECK(!ui_api->is_focus_shown(ui));
     element_of(d.entity)->states = COG_UI_DISABLED;
-    CHECK(cog_test_step());
-    cog_test_window_close();
+    CHECK(platform_api->test_step());
+    platform_api->test_window_close();
     STEP_TOLD_NONE();
     CHECK(!quit_asked);
     // What had focus inside goes with it.
     destroy(d.entity);
-    CHECK(cog_test_step());
-    cog_test_window_close();
+    CHECK(platform_api->test_step());
+    platform_api->test_window_close();
     STEP_TOLD(of(d.boxes[0], COG_UI_FOCUS_OUT, 3, 4));
     CHECK(quit_asked);
     CHECK(!ui_api->dismiss(ui));
@@ -1160,19 +1160,19 @@ KEEPER_TEST(ui_dismisses_by_a_close_callback_returning_false_with_no_keeper, dis
 
 static void coming_and_going(void) {
     menu m = make_menu();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     navigate_from(m.boxes[1]);
     uint64_t before = 0;
     for (int round = 0; round < 6; round++) {
         if (round == 3) before = ui_allocations();
         dialog d = first_dialog(m.root);
         cog_entity empty = empty_dialog(m.root, 60);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         tap_step(COG_KEY_ESCAPE);
         destroy(d.entity);
         destroy(empty);
-        CHECK(cog_test_step());
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
+        CHECK(platform_api->test_step());
     }
     CHECK_EQ_UINT(before, ui_allocations());
     CHECK_FOCUS(m.boxes[1]);

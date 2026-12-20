@@ -42,18 +42,18 @@ static const char context_is_suspended[] = "return cogAudioContext.state === 'su
 
 // Steps until the context runs, or until it is suspended, however long the browser takes.
 static void step_until_running(void) {
-    while (!test_web_run_script(context_runs)) cog_test_step();
+    while (!test_web_run_script(context_runs)) platform_api->test_step();
 }
 
 static void step_until_suspended(void) {
-    while (!test_web_run_script(context_is_suspended)) cog_test_step();
+    while (!test_web_run_script(context_is_suspended)) platform_api->test_step();
 }
 
 // Plays sound, which opens the context at the next step.
 static cog_voice open_playing(cog_sound sound, bool loop) {
     cog_voice voice = audio_api->sound_play(sound, &(cog_voice_desc){.loop = loop});
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
     return voice;
 }
 
@@ -77,14 +77,14 @@ static void check_starting_at_the_first_click(void) {
     cog_voice voice = open_playing(sound, false);
     CHECK(test_web_run_script(context_is_suspended));
     test_web_run_script(dispatch_click);
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
     CHECK(test_web_run_script(context_is_suspended));
     CHECK(audio_api->voice_is_playing(voice));
     CHECK_EQ_FLOAT(0, cog_audio_web_time(), 0);
     test_web_trusted_click(10, 10);
     step_until_running();
-    while (audio_api->voice_is_playing(voice)) cog_test_step();
+    while (audio_api->voice_is_playing(voice)) platform_api->test_step();
     CHECK(cog_audio_web_time() >= 1 - render_quantum);
 }
 
@@ -109,8 +109,8 @@ static void check_starting_at_the_first_key(void) {
     test_web_run_script("window.focus();");
     CHECK(!test_web_run_script("return navigator.userActivation.hasBeenActive;"));
     test_web_trusted_key_press("Escape");
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
     CHECK(test_web_run_script(context_is_suspended));
     test_web_trusted_key_press("KeyA");
     step_until_running();
@@ -146,8 +146,8 @@ static void check_pausing_while_hidden(void) {
     test_web_trusted_click(10, 10);
     step_until_running();
     test_web_run_script("dispatchEvent(new FocusEvent('blur'));");
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
     CHECK(test_web_run_script(context_runs));
     test_web_run_script(dispatch_visibility("hidden"));
     step_until_suspended();

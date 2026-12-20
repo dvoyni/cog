@@ -32,7 +32,7 @@ static void update_nothing(void *) {}
     do {                                                                                                               \
         cog_hooks.acquire = acquire_fake;                                                                              \
         cog_hooks.present = present_nothing;                                                                           \
-        platform_api->on_update((update), nullptr);                                                                              \
+        platform_api->on_update((update), nullptr);                                                                    \
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, (body), nullptr));                         \
     } while (0)
 
@@ -63,16 +63,16 @@ static char vendor[128];
 
 static int body_connecting(void *) {
     platform_api->on_gamepad_connect(hear_connection, nullptr);
-    cog_test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0);
     void *controller = cog_apple_make_gamepad();
     cog_apple_gamepad_vendor(controller, vendor, sizeof vendor);
     uint32_t slot = cog_apple_gamepad_connect(controller);
     if (cog_apple_gamepad_connect(controller) != COG_GAMEPAD_COUNT) append("connected twice");
-    cog_test_step();
+    platform_api->test_step();
     note_slot(slot);
     cog_apple_gamepad_disconnect(controller);
     cog_apple_gamepad_disconnect(controller);
-    cog_test_step();
+    platform_api->test_step();
     append(platform_api->is_gamepad_connected(1) ? "still connected" : "freed");
     cog_apple_free_gamepad(controller);
     return 0;
@@ -147,24 +147,24 @@ static int body_setting_elements(void *) {
     for (uint32_t i = 0; i < element_button_count; i++) {
         const element_button *set = &element_buttons[i];
         cog_apple_set_gamepad_element(controller, set->element, set->x, set->y);
-        cog_test_step();
+        platform_api->test_step();
         downs[i] = one_button(platform_api->is_gamepad_button_down);
         cog_apple_set_gamepad_element(controller, set->element, 0, 0);
-        cog_test_step();
+        platform_api->test_step();
         releases[i] = one_button(platform_api->is_gamepad_button_released);
     }
     cog_apple_set_gamepad_element(controller, "leftThumbstick", 0.25f, 0.5f);
     cog_apple_set_gamepad_element(controller, "leftTrigger", 0.5f, 0);
-    cog_test_step();
+    platform_api->test_step();
     read_axes(axes[0]);
     cog_apple_set_gamepad_element(controller, "leftThumbstick", 0, 0);
     cog_apple_set_gamepad_element(controller, "leftTrigger", 0, 0);
     cog_apple_set_gamepad_element(controller, "rightThumbstick", -0.75f, -1);
     cog_apple_set_gamepad_element(controller, "rightTrigger", 1, 0);
-    cog_test_step();
+    platform_api->test_step();
     read_axes(axes[1]);
     cog_apple_gamepad_disconnect(controller);
-    cog_test_step();
+    platform_api->test_step();
     read_axes(axes[2]);
     cog_apple_free_gamepad(controller);
     return 0;
@@ -200,10 +200,10 @@ static char tap[16];
 static int body_tapping(void *) {
     void *controller = cog_apple_make_gamepad();
     cog_apple_gamepad_connect(controller);
-    cog_test_step();
+    platform_api->test_step();
     cog_apple_set_gamepad_element(controller, "buttonB", 1, 0);
     cog_apple_set_gamepad_element(controller, "buttonB", 0, 0);
-    cog_test_step();
+    platform_api->test_step();
     snprintf(tap, sizeof tap, "%s%s%s", platform_api->is_gamepad_button_down(0, COG_GAMEPAD_EAST) ? "d" : "",
              platform_api->is_gamepad_button_pressed(0, COG_GAMEPAD_EAST) ? "p" : "",
              platform_api->is_gamepad_button_released(0, COG_GAMEPAD_EAST) ? "r" : "");
@@ -234,8 +234,8 @@ static void rumble_in_update(void *) {
 static int body_rumbling(void *) {
     void *controller = cog_apple_make_gamepad();
     cog_apple_gamepad_connect(controller);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
     cog_apple_gamepad_disconnect(controller);
     cog_apple_free_gamepad(controller);
     return 0;
@@ -293,17 +293,17 @@ static int body_returning(void *) {
         away_slot = slot;
     }
     for (uint32_t i = 0; i + 1 < made_count; i++) cog_apple_gamepad_disconnect(made[i]);
-    cog_test_step();
+    platform_api->test_step();
     append("|");
-    cog_test_app_suspend();
-    cog_test_step();
+    platform_api->test_app_suspend();
+    platform_api->test_step();
     append("|");
     // The scene back, the loop still suspended: the disconnection waits for the resume.
     cog_apple_post_scene_return();
-    cog_test_step();
+    platform_api->test_step();
     append("|");
-    cog_test_app_resume();
-    cog_test_step();
+    platform_api->test_app_resume();
+    platform_api->test_step();
     append(platform_api->is_gamepad_connected(away_slot) ? "still connected" : "freed");
     cog_apple_gamepads_stop();
     for (uint32_t i = 0; i < made_count; i++) cog_apple_free_gamepad(made[i]);
@@ -335,7 +335,7 @@ static int body_reading_a_real_pad(void *) {
     void *present = cog_apple_present_gamepad();
     if (present) cog_apple_gamepad_vendor(present, real_vendor, sizeof real_vendor);
     cog_apple_gamepads_start();
-    cog_test_step();
+    platform_api->test_step();
     snprintf(real_name, sizeof real_name, "%s", platform_api->gamepad_get_name(0));
     cog_apple_gamepads_stop();
     return 0;

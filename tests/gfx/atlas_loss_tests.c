@@ -1,5 +1,5 @@
 // Atlases and fonts through a device loss (api.md, Atlases, Fonts, Tests; architecture.md, Graphics, Atlases and
-// Fonts; Resources, Device loss): each in a child stepping an offscreen cog_test_run, cog_test_lose_device losing the
+// Fonts; Resources, Device loss): each in a child stepping an offscreen cog_test_run, platform_api->test_lose_device losing the
 // device at the next step. A managed atlas and an unmanaged one keep their handles, their texture's handle and pages,
 // and every sprite's info, the managed sprites' reload taking no new place; managed sprites from pixels, a sheet's
 // frames among them, and from a PNG draw as before once their ids read ready again, magnified to their padding and
@@ -45,21 +45,21 @@ static void lost(void *) {
 
 // Steps until id no longer reads PENDING.
 static void settle_id(const char *id) {
-    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
 }
 
 // Steps until sprite no longer reads PENDING.
 static void settle_sprite(cog_gfx_sprite sprite) {
-    while (gfx_api->sprite_get_state(sprite) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (gfx_api->sprite_get_state(sprite) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
 }
 
 // Loses the device at the next step, and steps until the loss has been taken, the new device made and what the old one
 // held lost, however many steps that takes: natively the loss's own step, on the web, where the device is let go at
 // the loss and the new one comes some steps later, the step it comes in.
 static void lose(void) {
-    cog_test_lose_device();
-    CHECK(cog_test_step());
-    while (!cog_gfx_has_device()) CHECK(cog_test_step());
+    platform_api->test_lose_device();
+    CHECK(platform_api->test_step());
+    while (!cog_gfx_has_device()) CHECK(platform_api->test_step());
 }
 
 #if defined(__wasm__)
@@ -447,8 +447,8 @@ static void failing_resized_sprites(void) {
     for (int i = 0; i < 2; i++) CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state(ids[i]));
     // Found later, by the reload and the image's decoding: no call failed. Logged once each, after their ids failed.
     CHECK_EQ_STR("", core_api->get_last_error());
-    while (heard_count() < 2) CHECK(cog_test_step());
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    while (heard_count() < 2) CHECK(platform_api->test_step());
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     CHECK_EQ_INT(2, heard_count());
     CHECK_EQ_INT(1,
                  heard_times("\"loss/growing\": sprite: its reload's pixels are {8, 8}, not the {4, 4} of its place"));
@@ -503,12 +503,12 @@ static void refilling_an_unmanaged_sprite(void) {
     // Lost with nothing to refill it: kept, ready, in its place, and transparent black.
     cog_gfx_sprite_info info = gfx_api->sprite_get_info(unmanaged_sprite);
     lose();
-    while (losses < 1) CHECK(cog_test_step());
+    while (losses < 1) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->sprite_get_state(unmanaged_sprite));
     cog_gfx_sprite_info kept = gfx_api->sprite_get_info(unmanaged_sprite);
     CHECK(!memcmp(&info, &kept, sizeof info));
     settle_id(drawn_id);
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     PROBE(CELL_0(0, 0, 0, 0));
     // Updated, it draws as before.
     refill_unmanaged();
@@ -517,7 +517,7 @@ static void refilling_an_unmanaged_sprite(void) {
     // Updated from the lost event, it draws as before the loss once that update lands.
     on_lost = refill_unmanaged;
     lose();
-    while (losses < 2) CHECK(cog_test_step());
+    while (losses < 2) CHECK(platform_api->test_step());
     settle_id(drawn_id);
     PROBE(CELL_0(0, 255, 255, 255));
     CHECK_EQ_STR("", core_api->get_last_error());

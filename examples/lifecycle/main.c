@@ -1,5 +1,5 @@
 // The lifecycle and device loss example: a window that shows and logs each event of the app's life, and loses its GPU
-// device every five seconds through cog_test_lose_device, which a game would rather bind to a debug key. Its pixels
+// device every five seconds through platform_api->test_lose_device, which a game would rather bind to a debug key. Its pixels
 // are all made in code, so it reads no files, and it is drawn by the default render, since it sets no render callback
 // of its own. What to try:
 //
@@ -218,7 +218,7 @@ static void update(void *) {
         minimized = !minimized;
         note(minimized ? "minimized" : "restored");
     }
-    if (++write_counts()->updates % LOSS_EVERY == 0) cog_test_lose_device();
+    if (++write_counts()->updates % LOSS_EVERY == 0) platform_api->test_lose_device();
     scene_api->update(scene);
 }
 

@@ -74,7 +74,7 @@ static cog_gfx_texture make_target(float scale) {
 }
 
 static void step_until_ready(cog_gfx_texture texture) {
-    while (gfx_api->texture_get_state(texture) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (gfx_api->texture_get_state(texture) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(texture));
 }
 
@@ -87,7 +87,7 @@ static void *gpu_of(cog_gfx_texture texture) {
 
 #define CHECK_SIZE(w_, h_, texture)                                                                                    \
     do {                                                                                                               \
-        cog_size size_ = gfx_api->texture_get_size(texture);                                                            \
+        cog_size size_ = gfx_api->texture_get_size(texture);                                                           \
         CHECK_EQ_INT(w_, size_.w);                                                                                     \
         CHECK_EQ_INT(h_, size_.h);                                                                                     \
     } while (0)
@@ -118,13 +118,13 @@ static void resizing(void) {
     // A resize to the same size makes nothing again.
     uint32_t remakes = cog_gfx_screen_remakes;
     void *full_gpu = gpu_of(resized.full), *half_gpu = gpu_of(resized.half);
-    cog_test_window_resize((cog_size){320, 200});
-    CHECK(cog_test_step());
+    platform_api->test_window_resize((cog_size){320, 200});
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(remakes, cog_gfx_screen_remakes);
     CHECK_EQ_PTR(full_gpu, gpu_of(resized.full));
     CHECK_EQ_PTR(half_gpu, gpu_of(resized.half));
     // A resize makes both again before the next step's render, which clears the full one and reads it back.
-    cog_test_window_resize((cog_size){640, 400});
+    platform_api->test_window_resize((cog_size){640, 400});
     uint64_t renders = resized.renders;
     PROBE({639, 399, {0, 255, 0, 255}}, {0, 0, {0, 255, 0, 255}});
     CHECK_EQ_UINT(renders + 1, resized.renders);
@@ -158,8 +158,8 @@ static void destroying(void) {
     step_until_ready(destroyed);
     gfx_api->texture_destroy(destroyed);
     uint32_t remakes = cog_gfx_screen_remakes;
-    cog_test_window_resize((cog_size){30, 20});
-    CHECK(cog_test_step());
+    platform_api->test_window_resize((cog_size){30, 20});
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(remakes + 1, cog_gfx_screen_remakes);
     CHECK_SIZE(30, 20, kept);
     // Stale, which this call logs.
@@ -237,12 +237,12 @@ static void sampling(void) {
         core_api->new_resource_id(),
         &(cog_gfx_pipeline_desc){.shader = shader, .vertex = "vs", .fragment = "fs", .color[0] = COG_GFX_FORMAT_BGRA8_SRGB});
     drawn.colour = (cog_vec4){1, 0, 0, 1};
-    while (gfx_api->pipeline_get_state(drawn.pipeline) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (gfx_api->pipeline_get_state(drawn.pipeline) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(drawn.pipeline));
     // Red in BGRA order, then green from the texture made again at the resize.
     PROBE({0, 0, {0, 0, 255, 255}}, {19, 19, {0, 0, 255, 255}});
     drawn.colour = (cog_vec4){0, 1, 0, 1};
-    cog_test_window_resize((cog_size){40, 30});
+    platform_api->test_window_resize((cog_size){40, 30});
     PROBE({0, 0, {0, 255, 0, 255}}, {20, 15, {0, 255, 0, 255}}, {39, 29, {0, 255, 0, 255}});
     CHECK_SIZE(40, 30, drawn.sampled);
 }

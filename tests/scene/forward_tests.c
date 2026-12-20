@@ -147,7 +147,7 @@ static void rendering_by_default(void) {
     cog_hooks.present = present_read;
     scene_inspect(true);
     // The first frame draws both scenes' passes, the world's first, though their shader has not settled yet.
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(1, platform_loop_frames());
     const scene_inspected_pass *p = passes_drawn(2);
     if (!p) return;
@@ -207,7 +207,7 @@ static void passing_per_camera(void) {
     cog_entity first = camera_of(scene_world, (cog_camera){PIXELS, .order = -1});
     cog_entity second = camera_of(scene_world, (cog_camera){PIXELS, .order = 1, .keep_color = true});
     scene_inspect(true);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     const scene_inspected_pass *p = passes_drawn(3);
     if (!p) return;
     const cog_entity expected[] = {first, second, third};
@@ -328,7 +328,7 @@ static void mixing_pipelines(void) {
     PROBE(UI_OVER_WORLD);
     // A step's frame does each scene's GPU work once, and uploads group 0 once for each one's camera.
     uint64_t prepared = scene_frames_prepared(), uploads = scene_group_0_uploads();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(prepared + 2, scene_frames_prepared());
     CHECK_EQ_UINT(uploads + 2, scene_group_0_uploads());
 }
@@ -361,7 +361,7 @@ static void render_stale_and_0(void *, cog_gfx_texture target) {
 static int rendering_stale(void *) {
     stale = scene_api->create(ecs_api->world_create());
     scene_api->destroy(stale);
-    return cog_test_step() ? 0 : 1;
+    return platform_api->test_step() ? 0 : 1;
 }
 
 TEST_CHILD(renders_stale) {

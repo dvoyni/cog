@@ -250,7 +250,7 @@ cogImports.audio_time = () => (audio.context || audio.offline ? currentFrame() /
 cogImports.audio_render = WebAssembly.Suspending
   ? new WebAssembly.Suspending(renderOffline)
   : () => {
-      throw new Error("cog.js: cog_test_audio_render needs JSPI, which this browser lacks");
+      throw new Error("cog.js: audio_api->test_render needs JSPI, which this browser lacks");
     };
 
 cogImports.audio_bus_make = (parent, volume) => makeNode({}, volume, parent);

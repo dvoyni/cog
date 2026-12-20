@@ -276,7 +276,7 @@ static void check_cleared_red(void) {
 }
 
 static int body_clearing(void *) {
-    cog_test_step();
+    platform_api->test_step();
     note_the_window_system();
     check_cleared_red();
     return 0;
@@ -347,7 +347,7 @@ static void use_fake_surface(void) {
 }
 
 static int body_noting_the_window_system(void *) {
-    cog_test_step();
+    platform_api->test_step();
     note_the_window_system();
     return 0;
 }
@@ -409,7 +409,7 @@ static cog_size scale_to_pixels(cog_size logical, float scale) {
 static cog_size configured_400_by_300;
 
 static int body_configuring_and_closing(void *) {
-    cog_test_step();
+    platform_api->test_step();
     note_the_window_system();
     heard[0] = '\0';
     // At the size the compositor gave, which may be its own, as a kiosk's is.
@@ -418,10 +418,10 @@ static int body_configuring_and_closing(void *) {
     configure(given.w, given.h, true);
     configure(400, 300, true);
     configured_400_by_300 = scale_to_pixels((cog_size){400, 300}, cog_window_reported()->scale);
-    cog_test_step();
+    platform_api->test_step();
     snprintf(heard_after_configures, sizeof heard_after_configures, "%s", heard);
     cog_wayland_hear_toplevel_close();
-    stepped_after_close = cog_test_step();
+    stepped_after_close = platform_api->test_step();
     return 0;
 }
 
@@ -483,7 +483,7 @@ static struct {
 } window_read;
 
 static int body_reading_the_window(void *) {
-    cog_test_step();
+    platform_api->test_step();
     window_read.framed = cog_wayland_libdecor_frame();
     window_read.toplevel = cog_wayland_toplevel();
     window_read.size = read_in_update.size;
@@ -632,18 +632,18 @@ static struct {
 } fullscreen_read;
 
 static int body_going_fullscreen(void *) {
-    cog_test_step();
+    platform_api->test_step();
     fullscreen_read.still_floating = !read_in_update.fullscreen;
     resizes_heard = 0;
     platform_api->set_window_fullscreen(true);
     // Waits for the compositor, with no time limit.
     while (!read_in_update.fullscreen)
-        if (!cog_test_step()) return 1;
+        if (!platform_api->test_step()) return 1;
     fullscreen_read.in_fullscreen = read_in_update.size;
     fullscreen_read.resizes_entering = resizes_heard;
     platform_api->set_window_fullscreen(false);
     while (read_in_update.fullscreen)
-        if (!cog_test_step()) return 1;
+        if (!platform_api->test_step()) return 1;
     fullscreen_read.after = read_in_update.size;
     return 0;
 }
@@ -682,17 +682,17 @@ static struct {
 } sizes_read;
 
 static int body_sizing(void *) {
-    cog_test_step();
+    platform_api->test_step();
     platform_api->set_window_size((cog_size){400, 300});
-    cog_test_step();
+    platform_api->test_step();
     sizes_read.set = read_in_update.size;
     sizes_read.logical_set = cog_wayland_logical_size();
     sizes_read.scale = read_in_update.scale;
     platform_api->set_window_min_size((cog_size){480, 360});
-    cog_test_step();
+    platform_api->test_step();
     sizes_read.grown_to_minimum = read_in_update.size;
     platform_api->set_window_size((cog_size){200, 100});
-    cog_test_step();
+    platform_api->test_step();
     sizes_read.raised_to_minimum = read_in_update.size;
     return 0;
 }
@@ -731,7 +731,7 @@ static struct {
 } read_after_configures;
 
 static int body_taking_configures(void *) {
-    cog_test_step();
+    platform_api->test_step();
     read_after_configures.floating = cog_wayland_logical_size();
     cog_size floating = read_after_configures.floating;
     configure_with(640, 480, fullscreen_state, 1);
@@ -744,7 +744,7 @@ static int body_taking_configures(void *) {
     configure_with(floating.w + 10, floating.h + 20, nullptr, 0);
     read_after_configures.suggested = cog_wayland_logical_size();
     platform_api->set_window_resizable(false);
-    cog_test_step();
+    platform_api->test_step();
     configure_with(floating.w + 50, floating.h + 50, nullptr, 0);
     read_after_configures.kept_fixed = cog_wayland_logical_size();
     return 0;
@@ -785,7 +785,7 @@ static struct {
 } unscaled, rescaled;
 
 static int body_rescaling(void *) {
-    cog_test_step();
+    platform_api->test_step();
     unscaled.size = read_in_update.size;
     unscaled.logical = cog_wayland_logical_size();
     unscaled.scale = read_in_update.scale;
@@ -794,7 +794,7 @@ static int body_rescaling(void *) {
     rescaled.logical = cog_wayland_logical_size();
     rescaled.size = cog_window_reported()->size;
     rescaled.scale = cog_window_reported()->scale;
-    cog_test_step();
+    platform_api->test_step();
     return 0;
 }
 

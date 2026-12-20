@@ -244,7 +244,7 @@ static void check_rendering_between_steps(void) {
     cog_sound sound = created_from(long_wav(), true);
     CHECK(audio_api->sound_play(sound, nullptr).id);
     for (uint32_t done = 0; done < 2 * frames_300_ms; done += frames_300_ms) {
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         render(frames_300_ms);
         CHECK_EQ_UINT(frames_300_ms * 2, first_unlike(0, done, long_frames, frames_300_ms * 2));
     }
@@ -375,7 +375,7 @@ static void check_destroying_while_streaming(void) {
     render(100);
     for (uint32_t i = 0; i < 200; i++) CHECK_EQ_FLOAT(2 * waveform[i], rendered[i], 1e-6);
     destroy_now = true;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     render(100);
     CHECK_EQ_UINT(200, first_sound(0, 200));
     CHECK(!audio_api->voice_is_playing(a));

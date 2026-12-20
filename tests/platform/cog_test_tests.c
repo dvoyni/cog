@@ -15,8 +15,8 @@
 // Steps refused outside cog_test_run's body.
 
 TEST(a_step_outside_cog_test_run_runs_nothing_and_fails) {
-    EXPECT_ERROR("cog_test_step: valid only in cog_test_run's body");
-    CHECK(!cog_test_step());
+    EXPECT_ERROR("platform_api->test_step: valid only in cog_test_run's body");
+    CHECK(!platform_api->test_step());
 }
 
 // What the callbacks counted: the updates finished, and the renders, which are always given a target.
@@ -56,7 +56,7 @@ static void update_reading_the_window(void *) {
 
 static int body_stepping_offscreen(void *payload) {
     body_on_the_main_thread = on_the_main_thread;
-    for (int i = 0; i < 3; i++) cog_test_step();
+    for (int i = 0; i < 3; i++) platform_api->test_step();
     window_open_in_offscreen_body = cog_window_is_open();
 #if TARGET_OS_OSX
     has_application = cog_macos_has_application();
@@ -92,7 +92,7 @@ TEST(an_offscreen_run_calls_the_body_on_the_main_thread_makes_no_window_and_retu
 static void check_updates_per_step(int steps, uint64_t each) {
     for (int i = 0; i < steps; i++) {
         uint64_t before = updates_now();
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_EQ_UINT(each, updates_now() - before);
     }
 }
@@ -145,7 +145,7 @@ TEST(at_rate_120_the_first_step_runs_two_updates_too) {
 
 static int body_writing_counts(void *) {
     for (int i = 0; i < 12; i++) {
-        cog_test_step();
+        platform_api->test_step();
         printf("%llu/%llu ", (unsigned long long)updates_now(), (unsigned long long)renders);
     }
     printf("\n");
@@ -187,7 +187,7 @@ static void render_clearing(void *, cog_gfx_texture target) {
 
 static void check_renders_per_step(void) {
     for (uint64_t i = 1; i <= 5; i++) {
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_EQ_UINT(i, renders);
     }
 }
@@ -229,7 +229,7 @@ static void quit_on_the_third_update(void *) {
 static bool stepped[4];
 
 static int body_stepping_past_quit(void *) {
-    for (int i = 0; i < 4; i++) stepped[i] = cog_test_step();
+    for (int i = 0; i < 4; i++) stepped[i] = platform_api->test_step();
     return 0;
 }
 
@@ -287,11 +287,11 @@ static int body_returning_0(void *) {
 static bool stepped_from_the_render = true;
 
 static void render_stepping(void *, cog_gfx_texture) {
-    stepped_from_the_render &= cog_test_step();
+    stepped_from_the_render &= platform_api->test_step();
 }
 
 static int body_stepping_once(void *) {
-    cog_test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -320,7 +320,7 @@ TEST(cog_test_run_refuses_wrong_arguments_and_a_second_run_and_a_step_from_a_cal
              "ERROR: cog_test_run: {0, 720}: a side is 0 or less\n"
              "ERROR: cog_test_run: frame_time is -1, not 0 or more\n"
              "INFO: cog %d.%d.%d\n"
-             "ERROR: cog_test_step: valid only in cog_test_run's body, outside callbacks and jobs\n"
+             "ERROR: platform_api->test_step: valid only in cog_test_run's body, outside callbacks and jobs\n"
              "ERROR: cog_test_run: runs once per process\n",
              version / 1000000, version / 1000 % 1000, version % 1000);
     CHECK_EQ_STR(expected, child.output);
@@ -380,10 +380,10 @@ static int body_windowed(void *) {
 #endif
     // The web's device comes some steps after the window opens, rendering from the step it comes in: the renders
     // counted are the three steps' after it.
-    while (!cog_gfx_has_device()) cog_test_step();
+    while (!cog_gfx_has_device()) platform_api->test_step();
     renders = 0;
     for (int i = 0; i < 3; i++) {
-        cog_test_step();
+        platform_api->test_step();
         if (cog_gfx_window_occluded) {
             body_saw_occlusion = true;
             printf("%s\n", never_drawn);
@@ -471,7 +471,7 @@ static void count_web_update(void *) {
 
 static void step_ten_times(void) {
     for (uint64_t i = 1; i <= 10; i++) {
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_EQ_UINT(i, web_updates);
     }
 }
@@ -498,7 +498,7 @@ TEST(on_the_web_ten_steps_at_the_default_rate_run_exactly_ten_updates) {
 // The body's exit code, returned.
 
 static int body_returning_its_payload(void *payload) {
-    cog_test_step();
+    platform_api->test_step();
     return *(int *)payload;
 }
 
@@ -524,7 +524,7 @@ static void quit_on_the_third_web_update(void *) {
 static bool web_stepped[5];
 
 static int body_stepping_past_the_quit(void *) {
-    for (int i = 0; i < 5; i++) web_stepped[i] = cog_test_step();
+    for (int i = 0; i < 5; i++) web_stepped[i] = platform_api->test_step();
     return 0;
 }
 
@@ -541,7 +541,7 @@ TEST_CHILD(web_quits_from_the_update) {
     CHECK_EQ_UINT(3, web_updates);
 }
 
-TEST(on_the_web_once_the_update_calls_cog_quit_cog_test_step_returns_false) {
+TEST(on_the_web_once_the_update_quits_test_step_returns_false) {
     struct test_child child;
     SPAWN(web_quits_from_the_update, &child);
     check_child(&child);
@@ -553,7 +553,7 @@ TEST(on_the_web_once_the_update_calls_cog_quit_cog_test_step_returns_false) {
 static void count_frames_over_ten_steps(void) {
     test_web_run_script("window.cogFramesSeen = 0;"
                         "(function count() { window.cogFramesSeen++; requestAnimationFrame(count); })();");
-    for (int i = 0; i < 10; i++) cog_test_step();
+    for (int i = 0; i < 10; i++) platform_api->test_step();
     CHECK_EQ_INT(11, test_web_run_script("return window.cogFramesSeen;"));
 }
 
@@ -584,7 +584,7 @@ static void update_reading_the_web_window(void *) {
 
 static int body_reading_the_web_window(void *) {
     web_window_created_in_body = cog_window_is_open();
-    for (int i = 0; i < 3; i++) cog_test_step();
+    for (int i = 0; i < 3; i++) platform_api->test_step();
     return 0;
 }
 

@@ -94,7 +94,7 @@ static cog_ui_element *element_of(cog_entity entity) {
 }
 
 static void step(void) {
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
 }
 
 // Steps until whatever glides or coasts is where it is headed, and more.
@@ -167,17 +167,17 @@ static cog_entity barred_list(cog_entity parent, uint32_t count, uint32_t flags,
 // ---- the player and the game
 
 static void point_to(float x, float y) {
-    cog_test_mouse_move((cog_vec2){x, y});
+    platform_api->test_mouse_move((cog_vec2){x, y});
 }
 
 static void press(cog_mouse_button button, float x, float y) {
     point_to(x, y);
-    cog_test_mouse_button_down(button);
+    platform_api->test_mouse_button_down(button);
 }
 
 static void release(cog_mouse_button button, float x, float y) {
     point_to(x, y);
-    cog_test_mouse_button_up(button);
+    platform_api->test_mouse_button_up(button);
 }
 
 static void click(float x, float y) {
@@ -188,7 +188,7 @@ static void click(float x, float y) {
 // Lets go of both buttons where nothing is, and destroys the ui, its scene and its world, for the next make_ui.
 static void end_ui(void) {
     release(COG_MOUSE_LEFT, 500, 150);
-    cog_test_mouse_button_up(COG_MOUSE_RIGHT);
+    platform_api->test_mouse_button_up(COG_MOUSE_RIGHT);
     ui_api->destroy(ui);
     scene_api->destroy(scene);
     ecs_api->world_destroy(scene_world);
@@ -214,7 +214,7 @@ static void flick(float x, float y, float dx, float dy) {
 // Go's swipe: points of a touchpad, as cog's fractions of a notch of 60, which none here is whole.
 static void swipe(float x, float y, float points_y) {
     point_to(x, y);
-    cog_test_mouse_wheel((cog_vec2){0, -points_y / 60});
+    platform_api->test_mouse_wheel((cog_vec2){0, -points_y / 60});
 }
 
 // A text of string in the default font at 20 units an em, the game's own.
@@ -642,7 +642,7 @@ static void ending_glides(void) {
     element_of(inside)->edges = (cog_insets){300, 300, 0, 0};
     step();
     point_to(5, 5);
-    cog_test_mouse_wheel((cog_vec2){1, -1});
+    platform_api->test_mouse_wheel((cog_vec2){1, -1});
     step();
     // The press alone ends none.
     press(COG_MOUSE_LEFT, 50, 50);
@@ -655,7 +655,7 @@ static void ending_glides(void) {
     CHECK_AT(canvas, at, at + 10);
     finish();
     CHECK_AT(canvas, at, at + 10);
-    cog_test_mouse_wheel((cog_vec2){0, -1});
+    platform_api->test_mouse_wheel((cog_vec2){0, -1});
     ui_api->scroll_into_view(ui, inside);
     finish();
     CHECK_AT(canvas, at, at + 10);
@@ -694,7 +694,7 @@ DRAG_TEST(ui_takes_the_pointer_from_a_press_on_content_until_its_release, taking
 // and the area disabled; cog has no lock, and its platform presses no button held.
 
 static void lose(uint32_t how, cog_entity list) {
-    if (how == 0) cog_test_window_focus(false);
+    if (how == 0) platform_api->test_window_focus(false);
     else element_of(list)->states = COG_UI_DISABLED;
 }
 
@@ -711,7 +711,7 @@ static void losing_the_drag(void) {
             }
             lose(how, list);
             step();
-            if (how == 0) cog_test_window_focus(true);
+            if (how == 0) platform_api->test_window_focus(true);
             point_to(500, 150);
             step();
             // A press of an area that is then disabled goes on until its release.
@@ -1034,7 +1034,7 @@ static void pressing_a_glide(void) {
     cog_entity list = list_of(make_ui(), 10, 100, COG_UI_DRAG_SCROLL, rows);
     step();
     point_to(5, 5);
-    cog_test_mouse_wheel((cog_vec2){0, -1});
+    platform_api->test_mouse_wheel((cog_vec2){0, -1});
     step();
     click(5, 5);
     STEP_CLICKED(rows[0]);
@@ -1054,9 +1054,9 @@ static void wheel_stopping(void) {
         flick(80, 80, -10, -10);
         for (int k = 0; k < 8; k++) step();
         point_to(5, 5);
-        if (c == 0) cog_test_mouse_wheel((cog_vec2){0, -1});
-        else if (c == 1) cog_test_mouse_wheel((cog_vec2){-1, 0});
-        else cog_test_mouse_wheel((cog_vec2){0, 5.0f / 60});
+        if (c == 0) platform_api->test_mouse_wheel((cog_vec2){0, -1});
+        else if (c == 1) platform_api->test_mouse_wheel((cog_vec2){-1, 0});
+        else platform_api->test_mouse_wheel((cog_vec2){0, 5.0f / 60});
         step();
         // The step passed before the wheel came.
         float k9 = 1 - 9.0f / 16, now = 10 + 80 - 80 * k9 * k9;
@@ -1175,13 +1175,13 @@ static void action_held(void) {
     set_settings((cog_ui_settings){.always_show_focus = true});
     step();
     ui_api->focus(ui, row);
-    cog_test_key_down(COG_KEY_ENTER);
+    platform_api->test_key_down(COG_KEY_ENTER);
     step();
     press(COG_MOUSE_LEFT, 5, 85);
     step();
     point_to(5, 45);
     STEP_TOLD(of_left(row, COG_UI_CANCEL));
-    cog_test_key_up(COG_KEY_ENTER);
+    platform_api->test_key_up(COG_KEY_ENTER);
     STEP_TOLD(of_left(row, COG_UI_UP), of_left(row, COG_UI_CLICK));
 }
 
@@ -1307,8 +1307,8 @@ static void telling_of_parts(void) {
           same_entity(told[1].entity, track) && told[1].kind == COG_UI_IN);
     // A click is on the part that was pressed.
     click(45, 12);
-    cog_test_mouse_button_down(COG_MOUSE_RIGHT);
-    cog_test_mouse_button_up(COG_MOUSE_RIGHT);
+    platform_api->test_mouse_button_down(COG_MOUSE_RIGHT);
+    platform_api->test_mouse_button_up(COG_MOUSE_RIGHT);
     STEP_TOLD(of_left(thumb, COG_UI_DOWN), of_left(thumb, COG_UI_UP), of_left(thumb, COG_UI_CLICK),
               of_right(thumb, COG_UI_DOWN), of_right(thumb, COG_UI_UP), of_right(thumb, COG_UI_CLICK));
     press(COG_MOUSE_RIGHT, 45, 12);
@@ -1434,7 +1434,7 @@ static void losing_a_thumb(void) {
         step();
         drag(45, 10, 0, 10);
         CHECK_AT(list, 0, 20);
-        if (how == 0) cog_test_window_focus(false);
+        if (how == 0) platform_api->test_window_focus(false);
         else if (how == 1) element_of(list)->states = COG_UI_DISABLED;
         else element_of(track)->states = COG_UI_DISABLED;
         step();
@@ -1446,7 +1446,7 @@ static void losing_a_thumb(void) {
         char message[80];
         snprintf(message, sizeof message, "lost by %u: %u cancels", how, cancels);
         test_check(cancels == 1, __FILE__, __LINE__, message);
-        if (how == 0) cog_test_window_focus(true);
+        if (how == 0) platform_api->test_window_focus(true);
         element_of(list)->states = element_of(track)->states = 0;
         point_to(45, 50);
         step();
@@ -1493,7 +1493,7 @@ static void stopping_glides(void) {
         set_settings((cog_ui_settings){.scroll_step = 30});
         step();
         point_to(5, 5);
-        cog_test_mouse_wheel((cog_vec2){0, -1});
+        platform_api->test_mouse_wheel((cog_vec2){0, -1});
         step();
         step();
         float glidden = y_of(list);
@@ -1506,7 +1506,7 @@ static void stopping_glides(void) {
         finish();
         CHECK_AT(list, 0, want);
         point_to(45, ys[c]);
-        cog_test_mouse_wheel((cog_vec2){0, 1});
+        platform_api->test_mouse_wheel((cog_vec2){0, 1});
         finish();
         CHECK_AT(list, 0, want);
         release(COG_MOUSE_LEFT, 45, ys[c]);
@@ -1520,7 +1520,7 @@ static void stopping_glides(void) {
     cog_entity list = barred_list(make_ui(), 10, 0, &track, &thumb);
     step();
     point_to(5, 5);
-    cog_test_mouse_wheel((cog_vec2){0, -1});
+    platform_api->test_mouse_wheel((cog_vec2){0, -1});
     step();
     step();
     click(45, 10);
@@ -1547,9 +1547,9 @@ static void stopping_glides(void) {
     press(COG_MOUSE_LEFT, 95, 5);
     step();
     point_to(5, 5);
-    cog_test_mouse_wheel((cog_vec2){1, -1});
+    platform_api->test_mouse_wheel((cog_vec2){1, -1});
     point_to(205, 5);
-    cog_test_mouse_wheel((cog_vec2){0, -1});
+    platform_api->test_mouse_wheel((cog_vec2){0, -1});
     finish();
     CHECK_AT(canvas, 60, 0);
     CHECK_AT(page, 0, 60);

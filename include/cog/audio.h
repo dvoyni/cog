@@ -70,6 +70,11 @@ typedef struct cog_audio_api {
     void (*stop)(void);
     void (*suspend)(void);
     void (*resume)(void);
+
+    // Tests: with cog_test_desc's no_audio, renders the next frames of the mix into samples, interleaved stereo at
+    // 48 kHz, from cog_test_run's body. Silence while the app is suspended, its voices holding their places. Returns
+    // the frames written.
+    uint32_t (*test_render)(float *samples, uint32_t frames);
 } cog_audio_api;
 
 #define COG_AUDIO_API         "cog.audio"

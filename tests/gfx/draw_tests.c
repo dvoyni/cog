@@ -129,7 +129,7 @@ static cog_gfx_shader make_quad(cog_vec4 clear, const char *fragment, cog_gfx_bl
 // as many steps as that takes: false if the engine quits first.
 static bool settle(cog_gfx_pipeline pipeline) {
     while (gfx_api->pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
@@ -189,7 +189,7 @@ static void creating_in_the_render_callback(void) {
     make_resources((cog_vec4){1, 0, 1, 1});
     created_from = gfx_api->shader_create(core_api->new_resource_id(), quad_wgsl, nullptr, 0);
     // The render callback creates the pipeline in the first frame the shader is ready.
-    while (!quad.pipeline.id) CHECK(cog_test_step());
+    while (!quad.pipeline.id) CHECK(platform_api->test_step());
     PROBE(QUAD_DRAWN);
     CHECK_EQ_INT(COG_RESOURCE_READY, state_once_created);
 }
@@ -252,7 +252,7 @@ static void reading_states(void) {
     // PENDING for as long as the shader is, which is preprocessed in the background for as many steps as it takes.
     while (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) {
         CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->pipeline_get_state(pipeline));
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
     }
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->shader_get_state(shader));
     CHECK(settle(pipeline));
@@ -272,7 +272,7 @@ static void reading_states(void) {
     cog_gfx_pipeline lacking = gfx_api->pipeline_create(core_api->new_resource_id(), &desc);
     failed_for_entry = lacking.id;
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->pipeline_get_state(lacking));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->pipeline_get_state(lacking));
 
     gfx_api->pipeline_destroy(pipeline);
@@ -280,7 +280,7 @@ static void reading_states(void) {
     gfx_api->pipeline_destroy(lacking);
     gfx_api->shader_destroy(shader);
     gfx_api->shader_destroy(broken);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
 }
 
 BODY(reading_states)
@@ -348,7 +348,7 @@ static bool release_read(int i) {
         bool asked = held.reads[i].asked;
         core_api->mutex_unlock(&held.lock);
         if (asked) break;
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     }
     platform_api->fs_complete_read(held.reads[i].request, COG_FS_OK, (cog_bytes){"held", 4});
     return true;
@@ -372,7 +372,7 @@ static void waiting_for_loads(void) {
     cog_gfx_shader shader = {core_api->resource_id(held_shader).id};
     cog_gfx_pipeline_desc desc = quad_desc(shader, "fs", COG_GFX_BLEND_NONE);
     quad.pipeline = gfx_api->pipeline_create(core_api->new_resource_id(), &desc);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->pipeline_get_state(quad.pipeline));
     PROBE(ALL_CLEAR);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->pipeline_get_state(quad.pipeline));
@@ -386,7 +386,7 @@ static void waiting_for_loads(void) {
     PROBE(ALL_CLEAR);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(quad.texture));
     CHECK(release_read(1));
-    while (gfx_api->texture_get_state(quad.texture) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (gfx_api->texture_get_state(quad.texture) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(quad.texture));
     PROBE(QUAD_DRAWN);
 }

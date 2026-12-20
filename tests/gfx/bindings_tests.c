@@ -40,7 +40,7 @@ static void run_offscreen(cog_size size, cog_test_fn body) {
 // if the engine quits first.
 static bool settle(cog_gfx_pipeline pipeline) {
     while (gfx_api->pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 

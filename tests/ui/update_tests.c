@@ -113,7 +113,7 @@ static void updating_through_a_counting_platform(void) {
     cog_entity camera = make_ui(0);
     element(camera, (cog_ui_element){.width = 200, .height = 100});
     int64_t read = TEST_PLATFORM_CALLS(clock);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(TEST_PLATFORM_CALLS(clock) > read);
 }
 
@@ -142,7 +142,7 @@ static void updating_through_a_counting_ecs(void) {
     element(camera, (cog_ui_element){.width = 200, .height = 100});
     int64_t walks = TEST_ECS_CALLS(query_chunks), recorded = TEST_ECS_CALLS(command_buffer_set_or_add);
     int64_t applied = TEST_ECS_CALLS(command_buffer_apply);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(TEST_ECS_CALLS(query_chunks) > walks);
     CHECK(TEST_ECS_CALLS(command_buffer_set_or_add) > recorded);
     CHECK(TEST_ECS_CALLS(command_buffer_apply) > applied);
@@ -177,7 +177,7 @@ static void updating_through_a_counting_scene(void) {
     worlds = TEST_SCENE_CALLS(get_world);
     int64_t trees = TEST_SCENE_CALLS(get_tree), settles = TEST_SCENE_CALLS(tree_settle);
     int64_t viewports = TEST_SCENE_CALLS(camera_viewport), descs = TEST_SCENE_CALLS(material_desc);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(TEST_SCENE_CALLS(get_world) > worlds);
     CHECK(TEST_SCENE_CALLS(get_tree) > trees);
     CHECK(TEST_SCENE_CALLS(tree_settle) > settles);
@@ -201,11 +201,11 @@ TEST(a_scene_wrapped_after_the_builtins_sees_ui_reach_its_world_tree_viewports_a
 // ---- a root with a child of exact size, inside the safe area, at the right pixels
 
 static void laid_out_in_the_safe_area(void) {
-    cog_test_window_safe_area((cog_rect){10, 20, 600, 160});
+    platform_api->test_window_safe_area((cog_rect){10, 20, 600, 160});
     cog_entity camera = make_ui(0);
     cog_entity root = element(camera, (cog_ui_element){.width = 200, .height = 100, .padding = {4, 6, 0, 0}});
     cog_entity child = element(root, (cog_ui_element){.width = 50, .height = 20});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     check_rect((cog_rect){10, 20, 200, 100}, box_of(root).rect);
     check_rect((cog_rect){14, 26, 196, 94}, box_of(root).content);
     check_rect((cog_rect){14, 26, 50, 20}, box_of(child).rect);
@@ -239,7 +239,7 @@ static void laid_out_in_camera_units(void) {
     cog_entity plain = node_with(root, nullptr, nullptr, 0);
     cog_entity below = element(plain, (cog_ui_element){.width = 5, .height = 5});
     cog_entity child = element(root, (cog_ui_element){.width = 50, .height = 20});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     check_rect((cog_rect){0, 0, 200, 100}, box_of(root).rect);
     check_rect((cog_rect){0, 0, 50, 20}, box_of(child).rect);
     CHECK(!ecs_api->entity_read(world, plain, ui_api->box_component()));
@@ -274,7 +274,7 @@ static void gathering_the_tree(void) {
     cog_entity e = element(c, (cog_ui_element){.width = 7, .height = 7});
     cog_entity f = element(c, (cog_ui_element){.width = 8, .height = 9});
     cog_entity second = element(camera, (cog_ui_element){.width = 20, .height = 30});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     check_rect((cog_rect){0, 0, 300, 150}, box_of(a).rect);
     check_rect((cog_rect){10, 10, 100, 50}, box_of(b).rect);
     check_rect((cog_rect){11, 12, 10, 10}, box_of(d).rect);
@@ -322,7 +322,7 @@ static void hiding_elements(void) {
     cog_entity under_hidden = element(holder, (cog_ui_element){.width = 30, .height = 20});
     cog_entity free_root = element((cog_entity){}, (cog_ui_element){.width = 30, .height = 20});
     put_visibility(free_root, false);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     check_rect((cog_rect){0, 0, 20, 10}, box_of(row).rect);
     check_rect((cog_rect){10, 0, 10, 10}, box_of(c).rect);
     const cog_entity left_out[] = {b, inside, under_hidden, free_root};
@@ -330,7 +330,7 @@ static void hiding_elements(void) {
     put_visibility(b, true);
     put_visibility(holder, true);
     put_visibility(free_root, true);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     check_rect((cog_rect){0, 0, 40, 30}, box_of(row).rect);
     check_rect((cog_rect){10, 0, 20, 30}, box_of(b).rect);
     check_rect((cog_rect){10, 0, 5, 5}, box_of(inside).rect);
@@ -372,7 +372,7 @@ static void laying_out_a_free_root(void) {
     // One with no transform is given one at the origin.
     cog_entity bare = element((cog_entity){}, (cog_ui_element){.width = 30, .height = 20});
     update_scene = true;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     check_rect((cog_rect){0, 0, 100, 50}, box_of(root).rect);
     check_rect((cog_rect){10, 20, 10, 10}, box_of(child).rect);
     const cog_transform *transform = ecs_api->entity_read(world, root, scene_api->transform_component());
@@ -392,7 +392,7 @@ static void laying_out_a_free_root(void) {
     // The game moves it, and ui leaves it where the game put it.
     cog_transform *moved = ecs_api->entity_write(world, root, scene_api->transform_component());
     moved->position = (cog_vec3){-3, 4, 0};
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     transform = ecs_api->entity_read(world, root, scene_api->transform_component());
     CHECK_EQ_FLOAT(-3, transform->position.x, 0);
     CHECK_EQ_FLOAT(4, transform->position.y, 0);
@@ -430,7 +430,7 @@ static void showing_a_sprite_on_a_free_root(void) {
         node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), ui_api->element_component()},
                   (const void *const[]){&placed, &shape}, 2);
     cog_entity child = element(root, (cog_ui_element){.flags = COG_UI_LEFT | COG_UI_TOP, .width = 2, .height = 2});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     check_rect((cog_rect){0, 0, 12, 10}, box_of(root).rect);
     const cog_sprite *shown = ecs_api->entity_read(world, root, scene_api->sprite_component());
     CHECK(shown);
@@ -465,7 +465,7 @@ TEST(ui_update_places_a_free_root_showing_a_sprite_by_the_sprites_pivot) {
 // ---- a root that covers the screen ignores the safe area, and what stays on screen stays in its root's area
 
 static void covering_the_screen(void) {
-    cog_test_window_safe_area((cog_rect){10, 20, 600, 160});
+    platform_api->test_window_safe_area((cog_rect){10, 20, 600, 160});
     cog_entity camera = make_ui(0);
     cog_entity safe = element(camera, (cog_ui_element){.flags = COG_UI_FILL});
     cog_entity whole = element(camera, (cog_ui_element){.flags = COG_UI_FILL | COG_UI_COVER_SCREEN});
@@ -479,7 +479,7 @@ static void covering_the_screen(void) {
                                                           .height = 20, .edges.left = 590});
     // COG_UI_COVER_SCREEN on what is not a root does nothing.
     cog_entity inner = element(safe, (cog_ui_element){.flags = COG_UI_FILL | COG_UI_COVER_SCREEN});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     check_rect((cog_rect){10, 20, 600, 160}, box_of(safe).rect);
     check_rect((cog_rect){0, 0, 640, 200}, box_of(whole).rect);
     check_rect((cog_rect){10, 20, 40, 20}, box_of(in_safe).rect);
@@ -517,7 +517,7 @@ static void sizing_by_a_sprite(void) {
     cog_entity icon = element(column, (cog_ui_element){.sprite = plain, .flags = COG_UI_AUTO_HEIGHT, .width = 32});
     cog_entity panel = element(column, (cog_ui_element){.sprite = sliced, .flags = COG_UI_AUTO_HEIGHT, .width = 32});
     cog_entity ignored = element(column, (cog_ui_element){.sprite = plain, .flags = COG_UI_AUTO_SIZE | COG_UI_IGNORE_SPRITE});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     check_rect((cog_rect){0, 0, 8, 4}, box_of(natural).rect);
     check_rect((cog_rect){0, 4, 32, 16}, box_of(icon).rect);
     check_rect((cog_rect){0, 20, 32, 4}, box_of(panel).rect);
@@ -571,8 +571,8 @@ static void staying_still(void) {
     update_scene = true;
     platform_api->on_render(render_counting, nullptr);
     // Until the quad is ready and has bounds, then a frame more.
-    while (!ecs_api->entity_read(world, child, scene_api->bounds_component())) CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    while (!ecs_api->entity_read(world, child, scene_api->bounds_component())) CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
     uint64_t allocated = ui_allocations();
     const cog_entity entities[] = {root, child};
     uint64_t versions[2][2];
@@ -581,7 +581,7 @@ static void staying_still(void) {
         versions[i][1] = version_of(entities[i], ui_api->box_component());
     }
     uploaded = 0;
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     CHECK_EQ_UINT(0, uploaded);
     CHECK_EQ_UINT(allocated, ui_allocations());
     for (int i = 0; i < 2; i++) {
@@ -611,12 +611,12 @@ static void removing_an_element(void) {
     cog_entity camera = make_ui(0);
     cog_entity root = element(camera, (cog_ui_element){.width = 200, .height = 100});
     cog_entity child = element(root, (cog_ui_element){.width = 50, .height = 20});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(ecs_api->entity_read(world, child, ui_api->box_component()));
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     ecs_api->command_buffer_remove(buffer, &child, 1, ui_api->element_component());
     drain(buffer);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!ecs_api->entity_read(world, child, ui_api->box_component()));
     check_position((cog_vec3){0, 0, 0}, (cog_vec2){-320, 100}, child);
     check_rect((cog_rect){0, 0, 200, 100}, box_of(root).rect);
@@ -625,7 +625,7 @@ static void removing_an_element(void) {
     buffer = ecs_api->world_get_command_buffer(world);
     ecs_api->command_buffer_add(buffer, &child, 1, ui_api->element_component(), &again);
     drain(buffer);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     check_rect((cog_rect){0, 0, 30, 10}, box_of(child).rect);
     ui_api->destroy(ui);
     ui = (cog_ui){};
@@ -663,7 +663,7 @@ static void logging_a_mistake_once(void) {
     cog_entity root = element(camera, (cog_ui_element){.width = 200, .height = 100});
     cog_entity child = element(root, (cog_ui_element){.width = NAN, .height = 20});
     core_api->on_log(hear, nullptr);
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     core_api->on_log(nullptr, nullptr);
     check_rect((cog_rect){0, 0, 0, 20}, box_of(child).rect);
     CHECK_EQ_UINT(1, errors_heard);
@@ -698,8 +698,8 @@ static const char paragraph[] = "A paragraph of words long enough to wrap onto s
 
 // Steps until text is measured, its font ready, then once more for a layout of the measures.
 static void step_until_measured(cog_gfx_text text) {
-    while (gfx_api->text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    while (gfx_api->text_get_info(text).unwrapped_size.x == 0) CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
 }
 
 static void rewrapping(void) {
@@ -714,12 +714,12 @@ static void rewrapping(void) {
     // The box lies on whole pixels, the text's height rounded up.
     check_rect((cog_rect){0, 0, 300, ceilf(info.size.y)}, box_of(label).rect);
     // A still screen writes nothing, so the text's revision stays.
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     CHECK_EQ_UINT(info.revision, gfx_api->text_get_info(text).revision);
     // The box narrows, and the text wraps again at its width, taller.
     cog_ui_element *narrowed = ecs_api->entity_write(world, root, ui_api->element_component());
     narrowed->width = 150;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     cog_gfx_text_info rewrapped = gfx_api->text_get_info(text);
     CHECK_EQ_FLOAT(150, rewrapped.style.max_width, 0);
     CHECK(rewrapped.size.y > info.size.y);
@@ -756,12 +756,12 @@ static void wrapping_to_a_ratio(void) {
     CHECK(chosen.w >= 3 * chosen.h);
     CHECK_EQ_FLOAT(chosen.w, info.style.max_width, 0);
     // The width chosen is kept: a still screen searches nothing, so the revision stays.
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     CHECK_EQ_UINT(info.revision, gfx_api->text_get_info(text).revision);
     check_rect(chosen, box_of(label).rect);
     // A shorter string, written with a NULL style, is searched again.
     gfx_api->text_update(text, "A shorter paragraph of words", nullptr);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     cog_rect again = box_of(label).rect;
     CHECK(again.w < chosen.w);
     CHECK(again.w >= 3 * again.h);
@@ -792,7 +792,7 @@ static void wrapping_at_two_widths(void) {
     element(root, (cog_ui_element){.text = text, .width = 200, .flags = COG_UI_AUTO_HEIGHT | COG_UI_WRAP});
     core_api->on_log(hear, nullptr);
     step_until_measured(text);
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     core_api->on_log(nullptr, nullptr);
     CHECK_EQ_UINT(1, errors_heard);
     CHECK(strstr(error_heard, "two widths need two texts"));

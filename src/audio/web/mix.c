@@ -382,9 +382,13 @@ static bool ended_by_now(cog_audio_voice *voice) {
     return voice->ended || (mixed && (mixed->fed_all || cog_web_audio_voice_ended(mixed->node)));
 }
 
+bool cog_audio_without_device(void) {
+    return mix.offline;
+}
+
 // Renders the offline mix's next frames, its calls applied first and its streamed voices fed those frames, and ends
 // the voices that ended in them; silence while suspended, with nothing moved on. Nothing without no_audio, which
-// cog_test_audio_render refuses before.
+// audio_api->test_render refuses before.
 uint32_t cog_audio_render(float *samples, uint32_t frames) {
     if (!mix.offline) return 0;
     if (mix.suspended) {

@@ -93,7 +93,7 @@ static bool ended_occluded;
 // acquire found the window occluded ends the body there, since an occluded window is not drawn.
 static int step_until_rendered(void *wanted) {
     while (renders < *(const uint64_t *)wanted) {
-        if (!cog_test_step()) return 1;
+        if (!platform_api->test_step()) return 1;
         if (cog_gfx_window_occluded) {
             ended_occluded = true;
             return 0;
@@ -307,7 +307,7 @@ static void drop_and_make_the_surface(void) {
     WGPUDevice device = cog_gfx_device();
     cog_gfx_drop_surface();
     uint64_t renders_before = window_renders;
-    for (int i = 0; i < 3; i++) cog_test_step();
+    for (int i = 0; i < 3; i++) platform_api->test_step();
     CHECK_EQ_UINT(renders_before, window_renders);
     cog_gfx_window window;
     find_window_source(&window);

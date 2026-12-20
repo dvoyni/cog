@@ -61,7 +61,7 @@ static cog_gfx_text ready_text(const char *string, const cog_gfx_text_style *sty
     cog_gfx_text text =
         gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), string, style);
     while (gfx_api->text_get_state(text) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) break;
+        if (!platform_api->test_step()) break;
     test_check(gfx_api->text_get_state(text) == COG_RESOURCE_READY, __FILE__, __LINE__, "the text is READY");
     return text;
 }
@@ -238,7 +238,7 @@ static void check_before_ready(void) {
     CHECK(!caret.x && !caret.y && !caret.w && !caret.h);
     CHECK_EQ_UINT(0, gfx_api->text_get_offset_at(text, (cog_vec2){1000, -1000}));
     CHECK(line_is(text, 5, 0, 0, 0));
-    while (gfx_api->text_get_state(text) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (gfx_api->text_get_state(text) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK(line_is(text, 5, 4, 7, 1));
     // Updated, it answers on the layout it draws until the new one is whole.
     gfx_api->text_update(text, "one", nullptr);
@@ -246,7 +246,7 @@ static void check_before_ready(void) {
     bool settled = false;
     while (!settled) {
         cog_gfx_text_layout_drop(cog_gfx_text_hold_layout(text, "test", &settled));
-        if (!settled) CHECK(cog_test_step());
+        if (!settled) CHECK(platform_api->test_step());
     }
     CHECK(line_is(text, 5, 0, 3, 0));
     gfx_api->text_destroy(text);
@@ -257,7 +257,7 @@ static void settle(cog_gfx_text text) {
     bool settled = false;
     while (!settled) {
         cog_gfx_text_layout_drop(cog_gfx_text_hold_layout(text, "test", &settled));
-        if (!settled) CHECK(cog_test_step());
+        if (!settled) CHECK(platform_api->test_step());
     }
 }
 

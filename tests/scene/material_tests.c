@@ -275,7 +275,7 @@ static void making_in_a_job(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), tint_wgsl, nullptr, 0);
     cog_job job = core_api->job_run(make_in_job, &shader, 1, COG_JOB_BACKGROUND);
-    while (!core_api->job_is_done(job)) CHECK(cog_test_step());
+    while (!core_api->job_is_done(job)) CHECK(platform_api->test_step());
     core_api->job_release(job);
     CHECK(made_in_job.id != 0);
     square((cog_entity){}, -150, 0, made_in_job);
@@ -285,7 +285,7 @@ static void making_in_a_job(void) {
     cog_material failing = material_from(broken);
     square((cog_entity){}, 150, 0, failing);
     CHECK(settle_shader(shader));
-    while (gfx_api->shader_get_state(broken) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (gfx_api->shader_get_state(broken) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->shader_get_state(broken));
     PROBE({AT(-150, 0), GREEN}, {AT(150, 0), BLUE}, {AT(0, 0), BLUE});
 }
@@ -364,7 +364,7 @@ static void managing(void) {
     CHECK(material.id != 0);
     square((cog_entity){}, -150, 0, material);
     // Then a render asks for the quad's variant of unlit, which the next draws through once it is ready.
-    CHECK(settle_id(white) && cog_test_step() && settle_variants());
+    CHECK(settle_id(white) && platform_api->test_step() && settle_variants());
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(white));
     PROBE({AT(-150, 0), WHITE});
     core_api->resources_unload(&white, 1);

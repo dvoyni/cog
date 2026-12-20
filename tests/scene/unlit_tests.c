@@ -146,7 +146,7 @@ static void drawing_meshes(void) {
         cog_quat facing = i == 1 ? cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, cog_deg_to_rad(90)) : cog_quat_identity();
         draw_turned(scene_api->mesh_get(built_in[i]), -180.0f + i * 120, 0, facing, 100, green_material);
     }
-    CHECK(cog_test_step() && settle_variants());
+    CHECK(platform_api->test_step() && settle_variants());
     PROBE({AT(-180, 0), GREEN}, {AT(-180, 45), GREEN}, {AT(-120, 0), BLUE}, {AT(-60, 0), GREEN}, {AT(-60, -45), GREEN},
           {AT(0, 0), BLUE}, {AT(60, 0), GREEN}, {AT(60, 45), GREEN}, {AT(120, 0), BLUE}, {AT(180, 0), GREEN},
           {AT(180, 45), GREEN}, {AT(220, 45), BLUE});

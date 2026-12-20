@@ -193,7 +193,7 @@ static void add_once(void *) {
 static bool align_to_updates(void) {
     uint32_t before = updates_seen;
     while (updates_seen == before)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
@@ -210,7 +210,7 @@ static void keeping_between_updates(void) {
     CHECK(align_to_updates());
     CHECK(settle_answers());
     CHECK(align_to_updates());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     uint32_t first = updates_seen;
     // At 30 updates on 60 steps a second, an update runs every other step: both renders after it show its shapes, and
     // the next clears them. A shape given 0.1 seconds stays through the next two updates, until the third.
@@ -497,7 +497,7 @@ static void render_stale(void *, cog_gfx_texture) {
 static int drawing_stale(void *) {
     stale = scene_api->create(ecs_api->world_create());
     scene_api->destroy(stale);
-    return cog_test_step() ? 0 : 1;
+    return platform_api->test_step() ? 0 : 1;
 }
 
 TEST_CHILD(draws_stale) {

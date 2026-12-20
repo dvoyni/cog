@@ -151,27 +151,27 @@ static void check_vec2(cog_vec2 expected, cog_vec2 actual) {
 
 static int body_cancelling_and_clicking(void *) {
     cog_ios_read_touch(COG_IOS_TOUCH_BEGAN, first_address, (cog_vec2){10, 20}, 2);
-    cog_test_step();
+    platform_api->test_step();
     cog_ios_read_touch(COG_IOS_TOUCH_CANCELLED, first_address, (cog_vec2){11, 21}, 2);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
     cog_ios_read_touch(COG_IOS_TOUCH_BEGAN, first_address, (cog_vec2){30, 40}, 2);
     cog_ios_read_touch(COG_IOS_TOUCH_BEGAN, second_address, (cog_vec2){50, 60}, 2);
-    cog_test_step();
+    platform_api->test_step();
     cog_ios_read_touch(COG_IOS_TOUCH_MOVED, second_address, (cog_vec2){70, 80}, 2);
-    cog_test_step();
+    platform_api->test_step();
     cog_ios_read_touch(COG_IOS_TOUCH_MOVED, first_address, (cog_vec2){35, 45}, 2);
-    cog_test_step();
+    platform_api->test_step();
     cog_ios_read_touch(COG_IOS_TOUCH_CANCELLED, first_address, (cog_vec2){35, 45}, 2);
     cog_ios_read_touch(COG_IOS_TOUCH_CANCELLED, second_address, (cog_vec2){70, 80}, 2);
-    cog_test_step();
+    platform_api->test_step();
     cog_ios_read_touch(COG_IOS_TOUCH_BEGAN, first_address, (cog_vec2){100, 200}, 3);
     cog_ios_read_touch(COG_IOS_TOUCH_ENDED, first_address, (cog_vec2){100, 200}, 3);
-    cog_test_step();
+    platform_api->test_step();
     platform_api->set_touch_drives_mouse(false);
     cog_ios_read_touch(COG_IOS_TOUCH_BEGAN, first_address, (cog_vec2){150, 250}, 3);
     cog_ios_read_touch(COG_IOS_TOUCH_ENDED, first_address, (cog_vec2){150, 250}, 3);
-    cog_test_step();
+    platform_api->test_step();
     return 0;
 }
 

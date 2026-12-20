@@ -109,21 +109,21 @@ static int body_pressing_each_key(void *) {
         cog_ios_read_press(usage, true, nullptr);
         cog_ios_read_press(usage, false, nullptr);
     }
-    cog_test_step();
+    platform_api->test_step();
     for (int key = 0; key < COG_KEY_COUNT; key++) describe(each_key[key], key);
     for (uint32_t usage = 0; usage < cog_ios_usage_count; usage++)
         if (usage != usage_non_us_hash) cog_ios_read_press(usage, true, nullptr);
-    cog_test_step();
+    platform_api->test_step();
     for (int key = 0; key < COG_KEY_COUNT; key++) describe(held[0][key], key);
     for (uint32_t usage = 0; usage < cog_ios_usage_count; usage++)
         if (usage != usage_non_us_hash) cog_ios_read_press(usage, false, nullptr);
-    cog_test_step();
+    platform_api->test_step();
     for (int key = 0; key < COG_KEY_COUNT; key++) describe(held[1][key], key);
-    cog_test_step();
+    platform_api->test_step();
     cog_ios_read_press(usage_keypad_equal, true, "=");
     cog_ios_read_press(usage_f13, true, nullptr);
     cog_ios_read_press(UINT32_MAX, true, nullptr);
-    cog_test_step();
+    platform_api->test_step();
     for (int key = 0; key < COG_KEY_COUNT; key++) describe(after_unknown[key], key);
     return 0;
 }
@@ -160,7 +160,7 @@ static void copy_label(char out[16], cog_key key) {
 }
 
 static int body_learning_labels(void *) {
-    cog_test_step();
+    platform_api->test_step();
     copy_label(labels_before[0], COG_KEY_Q);
     cog_ios_read_press(usage_q, true, "a");
     cog_ios_read_press(usage_q, false, nullptr);
@@ -174,7 +174,7 @@ static int body_learning_labels(void *) {
     cog_ios_read_press(usage_return, true, "\r");
     cog_ios_read_press(usage_space, true, " ");
     cog_ios_read_press(usage_tab, true, "");
-    cog_test_step();
+    platform_api->test_step();
     copy_label(labels_after[0], COG_KEY_Q);
     copy_label(labels_after[1], COG_KEY_W);
     copy_label(labels_after[2], COG_KEY_A);
@@ -187,7 +187,7 @@ static int body_learning_labels(void *) {
     copy_label(labels_after[9], COG_KEY_1);
     describe(w_read, COG_KEY_W);
     cog_ios_read_press(usage_q, true, "q");
-    cog_test_step();
+    platform_api->test_step();
     copy_label(labels_back, COG_KEY_Q);
     return 0;
 }
@@ -234,12 +234,12 @@ static int body_editing(void *) {
     cog_ios_field_edited("a", nullptr, 0, 0);
     cog_ios_field_edited("aé", "", 0, 0);
     cog_ios_field_edited("aé漢😀", nullptr, 0, 0);
-    cog_test_step();
+    platform_api->test_step();
     describe_input_events(edits[0], sizeof edits[0]);
     cog_ios_field_edited("aé漢", nullptr, 0, 0);
     cog_ios_field_edited("aé字", nullptr, 0, 0);
     cog_ios_field_edited("aè", nullptr, 0, 0);
-    cog_test_step();
+    platform_api->test_step();
     describe_input_events(edits[1], sizeof edits[1]);
 
     // An input method's: the marked text, whatever the field's text, then committed.
@@ -247,48 +247,48 @@ static int body_editing(void *) {
     cog_ios_field_edited("aèにほ", "にほ", 0, 2);
     cog_ios_field_edited("aè😀x", "😀x", 1, 3);
     cog_ios_field_edited("aè日本", nullptr, 0, 0);
-    cog_test_step();
+    platform_api->test_step();
     describe_input_events(edits[2], sizeof edits[2]);
 
     // Return, which inserts nothing, and the delete key once the field is empty.
     cog_ios_insert_text("\n");
     cog_ios_field_edited("", nullptr, 0, 0);
     cog_ios_delete_backward();
-    cog_test_step();
+    platform_api->test_step();
     describe_input_events(edits[3], sizeof edits[3]);
 
     // A hardware keyboard's: Return and Backspace read going down, then the edits they make, and their repeats.
     cog_ios_field_edited("xy", nullptr, 0, 0);
-    cog_test_step();
+    platform_api->test_step();
     cog_ios_read_press(usage_return, true, "\r");
     cog_ios_insert_text("\n");
     cog_ios_read_press(usage_backspace, true, "\b");
     cog_ios_field_edited("x", nullptr, 0, 0);
-    cog_test_step();
+    platform_api->test_step();
     describe_input_events(edits[4], sizeof edits[4]);
     cog_ios_insert_text("\n");
     cog_ios_field_edited("", nullptr, 0, 0);
     cog_ios_delete_backward();
-    cog_test_step();
+    platform_api->test_step();
     describe_input_events(edits[5], sizeof edits[5]);
     cog_ios_read_press(usage_return, false, nullptr);
     cog_ios_read_press(usage_backspace, false, nullptr);
     cog_ios_read_press(usage_keypad_enter, true, "\r");
     cog_ios_insert_text("\n");
     cog_ios_read_press(usage_keypad_enter, false, nullptr);
-    cog_test_step();
+    platform_api->test_step();
     describe_input_events(edits[6], sizeof edits[6]);
     // A held letter: the text system types it again, a repeat UIKit tells of no other way.
     cog_ios_read_press(usage_a, true, "a");
     cog_ios_field_edited("a", nullptr, 0, 0);
     cog_ios_field_edited("aa", nullptr, 0, 0);
-    cog_test_step();
+    platform_api->test_step();
     describe_input_events(edits[7], sizeof edits[7]);
 
     // Another kind empties the field.
     cog_ios_field_emptied();
     cog_ios_field_edited("b", nullptr, 0, 0);
-    cog_test_step();
+    platform_api->test_step();
     describe_input_events(edits[8], sizeof edits[8]);
     return 0;
 }

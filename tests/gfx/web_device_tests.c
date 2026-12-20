@@ -54,7 +54,7 @@ static void count_web_device_update(void *) {
 static uint64_t step_until_the_device_comes(void) {
     uint64_t steps = 0;
     while (!gfx_api->is_format_supported(COG_GFX_FORMAT_RGBA8)) {
-        cog_test_step();
+        platform_api->test_step();
         steps++;
     }
     return steps;
@@ -167,7 +167,7 @@ static int body_dispatching_an_uncaptured_error(void *) {
     test_web_run_script("lastDevice.dispatchEvent(new GPUUncapturedErrorEvent('uncapturederror',"
                         "  { error: new GPUValidationError('a test dispatched this') }));"
                         "return 0;");
-    cog_test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -272,7 +272,7 @@ static void render_reading_the_target(void *, cog_gfx_texture target) {
 // Steps until the render callback has run once more.
 static void step_until_rendered(void) {
     uint64_t renders = canvas_target.renders;
-    while (canvas_target.renders == renders) cog_test_step();
+    while (canvas_target.renders == renders) platform_api->test_step();
 }
 
 // Lays the canvas's box out at w by h pixels, which its pixels follow from the next frame.
@@ -319,7 +319,7 @@ TEST(on_the_web_the_render_callbacks_target_is_the_canvass_size_and_follows_it) 
 // A screen-sized render target keeps its handle as the canvas is resized, and takes its size times its screen_scale.
 
 static void step_until_settled(cog_gfx_texture texture) {
-    while (gfx_api->texture_get_state(texture) == COG_RESOURCE_PENDING) cog_test_step();
+    while (gfx_api->texture_get_state(texture) == COG_RESOURCE_PENDING) platform_api->test_step();
 }
 
 static void follow_the_canvas_with_a_target(void) {
@@ -416,7 +416,7 @@ static void scope_popped(WGPUPopErrorScopeStatus status, WGPUErrorType type, WGP
 // one that never comes.
 static void wait_for(WGPUInstance instance, const answer *a) {
     while (!a->answered) {
-        cog_test_step();
+        platform_api->test_step();
         wgpuInstanceProcessEvents(instance);
     }
 }

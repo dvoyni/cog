@@ -113,7 +113,7 @@ static char vendor_after[64], name_after[128], adapter_vendor[64], adapter_name[
 
 static int body_reading_the_gpu(void *) {
     // Windowed, the web's device comes some steps after the window opens.
-    do cog_test_step();
+    do platform_api->test_step();
     while (!cog_gfx_has_device());
     cog_platform_info info = platform_api->get_platform_info();
     snprintf(vendor_after, sizeof vendor_after, "%s", info.gpu_vendor);
@@ -205,7 +205,7 @@ static bool call_again(void *, uint32_t) {
 }
 
 static int body_calling_from_many_threads(void *) {
-    cog_test_step();
+    platform_api->test_step();
     first = platform_api->get_platform_info();
     const char *strings[string_count];
     strings_of(&first, strings);
@@ -213,7 +213,7 @@ static int body_calling_from_many_threads(void *) {
     cog_job job = core_api->job_run(call_again, nullptr, 256, COG_JOB_HIGH);
     core_api->job_wait(job);
     core_api->job_release(job);
-    cog_test_step();
+    platform_api->test_step();
     call_again(nullptr, 0);
     return 0;
 }
@@ -269,7 +269,7 @@ static int body_opening_urls(void *) {
     else
         core_api->job_wait(job);
     core_api->job_release(job);
-    cog_test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -336,10 +336,10 @@ static bool awake_at_start, awake_after_false, awake_after_true;
 static int body_switching_keep_awake(void *) {
     awake_at_start = cog_macos_display_kept_awake();
     platform_api->set_keep_awake(false);
-    cog_test_step();
+    platform_api->test_step();
     awake_after_false = cog_macos_display_kept_awake();
     platform_api->set_keep_awake(true);
-    cog_test_step();
+    platform_api->test_step();
     awake_after_true = cog_macos_display_kept_awake();
     return 0;
 }
@@ -905,10 +905,10 @@ static bool inhibited_at_start, inhibited_after_false, inhibited_after_true;
 static int body_switching_the_idle_inhibitor(void *) {
     inhibited_at_start = cog_wayland_idle_inhibitor();
     platform_api->set_keep_awake(false);
-    cog_test_step();
+    platform_api->test_step();
     inhibited_after_false = cog_wayland_idle_inhibitor();
     platform_api->set_keep_awake(true);
-    cog_test_step();
+    platform_api->test_step();
     inhibited_after_true = cog_wayland_idle_inhibitor();
     return 0;
 }

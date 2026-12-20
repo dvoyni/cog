@@ -128,7 +128,7 @@ static void sharing_group_0(void) {
     cog_gfx_shader tinted = gfx_api->shader_create(core_api->new_resource_id(), tinted_wgsl, nullptr, 0);
     while (gfx_api->shader_get_state(tinted) == COG_RESOURCE_PENDING ||
            gfx_api->shader_get_state(unlit) == COG_RESOURCE_PENDING)
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
     const cog_gfx_shader_gpu *of_tinted = cog_gfx_shader_get_gpu(tinted), *of_unlit = cog_gfx_shader_get_gpu(unlit);
     CHECK(of_tinted && of_unlit);
     CHECK_EQ_UINT(1, of_tinted->group_count);

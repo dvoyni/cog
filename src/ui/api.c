@@ -35,6 +35,7 @@ static const cog_ui_api api = {
     .get_editing = ui_get_editing,
     .insert_text = ui_insert_text,
     .delete_backward = ui_delete_backward,
+    .test_click = ui_test_click,
 };
 
 void *cog_ui_plugin(const void *current, uint32_t *out_version) {
