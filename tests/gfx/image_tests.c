@@ -135,13 +135,13 @@ static bool show(cog_gfx_texture texture, uint32_t mip, uint32_t layer, bool arr
                                                                          .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
                                                                      });
     while (gfx_api->pipeline_get_state(shown.pipeline) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return gfx_api->pipeline_get_state(shown.pipeline) == COG_RESOURCE_READY;
 }
 
 static bool step_until_settled(cog_gfx_texture texture) {
     while (gfx_api->texture_get_state(texture) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
@@ -162,7 +162,7 @@ static void check_decoded(void) {
     cog_gfx_texture jpeg = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(quadrants_jpg), false);
     CHECK(png.id && jpeg.id);
     CHECK(show(png, 0, 0, false));
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(png));
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(jpeg));
     CHECK_EQ_INT(0, gfx_api->texture_get_size(png).w);
@@ -210,7 +210,7 @@ static void check_settled(void) {
     cog_gfx_texture png = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(dot_png), false);
     cog_gfx_texture jpeg = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(dot_jpg), true);
     CHECK(png.id && jpeg.id);
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(png));
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(jpeg));
     CHECK_EQ_INT(0, gfx_api->texture_get_size(png).w);
@@ -264,7 +264,7 @@ static void check_loaded(void) {
     for (int i = 0; i < 5; i++) {
         // Stepped until the id settles, which its texture has by then: the id is READY only once its loader's work
         // has ended too, on a worker, which may be after its texture is.
-        while (core_api->get_resource_state(ids[i]) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+        while (core_api->get_resource_state(ids[i]) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
         CHECK_EQ_INT(i < 2 ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, gfx_api->texture_get_state(textures[i]));
         CHECK_EQ_INT(i < 2 ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, core_api->get_resource_state(ids[i]));
     }
@@ -466,7 +466,7 @@ static void check_generated(void) {
     cog_gfx_texture image = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(checker_png), false);
     gfx_api->texture_update(image, nullptr, COG_BYTES(red));
     gfx_api->texture_generate_mips(image);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
     CHECK(step_until_settled(image));
     CHECK(show(image, 2, 0, false));
@@ -509,7 +509,7 @@ static void check_failing(void) {
         CHECK(step_until_settled(texture));
 #if defined(__wasm__)
         // The web's device refuses the wide one some frames after it reads READY (architecture.md, Graphics).
-        while (gfx_api->texture_get_state(texture) == COG_RESOURCE_READY && cog_test_step()) {}
+        while (gfx_api->texture_get_state(texture) == COG_RESOURCE_READY && platform_api->test_step()) {}
 #endif
         CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->texture_get_state(texture));
         CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state(failing[i]));

@@ -30,6 +30,7 @@ static void benchCompose(void) {
 static cog_resource benchNewResourceId(void) { return core_api->new_resource_id(); }
 static void benchOnUpdate(cog_update_fn fn) { platform_api->on_update(fn, NULL); }
 static void benchSetUpdateRate(float rate) { platform_api->set_update_rate(rate, 0); }
+static bool benchStep(void) { return platform_api->test_step(); }
 static cog_gfx_atlas benchAtlasCreate(cog_resource res, const cog_gfx_atlas_desc *desc) {
 	return gfx_api->atlas_create(res, desc);
 }
@@ -41,6 +42,7 @@ static void benchCompose(void) {}
 static cog_resource benchNewResourceId(void) { return cog_new_resource_id(); }
 static void benchOnUpdate(cog_update_fn fn) { cog_on_update(fn, NULL); }
 static void benchSetUpdateRate(float rate) { cog_set_update_rate(rate, 0); }
+static bool benchStep(void) { return cog_test_step(); }
 static cog_gfx_atlas benchAtlasCreate(cog_resource res, const cog_gfx_atlas_desc *desc) {
 	return cog_gfx_atlas_create(res, desc);
 }
@@ -120,12 +122,12 @@ func benchBody(unsafe.Pointer) C.int {
 		scenarioStart(count / waves)
 		C.benchOnUpdate(C.cog_update_fn(C.benchUpdate))
 		for range waves*waveUpdates + 1 {
-			C.cog_test_step()
+			C.benchStep()
 		}
 		measured.calls, measured.most, measured.seconds = 0, 0, 0
 		start := time.Now()
 		for range frames {
-			C.cog_test_step()
+			C.benchStep()
 		}
 		elapsed := time.Since(start).Seconds()
 		C.benchOnUpdate(nil)

@@ -379,7 +379,7 @@ const scenarios = {
   // frame destroys it and renders nothing, and none renders until a new adapter, then a new device, have come some
   // frames later while updates run; the lost event comes once, at the start of an update, and the screen renders again,
   // cleared green on the new device where the first render cleared it red, as a pixel read back from it says.
-  async "cog_test_lose_device loses the device at the next frame and the screen renders again on a new device"(_, origin, failures, _folder, gpuBrowser) {
+  async "platform_api->test_lose_device loses the device at the next frame and the screen renders again on a new device"(_, origin, failures, _folder, gpuBrowser) {
     const { context, page, messages } = await load(gpuBrowser, origin, "lose", { watchDevices: true });
     // Until the engine renders again, or fails, logging why.
     const failed = () => messages.some((m) => m.type === "error" || m.type === "pageerror");

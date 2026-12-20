@@ -63,12 +63,12 @@ static void *edit_as_the_ui_thread(void *) {
 }
 
 static int body_editing(void *) {
-    cog_test_step();
+    platform_api->test_step();
     pthread_t thread;
     pthread_create(&thread, nullptr, edit_as_the_ui_thread, nullptr);
     pthread_join(thread, nullptr);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -137,10 +137,10 @@ static void as_the_ui_thread(void *(*edit)(void *)) {
 
 static int body_composing(void *) {
     as_the_ui_thread(compose_as_the_ui_thread);
-    cog_test_step();
+    platform_api->test_step();
     as_the_ui_thread(commit_as_the_ui_thread);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -178,7 +178,7 @@ static void *select_as_the_ui_thread(void *) {
 
 static int body_selecting(void *) {
     as_the_ui_thread(select_as_the_ui_thread);
-    cog_test_step();
+    platform_api->test_step();
     return 0;
 }
 

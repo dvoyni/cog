@@ -74,7 +74,7 @@ static inline cog_entity square(cog_entity parent, float x, float y, cog_materia
 // some frames after they are made, until they are; natively, where it answers at once, never.
 static inline bool settle_answers(void) {
     while (cog_gfx_unread_answer_count())
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
@@ -84,9 +84,9 @@ static inline bool settle_answers(void) {
 // counts the same ones as natively.
 static inline bool settle_variants(void) {
     while (scene_shader_variants_pending())
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
 #if defined(__wasm__)
-    if (!cog_test_step()) return false;
+    if (!platform_api->test_step()) return false;
 #endif
     return settle_answers();
 }
@@ -95,8 +95,8 @@ static inline bool settle_variants(void) {
 // variants it draws through, then until those are ready, so the next render draws with them.
 static inline bool settle_shader(cog_gfx_shader shader) {
     while (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
-    return cog_test_step() && settle_variants();
+        if (!platform_api->test_step()) return false;
+    return platform_api->test_step() && settle_variants();
 }
 
 // Reads under "held", each held until release_read completes it: a file system mounted by mount_held.
@@ -130,7 +130,7 @@ static inline bool release_read(void) {
         held.asked = false;
         core_api->mutex_unlock(&held.lock);
         if (asked) break;
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     }
     platform_api->fs_complete_read(held.request, COG_FS_OK, (cog_bytes){"held", 4});
     return true;
@@ -139,7 +139,7 @@ static inline bool release_read(void) {
 // Steps until sprite is ready, then until cog:shaders/sprite is, then once more, so its materials are too.
 static inline bool settle_sprite(cog_gfx_sprite sprite) {
     while (state_of(sprite.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return settle_shader(gfx_api->shader_get("cog:shaders/sprite"));
 }
 
@@ -203,7 +203,7 @@ static inline void change_component(cog_world world, cog_entity entity, cog_comp
 // Steps while id reads PENDING. Never a cog: id, which reads READY by its id alone: settle_embedded reads one.
 static inline bool settle_id(const char *id) {
     while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
@@ -216,7 +216,7 @@ static inline cog_resource_state embedded_state(const char *id, const cog_resour
 // Steps while what embedded id holds reads PENDING through its handle as type.
 static inline bool settle_embedded(const char *id, const cog_resource_type *type) {
     while (embedded_state(id, type) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 

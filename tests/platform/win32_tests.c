@@ -201,7 +201,7 @@ static int body_titling_sizing_and_clearing(void *) {
     client_shown = client_area(cog_window());
     platform_api->set_window_title(title);
     platform_api->set_window_size((cog_size){640, 480});
-    cog_test_step();
+    platform_api->test_step();
     GetWindowTextW(cog_window(), title_shown, sizeof title_shown / sizeof *title_shown);
     client_set = client_area(cog_window());
     info_with_window = platform_api->get_platform_info();
@@ -239,12 +239,12 @@ TEST(a_windowed_tests_client_area_has_the_size_set_in_pixels_its_title_reads_bac
 static bool steps_after_close[2];
 
 static int body_closing(void *) {
-    cog_test_step();
+    platform_api->test_step();
     SendMessageW(cog_window(), WM_SYSCOMMAND, SC_CLOSE, 0);
-    steps_after_close[0] = cog_test_step();
+    steps_after_close[0] = platform_api->test_step();
     platform_api->on_window_close(nullptr, nullptr);
     SendMessageW(cog_window(), WM_SYSCOMMAND, SC_CLOSE, 0);
-    steps_after_close[1] = cog_test_step();
+    steps_after_close[1] = platform_api->test_step();
     return 0;
 }
 
@@ -272,22 +272,22 @@ static bool minimized_read, restored_read;
 static uint64_t updates_minimised, renders_minimised, renders_restored;
 
 static int body_resizing_and_minimising(void *) {
-    cog_test_step();
+    platform_api->test_step();
     resize_client_area(cog_window(), 400, 300);
-    cog_test_step();
+    platform_api->test_step();
     snprintf(resizes_after_resize, sizeof resizes_after_resize, "%s", resizes_heard);
     resized_read = read_in_update.size;
 
     ShowWindow(cog_window(), SW_SHOWMINNOACTIVE);
     uint64_t updates_at = updates_run, renders_at = renders;
-    for (int i = 0; i < 3; i++) cog_test_step();
+    for (int i = 0; i < 3; i++) platform_api->test_step();
     minimized_read = read_in_update.minimized;
     updates_minimised = updates_run - updates_at;
     renders_minimised = renders - renders_at;
 
     ShowWindow(cog_window(), SW_SHOWNOACTIVATE);
     renders_at = renders;
-    for (int i = 0; i < 3; i++) cog_test_step();
+    for (int i = 0; i < 3; i++) platform_api->test_step();
     restored_read = !read_in_update.minimized;
     renders_restored = renders - renders_at;
     snprintf(resizes_after_restore, sizeof resizes_after_restore, "%s", resizes_heard);
@@ -322,7 +322,7 @@ static UINT dpi_at_open;
 static cog_size size_after_change;
 
 static int body_changing_dpi(void *) {
-    cog_test_step();
+    platform_api->test_step();
     dpi_at_open = GetDpiForWindow(cog_window());
     scale_at_open = read_in_update.scale;
     RECT suggested = {0, 0, 500, 350};
@@ -333,7 +333,7 @@ static int body_changing_dpi(void *) {
     OffsetRect(&suggested, frame.left - suggested.left, frame.top - suggested.top);
     UINT doubled = dpi_at_open * 2;
     SendMessageW(cog_window(), WM_DPICHANGED, MAKEWPARAM(doubled, doubled), (LPARAM)&suggested);
-    cog_test_step();
+    platform_api->test_step();
     scale_after_change = read_in_update.scale;
     size_after_change = read_in_update.size;
     return 0;
@@ -361,11 +361,11 @@ TEST(the_scale_is_the_dpi_over_96_and_wm_dpichanged_gives_its_scale_and_its_rect
 // the activation of a window of the test's own and of cog's again.
 
 static int body_sending_activation(void *) {
-    cog_test_step();
+    platform_api->test_step();
     SendMessageW(cog_window(), WM_ACTIVATE, WA_ACTIVE, 0);
-    cog_test_step();
+    platform_api->test_step();
     SendMessageW(cog_window(), WM_ACTIVATE, WA_INACTIVE, 0);
-    cog_test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -391,7 +391,7 @@ static char heard_activating_cog[64], heard_activating_own[64], heard_activating
 // as activated_window keeps the foreground. Where another window takes it first, prints foreground_stolen and which,
 // so the test skips; where the engine quits first, prints which window has it.
 static void step_until_focus(bool focused, HWND activated_window) {
-    while (read_in_update.focused != focused && GetForegroundWindow() == activated_window && cog_test_step()) {}
+    while (read_in_update.focused != focused && GetForegroundWindow() == activated_window && platform_api->test_step()) {}
     if (read_in_update.focused == focused) return;
     foreground_lost = GetForegroundWindow() != activated_window;
     print_window(foreground_lost ? foreground_stolen
@@ -408,7 +408,7 @@ static int body_activating_windows(void *) {
                                instance, nullptr);
     ShowWindow(own, SW_SHOWNOACTIVATE);
     ask_foreground(cog_window());
-    cog_test_step();
+    platform_api->test_step();
     if (GetForegroundWindow() != cog_window()) {
         foreground_refused = "Windows refuses the foreground to this process, so its windows cannot be activated";
         DestroyWindow(own);

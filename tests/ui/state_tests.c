@@ -190,13 +190,13 @@ static void finding_states_anew(void) {
     check_color(active_color, shown_color(parent));
     check_color(active_color, shown_color(child));
     set_ui_states(parent, COG_UI_HOVERED);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     check_color(hovered_color, shown_color(parent));
     check_color(hovered_color, shown_color(child));
     // Its own states gone, the parent's go from the child too.
     set_ui_states(parent, 0);
     element_of(parent)->states = 0;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     check_color(own, shown_color(child));
 
     // The anchor in disabled, hovered and selected; the floating element in its own active, and what is inside it too.
@@ -209,7 +209,7 @@ static void finding_states_anew(void) {
     shape.states = COG_UI_ACTIVE;
     cog_entity floating = element_with_looks(anchor, shape, some_looks);
     cog_entity inside = element_with_looks(floating, panel(0, 0, 5, 5, own), some_looks);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     check_color(selected_color, shown_color(anchor));
     check_color(active_color, shown_color(floating));
     check_color(active_color, shown_color(inside));
@@ -272,7 +272,7 @@ static void choosing_looks(void) {
             states |= risings[round * 4 + i].state;
             entities[i] = in_states(root, (float)(round * 4 + i) * 12, states, looks);
         }
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         for (uint32_t i = 0; i < 4; i++) check_color(risings[round * 4 + i].color, shown_color(entities[i]));
     }
 
@@ -295,7 +295,7 @@ static void choosing_looks(void) {
     // Of two looks for one state, the last.
     const cog_ui_looks twice = {{{COG_UI_HOVERED, hovered_color}, {COG_UI_HOVERED, pressed_color}}};
     cog_entity last = in_states(root, 184, COG_UI_HOVERED, twice);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     check_color(own, shown_color(pressed));
     check_color(hovered_color, shown_color(pressed_hovered));
     check_color(hovered_color, shown_color(shared_disabled));
@@ -528,7 +528,7 @@ static void fading_a_window(void) {
 
     // A text material reaches the texts inside alone.
     element_of(window)->text_material = text_fade;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     label_material = ecs_api->entity_read(scene_world, label, scene_api->material_component());
     CHECK(label_material);
     CHECK_EQ_UINT(text_fade.id, label_material->id);
@@ -537,7 +537,7 @@ static void fading_a_window(void) {
     // Removing the element takes away what ui derived on it.
     put(scene_world, deep, ui_api->state_component(), &(cog_ui_state){COG_UI_HOVERED});
     put(scene_world, deep, ui_api->element_component(), nullptr);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!ecs_api->entity_read(scene_world, deep, fade_component));
     CHECK(!ecs_api->entity_read(scene_world, deep, ui_api->state_component()));
     const cog_material *deep_material = ecs_api->entity_read(scene_world, deep, scene_api->material_component());
@@ -588,14 +588,14 @@ static void staying_still(void) {
     cog_entity child = element_with_looks(window, panel(0, 0, 10, 10, own), some_looks);
     set_ui_states(child, COG_UI_HOVERED);
     CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     check_color(hovered_color, shown_color(child));
     const cog_component components[] = {scene_api->sprite_component(), scene_api->material_component(), fade_component,
                                         ui_api->state_component()};
     uint64_t versions[4];
     for (int i = 0; i < 4; i++) versions[i] = version_of(child, components[i]);
     uint64_t allocated = ui_allocations();
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     for (int i = 0; i < 4; i++) CHECK_EQ_UINT(versions[i], version_of(child, components[i]));
     CHECK_EQ_UINT(allocated, ui_allocations());
 }

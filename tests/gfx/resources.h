@@ -18,6 +18,6 @@ static inline cog_resource_state state_of(uint64_t handle, const cog_resource_ty
 static inline void run_job(cog_job_fn fn, void *payload, uint32_t count) {
     cog_job job = core_api->job_run(fn, payload, count, COG_JOB_BACKGROUND);
     while (!core_api->job_is_done(job))
-        if (!core_api->job_get_worker_count()) cog_test_step();
+        if (!core_api->job_get_worker_count()) platform_api->test_step();
     core_api->job_release(job);
 }

@@ -60,9 +60,9 @@ TEST(data_with_no_bytes_is_refused_with_why_decoded_or_streamed) {
 }
 
 TEST(rendering_the_mix_outside_cog_test_run_fails) {
-    EXPECT_ERROR("cog_test_audio_render: valid only in cog_test_run's body");
+    EXPECT_ERROR("audio_api->test_render: valid only in cog_test_run's body");
     float samples[4];
-    CHECK_EQ_UINT(0, cog_test_audio_render(samples, 2));
+    CHECK_EQ_UINT(0, audio_api->test_render(samples, 2));
 }
 
 static cog_sound decoded(void) {
@@ -95,7 +95,7 @@ static void check_playing_to_the_end(void) {
     render(256);
     CHECK_EQ_UINT(512, first_sound(0, 512));
     play_now = true;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(played.id);
     CHECK(audio_api->voice_is_playing(played));
     render(600);
@@ -288,7 +288,7 @@ static void check_destroying_while_playing(void) {
     render(100);
     CHECK_EQ_UINT(200, first_unlike(0, 0, 200));
     destroy_now = true;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     render(100);
     CHECK_EQ_UINT(200, first_sound(0, 200));
     CHECK(!audio_api->voice_is_playing(voice));
@@ -408,7 +408,7 @@ TEST(under_cog_run_the_default_output_plays_a_voice_to_its_end_decoded_or_stream
 
 static void check_rendering_with_a_device(void) {
     float samples[4];
-    CHECK_EQ_UINT(0, cog_test_audio_render(samples, 2));
+    CHECK_EQ_UINT(0, audio_api->test_render(samples, 2));
 }
 
 TEST_CHILD(renders_with_a_device) {
@@ -423,7 +423,7 @@ TEST(rendering_the_mix_without_no_audio_fails) {
     struct test_child child;
     SPAWN(renders_with_a_device, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: cog_test_audio_render: valid only with cog_test_desc's no_audio\n", after_version(&child));
+    CHECK_EQ_STR("ERROR: audio_api->test_render: valid only with cog_test_desc's no_audio\n", after_version(&child));
 }
 
 // ---- the decoders allocating through core

@@ -93,7 +93,7 @@ static cog_entity field;
 static void settle_text(void) {
     cog_gfx_text text = text_in(field);
     uint32_t length = (uint32_t)strlen(string_in(field));
-    do CHECK(cog_test_step());
+    do CHECK(platform_api->test_step());
     while (gfx_api->text_get_state(text) != COG_RESOURCE_READY || gfx_api->text_get_line(text, length).last != length);
 }
 
@@ -168,31 +168,31 @@ static cog_vec2 point_of(uint32_t offset, float dx) {
 
 // Moves the pointer to offset of field's text, 1 across from it, into the character after it.
 static void point_to(uint32_t offset) {
-    cog_test_mouse_move(point_of(offset, 1));
+    platform_api->test_mouse_move(point_of(offset, 1));
 }
 
 static void press_at(uint32_t offset) {
     point_to(offset);
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
 }
 
 static void release_at(uint32_t offset) {
     point_to(offset);
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
 }
 
 // count clicks at offset, soon after each other, the last left pressed.
 static void click_times(uint32_t count, uint32_t offset) {
     for (uint32_t i = 0; i < count; i++) {
-        if (i) cog_test_mouse_button_up(COG_MOUSE_LEFT);
+        if (i) platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
         press_at(offset);
     }
 }
 
 // Releases the left button where the pointer is, and steps on past the double-click time.
 static void release_and_wait(void) {
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
-    for (int i = 0; i < 6; i++) CHECK(cog_test_step());
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
+    for (int i = 0; i < 6; i++) CHECK(platform_api->test_step());
 }
 
 // A key and the modifier held with it, COG_KEY_UNKNOWN for none.
@@ -202,12 +202,12 @@ typedef struct combo {
 
 // Taps combo, with Shift where shift says.
 static void tap_combo(combo pressed, bool shift) {
-    if (shift) cog_test_key_down(COG_KEY_LEFT_SHIFT);
-    if (pressed.held) cog_test_key_down(pressed.held);
-    cog_test_key_down(pressed.key);
-    cog_test_key_up(pressed.key);
-    if (pressed.held) cog_test_key_up(pressed.held);
-    if (shift) cog_test_key_up(COG_KEY_LEFT_SHIFT);
+    if (shift) platform_api->test_key_down(COG_KEY_LEFT_SHIFT);
+    if (pressed.held) platform_api->test_key_down(pressed.held);
+    platform_api->test_key_down(pressed.key);
+    platform_api->test_key_up(pressed.key);
+    if (pressed.held) platform_api->test_key_up(pressed.held);
+    if (shift) platform_api->test_key_up(COG_KEY_LEFT_SHIFT);
 }
 
 static void tap(cog_key key) {
@@ -302,8 +302,8 @@ static combo shortcut(cog_key key) {
 // Presses at the end of field's string, then releases, and steps: editing starts with the caret there.
 static void start_editing(void) {
     press_at((uint32_t)strlen(string_in(field)));
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
-    CHECK(cog_test_step());
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
+    CHECK(platform_api->test_step());
 }
 
 // ---- ui reaching gfx through the registry
@@ -392,11 +392,11 @@ static void moving_by_keys(void) {
             platform == COG_PLATFORM_WINDOWS && move->want_on_windows != none ? move->want_on_windows : move->want;
         select_in(move->from, move->from);
         tap_combo(move->pressed, false);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_SELECTED(move->name, want, want);
         select_in(move->from, move->from);
         tap_combo(move->pressed, true);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_SELECTED(move->name, move->from, want);
     }
     CHECK_EQ_STR(text, string_in(field));
@@ -416,10 +416,10 @@ static void moving_by_keys(void) {
         select_in(8, 8);
         tap_combo(word_left(), true);
         tap_combo(word_left(), true);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_SELECTED("selected backwards", 8, 3);
         tap_combo(leaving[i].pressed, false);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_SELECTED(leaving[i].name, leaving[i].want, leaving[i].want);
     }
 
@@ -428,40 +428,40 @@ static void moving_by_keys(void) {
     select_in(3, 3);
     tap_combo(plain(COG_KEY_LEFT), true);
     tap_combo(plain(COG_KEY_LEFT), true);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("to the left", 3, 1);
     tap_combo(plain(COG_KEY_END), true);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("to the end", 3, 6);
     for (int i = 0; i < 3; i++) tap_combo(plain(COG_KEY_LEFT), true);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("back", 3, 3);
 
     // Held keys move and select again as they repeat.
     select_in(6, 6);
-    cog_test_key_down(COG_KEY_LEFT);
-    cog_test_key_down(COG_KEY_LEFT);
-    cog_test_key_down(COG_KEY_LEFT);
-    CHECK(cog_test_step());
+    platform_api->test_key_down(COG_KEY_LEFT);
+    platform_api->test_key_down(COG_KEY_LEFT);
+    platform_api->test_key_down(COG_KEY_LEFT);
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("held", 3, 3);
-    cog_test_key_down(COG_KEY_LEFT_SHIFT);
-    cog_test_key_down(COG_KEY_LEFT);
-    CHECK(cog_test_step());
+    platform_api->test_key_down(COG_KEY_LEFT_SHIFT);
+    platform_api->test_key_down(COG_KEY_LEFT);
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("held with Shift", 3, 2);
-    cog_test_key_up(COG_KEY_LEFT);
-    cog_test_key_up(COG_KEY_LEFT_SHIFT);
+    platform_api->test_key_up(COG_KEY_LEFT);
+    platform_api->test_key_up(COG_KEY_LEFT_SHIFT);
 
     // What is typed, moved and selected in one update is done in its order.
     set_string("");
-    cog_test_text("one two");
+    platform_api->test_text("one two");
     tap_combo(word_left(), true);
-    cog_test_text("2");
+    platform_api->test_text("2");
     tap(COG_KEY_HOME);
-    cog_test_text("<");
+    platform_api->test_text("<");
     tap_combo(shortcut(COG_KEY_A), false);
     tap(COG_KEY_RIGHT);
-    cog_test_text(">");
-    CHECK(cog_test_step());
+    platform_api->test_text(">");
+    CHECK(platform_api->test_step());
     CHECK_EQ_STR("<one 2>", string_in(field));
 }
 
@@ -480,38 +480,38 @@ static void moving_by_lines(void) {
     uint32_t end = (uint32_t)strlen(text);
     select_in(5, 5);
     tap(COG_KEY_DOWN);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("down onto a shorter line", 9, 9);
     tap(COG_KEY_DOWN);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("down, keeping the column", 15, 15);
     tap(COG_KEY_UP);
     tap(COG_KEY_UP);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("back up", 5, 5);
     // Another move starts the column anew.
     tap(COG_KEY_DOWN);
     tap(COG_KEY_LEFT);
     tap(COG_KEY_DOWN);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("from a column moved", 11, 11);
     // With Shift it selects.
     select_in(5, 5);
     tap_combo(plain(COG_KEY_DOWN), true);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("down with Shift", 5, 9);
     // Past the first line and the last they go nowhere, or on macOS to the text's ends.
     select_in(2, 2);
     tap(COG_KEY_UP);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("up from the first line", on_macos() ? 0 : 2, on_macos() ? 0 : 2);
     select_in(12, 12);
     tap(COG_KEY_DOWN);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("down from the last line", on_macos() ? end : 12, on_macos() ? end : 12);
     // A move by a page does nothing in a field of one line, and still edits, so it moves no focus.
     tap(COG_KEY_PAGE_UP);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("a page", on_macos() ? end : 12, on_macos() ? end : 12);
     CHECK_EDITING();
 }
@@ -544,7 +544,7 @@ static void deleting_by_words(void) {
         set_string(text);
         select_in(deletions[i].from, deletions[i].from);
         tap_combo(deletions[i].pressed, false);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_EQ_STR(deletions[i].want, string_in(field));
         CHECK_SELECTED(deletions[i].name, deletions[i].caret, deletions[i].caret);
     }
@@ -552,7 +552,7 @@ static void deleting_by_words(void) {
         set_string(text);
         select_in(6, 6);
         tap_combo((combo){COG_KEY_BACKSPACE, COG_KEY_LEFT_SUPER}, false);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_EQ_STR("  ef", string_in(field));
         CHECK_SELECTED("to the line's start", 0, 0);
     }
@@ -560,10 +560,10 @@ static void deleting_by_words(void) {
     set_string(text);
     select_in(10, 10);
     tap_combo((combo){COG_KEY_DELETE, word_modifier()}, false);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     select_in(0, 0);
     tap_combo((combo){COG_KEY_BACKSPACE, word_modifier()}, false);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_STR(text, string_in(field));
 
     // What is selected is replaced by what is typed and removed alone by any deletion, selected either way.
@@ -583,10 +583,10 @@ static void deleting_by_words(void) {
         for (int forward = 0; forward < 2; forward++) {
             set_string("abcdef");
             select_in(forward ? 1 : 4, forward ? 4 : 1);
-            CHECK(cog_test_step());
+            CHECK(platform_api->test_step());
             if (changes[i].pressed.key) tap_combo(changes[i].pressed, changes[i].shift);
-            else cog_test_text("x");
-            CHECK(cog_test_step());
+            else platform_api->test_text("x");
+            CHECK(platform_api->test_step());
             bool typed = !changes[i].pressed.key;
             CHECK_EQ_STR(typed ? "axef" : "aef", string_in(field));
             CHECK_SELECTED(changes[i].name, typed ? 2 : 1, typed ? 2 : 1);
@@ -608,53 +608,53 @@ static void shortcuts(void) {
     start_editing();
     tap(COG_KEY_LEFT);
     tap_combo(shortcut(COG_KEY_A), false);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("all", 0, 5);
     tap_combo(plain(COG_KEY_LEFT), true);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("less of it", 0, 4);
     tap_combo(shortcut(COG_KEY_A), false);
     tap(COG_KEY_LEFT);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("none", 0, 0);
     // With Shift, or the other system's modifier, it is no select all.
     tap_combo(shortcut(COG_KEY_A), true);
     tap_combo((combo){COG_KEY_A, on_macos() ? COG_KEY_LEFT_CTRL : COG_KEY_LEFT_SUPER}, false);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("not all", 0, 0);
 
     // Copy, cut and paste change nothing, the letters they come with typing nothing.
     select_in(1, 4);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     const cog_key clipboard[] = {COG_KEY_C, COG_KEY_X, COG_KEY_V};
     const char *letters[] = {"c", "x", "v"};
     for (uint32_t i = 0; i < 3; i++) {
-        cog_test_key_down(shortcut_modifier());
-        cog_test_key_down(clipboard[i]);
-        cog_test_text(letters[i]);
-        cog_test_key_up(clipboard[i]);
-        cog_test_key_up(shortcut_modifier());
+        platform_api->test_key_down(shortcut_modifier());
+        platform_api->test_key_down(clipboard[i]);
+        platform_api->test_text(letters[i]);
+        platform_api->test_key_up(clipboard[i]);
+        platform_api->test_key_up(shortcut_modifier());
     }
     // Nor does anything else typed with Ctrl or Cmd.
-    cog_test_key_down(COG_KEY_LEFT_SUPER);
-    cog_test_text("s");
-    cog_test_key_up(COG_KEY_LEFT_SUPER);
-    cog_test_key_down(COG_KEY_LEFT_CTRL);
-    cog_test_text("s");
-    cog_test_key_up(COG_KEY_LEFT_CTRL);
-    CHECK(cog_test_step());
+    platform_api->test_key_down(COG_KEY_LEFT_SUPER);
+    platform_api->test_text("s");
+    platform_api->test_key_up(COG_KEY_LEFT_SUPER);
+    platform_api->test_key_down(COG_KEY_LEFT_CTRL);
+    platform_api->test_text("s");
+    platform_api->test_key_up(COG_KEY_LEFT_CTRL);
+    CHECK(platform_api->test_step());
     CHECK_EQ_STR("ab\ncd", string_in(field));
     CHECK_SELECTED("a shortcut", 1, 4);
     // Ctrl with Alt types, as AltGr may be told so, and so does Alt alone, as macOS's Option.
-    cog_test_key_down(COG_KEY_LEFT_CTRL);
-    cog_test_key_down(COG_KEY_LEFT_ALT);
-    cog_test_text("@");
-    cog_test_key_up(COG_KEY_LEFT_ALT);
-    cog_test_key_up(COG_KEY_LEFT_CTRL);
-    cog_test_key_down(COG_KEY_LEFT_ALT);
-    cog_test_text("\xC3\xA9");
-    cog_test_key_up(COG_KEY_LEFT_ALT);
-    CHECK(cog_test_step());
+    platform_api->test_key_down(COG_KEY_LEFT_CTRL);
+    platform_api->test_key_down(COG_KEY_LEFT_ALT);
+    platform_api->test_text("@");
+    platform_api->test_key_up(COG_KEY_LEFT_ALT);
+    platform_api->test_key_up(COG_KEY_LEFT_CTRL);
+    platform_api->test_key_down(COG_KEY_LEFT_ALT);
+    platform_api->test_text("\xC3\xA9");
+    platform_api->test_key_up(COG_KEY_LEFT_ALT);
+    CHECK(platform_api->test_step());
     CHECK_EQ_STR("a@\xC3\xA9" "d", string_in(field));
 }
 
@@ -702,7 +702,7 @@ TEST(ui_picks_the_habits_by_the_system_and_on_the_web_by_the_browsers_os) {
 static void dragging(void) {
     make_field("abcdef", 30);
     press_at(2);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EDITING();
     CHECK_SELECTED("pressed", 2, 2);
     const struct {
@@ -717,20 +717,20 @@ static void dragging(void) {
         {"past the text's end", point_of(6, 20), 2, 6},
     };
     for (uint32_t i = 0; i < sizeof moves / sizeof moves[0]; i++) {
-        cog_test_mouse_move(moves[i].at);
-        CHECK(cog_test_step());
+        platform_api->test_mouse_move(moves[i].at);
+        CHECK(platform_api->test_step());
         CHECK_SELECTED(moves[i].doing, moves[i].anchor, moves[i].caret);
     }
     release_at(3);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("released", 2, 3);
     point_to(5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("moved, released", 2, 3);
-    cog_test_text("x");
-    CHECK(cog_test_step());
+    platform_api->test_text("x");
+    CHECK(platform_api->test_step());
     CHECK_EQ_STR("abxdef", string_in(field));
-    for (int i = 0; i < 6; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 6; i++) CHECK(platform_api->test_step());
 
     // A drag of one update selects.
     set_string("abcdef");
@@ -738,7 +738,7 @@ static void dragging(void) {
     point_to(4);
     release_at(4);
     point_to(0);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("dragged in one update", 2, 4);
 }
 
@@ -749,9 +749,9 @@ CARET_TEST(ui_places_the_caret_by_a_press_and_selects_by_a_drag, dragging)
 
 static void extending(void) {
     make_field("abcdef", 30);
-    cog_test_key_down(COG_KEY_LEFT_SHIFT);
+    platform_api->test_key_down(COG_KEY_LEFT_SHIFT);
     press_at(4);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("not edited yet, it only places the caret", 4, 4);
     release_and_wait();
     const struct {
@@ -763,33 +763,33 @@ static void extending(void) {
     };
     for (uint32_t i = 0; i < sizeof extensions / sizeof extensions[0]; i++) {
         press_at(extensions[i].at);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_SELECTED(extensions[i].doing, extensions[i].anchor, extensions[i].caret);
         release_and_wait();
     }
     // A drag goes on from there.
     press_at(2);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     point_to(6);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("dragged", 4, 6);
     release_and_wait();
-    cog_test_key_up(COG_KEY_LEFT_SHIFT);
+    platform_api->test_key_up(COG_KEY_LEFT_SHIFT);
     press_at(1);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("pressed without it", 1, 1);
     // What was selected backwards is extended from its end.
     tap(COG_KEY_END);
     tap_combo(plain(COG_KEY_LEFT), true);
     tap_combo(plain(COG_KEY_LEFT), true);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     release_and_wait();
-    cog_test_key_down(COG_KEY_LEFT_SHIFT);
+    platform_api->test_key_down(COG_KEY_LEFT_SHIFT);
     press_at(3);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("what keys selected", 6, 3);
     release_and_wait();
-    cog_test_key_up(COG_KEY_LEFT_SHIFT);
+    platform_api->test_key_up(COG_KEY_LEFT_SHIFT);
 }
 
 CARET_TEST(ui_extends_the_selection_by_shift_and_a_press, extending)
@@ -821,23 +821,23 @@ static void clicking(void) {
     };
     for (uint32_t i = 0; i < sizeof clicks / sizeof clicks[0]; i++) {
         for (uint32_t j = 0; j < clicks[i].count; j++) {
-            if (j) cog_test_mouse_button_up(COG_MOUSE_LEFT);
-            cog_test_mouse_move(clicks[i].at);
-            cog_test_mouse_button_down(COG_MOUSE_LEFT);
+            if (j) platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
+            platform_api->test_mouse_move(clicks[i].at);
+            platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
         }
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_SELECTED(clicks[i].name, clicks[i].from, clicks[i].to);
         release_and_wait();
     }
     set_string("ab\ncd");
     click_times(3, 4);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("three on a line", 3, 5);
     release_and_wait();
     set_string("");
     for (uint32_t count = 2; count <= 3; count++) {
         click_times(count, 0);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_SELECTED("no text", 0, 0);
         release_and_wait();
     }
@@ -845,7 +845,7 @@ static void clicking(void) {
     // A drag goes on by what its press selected.
     set_string("ab cd ef gh");
     click_times(2, 3);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("pressed", 3, 5);
     const struct {
         const char *doing;
@@ -858,14 +858,14 @@ static void clicking(void) {
     };
     for (uint32_t i = 0; i < sizeof moves / sizeof moves[0]; i++) {
         point_to(moves[i].at);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_SELECTED(moves[i].doing, moves[i].anchor, moves[i].caret);
     }
     release_and_wait();
     set_string("ab\ncd\nef");
     click_times(3, 4);
     point_to(0);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("three clicks and a drag to another line", 5, 0);
     release_and_wait();
 
@@ -873,7 +873,7 @@ static void clicking(void) {
     gfx_api->text_update(text_in(field), "ab cde", &(cog_gfx_text_style){.size = 20, .mask = '*'});
     settle_text();
     click_times(2, 1);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("two on a masked field", 0, 6);
 }
 
@@ -899,33 +899,33 @@ static void dragging_past_the_side(void) {
     const cog_transform *drawn = ecs_api->entity_read(scene_world, field, scene_api->transform_component());
     float origin = drawn->position.x;
     press_at(0);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     // 50 units past the side, it goes on 25 an update, as 50 take a quarter of a second.
-    cog_test_mouse_move((cog_vec2){250, point_of(0, 0).y});
+    platform_api->test_mouse_move((cog_vec2){250, point_of(0, 0).y});
     for (int i = 1; i <= 8; i++) {
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_SELECTED("past the right side", 0, place_at(200 - origin + 25.0f * (float)i));
     }
     // Past the other side it starts from that, where the line has slid to, however long it was past this one.
     float slid = ((const cog_transform *)ecs_api->entity_read(scene_world, field, scene_api->transform_component()))->position.x;
     CHECK(slid < origin);
-    cog_test_mouse_move((cog_vec2){-50, point_of(0, 0).y});
-    CHECK(cog_test_step());
+    platform_api->test_mouse_move((cog_vec2){-50, point_of(0, 0).y});
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("past the left side", 0, place_at(-slid - 25));
     // On to the start, where the line slides back.
-    for (int i = 0; i < 40; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 40; i++) CHECK(platform_api->test_step());
     CHECK_SELECTED("to the start", 0, 0);
     // Inside it stands where the pointer is.
     point_to(2);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("inside", 0, 2);
     release_and_wait();
 
     // The further past, the further it reaches.
     press_at(0);
-    CHECK(cog_test_step());
-    cog_test_mouse_move((cog_vec2){300, point_of(0, 0).y});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    platform_api->test_mouse_move((cog_vec2){300, point_of(0, 0).y});
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("further past", 0, place_at(200 - origin + 50));
 }
 
@@ -945,16 +945,16 @@ static void ending_drags(void) {
     for (uint32_t i = 0; i < sizeof endings / sizeof endings[0]; i++) {
         set_string("abcdef");
         press_at(2);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         point_to(4);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         if (i == 0) tap(COG_KEY_END);
-        if (i == 1) cog_test_text("x");
+        if (i == 1) platform_api->test_text("x");
         if (i == 2) tap(COG_KEY_BACKSPACE);
         if (i == 3) select_in(1, 5);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         point_to(1);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_SELECTED(endings[i].name, endings[i].anchor, endings[i].caret);
         release_and_wait();
     }
@@ -962,10 +962,10 @@ static void ending_drags(void) {
     // The game's text shorter while it is selected in: the drag goes on from where it shows.
     set_string("abcdef");
     press_at(5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     set_string("abc");
     point_to(1);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_SELECTED("text that is shorter", 3, 1);
     release_and_wait();
 }
@@ -1010,15 +1010,15 @@ static void selection_children_placed(void) {
     make_field(text, 100);
     for (uint32_t i = 0; i < 3; i++)
         selection_children[i] = element(field, (cog_ui_element){.flags = COG_UI_SELECTION, .color = {0, 0, 255, 96}});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     for (uint32_t i = 0; i < 3; i++) CHECK(!child_shows(i));
     cog_gfx_text drawn = text_in(field);
 
     // Three lines: the rest of the first, the block of the second, and the start of the last.
     start_editing();
     select_in(1, 9);
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
     for (uint32_t i = 0; i < 3; i++) CHECK(child_shows(i));
     cog_rect start = gfx_api->text_get_caret(drawn, 1), first_end = gfx_api->text_get_caret(drawn, 3);
     cog_rect last_start = gfx_api->text_get_caret(drawn, 8), end = gfx_api->text_get_caret(drawn, 9);
@@ -1033,8 +1033,8 @@ static void selection_children_placed(void) {
 
     // Two lines: two, the third hidden.
     select_in(6, 2);
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
     CHECK(child_shows(0) && child_shows(1) && !child_shows(2));
     float second = gfx_api->text_get_caret(drawn, 2).x;
     CHECK(child_over(0, in_root((cog_rect){second, start.y, first_end.x - second, start.h})));
@@ -1043,22 +1043,22 @@ static void selection_children_placed(void) {
 
     // One line: one, the others hidden.
     select_in(5, 6);
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
     CHECK(child_shows(0) && !child_shows(1) && !child_shows(2));
     cog_rect from = gfx_api->text_get_caret(drawn, 5), to = gfx_api->text_get_caret(drawn, 6);
     CHECK(child_over(0, in_root((cog_rect){from.x, from.y, to.x - from.x, from.h})));
 
     // A bare caret, or the field no longer edited, shows none.
     select_in(5, 5);
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
     for (uint32_t i = 0; i < 3; i++) CHECK(!child_shows(i));
     select_in(0, 11);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     tap(COG_KEY_ESCAPE);
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
     CHECK(!ui_api->get_editing(ui).index);
     for (uint32_t i = 0; i < 3; i++) CHECK(!child_shows(i));
 }

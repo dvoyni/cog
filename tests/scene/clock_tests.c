@@ -87,8 +87,8 @@ static void run_in_quarters(cog_test_fn body) {
 // Steps once, then checks the scene's time.
 #define STEP_TO(time)                                                                                                  \
     do {                                                                                                               \
-        CHECK(cog_test_step());                                                                                        \
-        CHECK_EQ_FLOAT(time, scene_api->get_time(scene), 0);                                                            \
+        CHECK(platform_api->test_step());                                                                              \
+        CHECK_EQ_FLOAT(time, scene_api->get_time(scene), 0);                                                           \
     } while (0)
 
 static void clocking(void) {

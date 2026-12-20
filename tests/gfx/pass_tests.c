@@ -60,16 +60,16 @@ static void run_offscreen(cog_size size, cog_render_fn render, cog_test_fn body)
 // if the engine quits first.
 static bool settle(cog_gfx_pipeline pipeline) {
     while (gfx_api->pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
 // Creates a pipeline of desc into pipeline and settles it: READY, or a failed CHECK.
 #define CREATE_READY(pipeline, desc)                                                                                   \
     do {                                                                                                               \
-        (pipeline) = gfx_api->pipeline_create(core_api->new_resource_id(), (desc));                                           \
+        (pipeline) = gfx_api->pipeline_create(core_api->new_resource_id(), (desc));                                    \
         CHECK(settle(pipeline));                                                                                       \
-        CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(pipeline));                                        \
+        CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(pipeline));                                       \
     } while (0)
 
 // A pipeline drawing the full triangle with shader's fragment into one target of format.

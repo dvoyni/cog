@@ -138,7 +138,7 @@ static void render_reading_once(void *, cog_gfx_texture target) {
 static const uint8_t green[4] = {0, 255, 0, 255};
 
 static void check_polled(void) {
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(started.id != 0);
     CHECK_EQ_INT(COG_GFX_READBACK_PENDING, state_at_start);
     CHECK_EQ_PTR(nullptr, data_at_start.ptr);
@@ -148,7 +148,7 @@ static void check_polled(void) {
     cog_bytes data = gfx_api->readback_get_data(started);
     CHECK_EQ_UINT(4 * 3 * 4, data.size);
     // Kept, unchanged, over later frames until closed.
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     cog_bytes later = gfx_api->readback_get_data(started);
     CHECK_EQ_PTR(data.ptr, later.ptr);
     CHECK_EQ_UINT(data.size, later.size);
@@ -200,7 +200,7 @@ static void check_texture_read(void) {
                                                                .data = COG_BYTES(pixels),
                                                            });
     // Uploaded at the step's start, and read in its render.
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_GFX_READBACK_READY, gfx_api->readback_poll(texture_read));
     cog_bytes data = gfx_api->readback_get_data(texture_read);
     CHECK_EQ_UINT(sizeof pixels, data.size);
@@ -252,7 +252,7 @@ static void render_refused(void *, cog_gfx_texture target) {
 }
 
 static int body_stepping_once(void *) {
-    cog_test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -404,7 +404,7 @@ static cog_gfx_texture texture_of(cog_gfx_texture_type type, cog_gfx_format form
     TEST_CHILD(child) {                                                                                                \
         cog_plugin_register_builtins();                                                                                \
         test_get_apis();                                                                                               \
-        platform_api->on_render(render, nullptr);                                                                                \
+        platform_api->on_render(render, nullptr);                                                                      \
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {w, h}}, body_##checks, nullptr));    \
     }
 
@@ -434,7 +434,7 @@ static void check_regions(void) {
     uint32_t screen = queue_read((queued_read){.screen = true, .region = {.x = 1, .y = 1, .size = {2, 2}}});
     clear_screen = true;
     // Uploaded and written at the step's start, then read in its render.
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(read_gave(whole_mip, mip1, sizeof mip1));
     cut(mip1, 4, 4, 1, 1, 2, 2, part);
     CHECK(read_gave(part_mip, part, 2 * 2 * 4));
@@ -485,7 +485,7 @@ static void check_formats(void) {
                                                                    });
     uint32_t whole_depth = read_region(depth_target, (cog_gfx_texture_region){});
     uint32_t part_depth = read_region(depth_target, (cog_gfx_texture_region){.x = 1, .y = 1, .size = {3, 2}});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     for (uint32_t i = 0; i < color_format_count; i++) {
         if (read_gave(i, stored[i], sizes[i])) continue;
         char message[64];
@@ -532,7 +532,7 @@ static bool every_pixel(cog_gfx_readback readback, size_t size, const uint8_t pi
 }
 
 static void check_between_passes(void) {
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     const uint8_t red[] = {0, 0, 255, 255}, blue[] = {255, 0, 0, 255};
     CHECK(every_pixel(between, 3 * 2 * 4, red));
     CHECK(every_pixel(after, 3 * 2 * 4, blue));
@@ -574,7 +574,7 @@ static void check_buffer(void) {
     cog_gfx_buffer buffer = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, COG_BYTES(contents));
     uint32_t range = queue_read((queued_read){.buffer = buffer, .offset = 8, .size = 20});
     uint32_t whole = queue_read((queued_read){.buffer = buffer, .size = sizeof contents});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(read_gave(range, contents + 8, 20));
     CHECK(read_gave(whole, contents, sizeof contents));
     job_read in_job = {.readback = reads[range].readback};
@@ -647,7 +647,7 @@ static void check_texture_refusals(void) {
     plain = texture_of(COG_GFX_TEXTURE_2D, COG_GFX_FORMAT_RGBA8, (cog_size){4, 4}, 1, 2);
     for (uint32_t i = 0; i < texture_refusal_count; i++)
         read_region(*texture_refusals[i].texture, texture_refusals[i].region);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     for (uint32_t i = 0; i < texture_refusal_count; i++) {
         CHECK_EQ_UINT(0, reads[i].readback.id);
         CHECK_EQ_STR(texture_refusals[i].error, reads[i].error);
@@ -716,7 +716,7 @@ static void render_refusing_buffers(void *, cog_gfx_texture target) {
 static void check_buffer_refusals(void) {
     uint8_t contents[64] = {};
     refused_buffer = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, COG_BYTES(contents));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(buffer_reads_0);
     for (uint32_t i = 0; i < buffer_refusal_count; i++) CHECK_EQ_STR(buffer_refusals[i].error, buffer_errors[i]);
     CHECK(zero_buffer_silent);
@@ -749,7 +749,7 @@ static void render_abandoning(void *, cog_gfx_texture target) {
 }
 
 static void check_abandoned(void) {
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(0, staged_before);
     CHECK_EQ_UINT(1, staged_while_pending);
     // Closing leaves the copy to complete, and its step waited for it.

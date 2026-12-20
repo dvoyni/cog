@@ -248,9 +248,6 @@
 +#define COG_PUBLIC_TEST_H
 +#include "core.h"
 +#include "math.h"
-+#include "platform.h"
-+#include "ecs.h"
-+#include "ui.h"
 +#ifdef __cplusplus
 +extern "C" {
 +#endif

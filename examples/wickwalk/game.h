@@ -138,7 +138,7 @@ thing *thing_of(cog_entity entity);
 // - Touch: a stick in the safe area's lower left corner walks while a finger drags it, and a button in its lower right
 //   throws a spark the way the lamplighter faces, each read by its finger's id, so both work at once. At the close
 //   prompt, a tap on the left half saves and quits, and one on the right half plays on.
-// - F9, or three fingers down at once, loses the GPU device, as cog_test_lose_device does, to check the game survives.
+// - F9, or three fingers down at once, loses the GPU device, as platform_api->test_lose_device does, to check the game survives.
 //
 // While a menu shows, ui reads the keys, the gamepads and the pointer (menus.c): an update in which ui read its
 // bindings, or the pointer was on a menu, reads none of them, so a press answering a menu never also acts in the yard.

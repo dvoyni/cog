@@ -20,8 +20,8 @@
 // Injections refused outside cog_test_run's body, and their wrong arguments.
 
 TEST(an_injection_outside_cog_test_run_records_nothing_and_fails) {
-    EXPECT_ERROR("cog_test_window_close: valid only in cog_test_run's body");
-    cog_test_window_close();
+    EXPECT_ERROR("platform_api->test_window_close: valid only in cog_test_run's body");
+    platform_api->test_window_close();
     CHECK(!cog_events_recorded());
 }
 
@@ -115,14 +115,14 @@ static void use_fake_surface(void) {
 static char heard_after_first[1024];
 
 static int body_injecting_three(void *) {
-    cog_test_step();
+    platform_api->test_step();
     snprintf(heard_after_first, sizeof heard_after_first, "%s", heard);
     heard[0] = 0;
-    cog_test_window_resize((cog_size){640, 480});
-    cog_test_window_focus(false);
-    cog_test_window_close();
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_window_resize((cog_size){640, 480});
+    platform_api->test_window_focus(false);
+    platform_api->test_window_close();
+    platform_api->test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -149,10 +149,10 @@ TEST(resize_focus_and_close_injected_in_one_step_reach_their_callbacks_in_order_
 static bool stepped[3];
 
 static int body_closing(void *) {
-    stepped[0] = cog_test_step();
-    cog_test_window_close();
-    stepped[1] = cog_test_step();
-    stepped[2] = cog_test_step();
+    stepped[0] = platform_api->test_step();
+    platform_api->test_window_close();
+    stepped[1] = platform_api->test_step();
+    stepped[2] = platform_api->test_step();
     return 0;
 }
 
@@ -190,8 +190,8 @@ static void quit_two_updates_after_the_close(void *) {
 }
 
 static int body_closing_then_stepping(void *) {
-    cog_test_window_close();
-    for (int i = 0; i < 5; i++) steps_after_close[i] = cog_test_step();
+    platform_api->test_window_close();
+    for (int i = 0; i < 5; i++) steps_after_close[i] = platform_api->test_step();
     return 0;
 }
 
@@ -221,10 +221,10 @@ TEST(with_a_close_callback_an_injected_close_calls_it_once_and_the_engine_runs_o
 static bool stepped_without_update[2];
 
 static int body_closing_without_update(void *) {
-    cog_test_window_focus(false);
-    stepped_without_update[0] = cog_test_step();
-    cog_test_window_close();
-    stepped_without_update[1] = cog_test_step();
+    platform_api->test_window_focus(false);
+    stepped_without_update[0] = platform_api->test_step();
+    platform_api->test_window_close();
+    stepped_without_update[1] = platform_api->test_step();
     return 0;
 }
 
@@ -248,20 +248,20 @@ TEST(with_no_update_callback_events_are_still_delivered_and_close_quits) {
 // Removed callbacks: an event whose callback is NULL as it is delivered is dropped, from then on.
 
 static int body_removing_callbacks(void *) {
-    cog_test_window_resize((cog_size){800, 600});
-    cog_test_window_focus(false);
-    cog_test_step();
+    platform_api->test_window_resize((cog_size){800, 600});
+    platform_api->test_window_focus(false);
+    platform_api->test_step();
     platform_api->on_window_resize(nullptr, nullptr);
-    cog_test_window_resize((cog_size){640, 480});
-    cog_test_window_focus(true);
-    cog_test_step();
+    platform_api->test_window_resize((cog_size){640, 480});
+    platform_api->test_window_focus(true);
+    platform_api->test_step();
     // Removed after the event, before its delivery.
-    cog_test_window_focus(false);
+    platform_api->test_window_focus(false);
     platform_api->on_window_focus(nullptr, nullptr);
-    cog_test_step();
-    cog_test_window_resize((cog_size){320, 240});
-    cog_test_window_focus(true);
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_window_resize((cog_size){320, 240});
+    platform_api->test_window_focus(true);
+    platform_api->test_step();
     return 0;
 }
 
@@ -282,11 +282,11 @@ TEST(an_event_whose_callback_was_set_to_null_before_its_delivery_is_dropped_from
 // A size or focus that does not change records no event.
 
 static int body_reporting_the_same(void *) {
-    cog_test_window_resize((cog_size){1280, 720});
-    cog_test_window_focus(true);
-    cog_test_window_scale(2);
-    cog_test_window_minimize(false);
-    cog_test_step();
+    platform_api->test_window_resize((cog_size){1280, 720});
+    platform_api->test_window_focus(true);
+    platform_api->test_window_scale(2);
+    platform_api->test_window_minimize(false);
+    platform_api->test_step();
     return 0;
 }
 
@@ -329,20 +329,20 @@ static void update_reading(void *) {
 static window_read at_start, injected, before_step, resized, keyboard_hidden;
 
 static int body_injecting_state(void *) {
-    cog_test_step();
+    platform_api->test_step();
     at_start = read_in_update;
-    cog_test_window_focus(false);
-    cog_test_window_scale(2);
-    cog_test_window_safe_area((cog_rect){10, 20, 300, 200});
-    cog_test_window_keyboard_area((cog_rect){0, 200, 640, 160});
+    platform_api->test_window_focus(false);
+    platform_api->test_window_scale(2);
+    platform_api->test_window_safe_area((cog_rect){10, 20, 300, 200});
+    platform_api->test_window_keyboard_area((cog_rect){0, 200, 640, 160});
     before_step = read_now();
-    cog_test_step();
+    platform_api->test_step();
     injected = read_in_update;
-    cog_test_window_resize((cog_size){400, 300});
-    cog_test_step();
+    platform_api->test_window_resize((cog_size){400, 300});
+    platform_api->test_step();
     resized = read_in_update;
-    cog_test_window_keyboard_area((cog_rect){});
-    cog_test_step();
+    platform_api->test_window_keyboard_area((cog_rect){});
+    platform_api->test_step();
     keyboard_hidden = read_in_update;
     return 0;
 }
@@ -396,14 +396,14 @@ TEST(offscreen_the_target_reads_as_a_focused_window_at_scale_1_all_safe_with_no_
 static uint64_t updates_minimised, renders_minimised, updates_restored, renders_restored;
 
 static int body_minimising(void *) {
-    cog_test_step();
-    cog_test_window_minimize(true);
-    for (int i = 0; i < 4; i++) cog_test_step();
+    platform_api->test_step();
+    platform_api->test_window_minimize(true);
+    for (int i = 0; i < 4; i++) platform_api->test_step();
     updates_minimised = updates_heard;
     renders_minimised = renders;
     if (!read_in_update.minimized) return 1;
-    cog_test_window_minimize(false);
-    for (int i = 0; i < 3; i++) cog_test_step();
+    platform_api->test_window_minimize(false);
+    for (int i = 0; i < 3; i++) platform_api->test_step();
     updates_restored = updates_heard;
     renders_restored = renders;
     return read_in_update.minimized ? 2 : 0;
@@ -447,12 +447,12 @@ static void render_reading_the_target(void *, cog_gfx_texture target) {
 static cog_size size_after_resize;
 
 static int body_resizing_the_target(void *) {
-    cog_test_step();
-    cog_test_window_resize((cog_size){96, 48});
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_window_resize((cog_size){96, 48});
+    platform_api->test_step();
     size_after_resize = platform_api->get_window_size();
-    cog_test_window_resize((cog_size){20, 30});
-    cog_test_step();
+    platform_api->test_window_resize((cog_size){20, 30});
+    platform_api->test_step();
     return 0;
 }
 
@@ -489,10 +489,10 @@ TEST(offscreen_an_injected_resize_calls_the_resize_callback_and_the_target_drawn
 static window_read after_bad;
 
 static int body_injecting_wrong_arguments(void *) {
-    cog_test_window_resize((cog_size){0, 480});
-    cog_test_window_scale(0);
-    cog_test_window_scale(-1);
-    cog_test_step();
+    platform_api->test_window_resize((cog_size){0, 480});
+    platform_api->test_window_scale(0);
+    platform_api->test_window_scale(-1);
+    platform_api->test_step();
     after_bad = read_in_update;
     return 0;
 }
@@ -512,9 +512,9 @@ TEST(an_injected_size_with_a_side_of_0_or_a_scale_of_0_or_less_changes_nothing_a
     struct test_child child;
     SPAWN(refuses_wrong_arguments, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(child.output, "ERROR: cog_test_window_resize: {0, 480}: a side is 0 or less\n"));
-    CHECK(strstr(child.output, "ERROR: cog_test_window_scale: scale is 0, not more than 0\n"));
-    CHECK(strstr(child.output, "ERROR: cog_test_window_scale: scale is -1, not more than 0\n"));
+    CHECK(strstr(child.output, "ERROR: platform_api->test_window_resize: {0, 480}: a side is 0 or less\n"));
+    CHECK(strstr(child.output, "ERROR: platform_api->test_window_scale: scale is 0, not more than 0\n"));
+    CHECK(strstr(child.output, "ERROR: platform_api->test_window_scale: scale is -1, not more than 0\n"));
 }
 
 // The real window, on the fake surface: resized, minimised, closed and quit through AppKit, giving the same events, and
@@ -539,21 +539,21 @@ static void count_close_real(void *) {
 // an animation, whose end comes as an event. False if the engine quits first.
 static bool step_until_minimised(bool minimised) {
     while (platform_api->is_window_minimized() != minimised) {
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
         usleep(1000);
     }
     return true;
 }
 
 static int body_driving_the_real_window(void *) {
-    cog_test_step();
+    platform_api->test_step();
     cog_macos_window_info info;
     cog_macos_read_window(&info);
     backing_scale = info.scale;
     real_scale = read_in_update.scale;
 
     cog_macos_resize_window((cog_size){400, 300});
-    cog_test_step();
+    platform_api->test_step();
     real_resized = read_in_update;
 
     cog_macos_minimize_window(true);
@@ -562,7 +562,7 @@ static int body_driving_the_real_window(void *) {
         return 1;
     }
     uint64_t renders_at = renders, updates_at = updates_heard;
-    for (int i = 0; i < 3; i++) cog_test_step();
+    for (int i = 0; i < 3; i++) platform_api->test_step();
     renders_while_minimised = renders - renders_at;
     updates_while_minimised = updates_heard - updates_at;
     cog_macos_minimize_window(false);
@@ -571,17 +571,17 @@ static int body_driving_the_real_window(void *) {
         return 1;
     }
     renders_at = renders;
-    for (int i = 0; i < 3; i++) cog_test_step();
+    for (int i = 0; i < 3; i++) platform_api->test_step();
     renders_restored_real = renders - renders_at;
 
     platform_api->on_window_close(count_close_real, nullptr);
     cog_macos_close_window();
-    steps_on_close[0] = cog_test_step();
+    steps_on_close[0] = platform_api->test_step();
     cog_macos_terminate();
-    steps_on_close[1] = cog_test_step();
+    steps_on_close[1] = platform_api->test_step();
     platform_api->on_window_close(nullptr, nullptr);
     cog_macos_close_window();
-    step_without_callback = cog_test_step();
+    step_without_callback = platform_api->test_step();
     return 0;
 }
 

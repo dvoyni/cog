@@ -945,9 +945,52 @@ A list is ready, sorted by name, when any matching mount lists the directory or 
     COG_THREADSAFE void (*file_close)(cog_file file);   // releases the results, or abandons a pending operation
 ```
 
+### Tests
+
+What a test's body, which `cog_test_run` calls (see Tests, at the end), drives the engine with, one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these fields, so games may test their own code with them. On iOS `platform_api->quit` does nothing, so `platform_api->test_step` never returns false. On the web each step waits for the browser's next animation frame through JSPI, which Chrome and Edge have since 137, and in a browser without JSPI the first step traps. All are called from the test's body, on the thread `cog_test_run` calls it on, failing otherwise, except `platform_api->test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key; it asks the registry's gfx, by its `lose_device`, and does nothing without gfx.
+
+```c
+    // Tests: cog_test_run's body drives the engine with these, in place of cog_run's loop.
+    // One display frame: the injected events, every update due (waited for), background jobs within the budget, render
+    // and present, which draws what the updates left. Time advances by frame_time, and the updates due are those whose
+    // slots fall within it. false once the engine has quit; the step whose update quit renders nothing.
+    bool (*test_step)(void);
+
+    COG_THREADSAFE void (*test_lose_device)(void);   // the device is lost at the next step, or the next frame under cog_run, as a real loss
+
+    // Injected events: queued as if the system sent them; the next step's update sees them. No real gamepad is read.
+    void (*test_key_down)(cog_key key);                        // of a key already down: the system's repeat
+    void (*test_key_up)(cog_key key);
+    void (*test_text)(const char *utf8);                       // typed text, as an IME commits it
+    void (*test_composition)(const char *utf8, uint32_t start, uint32_t end);   // the IME's composition, whole, its caret or range in bytes; "" ends it
+    void (*test_mouse_move)(cog_vec2 position);                // window pixels; the delta is the move from the last
+    void (*test_mouse_button_down)(cog_mouse_button button);
+    void (*test_mouse_button_up)(cog_mouse_button button);
+    // A wheel's turn of a fraction of a notch on either axis is listed precise, as on a system that does not tell.
+    void (*test_mouse_wheel)(cog_vec2 notches);                // +Y = away from the user, +X = right
+    void (*test_touch_down)(uint64_t id, cog_vec2 position);
+    void (*test_touch_move)(uint64_t id, cog_vec2 position);
+    void (*test_touch_up)(uint64_t id);
+    void (*test_gamepad_connect)(uint32_t slot);               // into a slot without a pad: named "", without motors
+    void (*test_gamepad_disconnect)(uint32_t slot);            // this and the three below: of a slot with a pad
+    void (*test_gamepad_button_down)(uint32_t slot, cog_gamepad_button button);
+    void (*test_gamepad_button_up)(uint32_t slot, cog_gamepad_button button);
+    void (*test_gamepad_axis)(uint32_t slot, cog_gamepad_axis axis, float value);
+    void (*test_window_resize)(cog_size size);
+    void (*test_window_focus)(bool focused);
+    void (*test_window_close)(void);                           // the user asked to close it
+    void (*test_window_minimize)(bool minimized);
+    void (*test_window_scale)(float scale);
+    void (*test_window_safe_area)(cog_rect area);
+    void (*test_window_keyboard_area)(cog_rect area);
+    void (*test_app_suspend)(void);
+    void (*test_app_resume)(void);
+    void (*test_app_low_memory)(void);
+```
+
 ### What other plugins reach
 
-What cog's gfx, audio, scene, ui and core take of platform, public so that a game's plugin in their place takes the same (architecture.md, Plugins: No privileged reaches): the main thread's queue, which resource uploads and whatever else belongs on the main thread go through; the loop's time, less the time spent suspended, which scene's clocks advance by, and its frame count; the loop's clock, which ui's carets and double clicks read and a test's steps replace; the window's size as the system last reported it, which the surface follows; the size check the window's setters make; recording an event, delivered with the system's in order at the start of the next update, as gfx's device loss is; the file space's path validation; and the system log's output, which core's default log output writes through where the system keeps a log of its own.
+What cog's gfx, audio, scene, ui and core take of platform, public so that a game's plugin in their place takes the same (architecture.md, Plugins: No privileged reaches): the main thread's queue, which resource uploads and whatever else belongs on the main thread go through; the loop's time, less the time spent suspended, which scene's clocks advance by, and its frame count; the loop's clock, which ui's carets and double clicks read and a test's steps replace; the window's size as the system last reported it, which the surface follows; the size check the window's setters make; recording an event, delivered with the system's in order at the start of the next update, as gfx's device loss is; the file space's path validation; the system log's output, which core's default log output writes through where the system keeps a log of its own; and the check that a call runs in a test's body, which audio's `test_render` makes.
 
 ```c
     // What other plugins reach of platform, as cog's gfx, audio, scene and ui do, so a plugin in their place does the
@@ -970,6 +1013,9 @@ What cog's gfx, audio, scene, ui and core take of platform, public so that a gam
     // console: logcat in an Android app, in the console's place, which it returns true for; the unified log on iOS. False
     // where the console still gets the line, which core's default output then writes it to.
     COG_THREADSAFE bool (*log_write)(cog_log_level level, const char *line);
+    // Whether call runs where the tests' calls may, in cog_test_run's body, outside callbacks and jobs; if not, fails
+    // call. Checked by what a plugin gives tests, as audio's test_render.
+    bool (*test_body_ok)(const char *call);
 } cog_platform_api;
 ```
 
@@ -1725,7 +1771,7 @@ What cog's scene and ui take of gfx, public so that a renderer in scene's place 
 
 ### What `cog_run` calls
 
-The device and the frames, which `cog_run` and `cog_test_run` call as the window opens and each frame renders, the offscreen target in a test, and the adapter's strings, which platform's `get_platform_info` gives. The registry runs nothing: they are in the api so that a gfx in cog's place draws the frames as cog's does. Without gfx, `cog_run` and `cog_test_run` run headless: no window opens and nothing renders.
+The device and the frames, which `cog_run` and `cog_test_run` call as the window opens and each frame renders, the offscreen target in a test, the adapter's strings, which platform's `get_platform_info` gives, and the device's loss, which platform's `test_lose_device` asks for. The registry runs nothing: they are in the api so that a gfx in cog's place draws the frames as cog's does. Without gfx, `cog_run` and `cog_test_run` run headless: no window opens and nothing renders.
 
 ```c
     // The device and the frames, the main thread's but for the adapter's strings: cog_run and cog_test_run call these;
@@ -1747,6 +1793,8 @@ The device and the frames, which `cog_run` and `cog_test_run` call as the window
     void (*wait_for_gpu)(void);
     COG_THREADSAFE const char *(*adapter_vendor)(void);
     COG_THREADSAFE const char *(*adapter_name)(void);
+    // From any thread: the device is lost at the next acquire, as a real loss; platform_api->test_lose_device asks it.
+    COG_THREADSAFE void (*lose_device)(void);
 } cog_gfx_api;
 ```
 
@@ -1875,6 +1923,17 @@ The mix's start and stop, which `cog_run` and `cog_test_run` call as the loop st
     void (*stop)(void);
     void (*suspend)(void);
     void (*resume)(void);
+```
+
+### Tests
+
+The mix a test with `cog_test_desc`'s `no_audio` pulls, from its body (see Tests, at the end, and Testing in architecture.md). Each call applies the queued calls first. Outside the body, as `platform_api->test_body_ok` checks, or without `no_audio`, it fails and renders nothing. On the web it waits for the browser to render the mix through JSPI, and in a browser without JSPI it traps.
+
+```c
+    // Tests: with cog_test_desc's no_audio, renders the next frames of the mix into samples, interleaved stereo at
+    // 48 kHz, from cog_test_run's body. Silence while the app is suspended, its voices holding their places. Returns
+    // the frames written.
+    uint32_t (*test_render)(float *samples, uint32_t frames);
 } cog_audio_api;
 ```
 
@@ -3076,6 +3135,19 @@ typedef struct cog_ui_api {
     // field takes none. Each fails for what is no field.
     void (*insert_text)(cog_ui ui, cog_entity entity, const char *utf8);
     void (*delete_backward)(cog_ui ui, cog_entity entity);
+```
+
+### Tests
+
+An element clicked from a test's body (see Tests, at the end, and Testing in architecture.md), failing where something covers it.
+
+```c
+    // Tests: clicks entity's centre with the left button, as ui_api->get_window_rect gives it from the last layout:
+    // injects a mouse move there, a press and a release, through platform_api's test_mouse_move,
+    // test_mouse_button_down and test_mouse_button_up, which the next step's ui_api->input takes as a click in one
+    // update. False, failing, injecting nothing, where entity is out of sight, or the pointer would hit another target
+    // or none there.
+    bool (*test_click)(cog_ui ui, cog_entity entity);
 } cog_ui_api;
 ```
 
@@ -3260,67 +3332,23 @@ void *cog_tween_plugin(const void *current, uint32_t *out_version);
 
 ## Tests
 
-Declared in `cog/test.h`, which includes `cog/core.h`, `cog/math.h`, `cog/platform.h`, `cog/ecs.h` and `cog/ui.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Composed without gfx, a test runs headless: offscreen whatever its desc says, with no target, so nothing renders. Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these calls, so games may test their own code with them. On Android, a plain executable run through `adb shell` runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs on cog's thread. Some Android GPU drivers, Mali's among them, crash in their static destructors when a process exits normally with its device alive, so a test program run there ends with `_Exit` once its output is flushed, as cog's harness does. On iOS, a plain executable, as `xcrun simctl spawn` runs one in the Simulator, runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs inside UIKit's launch, each step pumping the main run loop; there `platform_api->quit` does nothing, so `cog_test_step` never returns false. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137: each step waits for the browser's next animation frame, and `cog_test_audio_render` for the browser to render the mix, and in a browser without JSPI the first of them traps. All are called from the test's body, on the thread `cog_test_run` calls it on, except `cog_test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key.
+Declared in `cog/test.h`, which includes `cog/core.h` and `cog/math.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md): `cog_test_run`, a plain export, starts the engine and calls the test's body, which steps it with `platform_api->test_step`, injects events with platform's other test fields, renders the mix with `audio_api->test_render` and clicks elements with `ui_api->test_click` (platform, audio and ui, Tests). Composed without gfx, a test runs headless: offscreen whatever its desc says, with no target, so nothing renders. Every build of the libraries has it, so games may test their own code with it. On Android, a plain executable run through `adb shell` runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs on cog's thread. Some Android GPU drivers, Mali's among them, crash in their static destructors when a process exits normally with its device alive, so a test program run there ends with `_Exit` once its output is flushed, as cog's harness does. On iOS, a plain executable, as `xcrun simctl spawn` runs one in the Simulator, runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs inside UIKit's launch, each step pumping the main run loop. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137, so its steps and renders can wait for the browser.
 
 ```c
 typedef struct cog_test_desc {
     cog_size size;        // the window's size, or the offscreen target's; {0, 0} = 1280×720
     bool     offscreen;   // no window and no system UI: render draws into a texture of `size`
-    bool     no_audio;    // no audio device: the test pulls the mix with cog_test_audio_render
+    bool     no_audio;    // no audio device: the test pulls the mix with audio_api->test_render
     float    frame_time;  // seconds each step advances time by; 0 = 1/60
 } cog_test_desc;
 
 typedef int (*cog_test_fn)(void *payload);   // the test's body; returns the program's exit code
 
-// Called once, from main(), in place of cog_run. Starts the engine and calls body where a loop of steps can run.
-// Windowed, the window is shown before body runs: on a locked screen or a sleeping display, it waits for them.
-// Returns body's result; on iOS, where UIKit never gives control back, exits the process with it.
+// Called once, from main(), in place of cog_run. Starts the engine and calls body, where a loop of
+// platform_api->test_step steps it. Windowed, the window is shown before body runs: on a locked screen or a sleeping
+// display, it waits for them. Returns body's result; on iOS, where UIKit never gives control back, exits the process
+// with it.
 int  cog_test_run(const cog_test_desc *desc, cog_test_fn body, void *payload);
-
-// One display frame: the injected events, every update due (waited for), background jobs within the budget, render
-// and present, which draws what the updates left. Time advances by frame_time, and the updates due are those whose
-// slots fall within it. false once the engine has quit; the step whose update quit renders nothing.
-bool cog_test_step(void);
-
-COG_THREADSAFE void cog_test_lose_device(void);   // the device is lost at the next step, or the next frame under cog_run, as a real loss
-
-// Injected events: queued as if the system sent them; the next step's update sees them. No real gamepad is read.
-void cog_test_key_down(cog_key key);                        // of a key already down: the system's repeat
-void cog_test_key_up(cog_key key);
-void cog_test_text(const char *utf8);                       // typed text, as an IME commits it
-void cog_test_composition(const char *utf8, uint32_t start, uint32_t end);   // the IME's composition, whole, its caret or range in bytes; "" ends it
-void cog_test_mouse_move(cog_vec2 position);                // window pixels; the delta is the move from the last
-void cog_test_mouse_button_down(cog_mouse_button button);
-void cog_test_mouse_button_up(cog_mouse_button button);
-// A wheel's turn of a fraction of a notch on either axis is listed precise, as on a system that does not tell.
-void cog_test_mouse_wheel(cog_vec2 notches);                // +Y = away from the user, +X = right
-void cog_test_touch_down(uint64_t id, cog_vec2 position);
-void cog_test_touch_move(uint64_t id, cog_vec2 position);
-void cog_test_touch_up(uint64_t id);
-void cog_test_gamepad_connect(uint32_t slot);               // into a slot without a pad: named "", without motors
-void cog_test_gamepad_disconnect(uint32_t slot);            // this and the three below: of a slot with a pad
-void cog_test_gamepad_button_down(uint32_t slot, cog_gamepad_button button);
-void cog_test_gamepad_button_up(uint32_t slot, cog_gamepad_button button);
-void cog_test_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value);
-void cog_test_window_resize(cog_size size);
-void cog_test_window_focus(bool focused);
-void cog_test_window_close(void);                           // the user asked to close it
-void cog_test_window_minimize(bool minimized);
-void cog_test_window_scale(float scale);
-void cog_test_window_safe_area(cog_rect area);
-void cog_test_window_keyboard_area(cog_rect area);
-void cog_test_app_suspend(void);
-void cog_test_app_resume(void);
-void cog_test_app_low_memory(void);
-
-// Clicks entity's centre with the left button, as ui_api->get_window_rect gives it from the last layout: injects a
-// mouse move there, a press and a release, which the next step's ui_api->input takes as a click in one update. False,
-// failing, injecting nothing, where entity is out of sight, or the pointer would hit another target or none there.
-bool cog_test_ui_click(cog_ui ui, cog_entity entity);
-
-// With no_audio: renders the next frames of the mix into samples, interleaved stereo at 48 kHz.
-// Silence while the app is suspended, its voices holding their places. Returns the frames written.
-uint32_t cog_test_audio_render(float *samples, uint32_t frames);
 ```
 
 Later releases: see the roadmap in architecture.md.

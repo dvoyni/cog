@@ -150,30 +150,30 @@ static char resizes_entering[64], resizes_leaving[128];
 static cog_size size_in_fullscreen, size_left_with;
 
 static int body_going_fullscreen(void *) {
-    cog_test_step();
+    platform_api->test_step();
     frame_before = frame();
     style_before = style();
     platform_api->set_window_fullscreen(true);
-    cog_test_step();
+    platform_api->test_step();
     frame_fullscreen = frame();
     style_fullscreen = style();
     monitor_rect = window_monitor().rcMonitor;
     fullscreen_read = read_in_update.fullscreen;
     snprintf(resizes_entering, sizeof resizes_entering, "%s", resizes_heard);
     platform_api->set_window_fullscreen(false);
-    cog_test_step();
+    platform_api->test_step();
     frame_after = frame();
     style_after = style();
     windowed_read = !read_in_update.fullscreen;
     // A size set in fullscreen waits for the window to leave it.
     platform_api->set_window_fullscreen(true);
-    cog_test_step();
+    platform_api->test_step();
     platform_api->set_window_size((cog_size){400, 300});
-    cog_test_step();
+    platform_api->test_step();
     size_in_fullscreen = read_in_update.size;
     fullscreen_still_read = read_in_update.fullscreen;
     platform_api->set_window_fullscreen(false);
-    cog_test_step();
+    platform_api->test_step();
     size_left_with = client_area();
     snprintf(resizes_leaving, sizeof resizes_leaving, "%s", resizes_heard);
     return 0;
@@ -215,18 +215,18 @@ TEST(fullscreen_makes_the_window_borderless_over_its_monitor_with_one_resize_and
 static cog_size grown, raised, kept_by_windows, above;
 
 static int body_bounding_the_size(void *) {
-    cog_test_step();
+    platform_api->test_step();
     platform_api->set_window_min_size((cog_size){400, 300});
-    cog_test_step();
+    platform_api->test_step();
     grown = client_area();
     platform_api->set_window_size((cog_size){200, 100});
-    cog_test_step();
+    platform_api->test_step();
     raised = client_area();
     resize_client_area(250, 150);
-    cog_test_step();
+    platform_api->test_step();
     kept_by_windows = client_area();
     resize_client_area(500, 350);
-    cog_test_step();
+    platform_api->test_step();
     above = read_in_update.size;
     return 0;
 }
@@ -255,14 +255,14 @@ static LONG_PTR style_resizable_at_open, style_fixed, style_resizable_again;
 static cog_size client_fixed;
 
 static int body_toggling_resizability(void *) {
-    cog_test_step();
+    platform_api->test_step();
     style_resizable_at_open = style();
     platform_api->set_window_resizable(false);
-    cog_test_step();
+    platform_api->test_step();
     style_fixed = style();
     client_fixed = client_area();
     platform_api->set_window_resizable(true);
-    cog_test_step();
+    platform_api->test_step();
     style_resizable_again = style();
     return 0;
 }
@@ -323,17 +323,17 @@ static int body_setting_each_shape(void *) {
     as_opened = read_cursor();
     for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_MOVE; shape++) {
         platform_api->set_cursor(shape);
-        cog_test_step();
+        platform_api->test_step();
         shapes_shown[shape] = read_cursor();
     }
     platform_api->set_cursor_visible(false);
-    cog_test_step();
+    platform_api->test_step();
     hidden = read_cursor();
     platform_api->set_cursor(COG_CURSOR_HAND);
-    cog_test_step();
+    platform_api->test_step();
     hidden_with_a_new_shape = read_cursor();
     platform_api->set_cursor_visible(true);
-    cog_test_step();
+    platform_api->test_step();
     shown_again = read_cursor();
     return 0;
 }
@@ -404,7 +404,7 @@ static void *cursor_over_client;
 
 static int body_answering_wm_setcursor(void *) {
     platform_api->set_cursor_visible(false);
-    cog_test_step();
+    platform_api->test_step();
     uint32_t before = cursors_set;
     LRESULT answered =
         SendMessageW(cog_window(), WM_SETCURSOR, (WPARAM)cog_window(), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
@@ -452,7 +452,7 @@ typedef struct after_step {
 } after_step;
 
 static after_step step_and_read(void) {
-    cog_test_step();
+    platform_api->test_step();
     return (after_step){read_in_update.cursor_locked, read_cursor(), last_clip, centre_clip()};
 }
 
@@ -509,13 +509,13 @@ static after_step waiting, given, injected_loss;
 static int body_locking_without_focus(void *) {
     give_focus(false);
     platform_api->set_cursor_locked(true);
-    cog_test_step();
+    platform_api->test_step();
     waiting = step_and_read();
     // Gained, the focus takes the lock that waited, unasked again.
     give_focus(true);
     given = step_and_read();
-    cog_test_window_focus(false);
-    cog_test_step();
+    platform_api->test_window_focus(false);
+    platform_api->test_step();
     injected_loss = step_and_read();
     return 0;
 }
@@ -564,7 +564,7 @@ static cog_display_state window_display, window_display_read;
 static RECT window_monitor_rect;
 
 static int body_reading_the_display(void *) {
-    cog_test_step();
+    platform_api->test_step();
     window_display = monitor_display(MonitorFromWindow(cog_window(), MONITOR_DEFAULTTONEAREST));
     window_monitor_rect = window_monitor().rcMonitor;
     window_display_read = read_in_update.display;
@@ -741,7 +741,7 @@ static HCURSOR cursor_showing(void) {
 // Steps until Windows shows cursor, with no limit, since SendInput's move reaches the window in its own time; what it
 // shows then, or last before the engine quit.
 static HCURSOR step_until_showing(HCURSOR cursor) {
-    while (cursor_showing() != cursor && cog_test_step()) {}
+    while (cursor_showing() != cursor && platform_api->test_step()) {}
     return cursor_showing();
 }
 
@@ -772,19 +772,19 @@ static int body_showing_the_real_cursor(void *) {
     POINT points[real_cursor_point_count];
     for (int i = 0; i < real_cursor_point_count; i++) points[i] = (POINT){100 + i * 10, 120};
     place_where_uncovered(cog_window(), points, real_cursor_point_count);
-    cog_test_step();
+    platform_api->test_step();
     for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_MOVE; shape++) {
         platform_api->set_cursor(shape);
-        cog_test_step();
+        platform_api->test_step();
         if (!move_pointer_to(points[shape])) return 2;
         showing_by_shape[shape] = step_until_showing(LoadCursorW(nullptr, system_cursors[shape]));
     }
     platform_api->set_cursor_visible(false);
-    cog_test_step();
+    platform_api->test_step();
     if (!move_pointer_to(points[COG_CURSOR_MOVE + 1])) return 2;
     showing_hidden = step_until_showing(nullptr);
     platform_api->set_cursor_visible(true);
-    cog_test_step();
+    platform_api->test_step();
     return 0;
 }
 
@@ -819,7 +819,7 @@ static int body_locking_the_real_cursor(void *) {
                                instance, nullptr);
     ShowWindow(own, SW_SHOWNOACTIVATE);
     ask_foreground(cog_window());
-    cog_test_step();
+    platform_api->test_step();
     if (GetForegroundWindow() != cog_window()) {
         foreground_refused = "Windows refuses the foreground to this process, so its windows cannot be activated";
         DestroyWindow(own);
@@ -827,10 +827,10 @@ static int body_locking_the_real_cursor(void *) {
     }
     // Given the foreground, the window is activated in its own time, so this steps with no limit until an update reads
     // the focus, or until another window takes the foreground; then the lock asked is held from the next update.
-    while (!platform_api->has_window_focus() && GetForegroundWindow() == cog_window() && cog_test_step()) {}
+    while (!platform_api->has_window_focus() && GetForegroundWindow() == cog_window() && platform_api->test_step()) {}
     lock_in_update = true;
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
     // Taken by another window meanwhile, the lock may never have held: the test skips, saying which took it.
     if (GetForegroundWindow() != cog_window()) {
         foreground_lost = true;
@@ -843,7 +843,7 @@ static int body_locking_the_real_cursor(void *) {
     real_clip_expected = centre_clip();
     SetForegroundWindow(own);
     // The activation reaches the window in its own time, so this steps with no limit.
-    while (read_in_update.cursor_locked && cog_test_step()) {}
+    while (read_in_update.cursor_locked && platform_api->test_step()) {}
     real_read_after = read_in_update.cursor_locked;
     GetClipCursor(&real_clip_after);
     DestroyWindow(own);

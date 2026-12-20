@@ -55,10 +55,10 @@ static int body_dispatching(void *) {
     busy.pipeline = gfx_api->pipeline_create(core_api->new_resource_id(),
                                              &(cog_gfx_pipeline_desc){.shader = shader, .compute = "busy"});
     while (gfx_api->pipeline_get_state(busy.pipeline) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return 1;
+        if (!platform_api->test_step()) return 1;
     if (gfx_api->pipeline_get_state(busy.pipeline) != COG_RESOURCE_READY) return 1;
     busy.dispatch = true;
-    if (!cog_test_step()) return 1;
+    if (!platform_api->test_step()) return 1;
     wgpuQueueOnSubmittedWorkDone(cog_gfx_queue(), (WGPUQueueWorkDoneCallbackInfo){
                                                       .mode = WGPUCallbackMode_AllowSpontaneous,
                                                       .callback = submitted_work_done,
@@ -84,7 +84,7 @@ TEST(cog_test_run_returns_once_the_gpu_has_finished_the_work_its_last_frame_subm
 
 // Destroys the device from the body, which returns: the loss delivered first if delivered.
 static int body_destroying(void *delivered) {
-    if (!cog_test_step()) return 1;
+    if (!platform_api->test_step()) return 1;
     WGPUDevice device = cog_gfx_device();
     wgpuDeviceDestroy(device);
     if (*(bool *)delivered) wgpuDevicePoll(device, true, nullptr);

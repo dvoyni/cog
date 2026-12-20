@@ -154,7 +154,7 @@ static void bump_signal(void) {
 #endif
 }
 
-// iOS apps never quit themselves, so there it does nothing: the loop runs on, and cog_test_step never returns false.
+// iOS apps never quit themselves, so there it does nothing: the loop runs on, and platform_api->test_step never returns false.
 void platform_quit(void) {
 #if !TARGET_OS_IOS
     __atomic_store_n(&loop.quit, true, __ATOMIC_SEQ_CST);

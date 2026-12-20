@@ -153,7 +153,7 @@ static bool settle(cog_gfx_buffer buffer) {
                                   .color[0] = COG_GFX_FORMAT_BGRA8_SRGB});
     while (gfx_api->pipeline_get_state(drawn.pipeline) == COG_RESOURCE_PENDING ||
            (buffer.id && state_of(buffer.id, &cog_gfx_buffer_resource) == COG_RESOURCE_PENDING))
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return gfx_api->pipeline_get_state(drawn.pipeline) == COG_RESOURCE_READY;
 }
 
@@ -283,7 +283,7 @@ static bool settle_summed(void) {
                                   .color[0] = COG_GFX_FORMAT_BGRA8_SRGB});
     while (gfx_api->pipeline_get_state(summed.pipeline) == COG_RESOURCE_PENDING ||
            state_of(summed.all.id, &cog_gfx_buffer_resource) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return gfx_api->pipeline_get_state(summed.pipeline) == COG_RESOURCE_READY &&
            state_of(summed.all.id, &cog_gfx_buffer_resource) == COG_RESOURCE_READY;
 }
@@ -330,7 +330,7 @@ static void refusing_indirect(void) {
     const uint32_t args[5] = {6, 1, 16, 0, 0};
     cog_gfx_buffer indirect = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(args));
     CHECK(settle_summed());
-    while (state_of(indirect.id, &cog_gfx_buffer_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (state_of(indirect.id, &cog_gfx_buffer_resource) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_FAILED, state_of(indirect.id, &cog_gfx_buffer_resource));
     summed.indirect = true;
     PROBE(LEFT(CYAN), RIGHT(CYAN));
@@ -437,11 +437,11 @@ static void load_sampler(void *, cog_resource res, const char *, cog_bytes, bool
 
 // Steps until the file system holds a read.
 static void step_until_read(void) {
-    while (!held_count()) CHECK(cog_test_step());
+    while (!held_count()) CHECK(platform_api->test_step());
 }
 
 static void step_until_ready(const char *id) {
-    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(id));
 }
 
@@ -498,7 +498,7 @@ static void destroying(void) {
     // Before any render: never made.
     uint32_t made = __atomic_load_n(&cog_gfx_gpu_buffers_made, __ATOMIC_RELAXED);
     gfx_api->buffer_destroy(uniform_buffer(red));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(made, __atomic_load_n(&cog_gfx_gpu_buffers_made, __ATOMIC_RELAXED));
     // Right after a draw that used it: the draw stands, and its GPU buffer goes at step 2 of the next frame.
     cog_gfx_buffer colour = uniform_buffer(red);

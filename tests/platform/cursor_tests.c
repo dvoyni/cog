@@ -250,14 +250,14 @@ static cog_macos_cursor_info read_cursor(void) {
 static cog_macos_cursor_info at_start, set_but_unapplied[COG_CURSOR_MOVE + 1], shown[COG_CURSOR_MOVE + 1];
 
 static int body_setting_each_shape(void *) {
-    cog_test_step();
+    platform_api->test_step();
     at_start = read_cursor();
     for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_MOVE; shape++) {
         wanted = shape;
         set_in_update = true;
-        cog_test_step();
+        platform_api->test_step();
         set_but_unapplied[shape] = read_cursor();
-        cog_test_step();
+        platform_api->test_step();
         shown[shape] = read_cursor();
     }
     return 0;
@@ -327,14 +327,14 @@ static cog_macos_cursor_info hidden_at_open, shown_again, hidden_with_a_new_shap
 static int body_hiding_and_showing(void *) {
     hidden_at_open = read_cursor();
     platform_api->set_cursor_visible(true);
-    cog_test_step();
+    platform_api->test_step();
     shown_again = read_cursor();
     platform_api->set_cursor_visible(false);
     platform_api->set_cursor(COG_CURSOR_HAND);
-    cog_test_step();
+    platform_api->test_step();
     hidden_with_a_new_shape = read_cursor();
     platform_api->set_cursor_visible(true);
-    cog_test_step();
+    platform_api->test_step();
     shown_with_it = read_cursor();
     return 0;
 }
@@ -385,19 +385,19 @@ typedef struct after_step {
 static after_step asked, held, released, later;
 
 static after_step step_and_read(void) {
-    cog_test_step();
+    platform_api->test_step();
     return (after_step){read_cursor(), locked_in_update};
 }
 
 static int body_locking(void *) {
     // A lock holds only while the window has focus, which CI's runner never gives it.
-    if (!cog_window_reported()->focused) cog_test_window_focus(true);
+    if (!cog_window_reported()->focused) platform_api->test_window_focus(true);
     lock_in_update = true;
     asked = step_and_read();
     held = step_and_read();
-    cog_test_window_focus(false);
+    platform_api->test_window_focus(false);
     released = step_and_read();
-    cog_test_window_focus(true);
+    platform_api->test_window_focus(true);
     later = step_and_read();
     return 0;
 }

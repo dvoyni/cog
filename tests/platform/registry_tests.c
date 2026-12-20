@@ -29,7 +29,7 @@ static void count_render(void *, cog_gfx_texture target) {
 // The bodies: 0 once their steps ran, 1 where one found the engine quit.
 static int step_three_times(void *) {
     for (int i = 0; i < 3; i++)
-        if (!cog_test_step()) return 1;
+        if (!platform_api->test_step()) return 1;
     return 0;
 }
 
@@ -181,14 +181,33 @@ TEST(cog_test_run_opens_acquires_presents_and_waits_for_the_gpu_through_the_regi
     check_child(&child);
 }
 
+// ---- the device's loss asked of the registry's gfx
+
+static int lose_the_device_and_step(void *) {
+    platform_api->test_lose_device();
+    return step_three_times(nullptr);
+}
+
+TEST_CHILD(loses_the_device_through_a_counting_gfx) {
+    test_compose_counting_gfx();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, lose_the_device_and_step, nullptr));
+    CHECK_EQ_INT(1, TEST_GFX_CALLS(lose_device));
+}
+
+TEST(platform_api_test_lose_device_asks_the_registry_s_gfx_for_the_loss) {
+    struct test_child child;
+    SPAWN(loses_the_device_through_a_counting_gfx, &child);
+    check_child(&child);
+}
+
 // ---- audio through the registry, and none without it
 
 static int suspend_and_resume(void *) {
-    if (!cog_test_step()) return 1;
-    cog_test_app_suspend();
-    if (!cog_test_step()) return 1;
-    cog_test_app_resume();
-    return cog_test_step() ? 0 : 1;
+    if (!platform_api->test_step()) return 1;
+    platform_api->test_app_suspend();
+    if (!platform_api->test_step()) return 1;
+    platform_api->test_app_resume();
+    return platform_api->test_step() ? 0 : 1;
 }
 
 TEST_CHILD(steps_through_a_counting_audio) {
