@@ -252,8 +252,8 @@ static void run_in_quarters(cog_test_fn body) {
 
 // run_in_quarters, the update callback updating the scene and the render callback drawing it.
 static void run_drawn(cog_test_fn body) {
-    cog_on_update(update_scene, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_update(update_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_in_quarters(body);
 }
 
@@ -560,8 +560,8 @@ BODY(keeping_time)
 TEST_CHILD(keeps_time) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(update_while_updating, nullptr);
-    cog_on_render(render_nothing, nullptr);
+    platform_api->on_update(update_while_updating, nullptr);
+    platform_api->on_render(render_nothing, nullptr);
     run_in_quarters(body_keeping_time);
 }
 

@@ -17,7 +17,7 @@
 // ui's calls are not thread-safe, as scene's are not: the game calls them from its update.
 
 #include "ecs/ecs.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "scene/scene.h"
 #include "ui/ui.h"
 #include "cog.h"
@@ -317,7 +317,7 @@ static void gather(ui_object *u, cog_entity root, const cog_ui_element *element)
 // whose size gives its pixels, in its units, and the window's safe area within it where it draws into the window. Its
 // near plane is scene's default, -1000, where 0.
 static ui_view view_of(const cog_camera *camera) {
-    cog_size size = camera->target.id ? cog_gfx_texture_get_size(camera->target) : cog_get_window_size();
+    cog_size size = camera->target.id ? cog_gfx_texture_get_size(camera->target) : platform_api->get_window_size();
     cog_rect viewport = scene_camera_viewport(camera, size);
     float unit = camera->height && viewport.h ? camera->height / viewport.h : 1;
     ui_view view = {.whole = {0, 0, viewport.w * unit, viewport.h * unit},
@@ -327,7 +327,7 @@ static ui_view view_of(const cog_camera *camera) {
                     .depth = camera->near_plane ? -camera->near_plane : 1000};
     view.area = view.whole;
     if (!camera->target.id) {
-        cog_rect safe = cog_get_window_safe_area();
+        cog_rect safe = platform_api->get_window_safe_area();
         float left = fmaxf(safe.x, viewport.x), top = fmaxf(safe.y, viewport.y);
         float right = fminf(safe.x + safe.w, viewport.x + viewport.w);
         float bottom = fminf(safe.y + safe.h, viewport.y + viewport.h);
@@ -793,7 +793,7 @@ void cog_ui_update(cog_ui id) {
                 keep_window_camera(u, (ui_camera){.entity = ids[row],
                                                   .order = camera->order,
                                                   .layers = camera->layers ? camera->layers : 1,
-                                                  .viewport = scene_camera_viewport(camera, cog_get_window_size())});
+                                                  .viewport = scene_camera_viewport(camera, platform_api->get_window_size())});
             if (camera->projection != COG_CAMERA_ORTHOGRAPHIC || hidden_above(u, ids[row])) continue;
             ui_view view = view_of(camera);
             const cog_ui_element *element;
@@ -809,7 +809,7 @@ void cog_ui_update(cog_ui id) {
     ui_field_settle(u);
     ui_focus_settle(u);
     ui_settle_into_view(u);
-    written |= ui_field_place(u, cog_hooks.clock());
+    written |= ui_field_place(u, platform_api->clock());
     written |= ui_settle_states(u);
     for (uint32_t r = 0; r < u->root_count; r++) {
         const ui_root *root = &u->roots[r];

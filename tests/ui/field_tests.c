@@ -71,9 +71,9 @@ static cog_entity make_ui(void) {
     scene = cog_scene_create(scene_world);
     ui = cog_ui_create(scene);
     ui_set_text_input = record_text_input;
-    cog_set_update_rate(1 / step_time, 0);
-    cog_on_update(update_ui, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->set_update_rate(1 / step_time, 0);
+    platform_api->on_update(update_ui, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
     scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
                              (const void *const[]){&at_origin, &camera}, 2);
@@ -981,10 +981,10 @@ static void showing_the_text_shape(void) {
     make_screen("ab", (cog_ui_field){});
     caret = element(fields[0], (cog_ui_element){.flags = COG_UI_CARET, .width = 2, .color = {255, 255, 255, 255}});
     cog_ui_set_settings(ui, &(cog_ui_settings){.steady_caret = true});
-    cog_set_cursor(COG_CURSOR_CROSSHAIR);
+    platform_api->set_cursor(COG_CURSOR_CROSSHAIR);
     point_to(150, 10);
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, platform_api->get_cursor());
     // Its caret, under the pointer, gives it the field's.
     click_at(190, 10);
     CHECK(cog_test_step());
@@ -992,17 +992,17 @@ static void showing_the_text_shape(void) {
     point_to(box->rect.x + 1, box->rect.y + 1);
     CHECK(cog_test_step());
     CHECK(same_entity(fields[0], cog_ui_get_target_at(ui, (cog_vec2){box->rect.x + 1, box->rect.y + 1})));
-    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, platform_api->get_cursor());
     point_to(150, 45);
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, platform_api->get_cursor());
     // One of its own shows that.
     element_of(fields[1])->flags |= COG_UI_OWN_CURSOR;
     element_of(fields[1])->cursor = COG_CURSOR_HAND;
     point_to(150, 90);
     CHECK(cog_test_step());
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_HAND, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_HAND, platform_api->get_cursor());
 }
 
 FIELD_TEST(ui_shows_the_text_shape_over_a_field_without_its_own_cursor, showing_the_text_shape)

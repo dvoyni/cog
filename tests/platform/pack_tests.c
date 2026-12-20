@@ -163,7 +163,7 @@ static void begin(void);
 static const char *entries_text(cog_file f) {
     static char text[256];
     uint32_t count = 99;
-    const cog_fs_entry *entries = cog_file_get_entries(f, &count);
+    const cog_fs_entry *entries = platform_api->file_get_entries(f, &count);
     text[0] = '\0';
     for (uint32_t i = 0; i < count; i++) {
         size_t n = strlen(text);
@@ -178,36 +178,36 @@ static const char *entries_text(cog_file f) {
 
 // Whether a read of path is ready with the bytes at expected, the very pointer, holding text.
 static bool reads_at(const char *path, const void *expected, const char *text) {
-    cog_file f = cog_file_read(path);
-    cog_bytes data = cog_file_get_data(f);
-    bool ok = cog_file_poll(f) == COG_FILE_READY && data.ptr == expected && bytes_are(data, text);
-    cog_file_close(f);
+    cog_file f = platform_api->file_read(path);
+    cog_bytes data = platform_api->file_get_data(f);
+    bool ok = platform_api->file_poll(f) == COG_FILE_READY && data.ptr == expected && bytes_are(data, text);
+    platform_api->file_close(f);
     return ok;
 }
 
 // What a stat of path answers: "missing", "dir", or the file's size.
 static const char *stat_text(const char *path) {
     static char text[32];
-    cog_file f = cog_file_stat(path);
-    cog_file_state state = cog_file_poll(f);
-    cog_fs_entry info = cog_file_get_info(f);
+    cog_file f = platform_api->file_stat(path);
+    cog_file_state state = platform_api->file_poll(f);
+    cog_fs_entry info = platform_api->file_get_info(f);
     if (state == COG_FILE_READY && info.is_directory) snprintf(text, sizeof text, "dir");
     else if (state == COG_FILE_READY) snprintf(text, sizeof text, "%llu", (unsigned long long)info.size);
     else if (state == COG_FILE_NOT_FOUND) snprintf(text, sizeof text, "missing");
     else snprintf(text, sizeof text, "state %d", state);
-    cog_file_close(f);
+    platform_api->file_close(f);
     return text;
 }
 
 // What a list of path answers: its entries, "missing", or its state.
 static const char *list_text(const char *path) {
     static char text[256];
-    cog_file f = cog_file_list(path);
-    cog_file_state state = cog_file_poll(f);
+    cog_file f = platform_api->file_list(path);
+    cog_file_state state = platform_api->file_poll(f);
     if (state == COG_FILE_READY) snprintf(text, sizeof text, "%s", entries_text(f));
     else if (state == COG_FILE_NOT_FOUND) snprintf(text, sizeof text, "missing");
     else snprintf(text, sizeof text, "state %d", state);
-    cog_file_close(f);
+    platform_api->file_close(f);
     return text;
 }
 
@@ -228,9 +228,9 @@ TEST(a_memory_pack_reads_pointers_into_the_pack_stats_and_lists_its_nested_paths
     static uint8_t bytes[512];
     size_t size = WRITE_PACK(bytes, nested);
     begin();
-    cog_fs fs = packs[0] = cog_fs_create_memory((cog_bytes){bytes, size});
+    cog_fs fs = packs[0] = platform_api->fs_create_memory((cog_bytes){bytes, size});
     CHECK(fs.id != 0);
-    cog_fs_mount_read_only(fs, "data", 0);
+    platform_api->fs_mount_read_only(fs, "data", 0);
 
     CHECK(reads_at("data/a.txt", data_in(bytes, size, "a.txt"), "alpha"));
     CHECK(reads_at("data/levels/boss/4.txt", data_in(bytes, size, "levels/boss/4.txt"), "four"));
@@ -250,16 +250,16 @@ TEST(a_memory_pack_reads_pointers_into_the_pack_stats_and_lists_its_nested_paths
     CHECK_EQ_STR("missing", list_text("data/nothing"));
 
     // A directory is not a file to read.
-    cog_file f = cog_file_read("data/levels");
-    CHECK_EQ_INT(COG_FILE_NOT_FOUND, cog_file_poll(f));
-    cog_file_close(f);
+    cog_file f = platform_api->file_read("data/levels");
+    CHECK_EQ_INT(COG_FILE_NOT_FOUND, platform_api->file_poll(f));
+    platform_api->file_close(f);
 }
 
 TEST(an_empty_memory_pack_lists_its_root_empty_and_has_nothing_else) {
     static uint8_t bytes[4] = {};
     begin();
-    packs[0] = cog_fs_create_memory((cog_bytes){bytes, 4});
-    cog_fs_mount_read_only(packs[0], "empty", 0);
+    packs[0] = platform_api->fs_create_memory((cog_bytes){bytes, 4});
+    platform_api->fs_mount_read_only(packs[0], "empty", 0);
     CHECK_EQ_STR("", list_text("empty"));
     CHECK_EQ_STR("dir", stat_text("empty"));
     CHECK_EQ_STR("missing", stat_text("empty/a"));
@@ -267,17 +267,17 @@ TEST(an_empty_memory_pack_lists_its_root_empty_and_has_nothing_else) {
 
 // Whether a memory pack of size bytes is refused, logged, with the last error holding text.
 static bool memory_refused(const uint8_t *bytes, size_t size, const char *text) {
-    cog_fs fs = cog_fs_create_memory((cog_bytes){bytes, size});
-    if (fs.id == 0 && strstr(core_api->get_last_error(), "cog_fs_create_memory: the pack is malformed") &&
+    cog_fs fs = platform_api->fs_create_memory((cog_bytes){bytes, size});
+    if (fs.id == 0 && strstr(core_api->get_last_error(), "platform_api->fs_create_memory: the pack is malformed") &&
         strstr(core_api->get_last_error(), text))
         return true;
     printf("    created 0x%016llx, last error \"%s\"\n", (unsigned long long)fs.id, core_api->get_last_error());
-    cog_fs_destroy(fs);
+    platform_api->fs_destroy(fs);
     return false;
 }
 
 TEST(a_memory_pack_truncated_past_its_end_or_with_a_bad_path_is_refused_and_logged) {
-    EXPECT_ERROR("cog_fs_create_memory: the pack is malformed");
+    EXPECT_ERROR("platform_api->fs_create_memory: the pack is malformed");
     static uint8_t bytes[512];
     size_t size = WRITE_PACK(bytes, nested);
     CHECK(memory_refused(bytes, 2, "too short"));
@@ -318,8 +318,8 @@ static void game_answer(game_fs *g, cog_fs_request request, bool stat, const cha
     for (int i = 0; i < g->count; i++)
         if (strcmp(g->names[i], path) == 0) found = i;
     cog_fs_result result = found >= 0 ? COG_FS_OK : COG_FS_NOT_FOUND;
-    if (stat) cog_fs_complete_stat(request, result, (cog_fs_entry){.size = found >= 0 ? g->contents[found].size : 0});
-    else cog_fs_complete_read(request, result, found >= 0 ? g->contents[found] : (cog_bytes){});
+    if (stat) platform_api->fs_complete_stat(request, result, (cog_fs_entry){.size = found >= 0 ? g->contents[found].size : 0});
+    else platform_api->fs_complete_read(request, result, found >= 0 ? g->contents[found] : (cog_bytes){});
 }
 
 static void game_ask(game_fs *g, cog_fs_request request, bool stat, const char *path) {
@@ -345,7 +345,7 @@ static void game_stat(void *payload, cog_fs_request request, const char *path) {
 }
 
 static void game_list(void *, cog_fs_request request, const char *) {
-    cog_fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
+    platform_api->fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
 }
 
 static void game_release(void *payload, cog_fs_request) {
@@ -380,8 +380,8 @@ static game_fs game;
 
 // Destroys the running test's file systems, so their mounts never reach another test.
 static void end(void) {
-    for (int i = 0; i < 2; i++) cog_fs_destroy(packs[i]);
-    cog_fs_destroy(game.fs);
+    for (int i = 0; i < 2; i++) platform_api->fs_destroy(packs[i]);
+    platform_api->fs_destroy(game.fs);
     memset(&game, 0, sizeof game);
     memset(packs, 0, sizeof packs);
 }
@@ -389,15 +389,15 @@ static void end(void) {
 // Unmounts the default mount, a disk at the root, so the test's own mounts are the only ones, whichever tests ran
 // before, and destroys the test's file systems once it ends.
 static void begin(void) {
-    cog_fs_unmount(cog_fs_get_default());
+    platform_api->fs_unmount(platform_api->fs_get_default());
     test_at_end(end);
 }
 
 // The game file system at the root with priority 0, answering later when asked to; game_holds gives it files.
 static void make_game(bool later) {
     game.later = later;
-    game.fs = cog_fs_create(&game_reader, &game);
-    cog_fs_mount_read_only(game.fs, "", 0);
+    game.fs = platform_api->fs_create(&game_reader, &game);
+    platform_api->fs_mount_read_only(game.fs, "", 0);
 }
 
 // Gives the game file system the file name with data.
@@ -414,33 +414,33 @@ TEST(a_pack_file_system_at_the_root_loads_on_the_first_operation_and_operations_
     size_t size = WRITE_PACK(bytes, nested);
     make_game(true);
     game_holds("assets.pack", bytes, size);
-    packs[0] = cog_fs_create_pack("assets.pack");
+    packs[0] = platform_api->fs_create_pack("assets.pack");
     CHECK(packs[0].id != 0);
-    cog_fs_mount_read_only(packs[0], "", 1);
+    platform_api->fs_mount_read_only(packs[0], "", 1);
     CHECK_EQ_STR("", game.asked); // mounting reads nothing
 
     // The first read loads it, past the pack itself; the operations meanwhile wait.
-    cog_file read = cog_file_read("levels/1.txt");
-    cog_file stat = cog_file_stat("levels/boss");
-    cog_file list = cog_file_list("levels");
+    cog_file read = platform_api->file_read("levels/1.txt");
+    cog_file stat = platform_api->file_stat("levels/boss");
+    cog_file list = platform_api->file_list("levels");
     CHECK_EQ_STR(" assets.pack", game.asked);
-    CHECK_EQ_INT(COG_FILE_PENDING, cog_file_poll(read));
-    CHECK_EQ_INT(COG_FILE_PENDING, cog_file_poll(stat));
-    CHECK_EQ_INT(COG_FILE_PENDING, cog_file_poll(list));
+    CHECK_EQ_INT(COG_FILE_PENDING, platform_api->file_poll(read));
+    CHECK_EQ_INT(COG_FILE_PENDING, platform_api->file_poll(stat));
+    CHECK_EQ_INT(COG_FILE_PENDING, platform_api->file_poll(list));
 
     answer_held(&game);
     CHECK_EQ_STR(" assets.pack", game.asked); // read once, and the pack answered the rest
-    CHECK_EQ_INT(COG_FILE_READY, cog_file_poll(read));
+    CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(read));
     // The very bytes the game file system handed over: the read kept open, not copied.
-    cog_bytes data = cog_file_get_data(read);
+    cog_bytes data = platform_api->file_get_data(read);
     CHECK(data.ptr == data_in(bytes, size, "levels/1.txt") && bytes_are(data, "one"));
-    CHECK_EQ_INT(COG_FILE_READY, cog_file_poll(stat));
-    CHECK(cog_file_get_info(stat).is_directory);
-    CHECK_EQ_INT(COG_FILE_READY, cog_file_poll(list));
+    CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(stat));
+    CHECK(platform_api->file_get_info(stat).is_directory);
+    CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(list));
     CHECK_EQ_STR("1.txt:3 2.txt:4 boss/", entries_text(list));
-    cog_file_close(read);
-    cog_file_close(stat);
-    cog_file_close(list);
+    platform_api->file_close(read);
+    platform_api->file_close(stat);
+    platform_api->file_close(list);
 
     // Loaded: answered at once, as a memory pack, and what it lacks goes to the mounts beneath.
     CHECK(reads_at("levels/boss/3.txt", data_in(bytes, size, "levels/boss/3.txt"), "three"));
@@ -470,23 +470,23 @@ static void count_messages(void *payload, cog_log_level, const char *message) {
 static void fails_every_operation(const char *reason) {
     counted c = {"\"assets.pack\": the pack failed to load", 0, ""};
     core_api->on_log(count_messages, &c);
-    packs[0] = cog_fs_create_pack("assets.pack");
-    cog_fs_mount_read_only(packs[0], "", 1);
-    cog_file read = cog_file_read("levels/1.txt");
-    cog_file stat = cog_file_stat("levels");
+    packs[0] = platform_api->fs_create_pack("assets.pack");
+    platform_api->fs_mount_read_only(packs[0], "", 1);
+    cog_file read = platform_api->file_read("levels/1.txt");
+    cog_file stat = platform_api->file_stat("levels");
     answer_held(&game);
-    CHECK_EQ_INT(COG_FILE_FAILED, cog_file_poll(read));
-    CHECK_EQ_INT(COG_FILE_FAILED, cog_file_poll(stat));
-    cog_file_close(read);
-    cog_file_close(stat);
+    CHECK_EQ_INT(COG_FILE_FAILED, platform_api->file_poll(read));
+    CHECK_EQ_INT(COG_FILE_FAILED, platform_api->file_poll(stat));
+    platform_api->file_close(read);
+    platform_api->file_close(stat);
     // Later operations fail too, logging nothing more of the pack even once the limiter forgets.
     cog_forget_logged_errors();
     game.later = false;
     CHECK_EQ_STR("state 3", stat_text("on-the-game-fs.txt"));
     CHECK_EQ_STR("state 3", list_text("levels"));
-    read = cog_file_read("on-the-game-fs.txt");
-    CHECK_EQ_INT(COG_FILE_FAILED, cog_file_poll(read));
-    cog_file_close(read);
+    read = platform_api->file_read("on-the-game-fs.txt");
+    CHECK_EQ_INT(COG_FILE_FAILED, platform_api->file_poll(read));
+    platform_api->file_close(read);
     CHECK_EQ_STR(" assets.pack", game.asked); // only the pack's own read reached it
     CHECK_EQ_INT(1, c.count);
     CHECK_EQ_STR(reason, c.last);
@@ -523,22 +523,22 @@ TEST(two_pack_file_systems_at_the_root_each_load_from_the_mount_beneath_without_
     make_game(true);
     game_holds("a.pack", a, a_size);
     game_holds("b.pack", b, b_size);
-    packs[0] = cog_fs_create_pack("a.pack");
-    packs[1] = cog_fs_create_pack("b.pack");
-    cog_fs_mount_read_only(packs[0], "", 2);
-    cog_fs_mount_read_only(packs[1], "", 1);
+    packs[0] = platform_api->fs_create_pack("a.pack");
+    packs[1] = platform_api->fs_create_pack("b.pack");
+    platform_api->fs_mount_read_only(packs[0], "", 2);
+    platform_api->fs_mount_read_only(packs[1], "", 1);
 
     // A's load skips B: B is not asked, and so does not load and wait on A.
-    cog_file f = cog_file_read("b.txt");
+    cog_file f = platform_api->file_read("b.txt");
     CHECK_EQ_STR(" a.pack", game.asked);
     answer_held(&game);
     // A answered not found, so the read went on to B, whose load skips A.
     CHECK_EQ_STR(" a.pack b.pack", game.asked);
-    CHECK_EQ_INT(COG_FILE_PENDING, cog_file_poll(f));
+    CHECK_EQ_INT(COG_FILE_PENDING, platform_api->file_poll(f));
     answer_held(&game);
-    CHECK_EQ_INT(COG_FILE_READY, cog_file_poll(f));
-    CHECK(bytes_are(cog_file_get_data(f), "in b"));
-    cog_file_close(f);
+    CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(f));
+    CHECK(bytes_are(platform_api->file_get_data(f), "in b"));
+    platform_api->file_close(f);
     CHECK(reads_at("a.txt", a + 4 + 12 + 5, "in a"));
 }
 
@@ -548,18 +548,18 @@ TEST(destroying_a_pack_file_system_frees_its_pack_once_its_reads_are_released) {
     size_t size = WRITE_PACK(bytes, nested);
     make_game(false);
     game_holds("assets.pack", bytes, size);
-    packs[0] = cog_fs_create_pack("assets.pack");
-    cog_fs_mount_read_only(packs[0], "", 1);
-    cog_file f = cog_file_read("a.txt");
-    CHECK_EQ_INT(COG_FILE_READY, cog_file_poll(f));
+    packs[0] = platform_api->fs_create_pack("assets.pack");
+    platform_api->fs_mount_read_only(packs[0], "", 1);
+    cog_file f = platform_api->file_read("a.txt");
+    CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(f));
 
     // Unmounted at once; the pack's read is held while a read hands out pointers into it.
-    cog_fs_destroy(packs[0]);
+    platform_api->fs_destroy(packs[0]);
     packs[0] = (cog_fs){};
     CHECK_EQ_STR("missing", stat_text("a.txt"));
     CHECK_EQ_INT(0, releases(&game));
-    CHECK(bytes_are(cog_file_get_data(f), "alpha"));
-    cog_file_close(f);
+    CHECK(bytes_are(platform_api->file_get_data(f), "alpha"));
+    platform_api->file_close(f);
     CHECK_EQ_INT(1, releases(&game));
 }
 
@@ -569,33 +569,33 @@ TEST(destroying_a_pack_file_system_while_it_loads_completes_its_operations_then_
     size_t size = WRITE_PACK(bytes, nested);
     make_game(true);
     game_holds("assets.pack", bytes, size);
-    packs[0] = cog_fs_create_pack("assets.pack");
-    cog_fs_mount_read_only(packs[0], "", 1);
-    cog_file f = cog_file_stat("a.txt");
-    cog_fs_destroy(packs[0]);
+    packs[0] = platform_api->fs_create_pack("assets.pack");
+    platform_api->fs_mount_read_only(packs[0], "", 1);
+    cog_file f = platform_api->file_stat("a.txt");
+    platform_api->fs_destroy(packs[0]);
     packs[0] = (cog_fs){};
     answer_held(&game);
-    CHECK_EQ_INT(COG_FILE_READY, cog_file_poll(f));
-    CHECK_EQ_UINT(5, cog_file_get_info(f).size);
-    cog_file_close(f);
+    CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(f));
+    CHECK_EQ_UINT(5, platform_api->file_get_info(f).size);
+    platform_api->file_close(f);
     CHECK_EQ_INT(1, releases(&game));
 }
 
 TEST(a_pack_file_system_destroyed_unused_reads_nothing) {
     begin();
     make_game(false);
-    packs[0] = cog_fs_create_pack("assets.pack");
-    cog_fs_mount_read_only(packs[0], "", 1);
-    cog_fs_destroy(packs[0]);
+    packs[0] = platform_api->fs_create_pack("assets.pack");
+    platform_api->fs_mount_read_only(packs[0], "", 1);
+    platform_api->fs_destroy(packs[0]);
     packs[0] = (cog_fs){};
     CHECK_EQ_STR("", game.asked);
 }
 
 TEST(a_pack_path_with_dots_or_a_leading_slash_is_refused) {
-    EXPECT_ERROR("cog_fs_create_pack: \"../assets.pack\": paths may not contain \"..\"");
-    EXPECT_ERROR("cog_fs_create_pack: \"/assets.pack\": paths may not start with \"/\"");
-    CHECK_EQ_UINT(0, cog_fs_create_pack("../assets.pack").id);
+    EXPECT_ERROR("platform_api->fs_create_pack: \"../assets.pack\": paths may not contain \"..\"");
+    EXPECT_ERROR("platform_api->fs_create_pack: \"/assets.pack\": paths may not start with \"/\"");
+    CHECK_EQ_UINT(0, platform_api->fs_create_pack("../assets.pack").id);
     CHECK(strstr(core_api->get_last_error(), "may not contain \"..\""));
-    CHECK_EQ_UINT(0, cog_fs_create_pack("/assets.pack").id);
+    CHECK_EQ_UINT(0, platform_api->fs_create_pack("/assets.pack").id);
     CHECK(strstr(core_api->get_last_error(), "may not start with \"/\""));
 }

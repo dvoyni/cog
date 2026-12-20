@@ -10,6 +10,7 @@
 
 #include "gfx/gfx.h"
 #include "core/api.h"
+#include "platform/api.h"
 
 #include <string.h>
 
@@ -62,13 +63,13 @@ static void let_go(cog_wgsl_reading *r) {
 
 // Settles a source whose read is pending, if it has completed: its text copied and its file closed. Under the lock.
 static void settle(source *s, cog_arena *arena) {
-    cog_file_state state = cog_file_poll(s->file);
+    cog_file_state state = platform_api->file_poll(s->file);
     if (state == COG_FILE_PENDING) return;
     if (state == COG_FILE_READY) {
-        cog_bytes data = cog_file_get_data(s->file);
+        cog_bytes data = platform_api->file_get_data(s->file);
         s->text = (cog_bytes){copy(arena, data.ptr, data.size), data.size};
     }
-    cog_file_close(s->file);
+    platform_api->file_close(s->file);
     s->file = (cog_file){};
     s->state = state;
 }
@@ -94,7 +95,7 @@ static void ask(void *payload, const char *path) {
     // The file space would refuse it at the call, and no file can have it.
     if (path[0] == '/' || strstr(path, "..")) return;
     s->state = COG_FILE_PENDING;
-    s->file = cog_file_read(s->path);
+    s->file = platform_api->file_read(s->path);
 }
 
 // Serves the sources gathered to the preprocessor.
@@ -175,7 +176,7 @@ void cog_wgsl_reading_close(cog_wgsl_reading *reading) {
     core_api->mutex_lock(&reading->lock);
     reading->closed = true;
     for (uint32_t i = 0; i < reading->count; i++)
-        if (reading->sources[i].state == COG_FILE_PENDING) cog_file_close(reading->sources[i].file);
+        if (reading->sources[i].state == COG_FILE_PENDING) platform_api->file_close(reading->sources[i].file);
     core_api->mutex_unlock(&reading->lock);
     let_go(reading);
 }

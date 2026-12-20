@@ -170,7 +170,7 @@ TEST_CHILD(makes_a_scene_in_the_update) {
     cog_plugin_register_builtins();
     test_get_apis();
     cog_hooks = (cog_loop_hooks){.clock = zero_clock};
-    cog_on_update(make_in_update, nullptr);
+    platform_api->on_update(make_in_update, nullptr);
     cog_loop_start();
     cog_loop_frame();
     cog_loop_wait_for_update();

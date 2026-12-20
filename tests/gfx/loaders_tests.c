@@ -128,7 +128,7 @@ static bool settle(const char *const *ids, uint32_t count) {
 }
 
 static void run_offscreen(cog_test_fn body) {
-    cog_on_render(render, nullptr);
+    platform_api->on_render(render, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {16, 16}}, body, nullptr));
 }
 

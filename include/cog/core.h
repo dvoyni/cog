@@ -266,7 +266,7 @@ static inline const cog_core_api *cog_core_api_get(void);   // the registered co
 static inline void *cog_handle_get(cog_handles *handles, uint64_t id, const char *call, bool *failed);
 
 // core's plugin constructor, which cog_plugin_register_builtins registers under COG_CORE_API, first: it replaces
-// current with cog's core. Requires nothing.
+// current with cog's core. Requires platform for its file reads.
 COG_API void *cog_core_plugin(const void *current, uint32_t *out_version);
 
 static inline const cog_core_api *cog_core_api_get(void) {

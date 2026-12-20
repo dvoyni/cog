@@ -18,7 +18,7 @@ static void render(void *payload, cog_gfx_texture target) {
 void uploads_count(cog_scene scene) {
     counted = scene;
     uploaded = (uploads){0};
-    cog_on_render(scene.id ? render : NULL, NULL);
+    cog_platform_api_get()->on_render(scene.id ? render : NULL, NULL);
 }
 
 uploads uploads_take(void) {

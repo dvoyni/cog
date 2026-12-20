@@ -776,7 +776,7 @@ static int run_check(void *payload) {
 
 // Runs check offscreen, on a 32 by 24 target, its renders drawing the sprites drawn holds.
 static void run_drawn(void (*check)(void)) {
-    cog_on_render(render_sprites, nullptr);
+    platform_api->on_render(render_sprites, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {32, 24}}, run_check, &check));
 }
 
@@ -1057,7 +1057,7 @@ static void hold_read(void *, cog_fs_request request, const char *) {
 }
 
 static void answer_none(void *, cog_fs_request request, const char *) {
-    cog_fs_complete(request, COG_FS_NOT_FOUND);
+    platform_api->fs_complete(request, COG_FS_NOT_FOUND);
 }
 
 static bool read_asked(void) {
@@ -1074,8 +1074,8 @@ static void load_atlas(void *, cog_resource res, const char *, cog_bytes, bool) 
 }
 
 static void check_waiting_for_the_atlas(void) {
-    cog_fs fs = cog_fs_create(&(cog_fs_reader){.read = hold_read, .stat = answer_none, .list = answer_none}, nullptr);
-    cog_fs_mount_read_only(fs, "held", 10);
+    cog_fs fs = platform_api->fs_create(&(cog_fs_reader){.read = hold_read, .stat = answer_none, .list = answer_none}, nullptr);
+    platform_api->fs_mount_read_only(fs, "held", 10);
     cog_gfx_atlas atlas = cog_gfx_atlas_get(held_atlas);
     cog_gfx_sprite sprite = insert(atlas, COG_BYTES(pixels_4x4), (cog_size){4, 4});
     CHECK(sprite.id != 0);
@@ -1089,7 +1089,7 @@ static void check_waiting_for_the_atlas(void) {
     CHECK_EQ_FLOAT(0, info.uv.w, 0);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, state_of(sprite.id, &cog_gfx_sprite_resource));
     // Once the file comes, the atlas exists, and the sprite is placed on it and uploaded.
-    cog_fs_complete_read(held_read.request, COG_FS_OK, (cog_bytes){"atlas", 5});
+    platform_api->fs_complete_read(held_read.request, COG_FS_OK, (cog_bytes){"atlas", 5});
     step_until_ready(sprite);
     info = cog_gfx_sprite_get_info(sprite);
     CHECK(on_whole_pixels(info, 64, (cog_size){4, 4}));

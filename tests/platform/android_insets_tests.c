@@ -82,7 +82,7 @@ TEST_CHILD(android_insets_wait_for_their_size) {
     check_safe_area((cog_rect){90, 70, 2400 - 90 - 120, 1080 - 70});
     // One resize, which the update taking it reads with the safe area.
     uint32_t resizes = 0;
-    cog_on_window_resize(count_resize, &resizes);
+    platform_api->on_window_resize(count_resize, &resizes);
     cog_events_take();
     cog_events_deliver();
     CHECK_EQ_UINT(1, resizes);

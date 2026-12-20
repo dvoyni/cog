@@ -114,12 +114,12 @@ static inline void hold_read(void *, cog_fs_request request, const char *) {
 }
 
 static inline void answer_none(void *, cog_fs_request request, const char *) {
-    cog_fs_complete(request, COG_FS_NOT_FOUND);
+    platform_api->fs_complete(request, COG_FS_NOT_FOUND);
 }
 
 static inline void mount_held(void) {
-    cog_fs fs = cog_fs_create(&(cog_fs_reader){.read = hold_read, .stat = answer_none, .list = answer_none}, nullptr);
-    cog_fs_mount_read_only(fs, "held", 10);
+    cog_fs fs = platform_api->fs_create(&(cog_fs_reader){.read = hold_read, .stat = answer_none, .list = answer_none}, nullptr);
+    platform_api->fs_mount_read_only(fs, "held", 10);
 }
 
 // Steps until a held read is asked, then completes it with 4 bytes.
@@ -132,7 +132,7 @@ static inline bool release_read(void) {
         if (asked) break;
         if (!cog_test_step()) return false;
     }
-    cog_fs_complete_read(held.request, COG_FS_OK, (cog_bytes){"held", 4});
+    platform_api->fs_complete_read(held.request, COG_FS_OK, (cog_bytes){"held", 4});
     return true;
 }
 

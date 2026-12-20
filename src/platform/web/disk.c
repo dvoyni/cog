@@ -82,11 +82,11 @@ static void free_task(disk_task *task) {
 static void end_task(disk_task *task, cog_fs_result result) {
     if (is_write_or_remove(task->operation)) writes_in_browser--;
     switch (task->operation) {
-    case operation_read: cog_fs_complete_read(task->request, result, (cog_bytes){}); break;
-    case operation_stat: cog_fs_complete_stat(task->request, result, (cog_fs_entry){}); break;
-    case operation_list: cog_fs_complete_list(task->request, result, nullptr, 0); break;
+    case operation_read: platform_fs_complete_read(task->request, result, (cog_bytes){}); break;
+    case operation_stat: platform_fs_complete_stat(task->request, result, (cog_fs_entry){}); break;
+    case operation_list: platform_fs_complete_list(task->request, result, nullptr, 0); break;
     case operation_write:
-    case operation_remove: cog_fs_complete(task->request, result); break;
+    case operation_remove: platform_fs_complete(task->request, result); break;
     }
     free_task(task);
 }
@@ -108,14 +108,14 @@ static void end_task(disk_task *task, cog_fs_result result) {
     }
     disk->held_reads[disk->held_count++] = (held_read){task->request.id, bytes};
     core_api->mutex_unlock(&disk->lock);
-    cog_fs_complete_read(task->request, COG_FS_OK, (cog_bytes){bytes, size});
+    platform_fs_complete_read(task->request, COG_FS_OK, (cog_bytes){bytes, size});
     free_task(task);
 }
 
 // A stat done. The size is a double, since a file's may pass 32 bits.
 [[clang::export_name("cog_web_disk_stat")]] void cog_web_disk_stat(disk_task *task, bool is_directory, double size) {
     cog_fs_entry info = {.is_directory = is_directory, .size = (uint64_t)size};
-    cog_fs_complete_stat(task->request, COG_FS_OK, info);
+    platform_fs_complete_stat(task->request, COG_FS_OK, info);
     free_task(task);
 }
 
@@ -130,7 +130,7 @@ static void end_task(disk_task *task, cog_fs_result result) {
         listed[i] = (cog_fs_entry){(const char *)at + 9, at[0] == 1, size};
         at += 9 + strlen((const char *)at + 9) + 1;
     }
-    cog_fs_complete_list(task->request, COG_FS_OK, listed, count);
+    platform_fs_complete_list(task->request, COG_FS_OK, listed, count);
     core_api->free(listed);
     core_api->free(entries);
     free_task(task);
@@ -173,7 +173,7 @@ static void disk_stat(void *payload, cog_fs_request request, const char *path) {
 
 static void disk_list(void *payload, cog_fs_request request, const char *path) {
     web_disk *disk = payload;
-    if (!disk->database) cog_fs_complete_list(request, COG_FS_ERROR, nullptr, 0);
+    if (!disk->database) platform_fs_complete_list(request, COG_FS_ERROR, nullptr, 0);
     else start_operation(payload, request, operation_list, path, (cog_bytes){});
 }
 
@@ -239,14 +239,15 @@ static bool check_name(const char *call, const char *what, const char *name, boo
     return false;
 }
 
-cog_fs cog_fs_create_disk(const char *root) {
-    if (!check_name(__func__, "root", root, false)) return (cog_fs){};
-    return cog_fs_create(&disk_writer.reader, make_disk(nullptr, root));
+cog_fs platform_fs_create_disk(const char *root) {
+    if (!check_name("platform_api->fs_create_disk", "root", root, false)) return (cog_fs){};
+    return platform_fs_create(&disk_writer.reader, make_disk(nullptr, root));
 }
 
-cog_fs_rw cog_fs_rw_create_disk(const char *app_name, const char *root) {
+cog_fs_rw platform_fs_rw_create_disk(const char *app_name, const char *root) {
     if (!app_name) app_name = "cog-engine";
-    if (!check_name(__func__, "app name", app_name, true) || !check_name(__func__, "root", root, false))
+    if (!check_name("platform_api->fs_rw_create_disk", "app name", app_name, true) ||
+        !check_name("platform_api->fs_rw_create_disk", "root", root, false))
         return (cog_fs_rw){};
-    return cog_fs_rw_create(&disk_writer, make_disk(app_name, root));
+    return platform_fs_rw_create(&disk_writer, make_disk(app_name, root));
 }

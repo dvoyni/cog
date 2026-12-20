@@ -7,6 +7,7 @@
 
 #include "scene/scene.h"
 #include "cog.h"
+#include "platform_calls.h"
 #include "probe.h"
 #include "run.h"
 #include "test.h"
@@ -119,13 +120,39 @@ BODY(clocking)
 TEST_CHILD(clocks) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render, nullptr);
+    platform_api->on_render(render, nullptr);
     run_in_quarters(body_clocking);
 }
 
 TEST(each_update_advances_a_scenes_time_by_the_real_time_since_the_last_times_its_scale_and_one_not_updated_keeps_it) {
     struct test_child child;
     SPAWN(clocks, &child);
+    check_child(&child);
+}
+
+// ---- scene reaching platform through the registry
+
+// The clock advanced by the loop's time, and the frame's work done once, by the loop's frames, through the counting
+// platform.
+static void clocking_through_a_counting_platform(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    int64_t times = TEST_PLATFORM_CALLS(loop_time), frames = TEST_PLATFORM_CALLS(loop_frames);
+    STEP_TO(0.25);
+    CHECK(TEST_PLATFORM_CALLS(loop_time) > times);
+    CHECK(TEST_PLATFORM_CALLS(loop_frames) > frames);
+}
+
+BODY(clocking_through_a_counting_platform)
+
+TEST_CHILD(clocks_through_a_counting_platform) {
+    test_compose_counting_platform();
+    platform_api->on_render(render, nullptr);
+    run_in_quarters(body_clocking_through_a_counting_platform);
+}
+
+TEST(a_platform_wrapped_after_the_builtins_sees_scenes_clock_and_frame_reads_reach_it) {
+    struct test_child child;
+    SPAWN(clocks_through_a_counting_platform, &child);
     check_child(&child);
 }
 
@@ -154,7 +181,7 @@ BODY(drawing_twice)
 TEST_CHILD(draws_twice) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render, nullptr);
+    platform_api->on_render(render, nullptr);
     run_in_quarters(body_drawing_twice);
 }
 
@@ -175,7 +202,7 @@ static void update_scene(void *) {
 
 static void updating(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
-    cog_on_update(update_scene, nullptr);
+    platform_api->on_update(update_scene, nullptr);
     double time = cog_scene_get_time(scene);
     uint64_t prepared = scene_frames_prepared();
     STEP_TO(time + 0.25);
@@ -184,7 +211,7 @@ static void updating(void) {
     // and doing the GPU work once.
     CHECK(scene_updates > 2);
     CHECK_EQ_UINT(prepared + 2, scene_frames_prepared());
-    cog_on_update(nullptr, nullptr);
+    platform_api->on_update(nullptr, nullptr);
     STEP_TO(time + 0.75);
 }
 
@@ -193,7 +220,7 @@ BODY(updating)
 TEST_CHILD(updates_once) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render, nullptr);
+    platform_api->on_render(render, nullptr);
     run_in_quarters(body_updating);
 }
 
@@ -255,7 +282,7 @@ BODY(reading_the_scene)
 TEST_CHILD(reads_the_scene) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_in_quarters(body_reading_the_scene);
 }
 
@@ -300,8 +327,8 @@ BODY(moving)
 TEST_CHILD(moves) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(update, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_update(update, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_moving);
 }
 

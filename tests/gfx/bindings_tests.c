@@ -168,7 +168,7 @@ BODY(sharing_a_group)
 TEST_CHILD(shares_a_group) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_shared, nullptr);
+    platform_api->on_render(render_shared, nullptr);
     run_offscreen((cog_size){20, 20}, body_sharing_a_group);
 }
 
@@ -236,7 +236,7 @@ BODY(drawing_many)
 TEST_CHILD(draws_many) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_many, nullptr);
+    platform_api->on_render(render_many, nullptr);
     run_offscreen((cog_size){many_width, many_height}, body_drawing_many);
 }
 
@@ -365,7 +365,7 @@ BODY(caching_groups)
 TEST_CHILD(caches_groups) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_cached, nullptr);
+    platform_api->on_render(render_cached, nullptr);
     run_offscreen((cog_size){20, 20}, body_caching_groups);
 }
 
@@ -482,7 +482,7 @@ BODY(refusing)
 TEST_CHILD(refuses_bindings) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_refused, nullptr);
+    platform_api->on_render(render_refused, nullptr);
     run_offscreen((cog_size){20, 20}, body_refusing);
     printf("stale 0x%016llx\n", (unsigned long long)refused.stale.id);
 }
@@ -624,7 +624,7 @@ BODY(binding_types)
 TEST_CHILD(binds_texture_types) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_typed, nullptr);
+    platform_api->on_render(render_typed, nullptr);
     run_offscreen((cog_size){20, 20}, body_binding_types);
 }
 

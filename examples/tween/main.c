@@ -62,6 +62,7 @@ static uint32_t acts;
 // ---- the timeline and the paths of the values it overrides, each with the unit's id as its hole
 
 static const cog_core_api *core_api;     // got right after the composition
+static const cog_platform_api *platform_api;     // got right after the composition
 static const cog_tween_api *tween_api;   // got right after the composition
 static cog_timeline timeline;
 static uint64_t position_path;   // "units[].position": a cog_vec2, the unit's tile as its column and row
@@ -311,7 +312,7 @@ static bool tile_under(cog_vec2 pixel, int *column, int *row) {
 // A click or a tap on a unit kills it; on a free tile it sends the nearest living unit there, where it is shown.
 static void read_click(void) {
     int column, row;
-    if (!cog_is_mouse_button_pressed(COG_MOUSE_LEFT) || !tile_under(cog_get_mouse_position(), &column, &row)) return;
+    if (!platform_api->is_mouse_button_pressed(COG_MOUSE_LEFT) || !tile_under(platform_api->get_mouse_position(), &column, &row)) return;
     unit *there = unit_at(column, row);
     if (there) {
         if (!there->dead && living_count() > 1) kill(there, tween_api->timeline_get_now(timeline));
@@ -354,7 +355,7 @@ static void show_units(void) {
 
 static void update(void *) {
     // The largest whole zoom at which the view fits the window, so every art pixel is a square of screen pixels.
-    cog_size window = cog_get_window_size();
+    cog_size window = platform_api->get_window_size();
     if (window.w != framed.w || window.h != framed.h) {
         framed = window;
         int zoom = (int)fminf((float)window.w / VIEW_WIDTH, (float)window.h / VIEW_HEIGHT);
@@ -423,10 +424,11 @@ static cog_gfx_sprite make_unit(void) {
 int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
+    platform_api = cog_platform_api_get();
     tween_api = cog_tween_api_get();
 
-    cog_set_window_title("cog: tweens");
-    cog_set_update_rate(RATE, 0);
+    platform_api->set_window_title("cog: tweens");
+    platform_api->set_update_rate(RATE, 0);
 
     atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
@@ -474,7 +476,7 @@ int main(void) {
     for (int i = 0; i < LIVING; i++) spawn(0.1 * i);
     tween_api->mark(timeline, 1.0, marker_value(MARKER_ACT, 0, 0, 0));
 
-    cog_on_update(update, nullptr);
+    platform_api->on_update(update, nullptr);
     cog_run();
     return 0;
 }

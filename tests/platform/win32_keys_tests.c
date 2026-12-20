@@ -125,8 +125,8 @@ static void describe_state(char *words, size_t size, bool down, bool pressed, bo
 
 // What a key read, as words.
 static void describe(char *words, size_t size, cog_key key) {
-    describe_state(words, size, cog_is_key_down(key), cog_is_key_pressed(key), cog_is_key_released(key),
-                   cog_is_key_repeated(key));
+    describe_state(words, size, platform_api->is_key_down(key), platform_api->is_key_pressed(key), platform_api->is_key_released(key),
+                   platform_api->is_key_repeated(key));
 }
 
 typedef char key_description[48];
@@ -145,7 +145,7 @@ static uint32_t asked_on_thread;
 
 static void update(void *) {
     if (ask < 0) return;
-    cog_set_text_input(ask ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
+    platform_api->set_text_input(ask ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
     asked_on_thread = core_api->job_get_thread_index();
     ask = -1;
 }
@@ -153,7 +153,7 @@ static void update(void *) {
 static int run_windowed(cog_test_fn body) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(update, nullptr);
+    platform_api->on_update(update, nullptr);
     return cog_test_run(&(cog_test_desc){.size = {320, 240}}, body, nullptr);
 }
 
@@ -235,7 +235,7 @@ TEST_CHILD(win32_keys_sends_each_key) {
     for (int key = COG_KEY_A; key < COG_KEY_COUNT; key++) {
         CHECK(sent_key[key]);
         if (strcmp("pressed released", each_key[key]) != 0)
-            printf("%s: %s\n", cog_key_get_label(key), each_key[key]);
+            printf("%s: %s\n", platform_api->key_get_label(key), each_key[key]);
         CHECK_EQ_STR("pressed released", each_key[key]);
     }
     for (int key = 0; key < COG_KEY_COUNT; key++) CHECK_EQ_STR("", after_unknown[key]);
@@ -555,7 +555,7 @@ TEST(a_focus_loss_releases_every_key_still_down) {
 
 // A key's label now, kept.
 static void copy_label(char out[16], cog_key key) {
-    snprintf(out, 16, "%s", cog_key_get_label(key));
+    snprintf(out, 16, "%s", platform_api->key_get_label(key));
 }
 
 static char current[COG_KEY_COUNT][16], recorded_q[16], reread_q[16];
@@ -610,7 +610,7 @@ static void turn_text_input(bool enabled) {
 
 // The text the last update read.
 static void copy_text(char out[64]) {
-    snprintf(out, 64, "%s", cog_get_text_input());
+    snprintf(out, 64, "%s", platform_api->get_text_input());
 }
 
 // Whether the window has an IME context.
@@ -642,8 +642,8 @@ static int body_asking_for_text_input(void *) {
     contexts[3] = has_ime_context();
     cog_test_step();
     contexts[4] = has_ime_context();
-    cog_set_text_input(COG_TEXT_INPUT_TEXT);
-    cog_set_text_input(COG_TEXT_INPUT_OFF);
+    platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
+    platform_api->set_text_input(COG_TEXT_INPUT_OFF);
     cog_test_step();
     contexts[5] = has_ime_context();
     return 0;
@@ -759,7 +759,7 @@ static char typed_with_keys[3][64];
 // The key events the last update listed.
 static uint32_t count_key_events(void) {
     uint32_t count, keys = 0;
-    const cog_input_event *events = cog_get_input_events(&count);
+    const cog_input_event *events = platform_api->get_input_events(&count);
     for (uint32_t i = 0; i < count; i++)
         keys += events[i].kind == COG_INPUT_KEY_PRESS || events[i].kind == COG_INPUT_KEY_REPEAT ||
                 events[i].kind == COG_INPUT_KEY_RELEASE || events[i].kind == COG_INPUT_KEY_CANCEL;
@@ -898,7 +898,7 @@ static void describe_text_events(text_events words) {
     size_t at = 0;
     words[0] = 0;
     uint32_t count;
-    const cog_input_event *events = cog_get_input_events(&count);
+    const cog_input_event *events = platform_api->get_input_events(&count);
     for (uint32_t i = 0; i < count && at < sizeof(text_events); i++) {
         const cog_input_event *event = &events[i];
         if (event->kind == COG_INPUT_TEXT)
@@ -907,7 +907,7 @@ static void describe_text_events(text_events words) {
             at += (size_t)snprintf(words + at, sizeof(text_events) - at, "composition '%s' %u-%u; ", event->text,
                                    event->selection_start, event->selection_end);
     }
-    cog_text_composition composition = cog_get_text_composition();
+    cog_text_composition composition = platform_api->get_text_composition();
     if (at < sizeof(text_events))
         snprintf(words + at, sizeof(text_events) - at, "now '%s' %u-%u", composition.text,
                  composition.selection_start, composition.selection_end);
@@ -986,12 +986,12 @@ static int body_completing(void *) {
     send_composition(nullptr, L"한", nullptr, 0, 1, GCS_COMPSTR | GCS_CURSORPOS);
     cog_test_step();
     // Applied as the next step begins, before its update.
-    cog_set_text_input(COG_TEXT_INPUT_OFF);
+    platform_api->set_text_input(COG_TEXT_INPUT_OFF);
     cog_test_step();
     describe_text_events(completed);
     cog_test_step();
     copy_text(typed_after_completing);
-    cog_set_text_input(COG_TEXT_INPUT_OFF);
+    platform_api->set_text_input(COG_TEXT_INPUT_OFF);
     cog_test_step();
     completions_while_off = ime.completions;
     return 0;
@@ -1023,21 +1023,21 @@ static uint32_t placements[5];
 static CANDIDATEFORM placed[2];
 
 static int body_placing_candidates(void *) {
-    cog_set_text_input_area((cog_rect){10, 20, 200, 30}, 40);
+    platform_api->set_text_input_area((cog_rect){10, 20, 200, 30}, 40);
     cog_test_step();
     placements[0] = ime.placements;
     turn_text_input(true);
     placements[1] = ime.placements;
     placed[0] = ime.placed;
-    cog_set_text_input_area((cog_rect){12.4f, 60, 100, 24}, 7.4f);
+    platform_api->set_text_input_area((cog_rect){12.4f, 60, 100, 24}, 7.4f);
     cog_test_step();
     placements[2] = ime.placements;
     placed[1] = ime.placed;
-    cog_set_text_input_area((cog_rect){12.4f, 60, 100, 24}, 7.4f);
+    platform_api->set_text_input_area((cog_rect){12.4f, 60, 100, 24}, 7.4f);
     cog_test_step();
     placements[3] = ime.placements;
     turn_text_input(false);
-    cog_set_text_input_area((cog_rect){0, 0, 50, 10}, 0);
+    platform_api->set_text_input_area((cog_rect){0, 0, 50, 10}, 0);
     cog_test_step();
     placements[4] = ime.placements;
     return 0;
@@ -1109,8 +1109,8 @@ static const char *refusal_in(struct test_child *child, int *length) {
 // window has the foreground, where Windows refuses it or another window takes it first.
 static bool take_foreground(void) {
     ask_foreground(cog_window());
-    while (!cog_has_window_focus() && GetForegroundWindow() == cog_window() && cog_test_step()) {}
-    if (GetForegroundWindow() == cog_window() && cog_has_window_focus()) return true;
+    while (!platform_api->has_window_focus() && GetForegroundWindow() == cog_window() && cog_test_step()) {}
+    if (GetForegroundWindow() == cog_window() && platform_api->has_window_focus()) return true;
     printf("%s\n", foreground_refused);
     print_window("  the foreground window", GetForegroundWindow());
     return false;
@@ -1152,8 +1152,12 @@ static void tap_scancode(uint32_t packed_scancode) {
 // The reads a key can show at an update besides being down, as describe words them.
 enum key_read { key_pressed, key_released, key_repeated, key_read_count };
 
-static bool (*const key_read_functions[key_read_count])(cog_key) = {
-    [key_pressed] = cog_is_key_pressed, [key_released] = cog_is_key_released, [key_repeated] = cog_is_key_repeated};
+// Whether key shows read, through platform's api.
+static bool read_key(enum key_read read, cog_key key) {
+    return read == key_pressed ? platform_api->is_key_pressed(key)
+           : read == key_released ? platform_api->is_key_released(key)
+                                  : platform_api->is_key_repeated(key);
+}
 
 // What the updates since forget_reads read: each key's reads at any of them, and the text typed over them all.
 static struct {
@@ -1169,9 +1173,9 @@ static void forget_reads(void) {
 static bool step_gathering_reads(void) {
     if (!cog_test_step()) return false;
     for (int key = 0; key < COG_KEY_COUNT; key++)
-        for (int read = 0; read < key_read_count; read++) reads.seen[key][read] |= key_read_functions[read](key);
+        for (int read = 0; read < key_read_count; read++) reads.seen[key][read] |= read_key((enum key_read)read, key);
     size_t length = strlen(reads.text);
-    snprintf(reads.text + length, sizeof reads.text - length, "%s", cog_get_text_input());
+    snprintf(reads.text + length, sizeof reads.text - length, "%s", platform_api->get_text_input());
     return true;
 }
 
@@ -1182,7 +1186,7 @@ static bool step_until_read(cog_key key, enum key_read read) {
     if (reads.seen[key][read]) return true;
     if (stolen) return false;
     char lead[128];
-    snprintf(lead, sizeof lead, "%s never read %s; the foreground window", cog_key_get_label(key),
+    snprintf(lead, sizeof lead, "%s never read %s; the foreground window", platform_api->key_get_label(key),
              read == key_pressed ? "pressed" : read == key_released ? "released" : "repeated");
     print_window(lead, GetForegroundWindow());
     return false;
@@ -1190,7 +1194,7 @@ static bool step_until_read(cog_key key, enum key_read read) {
 
 // As describe, over the updates since forget_reads: down where the key is down now, and each read any of them showed.
 static void describe_reads(char *words, size_t size, cog_key key) {
-    describe_state(words, size, cog_is_key_down(key), reads.seen[key][key_pressed], reads.seen[key][key_released],
+    describe_state(words, size, platform_api->is_key_down(key), reads.seen[key][key_pressed], reads.seen[key][key_released],
                    reads.seen[key][key_repeated]);
 }
 
@@ -1253,7 +1257,7 @@ TEST_CHILD(win32_keys_inputs_each_key) {
     for (int key = COG_KEY_A; key < COG_KEY_COUNT; key++) {
         if (!input_key[key]) continue;
         if (strcmp("down pressed", input_down[key]) != 0)
-            printf("%s down: %s\n", cog_key_get_label(key), input_down[key]);
+            printf("%s down: %s\n", platform_api->key_get_label(key), input_down[key]);
         CHECK_EQ_STR("down pressed", input_down[key]);
         CHECK_EQ_STR("released", input_up[key]);
     }
@@ -1335,8 +1339,8 @@ static int body_inputting_taps_repeats_alt_and_blur(void *) {
     // The focus loss reaches the window in its own time, so this steps with no limit while the test's own window has
     // the foreground, which Windows gives it at once or not at all.
     SetForegroundWindow(own);
-    while (cog_has_window_focus() && GetForegroundWindow() == own && cog_test_step()) {}
-    if (cog_has_window_focus())
+    while (platform_api->has_window_focus() && GetForegroundWindow() == own && cog_test_step()) {}
+    if (platform_api->has_window_focus())
         print_window("the focus never left the window; the foreground window", GetForegroundWindow());
     describe(key_held_at_blur, sizeof key_held_at_blur, COG_KEY_A);
     input_scancode(scancode_a, true);
@@ -1347,7 +1351,7 @@ static int body_inputting_taps_repeats_alt_and_blur(void *) {
 TEST_CHILD(win32_keys_inputs_taps_repeats_alt_and_blur) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_window_close(count_close, nullptr);
+    platform_api->on_window_close(count_close, nullptr);
     int code = run_windowed(body_inputting_taps_repeats_alt_and_blur);
     if (refused || stolen) return;
     CHECK_EQ_INT(0, code);

@@ -20,6 +20,7 @@
 #include <time.h>
 
 static const cog_core_api *core_api; // got right after the composition
+static const cog_platform_api *platform_api; // got right after the composition
 
 // The view, in pixels as Go's screenSize, and a unit of the camera a pixel.
 enum { WIDTH = 1280, HEIGHT = 720, RATE = 60 };
@@ -201,7 +202,7 @@ static int body(void *payload) {
     for (size_t i = 0; i < sizeof scenarios / sizeof *scenarios; i++) {
         const scenario *current = &scenarios[i];
         screen_start(current->rows, current->scrolls);
-        cog_on_update(update, NULL);
+        platform_api->on_update(update, NULL);
         uploads_count(scene);
         // Until every text is laid out, then a second for layout and the mirror to settle.
         while (!texts_ready()) cog_test_step();
@@ -226,7 +227,7 @@ static int body(void *payload) {
         }
         double frames = now() - start - measured.probing;
         uploads_count((cog_scene){0});
-        cog_on_update(NULL, NULL);
+        platform_api->on_update(NULL, NULL);
         screen_end();
         printf("%-6s %-12s %8u %14.1f %6u %12.1f %10.1f %10.1f %10.1f %14.1f %15.1f %6llu %10.1f %10.3f\n", "C",
                current->name, element_count, (double)measured.calls / FRAMES, measured.most,
@@ -243,6 +244,7 @@ static int body(void *payload) {
 int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
-    cog_set_update_rate(RATE, 0);
+    platform_api = cog_platform_api_get();
+    platform_api->set_update_rate(RATE, 0);
     return cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {WIDTH, HEIGHT}}, body, NULL);
 }

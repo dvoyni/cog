@@ -96,7 +96,7 @@ static void hear_connection(void *, uint32_t slot, bool connected) {
 // The slot's name, or "-" without a pad.
 static void note_slot(uint32_t slot) {
     char text[160];
-    snprintf(text, sizeof text, "%u:%s", slot, cog_is_gamepad_connected(slot) ? cog_gamepad_get_name(slot) : "-");
+    snprintf(text, sizeof text, "%u:%s", slot, platform_api->is_gamepad_connected(slot) ? platform_api->gamepad_get_name(slot) : "-");
     append(text);
 }
 
@@ -106,8 +106,8 @@ static void run_offscreen(int (*body)(void *), float frame_time) {
     use_fake_xinput();
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(update_nothing, nullptr);
-    cog_on_gamepad_connect(hear_connection, nullptr);
+    platform_api->on_update(update_nothing, nullptr);
+    platform_api->on_gamepad_connect(hear_connection, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .frame_time = frame_time}, body, nullptr));
     CHECK(!cog_windows_window());
 }
@@ -127,7 +127,7 @@ static int body_connecting(void *) {
     tell_device_change();
     cog_test_step();
     note_slot(1);
-    if (cog_is_window_created()) append("a window;");
+    if (platform_api->is_window_created()) append("a window;");
     cog_windows_gamepads_stop();
     return 0;
 }
@@ -171,7 +171,7 @@ static int body_naming(void *) {
         plug(1, subtype_names[i].subtype, subtype_names[i].flags);
         tell_device_change();
         cog_test_step();
-        snprintf(names_read[i], sizeof names_read[i], "%s", cog_gamepad_get_name(0));
+        snprintf(names_read[i], sizeof names_read[i], "%s", platform_api->gamepad_get_name(0));
         fake_pads[1].present = false;
         cog_test_step();
     }
@@ -232,7 +232,7 @@ static float axes[3][COG_GAMEPAD_AXIS_COUNT];
 
 static void read_axes(float read[COG_GAMEPAD_AXIS_COUNT]) {
     for (int axis = 0; axis < COG_GAMEPAD_AXIS_COUNT; axis++)
-        read[axis] = cog_gamepad_get_axis(0, (cog_gamepad_axis)axis);
+        read[axis] = platform_api->gamepad_get_axis(0, (cog_gamepad_axis)axis);
 }
 
 static int body_mapping(void *) {
@@ -241,10 +241,10 @@ static int body_mapping(void *) {
     for (uint32_t i = 0; i < button_bit_count; i++) {
         fake_pads[3].state.buttons = button_bits[i].bit;
         cog_test_step();
-        buttons_down[i] = find_one_button(cog_is_gamepad_button_down);
+        buttons_down[i] = find_one_button(platform_api->is_gamepad_button_down);
         fake_pads[3].state.buttons = 0;
         cog_test_step();
-        buttons_released[i] = find_one_button(cog_is_gamepad_button_released);
+        buttons_released[i] = find_one_button(platform_api->is_gamepad_button_released);
     }
     fake_pads[3].state = (cog_xinput_gamepad){.left_thumb_x = 32767,
                                               .left_thumb_y = 32767,
@@ -300,8 +300,8 @@ static int body_rumbling(void *) {
     plug(1, XINPUT_DEVSUBTYPE_GAMEPAD, 0);
     plug(2, XINPUT_DEVSUBTYPE_GAMEPAD, 0);
     cog_windows_gamepads_start();
-    cog_gamepad_rumble(0, 1, 0.5f, 0.25f);
-    cog_gamepad_rumble(1, 0.25f, 1, 10);
+    platform_api->gamepad_rumble(0, 1, 0.5f, 0.25f);
+    platform_api->gamepad_rumble(1, 0.25f, 1, 10);
     cog_test_step(); // the rumbles handed over: 0.25 s from here
     note_motors(0, 1);
     cog_test_step(); // 0.125 s
@@ -348,8 +348,8 @@ static int body_unplugging(void *) {
     fake_pads[2].present = false;
     cog_test_step();
     snprintf(south_flags_read, sizeof south_flags_read, "%s%s",
-             cog_is_gamepad_button_down(0, COG_GAMEPAD_SOUTH) ? "d" : "",
-             cog_is_gamepad_button_released(0, COG_GAMEPAD_SOUTH) ? "r" : "");
+             platform_api->is_gamepad_button_down(0, COG_GAMEPAD_SOUTH) ? "d" : "",
+             platform_api->is_gamepad_button_released(0, COG_GAMEPAD_SOUTH) ? "r" : "");
     note_slot(0);
     cog_windows_gamepads_stop();
     return 0;
@@ -388,7 +388,7 @@ static int body_reading_real_xinput(void *) {
         break;
     }
     for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++)
-        if (cog_is_gamepad_connected(slot)) real_connected_slot_count++;
+        if (platform_api->is_gamepad_connected(slot)) real_connected_slot_count++;
     cog_windows_gamepads_stop();
     return 0;
 }
@@ -399,7 +399,7 @@ TEST_CHILD(xinput_reads_the_real_one) {
     use_dinput_without_devices();
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(update_nothing, nullptr);
+    platform_api->on_update(update_nothing, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_reading_real_xinput, nullptr));
     if (!real_pad_found) CHECK_EQ_UINT(0, real_connected_slot_count);
 }

@@ -220,14 +220,14 @@ TEST(a_filter_runs_the_tests_whose_names_contain_it) {
 }
 
 static void logs_an_error(void) {
-    core_api->log(COG_LOG_ERROR, "cog_file_read: \"%s\": no such file", "save.dat");
+    core_api->log(COG_LOG_ERROR, "platform_api->file_read: \"%s\": no such file", "save.dat");
     ran_past = true;
 }
 
 TEST(an_undeclared_error_fails_its_test_naming_it) {
     CHECK_EQ_INT(TEST_FAILED, run(logs_an_error));
     CHECK(ran_past);
-    CHECK_EQ_STR("unexpected error: cog_file_read: \"save.dat\": no such file\n", message);
+    CHECK_EQ_STR("unexpected error: platform_api->file_read: \"save.dat\": no such file\n", message);
 }
 
 static void logs_two_errors(void) {
@@ -267,7 +267,7 @@ static void declares_another_error(void) {
 
 TEST(an_error_unlike_the_declared_one_fails_its_test) {
     CHECK_EQ_INT(TEST_FAILED, run(declares_another_error));
-    CHECK(strstr(message, "unexpected error: cog_file_read: \"save.dat\": no such file\n"));
+    CHECK(strstr(message, "unexpected error: platform_api->file_read: \"save.dat\": no such file\n"));
     CHECK(strstr(message, "EXPECT_ERROR(\"not a PNG\") failed"));
 }
 
@@ -369,7 +369,7 @@ TEST_CHILD(prints_lines_beside_the_systems) {
     cog_plugin_register_builtins();
     test_get_apis();
     printf("2026-12-13 09:32:32.200 test-harness[10292:28752] TSM AdjustCapsLockLED - Auto\n"
-           "ERROR: cog_set_cursor: cursor 11 is not a cog_cursor\n"
+           "ERROR: platform_api->set_cursor: cursor 11 is not a cog_cursor\n"
            "2026-12-13 09:32:32.201 test-harness[10292:a0b] another\n"
            "Could not open module param file '/sys/module/mali_kbase/parameters/large_page_conf'\n"
            "tests/run.h:38: CHECK_EQ_STR(\"\", after_version(child)) failed\n"
@@ -382,7 +382,7 @@ TEST(a_childs_output_drops_the_lines_the_system_wrote_and_keeps_its_own) {
     struct test_child child;
     SPAWN(prints_lines_beside_the_systems, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: cog_set_cursor: cursor 11 is not a cog_cursor\n"
+    CHECK_EQ_STR("ERROR: platform_api->set_cursor: cursor 11 is not a cog_cursor\n"
                  "tests/run.h:38: CHECK_EQ_STR(\"\", after_version(child)) failed\n"
                  "2026-12-13 09:32:32 test-harness[10292:28752] no milliseconds\n"
                  "2026-12-13 09:32:32.202 test-harness: no process id\n",

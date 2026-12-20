@@ -4,11 +4,11 @@
 // pass, in the render callback.
 //
 // A scene's update settles its world's tree, advances its clock by the time since its last update, or since it was
-// made, by cog_loop_time, times its time scale, derives what its sprite and text entities need (sprite.c, text.c),
-// derives world transforms, shown and bounds below what changed (transform.c), packs the data of each animation its
-// entities play once (animation.c), derives the entity rows of what draws from them (entity.c), sorts its cameras,
-// collects its lights in world space, and moves its sound emitters and the listener to their entities. The frame's
-// first draw uploads the animation data the last update packed, once for every view, syncs the scene's mirror
+// made, by platform_api->loop_time, times its time scale, derives what its sprite and text entities need (sprite.c,
+// text.c), derives world transforms, shown and bounds below what changed (transform.c), packs the data of each
+// animation its entities play once (animation.c), derives the entity rows of what draws from them (entity.c), sorts its
+// cameras, collects its lights in world space, and moves its sound emitters and the listener to their entities. The
+// frame's first draw uploads the animation data the last update packed, once for every view, syncs the scene's mirror
 // (mirror.c), and keeps each entity of the mirror's chunks that is shown, in some layer, with a mesh and a material
 // both ready, and not wholly outside its clip: its slot in the mirror, its world bounds, its cog_bounds or, before its
 // update gave it one, its mesh's under its world transform, and its material's instance component. They are kept in
@@ -48,7 +48,7 @@
 
 #include "ecs/ecs.h"
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "core/api.h"
@@ -147,7 +147,7 @@ struct scene_render {
     double time; // on the scene clock
     float time_scale;
     cog_vec3 ambient_light;
-    double updated_at; // by cog_loop_time, when it was last updated, or made before its first update
+    double updated_at; // by platform_api->loop_time, when it was last updated, or made before its first update
     uint64_t frame;   // the loop's frame it was last prepared in, 0 for none
     // What that prepare kept, in tree order, and the views laid out since, their arrays kept for the next frame's.
     prepared *nodes;
@@ -178,7 +178,7 @@ scene_render *scene_render_make(cog_world world) {
                                         {scene_components.mesh, COG_TERM_READONLY}};
     r->animated = cog_query_create(world, animated, 3);
     r->time_scale = 1;
-    r->updated_at = cog_loop_time();
+    r->updated_at = platform_api->loop_time();
     return r;
 }
 
@@ -423,7 +423,7 @@ void cog_scene_update(cog_scene scene) {
     scene_render *r = scene_get_render(scene, call);
     if (!r) return;
     scene_tree_settle(scene_get_tree(scene, call), ecs_world_get(r->world, call));
-    double now = cog_loop_time();
+    double now = platform_api->loop_time();
     r->time += (now - r->updated_at) * r->time_scale;
     r->updated_at = now;
     scene_sprites_derive(scene, call);
@@ -449,7 +449,7 @@ static cog_gfx_buffer upload_animation_data(const scene_animation_data *data) {
 // depth buffers no camera drew into, and its cameras' visible lights kept. After a device loss, scene's own objects are
 // made again first.
 static void prepare(cog_scene scene, scene_render *r, const char *call) {
-    uint64_t frame = cog_loop_frames();
+    uint64_t frame = platform_api->loop_frames();
     if (r->frame == frame) return;
     if (cog_gfx_lost_since(&r->losses)) {
         scene_shader_variants_renew();
@@ -766,7 +766,7 @@ const scene_inspected_pass *scene_inspection(uint32_t *count) {
 // Keeps what a draw of pass gave gfx from l, drawn with pipelines, a frame's first draw letting the last frame's go.
 static void inspect(cog_scene scene, const cog_scene_pass *pass, const scene_render *r, const layout *l,
                     const cog_gfx_pipeline *pipelines) {
-    uint64_t frame = cog_loop_frames();
+    uint64_t frame = platform_api->loop_frames();
     if (!inspection.arena) inspection.arena = core_api->arena_create(64 * 1024);
     if (inspection.frame != frame) {
         inspection.frame = frame;

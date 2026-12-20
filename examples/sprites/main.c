@@ -41,6 +41,7 @@
 #include <string.h>
 
 static const cog_core_api *core_api; // got right after the composition
+static const cog_platform_api *platform_api; // got right after the composition
 
 // Updates per second; each moves the scene on by one step of 1/RATE seconds.
 enum { RATE = 60 };
@@ -388,7 +389,7 @@ static void update(void *) {
 
     // The largest whole zoom at which the view fits the window, so every art pixel is a square of screen pixels: the
     // camera shows the window's height over the zoom, in art pixels.
-    cog_size window = CALL(cog_get_window_size());
+    cog_size window = CALL(platform_api->get_window_size());
     if (window.w != framed.w || window.h != framed.h) {
         framed = window;
         int zoom = (int)fminf((float)window.w / VIEW_WIDTH, (float)window.h / VIEW_HEIGHT);
@@ -452,8 +453,9 @@ static void update(void *) {
 int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
-    cog_set_window_title("cog: sprites and flipbooks");
-    cog_set_update_rate(RATE, 0);
+    platform_api = cog_platform_api_get();
+    platform_api->set_window_title("cog: sprites and flipbooks");
+    platform_api->set_update_rate(RATE, 0);
 
     atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
@@ -541,7 +543,7 @@ int main(void) {
     cog_animation_play(scene, runner, run, true, 0);
     cog_animation_play(scene, dissolving[DISSOLVING - 1], run, true, 0);
 
-    cog_on_update(update, nullptr);
+    platform_api->on_update(update, nullptr);
     cog_run();
     return 0;
 }

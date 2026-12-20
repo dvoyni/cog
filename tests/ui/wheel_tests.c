@@ -76,9 +76,9 @@ static cog_entity make_ui(void) {
     ui = cog_ui_create(scene);
     game = nullptr;
     set_settings((cog_ui_settings){});
-    cog_set_update_rate(1 / step_time, 0);
-    cog_on_update(update_ui, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->set_update_rate(1 / step_time, 0);
+    platform_api->on_update(update_ui, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
     scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
@@ -1243,7 +1243,7 @@ static void costing(void) {
     cog_entity list = element(make_ui(), (cog_ui_element){
                                              .flags = COG_UI_AUTO_WIDTH | COG_UI_SCROLL_Y, .layout = COG_UI_VERTICAL, .height = 100});
     for (int i = 0; i < 100; i++) rows[i] = box(list, 20, 20, 0);
-    cog_on_render(render_counting, nullptr);
+    platform_api->on_render(render_counting, nullptr);
     for (int i = 0; i < 3; i++) step();
     const cog_transform far = *(const cog_transform *)cog_entity_read(scene_world, rows[99], cog_transform_component());
     uploaded_world = 0;
@@ -1278,7 +1278,7 @@ static void costing_rows_that_draw_nothing(void) {
         rows[i] = element(list, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_HORIZONTAL});
         for (int j = 0; j < 3; j++) shown[3 * i + j] = box(rows[i], 20, 20, 0);
     }
-    cog_on_render(render_counting, nullptr);
+    platform_api->on_render(render_counting, nullptr);
     for (int i = 0; i < 3; i++) step();
     CHECK(ecs_entity_record(ecs_world_get(scene_world, "test"), header)->chunk ==
           ecs_entity_record(ecs_world_get(scene_world, "test"), rows[0])->chunk);

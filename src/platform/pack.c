@@ -142,18 +142,18 @@ static const cog_pack_file *find(const cog_pack_toc *toc, const char *path, size
 
 static void answer_read(const cog_pack_toc *toc, cog_fs_request request, const char *path) {
     const cog_pack_file *f = find(toc, path, strlen(path));
-    cog_fs_complete_read(request, f ? COG_FS_OK : COG_FS_NOT_FOUND, f ? f->data : (cog_bytes){});
+    platform_fs_complete_read(request, f ? COG_FS_OK : COG_FS_NOT_FOUND, f ? f->data : (cog_bytes){});
 }
 
 static void answer_stat(const cog_pack_toc *toc, cog_fs_request request, const char *path) {
     const cog_pack_file *f = find(toc, path, strlen(path));
     if (f) {
-        cog_fs_complete_stat(request, COG_FS_OK, (cog_fs_entry){.size = f->data.size});
+        platform_fs_complete_stat(request, COG_FS_OK, (cog_fs_entry){.size = f->data.size});
         return;
     }
     uint32_t first;
     bool directory = path[0] == '\0' || under(toc, path, strlen(path), &first) > first;
-    cog_fs_complete_stat(request, directory ? COG_FS_OK : COG_FS_NOT_FOUND,
+    platform_fs_complete_stat(request, directory ? COG_FS_OK : COG_FS_NOT_FOUND,
                          (cog_fs_entry){.is_directory = directory});
 }
 
@@ -164,7 +164,7 @@ static void answer_list(const cog_pack_toc *toc, cog_fs_request request, const c
     size_t prefix_length = path_length + (path_length > 0); // the path and "/"
     uint32_t first, end = under(toc, path, path_length, &first);
     if (first == end && path[0] != '\0') {
-        cog_fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
+        platform_fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
         return;
     }
     // Room for every name, each no longer than the rest of its path, and its terminator.
@@ -187,7 +187,7 @@ static void answer_list(const cog_pack_toc *toc, cog_fs_request request, const c
         entries[count++] = (cog_fs_entry){next, slash != nullptr, slash ? 0 : f->data.size};
         next += length + 1;
     }
-    cog_fs_complete_list(request, COG_FS_OK, entries, count);
+    platform_fs_complete_list(request, COG_FS_OK, entries, count);
     core_api->free(names);
     core_api->free(entries);
 }
@@ -199,9 +199,9 @@ static void answer(const cog_pack_toc *toc, cog_fs_request request, operation op
 }
 
 static void fail(cog_fs_request request, operation operation) {
-    if (operation == operation_read) cog_fs_complete_read(request, COG_FS_ERROR, (cog_bytes){});
-    else if (operation == operation_stat) cog_fs_complete_stat(request, COG_FS_ERROR, (cog_fs_entry){});
-    else cog_fs_complete_list(request, COG_FS_ERROR, nullptr, 0);
+    if (operation == operation_read) platform_fs_complete_read(request, COG_FS_ERROR, (cog_bytes){});
+    else if (operation == operation_stat) platform_fs_complete_stat(request, COG_FS_ERROR, (cog_fs_entry){});
+    else platform_fs_complete_list(request, COG_FS_ERROR, nullptr, 0);
 }
 
 // ---- memory packs and pack file systems
@@ -230,14 +230,14 @@ typedef struct pack {
 // operations that waited.
 static void loaded(void *payload, cog_file file) {
     pack *p = payload;
-    cog_file_state state = cog_file_poll(file);
+    cog_file_state state = platform_file_poll(file);
     char reason[cog_pack_reason_size];
     cog_pack_toc toc = {};
-    bool ok = state == COG_FILE_READY && cog_pack_read(cog_file_get_data(file), &toc, reason);
+    bool ok = state == COG_FILE_READY && cog_pack_read(platform_file_get_data(file), &toc, reason);
     if (state != COG_FILE_READY)
         snprintf(reason, sizeof reason, "%s", state == COG_FILE_NOT_FOUND ? "no mount has it" : "its read failed");
     if (!ok) {
-        cog_file_close(file);
+        platform_file_close(file);
         file = (cog_file){};
     }
     core_api->mutex_lock(&p->lock);
@@ -298,7 +298,7 @@ static void pack_list(void *payload, cog_fs_request request, const char *path) {
 // Called once no request is pending and every read's data is released: the pack's bytes can go.
 static void pack_destroy(void *payload) {
     pack *p = payload;
-    cog_file_close(p->file);
+    platform_file_close(p->file);
     core_api->free(p->toc.files);
     core_api->free(p->path);
     core_api->free(p);
@@ -306,21 +306,21 @@ static void pack_destroy(void *payload) {
 
 static const cog_fs_reader pack_reader = {pack_read, pack_stat, pack_list, nullptr, pack_destroy};
 
-cog_fs cog_fs_create_memory(cog_bytes bytes) {
+cog_fs platform_fs_create_memory(cog_bytes bytes) {
     char reason[cog_pack_reason_size];
     cog_pack_toc toc;
     if (!cog_pack_read(bytes, &toc, reason)) {
-        core_api->fail_at_call(__func__, "the pack is malformed: %s", reason);
+        core_api->fail_at_call("platform_api->fs_create_memory", "the pack is malformed: %s", reason);
         return (cog_fs){};
     }
     pack *p = core_api->alloc_zero(sizeof *p);
     p->state = pack_loaded;
     p->toc = toc;
-    return cog_fs_create(&pack_reader, p);
+    return platform_fs_create(&pack_reader, p);
 }
 
-cog_fs cog_fs_create_pack(const char *path) {
-    if (!cog_file_path_ok(__func__, path)) return (cog_fs){};
+cog_fs platform_fs_create_pack(const char *path) {
+    if (!platform_file_path_ok("platform_api->fs_create_pack", path)) return (cog_fs){};
     pack *p = core_api->alloc_zero(sizeof *p);
     size_t length = strlen(path);
     p->path = core_api->alloc(length + 1);

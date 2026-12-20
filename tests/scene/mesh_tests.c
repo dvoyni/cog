@@ -181,7 +181,7 @@ BODY(drawing_mixed_formats)
 TEST_CHILD(draws_mixed_formats) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_mixed_formats);
 }
 
@@ -316,7 +316,7 @@ BODY(drawing_every_location)
 TEST_CHILD(draws_every_location) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_every_location);
 }
 
@@ -387,7 +387,7 @@ BODY(drawing_index_sizes)
 TEST_CHILD(draws_index_sizes) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_index_sizes);
 }
 
@@ -501,7 +501,7 @@ BODY(updating)
 TEST_CHILD(updates) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_updating);
 }
 
@@ -587,7 +587,7 @@ TEST_CHILD(mesh_manages) {
     cog_plugin_register_builtins();
     test_get_apis();
     cog_plugin_register_loader("held/*.mesh", true, load_managed, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_managing);
 }
 
@@ -698,7 +698,7 @@ BODY(showing_built_ins)
 TEST_CHILD(shows_built_ins) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_showing_built_ins);
 }
 

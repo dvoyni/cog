@@ -176,7 +176,7 @@ async function runExample(browser, origin, failures, name) {
 const exampleEnds = {
   files: {
     last: (text) => text.startsWith("INFO: ../outside.txt is refused: "),
-    errors: ['ERROR: cog_file_read: "../outside.txt": paths may not contain ".."'],
+    errors: ['ERROR: platform_api->file_read: "../outside.txt": paths may not contain ".."'],
   },
 };
 
@@ -228,7 +228,7 @@ const scenarios = {
     await context.close();
   },
 
-  async "updates at 30 a second after cog_set_update_rate(30)"(browser, origin, failures) {
+  async "updates at 30 a second after platform_api->set_update_rate(30)"(browser, origin, failures) {
     const { context, page, messages } = await load(browser, origin, "rate");
     check(failures, texts(messages).includes("INFO: main 0 argv ended"), "main(int, char **) run with no arguments");
     await page.clock.runFor(past2sAt30);
@@ -264,7 +264,7 @@ const scenarios = {
     await context.close();
   },
 
-  async "no update after cog_quit"(browser, origin, failures) {
+  async "no update after platform_api->quit"(browser, origin, failures) {
     const { context, page, messages } = await load(browser, origin, "quit");
     await page.clock.runFor(1000);
     check(failures, updateLines(messages).length === 3, `3 updates, not ${updateLines(messages).length}`);

@@ -61,10 +61,10 @@ typedef void (*cog_wgsl_found_fn)(void *payload, const char *path);
 COG_THREADSAFE void cog_wgsl_scan_includes(const char *name, bool root, cog_bytes text, cog_wgsl_found_fn found,
                                            void *payload);
 
-// Shader includes read through the file space (architecture.md, Graphics, Shaders and pipelines). Preprocessing runs
-// as a background job item that never waits on a read: it scans each source as it arrives for its #include lines,
-// reads each path not yet asked for once, with cog_file_read, and preprocesses in memory once every source is in, so
-// it finishes in single-thread mode too, as frames are stepped. cog: sources need no reads: embedded finds them.
+// Shader includes read through the file space (architecture.md, Graphics, Shaders and pipelines). Preprocessing runs as
+// a background job item that never waits on a read: it scans each source as it arrives for its #include lines, reads
+// each path not yet asked for once, with platform_api->file_read, and preprocesses in memory once every source is in,
+// so it finishes in single-thread mode too, as frames are stepped. cog: sources need no reads: embedded finds them.
 typedef struct cog_wgsl_reading cog_wgsl_reading;
 
 // Starts preprocessing root_text, the source of the shader created into id's handle, NULL for an unmanaged shader's:
@@ -370,8 +370,8 @@ void cog_gfx_present_offscreen(void);
 // and for tests; {0, 0} outside the render callback.
 cog_size cog_gfx_target_size(void);
 
-// The GPU adapter's vendor and name, for cog_get_platform_info: "" until the device exists, then fixed. From any
-// thread.
+// The GPU adapter's vendor and name, for platform_api->get_platform_info: "" until the device exists, then fixed. From
+// any thread.
 const char *cog_gfx_adapter_vendor(void);
 const char *cog_gfx_adapter_name(void);
 

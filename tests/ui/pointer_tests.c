@@ -67,9 +67,9 @@ static cog_entity make_ui(void) {
     scene_world = cog_world_create();
     scene = cog_scene_create(scene_world);
     ui = cog_ui_create(scene);
-    cog_set_update_rate(1 / step_time, 0);
-    cog_on_update(update_ui, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->set_update_rate(1 / step_time, 0);
+    platform_api->on_update(update_ui, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
     scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
@@ -1678,7 +1678,7 @@ static cog_ui_element with_cursor(cog_ui_element element, cog_cursor shape) {
 
 static void shaping_the_cursor(void) {
     cog_entity root = make_ui();
-    cog_set_cursor(game_cursor);
+    platform_api->set_cursor(game_cursor);
     cog_ui_element around = with_cursor(panel(0, 0, 100, 10), COG_CURSOR_MOVE);
     cog_entity outer = element(root, around);
     // Inherited, its own, and the arrow as its own.
@@ -1714,8 +1714,8 @@ static void shaping_the_cursor(void) {
     for (uint32_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         point_to(cases[i].x, 5);
         CHECK(cog_test_step());
-        if (cog_get_cursor() != cases[i].want) printf("at %g: %d\n", (double)cases[i].x, cog_get_cursor());
-        CHECK_EQ_INT(cases[i].want, cog_get_cursor());
+        if (platform_api->get_cursor() != cases[i].want) printf("at %g: %d\n", (double)cases[i].x, platform_api->get_cursor());
+        CHECK_EQ_INT(cases[i].want, platform_api->get_cursor());
     }
 }
 
@@ -1727,7 +1727,7 @@ POINTER_TEST(ui_gives_the_cursor_the_shape_of_the_topmost_element_under_the_poin
 
 static void holding_the_cursor(void) {
     cog_entity root = make_ui();
-    cog_set_cursor(game_cursor);
+    platform_api->set_cursor(game_cursor);
     cog_entity row = element(root, with_cursor((cog_ui_element){.width = 10, .height = 10}, COG_CURSOR_MOVE));
     element(row, button(0, 0, 10, 10));
     element(root, with_cursor(button(10, 0, 10, 10), COG_CURSOR_TEXT));
@@ -1736,27 +1736,27 @@ static void holding_the_cursor(void) {
     press(COG_MOUSE_LEFT, 5, 5);
     point_to(15, 5);
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_MOVE, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_MOVE, platform_api->get_cursor());
     // Of the first pressed of two.
     press(COG_MOUSE_RIGHT, 15, 5);
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_MOVE, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_MOVE, platform_api->get_cursor());
     // As it is laid out now.
     element_of(row)->cursor = COG_CURSOR_WAIT;
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_WAIT, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_WAIT, platform_api->get_cursor());
     release(COG_MOUSE_LEFT, 15, 5);
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, platform_api->get_cursor());
     // A holder with none has none, whatever the pointer is over.
     release(COG_MOUSE_RIGHT, 15, 5);
     press(COG_MOUSE_LEFT, 25, 5);
     point_to(15, 5);
     CHECK(cog_test_step());
-    CHECK_EQ_INT(game_cursor, cog_get_cursor());
+    CHECK_EQ_INT(game_cursor, platform_api->get_cursor());
     release(COG_MOUSE_LEFT, 15, 5);
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, platform_api->get_cursor());
 }
 
 POINTER_TEST(ui_gives_the_cursor_the_holders_shape_while_a_button_is_held, holding_the_cursor)
@@ -1768,44 +1768,44 @@ static void restoring_the_cursor(void) {
     heard.text = "cursor 99 is no cog_cursor";
     core_api->on_log(hear, nullptr);
     cog_entity root = make_ui();
-    cog_set_cursor(COG_CURSOR_CROSSHAIR);
+    platform_api->set_cursor(COG_CURSOR_CROSSHAIR);
     cog_entity field = element(root, with_cursor(button(0, 0, 100, 20), COG_CURSOR_TEXT));
     element(root, with_cursor(button(0, 30, 10, 10), (cog_cursor)99));
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, platform_api->get_cursor());
     point_to(50, 10);
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, platform_api->get_cursor());
     CHECK_EQ_UINT(1, heard.count);
     point_to(300, 100);
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, platform_api->get_cursor());
     // A shape that is no cog_cursor is none of its own.
     point_to(5, 35);
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, platform_api->get_cursor());
     // The game's shape set while ui shows its own is the one given back.
     point_to(50, 10);
     CHECK(cog_test_step());
-    cog_set_cursor(COG_CURSOR_HAND);
+    platform_api->set_cursor(COG_CURSOR_HAND);
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, platform_api->get_cursor());
     point_to(300, 100);
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_HAND, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_HAND, platform_api->get_cursor());
     // A tap leaves, and destroying the ui gives the game's back too.
     cog_test_touch_down(1, (cog_vec2){50, 10});
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, platform_api->get_cursor());
     cog_test_touch_up(1);
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_HAND, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_HAND, platform_api->get_cursor());
     point_to(51, 10);
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, platform_api->get_cursor());
     cog_ui_destroy(ui);
     ui = (cog_ui){};
-    CHECK_EQ_INT(COG_CURSOR_HAND, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_HAND, platform_api->get_cursor());
     (void)field;
 }
 

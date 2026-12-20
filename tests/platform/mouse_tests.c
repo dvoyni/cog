@@ -27,19 +27,19 @@ TEST_CHILD(records_measured_motion) {
     cog_input_mouse_motion((cog_vec2){10, 20}, (cog_vec2){7, -3});
     cog_input_mouse_motion((cog_vec2){40, 5}, (cog_vec2){3, 1});
     cog_input_snapshot();
-    check_vec2((cog_vec2){40, 5}, cog_get_mouse_position());
-    check_vec2((cog_vec2){10, -2}, cog_get_mouse_delta());
+    check_vec2((cog_vec2){40, 5}, platform_api->get_mouse_position());
+    check_vec2((cog_vec2){10, -2}, platform_api->get_mouse_delta());
     describe_input_events(events, sizeof events);
     CHECK_EQ_STR("move left 10,20 mouse | move left 40,5 mouse", events);
     cog_input_mouse_delta((cog_vec2){2, 6});
     cog_input_mouse_motion((cog_vec2){40, 5}, (cog_vec2){1, 1});
     cog_input_snapshot();
-    check_vec2((cog_vec2){40, 5}, cog_get_mouse_position());
-    check_vec2((cog_vec2){3, 7}, cog_get_mouse_delta());
+    check_vec2((cog_vec2){40, 5}, platform_api->get_mouse_position());
+    check_vec2((cog_vec2){3, 7}, platform_api->get_mouse_delta());
     describe_input_events(events, sizeof events);
     CHECK_EQ_STR("", events);
     cog_input_snapshot();
-    check_vec2((cog_vec2){}, cog_get_mouse_delta());
+    check_vec2((cog_vec2){}, platform_api->get_mouse_delta());
 }
 
 TEST(a_measured_move_reads_its_position_and_its_own_delta_and_is_listed_and_a_delta_alone_leaves_the_position) {
@@ -81,7 +81,7 @@ static void update_nothing(void *) {}
     do {                                                                                                               \
         cog_hooks.acquire = acquire_once_open;                                                                         \
         cog_hooks.present = present_nothing;                                                                           \
-        cog_on_update((update), nullptr);                                                                              \
+        platform_api->on_update((update), nullptr);                                                                              \
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, (body), nullptr));                                          \
     } while (0)
 
@@ -101,13 +101,13 @@ static int body_moving(void *) {
     cog_macos_read_window(&window);
     cog_macos_post_mouse_move(40, 30, 0, 0, -1);
     cog_test_step();
-    moved = cog_get_mouse_position();
+    moved = platform_api->get_mouse_position();
     cog_macos_post_mouse_move(61.5, 22, 0, 0, 0);
     cog_test_step();
-    dragged = cog_get_mouse_position();
+    dragged = platform_api->get_mouse_position();
     cog_macos_post_mouse_move(40, window.height + 10, 0, 0, -1);
     cog_test_step();
-    on_title_bar = cog_get_mouse_position();
+    on_title_bar = platform_api->get_mouse_position();
     return 0;
 }
 
@@ -136,9 +136,9 @@ static int body_summing_deltas(void *) {
     cog_macos_post_mouse_move(50, 50, 7, -3, -1);
     cog_macos_post_mouse_move(52, 52, 3, 1, -1);
     cog_test_step();
-    summed = cog_get_mouse_delta();
+    summed = platform_api->get_mouse_delta();
     cog_test_step();
-    after = cog_get_mouse_delta();
+    after = platform_api->get_mouse_delta();
     return 0;
 }
 
@@ -164,7 +164,7 @@ static bool lock_in_update;
 static void update_locking(void *) {
     if (!lock_in_update) return;
     lock_in_update = false;
-    cog_set_cursor_locked(true);
+    platform_api->set_cursor_locked(true);
 }
 
 static bool locked;
@@ -177,14 +177,14 @@ static int body_moving_locked(void *) {
     cog_macos_post_mouse_move(40, 30, 0, 0, -1);
     lock_in_update = true;
     cog_test_step();
-    before_lock = cog_get_mouse_position();
+    before_lock = platform_api->get_mouse_position();
     cog_test_step();
-    locked = cog_is_cursor_locked();
+    locked = platform_api->is_cursor_locked();
     cog_macos_post_mouse_move(100, 80, 5, 4, -1);
     cog_macos_post_mouse_move(20, 10, -1, 2, 0);
     cog_test_step();
-    locked_position = cog_get_mouse_position();
-    locked_delta = cog_get_mouse_delta();
+    locked_position = platform_api->get_mouse_position();
+    locked_delta = platform_api->get_mouse_delta();
     return 0;
 }
 
@@ -217,19 +217,19 @@ static int body_clicking_each_button(void *) {
         cog_macos_post_mouse_button(button, true, 40, 30);
         cog_macos_post_mouse_button(button, false, 40, 30);
         cog_test_step();
-        pressed[button] = cog_is_mouse_button_pressed(button);
-        released[button] = cog_is_mouse_button_released(button);
-        down[button] = cog_is_mouse_button_down(button);
+        pressed[button] = platform_api->is_mouse_button_pressed(button);
+        released[button] = platform_api->is_mouse_button_released(button);
+        down[button] = platform_api->is_mouse_button_down(button);
         char events[256], expected[128];
         describe_input_events(events, sizeof events);
-        cog_vec2 at = cog_get_mouse_position();
+        cog_vec2 at = platform_api->get_mouse_position();
         snprintf(expected, sizeof expected, "press %1$s %2$g,%3$g mouse | release %1$s %2$g,%3$g mouse",
                  input_button_names[button], (double)at.x, (double)at.y);
         listed[button] = strcmp(events, expected) == 0;
         for (cog_mouse_button other = COG_MOUSE_LEFT; other < COG_MOUSE_BUTTON_COUNT; other++)
-            if (other != button) others[button] |= cog_is_mouse_button_pressed(other);
+            if (other != button) others[button] |= platform_api->is_mouse_button_pressed(other);
         cog_test_step();
-        later[button] = cog_is_mouse_button_pressed(button) || cog_is_mouse_button_released(button);
+        later[button] = platform_api->is_mouse_button_pressed(button) || platform_api->is_mouse_button_released(button);
     }
     return 0;
 }
@@ -263,7 +263,7 @@ static bool away_listed, precise_listed;
 static bool turns_listed(int turns, float y, bool precise_turns) {
     char events[256], expected[256] = "";
     describe_input_events(events, sizeof events);
-    cog_vec2 at = cog_get_mouse_position();
+    cog_vec2 at = platform_api->get_mouse_position();
     for (int i = 0; i < turns; i++)
         snprintf(expected + strlen(expected), sizeof expected - strlen(expected), "%swheel 0,%g at %g,%g mouse%s",
                  i ? " | " : "", (double)y, (double)at.x, (double)at.y, precise_turns ? " precise" : "");
@@ -274,21 +274,21 @@ static int body_scrolling(void *) {
     cog_test_step();
     cog_macos_post_scroll(40, 30, 0, 1, false, false);
     cog_test_step();
-    away = cog_get_mouse_wheel();
+    away = platform_api->get_mouse_wheel();
     away_listed = turns_listed(1, 1, false);
     cog_macos_post_scroll(40, 30, -1, 0, false, false);
     cog_test_step();
-    sideways = cog_get_mouse_wheel();
+    sideways = platform_api->get_mouse_wheel();
     cog_macos_post_scroll(40, 30, 1, -1, false, true);
     cog_test_step();
-    inverted = cog_get_mouse_wheel();
+    inverted = platform_api->get_mouse_wheel();
     cog_macos_post_scroll(40, 30, 0, 5, true, false);
     cog_macos_post_scroll(40, 30, 0, 5, true, false);
     cog_test_step();
-    precise = cog_get_mouse_wheel();
+    precise = platform_api->get_mouse_wheel();
     precise_listed = turns_listed(2, 0.5f, true);
     cog_test_step();
-    none = cog_get_mouse_wheel();
+    none = platform_api->get_mouse_wheel();
     return 0;
 }
 

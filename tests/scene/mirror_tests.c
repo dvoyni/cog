@@ -116,7 +116,7 @@ BODY(staying_still)
 TEST_CHILD(mirror_stays_still) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_counting, nullptr);
+    platform_api->on_render(render_counting, nullptr);
     run_offscreen(body_staying_still);
 }
 
@@ -171,7 +171,7 @@ BODY(sprite_staying_still)
 TEST_CHILD(mirror_sprite_stays_still) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_counting, nullptr);
+    platform_api->on_render(render_counting, nullptr);
     run_offscreen(body_sprite_staying_still);
 }
 
@@ -240,7 +240,7 @@ BODY(moving_one_of_a_thousand)
 TEST_CHILD(mirror_moves_one) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_counting, nullptr);
+    platform_api->on_render(render_counting, nullptr);
     run_offscreen(body_moving_one_of_a_thousand);
 }
 
@@ -307,7 +307,7 @@ BODY(losing_the_device)
 TEST_CHILD(mirror_loses_the_device) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_counting, nullptr);
+    platform_api->on_render(render_counting, nullptr);
     run_offscreen(body_losing_the_device);
 }
 
@@ -344,7 +344,7 @@ BODY(ordering_outside_the_tree)
 TEST_CHILD(mirror_orders_outside_the_tree) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_ordering_outside_the_tree);
 }
 
@@ -405,7 +405,7 @@ BODY(tinting_each)
 TEST_CHILD(mirror_tints_each) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_tinting_each);
 }
 
@@ -471,7 +471,7 @@ BODY(changing_one_tint)
 TEST_CHILD(mirror_changes_one_tint) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_counting_tints, nullptr);
+    platform_api->on_render(render_counting_tints, nullptr);
     run_offscreen(body_changing_one_tint);
 }
 

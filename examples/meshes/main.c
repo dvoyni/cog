@@ -24,6 +24,7 @@
 #include <math.h>
 
 static const cog_core_api *core_api; // got right after the composition
+static const cog_platform_api *platform_api; // got right after the composition
 
 // Updates per second; each moves the scene on by one step of 1/RATE seconds.
 enum { RATE = 60 };
@@ -158,8 +159,9 @@ static void update(void *) {
 int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
-    cog_set_window_title("cog: lit meshes");
-    cog_set_update_rate(RATE, 0);
+    platform_api = cog_platform_api_get();
+    platform_api->set_window_title("cog: lit meshes");
+    platform_api->set_update_rate(RATE, 0);
 
     world = cog_world_create();
     scene = cog_scene_create(world);
@@ -261,7 +263,7 @@ int main(void) {
     cog_world_submit(world, buffer);
     cog_world_drain_buffers(world);
 
-    cog_on_update(update, nullptr);
+    platform_api->on_update(update, nullptr);
     cog_run();
     return 0;
 }

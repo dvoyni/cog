@@ -221,10 +221,10 @@ static void report_vibration_exception(JNIEnv *env) {
     jthrowable thrown = (*env)->ExceptionOccurred(env);
     (*env)->ExceptionClear(env);
     if (!(*env)->IsInstanceOf(env, thrown, java.security_exception)) {
-        core_api->fail_later("cog_gamepad_rumble: Android could not vibrate the pad");
+        core_api->fail_later("platform_api->gamepad_rumble: Android could not vibrate the pad");
     } else if (!rumble_refused) {
         rumble_refused = true;
-        core_api->fail_later("cog_gamepad_rumble: Android refuses to vibrate the pad, since the app's manifest asks no "
+        core_api->fail_later("platform_api->gamepad_rumble: Android refuses to vibrate the pad, since the app's manifest asks no "
                        "android.permission.VIBRATE");
     }
 }

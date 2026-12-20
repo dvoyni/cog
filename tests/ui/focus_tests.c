@@ -86,9 +86,9 @@ static cog_entity make_ui(void) {
     scene_world = cog_world_create();
     scene = cog_scene_create(scene_world);
     ui = cog_ui_create(scene);
-    cog_set_update_rate(1 / step_time, 0);
-    cog_on_update(update_ui, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->set_update_rate(1 / step_time, 0);
+    platform_api->on_update(update_ui, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     scene_camera = camera_of((cog_camera){.clear_color = {0, 0, 0, 255}});
     return root_under(scene_camera, target_width, target_height);
 }
@@ -1314,7 +1314,7 @@ FOCUS_TEST(ui_makes_a_press_held_already_anew_and_acts_once_on_a_held_one, press
 
 // ---- a gamepad button released and pressed again between two updates is pressed anew
 // New in cog: the hold never looks released, but the button was pressed since the last update, as
-// cog_is_gamepad_button_pressed says, so it acts again, as a key's ordered events do.
+// platform_api->is_gamepad_button_pressed says, so it acts again, as a key's ordered events do.
 
 static void pressing_again_between_updates(void) {
     cog_entity boxes[3];
