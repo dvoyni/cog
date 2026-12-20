@@ -147,7 +147,7 @@ static void rendering_by_default(void) {
     scene_inspect(true);
     // The first frame draws both scenes' passes, the world's first, though their shader has not settled yet.
     CHECK(cog_test_step());
-    CHECK_EQ_UINT(1, cog_loop_frames());
+    CHECK_EQ_UINT(1, platform_loop_frames());
     const scene_inspected_pass *p = passes_drawn(2);
     if (!p) return;
     CHECK_EQ_UINT(world.id, p[0].scene.id);
@@ -155,10 +155,10 @@ static void rendering_by_default(void) {
     CHECK(settle_shader(colored_shader));
     PROBE(UI_OVER_WORLD);
     // A callback of the game's own replaces the default: only what it draws appears.
-    cog_on_render(render_ui_over_yellow, nullptr);
+    platform_api->on_render(render_ui_over_yellow, nullptr);
     PROBE({AT(0, 0), GREEN}, {AT(200, 0), GREEN}, {AT(-70, 0), YELLOW}, {AT(-300, 0), YELLOW});
     // NULL restores the default.
-    cog_on_render(nullptr, nullptr);
+    platform_api->on_render(nullptr, nullptr);
     PROBE(UI_OVER_WORLD);
     // A destroyed scene drops out.
     cog_scene_destroy(ui);
@@ -174,7 +174,7 @@ TEST_CHILD(renders_by_default) {
     // Set up as a game's main() does before cog_run: the world, then a UI scene created after it, updated each update.
     make_colored();
     make_world_then_ui();
-    cog_on_update(update_both, nullptr);
+    platform_api->on_update(update_both, nullptr);
     run_offscreen(body_rendering_by_default);
 }
 
@@ -224,7 +224,7 @@ TEST_CHILD(passes_per_camera) {
     cog_plugin_register_builtins();
     test_get_apis();
     make_colored();
-    cog_on_render(render_with_cameraless, nullptr);
+    platform_api->on_render(render_with_cameraless, nullptr);
     run_offscreen(body_passing_per_camera);
 }
 
@@ -300,7 +300,7 @@ TEST_CHILD(forward_draws_own_pipeline) {
     cog_plugin_register_builtins();
     test_get_apis();
     make_colored();
-    cog_on_render(render_forward_or_own, nullptr);
+    platform_api->on_render(render_forward_or_own, nullptr);
     run_offscreen(body_drawing_own_pipeline);
 }
 
@@ -338,7 +338,7 @@ TEST_CHILD(mixes_pipelines) {
     cog_plugin_register_builtins();
     test_get_apis();
     make_colored();
-    cog_on_render(render_own_then_forward, nullptr);
+    platform_api->on_render(render_own_then_forward, nullptr);
     run_offscreen(body_mixing_pipelines);
 }
 
@@ -366,7 +366,7 @@ static int rendering_stale(void *) {
 TEST_CHILD(renders_stale) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_stale_and_0, nullptr);
+    platform_api->on_render(render_stale_and_0, nullptr);
     run_offscreen(rendering_stale);
 }
 

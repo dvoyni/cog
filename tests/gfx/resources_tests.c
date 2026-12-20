@@ -259,7 +259,7 @@ static int body_rendering_once(void *) {
 TEST_CHILD(creates_in_the_render_callback) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_creating, nullptr);
+    platform_api->on_render(render_creating, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_rendering_once, nullptr));
 }
 
@@ -366,18 +366,18 @@ static void update_opening_the_window_late(void *) {
     // Frames have applied the queue without a device since.
     if (updates == 3) {
         while_windowless = cog_gfx_texture_get_state(before_window);
-        cog_set_window_title("cog");
+        platform_api->set_window_title("cog");
     }
-    if (updates > 3 && cog_is_window_created()) {
+    if (updates > 3 && platform_api->is_window_created()) {
         once_open = cog_gfx_texture_get_state(before_window);
-        cog_quit();
+        platform_api->quit();
     }
 }
 
 TEST_CHILD(creates_before_the_window) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(update_opening_the_window_late, nullptr);
+    platform_api->on_update(update_opening_the_window_late, nullptr);
     cog_run();
     CHECK_EQ_INT(COG_RESOURCE_PENDING, while_windowless);
     CHECK_EQ_INT(COG_RESOURCE_READY, once_open);

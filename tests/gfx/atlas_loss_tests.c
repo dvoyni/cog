@@ -204,7 +204,7 @@ static bool read_target(uint8_t bytes[32 * 16 * 4]) {
 
 // Runs body offscreen in the 32 by 16 target, drawing what drawn holds, hearing the lost event.
 static void run_drawn(cog_test_fn body) {
-    cog_on_render(render_drawn, nullptr);
+    platform_api->on_render(render_drawn, nullptr);
     cog_on_gfx_lost(lost, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = target_size}, body, nullptr));
 }

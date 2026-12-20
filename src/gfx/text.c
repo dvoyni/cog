@@ -18,7 +18,7 @@
 // handle or its queued work holds it.
 
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -386,7 +386,7 @@ static void work(void *data) {
     bool again = t->queued = !destroyed && (busy || t->changed);
     core_api->mutex_unlock(&lock);
     if (again)
-        cog_loop_queue(work, &t, sizeof t);
+        platform_api->loop_queue(work, &t, sizeof t);
     else
         unref(t);
 }
@@ -397,7 +397,7 @@ static void start_work(text *t) {
     if (cog_gfx_rendering())
         work(&t);
     else
-        cog_loop_queue(work, &t, sizeof t);
+        platform_api->loop_queue(work, &t, sizeof t);
 }
 
 cog_gfx_text cog_gfx_text_create(cog_resource res, cog_gfx_font font, const char *string,

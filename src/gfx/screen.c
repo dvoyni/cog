@@ -5,7 +5,7 @@
 // every system's window shares this. All of it is the main thread's.
 
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -34,7 +34,7 @@ static void set_size(cog_gfx_object *object, cog_size size) {
 }
 
 bool cog_gfx_make_screen_sized(cog_gfx_object *object, char why[cog_gfx_why_size]) {
-    set_size(object, cog_gfx_screen_scaled(cog_window_reported()->size, object->texture.screen_scale));
+    set_size(object, cog_gfx_screen_scaled(platform_api->window_reported_size(), object->texture.screen_scale));
     if (!cog_gfx_make(object, why)) return false;
     if (following.count == following.capacity) {
         following.capacity = following.capacity ? following.capacity * 2 : 8;

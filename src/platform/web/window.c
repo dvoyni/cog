@@ -106,5 +106,5 @@ void cog_web_log_refusal(const char *call, const char *what, size_t length) {
 
 // cog.js's, as the browser refuses fullscreen, the reason length bytes: the canvas stays as it is.
 [[clang::export_name("cog_web_fullscreen_refused")]] void cog_web_fullscreen_refused(size_t length) {
-    cog_web_log_refusal("cog_set_window_fullscreen", "fullscreen", length);
+    cog_web_log_refusal("platform_api->set_window_fullscreen", "fullscreen", length);
 }

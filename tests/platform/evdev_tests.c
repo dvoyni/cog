@@ -79,12 +79,12 @@ TEST_CHILD(evdev_maps_a_stand_in) {
     set_bit(device.keys_down, BTN_START);
     CHECK_EQ_UINT(0, cog_linux_gamepad_connect(&device, -1));
     cog_input_snapshot();
-    CHECK(cog_is_gamepad_connected(0));
-    CHECK_EQ_STR(xbox_360_name, cog_gamepad_get_name(0));
-    CHECK_EQ_FLOAT(1, cog_gamepad_get_axis(0, COG_GAMEPAD_LEFT_X), 0);
-    CHECK_EQ_FLOAT(stick_rest, cog_gamepad_get_axis(0, COG_GAMEPAD_LEFT_Y), 1e-6);
-    CHECK_EQ_FLOAT(0, cog_gamepad_get_axis(0, COG_GAMEPAD_LEFT_TRIGGER), 0);
-    CHECK(cog_is_gamepad_button_down(0, COG_GAMEPAD_START));
+    CHECK(platform_api->is_gamepad_connected(0));
+    CHECK_EQ_STR(xbox_360_name, platform_api->gamepad_get_name(0));
+    CHECK_EQ_FLOAT(1, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_X), 0);
+    CHECK_EQ_FLOAT(stick_rest, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_Y), 1e-6);
+    CHECK_EQ_FLOAT(0, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_TRIGGER), 0);
+    CHECK(platform_api->is_gamepad_button_down(0, COG_GAMEPAD_START));
 
     // Each change waits for the report that ends its packet.
     const struct input_event events[] = {
@@ -97,38 +97,38 @@ TEST_CHILD(evdev_maps_a_stand_in) {
     for (size_t i = 0; i < sizeof events / sizeof events[0]; i++)
         cog_linux_gamepad_event(0, events[i].type, events[i].code, events[i].value);
     cog_input_snapshot();
-    CHECK_EQ_FLOAT(stick_rest, cog_gamepad_get_axis(0, COG_GAMEPAD_LEFT_Y), 1e-6);
-    CHECK(!cog_is_gamepad_button_down(0, COG_GAMEPAD_SOUTH));
+    CHECK_EQ_FLOAT(stick_rest, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_Y), 1e-6);
+    CHECK(!platform_api->is_gamepad_button_down(0, COG_GAMEPAD_SOUTH));
 
     cog_linux_gamepad_event(0, EV_SYN, SYN_REPORT, 0);
     cog_input_snapshot();
     // The sticks keep evdev's direction, +Y down, scaled from their ranges; the triggers from 0 to 1.
-    CHECK_EQ_FLOAT(1, cog_gamepad_get_axis(0, COG_GAMEPAD_LEFT_X), 0);
-    CHECK_EQ_FLOAT(1, cog_gamepad_get_axis(0, COG_GAMEPAD_LEFT_Y), 0);
-    CHECK_EQ_FLOAT(-1, cog_gamepad_get_axis(0, COG_GAMEPAD_RIGHT_X), 0);
-    CHECK_EQ_FLOAT(-1, cog_gamepad_get_axis(0, COG_GAMEPAD_RIGHT_Y), 0);
-    CHECK_EQ_FLOAT(1, cog_gamepad_get_axis(0, COG_GAMEPAD_LEFT_TRIGGER), 0);
-    CHECK_EQ_FLOAT(0, cog_gamepad_get_axis(0, COG_GAMEPAD_RIGHT_TRIGGER), 0);
+    CHECK_EQ_FLOAT(1, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_X), 0);
+    CHECK_EQ_FLOAT(1, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_Y), 0);
+    CHECK_EQ_FLOAT(-1, platform_api->gamepad_get_axis(0, COG_GAMEPAD_RIGHT_X), 0);
+    CHECK_EQ_FLOAT(-1, platform_api->gamepad_get_axis(0, COG_GAMEPAD_RIGHT_Y), 0);
+    CHECK_EQ_FLOAT(1, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_TRIGGER), 0);
+    CHECK_EQ_FLOAT(0, platform_api->gamepad_get_axis(0, COG_GAMEPAD_RIGHT_TRIGGER), 0);
     // Buttons numbered by key code: A, Mode and the right stick are b0, b8 and b10; the hat is h0.
-    CHECK(cog_is_gamepad_button_pressed(0, COG_GAMEPAD_SOUTH));
-    CHECK(cog_is_gamepad_button_down(0, COG_GAMEPAD_GUIDE));
-    CHECK(cog_is_gamepad_button_down(0, COG_GAMEPAD_RIGHT_STICK));
-    CHECK(cog_is_gamepad_button_released(0, COG_GAMEPAD_START));
-    CHECK(cog_is_gamepad_button_down(0, COG_GAMEPAD_DPAD_UP));
-    CHECK(cog_is_gamepad_button_down(0, COG_GAMEPAD_DPAD_RIGHT));
-    CHECK(!cog_is_gamepad_button_down(0, COG_GAMEPAD_DPAD_DOWN));
-    CHECK(!cog_is_gamepad_button_down(0, COG_GAMEPAD_EAST));
+    CHECK(platform_api->is_gamepad_button_pressed(0, COG_GAMEPAD_SOUTH));
+    CHECK(platform_api->is_gamepad_button_down(0, COG_GAMEPAD_GUIDE));
+    CHECK(platform_api->is_gamepad_button_down(0, COG_GAMEPAD_RIGHT_STICK));
+    CHECK(platform_api->is_gamepad_button_released(0, COG_GAMEPAD_START));
+    CHECK(platform_api->is_gamepad_button_down(0, COG_GAMEPAD_DPAD_UP));
+    CHECK(platform_api->is_gamepad_button_down(0, COG_GAMEPAD_DPAD_RIGHT));
+    CHECK(!platform_api->is_gamepad_button_down(0, COG_GAMEPAD_DPAD_DOWN));
+    CHECK(!platform_api->is_gamepad_button_down(0, COG_GAMEPAD_EAST));
 
     // After dropped events, the packet up to the next report is skipped.
     cog_linux_gamepad_event(0, EV_SYN, SYN_DROPPED, 0);
     cog_linux_gamepad_event(0, EV_KEY, BTN_B, 1);
     cog_linux_gamepad_event(0, EV_SYN, SYN_REPORT, 0);
     cog_input_snapshot();
-    CHECK(!cog_is_gamepad_button_down(0, COG_GAMEPAD_EAST));
+    CHECK(!platform_api->is_gamepad_button_down(0, COG_GAMEPAD_EAST));
 
     cog_linux_gamepad_disconnect(0);
     cog_input_snapshot();
-    CHECK(!cog_is_gamepad_connected(0));
+    CHECK(!platform_api->is_gamepad_connected(0));
 }
 
 TEST(an_evdev_stand_in_with_an_xbox_360_pads_identity_maps_to_the_standard_layout_its_sticks_scaled_and_y_down) {
@@ -158,7 +158,7 @@ TEST_CHILD(evdev_leaves_out_stand_ins) {
     CHECK_EQ_UINT(COG_GAMEPAD_COUNT, cog_linux_gamepad_connect(&unknown, -1));
 
     cog_input_snapshot();
-    for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) CHECK(!cog_is_gamepad_connected(slot));
+    for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) CHECK(!platform_api->is_gamepad_connected(slot));
 }
 
 TEST(an_evdev_device_with_a_keyboards_keys_alone_or_one_no_line_maps_takes_no_slot) {
@@ -356,8 +356,8 @@ static void hear_connection(void *, uint32_t slot, bool connected) {
 
 static void start_reading(void) {
     cog_hooks = (cog_loop_hooks){.clock = fake_clock, .begin_frame = cog_linux_gamepads_read};
-    cog_on_update(update_nothing, nullptr);
-    cog_on_gamepad_connect(hear_connection, nullptr);
+    platform_api->on_update(update_nothing, nullptr);
+    platform_api->on_gamepad_connect(hear_connection, nullptr);
     cog_loop_start();
     make_folder();
     test_at_end(remove_folder);
@@ -408,14 +408,14 @@ TEST_CHILD(evdev_reads_a_virtual_pad) {
     CHECK_EQ_STR("", make_virtual(&pad, &virtual_xbox_360));
     start_reading();
     step();
-    CHECK(!cog_is_gamepad_connected(0));
+    CHECK(!platform_api->is_gamepad_connected(0));
 
     // Plugged: it connects at the next step, its state as it is.
     link_node("event0", pad.node);
     step();
     CHECK_EQ_STR("connect 0;", heard);
-    CHECK(cog_is_gamepad_connected(0));
-    CHECK_EQ_STR(xbox_360_name, cog_gamepad_get_name(0));
+    CHECK(platform_api->is_gamepad_connected(0));
+    CHECK_EQ_STR(xbox_360_name, platform_api->gamepad_get_name(0));
 
     emit(&pad, EV_KEY, BTN_A, 1);
     emit(&pad, EV_ABS, ABS_X, 32767);
@@ -423,20 +423,20 @@ TEST_CHILD(evdev_reads_a_virtual_pad) {
     emit(&pad, EV_ABS, ABS_RZ, 255);
     emit(&pad, EV_SYN, SYN_REPORT, 0);
     step();
-    CHECK(cog_is_gamepad_button_pressed(0, COG_GAMEPAD_SOUTH));
-    CHECK_EQ_FLOAT(1, cog_gamepad_get_axis(0, COG_GAMEPAD_LEFT_X), 0);
-    CHECK_EQ_FLOAT(-1, cog_gamepad_get_axis(0, COG_GAMEPAD_LEFT_Y), 0);
-    CHECK_EQ_FLOAT(1, cog_gamepad_get_axis(0, COG_GAMEPAD_RIGHT_TRIGGER), 0);
+    CHECK(platform_api->is_gamepad_button_pressed(0, COG_GAMEPAD_SOUTH));
+    CHECK_EQ_FLOAT(1, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_X), 0);
+    CHECK_EQ_FLOAT(-1, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_Y), 0);
+    CHECK_EQ_FLOAT(1, platform_api->gamepad_get_axis(0, COG_GAMEPAD_RIGHT_TRIGGER), 0);
     emit(&pad, EV_KEY, BTN_A, 0);
     emit(&pad, EV_SYN, SYN_REPORT, 0);
     step();
-    CHECK(cog_is_gamepad_button_released(0, COG_GAMEPAD_SOUTH));
+    CHECK(platform_api->is_gamepad_button_released(0, COG_GAMEPAD_SOUTH));
 
     // Rumble: strong for the low-frequency motor, weak for the high, the duration its length, uploaded and played.
     rumble_heard rumble = {.device = &pad};
     pthread_t hearer;
     CHECK(!pthread_create(&hearer, nullptr, hear_rumble, &rumble));
-    cog_gamepad_rumble(0, 1, 0.5f, 0.25f);
+    platform_api->gamepad_rumble(0, 1, 0.5f, 0.25f);
     step();
     pthread_join(hearer, nullptr);
     CHECK_EQ_UINT(FF_RUMBLE, rumble.effect.type);
@@ -451,7 +451,7 @@ TEST_CHILD(evdev_reads_a_virtual_pad) {
     destroy_virtual(&pad);
     step();
     CHECK_EQ_STR("connect 0;disconnect 0;", heard);
-    CHECK(!cog_is_gamepad_connected(0));
+    CHECK(!platform_api->is_gamepad_connected(0));
     stop_reading();
 }
 
@@ -473,7 +473,7 @@ TEST_CHILD(evdev_leaves_out_virtual_devices) {
     link_node("event0", unknown.node);
     link_node("event1", keyboard.node);
     step();
-    for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) CHECK(!cog_is_gamepad_connected(slot));
+    for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) CHECK(!platform_api->is_gamepad_connected(slot));
 
     // Where a mapped pad takes the first slot.
     link_node("event2", pad.node);
@@ -500,11 +500,11 @@ TEST_CHILD(evdev_opens_a_node_once_it_changes) {
     snprintf(later, sizeof later, "%s/later", folder);
     link_node("event0", later);
     step();
-    CHECK(!cog_is_gamepad_connected(0));
+    CHECK(!platform_api->is_gamepad_connected(0));
     // Openable now, but not tried again until its attributes change.
     link_node("later", pad.node);
     step();
-    CHECK(!cog_is_gamepad_connected(0));
+    CHECK(!platform_api->is_gamepad_connected(0));
     char node[160];
     snprintf(node, sizeof node, "%s/event0", folder);
     CHECK(!utimensat(AT_FDCWD, node, nullptr, AT_SYMLINK_NOFOLLOW));

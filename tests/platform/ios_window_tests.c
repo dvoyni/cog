@@ -54,9 +54,9 @@ TEST(ios_an_orientation_supports_only_those_of_its_sides_the_bundle_lists) {
 }
 
 TEST(ios_an_orientation_sharing_none_with_the_bundle_keeps_the_bundles_and_logs_an_error_naming_both) {
-    EXPECT_ERROR("cog_set_window_orientation: landscape shares no orientation with the bundle's Info.plist, which "
+    EXPECT_ERROR("platform_api->set_window_orientation: landscape shares no orientation with the bundle's Info.plist, which "
                  "lists portrait, portrait upside down, so the window keeps the bundle's");
-    EXPECT_ERROR("cog_set_window_orientation: portrait shares no orientation with the bundle's Info.plist, which "
+    EXPECT_ERROR("platform_api->set_window_orientation: portrait shares no orientation with the bundle's Info.plist, which "
                  "lists landscape left, landscape right, so the window keeps the bundle's");
     CHECK_EQ_UINT(portrait | upside_down, cog_ios_supported_orientations(COG_ORIENTATION_LANDSCAPE, portrait | upside_down));
     CHECK_EQ_UINT(landscape, cog_ios_supported_orientations(COG_ORIENTATION_PORTRAIT, landscape));

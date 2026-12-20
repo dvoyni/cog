@@ -29,6 +29,7 @@
 #include <string.h>
 
 static const cog_core_api *core_api; // got right after the composition
+static const cog_platform_api *platform_api; // got right after the composition
 
 // Names the save folder, so a shipped game never changes it.
 #define APP_NAME "cog-example-lifecycle"
@@ -163,7 +164,7 @@ static void save(void) {
     const run_counts *saved = read_counts();
     char text[64];
     int length = snprintf(text, sizeof text, "losses %u\nseconds %u\n", saved->losses, saved->updates / RATE);
-    cog_file_close(cog_file_write("saves/lifecycle.txt", (cog_bytes){text, (size_t)length}));
+    platform_api->file_close(platform_api->file_write("saves/lifecycle.txt", (cog_bytes){text, (size_t)length}));
 }
 
 static void on_close(void *) {
@@ -173,7 +174,7 @@ static void on_close(void *) {
     }
     save();
     note("closed again: saved, quitting");
-    cog_quit();
+    platform_api->quit();
 }
 
 static void on_resize(void *, cog_size size) {
@@ -210,7 +211,7 @@ static void on_gfx_lost(void *) {
 
 static void update(void *) {
     // Minimizing is state, not an event: its change is seen here.
-    if (cog_is_window_minimized() != minimized) {
+    if (platform_api->is_window_minimized() != minimized) {
         minimized = !minimized;
         note(minimized ? "minimized" : "restored");
     }
@@ -264,9 +265,10 @@ static void sprite_item(cog_command_buffer buffer, float x, const char *label, c
 int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
-    cog_set_window_title("cog: the lifecycle and device loss");
-    cog_set_update_rate(RATE, 0);
-    cog_fs_mount_read_write(cog_fs_rw_create_disk(APP_NAME, ""), "saves/", 0);
+    platform_api = cog_platform_api_get();
+    platform_api->set_window_title("cog: the lifecycle and device loss");
+    platform_api->set_update_rate(RATE, 0);
+    platform_api->fs_mount_read_write(platform_api->fs_rw_create_disk(APP_NAME, ""), "saves/", 0);
     font = cog_gfx_font_get("cog:fonts/default");
 
     // One unit is one pixel, the origin at the window's centre, +Y up. The camera, the items, the texts and the run's
@@ -312,14 +314,14 @@ int main(void) {
     show_status();
     note("started");
 
-    cog_on_window_close(on_close, nullptr);
-    cog_on_window_resize(on_resize, nullptr);
-    cog_on_window_focus(on_focus, nullptr);
-    cog_on_app_suspend(on_suspend, nullptr);
-    cog_on_app_resume(on_resume, nullptr);
-    cog_on_app_low_memory(on_low_memory, nullptr);
+    platform_api->on_window_close(on_close, nullptr);
+    platform_api->on_window_resize(on_resize, nullptr);
+    platform_api->on_window_focus(on_focus, nullptr);
+    platform_api->on_app_suspend(on_suspend, nullptr);
+    platform_api->on_app_resume(on_resume, nullptr);
+    platform_api->on_app_low_memory(on_low_memory, nullptr);
     cog_on_gfx_lost(on_gfx_lost, nullptr);
-    cog_on_update(update, nullptr);
+    platform_api->on_update(update, nullptr);
     cog_run();
     return 0;
 }

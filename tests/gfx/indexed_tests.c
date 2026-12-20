@@ -159,7 +159,7 @@ BODY(drawing_indexed)
 TEST_CHILD(draws_indexed) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_indexed, nullptr);
+    platform_api->on_render(render_indexed, nullptr);
     run_offscreen((cog_size){20, 20}, body_drawing_indexed);
 }
 
@@ -235,7 +235,7 @@ BODY(drawing_instances)
 TEST_CHILD(draws_instances) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_instanced, nullptr);
+    platform_api->on_render(render_instanced, nullptr);
     run_offscreen((cog_size){40, 40}, body_drawing_instances);
 }
 
@@ -325,7 +325,7 @@ BODY(drawing_indirect)
 TEST_CHILD(draws_indirect) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_indirect, nullptr);
+    platform_api->on_render(render_indirect, nullptr);
     run_offscreen((cog_size){20, 20}, body_drawing_indirect);
 }
 
@@ -453,7 +453,7 @@ BODY(refusing)
 TEST_CHILD(refuses_indexed_draws) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_refused, nullptr);
+    platform_api->on_render(render_refused, nullptr);
     run_offscreen((cog_size){20, 20}, body_refusing);
 }
 

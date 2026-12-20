@@ -82,7 +82,7 @@ TEST_CHILD(web_device_arrives) {
     cog_plugin_register_builtins();
     test_get_apis();
     keep_the_last_adapter_and_device();
-    cog_on_update(count_web_device_update, nullptr);
+    platform_api->on_update(count_web_device_update, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_waiting_for_the_device, nullptr));
 }
 
@@ -306,7 +306,7 @@ static int body_following_the_canvas(void *) {
 TEST_CHILD(web_canvas_target_size) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_reading_the_target, nullptr);
+    platform_api->on_render(render_reading_the_target, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_following_the_canvas, nullptr));
 }
 
@@ -352,7 +352,7 @@ static int body_following_the_canvas_with_a_target(void *) {
 TEST_CHILD(web_canvas_screen_sized_target) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_reading_the_target, nullptr);
+    platform_api->on_render(render_reading_the_target, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_following_the_canvas_with_a_target, nullptr));
 }
 

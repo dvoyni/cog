@@ -583,7 +583,7 @@ BODY(check_read_back)
 TEST_CHILD(reads_a_texture_back) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_reading, nullptr);
+    platform_api->on_render(render_reading, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {4, 4}}, body_check_read_back, nullptr));
 }
 
@@ -615,7 +615,7 @@ BODY(check_target)
 TEST_CHILD(reads_the_target_as_a_texture) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_reading_the_target, nullptr);
+    platform_api->on_render(render_reading_the_target, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {70, 33}}, body_check_target, nullptr));
 }
 
@@ -682,7 +682,7 @@ TEST_CHILD(updates_a_loading_texture) {
     cog_plugin_register_builtins();
     test_get_apis();
     cog_plugin_register_loader(held_id, true, load_held, nullptr);
-    cog_on_render(render_reading, nullptr);
+    platform_api->on_render(render_reading, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {4, 4}}, body_check_held, nullptr));
 }
 

@@ -488,7 +488,7 @@ BODY(projecting)
 TEST_CHILD(projects) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_projecting);
 }
 
@@ -522,7 +522,7 @@ BODY(following_the_entity)
 TEST_CHILD(follows_the_entity) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_following_the_entity);
 }
 
@@ -553,7 +553,7 @@ BODY(splitting)
 TEST_CHILD(splits) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_splitting);
 }
 
@@ -609,7 +609,7 @@ BODY(drawing_into_a_texture)
 TEST_CHILD(draws_into_a_texture) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_into_a_texture);
 }
 
@@ -662,7 +662,7 @@ BODY(layering)
 TEST_CHILD(camera_layers) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_layering);
 }
 
@@ -701,7 +701,7 @@ BODY(clearing_a_viewport)
 TEST_CHILD(clears_a_viewport) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_clearing_a_viewport);
 }
 
@@ -733,7 +733,7 @@ BODY(keeping_depth_alone)
 TEST_CHILD(keeps_depth_alone) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_keeping_depth_alone);
 }
 
@@ -787,7 +787,7 @@ BODY(anchoring)
 TEST_CHILD(anchors) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_anchoring);
 }
 

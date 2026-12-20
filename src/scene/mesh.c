@@ -22,7 +22,7 @@
 // lock, so it never finds one freed.
 
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "core/api.h"
@@ -86,7 +86,7 @@ static void destroy(void *object) {
     mesh *m = object;
     __atomic_store_n(&m->destroyed, true, __ATOMIC_RELEASE);
     scene_bounds_changed();
-    cog_loop_queue(let_go_queued, &m, sizeof m);
+    platform_api->loop_queue(let_go_queued, &m, sizeof m);
 }
 
 const cog_resource_type scene_mesh_resource = {.name = "mesh", .destroy = destroy};
@@ -140,7 +140,7 @@ static bool settle(mesh *m) {
         }
         // What was drawn may be in a pass encoded this frame.
         bool first = !m->drawn.vertices.id;
-        if (!first) cog_loop_queue(destroy_parts_queued, &m->drawn, sizeof m->drawn);
+        if (!first) platform_api->loop_queue(destroy_parts_queued, &m->drawn, sizeof m->drawn);
         m->drawn = v.drawn;
         m->bounds = v.bounds;
         scene_bounds_changed();
@@ -157,7 +157,7 @@ static void settle_queued(void *data) {
     if (done) m->settling = false;
     core_api->mutex_unlock(&lock);
     if (!done) {
-        cog_loop_queue(settle_queued, &m, sizeof m);
+        platform_api->loop_queue(settle_queued, &m, sizeof m);
         return;
     }
     let_go(m);
@@ -178,7 +178,7 @@ static void queue_settling(mesh *m) {
     if (cog_gfx_rendering())
         settle_queued(&m);
     else
-        cog_loop_queue(settle_queued, &m, sizeof m);
+        platform_api->loop_queue(settle_queued, &m, sizeof m);
 }
 
 // Whether m needs a settling queued for a version added: true, holding it, unless one is queued already. Under the
@@ -504,7 +504,7 @@ cog_mesh cog_mesh_create(cog_resource res, cog_mesh_layout layout, cog_bytes ver
     if (cog_gfx_rendering())
         list(m);
     else
-        cog_loop_queue(list_queued, &m, sizeof m);
+        platform_api->loop_queue(list_queued, &m, sizeof m);
     add_version(m, drawn, vertices, indices, call);
     // Refused or dropped, m was destroyed, and the settling only lets go of it. Once queued, m may be gone.
     core_api->mutex_lock(&lock);

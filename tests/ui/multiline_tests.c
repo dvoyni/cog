@@ -71,9 +71,9 @@ static cog_entity make_ui(void) {
     ui = cog_ui_create(scene);
     ui_set_text_input = ignore_text_input;
     cog_ui_set_settings(ui, &(cog_ui_settings){.instant = true});
-    cog_set_update_rate(1 / step_time, 0);
-    cog_on_update(update_ui, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->set_update_rate(1 / step_time, 0);
+    platform_api->on_update(update_ui, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
     scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
                              (const void *const[]){&at_origin, &camera}, 2);

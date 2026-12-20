@@ -63,16 +63,16 @@ static struct {
 
 static void update_reading(void *) {
     hear("update ");
-    read_in_update.size = cog_get_window_size();
-    read_in_update.scale = cog_get_window_scale();
-    read_in_update.focused = cog_has_window_focus();
-    read_in_update.key_down = cog_is_key_down(COG_KEY_A);
-    read_in_update.key_released = cog_is_key_released(COG_KEY_A);
-    read_in_update.fullscreen = cog_is_window_fullscreen();
-    read_in_update.cursor_locked = cog_is_cursor_locked();
-    read_in_update.display_size = cog_get_display_size();
-    read_in_update.refresh_rate = cog_get_display_refresh_rate();
-    read_in_update.keyboard_area = cog_get_window_keyboard_area();
+    read_in_update.size = platform_api->get_window_size();
+    read_in_update.scale = platform_api->get_window_scale();
+    read_in_update.focused = platform_api->has_window_focus();
+    read_in_update.key_down = platform_api->is_key_down(COG_KEY_A);
+    read_in_update.key_released = platform_api->is_key_released(COG_KEY_A);
+    read_in_update.fullscreen = platform_api->is_window_fullscreen();
+    read_in_update.cursor_locked = platform_api->is_cursor_locked();
+    read_in_update.display_size = platform_api->get_display_size();
+    read_in_update.refresh_rate = platform_api->get_display_refresh_rate();
+    read_in_update.keyboard_area = platform_api->get_window_keyboard_area();
 }
 
 static cog_gfx_texture acquire_fake(void) {
@@ -91,11 +91,11 @@ static int body_checking(void *payload) {
 static int run_windowed(void (*checks)(void)) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(update_reading, nullptr);
-    cog_on_window_resize(hear_resize, nullptr);
-    cog_on_window_focus(hear_focus, nullptr);
-    cog_on_app_suspend(hear_suspend, nullptr);
-    cog_on_app_resume(hear_resume, nullptr);
+    platform_api->on_update(update_reading, nullptr);
+    platform_api->on_window_resize(hear_resize, nullptr);
+    platform_api->on_window_focus(hear_focus, nullptr);
+    platform_api->on_app_suspend(hear_suspend, nullptr);
+    platform_api->on_app_resume(hear_resume, nullptr);
     return cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_checking, (void *)checks);
 }
 
@@ -171,7 +171,7 @@ static void check_at_a_ratio_of_2(void) {
     CHECK_EQ_INT(240, test_web_run_script("return document.querySelector('canvas').getBoundingClientRect().height;"));
     CHECK_EQ_INT(640, read_in_update.size.w);
     CHECK_EQ_INT(480, read_in_update.size.h);
-    cog_set_window_size((cog_size){301, 201});
+    platform_api->set_window_size((cog_size){301, 201});
     CHECK_EQ_STR("resize 301x201 update ", step_taking_heard());
     CHECK(test_web_run_script("const box = document.querySelector('canvas').getBoundingClientRect();"
                               "return box.width === 150.5 && box.height === 100.5;"));
@@ -246,7 +246,7 @@ TEST(on_the_web_the_keyboard_area_is_the_virtual_keyboards_rectangle_else_what_t
 static void check_setting_the_title(void) {
     cog_test_step();
     CHECK(test_web_run_script("return document.title === 'cog test program';"));
-    cog_set_window_title("Game");
+    platform_api->set_window_title("Game");
     CHECK(test_web_run_script("return document.title === 'cog test program';"));
     cog_test_step();
     CHECK(test_web_run_script("return document.title === 'Game';"));
@@ -269,8 +269,8 @@ TEST(on_the_web_the_title_is_the_pages_own_until_set_and_the_one_set_from_the_ne
 
 static void check_setting_the_ignored(void) {
     cog_test_step();
-    cog_set_window_min_size((cog_size){2000, 2000});
-    cog_set_window_resizable(false);
+    platform_api->set_window_min_size((cog_size){2000, 2000});
+    platform_api->set_window_resizable(false);
     CHECK_EQ_STR("update ", step_taking_heard());
     CHECK_EQ_INT(320, read_in_update.size.w);
     CHECK_EQ_INT(240, read_in_update.size.h);
@@ -395,7 +395,7 @@ static void check_fullscreen_at_the_next_click(void) {
     // A click with nothing asked does nothing, and focuses the child's page, so its Escape reaches it.
     click_the_canvas();
     cog_test_step();
-    cog_set_window_fullscreen(true);
+    platform_api->set_window_fullscreen(true);
     cog_test_step();
     test_web_trusted_key_press("Escape");
     test_web_run_script(dispatch_click);
@@ -418,13 +418,13 @@ static void check_fullscreen_at_the_next_click(void) {
     cog_test_step();
     CHECK(!read_in_update.fullscreen);
     // Asked again, then asked off by the game.
-    cog_set_window_fullscreen(true);
+    platform_api->set_window_fullscreen(true);
     cog_test_step();
     click_the_canvas();
     step_while("return document.fullscreenElement === null;");
     cog_test_step();
     CHECK(read_in_update.fullscreen);
-    cog_set_window_fullscreen(false);
+    platform_api->set_window_fullscreen(false);
     cog_test_step();
     step_while(canvas_is_fullscreen);
     cog_test_step();
@@ -454,7 +454,7 @@ static void check_locking_at_the_next_click(void) {
     test_web_run_script("document.addEventListener('pointerlockerror', () => window.cogRefused = true);");
     click_the_canvas();
     cog_test_step();
-    cog_set_cursor_locked(true);
+    platform_api->set_cursor_locked(true);
     cog_test_step();
     test_web_trusted_key_press("Escape");
     test_web_run_script(dispatch_click);
@@ -500,8 +500,8 @@ static void check_refusals(void) {
                         "HTMLCanvasElement.prototype.requestFullscreen = refuse('no fullscreen today');"
                         "HTMLCanvasElement.prototype.requestPointerLock = refuse('no lock today');");
     cog_test_step();
-    cog_set_window_fullscreen(true);
-    cog_set_cursor_locked(true);
+    platform_api->set_window_fullscreen(true);
+    platform_api->set_cursor_locked(true);
     cog_test_step();
     click_the_canvas();
     cog_test_step();
@@ -521,8 +521,8 @@ TEST(on_the_web_fullscreen_or_a_lock_the_browser_refuses_stays_off_and_is_logged
     struct test_child child;
     SPAWN(web_window_logs_refusals, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(child.output, "cog_set_window_fullscreen: the browser refused fullscreen: no fullscreen today\n"));
-    CHECK(strstr(child.output, "cog_set_cursor_locked: the browser refused the pointer lock: no lock today\n"));
+    CHECK(strstr(child.output, "platform_api->set_window_fullscreen: the browser refused fullscreen: no fullscreen today\n"));
+    CHECK(strstr(child.output, "platform_api->set_cursor_locked: the browser refused the pointer lock: no lock today\n"));
 }
 
 // The cursor: the arrow's CSS cursor until set, each shape's from the step after it is set, none while hidden, and
@@ -542,18 +542,18 @@ static void check_setting_the_cursor(void) {
     cog_test_step();
     CHECK(canvas_cursor_is("default"));
     for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_MOVE; shape++) {
-        cog_set_cursor(shape);
+        platform_api->set_cursor(shape);
         CHECK(canvas_cursor_is(css_cursors[shape ? shape - 1 : 0]));
         cog_test_step();
         CHECK(canvas_cursor_is(css_cursors[shape]));
     }
-    cog_set_cursor_visible(false);
+    platform_api->set_cursor_visible(false);
     cog_test_step();
     CHECK(canvas_cursor_is("none"));
-    cog_set_cursor(COG_CURSOR_HAND);
+    platform_api->set_cursor(COG_CURSOR_HAND);
     cog_test_step();
     CHECK(canvas_cursor_is("none"));
-    cog_set_cursor_visible(true);
+    platform_api->set_cursor_visible(true);
     cog_test_step();
     CHECK(canvas_cursor_is("pointer"));
 }
@@ -575,17 +575,17 @@ TEST(on_the_web_each_cursor_is_its_css_cursor_on_the_canvas_and_hiding_sets_none
 // untouched, and it opens with them only once a window setter asks for it.
 
 static void check_setting_the_cursor_windowless(void) {
-    cog_set_cursor(COG_CURSOR_CROSSHAIR);
-    cog_set_cursor_visible(false);
-    cog_set_cursor_locked(true);
+    platform_api->set_cursor(COG_CURSOR_CROSSHAIR);
+    platform_api->set_cursor_visible(false);
+    platform_api->set_cursor_locked(true);
     for (int i = 0; i < 3; i++) cog_test_step();
-    CHECK(!cog_is_window_created());
+    CHECK(!platform_api->is_window_created());
     CHECK(canvas_cursor_is(""));
     CHECK(test_web_run_script("return document.querySelector('canvas').style.width === '';"));
-    cog_set_window_title("Game");
+    platform_api->set_window_title("Game");
     cog_test_step();
     cog_test_step();
-    CHECK(cog_is_window_created());
+    CHECK(platform_api->is_window_created());
     CHECK(canvas_cursor_is("none"));
 }
 

@@ -84,9 +84,9 @@ static cog_entity make_ui(void) {
     scene = cog_scene_create(scene_world);
     ui = cog_ui_create(scene);
     react = nullptr;
-    cog_set_update_rate(1 / step_time, 0);
-    cog_on_update(update_ui, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->set_update_rate(1 / step_time, 0);
+    platform_api->on_update(update_ui, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     scene_camera = camera_of((cog_camera){.clear_color = {0, 0, 0, 255}});
     return root_under(scene_camera);
 }
@@ -1129,7 +1129,7 @@ static void close_requested(void *) {
 
 static void dismissing_by_close(void) {
     menu m = make_menu();
-    cog_on_window_close(close_requested, nullptr);
+    platform_api->on_window_close(close_requested, nullptr);
     dialog d = first_dialog(m.root);
     CHECK(cog_test_step());
     point_to(3, 4);

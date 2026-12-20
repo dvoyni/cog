@@ -54,8 +54,8 @@ static void fake_present(void) {
 
 static void use_fakes(void) {
     cog_hooks = (cog_loop_hooks){.clock = fake_clock, .acquire = fake_acquire, .present = fake_present};
-    cog_on_update(count_update, nullptr);
-    cog_on_render(count_render, nullptr);
+    platform_api->on_update(count_update, nullptr);
+    platform_api->on_render(count_render, nullptr);
 }
 
 // Runs frames, each waited for, time moving by dt after each.
@@ -77,15 +77,15 @@ static void check_child(struct test_child *child) {
 // cog_run windowless.
 
 static void quit_on_the_third_update(void *) {
-    if (++updates == 3) cog_quit();
+    if (++updates == 3) platform_api->quit();
     update_thread = core_api->job_get_thread_index();
 }
 
 TEST_CHILD(runs_windowless_until_quit) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(quit_on_the_third_update, nullptr);
-    cog_on_render(count_render, nullptr);
+    platform_api->on_update(quit_on_the_third_update, nullptr);
+    platform_api->on_render(count_render, nullptr);
     cog_run();
     CHECK(updates >= 3);
     CHECK_EQ_UINT(0, renders);
@@ -97,7 +97,7 @@ TEST_CHILD(runs_windowless_until_quit) {
 
 TEST(cog_run_windowless_updates_on_a_worker_renders_nothing_and_returns_after_cog_quit) {
 #if TARGET_OS_IOS
-    SKIP("cog_quit does nothing on iOS, whose apps never quit themselves, so cog_run never returns there");
+    SKIP("platform_api->quit does nothing on iOS, whose apps never quit themselves, so cog_run never returns there");
 #endif
     struct test_child child;
     SPAWN(runs_windowless_until_quit, &child);
@@ -106,7 +106,7 @@ TEST(cog_run_windowless_updates_on_a_worker_renders_nothing_and_returns_after_co
 
 static bool quit_after_three_updates(void *, uint32_t) {
     if (__atomic_load_n(&updates, __ATOMIC_SEQ_CST) < 3) return false;
-    cog_quit();
+    platform_api->quit();
     return true;
 }
 
@@ -117,7 +117,7 @@ static void count_update_atomically(void *) {
 TEST_CHILD(quits_from_a_background_job) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_update(count_update_atomically, nullptr);
+    platform_api->on_update(count_update_atomically, nullptr);
     core_api->job_release(core_api->job_run(quit_after_three_updates, nullptr, 1, COG_JOB_BACKGROUND));
     cog_run();
     CHECK(updates >= 3);
@@ -125,7 +125,7 @@ TEST_CHILD(quits_from_a_background_job) {
 
 TEST(cog_quit_from_a_background_job_ends_cog_run_whose_first_line_is_the_version) {
 #if TARGET_OS_IOS
-    SKIP("cog_quit does nothing on iOS, whose apps never quit themselves, so cog_run never returns there");
+    SKIP("platform_api->quit does nothing on iOS, whose apps never quit themselves, so cog_run never returns there");
 #endif
     struct test_child child;
     SPAWN(quits_from_a_background_job, &child);
@@ -163,7 +163,7 @@ TEST_CHILD(renders_twice_per_update_at_30) {
     cog_plugin_register_builtins();
     test_get_apis();
     use_fakes();
-    cog_set_update_rate(30, 0);
+    platform_api->set_update_rate(30, 0);
     cog_loop_start();
     run_frames(7, 1.0 / 60);
     CHECK_EQ_STR("RURRURRURRU", seen);
@@ -180,7 +180,7 @@ TEST_CHILD(updates_twice_per_frame_at_120) {
     cog_plugin_register_builtins();
     test_get_apis();
     use_fakes();
-    cog_set_update_rate(120, 0);
+    platform_api->set_update_rate(120, 0);
     cog_loop_start();
     run_frames(3, 1.0 / 60);
     CHECK_EQ_STR("RURUURUU", seen);
@@ -203,7 +203,7 @@ TEST_CHILD(catches_up_an_overrun) {
     cog_plugin_register_builtins();
     test_get_apis();
     use_fakes();
-    cog_on_update(overrun_once, nullptr);
+    platform_api->on_update(overrun_once, nullptr);
     cog_loop_start();
     // The first update takes three steps, so the frame after it, three steps on, owes three.
     cog_loop_frame();
@@ -236,7 +236,7 @@ TEST_CHILD(drops_lag_beyond_the_default) {
 TEST_CHILD(drops_lag_beyond_half_a_second) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_set_update_rate(60, 0.5);
+    platform_api->set_update_rate(60, 0.5);
     stall();
     CHECK_EQ_STR("RURUUUUUUUUUUUUUUUUUUUUUUUUUUUUUURU", seen);
 }
@@ -253,11 +253,11 @@ TEST_CHILD(refuses_negative_rates) {
     cog_plugin_register_builtins();
     test_get_apis();
     use_fakes();
-    cog_set_update_rate(30, 0);
-    cog_set_update_rate(-1, 0);
-    CHECK_EQ_STR("cog_set_update_rate: rate is -1, not 0 or more", core_api->get_last_error());
-    cog_set_update_rate(60, -0.5f);
-    CHECK_EQ_STR("cog_set_update_rate: max_lag is -0.5, not 0 or more", core_api->get_last_error());
+    platform_api->set_update_rate(30, 0);
+    platform_api->set_update_rate(-1, 0);
+    CHECK_EQ_STR("platform_api->set_update_rate: rate is -1, not 0 or more", core_api->get_last_error());
+    platform_api->set_update_rate(60, -0.5f);
+    CHECK_EQ_STR("platform_api->set_update_rate: max_lag is -0.5, not 0 or more", core_api->get_last_error());
     cog_loop_start();
     run_frames(4, 1.0 / 60);
     CHECK_EQ_STR("RURRUR", seen);
@@ -266,8 +266,8 @@ TEST_CHILD(refuses_negative_rates) {
 TEST(a_negative_rate_or_lag_does_nothing_and_fails_the_call) {
     struct test_child child;
     SPAWN(refuses_negative_rates, &child);
-    CHECK(strstr(child.output, "ERROR: cog_set_update_rate: rate is -1, not 0 or more\n"));
-    CHECK(strstr(child.output, "ERROR: cog_set_update_rate: max_lag is -0.5, not 0 or more\n"));
+    CHECK(strstr(child.output, "ERROR: platform_api->set_update_rate: rate is -1, not 0 or more\n"));
+    CHECK(strstr(child.output, "ERROR: platform_api->set_update_rate: max_lag is -0.5, not 0 or more\n"));
     CHECK_EQ_INT(0, child.exit_code);
 }
 
@@ -275,8 +275,8 @@ TEST_CHILD(takes_the_defaults_for_0) {
     cog_plugin_register_builtins();
     test_get_apis();
     use_fakes();
-    cog_set_update_rate(30, 0.5);
-    cog_set_update_rate(0, 0);
+    platform_api->set_update_rate(30, 0.5);
+    platform_api->set_update_rate(0, 0);
     stall();
     CHECK_EQ_STR("RURUUUUUUUUUUUUUUURU", seen);
 }
@@ -293,7 +293,7 @@ TEST_CHILD(changes_rate_between_frames) {
     use_fakes();
     cog_loop_start();
     run_frames(2, 1.0 / 60);
-    cog_set_update_rate(30, 0);
+    platform_api->set_update_rate(30, 0);
     run_frames(4, 1.0 / 60);
     CHECK_EQ_STR("RURURURRUR", seen);
 }
@@ -316,7 +316,7 @@ TEST_CHILD(skips_render_while_an_update_runs) {
     cog_plugin_register_builtins();
     test_get_apis();
     use_fakes();
-    cog_on_update(hold_update, nullptr);
+    platform_api->on_update(hold_update, nullptr);
     __atomic_store_n(&held, 1, __ATOMIC_SEQ_CST);
     cog_loop_start();
     cog_loop_frame();
@@ -348,7 +348,7 @@ static void other_update(void *) {
 }
 
 static bool set_other_update(void *, uint32_t) {
-    cog_on_update(other_update, nullptr);
+    platform_api->on_update(other_update, nullptr);
     return true;
 }
 
@@ -358,7 +358,7 @@ TEST_CHILD(follows_the_update_callback) {
     use_fakes();
     cog_loop_start();
     run_frames(1, 1.0 / 60);
-    cog_on_update(nullptr, nullptr);
+    platform_api->on_update(nullptr, nullptr);
     run_frames(2, 1.0 / 60);
     cog_job job = core_api->job_run(set_other_update, nullptr, 1, COG_JOB_HIGH);
     core_api->job_wait(job);
@@ -389,7 +389,7 @@ TEST_CHILD(runs_the_high_items_the_update_left) {
     cog_plugin_register_builtins();
     test_get_apis();
     use_fakes();
-    cog_on_update(leave_high_items, nullptr);
+    platform_api->on_update(leave_high_items, nullptr);
     cog_loop_start();
     cog_loop_frame();
 #ifndef COG_SINGLE_THREAD
@@ -429,8 +429,8 @@ TEST_CHILD(applies_work_queued_before_the_loop) {
     test_get_apis();
     use_fakes();
     note first = {'Q'}, second = {'q'};
-    cog_loop_queue(apply_note, &first, sizeof first);
-    cog_loop_queue(apply_note, &second, sizeof second);
+    platform_loop_queue(apply_note, &first, sizeof first);
+    platform_loop_queue(apply_note, &second, sizeof second);
     // The queue holds a copy.
     first.what = 'X';
     cog_job job = core_api->job_run(count_background_item, nullptr, 8, COG_JOB_BACKGROUND);
@@ -496,14 +496,14 @@ TEST_CHILD(stops_after_quit) {
     use_fakes();
     cog_loop_start();
     run_frames(1, 1.0 / 60);
-    cog_quit();
+    platform_api->quit();
     CHECK(!cog_loop_frame());
     CHECK_EQ_STR("RU", seen);
 }
 
 TEST(a_frame_after_cog_quit_runs_nothing) {
 #if TARGET_OS_IOS
-    SKIP("cog_quit does nothing on iOS, whose apps never quit themselves, so frames go on");
+    SKIP("platform_api->quit does nothing on iOS, whose apps never quit themselves, so frames go on");
 #endif
     struct test_child child;
     SPAWN(stops_after_quit, &child);

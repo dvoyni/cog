@@ -322,9 +322,9 @@ static char *join(const char *folder, const char *name) {
 // Completes request, operation's, with result and nothing more.
 static void complete(cog_fs_request request, operation operation, cog_fs_result result) {
     switch (operation) {
-    case operation_read: cog_fs_complete_read(request, result, (cog_bytes){}); break;
-    case operation_stat: cog_fs_complete_stat(request, result, (cog_fs_entry){}); break;
-    case operation_list: cog_fs_complete_list(request, result, nullptr, 0); break;
+    case operation_read: platform_fs_complete_read(request, result, (cog_bytes){}); break;
+    case operation_stat: platform_fs_complete_stat(request, result, (cog_fs_entry){}); break;
+    case operation_list: platform_fs_complete_list(request, result, nullptr, 0); break;
     }
 }
 
@@ -340,7 +340,7 @@ static void read_asset(assets_disk *disk, cog_fs_request request, const char *fu
         return;
     }
     if (info.size == 0) {
-        cog_fs_complete_read(request, COG_FS_OK, (cog_bytes){});
+        platform_fs_complete_read(request, COG_FS_OK, (cog_bytes){});
         return;
     }
     AAsset *asset = AAssetManager_open(cog_android_asset_manager(), full, AASSET_MODE_BUFFER);
@@ -357,14 +357,14 @@ static void read_asset(assets_disk *disk, cog_fs_request request, const char *fu
     }
     disk->held[disk->held_count++] = (held_asset){request.id, asset};
     core_api->mutex_unlock(&disk->lock);
-    cog_fs_complete_read(request, COG_FS_OK, (cog_bytes){buffer, (size_t)AAsset_getLength64(asset)});
+    platform_fs_complete_read(request, COG_FS_OK, (cog_bytes){buffer, (size_t)AAsset_getLength64(asset)});
 }
 
 static void list_folder(cog_fs_request request, const cog_android_asset_index *index, const char *full) {
     cog_fs_entry *entries = nullptr;
     uint32_t count = 0;
     cog_fs_result result = cog_android_asset_index_list(index, full, &entries, &count);
-    cog_fs_complete_list(request, result, entries, count);
+    platform_fs_complete_list(request, result, entries, count);
     core_api->free(entries);
 }
 
@@ -378,7 +378,7 @@ static bool run(void *payload, uint32_t) {
     else if (t.operation == operation_list) list_folder(t.request, index, full);
     else if (cog_android_asset_index_stat(index, full, &info) != COG_FS_OK)
         complete(t.request, t.operation, COG_FS_NOT_FOUND);
-    else if (t.operation == operation_stat) cog_fs_complete_stat(t.request, COG_FS_OK, info);
+    else if (t.operation == operation_stat) platform_fs_complete_stat(t.request, COG_FS_OK, info);
     else read_asset(t.disk, t.request, full, info);
     core_api->free(full);
     return true;
@@ -432,5 +432,5 @@ static const cog_fs_reader assets_reader = {assets_read, assets_stat, assets_lis
 cog_fs cog_android_assets_create(const char *root) {
     assets_disk *disk = core_api->alloc_zero(sizeof *disk);
     disk->root = join(root, "");
-    return cog_fs_create(&assets_reader, disk);
+    return platform_fs_create(&assets_reader, disk);
 }

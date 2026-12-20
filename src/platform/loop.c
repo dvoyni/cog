@@ -85,7 +85,7 @@ static void bump_signal(void) {
 }
 
 // iOS apps never quit themselves, so there it does nothing: the loop runs on, and cog_test_step never returns false.
-void cog_quit(void) {
+void platform_quit(void) {
 #if !TARGET_OS_IOS
     __atomic_store_n(&loop.quit, true, __ATOMIC_SEQ_CST);
     bump_signal();
@@ -100,27 +100,27 @@ static bool updating(void) {
     return __atomic_load_n(&loop.updating, __ATOMIC_ACQUIRE);
 }
 
-void cog_on_update(cog_update_fn fn, void *payload) {
+void platform_on_update(cog_update_fn fn, void *payload) {
     core_api->mutex_lock(&loop.lock);
     loop.update = fn;
     loop.update_payload = payload;
     core_api->mutex_unlock(&loop.lock);
 }
 
-void cog_on_render(cog_render_fn fn, void *payload) {
+void platform_on_render(cog_render_fn fn, void *payload) {
     core_api->mutex_lock(&loop.lock);
     loop.render = fn;
     loop.render_payload = payload;
     core_api->mutex_unlock(&loop.lock);
 }
 
-void cog_set_update_rate(float rate, float max_lag) {
+void platform_set_update_rate(float rate, float max_lag) {
     if (!(rate >= 0 && isfinite(rate))) {
-        core_api->fail_at_call(__func__, "rate is %g, not 0 or more", (double)rate);
+        core_api->fail_at_call("platform_api->set_update_rate", "rate is %g, not 0 or more", (double)rate);
         return;
     }
     if (!(max_lag >= 0 && isfinite(max_lag))) {
-        core_api->fail_at_call(__func__, "max_lag is %g, not 0 or more", (double)max_lag);
+        core_api->fail_at_call("platform_api->set_update_rate", "max_lag is %g, not 0 or more", (double)max_lag);
         return;
     }
     core_api->mutex_lock(&loop.lock);
@@ -129,7 +129,7 @@ void cog_set_update_rate(float rate, float max_lag) {
     core_api->mutex_unlock(&loop.lock);
 }
 
-void cog_loop_queue(void (*fn)(void *data), const void *data, size_t size) {
+void platform_loop_queue(void (*fn)(void *data), const void *data, size_t size) {
     size_t entry = aligned(sizeof(queued)) + aligned(size);
     core_api->mutex_lock(&queue.lock);
     if (queue.length + entry > queue.capacity) {
@@ -269,7 +269,7 @@ void cog_loop_stop(void) {
 }
 
 void cog_loop_suspend(void) {
-    // Atomic, as an update reads it through cog_loop_time.
+    // Atomic, as an update reads it through platform_loop_time.
     if (loop.lifecycle == awake) __atomic_store_n(&loop.lifecycle, suspend_asked, __ATOMIC_RELAXED);
 }
 
@@ -303,11 +303,11 @@ static void record_low_memory(void *) {
 }
 
 void cog_loop_low_memory(void) {
-    cog_loop_queue(record_low_memory, nullptr, 0);
+    platform_loop_queue(record_low_memory, nullptr, 0);
     bump_signal();
 }
 
-double cog_loop_time(void) {
+double platform_loop_time(void) {
     // An update runs only while awake or asked to suspend, so it reads suspended_for while nothing writes it.
     if (__atomic_load_n(&loop.lifecycle, __ATOMIC_RELAXED) == suspended) return loop.suspended_at - loop.suspended_for;
     return cog_hooks.clock() - loop.suspended_for;
@@ -332,7 +332,7 @@ static void render(void) {
     if (cog_hooks.present) cog_hooks.present();
 }
 
-uint64_t cog_loop_frames(void) {
+uint64_t platform_loop_frames(void) {
     return loop.frames;
 }
 

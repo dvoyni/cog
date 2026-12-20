@@ -17,14 +17,14 @@
 // PENDING; unloaded, it reads FAILED. Messages are logged, and resources destroyed, once the lock is given up, since
 // the game's log callback and a module's destroy may call back in.
 //
-// A read, of a loader's own file or one cog_resource_read asked for, starts its file through the file space and a
-// background job item of its own holding one piece of its request's work open, which returns false while the file is
-// pending, so it blocks no thread. Once its file settles it calls the loader or the read's callback
-// as the request's work, unless the request was dropped, and closes the file; a dropped request's read closes its file
-// at its next call, pending or not.
+// A read, of a loader's own file or one platform_api->resource_read asked for, starts its file through the file space
+// and a background job item of its own holding one piece of its request's work open, which returns false while the file
+// is pending, so it blocks no thread. Once its file settles it calls the loader or the read's callback as the request's
+// work, unless the request was dropped, and closes the file; a dropped request's read closes its file at its next call,
+// pending or not.
 
 #include "core/core.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -374,7 +374,7 @@ static cog_resource_request *start_request(entry *root, bool reload, after *a) {
         fail_root(root, a, "\"%s\": no loader's pattern matches it", root->id);
         return nullptr;
     }
-    const char *problem = p->read_file ? cog_file_path_problem(root->id) : nullptr;
+    const char *problem = p->read_file ? platform_api->file_path_problem(root->id) : nullptr;
     if (problem) {
         fail_root(root, a, "\"%s\": not a path to read: %s", root->id, problem);
         return nullptr;
@@ -469,7 +469,8 @@ static bool run_loader(void *payload, uint32_t) {
     return true;
 }
 
-// A read holding a piece of its request's work open: the loader's own file's, or one cog_resource_read asked for.
+// A read holding a piece of its request's work open: the loader's own file's, or one platform_api->resource_read asked
+// for.
 typedef struct resource_read {
     cog_resource_request *request;
     uint64_t res; // the handle fn is given
@@ -501,7 +502,7 @@ static void read_loader_file(void *, cog_resource, cog_file_state state, cog_byt
 static bool run_read(void *payload, uint32_t) {
     resource_read *read = payload;
     cog_resource_request *r = read->request;
-    cog_file_state state = cog_file_poll(read->file);
+    cog_file_state state = platform_api->file_poll(read->file);
     core_mutex_lock(&registry.lock);
     bool gone = dropped(r);
     core_mutex_unlock(&registry.lock);
@@ -509,11 +510,11 @@ static bool run_read(void *payload, uint32_t) {
     if (!gone) {
         cog_resource_request *outer = current;
         current = r;
-        cog_bytes data = state == COG_FILE_READY ? cog_file_get_data(read->file) : (cog_bytes){};
+        cog_bytes data = state == COG_FILE_READY ? platform_api->file_get_data(read->file) : (cog_bytes){};
         read->fn(read->payload, (cog_resource){read->res}, state, data);
         current = outer;
     }
-    cog_file_close(read->file);
+    platform_api->file_close(read->file);
     core_api->free(read);
     end_work(r);
     return true;
@@ -524,7 +525,8 @@ static bool run_read(void *payload, uint32_t) {
 static void start_read(cog_resource_request *r, uint64_t res, const char *path, cog_resource_read_fn fn,
                        void *payload) {
     resource_read *read = core_api->alloc(sizeof *read);
-    *read = (resource_read){.request = r, .res = res, .fn = fn, .payload = payload, .file = cog_file_read(path)};
+    *read = (resource_read){
+        .request = r, .res = res, .fn = fn, .payload = payload, .file = platform_api->file_read(path)};
     core_job_release(core_job_run(run_read, read, 1, COG_JOB_BACKGROUND));
 }
 
@@ -793,17 +795,18 @@ void cog_resource_work_done(cog_resource_request *request) {
     if (request) end_work(request);
 }
 
-void cog_resource_read(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload) {
-    if (!res.id || !cog_file_path_ok(__func__, path)) return;
+void core_resource_read(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload) {
+    if (!res.id || !platform_api->file_path_ok("platform_api->resource_read", path)) return;
     if (!fn) {
-        core_fail_at_call(__func__, "\"%s\": fn is NULL", path);
+        core_fail_at_call("platform_api->resource_read", "\"%s\": fn is NULL", path);
         return;
     }
     after a = {};
     core_mutex_lock(&registry.lock);
-    holder *h = holder_of(res.id, &a, __func__);
+    holder *h = holder_of(res.id, &a, "platform_api->resource_read");
     bool own = h && current && h->entry && h->entry->root == current->entry;
-    if (h && !own) refuse(&a, __func__, h, res.id, " reads files only from its id's loader or read callbacks");
+    if (h && !own)
+        refuse(&a, "platform_api->resource_read", h, res.id, " reads files only from its id's loader or read callbacks");
     core_mutex_unlock(&registry.lock);
     finish(&a);
     // The caller's own piece of the work keeps its request until it returns.

@@ -8,7 +8,7 @@
 
 #include "core/api.h"
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "cog.h"
 
 // The listed entries, a ring through this head.
@@ -19,6 +19,29 @@ static bool loss_asked;
 
 // The losses taken so far.
 static uint64_t losses;
+
+// The lost event's callback, set from any thread under the lock.
+static struct {
+    cog_mutex lock;
+    cog_event_fn fn;
+    void *payload;
+} lost_event;
+
+void cog_on_gfx_lost(cog_event_fn fn, void *payload) {
+    core_api->mutex_lock(&lost_event.lock);
+    lost_event.fn = fn;
+    lost_event.payload = payload;
+    core_api->mutex_unlock(&lost_event.lock);
+}
+
+// The lost event, delivered with platform's events to the callback set as it is delivered.
+static void deliver_lost(void *) {
+    core_api->mutex_lock(&lost_event.lock);
+    cog_event_fn fn = lost_event.fn;
+    void *payload = lost_event.payload;
+    core_api->mutex_unlock(&lost_event.lock);
+    if (fn) fn(payload);
+}
 
 void cog_gfx_made_add(cog_gfx_made *made, uint64_t handle, void *object, bool (*release)(void *object)) {
     *made = (cog_gfx_made){
@@ -64,5 +87,5 @@ void cog_gfx_lose_made(void) {
     }
     cog_gfx_atlases_lose();
     core_api->resource_reload_lost();
-    cog_event_record((cog_event){.kind = COG_EVENT_GFX_LOST});
+    platform_api->event_record(deliver_lost, nullptr);
 }

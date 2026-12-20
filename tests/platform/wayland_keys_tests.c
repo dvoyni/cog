@@ -141,7 +141,7 @@ static void tap(uint32_t code) {
 // What was typed since the last call, as the next update reads it.
 static void read_typed(char *typed, size_t size) {
     cog_input_snapshot();
-    snprintf(typed, size, "%s", cog_get_text_input());
+    snprintf(typed, size, "%s", platform_api->get_text_input());
 }
 
 // A child that exited with 0 having written nothing: no failed check and no log, error or other.
@@ -208,10 +208,10 @@ TEST_CHILD(wayland_keys_labels) {
     start_typing(false);
     CHECK(deliver_keymap("fr", nullptr));
     cog_input_snapshot();
-    snprintf(label_in_french, sizeof label_in_french, "%s", cog_key_get_label(COG_KEY_Q));
+    snprintf(label_in_french, sizeof label_in_french, "%s", platform_api->key_get_label(COG_KEY_Q));
     CHECK(deliver_keymap("us", nullptr));
     cog_input_snapshot();
-    snprintf(label_in_us, sizeof label_in_us, "%s", cog_key_get_label(COG_KEY_Q));
+    snprintf(label_in_us, sizeof label_in_us, "%s", platform_api->key_get_label(COG_KEY_Q));
     CHECK_EQ_STR("A", label_in_french);
     CHECK_EQ_STR("Q", label_in_us);
 }
@@ -239,19 +239,19 @@ TEST_CHILD(wayland_keys_presses_and_leaves) {
     tap(KEY_Q);
     tap(KEY_KPEQUAL);
     cog_input_snapshot();
-    keys_read.q_pressed = cog_is_key_pressed(COG_KEY_Q);
-    keys_read.q_released = cog_is_key_released(COG_KEY_Q);
-    keys_read.q_down = cog_is_key_down(COG_KEY_Q);
+    keys_read.q_pressed = platform_api->is_key_pressed(COG_KEY_Q);
+    keys_read.q_released = platform_api->is_key_released(COG_KEY_Q);
+    keys_read.q_down = platform_api->is_key_down(COG_KEY_Q);
     press(KEY_W);
     press(KEY_LEFTSHIFT);
     cog_input_snapshot();
-    keys_read.w_down = cog_is_key_down(COG_KEY_W);
-    keys_read.shift_down = cog_is_key_down(COG_KEY_LEFT_SHIFT);
+    keys_read.w_down = platform_api->is_key_down(COG_KEY_W);
+    keys_read.shift_down = platform_api->is_key_down(COG_KEY_LEFT_SHIFT);
     cog_wayland_hear_keyboard_leave();
     cog_input_snapshot();
-    keys_read.w_down_after_leave = cog_is_key_down(COG_KEY_W);
-    keys_read.w_released_after_leave = cog_is_key_released(COG_KEY_W);
-    keys_read.shift_down_after_leave = cog_is_key_down(COG_KEY_LEFT_SHIFT);
+    keys_read.w_down_after_leave = platform_api->is_key_down(COG_KEY_W);
+    keys_read.w_released_after_leave = platform_api->is_key_released(COG_KEY_W);
+    keys_read.shift_down_after_leave = platform_api->is_key_down(COG_KEY_LEFT_SHIFT);
     CHECK(keys_read.q_pressed);
     CHECK(keys_read.q_released);
     CHECK(!keys_read.q_down);
@@ -284,9 +284,9 @@ static void repeat_until(double at, int index) {
     now = at;
     cog_wayland_repeat_keys();
     read_typed(repeats_read.typed[index], sizeof repeats_read.typed[index]);
-    repeats_read.pressed[index] = cog_is_key_pressed(COG_KEY_A);
-    repeats_read.repeated[index] = cog_is_key_repeated(COG_KEY_A);
-    repeats_read.down[index] = cog_is_key_down(COG_KEY_A);
+    repeats_read.pressed[index] = platform_api->is_key_pressed(COG_KEY_A);
+    repeats_read.repeated[index] = platform_api->is_key_repeated(COG_KEY_A);
+    repeats_read.down[index] = platform_api->is_key_down(COG_KEY_A);
     describe_input_events(repeats_read.events[index], sizeof repeats_read.events[index]);
 }
 
@@ -638,11 +638,11 @@ static int body_toggling_text_input(void *) {
     cog_wayland_hear_text_input_enter();
     static const cog_text_input kinds[] = {COG_TEXT_INPUT_TEXT, COG_TEXT_INPUT_NUMBER, COG_TEXT_INPUT_URL};
     for (int i = 0; i < 3; i++) {
-        cog_set_text_input(kinds[i]);
+        platform_api->set_text_input(kinds[i]);
         cog_test_step();
-        cog_set_text_input(COG_TEXT_INPUT_PASSWORD);
+        platform_api->set_text_input(COG_TEXT_INPUT_PASSWORD);
         cog_test_step();
-        cog_set_text_input(COG_TEXT_INPUT_OFF);
+        platform_api->set_text_input(COG_TEXT_INPUT_OFF);
         cog_test_step();
     }
     toggles_read.round_trip = cog_wayland.wl_display_roundtrip(cog_wayland_connection());

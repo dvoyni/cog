@@ -27,16 +27,16 @@ static struct {
 } read_in_update;
 
 static void update_reading(void *) {
-    read_in_update.position = cog_get_mouse_position();
-    read_in_update.delta = cog_get_mouse_delta();
-    read_in_update.wheel = cog_get_mouse_wheel();
+    read_in_update.position = platform_api->get_mouse_position();
+    read_in_update.delta = platform_api->get_mouse_delta();
+    read_in_update.wheel = platform_api->get_mouse_wheel();
     for (int button = 0; button < COG_MOUSE_BUTTON_COUNT; button++) {
-        read_in_update.down[button] = cog_is_mouse_button_down((cog_mouse_button)button);
-        read_in_update.pressed[button] = cog_is_mouse_button_pressed((cog_mouse_button)button);
-        read_in_update.released[button] = cog_is_mouse_button_released((cog_mouse_button)button);
+        read_in_update.down[button] = platform_api->is_mouse_button_down((cog_mouse_button)button);
+        read_in_update.pressed[button] = platform_api->is_mouse_button_pressed((cog_mouse_button)button);
+        read_in_update.released[button] = platform_api->is_mouse_button_released((cog_mouse_button)button);
     }
     uint32_t count;
-    const cog_touch *touches = cog_get_touches(&count);
+    const cog_touch *touches = platform_api->get_touches(&count);
     read_in_update.touch_count = count;
     for (uint32_t i = 0; i < count && i < 8; i++) read_in_update.touches[i] = touches[i];
     describe_input_events(read_in_update.events, sizeof read_in_update.events);
@@ -58,7 +58,7 @@ static int body_checking(void *payload) {
 static int run_windowed(void (*checks)(void)) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(update_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
     return cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_checking, (void *)checks);
 }
 
@@ -357,7 +357,7 @@ TEST(on_the_web_touch_pointers_are_touches_with_ids_of_their_own_listed_once_mor
 }
 
 // The first finger moves the mouse and holds its left button, a second beside it does not; with
-// cog_set_touch_drives_mouse(false), no finger does.
+// platform_api->set_touch_drives_mouse(false), no finger does.
 
 static void check_the_first_finger_driving_the_mouse(void) {
     cog_test_step();
@@ -376,7 +376,7 @@ static void check_the_first_finger_driving_the_mouse(void) {
     cog_test_step();
     CHECK(!read_in_update.down[COG_MOUSE_LEFT]);
     CHECK(read_in_update.released[COG_MOUSE_LEFT]);
-    cog_set_touch_drives_mouse(false);
+    platform_api->set_touch_drives_mouse(false);
     dispatch_pointer("pointerdown", "{pointerType: 'touch', pointerId: 23, x: 50, y: 60}");
     cog_test_step();
     CHECK_EQ_UINT(1, read_in_update.touch_count);

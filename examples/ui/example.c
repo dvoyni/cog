@@ -525,7 +525,7 @@ static void render(void *, cog_gfx_texture target) {
 
 // Closing the window, or Android's Back, dismisses the dialog where it shows, and quits where it does not.
 static void on_close(void *) {
-    if (!cog_ui_dismiss(example.ui)) cog_quit();
+    if (!cog_ui_dismiss(example.ui)) platform_api->quit();
 }
 
 // A camera, with a node, so that roots go under it.
@@ -539,8 +539,8 @@ static cog_entity add_camera(screen_builder *builder, cog_transform at, cog_came
 }
 
 void example_start(void) {
-    cog_set_window_title("cog: ui");
-    cog_set_window_size((cog_size){1280, 720});
+    platform_api->set_window_title("cog: ui");
+    platform_api->set_window_size((cog_size){1280, 720});
     example = (example_state){.next_id = 1, .random = 1, .music = true};
     example.world = cog_world_create();
     example.scene = cog_scene_create(example.world);
@@ -585,7 +585,7 @@ void example_start(void) {
     // Focus starts on Add, its look hidden until the keys or a gamepad are used.
     cog_ui_focus(example.ui, example.add);
 
-    cog_on_update(update, nullptr);
-    cog_on_render(render, nullptr);
-    cog_on_window_close(on_close, nullptr);
+    platform_api->on_update(update, nullptr);
+    platform_api->on_render(render, nullptr);
+    platform_api->on_window_close(on_close, nullptr);
 }

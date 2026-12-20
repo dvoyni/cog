@@ -11,6 +11,7 @@
 #include "scene/scene.h"
 #include "ui/ui.h"
 #include "cog.h"
+#include "platform_calls.h"
 #include "run.h"
 #include "test.h"
 
@@ -65,7 +66,7 @@ static cog_entity make_ui(float height) {
     world = cog_world_create();
     scene = cog_scene_create(world);
     ui = cog_ui_create(scene);
-    cog_on_update(update_ui, nullptr);
+    platform_api->on_update(update_ui, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .height = height};
     return node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
@@ -101,6 +102,30 @@ static void check_position(cog_vec3 local, cog_vec2 in_world, cog_entity entity)
     cog_mat4 m = cog_entity_world_transform(world, entity);
     CHECK_EQ_FLOAT(in_world.x, m.m[12], 0);
     CHECK_EQ_FLOAT(in_world.y, m.m[13], 0);
+}
+
+// ---- ui reaching platform through the registry
+
+// Each update reading the clock, for its fields' carets, through the counting platform.
+static void updating_through_a_counting_platform(void) {
+    cog_entity camera = make_ui(0);
+    element(camera, (cog_ui_element){.width = 200, .height = 100});
+    int64_t read = TEST_PLATFORM_CALLS(clock);
+    CHECK(cog_test_step());
+    CHECK(TEST_PLATFORM_CALLS(clock) > read);
+}
+
+BODY(updating_through_a_counting_platform)
+
+TEST_CHILD(ui_updates_through_a_counting_platform) {
+    test_compose_counting_platform();
+    run_offscreen(body_updating_through_a_counting_platform);
+}
+
+TEST(a_platform_wrapped_after_the_builtins_sees_uis_clock_reads_reach_it) {
+    struct test_child child;
+    SPAWN(ui_updates_through_a_counting_platform, &child);
+    check_child(&child);
 }
 
 // ---- a root with a child of exact size, inside the safe area, at the right pixels
@@ -476,7 +501,7 @@ static void staying_still(void) {
     node_with(root, (const cog_component[]){cog_ui_element_component(), cog_visibility_component()},
               (const void *const[]){&shown, &hidden}, 2);
     update_scene = true;
-    cog_on_render(render_counting, nullptr);
+    platform_api->on_render(render_counting, nullptr);
     // Until the quad is ready and has bounds, then a frame more.
     while (!cog_entity_read(world, child, cog_bounds_component())) CHECK(cog_test_step());
     CHECK(cog_test_step());

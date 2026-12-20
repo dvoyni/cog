@@ -169,7 +169,7 @@ BODY(drawing_hello)
 TEST_CHILD(draws_hello) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_hello);
 }
 
@@ -219,7 +219,7 @@ BODY(drawing_laid_out)
 TEST_CHILD(draws_laid_out) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_laid_out);
 }
 
@@ -265,7 +265,7 @@ TEST_CHILD(shares) {
     cog_plugin_register_builtins();
     test_get_apis();
     scene_inspect(true);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_sharing);
 }
 
@@ -405,7 +405,7 @@ TEST_CHILD(rebuilds) {
     cog_plugin_register_builtins();
     test_get_apis();
     scene_inspect(true);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_rebuilding);
 }
 
@@ -454,7 +454,7 @@ TEST_CHILD(appears_whole) {
     cog_plugin_register_builtins();
     test_get_apis();
     scene_inspect(true);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_appearing_whole);
 }
 
@@ -503,7 +503,7 @@ TEST_CHILD(updates_whole) {
     cog_plugin_register_builtins();
     test_get_apis();
     scene_inspect(true);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_updating_whole);
 }
 
@@ -538,7 +538,7 @@ static void loading_the_font(void) {
         CHECK(!was_drawn(entity));
     }
     CHECK_EQ_UINT(0, mesh_of(scene_world, entity).id);
-    cog_fs_complete_read(held.request, COG_FS_OK, COG_BYTES(jetbrains_mono));
+    platform_api->fs_complete_read(held.request, COG_FS_OK, COG_BYTES(jetbrains_mono));
     CHECK(settle_id("held/text.ttf"));
     while (!was_drawn(entity)) CHECK(cog_test_step());
     cog_gfx_text_glyph glyph;
@@ -554,7 +554,7 @@ TEST_CHILD(loads_the_font) {
     cog_plugin_register_builtins();
     test_get_apis();
     scene_inspect(true);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_loading_the_font);
 }
 
@@ -608,7 +608,7 @@ BODY(drawing_large_sdf)
 TEST_CHILD(draws_large_sdf) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_large_sdf);
 }
 
@@ -651,7 +651,7 @@ BODY(drawing_bitmap)
 TEST_CHILD(draws_bitmap) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_bitmap);
 }
 
@@ -685,7 +685,7 @@ BODY(drawing_pixel)
 TEST_CHILD(draws_pixel) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_pixel);
 }
 
@@ -776,7 +776,7 @@ BODY(colouring)
 TEST_CHILD(colours) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_colouring);
 }
 
@@ -845,7 +845,7 @@ BODY(drawing_custom)
 TEST_CHILD(draws_custom) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_custom);
 }
 

@@ -15,7 +15,7 @@
 // innermost says what has focus once the keepers it is outside go, as Go's requests did.
 
 #include "core/api.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "scene/scene.h"
 #include "ui/ui.h"
 #include "cog.h"
@@ -318,7 +318,7 @@ static void release_press(ui_object *u) {
     if (hold.clicks % 2 == 0) ui_tell(u, hold.entity, COG_UI_DOUBLE_CLICK, COG_MOUSE_LEFT, f->press_at);
     f->last_click = hold;
     f->clicked = true;
-    ui_field_focus_clicked(u, item, cog_hooks.clock());
+    ui_field_focus_clicked(u, item, platform_api->clock());
 }
 
 // ---- the actions
@@ -409,9 +409,9 @@ static void scroll_by_stick(ui_object *u) {
     float push[2] = {};
     for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) {
         if (bindings->gamepad != COG_UI_ANY_GAMEPAD && bindings->gamepad != slot) continue;
-        if (!cog_is_gamepad_connected(slot)) continue;
-        const float values[2] = {cog_gamepad_get_axis(slot, left ? COG_GAMEPAD_LEFT_X : COG_GAMEPAD_RIGHT_X),
-                                 cog_gamepad_get_axis(slot, left ? COG_GAMEPAD_LEFT_Y : COG_GAMEPAD_RIGHT_Y)};
+        if (!platform_api->is_gamepad_connected(slot)) continue;
+        const float values[2] = {platform_api->gamepad_get_axis(slot, left ? COG_GAMEPAD_LEFT_X : COG_GAMEPAD_RIGHT_X),
+                                 platform_api->gamepad_get_axis(slot, left ? COG_GAMEPAD_LEFT_Y : COG_GAMEPAD_RIGHT_Y)};
         for (uint8_t axis = 0; axis < 2; axis++) {
             float value = pushed_past(values[axis], threshold);
             if (fabsf(value) > fabsf(push[axis])) push[axis] = value;
@@ -531,18 +531,18 @@ static void read_gamepads(const ui_object *u, cog_ui_action action, bool *down, 
     *down = *pressed = *again = false;
     for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) {
         if (bindings->gamepad != COG_UI_ANY_GAMEPAD && bindings->gamepad != slot) continue;
-        if (!cog_is_gamepad_connected(slot)) continue;
+        if (!platform_api->is_gamepad_connected(slot)) continue;
         for (uint32_t button = 0; button < COG_GAMEPAD_BUTTON_COUNT; button++) {
             if (!(bindings->actions[action].buttons & 1u << button)) continue;
-            *down |= cog_is_gamepad_button_down(slot, button);
-            bool button_pressed = cog_is_gamepad_button_pressed(slot, button);
+            *down |= platform_api->is_gamepad_button_down(slot, button);
+            bool button_pressed = platform_api->is_gamepad_button_pressed(slot, button);
             *pressed |= button_pressed;
-            *again |= button_pressed && cog_is_gamepad_button_released(slot, button);
+            *again |= button_pressed && platform_api->is_gamepad_button_released(slot, button);
         }
         if (bindings->move_stick == COG_UI_STICK_NONE) continue;
         bool left = bindings->move_stick == COG_UI_STICK_LEFT;
-        float x = cog_gamepad_get_axis(slot, left ? COG_GAMEPAD_LEFT_X : COG_GAMEPAD_RIGHT_X);
-        float y = cog_gamepad_get_axis(slot, left ? COG_GAMEPAD_LEFT_Y : COG_GAMEPAD_RIGHT_Y);
+        float x = platform_api->gamepad_get_axis(slot, left ? COG_GAMEPAD_LEFT_X : COG_GAMEPAD_RIGHT_X);
+        float y = platform_api->gamepad_get_axis(slot, left ? COG_GAMEPAD_LEFT_Y : COG_GAMEPAD_RIGHT_Y);
         *down |= pushed(x, y, action, threshold);
     }
 }

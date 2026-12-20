@@ -12,6 +12,7 @@
 #endif
 
 static const cog_core_api *core_api; // got right after the composition
+static const cog_platform_api *platform_api; // got right after the composition
 
 static int body(void *payload) {
     (void)payload;
@@ -29,11 +30,12 @@ static void render(void *payload, cog_gfx_texture target) {
 int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
+    platform_api = cog_platform_api_get();
     int value = 1;
     cog_bytes bytes = COG_BYTES(value);
     COG_ASSERT(bytes.size == sizeof value);
 
-    cog_on_render(render, &bytes);
+    platform_api->on_render(render, &bytes);
 
     int *one = COG_ARENA_ALLOC(core_api->get_thread_arena(), int);
     int *many = COG_ARENA_ALLOC_ARRAY(core_api->get_thread_arena(), int, 4);

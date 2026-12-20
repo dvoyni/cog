@@ -84,7 +84,7 @@ void cog_system_vibrate(float strength, float seconds) {
                                            ? [engine createPlayerWithPattern:pattern error:&error]
                                            : nil;
     if (!player || ![player startAtTime:CHHapticTimeImmediate error:&error])
-        core_api->fail_later("cog_vibrate: Core Haptics could not vibrate: %s",
+        core_api->fail_later("platform_api->vibrate: Core Haptics could not vibrate: %s",
                        error.localizedDescription.UTF8String ?: "no reason given");
 }
 

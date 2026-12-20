@@ -497,9 +497,9 @@ static void update_creating_and_laying_out(void *) {
 }
 
 static void check_laid_out(void) {
-    cog_on_update(update_creating_and_laying_out, nullptr);
+    platform_api->on_update(update_creating_and_laying_out, nullptr);
     while (!both.done) CHECK(cog_test_step());
-    cog_on_update(nullptr, nullptr);
+    platform_api->on_update(nullptr, nullptr);
     CHECK(both.update.count > 30);
     CHECK(both.update.size.x == 24 * 6 && both.update.size.y > 0);
     CHECK(both.job.size.x == both.update.size.x && both.job.size.y == both.update.size.y);

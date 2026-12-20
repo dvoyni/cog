@@ -98,7 +98,7 @@ static void update_scene(void *, cog_gfx_texture) {
 
 // Runs body offscreen without an audio device, each render updating the scene.
 static void run_updating(cog_test_fn body) {
-    cog_on_render(update_scene, nullptr);
+    platform_api->on_render(update_scene, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {64, 64}}, body,
                                  nullptr));
 }

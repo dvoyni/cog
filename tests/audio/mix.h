@@ -84,7 +84,7 @@ static inline int body_checking(void *) {
 static inline void run_without_device(cog_update_fn update, void (*check)(void)) {
     checks = check;
     cog_hooks.acquire = acquire_none;
-    cog_on_update(update, nullptr);
+    platform_api->on_update(update, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_checking, nullptr));
 }
 

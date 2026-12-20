@@ -100,8 +100,8 @@ static void present_nothing(void) {}
 static void run_offscreen(int (*body)(void *), float frame_time) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(count_update, nullptr);
-    cog_on_gamepad_connect(hear_connection, nullptr);
+    platform_api->on_update(count_update, nullptr);
+    platform_api->on_gamepad_connect(hear_connection, nullptr);
     test_web_run_script(fake_pads_script);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .frame_time = frame_time}, body, nullptr));
 }
@@ -117,9 +117,9 @@ static int body_connecting(void *) {
     cog_web_gamepads_start();
     plug(0, "Pad A (STANDARD GAMEPAD)", standard_mapping, true);
     cog_test_step();
-    connected_read[0] = cog_is_gamepad_connected(0);
-    connected_read[1] = cog_is_gamepad_connected(1);
-    snprintf(name_read, sizeof name_read, "%s", cog_gamepad_get_name(0));
+    connected_read[0] = platform_api->is_gamepad_connected(0);
+    connected_read[1] = platform_api->is_gamepad_connected(1);
+    snprintf(name_read, sizeof name_read, "%s", platform_api->gamepad_get_name(0));
     cog_test_step();
     return 0;
 }
@@ -147,7 +147,7 @@ static int body_finding_a_shown_pad(void *) {
     plug(2, "Pad B", standard_mapping, false);
     cog_web_gamepads_start();
     cog_test_step();
-    connected_read[0] = cog_is_gamepad_connected(0);
+    connected_read[0] = platform_api->is_gamepad_connected(0);
     test_web_run_script("cogDispatch('gamepadconnected', cogPads[2]);");
     cog_test_step();
     return 0;
@@ -202,10 +202,10 @@ static int body_pressing(void *) {
     for (uint32_t i = 0; i < standard_button_count; i++) {
         press(1, standard_buttons[i].standard_button, true);
         cog_test_step();
-        buttons_down[i] = find_one_button(cog_is_gamepad_button_down);
+        buttons_down[i] = find_one_button(platform_api->is_gamepad_button_down);
         press(1, standard_buttons[i].standard_button, false);
         cog_test_step();
-        buttons_released[i] = find_one_button(cog_is_gamepad_button_released);
+        buttons_released[i] = find_one_button(platform_api->is_gamepad_button_released);
     }
     return 0;
 }
@@ -247,9 +247,9 @@ static int body_pressing_between_updates(void *) {
     press(0, 0, false);
     cog_test_step();
     snprintf(south_flags_read, sizeof south_flags_read, "%s%s%s",
-             cog_is_gamepad_button_pressed(0, COG_GAMEPAD_SOUTH) ? "p" : "",
-             cog_is_gamepad_button_down(0, COG_GAMEPAD_SOUTH) ? "d" : "",
-             cog_is_gamepad_button_released(0, COG_GAMEPAD_SOUTH) ? "r" : "");
+             platform_api->is_gamepad_button_pressed(0, COG_GAMEPAD_SOUTH) ? "p" : "",
+             platform_api->is_gamepad_button_down(0, COG_GAMEPAD_SOUTH) ? "d" : "",
+             platform_api->is_gamepad_button_released(0, COG_GAMEPAD_SOUTH) ? "r" : "");
     return 0;
 }
 
@@ -273,7 +273,7 @@ static float axes_read[2][COG_GAMEPAD_AXIS_COUNT];
 
 static void read_axes(float read[COG_GAMEPAD_AXIS_COUNT]) {
     for (int axis = 0; axis < COG_GAMEPAD_AXIS_COUNT; axis++)
-        read[axis] = cog_gamepad_get_axis(0, (cog_gamepad_axis)axis);
+        read[axis] = platform_api->gamepad_get_axis(0, (cog_gamepad_axis)axis);
 }
 
 static int body_reading_axes(void *) {
@@ -322,7 +322,7 @@ static int body_reading_raw(void *) {
     for (int button = 0; button < COG_GAMEPAD_BUTTON_COUNT; button++) {
         press(0, button, true);
         cog_test_step();
-        raw_buttons_down[button] = find_one_button(cog_is_gamepad_button_down);
+        raw_buttons_down[button] = find_one_button(platform_api->is_gamepad_button_down);
         press(0, button, false);
     }
     read_axes(axes_read[0]);
@@ -354,10 +354,10 @@ static int body_taking_slots(void *) {
     cog_test_step();
     unplug(0);
     cog_test_step();
-    connected_read[0] = cog_is_gamepad_connected(0);
+    connected_read[0] = platform_api->is_gamepad_connected(0);
     plug(2, "Pad C", standard_mapping, false);
     cog_test_step();
-    snprintf(name_read, sizeof name_read, "%s", cog_gamepad_get_name(0));
+    snprintf(name_read, sizeof name_read, "%s", platform_api->gamepad_get_name(0));
     return 0;
 }
 
@@ -386,8 +386,8 @@ static int body_rumbling(void *) {
     plug(0, "Pad A", standard_mapping, true);
     plug(1, "Pad B", standard_mapping, false);
     cog_test_step();
-    cog_gamepad_rumble(0, 1, 0.5f, 0.2f);
-    cog_gamepad_rumble(1, 1, 1, 1);
+    platform_api->gamepad_rumble(0, 1, 0.5f, 0.2f);
+    platform_api->gamepad_rumble(1, 1, 1, 1);
     cog_test_step();
     rumble_reads[0] = run_script_formatted("return cogRumbles.length;");
     rumble_reads[1] = run_script_formatted("return cogRumbles[0]?.index;");
@@ -422,8 +422,8 @@ static int body_reading_slot_4(void *) {
     cog_web_gamepads_start();
     plug(0, "Pad", standard_mapping, true);
     cog_test_step();
-    connected_read[0] = cog_is_gamepad_connected(4);
-    cog_gamepad_rumble(4, 1, 1, 1);
+    connected_read[0] = platform_api->is_gamepad_connected(4);
+    platform_api->gamepad_rumble(4, 1, 1, 1);
     snprintf(name_read, sizeof name_read, "%s", core_api->get_last_error());
     cog_test_step();
     rumble_reads[0] = run_script_formatted("return cogRumbles.length;");
@@ -435,7 +435,7 @@ TEST_CHILD(web_gamepad_reads_slot_4) {
     test_get_apis();
     run_offscreen(body_reading_slot_4, 0);
     CHECK(!connected_read[0]);
-    CHECK_EQ_STR("cog_gamepad_rumble: slot 4 is not a gamepad slot, 0 to 3", name_read);
+    CHECK_EQ_STR("platform_api->gamepad_rumble: slot 4 is not a gamepad slot, 0 to 3", name_read);
     CHECK_EQ_INT(0, rumble_reads[0]);
 }
 
@@ -443,8 +443,8 @@ TEST(on_the_web_a_slot_of_4_reads_disconnected_and_rumbling_it_does_nothing_and_
     struct test_child child;
     SPAWN(web_gamepad_reads_slot_4, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: cog_is_gamepad_connected: slot 4 is not a gamepad slot, 0 to 3\n"
-                 "ERROR: cog_gamepad_rumble: slot 4 is not a gamepad slot, 0 to 3\n",
+    CHECK_EQ_STR("ERROR: platform_api->is_gamepad_connected: slot 4 is not a gamepad slot, 0 to 3\n"
+                 "ERROR: platform_api->gamepad_rumble: slot 4 is not a gamepad slot, 0 to 3\n",
                  after_version(&child));
 }
 

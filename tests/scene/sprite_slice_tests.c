@@ -97,7 +97,7 @@ BODY(slicing)
 TEST_CHILD(slices) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_slicing);
 }
 
@@ -149,7 +149,7 @@ BODY(wrapping)
 TEST_CHILD(wraps) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_wrapping);
 }
 
@@ -200,7 +200,7 @@ BODY(batching)
 TEST_CHILD(batches) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_batching);
 }
 
@@ -286,7 +286,7 @@ BODY(dissolving)
 TEST_CHILD(dissolves) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_dissolving);
 }
 
@@ -335,7 +335,7 @@ BODY(two_atlases)
 TEST_CHILD(draws_two_atlases) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_two_atlases);
 }
 

@@ -238,11 +238,11 @@ static void play_vibration(JNIEnv *env, jobject activity, float strength, jlong 
     jthrowable thrown = nullptr;
     if (!take_exception(env, &thrown)) return;
     if (!is_instance(env, thrown, "java/lang/SecurityException")) {
-        describe(env, thrown, "cog_vibrate: Android could not vibrate", problem);
+        describe(env, thrown, "platform_api->vibrate: Android could not vibrate", problem);
     } else if (!vibrating_refused) {
         vibrating_refused = true;
         snprintf(problem->text, sizeof problem->text,
-                 "cog_vibrate: Android refuses to vibrate, since the app's manifest asks no "
+                 "platform_api->vibrate: Android refuses to vibrate, since the app's manifest asks no "
                  "android.permission.VIBRATE");
     }
 }

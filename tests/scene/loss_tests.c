@@ -394,7 +394,7 @@ static void run_loss(cog_test_fn body) {
     cog_plugin_register_loader("loss/mirror", false, load_mirror, nullptr);
     cog_on_gfx_lost(lost, nullptr);
     scene_inspect(true);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body);
 }
 

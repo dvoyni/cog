@@ -157,7 +157,7 @@ BODY(drawing_meshes)
 TEST_CHILD(unlit_draws_meshes) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_meshes);
 }
 
@@ -218,7 +218,7 @@ BODY(drawing_formats)
 TEST_CHILD(unlit_draws_formats) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_formats);
 }
 
@@ -270,7 +270,7 @@ BODY(multiplying)
 TEST_CHILD(unlit_multiplies) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_multiplying);
 }
 
@@ -319,7 +319,7 @@ BODY(leaving_out)
 TEST_CHILD(unlit_leaves_out) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_leaving_out);
 }
 

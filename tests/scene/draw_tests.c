@@ -166,7 +166,7 @@ BODY(drawing_a_quad)
 TEST_CHILD(draws_a_quad) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_a_quad);
 }
 
@@ -220,7 +220,7 @@ TEST_CHILD(skips_what_is_not_there) {
     cog_plugin_register_builtins();
     test_get_apis();
     cog_plugin_register_loader("held/*.mesh", true, load_mesh, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_skipping_what_is_not_there);
 }
 
@@ -253,7 +253,7 @@ BODY(drawing_indexed)
 TEST_CHILD(draws_indexed_meshes) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_indexed);
 }
 
@@ -301,7 +301,7 @@ BODY(hiding_a_subtree)
 TEST_CHILD(hides_a_subtree) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_hiding_a_subtree);
 }
 
@@ -332,7 +332,7 @@ BODY(leaving_out_layers)
 TEST_CHILD(leaves_out_layers) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_leaving_out_layers);
 }
 

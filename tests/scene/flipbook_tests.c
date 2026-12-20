@@ -275,7 +275,7 @@ BODY(timing)
 TEST_CHILD(flipbook_times) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_in_quarters(body_timing);
 }
 
@@ -328,7 +328,7 @@ BODY(sizing)
 TEST_CHILD(flipbook_sizes) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_in_quarters(body_sizing);
 }
 
@@ -369,7 +369,7 @@ BODY(batching)
 TEST_CHILD(flipbook_batches) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_in_quarters(body_batching);
 }
 
@@ -405,7 +405,7 @@ BODY(cutting)
 TEST_CHILD(flipbook_cuts) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_in_quarters(body_cutting);
 }
 
@@ -478,7 +478,7 @@ BODY(waiting)
 TEST_CHILD(flipbook_waits) {
     cog_plugin_register_builtins();
     test_get_apis();
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_in_quarters(body_waiting);
 }
 

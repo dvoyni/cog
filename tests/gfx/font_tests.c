@@ -362,7 +362,7 @@ static void check_a_glyph_from_the_update(void) {
     CHECK(asking.glyph != 0);
     CHECK_EQ_UINT(0, __atomic_load_n(&cog_gfx_glyphs_rasterized, __ATOMIC_ACQUIRE));
     asking.asks = 1;
-    cog_on_update(ask_for_the_glyph, nullptr);
+    platform_api->on_update(ask_for_the_glyph, nullptr);
     CHECK(cog_test_step());
     CHECK(asking.sprite.id != 0);
     // Placed at once, as large as its SDF, in the font's atlas.
@@ -393,7 +393,7 @@ static void check_a_glyph_from_the_update(void) {
     CHECK(page != nullptr);
     CHECK_EQ_INT(COG_GFX_FORMAT_R8, page->texture.format);
     CHECK_EQ_UINT(1, wgpuTextureGetMipLevelCount(page->gpu));
-    cog_on_update(nullptr, nullptr);
+    platform_api->on_update(nullptr, nullptr);
 }
 
 static int body_a_glyph_from_the_update(void *) {
