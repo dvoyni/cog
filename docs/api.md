@@ -359,7 +359,10 @@ Every resource is created into a handle that exists before it does. An id, a nam
     // Preloading: gets load on first use by themselves, holding the id as one load would.
     COG_THREADSAFE void (*resources_load)(const char *const *ids, uint32_t count);   // reference count +1 each
     COG_THREADSAFE void (*resources_unload)(const char *const *ids, uint32_t count);   // -1; destroyed at 0, handles kept; an id not loaded is an error
-    COG_THREADSAFE cog_resource_state (*get_resource_state)(const char *id);   // READY once its work is done and all it created is; FAILED if any fails. A sub-id gives its id's state
+    // READY once its work is done and all it created is; FAILED if any fails. A sub-id gives its id's state. A "cog:"
+    // id reads READY always, though what it holds may be pending, as before there is a device or while a device loss
+    // reloads it: its own state is read through its handle, as by cog_gfx_font_get_state.
+    COG_THREADSAFE cog_resource_state (*get_resource_state)(const char *id);
     // CPU data: bytes kept in memory as a resource. The built-in "*" loader makes one for ids no other loader matches.
     COG_THREADSAFE void (*data_create)(cog_resource res, cog_bytes data);   // copied
     COG_THREADSAFE cog_bytes (*data_get)(const char *id);   // loads on first use; empty until ready
