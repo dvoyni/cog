@@ -90,8 +90,8 @@ static inline void run_without_device(cog_update_fn update, void (*check)(void))
 
 // Steps until sound is no longer pending, however long its decode takes, and gives its state.
 static inline cog_resource_state settle(cog_sound sound) {
-    while (cog_sound_get_state(sound) == COG_RESOURCE_PENDING) cog_test_step();
-    return cog_sound_get_state(sound);
+    while (audio_api->sound_get_state(sound) == COG_RESOURCE_PENDING) cog_test_step();
+    return audio_api->sound_get_state(sound);
 }
 
 // Steps until the id is no longer pending, however long its loader's work takes, and gives its state. An id's sound
@@ -125,7 +125,7 @@ static inline void wait_for_errors(uint32_t count) {
 
 // A sound decoded from data, or streamed, settled.
 static inline cog_sound created_from(cog_bytes data, bool stream) {
-    cog_sound sound = cog_sound_create(core_api->new_resource_id(), data, stream);
+    cog_sound sound = audio_api->sound_create(core_api->new_resource_id(), data, stream);
     settle(sound);
     return sound;
 }

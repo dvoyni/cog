@@ -119,8 +119,6 @@ typedef enum cog_resource_state {
 // when done.
 typedef void (*cog_resource_progress_fn)(void *payload, bool loading, float progress);
 
-#define COG_SOUND_STREAM_SIZE (1024 * 1024)   // built-in sound loaders: files larger than this are streamed
-
 // A plugin's type of resource, such as a texture, defined statically: its address tells types apart. destroy runs on
 // the thread that unloads, fails or destroys the resource, or whose create was refused or dropped, with no lock of
 // core's held; it may defer the work, such as to the main thread.
@@ -251,7 +249,7 @@ typedef struct cog_core_api {
     // Gets: the id's handle at once, loading the id on first use and holding it as one resources_load would;
     // 0 only if the id already holds a resource of another type.
     // Also: gfx_api->buffer_get, gfx_api->texture_get, gfx_api->sampler_get, gfx_api->shader_get, gfx_api->pipeline_get,
-    // gfx_api->atlas_get, gfx_api->sprite_get, gfx_api->font_get (gfx); cog_sound_get (audio); cog_mesh_get,
+    // gfx_api->atlas_get, gfx_api->sprite_get, gfx_api->font_get (gfx); audio_api->sound_get (audio); cog_mesh_get,
     // cog_material_get, cog_animation_get (scene).
 } cog_core_api;
 

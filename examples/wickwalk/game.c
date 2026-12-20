@@ -130,15 +130,15 @@ static float pan_at(cog_vec2 at) {
 }
 
 static void play(cog_sound sound, cog_vec2 at) {
-    cog_sound_play(sound, &(cog_voice_desc){.bus = game.effects, .pan = pan_at(at)});
+    audio_api->sound_play(sound, &(cog_voice_desc){.bus = game.effects, .pan = pan_at(at)});
 }
 
 // Starts the music looping on its bus once it reads ready: a play before then is skipped, and tried again at the next
 // update.
 static void start_music(void) {
-    if (game.music_voice.id || cog_sound_get_state(game.music) != COG_RESOURCE_READY) return;
+    if (game.music_voice.id || audio_api->sound_get_state(game.music) != COG_RESOURCE_READY) return;
     game.music_voice =
-        cog_sound_play(game.music, &(cog_voice_desc){.bus = game.music_bus, .volume = 0.5f, .loop = true});
+        audio_api->sound_play(game.music, &(cog_voice_desc){.bus = game.music_bus, .volume = 0.5f, .loop = true});
 }
 
 // ---- the help
@@ -236,7 +236,7 @@ static void prompt_walk(void) {
 
 static void end_spark(void) {
     game.spark_left = 0;
-    cog_voice_stop(game.crackle, 0.05f);
+    audio_api->voice_stop(game.crackle, 0.05f);
     game.crackle = (cog_voice){};
     cog_command_buffer buffer = cog_world_get_command_buffer(game.world);
     cog_command_buffer_destroy_entities(buffer, &game.spark, 1);
@@ -251,7 +251,7 @@ static void throw_spark(cog_vec2 target) {
     if (toward.x == 0 && toward.y == 0) return;
     thing spark = {from, cog_vec2_scale(toward, SPARK_SPEED)};
     cog_transform transform = placed_at(from);
-    game.crackle = cog_sound_play(game.sounds.crackle, &(cog_voice_desc){
+    game.crackle = audio_api->sound_play(game.sounds.crackle, &(cog_voice_desc){
         .bus = game.effects, .volume = 0.7f, .loop = true, .spatial = true,
         .position = cog_mat4_transform_point(cog_entity_world_transform(game.world, game.stage), transform.position),
         .min_distance = 120, .max_distance = 2000});
@@ -845,12 +845,12 @@ void game_start(cog_fs data) {
     game.saves = platform_api->fs_rw_create_disk(APP_NAME, "");
     if (game.saves.id) platform_api->fs_mount_read_write(game.saves, "saves", 100);
 
-    game.effects = cog_bus_create((cog_bus){});
+    game.effects = audio_api->bus_create((cog_bus){});
     game.sounds.hit = sound_hit();
     game.sounds.light = sound_light();
     game.sounds.clear = sound_clear();
     game.sounds.crackle = sound_crackle();
-    game.music_bus = cog_bus_create((cog_bus){});
+    game.music_bus = audio_api->bus_create((cog_bus){});
     game.music = music_get();
 
     // The game's components and the queries it walks them by.

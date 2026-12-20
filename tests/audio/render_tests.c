@@ -27,12 +27,12 @@ static cog_sound decoded(void) {
 // samples come back exactly, then silence once it ends. A render of no frames writes none.
 
 static void check_rendering_from_the_first_frame(void) {
-    cog_voice voice = cog_sound_play(decoded(), nullptr);
+    cog_voice voice = audio_api->sound_play(decoded(), nullptr);
     CHECK_EQ_UINT(0, cog_test_audio_render(rendered, 0));
     render(sound_frames + 24);
     CHECK(memcmp(waveform, rendered, sizeof waveform) == 0);
     CHECK_EQ_UINT(48, first_sound(sound_frames * 2, 48));
-    CHECK(!cog_voice_is_playing(voice));
+    CHECK(!audio_api->voice_is_playing(voice));
 }
 
 TEST_CHILD(render_from_the_first_frame) {
@@ -55,8 +55,8 @@ static float whole[whole_frames * 2];
 
 // Plays the voice anew, its fade begun, to be rendered from its first frame.
 static cog_voice play_fading(cog_sound sound) {
-    cog_voice voice = cog_sound_play(sound, nullptr);
-    cog_voice_set_volume(voice, 0.5f, 0.5f);
+    cog_voice voice = audio_api->sound_play(sound, nullptr);
+    audio_api->voice_set_volume(voice, 0.5f, 0.5f);
     return voice;
 }
 
@@ -67,9 +67,9 @@ static void check_rendering_in_pieces(void) {
     memcpy(whole, rendered, sizeof whole);
     for (uint32_t i = 0; i < whole_frames * 2; i++)
         CHECK_EQ_FLOAT(waveform[i] * (1 - 0.5 * (i / 2 + 1) / 24000), whole[i], 1e-6);
-    cog_voice_stop(voice, 0);
+    audio_api->voice_stop(voice, 0);
     render(1);
-    CHECK(!cog_voice_is_playing(voice));
+    CHECK(!audio_api->voice_is_playing(voice));
 
     play_fading(sound);
     render(whole_frames / 2);

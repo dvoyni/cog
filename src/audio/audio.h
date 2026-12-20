@@ -188,10 +188,10 @@ void cog_audio_spatialize(const cog_audio_listener *listener, cog_vec3 position,
 void cog_audio_pan_gains(uint32_t channels, float pan, float gains[2]);
 
 // ---- Voices (voice.c). A voice's handle is made as it is played or created, and lives until the mix ends it: a voice
-// of cog_sound_play's when its run ends, a voice the game keeps, of cog_voice_create's, once destroyed or its bus or
-// sound gone, its runs ending in between. The rendering thread alone reads and changes a voice once it is queued to
-// the mix, but for what the game reads of it from any thread, under the calls' lock: its calls are queued, and
-// applied before each render by cog_audio_voices_apply.
+// of audio_api->sound_play's when its run ends, a voice the game keeps, of audio_api->voice_create's, once destroyed or
+// its bus or sound gone, its runs ending in between. The rendering thread alone reads and changes a voice once it is
+// queued to the mix, but for what the game reads of it from any thread, under the calls' lock: its calls are queued,
+// and applied before each render by cog_audio_voices_apply.
 
 typedef struct cog_audio_voice {
     uint64_t handle;
@@ -202,8 +202,8 @@ typedef struct cog_audio_voice {
     cog_audio_bus *bus;       // once it joins the mix
     struct cog_audio_voice *next;
     void *playing;           // the mix's own, once its run has started
-    bool kept;               // the game's own, from cog_voice_create: it stays when a run ends, until destroyed
-    // Its run: from its play to its end; a voice of cog_sound_play's has one, a kept voice none until played.
+    bool kept;               // the game's own, from audio_api->voice_create: it stays when a run ends, until destroyed
+    // Its run: from its play to its end; a voice of audio_api->sound_play's has one, a kept voice none until played.
     bool running;
     bool replay; // a play applied: the mix ends its run, if any, and starts it again from its start
     bool ended;  // its run stopped or played to its end: the mix ends the run after its render
@@ -280,8 +280,8 @@ void cog_audio_start(bool device);
 // Stops the mix as the loop stops, closing its output and ending its voices.
 void cog_audio_stop(void);
 
-// Queues voice to the mix, which starts its run once it is played, at once for a voice of cog_sound_play's, and its
-// sound is READY: the mix owns it from here.
+// Queues voice to the mix, which starts its run once it is played, at once for a voice of audio_api->sound_play's, and
+// its sound is READY: the mix owns it from here.
 void cog_audio_mix_add(cog_audio_voice *voice);
 
 // What buses do in the mix, the rendering thread's. Makes bus's node, mixed into its parent's, or into the engine's
@@ -308,6 +308,31 @@ uint32_t cog_audio_render(float *samples, uint32_t frames);
 // at the resume, on the default output opened anew. Pauses the game set stay as they were.
 void cog_audio_suspend(void);
 void cog_audio_resume(void);
+
+// ---- The api (api.c): the functions cog_audio_plugin puts in audio's api, each named audio_ and its field, but for
+// the mix's start, stop, suspend and resume above (api.md, audio).
+
+cog_sound audio_sound_create(cog_resource res, cog_bytes data, bool stream);
+float audio_sound_get_duration(cog_sound sound);
+cog_resource_state audio_sound_get_state(cog_sound sound);
+cog_sound audio_sound_get(const char *id);
+void audio_sound_destroy(cog_sound sound);
+cog_voice audio_sound_play(cog_sound sound, const cog_voice_desc *desc);
+cog_voice audio_voice_create(cog_sound sound, const cog_voice_desc *desc);
+void audio_voice_play(cog_voice voice);
+void audio_voice_destroy(cog_voice voice);
+void audio_voice_stop(cog_voice voice, float fade_seconds);
+void audio_voice_set_volume(cog_voice voice, float volume, float fade_seconds);
+void audio_voice_set_pitch(cog_voice voice, float pitch);
+void audio_voice_set_pan(cog_voice voice, float pan);
+void audio_voice_set_position(cog_voice voice, cog_vec3 position);
+void audio_voice_set_paused(cog_voice voice, bool paused);
+bool audio_voice_is_playing(cog_voice voice);
+cog_bus audio_bus_create(cog_bus parent);
+void audio_bus_destroy(cog_bus bus);
+void audio_bus_set_volume(cog_bus bus, float volume, float fade_seconds);
+void audio_bus_set_paused(cog_bus bus, bool paused);
+void audio_set_listener(cog_vec3 position, cog_quat orientation);
 
 #if defined(__wasm__)
 // The web's AudioContext's time in seconds, which its voices play by: 0 before the first voice is played opens it.
