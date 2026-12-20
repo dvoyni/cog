@@ -5,7 +5,7 @@
 // staying put, what it shows moved and cut to its box, and baselines found from the content whatever its position.
 // They are Go's tests at 6986f91c (libs/ui/scroll_test.go), each named where it is ported, with its numbers, but where
 // cog changed, which each says. Throughout: cog has no IDs, so an area is an item and its position is item->scroll, as
-// cog_ui_update reads it from cog_ui_scroll, given before the layout; Go's elements were as large as their content
+// ui_api->update reads it from cog_ui_scroll, given before the layout; Go's elements were as large as their content
 // where cog's need AUTO; and Go's visual's content box, which it was told of, is the item's inner rectangle, and its
 // ContentClip whether it can scroll at all, which derives its cog_clip. Texts are measured with Go's stand-in font,
 // each character 10 wide and a line 20 high, its baseline 15 below the line's top, as text_tests.c's.
@@ -13,6 +13,8 @@
 #include "ui/ui.h"
 #include "cog.h"
 #include "test.h"
+#include "run.h"
+#include "ui/stand_ins.h"
 
 #include <float.h>
 #include <math.h>
@@ -84,17 +86,23 @@ static void stand_in_update(cog_gfx_text text, const char *string, const cog_gfx
     }
 }
 
-// Puts the stand-ins in place, with no texts; put_back gives gfx's own back.
-static void use_stand_ins(void) {
-    ui_text_get_info = stand_in_info;
-    ui_text_update = stand_in_update;
-    text_count = 0;
-}
-
-static void put_back(void) {
-    ui_text_get_info = gfx_api->text_get_info;
-    ui_text_update = gfx_api->text_update;
-}
+// A test over the stand-in font, in a child composed with gfx's text calls stood in by its own (ui/stand_ins.h), which
+// ui's layout reaches through the registry.
+#define STAND_IN_TEST(name)                                                                                            \
+    static void body_##name(void);                                                                                     \
+    TEST_CHILD(name##_child) {                                                                                         \
+        cog_plugin_register_builtins();                                                                                \
+        test_stand_ins.text_get_info = stand_in_info;                                                                  \
+        test_stand_ins.text_update = stand_in_update;                                                                  \
+        test_compose_stand_ins();                                                                                      \
+        body_##name();                                                                                                 \
+    }                                                                                                                  \
+    TEST(name) {                                                                                                       \
+        struct test_child child;                                                                                       \
+        SPAWN(name##_child, &child);                                                                                   \
+        check_child(&child);                                                                                           \
+    }                                                                                                                  \
+    static void body_##name(void)
 
 static cog_gfx_text text_in(const char *string) {
     uint32_t i = text_count++;
@@ -394,8 +402,7 @@ TEST(scroll_area_holds_what_is_in_a_wrapped_line_to_its_height) {
 }
 
 // Go's TestTextInASidewaysScrollAreaDoesNotWrapWithoutAWidthOrAMaximum.
-TEST(scroll_text_in_a_sideways_area_wraps_only_at_a_width_or_a_maximum) {
-    use_stand_ins();
+STAND_IN_TEST(scroll_text_in_a_sideways_area_wraps_only_at_a_width_or_a_maximum) {
     tree t = {};
     uint32_t a = add(&t, NONE, container(COG_UI_VERTICAL, COG_UI_SCROLL_X));
     t.elements[a].flags &= ~(uint32_t)COG_UI_AUTO_WIDTH;
@@ -403,7 +410,6 @@ TEST(scroll_text_in_a_sideways_area_wraps_only_at_a_width_or_a_maximum) {
     uint32_t one = add_wrapped(&t, a, words(40), (cog_ui_element){});
     uint32_t two = add_wrapped(&t, a, words(40), (cog_ui_element){.max_width = 200});
     lay_out(&t, a);
-    put_back();
     CHECK_RECT(((cog_rect){0, 0, 400, 20}), t.items[one].box.rect);
     CHECK_RECT(((cog_rect){0, 20, 200, 40}), t.items[two].box.rect);
     CHECK_SCROLL(&t, a, 0, 0, 300, 0);
@@ -534,8 +540,7 @@ TEST(scroll_moves_its_content_and_what_floats_stays) {
 // shows itself, a text's block or a sprite in its inner rectangle, holds all of it and is moved, a text wrapping at its
 // width, and it is cut to its box where it can scroll; what fits is neither moved nor cut. Go's visual told of its
 // content box is cog's inner rectangle, and its ContentClip a range above 0, which cuts it to its box.
-TEST(scroll_moves_what_an_area_shows_and_cuts_it_to_its_box) {
-    use_stand_ins();
+STAND_IN_TEST(scroll_moves_what_an_area_shows_and_cuts_it_to_its_box) {
     tree t = {};
     uint32_t root = add(&t, NONE, box(1200, 600));
     uint32_t areas[8];
@@ -567,7 +572,6 @@ TEST(scroll_moves_what_an_area_shows_and_cuts_it_to_its_box) {
     add_rows(&t, areas[7], 10);
     for (int i = 0; i < 7; i++) t.items[areas[i]].scroll = (cog_vec2){15, 25};
     lay_out(&t, root);
-    put_back();
     const struct {
         cog_rect box, inner;
         bool cut;
@@ -657,8 +661,7 @@ TEST(scroll_draws_on_whole_pixels_and_keeps_a_fraction) {
 
 // Go's TestALabelThatScrollsSitsOnItsFirstLinesBaseline: a row's baseline is the first line's of all of a label's
 // text, not of what shows of it.
-TEST(scroll_label_sits_on_its_first_lines_baseline) {
-    use_stand_ins();
+STAND_IN_TEST(scroll_label_sits_on_its_first_lines_baseline) {
     tree t = {};
     cog_ui_element row = container(COG_UI_HORIZONTAL, 0);
     row.align_y = COG_UI_BASELINE;
@@ -667,7 +670,6 @@ TEST(scroll_label_sits_on_its_first_lines_baseline) {
     uint32_t label = add_wrapped(&t, r, words(50),
                                  (cog_ui_element){.flags = COG_UI_SCROLL_Y, .width = 100, .max_height = 50});
     lay_out(&t, r);
-    put_back();
     CHECK_RECT(((cog_rect){10, 20, 100, 50}), t.items[label].box.rect);
 }
 

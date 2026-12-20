@@ -1,4 +1,4 @@
-// What cog_ui_update derives for drawing (api.md, ui; architecture.md, UI, Drawing), each in a child stepping an
+// What ui_api->update derives for drawing (api.md, ui; architecture.md, UI, Drawing), each in a child stepping an
 // offscreen cog_test_run of a 640 by 200 target under an orthographic camera of one unit a pixel, so a root's space is
 // the target's pixels, read back at probe pixels: a button's sprite and its label drawn at their boxes, a colour panel
 // over its box giving no size, a sprite stretched, contained and covered, cut to its box, and placed by its pivot, a
@@ -17,7 +17,7 @@
 static cog_ui ui;
 
 static void update_ui(void *) {
-    cog_ui_update(ui);
+    ui_api->update(ui);
 }
 
 // A node of scene_world under parent with count more components of values, drained at once.
@@ -35,7 +35,7 @@ static cog_entity node_with(cog_entity parent, const cog_component *components, 
 static void make_ui(void) {
     scene_world = ecs_api->world_create();
     scene = scene_api->create(scene_world);
-    ui = cog_ui_create(scene);
+    ui = ui_api->create(scene);
     platform_api->on_update(update_ui, nullptr);
     platform_api->on_render(render_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
@@ -46,7 +46,7 @@ static void make_ui(void) {
 
 // An element under parent, without a transform.
 static cog_entity element(cog_entity parent, cog_ui_element e) {
-    return node_with(parent, (const cog_component[]){cog_ui_element_component()}, (const void *const[]){&e}, 1);
+    return node_with(parent, (const cog_component[]){ui_api->element_component()}, (const void *const[]){&e}, 1);
 }
 
 // The root every test's elements are under: the whole target, an overlay.
@@ -56,7 +56,7 @@ static cog_entity make_root(void) {
 
 // entity's element, to write in place.
 static cog_ui_element *element_of(cog_entity entity) {
-    return ecs_api->entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, ui_api->element_component());
 }
 
 // An element placed by its left and top edges at x, y, of width by height.
@@ -82,7 +82,7 @@ static cog_gfx_sprite test_sprite(uint32_t width, uint32_t height, bool halves, 
 }
 
 static cog_ui_box box_of(cog_entity entity) {
-    const cog_ui_box *box = ecs_api->entity_read(scene_world, entity, cog_ui_box_component());
+    const cog_ui_box *box = ecs_api->entity_read(scene_world, entity, ui_api->box_component());
     return box ? *box : (cog_ui_box){{-1, -1, -1, -1}, {-1, -1, -1, -1}};
 }
 
@@ -415,14 +415,14 @@ static void showing_nothing(void) {
     // The game's own sprite, on an element that shows nothing.
     const cog_ui_element bare = placed(200, 10, 40, 40);
     const cog_sprite own = {sprite, {20, 20}, {255, 255, 255, 255}};
-    cog_entity game = node_with(root, (const cog_component[]){cog_ui_element_component(), scene_api->sprite_component()},
+    cog_entity game = node_with(root, (const cog_component[]){ui_api->element_component(), scene_api->sprite_component()},
                                 (const void *const[]){&bare, &own}, 2);
     CHECK(settle_sprite(sprite));
     CHECK(ecs_api->entity_read(scene_world, cleared, scene_api->clip_component()));
     // The game's own sprite is centred on its element's top left, which shows nothing.
     PROBE({30, 30, RED}, {130, 30, RED}, {205, 15, RED});
     element_of(cleared)->sprite = (cog_gfx_sprite){};
-    put(scene_world, removed, cog_ui_element_component(), nullptr);
+    put(scene_world, removed, ui_api->element_component(), nullptr);
     CHECK(cog_test_step());
     CHECK(!ecs_api->entity_read(scene_world, cleared, scene_api->sprite_component()));
     CHECK(!ecs_api->entity_read(scene_world, cleared, scene_api->clip_component()));
