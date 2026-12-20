@@ -2,12 +2,12 @@
 // offscreen cog_test_run of a 640 by 200 target under an orthographic camera of one unit a pixel, 32 steps a second,
 // one update each, whose update takes the input, gives the game its turn and lays the tree out: notches that glide and
 // points that apply at once, which area the wheel moves and along which axis, Shift turning it sideways, the game's
-// positions and FLT_MAX following a log's end, cog_ui_scroll_into_view, and what scrolling costs.
+// positions and FLT_MAX following a log's end, ui_api->scroll_into_view, and what scrolling costs.
 //
 // Go's tests at 6986f91c (libs/ui/wheel_test.go, the game's scrolling of libs/ui/scroll_test.go, and
 // plugins/ui/scroll_test.go and wheel_test.go) are each named where they are ported, with where cog changed.
 // Throughout: cog has no IDs, so an area is its entity, which keeps its position in its cog_ui_scroll, and Go's
-// ScrollTo is the game writing that; ui steps its glides by its clock, at each cog_ui_input, so an update's time passes
+// ScrollTo is the game writing that; ui steps its glides by its clock, at each ui_api->input, so an update's time passes
 // before the wheel it takes, and Go's updates of 25 ms are steps of 1/32 s here, under a glide of 0.125 s, both exact
 // in a float, so a glide takes four steps as Go's took four updates; Go's notches of a fraction are whole notches of a
 // step set to match, since cog lists a fraction of a notch precise, as points; and its trees, windows and pointer
@@ -26,13 +26,13 @@
 
 static cog_ui ui;
 
-// The game's turn in each update, between cog_ui_input and cog_ui_update; none where NULL.
+// The game's turn in each update, between ui_api->input and ui_api->update; none where NULL.
 static void (*game)(void);
 
 static void update_ui(void *) {
-    cog_ui_input(ui);
+    ui_api->input(ui);
     if (game) game();
-    cog_ui_update(ui);
+    ui_api->update(ui);
 }
 
 static const float step_time = 1.0f / 32, glide_time = 0.125f;
@@ -57,13 +57,13 @@ static cog_entity node_with(cog_entity parent, const cog_component *components, 
 }
 
 static cog_entity element(cog_entity parent, cog_ui_element e) {
-    return node_with(parent, (const cog_component[]){cog_ui_element_component()}, (const void *const[]){&e}, 1);
+    return node_with(parent, (const cog_component[]){ui_api->element_component()}, (const void *const[]){&e}, 1);
 }
 
 // Sets the settings, but for scroll_glide, which is glide_time but where settings says otherwise, and notch_step.
 static void set_settings(cog_ui_settings settings) {
     if (!settings.scroll_glide) settings.scroll_glide = glide_time;
-    cog_ui_set_settings(ui, &settings);
+    ui_api->set_settings(ui, &settings);
     notch_step = settings.scroll_step ? settings.scroll_step : 60;
 }
 
@@ -72,7 +72,7 @@ static void set_settings(cog_ui_settings settings) {
 static cog_entity make_ui(void) {
     scene_world = ecs_api->world_create();
     scene = scene_api->create(scene_world);
-    ui = cog_ui_create(scene);
+    ui = ui_api->create(scene);
     game = nullptr;
     set_settings((cog_ui_settings){});
     platform_api->set_update_rate(1 / step_time, 0);
@@ -86,11 +86,11 @@ static cog_entity make_ui(void) {
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return ecs_api->entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, ui_api->element_component());
 }
 
 static cog_rect rect_of(cog_entity entity) {
-    const cog_ui_box *box = ecs_api->entity_read(scene_world, entity, cog_ui_box_component());
+    const cog_ui_box *box = ecs_api->entity_read(scene_world, entity, ui_api->box_component());
     test_check(box, __FILE__, __LINE__, "the element has a box");
     return box ? box->rect : (cog_rect){};
 }
@@ -169,17 +169,17 @@ static void swipe(float x, float y, float points_x, float points_y) {
 }
 
 static cog_ui_scroll scroll_of(cog_entity area) {
-    const cog_ui_scroll *scroll = ecs_api->entity_read(scene_world, area, cog_ui_scroll_component());
+    const cog_ui_scroll *scroll = ecs_api->entity_read(scene_world, area, ui_api->scroll_component());
     test_check(scroll, __FILE__, __LINE__, "the area has a cog_ui_scroll");
     return scroll ? *scroll : (cog_ui_scroll){{NAN, NAN}, {NAN, NAN}};
 }
 
 // The game's jump: the area's position written.
 static void scroll_to(cog_entity area, float x, float y) {
-    const cog_ui_scroll *now = ecs_api->entity_read(scene_world, area, cog_ui_scroll_component());
+    const cog_ui_scroll *now = ecs_api->entity_read(scene_world, area, ui_api->scroll_component());
     cog_ui_scroll scroll = now ? *now : (cog_ui_scroll){};
     scroll.position = (cog_vec2){x, y};
-    put(scene_world, area, cog_ui_scroll_component(), &scroll);
+    put(scene_world, area, ui_api->scroll_component(), &scroll);
 }
 
 // The case a test of several is on, which a failure names; "" for none.
@@ -301,7 +301,7 @@ static void setting_step_and_glide(void) {
     step();
     CHECK_AT(list, 0, 80);
 
-    cog_ui_set_settings(ui, &(cog_ui_settings){});
+    ui_api->set_settings(ui, &(cog_ui_settings){});
     notch(5, 5, 0, -1);
     for (int i = 0; i < 3; i++) step();
     float left = (0.1f - 2 * step_time) / 0.1f;
@@ -315,15 +315,15 @@ WHEEL_TEST(ui_takes_the_step_and_the_glide_of_its_settings_and_0_for_their_defau
 // logged, as cog's other settings, rather than panicking.
 
 static void refusing_settings(void) {
-    heard.text = "cog_ui_set_settings: a setting of";
+    heard.text = "ui_api->set_settings: a setting of";
     core_api->on_log(hear, nullptr);
     make_ui();
     set_settings((cog_ui_settings){.scroll_step = 5});
     const cog_ui_settings refused[] = {
         {.scroll_step = -1}, {.scroll_step = NAN}, {.scroll_step = INFINITY}, {.scroll_glide = -2}};
-    for (int i = 0; i < 4; i++) cog_ui_set_settings(ui, &refused[i]);
+    for (int i = 0; i < 4; i++) ui_api->set_settings(ui, &refused[i]);
     CHECK_EQ_UINT(4, heard.count);
-    cog_ui_settings settings = cog_ui_get_settings(ui);
+    cog_ui_settings settings = ui_api->get_settings(ui);
     CHECK_EQ_FLOAT(5, settings.scroll_step, 0);
     CHECK_EQ_FLOAT(glide_time, settings.scroll_glide, 0);
 }
@@ -546,7 +546,7 @@ static void turning_sideways(void) {
         }
         for (int i = 0; i < 2; i++)
             if (areas[i].generation) CHECK_AT(areas[i], test->expected[i].x, test->expected[i].y);
-        cog_ui_destroy(ui);
+        ui_api->destroy(ui);
         scene_api->destroy(scene);
         ecs_api->world_destroy(scene_world);
     }
@@ -717,7 +717,7 @@ static cog_entity shown_entity;
 static bool showing_each_update;
 
 static void showing(void) {
-    cog_ui_scroll_into_view(ui, shown_entity);
+    ui_api->scroll_into_view(ui, shown_entity);
     if (!showing_each_update) game = nullptr;
 }
 
@@ -936,7 +936,7 @@ static void asking_at_random(void) {
         cog_entity area = random_areas[random_below(3)];
         scroll_to(area, random_delta.x * 50, random_delta.y * 50);
     } else {
-        cog_ui_scroll_into_view(ui, random_shown[random_below(23)]);
+        ui_api->scroll_into_view(ui, random_shown[random_below(23)]);
     }
     game = nullptr;
 }
@@ -1029,7 +1029,7 @@ WHEEL_TEST(ui_turns_the_wheel_sideways_while_shift_is_held, shifting)
 
 // ---- into view moves an area just far enough
 // Go's TestScrollIntoViewMovesAnAreaJustFarEnough: at one pixel a unit alone; the rows are targets, so the one the
-// pointer is over is cog_ui_get_target_at's.
+// pointer is over is ui_api->get_target_at's.
 
 static void just_far_enough(void) {
     const struct {
@@ -1060,14 +1060,14 @@ static void just_far_enough(void) {
                            : cases[c].shown == -1 ? list
                            : cases[c].shown == -2 ? scene_camera
                                                   : rows[cases[c].shown];
-        cog_ui_scroll_into_view(ui, shown);
+        ui_api->scroll_into_view(ui, shown);
         step();
         CHECK_AT(list, 0, cases[c].expected);
         CHECK_EQ_FLOAT(100, scroll_of(list).range.y, 0);
         // Where it would have been with the position from the first.
         check_rect((cog_rect){10, 10 - cases[c].expected, 20, 20}, rect_of(rows[0]));
         if (cases[c].expected == 60) {
-            cog_entity target = cog_ui_get_target_at(ui, (cog_vec2){15, 11});
+            cog_entity target = ui_api->get_target_at(ui, (cog_vec2){15, 11});
             CHECK_EQ_UINT(rows[3].index, target.index);
         }
     }
@@ -1088,7 +1088,7 @@ static void larger_than_visible(void) {
     const float froms[] = {0, 150, 250, 500};
     for (int i = 0; i < 4; i++) {
         scroll_to(list, 0, froms[i]);
-        cog_ui_scroll_into_view(ui, second);
+        ui_api->scroll_into_view(ui, second);
         step();
         CHECK_AT(list, 0, 200);
         CHECK_EQ_FLOAT(500, scroll_of(list).range.y, 0);
@@ -1143,7 +1143,7 @@ static void every_area_around(void) {
             // Laid out again by the positions kept, it lands the same.
             step();
             check_rect(rect, rect_of(target));
-            cog_ui_destroy(ui);
+            ui_api->destroy(ui);
             scene_api->destroy(scene);
             ecs_api->world_destroy(scene_world);
         }
@@ -1170,11 +1170,11 @@ static void only_what_it_moves(void) {
                                                         .height = 5,
                                                         .color = grey});
     set_settings((cog_ui_settings){.instant = true});
-    cog_ui_scroll_into_view(ui, floating);
+    ui_api->scroll_into_view(ui, floating);
     step();
     CHECK_AT(list, 0, 0);
     CHECK_EQ_FLOAT(100, scroll_of(list).range.y, 0);
-    cog_ui_scroll_into_view(ui, rows[9]);
+    ui_api->scroll_into_view(ui, rows[9]);
     step();
     CHECK_AT(list, 0, 100);
     check_rect((cog_rect){0, 0, 30, 30}, rect_of(first));
@@ -1192,7 +1192,7 @@ static cog_entity added_list, added_row;
 
 static void adding_and_showing(void) {
     if (!added_row.generation) added_row = box(added_list, 20, 30, 0);
-    cog_ui_scroll_into_view(ui, added_row);
+    ui_api->scroll_into_view(ui, added_row);
 }
 
 static void showing_what_was_added(void) {

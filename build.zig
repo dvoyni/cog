@@ -49,7 +49,7 @@ const sources = [_]Sources{
     .{ .dir = "audio/web", .files = &.{ "mix.c", "sound.c" } },
     .{ .dir = "ecs", .files = &.{ "api.c", "command.c", "component.c", "query.c", "storage.c", "world.c" } },
     .{ .dir = "scene", .files = &.{ "animation.c", "api.c", "camera.c", "debug.c", "embedded.c", "entity.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
-    .{ .dir = "ui", .files = &.{ "clip.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
+    .{ .dir = "ui", .files = &.{ "api.c", "clip.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
     .{ .dir = "tween", .files = &.{ "easing.c", "marker.c", "override.c", "path.c", "plugin.c", "sequence.c", "timeline.c" } },
 };
 

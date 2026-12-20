@@ -203,7 +203,7 @@ static void add_inventory(screen_builder *builder, cog_entity root) {
 // Notes where a row was pressed, from its top left: where its stand-in is held if the press becomes a drag, whose start
 // comes once the pointer has moved past the drag threshold.
 static void hold(const row *pressed, cog_vec2 pointer) {
-    const cog_ui_box *box = ecs_api->entity_read(example.world, pressed->entity, cog_ui_box_component());
+    const cog_ui_box *box = ecs_api->entity_read(example.world, pressed->entity, ui_api->box_component());
     example.grab = box ? (cog_vec2){pointer.x - box->rect.x, pointer.y - box->rect.y} : (cog_vec2){};
 }
 
@@ -213,7 +213,7 @@ static void start_drag(const row *dragged) {
     example.dragged = dragged->item;
     set_label(example.world, scene_api->node_get_first_child(example.world, example.ghost), "%s",
               example.items[find_item(dragged->item)].name);
-    ((cog_ui_element *)ecs_api->entity_write(example.world, dragged->entity, cog_ui_element_component()))->tint =
+    ((cog_ui_element *)ecs_api->entity_write(example.world, dragged->entity, ui_api->element_component()))->tint =
         (cog_color){255, 255, 255, 80};
     show(example.world, example.ghost, true);
 }
@@ -221,14 +221,14 @@ static void start_drag(const row *dragged) {
 // Lights the bin, by its active state, or puts it out.
 static void light_bin(bool lit) {
     uint32_t states = lit ? COG_UI_ACTIVE : 0;
-    const cog_ui_element *bin = ecs_api->entity_read(example.world, example.bin, cog_ui_element_component());
+    const cog_ui_element *bin = ecs_api->entity_read(example.world, example.bin, ui_api->element_component());
     if (bin->states != states)
-        ((cog_ui_element *)ecs_api->entity_write(example.world, example.bin, cog_ui_element_component()))->states = states;
+        ((cog_ui_element *)ecs_api->entity_write(example.world, example.bin, ui_api->element_component()))->states = states;
 }
 
 // Moves the stand-in to the pointer, and lights the bin while the pointer is over it.
 static void drag(cog_vec2 pointer, cog_entity over) {
-    cog_ui_element *ghost = ecs_api->entity_write(example.world, example.ghost, cog_ui_element_component());
+    cog_ui_element *ghost = ecs_api->entity_write(example.world, example.ghost, ui_api->element_component());
     ghost->edges.left = pointer.x - example.grab.x;
     ghost->edges.top = pointer.y - example.grab.y;
     light_bin(same_entity(over, example.bin));
@@ -242,7 +242,7 @@ static void end_drag(cog_entity over) {
     for (uint32_t i = 0; i < example.row_count; i++)
         if (example.rows[i].item == example.dragged) dragged = &example.rows[i];
     if (dragged)
-        ((cog_ui_element *)ecs_api->entity_write(example.world, dragged->entity, cog_ui_element_component()))->tint =
+        ((cog_ui_element *)ecs_api->entity_write(example.world, dragged->entity, ui_api->element_component()))->tint =
             (cog_color){};
     if (same_entity(over, example.bin)) {
         throw_away(example.dragged);
@@ -271,7 +271,7 @@ static cog_entity add_field(screen_builder *builder, cog_entity parent, cog_ui_f
     cog_entity entity = add_element(builder, box, (cog_ui_element){
         .text = text, .color = INK, .flags = COG_UI_AUTO_HEIGHT, .width_share = 1,
         .min_height = multiline ? 72 : 30, .max_height = max_height, .padding = {8, 6, 8, 6}});
-    ecs_api->command_buffer_add(builder->buffer, &entity, 1, cog_ui_field_component(), &field);
+    ecs_api->command_buffer_add(builder->buffer, &entity, 1, ui_api->field_component(), &field);
     // Its colour is its text's, amber while focused; its background is the box around it.
     add_looks(builder, entity, (cog_ui_looks){{{COG_UI_FOCUSED, FOCUSED, {}}}});
     *placeholder = add_element(builder, entity, (cog_ui_element){
@@ -305,14 +305,14 @@ static cog_ui_element thumb_at(float value) {
 
 static void set_slider(slider *control, float value) {
     control->value = cog_clamp(value, 0, 1);
-    *(cog_ui_element *)ecs_api->entity_write(example.world, control->thumb, cog_ui_element_component()) =
+    *(cog_ui_element *)ecs_api->entity_write(example.world, control->thumb, ui_api->element_component()) =
         thumb_at(control->value);
     set_label(example.world, control->label, "%d%%", (int)roundf(control->value * 100));
 }
 
 // The value a press at x, in the root's units, gives a slider: its thumb's middle there.
 static float slider_value_at(const slider *control, float x) {
-    const cog_ui_box *box = ecs_api->entity_read(example.world, control->track, cog_ui_box_component());
+    const cog_ui_box *box = ecs_api->entity_read(example.world, control->track, ui_api->box_component());
     return box ? (x - box->rect.x - THUMB_WIDTH / 2.0f) / (TRACK_WIDTH - THUMB_WIDTH) : control->value;
 }
 
@@ -470,7 +470,7 @@ static void turn_panel(void) {
 
 static void react(void) {
     uint32_t count;
-    const cog_ui_interaction *interactions = cog_ui_get_interactions(example.ui, &count);
+    const cog_ui_interaction *interactions = ui_api->get_interactions(example.ui, &count);
     for (uint32_t i = 0; i < count; i++) {
         const cog_ui_interaction *told = &interactions[i];
         cog_entity entity = told->entity;
@@ -496,7 +496,7 @@ static void react(void) {
         else if (same_entity(entity, example.keep) || same_entity(entity, example.dialog)) close_dialog();
         else if (same_entity(entity, example.checkbox)) {
             example.music = !example.music;
-            cog_ui_element *checkbox = ecs_api->entity_write(example.world, entity, cog_ui_element_component());
+            cog_ui_element *checkbox = ecs_api->entity_write(example.world, entity, ui_api->element_component());
             checkbox->states = example.music ? COG_UI_ACTIVE : 0;
             set_label(example.world, example.last, "Music %s", example.music ? "on" : "off");
         } else if (same_entity(entity, example.viewport_button)) {
@@ -512,10 +512,10 @@ static void react(void) {
 }
 
 static void update(void *) {
-    cog_ui_input(example.ui);
+    ui_api->input(example.ui);
     react();
     keep_rows();
-    cog_ui_update(example.ui);
+    ui_api->update(example.ui);
     scene_api->update(example.scene);
 }
 
@@ -525,7 +525,7 @@ static void render(void *, cog_gfx_texture target) {
 
 // Closing the window, or Android's Back, dismisses the dialog where it shows, and quits where it does not.
 static void on_close(void *) {
-    if (!cog_ui_dismiss(example.ui)) platform_api->quit();
+    if (!ui_api->dismiss(example.ui)) platform_api->quit();
 }
 
 // A camera, with a node, so that roots go under it.
@@ -544,7 +544,7 @@ void example_start(void) {
     example = (example_state){.next_id = 1, .random = 1, .music = true};
     example.world = ecs_api->world_create();
     example.scene = scene_api->create(example.world);
-    example.ui = cog_ui_create(example.scene);
+    example.ui = ui_api->create(example.scene);
     example.font = gfx_api->font_get("cog:fonts/default");
 
     screen_builder builder = {example.world, {}, LAYER_SCREEN, example.font};
@@ -583,7 +583,7 @@ void example_start(void) {
     for (int i = 0; i < 5; i++) add_item();
     keep_rows();
     // Focus starts on Add, its look hidden until the keys or a gamepad are used.
-    cog_ui_focus(example.ui, example.add);
+    ui_api->focus(example.ui, example.add);
 
     platform_api->on_update(update, nullptr);
     platform_api->on_render(render, nullptr);

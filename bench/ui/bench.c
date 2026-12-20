@@ -3,7 +3,7 @@
 // a count, with a tooltip under one, rebuilt as cog elements in the default font; the same screen with 1000 rows, its
 // list a scroll area, still; and that list scrolled by the wheel. Each runs offscreen, one frame at a time, the game's
 // update making the calls an update with UI makes, then FRAMES frames are measured: the calls into cog an update makes,
-// cog_ui_update's time, which gathers, lays out and writes back the whole tree each update, its mean and its least,
+// ui_api->update's time, which gathers, lays out and writes back the whole tree each update, its mean and its least,
 // layout's time alone, as Go's is measured, ui_layout over the items each update gathered, its mean and its least, and
 // its least with each text's info stood in, as Go's text was, what each frame uploads to scene's mirror, the entities
 // whose transforms it copies, their most, and the bytes over every column, and the whole frame's time, rendering
@@ -24,6 +24,7 @@ static const cog_platform_api *platform_api; // got right after the composition
 static const cog_gfx_api *gfx_api;           // got right after the composition
 static const cog_ecs_api *ecs_api;           // got right after the composition
 static const cog_scene_api *scene_api;       // got right after the composition
+static const cog_ui_api *ui_api;             // got right after the composition
 
 // The view, in pixels as Go's screenSize, and a unit of the camera a pixel.
 enum { WIDTH = 1280, HEIGHT = 720, RATE = 60 };
@@ -80,19 +81,19 @@ static struct {
 static void update(void *payload) {
     (void)payload;
     calls = 0;
-    CALL(cog_ui_input(ui));
+    CALL(ui_api->input(ui));
     uint32_t interaction_count;
-    CALL(cog_ui_get_interactions(ui, &interaction_count));
+    CALL(ui_api->get_interactions(ui, &interaction_count));
     CALL(ecs_api->world_drain_buffers(world));
     double start = now();
-    CALL(cog_ui_update(ui));
+    CALL(ui_api->update(ui));
     double seconds = now() - start;
     CALL(scene_api->update(scene));
     measured.ui_seconds += seconds;
     if (seconds < measured.ui_least) measured.ui_least = seconds;
     measured.calls += calls;
     if (calls > measured.most) measured.most = calls;
-    // Layout alone, timed again over what cog_ui_update gathered: no call of the game's.
+    // Layout alone, timed again over what ui_api->update gathered: no call of the game's.
     double probe = now();
     layout_times layout = layout_measure(ui);
     measured.probing += now() - probe;
@@ -120,7 +121,7 @@ static cog_gfx_text text_of(const char *string) {
 static cog_entity add(cog_command_buffer buffer, cog_entity parent, cog_ui_element element) {
     const cog_node node = {.parent = parent};
     cog_entity entity;
-    ecs_api->command_buffer_create_entities(buffer, 1, (const cog_component[]){scene_api->node_component(), cog_ui_element_component()},
+    ecs_api->command_buffer_create_entities(buffer, 1, (const cog_component[]){scene_api->node_component(), ui_api->element_component()},
                                             (const void *const[]){&node, &element}, 2, &entity);
     element_count++;
     return entity;
@@ -130,7 +131,7 @@ static cog_entity add(cog_command_buffer buffer, cog_entity parent, cog_ui_eleme
 static void screen_start(uint32_t rows, bool scrolls) {
     world = ecs_api->world_create();
     scene = scene_api->create(world);
-    ui = cog_ui_create(scene);
+    ui = ui_api->create(scene);
     texts = malloc((rows + 3) * sizeof *texts);
     text_count = element_count = 0;
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
@@ -175,7 +176,7 @@ static void screen_start(uint32_t rows, bool scrolls) {
 }
 
 static void screen_end(void) {
-    cog_ui_destroy(ui);
+    ui_api->destroy(ui);
     scene_api->destroy(scene);
     ecs_api->world_destroy(world);
     for (uint32_t i = 0; i < text_count; i++) gfx_api->text_destroy(texts[i]);
@@ -246,11 +247,13 @@ static int body(void *payload) {
 
 int main(void) {
     cog_plugin_register_builtins();
+    layout_compose();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
     gfx_api = cog_gfx_api_get();
     ecs_api = cog_ecs_api_get();
     scene_api = cog_scene_api_get();
+    ui_api = cog_ui_api_get();
     platform_api->set_update_rate(RATE, 0);
     return cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {WIDTH, HEIGHT}}, body, NULL);
 }

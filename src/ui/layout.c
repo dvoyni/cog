@@ -37,18 +37,6 @@
 
 enum { X, Y };
 
-// gfx's, through the registry, until a test puts its own in their place.
-static cog_gfx_text_info text_get_info(cog_gfx_text text) {
-    return gfx_api->text_get_info(text);
-}
-
-static void text_update(cog_gfx_text text, const char *string, const cog_gfx_text_style *style) {
-    gfx_api->text_update(text, string, style);
-}
-
-cog_gfx_text_info (*ui_text_get_info)(cog_gfx_text text) = text_get_info;
-void (*ui_text_update)(cog_gfx_text text, const char *string, const cog_gfx_text_style *style) = text_update;
-
 // What arithmetic leaves past a room and still fits it, Go's: a hundredth of a unit.
 #define STICK_OUT 0.01f
 // How far a grid's width may be from the one it asked for and still be it, Go's: a thousandth of a unit.
@@ -79,7 +67,7 @@ enum { EXACT, SHARE, LEAST, LEAST_SHARE, MOST, MOST_SHARE, PADDING_START, PADDIN
 // Logs a mistake of item's, value standing for what, unless *logged says one was already.
 static void mistake(const ui_item *item, const char *what, bool *logged) {
     if (*logged) return;
-    core_api->log(COG_LOG_ERROR, "cog_ui_update: entity %u: %s, counted as 0", item->entity.index, what);
+    core_api->log(COG_LOG_ERROR, "ui_api->update: entity %u: %s, counted as 0", item->entity.index, what);
     *logged = true;
 }
 
@@ -88,7 +76,7 @@ static float finite(const ui_item *item, uint32_t field, uint32_t axis_index, bo
     float value = *(const float *)((const char *)item->element + fields[field].offset[axis_index]);
     if (isfinite(value)) return value;
     if (!*logged) {
-        core_api->log(COG_LOG_ERROR, "cog_ui_update: entity %u: %s is not a finite number, counted as 0", item->entity.index,
+        core_api->log(COG_LOG_ERROR, "ui_api->update: entity %u: %s is not a finite number, counted as 0", item->entity.index,
                 fields[field].name[axis_index]);
         *logged = true;
     }
@@ -1077,7 +1065,7 @@ static uint64_t text_updates;
 
 // Writes style on text, counted.
 static void update_text(cog_gfx_text text, const cog_gfx_text_style *style) {
-    ui_text_update(text, nullptr, style);
+    gfx_api->text_update(text, nullptr, style);
     text_updates++;
 }
 
@@ -1085,7 +1073,7 @@ static void update_text(cog_gfx_text text, const cog_gfx_text_style *style) {
 // so that each text is asked once a layout where nothing wraps anew.
 static cog_gfx_text_info info_of(ui_item *item, cog_gfx_text text, uint32_t axis_index) {
     if (axis_index == X || item->text_read != text_updates) {
-        item->text_info = ui_text_get_info(text);
+        item->text_info = gfx_api->text_get_info(text);
         item->text_read = text_updates;
     }
     return item->text_info;
@@ -1096,7 +1084,7 @@ static cog_gfx_text_info info_of(ui_item *item, cog_gfx_text text, uint32_t axis
 static float height_at(cog_gfx_text text, cog_gfx_text_style style, float width, float pixels) {
     style.max_width = width;
     update_text(text, &style);
-    float height = ui_text_get_info(text).size.y;
+    float height = gfx_api->text_get_info(text).size.y;
     return pixels > 0 ? round_up(height * pixels, true) / pixels : height;
 }
 

@@ -2,16 +2,16 @@
 // cog_test_run of a 640 by 200 target under an orthographic camera of one unit a pixel, eight steps a second, one update
 // each, whose update takes the input, keeps its interactions, lets the game react where a test gives it a reaction, and
 // lays the tree out: keepers taking focus to the first inside, or the one with COG_UI_FOCUS_FIRST, and giving it back,
-// navigation and clicks kept inside, keepers stacking, the game's cog_ui_focus outside a keeper, a keeper with nothing
-// inside having focus itself, COG_UI_DISMISS by cancel and by cog_ui_dismiss from a close callback, and what keepers
+// navigation and clicks kept inside, keepers stacking, the game's ui_api->focus outside a keeper, a keeper with nothing
+// inside having focus itself, COG_UI_DISMISS by cancel and by ui_api->dismiss from a close callback, and what keepers
 // cost.
 //
 // Go's keeper tests at 6986f91c (libs/ui/focuskeeper_test.go, and the plugin's plugins/ui/focuskeeper_test.go for
 // cancel's bindings) are each named where they are ported, with where cog changed. Throughout: cog has no IDs, so a
 // keeper is its entity and Go's tests of keepers without IDs or sharing them have no counterpart, nor have those of
 // windows, of trees declared anew, of a minimized window, of a random tree, or of what a layout settles apart from what
-// is taken; interactions carry no rectangle; a keeper settles as cog_ui_update lays the tree out, and what that does to
-// focus is told at the next cog_ui_input, where Go told it in the update that settled it; Go's menu of boxes 1 and 2 is
+// is taken; interactions carry no rectangle; a keeper settles as ui_api->update lays the tree out, and what that does to
+// focus is told at the next ui_api->input, where Go told it in the update that settled it; Go's menu of boxes 1 and 2 is
 // a row of two at the root's top left, and its dialogs 10 and 20 are rows at 20 and 40 down, of boxes 11 and 12, and 21
 // and 22.
 
@@ -26,21 +26,21 @@
 
 static cog_ui ui;
 
-// The interactions the last update's cog_ui_input found.
+// The interactions the last update's ui_api->input found.
 static cog_ui_interaction told[64];
 static uint32_t told_count;
 
-// What the game does between cog_ui_input and cog_ui_update, where a test gives it something to do.
+// What the game does between ui_api->input and ui_api->update, where a test gives it something to do.
 static void (*react)(void);
 
 static void update_ui(void *) {
-    cog_ui_input(ui);
+    ui_api->input(ui);
     uint32_t count;
-    const cog_ui_interaction *interactions = cog_ui_get_interactions(ui, &count);
+    const cog_ui_interaction *interactions = ui_api->get_interactions(ui, &count);
     told_count = count < 64 ? count : 64;
     if (told_count) memcpy(told, interactions, told_count * sizeof *told);
     if (react) react();
-    cog_ui_update(ui);
+    ui_api->update(ui);
 }
 
 static const float step_time = 0.125f;
@@ -62,7 +62,7 @@ static cog_entity node_with(cog_entity parent, const cog_component *components, 
 }
 
 static cog_entity element(cog_entity parent, cog_ui_element e) {
-    return node_with(parent, (const cog_component[]){cog_ui_element_component()}, (const void *const[]){&e}, 1);
+    return node_with(parent, (const cog_component[]){ui_api->element_component()}, (const void *const[]){&e}, 1);
 }
 
 static const cog_transform at_origin = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
@@ -82,7 +82,7 @@ static cog_entity root_under(cog_entity camera) {
 static cog_entity make_ui(void) {
     scene_world = ecs_api->world_create();
     scene = scene_api->create(scene_world);
-    ui = cog_ui_create(scene);
+    ui = ui_api->create(scene);
     react = nullptr;
     platform_api->set_update_rate(1 / step_time, 0);
     platform_api->on_update(update_ui, nullptr);
@@ -92,7 +92,7 @@ static cog_entity make_ui(void) {
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return ecs_api->entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, ui_api->element_component());
 }
 
 static const cog_color grey = {100, 100, 100, 255};
@@ -181,8 +181,8 @@ static void destroy(cog_entity entity) {
 
 // Focuses entity, the look shown always, and steps once past what that tells: Go's newNavigator.
 static void navigate_from(cog_entity entity) {
-    cog_ui_set_settings(ui, &(cog_ui_settings){.always_show_focus = true});
-    cog_ui_focus(ui, entity);
+    ui_api->set_settings(ui, &(cog_ui_settings){.always_show_focus = true});
+    ui_api->focus(ui, entity);
     CHECK(cog_test_step());
 }
 
@@ -271,7 +271,7 @@ static bool told_of(const want *wants, uint32_t count, const char *file, int lin
         if (!told_of(nullptr, 0, __FILE__, __LINE__)) return;                                                         \
     } while (0)
 
-#define CHECK_FOCUS(entity) CHECK(same_entity((entity), cog_ui_get_focus(ui)))
+#define CHECK_FOCUS(entity) CHECK(same_entity((entity), ui_api->get_focus(ui)))
 
 // An interaction of kind on entity with no button, the pointer at x, y.
 static want of(cog_entity entity, cog_ui_interaction_kind kind, float x, float y) {
@@ -296,7 +296,7 @@ static want of(cog_entity entity, cog_ui_interaction_kind kind, float x, float y
     } while (0)
 
 static uint32_t ui_states_of(cog_entity entity) {
-    const cog_ui_state *state = ecs_api->entity_read(scene_world, entity, cog_ui_state_component());
+    const cog_ui_state *state = ecs_api->entity_read(scene_world, entity, ui_api->state_component());
     return state ? state->states : 0;
 }
 
@@ -361,7 +361,7 @@ static void taking_focus_from_nothing(void) {
     for (uint32_t i = 0; i < 5; i++) CHECK_EQ_UINT(0, ui_states_of(all[i]));
     destroy(d.entity);
     CHECK(cog_test_step());
-    CHECK(!cog_ui_get_focus(ui).index);
+    CHECK(!ui_api->get_focus(ui).index);
 }
 
 KEEPER_TEST(ui_has_a_keeper_take_focus_where_nothing_has_it_and_leave_nothing_with_it, taking_focus_from_nothing)
@@ -415,10 +415,10 @@ static void first_inside_cases(void) {
             want = focusable_box(made);
         }
         CHECK(cog_test_step());
-        test_check(same_entity(want, cog_ui_get_focus(ui)), __FILE__, __LINE__, names[c]);
+        test_check(same_entity(want, ui_api->get_focus(ui)), __FILE__, __LINE__, names[c]);
         destroy(made);
         CHECK(cog_test_step());
-        CHECK(!cog_ui_get_focus(ui).index);
+        CHECK(!ui_api->get_focus(ui).index);
     }
 }
 
@@ -435,7 +435,7 @@ static void staying_inside(void) {
     cog_entity eleven = focusable_box(dialog), twelve = focusable_box(dialog);
     cog_entity one = scene_api->node_get_first_child(scene_world, root);
     const cog_ui_neighbours named = {.up = one, .down = twelve};
-    put(scene_world, eleven, cog_ui_neighbours_component(), &named);
+    put(scene_world, eleven, ui_api->neighbours_component(), &named);
     focusable_at(root, 50, 0, 10, 10);
     focusable_at(root, 25, 20, 10, 10);
     CHECK(cog_test_step());
@@ -456,7 +456,7 @@ static void staying_inside(void) {
         CHECK(cog_test_step());
         char message[64];
         snprintf(message, sizeof message, "case %u", c);
-        test_check(same_entity(cases[c].to, cog_ui_get_focus(ui)), __FILE__, __LINE__, message);
+        test_check(same_entity(cases[c].to, ui_api->get_focus(ui)), __FILE__, __LINE__, message);
     }
 }
 
@@ -513,11 +513,11 @@ static void dismissing(void) {
     CHECK(cog_test_step());
     point_to(7, 8);
     CHECK(cog_test_step());
-    CHECK(!cog_ui_is_focus_shown(ui));
+    CHECK(!ui_api->is_focus_shown(ui));
     // It acts at once, though the look is hidden, and shows it.
     cog_test_key_down(COG_KEY_ESCAPE);
     STEP_TOLD(of(d.entity, COG_UI_DISMISS, 7, 8));
-    CHECK(cog_ui_is_focus_shown(ui));
+    CHECK(ui_api->is_focus_shown(ui));
     cog_test_key_down(COG_KEY_ESCAPE);
     STEP_TOLD_NONE();
     cog_test_key_up(COG_KEY_ESCAPE);
@@ -544,9 +544,9 @@ KEEPER_TEST(ui_tells_the_innermost_keeper_of_cancel_at_once_and_once_a_press, di
 static void dismissing_nothing(void) {
     menu m = make_menu();
     CHECK(cog_test_step());
-    cog_ui_focus(ui, m.boxes[0]);
+    ui_api->focus(ui, m.boxes[0]);
     CHECK_NOT_DISMISSED();
-    CHECK(!cog_ui_is_focus_shown(ui));
+    CHECK(!ui_api->is_focus_shown(ui));
     tap(COG_KEY_ENTER);
     STEP_TOLD_NONE();
 }
@@ -705,7 +705,7 @@ static void nesting(void) {
             element_of(outer)->flags |= COG_UI_KEEP_FOCUS_INSIDE;
             CHECK(cog_test_step());
         }
-        test_check(same_entity(twenty_one, cog_ui_get_focus(ui)), __FILE__, __LINE__, arrivals[a]);
+        test_check(same_entity(twenty_one, ui_api->get_focus(ui)), __FILE__, __LINE__, arrivals[a]);
         CHECK_DISMISSED(inner);
         // What is outside the inner one is not moved to, and is once that goes.
         tap_step(COG_KEY_LEFT);
@@ -774,18 +774,18 @@ static void filling(void) {
 KEEPER_TEST(ui_has_a_keeper_with_focus_pass_it_to_what_appears_inside, filling)
 
 // ---- what asks for focus outside a dialog says what has it next
-// Go's TestARequestOutsideADialogIsMetOnceTheDialogGoes. Changed: cog_ui_focus acts at once, so asking in the update
+// Go's TestARequestOutsideADialogIsMetOnceTheDialogGoes. Changed: ui_api->focus acts at once, so asking in the update
 // the dialog appears in is asking before it: what is outside has focus until it appears, and what is inside keeps it.
 
 static void asking_outside(void) {
     menu m = make_menu();
     CHECK(cog_test_step());
     dialog d = first_dialog(m.root);
-    cog_ui_focus(ui, m.boxes[0]);
+    ui_api->focus(ui, m.boxes[0]);
     STEP_TOLD(of(m.boxes[0], COG_UI_FOCUS_IN, 0, 0));
     CHECK_FOCUS(d.boxes[0]);
     STEP_TOLD(of(m.boxes[0], COG_UI_FOCUS_OUT, 0, 0), of(d.boxes[0], COG_UI_FOCUS_IN, 0, 0));
-    cog_ui_focus(ui, m.boxes[1]);
+    ui_api->focus(ui, m.boxes[1]);
     STEP_TOLD_NONE();
     CHECK_FOCUS(d.boxes[0]);
     CHECK_DISMISSED(d.entity);
@@ -796,33 +796,33 @@ static void asking_outside(void) {
     // Focus cleared is cleared once it goes.
     d = first_dialog(m.root);
     CHECK(cog_test_step());
-    cog_ui_focus(ui, (cog_entity){});
+    ui_api->focus(ui, (cog_entity){});
     CHECK(cog_test_step());
     CHECK_FOCUS(d.boxes[0]);
     destroy(d.entity);
     CHECK(cog_test_step());
-    CHECK(!cog_ui_get_focus(ui).index);
+    CHECK(!ui_api->get_focus(ui).index);
 
     // In the update it goes in, it is outside no more.
     d = first_dialog(m.root);
     CHECK(cog_test_step());
     destroy(d.entity);
-    cog_ui_focus(ui, m.boxes[0]);
+    ui_api->focus(ui, m.boxes[0]);
     CHECK(cog_test_step());
     CHECK_FOCUS(m.boxes[0]);
     d = first_dialog(m.root);
     CHECK(cog_test_step());
     destroy(d.entity);
-    cog_ui_focus(ui, (cog_entity){});
+    ui_api->focus(ui, (cog_entity){});
     CHECK(cog_test_step());
-    CHECK(!cog_ui_get_focus(ui).index);
+    CHECK(!ui_api->get_focus(ui).index);
 
     // And in that it appears in, what is inside it keeps focus, giving it back to what had it before.
-    cog_ui_focus(ui, m.boxes[1]);
+    ui_api->focus(ui, m.boxes[1]);
     CHECK(cog_test_step());
     CHECK(cog_test_step());
     d = first_dialog(m.root);
-    cog_ui_focus(ui, d.boxes[1]);
+    ui_api->focus(ui, d.boxes[1]);
     CHECK(cog_test_step());
     CHECK_FOCUS(d.boxes[1]);
     destroy(d.entity);
@@ -843,11 +843,11 @@ static void asking_inside(void) {
     CHECK(cog_test_step());
     dialog two = second_dialog(m.root);
     CHECK(cog_test_step());
-    cog_ui_focus(ui, two.boxes[1]);
+    ui_api->focus(ui, two.boxes[1]);
     CHECK(cog_test_step());
     CHECK_FOCUS(two.boxes[1]);
-    cog_ui_focus(ui, one.boxes[1]);
-    cog_ui_focus(ui, m.boxes[0]);
+    ui_api->focus(ui, one.boxes[1]);
+    ui_api->focus(ui, m.boxes[0]);
     CHECK(cog_test_step());
     CHECK_FOCUS(two.boxes[1]);
     destroy(two.entity);
@@ -863,10 +863,10 @@ static void asking_inside(void) {
     cog_entity inner = dialog_at(outer, 0, 0);
     cog_entity twenty_one = focusable_box(inner);
     CHECK(cog_test_step());
-    cog_ui_focus(ui, twenty_one);
+    ui_api->focus(ui, twenty_one);
     CHECK(cog_test_step());
     CHECK_FOCUS(twenty_one);
-    cog_ui_focus(ui, eleven);
+    ui_api->focus(ui, eleven);
     CHECK(cog_test_step());
     CHECK_FOCUS(twenty_one);
     destroy(inner);
@@ -877,7 +877,7 @@ static void asking_inside(void) {
 KEEPER_TEST(ui_meets_a_focus_asked_for_by_the_keeper_its_element_is_in, asking_inside)
 
 // ---- a request for a dialog itself leaves focus inside
-// Go's TestARequestForADialogItselfLeavesFocusInside. Changed: cog_ui_focus fails for a dialog that is not focusable,
+// Go's TestARequestForADialogItselfLeavesFocusInside. Changed: ui_api->focus fails for a dialog that is not focusable,
 // changing nothing.
 
 static void asking_for_the_keeper(void) {
@@ -887,7 +887,7 @@ static void asking_for_the_keeper(void) {
     dialog d = first_dialog(m.root);
     element_of(d.entity)->flags |= COG_UI_FOCUSABLE;
     CHECK(cog_test_step());
-    cog_ui_focus(ui, d.entity);
+    ui_api->focus(ui, d.entity);
     CHECK(cog_test_step());
     CHECK_FOCUS(d.boxes[0]);
     destroy(d.entity);
@@ -896,9 +896,9 @@ static void asking_for_the_keeper(void) {
 
     d = first_dialog(m.root);
     CHECK(cog_test_step());
-    heard.text = "cog_ui_focus: ";
+    heard.text = "ui_api->focus: ";
     core_api->on_log(hear, nullptr);
-    cog_ui_focus(ui, d.entity);
+    ui_api->focus(ui, d.entity);
     CHECK_EQ_UINT(1, heard.count);
     CHECK(cog_test_step());
     CHECK_FOCUS(d.boxes[0]);
@@ -981,14 +981,14 @@ static void not_being_there(void) {
     cog_entity camera = camera_of((cog_camera){.target = texture, .order = -1});
     dialog unseen = first_dialog(root_under(camera));
     CHECK(cog_test_step());
-    CHECK(!cog_ui_get_focus(ui).index);
+    CHECK(!ui_api->get_focus(ui).index);
     destroy(unseen.entity);
     cog_entity grid =
         element(m.root, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_GRID, .columns = 1, .rows = 1});
     box(grid, 0);
     dialog without_cell = first_dialog(grid);
     CHECK(cog_test_step());
-    CHECK(!cog_ui_get_focus(ui).index);
+    CHECK(!ui_api->get_focus(ui).index);
     destroy(grid);
 
     navigate_from(m.boxes[1]);
@@ -1028,13 +1028,13 @@ static void hiding(void) {
     dialog d = dialog_of_two(holder, 0);
     CHECK(cog_test_step());
     CHECK_FOCUS(m.boxes[1]);
-    CHECK(!cog_ui_get_target_at(ui, (cog_vec2){25, 25}).index);
-    CHECK_EQ_FLOAT(0, cog_ui_get_window_rect(ui, d.boxes[0]).w, 0);
+    CHECK(!ui_api->get_target_at(ui, (cog_vec2){25, 25}).index);
+    CHECK_EQ_FLOAT(0, ui_api->get_window_rect(ui, d.boxes[0]).w, 0);
     // Shown, it takes focus; hidden again, it gives it back.
     show(holder, true);
     CHECK(cog_test_step());
     CHECK_FOCUS(d.boxes[0]);
-    CHECK(same_entity(d.boxes[0], cog_ui_get_target_at(ui, (cog_vec2){5, 25})));
+    CHECK(same_entity(d.boxes[0], ui_api->get_target_at(ui, (cog_vec2){5, 25})));
     show(holder, false);
     CHECK(cog_test_step());
     CHECK_FOCUS(m.boxes[1]);
@@ -1043,14 +1043,14 @@ static void hiding(void) {
     show(m.boxes[0], false);
     navigate_from(m.boxes[0]);
     CHECK_FOCUS(m.boxes[1]);
-    CHECK(same_entity(m.boxes[1], cog_ui_get_target_at(ui, (cog_vec2){5, 5})));
+    CHECK(same_entity(m.boxes[1], ui_api->get_target_at(ui, (cog_vec2){5, 5})));
     show(m.boxes[1], false);
     CHECK(cog_test_step());
-    CHECK(!cog_ui_get_focus(ui).index);
+    CHECK(!ui_api->get_focus(ui).index);
     show(m.boxes[0], true);
     show(m.boxes[1], true);
     CHECK(cog_test_step());
-    CHECK(same_entity(m.boxes[1], cog_ui_get_target_at(ui, (cog_vec2){15, 5})));
+    CHECK(same_entity(m.boxes[1], ui_api->get_target_at(ui, (cog_vec2){15, 5})));
 }
 
 KEEPER_TEST(ui_leaves_out_what_is_hidden_keeping_no_keeper_and_taking_no_pointer_or_focus, hiding)
@@ -1066,13 +1066,13 @@ static void going_back_to_a_keeper(void) {
     show(settings.entity, false);
     CHECK(cog_test_step());
     CHECK_FOCUS(title.boxes[0]);
-    cog_ui_focus(ui, title.boxes[1]);
+    ui_api->focus(ui, title.boxes[1]);
     CHECK(cog_test_step());
     show(title.entity, false);
     show(settings.entity, true);
     CHECK(cog_test_step());
     CHECK_FOCUS(settings.boxes[0]);
-    cog_ui_focus(ui, title.boxes[1]);
+    ui_api->focus(ui, title.boxes[1]);
     show(settings.entity, false);
     show(title.entity, true);
     CHECK(cog_test_step());
@@ -1082,7 +1082,7 @@ static void going_back_to_a_keeper(void) {
     show(settings.entity, true);
     CHECK(cog_test_step());
     CHECK_FOCUS(settings.boxes[0]);
-    cog_ui_focus(ui, title.boxes[0]);
+    ui_api->focus(ui, title.boxes[0]);
     CHECK_FOCUS(settings.boxes[0]);
     show(settings.entity, false);
     show(title.entity, true);
@@ -1117,14 +1117,14 @@ static void closing_at_once(void) {
 
 KEEPER_TEST(ui_gives_focus_back_in_the_update_a_dismissed_keeper_is_destroyed_in, closing_at_once)
 
-// ---- cog_ui_dismiss from a close callback
+// ---- ui_api->dismiss from a close callback
 // New in cog, for Android's Back: the close callback dismisses the innermost keeper, told at that update's
-// cog_ui_input, and quits where there is none; a disabled keeper counts, and is told nothing.
+// ui_api->input, and quits where there is none; a disabled keeper counts, and is told nothing.
 
 static bool quit_asked;
 
 static void close_requested(void *) {
-    if (!cog_ui_dismiss(ui)) quit_asked = true;
+    if (!ui_api->dismiss(ui)) quit_asked = true;
 }
 
 static void dismissing_by_close(void) {
@@ -1137,7 +1137,7 @@ static void dismissing_by_close(void) {
     cog_test_window_close();
     STEP_TOLD(of(d.entity, COG_UI_DISMISS, 3, 4));
     CHECK(!quit_asked);
-    CHECK(!cog_ui_is_focus_shown(ui));
+    CHECK(!ui_api->is_focus_shown(ui));
     element_of(d.entity)->states = COG_UI_DISABLED;
     CHECK(cog_test_step());
     cog_test_window_close();
@@ -1149,7 +1149,7 @@ static void dismissing_by_close(void) {
     cog_test_window_close();
     STEP_TOLD(of(d.boxes[0], COG_UI_FOCUS_OUT, 3, 4));
     CHECK(quit_asked);
-    CHECK(!cog_ui_dismiss(ui));
+    CHECK(!ui_api->dismiss(ui));
 }
 
 KEEPER_TEST(ui_dismisses_by_a_close_callback_returning_false_with_no_keeper, dismissing_by_close)

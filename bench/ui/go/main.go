@@ -1,7 +1,7 @@
 // UI's proof from Go through cgo: the screens bench.c builds from C, offscreen, one frame at a time, measured alike and
 // printing the same rows. zig build bench-ui builds this folder beside cog's headers in include/ and, in lib/, the
 // static libraries of the probes, uploads.c, which counts what a frame uploads, and layout.c, which times layout alone,
-// and of cog. Go reads every measure as bench.c does, cog_ui_update's time from either side of its call, and layout's
+// and of cog. Go reads every measure as bench.c does, ui_api->update's time from either side of its call, and layout's
 // from layout.c's, in C. Every call into cog an update makes is
 // counted, as each crossing of cgo's border costs; what cog reads, the elements and the component lists, is in C's
 // memory, as cgo requires.
@@ -15,20 +15,24 @@ package main
 #include <cog.h>
 #include <stdlib.h>
 #include <string.h>
-// Core, platform, gfx, ecs and scene are apis, got right after the composition, whose functions cgo cannot call through
-// their pointers, so each goes through a trampoline.
+// Core, platform, gfx, ecs, scene and ui are apis, got right after the composition, whose functions cgo cannot call
+// through their pointers, so each goes through a trampoline.
 static const cog_core_api *core_api;
 static const cog_platform_api *platform_api;
 static const cog_gfx_api *gfx_api;
 static const cog_ecs_api *ecs_api;
 static const cog_scene_api *scene_api;
+static const cog_ui_api *ui_api;
+void layout_compose(void);
 static void benchCompose(void) {
 	cog_plugin_register_builtins();
+	layout_compose();
 	core_api = cog_core_api_get();
 	platform_api = cog_platform_api_get();
 	gfx_api = cog_gfx_api_get();
 	ecs_api = cog_ecs_api_get();
 	scene_api = cog_scene_api_get();
+	ui_api = cog_ui_api_get();
 }
 static cog_resource benchNewResourceId(void) { return core_api->new_resource_id(); }
 static void benchOnUpdate(cog_update_fn fn) { platform_api->on_update(fn, NULL); }
@@ -63,6 +67,14 @@ static void benchSceneUpdate(cog_scene scene) { scene_api->update(scene); }
 static cog_component benchNodeComponent(void) { return scene_api->node_component(); }
 static cog_component benchTransformComponent(void) { return scene_api->transform_component(); }
 static cog_component benchCameraComponent(void) { return scene_api->camera_component(); }
+static cog_ui benchUiCreate(cog_scene scene) { return ui_api->create(scene); }
+static void benchUiDestroy(cog_ui ui) { ui_api->destroy(ui); }
+static void benchUiInput(cog_ui ui) { ui_api->input(ui); }
+static void benchUiUpdate(cog_ui ui) { ui_api->update(ui); }
+static const cog_ui_interaction *benchUiGetInteractions(cog_ui ui, uint32_t *count) {
+	return ui_api->get_interactions(ui, count);
+}
+static cog_component benchUiElementComponent(void) { return ui_api->element_component(); }
 extern int benchBody(void *payload);
 extern void benchUpdate(void *payload);
 typedef struct uploads {
@@ -137,15 +149,15 @@ var measured struct {
 func benchUpdate(unsafe.Pointer) {
 	calls = 0
 	calls++
-	C.cog_ui_input(ui)
+	C.benchUiInput(ui)
 	var interactionCount C.uint32_t
 	calls++
-	C.cog_ui_get_interactions(ui, &interactionCount)
+	C.benchUiGetInteractions(ui, &interactionCount)
 	calls++
 	C.benchWorldDrainBuffers(world)
 	start := time.Now()
 	calls++
-	C.cog_ui_update(ui)
+	C.benchUiUpdate(ui)
 	seconds := time.Since(start).Seconds()
 	calls++
 	C.benchSceneUpdate(scene)
@@ -153,7 +165,7 @@ func benchUpdate(unsafe.Pointer) {
 	measured.uiLeast = min(measured.uiLeast, seconds)
 	measured.calls += uint64(calls)
 	measured.most = max(measured.most, calls)
-	// Layout alone, timed again over what cog_ui_update gathered: no call of the game's.
+	// Layout alone, timed again over what ui_api->update gathered: no call of the game's.
 	probe := time.Now()
 	layout := C.layout_measure(ui)
 	measured.probing += time.Since(probe).Seconds()
@@ -204,11 +216,11 @@ func cArray[T any](count int) *T {
 func screenStart(rows uint32, scrolls bool) {
 	world = C.benchWorldCreate()
 	scene = C.benchSceneCreate(world)
-	ui = C.cog_ui_create(scene)
+	ui = C.benchUiCreate(scene)
 	texts, elementCount = texts[:0], 0
 	node, element, created = cArray[C.cog_node](1), cArray[C.cog_ui_element](1), cArray[C.cog_entity](1)
 	components, values = cArray[[2]C.cog_component](1), cArray[[2]unsafe.Pointer](1)
-	components[0], components[1] = C.benchNodeComponent(), C.cog_ui_element_component()
+	components[0], components[1] = C.benchNodeComponent(), C.benchUiElementComponent()
 	values[0], values[1] = unsafe.Pointer(node), unsafe.Pointer(element)
 	buffer := C.benchWorldGetCommandBuffer(world)
 
@@ -261,7 +273,7 @@ func screenStart(rows uint32, scrolls bool) {
 }
 
 func screenEnd() {
-	C.cog_ui_destroy(ui)
+	C.benchUiDestroy(ui)
 	C.benchSceneDestroy(scene)
 	C.benchWorldDestroy(world)
 	for _, text := range texts {
