@@ -3,7 +3,7 @@
 #ifndef COG_GFX_H
 #define COG_GFX_H
 
-#include "core/core.h"
+#include "core/api.h"
 #include "cog.h"
 
 // The WGSL preprocessor (api.md, Shaders): a root source, the sources it includes and a list of defines become one
@@ -393,7 +393,7 @@ extern bool cog_gfx_readbacks_held;
 
 // Device loss (architecture.md, Resources, Device loss), loss.c's. Every resource holding GPU objects of the device is
 // listed while it does, with how it releases them: a loss releases them and marks the resource lost with
-// cog_resource_lost, so its id's reload, or the game's create into an unmanaged one's handle, puts a new one in its
+// core_api->resource_lost, so its id's reload, or the game's create into an unmanaged one's handle, puts a new one in its
 // place, made on the new device; a release may instead make them again on the new device itself, as an atlas's pages
 // are made again empty, and the resource is kept. Each system's device notices a loss, asked for or real, at the next
 // acquire, which then renders nothing: it makes the new device, then calls cog_gfx_lose_made. All of it is the main
@@ -417,7 +417,7 @@ bool cog_gfx_loss_asked(void);
 
 // Once a lost device has been made again: releases what every listed resource holds, each taken off the list first,
 // and marks it lost unless its release made it again; marks the atlases' sprites to refill with cog_gfx_atlases_lose;
-// then requests again every id holding a lost resource with cog_resource_reload_lost, and records the lost event,
+// then requests again every id holding a lost resource with core_api->resource_reload_lost, and records the lost event,
 // delivered at the start of the next update.
 void cog_gfx_lose_made(void);
 
@@ -526,10 +526,10 @@ uint32_t cog_gfx_pixel_bytes(cog_gfx_format format);
 // A new object of kind, from core_api->alloc, with a copy of size bytes from data unless data is NULL.
 cog_gfx_object *cog_gfx_object_new(cog_gfx_kind kind, const void *data, size_t size);
 
-// Puts object into res as cog_resource_put does, PENDING, and queues its upload: res's handle, or 0, failing call.
+// Puts object into res as core_api->resource_put does, PENDING, and queues its upload: res's handle, or 0, failing call.
 uint64_t cog_gfx_put(cog_resource res, const cog_resource_type *type, cog_gfx_object *object, const char *call);
 
-// cog_gfx_put for a part of another resource, put as cog_resource_put_part puts it.
+// cog_gfx_put for a part of another resource, put as core_api->resource_put_part puts it.
 uint64_t cog_gfx_put_part(cog_resource res, const cog_resource_type *type, cog_gfx_object *object, const char *call);
 
 // Another reference to object, given up with cog_gfx_object_drop; the last one given up frees it.
@@ -614,7 +614,7 @@ void cog_gfx_queue_write(const cog_gfx_write *write);
 void cog_gfx_queue_write_taking(const cog_gfx_write *write);
 
 // Embeds "cog:textures/white", "cog:textures/black", "cog:textures/normal", the four "cog:samplers/*" and
-// "cog:sprites/white" once, with cog_resource_embed, each a 1×1 RGBA8 texture, a sampler or a white pixel's sprite in
+// "cog:sprites/white" once, with core_api->resource_embed, each a 1×1 RGBA8 texture, a sampler or a white pixel's sprite in
 // an atlas of its own as api.md's Resources table gives it, created by a loader of its own into its id's handle:
 // embedded.c's, called by the texture, sampler and sprite gets, before they read an id.
 COG_THREADSAFE void cog_gfx_embed_defaults(void);
@@ -820,7 +820,7 @@ extern const cog_resource_type cog_gfx_atlas_resource, cog_gfx_sprite_resource;
 // again. An unmanaged one stays as it is, empty, for the game to update. The main thread's.
 void cog_gfx_atlases_lose(void);
 
-// cog_gfx_atlas_create for an atlas that is part of another resource, such as a font's, put as cog_resource_put_part
+// cog_gfx_atlas_create for an atlas that is part of another resource, such as a font's, put as core_api->resource_put_part
 // puts it into res, a handle from core_api->new_resource_id, which its owner destroys with itself. Refusals fail call.
 cog_gfx_atlas cog_gfx_atlas_create_part(cog_resource res, const cog_gfx_atlas_desc *desc, const char *call);
 
@@ -832,7 +832,7 @@ cog_gfx_filter cog_gfx_atlas_get_filter(cog_gfx_atlas atlas);
 typedef void (*cog_gfx_sprite_make_fn)(void *payload, void *pixels);
 
 // cog_gfx_atlas_insert for a sprite that is part of its atlas's owner, such as a font's glyph, put as
-// cog_resource_put_part puts it into res, a handle from core_api->new_resource_id, whose pixels a background job item makes
+// core_api->resource_put_part puts it into res, a handle from core_api->new_resource_id, whose pixels a background job item makes
 // with make: placed at once, reading PENDING until they are written, and made again into its place after each device
 // loss, reading PENDING again until then. make is called with NULL exactly once, as the sprite goes or when the insert
 // is refused. Refusals fail call.
@@ -840,7 +840,7 @@ cog_gfx_sprite cog_gfx_atlas_insert_part(cog_resource res, cog_gfx_atlas atlas, 
                                          const cog_gfx_sprite_desc *desc, cog_gfx_sprite_make_fn make, void *payload,
                                          const char *call);
 
-// What scene draws a sprite node with: the sprite's info, and its state in *state, as cog_resource_object gives it. False
+// What scene draws a sprite node with: the sprite's info, and its state in *state, as core_api->resource_object gives it. False
 // for 0 silently, for a stale sprite failing call, and, silently, for a sprite not placed yet, its id, or its atlas's,
 // still loading, and for one that failed.
 bool cog_gfx_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_sprite_info *info,
@@ -852,7 +852,7 @@ bool cog_gfx_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_spri
 // without mips, filtered NEAREST for a pixel font and LINEAR otherwise, and the fallback its chain goes on to. A
 // glyph, by its font and glyph index, its own or a fallback's, is rasterized in the font's rendering at its raster
 // size the first time it is asked for, by a background job item, into a sprite inserted into the font's atlas.
-// "cog:fonts/default", JetBrains Mono's Latin-1 subset embedded from vendor/, is embedded with cog_resource_embed by
+// "cog:fonts/default", JetBrains Mono's Latin-1 subset embedded from vendor/, is embedded with core_api->resource_embed by
 // the first font call.
 
 typedef struct cog_gfx_face cog_gfx_face;

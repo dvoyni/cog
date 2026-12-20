@@ -5,7 +5,6 @@
 // it. The line the device's error points to comes from wgpu-native's message natively, and on the web from the
 // module's compilation info, whose messages the browser's error lacks.
 
-#include "core/core.h"
 #include "gfx/gpu.h"
 #include "core/api.h"
 

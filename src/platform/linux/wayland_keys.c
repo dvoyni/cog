@@ -32,7 +32,6 @@
 #include "platform/linux/keyboard.h"
 #include "platform/linux/wayland.h"
 #include "platform/platform.h"
-#include "core/core.h"
 #include "core/api.h"
 
 #include <math.h>

@@ -8,7 +8,6 @@
 // for a close each time it runs. Preprocessing runs without the lock, since every source is in and copied by then,
 // and a close meanwhile only marks the reading, so the result it was making goes with it.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "core/api.h"
 

@@ -1,7 +1,6 @@
 // Easings (architecture.md, Tween, Easings): Penner's 31 curves under cog's numbers, 0 to 30, as Go's mux built them,
 // and the game's own curves from 256, kept in one table for every timeline, indexed by number.
 
-#include "core/core.h"
 #include "tween/tween.h"
 #include "core/api.h"
 
@@ -123,15 +122,15 @@ double tween_ease(uint16_t easing, double t) {
 void tween_register_easing(uint16_t number, cog_easing_fn easing) {
     static const char call[] = "tween_api->register_easing";
     if (number < FIRST_GAME_EASING) {
-        cog_fail_at_call(call, "easing %u is below %u, which are cog's", number, FIRST_GAME_EASING);
+        core_api->fail_at_call(call, "easing %u is below %u, which are cog's", number, FIRST_GAME_EASING);
         return;
     }
     if (!easing) {
-        cog_fail_at_call(call, "easing %u is given a NULL curve", number);
+        core_api->fail_at_call(call, "easing %u is given a NULL curve", number);
         return;
     }
     if (tween_easing_has_curve(number)) {
-        cog_fail_at_call(call, "easing %u is registered already", number);
+        core_api->fail_at_call(call, "easing %u is registered already", number);
         return;
     }
     uint32_t index = (uint32_t)number - FIRST_GAME_EASING;

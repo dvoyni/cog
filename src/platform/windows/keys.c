@@ -19,7 +19,7 @@
 // label is its own character. Labels are upper-cased as on a keycap, read as the window's hooks are set and again at
 // each WM_INPUTLANGCHANGE.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "platform/platform.h"
 #include "platform/windows/win32.h"
 #include "cog.h"

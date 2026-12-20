@@ -3,14 +3,14 @@
 
 #import <AppKit/AppKit.h>
 
-#include "core/core.h"
+#include "core/api.h"
 #include "platform/platform.h"
 
 void cog_system_open_url(const char *url) {
     NSString *text = [NSString stringWithUTF8String:url];
     NSURL *parsed = text ? [NSURL URLWithString:text] : nil;
     if (!parsed)
-        cog_fail_later("%s: not a URL", url);
+        core_api->fail_later("%s: not a URL", url);
     else if (![NSWorkspace.sharedWorkspace openURL:parsed])
-        cog_fail_later("%s: the system browser does not open it", url);
+        core_api->fail_later("%s: the system browser does not open it", url);
 }

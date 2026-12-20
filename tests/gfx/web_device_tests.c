@@ -6,7 +6,6 @@
 // freed as they are unmapped (architecture.md, Build, Graphics and Errors). cog_test_run runs once per page, so each
 // test runs its body in a child.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"

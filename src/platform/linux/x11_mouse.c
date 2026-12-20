@@ -19,7 +19,6 @@
 // libXi.so.6 is loaded as the window opens; without it, or the server's XI2, the window reads no mouse, which is
 // logged. A focus loss releases the buttons through the shared code, which hears it from the window's report.
 
-#include "core/core.h"
 #include "platform/linux/x11.h"
 #include "platform/platform.h"
 #include "cog.h"

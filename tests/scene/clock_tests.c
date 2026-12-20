@@ -5,7 +5,6 @@
 // run once however often the scene is drawn, a shader reading the scene time and the ambient light through
 // cog:wgsl/scene, and an entity and its children moved during an update drawn where they moved to.
 
-#include "core/core.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "probe.h"

@@ -6,7 +6,6 @@
 
 #if defined(__ANDROID__)
 
-#include "core/core.h"
 
 #include <stdio.h>
 #include <string.h>

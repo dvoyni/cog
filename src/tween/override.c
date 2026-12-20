@@ -3,7 +3,6 @@
 // a free list, so once both have grown nothing allocates. A read blends the address's overrides at now, by Go's rule;
 // a cancel lets go of them all. An address's overrides are of one value type, which its reads must ask for.
 
-#include "core/core.h"
 #include "tween/tween.h"
 #include "core/api.h"
 
@@ -137,7 +136,7 @@ void tween_overrides_free(tween_timeline *timeline) {
 // False for holes NULL with a count, failing call.
 static bool holes_given(const uint64_t *holes, uint32_t count, const char *call) {
     if (holes || !count) return true;
-    cog_fail_at_call(call, "holes is NULL with a count of %u", count);
+    core_api->fail_at_call(call, "holes is NULL with a count of %u", count);
     return false;
 }
 
@@ -205,7 +204,7 @@ static cog_vec4 quat_slerp(cog_vec4 a, cog_vec4 b, double t) {
 // Whether the address in slot holds overrides of type, failing call when not.
 static bool address_has_type(const tween_timeline *timeline, uint32_t slot, tween_type type, const char *call) {
     if (timeline->addresses[slot].type == type) return true;
-    cog_fail_at_call(call, "the address has %s overrides", type_names[timeline->addresses[slot].type]);
+    core_api->fail_at_call(call, "the address has %s overrides", type_names[timeline->addresses[slot].type]);
     return false;
 }
 
@@ -214,11 +213,11 @@ bool tween_schedule(cog_timeline handle, uint64_t path, const uint64_t *holes, u
     tween_timeline *timeline = tween_timeline_get(handle, call);
     if (!timeline || !holes_given(holes, count, call)) return false;
     if (!(length > 0)) {
-        cog_fail_at_call(call, "length %g is not more than 0", length);
+        core_api->fail_at_call(call, "length %g is not more than 0", length);
         return false;
     }
     if (!tween_easing_has_curve(easing)) {
-        cog_fail_at_call(call, "easing %u has no curve", easing);
+        core_api->fail_at_call(call, "easing %u has no curve", easing);
         return false;
     }
     uint64_t key = address_key(path, holes, count);

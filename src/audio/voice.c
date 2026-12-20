@@ -7,7 +7,6 @@
 // audio.h).
 
 #include "audio/audio.h"
-#include "core/core.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -66,25 +65,25 @@ static void queue(cog_voice voice, change c) {
 
 bool cog_audio_at_least_0(float value, const char *name, const char *call) {
     if (value >= 0 && isfinite(value)) return true;
-    cog_fail_at_call(call, "%s is %g, not 0 or more", name, (double)value);
+    core_api->fail_at_call(call, "%s is %g, not 0 or more", name, (double)value);
     return false;
 }
 
 static bool pan_valid(float pan, const char *name, const char *call) {
     if (pan >= -1 && pan <= 1) return true;
-    cog_fail_at_call(call, "%s is %g, not from -1 to 1", name, (double)pan);
+    core_api->fail_at_call(call, "%s is %g, not from -1 to 1", name, (double)pan);
     return false;
 }
 
 static bool pitch_valid(float pitch, const char *call) {
     if (pitch > 0 && isfinite(pitch)) return true;
-    cog_fail_at_call(call, "pitch is %g, not more than 0", (double)pitch);
+    core_api->fail_at_call(call, "pitch is %g, not more than 0", (double)pitch);
     return false;
 }
 
 static bool finite(cog_vec3 v, const char *name, const char *call) {
     if (isfinite(v.x) && isfinite(v.y) && isfinite(v.z)) return true;
-    cog_fail_at_call(call, "%s is (%g, %g, %g), not finite", name, (double)v.x, (double)v.y, (double)v.z);
+    core_api->fail_at_call(call, "%s is (%g, %g, %g), not finite", name, (double)v.x, (double)v.y, (double)v.z);
     return false;
 }
 
@@ -97,7 +96,7 @@ static bool distances_valid(cog_voice_desc *d, const char *call) {
         !cog_audio_at_least_0(d->max_distance, "desc->max_distance", call))
         return false;
     if (d->min_distance <= d->max_distance) return true;
-    cog_fail_at_call(call, "desc->min_distance %g is more than desc->max_distance %g", (double)d->min_distance,
+    core_api->fail_at_call(call, "desc->min_distance %g is more than desc->max_distance %g", (double)d->min_distance,
                      (double)d->max_distance);
     return false;
 }
@@ -135,7 +134,7 @@ static cog_voice make(cog_sound sound, const cog_voice_desc *desc, bool kept, co
         .min_distance = d.min_distance,
         .max_distance = d.max_distance,
     };
-    uint64_t handle = voice->handle = cog_handle_make(&voices_made, voice);
+    uint64_t handle = voice->handle = core_api->handle_make(&voices_made, voice);
     cog_audio_mix_add(voice);
     return (cog_voice){handle};
 }
@@ -201,7 +200,7 @@ void cog_voice_set_position(cog_voice voice, cog_vec3 position) {
 void cog_set_listener(cog_vec3 position, cog_quat orientation) {
     if (!finite(position, "position", __func__)) return;
     if (!(isfinite(orientation.x) && isfinite(orientation.y) && isfinite(orientation.z) && isfinite(orientation.w))) {
-        cog_fail_at_call(__func__, "orientation is (%g, %g, %g, %g), not finite", (double)orientation.x,
+        core_api->fail_at_call(__func__, "orientation is (%g, %g, %g, %g), not finite", (double)orientation.x,
                          (double)orientation.y, (double)orientation.z, (double)orientation.w);
         return;
     }
@@ -271,7 +270,7 @@ void cog_audio_voices_end_where(cog_audio_voice **voices, bool (*ends)(cog_audio
         }
         *at = voice->next;
         core_api->mutex_lock(&changes.lock);
-        cog_handle_retire(&voices_made, voice->handle, nullptr);
+        core_api->handle_retire(&voices_made, voice->handle, nullptr);
         core_api->mutex_unlock(&changes.lock);
         if (voice->sound) cog_audio_sound_drop(voice->sound);
         core_api->free(voice);

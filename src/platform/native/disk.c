@@ -11,7 +11,6 @@
 // target, renamed over it once written, so a save is never left half written.
 
 #include "platform/platform.h"
-#include "core/core.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -83,7 +82,7 @@ static void fail(cog_fs_request request, operation operation, const char *full, 
         complete(request, operation, COG_FS_NOT_FOUND);
         return;
     }
-    cog_fail_later("\"%s\": could not %s it: %s", full, operation_names[operation], reason);
+    core_api->fail_later("\"%s\": could not %s it: %s", full, operation_names[operation], reason);
     complete(request, operation, COG_FS_ERROR);
 }
 
@@ -173,12 +172,12 @@ static bool run(void *payload, uint32_t) {
     // A name the system would read as a separator or a drive could lead out of the folder, so nothing is looked up.
     const char *problem = cog_disk_path_problem(t.path);
     if (problem) {
-        cog_fail_later("\"%s\": could not %s it: the path %s", full, operation_names[t.operation], problem);
+        core_api->fail_later("\"%s\": could not %s it: the path %s", full, operation_names[t.operation], problem);
         complete(t.request, t.operation, COG_FS_ERROR);
     } else if (!cog_disk_same_case(full, t.disk->checked)) {
         // A write would land on the name that differs, so it fails instead.
         bool write = t.operation == operation_write;
-        if (write) cog_fail_later("\"%s\": could not write it: a name in it differs in case from the disk's", full);
+        if (write) core_api->fail_later("\"%s\": could not write it: a name in it differs in case from the disk's", full);
         complete(t.request, t.operation, write ? COG_FS_ERROR : COG_FS_NOT_FOUND);
     } else {
         switch (t.operation) {
@@ -262,8 +261,8 @@ static bool name_ok(const char *call, const char *what, const char *name, bool a
                         : app && strchr(name, '/') ? "may not contain \"/\""
                                                    : cog_disk_path_problem(name);
     if (!wrong) return true;
-    if (name) cog_fail_at_call(call, "\"%s\": the %s %s", name, what, wrong);
-    else cog_fail_at_call(call, "the %s %s", what, wrong);
+    if (name) core_api->fail_at_call(call, "\"%s\": the %s %s", name, what, wrong);
+    else core_api->fail_at_call(call, "the %s %s", what, wrong);
     return false;
 }
 

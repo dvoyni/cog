@@ -7,7 +7,6 @@
 // entity or another scene's; and an emitter whose voice has ended left on its entity without a word, its created voice
 // moved while silent and heard from its entity's place when played again, playing on once its entity is destroyed.
 
-#include "core/core.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "run.h"

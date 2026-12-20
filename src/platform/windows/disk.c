@@ -4,7 +4,6 @@
 // MAX_PATH's limit. NTFS ignores case by default, so each name the game gave is checked against the one on disk.
 
 #include "platform/platform.h"
-#include "core/core.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -110,7 +109,7 @@ char *cog_disk_files_folder(const char *call) {
     wchar_t *slash = length > 0 ? wcsrchr(path, L'\\') : nullptr;
     if (slash) *slash = L'\0';
     char *folder = slash ? narrow_folder(path) : nullptr;
-    if (!folder) cog_fail_at_call(call, "could not find the executable's folder from its path");
+    if (!folder) core_api->fail_at_call(call, "could not find the executable's folder from its path");
     core_api->free(path);
     return folder;
 }
@@ -120,14 +119,14 @@ char *cog_disk_user_folder(const char *call) {
     wchar_t *value = size > 1 ? core_api->alloc(size * sizeof *value) : nullptr;
     if (!value || GetEnvironmentVariableW(L"APPDATA", value, size) == 0) {
         core_api->free(value);
-        cog_fail_at_call(call, "APPDATA is not set, so the user's data folder is unknown");
+        core_api->fail_at_call(call, "APPDATA is not set, so the user's data folder is unknown");
         return nullptr;
     }
     // A relative one is taken from the current folder, as POSIX takes a relative HOME.
     DWORD full_size = GetFullPathNameW(value, 0, nullptr, nullptr);
     wchar_t *full = full_size ? core_api->alloc(full_size * sizeof *full) : nullptr;
     char *folder = full && GetFullPathNameW(value, full_size, full, nullptr) ? narrow_folder(full) : nullptr;
-    if (!folder) cog_fail_at_call(call, "APPDATA names no folder the disks can use");
+    if (!folder) core_api->fail_at_call(call, "APPDATA names no folder the disks can use");
     core_api->free(full);
     core_api->free(value);
     return folder;

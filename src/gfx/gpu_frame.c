@@ -4,7 +4,7 @@
 // mips of the layers written; and the pass begun, checked as it begins, its attachments' textures held while it is
 // encoded. All of it is the main thread's.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "cog.h"
@@ -82,7 +82,7 @@ bool cog_gfx_frame_end(bool submit) {
 // ---- Passes
 
 bool cog_gfx_may_draw(const char *call) {
-    if (!rendering) cog_fail_at_call(call, "valid only inside the render callback");
+    if (!rendering) core_api->fail_at_call(call, "valid only inside the render callback");
     return rendering;
 }
 
@@ -162,7 +162,7 @@ void cog_gfx_pass_begin(const cog_gfx_pass *pass) {
     static const char call[] = "cog_gfx_pass_begin";
     if (!cog_gfx_may_draw(call)) return;
     if (frame.in_pass) {
-        cog_fail_at_call(call, "a pass is begun already: end it first");
+        core_api->fail_at_call(call, "a pass is begun already: end it first");
         return;
     }
     // Refused or not ready, it is begun still, drawing nothing until it ends.
@@ -195,7 +195,7 @@ void cog_gfx_pass_end(void) {
     static const char call[] = "cog_gfx_pass_end";
     if (!cog_gfx_may_draw(call)) return;
     if (!frame.in_pass) {
-        cog_fail_at_call(call, "no pass is begun");
+        core_api->fail_at_call(call, "no pass is begun");
         return;
     }
     end_pass();

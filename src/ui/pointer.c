@@ -8,7 +8,6 @@
 // the dwell once the update's events are taken. Times are the loop's clock, core_api->get_time() under cog_run and the steps'
 // under cog_test_run, read once at each cog_ui_input, so every event of an update happens at one time.
 
-#include "core/core.h"
 #include "platform/platform.h"
 #include "scene/scene.h"
 #include "ui/ui.h"
@@ -637,7 +636,7 @@ void cog_ui_set_settings(cog_ui id, const cog_ui_settings *settings) {
     ui_object *u = ui_usable(id, __func__);
     if (!u) return;
     if (!settings) {
-        cog_fail_at_call(__func__, "settings is NULL");
+        core_api->fail_at_call(__func__, "settings is NULL");
         return;
     }
     const float values[] = {settings->drag_threshold,     settings->double_click_time,
@@ -649,7 +648,7 @@ void cog_ui_set_settings(cog_ui id, const cog_ui_settings *settings) {
                             settings->scroll_coast,       settings->text_drag_scroll_time};
     for (uint32_t i = 0; i < sizeof values / sizeof values[0]; i++) {
         if (isfinite(values[i]) && values[i] >= 0) continue;
-        cog_fail_at_call(__func__, "a setting of %g: each is 0 or more, and finite", (double)values[i]);
+        core_api->fail_at_call(__func__, "a setting of %g: each is 0 or more, and finite", (double)values[i]);
         return;
     }
     u->settings = *settings;
@@ -660,13 +659,13 @@ bool cog_test_ui_click(cog_ui id, cog_entity entity) {
     if (!u) return false;
     cog_rect rect = cog_ui_get_window_rect(id, entity);
     if (rect.w <= 0 || rect.h <= 0) {
-        cog_fail_at_call(__func__, "entity %u is out of sight", entity.index);
+        core_api->fail_at_call(__func__, "entity %u is out of sight", entity.index);
         return false;
     }
     cog_vec2 centre = {rect.x + rect.w / 2, rect.y + rect.h / 2};
     uint32_t target = ui_hit(u, centre, nullptr, nullptr, nullptr);
     if (target == UINT32_MAX || !scene_same_entity(u->items[target].entity, entity)) {
-        cog_fail_at_call(__func__, "entity %u: at its centre the pointer would hit %s", entity.index,
+        core_api->fail_at_call(__func__, "entity %u: at its centre the pointer would hit %s", entity.index,
                          target == UINT32_MAX ? "no target" : "another target");
         return false;
     }

@@ -17,7 +17,7 @@
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 
-#include "core/core.h"
+#include "core/api.h"
 #include "platform/macos/macos.h"
 #include "platform/platform.h"
 #include "cog.h"

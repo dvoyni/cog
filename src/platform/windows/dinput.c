@@ -13,7 +13,6 @@
 // DIERR_INPUTLOST it is acquired again and read once more, and a device still failing disconnects alone, as one
 // detached does. DirectInput drives no plain motors, so a pad has no rumble.
 
-#include "core/core.h"
 #include "platform/platform.h"
 #include "platform/windows/win32.h"
 #include "cog.h"
@@ -241,7 +240,7 @@ static void load_dinput_dll(void) {
                                      (void **)&dinput_dll.api, nullptr)
                             : E_NOINTERFACE;
     if (FAILED(result)) {
-        cog_fail_later("gamepads: DirectInput could not be made, error 0x%08lx, so only XInput's pads connect",
+        core_api->fail_later("gamepads: DirectInput could not be made, error 0x%08lx, so only XInput's pads connect",
                        (unsigned long)result);
         dinput_dll.api = nullptr;
     }

@@ -28,7 +28,7 @@
 #import <QuartzCore/CADisplayLink.h>
 #import <UIKit/UIKit.h>
 
-#include "core/core.h"
+#include "core/api.h"
 #include "gfx/gfx.h"
 #include "platform/ios/ios.h"
 #include "platform/platform.h"
@@ -336,7 +336,7 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     }
     // UIKit runs an app alone: the main bundle of a plain executable has no identifier.
     if (!NSBundle.mainBundle.bundleIdentifier) {
-        cog_fail_at_call("cog_test_run", "a window needs an app: a plain executable, as xcrun simctl spawn runs, runs "
+        core_api->fail_at_call("cog_test_run", "a window needs an app: a plain executable, as xcrun simctl spawn runs, runs "
                                          "offscreen tests only");
         return 1;
     }

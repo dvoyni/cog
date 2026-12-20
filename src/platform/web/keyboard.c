@@ -8,7 +8,6 @@
 // ignored. The codes are the UI Events KeyboardEvent code values, as SDL's and sokol_app's Emscripten backends map
 // them, with Firefox's older names of the Super keys beside the current ones.
 
-#include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "core/api.h"

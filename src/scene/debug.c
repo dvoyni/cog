@@ -22,7 +22,6 @@
 //
 // A device loss takes the buffers and the pipelines: each is made again on the new device as it is first drawn after.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "scene/scene.h"
@@ -100,7 +99,7 @@ uint64_t scene_debug_draws(void) {
 static bool addable(cog_scene scene, float seconds, const char *call) {
     if (!scene_is_live(scene, call)) return false;
     if (isfinite(seconds) && seconds >= 0) return true;
-    cog_fail_at_call(call, "seconds is %g, not a finite number at least 0", (double)seconds);
+    core_api->fail_at_call(call, "seconds is %g, not a finite number at least 0", (double)seconds);
     return false;
 }
 
@@ -149,7 +148,7 @@ constexpr uint32_t sphere_segments = 32;
 void cog_scene_debug_sphere(cog_scene scene, cog_vec3 center, float radius, cog_color color, float seconds) {
     if (!addable(scene, seconds, __func__)) return;
     if (!isfinite(radius) || radius < 0) {
-        cog_fail_at_call(__func__, "radius is %g, not a finite number at least 0", (double)radius);
+        core_api->fail_at_call(__func__, "radius is %g, not a finite number at least 0", (double)radius);
         return;
     }
     // The circle's points, the last back at the first.
@@ -180,7 +179,7 @@ static void add_text(cog_scene scene, bool overlay, cog_vec3 anchor, const char 
                      const char *call) {
     if (!addable(scene, seconds, call)) return;
     if (!chars) {
-        cog_fail_at_call(call, "text is NULL");
+        core_api->fail_at_call(call, "text is NULL");
         return;
     }
     if (!chars[0]) return;

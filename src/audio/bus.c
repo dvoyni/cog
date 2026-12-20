@@ -8,7 +8,6 @@
 // then ends, and one on a bus still live is ended by the destroy.
 
 #include "audio/audio.h"
-#include "core/core.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -53,7 +52,7 @@ static void queue(uint64_t id, change c, const char *call) {
     c.bus = cog_audio_bus_of(id);
     if (c.bus) push(c);
     core_api->mutex_unlock(&changes.lock);
-    if (!c.bus) cog_handle_fail_stale(&buses, id, call);
+    if (!c.bus) core_api->handle_fail_stale(&buses, id, call);
 }
 
 // ---- The calls.
@@ -68,21 +67,21 @@ cog_bus cog_bus_create(cog_bus parent) {
     if (above) {
         bus = core_api->alloc(sizeof *bus);
         *bus = (cog_audio_bus){.parent = above, .fade = {.volume = 1, .gain = 1}};
-        bus->handle = cog_handle_make(&buses, bus);
+        bus->handle = core_api->handle_make(&buses, bus);
         push((change){.bus = bus, .kind = CREATE});
     }
     core_api->mutex_unlock(&changes.lock);
-    if (!above) cog_handle_fail_stale(&buses, parent.id, __func__);
+    if (!above) core_api->handle_fail_stale(&buses, parent.id, __func__);
     return (cog_bus){bus ? bus->handle : 0};
 }
 
 void cog_bus_destroy(cog_bus bus) {
     if (!bus.id) return;
     core_api->mutex_lock(&changes.lock);
-    cog_audio_bus *destroyed = cog_handle_retire(&buses, bus.id, nullptr);
+    cog_audio_bus *destroyed = core_api->handle_retire(&buses, bus.id, nullptr);
     if (destroyed) push((change){.bus = destroyed, .kind = DESTROY});
     core_api->mutex_unlock(&changes.lock);
-    if (!destroyed) cog_handle_fail_stale(&buses, bus.id, __func__);
+    if (!destroyed) core_api->handle_fail_stale(&buses, bus.id, __func__);
 }
 
 void cog_bus_set_volume(cog_bus bus, float volume, float fade_seconds) {

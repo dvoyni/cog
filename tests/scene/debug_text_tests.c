@@ -5,7 +5,6 @@
 // placed in the target's pixels under a camera's viewport and kept to the debug layers, and text from a job item whose
 // buffer was freed at once.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "scene/scene.h"

@@ -15,7 +15,6 @@
 // the budget, so their progress repeats too. core_api->get_time stays the real clock.
 
 #include "audio/audio.h"
-#include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "core/api.h"
@@ -57,22 +56,22 @@ static cog_rect whole(cog_size size) {
 bool cog_test_begin(const cog_test_desc *given, cog_test_fn body, cog_test_desc *desc) {
     static const char call[] = "cog_test_run";
     if (test.started) {
-        cog_fail_at_call(call, "runs once per process");
+        core_api->fail_at_call(call, "runs once per process");
         return false;
     }
     if (!given) {
-        cog_fail_at_call(call, "desc is NULL");
+        core_api->fail_at_call(call, "desc is NULL");
         return false;
     }
     if (!body) {
-        cog_fail_at_call(call, "body is NULL");
+        core_api->fail_at_call(call, "body is NULL");
         return false;
     }
     *desc = *given;
     if (!desc->size.w && !desc->size.h) desc->size = default_size;
     if (!cog_size_ok(call, desc->size)) return false;
     if (!(desc->frame_time >= 0 && isfinite(desc->frame_time))) {
-        cog_fail_at_call(call, "frame_time is %g, not 0 or more", (double)desc->frame_time);
+        core_api->fail_at_call(call, "frame_time is %g, not 0 or more", (double)desc->frame_time);
         return false;
     }
     test.started = true;
@@ -99,7 +98,7 @@ int cog_test_body(cog_test_fn body, void *payload) {
 // Whether call may run: in cog_test_run's body, outside callbacks and jobs. If not, fails it.
 static bool in_body(const char *call) {
     if (test.may_step && core_api->job_get_thread_index() == 0) return true;
-    cog_fail_at_call(call, "valid only in cog_test_run's body, outside callbacks and jobs");
+    core_api->fail_at_call(call, "valid only in cog_test_run's body, outside callbacks and jobs");
     return false;
 }
 
@@ -135,7 +134,7 @@ void cog_test_window_minimize(bool minimized) {
 
 void cog_test_window_scale(float scale) {
     if (!(scale > 0 && isfinite(scale))) {
-        cog_fail_at_call(__func__, "scale is %g, not more than 0", (double)scale);
+        core_api->fail_at_call(__func__, "scale is %g, not more than 0", (double)scale);
         return;
     }
     INJECT(__func__, state.scale = scale);
@@ -164,7 +163,7 @@ void cog_test_key_up(cog_key key) {
 void cog_test_text(const char *utf8) {
     if (!in_body(__func__)) return;
     if (!utf8) {
-        cog_fail_at_call(__func__, "utf8 is NULL");
+        core_api->fail_at_call(__func__, "utf8 is NULL");
         return;
     }
     cog_input_text(utf8);
@@ -173,7 +172,7 @@ void cog_test_text(const char *utf8) {
 void cog_test_composition(const char *utf8, uint32_t start, uint32_t end) {
     if (!in_body(__func__)) return;
     if (!utf8) {
-        cog_fail_at_call(__func__, "utf8 is NULL");
+        core_api->fail_at_call(__func__, "utf8 is NULL");
         return;
     }
     cog_input_composition(utf8, start, end);
@@ -215,7 +214,7 @@ static bool gamepad_slot_ok(const char *call, uint32_t slot) {
 // Fails call unless the backend's call, done, found the slot as it should: false when it had a pad already, to
 // connect, or had none.
 static void check_slot(const char *call, uint32_t slot, bool done, bool connecting) {
-    if (!done) cog_fail_at_call(call, connecting ? "slot %u has a gamepad already" : "slot %u has no gamepad", slot);
+    if (!done) core_api->fail_at_call(call, connecting ? "slot %u has a gamepad already" : "slot %u has no gamepad", slot);
 }
 
 void cog_test_gamepad_connect(uint32_t slot) {
@@ -245,11 +244,11 @@ void cog_test_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value) {
 uint32_t cog_test_audio_render(float *samples, uint32_t frames) {
     if (!in_body(__func__)) return 0;
     if (!test.no_audio) {
-        cog_fail_at_call(__func__, "valid only with cog_test_desc's no_audio");
+        core_api->fail_at_call(__func__, "valid only with cog_test_desc's no_audio");
         return 0;
     }
     if (!samples && frames) {
-        cog_fail_at_call(__func__, "samples is NULL with %" PRIu32 " frames", frames);
+        core_api->fail_at_call(__func__, "samples is NULL with %" PRIu32 " frames", frames);
         return 0;
     }
     return cog_audio_render(samples, frames);

@@ -8,7 +8,6 @@
 // a thousand sprites given cog_sprite in one buffer drawn in one batch after one update, a sprite still decoding, and
 // the built-in white sprite drawn red at its size, all read back at probe pixels.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "gfx/images.h"
 #include "scene/scene.h"

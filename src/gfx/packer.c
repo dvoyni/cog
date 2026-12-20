@@ -3,7 +3,6 @@
 // architecture.md, Graphics, Atlases). The Go engine's canvas atlas's shelf allocator, as etagere packs under WebRender
 // and glyphon, freed cells merged as it merges them, and its gutters, cells on a grid of 2^(levels-1) texels.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "core/api.h"
 

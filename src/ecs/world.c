@@ -1,7 +1,6 @@
 // Worlds and their entities (architecture.md, ECS, Worlds and entities): a world handle, and the paged index from an
 // entity's index to its record.
 
-#include "core/core.h"
 #include "ecs/ecs.h"
 #include "core/api.h"
 
@@ -16,11 +15,11 @@ static _Atomic uint32_t last_generation;
 cog_world cog_world_create(void) {
     ecs_world *world = core_api->alloc_zero(sizeof *world);
     world->next_index = 1;
-    return (cog_world){cog_handle_make(&worlds, world)};
+    return (cog_world){core_api->handle_make(&worlds, world)};
 }
 
 void cog_world_destroy(cog_world handle) {
-    ecs_world *world = cog_handle_retire(&worlds, handle.id, "cog_world_destroy");
+    ecs_world *world = core_api->handle_retire(&worlds, handle.id, "cog_world_destroy");
     if (!world) return;
     ecs_command_buffers_destroy(world);
     ecs_queries_destroy(world);

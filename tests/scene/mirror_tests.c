@@ -5,7 +5,6 @@
 // transforms, every chunk uploaded again after a device loss with the frame drawn as before, and entities outside the
 // tree drawn after the forest, by entity index.
 
-#include "core/core.h"
 #include "ecs/ecs.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"

@@ -6,7 +6,6 @@
 // usage, updates from a background job and inside the render callback, gets that load on first use, destroys right
 // after a draw and before any render, and updates to a buffer still loading or reloading held until its loader's data.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "probe.h"
@@ -295,7 +294,7 @@ static void serving_every_usage(void) {
     CHECK(settle_summed());
     PROBE(LEFT(CYAN), RIGHT(CYAN));
     const cog_gfx_object *buffer =
-        cog_resource_object(summed.all.id, &cog_gfx_buffer_resource, "test", nullptr, nullptr);
+        core_api->resource_object(summed.all.id, &cog_gfx_buffer_resource, "test", nullptr, nullptr);
     bool indirect = device_makes_indirect_buffers();
     CHECK_EQ_INT(indirect, (wgpuBufferGetUsage(buffer->gpu) & WGPUBufferUsage_Indirect) != 0);
     CHECK_EQ_INT(indirect, (buffer->usage & COG_GFX_BUFFER_INDIRECT) != 0);
@@ -564,8 +563,8 @@ static void holding(void) {
     step_until_ready(held_id);
     PROBE(LEFT(YELLOW));
     // Lost, as with the device, and reloading: blue waits for the reload's black.
-    cog_resource_lost(colour.id, cog_resource_object(colour.id, &cog_gfx_buffer_resource, "test", nullptr, nullptr));
-    cog_resource_reload(held_id);
+    core_api->resource_lost(colour.id, core_api->resource_object(colour.id, &cog_gfx_buffer_resource, "test", nullptr, nullptr));
+    core_api->resource_reload(held_id);
     cog_gfx_buffer_update(colour, 8, (cog_bytes){&blue[2], 4});
     step_until_read();
     answer_held();

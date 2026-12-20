@@ -9,7 +9,7 @@
 #import <CoreHaptics/CoreHaptics.h>
 #import <UIKit/UIKit.h>
 
-#include "core/core.h"
+#include "core/api.h"
 #include "platform/platform.h"
 
 #include <os/proc.h>
@@ -42,14 +42,14 @@ void cog_system_open_url(const char *url) {
     NSString *text = [NSString stringWithUTF8String:url];
     NSURL *parsed = text ? [NSURL URLWithString:text] : nil;
     if (!parsed)
-        cog_fail_later("%s: not a URL", url);
+        core_api->fail_later("%s: not a URL", url);
     else if (!UIApplication.sharedApplication)
-        cog_fail_later("%s: no app runs to open it from", url);
+        core_api->fail_later("%s: no app runs to open it from", url);
     else // the handler comes on the main thread
         [UIApplication.sharedApplication openURL:parsed
                                          options:@{}
                                completionHandler:^(BOOL opened) {
-                                 if (!opened) cog_fail_later("%s: no app opens it", text.UTF8String);
+                                 if (!opened) core_api->fail_later("%s: no app opens it", text.UTF8String);
                                }];
 }
 
@@ -84,7 +84,7 @@ void cog_system_vibrate(float strength, float seconds) {
                                            ? [engine createPlayerWithPattern:pattern error:&error]
                                            : nil;
     if (!player || ![player startAtTime:CHHapticTimeImmediate error:&error])
-        cog_fail_later("cog_vibrate: Core Haptics could not vibrate: %s",
+        core_api->fail_later("cog_vibrate: Core Haptics could not vibrate: %s",
                        error.localizedDescription.UTF8String ?: "no reason given");
 }
 

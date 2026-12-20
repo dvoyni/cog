@@ -20,7 +20,6 @@
 // derived again as it was, such as one sharing a chunk with one that moved, uploads nothing; never cog_transform,
 // cog_node or cog_visibility, so its own writes are no change it sees.
 
-#include "core/core.h"
 #include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"

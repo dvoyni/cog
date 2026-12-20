@@ -4,7 +4,6 @@
 // cog_visibility visible; cog_entity_world_transform composing what the next update derives; and, in a child stepping
 // an offscreen cog_test_run, cog_bounds on an entity whose mesh is ready, following it as it moves.
 
-#include "core/core.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "test.h"

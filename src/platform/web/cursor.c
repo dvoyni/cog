@@ -3,7 +3,7 @@
 // on the canvas, asked of the browser at the next input giving user activation and let go at once; whether the canvas
 // holds it is read from the browser as each frame begins, so the user's Escape, or a refusal, reads unlocked.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "platform/platform.h"
 #include "platform/web/web.h"
 #include "cog.h"

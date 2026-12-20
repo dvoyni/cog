@@ -10,7 +10,6 @@
 
 #include "platform/platform.h"
 #include "platform/pack_path.h"
-#include "core/core.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -251,7 +250,7 @@ static void loaded(void *payload, cog_file file) {
     p->waiting_count = p->waiting_capacity = 0;
     core_api->mutex_unlock(&p->lock);
 
-    if (!ok) cog_fail_later("\"%s\": the pack failed to load: %s", p->path, reason);
+    if (!ok) core_api->fail_later("\"%s\": the pack failed to load: %s", p->path, reason);
     // The last answer may let the file system go, destroying p.
     for (uint32_t i = 0; i < count; i++) {
         if (ok) answer(&toc, queue[i].request, queue[i].operation, queue[i].path);
@@ -311,7 +310,7 @@ cog_fs cog_fs_create_memory(cog_bytes bytes) {
     char reason[cog_pack_reason_size];
     cog_pack_toc toc;
     if (!cog_pack_read(bytes, &toc, reason)) {
-        cog_fail_at_call(__func__, "the pack is malformed: %s", reason);
+        core_api->fail_at_call(__func__, "the pack is malformed: %s", reason);
         return (cog_fs){};
     }
     pack *p = core_api->alloc_zero(sizeof *p);

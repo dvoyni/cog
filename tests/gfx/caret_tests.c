@@ -8,7 +8,6 @@
 // mask glyph for each, a line break's included, measured as the mask's, its carets and string the real string's,
 // logging nothing.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "run.h"

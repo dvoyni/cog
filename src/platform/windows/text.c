@@ -23,7 +23,6 @@
 // SetInputScope, loaded as text input first turns on, so a game links no Text Services library; where it is missing
 // the scope stays the default.
 
-#include "core/core.h"
 #include "platform/platform.h"
 #include "platform/windows/win32.h"
 #include "core/api.h"

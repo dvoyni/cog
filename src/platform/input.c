@@ -25,7 +25,6 @@
 // A gamepad's slot holds its pad's state, and beside the recorded state its backend's rumble, which only the main
 // thread reads, at the next frame after cog_gamepad_rumble queues it there.
 
-#include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "core/api.h"
@@ -104,31 +103,31 @@ static struct {
 
 bool cog_key_ok(const char *call, cog_key key) {
     if ((unsigned)key < COG_KEY_COUNT) return true;
-    cog_fail_at_call(call, "key %d is not a cog_key", (int)key);
+    core_api->fail_at_call(call, "key %d is not a cog_key", (int)key);
     return false;
 }
 
 bool cog_mouse_button_ok(const char *call, cog_mouse_button button) {
     if ((unsigned)button < COG_MOUSE_BUTTON_COUNT) return true;
-    cog_fail_at_call(call, "button %d is not a cog_mouse_button", (int)button);
+    core_api->fail_at_call(call, "button %d is not a cog_mouse_button", (int)button);
     return false;
 }
 
 bool cog_gamepad_slot_ok(const char *call, uint32_t slot) {
     if (slot < COG_GAMEPAD_COUNT) return true;
-    cog_fail_at_call(call, "slot %u is not a gamepad slot, 0 to %d", slot, COG_GAMEPAD_COUNT - 1);
+    core_api->fail_at_call(call, "slot %u is not a gamepad slot, 0 to %d", slot, COG_GAMEPAD_COUNT - 1);
     return false;
 }
 
 bool cog_gamepad_button_ok(const char *call, cog_gamepad_button button) {
     if ((unsigned)button < COG_GAMEPAD_BUTTON_COUNT) return true;
-    cog_fail_at_call(call, "button %d is not a cog_gamepad_button", (int)button);
+    core_api->fail_at_call(call, "button %d is not a cog_gamepad_button", (int)button);
     return false;
 }
 
 bool cog_gamepad_axis_ok(const char *call, cog_gamepad_axis axis) {
     if ((unsigned)axis < COG_GAMEPAD_AXIS_COUNT) return true;
-    cog_fail_at_call(call, "axis %d is not a cog_gamepad_axis", (int)axis);
+    core_api->fail_at_call(call, "axis %d is not a cog_gamepad_axis", (int)axis);
     return false;
 }
 
@@ -684,7 +683,7 @@ cog_text_composition cog_get_text_composition(void) {
 
 const cog_touch *cog_get_touches(uint32_t *count) {
     if (!count) {
-        cog_fail_at_call(__func__, "count is NULL");
+        core_api->fail_at_call(__func__, "count is NULL");
         return nullptr;
     }
     core_api->mutex_lock(&input.lock);
@@ -696,7 +695,7 @@ const cog_touch *cog_get_touches(uint32_t *count) {
 
 const cog_input_event *cog_get_input_events(uint32_t *count) {
     if (!count) {
-        cog_fail_at_call(__func__, "count is NULL");
+        core_api->fail_at_call(__func__, "count is NULL");
         return nullptr;
     }
     core_api->mutex_lock(&input.lock);

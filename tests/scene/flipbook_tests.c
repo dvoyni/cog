@@ -6,7 +6,6 @@
 // pivots, an entity drawn while its largest frame reaches into the view, a flipbook batched with still sprites and
 // tinted, cuts and stops, and frames that decode later, read back at probe pixels.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "gfx/images.h"
 #include "scene/scene.h"

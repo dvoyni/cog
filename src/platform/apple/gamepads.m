@@ -21,7 +21,7 @@
 #import <UIKit/UIKit.h>
 #endif
 
-#include "core/core.h"
+#include "core/api.h"
 #include "platform/platform.h"
 #include "cog.h"
 
@@ -135,7 +135,7 @@ static void play(CogGamepad *pad, uint32_t motor, float strength, float seconds)
     if (player && [player startAtTime:CHHapticTimeImmediate error:&error])
         pad->players[motor] = player;
     else
-        cog_fail_later("gamepad %s: its rumble does not play: %s", pad->controller.vendorName.UTF8String ?: "",
+        core_api->fail_later("gamepad %s: its rumble does not play: %s", pad->controller.vendorName.UTF8String ?: "",
                        error.localizedDescription.UTF8String ?: "no reason given");
 }
 

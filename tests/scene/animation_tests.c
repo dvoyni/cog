@@ -6,7 +6,6 @@
 // cut, a stop, an animation created in a background job, and a managed animation gone with its id; and a scene not
 // updated keeping its time until its next update.
 
-#include "core/core.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "test.h"

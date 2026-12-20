@@ -12,7 +12,7 @@
 // code's focus loss does, and the game locks again when it wants. Cog lets go only a clip that is still its own, never
 // one the application now in front set.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "platform/platform.h"
 #include "platform/windows/win32.h"
 #include "cog.h"

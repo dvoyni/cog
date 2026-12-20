@@ -14,7 +14,7 @@
 // keepers are settled as each cog_ui_update lays the tree out, and the game's cog_ui_focus of an element outside the
 // innermost says what has focus once the keepers it is outside go, as Go's requests did.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "platform/platform.h"
 #include "scene/scene.h"
 #include "ui/ui.h"
@@ -724,7 +724,7 @@ void cog_ui_focus(cog_ui id, cog_entity entity) {
         const cog_ui_element *element = cog_entity_read(u->world, entity, cog_ui_element_component());
         if (!element ||
             !(element->flags & COG_UI_FOCUSABLE || cog_entity_read(u->world, entity, cog_ui_field_component()))) {
-            cog_fail_at_call(__func__, "entity %u is no element with COG_UI_FOCUSABLE, or field", entity.index);
+            core_api->fail_at_call(__func__, "entity %u is no element with COG_UI_FOCUSABLE, or field", entity.index);
             return;
         }
     }
@@ -775,28 +775,28 @@ void cog_ui_set_bindings(cog_ui id, const cog_ui_bindings *bindings) {
     ui_object *u = ui_usable(id, __func__);
     if (!u) return;
     if (!bindings) {
-        cog_fail_at_call(__func__, "bindings is NULL");
+        core_api->fail_at_call(__func__, "bindings is NULL");
         return;
     }
     for (uint32_t a = 0; a < COG_UI_ACTION_COUNT; a++) {
         const cog_ui_binding *binding = &bindings->actions[a];
         for (uint32_t k = 0; k < 4; k++) {
             if (binding->keys[k] < COG_KEY_COUNT) continue;
-            cog_fail_at_call(__func__, "action %u binds key %u, past cog_key's", a, binding->keys[k]);
+            core_api->fail_at_call(__func__, "action %u binds key %u, past cog_key's", a, binding->keys[k]);
             return;
         }
         if (binding->buttons >> COG_GAMEPAD_BUTTON_COUNT) {
-            cog_fail_at_call(__func__, "action %u binds buttons 0x%x, past cog_gamepad_button's", a, binding->buttons);
+            core_api->fail_at_call(__func__, "action %u binds buttons 0x%x, past cog_gamepad_button's", a, binding->buttons);
             return;
         }
     }
     if (bindings->move_stick > COG_UI_STICK_RIGHT || bindings->scroll_stick > COG_UI_STICK_RIGHT) {
-        cog_fail_at_call(__func__, "a stick of %u: each is COG_UI_STICK_NONE, _LEFT or _RIGHT",
+        core_api->fail_at_call(__func__, "a stick of %u: each is COG_UI_STICK_NONE, _LEFT or _RIGHT",
                          bindings->move_stick > COG_UI_STICK_RIGHT ? bindings->move_stick : bindings->scroll_stick);
         return;
     }
     if (bindings->gamepad != COG_UI_ANY_GAMEPAD && bindings->gamepad >= COG_GAMEPAD_COUNT) {
-        cog_fail_at_call(__func__, "gamepad %u: a slot, or COG_UI_ANY_GAMEPAD", bindings->gamepad);
+        core_api->fail_at_call(__func__, "gamepad %u: a slot, or COG_UI_ANY_GAMEPAD", bindings->gamepad);
         return;
     }
     u->focus.bindings = *bindings;

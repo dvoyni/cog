@@ -16,7 +16,6 @@
 #define _DEFAULT_SOURCE
 
 #include "platform/platform.h"
-#include "core/core.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -144,7 +143,7 @@ static bool read_device(int node, cog_linux_evdev_device *device) {
 static void play(evdev_pad *pad, int32_t value) {
     struct input_event event = {.type = EV_FF, .code = (uint16_t)pad->effect, .value = value};
     if (write(pad->node, &event, sizeof event) != sizeof event)
-        cog_fail_later("gamepad in slot %u: its rumble does not play: %s", pad->slot, strerror(errno));
+        core_api->fail_later("gamepad in slot %u: its rumble does not play: %s", pad->slot, strerror(errno));
 }
 
 // The slot's backend rumble, for a node opened read-write with FF_RUMBLE.
@@ -163,7 +162,7 @@ static void rumble(void *device, float low, float high, float seconds) {
         .u.rumble = {.strong_magnitude = (uint16_t)(low * 0xFFFF), .weak_magnitude = (uint16_t)(high * 0xFFFF)},
     };
     if (ioctl(pad->node, EVIOCSFF, &effect) < 0) {
-        cog_fail_later("gamepad in slot %u: its rumble does not upload: %s", pad->slot, strerror(errno));
+        core_api->fail_later("gamepad in slot %u: its rumble does not upload: %s", pad->slot, strerror(errno));
         return;
     }
     pad->effect = effect.id;

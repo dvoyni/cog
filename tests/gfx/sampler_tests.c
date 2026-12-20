@@ -4,7 +4,6 @@
 // between two levels, a comparison sampler over a depth texture, anisotropy, and the embedded "cog:" textures and
 // samplers, ready after the first step.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "gfx/resources.h"
@@ -414,11 +413,11 @@ static void losing(void) {
     cog_gfx_texture white = cog_gfx_texture_get("cog:textures/white");
     cog_gfx_sampler nearest = cog_gfx_sampler_get("cog:samplers/nearest_clamp");
     CHECK(cog_test_step());
-    cog_resource_lost(white.id, cog_resource_object(white.id, &cog_gfx_texture_resource, "test", nullptr, nullptr));
-    cog_resource_lost(nearest.id, cog_resource_object(nearest.id, &cog_gfx_sampler_resource, "test", nullptr, nullptr));
+    core_api->resource_lost(white.id, core_api->resource_object(white.id, &cog_gfx_texture_resource, "test", nullptr, nullptr));
+    core_api->resource_lost(nearest.id, core_api->resource_object(nearest.id, &cog_gfx_sampler_resource, "test", nullptr, nullptr));
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(white));
     CHECK_EQ_INT(COG_RESOURCE_PENDING, state_of(nearest.id, &cog_gfx_sampler_resource));
-    cog_resource_reload_lost();
+    core_api->resource_reload_lost();
     while (cog_gfx_texture_get_state(white) == COG_RESOURCE_PENDING ||
            state_of(nearest.id, &cog_gfx_sampler_resource) == COG_RESOURCE_PENDING)
         CHECK(cog_test_step());
