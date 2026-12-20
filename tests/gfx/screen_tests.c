@@ -4,7 +4,6 @@
 // handles, cleared and drawn into in that step's render, sampled by the same handle before and after it, made again
 // by no resize to the same size, and not once destroyed.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "probe.h"
@@ -82,7 +81,7 @@ static void step_until_ready(cog_gfx_texture texture) {
 // The GPU texture handle holds now.
 static void *gpu_of(cog_gfx_texture texture) {
     const cog_gfx_object *object =
-        cog_resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);
+        core_api->resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);
     return object ? object->gpu : nullptr;
 }
 

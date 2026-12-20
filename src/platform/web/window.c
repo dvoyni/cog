@@ -7,7 +7,6 @@
 // the next input giving user activation and left at once, and read from the browser as each frame begins, so the
 // user's Escape reads windowed. The cursor and the display are reported as each frame begins too.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "platform/web/web.h"
@@ -101,7 +100,7 @@ void cog_web_log_refusal(const char *call, const char *what, size_t length) {
     char *reason = core_api->alloc(length + 1);
     cog_web_refusal_reason(reason);
     reason[length] = 0;
-    cog_fail_later("%s: the browser refused %s: %s", call, what, reason);
+    core_api->fail_later("%s: the browser refused %s: %s", call, what, reason);
     core_api->free(reason);
 }
 

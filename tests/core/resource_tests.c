@@ -37,7 +37,7 @@ static uint64_t create_as(cog_resource res, const cog_resource_type *type, cog_r
     int *object = core_api->alloc(sizeof *object);
     *object = ++made;
     last_made = object;
-    return cog_resource_put(res, type, object, state, "test_create");
+    return core_api->resource_put(res, type, object, state, "test_create");
 }
 
 static uint64_t test_create(cog_resource res) {
@@ -45,17 +45,17 @@ static uint64_t test_create(cog_resource res) {
 }
 
 static cog_resource test_get(const char *id) {
-    return cog_resource_get(id, &test_type, "test_get", nullptr);
+    return core_api->resource_get(id, &test_type, "test_get", nullptr);
 }
 
 // What a module's call does with a handle: its object, NULL when it cannot be used.
 static int *test_use(uint64_t handle) {
-    return cog_resource_object(handle, &test_type, "test_use", nullptr, nullptr);
+    return core_api->resource_object(handle, &test_type, "test_use", nullptr, nullptr);
 }
 
 static cog_resource_state test_state(uint64_t handle) {
     cog_resource_state state;
-    cog_resource_object(handle, &test_type, "test_state", &state, nullptr);
+    core_api->resource_object(handle, &test_type, "test_state", &state, nullptr);
     return state;
 }
 
@@ -582,7 +582,7 @@ TEST(a_loaders_create_into_its_ids_handle_returns_that_handle_which_the_types_ge
     CHECK_EQ_INT(COG_RESOURCE_READY, test_state(res.id));
 
     EXPECT_ERROR("widget_get: \"kind/a\" holds a test, not a widget");
-    CHECK_EQ_UINT(0, cog_resource_get("kind/a", &widget_type, "widget_get", nullptr).id);
+    CHECK_EQ_UINT(0, core_api->resource_get("kind/a", &widget_type, "widget_get", nullptr).id);
     CHECK(strstr(core_api->get_last_error(), "widget_get: \"kind/a\" holds a test, not a widget") != nullptr);
     unload("kind/a");
 }
@@ -652,7 +652,7 @@ static void create_with_a_part(void *, cog_resource res, const char *, cog_bytes
     cog_resource part = core_api->new_resource_id();
     int *object = core_api->alloc(sizeof *object);
     *object = ++made;
-    saw.returned[0] = cog_resource_put_part(part, &test_type, object, COG_RESOURCE_READY, "test_create_part");
+    saw.returned[0] = core_api->resource_put_part(part, &test_type, object, COG_RESOURCE_READY, "test_create_part");
     saw.returned[1] = part.id;
 }
 
@@ -661,13 +661,13 @@ TEST(a_loaders_part_goes_into_an_unmanaged_handle_and_stays_until_its_owner_dest
     CHECK_EQ_INT(COG_RESOURCE_READY, load_with("part/a", create_with_a_part, "part/a"));
     CHECK(saw.returned[0] != 0);
     CHECK_EQ_UINT(saw.returned[1], saw.returned[0]);
-    CHECK(cog_resource_managed(core_api->resource_id("part/a").id));
-    CHECK(!cog_resource_managed(saw.returned[0]));
+    CHECK(core_api->resource_managed(core_api->resource_id("part/a").id));
+    CHECK(!core_api->resource_managed(saw.returned[0]));
     unload("part/a");
     CHECK(test_use(saw.returned[0]) != nullptr);
-    cog_resource_destroy(saw.returned[0], &test_type, "test_destroy");
-    CHECK(!cog_resource_managed(saw.returned[0]));
-    CHECK(!cog_resource_managed(0));
+    core_api->resource_destroy(saw.returned[0], &test_type, "test_destroy");
+    CHECK(!core_api->resource_managed(saw.returned[0]));
+    CHECK(!core_api->resource_managed(0));
 }
 
 TEST(a_create_from_outside_any_ids_work_into_an_ids_handle_returns_0_and_sets_the_last_error) {
@@ -692,12 +692,12 @@ TEST(a_refused_cog_data_create_does_nothing) {
     CHECK_EQ_PTR(object, test_use(res.id));
     core_api->data_create(core_api->resource_id("refuse/data"), COG_BYTES(value));
     CHECK(test_use(core_api->resource_id("refuse/data").id) == nullptr);
-    cog_resource_destroy(res.id, &test_type, "test_destroy");
+    core_api->resource_destroy(res.id, &test_type, "test_destroy");
 }
 
 TEST(a_create_into_a_stale_handle_returns_0_and_into_handle_0_silently) {
     cog_resource res = core_api->new_resource_id();
-    cog_resource_destroy(res.id, &test_type, "test_destroy");
+    core_api->resource_destroy(res.id, &test_type, "test_destroy");
     EXPECT_ERROR("test_create: resource 0x");
     CHECK_EQ_UINT(0, test_create(res));
     CHECK(strstr(core_api->get_last_error(), "is stale") != nullptr);
@@ -801,14 +801,14 @@ TEST(an_id_stays_pending_while_a_resource_is_pending_and_turns_ready_once_the_la
     uint64_t handles[3] = {container_handles[0], container_handles[1], container_handles[2]};
     CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("pend/a"));
     CHECK_EQ_INT(COG_RESOURCE_PENDING, test_state(handles[1]));
-    cog_resource_ready(handles[0], container_objects[0]);
-    cog_resource_ready(handles[2], container_objects[2]);
+    core_api->resource_ready(handles[0], container_objects[0]);
+    core_api->resource_ready(handles[2], container_objects[2]);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("pend/a"));
     CHECK_EQ_INT(COG_RESOURCE_READY, test_state(handles[2]));
     // A report for an object the handle does not hold changes nothing.
-    cog_resource_ready(handles[1], container_objects[0]);
+    core_api->resource_ready(handles[1], container_objects[0]);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("pend/a"));
-    cog_resource_ready(handles[1], container_objects[1]);
+    core_api->resource_ready(handles[1], container_objects[1]);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("pend/a"));
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("pend/a#a"));
     unload("pend/a");
@@ -817,12 +817,12 @@ TEST(an_id_stays_pending_while_a_resource_is_pending_and_turns_ready_once_the_la
 TEST(a_resource_failing_after_its_id_is_ready_fails_the_id_logged_once_and_destroys_all_it_created) {
     load_pending("late/*", "late/a");
     uint64_t handles[3] = {container_handles[0], container_handles[1], container_handles[2]};
-    for (int i = 0; i < 3; i++) cog_resource_ready(handles[i], container_objects[i]);
+    for (int i = 0; i < 3; i++) core_api->resource_ready(handles[i], container_objects[i]);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("late/a"));
     destroyed = 0;
     hear("\"late/a");
-    cog_resource_failed(handles[1], container_objects[1], "bad data at %d", 3);
-    cog_resource_failed(handles[2], container_objects[2], "bad again");
+    core_api->resource_failed(handles[1], container_objects[1], "bad data at %d", 3);
+    core_api->resource_failed(handles[2], container_objects[2], "bad again");
     core_api->resource_fail((cog_resource){handles[0]}, "and again");
     core_api->on_log(nullptr, nullptr);
     CHECK_EQ_INT(1, heard.count);
@@ -885,7 +885,7 @@ TEST(unloading_destroys_an_ids_resources_and_its_sub_ids_whose_handles_then_do_n
     for (int i = 0; i < 3; i++) {
         CHECK(test_use(first[i]) == nullptr);
         CHECK_EQ_INT(COG_RESOURCE_FAILED, test_state(first[i]));
-        cog_resource_destroy(first[i], &test_type, "test_destroy");
+        core_api->resource_destroy(first[i], &test_type, "test_destroy");
     }
     load("box/3");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("box/3"));
@@ -921,17 +921,17 @@ TEST(an_unmanaged_resource_survives_unloads_and_once_destroyed_its_handle_is_sta
     CHECK(test_use(res.id) != nullptr);
 
     destroyed = 0;
-    cog_resource_destroy(res.id, &test_type, "test_destroy");
+    core_api->resource_destroy(res.id, &test_type, "test_destroy");
     CHECK_EQ_INT(1, destroyed);
     EXPECT_ERROR("test_use: resource 0x");
     EXPECT_ERROR("test_destroy: resource 0x");
     EXPECT_ERROR("test_state: resource 0x");
     CHECK(test_use(res.id) == nullptr);
     CHECK(strstr(core_api->get_last_error(), "is stale") != nullptr);
-    cog_resource_destroy(res.id, &test_type, "test_destroy");
+    core_api->resource_destroy(res.id, &test_type, "test_destroy");
     CHECK_EQ_INT(COG_RESOURCE_FAILED, test_state(res.id));
     CHECK_EQ_INT(1, destroyed);
-    cog_resource_destroy(0, &test_type, "test_destroy");
+    core_api->resource_destroy(0, &test_type, "test_destroy");
     CHECK(test_use(0) == nullptr);
 }
 
@@ -941,7 +941,7 @@ TEST(destroying_an_ids_resource_does_nothing_and_sets_the_last_error) {
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("keep/a"));
     forget_loader("keep/*");
     EXPECT_ERROR("test_destroy: \"keep/a\" is an id's resource, destroyed only when its id is unloaded");
-    cog_resource_destroy(res.id, &test_type, "test_destroy");
+    core_api->resource_destroy(res.id, &test_type, "test_destroy");
     CHECK(test_use(res.id) != nullptr);
     unload("keep/a");
 }
@@ -953,9 +953,9 @@ TEST(a_use_of_a_handle_holding_another_type_gives_null_and_sets_the_last_error) 
     EXPECT_ERROR("test_destroy: resource 0x");
     CHECK(test_use(res.id) == nullptr);
     CHECK(strstr(core_api->get_last_error(), "holds a widget, not a test") != nullptr);
-    cog_resource_destroy(res.id, &test_type, "test_destroy");
-    CHECK(cog_resource_object(res.id, &widget_type, "widget_use", nullptr, nullptr) != nullptr);
-    cog_resource_destroy(res.id, &widget_type, "widget_destroy");
+    core_api->resource_destroy(res.id, &test_type, "test_destroy");
+    CHECK(core_api->resource_object(res.id, &widget_type, "widget_use", nullptr, nullptr) != nullptr);
+    core_api->resource_destroy(res.id, &widget_type, "widget_destroy");
 }
 
 // A read with a NULL call, as a background item makes, reads a stale handle and one holding another type as FAILED and
@@ -963,15 +963,15 @@ TEST(a_use_of_a_handle_holding_another_type_gives_null_and_sets_the_last_error) 
 TEST(a_read_with_a_null_call_of_a_stale_handle_or_one_holding_another_type_reads_failed_and_logs_nothing) {
     cog_resource stale = core_api->new_resource_id(), widget = core_api->new_resource_id();
     create_as(stale, &test_type, COG_RESOURCE_READY);
-    cog_resource_destroy(stale.id, &test_type, "test_destroy");
+    core_api->resource_destroy(stale.id, &test_type, "test_destroy");
     create_as(widget, &widget_type, COG_RESOURCE_READY);
     char before[256];
     snprintf(before, sizeof before, "%s", core_api->get_last_error());
     cog_resource_state state = COG_RESOURCE_READY;
-    CHECK(cog_resource_object(stale.id, &test_type, nullptr, &state, nullptr) == nullptr);
+    CHECK(core_api->resource_object(stale.id, &test_type, nullptr, &state, nullptr) == nullptr);
     CHECK_EQ_INT(COG_RESOURCE_FAILED, state);
     state = COG_RESOURCE_READY;
-    CHECK(cog_resource_object(widget.id, &test_type, nullptr, &state, nullptr) == nullptr);
+    CHECK(core_api->resource_object(widget.id, &test_type, nullptr, &state, nullptr) == nullptr);
     CHECK_EQ_INT(COG_RESOURCE_FAILED, state);
     CHECK_EQ_STR(before, core_api->get_last_error());
 
@@ -982,16 +982,16 @@ TEST(a_read_with_a_null_call_of_a_stale_handle_or_one_holding_another_type_reads
     EXPECT_ERROR("test_state: resource 0x");
     CHECK_EQ_INT(COG_RESOURCE_FAILED, test_state(widget.id));
     CHECK(strstr(core_api->get_last_error(), "holds a widget, not a test") != nullptr);
-    cog_resource_destroy(widget.id, &widget_type, "widget_destroy");
+    core_api->resource_destroy(widget.id, &widget_type, "widget_destroy");
 }
 
 // Why a module's call refuses handle, as a play of a failed sound is refused: "" where the read logged why itself, and
 // "not FAILED" for a handle that does not read FAILED.
-static char refused[cog_resource_why_size];
+static char refused[COG_RESOURCE_WHY_SIZE];
 
 static const char *why_refused(uint64_t handle) {
     cog_resource_state state;
-    cog_resource_object_why(handle, &test_type, "test_use", &state, refused);
+    core_api->resource_object_why(handle, &test_type, "test_use", &state, refused);
     return state == COG_RESOURCE_FAILED ? refused : "not FAILED";
 }
 
@@ -1021,16 +1021,16 @@ TEST(a_read_refused_for_an_unmanaged_handle_reading_failed_gives_why_and_for_0_s
     CHECK_EQ_STR(holds_no, why_refused(res.id));
     create_as(res, &test_type, COG_RESOURCE_PENDING);
     EXPECT_ERROR(": no pixels");
-    cog_resource_failed(res.id, last_made, "no pixels");
+    core_api->resource_failed(res.id, last_made, "no pixels");
     CHECK_EQ_STR(failed, why_refused(res.id));
     CHECK_EQ_STR("", why_refused(0));
     create_as(widget, &widget_type, COG_RESOURCE_READY);
     EXPECT_ERROR("holds a widget, not a test");
     CHECK_EQ_STR("", why_refused(widget.id));
-    cog_resource_destroy(res.id, &test_type, "test_destroy");
+    core_api->resource_destroy(res.id, &test_type, "test_destroy");
     EXPECT_ERROR("is stale");
     CHECK_EQ_STR("", why_refused(res.id));
-    cog_resource_destroy(widget.id, &widget_type, "widget_destroy");
+    core_api->resource_destroy(widget.id, &widget_type, "widget_destroy");
 }
 
 TEST(an_unmanaged_resource_failing_is_logged_with_its_handle_and_kept_reading_failed) {
@@ -1040,14 +1040,14 @@ TEST(an_unmanaged_resource_failing_is_logged_with_its_handle_and_kept_reading_fa
     char expected[64];
     snprintf(expected, sizeof expected, "test 0x%016llx: no pixels", (unsigned long long)res.id);
     hear("test 0x");
-    cog_resource_failed(res.id, object, "no pixels");
-    cog_resource_failed(res.id, object, "no pixels again");
+    core_api->resource_failed(res.id, object, "no pixels");
+    core_api->resource_failed(res.id, object, "no pixels again");
     core_api->on_log(nullptr, nullptr);
     CHECK_EQ_INT(1, heard.count);
     CHECK_EQ_STR(expected, heard.last);
     CHECK_EQ_PTR(object, test_use(res.id));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, test_state(res.id));
-    cog_resource_destroy(res.id, &test_type, "test_destroy");
+    core_api->resource_destroy(res.id, &test_type, "test_destroy");
 }
 
 // ---- CPU data
@@ -1135,7 +1135,7 @@ static void create_gated(void *payload, cog_resource res, const char *, cog_byte
     int i = (int)(intptr_t)payload;
     int *object = core_api->alloc(sizeof *object);
     gated[i].object = object;
-    gated[i].handle = cog_resource_put(res, &test_type, object, COG_RESOURCE_PENDING, "test_create");
+    gated[i].handle = core_api->resource_put(res, &test_type, object, COG_RESOURCE_PENDING, "test_create");
 }
 
 static bool both_gated(const void *) {
@@ -1147,7 +1147,7 @@ static bool first_gated(const void *) {
 }
 
 static void open_gate(int i) {
-    cog_resource_ready(gated[i].handle, gated[i].object);
+    core_api->resource_ready(gated[i].handle, gated[i].object);
 }
 
 // A test resource made from two others, as a module's create taking them: pending until both are, then ready, or
@@ -1163,9 +1163,9 @@ static bool wait_for_parts(void *payload, uint32_t) {
     cog_resource_state states[2] = {test_state(m->parts[0]), test_state(m->parts[1])};
     if (states[0] == COG_RESOURCE_PENDING || states[1] == COG_RESOURCE_PENDING) return false;
     if (states[0] == COG_RESOURCE_READY && states[1] == COG_RESOURCE_READY)
-        cog_resource_ready(m->handle, m->object);
+        core_api->resource_ready(m->handle, m->object);
     else
-        cog_resource_failed(m->handle, m->object, "a part failed");
+        core_api->resource_failed(m->handle, m->object, "a part failed");
     core_api->free(m);
     return true;
 }
@@ -1178,7 +1178,7 @@ static void create_from_pair(void *, cog_resource res, const char *, cog_bytes, 
     made_from *m = core_api->alloc(sizeof *m);
     for (int i = 0; i < 2; i++) pair_got[i] = m->parts[i] = test_get(pair_parts[i]).id;
     m->object = core_api->alloc(sizeof(int));
-    m->handle = cog_resource_put(res, &test_type, m->object, COG_RESOURCE_PENDING, "test_create");
+    m->handle = core_api->resource_put(res, &test_type, m->object, COG_RESOURCE_PENDING, "test_create");
     core_api->job_release(core_api->job_run(wait_for_parts, m, 1, COG_JOB_BACKGROUND));
     pair_returned = true;
 }
@@ -1513,7 +1513,7 @@ TEST(after_the_callback_is_removed_no_event_is_delivered) {
 
 // Marks handle's test resource lost, as a module does with what a lost device held.
 static void test_lose(uint64_t handle) {
-    cog_resource_lost(handle, test_use(handle));
+    core_api->resource_lost(handle, test_use(handle));
 }
 
 // The objects in the handles of id and its sub-ids #a and #b.
@@ -1561,7 +1561,7 @@ static bool loader_called_twice(const void *) {
 
 // Reloads id and runs frames until its loader has been called again and the id has settled, giving its state.
 static cog_resource_state reload_and_settle(const char *id) {
-    cog_resource_reload(id);
+    core_api->resource_reload(id);
     run_until(loader_called_twice, nullptr);
     return settle(id);
 }
@@ -1575,7 +1575,7 @@ TEST(reloading_a_loaded_id_calls_its_loader_with_the_same_handle_and_reload_true
     for (int i = 0; i < 3; i++) before[i] = container_handle("rl/a", i).id;
     void *objects[3];
     objects_of("rl/a", objects);
-    cog_resource_reload("rl/a");
+    core_api->resource_reload("rl/a");
     // Without workers, only a frame's background step runs the reload.
     if (core_api->job_get_worker_count() == 0) CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("rl/a"));
     CHECK_EQ_UINT(before[1], test_get("rl/a#a").id);
@@ -1634,7 +1634,7 @@ TEST(reloading_the_lost_requests_again_only_the_ids_holding_a_lost_resource) {
     void *objects[3];
     objects_of("lostall/a", objects);
     test_lose(core_api->resource_id("lostall/a#b").id);
-    cog_resource_reload_lost();
+    core_api->resource_reload_lost();
     run_until(loader_called_twice, nullptr);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("lostall/a"));
     CHECK_EQ_INT(2, reloads.calls);
@@ -1655,7 +1655,7 @@ TEST(an_embedded_id_is_made_at_once_by_its_own_loader_kept_for_good_and_made_aga
     static const char id[] = "cog:test/embedded";
     // A pattern matching it is never asked.
     cog_plugin_register_loader("cog:*", false, note, (void *)1);
-    cog_resource_embed(id, note, (void *)0);
+    core_api->resource_embed(id, note, (void *)0);
     CHECK_EQ_INT(1, calls_of(0));
     CHECK_EQ_UINT(core_api->resource_id(id).id, noted.res[0]);
     CHECK(!noted.reload);
@@ -1663,7 +1663,7 @@ TEST(an_embedded_id_is_made_at_once_by_its_own_loader_kept_for_good_and_made_aga
     CHECK(object != nullptr);
     CHECK_EQ_INT(COG_RESOURCE_READY, test_state(core_api->resource_id(id).id));
     // Embedding it again, getting, loading and unloading it change nothing.
-    cog_resource_embed(id, note, (void *)2);
+    core_api->resource_embed(id, note, (void *)2);
     CHECK_EQ_UINT(core_api->resource_id(id).id, test_get(id).id);
     load(id);
     unload(id);
@@ -1672,7 +1672,7 @@ TEST(an_embedded_id_is_made_at_once_by_its_own_loader_kept_for_good_and_made_aga
     CHECK(test_use(core_api->resource_id(id).id) == object);
     // Lost, it is reloaded by its own loader into the same handle.
     test_lose(core_api->resource_id(id).id);
-    cog_resource_reload_lost();
+    core_api->resource_reload_lost();
     run_until(loader_called_again, nullptr);
     while (test_state(core_api->resource_id(id).id) == COG_RESOURCE_PENDING) cog_job_run_background(nullptr);
     CHECK_EQ_INT(COG_RESOURCE_READY, test_state(core_api->resource_id(id).id));
@@ -1798,7 +1798,7 @@ TEST(a_reload_shows_in_the_progress_event_from_loading_to_loading_false) {
     // Lost, so the reload makes it again, pending until the gate opens.
     test_lose(gated[0].handle);
     gated[0].handle = 0;
-    cog_resource_reload("rprog/a");
+    core_api->resource_reload("rprog/a");
     CHECK_EQ_INT(1, deliver());
     CHECK(events.loading[1]);
     CHECK_EQ_FLOAT(0, events.progress[1], 0);
@@ -1825,14 +1825,14 @@ static void fail_counted(void *, cog_resource res, const char *, cog_bytes, bool
 TEST(requesting_a_reload_of_an_id_not_loaded_or_failed_does_nothing) {
     forget_calls();
     cog_plugin_register_loader("idle/*", false, note, (void *)0);
-    cog_resource_reload("idle/never");
+    core_api->resource_reload("idle/never");
     load("idle/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("idle/a"));
     unload("idle/a");
-    cog_resource_reload("idle/a");
-    cog_resource_reload("idle/a#sub");
-    cog_resource_reload("cog:textures/white");
-    cog_resource_reload(nullptr);
+    core_api->resource_reload("idle/a");
+    core_api->resource_reload("idle/a#sub");
+    core_api->resource_reload("cog:textures/white");
+    core_api->resource_reload(nullptr);
     CHECK_EQ_INT(1, calls_of(0));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("idle/a"));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("idle/never"));
@@ -1845,7 +1845,7 @@ TEST(requesting_a_reload_of_an_id_not_loaded_or_failed_does_nothing) {
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle("idle/f"));
     CHECK_EQ_INT(1, errors_heard(1));
     CHECK_EQ_STR("\"idle/f\": no data", heard.last);
-    cog_resource_reload("idle/f");
+    core_api->resource_reload("idle/f");
     CHECK_EQ_INT(1, reloads.calls);
     unload("idle/f");
     forget_loader("idle/f");
@@ -1857,8 +1857,8 @@ static void reload_itself(void *, cog_resource res, const char *id, cog_bytes, b
     if (!reload) {
         char sub[64];
         snprintf(sub, sizeof sub, "%s#x", id);
-        cog_resource_reload(sub);
-        cog_resource_reload(id);
+        core_api->resource_reload(sub);
+        core_api->resource_reload(id);
     }
     test_create(res);
     reloads.calls++;
@@ -1877,7 +1877,7 @@ TEST(a_reload_requested_while_the_ids_loader_runs_runs_once_after_its_work) {
 
 static void load_then_reload_soon(void) {
     load("soon/a");
-    cog_resource_reload("soon/a");
+    core_api->resource_reload("soon/a");
 }
 
 TEST(a_reload_requested_before_the_ids_loader_starts_adds_nothing) {
@@ -1914,7 +1914,7 @@ static void apply_update(void *object, int value) {
 
 // What a module's update does with a handle: its object, and whether to hold the update for it.
 static int *test_use_for_update(uint64_t handle, bool *reloading) {
-    return cog_resource_object(handle, &test_type, "test_update", nullptr, reloading);
+    return core_api->resource_object(handle, &test_type, "test_update", nullptr, reloading);
 }
 
 static void test_update(uint64_t handle, int value) {
@@ -2017,7 +2017,7 @@ TEST(a_create_into_an_unmanaged_handle_marked_lost_puts_its_resource_in_place_an
     CHECK_EQ_INT(COG_RESOURCE_READY, test_state(res.id));
     EXPECT_ERROR("holds a test already");
     CHECK_EQ_UINT(0, test_create(res));
-    cog_resource_destroy(res.id, &test_type, "test_destroy");
+    core_api->resource_destroy(res.id, &test_type, "test_destroy");
 }
 
 TEST(cog_data_get_gives_the_kept_data_while_its_id_reloads) {
@@ -2032,7 +2032,7 @@ TEST(cog_data_get_gives_the_kept_data_while_its_id_reloads) {
     CHECK_EQ_UINT(sizeof hello, before.size);
     // The reload's work stays open until the test ends it.
     held.returned = false;
-    cog_resource_reload("kept/a");
+    core_api->resource_reload("kept/a");
     run_until(is_set, &held.returned);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("kept/a"));
     CHECK_EQ_PTR(before.ptr, core_api->data_get("kept/a").ptr);

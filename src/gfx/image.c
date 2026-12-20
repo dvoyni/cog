@@ -4,7 +4,6 @@
 // decoder, which the item waits for, running again until it has answered. The upload with its pixels, or with the
 // browser's decoded image, and a full chain of mips follow on the main thread.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "core/api.h"
@@ -44,11 +43,11 @@ const char *cog_gfx_image_kind(cog_bytes file) {
 
 bool cog_gfx_image_file_ok(cog_bytes file, const char *call) {
     if (!file.ptr && file.size) {
-        cog_fail_at_call(call, "file.ptr is NULL with a size of %zu", file.size);
+        core_api->fail_at_call(call, "file.ptr is NULL with a size of %zu", file.size);
         return false;
     }
     if (!file.size) {
-        cog_fail_at_call(call, "file is empty");
+        core_api->fail_at_call(call, "file is empty");
         return false;
     }
     return true;

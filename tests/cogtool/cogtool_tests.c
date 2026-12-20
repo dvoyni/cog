@@ -8,7 +8,6 @@
 #include "scratch.h"
 
 #include "cog.h"
-#include "core/core.h"
 #include "platform/platform.h"
 
 #include <stdlib.h>

@@ -4,7 +4,6 @@
 // moved, an indexed mesh drawn beside an unindexed one, entities with no mesh or a mesh still loading drawing nothing,
 // a hidden subtree and an entity outside the camera's layers left out, all read back at probe pixels.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"

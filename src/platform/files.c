@@ -95,10 +95,10 @@ static cog_handles requests = {.name = "file system request"};
 static void *lock_object(const char *call, cog_handles *handles, uint64_t id, bool retire) {
     core_api->mutex_lock(&space.lock);
     bool failed = true;
-    void *object = retire ? cog_handle_retire(handles, id, nullptr) : cog_handle_get(handles, id, nullptr, &failed);
+    void *object = retire ? core_api->handle_retire(handles, id, nullptr) : cog_handle_get(handles, id, nullptr, &failed);
     if (object) return object;
     core_api->mutex_unlock(&space.lock);
-    if (id != 0) cog_handle_fail_stale(handles, id, call);
+    if (id != 0) core_api->handle_fail_stale(handles, id, call);
     return nullptr;
 }
 
@@ -127,11 +127,11 @@ const char *cog_file_path_problem(const char *path) {
 // Whether path may name a file or a mount, failing call with the reason if not.
 static bool path_ok(const char *call, const char *path) {
     if (!path) {
-        cog_fail_at_call(call, "path is NULL");
+        core_api->fail_at_call(call, "path is NULL");
         return false;
     }
     const char *problem = cog_file_path_problem(path);
-    if (problem) cog_fail_at_call(call, "\"%s\": %s", path, problem);
+    if (problem) core_api->fail_at_call(call, "\"%s\": %s", path, problem);
     return !problem;
 }
 
@@ -262,7 +262,7 @@ static void merge(file *f) {
 static void settle_list(file *f) {
     cog_file_state state = f->found ? COG_FILE_READY : f->failed ? COG_FILE_FAILED : COG_FILE_NOT_FOUND;
     if (state == COG_FILE_READY) merge(f);
-    if (state == COG_FILE_FAILED) cog_fail_later("\"%s\": a file system failed to list it", f->path);
+    if (state == COG_FILE_FAILED) core_api->fail_later("\"%s\": a file system failed to list it", f->path);
     core_api->mutex_lock(&space.lock);
     f->state = state;
     bool abandoned = f->abandoned;
@@ -346,7 +346,7 @@ static void ask_next(file *f) {
     f->asked = fs;
     f->asked_priority = fs->priority;
     f->asked_order = fs->order;
-    f->request = cog_handle_make(&requests, f);
+    f->request = core_api->handle_make(&requests, f);
     fs->held++;
     cog_fs_request request = {f->request};
     void (*fn)(void *, cog_fs_request, const char *) = f->operation == operation_read   ? fs->reader.read
@@ -367,7 +367,7 @@ static cog_file start(operation operation, const char *path, size_t length, void
     f->state = COG_FILE_PENDING;
     f->settled = settled;
     f->settled_payload = payload;
-    f->id = cog_handle_make(&files, f);
+    f->id = core_api->handle_make(&files, f);
     // A pack's read may be settled and closed inside.
     cog_file result = {f->id};
     ask_next(f);
@@ -403,7 +403,7 @@ cog_file cog_file_list(const char *path) {
 static cog_file change(const char *call, operation operation, const char *path, cog_bytes data) {
     if (!path_ok(call, path)) return (cog_file){};
     if (!data.ptr && data.size > 0) {
-        cog_fail_at_call(call, "\"%s\": data is NULL with size %zu", path, data.size);
+        core_api->fail_at_call(call, "\"%s\": data is NULL with size %zu", path, data.size);
         return (cog_file){};
     }
     file *f = core_api->alloc_zero(sizeof *f);
@@ -427,14 +427,14 @@ static cog_file change(const char *call, operation operation, const char *path, 
     if (!fs) {
         core_api->mutex_unlock(&space.lock);
         discard(f);
-        cog_fail_at_call(call, "\"%s\": no read-write mount covers it", path);
+        core_api->fail_at_call(call, "\"%s\": no read-write mount covers it", path);
         return (cog_file){};
     }
     f->asked = fs;
-    f->request = cog_handle_make(&requests, f);
+    f->request = core_api->handle_make(&requests, f);
     fs->held++;
     space.writes_in_flight++;
-    cog_file result = {cog_handle_make(&files, f)};
+    cog_file result = {core_api->handle_make(&files, f)};
     cog_fs_request request = {f->request};
     void *payload = fs->payload;
     void (*write)(void *, cog_fs_request, const char *, cog_bytes) = fs->write;
@@ -496,7 +496,7 @@ typedef struct answer {
 // read's data released.
 static void complete(const char *call, uint32_t expected, cog_fs_request request, answer a) {
     if ((unsigned)a.result > COG_FS_ERROR) {
-        cog_fail_at_call(call, "result %d is not a cog_fs_result", (int)a.result);
+        core_api->fail_at_call(call, "result %d is not a cog_fs_result", (int)a.result);
         return;
     }
     file *f = lock_object(call, &requests, request.id, false);
@@ -504,10 +504,10 @@ static void complete(const char *call, uint32_t expected, cog_fs_request request
     operation operation = f->operation;
     if (!(expected & 1u << operation)) {
         core_api->mutex_unlock(&space.lock);
-        cog_fail_at_call(call, "request 0x%016llx is a %s's", (unsigned long long)request.id, operation_names[operation]);
+        core_api->fail_at_call(call, "request 0x%016llx is a %s's", (unsigned long long)request.id, operation_names[operation]);
         return;
     }
-    cog_handle_retire(&requests, request.id, nullptr);
+    core_api->handle_retire(&requests, request.id, nullptr);
     file_system *fs = f->asked;
     // A ready read holds its file system until its data is released.
     bool finished = !(a.result == COG_FS_OK && operation == operation_read) && let_go(fs);
@@ -546,7 +546,7 @@ static void complete(const char *call, uint32_t expected, cog_fs_request request
 #endif
 
     if (failed_path) {
-        cog_fail_later("\"%s\": a file system failed to %s it", failed_path, operation_names[operation]);
+        core_api->fail_later("\"%s\": a file system failed to %s it", failed_path, operation_names[operation]);
         core_api->free(failed_path);
     }
     core_api->free(written);
@@ -566,12 +566,12 @@ void cog_fs_complete_stat(cog_fs_request request, cog_fs_result result, cog_fs_e
 
 void cog_fs_complete_list(cog_fs_request request, cog_fs_result result, const cog_fs_entry *entries, uint32_t count) {
     if (result == COG_FS_OK && count > 0 && !entries) {
-        cog_fail_at_call(__func__, "entries is NULL with count %u", count);
+        core_api->fail_at_call(__func__, "entries is NULL with count %u", count);
         return;
     }
     for (uint32_t i = 0; result == COG_FS_OK && i < count; i++) {
         if (entries[i].name) continue;
-        cog_fail_at_call(__func__, "entry %u has no name", i);
+        core_api->fail_at_call(__func__, "entry %u has no name", i);
         return;
     }
     complete(__func__, 1u << operation_list, request,
@@ -598,7 +598,7 @@ static file *lock_result(const char *call, cog_file file, operation operation) {
     struct file *f = lock_object(call, &files, file.id, false);
     if (!f || f->operation == operation) return f;
     core_api->mutex_unlock(&space.lock);
-    cog_fail_at_call(call, "file 0x%016llx is a %s, not a %s", (unsigned long long)file.id,
+    core_api->fail_at_call(call, "file 0x%016llx is a %s, not a %s", (unsigned long long)file.id,
                      operation_names[f->operation], operation_names[operation]);
     return nullptr;
 }
@@ -651,7 +651,7 @@ void cog_file_close(cog_file file) {
 static file_system *create(const char *call, const char *noun, const cog_fs_reader *reader,
                            const cog_fs_writer *writer, void *payload) {
     if (!reader) {
-        cog_fail_at_call(call, "%s is NULL", noun);
+        core_api->fail_at_call(call, "%s is NULL", noun);
         return nullptr;
     }
     const char *missing = !reader->read              ? "read"
@@ -661,7 +661,7 @@ static file_system *create(const char *call, const char *noun, const cog_fs_read
                           : writer && !writer->remove ? "remove"
                                                       : nullptr;
     if (missing) {
-        cog_fail_at_call(call, "%s has no %s", noun, missing);
+        core_api->fail_at_call(call, "%s has no %s", noun, missing);
         return nullptr;
     }
     file_system *fs = core_api->alloc_zero(sizeof *fs);
@@ -674,19 +674,19 @@ static file_system *create(const char *call, const char *noun, const cog_fs_read
 
 cog_fs cog_fs_create(const cog_fs_reader *reader, void *payload) {
     file_system *fs = create(__func__, "reader", reader, nullptr, payload);
-    return (cog_fs){fs ? cog_handle_make(&file_systems, fs) : 0};
+    return (cog_fs){fs ? core_api->handle_make(&file_systems, fs) : 0};
 }
 
 cog_fs cog_fs_create_pack_reader(const cog_fs_reader *reader, void *payload) {
     file_system *fs = create(__func__, "reader", reader, nullptr, payload);
     if (!fs) return (cog_fs){};
     fs->pack = true;
-    return (cog_fs){cog_handle_make(&file_systems, fs)};
+    return (cog_fs){core_api->handle_make(&file_systems, fs)};
 }
 
 cog_fs_rw cog_fs_rw_create(const cog_fs_writer *writer, void *payload) {
     file_system *fs = create(__func__, "writer", writer ? &writer->reader : nullptr, writer, payload);
-    return (cog_fs_rw){fs ? cog_handle_make(&rw_file_systems, fs) : 0};
+    return (cog_fs_rw){fs ? core_api->handle_make(&rw_file_systems, fs) : 0};
 }
 
 static void destroy(const char *call, cog_handles *handles, uint64_t id) {

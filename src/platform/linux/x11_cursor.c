@@ -11,7 +11,7 @@
 // client holds one, is asked again at each frame. Losing focus lets it go and forgets the ask, as the shared code's
 // focus loss does; the window unmapped ends the server's grab, which is asked again once the window is back.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "platform/linux/x11.h"
 #include "platform/platform.h"
 #include "cog.h"

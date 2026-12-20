@@ -116,11 +116,11 @@ void cog_on_render(cog_render_fn fn, void *payload) {
 
 void cog_set_update_rate(float rate, float max_lag) {
     if (!(rate >= 0 && isfinite(rate))) {
-        cog_fail_at_call(__func__, "rate is %g, not 0 or more", (double)rate);
+        core_api->fail_at_call(__func__, "rate is %g, not 0 or more", (double)rate);
         return;
     }
     if (!(max_lag >= 0 && isfinite(max_lag))) {
-        cog_fail_at_call(__func__, "max_lag is %g, not 0 or more", (double)max_lag);
+        core_api->fail_at_call(__func__, "max_lag is %g, not 0 or more", (double)max_lag);
         return;
     }
     core_api->mutex_lock(&loop.lock);

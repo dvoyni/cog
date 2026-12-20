@@ -8,7 +8,6 @@
 // ring's size. The decode never runs twice at once: the render starts a job item only once the last has finished.
 
 #include "audio/audio.h"
-#include "core/core.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -82,7 +81,7 @@ static void decode(cog_audio_stream *stream, float *at, uint64_t frames) {
         char why[cog_audio_why_size];
         if (!cog_audio_reader_read(stream->reader, at, frames, &read, why)) {
             stream->silent = true;
-            cog_fail_later("sound 0x%016" PRIx64 ": %s", stream->sound->handle, why);
+            core_api->fail_later("sound 0x%016" PRIx64 ": %s", stream->sound->handle, why);
         } else if (read < frames) {
             // Fewer frames than its format gave: silence pads it to that length.
             stream->silent = true;

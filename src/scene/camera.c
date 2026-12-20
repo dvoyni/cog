@@ -2,7 +2,6 @@
 // last rendered into, a camera's viewport and projection over a target, and its rays and target pixels over the target
 // of its last render (api.md, scene; architecture.md, Scene, Cameras).
 
-#include "core/core.h"
 #include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"
@@ -136,7 +135,7 @@ const cog_camera *scene_camera_of(cog_scene scene, cog_entity camera, const char
     *world = scene_get_world(scene, call);
     if (!world->id) return nullptr;
     const cog_camera *found = cog_entity_read(*world, camera, scene_components.camera);
-    if (!found) cog_fail_at_call(call, "%s has no camera", name);
+    if (!found) core_api->fail_at_call(call, "%s has no camera", name);
     return found;
 }
 

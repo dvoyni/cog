@@ -122,7 +122,7 @@ static bool register_components(const char *call) {
         if (!*components[i].id) *components[i].id = cog_component_register(components[i].name, components[i].size);
         registered &= *components[i].id != 0;
     }
-    if (!registered) cog_fail_at_call(call, "a name of scene's components is a component's name already");
+    if (!registered) core_api->fail_at_call(call, "a name of scene's components is a component's name already");
     return registered;
 }
 
@@ -153,7 +153,7 @@ static struct {
 // False, failing call, on a background job's item.
 static bool usable(const char *call) {
     if (!cog_job_in_background_item()) return true;
-    cog_fail_at_call(call, "scene calls do nothing in a background job");
+    core_api->fail_at_call(call, "scene calls do nothing in a background job");
     return false;
 }
 
@@ -161,7 +161,7 @@ static bool usable(const char *call) {
 static ecs_world *world_of(const scene *s, const char *call) {
     ecs_world *world = ecs_world_get(s->world, nullptr);
     if (!world && call)
-        cog_fail_at_call(call, "the world 0x%016" PRIx64 " of scene 0x%016" PRIx64 " is destroyed", s->world.id,
+        core_api->fail_at_call(call, "the world 0x%016" PRIx64 " of scene 0x%016" PRIx64 " is destroyed", s->world.id,
                          s->handle.id);
     return world;
 }
@@ -203,14 +203,14 @@ cog_scene cog_scene_create(cog_world world) {
     if (!ecs_world_use(world, __func__)) return (cog_scene){};
     const scene *over = scene_over(world);
     if (over) {
-        cog_fail_at_call(__func__, "world 0x%016" PRIx64 " has a scene already, scene 0x%016" PRIx64, world.id,
+        core_api->fail_at_call(__func__, "world 0x%016" PRIx64 " has a scene already, scene 0x%016" PRIx64, world.id,
                          over->handle.id);
         return (cog_scene){};
     }
     if (!register_components(__func__)) return (cog_scene){};
     scene_embed();
     scene *s = core_api->alloc_zero(sizeof *s);
-    s->handle = (cog_scene){cog_handle_make(&scenes, s)};
+    s->handle = (cog_scene){core_api->handle_make(&scenes, s)};
     s->world = world;
     s->buffer = cog_world_get_command_buffer(world);
     scene_tree_make(&s->tree, world);
@@ -247,7 +247,7 @@ cog_scene cog_scene_create(cog_world world) {
 
 void cog_scene_destroy(cog_scene id) {
     if (!id.id || !usable(__func__)) return;
-    scene *s = cog_handle_retire(&scenes, id.id, __func__);
+    scene *s = core_api->handle_retire(&scenes, id.id, __func__);
     if (!s) return;
     uint32_t i = 0;
     while (created.scenes[i] != s) i++;
@@ -269,7 +269,7 @@ void cog_scene_destroy(cog_scene id) {
 scene_tree *scene_tree_of(cog_world world, const char *call) {
     scene *s = scene_over(world);
     if (s) return &s->tree;
-    cog_fail_at_call(call, "world 0x%016" PRIx64 " has no scene", world.id);
+    core_api->fail_at_call(call, "world 0x%016" PRIx64 " has no scene", world.id);
     return nullptr;
 }
 

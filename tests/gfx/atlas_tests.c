@@ -7,7 +7,6 @@
 // for an atlas whose id still loads (api.md, Atlases; architecture.md, Graphics, Atlases and Resources). Engine tests
 // run in a child each.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "gfx/resources.h"
@@ -499,7 +498,7 @@ constexpr uint32_t grown_page = 64; // RGBA8 rows of 256 bytes, as a copy into a
 
 // The GPU texture handle holds, made.
 static WGPUTexture gpu_of(cog_gfx_texture texture) {
-    const cog_gfx_object *object = cog_resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);
+    const cog_gfx_object *object = core_api->resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);
     return object ? object->gpu : nullptr;
 }
 

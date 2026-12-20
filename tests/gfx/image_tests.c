@@ -6,7 +6,6 @@
 // layer of an array; and files that fail once decoding, logged with their ids. Each probe draws one mip of one layer
 // of a texture over the 16 x 16 target, a pixel for each texel from the top left.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "gfx/images.h"

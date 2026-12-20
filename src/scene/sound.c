@@ -8,7 +8,6 @@
 // last update, so a still emitter is sent none. An emitter without cog_transform has no world transform and stays where
 // its voice is.
 
-#include "core/core.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "core/api.h"
@@ -83,7 +82,7 @@ void cog_scene_set_listener(cog_scene scene, cog_entity entity) {
         return;
     }
     if (!cog_entity_is_alive(world, entity)) {
-        cog_fail_at_call(__func__, "entity %u is not alive in the world of scene 0x%016" PRIx64, entity.index,
+        core_api->fail_at_call(__func__, "entity %u is not alive in the world of scene 0x%016" PRIx64, entity.index,
                          scene.id);
         return;
     }

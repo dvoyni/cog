@@ -2,14 +2,13 @@
 
 #pragma once
 
-#include "core/core.h"
 #include "cog.h"
 #include "test.h"
 
 // The state of handle, read through its type.
 static inline cog_resource_state state_of(uint64_t handle, const cog_resource_type *type) {
     cog_resource_state state;
-    cog_resource_object(handle, type, "test", &state, nullptr);
+    core_api->resource_object(handle, type, "test", &state, nullptr);
     return state;
 }
 

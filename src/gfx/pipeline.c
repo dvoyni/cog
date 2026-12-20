@@ -8,7 +8,6 @@
 // draw stays until the frame ends, and GPU objects are only ever released on the main thread. A made pipeline is listed
 // for a device loss, which releases its GPU pipeline and marks it lost, as a shader's.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
@@ -107,24 +106,24 @@ static bool build(pipeline *p) {
     const cog_gfx_shader_gpu *shader;
     switch (cog_gfx_shader_use(desc->shader, "cog_gfx_pipeline_create", &reflection, &shader)) {
     case COG_RESOURCE_PENDING: return false;
-    case COG_RESOURCE_FAILED: cog_resource_failed(p->handle, p, "its shader failed"); return true;
+    case COG_RESOURCE_FAILED: core_api->resource_failed(p->handle, p, "its shader failed"); return true;
     case COG_RESOURCE_READY: break;
     }
     char missing[128];
     if (missing_entry(reflection, desc, missing, sizeof missing)) {
-        cog_resource_failed(p->handle, p, "its shader has no %s", missing);
+        core_api->resource_failed(p->handle, p, "its shader has no %s", missing);
         return true;
     }
     char why[cog_gfx_why_size];
     switch (cog_gfx_pipeline_compile(desc, shader, &p->object.gpu, why, sizeof why)) {
     case COG_GFX_NO_DEVICE:
     case COG_GFX_ANSWER_AWAITED: return false;
-    case COG_GFX_COMPILE_FAILED: cog_resource_failed(p->handle, p, "%s", why); return true;
+    case COG_GFX_COMPILE_FAILED: core_api->resource_failed(p->handle, p, "%s", why); return true;
     case COG_GFX_COMPILED: break;
     }
     keep_bindings(p, reflection);
     cog_gfx_made_add(&p->made, p->handle, p, release_gpu);
-    cog_resource_ready(p->handle, p);
+    core_api->resource_ready(p->handle, p);
     return true;
 }
 
@@ -233,7 +232,7 @@ static bool wrong_targets(const cog_gfx_pipeline_desc *desc, char *why, size_t s
 // Whether desc describes a pipeline, failing call with why if not. Shader 0 is refused silently.
 static bool valid(const char *call, const cog_gfx_pipeline_desc *desc) {
     if (!desc) {
-        cog_fail_at_call(call, "desc is NULL");
+        core_api->fail_at_call(call, "desc is NULL");
         return false;
     }
     if (!desc->shader.id) return false;
@@ -241,7 +240,7 @@ static bool valid(const char *call, const cog_gfx_pipeline_desc *desc) {
     if (desc->compute) return true;
     char why[256];
     if (desc->vertex && !wrong_targets(desc, why, sizeof why) && !wrong_buffers(desc, why, sizeof why)) return true;
-    cog_fail_at_call(call, "%s", desc->vertex ? why : "desc->vertex and desc->compute are NULL");
+    core_api->fail_at_call(call, "%s", desc->vertex ? why : "desc->vertex and desc->compute are NULL");
     return false;
 }
 
@@ -279,7 +278,7 @@ cog_gfx_pipeline cog_gfx_pipeline_create(cog_resource res, const cog_gfx_pipelin
     reach(&p->object.desc, p->object.reach);
     p->handle = res.id;
     // Refused or dropped, p was destroyed, and the build only lets go of it. Once queued, p may be gone.
-    uint64_t handle = cog_resource_put(res, &pipeline_type, p, COG_RESOURCE_PENDING, call);
+    uint64_t handle = core_api->resource_put(res, &pipeline_type, p, COG_RESOURCE_PENDING, call);
     // Built at once inside the render callback, as uploads are, else at the next frame.
     if (cog_gfx_rendering())
         build_queued(&p);
@@ -289,17 +288,17 @@ cog_gfx_pipeline cog_gfx_pipeline_create(cog_resource res, const cog_gfx_pipelin
 }
 
 cog_gfx_pipeline cog_gfx_pipeline_get(const char *id) {
-    return (cog_gfx_pipeline){cog_resource_get(id, &pipeline_type, __func__, nullptr).id};
+    return (cog_gfx_pipeline){core_api->resource_get(id, &pipeline_type, __func__, nullptr).id};
 }
 
 cog_resource_state cog_gfx_pipeline_get_state(cog_gfx_pipeline pipeline) {
     cog_resource_state state;
-    cog_resource_object(pipeline.id, &pipeline_type, "cog_gfx_pipeline_get_state", &state, nullptr);
+    core_api->resource_object(pipeline.id, &pipeline_type, "cog_gfx_pipeline_get_state", &state, nullptr);
     return state;
 }
 
 void cog_gfx_pipeline_destroy(cog_gfx_pipeline pipeline) {
-    cog_resource_destroy(pipeline.id, &pipeline_type, "cog_gfx_pipeline_destroy");
+    core_api->resource_destroy(pipeline.id, &pipeline_type, "cog_gfx_pipeline_destroy");
 }
 
 static const char *const format_names[] = {
@@ -326,22 +325,22 @@ static const char *const format_names[] = {
 bool cog_gfx_pipeline_fits(const cog_gfx_pipeline_object *p, const cog_gfx_targets *targets, const char *call) {
     const cog_gfx_pipeline_desc *desc = &p->desc;
     if (desc->compute) {
-        cog_fail_at_call(call, "the pipeline is a compute one, which is set and dispatched outside passes");
+        core_api->fail_at_call(call, "the pipeline is a compute one, which is set and dispatched outside passes");
         return false;
     }
     for (uint32_t i = 0; i < 4; i++)
         if (desc->color[i] != targets->color[i]) {
-            cog_fail_at_call(call, "the pipeline's colour target %u is %s, the pass's %s", i,
+            core_api->fail_at_call(call, "the pipeline's colour target %u is %s, the pass's %s", i,
                              format_names[desc->color[i]], format_names[targets->color[i]]);
             return false;
         }
     if (desc->depth != targets->depth) {
-        cog_fail_at_call(call, "the pipeline's depth is %s, the pass's %s", format_names[desc->depth],
+        core_api->fail_at_call(call, "the pipeline's depth is %s, the pass's %s", format_names[desc->depth],
                          format_names[targets->depth]);
         return false;
     }
     if (desc->samples != targets->samples) {
-        cog_fail_at_call(call, "the pipeline takes %u samples, the pass's targets have %u", desc->samples,
+        core_api->fail_at_call(call, "the pipeline takes %u samples, the pass's targets have %u", desc->samples,
                          targets->samples);
         return false;
     }
@@ -350,6 +349,6 @@ bool cog_gfx_pipeline_fits(const cog_gfx_pipeline_object *p, const cog_gfx_targe
 
 const cog_gfx_pipeline_object *cog_gfx_pipeline_ready(cog_gfx_pipeline pipeline, const char *call) {
     cog_resource_state state;
-    struct pipeline *p = cog_resource_object(pipeline.id, &pipeline_type, call, &state, nullptr);
+    struct pipeline *p = core_api->resource_object(pipeline.id, &pipeline_type, call, &state, nullptr);
     return p && state == COG_RESOURCE_READY ? &p->object : nullptr;
 }

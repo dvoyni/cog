@@ -24,7 +24,6 @@
 // which Alt or F10 would open and which takes the next key, is refused. The mouse's messages, raw input's WM_INPUT
 // among them, go to mouse.c.
 
-#include "core/core.h"
 #include "platform/platform.h"
 #include "platform/windows/win32.h"
 #include "cog.h"

@@ -7,7 +7,6 @@
 // freed before its reference is taken.
 
 #include "audio/audio.h"
-#include "core/core.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -37,13 +36,13 @@ static void release(void *object) {
 static const cog_resource_type sound_resource = {.name = "sound", .destroy = release};
 
 cog_audio_sound *cog_audio_sound_take(uint64_t handle, const char *call, cog_resource_state *state) {
-    char why[cog_resource_why_size];
+    char why[COG_RESOURCE_WHY_SIZE];
     core_api->mutex_lock(&lock);
-    cog_audio_sound *sound = cog_resource_object_why(handle, &sound_resource, call, state, why);
+    cog_audio_sound *sound = core_api->resource_object_why(handle, &sound_resource, call, state, why);
     if (sound && *state != COG_RESOURCE_FAILED) __atomic_add_fetch(&sound->refs, 1, __ATOMIC_RELAXED);
     core_api->mutex_unlock(&lock);
     if (*state != COG_RESOURCE_FAILED) return sound;
-    if (call && *why) cog_fail_at_call(call, "%s", why);
+    if (call && *why) core_api->fail_at_call(call, "%s", why);
     return nullptr;
 }
 
@@ -96,10 +95,10 @@ static bool read_item(void *payload, uint32_t) {
         if (state == COG_RESOURCE_READY) {
             // Before it reads READY, so a mix rendered after that starts its voices.
             __atomic_store_n(&sound->state, COG_RESOURCE_READY, __ATOMIC_RELEASE);
-            cog_resource_ready(sound->handle, sound);
+            core_api->resource_ready(sound->handle, sound);
         } else {
             __atomic_store_n(&sound->state, COG_RESOURCE_FAILED, __ATOMIC_RELEASE);
-            cog_resource_failed(sound->handle, sound, "%s", why);
+            core_api->resource_failed(sound->handle, sound, "%s", why);
         }
     }
     if (!sound->streamed) {
@@ -113,14 +112,14 @@ static bool read_item(void *payload, uint32_t) {
 cog_sound cog_sound_create(cog_resource res, cog_bytes data, bool stream) {
     if (!res.id) return (cog_sound){};
     if (!data.ptr && data.size) {
-        cog_fail_at_call(__func__, "data.ptr is NULL with a size of %zu", data.size);
+        core_api->fail_at_call(__func__, "data.ptr is NULL with a size of %zu", data.size);
         return (cog_sound){};
     }
     cog_audio_sound *sound = core_api->alloc(sizeof *sound);
     *sound = (cog_audio_sound){.handle = res.id, .refs = 2, .state = COG_RESOURCE_PENDING, .streamed = stream,
                                 .file_size = data.size};
     if (data.size) sound->file = memcpy(core_api->alloc(data.size), data.ptr, data.size);
-    uint64_t handle = cog_resource_put(res, &sound_resource, sound, COG_RESOURCE_PENDING, __func__);
+    uint64_t handle = core_api->resource_put(res, &sound_resource, sound, COG_RESOURCE_PENDING, __func__);
     if (!handle) {
         // Refused: its handle let it go already, and no decode follows.
         cog_audio_sound_drop(sound);
@@ -133,10 +132,10 @@ cog_sound cog_sound_create(cog_resource res, cog_bytes data, bool stream) {
 float cog_sound_get_duration(cog_sound sound) {
     // A stale handle is logged first, outside the lock; then, under it, the sound stays while its format is read.
     cog_resource_state state;
-    if (!cog_resource_object(sound.id, &sound_resource, __func__, &state, nullptr)) return 0;
+    if (!core_api->resource_object(sound.id, &sound_resource, __func__, &state, nullptr)) return 0;
     float duration = 0;
     core_api->mutex_lock(&lock);
-    const cog_audio_sound *s = cog_resource_object(sound.id, &sound_resource, nullptr, &state, nullptr);
+    const cog_audio_sound *s = core_api->resource_object(sound.id, &sound_resource, nullptr, &state, nullptr);
     if (s && __atomic_load_n(&s->state, __ATOMIC_ACQUIRE) == COG_RESOURCE_READY && s->sample_rate)
         duration = (float)((double)s->frame_count / s->sample_rate);
     core_api->mutex_unlock(&lock);
@@ -145,14 +144,14 @@ float cog_sound_get_duration(cog_sound sound) {
 
 cog_resource_state cog_sound_get_state(cog_sound sound) {
     cog_resource_state state;
-    cog_resource_object(sound.id, &sound_resource, __func__, &state, nullptr);
+    core_api->resource_object(sound.id, &sound_resource, __func__, &state, nullptr);
     return state;
 }
 
 cog_sound cog_sound_get(const char *id) {
-    return (cog_sound){cog_resource_get(id, &sound_resource, __func__, nullptr).id};
+    return (cog_sound){core_api->resource_get(id, &sound_resource, __func__, nullptr).id};
 }
 
 void cog_sound_destroy(cog_sound sound) {
-    cog_resource_destroy(sound.id, &sound_resource, __func__);
+    core_api->resource_destroy(sound.id, &sound_resource, __func__);
 }

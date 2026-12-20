@@ -7,7 +7,6 @@
 // gives stay valid and unchanged whatever thread calls next. Keep-awake's wish is an atomic any thread sets; the main
 // thread makes the system's state follow it while the engine runs.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
@@ -91,12 +90,12 @@ static bool has_scheme(const char *url) {
 
 void cog_open_url(const char *url) {
     if (!url || !*url) {
-        cog_fail_at_call(__func__, "url is %s", url ? "empty" : "NULL");
+        core_api->fail_at_call(__func__, "url is %s", url ? "empty" : "NULL");
         return;
     }
     // Windows' ShellExecuteW would run a bare path as a program.
     if (!has_scheme(url)) {
-        cog_fail_at_call(__func__, "url \"%s\" has no scheme, such as https:", url);
+        core_api->fail_at_call(__func__, "url \"%s\" has no scheme, such as https:", url);
         return;
     }
     cog_loop_queue(open_queued_url, url, strlen(url) + 1);
@@ -134,11 +133,11 @@ static void vibrate_queued(void *data) {
 
 void cog_vibrate(float strength, float seconds) {
     if (!(strength >= 0 && strength <= 1)) {
-        cog_fail_at_call(__func__, "strength is %g, not from 0 to 1", (double)strength);
+        core_api->fail_at_call(__func__, "strength is %g, not from 0 to 1", (double)strength);
         return;
     }
     if (!(seconds >= 0 && isfinite(seconds))) {
-        cog_fail_at_call(__func__, "seconds is %g, not 0 or more", (double)seconds);
+        core_api->fail_at_call(__func__, "seconds is %g, not 0 or more", (double)seconds);
         return;
     }
     cog_loop_queue(vibrate_queued, &(vibration){strength, seconds}, sizeof(vibration));

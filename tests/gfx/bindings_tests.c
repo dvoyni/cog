@@ -4,7 +4,6 @@
 // objects and dropped with them, draws and binds refused for what WebGPU would refuse, and textures of every type,
 // multisampled, depth and storage drawing where their declarations match them and refused where they don't.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "cog.h"
@@ -279,7 +278,7 @@ static cog_gfx_texture one_texel(const uint8_t rgba[4]) {
 // Replaces texture's GPU object with one of rgba.
 static void replace(cog_gfx_texture texture, const uint8_t rgba[4]) {
     cog_resource_state state;
-    cog_gfx_object *object = cog_resource_object(texture.id, &cog_gfx_texture_resource, "replace", &state, nullptr);
+    cog_gfx_object *object = core_api->resource_object(texture.id, &cog_gfx_texture_resource, "replace", &state, nullptr);
     CHECK(object && state == COG_RESOURCE_READY);
     object->data = rgba;
     cog_gfx_unmake(object);

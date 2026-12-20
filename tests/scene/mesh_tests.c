@@ -6,7 +6,6 @@
 // wait for its loader's data while it loads and reloads, and the built-in meshes' bounds, faces and attributes, read
 // back at probe pixels.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
@@ -567,8 +566,8 @@ static void managing(void) {
     CHECK_EQ_UINT(mesh.id, created);
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), BLUE}, {AT(200, 0), WHITE});
     // Lost, as with the device, and reloading: the update waits for the reload's data.
-    cog_resource_lost(mesh.id, cog_resource_object(mesh.id, &scene_mesh_resource, "test", nullptr, nullptr));
-    cog_resource_reload(managed);
+    core_api->resource_lost(mesh.id, core_api->resource_object(mesh.id, &scene_mesh_resource, "test", nullptr, nullptr));
+    core_api->resource_reload(managed);
     move_mesh_to(mesh, 0);
     CHECK(release_managed());
     while (core_api->get_resource_state(managed) == COG_RESOURCE_PENDING) CHECK(cog_test_step());

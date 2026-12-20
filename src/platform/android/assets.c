@@ -10,7 +10,6 @@
 // found, and any other error fails, logged with the path and the reason.
 
 #include "platform/platform.h"
-#include "core/core.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -331,7 +330,7 @@ static void complete(cog_fs_request request, operation operation, cog_fs_result 
 
 // Fails request, operation's on full, logged with the path and the reason.
 static void fail(cog_fs_request request, operation operation, const char *full, const char *reason) {
-    cog_fail_later("\"assets/%s\": could not %s it: %s", full, operation_names[operation], reason);
+    core_api->fail_later("\"assets/%s\": could not %s it: %s", full, operation_names[operation], reason);
     complete(request, operation, COG_FS_ERROR);
 }
 

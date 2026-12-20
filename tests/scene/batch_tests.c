@@ -5,7 +5,6 @@
 // blend and depth, draws per mesh and material, stale and loading meshes and materials, blended sprites in tree
 // order, and blended sprites by cog_draw_order before depth and the tree.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"

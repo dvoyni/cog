@@ -3,7 +3,6 @@
 // submitted, its rows packed as it lands in its readback. Natively the map's answer comes as the device is polled, and
 // on the web from wgpuInstanceProcessEvents, at a later frame's acquire. All of it is the main thread's.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "cog.h"
@@ -58,7 +57,7 @@ static void mapped(WGPUMapAsyncStatus status, WGPUStringView message, void *to, 
         data = (cog_bytes){packed, size};
         wgpuBufferUnmap(c->buffer);
     } else if (c->device == cog_gfx_device() && !cog_gfx_device_lost()) {
-        cog_fail_later("%s: the copy could not be read: %.*s", c->call, length(message), message.data);
+        core_api->fail_later("%s: the copy could not be read: %.*s", c->call, length(message), message.data);
     }
     wgpuBufferRelease(c->buffer);
     staging_buffers--;
@@ -83,7 +82,7 @@ bool cog_gfx_readbacks_map(void) {
 static bool may_read(const char *call) {
     if (!cog_gfx_may_draw(call)) return false;
     if (!cog_gfx_in_pass()) return true;
-    cog_fail_at_call(call, "valid only outside passes: end the pass first");
+    core_api->fail_at_call(call, "valid only outside passes: end the pass first");
     return false;
 }
 
@@ -106,13 +105,13 @@ cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture handle, const cog_gfx_text
     static const char call[] = "cog_gfx_read_texture";
     if (!handle.id || !may_read(call)) return (cog_gfx_readback){};
     cog_resource_state state;
-    const cog_gfx_object *texture = cog_resource_object(handle.id, &cog_gfx_texture_resource, call, &state, nullptr);
+    const cog_gfx_object *texture = core_api->resource_object(handle.id, &cog_gfx_texture_resource, call, &state, nullptr);
     if (!texture) return (cog_gfx_readback){};
     // Refused by its shape, known from its create, whether it is ready yet or not.
     cog_gfx_read_plan plan;
     char why[256];
     if (!cog_gfx_read_resolve(&texture->texture, region, &plan, why, sizeof why)) {
-        cog_fail_at_call(call, "%s", why);
+        core_api->fail_at_call(call, "%s", why);
         return (cog_gfx_readback){};
     }
     if (state != COG_RESOURCE_READY || !texture->gpu) return (cog_gfx_readback){};
@@ -147,16 +146,16 @@ cog_gfx_readback cog_gfx_read_buffer(cog_gfx_buffer handle, uint64_t offset, uin
     static const char call[] = "cog_gfx_read_buffer";
     if (!handle.id || !may_read(call)) return (cog_gfx_readback){};
     if (offset % 4 || size % 4 || !size) {
-        cog_fail_at_call(call,
+        core_api->fail_at_call(call,
                          "a range of %" PRIu64 " bytes at %" PRIu64 ": both must be multiples of 4, the size above 0",
                          size, offset);
         return (cog_gfx_readback){};
     }
     cog_resource_state state;
-    const cog_gfx_object *buffer = cog_resource_object(handle.id, &cog_gfx_buffer_resource, call, &state, nullptr);
+    const cog_gfx_object *buffer = core_api->resource_object(handle.id, &cog_gfx_buffer_resource, call, &state, nullptr);
     if (!buffer) return (cog_gfx_readback){};
     if (offset > buffer->size || size > buffer->size - offset) {
-        cog_fail_at_call(call, "a range of %" PRIu64 " bytes at %" PRIu64 " runs past the buffer's %zu", size, offset,
+        core_api->fail_at_call(call, "a range of %" PRIu64 " bytes at %" PRIu64 " runs past the buffer's %zu", size, offset,
                          buffer->size);
         return (cog_gfx_readback){};
     }

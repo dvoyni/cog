@@ -21,7 +21,6 @@
 // size and pivot from the flipbook's table, the size only where the data's flags hold scene_sprite_pixel_size, and
 // the entity's bounds cover every frame.
 
-#include "core/core.h"
 #include "ecs/ecs.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"

@@ -15,7 +15,7 @@
 // Rumble is XInputSetState's, the left motor the low-frequency one and the right the high. XInput has no duration, so
 // both are set back to 0 once it has passed in the engine's time, and as the pad is disconnected.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "platform/platform.h"
 #include "platform/windows/win32.h"
 #include "cog.h"
@@ -277,7 +277,7 @@ void cog_windows_gamepads_start(void) {
     gamepads.window = CreateWindowExW(0, window_class_name, L"", WS_OVERLAPPED, 0, 0, 0, 0, nullptr, nullptr, instance,
                                       nullptr);
     if (!gamepads.window) {
-        cog_fail_later("gamepads: their hidden window could not be made, error %lu, so no pad connects",
+        core_api->fail_later("gamepads: their hidden window could not be made, error %lu, so no pad connects",
                        GetLastError());
         UnregisterClassW(window_class_name, instance);
         free_xinput_dll();

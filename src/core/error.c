@@ -82,14 +82,14 @@ static void fail(const char *call, const char *fmt, va_list args) {
     cog_report_error(message, call != nullptr, core_get_time());
 }
 
-void cog_fail_at_call(const char *call, const char *fmt, ...) {
+void core_fail_at_call(const char *call, const char *fmt, ...) {
     va_list args;
     va_start(args, fmt);
     fail(call, fmt, args);
     va_end(args);
 }
 
-void cog_fail_later(const char *fmt, ...) {
+void core_fail_later(const char *fmt, ...) {
     va_list args;
     va_start(args, fmt);
     fail(nullptr, fmt, args);
@@ -101,7 +101,7 @@ void cog_fail_later(const char *fmt, ...) {
 [[clang::import_module("cog"), clang::import_name("stop_engine")]] void cog_web_stop_engine(void);
 #endif
 
-void cog_fail_engine(const char *fmt, ...) {
+void core_fail_engine(const char *fmt, ...) {
     char message[message_size];
     va_list args;
     va_start(args, fmt);

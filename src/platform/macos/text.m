@@ -27,7 +27,6 @@
 
 #import <AppKit/AppKit.h>
 
-#include "core/core.h"
 #include "platform/macos/macos.h"
 #include "platform/platform.h"
 #include "core/api.h"

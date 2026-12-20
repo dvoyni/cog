@@ -4,7 +4,6 @@
 // Tests; architecture.md, Window events and lifecycle). The loop runs once per process, so each test runs its body in
 // a child.
 
-#include "core/core.h"
 #include "platform/platform.h"
 #if TARGET_OS_IOS
 #include "platform/ios/ios.h"

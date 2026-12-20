@@ -6,7 +6,6 @@
 // and readbacks; the shared loss tests check it there. cog_test_run runs once per page, so each test runs its body in
 // a child.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "gfx/resources.h"
@@ -100,7 +99,7 @@ static void make_web_numbers(void) {
 
 // The GPU object handle holds now, a webgpu.h handle that is never reused, NULL while it holds none.
 static void *gpu_of(uint64_t handle, const cog_resource_type *type) {
-    cog_gfx_object *object = cog_resource_object(handle, type, "test", nullptr, nullptr);
+    cog_gfx_object *object = core_api->resource_object(handle, type, "test", nullptr, nullptr);
     return object ? object->gpu : nullptr;
 }
 

@@ -225,7 +225,7 @@ static entry *reserve_one(const char *id, size_t length) {
     *e = (entry){.id = copy_string(id, length), .length = length, .hash = hash};
     e->root = e;
     e->holder.entry = e;
-    e->handle = cog_handle_make(&handles, &e->holder);
+    e->handle = core_handle_make(&handles, &e->holder);
     *name_slot(e->id, length, hash) = e;
     registry.name_count++;
     return e;
@@ -261,7 +261,7 @@ static void fail_holds_another(const char *call, const char *id, uint64_t handle
     if (!call) return;
     char name[message_size];
     name_of(id, handle, name, sizeof name);
-    cog_fail_at_call(call, "%s holds a %s, not a %s", name, held->name, type->name);
+    core_fail_at_call(call, "%s holds a %s, not a %s", name, held->name, type->name);
 }
 
 // The holder of the live handle, or NULL for 0, silently, and for a stale handle, noting it in a for call. Under the
@@ -312,10 +312,10 @@ static void empty_all(entry *root, after *a) {
 
 // Logs, fails calls and destroys what a holds, once the lock is given up.
 static void finish(after *a) {
-    if (*a->tie) cog_fail_later("%s", a->tie);
-    if (*a->failure) cog_fail_later("%s", a->failure);
-    if (a->stale) cog_handle_fail_stale(&handles, a->stale, a->call);
-    if (*a->refusal) cog_fail_at_call(a->call, "%s", a->refusal);
+    if (*a->tie) core_fail_later("%s", a->tie);
+    if (*a->failure) core_fail_later("%s", a->failure);
+    if (a->stale) core_handle_fail_stale(&handles, a->stale, a->call);
+    if (*a->refusal) core_fail_at_call(a->call, "%s", a->refusal);
     for (uint32_t i = 0; i < a->doomed_count; i++) a->doomed[i].type->destroy(a->doomed[i].object);
     core_api->free(a->doomed);
 }
@@ -350,7 +350,7 @@ static void maybe_ready(entry *root) {
 
 cog_resource core_resource_id(const char *id) {
     if (!id) {
-        cog_fail_at_call("core_api->resource_id", "id is NULL");
+        core_fail_at_call("core_api->resource_id", "id is NULL");
         return (cog_resource){};
     }
     core_mutex_lock(&registry.lock);
@@ -360,7 +360,7 @@ cog_resource core_resource_id(const char *id) {
 }
 
 cog_resource core_new_resource_id(void) {
-    return (cog_resource){cog_handle_make(&handles, core_api->alloc_zero(sizeof(holder)))};
+    return (cog_resource){core_handle_make(&handles, core_api->alloc_zero(sizeof(holder)))};
 }
 
 // ---- requests
@@ -625,10 +625,10 @@ static void hold_and_unlock(entry *root) {
     run_request(r);
 }
 
-cog_resource cog_resource_get(const char *id, const cog_resource_type *type, const char *call, void **ready) {
+cog_resource core_resource_get(const char *id, const cog_resource_type *type, const char *call, void **ready) {
     if (ready) *ready = nullptr;
     if (!id) {
-        cog_fail_at_call(call, "id is NULL");
+        core_fail_at_call(call, "id is NULL");
         return (cog_resource){};
     }
     core_mutex_lock(&registry.lock);
@@ -686,20 +686,20 @@ static void unload_one(const char *id) {
     }
     core_mutex_unlock(&registry.lock);
     finish(&a);
-    if (!loaded) cog_fail_at_call("core_api->resources_unload", "\"%s\" is not loaded", id);
+    if (!loaded) core_fail_at_call("core_api->resources_unload", "\"%s\" is not loaded", id);
 }
 
 // Calls one with each of ids, failing call for NULL ones.
 static void each_id(const char *const *ids, uint32_t count, const char *call, void (*one)(const char *id)) {
     if (!ids && count) {
-        cog_fail_at_call(call, "ids is NULL with a count of %" PRIu32, count);
+        core_fail_at_call(call, "ids is NULL with a count of %" PRIu32, count);
         return;
     }
     for (uint32_t i = 0; i < count; i++) {
         if (ids[i])
             one(ids[i]);
         else
-            cog_fail_at_call(call, "ids[%" PRIu32 "] is NULL", i);
+            core_fail_at_call(call, "ids[%" PRIu32 "] is NULL", i);
     }
 }
 
@@ -711,7 +711,7 @@ void core_resources_unload(const char *const *ids, uint32_t count) {
     each_id(ids, count, "core_api->resources_unload", unload_one);
 }
 
-void cog_resource_embed(const char *id, cog_resource_loader_fn fn, void *payload) {
+void core_resource_embed(const char *id, cog_resource_loader_fn fn, void *payload) {
     after a = {};
     cog_resource_request *r = nullptr;
     core_mutex_lock(&registry.lock);
@@ -730,7 +730,7 @@ void cog_resource_embed(const char *id, cog_resource_loader_fn fn, void *payload
 
 cog_resource_state core_get_resource_state(const char *id) {
     if (!id) {
-        cog_fail_at_call("core_api->get_resource_state", "id is NULL");
+        core_fail_at_call("core_api->get_resource_state", "id is NULL");
         return COG_RESOURCE_FAILED;
     }
     if (reserved(id)) return COG_RESOURCE_READY;
@@ -796,7 +796,7 @@ void cog_resource_work_done(cog_resource_request *request) {
 void cog_resource_read(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload) {
     if (!res.id || !cog_file_path_ok(__func__, path)) return;
     if (!fn) {
-        cog_fail_at_call(__func__, "\"%s\": fn is NULL", path);
+        core_fail_at_call(__func__, "\"%s\": fn is NULL", path);
         return;
     }
     after a = {};
@@ -849,7 +849,7 @@ static outcome may_put(const holder *h, uint64_t res, const cog_resource_type *t
     return PUT;
 }
 
-uint64_t cog_resource_put(cog_resource res, const cog_resource_type *type, void *object, cog_resource_state state,
+uint64_t core_resource_put(cog_resource res, const cog_resource_type *type, void *object, cog_resource_state state,
                           const char *call) {
     after a = {};
     outcome done = REFUSED;
@@ -875,16 +875,16 @@ uint64_t cog_resource_put(cog_resource res, const cog_resource_type *type, void 
     return done != REFUSED ? res.id : 0;
 }
 
-uint64_t cog_resource_put_part(cog_resource res, const cog_resource_type *type, void *object, cog_resource_state state,
+uint64_t core_resource_put_part(cog_resource res, const cog_resource_type *type, void *object, cog_resource_state state,
                                const char *call) {
     cog_resource_request *work = current;
     current = nullptr;
-    uint64_t handle = cog_resource_put(res, type, object, state, call);
+    uint64_t handle = core_resource_put(res, type, object, state, call);
     current = work;
     return handle;
 }
 
-bool cog_resource_managed(uint64_t handle) {
+bool core_resource_managed(uint64_t handle) {
     core_mutex_lock(&registry.lock);
     const holder *h = cog_handle_get(&handles, handle, nullptr, nullptr);
     bool managed = h && h->entry;
@@ -892,7 +892,7 @@ bool cog_resource_managed(uint64_t handle) {
     return managed;
 }
 
-const char *cog_resource_id_of(uint64_t handle) {
+const char *core_resource_id_of(uint64_t handle) {
     core_mutex_lock(&registry.lock);
     const holder *h = cog_handle_get(&handles, handle, nullptr, nullptr);
     const char *id = h && h->entry ? h->entry->id : nullptr;
@@ -906,7 +906,7 @@ static holder *holding(uint64_t handle, const void *object) {
     return h && h->type && h->object == object && h->state != COG_RESOURCE_FAILED && !h->lost ? h : nullptr;
 }
 
-void cog_resource_ready(uint64_t handle, const void *object) {
+void core_resource_ready(uint64_t handle, const void *object) {
     core_mutex_lock(&registry.lock);
     holder *h = holding(handle, object);
     if (h && h->state == COG_RESOURCE_PENDING) {
@@ -919,7 +919,7 @@ void cog_resource_ready(uint64_t handle, const void *object) {
     core_mutex_unlock(&registry.lock);
 }
 
-void cog_resource_failed(uint64_t handle, const void *object, const char *fmt, ...) {
+void core_resource_failed(uint64_t handle, const void *object, const char *fmt, ...) {
     char reason[message_size / 2];
     va_list args;
     va_start(args, fmt);
@@ -941,18 +941,18 @@ void cog_resource_failed(uint64_t handle, const void *object, const char *fmt, .
 // Why h, the holder of handle, reads FAILED for type with no message logged: failed, or holding nothing while its id
 // is not PENDING. Under the lock.
 static void why_failed(const holder *h, uint64_t handle, const cog_resource_type *type,
-                       char why[cog_resource_why_size]) {
+                       char why[COG_RESOURCE_WHY_SIZE]) {
     const entry *e = h->entry;
     if (!e && h->type) {
-        snprintf(why, cog_resource_why_size, "%s 0x%016" PRIx64 " failed", type->name, handle);
+        snprintf(why, COG_RESOURCE_WHY_SIZE, "%s 0x%016" PRIx64 " failed", type->name, handle);
         return;
     }
-    int n = name_of(e ? e->id : nullptr, handle, why, cog_resource_why_size);
-    if (n < 0 || (size_t)n >= cog_resource_why_size) return;
-    if (e && !e->root->refs) snprintf(why + n, cog_resource_why_size - (size_t)n, " is not loaded");
+    int n = name_of(e ? e->id : nullptr, handle, why, COG_RESOURCE_WHY_SIZE);
+    if (n < 0 || (size_t)n >= COG_RESOURCE_WHY_SIZE) return;
+    if (e && !e->root->refs) snprintf(why + n, COG_RESOURCE_WHY_SIZE - (size_t)n, " is not loaded");
     else if (!h->type && (!e || e->root->state == COG_RESOURCE_READY))
-        snprintf(why + n, cog_resource_why_size - (size_t)n, " holds no %s", type->name);
-    else snprintf(why + n, cog_resource_why_size - (size_t)n, " failed");
+        snprintf(why + n, COG_RESOURCE_WHY_SIZE - (size_t)n, " holds no %s", type->name);
+    else snprintf(why + n, COG_RESOURCE_WHY_SIZE - (size_t)n, " failed");
 }
 
 static void *read_object(uint64_t handle, const cog_resource_type *type, const char *call, cog_resource_state *state,
@@ -977,24 +977,24 @@ static void *read_object(uint64_t handle, const cog_resource_type *type, const c
     }
     if (why && h && !held && got == COG_RESOURCE_FAILED) why_failed(h, handle, type, why);
     core_mutex_unlock(&registry.lock);
-    if (stale && handle) cog_handle_fail_stale(&handles, handle, call);
+    if (stale && handle) core_handle_fail_stale(&handles, handle, call);
     if (held) fail_holds_another(call, id, handle, held, type);
     if (state) *state = got;
     if (reloading) *reloading = awaiting;
     return object;
 }
 
-void *cog_resource_object(uint64_t handle, const cog_resource_type *type, const char *call, cog_resource_state *state,
+void *core_resource_object(uint64_t handle, const cog_resource_type *type, const char *call, cog_resource_state *state,
                           bool *reloading) {
     return read_object(handle, type, call, state, reloading, nullptr);
 }
 
-void *cog_resource_object_why(uint64_t handle, const cog_resource_type *type, const char *call,
-                              cog_resource_state *state, char why[cog_resource_why_size]) {
+void *core_resource_object_why(uint64_t handle, const cog_resource_type *type, const char *call,
+                              cog_resource_state *state, char why[COG_RESOURCE_WHY_SIZE]) {
     return read_object(handle, type, call, state, nullptr, why);
 }
 
-void cog_resource_destroy(uint64_t handle, const cog_resource_type *type, const char *call) {
+void core_resource_destroy(uint64_t handle, const cog_resource_type *type, const char *call) {
     after a = {};
     holder *retired = nullptr;
     const cog_resource_type *held = nullptr;
@@ -1008,7 +1008,7 @@ void cog_resource_destroy(uint64_t handle, const cog_resource_type *type, const 
         refuse(&a, call, h, handle, " is an id's resource, destroyed only when its id is unloaded");
     } else if (h && !h->entry) {
         empty(h, &a);
-        cog_handle_retire(&handles, handle, nullptr);
+        core_handle_retire(&handles, handle, nullptr);
         retired = h;
     }
     core_mutex_unlock(&registry.lock);
@@ -1019,7 +1019,7 @@ void cog_resource_destroy(uint64_t handle, const cog_resource_type *type, const 
 
 // ---- reloads
 
-void cog_resource_lost(uint64_t handle, const void *object) {
+void core_resource_lost(uint64_t handle, const void *object) {
     core_mutex_lock(&registry.lock);
     holder *h = holding(handle, object);
     if (h) {
@@ -1031,7 +1031,7 @@ void cog_resource_lost(uint64_t handle, const void *object) {
     core_mutex_unlock(&registry.lock);
 }
 
-void *cog_resource_awaited(uint64_t handle, const cog_resource_type *type, bool *lost) {
+void *core_resource_awaited(uint64_t handle, const cog_resource_type *type, bool *lost) {
     *lost = false;
     // Only a reload's work finds one, so any other thread is answered without the lock.
     if (!current || !current->reload) return nullptr;
@@ -1043,7 +1043,7 @@ void *cog_resource_awaited(uint64_t handle, const cog_resource_type *type, bool 
     return object;
 }
 
-bool cog_resource_keep(uint64_t handle, const void *object) {
+bool core_resource_keep(uint64_t handle, const void *object) {
     core_mutex_lock(&registry.lock);
     holder *h = cog_handle_get(&handles, handle, nullptr, nullptr);
     const entry *root = h && h->entry ? h->entry->root : nullptr;
@@ -1059,14 +1059,14 @@ bool cog_resource_keep(uint64_t handle, const void *object) {
     return kept;
 }
 
-void cog_resource_pending(uint64_t handle, const void *object) {
+void core_resource_pending(uint64_t handle, const void *object) {
     core_mutex_lock(&registry.lock);
     holder *h = holding(handle, object);
     if (h && !h->entry) h->state = COG_RESOURCE_PENDING;
     core_mutex_unlock(&registry.lock);
 }
 
-// Reloads root, as cog_resource_reload does.
+// Reloads root, as core_resource_reload does.
 static void reload_one(entry *root) {
     after a = {};
     core_mutex_lock(&registry.lock);
@@ -1076,7 +1076,7 @@ static void reload_one(entry *root) {
     run_request(r);
 }
 
-void cog_resource_reload(const char *id) {
+void core_resource_reload(const char *id) {
     if (!id || reserved(id)) return;
     core_mutex_lock(&registry.lock);
     entry *root = find_root(id);
@@ -1092,7 +1092,7 @@ static bool holds_lost(const entry *root) {
     return false;
 }
 
-void cog_resource_reload_lost(void) {
+void core_resource_reload_lost(void) {
     entry **roots = nullptr;
     uint32_t count = 0, capacity = 0;
     core_mutex_lock(&registry.lock);

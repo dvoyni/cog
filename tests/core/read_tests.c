@@ -9,7 +9,6 @@
 #include "test.h"
 
 #include "cog.h"
-#include "core/core.h"
 #include "core/threads.h"
 #include "core/resources.h"
 
@@ -489,7 +488,7 @@ TEST(a_reload_of_an_id_with_read_file_reads_its_file_again_and_its_loaders_reads
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("re/a"));
     CHECK_EQ_INT(1, reads_of("re/a"));
     CHECK_EQ_INT(1, reads_of("re/extra"));
-    cog_resource_reload("re/a");
+    core_api->resource_reload("re/a");
     run_until(second_callback, nullptr);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("re/a"));
     CHECK_EQ_INT(2, calls());
