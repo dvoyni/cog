@@ -96,8 +96,8 @@ void scene_camera_set_rendered(scene_cameras *cameras, cog_entity camera, cog_si
     cameras->rendered[i] = (struct scene_rendered){camera, size};
 }
 
-const cog_entity *cog_scene_get_cameras(cog_scene scene, uint32_t *count) {
-    static const char call[] = "cog_scene_get_cameras";
+const cog_entity *scene_get_cameras(cog_scene scene, uint32_t *count) {
+    static const char call[] = "scene_api->get_cameras";
     if (count) *count = 0;
     scene_cameras *cameras = scene_get_camera_list(scene, call);
     if (!cameras) return nullptr;
@@ -149,7 +149,7 @@ static bool rendered_view(cog_scene scene, cog_entity camera_entity, const char 
     *viewport = scene_camera_viewport(camera, scene_camera_rendered(cameras, camera_entity));
     if (viewport->w <= 0 || viewport->h <= 0) return false;
     *projection = scene_camera_projection(camera, viewport->w, viewport->h);
-    *world = cog_entity_world_transform(scene_world, camera_entity);
+    *world = scene_entity_world_transform(scene_world, camera_entity);
     return true;
 }
 
@@ -172,7 +172,7 @@ static cog_vec3 unproject(cog_mat4 inverse, float x, float y, float depth) {
     return (cog_vec3){p.x / p.w, p.y / p.w, p.z / p.w};
 }
 
-// cog_camera_get_ray, as call.
+// scene_camera_get_ray, as call.
 static bool ray_of(cog_scene scene, cog_entity camera, cog_vec2 target_pixel, cog_ray *ray, const char *call) {
     if (ray) *ray = (cog_ray){};
     cog_rect viewport;
@@ -190,7 +190,7 @@ static bool ray_of(cog_scene scene, cog_entity camera, cog_vec2 target_pixel, co
     return holds(viewport, target_pixel);
 }
 
-// cog_camera_get_target_pixel, as call.
+// scene_camera_get_target_pixel, as call.
 static bool target_pixel_of(cog_scene scene, cog_entity camera, cog_vec3 world_position, cog_vec2 *pixel,
                             const char *call) {
     if (pixel) *pixel = (cog_vec2){};
@@ -207,10 +207,10 @@ static bool target_pixel_of(cog_scene scene, cog_entity camera, cog_vec3 world_p
     return clip.w > 0 && depth >= 0 && depth <= 1 && holds(viewport, at);
 }
 
-bool cog_camera_get_ray(cog_scene scene, cog_entity camera, cog_vec2 target_pixel, cog_ray *ray) {
-    return ray_of(scene, camera, target_pixel, ray, __func__);
+bool scene_camera_get_ray(cog_scene scene, cog_entity camera, cog_vec2 target_pixel, cog_ray *ray) {
+    return ray_of(scene, camera, target_pixel, ray, "scene_api->camera_get_ray");
 }
 
-bool cog_camera_get_target_pixel(cog_scene scene, cog_entity camera, cog_vec3 world_position, cog_vec2 *pixel) {
-    return target_pixel_of(scene, camera, world_position, pixel, __func__);
+bool scene_camera_get_target_pixel(cog_scene scene, cog_entity camera, cog_vec3 world_position, cog_vec2 *pixel) {
+    return target_pixel_of(scene, camera, world_position, pixel, "scene_api->camera_get_target_pixel");
 }

@@ -15,18 +15,20 @@ package main
 #include <cog.h>
 #include <stdlib.h>
 #include <string.h>
-// Core, platform, gfx and ecs are apis, got right after the composition, whose functions cgo cannot call through their
-// pointers, so each goes through a trampoline.
+// Core, platform, gfx, ecs and scene are apis, got right after the composition, whose functions cgo cannot call through
+// their pointers, so each goes through a trampoline.
 static const cog_core_api *core_api;
 static const cog_platform_api *platform_api;
 static const cog_gfx_api *gfx_api;
 static const cog_ecs_api *ecs_api;
+static const cog_scene_api *scene_api;
 static void benchCompose(void) {
 	cog_plugin_register_builtins();
 	core_api = cog_core_api_get();
 	platform_api = cog_platform_api_get();
 	gfx_api = cog_gfx_api_get();
 	ecs_api = cog_ecs_api_get();
+	scene_api = cog_scene_api_get();
 }
 static cog_resource benchNewResourceId(void) { return core_api->new_resource_id(); }
 static void benchOnUpdate(cog_update_fn fn) { platform_api->on_update(fn, NULL); }
@@ -55,6 +57,12 @@ static void benchCommandBufferCreateEntities(cog_command_buffer buffer, uint32_t
 }
 static void benchWorldSubmit(cog_world world, cog_command_buffer buffer) { ecs_api->world_submit(world, buffer); }
 static uint32_t benchWorldDrainBuffers(cog_world world) { return ecs_api->world_drain_buffers(world); }
+static cog_scene benchSceneCreate(cog_world world) { return scene_api->create(world); }
+static void benchSceneDestroy(cog_scene scene) { scene_api->destroy(scene); }
+static void benchSceneUpdate(cog_scene scene) { scene_api->update(scene); }
+static cog_component benchNodeComponent(void) { return scene_api->node_component(); }
+static cog_component benchTransformComponent(void) { return scene_api->transform_component(); }
+static cog_component benchCameraComponent(void) { return scene_api->camera_component(); }
 extern int benchBody(void *payload);
 extern void benchUpdate(void *payload);
 typedef struct uploads {
@@ -140,7 +148,7 @@ func benchUpdate(unsafe.Pointer) {
 	C.cog_ui_update(ui)
 	seconds := time.Since(start).Seconds()
 	calls++
-	C.cog_scene_update(scene)
+	C.benchSceneUpdate(scene)
 	measured.uiSeconds += seconds
 	measured.uiLeast = min(measured.uiLeast, seconds)
 	measured.calls += uint64(calls)
@@ -195,12 +203,12 @@ func cArray[T any](count int) *T {
 // pixel.
 func screenStart(rows uint32, scrolls bool) {
 	world = C.benchWorldCreate()
-	scene = C.cog_scene_create(world)
+	scene = C.benchSceneCreate(world)
 	ui = C.cog_ui_create(scene)
 	texts, elementCount = texts[:0], 0
 	node, element, created = cArray[C.cog_node](1), cArray[C.cog_ui_element](1), cArray[C.cog_entity](1)
 	components, values = cArray[[2]C.cog_component](1), cArray[[2]unsafe.Pointer](1)
-	components[0], components[1] = C.cog_node_component(), C.cog_ui_element_component()
+	components[0], components[1] = C.benchNodeComponent(), C.cog_ui_element_component()
 	values[0], values[1] = unsafe.Pointer(node), unsafe.Pointer(element)
 	buffer := C.benchWorldGetCommandBuffer(world)
 
@@ -209,7 +217,7 @@ func screenStart(rows uint32, scrolls bool) {
 	view := cArray[C.cog_camera](1)
 	view.projection = C.COG_CAMERA_ORTHOGRAPHIC
 	cameraComponents := cArray[[3]C.cog_component](1)
-	cameraComponents[0], cameraComponents[1], cameraComponents[2] = C.cog_node_component(), C.cog_transform_component(), C.cog_camera_component()
+	cameraComponents[0], cameraComponents[1], cameraComponents[2] = C.benchNodeComponent(), C.benchTransformComponent(), C.benchCameraComponent()
 	cameraValues := cArray[[3]unsafe.Pointer](1)
 	cameraValues[0], cameraValues[1], cameraValues[2] = unsafe.Pointer(node), unsafe.Pointer(at), unsafe.Pointer(view)
 	*node = C.cog_node{}
@@ -254,7 +262,7 @@ func screenStart(rows uint32, scrolls bool) {
 
 func screenEnd() {
 	C.cog_ui_destroy(ui)
-	C.cog_scene_destroy(scene)
+	C.benchSceneDestroy(scene)
 	C.benchWorldDestroy(world)
 	for _, text := range texts {
 		C.benchTextDestroy(text)

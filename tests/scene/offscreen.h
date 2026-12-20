@@ -38,8 +38,8 @@ static cog_world scene_world;
 static cog_entity scene_camera;
 
 static inline void render_scene(void *, cog_gfx_texture target) {
-    cog_scene_update(scene);
-    cog_scene_render_forward(scene, target);
+    scene_api->update(scene);
+    scene_api->render_forward(scene, target);
     probe_read(target);
 }
 
@@ -51,10 +51,10 @@ static inline cog_entity make_entity(const cog_component *components, const void
 // Makes the scene, with an orthographic camera of height 0 at the origin clearing to clear.
 static inline void make_scene_clearing_to(cog_color clear) {
     scene_world = ecs_api->world_create();
-    scene = cog_scene_create(scene_world);
+    scene = scene_api->create(scene_world);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = clear};
-    scene_camera = make_entity((const cog_component[]){cog_transform_component(), cog_camera_component()},
+    scene_camera = make_entity((const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                                (const void *const[]){&transform, &camera}, 2);
 }
 
@@ -62,10 +62,10 @@ static inline void make_scene_clearing_to(cog_color clear) {
 // the default for {0}.
 static inline cog_entity square(cog_entity parent, float x, float y, cog_material material) {
     const cog_transform transform = {{x, y, 0}, cog_quat_identity(), {100, 100, 1}};
-    const cog_mesh mesh = cog_mesh_get("cog:meshes/quad");
+    const cog_mesh mesh = scene_api->mesh_get("cog:meshes/quad");
     const cog_node node = {.parent = parent};
-    cog_component components[4] = {cog_node_component(), cog_transform_component(), cog_mesh_component(),
-                                   cog_material_component()};
+    cog_component components[4] = {scene_api->node_component(), scene_api->transform_component(), scene_api->mesh_component(),
+                                   scene_api->material_component()};
     const void *values[4] = {&node, &transform, &mesh, &material};
     return make_entity(components, values, material.id ? 4 : 3);
 }
@@ -148,7 +148,7 @@ static inline bool settle_sprite(cog_gfx_sprite sprite) {
 static inline cog_entity sprite_entity(cog_world world, cog_gfx_sprite sprite, cog_vec2 size, float x, float y) {
     const cog_transform transform = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_sprite value = {sprite, size, {255, 255, 255, 255}};
-    const cog_component components[] = {cog_transform_component(), cog_sprite_component()};
+    const cog_component components[] = {scene_api->transform_component(), scene_api->sprite_component()};
     const void *values[] = {&transform, &value};
     cog_entity entity;
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
@@ -162,7 +162,7 @@ static inline cog_entity sprite_entity(cog_world world, cog_gfx_sprite sprite, c
 static inline cog_entity text_entity(cog_world world, cog_gfx_text text, cog_color color, float x, float y) {
     const cog_transform transform = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_text value = {.text = text, .color = color};
-    const cog_component components[] = {cog_transform_component(), cog_text_component()};
+    const cog_component components[] = {scene_api->transform_component(), scene_api->text_component()};
     const void *values[] = {&transform, &value};
     cog_entity entity;
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
@@ -174,18 +174,18 @@ static inline cog_entity text_entity(cog_world world, cog_gfx_text text, cog_col
 
 // Writes entity's cog_sprite's sprite and size, which it carries.
 static inline void write_sprite(cog_world world, cog_entity entity, cog_gfx_sprite sprite, cog_vec2 size) {
-    cog_sprite *value = ecs_api->entity_write(world, entity, cog_sprite_component());
+    cog_sprite *value = ecs_api->entity_write(world, entity, scene_api->sprite_component());
     value->sprite = sprite;
     value->size = size;
 }
 
 static inline void write_sprite_color(cog_world world, cog_entity entity, cog_color color) {
-    ((cog_sprite *)ecs_api->entity_write(world, entity, cog_sprite_component()))->color = color;
+    ((cog_sprite *)ecs_api->entity_write(world, entity, scene_api->sprite_component()))->color = color;
 }
 
 // Writes entity's cog_transform, which it carries: at x, y, scaled by scale.
 static inline void write_transform(cog_world world, cog_entity entity, float x, float y, cog_vec3 scale) {
-    *(cog_transform *)ecs_api->entity_write(world, entity, cog_transform_component()) =
+    *(cog_transform *)ecs_api->entity_write(world, entity, scene_api->transform_component()) =
         (cog_transform){{x, y, 0}, cog_quat_identity(), scale};
 }
 

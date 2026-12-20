@@ -54,7 +54,7 @@ static void run_ui(cog_test_fn body) {
 
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_component all[4] = {cog_node_component()};
+    cog_component all[4] = {scene_api->node_component()};
     const cog_node node = {.parent = parent};
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
@@ -75,7 +75,7 @@ static void set_settings(cog_ui_settings settings) {
 // root as large as the target, which shows nothing.
 static cog_entity make_ui(void) {
     scene_world = ecs_api->world_create();
-    scene = cog_scene_create(scene_world);
+    scene = scene_api->create(scene_world);
     ui = cog_ui_create(scene);
     game = nullptr;
     set_settings((cog_ui_settings){});
@@ -84,7 +84,7 @@ static cog_entity make_ui(void) {
     platform_api->on_render(render_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
-    scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                              (const void *const[]){&transform, &camera}, 2);
     return element(scene_camera, (cog_ui_element){.width = target_width, .height = target_height});
 }
@@ -190,7 +190,7 @@ static void end_ui(void) {
     release(COG_MOUSE_LEFT, 500, 150);
     cog_test_mouse_button_up(COG_MOUSE_RIGHT);
     cog_ui_destroy(ui);
-    cog_scene_destroy(scene);
+    scene_api->destroy(scene);
     ecs_api->world_destroy(scene_world);
 }
 
@@ -1374,8 +1374,8 @@ static void part_states(void) {
         if (cases[c].moved_off) point_to(500, 10);
         step();
         uint32_t area = ui_states_of(list), on_track = ui_states_of(track), on_thumb = ui_states_of(thumb);
-        const cog_sprite *track_sprite = ecs_api->entity_read(scene_world, track, cog_sprite_component());
-        const cog_sprite *thumb_sprite = ecs_api->entity_read(scene_world, thumb, cog_sprite_component());
+        const cog_sprite *track_sprite = ecs_api->entity_read(scene_world, track, scene_api->sprite_component());
+        const cog_sprite *thumb_sprite = ecs_api->entity_read(scene_world, thumb, scene_api->sprite_component());
         uint32_t track_look = cases[c].track | COG_UI_ACTIVE, thumb_look = track_look | cases[c].thumb;
         char message[200];
         snprintf(message, sizeof message, "%s: area %x, track %x, thumb %x, the track looks %u, the thumb %u",
@@ -1670,9 +1670,9 @@ static void into_view(void) {
     box(page, 20, 300, 0);
     step();
     cog_entity rows_end = {0};
-    const cog_node *node = ecs_api->entity_read(scene_world, list, cog_node_component());
+    const cog_node *node = ecs_api->entity_read(scene_world, list, scene_api->node_component());
     for (cog_entity child = node->first_child; child.index;) {
-        const cog_node *child_node = ecs_api->entity_read(scene_world, child, cog_node_component());
+        const cog_node *child_node = ecs_api->entity_read(scene_world, child, scene_api->node_component());
         if (!same_entity(child, track)) rows_end = child;
         child = child_node->next_sibling;
     }

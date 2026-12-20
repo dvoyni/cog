@@ -50,33 +50,33 @@ static const cog_color white = {255, 255, 255, 255};
 
 // entity's cog_text, which it carries, to write in place.
 static cog_text *text_component(cog_world world, cog_entity entity) {
-    return ecs_api->entity_write(world, entity, cog_text_component());
+    return ecs_api->entity_write(world, entity, scene_api->text_component());
 }
 
 // entity's cog_text_data in world, NULL for none.
 static const cog_text_data *data_of(cog_world world, cog_entity entity) {
-    return ecs_api->entity_read(world, entity, cog_text_data_component());
+    return ecs_api->entity_read(world, entity, scene_api->text_data_component());
 }
 
 // ---- with no device
 
 TEST(an_update_leaves_an_entity_showing_text_0_nothing_and_one_showing_a_stale_text_nothing_logging_it) {
-    EXPECT_ERROR("cog_scene_update: ");
+    EXPECT_ERROR("scene_api->update: ");
     cog_world world = ecs_api->world_create();
-    cog_scene scene = cog_scene_create(world);
+    cog_scene scene = scene_api->create(world);
     cog_entity none = text_entity(world, (cog_gfx_text){}, white, 0, 0);
     cog_gfx_text stale = text_in(gfx_api->font_get("cog:fonts/default"), "Hello", &size_32);
     gfx_api->text_destroy(stale);
     cog_entity gone = text_entity(world, stale, white, 0, 0);
-    cog_scene_update(scene);
-    CHECK(strstr(core_api->get_last_error(), "cog_scene_update: ") && strstr(core_api->get_last_error(), "is stale"));
+    scene_api->update(scene);
+    CHECK(strstr(core_api->get_last_error(), "scene_api->update: ") && strstr(core_api->get_last_error(), "is stale"));
     for (int i = 0; i < 2; i++) {
         cog_entity entity = i ? gone : none;
         CHECK_EQ_UINT(0, mesh_of(world, entity).id);
         CHECK_EQ_UINT(0, material_of(world, entity).id);
         CHECK(!data_of(world, entity));
     }
-    cog_scene_destroy(scene);
+    scene_api->destroy(scene);
     ecs_api->world_destroy(world);
 }
 
@@ -132,8 +132,8 @@ static bool settle_text(uint64_t count) {
 
 // Whether mesh is gone: its handle stale, which a use of it logs.
 static bool gone(cog_mesh mesh) {
-    cog_mesh_get_bounds(mesh);
-    return strstr(core_api->get_last_error(), "cog_mesh_get_bounds: ") && strstr(core_api->get_last_error(), " is stale");
+    scene_api->mesh_get_bounds(mesh);
+    return strstr(core_api->get_last_error(), "scene_api->mesh_get_bounds: ") && strstr(core_api->get_last_error(), " is stale");
 }
 
 // ---- "Hello" drawn
@@ -351,15 +351,15 @@ static void rebuilding(void) {
 
     // Removing cog_text takes its glyph mesh, its material, its atlas and its cog_text_data away; a material of its own
     // stays.
-    cog_material custom = cog_material_create(core_api->new_resource_id(),
+    cog_material custom = scene_api->material_create(core_api->new_resource_id(),
                                               &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/text"),
                                                                    .blend = COG_GFX_BLEND_ALPHA});
-    put(scene_world, second, cog_material_component(), &custom);
+    put(scene_world, second, scene_api->material_component(), &custom);
     CHECK(cog_test_step());
     CHECK_EQ_UINT(custom.id, material_of(scene_world, second).id);
     cog_mesh of_second = mesh_of(scene_world, second);
-    put(scene_world, second, cog_text_component(), nullptr);
-    put(scene_world, first, cog_text_component(), nullptr);
+    put(scene_world, second, scene_api->text_component(), nullptr);
+    put(scene_world, first, scene_api->text_component(), nullptr);
     CHECK(cog_test_step());
     CHECK_EQ_UINT(0, mesh_of(scene_world, second).id);
     CHECK_EQ_UINT(custom.id, material_of(scene_world, second).id);
@@ -375,9 +375,9 @@ static void rebuilding(void) {
     // A stale text leaves the entity nothing, logged.
     cog_gfx_text stale = text_in(font, "stale", &size_32);
     gfx_api->text_destroy(stale);
-    put(scene_world, second, cog_text_component(), &(cog_text){.text = stale, .color = white});
+    put(scene_world, second, scene_api->text_component(), &(cog_text){.text = stale, .color = white});
     CHECK(cog_test_step());
-    CHECK(strstr(core_api->get_last_error(), "cog_scene_update: ") && strstr(core_api->get_last_error(), "is stale"));
+    CHECK(strstr(core_api->get_last_error(), "scene_api->update: ") && strstr(core_api->get_last_error(), "is stale"));
     CHECK_EQ_UINT(3, errors_logged);
     CHECK(!data_of(scene_world, second));
 
@@ -393,7 +393,7 @@ static void rebuilding(void) {
     CHECK(settle_text(++built));
     cog_mesh of_last = mesh_of(scene_world, last);
     CHECK(of_last.id);
-    cog_scene_destroy(scene);
+    scene_api->destroy(scene);
     CHECK(gone(of_last));
     CHECK_EQ_UINT(5, errors_logged);
     gfx_api->font_destroy(other);
@@ -814,13 +814,13 @@ static void drawing_custom(void) {
     cog_gfx_font font = gfx_api->font_get("cog:fonts/default");
     cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), tinted_text_wgsl, nullptr, 0);
     cog_component tint = ecs_api->component_register("tint", 16);
-    cog_material custom = cog_material_create(
+    cog_material custom = scene_api->material_create(
         core_api->new_resource_id(),
         &(cog_material_desc){.shader = shader, .blend = COG_GFX_BLEND_ALPHA, .instance_component = tint});
     cog_gfx_text text = text_in(font, "H", &size_32);
     cog_entity entity = text_entity(scene_world, text, white, 0, 0);
     const float green[4] = {0, 1, 0, 1};
-    put(scene_world, entity, cog_material_component(), &custom);
+    put(scene_world, entity, scene_api->material_component(), &custom);
     put(scene_world, entity, tint, green);
     CHECK(settle_shader(shader));
     CHECK(settle_text(1));

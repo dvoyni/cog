@@ -1,5 +1,5 @@
 // Sound emitters and the listener (api.md, scene; architecture.md, Scene, Threads and sound, and Audio):
-// cog_scene_set_listener's stale scenes, dead entities, handle 0 and background jobs, in this process; then, each in a
+// scene_api->set_listener's stale scenes, dead entities, handle 0 and background jobs, in this process; then, each in a
 // child stepping an offscreen cog_test_run without an audio device, a looping spatial voice on an emitter entity heard
 // through the mix as each update moves it and the listener entity: on the right, lowered by the falloff as the entity
 // or its parent moves away, on the left once the listener entity turns half round, held while the scene is not
@@ -19,34 +19,34 @@
 #include <stdio.h>
 #include <string.h>
 
-// ---- cog_scene_set_listener: stale scenes, dead entities, handle 0 and background jobs
+// ---- scene_api->set_listener: stale scenes, dead entities, handle 0 and background jobs
 
 TEST(cog_scene_set_listener_logs_a_stale_scene_and_an_entity_not_alive_in_its_world) {
-    EXPECT_ERROR("cog_scene_set_listener: scene 0x");
-    EXPECT_ERROR("cog_scene_set_listener: entity ");
+    EXPECT_ERROR("scene_api->set_listener: scene 0x");
+    EXPECT_ERROR("scene_api->set_listener: entity ");
     cog_world world = ecs_api->world_create(), other = ecs_api->world_create();
-    cog_scene scene = cog_scene_create(world);
+    cog_scene scene = scene_api->create(world);
     // An entity of another world is not alive in this one.
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(other);
-    cog_component transform = cog_transform_component();
+    cog_component transform = scene_api->transform_component();
     cog_entity foreign;
     ecs_api->command_buffer_create_entities(buffer, 1, &transform, (const void *[]){&(cog_transform){}}, 1, &foreign);
     ecs_api->world_submit(other, buffer);
     ecs_api->world_drain_buffers(other);
     char expected[128];
     snprintf(expected, sizeof expected,
-             "cog_scene_set_listener: entity %u is not alive in the world of scene 0x%016llx",
+             "scene_api->set_listener: entity %u is not alive in the world of scene 0x%016llx",
              foreign.index, (unsigned long long)scene.id);
-    cog_scene_set_listener(scene, foreign);
+    scene_api->set_listener(scene, foreign);
     CHECK_EQ_STR(expected, core_api->get_last_error());
     // {0} gives up nothing it had, silently.
-    cog_scene_set_listener(scene, (cog_entity){});
+    scene_api->set_listener(scene, (cog_entity){});
     CHECK_EQ_STR(expected, core_api->get_last_error());
-    cog_scene_destroy(scene);
-    cog_scene_set_listener(scene, (cog_entity){});
+    scene_api->destroy(scene);
+    scene_api->set_listener(scene, (cog_entity){});
     CHECK(strstr(core_api->get_last_error(), "is stale"));
     // Handle 0 logs nothing, which the harness would fail, and leaves the last error as it was.
-    cog_scene_set_listener((cog_scene){}, (cog_entity){1, 1});
+    scene_api->set_listener((cog_scene){}, (cog_entity){1, 1});
     CHECK(strstr(core_api->get_last_error(), "is stale"));
     ecs_api->world_destroy(world);
     ecs_api->world_destroy(other);
@@ -54,19 +54,19 @@ TEST(cog_scene_set_listener_logs_a_stale_scene_and_an_entity_not_alive_in_its_wo
 
 // The scene an item sets its listener of from a background job, to the entity {1, 1}.
 static bool set_listener(void *payload, uint32_t) {
-    cog_scene_set_listener(*(cog_scene *)payload, (cog_entity){1, 1});
+    scene_api->set_listener(*(cog_scene *)payload, (cog_entity){1, 1});
     return true;
 }
 
 TEST(cog_scene_set_listener_from_a_background_job_does_nothing_and_logs_it) {
-    EXPECT_ERROR("cog_scene_set_listener: scene calls do nothing in a background job");
+    EXPECT_ERROR("scene_api->set_listener: scene calls do nothing in a background job");
     // The item's error is its own thread's last error, and any thread may run it, so the log alone is checked.
     cog_world world = ecs_api->world_create();
-    cog_scene scene = cog_scene_create(world);
+    cog_scene scene = scene_api->create(world);
     cog_job job = core_api->job_run(set_listener, &scene, 1, COG_JOB_BACKGROUND);
     core_api->job_wait(job);
     core_api->job_release(job);
-    cog_scene_destroy(scene);
+    scene_api->destroy(scene);
     ecs_api->world_destroy(world);
 }
 
@@ -89,7 +89,7 @@ static cog_scene scene;
 static bool left_out;
 
 static void update_scene(void *, cog_gfx_texture) {
-    if (!left_out) cog_scene_update(scene);
+    if (!left_out) scene_api->update(scene);
 }
 
 // A cog_test_run body running checks, whose CHECKs return from it.
@@ -128,7 +128,7 @@ static void drain(cog_world in, cog_command_buffer buffer) {
 
 // A node under parent, {0} for a root, at x, y, z.
 static cog_entity make_in(cog_world in, cog_entity parent, float x, float y, float z) {
-    const cog_component components[] = {cog_node_component(), cog_transform_component()};
+    const cog_component components[] = {scene_api->node_component(), scene_api->transform_component()};
     cog_node links = {.parent = parent};
     cog_transform transform = {{x, y, z}, cog_quat_identity(), {1, 1, 1}};
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(in);
@@ -151,21 +151,21 @@ static void put(cog_entity entity, cog_component component, const void *value) {
 }
 
 static void place(cog_entity entity, float x, float y, float z) {
-    ((cog_transform *)ecs_api->entity_write(world, entity, cog_transform_component()))->position = (cog_vec3){x, y, z};
+    ((cog_transform *)ecs_api->entity_write(world, entity, scene_api->transform_component()))->position = (cog_vec3){x, y, z};
 }
 
 static void turn_half_round(cog_entity entity) {
-    ((cog_transform *)ecs_api->entity_write(world, entity, cog_transform_component()))->rotation =
+    ((cog_transform *)ecs_api->entity_write(world, entity, scene_api->transform_component()))->rotation =
         cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, pi);
 }
 
 static void hide(cog_entity entity) {
-    put(entity, cog_visibility_component(), &(cog_visibility){.visible = false, .layers = 1});
+    put(entity, scene_api->visibility_component(), &(cog_visibility){.visible = false, .layers = 1});
 }
 
 // entity's emitter's voice, 0 for none.
 static uint64_t voice_of(cog_entity entity) {
-    const cog_sound_emitter *emitter = ecs_api->entity_read(world, entity, cog_sound_emitter_component());
+    const cog_sound_emitter *emitter = ecs_api->entity_read(world, entity, scene_api->sound_emitter_component());
     return emitter ? emitter->voice.id : 0;
 }
 
@@ -175,13 +175,13 @@ static cog_entity listener, parent, emitter;
 
 static void make_scene(void) {
     world = ecs_api->world_create();
-    scene = cog_scene_create(world);
+    scene = scene_api->create(world);
     listener = make((cog_entity){}, 5, 0, 5);
-    cog_scene_set_listener(scene, listener);
+    scene_api->set_listener(scene, listener);
     parent = make((cog_entity){}, 5, 0, 5);
     emitter = make(parent, 2, 0, 0);
     cog_voice voice = audio_api->sound_play(constant(), &(cog_voice_desc){.spatial = true, .loop = true});
-    put(emitter, cog_sound_emitter_component(), &(cog_sound_emitter){voice});
+    put(emitter, scene_api->sound_emitter_component(), &(cog_sound_emitter){voice});
 }
 
 // ---- following: the falloff and the side, a turned listener, a scene not updated, hidden entities
@@ -231,20 +231,20 @@ static void removing(void) {
     make_scene();
     HEAR(0, level / 2);
     // The emitter removed, its entity moves without the voice.
-    put(emitter, cog_sound_emitter_component(), nullptr);
+    put(emitter, scene_api->sound_emitter_component(), nullptr);
     place(emitter, 4, 0, 0);
     HEAR(0, level / 2);
     // The listener given up, its entity turns without it.
-    cog_scene_set_listener(scene, (cog_entity){});
+    scene_api->set_listener(scene, (cog_entity){});
     turn_half_round(listener);
     HEAR(0, level / 2);
     // Back on the listener entity, which now faces the other way.
-    cog_scene_set_listener(scene, listener);
+    scene_api->set_listener(scene, listener);
     HEAR(level / 2, 0);
     // Another entity takes the listener: the voice at 7, 0, 5 is 3 to the right of an entity at 4, 0, 5, and the
     // turned entity no longer counts.
     cog_entity other = make((cog_entity){}, 4, 0, 5);
-    cog_scene_set_listener(scene, other);
+    scene_api->set_listener(scene, other);
     HEAR(0, level / 3);
     // The listener entity destroyed, the listener stays where it was.
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
@@ -276,23 +276,23 @@ static void taking(void) {
     // A second scene's entity at 1, 0, 5 takes the listener: the voice at 7, 0, 5 is 6 to its right, whatever the first
     // scene's listener entity does at its updates.
     cog_world elsewhere_world = ecs_api->world_create();
-    cog_scene elsewhere = cog_scene_create(elsewhere_world);
+    cog_scene elsewhere = scene_api->create(elsewhere_world);
     cog_entity away = make_in(elsewhere_world, (cog_entity){}, 1, 0, 5);
-    cog_scene_set_listener(elsewhere, away);
-    cog_scene_update(elsewhere);
+    scene_api->set_listener(elsewhere, away);
+    scene_api->update(elsewhere);
     turn_half_round(listener);
     HEAR(0, level / 6);
     // {0} on the first scene gives up nothing, since it no longer has it.
-    cog_scene_set_listener(scene, (cog_entity){});
+    scene_api->set_listener(scene, (cog_entity){});
     HEAR(0, level / 6);
     // The first scene takes it back.
-    cog_scene_set_listener(scene, listener);
+    scene_api->set_listener(scene, listener);
     HEAR(level / 2, 0);
     // Destroyed while it has it, the second scene leaves the listener where it was.
-    cog_scene_set_listener(elsewhere, away);
-    cog_scene_update(elsewhere);
+    scene_api->set_listener(elsewhere, away);
+    scene_api->update(elsewhere);
     HEAR(0, level / 6);
-    cog_scene_destroy(elsewhere);
+    scene_api->destroy(elsewhere);
     ecs_api->world_destroy(elsewhere_world);
     HEAR(0, level / 6);
 }
@@ -316,11 +316,11 @@ TEST(setting_the_listener_in_a_second_scene_takes_it_from_the_first) {
 
 static void ending(void) {
     world = ecs_api->world_create();
-    scene = cog_scene_create(world);
+    scene = scene_api->create(world);
     // The listener stays at the origin, facing -Z: an entity at 2, 0, 0 is heard on the right at half its level.
     cog_entity entity = make((cog_entity){}, 2, 0, 0);
     cog_voice voice = audio_api->voice_create(constant(), &(cog_voice_desc){.spatial = true});
-    put(entity, cog_sound_emitter_component(), &(cog_sound_emitter){voice});
+    put(entity, scene_api->sound_emitter_component(), &(cog_sound_emitter){voice});
     HEAR(0, 0);
     audio_api->voice_play(voice);
     HEAR(0, level / 2);

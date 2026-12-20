@@ -26,7 +26,7 @@
 
 #include <string.h>
 
-static const char call[] = "cog_scene_update";
+static const char call[] = "scene_api->update";
 
 static uint64_t bounds_changes; // atomically
 
@@ -314,8 +314,8 @@ void scene_derived_update(scene_derived *d, cog_command_buffer buffer) {
     }
 }
 
-cog_mat4 cog_entity_world_transform(cog_world world_handle, cog_entity entity) {
-    const cog_world_head *world = ecs_api->world_head(world_handle, __func__);
+cog_mat4 scene_entity_world_transform(cog_world world_handle, cog_entity entity) {
+    const cog_world_head *world = ecs_api->world_head(world_handle, "scene_api->entity_world_transform");
     cog_mat4 matrix = cog_mat4_identity();
     for (const cog_record *row = world ? row_of(world, entity) : nullptr; row;) {
         const cog_transform *t = cog_record_value(row, scene_components.transform);

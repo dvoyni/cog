@@ -45,7 +45,7 @@ static cog_platform_info platform_info(void) {
 // A node of scene_world under parent with count more components of values, drained at once.
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_component all[4] = {cog_node_component()};
+    cog_component all[4] = {scene_api->node_component()};
     const cog_node node = {.parent = parent};
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
@@ -62,7 +62,7 @@ static const cog_transform at_origin = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
 // a root as large as the target, which shows nothing: a root's space is the window's.
 static cog_entity make_ui(void) {
     scene_world = ecs_api->world_create();
-    scene = cog_scene_create(scene_world);
+    scene = scene_api->create(scene_world);
     ui_platform_info = platform_info;
     ui = cog_ui_create(scene);
     ui_set_text_input = ignore_text_input;
@@ -70,7 +70,7 @@ static cog_entity make_ui(void) {
     platform_api->on_update(update_ui, nullptr);
     platform_api->on_render(render_scene, nullptr);
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
-    scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                              (const void *const[]){&at_origin, &camera}, 2);
     return element(scene_camera, (cog_ui_element){.width = target_width, .height = target_height});
 }
@@ -163,7 +163,7 @@ static uint32_t place(const char *string, const char *of) {
 // Where offset of field's text stands in the window, dx across from it, halfway up its line.
 static cog_vec2 point_of(uint32_t offset, float dx) {
     cog_rect at = gfx_api->text_get_caret(text_in(field), offset);
-    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, cog_transform_component());
+    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, scene_api->transform_component());
     return (cog_vec2){drawn->position.x + at.x + dx, -drawn->position.y - at.y - at.h / 2};
 }
 
@@ -887,7 +887,7 @@ static void dragging_past_the_side(void) {
     text[200] = 0;
     make_field(text, 30);
     cog_ui_set_settings(ui, &(cog_ui_settings){.text_drag_scroll_time = 0.25f});
-    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, cog_transform_component());
+    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, scene_api->transform_component());
     float origin = drawn->position.x;
     press_at(0);
     CHECK(cog_test_step());
@@ -898,7 +898,7 @@ static void dragging_past_the_side(void) {
         CHECK_SELECTED("past the right side", 0, place_at(200 - origin + 25.0f * (float)i));
     }
     // Past the other side it starts from that, where the line has slid to, however long it was past this one.
-    float slid = ((const cog_transform *)ecs_api->entity_read(scene_world, field, cog_transform_component()))->position.x;
+    float slid = ((const cog_transform *)ecs_api->entity_read(scene_world, field, scene_api->transform_component()))->position.x;
     CHECK(slid < origin);
     cog_test_mouse_move((cog_vec2){-50, point_of(0, 0).y});
     CHECK(cog_test_step());
@@ -975,7 +975,7 @@ static cog_entity selection_children[3];
 
 // Whether the index'th selection child shows: cut by no clip, or by one that leaves some of it.
 static bool child_shows(uint32_t index) {
-    const cog_clip *clip = ecs_api->entity_read(scene_world, selection_children[index], cog_clip_component());
+    const cog_clip *clip = ecs_api->entity_read(scene_world, selection_children[index], scene_api->clip_component());
     return !clip || (clip->rect.w > 0 && clip->rect.h > 0);
 }
 
@@ -986,7 +986,7 @@ static cog_rect child_box(uint32_t index) {
 
 // rect, in field's text's units, +Y up from its origin, in the root's, +Y down.
 static cog_rect in_root(cog_rect rect) {
-    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, cog_transform_component());
+    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, scene_api->transform_component());
     return (cog_rect){drawn->position.x + rect.x, -drawn->position.y - rect.y - rect.h, rect.w, rect.h};
 }
 

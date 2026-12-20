@@ -117,13 +117,13 @@ static void add(cog_scene scene, const cog_vec3 *points, uint32_t count, cog_col
     core_api->mutex_unlock(&shapes.lock);
 }
 
-void cog_scene_debug_line(cog_scene scene, cog_vec3 from, cog_vec3 to, cog_color color, float seconds) {
-    if (!addable(scene, seconds, __func__)) return;
+void scene_debug_line(cog_scene scene, cog_vec3 from, cog_vec3 to, cog_color color, float seconds) {
+    if (!addable(scene, seconds, "scene_api->debug_line")) return;
     add(scene, (cog_vec3[]){from, to}, 1, color, seconds);
 }
 
-void cog_scene_debug_box(cog_scene scene, cog_box box, cog_mat4 transform, cog_color color, float seconds) {
-    if (!addable(scene, seconds, __func__)) return;
+void scene_debug_box(cog_scene scene, cog_box box, cog_mat4 transform, cog_color color, float seconds) {
+    if (!addable(scene, seconds, "scene_api->debug_box")) return;
     // Corner i takes max along each axis whose bit is set in i: x for 1, y for 2, z for 4.
     cog_vec3 corners[8];
     for (int i = 0; i < 8; i++) {
@@ -145,10 +145,10 @@ void cog_scene_debug_box(cog_scene scene, cog_box box, cog_mat4 transform, cog_c
 // The segments of each of a sphere's three circles.
 constexpr uint32_t sphere_segments = 32;
 
-void cog_scene_debug_sphere(cog_scene scene, cog_vec3 center, float radius, cog_color color, float seconds) {
-    if (!addable(scene, seconds, __func__)) return;
+void scene_debug_sphere(cog_scene scene, cog_vec3 center, float radius, cog_color color, float seconds) {
+    if (!addable(scene, seconds, "scene_api->debug_sphere")) return;
     if (!isfinite(radius) || radius < 0) {
-        core_api->fail_at_call(__func__, "radius is %g, not a finite number at least 0", (double)radius);
+        core_api->fail_at_call("scene_api->debug_sphere", "radius is %g, not a finite number at least 0", (double)radius);
         return;
     }
     // The circle's points, the last back at the first.
@@ -195,17 +195,17 @@ static void add_text(cog_scene scene, bool overlay, cog_vec3 anchor, const char 
     core_api->mutex_unlock(&shapes.lock);
 }
 
-void cog_scene_debug_text(cog_scene scene, cog_vec3 position, const char *text, cog_color color, float seconds) {
-    add_text(scene, false, position, text, color, seconds, __func__);
+void scene_debug_text(cog_scene scene, cog_vec3 position, const char *text, cog_color color, float seconds) {
+    add_text(scene, false, position, text, color, seconds, "scene_api->debug_text");
 }
 
-void cog_scene_debug_text_2d(cog_scene scene, cog_vec2 target_pixel, const char *text, cog_color color,
+void scene_debug_text_2d(cog_scene scene, cog_vec2 target_pixel, const char *text, cog_color color,
                              float seconds) {
-    add_text(scene, true, (cog_vec3){target_pixel.x, target_pixel.y, 0}, text, color, seconds, __func__);
+    add_text(scene, true, (cog_vec3){target_pixel.x, target_pixel.y, 0}, text, color, seconds, "scene_api->debug_text_2d");
 }
 
-void cog_scene_set_debug_layers(cog_scene scene, uint32_t layers) {
-    scene_debug *d = scene_get_debug(scene, __func__);
+void scene_set_debug_layers(cog_scene scene, uint32_t layers) {
+    scene_debug *d = scene_get_debug(scene, "scene_api->set_debug_layers");
     if (d) d->layers = layers;
 }
 

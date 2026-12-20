@@ -276,12 +276,12 @@ static void place(cog_world handle, cog_entity entity, cog_entity parent, cog_en
     attach(&run, entity, parent, after);
 }
 
-void cog_node_set_parent(cog_world world, cog_entity node, cog_entity parent) {
-    place(world, node, parent, (cog_entity){}, true, "cog_node_set_parent");
+void scene_node_set_parent(cog_world world, cog_entity node, cog_entity parent) {
+    place(world, node, parent, (cog_entity){}, true, "scene_api->node_set_parent");
 }
 
-void cog_node_set_parent_after(cog_world world, cog_entity node, cog_entity parent, cog_entity after) {
-    place(world, node, parent, after, false, "cog_node_set_parent_after");
+void scene_node_set_parent_after(cog_world world, cog_entity node, cog_entity parent, cog_entity after) {
+    place(world, node, parent, after, false, "scene_api->node_set_parent_after");
 }
 
 // The deepest first descendant of a node, the node itself where it has no children.
@@ -290,8 +290,8 @@ static cog_entity deepest_first(const cog_world_head *world, cog_entity entity) 
     return entity;
 }
 
-void cog_node_destroy_subtree(cog_world handle, cog_command_buffer buffer, cog_entity node) {
-    static const char call[] = "cog_node_destroy_subtree";
+void scene_node_destroy_subtree(cog_world handle, cog_command_buffer buffer, cog_entity node) {
+    static const char call[] = "scene_api->node_destroy_subtree";
     scene_tree *tree;
     const cog_world_head *world = world_settled(handle, call, &tree);
     if (!world) return;
@@ -324,37 +324,37 @@ static cog_node *node_in(cog_world handle, cog_entity entity, const char *call) 
     return world ? node_of(world, entity) : nullptr;
 }
 
-cog_entity cog_node_get_parent(cog_world world, cog_entity entity) {
-    cog_node *node = node_in(world, entity, "cog_node_get_parent");
+cog_entity scene_node_get_parent(cog_world world, cog_entity entity) {
+    cog_node *node = node_in(world, entity, "scene_api->node_get_parent");
     return node ? node->parent : (cog_entity){};
 }
 
-cog_entity cog_node_get_first_child(cog_world world, cog_entity entity) {
-    cog_node *node = node_in(world, entity, "cog_node_get_first_child");
+cog_entity scene_node_get_first_child(cog_world world, cog_entity entity) {
+    cog_node *node = node_in(world, entity, "scene_api->node_get_first_child");
     return node ? node->first_child : (cog_entity){};
 }
 
-cog_entity cog_node_get_last_child(cog_world world, cog_entity entity) {
-    cog_node *node = node_in(world, entity, "cog_node_get_last_child");
+cog_entity scene_node_get_last_child(cog_world world, cog_entity entity) {
+    cog_node *node = node_in(world, entity, "scene_api->node_get_last_child");
     return node ? node->last_child : (cog_entity){};
 }
 
-cog_entity cog_node_get_next_sibling(cog_world world, cog_entity entity) {
-    cog_node *node = node_in(world, entity, "cog_node_get_next_sibling");
+cog_entity scene_node_get_next_sibling(cog_world world, cog_entity entity) {
+    cog_node *node = node_in(world, entity, "scene_api->node_get_next_sibling");
     return node ? node->next_sibling : (cog_entity){};
 }
 
-cog_entity cog_node_get_prev_sibling(cog_world world, cog_entity entity) {
-    cog_node *node = node_in(world, entity, "cog_node_get_prev_sibling");
+cog_entity scene_node_get_prev_sibling(cog_world world, cog_entity entity) {
+    cog_node *node = node_in(world, entity, "scene_api->node_get_prev_sibling");
     return node ? node->prev_sibling : (cog_entity){};
 }
 
-cog_entity cog_world_first_root(cog_world handle) {
+cog_entity scene_world_first_root(cog_world handle) {
     scene_tree *tree;
-    return world_settled(handle, "cog_world_first_root", &tree) ? tree->first_root : (cog_entity){};
+    return world_settled(handle, "scene_api->world_first_root", &tree) ? tree->first_root : (cog_entity){};
 }
 
-cog_entity cog_world_last_root(cog_world handle) {
+cog_entity scene_world_last_root(cog_world handle) {
     scene_tree *tree;
-    return world_settled(handle, "cog_world_last_root", &tree) ? tree->last_root : (cog_entity){};
+    return world_settled(handle, "scene_api->world_last_root", &tree) ? tree->last_root : (cog_entity){};
 }

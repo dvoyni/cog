@@ -94,7 +94,7 @@ fn cog_clip(instance: u32, position: vec2f) {
     if any(position < clip.xy) || any(position > clip.zw) { discard; }
 }
 
-// The seconds into animation at the scene's time, as cog_animation_get_time gives it: wrapped at its duration
+// The seconds into animation at the scene's time, as scene_api->animation_get_time gives it: wrapped at its duration
 // when it loops, held between 0 and its duration when it does not. 0 for none.
 fn cog_animation_time(animation: CogAnimation) -> f32 {
     if animation.duration <= 0.0 { return 0.0; }

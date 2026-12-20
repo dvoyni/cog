@@ -17,7 +17,7 @@
 
 #include <string.h>
 
-static const char call[] = "cog_scene_update";
+static const char call[] = "scene_api->update";
 
 // The queries a scene keeps: what lacks or keeps its row wrongly, and every row.
 typedef enum query_kind {

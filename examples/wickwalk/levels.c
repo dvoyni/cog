@@ -48,10 +48,10 @@ static void load_material(void *, cog_resource res, const char *id, cog_bytes, b
     for (size_t i = 0; i < sizeof stone_materials / sizeof stone_materials[0]; i++) {
         if (strcmp(name, stone_materials[i].name) != 0) continue;
         const float *color = stone_materials[i].base_color;
-        cog_material material = cog_material_create(res, &(cog_material_desc){
+        cog_material material = scene_api->material_create(res, &(cog_material_desc){
             .shader = gfx_api->shader_get("cog:shaders/lit")});
         lit_material data = {.base_color = {color[0], color[1], color[2], 1}, .roughness = 0.85f};
-        cog_material_set_binding(material, "material", (cog_gfx_bind){.data = COG_BYTES(data)});   // copied
+        scene_api->material_set_binding(material, "material", (cog_gfx_bind){.data = COG_BYTES(data)});   // copied
         return;
     }
     core_api->resource_fail(res, "no stone is made of %s", name);
@@ -157,7 +157,7 @@ static bool read_setting(cog_resource res, level_draft *draft, const char *key, 
     } else if (key_is(key, key_length, "cube") || key_is(key, key_length, "sphere")) {
         if (!strncmp(value, "materials/", strlen("materials/"))) {
             // A dependency: it loads with the level, and its handle draws once it is ready.
-            l->materials[key_is(key, key_length, "cube") ? STONE_CUBE : STONE_SPHERE] = cog_material_get(value);
+            l->materials[key_is(key, key_length, "cube") ? STONE_CUBE : STONE_SPHERE] = scene_api->material_get(value);
             return true;
         }
     }

@@ -1,17 +1,21 @@
 //go:build !nodes
 
 // The proof on the world from Go, as world.c: one query walk reading each chunk's columns through its offsets, with no
-// call back into cog, a wave through one command buffer, one drain and one cog_scene_update. What cog reads, the wave's
+// call back into cog, a wave through one command buffer, one drain and one scene_api->update. What cog reads, the wave's
 // values and the component lists, is in C's memory, as cgo requires.
 package main
 
 /*
 #include <cog.h>
 #include <stdlib.h>
-// ecs is an api, got as the first scenario starts, after main.go's composition, whose functions cgo cannot call
-// through their pointers, so each goes through a trampoline.
+// ecs and scene are apis, got as the first scenario starts, after main.go's composition, whose functions cgo cannot
+// call through their pointers, so each goes through a trampoline.
 static const cog_ecs_api *ecs_api;
-static void worldGetEcs(void) { ecs_api = cog_ecs_api_get(); }
+static const cog_scene_api *scene_api;
+static void worldGetEcs(void) {
+	ecs_api = cog_ecs_api_get();
+	scene_api = cog_scene_api_get();
+}
 static cog_world worldCreate(void) { return ecs_api->world_create(); }
 static void worldDestroy(cog_world world) { ecs_api->world_destroy(world); }
 static cog_component componentRegister(const char *name, uint32_t size) {
@@ -31,6 +35,12 @@ static void commandBufferDestroyEntities(cog_command_buffer buffer, const cog_en
 }
 static void worldSubmit(cog_world world, cog_command_buffer buffer) { ecs_api->world_submit(world, buffer); }
 static uint32_t worldDrainBuffers(cog_world world) { return ecs_api->world_drain_buffers(world); }
+static cog_scene sceneCreate(cog_world world) { return scene_api->create(world); }
+static void sceneDestroy(cog_scene scene) { scene_api->destroy(scene); }
+static void sceneUpdate(cog_scene scene) { scene_api->update(scene); }
+static cog_component transformComponent(void) { return scene_api->transform_component(); }
+static cog_component spriteComponent(void) { return scene_api->sprite_component(); }
+static cog_component cameraComponent(void) { return scene_api->camera_component(); }
 */
 import "C"
 
@@ -65,18 +75,18 @@ func scenarioStart(size uint32) {
 	transforms, sprites, velocities = cArray[C.cog_transform](size), cArray[C.cog_sprite](size), cArray[C.cog_vec2](size)
 	C.worldGetEcs()
 	world = C.worldCreate()
-	scene = C.cog_scene_create(world)
+	scene = C.sceneCreate(world)
 	if velocityID == 0 {
 		name := C.CString("velocity")
 		velocityID = C.componentRegister(name, C.uint32_t(unsafe.Sizeof(C.cog_vec2{})))
 		C.free(unsafe.Pointer(name))
 	}
 	terms := cArray[C.cog_term](2)
-	terms[0].component, terms[1].component = C.cog_transform_component(), velocityID
+	terms[0].component, terms[1].component = C.transformComponent(), velocityID
 	walkers = C.queryCreate(world, &terms[0], 2)
 	C.free(unsafe.Pointer(&terms[0]))
 	components = cArray[C.cog_component](3)
-	components[0], components[1], components[2] = C.cog_transform_component(), C.cog_sprite_component(), velocityID
+	components[0], components[1], components[2] = C.transformComponent(), C.spriteComponent(), velocityID
 	values = cArray[unsafe.Pointer](3)
 	values[0], values[1], values[2] = unsafe.Pointer(&transforms[0]), unsafe.Pointer(&sprites[0]), unsafe.Pointer(&velocities[0])
 
@@ -85,7 +95,7 @@ func scenarioStart(size uint32) {
 	view[0].projection, view[0].height = C.COG_CAMERA_ORTHOGRAPHIC, viewHeight
 	viewValue := cArray[unsafe.Pointer](1)
 	viewValue[0] = unsafe.Pointer(&view[0])
-	camera := C.cog_camera_component()
+	camera := C.cameraComponent()
 	C.commandBufferCreateEntities(buffer, 1, &camera, &viewValue[0], 1, nil)
 	C.worldSubmit(world, buffer)
 	C.worldDrainBuffers(world)
@@ -94,7 +104,7 @@ func scenarioStart(size uint32) {
 }
 
 func scenarioEnd() {
-	C.cog_scene_destroy(scene)
+	C.sceneDestroy(scene)
 	C.worldDestroy(world)
 	for _, p := range []unsafe.Pointer{unsafe.Pointer(&entities[0]), unsafe.Pointer(&transforms[0]),
 		unsafe.Pointer(&sprites[0]), unsafe.Pointer(&velocities[0]), unsafe.Pointer(&components[0]),
@@ -156,6 +166,6 @@ func scenarioUpdate() {
 	}
 	calls += 2
 	C.worldDrainBuffers(world)
-	C.cog_scene_update(scene)
+	C.sceneUpdate(scene)
 	updates++
 }

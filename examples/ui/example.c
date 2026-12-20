@@ -211,7 +211,7 @@ static void hold(const row *pressed, cog_vec2 pointer) {
 // what lies beneath, and the row fades.
 static void start_drag(const row *dragged) {
     example.dragged = dragged->item;
-    set_label(example.world, cog_node_get_first_child(example.world, example.ghost), "%s",
+    set_label(example.world, scene_api->node_get_first_child(example.world, example.ghost), "%s",
               example.items[find_item(dragged->item)].name);
     ((cog_ui_element *)ecs_api->entity_write(example.world, dragged->entity, cog_ui_element_component()))->tint =
         (cog_color){255, 255, 255, 80};
@@ -398,10 +398,10 @@ static void add_tiles(screen_builder *builder, cog_entity root) {
 
 // The number a tile shows, 0 for an entity that is no tile.
 static uint32_t tile_number(cog_entity entity) {
-    if (!same_entity(cog_node_get_parent(example.world, cog_node_get_parent(example.world, entity)), example.tiles))
+    if (!same_entity(scene_api->node_get_parent(example.world, scene_api->node_get_parent(example.world, entity)), example.tiles))
         return 0;
     uint32_t number = 0;
-    sscanf(gfx_api->text_get_info(text_of(example.world, cog_node_get_first_child(example.world, entity))).string, "%u",
+    sscanf(gfx_api->text_get_info(text_of(example.world, scene_api->node_get_first_child(example.world, entity))).string, "%u",
            &number);
     return number;
 }
@@ -456,14 +456,14 @@ static void add_panel_in_3d(screen_builder *builder) {
         .color = PANEL, .width = 320, .height = 200, .pivot = {0.5f, 0.5f}, .layout = COG_UI_VERTICAL,
         .align_x = COG_UI_CENTER, .align_y = COG_UI_CENTER, .gap_y = 16});
     const cog_transform at = panel_transform();
-    ecs_api->command_buffer_add(builder->buffer, &example.panel, 1, cog_transform_component(), &at);
+    ecs_api->command_buffer_add(builder->buffer, &example.panel, 1, scene_api->transform_component(), &at);
     add_label(builder, example.panel, "A panel in 3D", TITLE_SIZE, INK);
     example.panel_button = add_button(builder, example.panel, "Turn it");
 }
 
 static void turn_panel(void) {
     example.panel_turn = example.panel_turn > 0 ? -0.5f : 0.5f;
-    *(cog_transform *)ecs_api->entity_write(example.world, example.panel, cog_transform_component()) = panel_transform();
+    *(cog_transform *)ecs_api->entity_write(example.world, example.panel, scene_api->transform_component()) = panel_transform();
 }
 
 // ---- reacting
@@ -501,7 +501,7 @@ static void react(void) {
             set_label(example.world, example.last, "Music %s", example.music ? "on" : "off");
         } else if (same_entity(entity, example.viewport_button)) {
             example.presses++;
-            set_label(example.world, cog_node_get_first_child(example.world, entity), "Pressed %u time%s",
+            set_label(example.world, scene_api->node_get_first_child(example.world, entity), "Pressed %u time%s",
                       example.presses, example.presses == 1 ? "" : "s");
         } else if (same_entity(entity, example.panel_button)) {
             turn_panel();
@@ -516,11 +516,11 @@ static void update(void *) {
     react();
     keep_rows();
     cog_ui_update(example.ui);
-    cog_scene_update(example.scene);
+    scene_api->update(example.scene);
 }
 
 static void render(void *, cog_gfx_texture target) {
-    cog_scene_render_forward(example.scene, target);
+    scene_api->render_forward(example.scene, target);
 }
 
 // Closing the window, or Android's Back, dismisses the dialog where it shows, and quits where it does not.
@@ -533,7 +533,7 @@ static cog_entity add_camera(screen_builder *builder, cog_transform at, cog_came
     cog_entity entity;
     ecs_api->command_buffer_create_entities(
         builder->buffer, 1,
-        (const cog_component[]){cog_transform_component(), cog_camera_component(), cog_node_component()},
+        (const cog_component[]){scene_api->transform_component(), scene_api->camera_component(), scene_api->node_component()},
         (const void *const[]){&at, &camera, &(cog_node){}}, 3, &entity);
     return entity;
 }
@@ -543,7 +543,7 @@ void example_start(void) {
     platform_api->set_window_size((cog_size){1280, 720});
     example = (example_state){.next_id = 1, .random = 1, .music = true};
     example.world = ecs_api->world_create();
-    example.scene = cog_scene_create(example.world);
+    example.scene = scene_api->create(example.world);
     example.ui = cog_ui_create(example.scene);
     example.font = gfx_api->font_get("cog:fonts/default");
 

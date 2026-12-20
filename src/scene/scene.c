@@ -16,7 +16,7 @@
 #include <inttypes.h>
 #include <string.h>
 
-// Scene's components (architecture.md, ECS, Components), registered at the first cog_scene_create in the process, in
+// Scene's components (architecture.md, ECS, Components), registered at the first scene_create in the process, in
 // this order, its own last: 0 before.
 scene_component_ids scene_components;
 
@@ -46,71 +46,71 @@ static const struct {
     {&scene_components.atlas, "cog_scene_atlas", sizeof(scene_atlas)},
 };
 
-cog_component cog_transform_component(void) {
+cog_component scene_transform_component(void) {
     return scene_components.transform;
 }
 
-cog_component cog_node_component(void) {
+cog_component scene_node_component(void) {
     return scene_components.node;
 }
 
-cog_component cog_visibility_component(void) {
+cog_component scene_visibility_component(void) {
     return scene_components.visibility;
 }
 
-cog_component cog_draw_order_component(void) {
+cog_component scene_draw_order_component(void) {
     return scene_components.draw_order;
 }
 
-cog_component cog_mesh_component(void) {
+cog_component scene_mesh_component(void) {
     return scene_components.mesh;
 }
 
-cog_component cog_material_component(void) {
+cog_component scene_material_component(void) {
     return scene_components.material;
 }
 
-cog_component cog_camera_component(void) {
+cog_component scene_camera_component(void) {
     return scene_components.camera;
 }
 
-cog_component cog_light_component(void) {
+cog_component scene_light_component(void) {
     return scene_components.light;
 }
 
-cog_component cog_sprite_component(void) {
+cog_component scene_sprite_component(void) {
     return scene_components.sprite;
 }
 
-cog_component cog_text_component(void) {
+cog_component scene_text_component(void) {
     return scene_components.text;
 }
 
-cog_component cog_sound_emitter_component(void) {
+cog_component scene_sound_emitter_component(void) {
     return scene_components.sound_emitter;
 }
 
-cog_component cog_animation_state_component(void) {
+cog_component scene_animation_state_component(void) {
     return scene_components.animation_state;
 }
 
-cog_component cog_world_transform_component(void) {
+cog_component scene_world_transform_component(void) {
     return scene_components.world_transform;
 }
 
-cog_component cog_bounds_component(void) {
+cog_component scene_bounds_component(void) {
     return scene_components.bounds;
 }
 
-cog_component cog_sprite_data_component(void) {
+cog_component scene_sprite_data_component(void) {
     return scene_components.sprite_data;
 }
 
-cog_component cog_text_data_component(void) {
+cog_component scene_text_data_component(void) {
     return scene_components.text_data;
 }
 
-cog_component cog_clip_component(void) {
+cog_component scene_clip_component(void) {
     return scene_components.clip;
 }
 
@@ -185,7 +185,7 @@ static scene *scene_over(cog_world world) {
 
 // Applies what s's buffer holds, at once.
 static void apply(scene *s) {
-    ecs_api->command_buffer_apply(s->buffer, "cog_scene_update");
+    ecs_api->command_buffer_apply(s->buffer, "scene_api->update");
 }
 
 // Sets entity's component to value, adding it where it lacks it, or removes it for a NULL value, at once.
@@ -197,16 +197,16 @@ static void put(scene *s, cog_entity entity, cog_component component, const void
 
 // Scenes.
 
-cog_scene cog_scene_create(cog_world world) {
-    if (!world.id || !usable(__func__)) return (cog_scene){};
-    if (!ecs_api->world_head(world, __func__)) return (cog_scene){};
+cog_scene scene_create(cog_world world) {
+    if (!world.id || !usable("scene_api->create")) return (cog_scene){};
+    if (!ecs_api->world_head(world, "scene_api->create")) return (cog_scene){};
     const scene *over = scene_over(world);
     if (over) {
-        core_api->fail_at_call(__func__, "world 0x%016" PRIx64 " has a scene already, scene 0x%016" PRIx64, world.id,
+        core_api->fail_at_call("scene_api->create", "world 0x%016" PRIx64 " has a scene already, scene 0x%016" PRIx64, world.id,
                          over->handle.id);
         return (cog_scene){};
     }
-    if (!register_components(__func__)) return (cog_scene){};
+    if (!register_components("scene_api->create")) return (cog_scene){};
     scene_embed();
     scene *s = core_api->alloc_zero(sizeof *s);
     s->handle = (cog_scene){core_api->handle_make(&scenes, s)};
@@ -244,9 +244,9 @@ cog_scene cog_scene_create(cog_world world) {
     return s->handle;
 }
 
-void cog_scene_destroy(cog_scene id) {
-    if (!id.id || !usable(__func__)) return;
-    scene *s = core_api->handle_retire(&scenes, id.id, __func__);
+void scene_destroy(cog_scene id) {
+    if (!id.id || !usable("scene_api->destroy")) return;
+    scene *s = core_api->handle_retire(&scenes, id.id, "scene_api->destroy");
     if (!s) return;
     uint32_t i = 0;
     while (created.scenes[i] != s) i++;
@@ -328,7 +328,7 @@ void scene_entity_put(cog_scene id, cog_entity entity, cog_component component, 
 
 void scene_render_default(cog_gfx_texture target) {
     for (uint32_t i = 0; i < created.count; i++)
-        if (world_of(created.scenes[i], nullptr)) cog_scene_render_forward(created.scenes[i]->handle, target);
+        if (world_of(created.scenes[i], nullptr)) scene_render_forward(created.scenes[i]->handle, target);
 }
 
 cog_world scene_get_world(cog_scene id, const char *call) {

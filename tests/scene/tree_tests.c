@@ -23,13 +23,13 @@ static cog_scene scene;
 
 static cog_world create_world(void) {
     cog_world world = ecs_api->world_create();
-    scene = cog_scene_create(world);
+    scene = scene_api->create(world);
     return world;
 }
 
 // Destroys world's scene, then world, as a game does.
 static void destroy_world(cog_world world) {
-    cog_scene_destroy(scene);
+    scene_api->destroy(scene);
     ecs_api->world_destroy(world);
 }
 
@@ -50,7 +50,7 @@ static void record_nodes(cog_command_buffer buffer, cog_entity parent, uint32_t 
                          cog_entity *nodes) {
     cog_node values[8];
     for (uint32_t i = 0; i < count; i++) values[i] = (cog_node){.parent = parent};
-    ecs_api->command_buffer_create_entities(buffer, count, (cog_component[]){cog_node_component(), extra},
+    ecs_api->command_buffer_create_entities(buffer, count, (cog_component[]){scene_api->node_component(), extra},
                                             (const void *const[]){values, nullptr}, extra ? 2 : 1, nodes);
 }
 
@@ -78,13 +78,13 @@ static cog_entity create_plain(cog_world world) {
 // Whether parent's children, or the roots for {0}, are expected's, in order, walked forwards from the first and
 // backwards from the last, each naming parent.
 static bool children_are(cog_world world, cog_entity parent, const cog_entity *expected, uint32_t count) {
-    cog_entity at = parent.index ? cog_node_get_first_child(world, parent) : cog_world_first_root(world);
-    for (uint32_t i = 0; i < count; i++, at = cog_node_get_next_sibling(world, at)) {
-        if (!same(at, expected[i]) || !same(cog_node_get_parent(world, at), parent)) return false;
+    cog_entity at = parent.index ? scene_api->node_get_first_child(world, parent) : scene_api->world_first_root(world);
+    for (uint32_t i = 0; i < count; i++, at = scene_api->node_get_next_sibling(world, at)) {
+        if (!same(at, expected[i]) || !same(scene_api->node_get_parent(world, at), parent)) return false;
     }
     if (at.index) return false;
-    at = parent.index ? cog_node_get_last_child(world, parent) : cog_world_last_root(world);
-    for (uint32_t i = count; i-- > 0; at = cog_node_get_prev_sibling(world, at)) {
+    at = parent.index ? scene_api->node_get_last_child(world, parent) : scene_api->world_last_root(world);
+    for (uint32_t i = count; i-- > 0; at = scene_api->node_get_prev_sibling(world, at)) {
         if (!same(at, expected[i])) return false;
     }
     return at.index == 0;
@@ -131,13 +131,13 @@ TEST(a_node_given_cog_node_by_a_command_goes_last_under_its_parent_its_links_ign
     ecs_api->command_buffer_create_entities(buffer, 1, &score_component, nullptr, 1, &plains[0]);
     ecs_api->command_buffer_create_entities(buffer, 1, &tag_component, nullptr, 1, &plains[1]);
     CHECK_EQ_UINT(0, drain(world, buffer));
-    CHECK(!cog_node_get_parent(world, plains[0]).index);
+    CHECK(!scene_api->node_get_parent(world, plains[0]).index);
 
     // Added in the order 1, 0, but linked by their generations, 0 first. Links in a value are the settle's to write.
     buffer = ecs_api->world_get_command_buffer(world);
     cog_node value = {.parent = parent, .first_child = first, .next_sibling = first, .prev_sibling = parent};
-    ecs_api->command_buffer_add(buffer, &plains[1], 1, cog_node_component(), &value);
-    ecs_api->command_buffer_add(buffer, &plains[0], 1, cog_node_component(), &value);
+    ecs_api->command_buffer_add(buffer, &plains[1], 1, scene_api->node_component(), &value);
+    ecs_api->command_buffer_add(buffer, &plains[0], 1, scene_api->node_component(), &value);
     CHECK_EQ_UINT(0, drain(world, buffer));
     CHILDREN_ARE(world, parent, first, plains[0], plains[1]);
     NO_CHILDREN(world, plains[0]);
@@ -162,12 +162,12 @@ TEST(an_entity_given_cog_node_by_an_add_beside_new_nodes_is_linked_by_its_older_
     cog_entity before, after;
     buffer = ecs_api->world_get_command_buffer(world);
     record_nodes(buffer, root, 1, 0, &before);
-    ecs_api->command_buffer_add(buffer, &old, 1, cog_node_component(), &(cog_node){.parent = root});
+    ecs_api->command_buffer_add(buffer, &old, 1, scene_api->node_component(), &(cog_node){.parent = root});
     record_nodes(buffer, root, 1, tag_component, &after);
     CHECK_EQ_UINT(0, drain(world, buffer));
     CHILDREN_ARE(world, root, old, before, after);
 
-    cog_node_set_parent_after(world, old, root, before);
+    scene_api->node_set_parent_after(world, old, root, before);
     CHILDREN_ARE(world, root, before, old, after);
     destroy_world(world);
 }
@@ -177,9 +177,9 @@ TEST(a_drain_touching_no_node_table_makes_the_settle_link_nothing) {
     cog_world world = create_world();
     cog_entity root = create_node(world, none);
     cog_entity child = create_node(world, root);
-    cog_world_first_root(world); // settled
+    scene_api->world_first_root(world); // settled
     cog_query changed =
-        ecs_api->query_create(world, &(cog_term){cog_node_component(), COG_TERM_CHANGED | COG_TERM_READONLY}, 1);
+        ecs_api->query_create(world, &(cog_term){scene_api->node_component(), COG_TERM_CHANGED | COG_TERM_READONLY}, 1);
     uint32_t count;
     ecs_api->query_chunks(changed, &count);
     CHECK_EQ_UINT(1, count);
@@ -202,7 +202,7 @@ TEST(a_command_naming_a_parent_that_is_no_node_makes_a_root_at_the_settle_and_lo
     cog_entity plain = create_plain(world);
     cog_entity orphan;
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
-    ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){cog_node_component()},
+    ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){scene_api->node_component()},
                                             (const void *const[]){&(cog_node){.parent = plain}}, 1, &orphan);
     CHECK_EQ_UINT(0, drain(world, buffer));
     char expected[128];
@@ -221,25 +221,25 @@ TEST(set_parent_after_puts_a_node_first_or_after_a_sibling_and_roots_alike) {
     cog_entity children[3];
     create_nodes(world, parent, 3, children);
 
-    cog_node_set_parent_after(world, children[2], parent, none);
+    scene_api->node_set_parent_after(world, children[2], parent, none);
     CHILDREN_ARE(world, parent, children[2], children[0], children[1]);
-    cog_node_set_parent_after(world, children[2], parent, children[0]);
+    scene_api->node_set_parent_after(world, children[2], parent, children[0]);
     CHILDREN_ARE(world, parent, children[0], children[2], children[1]);
-    cog_node_set_parent_after(world, children[0], parent, children[1]);
+    scene_api->node_set_parent_after(world, children[0], parent, children[1]);
     CHILDREN_ARE(world, parent, children[2], children[1], children[0]);
-    cog_node_set_parent_after(world, children[1], parent, children[1]); // after itself: where it is
+    scene_api->node_set_parent_after(world, children[1], parent, children[1]); // after itself: where it is
     CHILDREN_ARE(world, parent, children[2], children[1], children[0]);
-    cog_node_set_parent(world, children[2], parent);
+    scene_api->node_set_parent(world, children[2], parent);
     CHILDREN_ARE(world, parent, children[1], children[0], children[2]);
 
     cog_entity roots[2];
     create_nodes(world, none, 2, roots);
     CHILDREN_ARE(world, none, parent, roots[0], roots[1]);
-    cog_node_set_parent_after(world, roots[1], none, none);
+    scene_api->node_set_parent_after(world, roots[1], none, none);
     CHILDREN_ARE(world, none, roots[1], parent, roots[0]);
-    cog_node_set_parent_after(world, roots[1], none, parent);
+    scene_api->node_set_parent_after(world, roots[1], none, parent);
     CHILDREN_ARE(world, none, parent, roots[1], roots[0]);
-    cog_node_set_parent(world, parent, none);
+    scene_api->node_set_parent(world, parent, none);
     CHILDREN_ARE(world, none, roots[1], roots[0], parent);
     destroy_world(world);
 }
@@ -251,13 +251,13 @@ TEST(set_parent_moves_a_node_with_its_subtree_between_parents_and_roots) {
     cog_entity child = create_node(world, parents[0]);
     cog_entity grandchild = create_node(world, child);
 
-    cog_node_set_parent(world, child, parents[1]);
+    scene_api->node_set_parent(world, child, parents[1]);
     NO_CHILDREN(world, parents[0]);
     CHILDREN_ARE(world, parents[1], child);
     CHILDREN_ARE(world, child, grandchild);
-    cog_node_set_parent(world, child, none);
+    scene_api->node_set_parent(world, child, none);
     CHILDREN_ARE(world, none, parents[0], parents[1], child);
-    cog_node_set_parent_after(world, child, parents[0], none);
+    scene_api->node_set_parent_after(world, child, parents[0], none);
     CHILDREN_ARE(world, parents[0], child);
     CHILDREN_ARE(world, none, parents[0], parents[1]);
     destroy_world(world);
@@ -270,14 +270,14 @@ TEST(parenting_a_node_under_itself_or_its_descendant_does_nothing_and_logs) {
     cog_entity grandchild = create_node(world, child);
 
     char below[128], itself[128];
-    snprintf(below, sizeof below, "cog_node_set_parent: parent %u of node %u is the node or below it",
+    snprintf(below, sizeof below, "scene_api->node_set_parent: parent %u of node %u is the node or below it",
              grandchild.index, root.index);
-    snprintf(itself, sizeof itself, "cog_node_set_parent_after: parent %u of node %u is the node or below it",
+    snprintf(itself, sizeof itself, "scene_api->node_set_parent_after: parent %u of node %u is the node or below it",
              child.index, child.index);
     EXPECT_ERROR(below);
     EXPECT_ERROR(itself);
-    cog_node_set_parent(world, root, grandchild);
-    cog_node_set_parent_after(world, child, child, none);
+    scene_api->node_set_parent(world, root, grandchild);
+    scene_api->node_set_parent_after(world, child, child, none);
 
     CHILDREN_ARE(world, none, root);
     CHILDREN_ARE(world, root, child);
@@ -294,28 +294,28 @@ TEST(a_non_node_or_an_after_not_the_parents_child_does_nothing_and_logs) {
     cog_entity plain = create_plain(world);
 
     char not_node[128], not_parent[128], not_child[128], not_subtree[128];
-    snprintf(not_node, sizeof not_node, "cog_node_set_parent: entity %u is no node", plain.index);
-    snprintf(not_parent, sizeof not_parent, "cog_node_set_parent_after: parent %u of node %u is no node", plain.index,
+    snprintf(not_node, sizeof not_node, "scene_api->node_set_parent: entity %u is no node", plain.index);
+    snprintf(not_parent, sizeof not_parent, "scene_api->node_set_parent_after: parent %u of node %u is no node", plain.index,
              child.index);
-    snprintf(not_child, sizeof not_child, "cog_node_set_parent_after: entity %u is no child of %u", stranger.index,
+    snprintf(not_child, sizeof not_child, "scene_api->node_set_parent_after: entity %u is no child of %u", stranger.index,
              parents[0].index);
-    snprintf(not_subtree, sizeof not_subtree, "cog_node_destroy_subtree: entity %u is no node", plain.index);
+    snprintf(not_subtree, sizeof not_subtree, "scene_api->node_destroy_subtree: entity %u is no node", plain.index);
     EXPECT_ERROR(not_node);
     EXPECT_ERROR(not_parent);
     EXPECT_ERROR(not_child);
     EXPECT_ERROR(not_subtree);
-    cog_node_set_parent(world, plain, parents[0]);
-    cog_node_set_parent_after(world, child, plain, none);
-    cog_node_set_parent_after(world, child, parents[0], stranger);
+    scene_api->node_set_parent(world, plain, parents[0]);
+    scene_api->node_set_parent_after(world, child, plain, none);
+    scene_api->node_set_parent_after(world, child, parents[0], stranger);
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
-    cog_node_destroy_subtree(world, buffer, plain);
+    scene_api->node_destroy_subtree(world, buffer, plain);
     CHECK_EQ_UINT(0, drain(world, buffer));
     CHECK(ecs_api->entity_is_alive(world, plain));
 
     CHILDREN_ARE(world, none, parents[0], parents[1]);
     CHILDREN_ARE(world, parents[0], child);
     CHILDREN_ARE(world, parents[1], stranger);
-    CHECK(!cog_node_get_first_child(world, plain).index);
+    CHECK(!scene_api->node_get_first_child(world, plain).index);
     destroy_world(world);
 }
 
@@ -330,20 +330,20 @@ TEST(a_reparent_stamps_cog_node_so_a_changed_query_sees_the_moved_nodes_chunk) {
     record_nodes(buffer, parents[0], 1, tag_component, &moved);
     CHECK_EQ_UINT(0, drain(world, buffer));
     void *moved_chunk = cog_world_record(ecs_api->world_head(world, "test"), moved)->chunk;
-    cog_world_first_root(world); // settled, so the links the settle writes are stamped before the query's first call
+    scene_api->world_first_root(world); // settled, so the links the settle writes are stamped before the query's first call
 
     cog_query changed =
-        ecs_api->query_create(world, &(cog_term){cog_node_component(), COG_TERM_CHANGED | COG_TERM_READONLY}, 1);
+        ecs_api->query_create(world, &(cog_term){scene_api->node_component(), COG_TERM_CHANGED | COG_TERM_READONLY}, 1);
     uint32_t count;
     ecs_api->query_chunks(changed, &count);
     CHECK_EQ_UINT(2, count);
     ecs_api->query_chunks(changed, &count);
     CHECK_EQ_UINT(0, count);
-    cog_node_set_parent(world, moved, parents[0]); // already last there: nothing changes
+    scene_api->node_set_parent(world, moved, parents[0]); // already last there: nothing changes
     ecs_api->query_chunks(changed, &count);
     CHECK_EQ_UINT(0, count);
 
-    cog_node_set_parent(world, moved, parents[1]);
+    scene_api->node_set_parent(world, moved, parents[1]);
     cog_chunk *chunks = ecs_api->query_chunks(changed, &count);
     bool seen = false;
     for (uint32_t i = 0; i < count; i++) seen |= chunks[i].base == moved_chunk;
@@ -367,7 +367,7 @@ TEST(destroying_a_parent_entity_makes_its_children_roots_in_order) {
     CHECK_EQ_UINT(0, drain(world, buffer));
     CHECK(!ecs_api->entity_is_alive(world, roots[0]));
     // A node function straight after the drain sees the tree settled.
-    CHECK(!cog_node_get_parent(world, children[0]).index);
+    CHECK(!scene_api->node_get_parent(world, children[0]).index);
     CHILDREN_ARE(world, none, roots[1], children[0], children[1], children[2], children[3]);
     CHILDREN_ARE(world, children[1], grandchild);
 
@@ -375,7 +375,7 @@ TEST(destroying_a_parent_entity_makes_its_children_roots_in_order) {
     buffer = ecs_api->world_get_command_buffer(world);
     ecs_api->command_buffer_destroy_entities(buffer, (cog_entity[]){children[2], children[1]}, 2);
     CHECK_EQ_UINT(0, drain(world, buffer));
-    CHECK(same(cog_node_get_next_sibling(world, children[0]), children[3]));
+    CHECK(same(scene_api->node_get_next_sibling(world, children[0]), children[3]));
     CHILDREN_ARE(world, none, roots[1], children[0], children[3], grandchild);
     destroy_world(world);
 }
@@ -389,17 +389,17 @@ TEST(removing_cog_node_takes_the_node_out_and_its_children_become_roots) {
     cog_entity grandchild = create_node(world, children[0]);
 
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
-    ecs_api->command_buffer_remove(buffer, &middle, 1, cog_node_component());
+    ecs_api->command_buffer_remove(buffer, &middle, 1, scene_api->node_component());
     CHECK_EQ_UINT(0, drain(world, buffer));
     CHECK(ecs_api->entity_is_alive(world, middle));
-    CHECK(!cog_node_get_parent(world, middle).index);
+    CHECK(!scene_api->node_get_parent(world, middle).index);
     CHILDREN_ARE(world, none, root, children[0], children[1]);
     NO_CHILDREN(world, root);
     CHILDREN_ARE(world, children[0], grandchild);
 
     // Given cog_node again, it joins as a new node.
     buffer = ecs_api->world_get_command_buffer(world);
-    ecs_api->command_buffer_add(buffer, &middle, 1, cog_node_component(), &(cog_node){.parent = root});
+    ecs_api->command_buffer_add(buffer, &middle, 1, scene_api->node_component(), &(cog_node){.parent = root});
     CHECK_EQ_UINT(0, drain(world, buffer));
     CHILDREN_ARE(world, root, middle);
     NO_CHILDREN(world, middle);
@@ -431,10 +431,10 @@ TEST(destroy_subtree_destroys_the_subtree_children_first_through_the_buffer_and_
     create_nodes(world, children[0], 2, grandchildren);
     cog_entity deep = create_node(world, grandchildren[1]);
     cog_entity kept = create_node(world, roots[2]);
-    cog_query removed = ecs_api->query_create(world, &(cog_term){cog_node_component(), COG_TERM_REMOVED}, 1);
+    cog_query removed = ecs_api->query_create(world, &(cog_term){scene_api->node_component(), COG_TERM_REMOVED}, 1);
 
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
-    cog_node_destroy_subtree(world, buffer, roots[1]);
+    scene_api->node_destroy_subtree(world, buffer, roots[1]);
     // Recorded, not applied: the tree stands until the drain.
     CHILDREN_ARE(world, none, roots[0], roots[1], roots[2]);
     CHECK_EQ_UINT(0, drain(world, buffer));
@@ -459,10 +459,10 @@ TEST(destroy_subtree_destroys_the_subtree_children_first_through_the_buffer_and_
 
 TEST(the_tree_of_a_stale_world_or_entity_reads_none) {
     cog_world world = create_world();
-    CHECK(!cog_world_first_root(world).index);
-    CHECK(!cog_world_last_root(world).index);
-    CHECK(!cog_node_get_parent(world, (cog_entity){1, 1}).index);
-    CHECK(!cog_world_first_root((cog_world){}).index);
+    CHECK(!scene_api->world_first_root(world).index);
+    CHECK(!scene_api->world_last_root(world).index);
+    CHECK(!scene_api->node_get_parent(world, (cog_entity){1, 1}).index);
+    CHECK(!scene_api->world_first_root((cog_world){}).index);
     destroy_world(world);
 }
 
@@ -470,7 +470,7 @@ TEST(the_node_functions_on_a_world_with_no_scene_do_nothing_and_log) {
     register_components();
     // A scene over another world registers scene's components.
     cog_world other = create_world();
-    cog_scene_destroy(scene);
+    scene_api->destroy(scene);
     ecs_api->world_destroy(other);
     cog_world world = ecs_api->world_create();
     cog_entity nodes[2];
@@ -478,24 +478,24 @@ TEST(the_node_functions_on_a_world_with_no_scene_do_nothing_and_log) {
     record_nodes(buffer, none, 1, 0, &nodes[0]);
     record_nodes(buffer, nodes[0], 1, 0, &nodes[1]);
     CHECK_EQ_UINT(0, drain(world, buffer));
-    EXPECT_ERROR("cog_world_first_root: world");
-    EXPECT_ERROR("cog_node_get_parent: world");
-    EXPECT_ERROR("cog_node_set_parent: world");
-    EXPECT_ERROR("cog_node_destroy_subtree: world");
-    CHECK(!cog_world_first_root(world).index);
+    EXPECT_ERROR("scene_api->world_first_root: world");
+    EXPECT_ERROR("scene_api->node_get_parent: world");
+    EXPECT_ERROR("scene_api->node_set_parent: world");
+    EXPECT_ERROR("scene_api->node_destroy_subtree: world");
+    CHECK(!scene_api->world_first_root(world).index);
     CHECK(strstr(core_api->get_last_error(), "has no scene") != nullptr);
-    CHECK(!cog_node_get_parent(world, nodes[1]).index);
-    cog_node_set_parent(world, nodes[0], nodes[1]);
+    CHECK(!scene_api->node_get_parent(world, nodes[1]).index);
+    scene_api->node_set_parent(world, nodes[0], nodes[1]);
     buffer = ecs_api->world_get_command_buffer(world);
-    cog_node_destroy_subtree(world, buffer, nodes[0]);
+    scene_api->node_destroy_subtree(world, buffer, nodes[0]);
     CHECK_EQ_UINT(0, drain(world, buffer));
     CHECK(ecs_api->entity_is_alive(world, nodes[0]));
     CHECK(ecs_api->entity_is_alive(world, nodes[1]));
 
     // A scene made after the nodes links them at its first settle.
-    cog_scene late = cog_scene_create(world);
+    cog_scene late = scene_api->create(world);
     CHILDREN_ARE(world, none, nodes[0]);
     CHILDREN_ARE(world, nodes[0], nodes[1]);
-    cog_scene_destroy(late);
+    scene_api->destroy(late);
     ecs_api->world_destroy(world);
 }

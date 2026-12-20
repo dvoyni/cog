@@ -82,7 +82,7 @@ static void load_walk(void *, cog_resource res, const char *, cog_bytes, bool) {
         snprintf(sub_id, sizeof sub_id, WALK_SHEET "#walk/%d", i);
         frames[i] = insert_walk_frame(core_api->resource_id(sub_id), i);
     }
-    cog_animation_create_flipbook(res, frames, WALK_FRAMES, walk_durations, 0);
+    scene_api->animation_create_flipbook(res, frames, WALK_FRAMES, walk_durations, 0);
 }
 
 // ---- everything else, one sprite an id
