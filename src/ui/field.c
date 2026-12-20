@@ -17,7 +17,6 @@
 
 #include "ecs/ecs.h"
 #include "gfx/api.h"
-#include "gfx/gfx.h"
 #include "platform/api.h"
 #include "scene/scene.h"
 #include "ui/ui.h"
@@ -1117,7 +1116,7 @@ static void scroll_to_caret(ui_object *u, uint32_t i) {
 // it had until its layout of the last change is made.
 static bool carets_settled(cog_gfx_text text) {
     bool settled = false;
-    cog_gfx_text_layout_drop(cog_gfx_text_hold_layout(text, "cog_ui_update", &settled));
+    gfx_api->text_layout_drop(gfx_api->text_hold_layout(text, "cog_ui_update", &settled));
     return settled;
 }
 

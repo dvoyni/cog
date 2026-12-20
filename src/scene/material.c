@@ -18,7 +18,6 @@
 
 #include "ecs/ecs.h"
 #include "gfx/api.h"
-#include "gfx/gfx.h"
 #include "platform/api.h"
 #include "scene/scene.h"
 #include "cog.h"
@@ -120,7 +119,7 @@ static const cog_resource_type material_type = {.name = "material", .destroy = d
 // logging a name its group 1 does not declare.
 static void resolve(const material *m, named *n, const cog_wgsl_reflection *reflection) {
     if (n->slot != unresolved || !reflection) return;
-    const cog_wgsl_binding *declared = cog_wgsl_find_binding(reflection, n->name);
+    const cog_wgsl_binding *declared = gfx_api->wgsl_find_binding(reflection, n->name);
     n->slot = declared && declared->group == 1 ? (int64_t)declared->binding : not_declared;
     if (n->slot == not_declared) fail(m, "its shader declares no \"%s\" in group 1", n->name);
 }
@@ -148,7 +147,7 @@ static void add_defaults(material *m, const cog_wgsl_reflection *reflection) {
     const scene_default_binding *defaults = scene_shader_defaults(m->desc.shader, &count);
     for (uint32_t i = 0; i < count; i++) {
         const scene_default_binding *d = &defaults[i];
-        const cog_wgsl_binding *declared = cog_wgsl_find_binding(reflection, d->name);
+        const cog_wgsl_binding *declared = gfx_api->wgsl_find_binding(reflection, d->name);
         if (!declared || declared->group != 1 || binding_named(m, d->name) < m->binding_count) continue;
         cog_gfx_bind bind = d->texture   ? (cog_gfx_bind){.texture = gfx_api->texture_get(d->texture)}
                             : d->sampler ? (cog_gfx_bind){.sampler = gfx_api->sampler_get(d->sampler)}
@@ -165,7 +164,7 @@ static bool settle(material *m) {
     switch (gfx_api->shader_get_state(m->desc.shader)) {
     case COG_RESOURCE_PENDING: return false;
     case COG_RESOURCE_READY: {
-        const cog_wgsl_reflection *reflection = cog_gfx_shader_reflection(m->desc.shader);
+        const cog_wgsl_reflection *reflection = gfx_api->shader_reflection(m->desc.shader);
         for (uint32_t i = 0; i < m->binding_count; i++) resolve(m, &m->bindings[i], reflection);
         add_defaults(m, reflection);
         core_api->resource_ready(m->handle, m);
@@ -207,7 +206,7 @@ static bool valid(const char *call, const cog_material_desc *desc) {
     // why is empty for a handle reading FAILED only where the read failed call itself: a stale one or another type's.
     cog_resource_state state;
     char why[COG_RESOURCE_WHY_SIZE];
-    core_api->resource_object_why(desc->shader.id, &cog_gfx_shader_resource, call, &state, why);
+    core_api->resource_object_why(desc->shader.id, gfx_type(COG_GFX_RESOURCE_SHADER), call, &state, why);
     return state != COG_RESOURCE_FAILED || why[0];
 }
 
@@ -236,7 +235,7 @@ static void set_binding(void *data) {
         } else {
             add_binding(m, b->set);
         }
-        resolve(m, &m->bindings[i], cog_gfx_shader_reflection(m->desc.shader));
+        resolve(m, &m->bindings[i], gfx_api->shader_reflection(m->desc.shader));
     }
     let_go(m);
 }
@@ -245,7 +244,7 @@ static void set_binding(void *data) {
 static void apply(material *m, binding_set *b) {
     __atomic_add_fetch(&m->holds, 1, __ATOMIC_ACQ_REL);
     b->m = m;
-    if (cog_gfx_rendering())
+    if (gfx_api->rendering())
         set_binding(b);
     else
         platform_api->loop_queue(set_binding, b, sizeof *b);
@@ -387,7 +386,7 @@ cog_material scene_material_create(cog_resource res, const cog_material_desc *de
     uint64_t handle = core_api->resource_put(res, &material_type, m, COG_RESOURCE_PENDING, call);
     if (handle) take_held(m);
     core_api->mutex_unlock(&holding.lock);
-    if (cog_gfx_rendering())
+    if (gfx_api->rendering())
         settle_queued(&m);
     else
         platform_api->loop_queue(settle_queued, &m, sizeof m);
@@ -421,7 +420,7 @@ static const cog_wgsl_entry *entry_named(const cog_wgsl_reflection *reflection, 
 // state, or 0 where m is skipped in the pass.
 static cog_gfx_pipeline make_pipeline(const material *m, cog_gfx_shader shader, const char *pass,
                                       const scene_mesh *mesh, const cog_gfx_targets *targets) {
-    const cog_wgsl_reflection *reflection = cog_gfx_shader_reflection(shader);
+    const cog_wgsl_reflection *reflection = gfx_api->shader_reflection(shader);
     char vertex[128], fragment[128];
     snprintf(vertex, sizeof vertex, "vs_%s", pass);
     snprintf(fragment, sizeof fragment, "fs_%s", pass);
@@ -470,7 +469,7 @@ cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass
     struct material *m = core_api->resource_object(material.id, &material_type, call, &state, nullptr);
     if (!m || state != COG_RESOURCE_READY) return (cog_gfx_pipeline){};
     // Those made before a device loss went with it.
-    if (cog_gfx_lost_since(&m->losses)) {
+    if (gfx_api->lost_since(&m->losses)) {
         for (uint32_t i = 0; i < m->count; i++) {
             gfx_api->pipeline_destroy(m->variants[i].pipeline);
             core_api->free(m->variants[i].pass);
@@ -524,13 +523,14 @@ cog_material scene_kept_material(cog_gfx_shader shader) {
     return material;
 }
 
-scene_atlas scene_atlas_of(cog_gfx_atlas atlas) {
+scene_atlas scene_atlas_of(cog_gfx_atlas atlas, const char *call) {
     // Embedded samplers, so loaded for good, which a device loss reloads by themselves.
     static cog_gfx_sampler nearest, linear;
     if (!nearest.id) nearest = gfx_api->sampler_get("cog:samplers/nearest_clamp");
     if (!linear.id) linear = gfx_api->sampler_get("cog:samplers/linear_clamp");
-    bool pixels = cog_gfx_atlas_get_filter(atlas) == COG_GFX_FILTER_NEAREST;
-    return (scene_atlas){gfx_api->atlas_get_texture(atlas), pixels ? nearest : linear};
+    const void *object = core_api->resource_object(atlas.id, gfx_type(COG_GFX_RESOURCE_ATLAS), call, nullptr, nullptr);
+    bool pixels = cog_gfx_atlas_filter(object) == COG_GFX_FILTER_NEAREST;
+    return (scene_atlas){cog_gfx_atlas_texture(object), pixels ? nearest : linear};
 }
 
 bool scene_material_kept(cog_material material) {
