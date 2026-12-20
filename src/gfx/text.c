@@ -316,9 +316,13 @@ static cog_gfx_text_layout *lay_out_taken(const text *t) {
                                                  (2 * max + 1) * sizeof *layout->places);
     layout->refs = 1;
     layout->font = t->font;
-    layout->places = (cog_gfx_caret_place *)&layout->glyphs[max];
+    // Its glyphs, then its places, follow it in the same allocation.
+    cog_gfx_text_glyph *glyphs = (cog_gfx_text_glyph *)(layout + 1);
+    cog_gfx_caret_place *places = (cog_gfx_caret_place *)&glyphs[max];
+    layout->glyphs = glyphs;
+    layout->places = places;
     measures measured;
-    layout->count = lay_out(t->font, t->taken, &t->taken_style, layout->glyphs, max, layout->places, &measured,
+    layout->count = lay_out(t->font, t->taken, &t->taken_style, glyphs, max, places, &measured,
                             "gfx_api->font_layout_text");
     layout->place_count = measured.placed;
     layout->top = measured.top;

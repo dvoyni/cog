@@ -23,7 +23,6 @@
 // A device loss takes the buffers and the pipelines: each is made again on the new device as it is first drawn after.
 
 #include "gfx/api.h"
-#include "gfx/gfx.h"
 #include "platform/api.h"
 #include "scene/scene.h"
 #include "cog.h"
@@ -311,7 +310,7 @@ static void lay_out(const text *t, cog_gfx_font font, const cog_gfx_text_style *
         if (!glyphs[i].sprite.id) continue;
         cog_gfx_sprite_info info;
         cog_resource_state state = COG_RESOURCE_FAILED;
-        bool placed = cog_gfx_sprite_placed(glyphs[i].sprite, nullptr, &info, &state);
+        bool placed = scene_sprite_placed(glyphs[i].sprite, nullptr, &info, &state);
         *waiting |= state == COG_RESOURCE_PENDING;
         if (!placed || state != COG_RESOURCE_READY) continue;
         // The rect's +Y is up, the offsets' and the UV's down.
@@ -383,7 +382,7 @@ const scene_debug *scene_debug_shown(cog_scene scene, uint32_t layers, const cha
     scene_debug *d = scene_get_debug(scene, call);
     if (!d || !(d->layers & (layers ? layers : 1))) return nullptr;
     // Buffers made before a device loss went with it: made again as if their shapes had changed.
-    if (cog_gfx_lost_since(&d->losses)) {
+    if (gfx_api->lost_since(&d->losses)) {
         d->version = UINT64_MAX;
         d->waiting = true;
     }
@@ -463,7 +462,7 @@ static const cog_gfx_vertex_layout glyph_layout = {
 };
 
 static pipelines *pipelines_for(const cog_gfx_targets *targets) {
-    if (cog_gfx_lost_since(&made.losses)) {
+    if (gfx_api->lost_since(&made.losses)) {
         for (uint32_t i = 0; i < made.count; i++) {
             const pipelines *p = &made.items[i];
             const cog_gfx_pipeline all[] = {p->hidden, p->shown, p->text_hidden, p->text_shown, p->overlay};
@@ -515,8 +514,8 @@ static void draw_with(cog_gfx_pipeline hidden, cog_gfx_pipeline shown, uint32_t 
 }
 
 void scene_debug_draw(const scene_debug *d, cog_mat4 view_projection, cog_rect area) {
-    cog_gfx_targets targets = cog_gfx_pass_targets();
-    if (targets.depth == COG_GFX_FORMAT_NONE && !cog_gfx_targets_have_color(&targets)) return;
+    cog_gfx_targets targets = gfx_api->pass_targets();
+    if (targets.depth == COG_GFX_FORMAT_NONE && !scene_targets_have_color(&targets)) return;
     pipelines *p = pipelines_for(&targets);
     gpu_debug uniform = {view_projection, area};
     gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = COG_BYTES(uniform)});

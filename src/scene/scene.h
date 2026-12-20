@@ -4,7 +4,7 @@
 #define COG_SCENE_H
 
 #include "ecs/ecs.h"
-#include "gfx/gfx.h"
+#include "gfx/api.h"
 #include "cog.h"
 
 #include <stddef.h>
@@ -30,8 +30,24 @@ typedef struct scene_atlas {
     cog_gfx_sampler sampler;
 } scene_atlas;
 
-// atlas's scene_atlas. The update's.
-scene_atlas scene_atlas_of(cog_gfx_atlas atlas);
+// atlas's scene_atlas, read inline from its object: all 0 for 0, and for a stale atlas, failing call. The update's.
+scene_atlas scene_atlas_of(cog_gfx_atlas atlas, const char *call);
+
+// Whether targets have a colour target.
+static inline bool scene_targets_have_color(const cog_gfx_targets *targets) {
+    for (int i = 0; i < 4; i++)
+        if (targets->color[i] != COG_GFX_FORMAT_NONE) return true;
+    return false;
+}
+
+// The placement of sprite, as cog_gfx_sprite_placement reads it, and its state in *state, as core_api->resource_object
+// gives it: false for 0 silently, for a stale sprite failing call, and, silently, for a sprite not placed yet, its id,
+// or its atlas's, still loading, and for one that failed.
+static inline bool scene_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_sprite_info *info,
+                                       cog_resource_state *state) {
+    const void *object = core_api->resource_object(sprite.id, gfx_type(COG_GFX_RESOURCE_SPRITE), call, state, nullptr);
+    return object && *state != COG_RESOURCE_FAILED && cog_gfx_sprite_placement(object, info);
+}
 
 extern scene_component_ids scene_components;
 
@@ -307,8 +323,8 @@ scene_lights *scene_get_lights(cog_scene scene, const char *call);
 // Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite",
 // "cog:shaders/text", "cog:shaders/clear", "cog:shaders/debug", "cog:materials/default" and the meshes
 // "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call
-// that may need them: a scene's create, a mesh's get, or a material's create or get. "cog:wgsl/scene",
-// "cog:wgsl/lighting", "cog:wgsl/sprite" and "cog:wgsl/text" are registered before main().
+// that may need them: a scene's create, a mesh's get, or a material's create or get, which first embeds
+// "cog:wgsl/scene", "cog:wgsl/lighting", "cog:wgsl/sprite" and "cog:wgsl/text" through gfx_api->embed_wgsl.
 COG_THREADSAFE void scene_embed(void);
 
 // The built-in shaders (api.md, scene: the locations they read). "cog:shaders/unlit" and "cog:shaders/lit" draw a mesh

@@ -35,8 +35,8 @@ typedef struct embedded_source {
     const char *path, *text;
 } embedded_source;
 
-// The first sources stay in place, so registering them allocates nothing, as before main() runs, before the game
-// composes. Their lock is gfx's own, not core's mutex, for the same reason: no core is registered yet.
+// The first sources stay in place, so registering them allocates nothing; their lock is gfx's own, so registering them
+// calls no core.
 constexpr uint32_t first_sources = 16;
 static embedded_source first[first_sources];
 

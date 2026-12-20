@@ -44,7 +44,7 @@ static void destroy(void *object) {
     platform_api->loop_queue(let_go_queued, &p, sizeof p);
 }
 
-static const cog_resource_type pipeline_type = {.name = "pipeline", .destroy = destroy};
+const cog_resource_type cog_gfx_pipeline_resource = {.name = "pipeline", .destroy = destroy};
 
 // A device loss's release: p's GPU pipeline, its desc and bindings kept, and it lost.
 static bool release_gpu(void *object) {
@@ -278,7 +278,7 @@ cog_gfx_pipeline gfx_pipeline_create(cog_resource res, const cog_gfx_pipeline_de
     reach(&p->object.desc, p->object.reach);
     p->handle = res.id;
     // Refused or dropped, p was destroyed, and the build only lets go of it. Once queued, p may be gone.
-    uint64_t handle = core_api->resource_put(res, &pipeline_type, p, COG_RESOURCE_PENDING, call);
+    uint64_t handle = core_api->resource_put(res, &cog_gfx_pipeline_resource, p, COG_RESOURCE_PENDING, call);
     // Built at once inside the render callback, as uploads are, else at the next frame.
     if (cog_gfx_rendering())
         build_queued(&p);
@@ -288,17 +288,17 @@ cog_gfx_pipeline gfx_pipeline_create(cog_resource res, const cog_gfx_pipeline_de
 }
 
 cog_gfx_pipeline gfx_pipeline_get(const char *id) {
-    return (cog_gfx_pipeline){core_api->resource_get(id, &pipeline_type, "gfx_api->pipeline_get", nullptr).id};
+    return (cog_gfx_pipeline){core_api->resource_get(id, &cog_gfx_pipeline_resource, "gfx_api->pipeline_get", nullptr).id};
 }
 
 cog_resource_state gfx_pipeline_get_state(cog_gfx_pipeline pipeline) {
     cog_resource_state state;
-    core_api->resource_object(pipeline.id, &pipeline_type, "gfx_api->pipeline_get_state", &state, nullptr);
+    core_api->resource_object(pipeline.id, &cog_gfx_pipeline_resource, "gfx_api->pipeline_get_state", &state, nullptr);
     return state;
 }
 
 void gfx_pipeline_destroy(cog_gfx_pipeline pipeline) {
-    core_api->resource_destroy(pipeline.id, &pipeline_type, "gfx_api->pipeline_destroy");
+    core_api->resource_destroy(pipeline.id, &cog_gfx_pipeline_resource, "gfx_api->pipeline_destroy");
 }
 
 static const char *const format_names[] = {
@@ -349,6 +349,6 @@ bool cog_gfx_pipeline_fits(const cog_gfx_pipeline_object *p, const cog_gfx_targe
 
 const cog_gfx_pipeline_object *cog_gfx_pipeline_ready(cog_gfx_pipeline pipeline, const char *call) {
     cog_resource_state state;
-    struct pipeline *p = core_api->resource_object(pipeline.id, &pipeline_type, call, &state, nullptr);
+    struct pipeline *p = core_api->resource_object(pipeline.id, &cog_gfx_pipeline_resource, call, &state, nullptr);
     return p && state == COG_RESOURCE_READY ? &p->object : nullptr;
 }

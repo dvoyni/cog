@@ -333,6 +333,8 @@ static char draws_before[4096], draws_after[4096];
 // The scene drawn, then lost once, or a second time while the first's recovery has scene's shader variants still
 // compiling, then drawn again.
 static void drawing_again(bool twice) {
+    // Scene's first call, the quad's get, embeds cog:wgsl/scene ahead of the game's shader that includes it.
+    cog_mesh_get("cog:meshes/quad");
     core_api->resources_load(game_ids, sizeof game_ids / sizeof *game_ids);
     build_scene();
     CHECK(settle_all());

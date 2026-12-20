@@ -40,8 +40,9 @@ static cog_gfx_shader colored_shader;
 static cog_material colored_material;
 
 // The shader and the material drawing each entity in its instance component's linear colour, settling once there is
-// a device.
+// a device: the shader, including cog:wgsl/scene, created after scene's first call, the quad's get, which embeds it.
 static void make_colored(void) {
+    cog_mesh_get("cog:meshes/quad");
     colored_shader = gfx_api->shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
     colored_material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
                                                                       .shader = colored_shader,

@@ -21,7 +21,7 @@
 // drawn stays until the frame ends, and its parts go with it once both have let go. An update finds the mesh under the
 // lock, so it never finds one freed.
 
-#include "gfx/gfx.h"
+#include "gfx/api.h"
 #include "platform/api.h"
 #include "scene/scene.h"
 #include "cog.h"
@@ -57,8 +57,8 @@ typedef struct mesh {
 static cog_mutex lock;
 
 static void destroy_parts(const scene_mesh *drawn) {
-    core_api->resource_destroy(drawn->vertices.id, &cog_gfx_buffer_resource, "cog_mesh_destroy");
-    core_api->resource_destroy(drawn->indices.id, &cog_gfx_buffer_resource, "cog_mesh_destroy");
+    core_api->resource_destroy(drawn->vertices.id, gfx_type(COG_GFX_RESOURCE_BUFFER), "cog_mesh_destroy");
+    core_api->resource_destroy(drawn->indices.id, gfx_type(COG_GFX_RESOURCE_BUFFER), "cog_mesh_destroy");
 }
 
 static void destroy_parts_queued(void *data) {
@@ -71,7 +71,7 @@ static void let_go(mesh *m) {
     bool last = !--m->holds;
     core_api->mutex_unlock(&lock);
     if (!last) return;
-    cog_gfx_made_remove(&m->made);
+    gfx_api->made_remove(&m->made);
     destroy_parts(&m->drawn);
     for (uint32_t i = 0; i < m->count; i++) destroy_parts(&m->versions[i].drawn);
     core_api->free(m->versions);
@@ -108,7 +108,7 @@ static bool lose(void *object) {
 static cog_resource_state part_state(cog_gfx_buffer part) {
     if (!part.id) return COG_RESOURCE_READY;
     cog_resource_state state;
-    core_api->resource_object(part.id, &cog_gfx_buffer_resource, "cog_mesh_create", &state, nullptr);
+    core_api->resource_object(part.id, gfx_type(COG_GFX_RESOURCE_BUFFER), "cog_mesh_create", &state, nullptr);
     return state;
 }
 
@@ -165,7 +165,7 @@ static void settle_queued(void *data) {
 
 // Lists m for a device loss, unless it went first. The main thread's.
 static void list(mesh *m) {
-    if (!__atomic_load_n(&m->destroyed, __ATOMIC_ACQUIRE)) cog_gfx_made_add(&m->made, m->handle, m, lose);
+    if (!__atomic_load_n(&m->destroyed, __ATOMIC_ACQUIRE)) gfx_api->made_add(&m->made, m->handle, m, lose);
 }
 
 // The queued listing, which the settling queued after it holds m for.
@@ -175,7 +175,7 @@ static void list_queued(void *data) {
 
 // Settles m on the main thread: at once inside the render callback, else at step 2 of the next frame.
 static void queue_settling(mesh *m) {
-    if (cog_gfx_rendering())
+    if (gfx_api->rendering())
         settle_queued(&m);
     else
         platform_api->loop_queue(settle_queued, &m, sizeof m);
@@ -361,26 +361,24 @@ static cog_box bounds_of(const scene_mesh *drawn, cog_bytes vertices) {
 // ---- versions
 
 // A new buffer of usage holding data, part of a mesh.
-static cog_gfx_buffer make_part(uint32_t usage, cog_bytes data, const char *call) {
-    cog_gfx_object *buffer = cog_gfx_object_new(COG_GFX_KIND_BUFFER, data.ptr, data.size);
-    buffer->usage = usage;
-    return (cog_gfx_buffer){cog_gfx_put_part(core_api->new_resource_id(), &cog_gfx_buffer_resource, buffer, call)};
+static cog_gfx_buffer make_part(uint32_t usage, cog_bytes data) {
+    return gfx_api->buffer_create_part(core_api->new_resource_id(), usage, data);
 }
 
 // Adds to m the version of vertices and indices, which fit drawn, its parts made: the indices in drawn's format.
-static void add_version(mesh *m, scene_mesh drawn, cog_bytes vertices, cog_bytes indices, const char *call) {
+static void add_version(mesh *m, scene_mesh drawn, cog_bytes vertices, cog_bytes indices) {
     version v = {.drawn = drawn, .bounds = bounds_of(&drawn, vertices)};
-    v.drawn.vertices = make_part(COG_GFX_BUFFER_VERTEX, vertices, call);
+    v.drawn.vertices = make_part(COG_GFX_BUFFER_VERTEX, vertices);
     if (drawn.index_count && drawn.index_format == COG_GFX_INDEX_U16) {
         cog_arena *arena = core_api->get_thread_arena();
         size_t start = core_api->arena_mark(arena);
         uint16_t *narrow = COG_ARENA_ALLOC_ARRAY(arena, uint16_t, drawn.index_count);
         for (uint32_t i = 0; i < drawn.index_count; i++) narrow[i] = (uint16_t)index_at(indices, i);
         v.drawn.indices =
-            make_part(COG_GFX_BUFFER_INDEX, (cog_bytes){narrow, (size_t)drawn.index_count * sizeof *narrow}, call);
+            make_part(COG_GFX_BUFFER_INDEX, (cog_bytes){narrow, (size_t)drawn.index_count * sizeof *narrow});
         core_api->arena_reset_to(arena, start);
     } else if (drawn.index_count) {
-        v.drawn.indices = make_part(COG_GFX_BUFFER_INDEX, indices, call);
+        v.drawn.indices = make_part(COG_GFX_BUFFER_INDEX, indices);
     }
     if (m->count == m->capacity) {
         m->capacity = m->capacity ? m->capacity * 2 : 2;
@@ -470,7 +468,7 @@ static mesh *take_held(uint64_t handle) {
             scene_mesh drawn = m->shape;
             char wrong[wrong_size];
             if (fits(&drawn, vertices, indices, wrong)) {
-                add_version(m, drawn, vertices, indices, "cog_mesh_update");
+                add_version(m, drawn, vertices, indices);
                 settling = start_settling(m) || settling;
             } else {
                 core_api->fail_later("cog_mesh_update: mesh 0x%016" PRIx64 ": %s", handle, wrong);
@@ -501,11 +499,11 @@ cog_mesh cog_mesh_create(cog_resource res, cog_mesh_layout layout, cog_bytes ver
     m->holds = 2;
     m->settling = true;
     // Listed before its parts are made, at once inside the render callback, else queued ahead of their building.
-    if (cog_gfx_rendering())
+    if (gfx_api->rendering())
         list(m);
     else
         platform_api->loop_queue(list_queued, &m, sizeof m);
-    add_version(m, drawn, vertices, indices, call);
+    add_version(m, drawn, vertices, indices);
     // Refused or dropped, m was destroyed, and the settling only lets go of it. Once queued, m may be gone.
     core_api->mutex_lock(&lock);
     uint64_t handle = core_api->resource_put(res, &scene_mesh_resource, m, COG_RESOURCE_PENDING, call);
@@ -537,7 +535,7 @@ void cog_mesh_update(cog_mesh mesh, cog_bytes vertices, cog_bytes indices) {
     if (!failed && !misfit && waits(m, state, reloading)) {
         hold(mesh.id, vertices, indices);
     } else if (!failed && !misfit && m && !m->lost) {
-        add_version(m, drawn, vertices, indices, call);
+        add_version(m, drawn, vertices, indices);
         settling = start_settling(m);
     }
     core_api->mutex_unlock(&lock);
