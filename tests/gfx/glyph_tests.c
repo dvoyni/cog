@@ -1,7 +1,7 @@
 // Glyphs in every rendering, fallbacks and preloading (api.md, Fonts; architecture.md, Graphics, Fonts): bitmap
 // glyphs against stb_truetype's own coverage, a pixel font's hard edges and whole design pixels, fallbacks chained
 // into the atlas of the font in use and refused where they would close a cycle, and glyphs preloaded; through gfx.h's
-// cog_gfx_font_place_char, the per-character step of layout, and through cog_gfx_font_layout_text. The test fonts are
+// cog_gfx_font_place_char, the per-character step of layout, and through gfx_api->font_layout_text. The test fonts are
 // vendor/test_fonts/'s. Engine tests run in a child each.
 
 #include "core/core.h"
@@ -36,9 +36,9 @@ constexpr uint32_t ri = 0x65E5, ben = 0x672C, knight = 0x265E, ko_kai = 0x0E01;
 
 static cog_gfx_font font_of(const unsigned char *file, size_t size, cog_gfx_font_rendering rendering,
                             float raster_size) {
-    cog_gfx_font font = cog_gfx_font_create(core_api->new_resource_id(), (cog_bytes){file, size},
-                                            &(cog_gfx_font_desc){.rendering = rendering, .raster_size = raster_size});
-    test_check(cog_gfx_font_get_state(font) == COG_RESOURCE_READY, __FILE__, __LINE__, "the font is READY");
+    cog_gfx_font font = gfx_api->font_create(core_api->new_resource_id(), (cog_bytes){file, size},
+                                             &(cog_gfx_font_desc){.rendering = rendering, .raster_size = raster_size});
+    test_check(gfx_api->font_get_state(font) == COG_RESOURCE_READY, __FILE__, __LINE__, "the font is READY");
     return font;
 }
 
@@ -66,12 +66,12 @@ TEST(bitmap_and_pixel_fonts_rasterize_at_16_pixels_per_em_by_default_and_sdf_one
     CHECK_EQ_INT(COG_GFX_FONT_SDF, face.rendering);
     CHECK_EQ_FLOAT(48, face.raster_size, 0);
     // The atlases: a pixel font's sampled NEAREST, the others' LINEAR.
-    CHECK_EQ_INT(COG_GFX_FILTER_NEAREST, cog_gfx_atlas_get_filter(cog_gfx_font_get_atlas(pixel)));
-    CHECK_EQ_INT(COG_GFX_FILTER_LINEAR, cog_gfx_atlas_get_filter(cog_gfx_font_get_atlas(bitmap)));
-    CHECK_EQ_INT(COG_GFX_FILTER_LINEAR, cog_gfx_atlas_get_filter(cog_gfx_font_get_atlas(sdf)));
-    cog_gfx_font_destroy(bitmap);
-    cog_gfx_font_destroy(pixel);
-    cog_gfx_font_destroy(sdf);
+    CHECK_EQ_INT(COG_GFX_FILTER_NEAREST, cog_gfx_atlas_get_filter(gfx_api->font_get_atlas(pixel)));
+    CHECK_EQ_INT(COG_GFX_FILTER_LINEAR, cog_gfx_atlas_get_filter(gfx_api->font_get_atlas(bitmap)));
+    CHECK_EQ_INT(COG_GFX_FILTER_LINEAR, cog_gfx_atlas_get_filter(gfx_api->font_get_atlas(sdf)));
+    gfx_api->font_destroy(bitmap);
+    gfx_api->font_destroy(pixel);
+    gfx_api->font_destroy(sdf);
 }
 
 // Checks how's raster of each of text's characters against stb_truetype's own coverage at its raster size, the same
@@ -112,7 +112,7 @@ TEST(a_bitmap_glyph_is_stb_truetypes_coverage_at_its_raster_size_unpadded) {
         for (int32_t i = 0; i < o.size.w * o.size.h; i++) soft += o.pixels[i] != 0 && o.pixels[i] != 255;
         CHECK(soft > 0);
         core_api->free(o.pixels);
-        cog_gfx_font_destroy(font);
+        gfx_api->font_destroy(font);
     }
 }
 
@@ -137,13 +137,13 @@ TEST(proggyclean_as_a_pixel_font_at_16_pixels_per_em_has_no_soft_pixel_and_holds
         core_api->free(raster.pixels);
     }
     check_coverage(proggy_clean, how, printable, true);
-    cog_gfx_font_destroy(font);
+    gfx_api->font_destroy(font);
 }
 
 TEST(a_pixel_font_of_soft_outlines_thresholds_their_coverage_at_half) {
     cog_gfx_font font = FONT(jetbrains_mono, COG_GFX_FONT_PIXEL, 13);
     check_coverage(jetbrains_mono, cog_gfx_font_get_face(font), "Ag@&qO", true);
-    cog_gfx_font_destroy(font);
+    gfx_api->font_destroy(font);
 }
 
 // Whether value, in ems, lies on a whole design pixel of a font of raster_size drawn at size: a whole number of
@@ -178,8 +178,8 @@ TEST(a_pixel_fonts_pens_baselines_and_glyphs_land_on_whole_design_pixels_at_one_
         CHECK(smooth.pen.x == sdf_pen.x && smooth.pen.y == sdf_pen.y);
         sdf_pen.x += smooth.advance;
     }
-    cog_gfx_font_destroy(pixel);
-    cog_gfx_font_destroy(sdf);
+    gfx_api->font_destroy(pixel);
+    gfx_api->font_destroy(sdf);
 }
 
 TEST(a_placed_character_gives_its_glyphs_sprite_advance_and_box_and_a_space_its_advance_alone) {
@@ -201,7 +201,7 @@ TEST(a_placed_character_gives_its_glyphs_sprite_advance_and_box_and_a_space_its_
     CHECK_EQ_UINT(0, space.sprite.id);
     CHECK(space.glyph != 0);
     CHECK(space.rect.x == 2 && space.rect.y == -1 && space.rect.w == 0.6f && space.rect.h == 0);
-    cog_gfx_font_destroy(font);
+    gfx_api->font_destroy(font);
 }
 
 // ---- fallbacks, with no adapter
@@ -215,14 +215,14 @@ static void make_chain(cog_gfx_font_rendering rendering) {
     chain.latin = FONT(jetbrains_mono, rendering, 0);
     chain.cjk = FONT(noto_sans_sc, COG_GFX_FONT_SDF, 64);
     chain.symbols = FONT(noto_sans_symbols, COG_GFX_FONT_BITMAP, 0);
-    cog_gfx_font_set_fallback(chain.latin, chain.cjk);
-    cog_gfx_font_set_fallback(chain.cjk, chain.symbols);
+    gfx_api->font_set_fallback(chain.latin, chain.cjk);
+    gfx_api->font_set_fallback(chain.cjk, chain.symbols);
 }
 
 static void destroy_chain(void) {
-    cog_gfx_font_destroy(chain.latin);
-    cog_gfx_font_destroy(chain.cjk);
-    cog_gfx_font_destroy(chain.symbols);
+    gfx_api->font_destroy(chain.latin);
+    gfx_api->font_destroy(chain.cjk);
+    gfx_api->font_destroy(chain.symbols);
 }
 
 // The font each character of a text mixing the three comes from.
@@ -234,7 +234,7 @@ static const struct {
 
 TEST(a_text_mixing_three_scripts_comes_from_the_three_fonts_of_the_chain_into_the_first_fonts_atlas) {
     make_chain(COG_GFX_FONT_SDF);
-    cog_gfx_atlas atlas = cog_gfx_font_get_atlas(chain.latin);
+    cog_gfx_atlas atlas = gfx_api->font_get_atlas(chain.latin);
     cog_gfx_font_face latin = cog_gfx_font_get_face(chain.latin);
     float pen = 0;
     for (size_t i = 0; i < sizeof mixed / sizeof *mixed; i++) {
@@ -244,7 +244,7 @@ TEST(a_text_mixing_three_scripts_comes_from_the_three_fonts_of_the_chain_into_th
         CHECK_EQ_UINT(cog_gfx_face_glyph_index(from.face, mixed[i].codepoint), placed.glyph);
         CHECK(placed.glyph != 0 && placed.sprite.id != 0);
         // In the Latin font's atlas, at its raster size and in its rendering, whatever the fallback's own.
-        cog_gfx_sprite_info info = cog_gfx_sprite_get_info(placed.sprite);
+        cog_gfx_sprite_info info = gfx_api->sprite_get_info(placed.sprite);
         CHECK_EQ_UINT(atlas.id, info.atlas.id);
         cog_gfx_font_face how = latin;
         how.face = from.face;
@@ -261,7 +261,7 @@ TEST(a_text_mixing_three_scripts_comes_from_the_three_fonts_of_the_chain_into_th
     // The CJK font's own glyph is another sprite, in its own atlas.
     cog_gfx_sprite own = place(chain.cjk, ri, (cog_vec2){}).sprite;
     CHECK(own.id != place(chain.latin, ri, (cog_vec2){}).sprite.id);
-    CHECK_EQ_UINT(cog_gfx_font_get_atlas(chain.cjk).id, cog_gfx_sprite_get_info(own).atlas.id);
+    CHECK_EQ_UINT(gfx_api->font_get_atlas(chain.cjk).id, gfx_api->sprite_get_info(own).atlas.id);
     // The middle of the chain goes on from there: the CJK font finds the knight in the symbol one, and neither has
     // Latin letters, so its own missing glyph stands in.
     CHECK_EQ_UINT(chain.symbols.id, place(chain.cjk, knight, (cog_vec2){}).font.id);
@@ -278,8 +278,8 @@ TEST(a_text_mixing_three_scripts_lays_out_from_the_three_fonts_of_the_chain_ever
     constexpr size_t count = sizeof mixed / sizeof *mixed;
     const cog_gfx_text_style style = {.size = 10};
     cog_gfx_text_glyph glyphs[count + 1];
-    CHECK_EQ_UINT(count, cog_gfx_font_layout_text(chain.latin, mixed_text, &style, glyphs, count + 1));
-    cog_gfx_atlas atlas = cog_gfx_font_get_atlas(chain.latin);
+    CHECK_EQ_UINT(count, gfx_api->font_layout_text(chain.latin, mixed_text, &style, glyphs, count + 1));
+    cog_gfx_atlas atlas = gfx_api->font_get_atlas(chain.latin);
     float advances = 0;
     const char *at = mixed_text;
     for (size_t i = 0; i < count; i++) {
@@ -290,13 +290,13 @@ TEST(a_text_mixing_three_scripts_lays_out_from_the_three_fonts_of_the_chain_ever
         CHECK_EQ_UINT(mixed[i].from->id, placed.font.id);
         CHECK(glyphs[i].sprite.id != 0);
         CHECK_EQ_UINT(placed.sprite.id, glyphs[i].sprite.id);
-        CHECK_EQ_UINT(atlas.id, cog_gfx_sprite_get_info(glyphs[i].sprite).atlas.id);
+        CHECK_EQ_UINT(atlas.id, gfx_api->sprite_get_info(glyphs[i].sprite).atlas.id);
         advances += cog_gfx_face_advance(cog_gfx_font_get_face(*mixed[i].from).face, placed.glyph);
     }
     // The line is as wide as the advances of the three fonts, each its own.
-    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), chain.latin, mixed_text, &style);
-    CHECK_EQ_FLOAT(advances * style.size, cog_gfx_text_get_info(text).size.x, 1e-4);
-    cog_gfx_text_destroy(text);
+    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), chain.latin, mixed_text, &style);
+    CHECK_EQ_FLOAT(advances * style.size, gfx_api->text_get_info(text).size.x, 1e-4);
+    gfx_api->text_destroy(text);
     destroy_chain();
 }
 
@@ -308,33 +308,33 @@ TEST(a_character_no_font_of_the_chain_has_is_the_first_fonts_own_missing_glyph) 
     // JetBrains Mono's missing glyph has an outline, drawn in the Latin font's atlas.
     CHECK(placed.sprite.id != 0);
     CHECK_EQ_UINT(cog_gfx_font_glyph(chain.latin, 0).id, placed.sprite.id);
-    CHECK_EQ_UINT(cog_gfx_font_get_atlas(chain.latin).id, cog_gfx_sprite_get_info(placed.sprite).atlas.id);
+    CHECK_EQ_UINT(gfx_api->font_get_atlas(chain.latin).id, gfx_api->sprite_get_info(placed.sprite).atlas.id);
     destroy_chain();
 }
 
 TEST(a_fallback_of_0_ends_the_chain_and_a_destroyed_fallback_leaves_it_its_own_taking_its_place) {
     make_chain(COG_GFX_FONT_SDF);
-    cog_gfx_font_destroy(chain.cjk);
+    gfx_api->font_destroy(chain.cjk);
     // No stale use is logged: the symbol font now follows the Latin one.
     CHECK_EQ_UINT(chain.symbols.id, place(chain.latin, knight, (cog_vec2){}).font.id);
     CHECK_EQ_UINT(chain.latin.id, place(chain.latin, ri, (cog_vec2){}).font.id);
-    cog_gfx_font_set_fallback(chain.latin, (cog_gfx_font){});
+    gfx_api->font_set_fallback(chain.latin, (cog_gfx_font){});
     CHECK_EQ_UINT(chain.latin.id, place(chain.latin, knight, (cog_vec2){}).font.id);
     // Setting one again replaces the last.
-    cog_gfx_font_set_fallback(chain.latin, chain.symbols);
+    gfx_api->font_set_fallback(chain.latin, chain.symbols);
     CHECK_EQ_UINT(chain.symbols.id, place(chain.latin, knight, (cog_vec2){}).font.id);
-    cog_gfx_font_destroy(chain.latin);
-    cog_gfx_font_destroy(chain.symbols);
+    gfx_api->font_destroy(chain.latin);
+    gfx_api->font_destroy(chain.symbols);
 }
 
 TEST(a_fallback_closing_a_cycle_does_nothing_and_sets_the_last_error) {
-    static const char error[] = "cog_gfx_font_set_fallback: the fallback would close a cycle: the font is in its chain";
+    static const char error[] = "gfx_api->font_set_fallback: the fallback would close a cycle: the font is in its chain";
     EXPECT_ERROR(error);
     make_chain(COG_GFX_FONT_SDF);
-    cog_gfx_font_set_fallback(chain.latin, chain.latin);
+    gfx_api->font_set_fallback(chain.latin, chain.latin);
     CHECK_EQ_STR(error, core_api->get_last_error());
-    cog_gfx_font_set_fallback(chain.symbols, chain.latin);
-    cog_gfx_font_set_fallback(chain.cjk, chain.latin);
+    gfx_api->font_set_fallback(chain.symbols, chain.latin);
+    gfx_api->font_set_fallback(chain.cjk, chain.latin);
     CHECK_EQ_STR(error, core_api->get_last_error());
     // The chain is as it was: the symbol font has no fallback, and the CJK one falls back to it.
     CHECK_EQ_UINT(chain.symbols.id, place(chain.symbols, 'K', (cog_vec2){}).font.id);
@@ -344,35 +344,35 @@ TEST(a_fallback_closing_a_cycle_does_nothing_and_sets_the_last_error) {
 }
 
 TEST(set_fallback_ignores_font_0_silently_and_refuses_a_stale_font_naming_it) {
-    EXPECT_ERROR("cog_gfx_font_set_fallback: resource 0x");
+    EXPECT_ERROR("gfx_api->font_set_fallback: resource 0x");
     cog_gfx_font latin = FONT(jetbrains_mono, COG_GFX_FONT_SDF, 0);
     cog_gfx_font gone = FONT(noto_sans_sc, COG_GFX_FONT_SDF, 0);
-    cog_gfx_font_destroy(gone);
-    cog_gfx_font_set_fallback((cog_gfx_font){}, latin);
-    cog_gfx_font_set_fallback(latin, gone);
+    gfx_api->font_destroy(gone);
+    gfx_api->font_set_fallback((cog_gfx_font){}, latin);
+    gfx_api->font_set_fallback(latin, gone);
     CHECK_EQ_UINT(latin.id, place(latin, ri, (cog_vec2){}).font.id);
-    cog_gfx_font_destroy(latin);
+    gfx_api->font_destroy(latin);
 }
 
 // A loader creating the CJK font, whose id is set as a fallback once asked for, loaded or not.
 static void load_cjk(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_gfx_font_create(res, COG_BYTES(noto_sans_sc), nullptr);
+    gfx_api->font_create(res, COG_BYTES(noto_sans_sc), nullptr);
 }
 
 TEST(an_ids_font_set_as_a_fallback_gives_its_glyph_once_loaded_and_none_silently_once_unloaded) {
     static const char id[] = "gen/cjk.otf";
     cog_plugin_register_loader(id, false, load_cjk, nullptr);
     cog_gfx_font latin = FONT(jetbrains_mono, COG_GFX_FONT_SDF, 0);
-    cog_gfx_font cjk = cog_gfx_font_get(id);
+    cog_gfx_font cjk = gfx_api->font_get(id);
     CHECK(cjk.id != 0);
-    cog_gfx_font_set_fallback(latin, cjk);
+    gfx_api->font_set_fallback(latin, cjk);
     while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING) cog_job_run_background(nullptr);
     CHECK_EQ_UINT(cjk.id, place(latin, ri, (cog_vec2){}).font.id);
     const char *ids[] = {id};
     core_api->resources_unload(ids, 1);
     CHECK_EQ_UINT(latin.id, place(latin, ri, (cog_vec2){}).font.id);
     cog_plugin_register_loader(id, false, nullptr, nullptr);
-    cog_gfx_font_destroy(latin);
+    gfx_api->font_destroy(latin);
 }
 
 // ---- preloading, with no adapter
@@ -380,39 +380,39 @@ TEST(an_ids_font_set_as_a_fallback_gives_its_glyph_once_loaded_and_none_silently
 TEST(preloading_a_text_asks_for_each_glyph_through_the_chain_so_layout_finds_them_placed) {
     make_chain(COG_GFX_FONT_BITMAP);
     static const char text[] = "Hi \xE6\x97\xA5\xE2\x99\x9E\n!";
-    cog_gfx_atlas atlas = cog_gfx_font_get_atlas(chain.latin);
-    cog_gfx_font_preload(chain.latin, text);
+    cog_gfx_atlas atlas = gfx_api->font_get_atlas(chain.latin);
+    gfx_api->font_preload(chain.latin, text);
     // Each placed at once in the Latin font's atlas, pending its upload with no device.
     static const uint32_t preloaded[] = {'H', 'i', ri, knight, '!'};
     for (size_t i = 0; i < sizeof preloaded / sizeof *preloaded; i++) {
         cog_gfx_sprite sprite = place(chain.latin, preloaded[i], (cog_vec2){}).sprite;
         CHECK(sprite.id != 0);
-        CHECK_EQ_UINT(atlas.id, cog_gfx_sprite_get_info(sprite).atlas.id);
+        CHECK_EQ_UINT(atlas.id, gfx_api->sprite_get_info(sprite).atlas.id);
         CHECK_EQ_INT(COG_RESOURCE_PENDING, state_of(sprite.id, &cog_gfx_sprite_resource));
     }
     destroy_chain();
 }
 
 TEST(preload_ignores_font_0_silently_and_refuses_a_null_text) {
-    EXPECT_ERROR("cog_gfx_font_preload: text is NULL");
-    cog_gfx_font_preload((cog_gfx_font){}, "A");
-    cog_gfx_font_preload((cog_gfx_font){}, nullptr);
+    EXPECT_ERROR("gfx_api->font_preload: text is NULL");
+    gfx_api->font_preload((cog_gfx_font){}, "A");
+    gfx_api->font_preload((cog_gfx_font){}, nullptr);
     cog_gfx_font font = FONT(jetbrains_mono, COG_GFX_FONT_SDF, 0);
-    cog_gfx_font_preload(font, nullptr);
-    CHECK_EQ_STR("cog_gfx_font_preload: text is NULL", core_api->get_last_error());
-    cog_gfx_font_destroy(font);
+    gfx_api->font_preload(font, nullptr);
+    CHECK_EQ_STR("gfx_api->font_preload: text is NULL", core_api->get_last_error());
+    gfx_api->font_destroy(font);
 }
 
 TEST(preloading_malformed_utf8_asks_for_the_replacement_characters_glyph_and_goes_on) {
     cog_gfx_font font = FONT(jetbrains_mono, COG_GFX_FONT_SDF, 0);
     // A lone continuation byte, a cut sequence, an overlong slash and a surrogate, then a letter.
-    cog_gfx_font_preload(font, "\x80\xE6\x97" "\xC0\xAF" "\xED\xA0\x80" "Z");
+    gfx_api->font_preload(font, "\x80\xE6\x97" "\xC0\xAF" "\xED\xA0\x80" "Z");
     cog_gfx_font_face how = cog_gfx_font_get_face(font);
     // JetBrains Mono's Latin-1 lacks U+FFFD, so its missing glyph stands in; and the Z after it was asked for.
     CHECK_EQ_UINT(0, cog_gfx_face_glyph_index(how.face, 0xFFFD));
     CHECK(cog_gfx_font_glyph(font, 0).id != 0);
     CHECK(cog_gfx_font_glyph(font, cog_gfx_face_glyph_index(how.face, 'Z')).id != 0);
-    cog_gfx_font_destroy(font);
+    gfx_api->font_destroy(font);
 }
 
 // ---- through cog/test.h
@@ -430,12 +430,12 @@ static void check_preloaded(void) {
     // Its nine glyphs, the spaces drawing none: M i x e d, 日 本, ♞ !
     constexpr size_t count = 9;
     CHECK_EQ_UINT(0, __atomic_load_n(&cog_gfx_glyphs_rasterized, __ATOMIC_ACQUIRE));
-    cog_gfx_font_preload(chain.latin, text);
+    gfx_api->font_preload(chain.latin, text);
     // Nothing else asks for them: preloading alone rasterizes every glyph.
     while (__atomic_load_n(&cog_gfx_glyphs_rasterized, __ATOMIC_ACQUIRE) < count) CHECK(cog_test_step());
     // Laid out, every sprite reads READY once its upload lands.
     cog_gfx_text_glyph glyphs[16];
-    uint32_t laid_out = cog_gfx_font_layout_text(chain.latin, text, &(cog_gfx_text_style){.size = 1}, glyphs, 16);
+    uint32_t laid_out = gfx_api->font_layout_text(chain.latin, text, &(cog_gfx_text_style){.size = 1}, glyphs, 16);
     CHECK_EQ_UINT(count + 2, laid_out);
     cog_gfx_sprite sprites[16];
     size_t drawn = 0;
@@ -467,8 +467,8 @@ TEST(after_preloading_a_text_and_a_few_steps_every_glyph_sprite_of_it_reads_read
 
 static void check_pixel_and_bitmap_atlases(void) {
     cog_gfx_font fonts[2] = {FONT(proggy_clean, COG_GFX_FONT_PIXEL, 0), FONT(jetbrains_mono, COG_GFX_FONT_BITMAP, 0)};
-    CHECK_EQ_INT(COG_GFX_FILTER_NEAREST, cog_gfx_atlas_get_filter(cog_gfx_font_get_atlas(fonts[0])));
-    CHECK_EQ_INT(COG_GFX_FILTER_LINEAR, cog_gfx_atlas_get_filter(cog_gfx_font_get_atlas(fonts[1])));
+    CHECK_EQ_INT(COG_GFX_FILTER_NEAREST, cog_gfx_atlas_get_filter(gfx_api->font_get_atlas(fonts[0])));
+    CHECK_EQ_INT(COG_GFX_FILTER_LINEAR, cog_gfx_atlas_get_filter(gfx_api->font_get_atlas(fonts[1])));
     cog_gfx_sprite sprites[2];
     for (int i = 0; i < 2; i++) sprites[i] = place(fonts[i], '&', (cog_vec2){}).sprite;
     step_until_ready(sprites, 2);
@@ -481,11 +481,11 @@ static void check_pixel_and_bitmap_atlases(void) {
         float scale = stbtt_ScaleForMappingEmToPixels(&info, 16);
         int x0, y0, x1, y1;
         stbtt_GetCodepointBitmapBox(&info, '&', scale, scale, &x0, &y0, &x1, &y1);
-        cog_gfx_sprite_info sprite = cog_gfx_sprite_get_info(sprites[i]);
+        cog_gfx_sprite_info sprite = gfx_api->sprite_get_info(sprites[i]);
         CHECK_EQ_INT(x1 - x0, sprite.size.w);
         CHECK_EQ_INT(y1 - y0, sprite.size.h);
-        CHECK_EQ_UINT(cog_gfx_font_get_atlas(fonts[i]).id, sprite.atlas.id);
-        cog_gfx_font_destroy(fonts[i]);
+        CHECK_EQ_UINT(gfx_api->font_get_atlas(fonts[i]).id, sprite.atlas.id);
+        gfx_api->font_destroy(fonts[i]);
     }
 }
 

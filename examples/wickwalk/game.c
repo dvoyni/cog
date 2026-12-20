@@ -159,8 +159,8 @@ const cog_vec2 goal_at = {4 * LIVES, YARD_HEIGHT / 2 - WALL + 10}, controls_at =
 // distance field, into HUD_FONT's sub-id, rasterized at 4 pixels a design pixel so its squares keep their corners, and
 // with room for an outline of a design pixel.
 static void load_font(void *, cog_resource res, const char *, cog_bytes file, bool) {
-    cog_gfx_font_create(res, file, &(cog_gfx_font_desc){.rendering = COG_GFX_FONT_PIXEL, .raster_size = FONT_PIXELS});
-    cog_gfx_font_create(core_api->resource_id(HUD_FONT), file, &(cog_gfx_font_desc){.raster_size = 4 * FONT_PIXELS});
+    gfx_api->font_create(res, file, &(cog_gfx_font_desc){.rendering = COG_GFX_FONT_PIXEL, .raster_size = FONT_PIXELS});
+    gfx_api->font_create(core_api->resource_id(HUD_FONT), file, &(cog_gfx_font_desc){.raster_size = 4 * FONT_PIXELS});
 }
 
 // Shows the controls of the input last used on the bottom wall.
@@ -168,7 +168,7 @@ static void show_controls_line(void) {
     const char *line = controls_help();
     if (!strcmp(line, game.controls_line)) return;
     snprintf(game.controls_line, sizeof game.controls_line, "%s", line);
-    cog_gfx_text_update(game.controls, line, &help_style);
+    gfx_api->text_update(game.controls, line, &help_style);
 }
 
 // Records into buffer a node under the stage at at showing shown: a text, laid out once its font has loaded.
@@ -180,7 +180,7 @@ static void text_at(cog_command_buffer buffer, cog_vec2 at, cog_text shown) {
 
 // Records into buffer a line of help at at, in color: its text.
 static cog_gfx_text help_line(cog_command_buffer buffer, const char *string, cog_vec2 at, cog_color color) {
-    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), game.font, string, &help_style);
+    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), game.font, string, &help_style);
     text_at(buffer, at, (cog_text){.text = text, .color = color});
     return text;
 }
@@ -199,7 +199,7 @@ const cog_vec2 score_at = {YARD_WIDTH / 2 - WALL - 4, YARD_HEIGHT / 2 - WALL - 2
 
 // Records into buffer a text in the HUD's font at at, outlined, empty until it is set: its text.
 static cog_gfx_text hud_text(cog_command_buffer buffer, cog_vec2 at, const cog_gfx_text_style *style) {
-    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), game.hud_font, "", style);
+    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), game.hud_font, "", style);
     text_at(buffer, at, (cog_text){text, hud_color, hud_outline_color, 1.0f / FONT_PIXELS});
     return text;
 }
@@ -208,7 +208,7 @@ static cog_gfx_text hud_text(cog_command_buffer buffer, cog_vec2 at, const cog_g
 static void show_message(const char *text) {
     if (!strcmp(text, game.message_line)) return;
     snprintf(game.message_line, sizeof game.message_line, "%s", text);
-    cog_gfx_text_update(game.message, text, &message_style);
+    gfx_api->text_update(game.message, text, &message_style);
 }
 
 static void show_score(void) {
@@ -216,7 +216,7 @@ static void show_score(void) {
     snprintf(line, sizeof line, "Score %u", (unsigned)game.score);
     if (!strcmp(line, game.score_line)) return;
     memcpy(game.score_line, line, sizeof line);
-    cog_gfx_text_update(game.score_text, line, &score_style);
+    gfx_api->text_update(game.score_text, line, &score_style);
 }
 
 // Until the lamplighter first walks in a yard, the message says how, by the input last used: the keys that walk, by
@@ -255,7 +255,7 @@ static void throw_spark(cog_vec2 target) {
         .bus = game.effects, .volume = 0.7f, .loop = true, .spatial = true,
         .position = cog_mat4_transform_point(cog_entity_world_transform(game.world, game.stage), transform.position),
         .min_distance = 120, .max_distance = 2000});
-    cog_sprite shown = {cog_gfx_sprite_get("art/spark"), {0, 0}, WHITE};
+    cog_sprite shown = {gfx_api->sprite_get("art/spark"), {0, 0}, WHITE};
     cog_command_buffer buffer = cog_world_get_command_buffer(game.world);
     spawn(buffer, 1, game.sparks,
           (const cog_component[]){cog_transform_component(), cog_sprite_component(), cog_sound_emitter_component(),
@@ -382,7 +382,7 @@ static void lay_out_yard(uint32_t n) {
         float angle = 6.2831853f * core_api->rng_float(&rng), speed = game.level.wisp_speed + 4 * (float)round;
         things[i] = (thing){at, {speed * cosf(angle), speed * sinf(angle)}};
         transforms[i] = placed_at(at);
-        sprites[i] = (cog_sprite){cog_gfx_sprite_get("art/wisp"), {0, 0}, WHITE};
+        sprites[i] = (cog_sprite){gfx_api->sprite_get("art/wisp"), {0, 0}, WHITE};
         boxes[i] = WISP_HITBOX;
     }
     spawn(buffer, (uint32_t)wisps, game.wisps,
@@ -439,7 +439,7 @@ static void begin_level(void) {
     game.level_index = game.loading_index;
     game.loading_index = -1;
     game.failed_in_a_row = 0;
-    cog_gfx_text_update(game.level_name, game.level.name, &level_name_style);
+    gfx_api->text_update(game.level_name, game.level.name, &level_name_style);
     lay_out_yard(game.yard + 1);
     preload_next();
 }
@@ -826,17 +826,17 @@ void game_start(cog_fs data) {
     platform_api->set_update_rate(RATE, 0);
 
     // One atlas, sampled nearest for pixel art, which the game's loaders draw every sprite into by id.
-    art_register(cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
+    art_register(gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST}));
-    lantern_dark = cog_gfx_sprite_get("art/lantern");
-    lantern_lit = cog_gfx_sprite_get("art/lantern-lit");
+    lantern_dark = gfx_api->sprite_get("art/lantern");
+    lantern_lit = gfx_api->sprite_get("art/lantern-lit");
     game.walk = cog_animation_get(WALK_SHEET);
 
     // The game's data, mounted over the disk before anything reads it.
     platform_api->fs_mount_read_only(data, "", 10);
     cog_plugin_register_loader(HELP_FONT, true, load_font, nullptr);
-    game.font = cog_gfx_font_get(HELP_FONT);
-    game.hud_font = cog_gfx_font_get(HUD_FONT);
+    game.font = gfx_api->font_get(HELP_FONT);
+    game.hud_font = gfx_api->font_get(HUD_FONT);
     levels_register();
     core_api->on_resource_progress(hear_progress, nullptr);
 
@@ -910,21 +910,21 @@ void game_start(cog_fs data) {
     // Nodes at one depth draw in the order they were made: the yard and the help on its walls, then what is in it,
     // the lanterns, the lamplighter, the wisps and the spark, each spawned under its own node, and the text over the
     // floor last.
-    cog_entity floor = sprite_at(buffer, game.stage, cog_gfx_sprite_get("art/floor"),
+    cog_entity floor = sprite_at(buffer, game.stage, gfx_api->sprite_get("art/floor"),
                                  (cog_vec2){2 * INSIDE.x, 2 * INSIDE.y}, (cog_vec2){0, 0});
     cog_command_buffer_add(buffer, &floor, 1, cog_visibility_component(), &(cog_visibility){true, LAYER_FLOOR});
-    sprite_at(buffer, game.stage, cog_gfx_sprite_get("art/wall"), (cog_vec2){YARD_WIDTH, YARD_HEIGHT},
+    sprite_at(buffer, game.stage, gfx_api->sprite_get("art/wall"), (cog_vec2){YARD_WIDTH, YARD_HEIGHT},
               (cog_vec2){0, 0});
     help_line(buffer, goal_text, goal_at, goal_color);
     game.controls = help_line(buffer, controls_text, controls_at, controls_color);
     for (int i = 0; i < LIVES; i++) {
-        game.life_icons[i] = sprite_at(buffer, game.stage, cog_gfx_sprite_get("art/life"), (cog_vec2){0, 0},
+        game.life_icons[i] = sprite_at(buffer, game.stage, gfx_api->sprite_get("art/life"), (cog_vec2){0, 0},
                                        (cog_vec2){-INSIDE.x + 4 + 8 * (float)i, INSIDE.y + WALL / 2});
         cog_command_buffer_add(buffer, &game.life_icons[i], 1, cog_visibility_component(),
                                &(cog_visibility){true, LAYER_SPRITES});
     }
     game.lanterns = node_under_stage(buffer);
-    game.player = sprite_at(buffer, game.stage, cog_gfx_sprite_get(WALK_SHEET "#walk/0"), (cog_vec2){0, 0},
+    game.player = sprite_at(buffer, game.stage, gfx_api->sprite_get(WALK_SHEET "#walk/0"), (cog_vec2){0, 0},
                             (cog_vec2){0, 0});
     cog_command_buffer_add(buffer, &game.player, 1, game.components.thing, nullptr);
     cog_command_buffer_add(buffer, &game.player, 1, game.components.hitbox, &PLAYER_HITBOX);
@@ -945,7 +945,7 @@ void game_start(cog_fs data) {
     platform_api->on_app_resume(on_resume, nullptr);
     platform_api->on_app_low_memory(on_low_memory, nullptr);
     platform_api->on_gamepad_connect(on_gamepad, nullptr);
-    cog_on_gfx_lost(on_gfx_lost, nullptr);
+    gfx_api->on_lost(on_gfx_lost, nullptr);
 
     // The first level loads once the save has been read: the saved one, or the first without a save.
     game.level_index = game.loading_index = game.preloaded_index = -1;

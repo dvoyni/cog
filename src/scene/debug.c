@@ -22,6 +22,7 @@
 //
 // A device loss takes the buffers and the pipelines: each is made again on the new device as it is first drawn after.
 
+#include "gfx/api.h"
 #include "gfx/gfx.h"
 #include "platform/api.h"
 #include "scene/scene.h"
@@ -250,15 +251,15 @@ void scene_debug_update(double step) {
 // Drawing.
 
 void scene_debug_free(scene_debug *debug) {
-    if (debug->buffer.id) cog_gfx_buffer_destroy(debug->buffer);
-    if (debug->text_buffer.id) cog_gfx_buffer_destroy(debug->text_buffer);
+    if (debug->buffer.id) gfx_api->buffer_destroy(debug->buffer);
+    if (debug->text_buffer.id) gfx_api->buffer_destroy(debug->text_buffer);
 }
 
 // The vertex buffer of scene's lines in d, made again once they have changed since it was made.
 static void make_buffer(scene_debug *d, cog_scene scene) {
     if (d->version == __atomic_load_n(&shapes.version, __ATOMIC_ACQUIRE)) return;
     // The GPU object of the one replaced goes once the GPU is done with it.
-    if (d->buffer.id) cog_gfx_buffer_destroy(d->buffer);
+    if (d->buffer.id) gfx_api->buffer_destroy(d->buffer);
     d->buffer = (cog_gfx_buffer){};
     d->vertex_count = 0;
     cog_arena *arena = core_api->get_thread_arena();
@@ -273,8 +274,8 @@ static void make_buffer(scene_debug *d, cog_scene scene) {
     }
     core_api->mutex_unlock(&shapes.lock);
     if (d->vertex_count)
-        d->buffer = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX,
-                                          (cog_bytes){vertices, d->vertex_count * sizeof *vertices});
+        d->buffer = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX,
+                                           (cog_bytes){vertices, d->vertex_count * sizeof *vertices});
     core_api->arena_reset_to(arena, start);
 }
 
@@ -295,7 +296,7 @@ constexpr float text_size = 16;
 // The default font, which the first ask embeds, and keeps loaded for good. The main thread's.
 static cog_gfx_font default_font(void) {
     static cog_gfx_font font;
-    if (!font.id) font = cog_gfx_font_get("cog:fonts/default");
+    if (!font.id) font = gfx_api->font_get("cog:fonts/default");
     return font;
 }
 
@@ -305,7 +306,7 @@ static void lay_out(const text *t, cog_gfx_font font, const cog_gfx_text_style *
                     uint32_t *count, bool *waiting, cog_arena *arena) {
     uint32_t max = (uint32_t)strlen(t->chars);
     cog_gfx_text_glyph *glyphs = COG_ARENA_ALLOC_ARRAY(arena, cog_gfx_text_glyph, max);
-    uint32_t laid = cog_gfx_font_layout_text(font, t->chars, style, glyphs, max);
+    uint32_t laid = gfx_api->font_layout_text(font, t->chars, style, glyphs, max);
     for (uint32_t i = 0; i < laid; i++) {
         if (!glyphs[i].sprite.id) continue;
         cog_gfx_sprite_info info;
@@ -335,7 +336,7 @@ static void make_text_buffer(scene_debug *d, cog_scene scene) {
     if (!d->waiting && d->scale == scale && d->text_version == __atomic_load_n(&shapes.text_version, __ATOMIC_ACQUIRE))
         return;
     // The GPU object of the one replaced goes once the GPU is done with it.
-    if (d->text_buffer.id) cog_gfx_buffer_destroy(d->text_buffer);
+    if (d->text_buffer.id) gfx_api->buffer_destroy(d->text_buffer);
     d->text_buffer = (cog_gfx_buffer){};
     d->world_vertices = d->overlay_vertices = 0;
     d->scale = scale;
@@ -355,7 +356,7 @@ static void make_text_buffer(scene_debug *d, cog_scene scene) {
     }
     core_api->mutex_unlock(&shapes.lock);
     cog_gfx_font font = count ? default_font() : (cog_gfx_font){};
-    cog_resource_state state = count ? cog_gfx_font_get_state(font) : COG_RESOURCE_FAILED;
+    cog_resource_state state = count ? gfx_api->font_get_state(font) : COG_RESOURCE_FAILED;
     d->waiting = state == COG_RESOURCE_PENDING;
     if (state != COG_RESOURCE_READY) {
         core_api->arena_reset_to(arena, start);
@@ -372,8 +373,8 @@ static void make_text_buffer(scene_debug *d, cog_scene scene) {
         if (texts[i].overlay) lay_out(&texts[i], font, &style, vertices, &made, &d->waiting, arena);
     d->overlay_vertices = made - d->world_vertices;
     if (made)
-        d->text_buffer = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX,
-                                               (cog_bytes){vertices, made * sizeof *vertices});
+        d->text_buffer = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX,
+                                                (cog_bytes){vertices, made * sizeof *vertices});
     core_api->arena_reset_to(arena, start);
 }
 
@@ -443,7 +444,7 @@ static cog_gfx_pipeline make_pipeline(const cog_gfx_targets *targets, const draw
         bool blends = targets->color[i] != COG_GFX_FORMAT_NONE && targets->color[i] != COG_GFX_FORMAT_R32U;
         desc.blend[i] = blends ? COG_GFX_BLEND_ALPHA : COG_GFX_BLEND_NONE;
     }
-    return cog_gfx_pipeline_create(core_api->new_resource_id(), &desc);
+    return gfx_api->pipeline_create(core_api->new_resource_id(), &desc);
 }
 
 static const cog_gfx_vertex_layout line_layout = {
@@ -466,7 +467,7 @@ static pipelines *pipelines_for(const cog_gfx_targets *targets) {
         for (uint32_t i = 0; i < made.count; i++) {
             const pipelines *p = &made.items[i];
             const cog_gfx_pipeline all[] = {p->hidden, p->shown, p->text_hidden, p->text_shown, p->overlay};
-            for (size_t j = 0; j < sizeof all / sizeof *all; j++) cog_gfx_pipeline_destroy(all[j]);
+            for (size_t j = 0; j < sizeof all / sizeof *all; j++) gfx_api->pipeline_destroy(all[j]);
         }
         made.count = 0;
     }
@@ -476,7 +477,7 @@ static pipelines *pipelines_for(const cog_gfx_targets *targets) {
         made.capacity = made.capacity ? made.capacity * 2 : 4;
         made.items = core_api->realloc(made.items, made.capacity * sizeof *made.items);
     }
-    drawing lines = {cog_gfx_shader_get("cog:shaders/debug"), &line_layout, COG_GFX_LINES};
+    drawing lines = {gfx_api->shader_get("cog:shaders/debug"), &line_layout, COG_GFX_LINES};
     made.items[made.count] = (pipelines){
         .targets = *targets,
         .hidden = make_pipeline(targets, &lines, "vs_debug", "fs_hidden", HIDDEN),
@@ -506,11 +507,11 @@ static_assert(sizeof(gpu_debug) == 80);
 // Draws count vertices from first with each of the pipelines given, those 0 left out.
 static void draw_with(cog_gfx_pipeline hidden, cog_gfx_pipeline shown, uint32_t first, uint32_t count) {
     if (hidden.id) {
-        cog_gfx_set_pipeline(hidden);
-        cog_gfx_draw(first, count, 1);
+        gfx_api->set_pipeline(hidden);
+        gfx_api->draw(first, count, 1);
     }
-    cog_gfx_set_pipeline(shown);
-    cog_gfx_draw(first, count, 1);
+    gfx_api->set_pipeline(shown);
+    gfx_api->draw(first, count, 1);
 }
 
 void scene_debug_draw(const scene_debug *d, cog_mat4 view_projection, cog_rect area) {
@@ -518,9 +519,9 @@ void scene_debug_draw(const scene_debug *d, cog_mat4 view_projection, cog_rect a
     if (targets.depth == COG_GFX_FORMAT_NONE && !cog_gfx_targets_have_color(&targets)) return;
     pipelines *p = pipelines_for(&targets);
     gpu_debug uniform = {view_projection, area};
-    cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = COG_BYTES(uniform)});
+    gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = COG_BYTES(uniform)});
     if (d->vertex_count) {
-        cog_gfx_set_vertex_buffers(&d->buffer, 1);
+        gfx_api->set_vertex_buffers(&d->buffer, 1);
         draw_with(p->hidden, p->shown, 0, d->vertex_count);
     }
     if (d->world_vertices || d->overlay_vertices) {
@@ -528,11 +529,11 @@ void scene_debug_draw(const scene_debug *d, cog_mat4 view_projection, cog_rect a
         // Kept for good, as the default font and its atlas are.
         static cog_gfx_texture atlas;
         static cog_gfx_sampler sampler;
-        if (!atlas.id) atlas = cog_gfx_atlas_get_texture(cog_gfx_font_get_atlas(default_font()));
-        if (!sampler.id) sampler = cog_gfx_sampler_get("cog:samplers/linear_clamp");
-        cog_gfx_set_vertex_buffers(&d->text_buffer, 1);
-        cog_gfx_set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.texture = atlas});
-        cog_gfx_set_binding((cog_gfx_slot){0, 2}, (cog_gfx_bind){.sampler = sampler});
+        if (!atlas.id) atlas = gfx_api->atlas_get_texture(gfx_api->font_get_atlas(default_font()));
+        if (!sampler.id) sampler = gfx_api->sampler_get("cog:samplers/linear_clamp");
+        gfx_api->set_vertex_buffers(&d->text_buffer, 1);
+        gfx_api->set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.texture = atlas});
+        gfx_api->set_binding((cog_gfx_slot){0, 2}, (cog_gfx_bind){.sampler = sampler});
         if (d->world_vertices) draw_with(p->text_hidden, p->text_shown, 0, d->world_vertices);
         if (d->overlay_vertices) draw_with((cog_gfx_pipeline){}, p->overlay, d->world_vertices, d->overlay_vertices);
     }

@@ -102,7 +102,7 @@ const char *controls_close_message(void) {
 // draws after every node.
 static cog_entity control_entity(cog_command_buffer buffer, const char *sprite, bool shown) {
     cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
-    cog_sprite drawn = {cog_gfx_sprite_get(sprite), {0, 0}, {255, 255, 255, 255}};
+    cog_sprite drawn = {gfx_api->sprite_get(sprite), {0, 0}, {255, 255, 255, 255}};
     cog_visibility visibility = {shown, LAYER_SPRITES};
     cog_entity entity;
     cog_command_buffer_create_entities(

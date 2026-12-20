@@ -33,7 +33,7 @@ static void run_example(void (*checks)(void)) {
 // Steps until the screen's font is ready, read through its handle, since "cog:fonts/default" reads READY by its id
 // alone, then twice more, so the screen is laid out with its texts measured.
 static void settle(void) {
-    while (cog_gfx_font_get_state(example.font) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (gfx_api->font_get_state(example.font) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     CHECK(cog_test_step());
     CHECK(cog_test_step());
 }
@@ -66,7 +66,7 @@ static void tap_key(cog_key key) {
 
 // The string of the text an element shows.
 static const char *string_of(cog_entity element) {
-    return cog_gfx_text_get_info(text_of(example.world, element)).string;
+    return gfx_api->text_get_info(text_of(example.world, element)).string;
 }
 
 static bool shown(cog_entity entity) {
@@ -234,7 +234,7 @@ static void typed(void) {
     CHECK(cog_test_step());
     CHECK_EQ_STR("x", string_of(example.password));
     CHECK(!shown(example.password_placeholder));
-    CHECK_EQ_INT(0x2022, cog_gfx_text_get_info(text_of(example.world, example.password)).style.mask);
+    CHECK_EQ_INT(0x2022, gfx_api->text_get_info(text_of(example.world, example.password)).style.mask);
     tap_key(COG_KEY_BACKSPACE);
     CHECK_EQ_STR("", string_of(example.password));
     CHECK(shown(example.password_placeholder));

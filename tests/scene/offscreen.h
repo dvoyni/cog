@@ -94,7 +94,7 @@ static inline bool settle_variants(void) {
 // Steps until shader is ready, then once more, so the materials made with it are too and a render asks for the
 // variants it draws through, then until those are ready, so the next render draws with them.
 static inline bool settle_shader(cog_gfx_shader shader) {
-    while (cog_gfx_shader_get_state(shader) == COG_RESOURCE_PENDING)
+    while (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING)
         if (!cog_test_step()) return false;
     return cog_test_step() && settle_variants();
 }
@@ -140,7 +140,7 @@ static inline bool release_read(void) {
 static inline bool settle_sprite(cog_gfx_sprite sprite) {
     while (state_of(sprite.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING)
         if (!cog_test_step()) return false;
-    return settle_shader(cog_gfx_shader_get("cog:shaders/sprite"));
+    return settle_shader(gfx_api->shader_get("cog:shaders/sprite"));
 }
 
 // A sprite entity of world, outside the tree, drawing sprite at size, {0, 0} its pixel size, in white, at x, y: created
@@ -256,10 +256,10 @@ static inline const scene_inspected_pass *passes_drawn(uint32_t count) {
 // The whole target as the next render draws it, into target: its B, G, R and A bytes row by row from its top left.
 [[maybe_unused]] static bool read_whole_target(uint8_t target[target_width * target_height * 4]) {
     if (!probe_step_until_read(__FILE__, __LINE__)) return false;
-    cog_bytes data = cog_gfx_readback_get_data(probe.readback);
+    cog_bytes data = gfx_api->readback_get_data(probe.readback);
     bool whole = data.size == (size_t)target_width * target_height * 4;
     if (whole) memcpy(target, data.ptr, data.size);
-    cog_gfx_readback_close(probe.readback);
+    gfx_api->readback_close(probe.readback);
     probe = (typeof(probe)){};
     return test_check(whole, __FILE__, __LINE__, "the whole target was read");
 }

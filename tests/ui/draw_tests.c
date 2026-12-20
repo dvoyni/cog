@@ -68,18 +68,18 @@ static cog_ui_element placed(float x, float y, float width, float height) {
 // A sprite of width by height pixels, at most 16 by 16, in an atlas of its own, sampled nearest, pivoted as pivot says:
 // red, or with halves set, its left half red and its right half blue.
 static cog_gfx_sprite test_sprite(uint32_t width, uint32_t height, bool halves, cog_vec2 pivot) {
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
-                                                                          .format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                          .filter = COG_GFX_FILTER_NEAREST,
-                                                                          .page_size = 64,
-                                                                      });
+    cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
+                                                                           .format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                           .filter = COG_GFX_FILTER_NEAREST,
+                                                                           .page_size = 64,
+                                                                       });
     uint8_t pixels[16 * 16][4];
     for (uint32_t i = 0; i < width * height; i++) {
         bool left = !halves || i % width < width / 2;
         memcpy(pixels[i], (uint8_t[4]){left ? 255 : 0, 0, left ? 0 : 255, 255}, 4);
     }
-    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, (cog_bytes){pixels, width * height * 4},
-                                (cog_size){width, height}, &(cog_gfx_sprite_desc){.pivot = pivot});
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, (cog_bytes){pixels, width * height * 4},
+                                 (cog_size){width, height}, &(cog_gfx_sprite_desc){.pivot = pivot});
 }
 
 static cog_ui_box box_of(cog_entity entity) {
@@ -145,12 +145,12 @@ static void drawing_a_button(void) {
     shape.sprite = sprite;
     shape.align_x = shape.align_y = COG_UI_CENTER;
     cog_entity button = element(root, shape);
-    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "Play",
-                                            &(cog_gfx_text_style){.size = 40});
+    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "Play",
+                                             &(cog_gfx_text_style){.size = 40});
     cog_entity label = element(button, (cog_ui_element){.text = text, .color = green, .flags = COG_UI_AUTO_SIZE});
     CHECK(settle_sprite(sprite));
-    while (cog_gfx_text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/text")));
+    while (gfx_api->text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/text")));
     CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     cog_rect button_box = box_of(button).rect, label_box = box_of(label).rect;
     check_rect((cog_rect){40, 50, 240, 100}, button_box);
@@ -192,7 +192,7 @@ static void drawing_a_button(void) {
     uint64_t versions[2] = {version_of(button, components[0]), version_of(label, components[1])};
     for (int i = 0; i < 3; i++) CHECK(cog_test_step());
     for (int i = 0; i < 2; i++) CHECK_EQ_UINT(versions[i], version_of(entities[i], components[i]));
-    cog_gfx_text_destroy(text);
+    gfx_api->text_destroy(text);
 }
 
 BODY(drawing_a_button)
@@ -224,7 +224,7 @@ static void drawing_a_panel(void) {
     cog_entity panel = element(root, shape);
     element(panel, (cog_ui_element){.width = 20, .height = 10});
     cog_entity empty = element(root, (cog_ui_element){.color = red, .flags = COG_UI_AUTO_SIZE});
-    cog_gfx_sprite white_sprite = cog_gfx_sprite_get("cog:sprites/white");
+    cog_gfx_sprite white_sprite = gfx_api->sprite_get("cog:sprites/white");
     CHECK(settle_sprite(white_sprite));
     check_rect((cog_rect){100, 50, 30, 20}, box_of(panel).rect);
     check_rect((cog_rect){0, 0, 0, 0}, box_of(empty).rect);
@@ -376,8 +376,8 @@ static void tinting_a_subtree(void) {
     shape = placed(300, 10, 50, 50);
     shape.color = red;
     cog_entity untinted = element(root, shape);
-    CHECK(settle_sprite(cog_gfx_sprite_get("cog:sprites/white")));
-    cog_gfx_sprite white_sprite = cog_gfx_sprite_get("cog:sprites/white");
+    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
+    cog_gfx_sprite white_sprite = gfx_api->sprite_get("cog:sprites/white");
     check_sprite(white_sprite, (cog_vec2){50, 50}, (cog_color){255, 0, 0, 128}, child);
     check_sprite(white_sprite, (cog_vec2){50, 50}, (cog_color){255, 0, 0, 64}, twice);
     check_sprite(white_sprite, (cog_vec2){50, 50}, red, untinted);
@@ -464,8 +464,8 @@ static void showing_both(void) {
     make_ui();
     cog_entity root = make_root();
     cog_gfx_sprite sprite = test_sprite(4, 4, false, (cog_vec2){0, 0});
-    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "Both",
-                                            &(cog_gfx_text_style){.size = 20});
+    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "Both",
+                                             &(cog_gfx_text_style){.size = 20});
     cog_ui_element shape = placed(10, 10, 40, 40);
     shape.sprite = sprite;
     shape.text = text;
@@ -478,7 +478,7 @@ static void showing_both(void) {
     CHECK(strstr(error_heard, "shows a sprite and a text: the sprite draws"));
     check_sprite(sprite, (cog_vec2){40, 40}, (cog_color){255, 255, 255, 255}, both);
     CHECK(!cog_entity_read(scene_world, both, cog_text_component()));
-    cog_gfx_text_destroy(text);
+    gfx_api->text_destroy(text);
 }
 
 BODY(showing_both)

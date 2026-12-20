@@ -3,7 +3,8 @@
 // second, one update each, whose update takes the input and lays the tree out: the keys moving the caret by
 // characters, words, lines and the text's ends by Linux's, Windows' and macOS's habits, selecting with Shift, select
 // all, deleting by words and to the line's start, shortcuts typing nothing, the pointer placing the caret, dragging,
-// two and three clicks, Shift and a press, a drag past the field's side, and the selection children.
+// two and three clicks, Shift and a press, a drag past the field's side, and the selection children; and the
+// pointer's caret placed through a gfx wrapped after the builtins, which ui reaches through the registry.
 //
 // Go's caret and selection tests at 6986f91c (libs/ui/editingaction_test.go, textdrag_test.go, multiline_test.go's
 // moves by line, and the plugin's editingaction_test.go, editingaction_internal_test.go and textselection_test.go) are
@@ -15,6 +16,7 @@
 
 #include "ui/ui.h"
 #include "cog.h"
+#include "gfx_calls.h"
 #include "test.h"
 
 #include "scene/offscreen.h"
@@ -82,7 +84,7 @@ static cog_gfx_text text_in(cog_entity field) {
 }
 
 static const char *string_in(cog_entity field) {
-    return cog_gfx_text_get_info(text_in(field)).string;
+    return gfx_api->text_get_info(text_in(field)).string;
 }
 
 static cog_entity field;
@@ -93,7 +95,7 @@ static void settle_text(void) {
     cog_gfx_text text = text_in(field);
     uint32_t length = (uint32_t)strlen(string_in(field));
     do CHECK(cog_test_step());
-    while (cog_gfx_text_get_state(text) != COG_RESOURCE_READY || cog_gfx_text_get_line(text, length).last != length);
+    while (gfx_api->text_get_state(text) != COG_RESOURCE_READY || gfx_api->text_get_line(text, length).last != length);
 }
 
 // A field showing a text of string in the default font at 20 units an em, placed by its left and top edges at the
@@ -104,8 +106,8 @@ static void make_field(const char *string, float height) {
         .flags = COG_UI_LEFT | COG_UI_TOP,
         .width = 200,
         .height = height,
-        .text = cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
-                                    &(cog_gfx_text_style){.size = 20}),
+        .text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), string,
+                                     &(cog_gfx_text_style){.size = 20}),
     };
     const cog_ui_field limits = {};
     field = node_with(root, (const cog_component[]){cog_ui_element_component(), cog_ui_field_component()},
@@ -116,7 +118,7 @@ static void make_field(const char *string, float height) {
 
 // Sets field's string, as the game may at any time, and steps until it is laid out.
 static void set_string(const char *string) {
-    cog_gfx_text_update(text_in(field), string, nullptr);
+    gfx_api->text_update(text_in(field), string, nullptr);
     settle_text();
 }
 
@@ -160,7 +162,7 @@ static uint32_t place(const char *string, const char *of) {
 
 // Where offset of field's text stands in the window, dx across from it, halfway up its line.
 static cog_vec2 point_of(uint32_t offset, float dx) {
-    cog_rect at = cog_gfx_text_get_caret(text_in(field), offset);
+    cog_rect at = gfx_api->text_get_caret(text_in(field), offset);
     const cog_transform *drawn = cog_entity_read(scene_world, field, cog_transform_component());
     return (cog_vec2){drawn->position.x + at.x + dx, -drawn->position.y - at.y - at.h / 2};
 }
@@ -301,6 +303,32 @@ static void start_editing(void) {
     press_at((uint32_t)strlen(string_in(field)));
     cog_test_mouse_button_up(COG_MOUSE_LEFT);
     CHECK(cog_test_step());
+}
+
+// ---- ui reaching gfx through the registry
+
+// A press in the field placing the caret, at the point's offset asked of the counting gfx.
+static void pressing_through_a_counting_gfx(void) {
+    make_field("ab", 100);
+    int64_t asked = TEST_GFX_CALLS(text_get_offset_at);
+    start_editing();
+    CHECK_EDITING();
+    CHECK(TEST_GFX_CALLS(text_get_offset_at) > asked);
+}
+
+BODY(pressing_through_a_counting_gfx)
+
+TEST_CHILD(presses_through_a_counting_gfx) {
+    test_compose_counting_gfx();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {target_width, target_height},
+                                                  .frame_time = step_time},
+                                 body_pressing_through_a_counting_gfx, nullptr));
+}
+
+TEST(a_gfx_wrapped_after_the_builtins_sees_a_press_in_a_field_ask_it_for_the_caret_place) {
+    struct test_child child;
+    SPAWN(presses_through_a_counting_gfx, &child);
+    check_child(&child);
 }
 
 // ---- the keys move the caret
@@ -833,7 +861,7 @@ static void clicking(void) {
     release_and_wait();
 
     // Two clicks select all of a masked field.
-    cog_gfx_text_update(text_in(field), "ab cde", &(cog_gfx_text_style){.size = 20, .mask = '*'});
+    gfx_api->text_update(text_in(field), "ab cde", &(cog_gfx_text_style){.size = 20, .mask = '*'});
     settle_text();
     click_times(2, 1);
     CHECK(cog_test_step());
@@ -850,7 +878,7 @@ CARET_TEST(ui_selects_a_word_by_two_clicks_and_a_line_by_three, clicking)
 
 // The place of field's text nearest x across from its origin.
 static uint32_t place_at(float x) {
-    return cog_gfx_text_get_offset_at(text_in(field), (cog_vec2){x, cog_gfx_text_get_caret(text_in(field), 0).y + 1});
+    return gfx_api->text_get_offset_at(text_in(field), (cog_vec2){x, gfx_api->text_get_caret(text_in(field), 0).y + 1});
 }
 
 static void dragging_past_the_side(void) {
@@ -983,8 +1011,8 @@ static void selection_children_placed(void) {
     CHECK(cog_test_step());
     CHECK(cog_test_step());
     for (uint32_t i = 0; i < 3; i++) CHECK(child_shows(i));
-    cog_rect start = cog_gfx_text_get_caret(drawn, 1), first_end = cog_gfx_text_get_caret(drawn, 3);
-    cog_rect last_start = cog_gfx_text_get_caret(drawn, 8), end = cog_gfx_text_get_caret(drawn, 9);
+    cog_rect start = gfx_api->text_get_caret(drawn, 1), first_end = gfx_api->text_get_caret(drawn, 3);
+    cog_rect last_start = gfx_api->text_get_caret(drawn, 8), end = gfx_api->text_get_caret(drawn, 9);
     cog_rect first = in_root((cog_rect){start.x, start.y, first_end.x - start.x, start.h});
     cog_rect last = in_root((cog_rect){last_start.x, end.y, end.x - last_start.x, end.h});
     CHECK(child_over(0, first));
@@ -992,16 +1020,16 @@ static void selection_children_placed(void) {
     cog_rect block = child_box(1);
     CHECK_EQ_FLOAT(first.y + first.h, block.y, 0);
     CHECK_EQ_FLOAT(last.y - first.y - first.h, block.h, 0);
-    CHECK_EQ_FLOAT(cog_gfx_text_get_info(drawn).size.x, block.w, 0.01f);
+    CHECK_EQ_FLOAT(gfx_api->text_get_info(drawn).size.x, block.w, 0.01f);
 
     // Two lines: two, the third hidden.
     select_in(6, 2);
     CHECK(cog_test_step());
     CHECK(cog_test_step());
     CHECK(child_shows(0) && child_shows(1) && !child_shows(2));
-    float second = cog_gfx_text_get_caret(drawn, 2).x;
+    float second = gfx_api->text_get_caret(drawn, 2).x;
     CHECK(child_over(0, in_root((cog_rect){second, start.y, first_end.x - second, start.h})));
-    cog_rect line_start = cog_gfx_text_get_caret(drawn, 4), line_end = cog_gfx_text_get_caret(drawn, 6);
+    cog_rect line_start = gfx_api->text_get_caret(drawn, 4), line_end = gfx_api->text_get_caret(drawn, 6);
     CHECK(child_over(1, in_root((cog_rect){line_start.x, line_end.y, line_end.x - line_start.x, line_end.h})));
 
     // One line: one, the others hidden.
@@ -1009,7 +1037,7 @@ static void selection_children_placed(void) {
     CHECK(cog_test_step());
     CHECK(cog_test_step());
     CHECK(child_shows(0) && !child_shows(1) && !child_shows(2));
-    cog_rect from = cog_gfx_text_get_caret(drawn, 5), to = cog_gfx_text_get_caret(drawn, 6);
+    cog_rect from = gfx_api->text_get_caret(drawn, 5), to = gfx_api->text_get_caret(drawn, 6);
     CHECK(child_over(0, in_root((cog_rect){from.x, from.y, to.x - from.x, from.h})));
 
     // A bare caret, or the field no longer edited, shows none.

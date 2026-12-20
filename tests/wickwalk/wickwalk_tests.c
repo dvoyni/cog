@@ -283,15 +283,15 @@ static void run_game(void (*checks)(void)) {
 // The glyphs of a line of help, laid out as its node lays it out, from the node's place: their count.
 enum { MOST_GLYPHS = 96 };
 static uint32_t help_glyphs(const char *text, cog_gfx_text_glyph glyphs[MOST_GLYPHS]) {
-    return cog_gfx_font_layout_text(game.font, text, &help_style, glyphs, MOST_GLYPHS);
+    return gfx_api->font_layout_text(game.font, text, &help_style, glyphs, MOST_GLYPHS);
 }
 
 // Whether every glyph of text, in font at style, is rasterized: false while the font is not ready.
 static bool rasterized(cog_gfx_font font, const char *text, const cog_gfx_text_style *style) {
     cog_gfx_text_glyph glyphs[MOST_GLYPHS];
-    uint32_t count = cog_gfx_font_layout_text(font, text, style, glyphs, MOST_GLYPHS);
+    uint32_t count = gfx_api->font_layout_text(font, text, style, glyphs, MOST_GLYPHS);
     for (uint32_t i = 0; i < count; i++)
-        if (glyphs[i].sprite.id && cog_gfx_sprite_get_state(glyphs[i].sprite) != COG_RESOURCE_READY) return false;
+        if (glyphs[i].sprite.id && gfx_api->sprite_get_state(glyphs[i].sprite) != COG_RESOURCE_READY) return false;
     return count > 0 || !text[0];
 }
 
@@ -671,7 +671,7 @@ static void helps(void) {
         int zoom = size.w / YARD_WIDTH < size.h / YARD_HEIGHT ? size.w / YARD_WIDTH : size.h / YARD_HEIGHT;
         if (!probe_step_until_read(__FILE__, __LINE__)) return;
         CHECK_EQ_INT(zoom, game.zoom);
-        cog_bytes data = cog_gfx_readback_get_data(probe.readback);
+        cog_bytes data = gfx_api->readback_get_data(probe.readback);
         CHECK_EQ_UINT((size_t)size.w * (size_t)size.h * 4, data.size);
         // The goal on the top wall's middle rows right of the lives, the controls on the bottom wall's.
         bool drawn = check_line(data, size, zoom, goal_text, goal_at, goal_color, inside_y + 1, YARD_HEIGHT / 2 - 1,
@@ -685,7 +685,7 @@ static void helps(void) {
                 if (pixel_is(data, size, x, y, goal_color) || pixel_is(data, size, x, y, controls_color))
                     drawn = probe_fail(__FILE__, __LINE__, "the help's colour at (%d, %d) on the floor at zoom %d",
                                        (int)x, (int)y, zoom);
-        cog_gfx_readback_close(probe.readback);
+        gfx_api->readback_close(probe.readback);
         probe = (typeof(probe)){};
         if (!drawn) return;
     }
@@ -743,8 +743,8 @@ static const cog_vec2 empty_cell = {-(MAP_COLUMNS - 1) / 2.0f * MAP_CELL, -(MAP_
 static bool read_at(cog_vec2 at, uint8_t bytes[4]) {
     if (!probe_step_until_read(__FILE__, __LINE__)) return false;
     probe_point p = at_pixel(at, (cog_color){});
-    memcpy(bytes, (const uint8_t *)cog_gfx_readback_get_data(probe.readback).ptr + ((size_t)p.y * width + p.x) * 4, 4);
-    cog_gfx_readback_close(probe.readback);
+    memcpy(bytes, (const uint8_t *)gfx_api->readback_get_data(probe.readback).ptr + ((size_t)p.y * width + p.x) * 4, 4);
+    gfx_api->readback_close(probe.readback);
     probe = (typeof(probe)){};
     return true;
 }
@@ -854,10 +854,10 @@ static void score_whole(void) {
         if (!probe_step_until_read(__FILE__, __LINE__)) return;
         frames = realloc(frames, (count + 1) * frame_bytes);
         memcpy(frames + count * frame_bytes,
-               (const uint8_t *)cog_gfx_readback_get_data(probe.readback).ptr + (size_t)first_row * row_bytes,
+               (const uint8_t *)gfx_api->readback_get_data(probe.readback).ptr + (size_t)first_row * row_bytes,
                frame_bytes);
         count++;
-        cog_gfx_readback_close(probe.readback);
+        gfx_api->readback_close(probe.readback);
         probe = (typeof(probe)){};
         if (game.score_line[0] && rasterized(game.hud_font, game.score_line, &score_style) &&
             !scene_shader_variants_pending())
@@ -865,7 +865,7 @@ static void score_whole(void) {
     }
     // In the last, a pixel of the text's colour in its first glyph and one in its last.
     cog_gfx_text_glyph glyphs[MOST_GLYPHS];
-    uint32_t glyph_count = cog_gfx_font_layout_text(game.hud_font, game.score_line, &score_style, glyphs, MOST_GLYPHS);
+    uint32_t glyph_count = gfx_api->font_layout_text(game.hud_font, game.score_line, &score_style, glyphs, MOST_GLYPHS);
     const cog_vec2 at = score_at;
     uint8_t text[4];
     bytes_of(hud_color, text);
@@ -920,7 +920,7 @@ TEST(the_score_appears_whole_its_first_and_last_glyphs_drawn_at_the_same_step) {
 
 // The brightness of the target's bytes at pixel: their colour's channels summed.
 static int brightness_at(cog_vec2 pixel) {
-    const uint8_t *b = (const uint8_t *)cog_gfx_readback_get_data(probe.readback).ptr +
+    const uint8_t *b = (const uint8_t *)gfx_api->readback_get_data(probe.readback).ptr +
                        ((size_t)lroundf(pixel.y) * width + (size_t)lroundf(pixel.x)) * 4;
     return b[0] + b[1] + b[2];
 }
@@ -966,7 +966,7 @@ static void lit_cube(void) {
     CHECK(least <= 0);
     if (!probe_step_until_read(__FILE__, __LINE__)) return;
     int toward = brightness_at(lit), away = brightness_at(far);
-    cog_gfx_readback_close(probe.readback);
+    gfx_api->readback_close(probe.readback);
     probe = (typeof(probe)){};
     // The face toward the moon is the brighter, and the far face is no black: the night's ambient light lights it.
     CHECK(toward > away);
@@ -1340,10 +1340,10 @@ static uint8_t before[width * height * 4], after[width * height * 4];
 // Reads the target at the next render into frame.
 static bool read_frame(uint8_t *frame) {
     if (!probe_step_until_read(__FILE__, __LINE__)) return false;
-    cog_bytes data = cog_gfx_readback_get_data(probe.readback);
+    cog_bytes data = gfx_api->readback_get_data(probe.readback);
     bool whole = data.size == sizeof before;
     if (whole) memcpy(frame, data.ptr, sizeof before);
-    cog_gfx_readback_close(probe.readback);
+    gfx_api->readback_close(probe.readback);
     probe = (typeof(probe)){};
     return whole || probe_fail(__FILE__, __LINE__, "read %zu bytes, not a frame's %zu", data.size, sizeof before);
 }

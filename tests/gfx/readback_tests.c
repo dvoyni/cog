@@ -18,29 +18,29 @@
 // Handle 0, and the calls refused outside the render callback.
 
 TEST(handle_0_reads_nothing_polls_failed_and_gives_no_data_silently) {
-    CHECK_EQ_UINT(0, cog_gfx_read_texture((cog_gfx_texture){}, nullptr).id);
-    CHECK_EQ_INT(COG_GFX_READBACK_FAILED, cog_gfx_readback_poll((cog_gfx_readback){}));
-    cog_bytes data = cog_gfx_readback_get_data((cog_gfx_readback){});
+    CHECK_EQ_UINT(0, gfx_api->read_texture((cog_gfx_texture){}, nullptr).id);
+    CHECK_EQ_INT(COG_GFX_READBACK_FAILED, gfx_api->readback_poll((cog_gfx_readback){}));
+    cog_bytes data = gfx_api->readback_get_data((cog_gfx_readback){});
     CHECK_EQ_PTR(nullptr, data.ptr);
     CHECK_EQ_UINT(0, data.size);
     // Silently: the harness fails the test on any error logged.
-    cog_gfx_readback_close((cog_gfx_readback){});
+    gfx_api->readback_close((cog_gfx_readback){});
 }
 
 TEST(a_read_outside_the_render_callback_returns_0_names_the_call_and_is_logged) {
-    EXPECT_ERROR("cog_gfx_read_texture: valid only inside the render callback");
-    CHECK_EQ_UINT(0, cog_gfx_read_texture((cog_gfx_texture){1}, nullptr).id);
-    CHECK_EQ_STR("cog_gfx_read_texture: valid only inside the render callback", core_api->get_last_error());
+    EXPECT_ERROR("gfx_api->read_texture: valid only inside the render callback");
+    CHECK_EQ_UINT(0, gfx_api->read_texture((cog_gfx_texture){1}, nullptr).id);
+    CHECK_EQ_STR("gfx_api->read_texture: valid only inside the render callback", core_api->get_last_error());
 }
 
 TEST(a_buffer_read_outside_the_render_callback_returns_0_names_the_call_and_is_logged) {
-    EXPECT_ERROR("cog_gfx_read_buffer: valid only inside the render callback");
-    CHECK_EQ_UINT(0, cog_gfx_read_buffer((cog_gfx_buffer){1}, 0, 4).id);
-    CHECK_EQ_STR("cog_gfx_read_buffer: valid only inside the render callback", core_api->get_last_error());
+    EXPECT_ERROR("gfx_api->read_buffer: valid only inside the render callback");
+    CHECK_EQ_UINT(0, gfx_api->read_buffer((cog_gfx_buffer){1}, 0, 4).id);
+    CHECK_EQ_STR("gfx_api->read_buffer: valid only inside the render callback", core_api->get_last_error());
 }
 
 TEST(a_buffer_read_of_handle_0_returns_0_silently) {
-    CHECK_EQ_UINT(0, cog_gfx_read_buffer((cog_gfx_buffer){}, 0, 4).id);
+    CHECK_EQ_UINT(0, gfx_api->read_buffer((cog_gfx_buffer){}, 0, 4).id);
 }
 
 // Advances *logs past a line starting with start and ending in " is stale", false if the next line is not one.
@@ -56,8 +56,8 @@ static bool past_stale(const char **logs, const char *start) {
 static cog_vec4 clear;
 
 static void render_clearing(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = clear}});
-    cog_gfx_pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = clear}});
+    gfx_api->pass_end();
     probe_read(target);
 }
 
@@ -128,11 +128,11 @@ static cog_bytes data_at_start = {.size = 1};
 
 static void render_reading_once(void *, cog_gfx_texture target) {
     if (started.id) return;
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 1, 0, 1}}});
-    cog_gfx_pass_end();
-    started = cog_gfx_read_texture(target, &(cog_gfx_texture_region){});
-    state_at_start = cog_gfx_readback_poll(started);
-    data_at_start = cog_gfx_readback_get_data(started);
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 1, 0, 1}}});
+    gfx_api->pass_end();
+    started = gfx_api->read_texture(target, &(cog_gfx_texture_region){});
+    state_at_start = gfx_api->readback_poll(started);
+    data_at_start = gfx_api->readback_get_data(started);
 }
 
 static const uint8_t green[4] = {0, 255, 0, 255};
@@ -144,19 +144,19 @@ static void check_polled(void) {
     CHECK_EQ_PTR(nullptr, data_at_start.ptr);
     CHECK_EQ_UINT(0, data_at_start.size);
     // Offscreen, the step that started it waited for the GPU.
-    CHECK_EQ_INT(COG_GFX_READBACK_READY, cog_gfx_readback_poll(started));
-    cog_bytes data = cog_gfx_readback_get_data(started);
+    CHECK_EQ_INT(COG_GFX_READBACK_READY, gfx_api->readback_poll(started));
+    cog_bytes data = gfx_api->readback_get_data(started);
     CHECK_EQ_UINT(4 * 3 * 4, data.size);
     // Kept, unchanged, over later frames until closed.
     for (int i = 0; i < 3; i++) CHECK(cog_test_step());
-    cog_bytes later = cog_gfx_readback_get_data(started);
+    cog_bytes later = gfx_api->readback_get_data(started);
     CHECK_EQ_PTR(data.ptr, later.ptr);
     CHECK_EQ_UINT(data.size, later.size);
     for (size_t i = 0; i < later.size; i += 4) CHECK(memcmp((const uint8_t *)later.ptr + i, green, 4) == 0);
-    cog_gfx_readback_close(started);
-    CHECK_EQ_INT(COG_GFX_READBACK_FAILED, cog_gfx_readback_poll(started));
-    CHECK_EQ_UINT(0, cog_gfx_readback_get_data(started).size);
-    cog_gfx_readback_close(started);
+    gfx_api->readback_close(started);
+    CHECK_EQ_INT(COG_GFX_READBACK_FAILED, gfx_api->readback_poll(started));
+    CHECK_EQ_UINT(0, gfx_api->readback_get_data(started).size);
+    gfx_api->readback_close(started);
 }
 
 static int body_polling(void *) {
@@ -177,9 +177,9 @@ TEST(a_readback_reads_pending_with_no_data_when_started_ready_once_its_step_retu
     CHECK_EQ_INT(0, child.exit_code);
     // The closed readback's stale uses, logged, each naming the child's id.
     const char *logs = after_version(&child);
-    CHECK(past_stale(&logs, "ERROR: cog_gfx_readback_poll: readback 0x"));
-    CHECK(past_stale(&logs, "ERROR: cog_gfx_readback_get_data: readback 0x"));
-    CHECK(past_stale(&logs, "ERROR: cog_gfx_readback_close: readback 0x"));
+    CHECK(past_stale(&logs, "ERROR: gfx_api->readback_poll: readback 0x"));
+    CHECK(past_stale(&logs, "ERROR: gfx_api->readback_get_data: readback 0x"));
+    CHECK(past_stale(&logs, "ERROR: gfx_api->readback_close: readback 0x"));
     CHECK_EQ_STR("", logs);
 }
 
@@ -190,23 +190,23 @@ static cog_gfx_texture rgba8;
 static cog_gfx_readback texture_read;
 
 static void render_reading_the_texture(void *, cog_gfx_texture) {
-    if (!texture_read.id) texture_read = cog_gfx_read_texture(rgba8, nullptr);
+    if (!texture_read.id) texture_read = gfx_api->read_texture(rgba8, nullptr);
 }
 
 static void check_texture_read(void) {
-    rgba8 = cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
-                                                              .format = COG_GFX_FORMAT_RGBA8,
-                                                              .size = {2, 2},
-                                                              .data = COG_BYTES(pixels),
-                                                          });
+    rgba8 = gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
+                                                               .format = COG_GFX_FORMAT_RGBA8,
+                                                               .size = {2, 2},
+                                                               .data = COG_BYTES(pixels),
+                                                           });
     // Uploaded at the step's start, and read in its render.
     CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_GFX_READBACK_READY, cog_gfx_readback_poll(texture_read));
-    cog_bytes data = cog_gfx_readback_get_data(texture_read);
+    CHECK_EQ_INT(COG_GFX_READBACK_READY, gfx_api->readback_poll(texture_read));
+    cog_bytes data = gfx_api->readback_get_data(texture_read);
     CHECK_EQ_UINT(sizeof pixels, data.size);
     CHECK(memcmp(pixels, data.ptr, sizeof pixels) == 0);
-    cog_gfx_readback_close(texture_read);
-    cog_gfx_texture_destroy(rgba8);
+    gfx_api->readback_close(texture_read);
+    gfx_api->texture_destroy(rgba8);
 }
 
 static int body_reading_the_texture(void *) {
@@ -234,20 +234,20 @@ static bool in_pass_0, stale_0, zero_0, zero_silent;
 
 static void render_refused(void *, cog_gfx_texture target) {
     if (in_pass[0]) return;
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0].texture = target});
-    in_pass_0 = !cog_gfx_read_texture(target, nullptr).id;
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0].texture = target});
+    in_pass_0 = !gfx_api->read_texture(target, nullptr).id;
     snprintf(in_pass, sizeof in_pass, "%s", core_api->get_last_error());
-    cog_gfx_pass_end();
-    cog_gfx_texture stale = cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
-                                                                              .format = COG_GFX_FORMAT_RGBA8,
-                                                                              .size = {2, 2},
-                                                                          });
-    cog_gfx_texture_destroy(stale);
-    snprintf(expected_stale, sizeof expected_stale, "cog_gfx_read_texture: resource 0x%016llx is stale",
+    gfx_api->pass_end();
+    cog_gfx_texture stale = gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
+                                                                               .format = COG_GFX_FORMAT_RGBA8,
+                                                                               .size = {2, 2},
+                                                                           });
+    gfx_api->texture_destroy(stale);
+    snprintf(expected_stale, sizeof expected_stale, "gfx_api->read_texture: resource 0x%016llx is stale",
              (unsigned long long)stale.id);
-    stale_0 = !cog_gfx_read_texture(stale, nullptr).id;
+    stale_0 = !gfx_api->read_texture(stale, nullptr).id;
     snprintf(of_stale, sizeof of_stale, "%s", core_api->get_last_error());
-    zero_0 = !cog_gfx_read_texture((cog_gfx_texture){}, nullptr).id;
+    zero_0 = !gfx_api->read_texture((cog_gfx_texture){}, nullptr).id;
     zero_silent = strcmp(of_stale, core_api->get_last_error()) == 0;
 }
 
@@ -262,7 +262,7 @@ TEST_CHILD(reads_in_a_pass_and_a_stale_texture) {
     platform_api->on_render(render_refused, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_stepping_once, nullptr));
     CHECK(in_pass_0);
-    CHECK_EQ_STR("cog_gfx_read_texture: valid only outside passes: end the pass first", in_pass);
+    CHECK_EQ_STR("gfx_api->read_texture: valid only outside passes: end the pass first", in_pass);
     CHECK(stale_0);
     CHECK_EQ_STR(expected_stale, of_stale);
     CHECK(zero_0);
@@ -274,10 +274,10 @@ TEST(a_read_inside_a_pass_or_of_a_stale_texture_returns_0_and_is_logged_and_of_h
     SPAWN(reads_in_a_pass_and_a_stale_texture, &child);
     CHECK_EQ_INT(0, child.exit_code);
     const char *logs = after_version(&child);
-    const char *pass = "ERROR: cog_gfx_read_texture: valid only outside passes: end the pass first\n";
+    const char *pass = "ERROR: gfx_api->read_texture: valid only outside passes: end the pass first\n";
     CHECK(strncmp(logs, pass, strlen(pass)) == 0);
     logs += strlen(pass);
-    CHECK(past_stale(&logs, "ERROR: cog_gfx_read_texture: resource 0x"));
+    CHECK(past_stale(&logs, "ERROR: gfx_api->read_texture: resource 0x"));
     CHECK_EQ_STR("", logs);
 }
 
@@ -330,20 +330,20 @@ static cog_gfx_texture depth_target; // cleared to 0.25 before the reads, if any
 
 static void render_reads(void *, cog_gfx_texture target) {
     if (clear_screen) {
-        cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 0, 1}}});
-        cog_gfx_pass_end();
+        gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 0, 1}}});
+        gfx_api->pass_end();
     }
     if (depth_target.id) {
-        cog_gfx_pass_begin(&(cog_gfx_pass){.depth = {.texture = depth_target, .clear = {0.25f}}});
-        cog_gfx_pass_end();
+        gfx_api->pass_begin(&(cog_gfx_pass){.depth = {.texture = depth_target, .clear = {0.25f}}});
+        gfx_api->pass_end();
     }
     for (uint32_t i = 0; i < read_count; i++) {
         queued_read *r = &reads[i];
         if (r->readback.id) continue;
         if (r->buffer.id)
-            r->readback = cog_gfx_read_buffer(r->buffer, r->offset, r->size);
+            r->readback = gfx_api->read_buffer(r->buffer, r->offset, r->size);
         else
-            r->readback = cog_gfx_read_texture(r->screen ? target : r->texture, &r->region);
+            r->readback = gfx_api->read_texture(r->screen ? target : r->texture, &r->region);
         snprintf(r->error, sizeof r->error, "%s", core_api->get_last_error());
     }
 }
@@ -373,25 +373,25 @@ static void cut(const uint8_t *rows, size_t width, size_t pixel_bytes, size_t x,
 
 // Whether read i landed READY with exactly size bytes from want.
 static bool read_gave(uint32_t i, const void *want, size_t size) {
-    if (cog_gfx_readback_poll(reads[i].readback) != COG_GFX_READBACK_READY) return false;
-    cog_bytes data = cog_gfx_readback_get_data(reads[i].readback);
+    if (gfx_api->readback_poll(reads[i].readback) != COG_GFX_READBACK_READY) return false;
+    cog_bytes data = gfx_api->readback_get_data(reads[i].readback);
     return data.size == size && memcmp(data.ptr, want, size) == 0;
 }
 
 static void close_reads(void) {
-    for (uint32_t i = 0; i < read_count; i++) cog_gfx_readback_close(reads[i].readback);
+    for (uint32_t i = 0; i < read_count; i++) gfx_api->readback_close(reads[i].readback);
     read_count = 0;
 }
 
 static cog_gfx_texture texture_of(cog_gfx_texture_type type, cog_gfx_format format, cog_size size, uint32_t layers,
                                   uint32_t mips) {
-    return cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
-                                                              .type = type,
-                                                              .format = format,
-                                                              .size = size,
-                                                              .layers = layers,
-                                                              .mips = mips,
-                                                          });
+    return gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
+                                                               .type = type,
+                                                               .format = format,
+                                                               .size = size,
+                                                               .layers = layers,
+                                                               .mips = mips,
+                                                           });
 }
 
 // A child running checks, whose CHECKs return from it, offscreen in a target of w by h pixels, 0 by 0 for the default,
@@ -421,10 +421,10 @@ static void check_regions(void) {
     cog_gfx_texture array = texture_of(COG_GFX_TEXTURE_2D_ARRAY, COG_GFX_FORMAT_RGBA8, (cog_size){5, 3}, 3, 1);
     cog_gfx_texture cube = texture_of(COG_GFX_TEXTURE_CUBE, COG_GFX_FORMAT_RGBA8, (cog_size){4, 4}, 6, 1);
     cog_gfx_texture volume = texture_of(COG_GFX_TEXTURE_3D, COG_GFX_FORMAT_RGBA8, (cog_size){4, 4}, 4, 1);
-    cog_gfx_texture_update(mips, &(cog_gfx_texture_region){.mip = 1}, COG_BYTES(mip1));
-    cog_gfx_texture_update(array, &(cog_gfx_texture_region){.layer = 2, .size = {5, 3}}, COG_BYTES(layer2));
-    cog_gfx_texture_update(cube, &(cog_gfx_texture_region){.layer = 3}, COG_BYTES(face3));
-    cog_gfx_texture_update(volume, &(cog_gfx_texture_region){.layer = 2}, COG_BYTES(slice2));
+    gfx_api->texture_update(mips, &(cog_gfx_texture_region){.mip = 1}, COG_BYTES(mip1));
+    gfx_api->texture_update(array, &(cog_gfx_texture_region){.layer = 2, .size = {5, 3}}, COG_BYTES(layer2));
+    gfx_api->texture_update(cube, &(cog_gfx_texture_region){.layer = 3}, COG_BYTES(face3));
+    gfx_api->texture_update(volume, &(cog_gfx_texture_region){.layer = 2}, COG_BYTES(slice2));
     uint32_t whole_mip = read_region(mips, (cog_gfx_texture_region){.mip = 1});
     uint32_t part_mip = read_region(mips, (cog_gfx_texture_region){.mip = 1, .x = 1, .y = 1, .size = {2, 2}});
     uint32_t whole_layer = read_region(array, (cog_gfx_texture_region){.layer = 2});
@@ -473,16 +473,16 @@ static void check_formats(void) {
     for (uint32_t i = 0; i < color_format_count; i++) {
         sizes[i] = 3 * 2 * cog_gfx_pixel_bytes(color_formats[i]);
         fill(stored[i], sizes[i], i);
-        cog_gfx_texture texture = cog_gfx_texture_create(
+        cog_gfx_texture texture = gfx_api->texture_create(
             core_api->new_resource_id(),
             &(cog_gfx_texture_desc){.format = color_formats[i], .size = {3, 2}, .data = {stored[i], sizes[i]}});
         read_region(texture, (cog_gfx_texture_region){});
     }
-    depth_target = cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
-                                                                      .format = COG_GFX_FORMAT_DEPTH32F,
-                                                                      .size = {5, 3},
-                                                                      .render_target = true,
-                                                                  });
+    depth_target = gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
+                                                                       .format = COG_GFX_FORMAT_DEPTH32F,
+                                                                       .size = {5, 3},
+                                                                       .render_target = true,
+                                                                   });
     uint32_t whole_depth = read_region(depth_target, (cog_gfx_texture_region){});
     uint32_t part_depth = read_region(depth_target, (cog_gfx_texture_region){.x = 1, .y = 1, .size = {3, 2}});
     CHECK(cog_test_step());
@@ -513,18 +513,18 @@ static cog_gfx_readback between, after;
 
 static void render_two_passes(void *, cog_gfx_texture target) {
     if (between.id) return;
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 0, 1}}});
-    cog_gfx_pass_end();
-    between = cog_gfx_read_texture(target, nullptr);
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 1, 1}}});
-    cog_gfx_pass_end();
-    after = cog_gfx_read_texture(target, nullptr);
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 0, 1}}});
+    gfx_api->pass_end();
+    between = gfx_api->read_texture(target, nullptr);
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 1, 1}}});
+    gfx_api->pass_end();
+    after = gfx_api->read_texture(target, nullptr);
 }
 
 // Whether readback is READY with every pixel of size bytes in pixel's.
 static bool every_pixel(cog_gfx_readback readback, size_t size, const uint8_t pixel[4]) {
-    if (cog_gfx_readback_poll(readback) != COG_GFX_READBACK_READY) return false;
-    cog_bytes data = cog_gfx_readback_get_data(readback);
+    if (gfx_api->readback_poll(readback) != COG_GFX_READBACK_READY) return false;
+    cog_bytes data = gfx_api->readback_get_data(readback);
     if (data.size != size) return false;
     for (size_t i = 0; i < size; i += 4)
         if (memcmp((const uint8_t *)data.ptr + i, pixel, 4) != 0) return false;
@@ -536,8 +536,8 @@ static void check_between_passes(void) {
     const uint8_t red[] = {0, 0, 255, 255}, blue[] = {255, 0, 0, 255};
     CHECK(every_pixel(between, 3 * 2 * 4, red));
     CHECK(every_pixel(after, 3 * 2 * 4, blue));
-    cog_gfx_readback_close(between);
-    cog_gfx_readback_close(after);
+    gfx_api->readback_close(between);
+    gfx_api->readback_close(after);
 }
 
 OFFSCREEN_CHILD(reads_between_passes, render_two_passes, 3, 2, check_between_passes)
@@ -560,8 +560,8 @@ typedef struct job_read {
 
 static bool read_in_job(void *payload, uint32_t) {
     job_read *j = payload;
-    j->state = cog_gfx_readback_poll(j->readback);
-    cog_bytes data = cog_gfx_readback_get_data(j->readback);
+    j->state = gfx_api->readback_poll(j->readback);
+    cog_bytes data = gfx_api->readback_get_data(j->readback);
     j->size = data.size;
     if (data.size <= sizeof j->data) memcpy(j->data, data.ptr, data.size);
     j->thread = core_api->job_get_thread_index();
@@ -571,7 +571,7 @@ static bool read_in_job(void *payload, uint32_t) {
 static void check_buffer(void) {
     uint8_t contents[64];
     fill(contents, sizeof contents, 5);
-    cog_gfx_buffer buffer = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, COG_BYTES(contents));
+    cog_gfx_buffer buffer = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, COG_BYTES(contents));
     uint32_t range = queue_read((queued_read){.buffer = buffer, .offset = 8, .size = 20});
     uint32_t whole = queue_read((queued_read){.buffer = buffer, .size = sizeof contents});
     CHECK(cog_test_step());
@@ -613,34 +613,34 @@ static const struct {
     cog_gfx_texture_region region;
     const char *error;
 } texture_refusals[] = {
-    {&bc1, {}, "cog_gfx_read_texture: the texture is BC1, a format not read back: " ONLY_READ},
-    {&depth16, {}, "cog_gfx_read_texture: the texture is DEPTH16, a format not read back: " ONLY_READ},
-    {&stencil, {}, "cog_gfx_read_texture: the texture is DEPTH24_STENCIL8, a format not read back: " ONLY_READ},
-    {&msaa, {}, "cog_gfx_read_texture: the texture is multisampled, which is not read back: read its resolve texture"},
-    {&plain, {.mip = 2}, "cog_gfx_read_texture: region->mip 2 is past the texture's 2 mips"},
-    {&plain, {.layer = 1}, "cog_gfx_read_texture: region->layer 1 is past the 1 layers of mip 0"},
-    {&plain, {.x = 3, .size = {2, 2}}, "cog_gfx_read_texture: region {3, 0, 2, 2} is outside mip 0's {4, 4}"},
-    {&plain, {.mip = 1, .y = 2, .size = {1, 1}}, "cog_gfx_read_texture: region {0, 2, 1, 1} is outside mip 1's {2, 2}"},
-    {&plain, {.x = 1, .y = 1}, "cog_gfx_read_texture: region's size is {0, 0}, the whole mip, from {1, 1}, not {0, 0}"},
+    {&bc1, {}, "gfx_api->read_texture: the texture is BC1, a format not read back: " ONLY_READ},
+    {&depth16, {}, "gfx_api->read_texture: the texture is DEPTH16, a format not read back: " ONLY_READ},
+    {&stencil, {}, "gfx_api->read_texture: the texture is DEPTH24_STENCIL8, a format not read back: " ONLY_READ},
+    {&msaa, {}, "gfx_api->read_texture: the texture is multisampled, which is not read back: read its resolve texture"},
+    {&plain, {.mip = 2}, "gfx_api->read_texture: region->mip 2 is past the texture's 2 mips"},
+    {&plain, {.layer = 1}, "gfx_api->read_texture: region->layer 1 is past the 1 layers of mip 0"},
+    {&plain, {.x = 3, .size = {2, 2}}, "gfx_api->read_texture: region {3, 0, 2, 2} is outside mip 0's {4, 4}"},
+    {&plain, {.mip = 1, .y = 2, .size = {1, 1}}, "gfx_api->read_texture: region {0, 2, 1, 1} is outside mip 1's {2, 2}"},
+    {&plain, {.x = 1, .y = 1}, "gfx_api->read_texture: region's size is {0, 0}, the whole mip, from {1, 1}, not {0, 0}"},
 };
 constexpr uint32_t texture_refusal_count = sizeof texture_refusals / sizeof texture_refusals[0];
 
 static cog_gfx_texture render_target_of(cog_gfx_format format, uint32_t samples) {
-    return cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
-                                                              .format = format,
-                                                              .size = {4, 4},
-                                                              .samples = samples,
-                                                              .render_target = true,
-                                                          });
+    return gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
+                                                               .format = format,
+                                                               .size = {4, 4},
+                                                               .samples = samples,
+                                                               .render_target = true,
+                                                           });
 }
 
 static void check_texture_refusals(void) {
     static const uint8_t block[8] = {};
-    bc1 = cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
-                                                            .format = COG_GFX_FORMAT_BC1,
-                                                            .size = {4, 4},
-                                                            .data = COG_BYTES(block),
-                                                        });
+    bc1 = gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
+                                                             .format = COG_GFX_FORMAT_BC1,
+                                                             .size = {4, 4},
+                                                             .data = COG_BYTES(block),
+                                                         });
     depth16 = render_target_of(COG_GFX_FORMAT_DEPTH16, 1);
     stencil = render_target_of(COG_GFX_FORMAT_DEPTH24_STENCIL8, 1);
     msaa = render_target_of(COG_GFX_FORMAT_RGBA8, 4);
@@ -688,11 +688,11 @@ static const struct {
     uint64_t offset, size;
     const char *error;
 } buffer_refusals[] = {
-    {true, 0, 4, "cog_gfx_read_buffer: valid only outside passes: end the pass first"},
-    {false, 60, 8, "cog_gfx_read_buffer: a range of 8 bytes at 60 runs past the buffer's 64"},
-    {false, 2, 4, "cog_gfx_read_buffer: a range of 4 bytes at 2: both must be multiples of 4, the size above 0"},
-    {false, 0, 6, "cog_gfx_read_buffer: a range of 6 bytes at 0: both must be multiples of 4, the size above 0"},
-    {false, 0, 0, "cog_gfx_read_buffer: a range of 0 bytes at 0: both must be multiples of 4, the size above 0"},
+    {true, 0, 4, "gfx_api->read_buffer: valid only outside passes: end the pass first"},
+    {false, 60, 8, "gfx_api->read_buffer: a range of 8 bytes at 60 runs past the buffer's 64"},
+    {false, 2, 4, "gfx_api->read_buffer: a range of 4 bytes at 2: both must be multiples of 4, the size above 0"},
+    {false, 0, 6, "gfx_api->read_buffer: a range of 6 bytes at 0: both must be multiples of 4, the size above 0"},
+    {false, 0, 0, "gfx_api->read_buffer: a range of 0 bytes at 0: both must be multiples of 4, the size above 0"},
 };
 constexpr uint32_t buffer_refusal_count = sizeof buffer_refusals / sizeof buffer_refusals[0];
 
@@ -704,18 +704,18 @@ static void render_refusing_buffers(void *, cog_gfx_texture target) {
     if (!refused_buffer.id || buffer_errors[0][0]) return;
     buffer_reads_0 = true;
     for (uint32_t i = 0; i < buffer_refusal_count; i++) {
-        if (buffer_refusals[i].in_pass) cog_gfx_pass_begin(&(cog_gfx_pass){.color[0].texture = target});
-        buffer_reads_0 &= !cog_gfx_read_buffer(refused_buffer, buffer_refusals[i].offset, buffer_refusals[i].size).id;
+        if (buffer_refusals[i].in_pass) gfx_api->pass_begin(&(cog_gfx_pass){.color[0].texture = target});
+        buffer_reads_0 &= !gfx_api->read_buffer(refused_buffer, buffer_refusals[i].offset, buffer_refusals[i].size).id;
         snprintf(buffer_errors[i], sizeof buffer_errors[i], "%s", core_api->get_last_error());
-        if (buffer_refusals[i].in_pass) cog_gfx_pass_end();
+        if (buffer_refusals[i].in_pass) gfx_api->pass_end();
     }
-    buffer_reads_0 &= !cog_gfx_read_buffer((cog_gfx_buffer){}, 0, 4).id;
+    buffer_reads_0 &= !gfx_api->read_buffer((cog_gfx_buffer){}, 0, 4).id;
     zero_buffer_silent = strcmp(buffer_errors[buffer_refusal_count - 1], core_api->get_last_error()) == 0;
 }
 
 static void check_buffer_refusals(void) {
     uint8_t contents[64] = {};
-    refused_buffer = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, COG_BYTES(contents));
+    refused_buffer = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, COG_BYTES(contents));
     CHECK(cog_test_step());
     CHECK(buffer_reads_0);
     for (uint32_t i = 0; i < buffer_refusal_count; i++) CHECK_EQ_STR(buffer_refusals[i].error, buffer_errors[i]);
@@ -741,11 +741,11 @@ static cog_gfx_readback_state closed_state = COG_GFX_READBACK_PENDING;
 static void render_abandoning(void *, cog_gfx_texture target) {
     if (closed_state != COG_GFX_READBACK_PENDING) return;
     staged_before = cog_gfx_staging_buffer_count();
-    cog_gfx_readback readback = cog_gfx_read_texture(target, nullptr);
+    cog_gfx_readback readback = gfx_api->read_texture(target, nullptr);
     staged_while_pending = cog_gfx_staging_buffer_count();
-    cog_gfx_readback_close(readback);
+    gfx_api->readback_close(readback);
     staged_after_close = cog_gfx_staging_buffer_count();
-    closed_state = cog_gfx_readback_poll(readback);
+    closed_state = gfx_api->readback_poll(readback);
 }
 
 static void check_abandoned(void) {
@@ -765,6 +765,6 @@ TEST(a_pending_read_closed_frees_its_staging_buffer_once_its_copy_completes_and_
     SPAWN(abandons_a_read, &child);
     CHECK_EQ_INT(0, child.exit_code);
     const char *logs = after_version(&child);
-    CHECK(past_stale(&logs, "ERROR: cog_gfx_readback_poll: readback 0x"));
+    CHECK(past_stale(&logs, "ERROR: gfx_api->readback_poll: readback 0x"));
     CHECK_EQ_STR("", logs);
 }

@@ -291,7 +291,7 @@ static const float red_color[] = {1, 0, 0, 0}, green[] = {0, 1, 0, 0}, yellow[] 
 // Makes the scene over black, and its test material in *material: false if the engine quit before its shader settled.
 static bool make_animated_scene(cog_material *material) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), animated_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), animated_wgsl, nullptr, 0);
     *material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
     return settle_shader(shader);
 }

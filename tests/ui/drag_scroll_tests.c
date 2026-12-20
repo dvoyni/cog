@@ -220,8 +220,8 @@ static void swipe(float x, float y, float points_y) {
 
 // A text of string in the default font at 20 units an em, the game's own.
 static cog_gfx_text text_of(const char *string) {
-    return cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
-                               &(cog_gfx_text_style){.size = 20});
+    return gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), string,
+                                &(cog_gfx_text_style){.size = 20});
 }
 
 static cog_ui_scroll scroll_of(cog_entity area) {
@@ -1369,7 +1369,7 @@ static void part_states(void) {
         element_of(list)->states = COG_UI_ACTIVE;
         put(scene_world, track, cog_ui_looks_component(), &looks);
         put(scene_world, thumb, cog_ui_looks_component(), &looks);
-        CHECK(settle_sprite(cog_gfx_sprite_get("cog:sprites/white")));
+        CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
         if (cases[c].held) press(cases[c].button, cases[c].x, cases[c].y);
         else point_to(cases[c].x, cases[c].y);
         if (cases[c].moved_off) point_to(500, 10);

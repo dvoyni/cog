@@ -82,11 +82,11 @@ static struct {
 static void load_web_picture(void *, cog_resource res, const char *, cog_bytes, bool reload) {
     web_picture.loads++;
     web_picture.reload = reload;
-    cog_gfx_texture_create(res, &(cog_gfx_texture_desc){
-                                    .format = COG_GFX_FORMAT_RGBA8,
-                                    .size = {2, 2},
-                                    .data = COG_BYTES(web_loss_texels),
-                                });
+    gfx_api->texture_create(res, &(cog_gfx_texture_desc){
+                                     .format = COG_GFX_FORMAT_RGBA8,
+                                     .size = {2, 2},
+                                     .data = COG_BYTES(web_loss_texels),
+                                 });
 }
 
 // The unmanaged buffer, and its data.
@@ -94,7 +94,7 @@ static const uint32_t web_loss_numbers[4] = {1, 2, 3, 4};
 static cog_resource web_numbers;
 
 static void make_web_numbers(void) {
-    cog_gfx_buffer_create(web_numbers, COG_GFX_BUFFER_VERTEX, COG_BYTES(web_loss_numbers));
+    gfx_api->buffer_create(web_numbers, COG_GFX_BUFFER_VERTEX, COG_BYTES(web_loss_numbers));
 }
 
 // The GPU object handle holds now, a webgpu.h handle that is never reused, NULL while it holds none.
@@ -111,9 +111,9 @@ static void settle_handle(uint64_t handle, const cog_resource_type *type) {
 // Loads the picture and makes the numbers, each settled READY, and gives the picture's GPU texture in texture.
 static void load_and_make(void **texture) {
     cog_plugin_register_loader("web_loss/picture", false, load_web_picture, nullptr);
-    web_picture.texture = cog_gfx_texture_get("web_loss/picture");
+    web_picture.texture = gfx_api->texture_get("web_loss/picture");
     settle_handle(web_picture.texture.id, &cog_gfx_texture_resource);
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(web_picture.texture));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(web_picture.texture));
     CHECK_EQ_UINT(1, web_picture.loads);
     web_numbers = core_api->new_resource_id();
     make_web_numbers();
@@ -136,11 +136,11 @@ static void step_until_lost(uint32_t count) {
 
 // Steps until the picture's reload has made it again in its handle, READY, on a GPU texture other than before.
 static void check_the_picture_made_again(void *before) {
-    while (web_picture.loads < 2 || cog_gfx_texture_get_state(web_picture.texture) == COG_RESOURCE_PENDING)
+    while (web_picture.loads < 2 || gfx_api->texture_get_state(web_picture.texture) == COG_RESOURCE_PENDING)
         CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(web_picture.texture));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(web_picture.texture));
     CHECK(web_picture.reload);
-    CHECK_EQ_UINT(cog_gfx_texture_get("web_loss/picture").id, web_picture.texture.id);
+    CHECK_EQ_UINT(gfx_api->texture_get("web_loss/picture").id, web_picture.texture.id);
     void *after = gpu_of(web_picture.texture.id, &cog_gfx_texture_resource);
     CHECK(after && after != before);
 }
@@ -148,7 +148,7 @@ static void check_the_picture_made_again(void *before) {
 static void run_web_loss(cog_test_fn body) {
     watch_the_adapters_and_devices();
     platform_api->on_update(web_loss_update, nullptr);
-    cog_on_gfx_lost(web_loss_lost, nullptr);
+    gfx_api->on_lost(web_loss_lost, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {20, 20}}, body, nullptr));
 }
 
@@ -171,7 +171,7 @@ static void losing_as_asked(void) {
 
     // Not made again, the buffer stays lost; updated, it does nothing, silently.
     CHECK_EQ_INT(COG_RESOURCE_PENDING, state_of(web_numbers.id, &cog_gfx_buffer_resource));
-    cog_gfx_buffer_update((cog_gfx_buffer){web_numbers.id}, 0, COG_BYTES(web_loss_numbers));
+    gfx_api->buffer_update((cog_gfx_buffer){web_numbers.id}, 0, COG_BYTES(web_loss_numbers));
     for (int i = 0; i < 4; i++) CHECK(cog_test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, state_of(web_numbers.id, &cog_gfx_buffer_resource));
     CHECK(!gpu_of(web_numbers.id, &cog_gfx_buffer_resource));

@@ -36,7 +36,7 @@ static cog_entity element(cog_command_buffer buffer, cog_entity parent, cog_ui_e
 // Records into buffer a label under parent, as large as its text, in font at size: its text.
 static cog_gfx_text label(cog_command_buffer buffer, cog_entity parent, cog_gfx_font font, float size,
                           const char *string) {
-    cog_gfx_text text = cog_gfx_text_create(core_api->new_resource_id(), font, string, &(cog_gfx_text_style){.size = size});
+    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), font, string, &(cog_gfx_text_style){.size = size});
     element(buffer, parent, (cog_ui_element){.text = text, .color = label_color, .flags = COG_UI_AUTO_SIZE}, true);
     return text;
 }
@@ -128,7 +128,7 @@ static void show_controls_list(void) {
     const char *list = controls_list();
     if (!strcmp(list, game.menus.controls_list)) return;
     snprintf(game.menus.controls_list, sizeof game.menus.controls_list, "%s", list);
-    cog_gfx_text_update(game.menus.controls, list, nullptr);
+    gfx_api->text_update(game.menus.controls, list, nullptr);
 }
 
 void menus_fit(void) {

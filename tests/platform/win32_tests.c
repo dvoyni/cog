@@ -146,8 +146,8 @@ static uint64_t renders_counted; // an atomic
 static bool render_errors;
 
 static void render_clearing_and_counting(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
-    cog_gfx_pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
+    gfx_api->pass_end();
     render_errors |= *core_api->get_last_error() != 0;
     __atomic_fetch_add(&renders_counted, 1, __ATOMIC_RELEASE);
 }
@@ -179,8 +179,8 @@ static const char title[] = "cog — café ✓ 日本";
 static const wchar_t title_wide[] = L"cog — café ✓ 日本";
 
 static void render_clearing_and_reading(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
-    cog_gfx_pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
+    gfx_api->pass_end();
     render_errors |= *core_api->get_last_error() != 0;
     probe_read(target);
 }
@@ -191,7 +191,7 @@ static cog_platform_info info_with_window;
 
 static void probe_the_clear(void) {
     uint8_t b = srgb_byte(0.75), g = srgb_byte(0.5), r = srgb_byte(0.25);
-    bool bgra = cog_gfx_get_screen_format() == COG_GFX_FORMAT_BGRA8_SRGB;
+    bool bgra = gfx_api->get_screen_format() == COG_GFX_FORMAT_BGRA8_SRGB;
     uint8_t first = bgra ? b : r, third = bgra ? r : b;
     PROBE({0, 0, {first, g, third, 255}, 1}, {639, 0, {first, g, third, 255}, 1}, {320, 240, {first, g, third, 255}, 1},
           {0, 479, {first, g, third, 255}, 1}, {639, 479, {first, g, third, 255}, 1});

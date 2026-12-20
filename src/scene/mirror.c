@@ -19,6 +19,7 @@
 // chunk is copied into its buffer as into the others'.
 
 #include "ecs/ecs.h"
+#include "gfx/api.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
@@ -111,10 +112,10 @@ scene_mirror *scene_mirror_make(cog_world world) {
 }
 
 static void destroy_buffers(scene_mirror *mirror) {
-    for (int i = 0; i < SCENE_COLUMN_COUNT; i++) cog_gfx_buffer_destroy(mirror->buffers[i]);
+    for (int i = 0; i < SCENE_COLUMN_COUNT; i++) gfx_api->buffer_destroy(mirror->buffers[i]);
     memset(mirror->buffers, 0, sizeof mirror->buffers);
     for (uint32_t i = 0; i < mirror->instance_count; i++) {
-        cog_gfx_buffer_destroy(mirror->instances[i].buffer);
+        gfx_api->buffer_destroy(mirror->instances[i].buffer);
         mirror->instances[i].buffer = (cog_gfx_buffer){};
     }
 }
@@ -230,11 +231,11 @@ static void make_buffers(scene_mirror *mirror) {
     destroy_buffers(mirror);
     mirror->capacity = capacity;
     for (int i = 0; i < SCENE_COLUMN_COUNT; i++)
-        mirror->buffers[i] = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE,
-                                              (cog_bytes){nullptr, (size_t)capacity * slot_sizes[i]});
+        mirror->buffers[i] = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE,
+                                               (cog_bytes){nullptr, (size_t)capacity * slot_sizes[i]});
     for (uint32_t i = 0; i < mirror->instance_count; i++)
-        mirror->instances[i].buffer = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE,
-                                                            (cog_bytes){nullptr, (size_t)capacity * mirror->instances[i].size});
+        mirror->instances[i].buffer = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE,
+                                                             (cog_bytes){nullptr, (size_t)capacity * mirror->instances[i].size});
     for (uint32_t i = 0; i < mirror->range_count; i++) mirror->ranges[i].copied = 0;
 }
 
@@ -244,7 +245,7 @@ static void make_buffers(scene_mirror *mirror) {
 static void copy_into(cog_gfx_buffer buffer, uint32_t slot_size, scene_upload *upload, const range *r,
                       uint32_t count, const void *bytes) {
     size_t size = (size_t)count * slot_size;
-    cog_gfx_buffer_update(buffer, (uint64_t)r->start * slot_size, (cog_bytes){bytes, size});
+    gfx_api->buffer_update(buffer, (uint64_t)r->start * slot_size, (cog_bytes){bytes, size});
     upload->chunks++;
     upload->entities += count;
     upload->bytes += size;

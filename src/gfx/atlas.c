@@ -151,7 +151,7 @@ static void destroy_atlas(void *object) {
     for (uint32_t i = 0; i < count; i++) sprites[i] = (doomed){a->sprites[i]->handle, a->sprites[i]};
     a->sprite_count = 0;
     core_api->mutex_unlock(&lock);
-    static const char call[] = "cog_gfx_atlas_destroy";
+    static const char call[] = "gfx_api->atlas_destroy";
     core_api->resource_destroy(a->texture.id, &cog_gfx_texture_resource, call);
     for (uint32_t i = 0; i < count; i++) {
         if (core_api->resource_managed(sprites[i].handle))
@@ -298,16 +298,16 @@ static cog_gfx_atlas create(cog_resource res, const cog_gfx_atlas_desc *desc, pu
     return (cog_gfx_atlas){handle};
 }
 
-cog_gfx_atlas cog_gfx_atlas_create(cog_resource res, const cog_gfx_atlas_desc *desc) {
-    return create(res, desc, core_api->resource_put, __func__);
+cog_gfx_atlas gfx_atlas_create(cog_resource res, const cog_gfx_atlas_desc *desc) {
+    return create(res, desc, core_api->resource_put, "gfx_api->atlas_create");
 }
 
 cog_gfx_atlas cog_gfx_atlas_create_part(cog_resource res, const cog_gfx_atlas_desc *desc, const char *call) {
     return create(res, desc, core_api->resource_put_part, call);
 }
 
-cog_gfx_texture cog_gfx_atlas_get_texture(cog_gfx_atlas atlas) {
-    const struct atlas *a = core_api->resource_object(atlas.id, &cog_gfx_atlas_resource, __func__, nullptr, nullptr);
+cog_gfx_texture gfx_atlas_get_texture(cog_gfx_atlas atlas) {
+    const struct atlas *a = core_api->resource_object(atlas.id, &cog_gfx_atlas_resource, "gfx_api->atlas_get_texture", nullptr, nullptr);
     return a ? a->texture : (cog_gfx_texture){};
 }
 
@@ -316,12 +316,12 @@ cog_gfx_filter cog_gfx_atlas_get_filter(cog_gfx_atlas atlas) {
     return a ? a->filter : COG_GFX_FILTER_LINEAR;
 }
 
-cog_gfx_atlas cog_gfx_atlas_get(const char *id) {
-    return (cog_gfx_atlas){core_api->resource_get(id, &cog_gfx_atlas_resource, __func__, nullptr).id};
+cog_gfx_atlas gfx_atlas_get(const char *id) {
+    return (cog_gfx_atlas){core_api->resource_get(id, &cog_gfx_atlas_resource, "gfx_api->atlas_get", nullptr).id};
 }
 
-void cog_gfx_atlas_destroy(cog_gfx_atlas atlas) {
-    core_api->resource_destroy(atlas.id, &cog_gfx_atlas_resource, __func__);
+void gfx_atlas_destroy(cog_gfx_atlas atlas) {
+    core_api->resource_destroy(atlas.id, &cog_gfx_atlas_resource, "gfx_api->atlas_destroy");
 }
 
 // Whether pixels of bytes are those of a sprite of size in a's format: false, with why, if not.
@@ -495,7 +495,7 @@ static void write_first(sprite *s, const void *pixels, uint32_t bitmap) {
         for (uint32_t i = 0; i < count; i++) {
             char why[256];
             if (pixels_fit(s->placed_in, s->size, updates[i].bytes, why, sizeof why)) continue;
-            core_api->fail_later("cog_gfx_sprite_update: sprite 0x%016" PRIx64 ": %s", s->handle, why);
+            core_api->fail_later("gfx_api->sprite_update: sprite 0x%016" PRIx64 ": %s", s->handle, why);
             core_api->free(updates[i].pixels);
             updates[i].pixels = nullptr;
             unref_sprite(s);
@@ -757,9 +757,9 @@ static cog_gfx_sprite insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pi
     return (cog_gfx_sprite){put_sprite(res, s, pixels.ptr, put, call)};
 }
 
-cog_gfx_sprite cog_gfx_atlas_insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
-                                    const cog_gfx_sprite_desc *desc) {
-    return insert(res, atlas, pixels, size, desc, nullptr, nullptr, core_api->resource_put, __func__);
+cog_gfx_sprite gfx_atlas_insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
+                                const cog_gfx_sprite_desc *desc) {
+    return insert(res, atlas, pixels, size, desc, nullptr, nullptr, core_api->resource_put, "gfx_api->atlas_insert");
 }
 
 cog_gfx_sprite cog_gfx_atlas_insert_part(cog_resource res, cog_gfx_atlas atlas, cog_size size,
@@ -768,9 +768,9 @@ cog_gfx_sprite cog_gfx_atlas_insert_part(cog_resource res, cog_gfx_atlas atlas, 
     return insert(res, atlas, (cog_bytes){}, size, desc, make, payload, core_api->resource_put_part, call);
 }
 
-cog_gfx_sprite cog_gfx_atlas_insert_image(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
-                                          const cog_gfx_sprite_desc *desc) {
-    static const char call[] = "cog_gfx_atlas_insert_image";
+cog_gfx_sprite gfx_atlas_insert_image(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
+                                      const cog_gfx_sprite_desc *desc) {
+    static const char call[] = "gfx_api->atlas_insert_image";
     struct atlas *a;
     if (!res.id || !atlas.id || !cog_gfx_image_file_ok(file, call) || !insertable(atlas, desc, call, &a))
         return (cog_gfx_sprite){};
@@ -795,9 +795,9 @@ cog_gfx_sprite cog_gfx_atlas_insert_image(cog_resource res, cog_gfx_atlas atlas,
     return (cog_gfx_sprite){put_sprite(res, s, nullptr, core_api->resource_put, call)};
 }
 
-cog_gfx_sprite cog_gfx_sprite_get(const char *id) {
+cog_gfx_sprite gfx_sprite_get(const char *id) {
     cog_gfx_embed_defaults();
-    return (cog_gfx_sprite){core_api->resource_get(id, &cog_gfx_sprite_resource, __func__, nullptr).id};
+    return (cog_gfx_sprite){core_api->resource_get(id, &cog_gfx_sprite_resource, "gfx_api->sprite_get", nullptr).id};
 }
 
 // Holds an update of pixels, copied, for s until its first write is queued. Under the lock.
@@ -810,13 +810,13 @@ static void hold(sprite *s, cog_bytes pixels) {
     s->updates[s->update_count++] = (held){copy, pixels.size};
 }
 
-void cog_gfx_sprite_update(cog_gfx_sprite sprite, cog_bytes pixels) {
+void gfx_sprite_update(cog_gfx_sprite sprite, cog_bytes pixels) {
     cog_resource_state state;
-    struct sprite *s = core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, __func__, &state, nullptr);
+    struct sprite *s = core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, "gfx_api->sprite_update", &state, nullptr);
     // One that failed takes no pixels.
     if (!s || state == COG_RESOURCE_FAILED) return;
     if (!pixels.ptr) {
-        core_api->fail_at_call(__func__, "pixels.ptr is NULL");
+        core_api->fail_at_call("gfx_api->sprite_update", "pixels.ptr is NULL");
         return;
     }
     char why[256] = "";
@@ -829,12 +829,12 @@ void cog_gfx_sprite_update(cog_gfx_sprite sprite, cog_bytes pixels) {
     else if (takes)
         hold(s, pixels);
     core_api->mutex_unlock(&lock);
-    if (*why) core_api->fail_at_call(__func__, "%s", why);
+    if (*why) core_api->fail_at_call("gfx_api->sprite_update", "%s", why);
     if (now) write_pixels(s, pixels.ptr, 0, update_written);
 }
 
-void cog_gfx_sprite_destroy(cog_gfx_sprite sprite) {
-    core_api->resource_destroy(sprite.id, &cog_gfx_sprite_resource, __func__);
+void gfx_sprite_destroy(cog_gfx_sprite sprite) {
+    core_api->resource_destroy(sprite.id, &cog_gfx_sprite_resource, "gfx_api->sprite_destroy");
 }
 
 // s's info. Under the lock.
@@ -848,8 +848,8 @@ static cog_gfx_sprite_info info_of(const sprite *s) {
     return info;
 }
 
-cog_gfx_sprite_info cog_gfx_sprite_get_info(cog_gfx_sprite sprite) {
-    const struct sprite *s = core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, __func__, nullptr, nullptr);
+cog_gfx_sprite_info gfx_sprite_get_info(cog_gfx_sprite sprite) {
+    const struct sprite *s = core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, "gfx_api->sprite_get_info", nullptr, nullptr);
     if (!s) return (cog_gfx_sprite_info){};
     core_api->mutex_lock(&lock);
     cog_gfx_sprite_info info = info_of(s);
@@ -857,9 +857,9 @@ cog_gfx_sprite_info cog_gfx_sprite_get_info(cog_gfx_sprite sprite) {
     return info;
 }
 
-cog_resource_state cog_gfx_sprite_get_state(cog_gfx_sprite sprite) {
+cog_resource_state gfx_sprite_get_state(cog_gfx_sprite sprite) {
     cog_resource_state state;
-    core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, __func__, &state, nullptr);
+    core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, "gfx_api->sprite_get_state", &state, nullptr);
     return state;
 }
 

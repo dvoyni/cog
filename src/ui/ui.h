@@ -120,7 +120,7 @@ typedef struct ui_item {
     uint8_t cursor;
 } ui_item;
 
-// How layout reaches a text: gfx's own calls, unless a test puts stand-ins in place.
+// How layout reaches a text: gfx's calls, through the registry, unless a test puts stand-ins in place.
 extern cog_gfx_text_info (*ui_text_get_info)(cog_gfx_text text);
 extern void (*ui_text_update)(cog_gfx_text text, const char *string, const cog_gfx_text_style *style);
 
