@@ -45,7 +45,7 @@ cog v0.2.0: scene as a simple ECS.
 - **Walked by chunks.** A query hands out every matching chunk in one call: a block, its row count and each component's offset. A walk costs one call into cog whatever the number of entities, so a binding pays little for the border.
 - **Changed in batches.** Structural changes go through command buffers, recorded by array calls, from any thread, and drained where the game says.
 - **Changes observed per chunk.** A walk stamps what it may have written; queries watch for changed and removed components at their own pace.
-- **Scene draws a world.** It is an object over one. `cog_scene_update` derives what drawing needs, and only below what changed. The GPU mirrors the chunks and copies only the stamped ones, so a still entity costs nothing after its first frame.
+- **Scene draws a world.** It is an object over one. `scene_api->update` derives what drawing needs, and only below what changed. The GPU mirrors the chunks and copies only the stamped ones, so a still entity costs nothing after its first frame.
 - **The node API removed at once,** with no compatibility layer. Every example and the release game move to the world.
 - **The proof:** a benchmark of many moving sprites, from C and from one binding, against v0.1.0's node API. The target is about ten calls a frame.
 - **UI on scene's tree.** An element is an entity, a `cog_ui_element` beside a `cog_node`, made through the game's own command buffers. The ui module lays the tree out each update and derives what scene draws, writing only what changed, so a still screen costs a few calls whatever its elements, and uploads nothing.
@@ -123,7 +123,7 @@ The tree:
 Scene over a world:
 
 43. As a game developer, I want to create a scene over my world, so that the same entities are my game state and what is drawn.
-44. As a game developer, I want to call `cog_scene_update` when I choose, typically at the end of my update, so that I decide when transforms and derived data are computed.
+44. As a game developer, I want to call `scene_api->update` when I choose, typically at the end of my update, so that I decide when transforms and derived data are computed.
 45. As a game developer, I want world transforms, shown, and bounds recomputed only below what changed, so that a still level costs nothing per frame.
 46. As a game developer, I want one entity's current world transform composed on request, so that I can aim at something between updates.
 47. As a game developer, I want an entity without a visibility component to be visible on layer 1, so that the common case needs no component.
@@ -290,7 +290,7 @@ architecture.md holds every decision. The list below frames the build and says w
 - **The contract:**
   - [api.md](api.md) is the headers under `include/cog/`, a section each. Each ticket changes api.md, the headers and the stubs together, for the functions it adds, implements or removes, as AGENTS.md requires and `zig build check-headers` checks.
   - [architecture.md](architecture.md) is the behaviour each function's tests check.
-- **Modules:** core, math, platform, gfx, audio, **ecs** and scene, as [Modules](architecture.md#modules) lists them. ecs knows nothing of drawing and has no GPU. ecs names no scene, no tree and no component of scene's. Scene registers its components at the first `cog_scene_create`, their ids given by functions such as `cog_node_component()`, and keeps the tree; `cog_node` is scene's, in its part of `cog.h` with the rest.
+- **Modules:** core, math, platform, gfx, audio, **ecs** and scene, as [Modules](architecture.md#modules) lists them. ecs knows nothing of drawing and has no GPU. ecs names no scene, no tree and no component of scene's. Scene registers its components at the first `scene_api->create`, their ids given by functions such as `scene_api->node_component()`, and keeps the tree; `cog_node` is scene's, in `cog/scene.h` with the rest.
 - **The ECS** is [ECS](architecture.md#ecs), from:
   - [Worlds and components](https://github.com/dvoyni/cog/issues/1681);
   - [Storage](https://github.com/dvoyni/cog/issues/1682);
@@ -351,7 +351,7 @@ architecture.md holds every decision. The list below frames the build and says w
 
 ### The API surface
 
-Each ticket that lands changes api.md and `cog.h` for its part. Together they reach this:
+Each ticket that lands changes api.md and `cog.h` for its part. Together they reach this, each call named by the api that holds it since plugins:
 
 - **Removed:**
   - every `cog_node_*` setter, getter and helper of v0.1.0;
@@ -360,35 +360,35 @@ Each ticket that lands changes api.md and `cog.h` for its part. Together they re
   - `COG_SPRITE_INSTANCE_SIZE` and `COG_TEXT_INSTANCE_SIZE`;
   - the material desc's `instance_size`.
 - **ecs:**
-  - **Worlds:** `cog_world`; `cog_world_create(void)`, `cog_world_destroy`, `cog_world_shrink`.
-  - **Entities:** `cog_entity` (32-bit index and 32-bit generation, `{0}` none); `cog_entity_is_alive`.
+  - **Worlds:** `cog_world`; `ecs_api->world_create(void)`, `ecs_api->world_destroy`, `ecs_api->world_shrink`.
+  - **Entities:** `cog_entity` (32-bit index and 32-bit generation, `{0}` none); `ecs_api->entity_is_alive`.
   - **Components:**
     - `cog_component`, a dense id, 0 none;
-    - `cog_component_register(name, size)` and `cog_component_info`;
-    - scene's ids given by functions, `cog_transform_component()` and the rest, 0 before the first `cog_scene_create`.
+    - `ecs_api->component_register(name, size)` and `ecs_api->component_info`;
+    - scene's ids given by functions, `scene_api->transform_component()` and the rest, 0 before the first `scene_api->create`.
   - **Queries:**
-    - `cog_query`; `cog_query_create(world, terms, count)` and `cog_query_destroy`;
+    - `cog_query`; `ecs_api->query_create(world, terms, count)` and `ecs_api->query_destroy`;
     - terms of a component and flags, `COG_TERM_OPTIONAL`, `COG_TERM_WITHOUT`, `COG_TERM_READONLY`, `COG_TERM_CHANGED` and `COG_TERM_REMOVED`;
-    - `cog_query_chunks(query, &count)`, returning `cog_chunk *`, since the game sets each chunk's `unchanged`;
+    - `ecs_api->query_chunks(query, &count)`, returning `cog_chunk *`, since the game sets each chunk's `unchanged`;
     - `cog_chunk { void *base; uint32_t count; const uint32_t *offsets; uint8_t unchanged; }`, the ids' offset first, then each term's;
     - `COG_NO_COLUMN`, and the inline `cog_chunk_column(chunk, term)`.
-  - **One entity:** `cog_entity_read` and `cog_entity_write`.
+  - **One entity:** `ecs_api->entity_read` and `ecs_api->entity_write`.
   - **Command buffers:**
-    - `cog_command_buffer`; `cog_world_get_command_buffer` and `cog_command_buffer_discard`;
-    - `cog_command_buffer_create_entities`, `_destroy_entities`, `_add`, `_remove`, `_set` and `_set_or_add`, each over arrays;
-    - `cog_world_submit`;
-    - `cog_world_drain_buffers`, returning the number of commands dropped.
-  - **The tree:**
-    - `cog_node_set_parent(world, node, parent)` and `cog_node_set_parent_after(world, node, parent, after)`;
-    - `cog_node_destroy_subtree(world, buffer, node)`;
-    - `cog_node_get_parent`, `_first_child`, `_last_child`, `_next_sibling` and `_prev_sibling`;
-    - `cog_world_first_root` and `cog_world_last_root`.
-- **gfx:** `cog_gfx_text`, with `cog_gfx_text_create(res, font, string, style)`, `cog_gfx_text_update`, `cog_gfx_text_destroy` and `cog_gfx_text_get_state`, all thread-safe and queued.
+    - `cog_command_buffer`; `ecs_api->world_get_command_buffer` and `ecs_api->command_buffer_discard`;
+    - `ecs_api->command_buffer_create_entities`, `_destroy_entities`, `_add`, `_remove`, `_set` and `_set_or_add`, each over arrays;
+    - `ecs_api->world_submit`;
+    - `ecs_api->world_drain_buffers`, returning the number of commands dropped.
+  - **The tree,** scene's since:
+    - `scene_api->node_set_parent(world, node, parent)` and `scene_api->node_set_parent_after(world, node, parent, after)`;
+    - `scene_api->node_destroy_subtree(world, buffer, node)`;
+    - `scene_api->node_get_parent`, `_first_child`, `_last_child`, `_next_sibling` and `_prev_sibling`;
+    - `scene_api->world_first_root` and `scene_api->world_last_root`.
+- **gfx:** `cog_gfx_text`, with `gfx_api->text_create(res, font, string, style)`, `gfx_api->text_update`, `gfx_api->text_destroy` and `gfx_api->text_get_state`, all thread-safe and queued.
 - **scene:**
   - **The scene object:**
-    - `cog_scene_create(world)`, `cog_scene_destroy` and `cog_scene_update`;
-    - `cog_scene_set_listener(scene, entity)`;
-    - `cog_entity_world_transform`.
+    - `scene_api->create(world)`, `scene_api->destroy` and `scene_api->update`;
+    - `scene_api->set_listener(scene, entity)`;
+    - `scene_api->entity_world_transform`.
   - **Game-written components:**
     - `cog_transform`, `cog_node`, `cog_visibility`;
     - `cog_mesh` and `cog_material`, a handle each;
@@ -399,9 +399,9 @@ Each ticket that lands changes api.md and `cog.h` for its part. Together they re
     - `cog_animation_state`, laid out as WGSL reads it.
   - **Derived components:** `cog_world_transform` with `shown`, `cog_bounds`, `cog_sprite_data` and `cog_text_data`.
   - **Calls on entities:**
-    - `cog_camera_get_ray(scene, camera, pixel, &ray)` and `cog_camera_get_target_pixel`;
-    - `cog_animation_play(scene, entity, animation, loop, fade)`, `cog_animation_stop`, `cog_animation_set_speed` and `cog_animation_get_time`;
-    - `cog_scene_get_cameras` and `cog_scene_get_visible_lights`, returning entities;
+    - `scene_api->camera_get_ray(scene, camera, pixel, &ray)` and `scene_api->camera_get_target_pixel`;
+    - `scene_api->animation_play(scene, entity, animation, loop, fade)`, `scene_api->animation_stop`, `scene_api->animation_set_speed` and `scene_api->animation_get_time`;
+    - `scene_api->get_cameras` and `scene_api->get_visible_lights`, returning entities;
     - `cog_scene_pass.camera` and `cog_scene_hit.entity`, both entities.
   - **Materials:** the material desc's `instance_component`.
   - **Static asserts** in `cog.h` lock every built-in struct's size and offsets.
@@ -410,17 +410,17 @@ Each ticket that lands changes api.md and `cog.h` for its part. Together they re
 UI adds, in the same way:
 
 - **platform:**
-  - `cog_get_input_events(&count)`, the update's input in the order it happened: pointer presses, releases, moves and cancels, the wheel with its `precise` flag, key presses and repeats with their modifiers, typed text, and the composition;
-  - `cog_get_text_composition()`: its text and its caret or range in UTF-8 bytes;
-  - `cog_set_text_input(cog_text_input kind)`, in place of `cog_set_text_input_enabled`: `COG_TEXT_INPUT_OFF`, `_TEXT`, `_NUMBER`, `_DECIMAL`, `_EMAIL`, `_URL`, `_PASSWORD`;
-  - `cog_set_text_input_area(cog_rect area, float caret_x)`;
-  - `cog_get_window_keyboard_area()`;
-  - `cog_get_cursor()`, and the cursor shapes move and the two diagonal resizes.
+  - `platform_api->get_input_events(&count)`, the update's input in the order it happened: pointer presses, releases, moves and cancels, the wheel with its `precise` flag, key presses and repeats with their modifiers, typed text, and the composition;
+  - `platform_api->get_text_composition()`: its text and its caret or range in UTF-8 bytes;
+  - `platform_api->set_text_input(cog_text_input kind)`, in place of `cog_set_text_input_enabled`: `COG_TEXT_INPUT_OFF`, `_TEXT`, `_NUMBER`, `_DECIMAL`, `_EMAIL`, `_URL`, `_PASSWORD`;
+  - `platform_api->set_text_input_area(cog_rect area, float caret_x)`;
+  - `platform_api->get_window_keyboard_area()`;
+  - `platform_api->get_cursor()`, and the cursor shapes move and the two diagonal resizes.
 - **gfx:**
-  - `cog_gfx_text_info` and `cog_gfx_text_get_info`: font, style, size, unwrapped size, widest word, baseline, revision and string;
-  - `cog_gfx_text_update` taking a `NULL` string or style;
-  - `cog_gfx_text_get_caret`, `cog_gfx_text_get_offset_at` and `cog_gfx_text_get_line`;
-  - `cog_gfx_text_set_composition`;
+  - `cog_gfx_text_info` and `gfx_api->text_get_info`: font, style, size, unwrapped size, widest word, baseline, revision and string;
+  - `gfx_api->text_update` taking a `NULL` string or style;
+  - `gfx_api->text_get_caret`, `gfx_api->text_get_offset_at` and `gfx_api->text_get_line`;
+  - `gfx_api->text_set_composition`;
   - the style's `mask`;
   - removed: `cog_gfx_font_measure_text`.
 - **scene:**
@@ -428,27 +428,27 @@ UI adds, in the same way:
   - `cog_atlas` and `cog_atlas_sampler` in group 3, and `cog_sprite_sample(instance, uv)`; the material desc's atlas goes;
   - the built-in sprite `cog:sprites/white`.
 - **ui:**
-  - `cog_ui`; `cog_ui_create(scene)`, `cog_ui_destroy`, `cog_ui_input`, `cog_ui_update`, and its settings;
+  - `cog_ui`; `ui_api->create(scene)`, `ui_api->destroy`, `ui_api->input`, `ui_api->update`, and its settings;
   - game-written: `cog_ui_element` with its `COG_UI_*` flags, `cog_ui_looks`, `cog_ui_neighbours`, `cog_ui_field`;
   - derived: `cog_ui_box`, `cog_ui_state`; derived and written by the game: `cog_ui_scroll`, `cog_ui_selection`;
-  - `cog_ui_interaction`, its kinds, and `cog_ui_get_interactions`;
-  - `cog_ui_is_pointer_taken`, `cog_ui_is_navigation_taken`, `cog_ui_is_focus_shown`;
-  - `cog_ui_get_window_rect` and `cog_ui_get_target_at`;
-  - `cog_ui_scroll_into_view`;
-  - `cog_ui_focus`, `cog_ui_get_focus`, `cog_ui_dismiss`, `cog_ui_bindings` with `cog_ui_get_bindings` and `cog_ui_set_bindings`;
-  - `cog_ui_start_editing`, `cog_ui_stop_editing`, `cog_ui_get_editing`, `cog_ui_insert_text`, `cog_ui_delete_backward`.
-- **Tests:** `cog_test_ui_click`, `cog_test_composition` and `cog_test_window_keyboard_area`.
+  - `cog_ui_interaction`, its kinds, and `ui_api->get_interactions`;
+  - `ui_api->is_pointer_taken`, `ui_api->is_navigation_taken`, `ui_api->is_focus_shown`;
+  - `ui_api->get_window_rect` and `ui_api->get_target_at`;
+  - `ui_api->scroll_into_view`;
+  - `ui_api->focus`, `ui_api->get_focus`, `ui_api->dismiss`, `cog_ui_bindings` with `ui_api->get_bindings` and `ui_api->set_bindings`;
+  - `ui_api->start_editing`, `ui_api->stop_editing`, `ui_api->get_editing`, `ui_api->insert_text`, `ui_api->delete_backward`.
+- **Tests:** `ui_api->test_click`, `platform_api->test_composition` and `platform_api->test_window_keyboard_area`.
 
 Tween adds, in the same way:
 
 - **tween:**
-  - **Timelines:** `cog_timeline`; `cog_timeline_create(void)`, `cog_timeline_destroy`, `cog_timeline_step(timeline, seconds)`, `cog_timeline_pause`, `cog_timeline_resume`, `cog_timeline_set_speed`, `cog_timeline_skip`, `cog_timeline_get_now`, `cog_timeline_get_last_end`, `cog_timeline_is_idle`.
-  - **Paths:** `cog_tween_path(string)`, returning a `uint64_t`, pure and thread-safe; holes as `const uint64_t *holes, uint32_t count` in every call naming an address.
-  - **Overrides:** `cog_tween_float`, `_vec2`, `_vec3`, `_vec4`, `_color` and `_quat`, each `(timeline, path, holes, count, from, to, start, length, easing)`; `cog_tween_cancel`; `cog_tween_get_end`; `cog_tween_get_state`, answering `COG_TWEEN_NONE`, `COG_TWEEN_PENDING` or `COG_TWEEN_ACTIVE`.
-  - **Reads:** `cog_tween_get_float`, `_vec2`, `_vec3`, `_vec4`, `_color` and `_quat`, each `(timeline, path, holes, count, model_value)`.
-  - **Easings:** `COG_EASE_LINEAR` = 0 and the 30 other Penner curves through 30; `cog_tween_register_easing(number, easing)`, from 256.
-  - **Sequences:** `cog_tween_sequence`, a plain struct; `cog_tween_sequence_make(timeline, start)`; `cog_tween_sequence_<type>` and `cog_tween_sequence_with_<type>` for the six types, each `(&sequence, path, holes, count, from, to, length, easing)`; `cog_tween_sequence_wait`; `cog_tween_sequence_mark`, answering the marker's id.
-  - **Markers:** `cog_tween_mark(timeline, at, value)`, answering an id; `cog_tween_unmark(timeline, id)`; `cog_timeline_next_marker(timeline, &value, &due)`.
+  - **Timelines:** `cog_timeline`; `tween_api->timeline_create(void)`, `tween_api->timeline_destroy`, `tween_api->timeline_step(timeline, seconds)`, `tween_api->timeline_pause`, `tween_api->timeline_resume`, `tween_api->timeline_set_speed`, `tween_api->timeline_skip`, `tween_api->timeline_get_now`, `tween_api->timeline_get_last_end`, `tween_api->timeline_is_idle`.
+  - **Paths:** `tween_api->path(string)`, returning a `uint64_t`, pure and thread-safe; holes as `const uint64_t *holes, uint32_t count` in every call naming an address.
+  - **Overrides:** `tween_api->f32`, `vec2`, `vec3`, `vec4`, `color` and `quat`, each `(timeline, path, holes, count, from, to, start, length, easing)`; `tween_api->cancel`; `tween_api->get_end`; `tween_api->get_state`, answering `COG_TWEEN_NONE`, `COG_TWEEN_PENDING` or `COG_TWEEN_ACTIVE`.
+  - **Reads:** `tween_api->get_float`, `_vec2`, `_vec3`, `_vec4`, `_color` and `_quat`, each `(timeline, path, holes, count, model_value)`.
+  - **Easings:** `COG_EASE_LINEAR` = 0 and the 30 other Penner curves through 30; `tween_api->register_easing(number, easing)`, from 256.
+  - **Sequences:** `cog_tween_sequence`, a plain struct; `tween_api->sequence_make(timeline, start)`; `tween_api->sequence_<type>` and `sequence_with_<type>` for the six types, each `(&sequence, path, holes, count, from, to, length, easing)`; `tween_api->sequence_wait`; `tween_api->sequence_mark`, answering the marker's id.
+  - **Markers:** `tween_api->mark(timeline, at, value)`, answering an id; `tween_api->unmark(timeline, id)`; `tween_api->timeline_next_marker(timeline, &value, &due)`.
 
 Exact signatures are settled by the ticket that adds each function, in api.md's style, within the decisions above.
 
@@ -457,7 +457,7 @@ Plugins change the surface's form, not what it does:
 - **Added, plain exports:** `cog_plugin_register(name, constructor)`, `cog_plugin_register_builtins(void)`, `cog_plugin_get(name, version)` and `cog_plugin_register_loader(pattern, read_file, fn, payload)`, in `cog/plugin.h`; the type `cog_plugin_constructor`; each builtin's `cog_core_plugin`, `cog_platform_plugin`, `cog_gfx_plugin`, `cog_audio_plugin`, `cog_ecs_plugin`, `cog_scene_plugin`, `cog_ui_plugin` and `cog_tween_plugin`. `cog_run` and `cog_test_run` stay plain exports.
 - **Per api:** the struct `cog_<module>_api`, its name `COG_<MODULE>_API`, its version `COG_<MODULE>_API_VERSION` at 1.0.0, and `cog_<module>_api_get()`. Every other function becomes a field of its module's api, named without `cog_` and the module's prefix.
 - **Made public by the move,** in their apis: core's error reporting, handle tables and resource types; ecs's chunk, record and table readers, stamps, removals and apply-now, and `cog_entity_equal`; gfx's renderer calls and readers; platform's queue, loop time and frames, clock, window size, size check, events, path check and system log; scene's world, tree, settle, viewport and material description; `log`'s `vlog`; what `cog_run` calls in gfx, audio and scene. Their exact names and signatures are the moving ticket's.
-- **Moved:** `cog_on_update`, `cog_on_render`, `cog_quit` and `cog_set_update_rate` into platform's api; `cog/test.h`'s step, device loss and injected events into platform's, `cog_test_audio_render` into audio's and `cog_test_ui_click` into ui's.
+- **Moved:** the update's and render's callbacks, quitting and the update rate into platform's api, `platform_api->on_update`, `on_render`, `quit` and `set_update_rate`; `cog/test.h`'s step, device loss and injected events into platform's, rendering audio into audio's, `audio_api->test_render`, and a click into ui's, `ui_api->test_click`.
 - **Removed:** `cog_set_allocator`, for wrapping core's api; `cog_on_resource_request`, for `cog_plugin_register_loader`; the flat names, module by module.
 - **Headers:** `cog.h` includes `include/cog/`'s `plugin.h`, `core.h`, `platform.h`, `gfx.h`, `audio.h`, `ecs.h`, `scene.h`, `ui.h`, `tween.h`, `math.h` and `test.h`, which replace `cog_math.h` and `cog_test.h`.
 
@@ -523,6 +523,13 @@ UI's proof is `bench/ui`, run by `zig build bench-ui`, as the first is:
 - **Where it runs:** from C, and from Go through cgo.
 - **Target:** about five calls a frame for a still screen whatever its elements, and layout no slower than Go's 56 µs for its 408.
 
+Plugins re-ran both on the finished tree, their Go through trampolines, against the tree before the first move, recorded in [the benchmarks re-run](https://github.com/dvoyni/cog/issues/1836):
+
+- **Calls a frame:** unchanged, 3.1 on the world and 5 for every UI scenario, from C and Go.
+- **bench-sprites:** the update within noise of before, C's from 2% slower to 5% faster and Go's from 11% faster to 10% slower, their ranges overlapping, as the v0.1.0 control, one binary both times, moves by up to 7%; the frame within 1%.
+- **bench-ui:** `ui_api->update` 6–11% faster and the frame 2–7% faster; layout within 2%, and its least with each text's measures stood in 2.5–3% slower, the stand-in now a gfx wrapper called through gfx's pointer.
+- **What still crosses a pointer per entity:** core's `resource_object`, about four a sprite a frame, as [Plugins](architecture.md#plugins) says; audio's `voice_set_position` per moved emitter, which neither benchmark has.
+
 ## Testing Decisions
 
 As [Testing](architecture.md#testing), and as decided in [Testing and migration](https://github.com/dvoyni/cog/issues/1691).
@@ -550,12 +557,12 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
 - **ui's tests,** new in `tests/ui/`:
   - Go's 306 layout tests at ui's private seam, its header `src/ui/ui.h`: the layout function over its flat array, measuring text with Go's stand-in, each character 10 wide and 20 high, with their numbers, +Y down, but where the rules changed;
   - a smaller set through `cog.h` offscreen, with a real font: boxes, wrapping, and what is drawn through scene's inspection hook;
-  - Go's 404 interaction tests, and its focus, scrolling and text field tests, on entities, driven by injected events, `cog_test_ui_click` among them;
+  - Go's 404 interaction tests, and its focus, scrolling and text field tests, on entities, driven by injected events, `ui_api->test_click` among them;
   - a still screen, after its first frame, allocating nothing in ui by a counter in its private header, stamping nothing by ecs's versions, and uploading nothing by the mirror's per-column counts; a scroll uploading only the rows in sight and at the edges.
 - **tween's tests,** new in `tests/tween/`, need no window, no device and no engine: each creates a timeline, schedules, steps it by its own seconds and reads values back through `cog.h`, deterministic on every runner, the web, the phones and the Simulator included. They check each type's lerp, Go's blending, every easing at its ends and a registered one, sequences' placement, markers' order, exactly-once draining and skips, pause, speed, idle and the last end, and every logged refusal. Through tween's private header, `src/tween/tween.h`, they read its allocation counter: a step, its reads and its drain allocate nothing once the stores have grown. `examples/tween` runs in `run-tween`, `test-web` and `test-apk`; no test drives it further, and tween has no benchmark.
 - **What ui needs of the modules below** is tested in theirs first: scene's clips, order and atlas-free materials; gfx's text info, carets, mask logging nothing, and composition; platform's ordered events, cancels, cursors, wheel, text input's kinds, composition and keyboard area on every platform.
 - **The composition** is tested at each system's seam: Chromium's real composition through DevTools' `Input.imeSetComposition` in `tests/web/runner.js`'s session; the IBus stand-in sending the preedit and recording the area; Wayland's listener calls and recorded requests; macOS's client methods; a replaceable IMM32 reader on Windows; Android's C side. The checklist takes Japanese, for clauses, and Korean, for leaving a field, by hand, with candidates beside the field and no second composition drawn.
-- **Shown:** `examples/ui` runs in `run-ui`, `test-web` and `test-apk`, and a test drives it offscreen; `tests/wickwalk/` drives the menus with `cog_test_ui_click` and gamepad presses.
+- **Shown:** `examples/ui` runs in `run-ui`, `test-web` and `test-apk`, and a test drives it offscreen; `tests/wickwalk/` drives the menus with `ui_api->test_click` and gamepad presses.
 - **Threads:** command buffers recorded and submitted from several threads at once are tested natively. In single-thread mode the same tests run inline. The web build is single-threaded, so those tests skip there and say why.
 - **Plugins' seams,** highest first, as [tests](https://github.com/dvoyni/cog/issues/1815) and the handover settled:
   1. **The suite as it is,** every module's tests calling through `<module>_api`, which the harness fills: a module's move is green when its tests pass as before.
