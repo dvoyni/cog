@@ -62,7 +62,7 @@ scene_entities *scene_entities_make(cog_world world) {
     for (query_kind kind = 0; kind < QUERY_COUNT; kind++) {
         uint32_t count = 0;
         while (count < sizeof terms[kind] / sizeof *terms[kind] && terms[kind][count].component) count++;
-        e->queries[kind] = cog_query_create(world, terms[kind], count);
+        e->queries[kind] = ecs_api->query_create(world, terms[kind], count);
     }
     return e;
 }
@@ -77,7 +77,7 @@ void scene_entities_free(scene_entities *e) {
 // Every entity query hands out, into list.
 static void collect(cog_query query, entities *list) {
     uint32_t count;
-    const cog_chunk *chunks = cog_query_chunks(query, &count);
+    const cog_chunk *chunks = ecs_api->query_chunks(query, &count);
     for (uint32_t i = 0; i < count; i++) {
         if (list->count + chunks[i].count > list->capacity) {
             while (list->count + chunks[i].count > list->capacity)
@@ -138,8 +138,8 @@ void scene_entities_place(scene_entities *e, cog_command_buffer buffer) {
     collect(e->queries[UNDERIVED], &e->add);
     collect(e->queries[UNMESHED], &e->drop);
     collect(e->queries[UNPLACED], &e->drop);
-    if (e->add.count) cog_command_buffer_add(buffer, e->add.items, e->add.count, scene_components.entity, nullptr);
-    if (e->drop.count) cog_command_buffer_remove(buffer, e->drop.items, e->drop.count, scene_components.entity);
+    if (e->add.count) ecs_api->command_buffer_add(buffer, e->add.items, e->add.count, scene_components.entity, nullptr);
+    if (e->drop.count) ecs_api->command_buffer_remove(buffer, e->drop.items, e->drop.count, scene_components.entity);
     if (e->add.count || e->drop.count) ecs_command_buffer_apply(buffer, call);
 }
 
@@ -147,7 +147,7 @@ void scene_entities_update(scene_entities *e, const scene_animation_data *data) 
     ecs_world *world = ecs_world_use(e->world, call);
     if (!world) return;
     uint32_t count;
-    const cog_chunk *chunks = cog_query_chunks(e->queries[ROWS], &count);
+    const cog_chunk *chunks = ecs_api->query_chunks(e->queries[ROWS], &count);
     uint64_t version = ++world->version;
     cog_arena *arena = core_api->get_thread_arena();
     for (uint32_t i = 0; i < count; i++) {

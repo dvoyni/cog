@@ -400,7 +400,7 @@ static void list_track(const cog_animation_track *playing, scene_animation_data 
 void scene_animations_pack(scene_animation_data *data, cog_query query, const char *call) {
     data->size = data->count = 0;
     uint32_t count;
-    const cog_chunk *chunks = cog_query_chunks(query, &count);
+    const cog_chunk *chunks = ecs_api->query_chunks(query, &count);
     for (uint32_t i = 0; i < count; i++) {
         const cog_animation_state *states = cog_chunk_column(&chunks[i], 0);
         for (uint32_t row = 0; row < chunks[i].count; row++) {

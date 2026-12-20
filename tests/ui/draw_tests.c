@@ -34,7 +34,7 @@ static cog_entity node_with(cog_entity parent, const cog_component *components, 
 // The scene and its ui, which each update lays out before render_scene updates and draws the scene, under an
 // orthographic camera at the origin of one unit a pixel, clearing to black, a node: a root's space is the target's.
 static void make_ui(void) {
-    scene_world = cog_world_create();
+    scene_world = ecs_api->world_create();
     scene = cog_scene_create(scene_world);
     ui = cog_ui_create(scene);
     platform_api->on_update(update_ui, nullptr);
@@ -57,7 +57,7 @@ static cog_entity make_root(void) {
 
 // entity's element, to write in place.
 static cog_ui_element *element_of(cog_entity entity) {
-    return cog_entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, cog_ui_element_component());
 }
 
 // An element placed by its left and top edges at x, y, of width by height.
@@ -83,7 +83,7 @@ static cog_gfx_sprite test_sprite(uint32_t width, uint32_t height, bool halves, 
 }
 
 static cog_ui_box box_of(cog_entity entity) {
-    const cog_ui_box *box = cog_entity_read(scene_world, entity, cog_ui_box_component());
+    const cog_ui_box *box = ecs_api->entity_read(scene_world, entity, cog_ui_box_component());
     return box ? *box : (cog_ui_box){{-1, -1, -1, -1}, {-1, -1, -1, -1}};
 }
 
@@ -103,7 +103,7 @@ static void check_color(cog_color expected, cog_color actual) {
 
 // entity's derived cog_sprite, which it must have: its sprite, its size and its colour.
 static void check_sprite(cog_gfx_sprite sprite, cog_vec2 size, cog_color color, cog_entity entity) {
-    const cog_sprite *derived = cog_entity_read(scene_world, entity, cog_sprite_component());
+    const cog_sprite *derived = ecs_api->entity_read(scene_world, entity, cog_sprite_component());
     CHECK(derived);
     CHECK_EQ_UINT(sprite.id, derived->sprite.id);
     CHECK_EQ_FLOAT(size.x, derived->size.x, 0);
@@ -156,7 +156,7 @@ static void drawing_a_button(void) {
     check_rect((cog_rect){40, 50, 240, 100}, button_box);
     CHECK(label_box.w > 0 && label_box.h > 0);
     check_sprite(sprite, (cog_vec2){240, 100}, (cog_color){255, 255, 255, 255}, button);
-    const cog_text *derived = cog_entity_read(scene_world, label, cog_text_component());
+    const cog_text *derived = ecs_api->entity_read(scene_world, label, cog_text_component());
     CHECK(derived);
     CHECK_EQ_UINT(text.id, derived->text.id);
     check_color(green, derived->color);
@@ -289,7 +289,7 @@ static void fitting_a_sprite(void) {
         CHECK(cog_test_step());
         check_sprite(sprite, c->size, (cog_color){255, 255, 255, 255}, image);
         check_at(c->centre, image);
-        const cog_clip *clip = cog_entity_read(scene_world, image, cog_clip_component());
+        const cog_clip *clip = ecs_api->entity_read(scene_world, image, cog_clip_component());
         CHECK_EQ_INT(c->clipped, clip != nullptr);
         if (clip) check_rect((cog_rect){-c->width / 2, -c->height / 2, c->width, c->height}, clip->rect);
     }
@@ -382,7 +382,7 @@ static void tinting_a_subtree(void) {
     check_sprite(white_sprite, (cog_vec2){50, 50}, (cog_color){255, 0, 0, 64}, twice);
     check_sprite(white_sprite, (cog_vec2){50, 50}, red, untinted);
     // The parent shows nothing, so it has no sprite of ui's.
-    CHECK(!cog_entity_read(scene_world, parent, cog_sprite_component()));
+    CHECK(!ecs_api->entity_read(scene_world, parent, cog_sprite_component()));
     // Half of red over black: half of its linear value, sRGB-encoded.
     uint8_t half = srgb_byte(128 / 255.0), quarter = srgb_byte(64 / 255.0);
     PROBE({30, 30, {0, 0, half, 255}, 2}, {130, 30, {0, 0, quarter, 255}, 2}, {320, 30, RED}, {5, 5, BLACK});
@@ -421,16 +421,16 @@ static void showing_nothing(void) {
     cog_entity game = node_with(root, (const cog_component[]){cog_ui_element_component(), cog_sprite_component()},
                                 (const void *const[]){&bare, &own}, 2);
     CHECK(settle_sprite(sprite));
-    CHECK(cog_entity_read(scene_world, cleared, cog_clip_component()));
+    CHECK(ecs_api->entity_read(scene_world, cleared, cog_clip_component()));
     // The game's own sprite is centred on its element's top left, which shows nothing.
     PROBE({30, 30, RED}, {130, 30, RED}, {205, 15, RED});
     element_of(cleared)->sprite = (cog_gfx_sprite){};
     put(scene_world, removed, cog_ui_element_component(), nullptr);
     CHECK(cog_test_step());
-    CHECK(!cog_entity_read(scene_world, cleared, cog_sprite_component()));
-    CHECK(!cog_entity_read(scene_world, cleared, cog_clip_component()));
-    CHECK(!cog_entity_read(scene_world, removed, cog_sprite_component()));
-    CHECK(!cog_entity_read(scene_world, removed, cog_clip_component()));
+    CHECK(!ecs_api->entity_read(scene_world, cleared, cog_sprite_component()));
+    CHECK(!ecs_api->entity_read(scene_world, cleared, cog_clip_component()));
+    CHECK(!ecs_api->entity_read(scene_world, removed, cog_sprite_component()));
+    CHECK(!ecs_api->entity_read(scene_world, removed, cog_clip_component()));
     check_sprite(sprite, own.size, own.color, game);
     PROBE({30, 30, BLACK}, {130, 30, BLACK}, {205, 15, RED});
 }
@@ -477,7 +477,7 @@ static void showing_both(void) {
     CHECK_EQ_UINT(1, errors_heard);
     CHECK(strstr(error_heard, "shows a sprite and a text: the sprite draws"));
     check_sprite(sprite, (cog_vec2){40, 40}, (cog_color){255, 255, 255, 255}, both);
-    CHECK(!cog_entity_read(scene_world, both, cog_text_component()));
+    CHECK(!ecs_api->entity_read(scene_world, both, cog_text_component()));
     gfx_api->text_destroy(text);
 }
 

@@ -70,7 +70,7 @@ static const char *string_of(cog_entity element) {
 }
 
 static bool shown(cog_entity entity) {
-    const cog_visibility *visibility = cog_entity_read(example.world, entity, cog_visibility_component());
+    const cog_visibility *visibility = ecs_api->entity_read(example.world, entity, cog_visibility_component());
     return visibility && visibility->visible;
 }
 
@@ -290,7 +290,7 @@ static void over_the_bin(void) {
     CHECK_EQ_FLOAT(pointer.x - example.grab.x, ghost.x, 0);
     CHECK_EQ_FLOAT(pointer.y - example.grab.y, ghost.y, 0);
     CHECK_EQ_STR(dragged_name, string_of(cog_node_get_first_child(example.world, example.ghost)));
-    const cog_ui_element *bin = cog_entity_read(example.world, example.bin, cog_ui_element_component());
+    const cog_ui_element *bin = ecs_api->entity_read(example.world, example.bin, cog_ui_element_component());
     CHECK_EQ_INT(COG_UI_ACTIVE, bin->states);
 }
 

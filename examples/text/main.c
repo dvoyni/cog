@@ -24,6 +24,7 @@
 static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
 static const cog_gfx_api *gfx_api;           // got right after the composition
+static const cog_ecs_api *ecs_api;           // got right after the composition
 
 // JetBrains Mono, subset to Latin-1: the TTF cog:fonts/default is made from.
 static const unsigned char default_ttf[] = {
@@ -53,8 +54,8 @@ static cog_gfx_text text_of(cog_gfx_font in, const char *string, cog_gfx_text_st
 static cog_entity show(float x, float y, cog_text shown) {
     cog_transform at = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_entity entity;
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){cog_transform_component(), cog_text_component()},
-                                       (const void *[]){&at, &shown}, 2, &entity);
+    ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){cog_transform_component(), cog_text_component()},
+                                            (const void *[]){&at, &shown}, 2, &entity);
     return entity;
 }
 
@@ -147,7 +148,7 @@ typedef struct wave_fields {
 
 static void add_wave(void) {
     cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), wave_wgsl, nullptr, 0);
-    cog_component waving = cog_component_register("wave", sizeof(wave_fields));
+    cog_component waving = ecs_api->component_register("wave", sizeof(wave_fields));
     cog_material wave = cog_material_create(core_api->new_resource_id(),
                                             &(cog_material_desc){.shader = shader,
                                                                  .blend = COG_GFX_BLEND_ALPHA,
@@ -158,7 +159,7 @@ static void add_wave(void) {
     cog_text shown = {.text = text_of(font, "A custom wave material", (cog_gfx_text_style){.size = 40}),
                       .color = {120, 220, 255, 255}};
     wave_fields fields = {.amplitude = 6, .wavelength = 240, .speed = 0.5f};
-    cog_command_buffer_create_entities(
+    ecs_api->command_buffer_create_entities(
         buffer, 1, (cog_component[]){cog_transform_component(), cog_text_component(), cog_material_component(), waving},
         (const void *[]){&at, &shown, &wave, &fields}, 4, nullptr);
 }
@@ -201,7 +202,7 @@ static bool place_caret(void) {
                         : (right_of(glyphs[at - 1]) + glyphs[at].rect.x) / 2;
     // Both blocks are one line of the same font, size and pivot, so they share a baseline; the bar's centre goes at x.
     float bar_centre = bar.rect.x + bar.rect.w / 2;
-    cog_transform *placed = cog_entity_write(world, caret, cog_transform_component());
+    cog_transform *placed = ecs_api->entity_write(world, caret, cog_transform_component());
     placed->position = (cog_vec3){caret_line_at.x + x - bar_centre, caret_line_at.y, 0};
     char label[48];
     snprintf(label, sizeof label, "caret after byte %u of %u", byte, (unsigned)strlen(caret_line));
@@ -225,19 +226,20 @@ int main(void) {
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
     gfx_api = cog_gfx_api_get();
+    ecs_api = cog_ecs_api_get();
     platform_api->set_window_title("cog: text");
     platform_api->set_window_size((cog_size){1280, 720});
     platform_api->set_update_rate(RATE, 0);
 
-    world = cog_world_create();
+    world = ecs_api->world_create();
     scene = cog_scene_create(world);
     font = gfx_api->font_get("cog:fonts/default");
-    buffer = cog_world_get_command_buffer(world);
+    buffer = ecs_api->world_get_command_buffer(world);
 
     // One unit is one pixel, the origin at the window's centre, +Y up.
     cog_camera view = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}};
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){cog_camera_component()}, (const void *[]){&view}, 1,
-                                       nullptr);
+    ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){cog_camera_component()}, (const void *[]){&view}, 1,
+                                            nullptr);
 
     add_sizes_colours_and_outlines();
     add_paragraphs();
@@ -252,8 +254,8 @@ int main(void) {
     caret_label = text_of(font, "", caret_label_style);
     show(-150, -298, (cog_text){.text = caret_label, .color = {170, 170, 190, 255}});
 
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
 
     platform_api->on_update(update, nullptr);
     platform_api->on_render(render, nullptr);

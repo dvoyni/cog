@@ -61,7 +61,7 @@ static const cog_transform at_origin = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
 // The scene and its ui, created on the system platform names, under an orthographic camera of one unit a pixel, with
 // a root as large as the target, which shows nothing: a root's space is the window's.
 static cog_entity make_ui(void) {
-    scene_world = cog_world_create();
+    scene_world = ecs_api->world_create();
     scene = cog_scene_create(scene_world);
     ui_platform_info = platform_info;
     ui = cog_ui_create(scene);
@@ -76,7 +76,7 @@ static cog_entity make_ui(void) {
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return cog_entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, cog_ui_element_component());
 }
 
 static cog_gfx_text text_in(cog_entity field) {
@@ -125,14 +125,14 @@ static void set_string(const char *string) {
 // ---- the selection
 
 static cog_ui_selection selection_of(void) {
-    const cog_ui_selection *selection = cog_entity_read(scene_world, field, cog_ui_selection_component());
+    const cog_ui_selection *selection = ecs_api->entity_read(scene_world, field, cog_ui_selection_component());
     return selection ? *selection : (cog_ui_selection){UINT32_MAX, UINT32_MAX};
 }
 
 // Writes field's selection, as the game sets it, drained at once.
 static void select_in(uint32_t anchor, uint32_t caret) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_set_or_add(buffer, &field, 1, cog_ui_selection_component(), &(cog_ui_selection){anchor, caret});
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_set_or_add(buffer, &field, 1, cog_ui_selection_component(), &(cog_ui_selection){anchor, caret});
     drain(scene_world, buffer);
 }
 
@@ -163,7 +163,7 @@ static uint32_t place(const char *string, const char *of) {
 // Where offset of field's text stands in the window, dx across from it, halfway up its line.
 static cog_vec2 point_of(uint32_t offset, float dx) {
     cog_rect at = gfx_api->text_get_caret(text_in(field), offset);
-    const cog_transform *drawn = cog_entity_read(scene_world, field, cog_transform_component());
+    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, cog_transform_component());
     return (cog_vec2){drawn->position.x + at.x + dx, -drawn->position.y - at.y - at.h / 2};
 }
 
@@ -887,7 +887,7 @@ static void dragging_past_the_side(void) {
     text[200] = 0;
     make_field(text, 30);
     cog_ui_set_settings(ui, &(cog_ui_settings){.text_drag_scroll_time = 0.25f});
-    const cog_transform *drawn = cog_entity_read(scene_world, field, cog_transform_component());
+    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, cog_transform_component());
     float origin = drawn->position.x;
     press_at(0);
     CHECK(cog_test_step());
@@ -898,7 +898,7 @@ static void dragging_past_the_side(void) {
         CHECK_SELECTED("past the right side", 0, place_at(200 - origin + 25.0f * (float)i));
     }
     // Past the other side it starts from that, where the line has slid to, however long it was past this one.
-    float slid = ((const cog_transform *)cog_entity_read(scene_world, field, cog_transform_component()))->position.x;
+    float slid = ((const cog_transform *)ecs_api->entity_read(scene_world, field, cog_transform_component()))->position.x;
     CHECK(slid < origin);
     cog_test_mouse_move((cog_vec2){-50, point_of(0, 0).y});
     CHECK(cog_test_step());
@@ -975,18 +975,18 @@ static cog_entity selection_children[3];
 
 // Whether the index'th selection child shows: cut by no clip, or by one that leaves some of it.
 static bool child_shows(uint32_t index) {
-    const cog_clip *clip = cog_entity_read(scene_world, selection_children[index], cog_clip_component());
+    const cog_clip *clip = ecs_api->entity_read(scene_world, selection_children[index], cog_clip_component());
     return !clip || (clip->rect.w > 0 && clip->rect.h > 0);
 }
 
 // The index'th selection child's box.
 static cog_rect child_box(uint32_t index) {
-    return ((const cog_ui_box *)cog_entity_read(scene_world, selection_children[index], cog_ui_box_component()))->rect;
+    return ((const cog_ui_box *)ecs_api->entity_read(scene_world, selection_children[index], cog_ui_box_component()))->rect;
 }
 
 // rect, in field's text's units, +Y up from its origin, in the root's, +Y down.
 static cog_rect in_root(cog_rect rect) {
-    const cog_transform *drawn = cog_entity_read(scene_world, field, cog_transform_component());
+    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, cog_transform_component());
     return (cog_rect){drawn->position.x + rect.x, -drawn->position.y - rect.y - rect.h, rect.w, rect.h};
 }
 

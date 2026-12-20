@@ -103,7 +103,7 @@ scene_derived *scene_derived_make(cog_world world) {
     for (query_kind kind = 0; kind < QUERY_COUNT; kind++) {
         uint32_t count = 0;
         while (count < sizeof terms[kind] / sizeof *terms[kind] && terms[kind][count].component) count++;
-        d->queries[kind] = cog_query_create(world, terms[kind], count);
+        d->queries[kind] = ecs_api->query_create(world, terms[kind], count);
     }
     d->stack_capacity = 16;
     d->stack = core_api->alloc(d->stack_capacity * sizeof *d->stack);
@@ -138,7 +138,7 @@ static bool same(cog_entity a, cog_entity b) {
 // Every entity query hands out, into list.
 static void collect(cog_query query, entities *list) {
     uint32_t count;
-    const cog_chunk *chunks = cog_query_chunks(query, &count);
+    const cog_chunk *chunks = ecs_api->query_chunks(query, &count);
     for (uint32_t i = 0; i < count; i++)
         for (uint32_t row = 0; row < chunks[i].count; row++) push(list, ids_of(&chunks[i])[row]);
 }
@@ -147,7 +147,7 @@ static void collect(cog_query query, entities *list) {
 // have it derived again where they have it, and the others lose it.
 static void sort_meshes(scene_derived *d, cog_query query) {
     uint32_t count;
-    const cog_chunk *chunks = cog_query_chunks(query, &count);
+    const cog_chunk *chunks = ecs_api->query_chunks(query, &count);
     for (uint32_t i = 0; i < count; i++) {
         const cog_chunk *chunk = &chunks[i];
         const cog_mesh *meshes = cog_chunk_column(chunk, 0);
@@ -164,8 +164,8 @@ static void sort_meshes(scene_derived *d, cog_query query) {
 // Records list's change into buffer, emptying it: true where it held any.
 static bool record(cog_command_buffer buffer, entities *list, cog_component component, bool add) {
     if (!list->count) return false;
-    if (add) cog_command_buffer_add(buffer, list->items, list->count, component, nullptr);
-    else cog_command_buffer_remove(buffer, list->items, list->count, component);
+    if (add) ecs_api->command_buffer_add(buffer, list->items, list->count, component, nullptr);
+    else ecs_api->command_buffer_remove(buffer, list->items, list->count, component);
     list->count = 0;
     return true;
 }

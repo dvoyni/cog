@@ -65,7 +65,7 @@ static const cog_transform at_origin = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
 // The scene and its ui, created on Linux's habits, under an orthographic camera of one unit a pixel, with a root as
 // large as the target, which shows nothing: a root's space is the window's. Nothing glides.
 static cog_entity make_ui(void) {
-    scene_world = cog_world_create();
+    scene_world = ecs_api->world_create();
     scene = cog_scene_create(scene_world);
     ui_platform_info = on_linux;
     ui = cog_ui_create(scene);
@@ -81,7 +81,7 @@ static cog_entity make_ui(void) {
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return cog_entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, cog_ui_element_component());
 }
 
 static cog_gfx_text text_in(cog_entity entity) {
@@ -134,8 +134,8 @@ static void make_field(const char *string, cog_ui_field limits) {
         root = make_ui();
         CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     } else {
-        cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-        cog_command_buffer_destroy_entities(buffer, &field, 1);
+        cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+        ecs_api->command_buffer_destroy_entities(buffer, &field, 1);
         drain(scene_world, buffer);
     }
     field = field_under(root, string, (cog_ui_element){}, limits);
@@ -150,11 +150,11 @@ static void make_multiline(const char *string, float lines, cog_ui_field limits)
 }
 
 static cog_rect box_of(cog_entity entity) {
-    return ((const cog_ui_box *)cog_entity_read(scene_world, entity, cog_ui_box_component()))->rect;
+    return ((const cog_ui_box *)ecs_api->entity_read(scene_world, entity, cog_ui_box_component()))->rect;
 }
 
 static cog_ui_scroll scroll_of(cog_entity entity) {
-    const cog_ui_scroll *scroll = cog_entity_read(scene_world, entity, cog_ui_scroll_component());
+    const cog_ui_scroll *scroll = ecs_api->entity_read(scene_world, entity, cog_ui_scroll_component());
     return scroll ? *scroll : (cog_ui_scroll){{-1, -1}, {-1, -1}};
 }
 
@@ -210,14 +210,14 @@ static float caret_at_bottom(void) {
 // ---- the selection
 
 static cog_ui_selection selection_of(void) {
-    const cog_ui_selection *selection = cog_entity_read(scene_world, field, cog_ui_selection_component());
+    const cog_ui_selection *selection = ecs_api->entity_read(scene_world, field, cog_ui_selection_component());
     return selection ? *selection : (cog_ui_selection){UINT32_MAX, UINT32_MAX};
 }
 
 // Writes field's selection, as the game sets it, drained at once.
 static void select_in(uint32_t anchor, uint32_t caret) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_set_or_add(buffer, &field, 1, cog_ui_selection_component(), &(cog_ui_selection){anchor, caret});
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_set_or_add(buffer, &field, 1, cog_ui_selection_component(), &(cog_ui_selection){anchor, caret});
     drain(scene_world, buffer);
 }
 
@@ -257,7 +257,7 @@ static bool told_of(cog_ui_interaction_kind kind) {
 // Where offset of field's text stands in the window, dx across from it, halfway up its line.
 static cog_vec2 point_of(uint32_t offset, float dx) {
     cog_rect at = gfx_api->text_get_caret(text_in(field), offset);
-    const cog_transform *drawn = cog_entity_read(scene_world, field, cog_transform_component());
+    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, cog_transform_component());
     return (cog_vec2){drawn->position.x + at.x + dx, -drawn->position.y - at.y - at.h / 2};
 }
 
@@ -760,7 +760,7 @@ static float slid_to_caret(void) {
 }
 
 static bool cut(cog_entity entity) {
-    return cog_entity_read(scene_world, entity, cog_clip_component());
+    return ecs_api->entity_read(scene_world, entity, cog_clip_component());
 }
 
 static void one_line(void) {

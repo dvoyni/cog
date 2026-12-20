@@ -15,16 +15,18 @@ package main
 #include <cog.h>
 #include <stdlib.h>
 #include <string.h>
-// Core, platform and gfx are apis, got right after the composition, whose functions cgo cannot call through their
+// Core, platform, gfx and ecs are apis, got right after the composition, whose functions cgo cannot call through their
 // pointers, so each goes through a trampoline.
 static const cog_core_api *core_api;
 static const cog_platform_api *platform_api;
 static const cog_gfx_api *gfx_api;
+static const cog_ecs_api *ecs_api;
 static void benchCompose(void) {
 	cog_plugin_register_builtins();
 	core_api = cog_core_api_get();
 	platform_api = cog_platform_api_get();
 	gfx_api = cog_gfx_api_get();
+	ecs_api = cog_ecs_api_get();
 }
 static cog_resource benchNewResourceId(void) { return core_api->new_resource_id(); }
 static void benchOnUpdate(cog_update_fn fn) { platform_api->on_update(fn, NULL); }
@@ -43,6 +45,16 @@ static cog_gfx_text benchTextCreate(cog_resource res, cog_gfx_font font, const c
 }
 static void benchTextDestroy(cog_gfx_text text) { gfx_api->text_destroy(text); }
 static cog_resource_state benchTextGetState(cog_gfx_text text) { return gfx_api->text_get_state(text); }
+static cog_world benchWorldCreate(void) { return ecs_api->world_create(); }
+static void benchWorldDestroy(cog_world world) { ecs_api->world_destroy(world); }
+static cog_command_buffer benchWorldGetCommandBuffer(cog_world world) { return ecs_api->world_get_command_buffer(world); }
+static void benchCommandBufferCreateEntities(cog_command_buffer buffer, uint32_t count, const cog_component *components,
+                                             const void *const *values, uint32_t component_count,
+                                             cog_entity *entities) {
+	ecs_api->command_buffer_create_entities(buffer, count, components, values, component_count, entities);
+}
+static void benchWorldSubmit(cog_world world, cog_command_buffer buffer) { ecs_api->world_submit(world, buffer); }
+static uint32_t benchWorldDrainBuffers(cog_world world) { return ecs_api->world_drain_buffers(world); }
 extern int benchBody(void *payload);
 extern void benchUpdate(void *payload);
 typedef struct uploads {
@@ -122,7 +134,7 @@ func benchUpdate(unsafe.Pointer) {
 	calls++
 	C.cog_ui_get_interactions(ui, &interactionCount)
 	calls++
-	C.cog_world_drain_buffers(world)
+	C.benchWorldDrainBuffers(world)
 	start := time.Now()
 	calls++
 	C.cog_ui_update(ui)
@@ -169,7 +181,7 @@ func textOf(text string) C.cog_gfx_text {
 func add(buffer C.cog_command_buffer, parent C.cog_entity, value C.cog_ui_element) C.cog_entity {
 	*node = C.cog_node{parent: parent}
 	*element = value
-	C.cog_command_buffer_create_entities(buffer, 1, &components[0], &values[0], 2, created)
+	C.benchCommandBufferCreateEntities(buffer, 1, &components[0], &values[0], 2, created)
 	elementCount++
 	return *created
 }
@@ -182,7 +194,7 @@ func cArray[T any](count int) *T {
 // screenStart builds Go's screen with rows rows, as its declare builds it, under an orthographic camera of a unit a
 // pixel.
 func screenStart(rows uint32, scrolls bool) {
-	world = C.cog_world_create()
+	world = C.benchWorldCreate()
 	scene = C.cog_scene_create(world)
 	ui = C.cog_ui_create(scene)
 	texts, elementCount = texts[:0], 0
@@ -190,7 +202,7 @@ func screenStart(rows uint32, scrolls bool) {
 	components, values = cArray[[2]C.cog_component](1), cArray[[2]unsafe.Pointer](1)
 	components[0], components[1] = C.cog_node_component(), C.cog_ui_element_component()
 	values[0], values[1] = unsafe.Pointer(node), unsafe.Pointer(element)
-	buffer := C.cog_world_get_command_buffer(world)
+	buffer := C.benchWorldGetCommandBuffer(world)
 
 	at := cArray[C.cog_transform](1)
 	*at = C.cog_transform{rotation: C.cog_quat{0, 0, 0, 1}, scale: C.cog_vec3{1, 1, 1}}
@@ -201,7 +213,7 @@ func screenStart(rows uint32, scrolls bool) {
 	cameraValues := cArray[[3]unsafe.Pointer](1)
 	cameraValues[0], cameraValues[1], cameraValues[2] = unsafe.Pointer(node), unsafe.Pointer(at), unsafe.Pointer(view)
 	*node = C.cog_node{}
-	C.cog_command_buffer_create_entities(buffer, 1, &cameraComponents[0], &cameraValues[0], 3, created)
+	C.benchCommandBufferCreateEntities(buffer, 1, &cameraComponents[0], &cameraValues[0], 3, created)
 	camera := *created
 	for _, pointer := range []unsafe.Pointer{unsafe.Pointer(at), unsafe.Pointer(view), unsafe.Pointer(cameraComponents), unsafe.Pointer(cameraValues)} {
 		C.free(pointer)
@@ -236,14 +248,14 @@ func screenStart(rows uint32, scrolls bool) {
 			add(buffer, tooltip, C.cog_ui_element{text: tip, flags: C.COG_UI_AUTO_SIZE | C.COG_UI_WRAP})
 		}
 	}
-	C.cog_world_submit(world, buffer)
-	C.cog_world_drain_buffers(world)
+	C.benchWorldSubmit(world, buffer)
+	C.benchWorldDrainBuffers(world)
 }
 
 func screenEnd() {
 	C.cog_ui_destroy(ui)
 	C.cog_scene_destroy(scene)
-	C.cog_world_destroy(world)
+	C.benchWorldDestroy(world)
 	for _, text := range texts {
 		C.benchTextDestroy(text)
 	}

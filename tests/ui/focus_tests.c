@@ -83,7 +83,7 @@ static cog_entity root_under(cog_entity camera, float width, float height) {
 // The scene and its ui under an orthographic camera at the origin of one unit a pixel, with a root as large as the
 // target, which shows nothing and so takes no pointer: a root's space is the window's.
 static cog_entity make_ui(void) {
-    scene_world = cog_world_create();
+    scene_world = ecs_api->world_create();
     scene = cog_scene_create(scene_world);
     ui = cog_ui_create(scene);
     platform_api->set_update_rate(1 / step_time, 0);
@@ -94,7 +94,7 @@ static cog_entity make_ui(void) {
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return cog_entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, cog_ui_element_component());
 }
 
 static const cog_color grey = {100, 100, 100, 255};
@@ -114,15 +114,15 @@ static void place_boxes(cog_entity root, uint32_t count, cog_entity *boxes) {
 }
 
 static void destroy(cog_entity entity) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_destroy_entities(buffer, &entity, 1);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_destroy_entities(buffer, &entity, 1);
     drain(scene_world, buffer);
 }
 
 // Gives entity neighbours, drained at once.
 static void name_neighbours(cog_entity entity, cog_ui_neighbours neighbours) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_set_or_add(buffer, &entity, 1, cog_ui_neighbours_component(), &neighbours);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_set_or_add(buffer, &entity, 1, cog_ui_neighbours_component(), &neighbours);
     drain(scene_world, buffer);
 }
 
@@ -234,7 +234,7 @@ static want of_left(cog_entity entity, cog_ui_interaction_kind kind, float x, fl
 }
 
 static uint32_t ui_states_of(cog_entity entity) {
-    const cog_ui_state *state = cog_entity_read(scene_world, entity, cog_ui_state_component());
+    const cog_ui_state *state = ecs_api->entity_read(scene_world, entity, cog_ui_state_component());
     return state ? state->states : 0;
 }
 
@@ -578,10 +578,10 @@ static void bringing_into_view(void) {
     CHECK_FOCUS(rows[2]);
     // The glide of 0.1 s is over by the next step's end.
     CHECK(cog_test_step());
-    const cog_ui_scroll *scroll = cog_entity_read(scene_world, list, cog_ui_scroll_component());
+    const cog_ui_scroll *scroll = ecs_api->entity_read(scene_world, list, cog_ui_scroll_component());
     CHECK(scroll);
     CHECK_EQ_FLOAT(20, scroll->position.y, 0);
-    const cog_ui_box *box = cog_entity_read(scene_world, rows[2], cog_ui_box_component());
+    const cog_ui_box *box = ecs_api->entity_read(scene_world, rows[2], cog_ui_box_component());
     CHECK(box);
     CHECK_EQ_FLOAT(20, box->rect.y, 0);
 }

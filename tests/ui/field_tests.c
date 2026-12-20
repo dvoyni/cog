@@ -67,7 +67,7 @@ static const cog_transform at_origin = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
 // The scene and its ui under an orthographic camera of one unit a pixel, with a root as large as the target, which
 // shows nothing: a root's space is the window's. ui's text input goes to the recorder.
 static cog_entity make_ui(void) {
-    scene_world = cog_world_create();
+    scene_world = ecs_api->world_create();
     scene = cog_scene_create(scene_world);
     ui = cog_ui_create(scene);
     ui_set_text_input = record_text_input;
@@ -81,7 +81,7 @@ static cog_entity make_ui(void) {
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return cog_entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, cog_ui_element_component());
 }
 
 // A text of string in the default font at 20 units an em, the game's own.
@@ -215,15 +215,15 @@ static bool told_list(const char *want, const char *file, int line) {
 #define CHECK_FOCUS(entity) CHECK(same_entity((entity), cog_ui_get_focus(ui)))
 
 static cog_ui_selection selection_of(cog_entity field) {
-    const cog_ui_selection *selection = cog_entity_read(scene_world, field, cog_ui_selection_component());
+    const cog_ui_selection *selection = ecs_api->entity_read(scene_world, field, cog_ui_selection_component());
     return selection ? *selection : (cog_ui_selection){UINT32_MAX, UINT32_MAX};
 }
 
 // Writes field's selection, as the game sets it, drained at once.
 static void select_in(cog_entity field, uint32_t anchor, uint32_t caret) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_set_or_add(buffer, &field, 1, cog_ui_selection_component(),
-                                  &(cog_ui_selection){anchor, caret});
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_set_or_add(buffer, &field, 1, cog_ui_selection_component(),
+                                       &(cog_ui_selection){anchor, caret});
     drain(scene_world, buffer);
 }
 
@@ -243,7 +243,7 @@ static void hear(void *, cog_log_level, const char *message) {
 }
 
 static uint32_t ui_states_of(cog_entity entity) {
-    const cog_ui_state *state = cog_entity_read(scene_world, entity, cog_ui_state_component());
+    const cog_ui_state *state = ecs_api->entity_read(scene_world, entity, cog_ui_state_component());
     return state ? state->states : 0;
 }
 
@@ -635,8 +635,8 @@ static void disabling(void) {
     CHECK(cog_test_step());
     click_at(5, 5);
     STEP_TOLD("start 1, click 1, in 1");
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_destroy_entities(buffer, &fields[0], 1);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_destroy_entities(buffer, &fields[0], 1);
     drain(scene_world, buffer);
     CHECK(cog_test_step());
     STEP_TOLD("end 1, out 1");
@@ -897,15 +897,15 @@ static cog_entity caret;
 
 // Whether the caret shows: cut by no clip.
 static bool caret_shows(void) {
-    return !cog_entity_read(scene_world, caret, cog_clip_component());
+    return !ecs_api->entity_read(scene_world, caret, cog_clip_component());
 }
 
 // Whether the caret stands at field's caret, as gfx gives it from where the field's text is drawn, its transform, under
 // the root's top left, +Y up, two wide as the game set it and a line high.
 static bool caret_placed(cog_entity field) {
-    const cog_ui_box *box = cog_entity_read(scene_world, caret, cog_ui_box_component());
+    const cog_ui_box *box = ecs_api->entity_read(scene_world, caret, cog_ui_box_component());
     cog_rect at = gfx_api->text_get_caret(element_of(field)->text, selection_of(field).caret);
-    const cog_transform *drawn = cog_entity_read(scene_world, field, cog_transform_component());
+    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, cog_transform_component());
     cog_rect want = {drawn->position.x + at.x, -drawn->position.y - at.y - at.h, 2, at.h};
     return !memcmp(&box->rect, &want, sizeof want);
 }
@@ -915,7 +915,7 @@ static void placing_the_caret(void) {
     caret = element(fields[0], (cog_ui_element){.flags = COG_UI_CARET, .width = 2, .color = {255, 255, 255, 255}});
     cog_ui_set_settings(ui, &(cog_ui_settings){.caret_blink_time = 0.5f});
     CHECK(cog_test_step());
-    CHECK(cog_entity_read(scene_world, caret, cog_clip_component()));
+    CHECK(ecs_api->entity_read(scene_world, caret, cog_clip_component()));
     press_at_end();
     CHECK(cog_test_step());
     CHECK(caret_shows());
@@ -952,7 +952,7 @@ static void placing_the_caret(void) {
     // Hidden once editing ends.
     tap(COG_KEY_ESCAPE);
     CHECK(cog_test_step());
-    CHECK(cog_entity_read(scene_world, caret, cog_clip_component()));
+    CHECK(ecs_api->entity_read(scene_world, caret, cog_clip_component()));
 }
 
 FIELD_TEST(ui_places_the_caret_child_at_gfxs_caret_and_blinks_it_while_the_field_is_edited, placing_the_caret)
@@ -988,7 +988,7 @@ static void showing_the_text_shape(void) {
     // Its caret, under the pointer, gives it the field's.
     click_at(190, 10);
     CHECK(cog_test_step());
-    const cog_ui_box *box = cog_entity_read(scene_world, caret, cog_ui_box_component());
+    const cog_ui_box *box = ecs_api->entity_read(scene_world, caret, cog_ui_box_component());
     point_to(box->rect.x + 1, box->rect.y + 1);
     CHECK(cog_test_step());
     CHECK(same_entity(fields[0], cog_ui_get_target_at(ui, (cog_vec2){box->rect.x + 1, box->rect.y + 1})));

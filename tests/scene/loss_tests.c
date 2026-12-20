@@ -43,7 +43,7 @@ static void keeping_what_scene_holds(void) {
 
     CHECK_EQ_UINT(material.id, material_of(scene_world, entity).id);
     CHECK_EQ_UINT(texture.id, scene_material_binding(material, "base_color_texture", "test").texture.id);
-    CHECK(memcmp(cog_entity_read(scene_world, entity, sized_component(16)), tint, sizeof tint) == 0);
+    CHECK(memcmp(ecs_api->entity_read(scene_world, entity, sized_component(16)), tint, sizeof tint) == 0);
 }
 
 BODY(keeping_what_scene_holds)
@@ -266,7 +266,7 @@ static bool pending(void) {
     uint32_t count = text_glyphs(glyphs);
     for (uint32_t i = 0; i < count; i++)
         if (glyphs[i].sprite.id && gfx_api->sprite_get_state(glyphs[i].sprite) == COG_RESOURCE_PENDING) return true;
-    const cog_mesh *mesh = cog_entity_read(scene_world, yellow_text, cog_mesh_component());
+    const cog_mesh *mesh = ecs_api->entity_read(scene_world, yellow_text, cog_mesh_component());
     return !mesh || !scene_mesh_ready(*mesh, "test");
 }
 
@@ -349,7 +349,7 @@ static void drawing_again(bool twice) {
     CHECK(probe_near(pixel_in(before, AT(60, 40)),
                      (uint8_t[]){255, srgb_byte(custom_fields[1]), srgb_byte(custom_fields[0]), 255}, 1));
     // The tinted sprite's cog_sprite_data, its colour among it.
-    const cog_sprite_data *data = cog_entity_read(scene_world, tinted, cog_sprite_data_component());
+    const cog_sprite_data *data = ecs_api->entity_read(scene_world, tinted, cog_sprite_data_component());
     CHECK(data);
     cog_sprite_data sprite_data = *data;
 
@@ -371,9 +371,9 @@ static void drawing_again(bool twice) {
     CHECK(same_pixels(before, after));
     describe_draws(draws_after, sizeof draws_after, &instances);
     CHECK_EQ_STR(draws_before, draws_after);
-    data = cog_entity_read(scene_world, tinted, cog_sprite_data_component());
+    data = ecs_api->entity_read(scene_world, tinted, cog_sprite_data_component());
     CHECK(data && memcmp(data, &sprite_data, sizeof sprite_data) == 0);
-    CHECK(!memcmp(cog_entity_read(scene_world, custom, sized_component(16)), custom_fields, sizeof custom_fields));
+    CHECK(!memcmp(ecs_api->entity_read(scene_world, custom, sized_component(16)), custom_fields, sizeof custom_fields));
     CHECK_EQ_STR("", core_api->get_last_error());
 }
 

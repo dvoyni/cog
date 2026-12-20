@@ -20,6 +20,7 @@ static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
 static const cog_gfx_api *gfx_api;           // got right after the composition
 static const cog_audio_api *audio_api;       // got right after the composition
+static const cog_ecs_api *ecs_api;           // got right after the composition
 
 enum {
     RATE = 48000,                       // the sounds' sample rate, the mix's
@@ -123,9 +124,9 @@ static cog_entity disc_at(cog_command_buffer buffer, cog_gfx_sprite sprite, floa
     cog_transform transform = placed(position);
     cog_sprite shown = {sprite, {size, size}, {255, 255, 255, 255}};
     cog_entity entity;
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_sprite_component()},
-                                       (const void *const[]){&transform, &shown}, 2, &entity);
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){cog_transform_component(), cog_sprite_component()},
+                                            (const void *const[]){&transform, &shown}, 2, &entity);
     return entity;
 }
 
@@ -151,7 +152,7 @@ static void update(void *) {
             .bus = effects, .volume = 0.5f, .pitch = pitches[core_api->rng_range(&rng, 0, last)],
             .pan = cog_lerp(-0.8f, 0.8f, core_api->rng_float(&rng))});
     }
-    cog_transform *transform = cog_entity_write(world, orbiter, cog_transform_component());
+    cog_transform *transform = ecs_api->entity_write(world, orbiter, cog_transform_component());
     transform->position = orbit_position((float)(at % ORBIT) / ORBIT);
     cog_scene_update(scene);   // moves the hum after its entity, and the listener after the camera's
 }
@@ -162,6 +163,7 @@ int main(void) {
     platform_api = cog_platform_api_get();
     gfx_api = cog_gfx_api_get();
     audio_api = cog_audio_api_get();
+    ecs_api = cog_ecs_api_get();
     platform_api->set_window_title("cog: sound");
     platform_api->set_update_rate(UPDATES, 0);
     rng = core_api->rng_seed(1580);
@@ -177,15 +179,15 @@ int main(void) {
 
     // One unit is one pixel, the origin at the window's centre, +Y up. Every entity is made through one command
     // buffer, alive once it is drained. The camera is the listener, and the orange disc the hum's emitter.
-    world = cog_world_create();
+    world = ecs_api->world_create();
     scene = cog_scene_create(world);
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     cog_transform origin = placed((cog_vec3){0, 0, 0});
     cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}};
     cog_entity listener;
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_camera_component()},
-                                       (const void *const[]){&origin, &camera}, 2, &listener);
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){cog_transform_component(), cog_camera_component()},
+                                            (const void *const[]){&origin, &camera}, 2, &listener);
 
     cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_LINEAR});
@@ -193,15 +195,15 @@ int main(void) {
     for (uint32_t i = 0; i < PATH_DOTS; i++) disc_at(buffer, dot, 8, orbit_position((float)i / PATH_DOTS));
     disc_at(buffer, make_disc(atlas, (cog_color){80, 160, 255, 255}), 40, origin.position);
     orbiter = disc_at(buffer, make_disc(atlas, (cog_color){255, 150, 40, 255}), 32, orbit_position(0));
-    cog_command_buffer_add(buffer, &orbiter, 1, cog_sound_emitter_component(), &(cog_sound_emitter){hum});
+    ecs_api->command_buffer_add(buffer, &orbiter, 1, cog_sound_emitter_component(), &(cog_sound_emitter){hum});
     caption = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "", &caption_style);
     cog_transform bottom = placed((cog_vec3){0, -330, 0});
     cog_text text = {.text = caption, .color = {255, 255, 255, 255}};
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_text_component()},
-                                       (const void *const[]){&bottom, &text}, 2, nullptr);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){cog_transform_component(), cog_text_component()},
+                                            (const void *const[]){&bottom, &text}, 2, nullptr);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
     cog_scene_set_listener(scene, listener);
 
     platform_api->on_update(update, nullptr);

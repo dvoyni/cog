@@ -75,7 +75,7 @@ static void set_settings(cog_ui_settings settings) {
 // The scene and its ui, glides of glide_time, under an orthographic camera at the origin of one unit a pixel, with a
 // root as large as the target, which shows nothing.
 static cog_entity make_ui(void) {
-    scene_world = cog_world_create();
+    scene_world = ecs_api->world_create();
     scene = cog_scene_create(scene_world);
     ui = cog_ui_create(scene);
     game = nullptr;
@@ -91,7 +91,7 @@ static cog_entity make_ui(void) {
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return cog_entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, cog_ui_element_component());
 }
 
 static void step(void) {
@@ -192,7 +192,7 @@ static void end_ui(void) {
     cog_test_mouse_button_up(COG_MOUSE_RIGHT);
     cog_ui_destroy(ui);
     cog_scene_destroy(scene);
-    cog_world_destroy(scene_world);
+    ecs_api->world_destroy(scene_world);
 }
 
 // Go's drag: the left button pressed at x, y, and a step later the pointer moved by dx, dy, and a step more.
@@ -225,7 +225,7 @@ static cog_gfx_text text_of(const char *string) {
 }
 
 static cog_ui_scroll scroll_of(cog_entity area) {
-    const cog_ui_scroll *scroll = cog_entity_read(scene_world, area, cog_ui_scroll_component());
+    const cog_ui_scroll *scroll = ecs_api->entity_read(scene_world, area, cog_ui_scroll_component());
     test_check(scroll, __FILE__, __LINE__, "the area has a cog_ui_scroll");
     return scroll ? *scroll : (cog_ui_scroll){{NAN, NAN}, {NAN, NAN}};
 }
@@ -255,13 +255,13 @@ static bool check_at(cog_entity area, float x, float y, const char *file, int li
     } while (0)
 
 static cog_rect rect_of(cog_entity entity) {
-    const cog_ui_box *box = cog_entity_read(scene_world, entity, cog_ui_box_component());
+    const cog_ui_box *box = ecs_api->entity_read(scene_world, entity, cog_ui_box_component());
     test_check(box, __FILE__, __LINE__, "the element has a box");
     return box ? box->rect : (cog_rect){};
 }
 
 static uint32_t ui_states_of(cog_entity entity) {
-    const cog_ui_state *state = cog_entity_read(scene_world, entity, cog_ui_state_component());
+    const cog_ui_state *state = ecs_api->entity_read(scene_world, entity, cog_ui_state_component());
     return state ? state->states : 0;
 }
 
@@ -1375,8 +1375,8 @@ static void part_states(void) {
         if (cases[c].moved_off) point_to(500, 10);
         step();
         uint32_t area = ui_states_of(list), on_track = ui_states_of(track), on_thumb = ui_states_of(thumb);
-        const cog_sprite *track_sprite = cog_entity_read(scene_world, track, cog_sprite_component());
-        const cog_sprite *thumb_sprite = cog_entity_read(scene_world, thumb, cog_sprite_component());
+        const cog_sprite *track_sprite = ecs_api->entity_read(scene_world, track, cog_sprite_component());
+        const cog_sprite *thumb_sprite = ecs_api->entity_read(scene_world, thumb, cog_sprite_component());
         uint32_t track_look = cases[c].track | COG_UI_ACTIVE, thumb_look = track_look | cases[c].thumb;
         char message[200];
         snprintf(message, sizeof message, "%s: area %x, track %x, thumb %x, the track looks %u, the thumb %u",
@@ -1671,9 +1671,9 @@ static void into_view(void) {
     box(page, 20, 300, 0);
     step();
     cog_entity rows_end = {0};
-    const cog_node *node = cog_entity_read(scene_world, list, cog_node_component());
+    const cog_node *node = ecs_api->entity_read(scene_world, list, cog_node_component());
     for (cog_entity child = node->first_child; child.index;) {
-        const cog_node *child_node = cog_entity_read(scene_world, child, cog_node_component());
+        const cog_node *child_node = ecs_api->entity_read(scene_world, child, cog_node_component());
         if (!same_entity(child, track)) rows_end = child;
         child = child_node->next_sibling;
     }

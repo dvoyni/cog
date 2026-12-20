@@ -6,12 +6,13 @@
 
 #include <cog.h>
 
-// The core, the platform, the gfx and the audio every file calls through: main.c gets them right after the composition;
-// the tests' harness fills its own.
+// The core, the platform, the gfx, the audio and the ecs every file calls through: main.c gets them right after the
+// composition; the tests' harness fills its own.
 extern const cog_core_api *core_api;
 extern const cog_platform_api *platform_api;
 extern const cog_gfx_api *gfx_api;
 extern const cog_audio_api *audio_api;
+extern const cog_ecs_api *ecs_api;
 
 // Updates per second; each moves the game on by one step of 1/RATE seconds.
 enum { RATE = 60 };
@@ -123,7 +124,7 @@ static inline const cog_entity *chunk_entities(const cog_chunk *chunk) {
 }
 
 // A thing's component, for the game and its tests: NULL for an entity without one, a stale one among them. Valid
-// until the world's next drain or scene update, as cog_entity_write's.
+// until the world's next drain or scene update, as ecs_api->entity_write's.
 thing *thing_of(cog_entity entity);
 
 // controls.c: what the player asks of an update, from the keys and the mouse, any gamepad and the touch controls.

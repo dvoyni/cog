@@ -74,7 +74,7 @@ static const cog_transform at_origin = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
 // a root as large as the target, of flags, which shows nothing: a root's space is the window's. ui's text input and the
 // candidates' place go to the recorders.
 static cog_entity make_ui(uint32_t flags) {
-    scene_world = cog_world_create();
+    scene_world = ecs_api->world_create();
     scene = cog_scene_create(scene_world);
     ui = cog_ui_create(scene);
     cog_ui_set_settings(ui, &(cog_ui_settings){.instant = true, .steady_caret = true});
@@ -90,7 +90,7 @@ static cog_entity make_ui(uint32_t flags) {
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return cog_entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, cog_ui_element_component());
 }
 
 static cog_gfx_text text_in(cog_entity entity) {
@@ -128,7 +128,7 @@ static void settle_shown(cog_entity entity, uint32_t length) {
 }
 
 static cog_rect box_of(cog_entity entity) {
-    return ((const cog_ui_box *)cog_entity_read(scene_world, entity, cog_ui_box_component()))->rect;
+    return ((const cog_ui_box *)ecs_api->entity_read(scene_world, entity, cog_ui_box_component()))->rect;
 }
 
 #define CHECK_RECT(want, got)                                                                                          \
@@ -142,13 +142,13 @@ static cog_rect box_of(cog_entity entity) {
 
 // Whether entity, a child ui places, shows: cut by no clip, or by one that leaves some of it.
 static bool shows(cog_entity entity) {
-    const cog_clip *clip = cog_entity_read(scene_world, entity, cog_clip_component());
+    const cog_clip *clip = ecs_api->entity_read(scene_world, entity, cog_clip_component());
     return !clip || (clip->rect.w > 0 && clip->rect.h > 0);
 }
 
 // rect, in the units of the text field shows, +Y up from its origin, in the root's, +Y down.
 static cog_rect in_root(cog_entity field, cog_rect rect) {
-    const cog_transform *drawn = cog_entity_read(scene_world, field, cog_transform_component());
+    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, cog_transform_component());
     return (cog_rect){drawn->position.x + rect.x, -drawn->position.y - rect.y - rect.h, rect.w, rect.h};
 }
 
@@ -160,14 +160,14 @@ static uint32_t edits_of(cog_entity entity) {
 }
 
 static cog_ui_selection selection_of(cog_entity field) {
-    const cog_ui_selection *selection = cog_entity_read(scene_world, field, cog_ui_selection_component());
+    const cog_ui_selection *selection = ecs_api->entity_read(scene_world, field, cog_ui_selection_component());
     return selection ? *selection : (cog_ui_selection){UINT32_MAX, UINT32_MAX};
 }
 
 // Writes field's selection, as the game sets it, drained at once.
 static void select_in(cog_entity field, uint32_t anchor, uint32_t caret) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_set_or_add(buffer, &field, 1, cog_ui_selection_component(), &(cog_ui_selection){anchor, caret});
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_set_or_add(buffer, &field, 1, cog_ui_selection_component(), &(cog_ui_selection){anchor, caret});
     drain(scene_world, buffer);
 }
 
@@ -454,7 +454,7 @@ static void settle_field(void) {
 }
 
 static float scrolled_of(cog_entity area) {
-    const cog_ui_scroll *scroll = cog_entity_read(scene_world, area, cog_ui_scroll_component());
+    const cog_ui_scroll *scroll = ecs_api->entity_read(scene_world, area, cog_ui_scroll_component());
     return scroll ? scroll->position.y : 0;
 }
 

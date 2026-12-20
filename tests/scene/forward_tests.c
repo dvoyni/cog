@@ -17,7 +17,7 @@
 
 TEST(rendering_forward_outside_the_render_callback_does_nothing_and_sets_the_last_error) {
     EXPECT_ERROR("cog_scene_render_forward: valid only inside the render callback");
-    cog_scene scene = cog_scene_create(cog_world_create());
+    cog_scene scene = cog_scene_create(ecs_api->world_create());
     uint64_t prepared = scene_frames_prepared();
     cog_scene_render_forward(scene, (cog_gfx_texture){});
     CHECK_EQ_STR("cog_scene_render_forward: valid only inside the render callback", core_api->get_last_error());
@@ -53,8 +53,8 @@ static void make_colored(void) {
 // An entity of in made with count components of values, through a buffer drained at once.
 static cog_entity entity_of(cog_world in, const cog_component *components, const void *const *values, uint32_t count) {
     cog_entity entity;
-    cog_command_buffer buffer = cog_world_get_command_buffer(in);
-    cog_command_buffer_create_entities(buffer, 1, components, values, count, &entity);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(in);
+    ecs_api->command_buffer_create_entities(buffer, 1, components, values, count, &entity);
     drain(in, buffer);
     return entity;
 }
@@ -103,10 +103,10 @@ static cog_scene world, ui;
 static cog_world world_world, ui_world;
 
 static void make_world_then_ui(void) {
-    world_world = cog_world_create();
+    world_world = ecs_api->world_create();
     world = cog_scene_create(world_world);
     make_world(world_world);
-    ui_world = cog_world_create();
+    ui_world = ecs_api->world_create();
     ui = cog_scene_create(ui_world);
     make_ui(ui_world, 1, 0, false);
 }
@@ -197,9 +197,9 @@ static void render_with_cameraless(void *, cog_gfx_texture target) {
 }
 
 static void passing_per_camera(void) {
-    scene_world = cog_world_create();
+    scene_world = ecs_api->world_create();
     scene = cog_scene_create(scene_world);
-    cog_world cameraless_world = cog_world_create();
+    cog_world cameraless_world = ecs_api->world_create();
     cameraless = cog_scene_create(cameraless_world);
     quad(cameraless_world, 0, 0, -10, 100, 100, red, 1);
     // Made in another order than they draw in.
@@ -246,7 +246,7 @@ static void render_own_pipeline(cog_scene drawn, cog_world in, cog_gfx_texture t
     uint32_t count;
     const cog_entity *cameras = cog_scene_get_cameras(drawn, &count);
     for (uint32_t i = 0; i < count; i++) {
-        const cog_camera *camera = cog_entity_read(in, cameras[i], cog_camera_component());
+        const cog_camera *camera = ecs_api->entity_read(in, cameras[i], cog_camera_component());
         cog_color clear = camera->clear_color;
         cog_scene_pass pass = {
             .name = "color",
@@ -284,7 +284,7 @@ static void make_own_depth(void) {
 #define WORLD_UNDER_UI {AT(0, 0), RED}, {AT(200, 0), GREEN}, {AT(-70, 0), RED}, {AT(-300, 0), BLUE}
 
 static void drawing_own_pipeline(void) {
-    scene_world = cog_world_create();
+    scene_world = ecs_api->world_create();
     scene = cog_scene_create(scene_world);
     make_world(scene_world);
     make_ui(scene_world, 2, 1, true);
@@ -359,7 +359,7 @@ static void render_stale_and_0(void *, cog_gfx_texture target) {
 }
 
 static int rendering_stale(void *) {
-    stale = cog_scene_create(cog_world_create());
+    stale = cog_scene_create(ecs_api->world_create());
     cog_scene_destroy(stale);
     return cog_test_step() ? 0 : 1;
 }

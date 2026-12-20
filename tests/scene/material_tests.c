@@ -79,7 +79,7 @@ TEST(a_material_naming_an_unregistered_or_empty_instance_component_is_0_and_sets
                                          &(cog_material_desc){.shader = unlit, .instance_component = 4096})
                          .id);
     static cog_component tag;
-    if (!tag) tag = cog_component_register("material_tests:tag", 0);
+    if (!tag) tag = ecs_api->component_register("material_tests:tag", 0);
     CHECK_EQ_UINT(0, cog_material_create(core_api->new_resource_id(),
                                          &(cog_material_desc){.shader = unlit, .instance_component = tag})
                          .id);
@@ -409,14 +409,14 @@ static void drawing_by_default(void) {
     cog_material material = material_from(shader);
     cog_material_set_binding(material, "tint", (cog_gfx_bind){.data = COG_BYTES(red)});
     cog_entity entity = square((cog_entity){}, 0, 0, (cog_material){});
-    CHECK(!cog_entity_read(scene_world, entity, cog_material_component()));
+    CHECK(!ecs_api->entity_read(scene_world, entity, cog_material_component()));
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/lit")));
     CHECK(settle_shader(shader));
     PROBE({AT(0, 0), WHITE}, {AT(60, 0), BLUE});
     put(scene_world, entity, cog_material_component(), &material);
     PROBE({AT(0, 0), RED});
     put(scene_world, entity, cog_material_component(), nullptr);
-    CHECK(!cog_entity_read(scene_world, entity, cog_material_component()));
+    CHECK(!ecs_api->entity_read(scene_world, entity, cog_material_component()));
     PROBE({AT(0, 0), WHITE});
 }
 

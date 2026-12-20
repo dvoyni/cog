@@ -196,7 +196,7 @@ static light add_light(cog_vec3 position, cog_quat rotation, const cog_light *l)
 // The scene, with an orthographic camera of layers at the origin clearing to blue, and ambient light.
 static void make_scene(uint32_t layers, cog_vec3 ambient) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    ((cog_camera *)cog_entity_write(scene_world, scene_camera, cog_camera_component()))->layers = layers;
+    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, cog_camera_component()))->layers = layers;
     cog_scene_set_ambient_light(scene, ambient);
 }
 
@@ -517,7 +517,7 @@ static void by_default(void) {
     make_scene(1, (cog_vec3){});
     const light sun = directional((cog_vec3){1, 0, 0}, -30, 2, 1);
     cog_entity entity = square_of(0, 0, 100, 1, (cog_material){});
-    CHECK(!cog_entity_read(scene_world, entity, cog_material_component()));
+    CHECK(!ecs_api->entity_read(scene_world, entity, cog_material_component()));
     CHECK(settle_lit());
     PROBE(expect(0, 0, sunlit(&sun, mapped_normal(flat_texel), (d3){1, 1, 1}, 0, 1)),
           {AT(60, 0), BLUE});
