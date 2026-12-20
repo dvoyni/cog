@@ -8,11 +8,8 @@
 // the rate moves the origin to the next slot under the old rate and counts again from there, and resuming moves it on
 // by the time suspended.
 
-#include "audio/audio.h"
 #include "core/core.h"
-#include "gfx/gfx.h"
 #include "platform/platform.h"
-#include "scene/scene.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -34,6 +31,78 @@ static double core_clock(void) {
 cog_loop_hooks cog_hooks = {.clock = core_clock};
 
 volatile uint32_t cog_loop_signal;
+
+// ---- the modules reached
+
+void cog_loop_require(const char *call) {
+    (void)core_api; // without core, its reach ends the process, saying why on the console
+    if (!cog_platform_api_get())
+        core_api->log(COG_LOG_FATAL,
+                      "%s requires " COG_PLATFORM_API ", which is not registered: compose first, with "
+                      "cog_plugin_register_builtins()",
+                      call);
+}
+
+// gfx, audio and scene, each got from the registry at its first ask and kept once found, as src/*/api.h keep theirs;
+// where the game composed none, each ask finds none again, since the registry never changes once cog_run or
+// cog_test_run has started.
+const cog_gfx_api *cog_loop_gfx(void) {
+    static const cog_gfx_api *kept;
+    const cog_gfx_api *api = __atomic_load_n(&kept, __ATOMIC_RELAXED);
+    if (!api) __atomic_store_n(&kept, api = cog_gfx_api_get(), __ATOMIC_RELAXED);
+    return api;
+}
+
+static const cog_audio_api *loop_audio(void) {
+    static const cog_audio_api *kept;
+    const cog_audio_api *api = __atomic_load_n(&kept, __ATOMIC_RELAXED);
+    if (!api) __atomic_store_n(&kept, api = cog_audio_api_get(), __ATOMIC_RELAXED);
+    return api;
+}
+
+static const cog_scene_api *loop_scene(void) {
+    static const cog_scene_api *kept;
+    const cog_scene_api *api = __atomic_load_n(&kept, __ATOMIC_RELAXED);
+    if (!api) __atomic_store_n(&kept, api = cog_scene_api_get(), __ATOMIC_RELAXED);
+    return api;
+}
+
+cog_gfx_texture cog_loop_acquire_window(void) {
+    const cog_gfx_api *gfx = cog_loop_gfx();
+    return gfx ? gfx->acquire_window() : (cog_gfx_texture){};
+}
+
+void cog_loop_present_window(void) {
+    const cog_gfx_api *gfx = cog_loop_gfx();
+    if (gfx) gfx->present_window();
+}
+
+cog_gfx_texture cog_loop_acquire_offscreen(void) {
+    const cog_gfx_api *gfx = cog_loop_gfx();
+    return gfx ? gfx->acquire_offscreen() : (cog_gfx_texture){};
+}
+
+void cog_loop_present_offscreen(void) {
+    const cog_gfx_api *gfx = cog_loop_gfx();
+    if (gfx) gfx->present_offscreen();
+}
+
+void cog_loop_open_window(const cog_gfx_window *window) {
+    const cog_gfx_api *gfx = cog_loop_gfx();
+    if (gfx && cog_hooks.acquire == cog_loop_acquire_window) gfx->open_window(window);
+}
+
+void cog_loop_drop_surface(void) {
+    const cog_gfx_api *gfx = cog_loop_gfx();
+    if (gfx) gfx->drop_surface();
+}
+
+bool cog_loop_open_offscreen(cog_size (*pixels)(void)) {
+    const cog_gfx_api *gfx = cog_loop_gfx();
+    if (!gfx || cog_hooks.acquire != cog_loop_acquire_offscreen) return false;
+    gfx->open_offscreen(pixels);
+    return true;
+}
 
 static struct {
     cog_mutex lock; // guards the callbacks and the rate set
@@ -171,7 +240,8 @@ static bool run_updates(void *, uint32_t) {
         core_api->mutex_unlock(&loop.lock);
         if (!fn) break;
         cog_input_snapshot();
-        scene_debug_update(1 / loop.rate_used);
+        const cog_scene_api *scene = loop_scene();
+        if (scene) scene->debug_update(1 / loop.rate_used);
         cog_resource_deliver_progress();
         fn(payload);
         cog_job_run_high_items();
@@ -258,15 +328,18 @@ void cog_loop_start(void) {
     loop.origin = cog_hooks.clock();
     loop.rate_used = rate;
     cog_device_start();
-    cog_audio_start(!cog_test_no_audio());
+    const cog_audio_api *audio = loop_audio();
+    if (audio) audio->start(!cog_test_no_audio());
 }
 
 void cog_loop_stop(void) {
     cog_loop_wait_for_update();
     cog_file_wait_for_writes();
     cog_device_stop();
-    cog_audio_stop();
-    cog_gfx_wait_for_gpu();
+    const cog_audio_api *audio = loop_audio();
+    if (audio) audio->stop();
+    const cog_gfx_api *gfx = cog_loop_gfx();
+    if (gfx) gfx->wait_for_gpu();
 }
 
 void cog_loop_suspend(void) {
@@ -286,7 +359,8 @@ static void suspend(bool before) {
     cog_file_wait_for_writes();
     loop.lifecycle = suspended;
     loop.suspended_at = cog_hooks.clock();
-    cog_audio_suspend();
+    const cog_audio_api *audio = loop_audio();
+    if (audio) audio->suspend();
 }
 
 void cog_loop_resume(void) {
@@ -295,7 +369,8 @@ void cog_loop_resume(void) {
     loop.origin += away;
     loop.suspended_for += away;
     loop.lifecycle = awake;
-    cog_audio_resume();
+    const cog_audio_api *audio = loop_audio();
+    if (audio) audio->resume();
     cog_event_record_first((cog_event){COG_EVENT_RESUME});
 }
 
@@ -314,9 +389,10 @@ double platform_loop_time(void) {
     return cog_hooks.clock() - loop.suspended_for;
 }
 
-// The render callback where the game sets none.
+// The render callback where the game sets none: scene's default render, or nothing without scene.
 static void render_default(void *, cog_gfx_texture target) {
-    scene_render_default(target);
+    const cog_scene_api *scene = loop_scene();
+    if (scene) scene->render_default(target);
 }
 
 // Step 3: the render callback given the frame's target, if there is one and the window is not minimised, then
