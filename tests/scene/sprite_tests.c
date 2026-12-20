@@ -320,10 +320,12 @@ TEST(a_sprite_entitys_bounds_are_its_meshs_scaled_to_its_size_around_its_pivot) 
     cog_gfx_atlas_destroy(atlas);
 }
 
+// Read through its handle, since a cog: id reads READY by its id alone: held, and pending, as this process has no
+// device to compile it on.
 TEST(the_embedded_sprite_shader_is_there_with_nothing_loaded) {
     cog_scene_destroy(cog_scene_create(cog_world_create()));
     CHECK(cog_gfx_shader_get("cog:shaders/sprite").id != 0);
-    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("cog:shaders/sprite"));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_shader_get_state(cog_gfx_shader_get("cog:shaders/sprite")));
 }
 
 TEST(the_white_sprite_is_placed_with_nothing_loaded_and_an_entity_given_it_is_derived_at_the_first_update) {

@@ -513,7 +513,10 @@ static bool run_process(const char *const *argv, const char *forked, struct test
         .hStdError = write_end,
     };
     PROCESS_INFORMATION process;
-    BOOL started = CreateProcessW(path, command, nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &process);
+    // With no console of its own, the child never attaches to one, nor opens a terminal's window, which could take the
+    // foreground from a test's window: its output goes to the pipe alone.
+    BOOL started =
+        CreateProcessW(path, command, nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process);
     CloseHandle(write_end);
     if (!started) {
         CloseHandle(read_end);
