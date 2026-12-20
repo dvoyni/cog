@@ -303,7 +303,7 @@ static void update_ui(void *) {
 // A node of scene_world under parent with count more components of values, drained at once.
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_component all[4] = {cog_node_component()};
+    cog_component all[4] = {scene_api->node_component()};
     const cog_node node = {.parent = parent};
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
@@ -319,13 +319,13 @@ static cog_entity element(cog_entity parent, cog_ui_element e) {
 // over the whole target, given: a root's space is the target's.
 static cog_entity make_ui(void) {
     scene_world = ecs_api->world_create();
-    scene = cog_scene_create(scene_world);
+    scene = scene_api->create(scene_world);
     ui = cog_ui_create(scene);
     platform_api->on_update(update_ui, nullptr);
     platform_api->on_render(render_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
-    scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                              (const void *const[]){&transform, &camera}, 2);
     return element(scene_camera, (cog_ui_element){.width = target_width, .height = target_height});
 }
@@ -335,7 +335,7 @@ static cog_ui_element *element_of(cog_entity entity) {
 }
 
 static const cog_clip *clip_of(cog_entity entity) {
-    return ecs_api->entity_read(scene_world, entity, cog_clip_component());
+    return ecs_api->entity_read(scene_world, entity, scene_api->clip_component());
 }
 
 // The version of component in entity's chunk, read through ecs's readers, the world's pending stamps landed.
@@ -362,7 +362,7 @@ static void cutting_a_label(void) {
     const cog_ui_box *label_box = ecs_api->entity_read(scene_world, label, cog_ui_box_component());
     CHECK(label_box && label_box->rect.w > 100);
     // Cut to the box, in the label's own space around its text's pivot, +Y up.
-    const cog_transform *at = ecs_api->entity_read(scene_world, label, cog_transform_component());
+    const cog_transform *at = ecs_api->entity_read(scene_world, label, scene_api->transform_component());
     const cog_clip *clip = clip_of(label);
     CHECK(clip);
     cog_vec2 anchor = {40 + at->position.x, 50 - at->position.y};
@@ -490,9 +490,9 @@ static void bringing_back(void) {
     check_rect((cog_rect){-40, -30, 40, 40}, clip->rect);
     PROBE({75, 45, RED}, {85, 45, BLACK});
     // A still screen writes no clip.
-    uint64_t version = version_of(past, cog_clip_component());
+    uint64_t version = version_of(past, scene_api->clip_component());
     for (int i = 0; i < 3; i++) CHECK(cog_test_step());
-    CHECK_EQ_UINT(version, version_of(past, cog_clip_component()));
+    CHECK_EQ_UINT(version, version_of(past, scene_api->clip_component()));
     // Brought back inside, it loses its clip.
     element_of(past)->edges.left = 10;
     CHECK(cog_test_step());
@@ -542,7 +542,7 @@ static void looking_past(void) {
     cog_entity past = node_with(parent, (const cog_component[]){cog_ui_element_component(), cog_ui_looks_component()},
                                 (const void *const[]){&shape, &looks}, 2);
     CHECK(settle_sprite(blue));
-    const cog_sprite *derived = ecs_api->entity_read(scene_world, past, cog_sprite_component());
+    const cog_sprite *derived = ecs_api->entity_read(scene_world, past, scene_api->sprite_component());
     CHECK(derived && derived->sprite.id == blue.id);
     const cog_clip *clip = clip_of(past);
     CHECK(clip);

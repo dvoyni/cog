@@ -21,7 +21,7 @@ typedef struct cog_ui { uint64_t id; } cog_ui;
 COG_API cog_ui cog_ui_create(cog_scene scene);
 COG_API void   cog_ui_destroy(cog_ui ui);
 // An update with UI: cog_ui_input, which takes the update's input against the last layout; the game, which reacts,
-// writes its elements and drains its buffers; cog_ui_update, which lays the tree out and derives; cog_scene_update.
+// writes its elements and drains its buffers; cog_ui_update, which lays the tree out and derives; scene_api->update.
 // Neither drains the game's buffers. cog_ui_update may run twice in an update.
 COG_API void   cog_ui_input(cog_ui ui);
 COG_API void   cog_ui_update(cog_ui ui);

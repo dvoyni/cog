@@ -72,20 +72,20 @@ void scene_sounds_update(scene_sounds *sounds, cog_scene scene) {
     move_emitters(sounds);
     // A listener entity destroyed leaves the listener where it was.
     if (listener.scene.id != scene.id || !ecs_api->entity_is_alive(sounds->world, listener.entity)) return;
-    cog_mat4 world = cog_entity_world_transform(sounds->world, listener.entity);
+    cog_mat4 world = scene_entity_world_transform(sounds->world, listener.entity);
     audio_api->set_listener((cog_vec3){world.m[12], world.m[13], world.m[14]},
                             world_rotation(sounds->world, listener.entity));
 }
 
-void cog_scene_set_listener(cog_scene scene, cog_entity entity) {
-    cog_world world = scene_get_world(scene, __func__);
+void scene_set_listener(cog_scene scene, cog_entity entity) {
+    cog_world world = scene_get_world(scene, "scene_api->set_listener");
     if (!world.id) return;
     if (!entity.index) {
         if (listener.scene.id == scene.id) listener = (listening){};
         return;
     }
     if (!ecs_api->entity_is_alive(world, entity)) {
-        core_api->fail_at_call(__func__, "entity %u is not alive in the world of scene 0x%016" PRIx64, entity.index,
+        core_api->fail_at_call("scene_api->set_listener", "entity %u is not alive in the world of scene 0x%016" PRIx64, entity.index,
                          scene.id);
         return;
     }

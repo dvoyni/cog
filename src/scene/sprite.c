@@ -30,7 +30,7 @@
 #include <stddef.h>
 #include <string.h>
 
-static const char call[] = "cog_scene_update";
+static const char call[] = "scene_api->update";
 
 // The terms of the CHANGED query, in order.
 enum { SPRITE_TERM, MESH_TERM, MATERIAL_TERM, DATA_TERM, ATLAS_TERM };
@@ -77,7 +77,7 @@ typedef struct derived {
 // "cog:meshes/quad" and "cog:shaders/sprite": embedded, so loaded for good.
 static cog_mesh quad(void) {
     static cog_mesh mesh;
-    if (!mesh.id) mesh = cog_mesh_get("cog:meshes/quad");
+    if (!mesh.id) mesh = scene_mesh_get("cog:meshes/quad");
     return mesh;
 }
 

@@ -13,6 +13,7 @@ extern const cog_core_api *core_api;
 extern const cog_platform_api *platform_api;
 extern const cog_gfx_api *gfx_api;
 extern const cog_ecs_api *ecs_api;
+extern const cog_scene_api *scene_api;
 
 // What the helpers build into: the world, the command buffer they record into, the cog_visibility layers each element
 // they add gets, those of the cameras that show its root, and the font labels are in.

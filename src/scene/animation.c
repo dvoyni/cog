@@ -60,8 +60,8 @@ static void destroy(void *object) {
 
 static const cog_resource_type animation_type = {.name = "animation", .destroy = destroy};
 
-cog_animation cog_animation_create(cog_resource res, cog_bytes data, float duration) {
-    static const char call[] = "cog_animation_create";
+cog_animation scene_animation_create(cog_resource res, cog_bytes data, float duration) {
+    static const char call[] = "scene_api->animation_create";
     if (!res.id) return (cog_animation){};
     if (!(duration > 0) || !isfinite(duration)) {
         core_api->fail_at_call(call, "duration is %g, not a finite number above 0", (double)duration);
@@ -84,12 +84,12 @@ cog_animation cog_animation_create(cog_resource res, cog_bytes data, float durat
     return (cog_animation){core_api->resource_put(res, &animation_type, a, COG_RESOURCE_READY, call)};
 }
 
-cog_animation cog_animation_get(const char *id) {
-    return (cog_animation){core_api->resource_get(id, &animation_type, __func__, nullptr).id};
+cog_animation scene_animation_get(const char *id) {
+    return (cog_animation){core_api->resource_get(id, &animation_type, "scene_api->animation_get", nullptr).id};
 }
 
-void cog_animation_destroy(cog_animation animation) {
-    core_api->resource_destroy(animation.id, &animation_type, __func__);
+void scene_animation_destroy(cog_animation animation) {
+    core_api->resource_destroy(animation.id, &animation_type, "scene_api->animation_destroy");
 }
 
 // animation's object while it is READY, NULL otherwise: silently for 0 and one still loading, failing call for a stale
@@ -154,7 +154,7 @@ static filling fill_table(animation *a, const cog_gfx_sprite *frames, uint32_t *
 // frames of several atlases: true once it has, false while any frame is not placed yet.
 static bool settle(animation *a) {
     uint32_t frame = 0, first = 0;
-    switch (fill_table(a, a->waiting, &frame, &first, "cog_animation_create_flipbook")) {
+    switch (fill_table(a, a->waiting, &frame, &first, "scene_api->animation_create_flipbook")) {
     case WAITING: return false;
     case FILLED: core_api->resource_ready(a->handle, a); return true;
     case FAILED: core_api->resource_failed(a->handle, a, "frame %" PRIu32 " failed", frame); return true;
@@ -223,9 +223,9 @@ static bool flipbook_valid(const char *call, const cog_gfx_sprite *frames, uint3
     return true;
 }
 
-cog_animation cog_animation_create_flipbook(cog_resource res, const cog_gfx_sprite *frames, uint32_t count,
+cog_animation scene_animation_create_flipbook(cog_resource res, const cog_gfx_sprite *frames, uint32_t count,
                                             const float *durations, float fps) {
-    static const char call[] = "cog_animation_create_flipbook";
+    static const char call[] = "scene_api->animation_create_flipbook";
     if (!res.id || !flipbook_valid(call, frames, count, durations, fps)) return (cog_animation){};
     uint32_t size = (uint32_t)(sizeof(scene_flipbook) + count * sizeof(scene_flipbook_frame));
     animation *a = core_api->alloc_zero(sizeof *a + size);
@@ -260,8 +260,8 @@ cog_animation cog_animation_create_flipbook(cog_resource res, const cog_gfx_spri
     return (cog_animation){handle};
 }
 
-uint32_t cog_animation_get_flipbook_frame(cog_animation id, float time) {
-    static const char call[] = "cog_animation_get_flipbook_frame";
+uint32_t scene_animation_get_flipbook_frame(cog_animation id, float time) {
+    static const char call[] = "scene_api->animation_get_flipbook_frame";
     if (!id.id) return 0;
     const animation *a = ready(id, call);
     if (!a) return 0;
@@ -307,7 +307,7 @@ static void play(cog_scene scene, cog_entity entity, cog_animation id, bool loop
         if (why[0]) core_api->fail_at_call(call, "%s", why);
         return;
     }
-    double time = cog_scene_get_time(scene);
+    double time = scene_get_time(scene);
     bool fade = fade_seconds > 0 && record.current.animation.id;
     record.previous = fade ? record.current : (cog_animation_track){};
     record.fade_start = fade ? (float)time : 0;
@@ -326,7 +326,7 @@ static void set_speed(cog_scene scene, cog_entity entity, float speed, const cha
         return;
     }
     // The start moves so that the time into the animation is the same at the new speed.
-    double time = cog_scene_get_time(scene);
+    double time = scene_get_time(scene);
     record.current.start = (float)(time * speed - into(&record.current, time));
     record.current.speed = speed;
     scene_entity_put(scene, entity, scene_components.animation_state, &record);
@@ -360,23 +360,23 @@ static float time_of(cog_scene scene, cog_entity entity, const char *call) {
     const cog_animation_state *carried;
     if (!state_of(scene, entity, &record, &carried, call)) return 0;
     const animation *a = record.current.animation.id ? ready(record.current.animation, call) : nullptr;
-    return a ? (float)wrapped(&record.current, cog_scene_get_time(scene), a->duration) : 0;
+    return a ? (float)wrapped(&record.current, scene_get_time(scene), a->duration) : 0;
 }
 
-void cog_animation_play(cog_scene scene, cog_entity entity, cog_animation animation, bool loop, float fade_seconds) {
-    play(scene, entity, animation, loop, fade_seconds, __func__);
+void scene_animation_play(cog_scene scene, cog_entity entity, cog_animation animation, bool loop, float fade_seconds) {
+    play(scene, entity, animation, loop, fade_seconds, "scene_api->animation_play");
 }
 
-void cog_animation_set_speed(cog_scene scene, cog_entity entity, float speed) {
-    set_speed(scene, entity, speed, __func__);
+void scene_animation_set_speed(cog_scene scene, cog_entity entity, float speed) {
+    set_speed(scene, entity, speed, "scene_api->animation_set_speed");
 }
 
-void cog_animation_stop(cog_scene scene, cog_entity entity) {
-    stop(scene, entity, __func__);
+void scene_animation_stop(cog_scene scene, cog_entity entity) {
+    stop(scene, entity, "scene_api->animation_stop");
 }
 
-float cog_animation_get_time(cog_scene scene, cog_entity entity) {
-    return time_of(scene, entity, __func__);
+float scene_animation_get_time(cog_scene scene, cog_entity entity) {
+    return time_of(scene, entity, "scene_api->animation_get_time");
 }
 
 // Packing.

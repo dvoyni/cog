@@ -59,7 +59,7 @@ constexpr int32_t width = 640, height = 360;
 
 // The game's own scene through the forward pipeline, as its default render draws it, read for PROBE.
 static void render(void *, cog_gfx_texture target) {
-    cog_scene_render_forward(game.scene, target);
+    scene_api->render_forward(game.scene, target);
     probe_read(target);
 }
 
@@ -484,15 +484,15 @@ static void walk_frames(void) {
     // Every 1/240 s through the walk and past its end, where the last frame stays.
     for (int i = 0; i <= (int)(total * 240) + 24; i++) {
         float time = (float)i / 240;
-        CHECK_EQ_UINT(frame_in_table(time), cog_animation_get_flipbook_frame(game.walk, time));
+        CHECK_EQ_UINT(frame_in_table(time), scene_api->animation_get_flipbook_frame(game.walk, time));
     }
     // Each frame's first and last moment.
     double start = 0;
     for (uint32_t i = 0; i < WALK_FRAMES; i++) {
-        CHECK_EQ_UINT(i, cog_animation_get_flipbook_frame(game.walk, (float)start));
+        CHECK_EQ_UINT(i, scene_api->animation_get_flipbook_frame(game.walk, (float)start));
         start += walk_durations[i];
         if (i + 1 < WALK_FRAMES)
-            CHECK_EQ_UINT(i, cog_animation_get_flipbook_frame(game.walk, nextafterf((float)start, 0)));
+            CHECK_EQ_UINT(i, scene_api->animation_get_flipbook_frame(game.walk, nextafterf((float)start, 0)));
     }
     // Walking, the lamplighter plays its walk round and round: each step shows the frame the table names for its time,
     // and every frame comes.
@@ -500,8 +500,8 @@ static void walk_frames(void) {
     cog_test_key_down(COG_KEY_D);
     for (int steps = 0; steps < RATE; steps++) {
         CHECK(cog_test_step());
-        float time = cog_animation_get_time(game.scene, game.player);
-        uint32_t frame = cog_animation_get_flipbook_frame(game.walk, time);
+        float time = scene_api->animation_get_time(game.scene, game.player);
+        uint32_t frame = scene_api->animation_get_flipbook_frame(game.walk, time);
         CHECK_EQ_UINT(frame_in_table(time), frame);
         seen[frame] = true;
     }
@@ -762,11 +762,11 @@ static void unloads(void) {
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(game.world);
     cog_transform transform = {{empty_cell.x, empty_cell.y, 0}, cog_quat_identity(),
                                {STONE_SIZE, STONE_SIZE, STONE_SIZE}};
-    cog_mesh mesh = cog_mesh_get("cog:meshes/cube");
+    cog_mesh mesh = scene_api->mesh_get("cog:meshes/cube");
     ecs_api->command_buffer_create_entities(buffer, 1,
-                                            (const cog_component[]){cog_transform_component(), cog_node_component(),
-                                                               cog_visibility_component(), cog_mesh_component(),
-                                                               cog_material_component()},
+                                            (const cog_component[]){scene_api->transform_component(), scene_api->node_component(),
+                                                               scene_api->visibility_component(), scene_api->mesh_component(),
+                                                               scene_api->material_component()},
                                        (const void *const[]){&transform, &(cog_node){.parent = game.stage},
                                                              &(cog_visibility){true, LAYER_STONES}, &mesh, &granite},
                                        5, nullptr);
@@ -944,11 +944,11 @@ static void lit_cube(void) {
     CHECK(farthest.index != 0);
     // Its faces the perspective camera sees, by where their middles appear: the one the moon lights most, and the
     // one it lights least.
-    cog_mat4 cube = cog_entity_world_transform(game.world, farthest);
-    cog_mat4 moon = cog_entity_world_transform(game.world, game.moon);
+    cog_mat4 cube = scene_api->entity_world_transform(game.world, farthest);
+    cog_mat4 moon = scene_api->entity_world_transform(game.world, game.moon);
     cog_vec3 toward_moon = cog_vec3_normalize(cog_vec3_sub(cog_mat4_transform_point(moon, (cog_vec3){}),
                                                            cog_mat4_transform_point(moon, (cog_vec3){0, 0, -1})));
-    cog_vec3 eye = cog_mat4_transform_point(cog_entity_world_transform(game.world, game.stone_camera), (cog_vec3){});
+    cog_vec3 eye = cog_mat4_transform_point(scene_api->entity_world_transform(game.world, game.stone_camera), (cog_vec3){});
     static const cog_vec3 normals[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
     cog_vec2 lit = {}, far = {};
     float most = -2, least = 2;
@@ -957,7 +957,7 @@ static void lit_cube(void) {
         cog_vec3 normal = cog_vec3_normalize(cog_vec3_sub(middle, cog_mat4_transform_point(cube, (cog_vec3){})));
         if (cog_vec3_dot(normal, cog_vec3_sub(eye, middle)) <= 0) continue;
         cog_vec2 pixel;
-        CHECK(cog_camera_get_target_pixel(game.scene, game.stone_camera, middle, &pixel));
+        CHECK(scene_api->camera_get_target_pixel(game.scene, game.stone_camera, middle, &pixel));
         float light = cog_vec3_dot(normal, toward_moon);
         if (light > most) most = light, lit = pixel;
         if (light < least) least = light, far = pixel;

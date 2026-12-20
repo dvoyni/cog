@@ -55,7 +55,7 @@ static void run_ui(cog_test_fn body) {
 // A node of scene_world under parent with count more components of values, drained at once.
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_component all[4] = {cog_node_component()};
+    cog_component all[4] = {scene_api->node_component()};
     const cog_node node = {.parent = parent};
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
@@ -71,7 +71,7 @@ static const cog_transform at_origin = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
 // An orthographic camera of camera's, drawing into the target unless it says otherwise.
 static cog_entity camera_of(cog_camera camera) {
     camera.projection = COG_CAMERA_ORTHOGRAPHIC;
-    return node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    return node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                      (const void *const[]){&at_origin, &camera}, 2);
 }
 
@@ -84,7 +84,7 @@ static cog_entity root_under(cog_entity camera, float width, float height) {
 // target, which shows nothing and so takes no pointer: a root's space is the window's.
 static cog_entity make_ui(void) {
     scene_world = ecs_api->world_create();
-    scene = cog_scene_create(scene_world);
+    scene = scene_api->create(scene_world);
     ui = cog_ui_create(scene);
     platform_api->set_update_rate(1 / step_time, 0);
     platform_api->on_update(update_ui, nullptr);

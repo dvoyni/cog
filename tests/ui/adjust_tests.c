@@ -48,7 +48,7 @@ static void run_ui(cog_test_fn body) {
 
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_component all[4] = {cog_node_component()};
+    cog_component all[4] = {scene_api->node_component()};
     const cog_node node = {.parent = parent};
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
@@ -70,7 +70,7 @@ static void set_settings(cog_ui_settings settings) {
 // target, which shows nothing, and a gamepad in slot 0.
 static cog_entity make_ui(void) {
     scene_world = ecs_api->world_create();
-    scene = cog_scene_create(scene_world);
+    scene = scene_api->create(scene_world);
     ui = cog_ui_create(scene);
     set_settings((cog_ui_settings){});
     platform_api->set_update_rate(1 / step_time, 0);
@@ -78,7 +78,7 @@ static cog_entity make_ui(void) {
     platform_api->on_render(render_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
-    scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                              (const void *const[]){&transform, &camera}, 2);
     cog_test_gamepad_connect(0);
     return element(scene_camera, (cog_ui_element){.width = target_width, .height = target_height});
@@ -90,7 +90,7 @@ static cog_ui_element *element_of(cog_entity entity) {
 
 static void destroy(cog_entity entity) {
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
-    cog_node_destroy_subtree(scene_world, buffer, entity);
+    scene_api->node_destroy_subtree(scene_world, buffer, entity);
     drain(scene_world, buffer);
 }
 
@@ -833,7 +833,7 @@ static void reading_which(void) {
         }
         if (c == 2) element_of(r.area)->states = COG_UI_DISABLED;
         // Its text as high as it, where Go made it as high as its text, which the target here is too short for.
-        if (c == 3) element_of(cog_node_get_first_child(scene_world, r.area))->height = 100;
+        if (c == 3) element_of(scene_api->node_get_first_child(scene_world, r.area))->height = 100;
         step();
         navigate_from(r.area);
         tap(COG_KEY_DOWN);

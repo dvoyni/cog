@@ -66,10 +66,10 @@ static uint32_t cast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hi
     return count;
 }
 
-bool cog_scene_raycast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hit) {
-    return cast(scene, ray, layers, hit, 1, __func__, "hit");
+bool scene_raycast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hit) {
+    return cast(scene, ray, layers, hit, 1, "scene_api->raycast", "hit");
 }
 
-uint32_t cog_scene_raycast_all(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hits, uint32_t max) {
-    return cast(scene, ray, layers, hits, max, __func__, "hits");
+uint32_t scene_raycast_all(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hits, uint32_t max) {
+    return cast(scene, ray, layers, hits, max, "scene_api->raycast_all", "hits");
 }

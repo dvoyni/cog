@@ -21,23 +21,23 @@
 static const cog_color white = {255, 255, 255, 255};
 
 TEST(debug_text_given_a_null_text_does_nothing_sets_the_last_error_and_logs_it) {
-    EXPECT_ERROR("cog_scene_debug_text: text is NULL");
-    EXPECT_ERROR("cog_scene_debug_text_2d: text is NULL");
-    cog_scene scene = cog_scene_create(ecs_api->world_create());
-    cog_scene_debug_text(scene, (cog_vec3){0, 0, 0}, nullptr, white, 0);
-    CHECK_EQ_STR("cog_scene_debug_text: text is NULL", core_api->get_last_error());
-    cog_scene_debug_text_2d(scene, (cog_vec2){0, 0}, nullptr, white, 0);
-    CHECK_EQ_STR("cog_scene_debug_text_2d: text is NULL", core_api->get_last_error());
-    cog_scene_destroy(scene);
+    EXPECT_ERROR("scene_api->debug_text: text is NULL");
+    EXPECT_ERROR("scene_api->debug_text_2d: text is NULL");
+    cog_scene scene = scene_api->create(ecs_api->world_create());
+    scene_api->debug_text(scene, (cog_vec3){0, 0, 0}, nullptr, white, 0);
+    CHECK_EQ_STR("scene_api->debug_text: text is NULL", core_api->get_last_error());
+    scene_api->debug_text_2d(scene, (cog_vec2){0, 0}, nullptr, white, 0);
+    CHECK_EQ_STR("scene_api->debug_text_2d: text is NULL", core_api->get_last_error());
+    scene_api->destroy(scene);
 }
 
 TEST(debug_text_on_scene_0_logs_nothing_and_keeps_the_last_error_even_with_a_null_text) {
     char before[256];
     snprintf(before, sizeof before, "%s", core_api->get_last_error());
-    cog_scene_debug_text((cog_scene){}, (cog_vec3){0, 0, 0}, "text", white, 0);
-    cog_scene_debug_text_2d((cog_scene){}, (cog_vec2){0, 0}, "text", white, 0);
-    cog_scene_debug_text((cog_scene){}, (cog_vec3){0, 0, 0}, nullptr, white, 0);
-    cog_scene_debug_text_2d((cog_scene){}, (cog_vec2){0, 0}, nullptr, white, 0);
+    scene_api->debug_text((cog_scene){}, (cog_vec3){0, 0, 0}, "text", white, 0);
+    scene_api->debug_text_2d((cog_scene){}, (cog_vec2){0, 0}, "text", white, 0);
+    scene_api->debug_text((cog_scene){}, (cog_vec3){0, 0, 0}, nullptr, white, 0);
+    scene_api->debug_text_2d((cog_scene){}, (cog_vec2){0, 0}, nullptr, white, 0);
     CHECK_EQ_STR(before, core_api->get_last_error());
 }
 
@@ -45,18 +45,18 @@ static cog_scene stale;
 
 // Writes both texts on the stale scene, from a job.
 static bool write_on_stale(void *, uint32_t) {
-    cog_scene_debug_text(stale, (cog_vec3){0, 0, 0}, "text", white, 0);
-    cog_scene_debug_text_2d(stale, (cog_vec2){0, 0}, "text", white, 0);
+    scene_api->debug_text(stale, (cog_vec3){0, 0, 0}, "text", white, 0);
+    scene_api->debug_text_2d(stale, (cog_vec2){0, 0}, "text", white, 0);
     return true;
 }
 
 TEST(debug_text_on_a_stale_scene_is_logged_from_the_main_thread_and_from_jobs) {
-    EXPECT_ERROR("cog_scene_debug_text: scene 0x");
-    EXPECT_ERROR("cog_scene_debug_text_2d: scene 0x");
-    stale = cog_scene_create(ecs_api->world_create());
-    cog_scene_destroy(stale);
+    EXPECT_ERROR("scene_api->debug_text: scene 0x");
+    EXPECT_ERROR("scene_api->debug_text_2d: scene 0x");
+    stale = scene_api->create(ecs_api->world_create());
+    scene_api->destroy(stale);
     write_on_stale(nullptr, 0);
-    CHECK(strstr(core_api->get_last_error(), "cog_scene_debug_text_2d: scene 0x"));
+    CHECK(strstr(core_api->get_last_error(), "scene_api->debug_text_2d: scene 0x"));
     CHECK(strstr(core_api->get_last_error(), " is stale"));
     for (int priority = 0; priority < 2; priority++) {
         cog_job job = core_api->job_run(write_on_stale, nullptr, 1, priority ? COG_JOB_BACKGROUND : COG_JOB_HIGH);
@@ -66,11 +66,11 @@ TEST(debug_text_on_a_stale_scene_is_logged_from_the_main_thread_and_from_jobs) {
 }
 
 TEST(debug_text_with_seconds_not_a_finite_number_at_least_0_is_refused) {
-    EXPECT_ERROR("cog_scene_debug_text_2d: seconds is -1, not a finite number at least 0");
-    cog_scene scene = cog_scene_create(ecs_api->world_create());
-    cog_scene_debug_text_2d(scene, (cog_vec2){0, 0}, "text", white, -1);
-    CHECK_EQ_STR("cog_scene_debug_text_2d: seconds is -1, not a finite number at least 0", core_api->get_last_error());
-    cog_scene_destroy(scene);
+    EXPECT_ERROR("scene_api->debug_text_2d: seconds is -1, not a finite number at least 0");
+    cog_scene scene = scene_api->create(ecs_api->world_create());
+    scene_api->debug_text_2d(scene, (cog_vec2){0, 0}, "text", white, -1);
+    CHECK_EQ_STR("scene_api->debug_text_2d: seconds is -1, not a finite number at least 0", core_api->get_last_error());
+    scene_api->destroy(scene);
 }
 
 #include "offscreen.h"
@@ -80,7 +80,7 @@ TEST(debug_text_with_seconds_not_a_finite_number_at_least_0_is_refused) {
 
 static void set_camera(cog_camera camera) {
     camera.clear_color = (cog_color){0, 0, 0, 255};
-    put(scene_world, scene_camera, cog_camera_component(), &camera);
+    put(scene_world, scene_camera, scene_api->camera_component(), &camera);
 }
 
 static void make_debug_scene(cog_camera camera) {
@@ -222,7 +222,7 @@ static uint32_t updates_seen;
 static const cog_vec2 overlay_at = {100, 60};
 
 static void write_overlay(void *) {
-    cog_scene_debug_text_2d(scene, overlay_at, "HH", green, 0);
+    scene_api->debug_text_2d(scene, overlay_at, "HH", green, 0);
 }
 
 static void drawing_overlays(void) {
@@ -276,7 +276,7 @@ TEST(an_overlay_draws_in_its_colour_from_its_target_pixel_at_16_pixels_per_em_an
 static cog_vec3 world_at;
 
 static void write_in_world(void *) {
-    cog_scene_debug_text(scene, world_at, "H", green, 0);
+    scene_api->debug_text(scene, world_at, "H", green, 0);
 }
 
 // The target pixel of position as pass draws it.
@@ -334,7 +334,7 @@ TEST(world_text_draws_at_its_positions_target_pixel_and_the_same_size_near_and_f
 
 static void write_behind(void *) {
     // Behind the cube, whose faces span z -55 to -45 and x -50 to 50: its first H over the cube, its third past it.
-    cog_scene_debug_text(scene, (cog_vec3){30, 40, -80}, "HHH", white, 0);
+    scene_api->debug_text(scene, (cog_vec3){30, 40, -80}, "HHH", white, 0);
 }
 
 static void drawing_hidden_text(void) {
@@ -342,11 +342,11 @@ static void drawing_hidden_text(void) {
     // Drawn opaque black, by a shader of its instance data's colour.
     cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
     const cog_transform transform = {{0, 0, -50}, cog_quat_identity(), {100, 100, 10}};
-    const cog_mesh cube = cog_mesh_get("cog:meshes/cube");
-    const cog_material material = cog_material_create(
+    const cog_mesh cube = scene_api->mesh_get("cog:meshes/cube");
+    const cog_material material = scene_api->material_create(
         core_api->new_resource_id(), &(cog_material_desc){.shader = shader, .instance_component = sized_component(16)});
     const float black[4] = {0, 0, 0, 1};
-    make_entity((const cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component(),
+    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_component(), scene_api->material_component(),
                                         sized_component(16)},
                 (const void *const[]){&transform, &cube, &material, black}, 4);
     CHECK(settle_text("HHH"));
@@ -388,8 +388,8 @@ static const box right_half = {target_width / 2, 0, target_width, target_height}
 
 static void write_once(void *) {
     updates_seen++;
-    if (write_green) cog_scene_debug_text_2d(scene, (cog_vec2){100, 60}, "H", green, 0);
-    if (blue_seconds >= 0) cog_scene_debug_text_2d(scene, (cog_vec2){420, 60}, "H", blue, blue_seconds);
+    if (write_green) scene_api->debug_text_2d(scene, (cog_vec2){100, 60}, "H", green, 0);
+    if (blue_seconds >= 0) scene_api->debug_text_2d(scene, (cog_vec2){420, 60}, "H", blue, blue_seconds);
     write_green = false;
     blue_seconds = -1;
 }
@@ -452,7 +452,7 @@ TEST(debug_text_shows_in_both_renders_of_its_update_is_cleared_by_the_next_and_s
 // ---- overlays in the target's pixels under a camera's viewport, and kept to the debug layers
 
 static void write_in_viewport(void *) {
-    cog_scene_debug_text_2d(scene, (cog_vec2){400, 60}, "H", green, 0);
+    scene_api->debug_text_2d(scene, (cog_vec2){400, 60}, "H", green, 0);
 }
 
 static void placing_in_the_target(void) {
@@ -465,7 +465,7 @@ static void placing_in_the_target(void) {
     CHECK(ink.x1 > ink.x0);
     CHECK(inside(ink, quads_of("H", em, (cog_vec2){400, 60})));
     // A camera sharing no bit with the debug layers draws none.
-    cog_scene_set_debug_layers(scene, 2);
+    scene_api->set_debug_layers(scene, 2);
     uint64_t draws = scene_debug_draws();
     CHECK(read_target());
     CHECK_EQ_INT(0, ink_in(whole_target).x1);
@@ -497,7 +497,7 @@ TEST(overlays_are_placed_in_the_targets_pixels_under_a_viewport_and_drawn_only_b
 static bool write_from_item(void *, uint32_t) {
     char *text = core_api->alloc(2);
     memcpy(text, "H", 2);
-    cog_scene_debug_text_2d(scene, (cog_vec2){100, 60}, text, green, 0);
+    scene_api->debug_text_2d(scene, (cog_vec2){100, 60}, text, green, 0);
     memset(text, 0, 2);
     core_api->free(text);
     return true;

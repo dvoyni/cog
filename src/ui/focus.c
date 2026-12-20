@@ -15,8 +15,9 @@
 // innermost says what has focus once the keepers it is outside go, as Go's requests did.
 
 #include "core/api.h"
+#include "ecs/api.h"
 #include "platform/api.h"
-#include "scene/scene.h"
+#include "scene/api.h"
 #include "ui/ui.h"
 #include "cog.h"
 
@@ -709,7 +710,7 @@ void ui_focus_settle(ui_object *u) {
 // Whether entity is keeper or inside it, by the world's nodes.
 static bool kept_by(cog_world world, cog_entity entity, cog_entity keeper) {
     while (entity.index && !cog_entity_equal(entity, keeper)) {
-        const cog_node *node = ecs_api->entity_read(world, entity, cog_node_component());
+        const cog_node *node = ecs_api->entity_read(world, entity, ui_scene.node);
         entity = node ? node->parent : (cog_entity){};
     }
     return entity.index != 0;

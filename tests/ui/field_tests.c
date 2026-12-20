@@ -51,7 +51,7 @@ static void record_text_input(cog_text_input kind) {
 // A node of scene_world under parent with count more components of values, drained at once.
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_component all[4] = {cog_node_component()};
+    cog_component all[4] = {scene_api->node_component()};
     const cog_node node = {.parent = parent};
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
@@ -68,14 +68,14 @@ static const cog_transform at_origin = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
 // shows nothing: a root's space is the window's. ui's text input goes to the recorder.
 static cog_entity make_ui(void) {
     scene_world = ecs_api->world_create();
-    scene = cog_scene_create(scene_world);
+    scene = scene_api->create(scene_world);
     ui = cog_ui_create(scene);
     ui_set_text_input = record_text_input;
     platform_api->set_update_rate(1 / step_time, 0);
     platform_api->on_update(update_ui, nullptr);
     platform_api->on_render(render_scene, nullptr);
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
-    scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                              (const void *const[]){&at_origin, &camera}, 2);
     return element(scene_camera, (cog_ui_element){.width = target_width, .height = target_height});
 }
@@ -897,7 +897,7 @@ static cog_entity caret;
 
 // Whether the caret shows: cut by no clip.
 static bool caret_shows(void) {
-    return !ecs_api->entity_read(scene_world, caret, cog_clip_component());
+    return !ecs_api->entity_read(scene_world, caret, scene_api->clip_component());
 }
 
 // Whether the caret stands at field's caret, as gfx gives it from where the field's text is drawn, its transform, under
@@ -905,7 +905,7 @@ static bool caret_shows(void) {
 static bool caret_placed(cog_entity field) {
     const cog_ui_box *box = ecs_api->entity_read(scene_world, caret, cog_ui_box_component());
     cog_rect at = gfx_api->text_get_caret(element_of(field)->text, selection_of(field).caret);
-    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, cog_transform_component());
+    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, scene_api->transform_component());
     cog_rect want = {drawn->position.x + at.x, -drawn->position.y - at.y - at.h, 2, at.h};
     return !memcmp(&box->rect, &want, sizeof want);
 }
@@ -915,7 +915,7 @@ static void placing_the_caret(void) {
     caret = element(fields[0], (cog_ui_element){.flags = COG_UI_CARET, .width = 2, .color = {255, 255, 255, 255}});
     cog_ui_set_settings(ui, &(cog_ui_settings){.caret_blink_time = 0.5f});
     CHECK(cog_test_step());
-    CHECK(ecs_api->entity_read(scene_world, caret, cog_clip_component()));
+    CHECK(ecs_api->entity_read(scene_world, caret, scene_api->clip_component()));
     press_at_end();
     CHECK(cog_test_step());
     CHECK(caret_shows());
@@ -952,7 +952,7 @@ static void placing_the_caret(void) {
     // Hidden once editing ends.
     tap(COG_KEY_ESCAPE);
     CHECK(cog_test_step());
-    CHECK(ecs_api->entity_read(scene_world, caret, cog_clip_component()));
+    CHECK(ecs_api->entity_read(scene_world, caret, scene_api->clip_component()));
 }
 
 FIELD_TEST(ui_places_the_caret_child_at_gfxs_caret_and_blinks_it_while_the_field_is_edited, placing_the_caret)

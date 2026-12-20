@@ -32,6 +32,7 @@ static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
 static const cog_gfx_api *gfx_api;           // got right after the composition
 static const cog_ecs_api *ecs_api;           // got right after the composition
+static const cog_scene_api *scene_api;       // got right after the composition
 
 // Names the save folder, so a shipped game never changes it.
 #define APP_NAME "cog-example-lifecycle"
@@ -218,7 +219,7 @@ static void update(void *) {
         note(minimized ? "minimized" : "restored");
     }
     if (++write_counts()->updates % LOSS_EVERY == 0) cog_test_lose_device();
-    cog_scene_update(scene);
+    scene_api->update(scene);
 }
 
 // ---- the scene
@@ -230,7 +231,7 @@ static cog_gfx_text text_at(cog_command_buffer buffer, float x, float y, const c
     cog_gfx_text_style style = {.size = size};
     cog_text text = {.text = gfx_api->text_create(core_api->new_resource_id(), font, string, &style), .color = color};
     ecs_api->command_buffer_create_entities(buffer, 1,
-                                            (const cog_component[]){cog_transform_component(), cog_text_component()},
+                                            (const cog_component[]){scene_api->transform_component(), scene_api->text_component()},
                                             (const void *const[]){&transform, &text}, 2, nullptr);
     return text.text;
 }
@@ -243,15 +244,15 @@ static cog_transform item(cog_command_buffer buffer, float x, float scale, const
 
 // An entity at x showing texture on a quad SHOWN pixels wide, unlit and sampled nearest; alive once buffer is drained.
 static void texture_item(cog_command_buffer buffer, float x, const char *label, cog_gfx_texture texture) {
-    cog_material material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
+    cog_material material = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){
         .shader = gfx_api->shader_get("cog:shaders/unlit")});
-    cog_material_set_binding(material, "base_color_texture", (cog_gfx_bind){.texture = texture});
-    cog_material_set_binding(material, "material_sampler",
+    scene_api->material_set_binding(material, "base_color_texture", (cog_gfx_bind){.texture = texture});
+    scene_api->material_set_binding(material, "material_sampler",
                              (cog_gfx_bind){.sampler = gfx_api->sampler_get("cog:samplers/nearest_clamp")});
     cog_transform transform = item(buffer, x, SHOWN, label);
-    cog_mesh quad = cog_mesh_get("cog:meshes/quad");
+    cog_mesh quad = scene_api->mesh_get("cog:meshes/quad");
     ecs_api->command_buffer_create_entities(
-        buffer, 1, (const cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component()},
+        buffer, 1, (const cog_component[]){scene_api->transform_component(), scene_api->mesh_component(), scene_api->material_component()},
         (const void *const[]){&transform, &quad, &material}, 3, nullptr);
 }
 
@@ -260,7 +261,7 @@ static void sprite_item(cog_command_buffer buffer, float x, const char *label, c
     cog_transform transform = item(buffer, x, 1, label);
     cog_sprite shown = {sprite, {SHOWN, SHOWN}, {255, 255, 255, 255}};
     ecs_api->command_buffer_create_entities(buffer, 1,
-                                            (const cog_component[]){cog_transform_component(), cog_sprite_component()},
+                                            (const cog_component[]){scene_api->transform_component(), scene_api->sprite_component()},
                                             (const void *const[]){&transform, &shown}, 2, nullptr);
 }
 
@@ -270,6 +271,7 @@ int main(void) {
     platform_api = cog_platform_api_get();
     gfx_api = cog_gfx_api_get();
     ecs_api = cog_ecs_api_get();
+    scene_api = cog_scene_api_get();
     platform_api->set_window_title("cog: the lifecycle and device loss");
     platform_api->set_update_rate(RATE, 0);
     platform_api->fs_mount_read_write(platform_api->fs_rw_create_disk(APP_NAME, ""), "saves/", 0);
@@ -278,12 +280,12 @@ int main(void) {
     // One unit is one pixel, the origin at the window's centre, +Y up. The camera, the items, the texts and the run's
     // counts are entities, made through one command buffer and alive once it is drained.
     world = ecs_api->world_create();
-    scene = cog_scene_create(world);
+    scene = scene_api->create(world);
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     cog_transform origin = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = background};
     ecs_api->command_buffer_create_entities(buffer, 1,
-                                            (const cog_component[]){cog_transform_component(), cog_camera_component()},
+                                            (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                                             (const void *const[]){&origin, &camera}, 2, nullptr);
     run = ecs_api->component_register("lifecycle.run", sizeof(run_counts));
     ecs_api->command_buffer_create_entities(buffer, 1, &run, nullptr, 1, &run_entity);   // zeroed

@@ -9,7 +9,7 @@
 // cog_ui_update, which holds it within the area's range, and keeps what it wrote, so a position the game writes in
 // between is told by its differing, and ends ui's move along that axis.
 
-#include "scene/scene.h"
+#include "ecs/api.h"
 #include "ui/ui.h"
 #include "cog.h"
 #include "core/api.h"

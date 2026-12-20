@@ -249,8 +249,8 @@ typedef struct cog_core_api {
     // Gets: the id's handle at once, loading the id on first use and holding it as one resources_load would;
     // 0 only if the id already holds a resource of another type.
     // Also: gfx_api->buffer_get, gfx_api->texture_get, gfx_api->sampler_get, gfx_api->shader_get, gfx_api->pipeline_get,
-    // gfx_api->atlas_get, gfx_api->sprite_get, gfx_api->font_get (gfx); audio_api->sound_get (audio); cog_mesh_get,
-    // cog_material_get, cog_animation_get (scene).
+    // gfx_api->atlas_get, gfx_api->sprite_get, gfx_api->font_get (gfx); audio_api->sound_get (audio); scene_api->mesh_get,
+    // scene_api->material_get, scene_api->animation_get (scene).
 } cog_core_api;
 
 #define COG_CORE_API         "cog.core"

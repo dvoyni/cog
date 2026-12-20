@@ -32,6 +32,7 @@ static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
 static const cog_gfx_api *gfx_api;           // got right after the composition
 static const cog_ecs_api *ecs_api;           // got right after the composition
+static const cog_scene_api *scene_api;       // got right after the composition
 
 enum { RATE = 60 };   // updates per second
 
@@ -54,7 +55,7 @@ static cog_gfx_text line_at(cog_command_buffer buffer, float x, float y, cog_col
     cog_transform transform = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_text text = {.text = gfx_api->text_create(core_api->new_resource_id(), font, "", &line_style), .color = color};
     ecs_api->command_buffer_create_entities(buffer, 1,
-                                            (const cog_component[]){cog_transform_component(), cog_text_component()},
+                                            (const cog_component[]){scene_api->transform_component(), scene_api->text_component()},
                                             (const void *const[]){&transform, &text}, 2, nullptr);
     return text.text;
 }
@@ -88,7 +89,7 @@ static void square_at(cog_command_buffer buffer, cog_gfx_sprite sprite, cog_vec2
     cog_transform transform = {{x, y, z}, cog_quat_identity(), {1, 1, 1}};
     cog_sprite shown = {sprite, size, color};
     ecs_api->command_buffer_create_entities(buffer, 1,
-                                            (const cog_component[]){cog_transform_component(), cog_sprite_component(), tag},
+                                            (const cog_component[]){scene_api->transform_component(), scene_api->sprite_component(), tag},
                                             (const void *const[]){&transform, &shown, nullptr}, tag ? 3 : 2, nullptr);
 }
 
@@ -323,7 +324,7 @@ static void update(void *) {
     read_mouse();
     read_touches();
     read_gamepads();
-    cog_scene_update(scene);
+    scene_api->update(scene);
 }
 
 // A heading at x, y.
@@ -337,6 +338,7 @@ int main(void) {
     platform_api = cog_platform_api_get();
     gfx_api = cog_gfx_api_get();
     ecs_api = cog_ecs_api_get();
+    scene_api = cog_scene_api_get();
     platform_api->set_window_title("cog: input");
     platform_api->set_window_size((cog_size){1280, 720});
     platform_api->set_update_rate(RATE, 0);
@@ -344,12 +346,12 @@ int main(void) {
     // One unit is one pixel, the origin at the window's centre, +Y up. The camera, the lines and the squares are
     // entities, made through one command buffer and alive once it is drained.
     cog_world world = ecs_api->world_create();
-    scene = cog_scene_create(world);
+    scene = scene_api->create(world);
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     cog_transform origin = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = background};
     ecs_api->command_buffer_create_entities(buffer, 1,
-                                            (const cog_component[]){cog_transform_component(), cog_camera_component()},
+                                            (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                                             (const void *const[]){&origin, &camera}, 2, nullptr);
     font = gfx_api->font_get("cog:fonts/default");
 
@@ -394,8 +396,8 @@ int main(void) {
     // it, and found by a query of the tag.
     steered = ecs_api->component_register("input.steered", 0);
     turned = ecs_api->component_register("input.turned", 0);
-    markers = ecs_api->query_create(world, (const cog_term[]){{cog_transform_component(), 0}, {steered, 0}}, 2);
-    pointers = ecs_api->query_create(world, (const cog_term[]){{cog_transform_component(), 0}, {turned, 0}}, 2);
+    markers = ecs_api->query_create(world, (const cog_term[]){{scene_api->transform_component(), 0}, {steered, 0}}, 2);
+    pointers = ecs_api->query_create(world, (const cog_term[]){{scene_api->transform_component(), 0}, {turned, 0}}, 2);
     square_at(buffer, centred, field_size, dim, field_centre.x, field_centre.y, 0, 0);
     square_at(buffer, centred, (cog_vec2){MARKER, MARKER}, heading_color, field_centre.x, field_centre.y, 1, steered);
     square_at(buffer, centred, (cog_vec2){180, 180}, dim, dial_centre.x, dial_centre.y, 0, 0);

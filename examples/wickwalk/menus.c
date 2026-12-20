@@ -28,7 +28,7 @@ static cog_entity element(cog_command_buffer buffer, cog_entity parent, cog_ui_e
     cog_visibility visibility = {shown, LAYER_MENUS};
     ecs_api->command_buffer_create_entities(
         buffer, 1,
-        (const cog_component[]){cog_node_component(), cog_ui_element_component(), cog_visibility_component()},
+        (const cog_component[]){scene_api->node_component(), cog_ui_element_component(), scene_api->visibility_component()},
         (const void *const[]){&(cog_node){.parent = parent}, &shape, &visibility}, 3, &entity);
     return entity;
 }
@@ -133,7 +133,7 @@ static void show_controls_list(void) {
 
 void menus_fit(void) {
     cog_size window = platform_api->get_window_size();
-    cog_camera *camera = ecs_api->entity_write(game.world, game.menus.camera, cog_camera_component());
+    cog_camera *camera = ecs_api->entity_write(game.world, game.menus.camera, scene_api->camera_component());
     camera->height = (float)window.h / (float)game.zoom;
 }
 
@@ -144,7 +144,7 @@ void menus_create(cog_command_buffer buffer) {
                          .keep_color = true};
     // A node, as the parent of the menus' roots.
     ecs_api->command_buffer_create_entities(
-        buffer, 1, (const cog_component[]){cog_transform_component(), cog_camera_component(), cog_node_component()},
+        buffer, 1, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component(), scene_api->node_component()},
         (const void *const[]){&origin, &camera, &(cog_node){}}, 3, &parts->camera);
     // Quit is hidden where a game never quits, on iOS and the web.
     cog_platform platform = platform_api->get_platform_info().platform;
@@ -183,7 +183,7 @@ void menus_show(menu shown) {
     const cog_entity roots[] = {parts->title, parts->pause, parts->settings};
     const menu root_menus[] = {MENU_TITLE, MENU_PAUSE, MENU_SETTINGS};
     for (size_t i = 0; i < sizeof roots / sizeof roots[0]; i++) {
-        cog_visibility *visibility = ecs_api->entity_write(game.world, roots[i], cog_visibility_component());
+        cog_visibility *visibility = ecs_api->entity_write(game.world, roots[i], scene_api->visibility_component());
         visibility->visible = root_menus[i] == shown && !game.closing;
     }
     bool showing = shown != MENU_NONE && !game.closing;
