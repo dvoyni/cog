@@ -257,7 +257,7 @@ static bool pending(void) {
     for (size_t i = 0; i < sizeof game_ids / sizeof *game_ids; i++)
         if (core_api->get_resource_state(game_ids[i]) == COG_RESOURCE_PENDING) return true;
     for (size_t i = 0; i < sizeof embedded_ids / sizeof *embedded_ids; i++)
-        if (state_of(core_api->resource_id(embedded_ids[i].id).id, embedded_ids[i].type) == COG_RESOURCE_PENDING) return true;
+        if (embedded_state(embedded_ids[i].id, embedded_ids[i].type) == COG_RESOURCE_PENDING) return true;
     for (uint32_t i = 0; i < material_count; i++)
         if (material_pending(materials[i])) return true;
     if (scene_shader_variants_pending()) return true;

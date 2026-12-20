@@ -200,9 +200,22 @@ static inline void change_component(cog_world world, cog_entity entity, cog_comp
     cog_world_drain_buffers(world);
 }
 
-// Steps while id reads PENDING.
+// Steps while id reads PENDING. Never a cog: id, which reads READY by its id alone: settle_embedded reads one.
 static inline bool settle_id(const char *id) {
     while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING)
+        if (!cog_test_step()) return false;
+    return true;
+}
+
+// The state of what embedded id, a cog: id, holds, read through its handle as type: the id alone reads READY, always
+// loaded, while what it holds may be pending, as until there is a device, or as a device loss's reload leaves it.
+static inline cog_resource_state embedded_state(const char *id, const cog_resource_type *type) {
+    return state_of(core_api->resource_id(id).id, type);
+}
+
+// Steps while what embedded id holds reads PENDING through its handle as type.
+static inline bool settle_embedded(const char *id, const cog_resource_type *type) {
+    while (embedded_state(id, type) == COG_RESOURCE_PENDING)
         if (!cog_test_step()) return false;
     return true;
 }

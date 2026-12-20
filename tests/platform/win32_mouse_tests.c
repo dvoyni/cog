@@ -437,7 +437,7 @@ TEST(a_focus_loss_releases_every_mouse_button_still_down_listed_as_cancels) {
 // would, and with the foreground, the lock's relative motion reads in the delta and focus moving to another window
 // releases a button held. SendInput's input reaches the window's queue in its own time, so each read steps until what
 // it waits for arrives, with no limit, or, where the body took the foreground, until another window takes it, which
-// the input may then go to, failing the test and naming that window. Each body first takes the foreground for the
+// the input may then go to, skipping the test and naming that window. Each body first takes the foreground for the
 // window, since shown without activation it can open behind the window in front, which then takes the pointer's moves
 // and clicks; and moves it where no shell surface covers the points it uses (win32_real_input.h).
 
@@ -463,13 +463,13 @@ static bool take_foreground(void) {
 }
 
 // Whether the window still has the foreground the body took, or the body took none: false once another window has
-// taken it, printing that window the first time, so a wait for input that may have gone to that window ends at once
-// and the test fails saying what took it.
+// taken it, printing foreground_stolen and that window the first time, so a wait for input that may have gone to that
+// window ends at once and the test skips saying what took it.
 static bool keeps_foreground(void) {
     if (foreground_lost) return false;
     if (!foreground_taken || GetForegroundWindow() == cog_window()) return true;
     foreground_lost = true;
-    print_window("another window took the foreground", GetForegroundWindow());
+    print_window(foreground_stolen, GetForegroundWindow());
     return false;
 }
 
@@ -610,23 +610,27 @@ TEST_CHILD(win32_mouse_moves_the_real_mouse_locked) {
     cog_plugin_register_builtins();
     test_get_apis();
     use_fakes();
-    CHECK_EQ_INT(0, run_windowed(body_moving_the_real_mouse_locked));
+    int code = run_windowed(body_moving_the_real_mouse_locked);
     if (real_refused) {
         printf("%s\n", foreground_refused);
         return;
     }
+    if (foreground_lost) return;
+    CHECK_EQ_INT(0, code);
     check_vec2((cog_vec2){40, 30}, real_before_lock);
     CHECK(real_locked);
     check_vec2((cog_vec2){20, -7}, real_locked_delta);
     check_vec2((cog_vec2){40, 30}, real_locked_position);
 }
 
-// Runs a child that may find the foreground refused, skipping the test where it did.
+// Runs a child that may find the foreground refused, or taken from it mid-test, skipping the test where it did, saying
+// which window took it.
 #define SPAWN_IN_FOREGROUND(name)                                                                                      \
     do {                                                                                                               \
         struct test_child child;                                                                                       \
         SPAWN(name, &child);                                                                                           \
         if (strstr(child.output, foreground_refused)) SKIP("%s", foreground_refused);                                 \
+        SKIP_WHERE_STOLEN(&child);                                                                                     \
         check_child(&child);                                                                                           \
     } while (0)
 
@@ -717,11 +721,13 @@ TEST_CHILD(win32_mouse_scrolls_the_real_wheel) {
     cog_plugin_register_builtins();
     test_get_apis();
     use_fakes();
-    CHECK_EQ_INT(0, run_windowed(body_scrolling_the_real_wheel));
+    int code = run_windowed(body_scrolling_the_real_wheel);
     if (real_refused) {
         printf("%s\n", foreground_refused);
         return;
     }
+    if (foreground_lost) return;
+    CHECK_EQ_INT(0, code);
     check_vec2((cog_vec2){0, 3}, real_wheel_away);
     check_vec2((cog_vec2){0, -0.5f}, real_wheel_toward);
     check_vec2((cog_vec2){1, 0}, real_wheel_right);
@@ -771,11 +777,13 @@ TEST_CHILD(win32_mouse_releases_the_real_button_on_a_focus_move) {
     cog_plugin_register_builtins();
     test_get_apis();
     use_fakes();
-    CHECK_EQ_INT(0, run_windowed(body_moving_focus_with_a_button_down));
+    int code = run_windowed(body_moving_focus_with_a_button_down);
     if (real_refused) {
         printf("%s\n", foreground_refused);
         return;
     }
+    if (foreground_lost) return;
+    CHECK_EQ_INT(0, code);
     CHECK(real_held);
     CHECK(real_released_by_focus);
 }

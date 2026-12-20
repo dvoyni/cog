@@ -151,7 +151,7 @@ static void drawing_a_button(void) {
     CHECK(settle_sprite(sprite));
     while (cog_gfx_text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
     CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/text")));
-    CHECK(settle_id("cog:fonts/default"));
+    CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     cog_rect button_box = box_of(button).rect, label_box = box_of(label).rect;
     check_rect((cog_rect){40, 50, 240, 100}, button_box);
     CHECK(label_box.w > 0 && label_box.h > 0);

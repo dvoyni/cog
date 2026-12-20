@@ -110,7 +110,7 @@ static void make_field(const char *string, float height) {
     const cog_ui_field limits = {};
     field = node_with(root, (const cog_component[]){cog_ui_element_component(), cog_ui_field_component()},
                       (const void *const[]){&e, &limits}, 2);
-    CHECK(settle_id("cog:fonts/default"));
+    CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     settle_text();
 }
 
