@@ -92,8 +92,8 @@ static void use_stand_ins(void) {
 }
 
 static void put_back(void) {
-    ui_text_get_info = cog_gfx_text_get_info;
-    ui_text_update = cog_gfx_text_update;
+    ui_text_get_info = gfx_api->text_get_info;
+    ui_text_update = gfx_api->text_update;
 }
 
 static cog_gfx_text text_in(const char *string) {

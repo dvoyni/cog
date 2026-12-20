@@ -63,6 +63,7 @@ static uint32_t acts;
 
 static const cog_core_api *core_api;     // got right after the composition
 static const cog_platform_api *platform_api;     // got right after the composition
+static const cog_gfx_api *gfx_api;               // got right after the composition
 static const cog_tween_api *tween_api;   // got right after the composition
 static cog_timeline timeline;
 static uint64_t position_path;   // "units[].position": a cog_vec2, the unit's tile as its column and row
@@ -390,9 +391,9 @@ static cog_gfx_sprite insert_art(const char *const *rows, int height, const char
             const char *key = strchr(keys, rows[y][x]);
             if (key) pixels[y * width + x] = palette[key - keys];
         }
-    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas,
-                                (cog_bytes){pixels, (size_t)(width * height) * sizeof(cog_color)},
-                                (cog_size){width, height}, nullptr);   // copied
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas,
+                                 (cog_bytes){pixels, (size_t)(width * height) * sizeof(cog_color)},
+                                 (cog_size){width, height}, nullptr);   // copied
 }
 
 #define ART(rows) rows, (int)(sizeof rows / sizeof rows[0])
@@ -425,12 +426,13 @@ int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
+    gfx_api = cog_gfx_api_get();
     tween_api = cog_tween_api_get();
 
     platform_api->set_window_title("cog: tweens");
     platform_api->set_update_rate(RATE, 0);
 
-    atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
+    atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
     cog_gfx_sprite tile = make_tile(), body = make_unit();
 

@@ -6,7 +6,7 @@
 
 #include <cog.h>
 
-// What one layout of every root took, in seconds: with each text's info from gfx's cached cog_gfx_text_get_info, and
+// What one layout of every root took, in seconds: with each text's info from gfx's cached gfx_api->text_get_info, and
 // with a stand-in that hands back what that gave, as Go stood its text in, the difference being text's share.
 typedef struct layout_times {
     double real, stood_in;

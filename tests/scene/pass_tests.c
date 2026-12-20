@@ -40,7 +40,7 @@ TEST(drawing_a_pass_outside_the_render_callback_does_nothing_and_sets_the_last_e
 #define FRAGMENT(name, color) "@fragment fn fs_" name "() -> @location(0) vec4f { return vec4f(" color "); }\n"
 
 static cog_gfx_shader shader_of(const char *wgsl) {
-    return cog_gfx_shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
+    return gfx_api->shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
 }
 
 static cog_material material_from(const cog_material_desc *desc) {
@@ -97,10 +97,10 @@ static void own_view(cog_scene_pass *pass) {
 
 // A depth target the size of the target.
 static cog_gfx_texture depth_target(void) {
-    return cog_gfx_texture_create(core_api->new_resource_id(),
-                                  &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F,
-                                                          .size = {target_width, target_height},
-                                                          .render_target = true});
+    return gfx_api->texture_create(core_api->new_resource_id(),
+                                   &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F,
+                                                           .size = {target_width, target_height},
+                                                           .render_target = true});
 }
 
 // The target cleared to blue, as each child's camera clears it.
@@ -163,7 +163,7 @@ static void drawing_an_outline(void) {
     CHECK_EQ_STR("fs_outline", drawn_a->desc.fragment);
     // Depth only, with the pass's colour target, which it leaves as it is.
     CHECK_EQ_PTR(nullptr, drawn_b->desc.fragment);
-    CHECK_EQ_INT(cog_gfx_get_screen_format(), drawn_b->desc.color[0]);
+    CHECK_EQ_INT(gfx_api->get_screen_format(), drawn_b->desc.color[0]);
     CHECK_EQ_INT(COG_GFX_FORMAT_DEPTH32F, drawn_b->desc.depth);
 }
 
@@ -250,7 +250,7 @@ static void render_asking(void *, cog_gfx_texture target) {
     const scene_mesh *quad = scene_mesh_ready(cog_mesh_get("cog:meshes/quad"), "test");
     const scene_mesh *mesh = scene_mesh_ready(asked.mesh, "test");
     if (!quad || !mesh) return;
-    cog_gfx_format screen = cog_gfx_get_screen_format();
+    cog_gfx_format screen = gfx_api->get_screen_format();
     const cog_gfx_targets forward = {{screen}, COG_GFX_FORMAT_DEPTH32F, 1}, no_depth = {{screen}, 0, 1},
                           half = {{COG_GFX_FORMAT_RGBA16F}, COG_GFX_FORMAT_DEPTH32F, 1};
     asked.got[0] = scene_material_pipeline(asked.first, "color", quad, &forward, "test");
@@ -263,7 +263,7 @@ static void render_asking(void *, cog_gfx_texture target) {
 
 // A shader's source, given by "late/*.shader" once a held read lands.
 static void load_late(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_gfx_shader_create(res, colored_wgsl, nullptr, 0);
+    gfx_api->shader_create(res, colored_wgsl, nullptr, 0);
 }
 
 static void making_pipelines_once(void) {
@@ -303,7 +303,7 @@ static void making_pipelines_once(void) {
     // A material whose shader is ready only once its id has loaded draws nothing until then, and then draws with a
     // pipeline made for it.
     cog_material late =
-        material_from(&(cog_material_desc){.shader = cog_gfx_shader_get("held/late.shader"),
+        material_from(&(cog_material_desc){.shader = gfx_api->shader_get("held/late.shader"),
                                          .instance_component = sized_component(16)});
     colored(200, 0, 0, late, 0, 1, 0, 1);
     PROBE({AT(-200, 0), WHITE}, {AT(200, 0), BLUE});
@@ -527,15 +527,15 @@ TEST(a_data_binding_in_a_passs_group_2_reaches_every_draw_of_the_pass) {
 
 // An 8 by 8 sprite of color, its bytes in RGBA order, in an RGBA8_SRGB atlas of its own sampled nearest.
 static cog_gfx_sprite sprite_in_atlas_of_its_own(const uint8_t color[4]) {
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
-                                                                          .format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                          .filter = COG_GFX_FILTER_NEAREST,
-                                                                          .page_size = 64,
-                                                                      });
+    cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
+                                                                           .format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                           .filter = COG_GFX_FILTER_NEAREST,
+                                                                           .page_size = 64,
+                                                                       });
     uint8_t pixels[8 * 8][4];
     for (int i = 0; i < 8 * 8; i++) memcpy(pixels[i], color, 4);
-    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 8},
-                                &(cog_gfx_sprite_desc){});
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 8},
+                                 &(cog_gfx_sprite_desc){});
 }
 
 static void tinting_sprites_by_pass(void) {

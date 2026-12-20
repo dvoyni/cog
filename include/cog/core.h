@@ -213,7 +213,7 @@ typedef struct cog_core_api {
     COG_THREADSAFE void (*resources_unload)(const char *const *ids, uint32_t count);   // -1; destroyed at 0, handles kept; an id not loaded is an error
     // READY once its work is done and all it created is; FAILED if any fails. A sub-id gives its id's state. A "cog:"
     // id reads READY always, though what it holds may be pending, as before there is a device or while a device loss
-    // reloads it: its own state is read through its handle, as by cog_gfx_font_get_state.
+    // reloads it: its own state is read through its handle, as by gfx_api->font_get_state.
     COG_THREADSAFE cog_resource_state (*get_resource_state)(const char *id);
     // CPU data: bytes kept in memory as a resource. The built-in "*" loader makes one for ids no other loader matches.
     COG_THREADSAFE void (*data_create)(cog_resource res, cog_bytes data);   // copied
@@ -250,8 +250,8 @@ typedef struct cog_core_api {
     COG_THREADSAFE void (*resource_reload_lost)(void);   // requests again every loaded id holding a lost resource
     // Gets: the id's handle at once, loading the id on first use and holding it as one resources_load would;
     // 0 only if the id already holds a resource of another type.
-    // Also: cog_gfx_buffer_get, cog_gfx_texture_get, cog_gfx_sampler_get, cog_gfx_shader_get, cog_gfx_pipeline_get,
-    // cog_gfx_atlas_get, cog_gfx_sprite_get, cog_gfx_font_get (gfx); cog_sound_get (audio); cog_mesh_get,
+    // Also: gfx_api->buffer_get, gfx_api->texture_get, gfx_api->sampler_get, gfx_api->shader_get, gfx_api->pipeline_get,
+    // gfx_api->atlas_get, gfx_api->sprite_get, gfx_api->font_get (gfx); cog_sound_get (audio); cog_mesh_get,
     // cog_material_get, cog_animation_get (scene).
 } cog_core_api;
 

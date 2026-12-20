@@ -49,11 +49,11 @@ static void count_web_device_update(void *) {
     web_device_updates++;
 }
 
-// Steps until the device has come, as cog_gfx_is_format_supported tells, counting the steps: with no time limit, the
+// Steps until the device has come, as gfx_api->is_format_supported tells, counting the steps: with no time limit, the
 // runner's timeout ending a device that never comes.
 static uint64_t step_until_the_device_comes(void) {
     uint64_t steps = 0;
-    while (!cog_gfx_is_format_supported(COG_GFX_FORMAT_RGBA8)) {
+    while (!gfx_api->is_format_supported(COG_GFX_FORMAT_RGBA8)) {
         cog_test_step();
         steps++;
     }
@@ -63,7 +63,7 @@ static uint64_t step_until_the_device_comes(void) {
 // The window opens before the body, so the device is asked for, but no step has delivered it yet; every step until
 // it comes runs its update.
 static void wait_for_the_device_counting_updates(void) {
-    CHECK(!cog_gfx_is_format_supported(COG_GFX_FORMAT_RGBA8));
+    CHECK(!gfx_api->is_format_supported(COG_GFX_FORMAT_RGBA8));
     CHECK_EQ_STR("", cog_gfx_adapter_vendor());
     uint64_t steps = step_until_the_device_comes();
     CHECK(steps > 0);
@@ -109,9 +109,9 @@ static void check_formats_as_the_device_has_them(void) {
     for (size_t i = 0; i < sizeof compressed_formats / sizeof *compressed_formats; i++) {
         char has[96];
         snprintf(has, sizeof has, "return lastDevice.features.has(\"%s\");", compressed_formats[i].feature);
-        CHECK_EQ_INT(test_web_run_script(has), cog_gfx_is_format_supported(compressed_formats[i].format));
+        CHECK_EQ_INT(test_web_run_script(has), gfx_api->is_format_supported(compressed_formats[i].format));
     }
-    CHECK(!cog_gfx_is_format_supported(COG_GFX_FORMAT_ETC2_RGB8));
+    CHECK(!gfx_api->is_format_supported(COG_GFX_FORMAT_ETC2_RGB8));
 }
 
 static int body_reading_the_formats(void *) {
@@ -138,7 +138,7 @@ TEST(on_the_web_each_compressed_format_is_supported_as_the_devices_features_say)
 
 static void check_no_compressed_format(void) {
     for (size_t i = 0; i < sizeof compressed_formats / sizeof *compressed_formats; i++)
-        CHECK(!cog_gfx_is_format_supported(compressed_formats[i].format));
+        CHECK(!gfx_api->is_format_supported(compressed_formats[i].format));
 }
 
 static int body_reading_no_compressed_format(void *) {
@@ -189,7 +189,7 @@ TEST(on_the_web_an_uncaptured_error_on_the_device_is_logged_at_error) {
 
 static void check_the_device_made(void) {
     CHECK(cog_gfx_has_device());
-    CHECK(cog_gfx_is_format_supported(COG_GFX_FORMAT_RGBA8));
+    CHECK(gfx_api->is_format_supported(COG_GFX_FORMAT_RGBA8));
 }
 
 static int body_reading_the_device_at_once(void *) {
@@ -223,8 +223,8 @@ static cog_gfx_format screen_format_of_the_page(void) {
 // render target and a copy source.
 
 static void check_the_canvas_configuration(void) {
-    CHECK_EQ_INT(screen_format_of_the_page(), cog_gfx_get_screen_format());
-    CHECK(!cog_gfx_is_format_supported(COG_GFX_FORMAT_RGBA8));
+    CHECK_EQ_INT(screen_format_of_the_page(), gfx_api->get_screen_format());
+    CHECK(!gfx_api->is_format_supported(COG_GFX_FORMAT_RGBA8));
     step_until_the_device_comes();
     CHECK(test_web_run_script("const configuration = document.querySelector('canvas').getContext('webgpu')"
                               "  .getConfiguration();"
@@ -246,7 +246,7 @@ static int body_checking_the_canvas_configuration(void *) {
 TEST_CHILD(web_canvas_configuration) {
     cog_plugin_register_builtins();
     test_get_apis();
-    CHECK_EQ_INT(COG_GFX_FORMAT_NONE, cog_gfx_get_screen_format());
+    CHECK_EQ_INT(COG_GFX_FORMAT_NONE, gfx_api->get_screen_format());
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_checking_the_canvas_configuration, nullptr));
 }
 
@@ -266,7 +266,7 @@ static struct {
 
 static void render_reading_the_target(void *, cog_gfx_texture target) {
     canvas_target.renders++;
-    canvas_target.size = cog_gfx_texture_get_size(target);
+    canvas_target.size = gfx_api->texture_get_size(target);
 }
 
 // Steps until the render callback has run once more.
@@ -319,28 +319,28 @@ TEST(on_the_web_the_render_callbacks_target_is_the_canvass_size_and_follows_it) 
 // A screen-sized render target keeps its handle as the canvas is resized, and takes its size times its screen_scale.
 
 static void step_until_settled(cog_gfx_texture texture) {
-    while (cog_gfx_texture_get_state(texture) == COG_RESOURCE_PENDING) cog_test_step();
+    while (gfx_api->texture_get_state(texture) == COG_RESOURCE_PENDING) cog_test_step();
 }
 
 static void follow_the_canvas_with_a_target(void) {
-    cog_gfx_texture half = cog_gfx_texture_create(
+    cog_gfx_texture half = gfx_api->texture_create(
         core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .screen_scale = 0.5f, .render_target = true});
     step_until_settled(half);
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(half));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(half));
     step_until_rendered();
     cog_size canvas = {test_web_run_script("return document.querySelector('canvas').width;"),
                        test_web_run_script("return document.querySelector('canvas').height;")};
-    cog_size size = cog_gfx_texture_get_size(half);
+    cog_size size = gfx_api->texture_get_size(half);
     CHECK_EQ_INT(cog_gfx_screen_scaled(canvas, 0.5f).w, size.w);
     CHECK_EQ_INT(cog_gfx_screen_scaled(canvas, 0.5f).h, size.h);
     size_the_canvas(200, 100);
     step_until_rendered();
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(half));
-    size = cog_gfx_texture_get_size(half);
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(half));
+    size = gfx_api->texture_get_size(half);
     CHECK_EQ_INT(100, size.w);
     CHECK_EQ_INT(50, size.h);
-    cog_gfx_texture_destroy(half);
+    gfx_api->texture_destroy(half);
 }
 
 static int body_following_the_canvas_with_a_target(void *) {

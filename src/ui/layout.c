@@ -27,6 +27,7 @@
 // width, which it is wrapped at; its block sits in the content box by the element's alignment. Its info is asked once a
 // layout, along X, unless layout wraps a text anew.
 
+#include "gfx/api.h"
 #include "ui/ui.h"
 #include "cog.h"
 #include "core/api.h"
@@ -36,8 +37,17 @@
 
 enum { X, Y };
 
-cog_gfx_text_info (*ui_text_get_info)(cog_gfx_text text) = cog_gfx_text_get_info;
-void (*ui_text_update)(cog_gfx_text text, const char *string, const cog_gfx_text_style *style) = cog_gfx_text_update;
+// gfx's, through the registry, until a test puts its own in their place.
+static cog_gfx_text_info text_get_info(cog_gfx_text text) {
+    return gfx_api->text_get_info(text);
+}
+
+static void text_update(cog_gfx_text text, const char *string, const cog_gfx_text_style *style) {
+    gfx_api->text_update(text, string, style);
+}
+
+cog_gfx_text_info (*ui_text_get_info)(cog_gfx_text text) = text_get_info;
+void (*ui_text_update)(cog_gfx_text text, const char *string, const cog_gfx_text_style *style) = text_update;
 
 // What arithmetic leaves past a room and still fits it, Go's: a hundredth of a unit.
 #define STICK_OUT 0.01f

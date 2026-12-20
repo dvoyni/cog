@@ -186,9 +186,9 @@ static bool check_define(const char *call, uint32_t i, const char *define) {
     return true;
 }
 
-cog_gfx_shader cog_gfx_shader_create(cog_resource res, const char *wgsl, const char *const *defines,
-                                     uint32_t define_count) {
-    static const char call[] = "cog_gfx_shader_create";
+cog_gfx_shader gfx_shader_create(cog_resource res, const char *wgsl, const char *const *defines,
+                                 uint32_t define_count) {
+    static const char call[] = "gfx_api->shader_create";
     if (!wgsl) {
         core_api->fail_at_call(call, "wgsl is NULL");
         return (cog_gfx_shader){};
@@ -212,23 +212,23 @@ cog_gfx_shader cog_gfx_shader_create(cog_resource res, const char *wgsl, const c
     s->handle = handle;
     if (handle && !__atomic_load_n(&s->destroyed, __ATOMIC_ACQUIRE))
         s->reading = cog_wgsl_read(core_api->resource_id_of(handle), (cog_bytes){wgsl, strlen(wgsl)}, defines, define_count,
-                                   find_embedded, nullptr);
+                               find_embedded, nullptr);
     platform_api->loop_queue(compile, &s, sizeof s);
     return (cog_gfx_shader){handle};
 }
 
-cog_gfx_shader cog_gfx_shader_get(const char *id) {
-    return (cog_gfx_shader){core_api->resource_get(id, &cog_gfx_shader_resource, __func__, nullptr).id};
+cog_gfx_shader gfx_shader_get(const char *id) {
+    return (cog_gfx_shader){core_api->resource_get(id, &cog_gfx_shader_resource, "gfx_api->shader_get", nullptr).id};
 }
 
-cog_resource_state cog_gfx_shader_get_state(cog_gfx_shader shader) {
+cog_resource_state gfx_shader_get_state(cog_gfx_shader shader) {
     cog_resource_state state;
-    core_api->resource_object(shader.id, &cog_gfx_shader_resource, "cog_gfx_shader_get_state", &state, nullptr);
+    core_api->resource_object(shader.id, &cog_gfx_shader_resource, "gfx_api->shader_get_state", &state, nullptr);
     return state;
 }
 
-void cog_gfx_shader_destroy(cog_gfx_shader shader) {
-    core_api->resource_destroy(shader.id, &cog_gfx_shader_resource, "cog_gfx_shader_destroy");
+void gfx_shader_destroy(cog_gfx_shader shader) {
+    core_api->resource_destroy(shader.id, &cog_gfx_shader_resource, "gfx_api->shader_destroy");
 }
 
 // The shader handle holds once it is ready, NULL before, with its state in *state.

@@ -9,6 +9,7 @@
 
 static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
+static const cog_gfx_api *gfx_api;           // got right after the composition
 
 static cog_scene scene;
 
@@ -33,9 +34,9 @@ static cog_gfx_sprite make_sprite(void) {
     static uint8_t pixels[16][16][4];
     for (int y = 0; y < 16; y++)
         for (int x = 0; x < 16; x++) memcpy(pixels[y][x], colors[(x / 4 + y / 4) % 2], 4);
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
+    cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
-    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){16, 16}, nullptr);
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){16, 16}, nullptr);
 }
 
 // The scene derives what drawing needs from its entities once an update; the default render draws it.
@@ -47,6 +48,7 @@ int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
+    gfx_api = cog_gfx_api_get();
     platform_api->set_window_title("cog: the thin slice");
     cog_sound_play(make_tone(), nullptr);   // starts once the tone is decoded
 
@@ -60,8 +62,8 @@ int main(void) {
     cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}};
     cog_transform below = {{0, -60, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_sprite sprite = {make_sprite(), {128, 128}, {255, 255, 255, 255}};
-    cog_text text = {.text = cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"),
-                                                 "Hello from cog", &(cog_gfx_text_style){.size = 48}),
+    cog_text text = {.text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"),
+                                                  "Hello from cog", &(cog_gfx_text_style){.size = 48}),
                      .color = {255, 255, 255, 255}};
     cog_command_buffer_create_entities(buffer, 1,
                                        (const cog_component[]){cog_transform_component(), cog_camera_component()},

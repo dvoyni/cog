@@ -59,7 +59,8 @@ typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resourc
 // Replaces a previous loader for the same pattern, built-in ones included; NULL fn removes it.
 // An id no pattern matches fails, and is logged.
 // Built-in, each reading its file: "*.png" and "*.jpg" make textures (sRGB, full mip chain), "*.ogg", "*.mp3" and
-// "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin" buffers of every usage, and "*" CPU data.
+// "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin" buffers of every usage, and "*" CPU data;
+// gfx's plugin constructor registers gfx's, so a composition without gfx has none of them.
 // read_file: the engine reads the file at path id first; false for generated resources. A file not found or failed,
 // or an id that is no valid path, fails the id without calling the loader.
 // Called from any thread, before cog_run or after; the pattern is copied.
@@ -70,7 +71,7 @@ COG_THREADSAFE void cog_plugin_register_loader(const char *pattern, bool read_fi
 void cog_plugin_register_builtins(void);
 ```
 
-Of the modules only core, platform and tween are builtins yet, so `cog_plugin_register_builtins` registers those three, core first, then platform, and the built-in loaders are registered as core's, before the game's first loader, until each module's plugin constructor registers its own. A NULL name, constructor or pattern does nothing and sets the last error (see core, Errors and version).
+Of the modules only core, platform, gfx and tween are builtins yet, so `cog_plugin_register_builtins` registers those four, core first, then platform, then gfx. gfx's plugin constructor registers gfx's loaders, and the rest of the built-in loaders are registered as core's, before the game's first loader, until each module's plugin constructor registers its own. A NULL name, constructor or pattern does nothing and sets the last error (see core, Errors and version).
 
 ## core
 
@@ -361,7 +362,7 @@ Every resource is created into a handle that exists before it does. An id, a nam
     COG_THREADSAFE void (*resources_unload)(const char *const *ids, uint32_t count);   // -1; destroyed at 0, handles kept; an id not loaded is an error
     // READY once its work is done and all it created is; FAILED if any fails. A sub-id gives its id's state. A "cog:"
     // id reads READY always, though what it holds may be pending, as before there is a device or while a device loss
-    // reloads it: its own state is read through its handle, as by cog_gfx_font_get_state.
+    // reloads it: its own state is read through its handle, as by gfx_api->font_get_state.
     COG_THREADSAFE cog_resource_state (*get_resource_state)(const char *id);
     // CPU data: bytes kept in memory as a resource. The built-in "*" loader makes one for ids no other loader matches.
     COG_THREADSAFE void (*data_create)(cog_resource res, cog_bytes data);   // copied
@@ -403,8 +404,8 @@ Resource types: a plugin makes its own resources as cog's modules make theirs, w
     COG_THREADSAFE void (*resource_reload_lost)(void);   // requests again every loaded id holding a lost resource
     // Gets: the id's handle at once, loading the id on first use and holding it as one resources_load would;
     // 0 only if the id already holds a resource of another type.
-    // Also: cog_gfx_buffer_get, cog_gfx_texture_get, cog_gfx_sampler_get, cog_gfx_shader_get, cog_gfx_pipeline_get,
-    // cog_gfx_atlas_get, cog_gfx_sprite_get, cog_gfx_font_get (gfx); cog_sound_get (audio); cog_mesh_get,
+    // Also: gfx_api->buffer_get, gfx_api->texture_get, gfx_api->sampler_get, gfx_api->shader_get, gfx_api->pipeline_get,
+    // gfx_api->atlas_get, gfx_api->sprite_get, gfx_api->font_get (gfx); cog_sound_get (audio); cog_mesh_get,
     // cog_material_get, cog_animation_get (scene).
 } cog_core_api;
 ```
@@ -998,11 +999,14 @@ void *cog_platform_plugin(const void *current, uint32_t *out_version);
 
 In `cog/gfx.h`, which includes `cog/core.h`, `cog/math.h` and `cog/platform.h`.
 
-Handle-based GPU layer over `webgpu.h`. Resource functions are thread-safe and queued, and GPU resources created before the window opens read PENDING until it, and with it the device, exists, as does an id holding one; in a windowless run they never become ready. Every create function takes the handle it creates into first: an id's, or one from `core_api->new_resource_id` for an unmanaged resource (see core, Resources). Drawing functions are valid only inside the render callback, on the main thread, and go straight into WebGPU's command encoder; elsewhere they do nothing and set the last error. Zero-initialised fields in a desc mean the default. The device has WebGPU's default limits, each held to what the adapter has, so a shader or pipeline past one, such as a ninth storage buffer in a stage, fails, its reason logged. See architecture.md.
+Handle-based GPU layer over `webgpu.h`. Resource functions are thread-safe and queued, and GPU resources created before the window opens read PENDING until it, and with it the device, exists, as does an id holding one; in a windowless run they never become ready. Every create function takes the handle it creates into first: an id's, or one from `core_api->new_resource_id` for an unmanaged resource (see core, Resources). Drawing functions are valid only inside the render callback, on the main thread, and go straight into WebGPU's command encoder; elsewhere they do nothing and set the last error. Zero-initialised fields in a desc mean the default. The device has WebGPU's default limits, each held to what the adapter has, so a shader or pipeline past one, such as a ninth storage buffer in a stage, fails, its reason logged. See architecture.md. gfx is an api, `cog_gfx_api`, got as `gfx_api` from the registry by `cog_gfx_api_get()`, its fields named in this section by that pointer, `gfx_api->texture_create`. A call's log lines name it by its field, as `gfx_api->texture_create: ...`. Every other module reaches gfx through the registry, its loaders included, so a wrapper of gfx sees what scene and ui ask of it and what the files of its types load into. See architecture.md, Plugins.
 
-### Handles and formats
+### Its types and constants
+
+Outside the struct, by area.
 
 ```c
+// Handles and formats
 typedef struct cog_gfx_buffer   { uint64_t id; } cog_gfx_buffer;
 typedef struct cog_gfx_texture  { uint64_t id; } cog_gfx_texture;
 typedef struct cog_gfx_sampler  { uint64_t id; } cog_gfx_sampler;
@@ -1020,21 +1024,7 @@ typedef enum cog_gfx_format {
     COG_GFX_FORMAT_ETC2_RGB8, COG_GFX_FORMAT_ETC2_RGBA8, COG_GFX_FORMAT_ASTC_4X4,           // mobile
 } cog_gfx_format;
 
-COG_THREADSAFE bool           cog_gfx_is_format_supported(cog_gfx_format format); // false until the device exists; compressed formats vary by device
-COG_THREADSAFE cog_gfx_format cog_gfx_get_screen_format(void);                 // BGRA8_SRGB or RGBA8_SRGB by platform; NONE until the window exists, or a test's offscreen target
-
-// Event: the GPU device was lost and recreated, at the start of the first update after the new device exists, before
-// the update callback; the frame of the loss renders nothing. Managed resources reload by themselves;
-// unmanaged ones are lost, and the game creates them again into the same handles; until then, calls with them do nothing. Atlases keep their sprites: managed ones come back
-// through their ids, and the game refills unmanaged ones with cog_gfx_sprite_update. Font atlases are refilled by their fonts.
-// Changes made after loading (buffer, texture, sprite and mesh updates, what the GPU wrote) are lost with the device:
-// make them again here. Updates to a resource still reloading are held and applied after its loader's data.
-COG_THREADSAFE void cog_on_gfx_lost(cog_event_fn fn, void *payload);
-```
-
-### Buffers
-
-```c
+// Buffers
 #define COG_GFX_BUFFER_ALL      0u          // every usage below the device has
 #define COG_GFX_BUFFER_VERTEX   (1u << 0)
 #define COG_GFX_BUFFER_INDEX    (1u << 1)
@@ -1042,21 +1032,7 @@ COG_THREADSAFE void cog_on_gfx_lost(cog_event_fn fn, void *payload);
 #define COG_GFX_BUFFER_STORAGE  (1u << 3)   // read-only or, in compute, read-write; decided by the WGSL declaration
 #define COG_GFX_BUFFER_INDIRECT (1u << 4)   // draw and dispatch arguments, usually written by compute
 
-// usage: COG_GFX_BUFFER_* flags, or COG_GFX_BUFFER_ALL. A device without indirect execution, as the iOS Simulator's
-// Metal is, fails an INDIRECT buffer, its reason logged, and makes an ALL one, as a "*.bin" file's, without INDIRECT,
-// silently: indirect draws and dispatches refuse it there. The web's device has indirect execution.
-// data: initial contents, copied; size is data.size. data.ptr NULL = zero-filled buffer of data.size bytes.
-COG_THREADSAFE cog_gfx_buffer cog_gfx_buffer_create(cog_resource res, uint32_t usage, cog_bytes data);
-// Writes data, copied, at offset: both offset and data.size multiples of 4, within the buffer. An update to a buffer
-// still loading, or reloading, is held and applied after its loader's data, in order.
-COG_THREADSAFE void           cog_gfx_buffer_update(cog_gfx_buffer buffer, uint64_t offset, cog_bytes data);
-COG_THREADSAFE cog_gfx_buffer cog_gfx_buffer_get(const char *id);   // loads on first use; 0 if the id holds another type
-COG_THREADSAFE void           cog_gfx_buffer_destroy(cog_gfx_buffer buffer);   // freed once the GPU is done with it
-```
-
-### Textures
-
-```c
+// Textures
 typedef enum cog_gfx_texture_type {
     COG_GFX_TEXTURE_2D, COG_GFX_TEXTURE_2D_ARRAY, COG_GFX_TEXTURE_CUBE, COG_GFX_TEXTURE_3D
 } cog_gfx_texture_type;
@@ -1082,32 +1058,7 @@ typedef struct cog_gfx_texture_region {
     cog_size size;   // {0, 0} = the whole mip level; compressed: whole 4x4 blocks
 } cog_gfx_texture_region;
 
-// Returns 0 for a desc WebGPU forbids: a compressed render target, storage or MSAA texture; MSAA other than a 2D render
-// target of one mip; storage in an sRGB, depth or other format no storage texture takes; 3D in a compressed or depth
-// format; compressed sizes off whole 4x4 blocks. Size {0, 0} follows the screen, the window or a test's offscreen
-// target, times screen_scale, made again at each resize under the same handle, cleared: only for a render target that
-// is no cube, of one mip and no data, and 0 for a screen_scale below 0. Until there is a screen, its size reads {0, 0}.
-COG_THREADSAFE cog_gfx_texture cog_gfx_texture_create(cog_resource res, const cog_gfx_texture_desc *desc);
-// From an encoded PNG or JPEG file, copied: RGBA8_SRGB (linear: RGBA8), full mip chain. Decoded in the background:
-// PENDING, of size {0, 0}, until then, and FAILED, logged with its id, if it does not decode. An empty file returns 0.
-COG_THREADSAFE cog_gfx_texture cog_gfx_texture_create_image(cog_resource res, cog_bytes file, bool linear);
-// Writes data, tightly packed and copied, into region (NULL: the whole of mip 0, layer 0). DEPTH16 takes a whole mip
-// at a time; DEPTH32F, DEPTH24_STENCIL8 and MSAA textures take none. An update to a texture still loading, or
-// reloading, is held and applied after its loader's data, in order.
-COG_THREADSAFE void            cog_gfx_texture_update(cog_gfx_texture texture, const cog_gfx_texture_region *region, cog_bytes data);
-// Fills every mip below mip 0, of each layer, from the one above, averaged in linear space. Queued in order with the
-// texture's updates, and like them applied before the frame's draws. A compressed, integer, depth, MSAA or 3D texture
-// takes none: it does nothing and sets the last error.
-COG_THREADSAFE void            cog_gfx_texture_generate_mips(cog_gfx_texture texture);
-COG_THREADSAFE cog_size        cog_gfx_texture_get_size(cog_gfx_texture texture);      // current size, also for screen-sized
-COG_THREADSAFE cog_resource_state cog_gfx_texture_get_state(cog_gfx_texture texture);  // PENDING while an image decodes; FAILED if it did not
-COG_THREADSAFE cog_gfx_texture cog_gfx_texture_get(const char *id);                   // loads on first use; 0 if the id holds another type
-COG_THREADSAFE void            cog_gfx_texture_destroy(cog_gfx_texture texture);
-```
-
-### Samplers
-
-```c
+// Samplers
 typedef enum cog_gfx_filter  { COG_GFX_FILTER_LINEAR, COG_GFX_FILTER_NEAREST } cog_gfx_filter;
 typedef enum cog_gfx_address { COG_GFX_ADDRESS_REPEAT, COG_GFX_ADDRESS_CLAMP, COG_GFX_ADDRESS_MIRROR } cog_gfx_address;
 typedef enum cog_gfx_compare {
@@ -1124,16 +1075,7 @@ typedef struct cog_gfx_sampler_desc {
     uint32_t        anisotropy;    // 0 or 1 = off; above 1 needs filter and mip_filter LINEAR
 } cog_gfx_sampler_desc;
 
-COG_THREADSAFE cog_gfx_sampler cog_gfx_sampler_create(cog_resource res, const cog_gfx_sampler_desc *desc);
-COG_THREADSAFE cog_gfx_sampler cog_gfx_sampler_get(const char *id);   // loads on first use; 0 if the id holds another type
-COG_THREADSAFE void            cog_gfx_sampler_destroy(cog_gfx_sampler sampler);
-```
-
-### Atlases
-
-Many images packed into one texture, so what draws from them batches. An atlas has one uncompressed format and grows by pages, the layers of a 2D texture array. A sprite is one image in an atlas, with how it is meant to be drawn. Fonts keep their glyphs as sprites in an atlas too. See architecture.md.
-
-```c
+// Atlases
 typedef struct cog_gfx_atlas  { uint64_t id; } cog_gfx_atlas;    // a resource
 typedef struct cog_gfx_sprite { uint64_t id; } cog_gfx_sprite;   // an image in an atlas
 
@@ -1147,11 +1089,6 @@ typedef struct cog_gfx_atlas_desc {
                                 // need, 1 and 2^(N-1); 0 = that
 } cog_gfx_atlas_desc;
 
-COG_THREADSAFE cog_gfx_atlas   cog_gfx_atlas_create(cog_resource res, const cog_gfx_atlas_desc *desc);
-COG_THREADSAFE cog_gfx_texture cog_gfx_atlas_get_texture(cog_gfx_atlas atlas);   // 2D array, a layer per page; same handle as it grows; destroyed with the atlas, never on its own
-COG_THREADSAFE cog_gfx_atlas   cog_gfx_atlas_get(const char *id);   // loads on first use; 0 if the id holds another type
-COG_THREADSAFE void            cog_gfx_atlas_destroy(cog_gfx_atlas atlas);   // and its sprites
-
 #define COG_GFX_SPRITE_NONE 0u
 #define COG_GFX_SPRITE_WRAP (1u << 0)   // repeats seamlessly: its padding is filled from the opposite edges; a 9-slice
                                         // one repeats only its edges and centre, between its corners
@@ -1164,21 +1101,6 @@ typedef struct cog_gfx_sprite_desc {
                              // when drawn smaller than both together; all 0 = none
 } cog_gfx_sprite_desc;
 
-// pixels: tightly packed, in the atlas format. Returns at once; the upload follows.
-// Placed on the first page with room for it, adding a page when none has; 0 for a sprite larger than a page, and once all 256 pages are full.
-// res: a sprite is a resource, managed in an id's handle and unmanaged in one from core_api->new_resource_id; its atlas may be another id's.
-COG_THREADSAFE cog_gfx_sprite cog_gfx_atlas_insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
-                                                     const cog_gfx_sprite_desc *desc);
-// file: PNG or JPEG, decoded in the background into an atlas of 8-bit channels (R8, RG8, RGBA8 or BGRA8, sRGB or not),
-// its channels kept in order (R, RG or RGBA). Placed once decoded: until then its size is 0 and it reads PENDING.
-COG_THREADSAFE cog_gfx_sprite cog_gfx_atlas_insert_image(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
-                                                           const cog_gfx_sprite_desc *desc);
-COG_THREADSAFE cog_gfx_sprite cog_gfx_sprite_get(const char *id);   // loads on first use; 0 if the id holds another type
-// pixels: in the atlas format, of the sprite's size. An update of a sprite not placed yet, its image decoding or its atlas
-// loading, is held and applied in order once it is placed, its size checked then.
-COG_THREADSAFE void           cog_gfx_sprite_update(cog_gfx_sprite sprite, cog_bytes pixels);   // same size; refills an unmanaged sprite after device loss
-COG_THREADSAFE void           cog_gfx_sprite_destroy(cog_gfx_sprite sprite);                    // frees its space once its writes have landed
-
 typedef struct cog_gfx_sprite_info {
     cog_gfx_atlas       atlas;
     uint32_t            layer;   // page
@@ -1186,15 +1108,8 @@ typedef struct cog_gfx_sprite_info {
     cog_size            size;    // pixels; 0 until an image is decoded
     cog_gfx_sprite_desc desc;
 } cog_gfx_sprite_info;
-COG_THREADSAFE cog_gfx_sprite_info cog_gfx_sprite_get_info(cog_gfx_sprite sprite);
-COG_THREADSAFE cog_resource_state  cog_gfx_sprite_get_state(cog_gfx_sprite sprite);   // PENDING while an image decodes or, after device loss, until refilled; FAILED if that fails
-```
 
-### Fonts
-
-A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. It breaks at every `'\n'` and, within `max_width`, at spaces; a word too wide for a line of its own breaks between characters, and only a character wider than `max_width` reaches past it. The block is `max_width` wide when it wraps, else as wide as its widest line; a line's trailing spaces widen nothing, and its alignment places it within the block. A `cog_gfx_text` is such a layout kept as a resource, laid out on the main thread, ready once its glyphs are, and measured at once, on any thread, from the string and style last asked for: its measures are 0 while its font loads, and the string `cog_gfx_text_get_info` gives stays valid until the text's string changes or the text is destroyed. Fonts have no measuring call: a string is measured by making a text of it. A character is a code point with the combining marks (Mn) after it, which layout keeps together, letter spacing following the last; a text's caret calls stand between characters, on the layout it draws, once it is ready, and at its origin before. An IME's composition set on a text is laid out and drawn inserted in it, and its caret calls answer on the text as shown, while its info keeps the committed string. See architecture.md.
-
-```c
+// Fonts
 typedef struct cog_gfx_font { uint64_t id; } cog_gfx_font;   // a resource
 
 typedef enum cog_gfx_font_rendering {
@@ -1208,17 +1123,6 @@ typedef struct cog_gfx_font_desc {
     float                  raster_size;   // em size in pixels glyphs are rasterized at; 0 = 48 for SDF, 16 otherwise
     float                  max_outline;   // SDF: widest outline, in ems, which sets the field's spread; 0 = 1/8
 } cog_gfx_font_desc;                      // NULL or zero = defaults
-
-COG_THREADSAFE cog_gfx_font  cog_gfx_font_create(cog_resource res, cog_bytes file, const cog_gfx_font_desc *desc);   // copied
-COG_THREADSAFE cog_gfx_font  cog_gfx_font_get(const char *id);   // loads on first use; 0 if the id holds another type
-COG_THREADSAFE void          cog_gfx_font_destroy(cog_gfx_font font);   // and its atlas
-// For the glyphs font lacks, drawn from font's atlas; chains. 0 removes it; one closing a cycle is refused.
-// An id's font may be one, loaded or not, giving glyphs while loaded; any other destroyed leaves every chain, its
-// own fallback taking its place.
-COG_THREADSAFE void          cog_gfx_font_set_fallback(cog_gfx_font font, cog_gfx_font fallback);
-COG_THREADSAFE cog_gfx_atlas cog_gfx_font_get_atlas(cog_gfx_font font);
-COG_THREADSAFE cog_resource_state cog_gfx_font_get_state(cog_gfx_font font);   // FAILED if the file is not a font it can read
-COG_THREADSAFE void          cog_gfx_font_preload(cog_gfx_font font, const char *text);   // rasterizes its glyphs ahead, in the background, fallbacks' included
 
 typedef enum cog_gfx_text_align {
     COG_GFX_TEXT_ALIGN_LEFT,
@@ -1246,26 +1150,11 @@ typedef struct cog_gfx_text_glyph {
     uint32_t       byte_offset;   // of its code point, into the text
 } cog_gfx_text_glyph;
 
-COG_THREADSAFE cog_gfx_font_metrics cog_gfx_font_get_metrics(cog_gfx_font font);
-// Glyph by glyph, for code drawing glyphs its own way; carets come from a text's caret calls. Returns the count, at
-// most max_glyphs.
-COG_THREADSAFE uint32_t             cog_gfx_font_layout_text(cog_gfx_font font, const char *text,
-                                                             const cog_gfx_text_style *style,
-                                                             cog_gfx_text_glyph *glyphs, uint32_t max_glyphs);
-
 // Laid-out text as a resource, usable without scene: string and style, copied, laid out by font as
-// cog_gfx_font_layout_text lays them out, on the main thread before the next render. PENDING while its font's id loads
+// gfx_api->font_layout_text lays them out, on the main thread before the next render. PENDING while its font's id loads
 // and until every glyph it needs, fallbacks' included, is uploaded; READY then. An update keeps the layout before,
 // READY, until the new one is whole. FAILED, and logged, once its font has failed or gone.
 typedef struct cog_gfx_text { uint64_t id; } cog_gfx_text;   // a resource
-
-COG_THREADSAFE cog_gfx_text       cog_gfx_text_create(cog_resource res, cog_gfx_font font, const char *string,
-                                                      const cog_gfx_text_style *style);
-// A NULL string keeps the text's own, as a NULL style keeps its style.
-COG_THREADSAFE void               cog_gfx_text_update(cog_gfx_text text, const char *string,
-                                                      const cog_gfx_text_style *style);
-COG_THREADSAFE void               cog_gfx_text_destroy(cog_gfx_text text);
-COG_THREADSAFE cog_resource_state cog_gfx_text_get_state(cog_gfx_text text);
 
 // A text measured, as a sprite's size is the sprite's: at once, on any thread, from the string and style last asked
 // for, not from the layout drawn, kept until either changes. Its measures are in the units of its style's size and
@@ -1280,7 +1169,6 @@ typedef struct cog_gfx_text_info {
     uint64_t           revision;         // moves on each change of its string or style, and on nothing else
     const char        *string;           // UTF-8, as last asked for; valid until its string changes or it is destroyed
 } cog_gfx_text_info;
-COG_THREADSAFE cog_gfx_text_info cog_gfx_text_get_info(cog_gfx_text text);   // a string is measured by making a text of it
 
 // Carets, on the layout a text draws, in its units, once READY, and all 0 before: they stand between its characters,
 // each a code point with the combining marks (Mn) after it, and at its end. An offset inside a character stands for
@@ -1289,51 +1177,11 @@ typedef struct cog_gfx_text_line {
     uint32_t first, last;   // its first and last caret places, the last before its line break, before its last space where it wraps, after its last character where it breaks inside a word, or at the text's end
     uint32_t index;         // from 0 at the top
 } cog_gfx_text_line;
-COG_THREADSAFE cog_rect          cog_gfx_text_get_caret(cog_gfx_text text, uint32_t byte_offset);
-COG_THREADSAFE uint32_t          cog_gfx_text_get_offset_at(cog_gfx_text text, cog_vec2 point);   // the nearest caret place on the nearest line: its last past its end
-COG_THREADSAFE cog_gfx_text_line cog_gfx_text_get_line(cog_gfx_text text, uint32_t byte_offset);   // the line holding that caret
 
-// An IME's composition shown in place: the text laid out, drawn and answering its caret calls with utf8 inserted at
-// byte_offset, an offset inside a character standing for its start and one past the end for the end, while its info,
-// string and measures, stays the committed text's. NULL, or "", clears it; an update keeps it.
-COG_THREADSAFE void              cog_gfx_text_set_composition(cog_gfx_text text, uint32_t byte_offset, const char *utf8);
-```
-
-### Shaders
-
-One WGSL module with any number of entry points, preprocessed first. Includes are read in the background, so a shader becomes ready later; it can be used at once, and pipelines made from it draw nothing until it is ready.
-
-Directives, on their own line, starting with `#` or `//#` (the second keeps a file valid WGSL for editors):
-
-| Directive | Effect |
-|---|---|
-| `#include path` | splices a file once; `./` or `../` is relative to the including file, `cog:` names an embedded source, anything else is a path in the file system |
-| `#define NAME` | declares a flag for `#if` |
-| `#const NAME=VALUE` | emits `const NAME = VALUE;`; a define given at creation overrides the value |
-| `#if`, `#elif`, `#else`, `#endif` | keep or drop lines by a condition over flags: `!`, `&`, `\|`, parentheses; `&` and `\|` don't mix without parentheses |
-
-WGSL's `enable`, `requires` and `diagnostic` directives are moved to the top. Every line keeps its number, so errors point into the right file and line.
-
-A shader's bind group layouts hold every binding it declares. An `f32` texture binding is filterable, unless it is multisampled, so an R32F, RG32F or RGBA32F texture binds only where the device has `float32-filterable`, which cog requests wherever the adapter offers it. A texture of a dimension cog's textures don't have, such as `texture_1d` or `texture_cube_array`, or a storage texture of a format outside WGSL's own, fails the shader.
-
-```c
+// Shaders
 typedef struct cog_gfx_slot { uint32_t group, binding; } cog_gfx_slot;
 
-// wgsl: copied until compiled; the shader keeps only its reflection. Relative includes resolve against the handle's id, the part before '#' for a sub-id, or the file system's root for an unmanaged shader.
-// defines: "NAME" (a flag) or "NAME=VALUE" (overrides a #const); WGSL text, not interpreted: "16" and "16u" differ. An empty name or value, or a newline, fails the call.
-// Preprocessing and compile errors are logged with file and line, and the shader fails.
-COG_THREADSAFE cog_gfx_shader cog_gfx_shader_create(cog_resource res, const char *wgsl,
-                                                      const char *const *defines, uint32_t define_count);
-COG_THREADSAFE cog_gfx_shader cog_gfx_shader_get(const char *id);   // loads on first use; 0 if the id holds another type
-COG_THREADSAFE cog_resource_state cog_gfx_shader_get_state(cog_gfx_shader shader);   // PENDING while includes load and it compiles, and until there is a device, as before the window opens
-COG_THREADSAFE void           cog_gfx_shader_destroy(cog_gfx_shader shader);
-```
-
-### Pipelines
-
-A pipeline picks entry points from a shader, plus fixed state. Several pipelines from one shader give one geometry several passes, such as shadow and color.
-
-```c
+// Pipelines
 // Named as in WebGPU. UNORM/SNORM read as floats 0..1 / -1..1; UINT/SINT as u32/i32; FLOAT16 as f32.
 // No 3-component 8- or 16-bit formats. Every value fits in a byte (see cog_mesh_layout).
 typedef enum cog_gfx_vertex_format {
@@ -1366,6 +1214,7 @@ typedef enum cog_gfx_primitive {
 } cog_gfx_primitive;
 
 typedef enum cog_gfx_cull  { COG_GFX_CULL_NONE, COG_GFX_CULL_BACK, COG_GFX_CULL_FRONT } cog_gfx_cull;
+
 // Colour: ALPHA src·α + dst·(1−α); PREMULTIPLIED src + dst·(1−α); ADD src·α + dst; MULTIPLY src·dst.
 // Alpha: α + dst·(1−α) for ALPHA and PREMULTIPLIED; the target's own for ADD and MULTIPLY.
 typedef enum cog_gfx_blend {
@@ -1389,17 +1238,7 @@ typedef struct cog_gfx_pipeline_desc {
     uint32_t              samples;         // 0 = 1; 1 or 4; must match the targets
 } cog_gfx_pipeline_desc;
 
-COG_THREADSAFE cog_gfx_pipeline cog_gfx_pipeline_create(cog_resource res, const cog_gfx_pipeline_desc *desc);
-COG_THREADSAFE cog_gfx_pipeline cog_gfx_pipeline_get(const char *id);   // loads on first use; 0 if the id holds another type
-COG_THREADSAFE cog_resource_state cog_gfx_pipeline_get_state(cog_gfx_pipeline pipeline);   // PENDING until its shader is ready; FAILED with it
-COG_THREADSAFE void             cog_gfx_pipeline_destroy(cog_gfx_pipeline pipeline);
-```
-
-### Passes
-
-A pass draws into up to four colour attachments and a depth attachment, all of one size and one sample count: each a texture made with `render_target`, or the render callback's target, at one mip and one layer. A four-sample attachment has one mip and one layer, so with `resolve` set, `mip` and `layer` pick where in `resolve`, a plain texture of its format, it lands as the pass ends. A pass is checked as it begins, before anything is encoded: one refused for its attachments, such as one without `render_target`, a mip or layer out of range, sizes that differ or a resolve of another format or size, logs why and draws nothing until it ends; one with no attachment, or a texture not ready yet, draws nothing silently. The frame's other passes still draw. A texture a pass renders into cannot be sampled in it; a later pass samples it.
-
-```c
+// Passes
 typedef struct cog_gfx_attachment {
     cog_gfx_texture texture;   // a render-target texture, or the render callback's target
     uint32_t        mip;
@@ -1414,17 +1253,7 @@ typedef struct cog_gfx_pass {
     cog_gfx_attachment depth;      // texture 0 = no depth
 } cog_gfx_pass;
 
-void cog_gfx_pass_begin(const cog_gfx_pass *pass);   // one at a time: fails while a pass is begun
-void cog_gfx_pass_end(void);                         // fails with no pass begun; a pass the render callback leaves begun ends with it
-```
-
-### Drawing
-
-Valid only inside the render callback. Pipeline, buffers and bindings stay set until replaced or the pass ends. A draw draws only inside a pass, and builds the bind groups its pipeline's shader declares from the bindings set. One whose pipeline, vertex buffers or bindings are not ready yet, such as a texture whose id still loads, draws nothing and logs nothing; one missing a vertex buffer or a binding the shader declares draws nothing and logs which, as does one binding a texture its pass renders into. A draw with a binding WebGPU would refuse draws nothing, sets the last error and logs the binding: one of another kind than declared, a buffer without the `UNIFORM` or `STORAGE` usage its declaration needs, a range whose offset is not a multiple of 256 or that runs past its buffer, a texture of another dimension or sample type than declared, or a storage texture not created with `storage`, of another format or of several mips. A bind setting more than one of buffer, texture, sampler and `data`, or `data` over 64 KiB, does nothing and sets the last error, and so does `cog_gfx_set_group` for any of its array; a bind setting nothing is ignored. `data` is copied as it is set, so each draw reads its own bytes. Inside a pass refused at its begin, they all do nothing, silently.
-
-An indexed draw reads the index buffer set, which needs the `INDEX` usage, and a strip drawn indexed takes its index format. Instances step a pipeline's per-instance vertex layouts, and WGSL's `instance_index` numbers them. An indirect draw or dispatch reads its arguments from a buffer with the `INDIRECT` usage, usually written by a dispatch, at an offset that is a multiple of 4, as `uint32_t`s laid out as WebGPU lays them out: a draw's vertex count, instance count, first vertex and first instance, 16 bytes; an indexed draw's index count, instance count, first index, base vertex and first instance, 20 bytes; a dispatch's workgroups along x, y and z, 12 bytes. First instance stays 0. A dispatch runs the compute pipeline set outside passes, with the bindings set there, at most 65535 workgroups along each dimension, in order with the passes around it, which see what it wrote with no barriers. A draw or dispatch WebGPU would refuse does nothing, sets the last error and logs why, and the frame's other draws still show: a draw outside a pass or with a compute pipeline, a dispatch inside a pass or with a render pipeline, an indexed draw with no index buffer set or one without `INDEX`, a draw reading past its index buffer or vertex buffers, a per-instance one's included, an indirect buffer without `INDIRECT`, as one of `ALL` usage on a device without indirect execution, an offset not a multiple of 4 or arguments past the buffer's end, and a dispatch of more workgroups than that.
-
-```c
+// Drawing
 // One binding: set exactly one of buffer, texture, sampler, data.
 typedef struct cog_gfx_bind {
     cog_gfx_buffer  buffer;           // uniform or storage buffer
@@ -1436,26 +1265,245 @@ typedef struct cog_gfx_bind {
 
 typedef enum cog_gfx_index_format { COG_GFX_INDEX_U16, COG_GFX_INDEX_U32 } cog_gfx_index_format;
 
-void cog_gfx_set_pipeline(cog_gfx_pipeline pipeline);   // one not matching the pass's target formats and samples is refused: in a pass at once, else by each draw
-void cog_gfx_set_vertex_buffers(const cog_gfx_buffer *buffers, uint32_t count);
-void cog_gfx_set_index_buffer(cog_gfx_buffer buffer, cog_gfx_index_format format);
-void cog_gfx_set_binding(cog_gfx_slot slot, cog_gfx_bind bind);
-void cog_gfx_set_group(uint32_t group, const cog_gfx_bind *binds, uint32_t count);   // array index = @binding
-void cog_gfx_set_viewport(cog_rect rect);   // pixels from the target's top left, +Y down, inside it; each pass starts with the whole target
-void cog_gfx_set_scissor(cog_rect rect);    // as the viewport; its edges rounded to whole pixels
-
 #define COG_GFX_SET_GROUP(group, ...) \
-    cog_gfx_set_group((group), (cog_gfx_bind[]){ __VA_ARGS__ }, \
-                      sizeof((cog_gfx_bind[]){ __VA_ARGS__ }) / sizeof(cog_gfx_bind))
+    cog_gfx_api_get()->set_group((group), (cog_gfx_bind[]){ __VA_ARGS__ }, \
+                                 sizeof((cog_gfx_bind[]){ __VA_ARGS__ }) / sizeof(cog_gfx_bind))
 
-void cog_gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t instance_count);
-void cog_gfx_draw_indexed(uint32_t first_index, uint32_t index_count, uint32_t instance_count);
-void cog_gfx_draw_indirect(cog_gfx_buffer buffer, uint64_t offset);
-void cog_gfx_draw_indexed_indirect(cog_gfx_buffer buffer, uint64_t offset);
+// Readback
+typedef struct cog_gfx_readback { uint64_t id; } cog_gfx_readback;
 
-// Compute: outside passes, with the pipeline and bindings set outside passes.
-void cog_gfx_dispatch(uint32_t x, uint32_t y, uint32_t z);
-void cog_gfx_dispatch_indirect(cog_gfx_buffer buffer, uint64_t offset);
+typedef enum cog_gfx_readback_state {
+    COG_GFX_READBACK_PENDING, COG_GFX_READBACK_READY, COG_GFX_READBACK_FAILED
+} cog_gfx_readback_state;
+```
+
+### Handles and formats
+
+Its struct, by area, starting here.
+
+```c
+typedef struct cog_gfx_api {
+    // Handles and formats.
+    COG_THREADSAFE bool (*is_format_supported)(cog_gfx_format format);   // false until the device exists; compressed formats vary by device
+    COG_THREADSAFE cog_gfx_format (*get_screen_format)(void);   // BGRA8_SRGB or RGBA8_SRGB by platform; NONE until the window exists, or a test's offscreen target
+
+    // Event: the GPU device was lost and recreated, at the start of the first update after the new device exists,
+    // before the update callback; the frame of the loss renders nothing. Managed resources reload by themselves;
+    // unmanaged ones are lost, and the game creates them again into the same handles; until then, calls with them do
+    // nothing. Atlases keep their sprites: managed ones come back through their ids, and the game refills unmanaged
+    // ones with gfx_api->sprite_update. Font atlases are refilled by their fonts. Changes made after loading (buffer,
+    // texture, sprite and mesh updates, what the GPU wrote) are lost with the device: make them again here. Updates to
+    // a resource still reloading are held and applied after its loader's data.
+    COG_THREADSAFE void (*on_lost)(cog_event_fn fn, void *payload);
+```
+
+### Buffers
+
+```c
+    // Buffers.
+    // usage: COG_GFX_BUFFER_* flags, or COG_GFX_BUFFER_ALL. A device without indirect execution, as the iOS Simulator's
+    // Metal is, fails an INDIRECT buffer, its reason logged, and makes an ALL one, as a "*.bin" file's, without
+    // INDIRECT, silently: indirect draws and dispatches refuse it there. The web's device has indirect execution.
+    // data: initial contents, copied; size is data.size. data.ptr NULL = zero-filled buffer of data.size bytes.
+    COG_THREADSAFE cog_gfx_buffer (*buffer_create)(cog_resource res, uint32_t usage, cog_bytes data);
+    // Writes data, copied, at offset: both offset and data.size multiples of 4, within the buffer. An update to a
+    // buffer still loading, or reloading, is held and applied after its loader's data, in order.
+    COG_THREADSAFE void (*buffer_update)(cog_gfx_buffer buffer, uint64_t offset, cog_bytes data);
+    COG_THREADSAFE cog_gfx_buffer (*buffer_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE void (*buffer_destroy)(cog_gfx_buffer buffer);   // freed once the GPU is done with it
+```
+
+### Textures
+
+```c
+    // Textures.
+    // Returns 0 for a desc WebGPU forbids: a compressed render target, storage or MSAA texture; MSAA other than a 2D
+    // render target of one mip; storage in an sRGB, depth or other format no storage texture takes; 3D in a compressed
+    // or depth format; compressed sizes off whole 4x4 blocks. Size {0, 0} follows the screen, the window or a test's
+    // offscreen target, times screen_scale, made again at each resize under the same handle, cleared: only for a render
+    // target that is no cube, of one mip and no data, and 0 for a screen_scale below 0. Until there is a screen, its
+    // size reads {0, 0}.
+    COG_THREADSAFE cog_gfx_texture (*texture_create)(cog_resource res, const cog_gfx_texture_desc *desc);
+    // From an encoded PNG or JPEG file, copied: RGBA8_SRGB (linear: RGBA8), full mip chain. Decoded in the background:
+    // PENDING, of size {0, 0}, until then, and FAILED, logged with its id, if it does not decode. An empty file returns
+    // 0.
+    COG_THREADSAFE cog_gfx_texture (*texture_create_image)(cog_resource res, cog_bytes file, bool linear);
+    // Writes data, tightly packed and copied, into region (NULL: the whole of mip 0, layer 0). DEPTH16 takes a whole
+    // mip at a time; DEPTH32F, DEPTH24_STENCIL8 and MSAA textures take none. An update to a texture still loading, or
+    // reloading, is held and applied after its loader's data, in order.
+    COG_THREADSAFE void (*texture_update)(cog_gfx_texture texture, const cog_gfx_texture_region *region, cog_bytes data);
+    // Fills every mip below mip 0, of each layer, from the one above, averaged in linear space. Queued in order with
+    // the texture's updates, and like them applied before the frame's draws. A compressed, integer, depth, MSAA or 3D
+    // texture takes none: it does nothing and sets the last error.
+    COG_THREADSAFE void (*texture_generate_mips)(cog_gfx_texture texture);
+    COG_THREADSAFE cog_size (*texture_get_size)(cog_gfx_texture texture);   // current size, also for screen-sized
+    COG_THREADSAFE cog_resource_state (*texture_get_state)(cog_gfx_texture texture);   // PENDING while an image decodes; FAILED if it did not
+    COG_THREADSAFE cog_gfx_texture (*texture_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE void (*texture_destroy)(cog_gfx_texture texture);
+```
+
+### Samplers
+
+```c
+    // Samplers.
+    COG_THREADSAFE cog_gfx_sampler (*sampler_create)(cog_resource res, const cog_gfx_sampler_desc *desc);
+    COG_THREADSAFE cog_gfx_sampler (*sampler_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE void (*sampler_destroy)(cog_gfx_sampler sampler);
+```
+
+### Atlases
+
+Many images packed into one texture, so what draws from them batches. An atlas has one uncompressed format and grows by pages, the layers of a 2D texture array. A sprite is one image in an atlas, with how it is meant to be drawn. Fonts keep their glyphs as sprites in an atlas too. See architecture.md.
+
+```c
+    // Atlases.
+    COG_THREADSAFE cog_gfx_atlas (*atlas_create)(cog_resource res, const cog_gfx_atlas_desc *desc);
+    COG_THREADSAFE cog_gfx_texture (*atlas_get_texture)(cog_gfx_atlas atlas);   // 2D array, a layer per page; same handle as it grows; destroyed with the atlas, never on its own
+    COG_THREADSAFE cog_gfx_atlas (*atlas_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE void (*atlas_destroy)(cog_gfx_atlas atlas);   // and its sprites
+
+    // pixels: tightly packed, in the atlas format. Returns at once; the upload follows. Placed on the first page with
+    // room for it, adding a page when none has; 0 for a sprite larger than a page, and once all 256 pages are full.
+    // res: a sprite is a resource, managed in an id's handle and unmanaged in one from core_api->new_resource_id; its
+    // atlas may be another id's.
+    COG_THREADSAFE cog_gfx_sprite (*atlas_insert)(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
+        const cog_gfx_sprite_desc *desc);
+    // file: PNG or JPEG, decoded in the background into an atlas of 8-bit channels (R8, RG8, RGBA8 or BGRA8, sRGB or
+    // not), its channels kept in order (R, RG or RGBA). Placed once decoded: until then its size is 0 and it reads
+    // PENDING.
+    COG_THREADSAFE cog_gfx_sprite (*atlas_insert_image)(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
+        const cog_gfx_sprite_desc *desc);
+    COG_THREADSAFE cog_gfx_sprite (*sprite_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    // pixels: in the atlas format, of the sprite's size. An update of a sprite not placed yet, its image decoding or
+    // its atlas loading, is held and applied in order once it is placed, its size checked then.
+    COG_THREADSAFE void (*sprite_update)(cog_gfx_sprite sprite, cog_bytes pixels);   // same size; refills an unmanaged sprite after device loss
+    COG_THREADSAFE void (*sprite_destroy)(cog_gfx_sprite sprite);   // frees its space once its writes have landed
+
+    COG_THREADSAFE cog_gfx_sprite_info (*sprite_get_info)(cog_gfx_sprite sprite);
+    COG_THREADSAFE cog_resource_state (*sprite_get_state)(cog_gfx_sprite sprite);   // PENDING while an image decodes or, after device loss, until refilled; FAILED if that fails
+```
+
+### Fonts
+
+A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. It breaks at every `'\n'` and, within `max_width`, at spaces; a word too wide for a line of its own breaks between characters, and only a character wider than `max_width` reaches past it. The block is `max_width` wide when it wraps, else as wide as its widest line; a line's trailing spaces widen nothing, and its alignment places it within the block. A `cog_gfx_text` is such a layout kept as a resource, laid out on the main thread, ready once its glyphs are, and measured at once, on any thread, from the string and style last asked for: its measures are 0 while its font loads, and the string `gfx_api->text_get_info` gives stays valid until the text's string changes or the text is destroyed. Fonts have no measuring call: a string is measured by making a text of it. A character is a code point with the combining marks (Mn) after it, which layout keeps together, letter spacing following the last; a text's caret calls stand between characters, on the layout it draws, once it is ready, and at its origin before. An IME's composition set on a text is laid out and drawn inserted in it, and its caret calls answer on the text as shown, while its info keeps the committed string. See architecture.md.
+
+```c
+    // Fonts.
+    COG_THREADSAFE cog_gfx_font (*font_create)(cog_resource res, cog_bytes file, const cog_gfx_font_desc *desc);   // copied
+    COG_THREADSAFE cog_gfx_font (*font_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE void (*font_destroy)(cog_gfx_font font);   // and its atlas
+    // For the glyphs font lacks, drawn from font's atlas; chains. 0 removes it; one closing a cycle is refused.
+    // An id's font may be one, loaded or not, giving glyphs while loaded; any other destroyed leaves every chain, its
+    // own fallback taking its place.
+    COG_THREADSAFE void (*font_set_fallback)(cog_gfx_font font, cog_gfx_font fallback);
+    COG_THREADSAFE cog_gfx_atlas (*font_get_atlas)(cog_gfx_font font);
+    COG_THREADSAFE cog_resource_state (*font_get_state)(cog_gfx_font font);   // FAILED if the file is not a font it can read
+    COG_THREADSAFE void (*font_preload)(cog_gfx_font font, const char *text);   // rasterizes its glyphs ahead, in the background, fallbacks' included
+
+    COG_THREADSAFE cog_gfx_font_metrics (*font_get_metrics)(cog_gfx_font font);
+    // Glyph by glyph, for code drawing glyphs its own way; carets come from a text's caret calls. Returns the count, at
+    // most max_glyphs.
+    COG_THREADSAFE uint32_t (*font_layout_text)(cog_gfx_font font, const char *text,
+        const cog_gfx_text_style *style,
+        cog_gfx_text_glyph *glyphs, uint32_t max_glyphs);
+
+    COG_THREADSAFE cog_gfx_text (*text_create)(cog_resource res, cog_gfx_font font, const char *string,
+        const cog_gfx_text_style *style);
+    // A NULL string keeps the text's own, as a NULL style keeps its style.
+    COG_THREADSAFE void (*text_update)(cog_gfx_text text, const char *string,
+        const cog_gfx_text_style *style);
+    COG_THREADSAFE void (*text_destroy)(cog_gfx_text text);
+    COG_THREADSAFE cog_resource_state (*text_get_state)(cog_gfx_text text);
+
+    COG_THREADSAFE cog_gfx_text_info (*text_get_info)(cog_gfx_text text);   // a string is measured by making a text of it
+
+    COG_THREADSAFE cog_rect (*text_get_caret)(cog_gfx_text text, uint32_t byte_offset);
+    COG_THREADSAFE uint32_t (*text_get_offset_at)(cog_gfx_text text, cog_vec2 point);   // the nearest caret place on the nearest line: its last past its end
+    COG_THREADSAFE cog_gfx_text_line (*text_get_line)(cog_gfx_text text, uint32_t byte_offset);   // the line holding that caret
+
+    // An IME's composition shown in place: the text laid out, drawn and answering its caret calls with utf8 inserted at
+    // byte_offset, an offset inside a character standing for its start and one past the end for the end, while its
+    // info, string and measures, stays the committed text's. NULL, or "", clears it; an update keeps it.
+    COG_THREADSAFE void (*text_set_composition)(cog_gfx_text text, uint32_t byte_offset, const char *utf8);
+```
+
+### Shaders
+
+One WGSL module with any number of entry points, preprocessed first. Includes are read in the background, so a shader becomes ready later; it can be used at once, and pipelines made from it draw nothing until it is ready.
+
+Directives, on their own line, starting with `#` or `//#` (the second keeps a file valid WGSL for editors):
+
+| Directive | Effect |
+|---|---|
+| `#include path` | splices a file once; `./` or `../` is relative to the including file, `cog:` names an embedded source, anything else is a path in the file system |
+| `#define NAME` | declares a flag for `#if` |
+| `#const NAME=VALUE` | emits `const NAME = VALUE;`; a define given at creation overrides the value |
+| `#if`, `#elif`, `#else`, `#endif` | keep or drop lines by a condition over flags: `!`, `&`, `\|`, parentheses; `&` and `\|` don't mix without parentheses |
+
+WGSL's `enable`, `requires` and `diagnostic` directives are moved to the top. Every line keeps its number, so errors point into the right file and line.
+
+A shader's bind group layouts hold every binding it declares. An `f32` texture binding is filterable, unless it is multisampled, so an R32F, RG32F or RGBA32F texture binds only where the device has `float32-filterable`, which cog requests wherever the adapter offers it. A texture of a dimension cog's textures don't have, such as `texture_1d` or `texture_cube_array`, or a storage texture of a format outside WGSL's own, fails the shader.
+
+```c
+    // Shaders.
+    // wgsl: copied until compiled; the shader keeps only its reflection. Relative includes resolve against the handle's
+    // id, the part before '#' for a sub-id, or the file system's root for an unmanaged shader.
+    // defines: "NAME" (a flag) or "NAME=VALUE" (overrides a #const); WGSL text, not interpreted: "16" and "16u" differ.
+    // An empty name or value, or a newline, fails the call. Preprocessing and compile errors are logged with file and
+    // line, and the shader fails.
+    COG_THREADSAFE cog_gfx_shader (*shader_create)(cog_resource res, const char *wgsl,
+        const char *const *defines, uint32_t define_count);
+    COG_THREADSAFE cog_gfx_shader (*shader_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE cog_resource_state (*shader_get_state)(cog_gfx_shader shader);   // PENDING while includes load and it compiles, and until there is a device, as before the window opens
+    COG_THREADSAFE void (*shader_destroy)(cog_gfx_shader shader);
+```
+
+### Pipelines
+
+A pipeline picks entry points from a shader, plus fixed state. Several pipelines from one shader give one geometry several passes, such as shadow and color.
+
+```c
+    // Pipelines.
+    COG_THREADSAFE cog_gfx_pipeline (*pipeline_create)(cog_resource res, const cog_gfx_pipeline_desc *desc);
+    COG_THREADSAFE cog_gfx_pipeline (*pipeline_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE cog_resource_state (*pipeline_get_state)(cog_gfx_pipeline pipeline);   // PENDING until its shader is ready; FAILED with it
+    COG_THREADSAFE void (*pipeline_destroy)(cog_gfx_pipeline pipeline);
+```
+
+### Passes
+
+A pass draws into up to four colour attachments and a depth attachment, all of one size and one sample count: each a texture made with `render_target`, or the render callback's target, at one mip and one layer. A four-sample attachment has one mip and one layer, so with `resolve` set, `mip` and `layer` pick where in `resolve`, a plain texture of its format, it lands as the pass ends. A pass is checked as it begins, before anything is encoded: one refused for its attachments, such as one without `render_target`, a mip or layer out of range, sizes that differ or a resolve of another format or size, logs why and draws nothing until it ends; one with no attachment, or a texture not ready yet, draws nothing silently. The frame's other passes still draw. A texture a pass renders into cannot be sampled in it; a later pass samples it.
+
+```c
+    // Passes.
+    void (*pass_begin)(const cog_gfx_pass *pass);   // one at a time: fails while a pass is begun
+    void (*pass_end)(void);   // fails with no pass begun; a pass the render callback leaves begun ends with it
+```
+
+### Drawing
+
+Valid only inside the render callback. Pipeline, buffers and bindings stay set until replaced or the pass ends. A draw draws only inside a pass, and builds the bind groups its pipeline's shader declares from the bindings set. One whose pipeline, vertex buffers or bindings are not ready yet, such as a texture whose id still loads, draws nothing and logs nothing; one missing a vertex buffer or a binding the shader declares draws nothing and logs which, as does one binding a texture its pass renders into. A draw with a binding WebGPU would refuse draws nothing, sets the last error and logs the binding: one of another kind than declared, a buffer without the `UNIFORM` or `STORAGE` usage its declaration needs, a range whose offset is not a multiple of 256 or that runs past its buffer, a texture of another dimension or sample type than declared, or a storage texture not created with `storage`, of another format or of several mips. A bind setting more than one of buffer, texture, sampler and `data`, or `data` over 64 KiB, does nothing and sets the last error, and so does `gfx_api->set_group` for any of its array; a bind setting nothing is ignored. `data` is copied as it is set, so each draw reads its own bytes. Inside a pass refused at its begin, they all do nothing, silently.
+
+An indexed draw reads the index buffer set, which needs the `INDEX` usage, and a strip drawn indexed takes its index format. Instances step a pipeline's per-instance vertex layouts, and WGSL's `instance_index` numbers them. An indirect draw or dispatch reads its arguments from a buffer with the `INDIRECT` usage, usually written by a dispatch, at an offset that is a multiple of 4, as `uint32_t`s laid out as WebGPU lays them out: a draw's vertex count, instance count, first vertex and first instance, 16 bytes; an indexed draw's index count, instance count, first index, base vertex and first instance, 20 bytes; a dispatch's workgroups along x, y and z, 12 bytes. First instance stays 0. A dispatch runs the compute pipeline set outside passes, with the bindings set there, at most 65535 workgroups along each dimension, in order with the passes around it, which see what it wrote with no barriers. A draw or dispatch WebGPU would refuse does nothing, sets the last error and logs why, and the frame's other draws still show: a draw outside a pass or with a compute pipeline, a dispatch inside a pass or with a render pipeline, an indexed draw with no index buffer set or one without `INDEX`, a draw reading past its index buffer or vertex buffers, a per-instance one's included, an indirect buffer without `INDIRECT`, as one of `ALL` usage on a device without indirect execution, an offset not a multiple of 4 or arguments past the buffer's end, and a dispatch of more workgroups than that.
+
+```c
+    // Drawing.
+    void (*set_pipeline)(cog_gfx_pipeline pipeline);   // one not matching the pass's target formats and samples is refused: in a pass at once, else by each draw
+    void (*set_vertex_buffers)(const cog_gfx_buffer *buffers, uint32_t count);
+    void (*set_index_buffer)(cog_gfx_buffer buffer, cog_gfx_index_format format);
+    void (*set_binding)(cog_gfx_slot slot, cog_gfx_bind bind);
+    void (*set_group)(uint32_t group, const cog_gfx_bind *binds, uint32_t count);   // array index = @binding
+    void (*set_viewport)(cog_rect rect);   // pixels from the target's top left, +Y down, inside it; each pass starts with the whole target
+    void (*set_scissor)(cog_rect rect);   // as the viewport; its edges rounded to whole pixels
+
+    void (*draw)(uint32_t first_vertex, uint32_t vertex_count, uint32_t instance_count);
+    void (*draw_indexed)(uint32_t first_index, uint32_t index_count, uint32_t instance_count);
+    void (*draw_indirect)(cog_gfx_buffer buffer, uint64_t offset);
+    void (*draw_indexed_indirect)(cog_gfx_buffer buffer, uint64_t offset);
+
+    // Compute: outside passes, with the pipeline and bindings set outside passes.
+    void (*dispatch)(uint32_t x, uint32_t y, uint32_t z);
+    void (*dispatch_indirect)(cog_gfx_buffer buffer, uint64_t offset);
 ```
 
 ### Readback
@@ -1463,22 +1511,37 @@ void cog_gfx_dispatch_indirect(cog_gfx_buffer buffer, uint64_t offset);
 Copies texture pixels or buffer contents back to the CPU, for screenshots, picking or compute results. Started in the render callback, outside passes; polled from any thread, like files.
 
 ```c
-typedef struct cog_gfx_readback { uint64_t id; } cog_gfx_readback;
+    // Readback.
+    // Render callback only, outside passes: the region as drawn so far this frame. Elsewhere they return 0.
+    // Uncompressed color formats and DEPTH32F; not multisampled textures (read the resolve texture). The region lies
+    // inside its mip (NULL: the whole of mip 0, layer 0). A buffer's offset and size are multiples of 4, the range
+    // inside it.
+    cog_gfx_readback (*read_texture)(cog_gfx_texture texture, const cog_gfx_texture_region *region);
+    cog_gfx_readback (*read_buffer)(cog_gfx_buffer buffer, uint64_t offset, uint64_t size);
 
-typedef enum cog_gfx_readback_state {
-    COG_GFX_READBACK_PENDING, COG_GFX_READBACK_READY, COG_GFX_READBACK_FAILED
-} cog_gfx_readback_state;
-
-// Render callback only, outside passes: the region as drawn so far this frame. Elsewhere they return 0.
-// Uncompressed color formats and DEPTH32F; not multisampled textures (read the resolve texture). The region lies inside
-// its mip (NULL: the whole of mip 0, layer 0). A buffer's offset and size are multiples of 4, the range inside it.
-cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture texture, const cog_gfx_texture_region *region);
-cog_gfx_readback cog_gfx_read_buffer(cog_gfx_buffer buffer, uint64_t offset, uint64_t size);
-
-COG_THREADSAFE cog_gfx_readback_state cog_gfx_readback_poll(cog_gfx_readback readback);   // FAILED for one pending when the device was lost
-COG_THREADSAFE cog_bytes              cog_gfx_readback_get_data(cog_gfx_readback readback);   // rows tightly packed; valid until closed
-COG_THREADSAFE void                   cog_gfx_readback_close(cog_gfx_readback readback);  // frees the data, or abandons a pending read
+    COG_THREADSAFE cog_gfx_readback_state (*readback_poll)(cog_gfx_readback readback);   // FAILED for one pending when the device was lost
+    COG_THREADSAFE cog_bytes (*readback_get_data)(cog_gfx_readback readback);   // rows tightly packed; valid until closed
+    COG_THREADSAFE void (*readback_close)(cog_gfx_readback readback);   // frees the data, or abandons a pending read
+} cog_gfx_api;
 ```
+
+### Its name, version and getter
+
+Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers after platform's and which registers gfx's loaders, by Resources' rules: `"*.png"` and `"*.jpg"` as images, sRGB textures with their full mip chains; `"*.wgsl"` as shaders, their relative includes resolved beside the file; `"*.ttf"` and `"*.otf"` as SDF fonts of the defaults; and `"*.bin"` as buffers of every usage. Each loader gets gfx from the registry, so a gfx composed in cog's place is the one whose creates it calls; a composition without gfx registers none of them. `cog_gfx_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+
+```c
+#define COG_GFX_API         "cog.gfx"
+#define COG_GFX_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
+
+// gfx's plugin constructor, which cog_plugin_register_builtins registers under COG_GFX_API, after platform's: it
+// replaces current with cog's gfx, and registers gfx's loaders for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and
+// "*.bin". Requires core and platform.
+void *cog_gfx_plugin(const void *current, uint32_t *out_version);
+```
+
+**Requires:** core, platform. **Uses if present:** none.
 
 ## audio
 
@@ -2371,7 +2434,7 @@ void            cog_ui_set_settings(cog_ui ui, const cog_ui_settings *settings);
 
 // A text field: an element that also carries the game's cog_ui_field, focusable, and so a target, as though it had
 // COG_UI_FOCUSABLE, and showing the text cursor shape unless it has COG_UI_OWN_CURSOR. Its string is the game's cog_gfx_text the element shows: ui reads it through
-// cog_gfx_text_get_info's string, applies an edit, writes the result back with cog_gfx_text_update(text, new, NULL)
+// gfx_api->text_get_info's string, applies an edit, writes the result back with gfx_api->text_update(text, new, NULL)
 // and tells COG_UI_EDIT, so typing costs the game no calls; the game reads the string when it cares and may set it
 // at any time. Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it;
 // control characters and line and paragraph separators are never typed. The text never sets its width, but sets its
@@ -2450,7 +2513,7 @@ COG_STATIC_ASSERT(offsetof(cog_ui_field, max_length) == 4 && offsetof(cog_ui_fie
 
 Sizing: an exact value counts towards the parent, or the content with `COG_UI_AUTO_*`, and a share is taken of the parent once it is sized and added to the exact value, so `.width_share = 1, .width = -40` counts 0 and ends as the parent less 40. Two opposite edges always give the size, within the limits; one edge places, with the pivot counted in from its side. A parent's `COG_UI_STRETCH` reaches only children `COG_UI_AUTO_*` along the axis it stretches, so across a vertical it widens a child with `COG_UI_AUTO_WIDTH` but not one with `COG_UI_AUTO_HEIGHT` alone. Mistakes stop nothing: a negative size counts as 0 once its share is added, a negative limit or padding as 0, and NaN or infinity as 0, the first a ui object meets logged at `COG_LOG_ERROR` with its entity. See architecture.md, UI, Layout.
 
-Text: an element showing a `cog_gfx_text` is as large as it with `COG_UI_AUTO_*`. With `COG_UI_WRAP` ui wraps the text at the element's content box's width, writing its style's `max_width` through `cog_gfx_text_update(text, NULL, &style)` only when it changes, so the game changes the string with a `NULL` style, and a whole style from it loses ui's width only until ui writes it again. One text wrapped by two elements at two widths is overwritten each update, logged once: two widths need two texts. Without the flag the text is only read, so a `max_width` the game set holds. With `COG_UI_WRAP` and `COG_UI_AUTO_WIDTH`, `aspect` wraps it at the narrowest width whose block is at least that ratio, searched again only when the text or the room changes. A text in a larger box sits by the element's `align_x` and `align_y`. A text whose font still loads measures 0. See architecture.md, UI, Text in layout.
+Text: an element showing a `cog_gfx_text` is as large as it with `COG_UI_AUTO_*`. With `COG_UI_WRAP` ui wraps the text at the element's content box's width, writing its style's `max_width` through `gfx_api->text_update(text, NULL, &style)` only when it changes, so the game changes the string with a `NULL` style, and a whole style from it loses ui's width only until ui writes it again. One text wrapped by two elements at two widths is overwritten each update, logged once: two widths need two texts. Without the flag the text is only read, so a `max_width` the game set holds. With `COG_UI_WRAP` and `COG_UI_AUTO_WIDTH`, `aspect` wraps it at the narrowest width whose block is at least that ratio, searched again only when the text or the room changes. A text in a larger box sits by the element's `align_x` and `align_y`. A text whose font still loads measures 0. See architecture.md, UI, Text in layout.
 
 Drawing: ui derives `cog_sprite` or `cog_text` from what an element shows, in its `color`, white for 0, times its `tint` and that of every element it is in, 0 counting as white. A sprite draws in the content box as `fit` says, a cover cut to that box by a `cog_clip`; a text draws where layout puts its block; either sets where ui puts the entity, at the point its pivot names. An element with a `color` and neither a sprite nor a text is a colour panel, a sprite of `cog:sprites/white` over its whole box, which gives it no size. With both a sprite and a text the sprite draws, and that is logged. Every element clips what is inside it: ui gives an element whose box sticks out of the boxes around it a `cog_clip` of their intersection, in its own space, an empty one where it lies wholly outside, so scene culls it, and takes the clip away once the element fits again; a `COG_UI_FLOATING` element escapes every clip around it, and what is inside it is cut to it again. An element changed to show nothing, or losing `cog_ui_element`, loses what ui derived; a sprite, text or mesh of the game's own on an element that never showed anything is left alone.
 
@@ -2462,7 +2525,7 @@ Focus: an element with `COG_UI_FOCUSABLE` takes focus, and is a target. One elem
 
 Scroll areas: an element with `COG_UI_SCROLL_X` or `COG_UI_SCROLL_Y` shows its content moved by the `cog_ui_scroll` ui adds beside it, its `position` from the content's start in its root's units and its `range`, how far it can go, which ui writes. Along a scrolled axis its parent sees its content's size and its minimum is 0, and its content is never shrunk. The game writes `position` to jump, ending any glide or coast along that axis; ui holds it within the range, a position past the end meaning the end, so a log follows its end by writing `FLT_MAX` as it adds a row. The wheel, in the update's ordered events, moves the innermost area from the topmost element under the pointer up that can still go that way and is not disabled, each axis on its own, a notch along Y going sideways where nothing there scrolls along Y, and Shift turning it sideways: a notch glides a `scroll_step` from where a glide is headed for `scroll_glide`, slowing by the square of the time left, and a precise turn applies at once. `cog_ui_scroll_into_view` brings an element into view at the next `cog_ui_update`, gliding every area around it from the innermost outwards just far enough; `instant` has nothing glide or coast. Glides and coasts step by the time passed between `cog_ui_input`s. With `COG_UI_DRAG_SCROLL` the left button drags an area's content: pressed on it, or on anything in it, once the pointer is past the drag threshold the innermost such area around the press that is not disabled and can still move that way takes the drag, along both axes it scrolls, and what holds the button gets `COG_UI_CANCEL`, but a `COG_UI_DRAGGABLE` target or a text field, which keeps its hold; released, the content coasts on at the pointer's speed for `scroll_coast`, slowing evenly and stopping at an end, and a press by any button on the area or in it stops the coast and tells of nothing. Scrollbars are the game's own elements: a child of an area with `COG_UI_TRACK_X` or `COG_UI_TRACK_Y` is its track along that axis, lying over the area's bottom or right edge, as long as the area less the other bar where both show and as thick as its own width or height says, and a child of the track with `COG_UI_THUMB` its thumb, filling the track's content box across, as much of its length as shows of the content and no shorter than its own minimum or else the track's thickness, as far along as the area has scrolled. Both are targets, out of the area's layout and unmoved by its scroll, hidden with all inside them while there is nothing to scroll along their axis, and a track takes its area's states but hovered and pressed. The left button held on the thumb drags it, from the press, with no threshold; pressed on the track, it brings the thumb's middle there and drags it. An element wholly out of sight keeps its transform, so a scroll uploads only the rows in sight and at the area's edges. See architecture.md, UI, Scroll areas.
 
-Text fields: a text field is an element that also carries the game's `cog_ui_field`, focusable as though it had `COG_UI_FOCUSABLE`. Its string is the game's own `cog_gfx_text` the element shows: `cog_ui_input` reads it through `cog_gfx_text_get_info`'s `string`, applies each edit of the update's ordered key and text events in their order, writes the result back with `cog_gfx_text_update(text, new, NULL)` and tells `COG_UI_EDIT`, so typing costs the game no calls; the game reads the string when it cares, usually on `COG_UI_EDIT` or `COG_UI_SUBMIT`, and may set it at any time, the caret's place kept until the text reaches it. Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it, over the selection, `cog_ui_selection` in bytes, which ui adds as editing starts, writes as it edits and keeps once editing ends, and the game writes to set it. Control characters and line and paragraph separators are never typed; `allow`, where set, is asked of each code point typed, and `max_length` takes the whole characters that fit once the selection is gone, where none fit changing nothing and keeping the selection, so a text the game set longer takes nothing new. Editing is apart from focus, one field at a time: a left press on a field starts it, `COG_UI_EDIT_START`, placing the caret at the nearest place, and the press action on a focused field at its release, the caret at the end; a click on a field moves focus onto it though nothing has it, and that focus goes back to what had it as editing ends. Enter, or the press action on the field edited, submits and ends it, `COG_UI_SUBMIT` then `COG_UI_EDIT_END`, a repeat never submitting, but in a field with `COG_UI_FIELD_MULTILINE`, where Enter breaks the line, held or not, and the press action ends editing unsubmitted, unless it has `COG_UI_FIELD_SUBMIT_ON_ENTER`, where Shift+Enter breaks it; dismiss, a press anywhere else, focus moving, and the field disabled, gone or out of sight end it without submitting. While a field is edited its keys are its own, so they move no focus, but for next and previous, which end editing and move focus, and a key held as editing starts types nothing until it is released; `cog_ui_is_navigation_taken` is true. ui turns platform's text input on as editing starts, of the field's `kind`, a masked text's a password's where it is `COG_TEXT_INPUT_OFF`, and off as it ends, and gives the field edited `COG_UI_EDITING`. `cog_ui_start_editing` and `cog_ui_stop_editing` move no focus, and what they do is told at the next `cog_ui_input`. A child of a field with `COG_UI_CARET` stands at the caret, from gfx's caret calls on the layout the text draws, as high as its line and as wide as the game set it, cut to the field's box, while the field is edited, blinking each `caret_blink_time` and solid while typing unless `steady_caret`; otherwise ui hides it with an empty `cog_clip`. While a field is edited its keys follow the system's habits, Go's table, picked by `platform_api->get_platform_info()` as the ui object is created, and on the web by the browser's OS: macOS's on macOS and iOS, Windows' on Windows and Linux's elsewhere. The arrows move the caret by characters, and Up and Down by lines, keeping the column the first of several started from, Home and End to the line's ends; Ctrl on Windows and Linux, or Option and Cmd on macOS, moves by words and to the text's ends, deletes by words, and with A, by its key's place, selects all; Shift selects from where the caret was. Up from the first line and down from the last go nowhere, but to the text's ends on macOS, a word forward ends where the next one starts on Windows and where it ends elsewhere, and words split at spaces and punctuation, each ideograph one of its own. Nothing typed with Ctrl or Cmd held types, but with Ctrl and Alt, as AltGr; there is no clipboard, so copy, cut and paste change nothing. The left button places the caret at the nearest place on the line under it, a drag selects at once, by words after two clicks and by lines after three, two clicks select all of a masked field, Shift and a press on the field edited extend the selection, and a drag past the content box's side selects on by itself, as far in `text_drag_scroll_time` as the pointer is past it; a key that moves the caret or edits, or the game's `cog_ui_selection`, ends the drag. Children of a field with `COG_UI_SELECTION` cover its selection while it is edited, used in order, at most three: the rest of its first line, the block of whole lines between, as wide as the text's block, and the start of its last; ui hides the rest, and all of them for a bare caret. They draw over the text, as the tree draws a child after its parent, so the game gives them a translucent colour: an opaque one hides the text it selects. The text never sets the field's width, but sets its height, and is cut to the field's box where it sticks out. A single line sits in the middle of the content box and, while it is edited, slides across on whole pixels just far enough to keep the caret in view, with room for the caret behind its end. A multi-line field wraps, as `COG_UI_WRAP` has it, its text at the top, and is a scroll area along Y, as `COG_UI_SCROLL_Y` has it, growing up to its maximum height and then scrolling through `cog_ui_scroll`; typing, moving the caret, the game's selection and a press bring the caret into view at once, moving no area around the field, while the wheel and scrollbars move it freely until the caret moves. Page Up and Page Down move its caret by as many lines as show whole, at least one, no further than its first line or its last, and do nothing in a field of one line; a line break counts as a character and is put to `allow`; a drag past its top or bottom selects on by itself, scrolling it, and past a side stays on its line. A masked field, its text's style's `mask` set, shows a mask glyph for each character, which gfx alone lays out, so no password reaches the log. `cog_ui_insert_text` and `cog_ui_delete_backward` act as typing and Backspace do, limits included, at the next `cog_ui_input` before the player's input, in the order called, telling `COG_UI_EDIT` in its interactions: at the caret of the field edited, at the selection a field edited before kept, which they then write, or at the end of a field with no `cog_ui_selection`, which they leave without one; a disabled field takes none. An IME's composition is set on the text of the field edited, at its caret, with `cog_gfx_text_set_composition`, so the string never holds it and no `COG_UI_EDIT` is told for it; children with `COG_UI_COMPOSITION` underline it, in order, at most three as the selection's are, and the caret child stands at the composition's caret, at the end of its range. A caret, selection or composition child's own children are laid out within the box ui gives it and hidden with it, so a game draws an underline as a thin child, as wide as its composition child and at its bottom. A composition starting over a selection deletes the selection first, told as `COG_UI_EDIT`. Leaving a field mid-composition turns text input off, which commits the composition, and the committed text, coming while no field is edited, goes to the field left, at the selection it kept, told as `COG_UI_EDIT`, until another field starts editing or the composition changes again; other text typed while no field is edited goes nowhere. Each update ui gives platform the line of the field edited, across its content box, and its caret within it, in window pixels, through `platform_api->set_text_input_area`. While a field is edited and `platform_api->get_window_keyboard_area` covers part of it across, the scroll areas around it scroll it above the keyboard's top as `cog_ui_scroll_into_view` would, and what still reaches below that top moves its root up by the rest, on whole pixels, until editing ends or the keyboard goes; a `COG_UI_COVER_SCREEN` root and a free root never move. See architecture.md, UI, Text fields.
+Text fields: a text field is an element that also carries the game's `cog_ui_field`, focusable as though it had `COG_UI_FOCUSABLE`. Its string is the game's own `cog_gfx_text` the element shows: `cog_ui_input` reads it through `gfx_api->text_get_info`'s `string`, applies each edit of the update's ordered key and text events in their order, writes the result back with `gfx_api->text_update(text, new, NULL)` and tells `COG_UI_EDIT`, so typing costs the game no calls; the game reads the string when it cares, usually on `COG_UI_EDIT` or `COG_UI_SUBMIT`, and may set it at any time, the caret's place kept until the text reaches it. Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it, over the selection, `cog_ui_selection` in bytes, which ui adds as editing starts, writes as it edits and keeps once editing ends, and the game writes to set it. Control characters and line and paragraph separators are never typed; `allow`, where set, is asked of each code point typed, and `max_length` takes the whole characters that fit once the selection is gone, where none fit changing nothing and keeping the selection, so a text the game set longer takes nothing new. Editing is apart from focus, one field at a time: a left press on a field starts it, `COG_UI_EDIT_START`, placing the caret at the nearest place, and the press action on a focused field at its release, the caret at the end; a click on a field moves focus onto it though nothing has it, and that focus goes back to what had it as editing ends. Enter, or the press action on the field edited, submits and ends it, `COG_UI_SUBMIT` then `COG_UI_EDIT_END`, a repeat never submitting, but in a field with `COG_UI_FIELD_MULTILINE`, where Enter breaks the line, held or not, and the press action ends editing unsubmitted, unless it has `COG_UI_FIELD_SUBMIT_ON_ENTER`, where Shift+Enter breaks it; dismiss, a press anywhere else, focus moving, and the field disabled, gone or out of sight end it without submitting. While a field is edited its keys are its own, so they move no focus, but for next and previous, which end editing and move focus, and a key held as editing starts types nothing until it is released; `cog_ui_is_navigation_taken` is true. ui turns platform's text input on as editing starts, of the field's `kind`, a masked text's a password's where it is `COG_TEXT_INPUT_OFF`, and off as it ends, and gives the field edited `COG_UI_EDITING`. `cog_ui_start_editing` and `cog_ui_stop_editing` move no focus, and what they do is told at the next `cog_ui_input`. A child of a field with `COG_UI_CARET` stands at the caret, from gfx's caret calls on the layout the text draws, as high as its line and as wide as the game set it, cut to the field's box, while the field is edited, blinking each `caret_blink_time` and solid while typing unless `steady_caret`; otherwise ui hides it with an empty `cog_clip`. While a field is edited its keys follow the system's habits, Go's table, picked by `platform_api->get_platform_info()` as the ui object is created, and on the web by the browser's OS: macOS's on macOS and iOS, Windows' on Windows and Linux's elsewhere. The arrows move the caret by characters, and Up and Down by lines, keeping the column the first of several started from, Home and End to the line's ends; Ctrl on Windows and Linux, or Option and Cmd on macOS, moves by words and to the text's ends, deletes by words, and with A, by its key's place, selects all; Shift selects from where the caret was. Up from the first line and down from the last go nowhere, but to the text's ends on macOS, a word forward ends where the next one starts on Windows and where it ends elsewhere, and words split at spaces and punctuation, each ideograph one of its own. Nothing typed with Ctrl or Cmd held types, but with Ctrl and Alt, as AltGr; there is no clipboard, so copy, cut and paste change nothing. The left button places the caret at the nearest place on the line under it, a drag selects at once, by words after two clicks and by lines after three, two clicks select all of a masked field, Shift and a press on the field edited extend the selection, and a drag past the content box's side selects on by itself, as far in `text_drag_scroll_time` as the pointer is past it; a key that moves the caret or edits, or the game's `cog_ui_selection`, ends the drag. Children of a field with `COG_UI_SELECTION` cover its selection while it is edited, used in order, at most three: the rest of its first line, the block of whole lines between, as wide as the text's block, and the start of its last; ui hides the rest, and all of them for a bare caret. They draw over the text, as the tree draws a child after its parent, so the game gives them a translucent colour: an opaque one hides the text it selects. The text never sets the field's width, but sets its height, and is cut to the field's box where it sticks out. A single line sits in the middle of the content box and, while it is edited, slides across on whole pixels just far enough to keep the caret in view, with room for the caret behind its end. A multi-line field wraps, as `COG_UI_WRAP` has it, its text at the top, and is a scroll area along Y, as `COG_UI_SCROLL_Y` has it, growing up to its maximum height and then scrolling through `cog_ui_scroll`; typing, moving the caret, the game's selection and a press bring the caret into view at once, moving no area around the field, while the wheel and scrollbars move it freely until the caret moves. Page Up and Page Down move its caret by as many lines as show whole, at least one, no further than its first line or its last, and do nothing in a field of one line; a line break counts as a character and is put to `allow`; a drag past its top or bottom selects on by itself, scrolling it, and past a side stays on its line. A masked field, its text's style's `mask` set, shows a mask glyph for each character, which gfx alone lays out, so no password reaches the log. `cog_ui_insert_text` and `cog_ui_delete_backward` act as typing and Backspace do, limits included, at the next `cog_ui_input` before the player's input, in the order called, telling `COG_UI_EDIT` in its interactions: at the caret of the field edited, at the selection a field edited before kept, which they then write, or at the end of a field with no `cog_ui_selection`, which they leave without one; a disabled field takes none. An IME's composition is set on the text of the field edited, at its caret, with `gfx_api->text_set_composition`, so the string never holds it and no `COG_UI_EDIT` is told for it; children with `COG_UI_COMPOSITION` underline it, in order, at most three as the selection's are, and the caret child stands at the composition's caret, at the end of its range. A caret, selection or composition child's own children are laid out within the box ui gives it and hidden with it, so a game draws an underline as a thin child, as wide as its composition child and at its bottom. A composition starting over a selection deletes the selection first, told as `COG_UI_EDIT`. Leaving a field mid-composition turns text input off, which commits the composition, and the committed text, coming while no field is edited, goes to the field left, at the selection it kept, told as `COG_UI_EDIT`, until another field starts editing or the composition changes again; other text typed while no field is edited goes nowhere. Each update ui gives platform the line of the field edited, across its content box, and its caret within it, in window pixels, through `platform_api->set_text_input_area`. While a field is edited and `platform_api->get_window_keyboard_area` covers part of it across, the scroll areas around it scroll it above the keyboard's top as `cog_ui_scroll_into_view` would, and what still reaches below that top moves its root up by the rest, on whole pixels, until editing ends or the keyboard goes; a `COG_UI_COVER_SCREEN` root and a free root never move. See architecture.md, UI, Text fields.
 
 ## tween
 

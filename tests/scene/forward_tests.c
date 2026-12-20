@@ -42,7 +42,7 @@ static cog_material colored_material;
 // The shader and the material drawing each entity in its instance component's linear colour, settling once there is
 // a device.
 static void make_colored(void) {
-    colored_shader = cog_gfx_shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
+    colored_shader = gfx_api->shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
     colored_material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
                                                                       .shader = colored_shader,
                                                                       .instance_component = sized_component(16),
@@ -136,8 +136,8 @@ static void present_read(void) {
 
 // A game's own callback: the target cleared to yellow, then only the UI.
 static void render_ui_over_yellow(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 1, 0, 1}}});
-    cog_gfx_pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 1, 0, 1}}});
+    gfx_api->pass_end();
     cog_scene_render_forward(ui, target);
 }
 
@@ -272,10 +272,10 @@ static void render_forward_or_own(void *, cog_gfx_texture target) {
 }
 
 static void make_own_depth(void) {
-    own_depth = cog_gfx_texture_create(core_api->new_resource_id(),
-                                       &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F,
-                                                               .size = {target_width, target_height},
-                                                               .render_target = true});
+    own_depth = gfx_api->texture_create(core_api->new_resource_id(),
+                                        &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F,
+                                                                .size = {target_width, target_height},
+                                                                .render_target = true});
 }
 
 // The world and a UI in layer 2 of one scene, the UI keeping the world's depth, so its entity behind the red one

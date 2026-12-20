@@ -24,9 +24,9 @@
 
 // An atlas of RGBA8_SRGB pages of 64 pixels, sampled with nearest filtering.
 static cog_gfx_atlas make_atlas(void) {
-    return cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                             .filter = COG_GFX_FILTER_NEAREST,
-                                                                             .page_size = 64});
+    return gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                              .filter = COG_GFX_FILTER_NEAREST,
+                                                                              .page_size = 64});
 }
 
 // Red, green, blue and yellow, as the atlas's RGBA pixels take them.
@@ -42,8 +42,8 @@ static cog_gfx_sprite quadrants_pivoted(cog_gfx_atlas atlas, cog_vec2 pivot) {
     uint8_t pixels[16][16][4];
     for (int y = 0; y < 16; y++)
         for (int x = 0; x < 16; x++) memcpy(pixels[y][x], colors[(y >= 8) * 2 + (x >= 8)], 4);
-    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){16, 16},
-                                &(cog_gfx_sprite_desc){.pivot = pivot});
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){16, 16},
+                                 &(cog_gfx_sprite_desc){.pivot = pivot});
 }
 
 // The quadrants sprite, pivoted at its centre.
@@ -63,8 +63,8 @@ TEST(an_update_gives_a_sprite_entity_the_quad_the_sprite_material_and_its_cog_sp
     cog_gfx_sprite_desc desc = {.pivot = {0, -0.5f}, .nine_slice = {1, 2, 3, 4}};
     uint8_t pixels[4 * 6 * 4] = {};
     cog_gfx_sprite sprite =
-        cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 6}, &desc);
-    cog_gfx_sprite_info info = cog_gfx_sprite_get_info(sprite);
+        gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 6}, &desc);
+    cog_gfx_sprite_info info = gfx_api->sprite_get_info(sprite);
     cog_world world = cog_world_create();
     cog_scene scene = cog_scene_create(world);
     cog_entity entity = sprite_entity(world, sprite, (cog_vec2){0, 0}, 0, 0);
@@ -93,7 +93,7 @@ TEST(an_update_gives_a_sprite_entity_the_quad_the_sprite_material_and_its_cog_sp
     CHECK_EQ_UINT(0, data->flags);
     cog_scene_destroy(scene);
     cog_world_destroy(world);
-    cog_gfx_atlas_destroy(atlas);
+    gfx_api->atlas_destroy(atlas);
 }
 
 // The texture of the atlas scene binds in group 3 for entity's batch, 0 for none.
@@ -118,20 +118,20 @@ TEST(sprite_entities_of_any_atlas_share_scenes_one_sprite_material_and_each_is_g
     CHECK_EQ_UINT(material.id, material_of(world, two).id);
     CHECK_EQ_UINT(material.id, material_of(world, three).id);
     CHECK_EQ_UINT(material.id, material_of(other_world, elsewhere).id);
-    uint64_t first_texture = cog_gfx_atlas_get_texture(first).id, second_texture = cog_gfx_atlas_get_texture(second).id;
+    uint64_t first_texture = gfx_api->atlas_get_texture(first).id, second_texture = gfx_api->atlas_get_texture(second).id;
     CHECK_EQ_UINT(first_texture, bound_texture(world, one));
     CHECK_EQ_UINT(first_texture, bound_texture(world, two));
     CHECK_EQ_UINT(second_texture, bound_texture(world, three));
     CHECK_EQ_UINT(second_texture, bound_texture(other_world, elsewhere));
     // Sampled with the atlas's nearest filter.
     const scene_atlas *bound = cog_entity_read(world, one, scene_components.atlas);
-    CHECK_EQ_UINT(cog_gfx_sampler_get("cog:samplers/nearest_clamp").id, bound->sampler.id);
+    CHECK_EQ_UINT(gfx_api->sampler_get("cog:samplers/nearest_clamp").id, bound->sampler.id);
     cog_scene_destroy(other);
     cog_world_destroy(other_world);
     cog_scene_destroy(scene);
     cog_world_destroy(world);
-    cog_gfx_atlas_destroy(first);
-    cog_gfx_atlas_destroy(second);
+    gfx_api->atlas_destroy(first);
+    gfx_api->atlas_destroy(second);
 }
 
 TEST(an_entitys_own_material_stays_and_its_sprite_moved_to_another_atlas_is_given_that_atlas_as_the_others_are) {
@@ -139,7 +139,7 @@ TEST(an_entitys_own_material_stays_and_its_sprite_moved_to_another_atlas_is_give
     cog_world world = cog_world_create();
     cog_scene scene = cog_scene_create(world);
     cog_material own = cog_material_create(core_api->new_resource_id(),
-                                           &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/sprite")});
+                                           &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/sprite")});
     cog_entity custom = sprite_entity(world, quadrants(first), (cog_vec2){0, 0}, 0, 0),
                moved = sprite_entity(world, quadrants(first), (cog_vec2){0, 0}, 0, 0),
                reference = sprite_entity(world, quadrants(second), (cog_vec2){0, 0}, 0, 0);
@@ -148,7 +148,7 @@ TEST(an_entitys_own_material_stays_and_its_sprite_moved_to_another_atlas_is_give
     CHECK_EQ_UINT(own.id, material_of(world, custom).id);
     CHECK_EQ_UINT(cog_mesh_get("cog:meshes/quad").id, mesh_of(world, custom).id);
     CHECK(data_of(world, custom));
-    CHECK_EQ_UINT(cog_gfx_atlas_get_texture(first).id, bound_texture(world, custom));
+    CHECK_EQ_UINT(gfx_api->atlas_get_texture(first).id, bound_texture(world, custom));
     write_sprite(world, moved, quadrants(second), (cog_vec2){0, 0});
     write_sprite(world, custom, quadrants(second), (cog_vec2){0, 0});
     cog_scene_update(scene);
@@ -159,8 +159,8 @@ TEST(an_entitys_own_material_stays_and_its_sprite_moved_to_another_atlas_is_give
     cog_scene_destroy(scene);
     cog_world_destroy(world);
     cog_material_destroy(own);
-    cog_gfx_atlas_destroy(first);
-    cog_gfx_atlas_destroy(second);
+    gfx_api->atlas_destroy(first);
+    gfx_api->atlas_destroy(second);
 }
 
 TEST(removing_cog_sprite_removes_the_quad_the_sprite_material_and_cog_sprite_data_and_a_custom_material_stays) {
@@ -168,7 +168,7 @@ TEST(removing_cog_sprite_removes_the_quad_the_sprite_material_and_cog_sprite_dat
     cog_world world = cog_world_create();
     cog_scene scene = cog_scene_create(world);
     cog_material own = cog_material_create(core_api->new_resource_id(),
-                                           &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/sprite")});
+                                           &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/sprite")});
     cog_entity plain = sprite_entity(world, quadrants(atlas), (cog_vec2){0, 0}, 0, 0),
                custom = sprite_entity(world, quadrants(atlas), (cog_vec2){0, 0}, 0, 0),
                kept = sprite_entity(world, quadrants(atlas), (cog_vec2){0, 0}, 0, 0),
@@ -207,14 +207,14 @@ TEST(removing_cog_sprite_removes_the_quad_the_sprite_material_and_cog_sprite_dat
     cog_scene_destroy(scene);
     cog_world_destroy(world);
     cog_material_destroy(own);
-    cog_gfx_atlas_destroy(atlas);
+    gfx_api->atlas_destroy(atlas);
 }
 
 TEST(a_stale_sprite_fails_the_update_and_like_sprite_0_leaves_its_entity_nothing_scene_derived) {
     EXPECT_ERROR("cog_scene_update: resource 0x");
     cog_gfx_atlas atlas = make_atlas(), doomed = make_atlas();
     cog_gfx_sprite sprite = quadrants(atlas), stale = quadrants(doomed);
-    cog_gfx_atlas_destroy(doomed);
+    gfx_api->atlas_destroy(doomed);
     cog_world world = cog_world_create();
     cog_scene scene = cog_scene_create(world);
     cog_entity staled = sprite_entity(world, sprite, (cog_vec2){0, 0}, 0, 0),
@@ -239,7 +239,7 @@ TEST(a_stale_sprite_fails_the_update_and_like_sprite_0_leaves_its_entity_nothing
     }
     cog_scene_destroy(scene);
     cog_world_destroy(world);
-    cog_gfx_atlas_destroy(atlas);
+    gfx_api->atlas_destroy(atlas);
 }
 
 TEST(a_mesh_set_on_a_sprite_entity_holds_until_its_cog_sprite_next_changes) {
@@ -257,14 +257,14 @@ TEST(a_mesh_set_on_a_sprite_entity_holds_until_its_cog_sprite_next_changes) {
     CHECK_EQ_UINT(cog_mesh_get("cog:meshes/quad").id, mesh_of(world, entity).id);
     cog_scene_destroy(scene);
     cog_world_destroy(world);
-    cog_gfx_atlas_destroy(atlas);
+    gfx_api->atlas_destroy(atlas);
 }
 
 TEST(a_sprite_whose_image_is_decoding_leaves_its_entity_no_mesh_and_keeps_its_material_while_it_waits) {
     __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
     cog_gfx_atlas atlas = make_atlas();
     cog_gfx_sprite decoding =
-        cog_gfx_atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(quadrants_jpg), nullptr);
+        gfx_api->atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(quadrants_jpg), nullptr);
     cog_world world = cog_world_create();
     cog_scene scene = cog_scene_create(world);
     cog_entity entity = sprite_entity(world, decoding, (cog_vec2){0, 0}, 0, 0);
@@ -284,18 +284,18 @@ TEST(a_sprite_whose_image_is_decoding_leaves_its_entity_no_mesh_and_keeps_its_ma
     CHECK_EQ_UINT(0, mesh_of(world, entity).id);
     CHECK_EQ_UINT(material.id, material_of(world, entity).id);
     // Gone before its decode is let go, so its item ends without reading the atlas destroyed next.
-    cog_gfx_sprite_destroy(decoding);
+    gfx_api->sprite_destroy(decoding);
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
     cog_scene_destroy(scene);
     cog_world_destroy(world);
-    cog_gfx_atlas_destroy(atlas);
+    gfx_api->atlas_destroy(atlas);
 }
 
 TEST(a_sprite_entitys_bounds_are_its_meshs_scaled_to_its_size_around_its_pivot) {
     cog_gfx_atlas atlas = make_atlas();
     uint8_t pixels[4 * 4 * 4] = {};
-    cog_gfx_sprite sprite = cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4},
-                                                 &(cog_gfx_sprite_desc){.pivot = {0.5f, -0.5f}});
+    cog_gfx_sprite sprite = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4},
+                                                  &(cog_gfx_sprite_desc){.pivot = {0.5f, -0.5f}});
     cog_world world = cog_world_create();
     cog_scene scene = cog_scene_create(world);
     cog_entity entity = sprite_entity(world, sprite, (cog_vec2){20, -10}, 100, 50);
@@ -317,22 +317,22 @@ TEST(a_sprite_entitys_bounds_are_its_meshs_scaled_to_its_size_around_its_pivot) 
     }
     cog_scene_destroy(scene);
     cog_world_destroy(world);
-    cog_gfx_atlas_destroy(atlas);
+    gfx_api->atlas_destroy(atlas);
 }
 
 // Read through its handle, since a cog: id reads READY by its id alone: held, and pending, as this process has no
 // device to compile it on.
 TEST(the_embedded_sprite_shader_is_there_with_nothing_loaded) {
     cog_scene_destroy(cog_scene_create(cog_world_create()));
-    CHECK(cog_gfx_shader_get("cog:shaders/sprite").id != 0);
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_shader_get_state(cog_gfx_shader_get("cog:shaders/sprite")));
+    CHECK(gfx_api->shader_get("cog:shaders/sprite").id != 0);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->shader_get_state(gfx_api->shader_get("cog:shaders/sprite")));
 }
 
 TEST(the_white_sprite_is_placed_with_nothing_loaded_and_an_entity_given_it_is_derived_at_the_first_update) {
-    cog_gfx_sprite white = cog_gfx_sprite_get("cog:sprites/white");
+    cog_gfx_sprite white = gfx_api->sprite_get("cog:sprites/white");
     CHECK(white.id != 0);
-    CHECK_EQ_UINT(white.id, cog_gfx_sprite_get("cog:sprites/white").id);
-    cog_gfx_sprite_info info = cog_gfx_sprite_get_info(white);
+    CHECK_EQ_UINT(white.id, gfx_api->sprite_get("cog:sprites/white").id);
+    cog_gfx_sprite_info info = gfx_api->sprite_get_info(white);
     CHECK_EQ_INT(1, info.size.w);
     CHECK_EQ_INT(1, info.size.h);
     CHECK(info.atlas.id != 0);
@@ -347,7 +347,7 @@ TEST(the_white_sprite_is_placed_with_nothing_loaded_and_an_entity_given_it_is_de
     CHECK_EQ_FLOAT(40, data->size.x, 0);
     CHECK_EQ_FLOAT(20, data->size.y, 0);
     CHECK(memcmp(&(cog_color){255, 0, 0, 255}, &data->color, sizeof data->color) == 0);
-    CHECK_EQ_UINT(cog_gfx_atlas_get_texture(info.atlas).id, bound_texture(world, entity));
+    CHECK_EQ_UINT(gfx_api->atlas_get_texture(info.atlas).id, bound_texture(world, entity));
     cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
@@ -395,7 +395,7 @@ static void blending(void) {
     uint8_t pixels[4][4][4];
     for (int i = 0; i < 16; i++) memcpy(pixels[i / 4][i % 4], (uint8_t[]){255, 0, 0, 128}, 4);
     cog_gfx_sprite sprite =
-        cog_gfx_atlas_insert(core_api->new_resource_id(), make_atlas(), COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+        gfx_api->atlas_insert(core_api->new_resource_id(), make_atlas(), COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
     sprite_entity(scene_world, sprite, (cog_vec2){40, 40}, 0, 0);
     CHECK(settle_sprite(sprite));
     float alpha = 128 / 255.0f;
@@ -451,8 +451,8 @@ static const char three_wgsl[] = "#include cog:wgsl/scene\n"
 
 static void reading_instance_components(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), instance_wgsl, nullptr, 0),
-                   three = cog_gfx_shader_create(core_api->new_resource_id(), three_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), instance_wgsl, nullptr, 0),
+                   three = gfx_api->shader_create(core_api->new_resource_id(), three_wgsl, nullptr, 0);
     cog_material twelve = cog_material_create(
                      core_api->new_resource_id(),
                      &(cog_material_desc){.shader = three, .instance_component = sized_component(12)}),
@@ -547,7 +547,7 @@ TEST(a_pivot_places_the_sprite_around_its_entity_and_a_sprite_is_culled_by_where
 static cog_gfx_sprite solid(cog_gfx_atlas atlas, uint8_t r, uint8_t g, uint8_t b) {
     uint8_t pixels[4 * 4][4];
     for (int i = 0; i < 16; i++) memcpy(pixels[i], (uint8_t[]){r, g, b, 255}, 4);
-    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
 }
 
 static void coloring(void) {
@@ -589,9 +589,9 @@ TEST(a_colour_multiplies_a_white_sprite_white_draws_it_as_it_is_and_a_change_of_
 static void drawing_white(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     cog_entity entity =
-        sprite_entity(scene_world, cog_gfx_sprite_get("cog:sprites/white"), (cog_vec2){40, 20}, 0, 0);
+        sprite_entity(scene_world, gfx_api->sprite_get("cog:sprites/white"), (cog_vec2){40, 20}, 0, 0);
     write_sprite_color(scene_world, entity, (cog_color){255, 0, 0, 255});
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/sprite")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/sprite")));
     // 40 by 20 about the origin, red to its edges and nothing past them.
     PROBE({AT(0, 0), RED}, {AT(-19, 9), RED}, {AT(19, -9), RED}, {AT(-19, -9), RED}, {AT(19, 9), RED},
           {AT(-21, 0), BLACK}, {AT(21, 0), BLACK}, {AT(0, 11), BLACK}, {AT(0, -11), BLACK});
@@ -628,7 +628,7 @@ static const char custom_wgsl[] =
 
 static void customizing(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), custom_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), custom_wgsl, nullptr, 0);
     cog_material own = cog_material_create(
         core_api->new_resource_id(),
         &(cog_material_desc){.shader = shader, .instance_component = sized_component(16)});
@@ -670,11 +670,11 @@ TEST(a_custom_sprite_materials_own_fields_and_the_material_are_kept_when_the_spr
 
 // A 2 by 2 checker, black at its top left, inserted into an RGBA8_SRGB atlas sampled with filter.
 static cog_gfx_sprite checker(cog_gfx_filter filter) {
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(
+    cog_gfx_atlas atlas = gfx_api->atlas_create(
         core_api->new_resource_id(),
         &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = filter, .page_size = 64});
     const uint8_t pixels[2][2][4] = {{{0, 0, 0, 255}, {255, 255, 255, 255}}, {{255, 255, 255, 255}, {0, 0, 0, 255}}};
-    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){2, 2}, nullptr);
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){2, 2}, nullptr);
 }
 
 static void filtering(void) {
@@ -725,7 +725,7 @@ constexpr int columns = 40, rows = 25;
 
 static void drawing_a_thousand(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/sprite")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/sprite")));
     cog_gfx_atlas atlas = make_atlas();
     static cog_entity entities[columns * rows];
     static cog_transform transforms[columns * rows];
@@ -739,9 +739,9 @@ static void drawing_a_thousand(void) {
             uint8_t pixels[4 * 3][4];
             for (int p = 0; p < size.w * size.h; p++)
                 memcpy(pixels[p], (uint8_t[]){CELL_RED(column), CELL_GREEN(row), 255, 255}, 4);
-            cog_gfx_sprite sprite = cog_gfx_atlas_insert(
+            cog_gfx_sprite sprite = gfx_api->atlas_insert(
                 core_api->new_resource_id(), atlas, (cog_bytes){pixels, (size_t)size.w * size.h * 4}, size, nullptr);
-            uint32_t page = cog_gfx_sprite_get_info(sprite).layer;
+            uint32_t page = gfx_api->sprite_get_info(sprite).layer;
             if (page + 1 > pages) pages = page + 1;
             transforms[i] = (cog_transform){{CELL_X(column), CELL_Y(row), 0}, cog_quat_identity(), {1, 1, 1}};
             sprites[i] = (cog_sprite){sprite,
@@ -805,16 +805,16 @@ static void waiting(void) {
     make_scene_clearing_to((cog_color){255, 0, 255, 255});
     __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
     cog_gfx_sprite sprite =
-        cog_gfx_atlas_insert_image(core_api->new_resource_id(), make_atlas(), COG_BYTES(quadrants_jpg), nullptr);
+        gfx_api->atlas_insert_image(core_api->new_resource_id(), make_atlas(), COG_BYTES(quadrants_jpg), nullptr);
     cog_entity entity = sprite_entity(scene_world, sprite, (cog_vec2){0, 0}, 0, 0);
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/sprite")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/sprite")));
     for (int i = 0; i < 3; i++) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_sprite_get_state(sprite));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->sprite_get_state(sprite));
     PROBE({AT(-4, 4), MAGENTA}, {AT(4, -4), MAGENTA}, {AT(0, 0), MAGENTA});
     CHECK(!cog_entity_read(scene_world, entity, cog_mesh_component()));
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
-    while (cog_gfx_sprite_get_state(sprite) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_sprite_get_state(sprite));
+    while (gfx_api->sprite_get_state(sprite) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->sprite_get_state(sprite));
     // 16 by 16 about the origin, the JPEG's quadrants within what its compression gives.
     PROBE({AT(-4, 4), RED, jpeg_tolerance}, {AT(4, 4), GREEN, jpeg_tolerance}, {AT(-4, -4), BLUE, jpeg_tolerance},
           {AT(4, -4), WHITE, jpeg_tolerance}, {AT(10, 0), MAGENTA}, {AT(0, -10), MAGENTA});

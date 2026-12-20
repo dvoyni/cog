@@ -21,17 +21,17 @@
 
 // An atlas of RGBA8_SRGB pages of 64 pixels, sampled with nearest filtering.
 static cog_gfx_atlas make_atlas(void) {
-    return cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                             .filter = COG_GFX_FILTER_NEAREST,
-                                                                             .page_size = 64});
+    return gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                              .filter = COG_GFX_FILTER_NEAREST,
+                                                                              .page_size = 64});
 }
 
 // A w by h sprite of one RGBA colour, pivoted at pivot, inserted into atlas.
 static cog_gfx_sprite solid(cog_gfx_atlas atlas, int w, int h, const uint8_t rgba[4], cog_vec2 pivot) {
     uint8_t pixels[32 * 32][4];
     for (int i = 0; i < w * h; i++) memcpy(pixels[i], rgba, 4);
-    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, (cog_bytes){pixels, (size_t)(w * h * 4)},
-                                (cog_size){w, h}, &(cog_gfx_sprite_desc){.pivot = pivot});
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, (cog_bytes){pixels, (size_t)(w * h * 4)},
+                                 (cog_size){w, h}, &(cog_gfx_sprite_desc){.pivot = pivot});
 }
 
 static const uint8_t red_rgba[4] = {255, 0, 0, 255}, green_rgba[4] = {0, 255, 0, 255},
@@ -71,7 +71,7 @@ TEST(a_flipbook_of_uneven_durations_or_one_frame_rate_names_the_frame_shown_at_e
     cog_animation_destroy(even);
     cog_animation_destroy(both);
     cog_animation_destroy(one);
-    cog_gfx_atlas_destroy(atlas);
+    gfx_api->atlas_destroy(atlas);
 }
 
 // Checks that a flipbook's create returned 0 and set the last error to expected.
@@ -95,7 +95,7 @@ TEST(a_flipbook_of_no_frames_frames_of_several_atlases_a_stale_or_0_frame_or_no_
     cog_gfx_atlas atlas = make_atlas(), other = make_atlas(), doomed = make_atlas();
     cog_gfx_sprite a = square_of(atlas, red_rgba), b = square_of(atlas, green_rgba),
                    elsewhere = square_of(other, red_rgba), stale = square_of(doomed, red_rgba);
-    cog_gfx_atlas_destroy(doomed);
+    gfx_api->atlas_destroy(doomed);
     cog_resource res = core_api->new_resource_id();
     cog_gfx_sprite frames[] = {a, b, elsewhere};
     REFUSED(CREATE "frames is NULL", cog_animation_create_flipbook(res, nullptr, 2, nullptr, 10));
@@ -115,8 +115,8 @@ TEST(a_flipbook_of_no_frames_frames_of_several_atlases_a_stale_or_0_frame_or_no_
     // Refused, res is still free for a flipbook.
     CHECK_EQ_UINT(res.id, cog_animation_create_flipbook(res, frames, 2, nullptr, 10).id);
     cog_animation_destroy((cog_animation){res.id});
-    cog_gfx_atlas_destroy(atlas);
-    cog_gfx_atlas_destroy(other);
+    gfx_api->atlas_destroy(atlas);
+    gfx_api->atlas_destroy(other);
 }
 
 TEST(the_frame_of_animation_0_is_0_silently_and_of_a_stale_animation_or_one_of_another_format_0_and_logged) {
@@ -142,14 +142,14 @@ TEST(the_frame_of_animation_0_is_0_silently_and_of_a_stale_animation_or_one_of_a
     CHECK_EQ_UINT(0, cog_animation_get_flipbook_frame(plain, 0.5f));
     CHECK_EQ_STR(expected, core_api->get_last_error());
     cog_animation_destroy(plain);
-    cog_gfx_atlas_destroy(atlas);
+    gfx_api->atlas_destroy(atlas);
 }
 
 TEST(a_flipbook_of_a_frame_still_decoding_returns_its_handle_at_once_with_no_error_and_gives_frame_0_until_ready) {
     __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
     cog_gfx_atlas atlas = make_atlas();
     cog_gfx_sprite decoding =
-        cog_gfx_atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(quadrants_jpg), nullptr);
+        gfx_api->atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(quadrants_jpg), nullptr);
     cog_gfx_sprite frames[] = {square_of(atlas, red_rgba), decoding};
     char before[256];
     snprintf(before, sizeof before, "%s", core_api->get_last_error());
@@ -159,9 +159,9 @@ TEST(a_flipbook_of_a_frame_still_decoding_returns_its_handle_at_once_with_no_err
     CHECK_EQ_UINT(0, cog_animation_get_flipbook_frame(run, 0.15f));
     cog_animation_destroy(run);
     // Gone before its decode is let go, so its item ends without reading the atlas destroyed next.
-    cog_gfx_sprite_destroy(decoding);
+    gfx_api->sprite_destroy(decoding);
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
-    cog_gfx_atlas_destroy(atlas);
+    gfx_api->atlas_destroy(atlas);
 }
 
 // entity's bounds as its sprite places quad's, at the scene's update, from its cog_sprite_data and what it plays.
@@ -215,7 +215,7 @@ TEST(a_sprite_entity_playing_a_flipbook_is_bounded_by_every_frame_at_its_own_siz
     CHECK_EQ_FLOAT(5, bounds.max.x, 1e-5f);
     cog_scene_destroy(scene);
     cog_animation_destroy(run);
-    cog_gfx_atlas_destroy(atlas);
+    gfx_api->atlas_destroy(atlas);
 }
 
 #include "offscreen.h"
@@ -437,11 +437,11 @@ static void waiting(void) {
     cog_gfx_atlas atlas = make_atlas(), other = make_atlas();
     cog_gfx_sprite own = square_of(atlas, yellow_rgba), green = square_of(atlas, green_rgba);
     cog_gfx_sprite decoding =
-                       cog_gfx_atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(quadrants_jpg), nullptr),
+                       gfx_api->atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(quadrants_jpg), nullptr),
                    elsewhere =
-                       cog_gfx_atlas_insert_image(core_api->new_resource_id(), other, COG_BYTES(quadrants_jpg), nullptr);
+                       gfx_api->atlas_insert_image(core_api->new_resource_id(), other, COG_BYTES(quadrants_jpg), nullptr);
     const uint8_t garbage[] = {0xff, 0xd8, 1, 2, 3};
-    cog_gfx_sprite failing = cog_gfx_atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(garbage), nullptr);
+    cog_gfx_sprite failing = gfx_api->atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(garbage), nullptr);
     static flipbook_of ready, mixed, broken;
     ready = (flipbook_of){{decoding, green}, {0.5f, 0.25f}};
     mixed = (flipbook_of){{elsewhere, green}, {0.5f, 0.25f}};

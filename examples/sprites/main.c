@@ -42,6 +42,7 @@
 
 static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
+static const cog_gfx_api *gfx_api;           // got right after the composition
 
 // Updates per second; each moves the scene on by one step of 1/RATE seconds.
 enum { RATE = 60 };
@@ -87,8 +88,8 @@ static cog_gfx_atlas atlas;
 
 // Inserts a canvas's pixels into res, described by desc.
 static cog_gfx_sprite insert(cog_resource res, canvas c, const cog_gfx_sprite_desc *desc) {
-    return cog_gfx_atlas_insert(res, atlas, (cog_bytes){c.pixels, (size_t)(c.w * c.h) * sizeof(cog_color)},
-                                (cog_size){c.w, c.h}, desc);   // copied
+    return gfx_api->atlas_insert(res, atlas, (cog_bytes){c.pixels, (size_t)(c.w * c.h) * sizeof(cog_color)},
+                                 (cog_size){c.w, c.h}, desc);   // copied
 }
 
 // Inserts pixel art described by desc, one character a pixel: palette[i] for keys[i], clear for any other. Its rows
@@ -454,17 +455,18 @@ int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
+    gfx_api = cog_gfx_api_get();
     platform_api->set_window_title("cog: sprites and flipbooks");
     platform_api->set_update_rate(RATE, 0);
 
-    atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
+    atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
     spark = make_spark();
     cog_gfx_sprite critter = make_critter(), panel = make_panel(), ground = make_ground();
 
     // The sheet's loader, then its first frame and its animation by id, while they still load.
     cog_plugin_register_loader(RUN_SHEET, false, load_run_sheet, nullptr);
-    cog_gfx_sprite standing = cog_gfx_sprite_get(RUN_SHEET "#frame/0");
+    cog_gfx_sprite standing = gfx_api->sprite_get(RUN_SHEET "#frame/0");
     run = cog_animation_get(RUN_SHEET);
 
     world = cog_world_create();
@@ -475,7 +477,7 @@ int main(void) {
     // The dissolve binds nothing: scene binds each sprite's atlas in group 3, which cog:wgsl/sprite reads.
     cog_component dissolve_component = cog_component_register("dissolve", sizeof(dissolve_fields));
     cog_material dissolve = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
-        .shader = cog_gfx_shader_create(core_api->new_resource_id(), dissolve_wgsl, nullptr, 0),
+        .shader = gfx_api->shader_create(core_api->new_resource_id(), dissolve_wgsl, nullptr, 0),
         .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true, .instance_component = dissolve_component});
 
     // Everything but the waves, through one buffer. One unit is one art pixel, the origin at the window's centre, +Y up,

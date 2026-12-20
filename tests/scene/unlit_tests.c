@@ -30,7 +30,7 @@ static const cog_mesh_layout textured = {{[0] = COG_GFX_VERTEX_FLOAT32X3, [2] = 
 // ---- variants, with no device
 
 TEST(meshes_with_the_same_set_of_attributes_share_one_variant_and_a_mesh_with_a_new_set_adds_one) {
-    cog_gfx_shader unlit = cog_gfx_shader_get("cog:shaders/unlit");
+    cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");
     // A position alone, in any format, is unlit itself.
     CHECK_EQ_UINT(unlit.id, scene_shader_variant(unlit, &(cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}).id);
     CHECK_EQ_UINT(unlit.id, scene_shader_variant(unlit, &(cog_mesh_layout){{COG_GFX_VERTEX_SNORM16X4}}).id);
@@ -47,13 +47,13 @@ TEST(meshes_with_the_same_set_of_attributes_share_one_variant_and_a_mesh_with_a_
     // A new set adds one, and the sets before keep theirs.
     cog_gfx_shader uv = scene_shader_variant(unlit, &textured);
     CHECK(uv.id != 0 && uv.id != unlit.id && uv.id != color.id);
-    CHECK_EQ_UINT(COG_RESOURCE_PENDING, cog_gfx_shader_get_state(uv));
+    CHECK_EQ_UINT(COG_RESOURCE_PENDING, gfx_api->shader_get_state(uv));
     CHECK_EQ_UINT(uv.id, scene_shader_variant(unlit, &textured).id);
     CHECK_EQ_UINT(color.id, scene_shader_variant(unlit, &colored).id);
     // Each adapting shader has its own; any other shader is its own variant.
-    cog_gfx_shader lit = cog_gfx_shader_get("cog:shaders/lit");
+    cog_gfx_shader lit = gfx_api->shader_get("cog:shaders/lit");
     CHECK(scene_shader_variant(lit, &colored).id != color.id);
-    cog_gfx_shader sprite = cog_gfx_shader_get("cog:shaders/sprite");
+    cog_gfx_shader sprite = gfx_api->shader_get("cog:shaders/sprite");
     CHECK_EQ_UINT(sprite.id, scene_shader_variant(sprite, &textured).id);
 }
 
@@ -67,7 +67,7 @@ static const uint32_t square_indices[6] = {0, 1, 2, 0, 2, 3};
 
 static cog_material unlit(void) {
     return cog_material_create(core_api->new_resource_id(),
-                               &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
+                               &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit")});
 }
 
 // An entity drawing mesh at x, y, turned by rotation and scaled by scale, with material.
@@ -84,13 +84,13 @@ static void draw_at(cog_mesh mesh, float x, float y, cog_material material) {
 
 // A 1 by 1 or 2 by 2 RGBA8 texture of pixels, row by row from the top.
 static cog_gfx_texture texture_of(int32_t size, const uint8_t *pixels) {
-    return cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
-                                                                                 .size = {size, size},
-                                                                                 .data = {pixels, size * size * 4}});
+    return gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
+                                                                                  .size = {size, size},
+                                                                                  .data = {pixels, size * size * 4}});
 }
 
 static cog_gfx_sampler nearest(void) {
-    return cog_gfx_sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){.filter = COG_GFX_FILTER_NEAREST});
+    return gfx_api->sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){.filter = COG_GFX_FILTER_NEAREST});
 }
 
 static const float green[4] = {0, 1, 0, 1};
@@ -132,7 +132,7 @@ static void drawing_meshes(void) {
     draw_at(plain, -240, 0, plain_material);
     draw_at(red, -120, 0, plain_material);
     draw_at(uv, 0, 0, texture_material);
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")));
     PROBE({AT(-240, 0), WHITE}, {AT(-180, 0), BLUE}, {AT(-120, 0), RED}, {AT(-25, 25), RED}, {AT(25, 25), GREEN},
           {AT(-25, -25), YELLOW}, {AT(25, -25), MAGENTA}, {AT(60, 0), BLUE});
     // The built-in meshes, through a green material: the quad, the plane turned to face the camera, the cube and the
@@ -204,7 +204,7 @@ static void drawing_formats(void) {
                                         formats[i].vertices, COG_BYTES(square_indices));
         draw_at(mesh, -240 + i * 120, 0, material);
     }
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")));
     // Each square's centre and corners inside it, and between them.
     for (int i = 0; i < 5; i++) {
         float x = -240 + i * 120;
@@ -258,7 +258,7 @@ static void multiplying(void) {
     cog_material_set_binding(material, "base_color_texture", (cog_gfx_bind){.texture = texture_of(1, texel)});
     draw_at(colored_mesh, -100, 0, material);
     draw_at(uncolored_mesh, 100, 0, material);
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")));
     // Bytes in B, G, R order: R is 0.5 in both, G 128/255, and B 128/255 only with the vertex colour.
     const uint8_t half = srgb_byte(128 / 255.0), red_half = srgb_byte(0.5);
     PROBE({AT(-100, 0), {half, half, red_half, 255}, 1}, {AT(100, 0), {255, half, red_half, 255}, 1},
@@ -310,7 +310,7 @@ static void leaving_out(void) {
     cog_material_set_binding(material, "base_color_texture", (cog_gfx_bind){.texture = texture_of(1, black)});
     draw_at(all_mesh, -100, 0, material);
     draw_at(some_mesh, 100, 0, material);
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")));
     PROBE({AT(-100, 0), GREEN}, {AT(100, 0), GREEN}, {AT(0, 0), BLUE});
 }
 

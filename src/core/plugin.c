@@ -86,6 +86,7 @@ void cog_plugin_register_builtins(void) {
     // Each module registers its plugin constructor here as it becomes an api, in dependency order.
     cog_plugin_register(COG_CORE_API, cog_core_plugin);
     cog_plugin_register(COG_PLATFORM_API, cog_platform_plugin);
+    cog_plugin_register(COG_GFX_API, cog_gfx_plugin);
     cog_plugin_register(COG_TWEEN_API, cog_tween_plugin);
 }
 

@@ -326,9 +326,9 @@ static void focusing_only_focusable(void) {
     cog_entity not_focusable = element(root, plain);
     cog_entity bare = node_with(root, nullptr, nullptr, 0);
     cog_gfx_texture texture =
-        cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                              .size = {64, 64},
-                                                                              .render_target = true});
+        gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                               .size = {64, 64},
+                                                                               .render_target = true});
     cog_entity on_texture =
         element(root_under(camera_of((cog_camera){.target = texture, .order = -1}), 64, 64), focusable(0, 0, 10, 10));
     cog_entity box = element(root, focusable(20, 0, 10, 10));
@@ -346,7 +346,7 @@ static void focusing_only_focusable(void) {
     CHECK(!cog_ui_get_focus(ui).index);
     cog_ui_focus(ui, box);
     STEP_TOLD(focus(box, COG_UI_FOCUS_IN, 0, 0));
-    cog_gfx_texture_destroy(texture);
+    gfx_api->texture_destroy(texture);
 }
 
 FOCUS_TEST(ui_focuses_only_a_focusable_element_in_sight, focusing_only_focusable)
@@ -486,9 +486,9 @@ static void skipping_what_cannot_take_focus(void) {
     element(grid, box);
     cog_entity last = element(row, box);
     cog_gfx_texture texture =
-        cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                              .size = {64, 64},
-                                                                              .render_target = true});
+        gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                               .size = {64, 64},
+                                                                               .render_target = true});
     element(root_under(camera_of((cog_camera){.target = texture, .order = 1}), 64, 64), focusable(55, 0, 10, 10));
     CHECK(cog_test_step());
     navigate_from(first);
@@ -500,7 +500,7 @@ static void skipping_what_cannot_take_focus(void) {
     tap_shifted(COG_KEY_TAB);
     CHECK(cog_test_step());
     CHECK_FOCUS(last);
-    cog_gfx_texture_destroy(texture);
+    gfx_api->texture_destroy(texture);
 }
 
 FOCUS_TEST(ui_moves_focus_onto_nothing_disabled_unfocusable_or_out_of_sight, skipping_what_cannot_take_focus)

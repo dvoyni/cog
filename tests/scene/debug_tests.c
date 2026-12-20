@@ -88,7 +88,7 @@ static cog_gfx_shader colored_shader;
 static cog_material colored_material;
 
 static void make_colored(void) {
-    colored_shader = cog_gfx_shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
+    colored_shader = gfx_api->shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
     colored_material =
         cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = colored_shader,
                                                                         .instance_component = sized_component(16)});
@@ -117,7 +117,7 @@ static cog_entity colored(const char *mesh, cog_vec3 position, cog_vec3 size, co
 
 // Steps until the colored shader and "cog:shaders/debug" are ready, so the next render draws through both.
 static bool settle_debug(void) {
-    return settle_shader(colored_shader) && settle_shader(cog_gfx_shader_get("cog:shaders/debug"));
+    return settle_shader(colored_shader) && settle_shader(gfx_api->shader_get("cog:shaders/debug"));
 }
 
 static const cog_color red = {255, 0, 0, 255}, green = {0, 255, 0, 255}, blue = {0, 0, 255, 255},
@@ -448,10 +448,10 @@ static void render_own_with_debug(void *, cog_gfx_texture target) {
 static void drawing_own_pipeline(void) {
     make_debug_scene(0);
     colored("cog:meshes/quad", (cog_vec3){0, 0, -10}, (cog_vec3){200, 100, 1}, red);
-    own_depth = cog_gfx_texture_create(core_api->new_resource_id(),
-                                       &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F,
-                                                               .size = {target_width, target_height},
-                                                               .render_target = true});
+    own_depth = gfx_api->texture_create(core_api->new_resource_id(),
+                                        &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F,
+                                                                .size = {target_width, target_height},
+                                                                .render_target = true});
     scene_inspect(true);
     CHECK(settle_debug());
     // Without shapes, no draw.

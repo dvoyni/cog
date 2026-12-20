@@ -51,7 +51,7 @@ constexpr int every_chunks_columns = SCENE_COLUMN_SPRITE_OR_TEXT;
 // An unlit material, opaque, or blending with blend: white.
 static cog_material unlit(cog_gfx_blend blend) {
     return cog_material_create(core_api->new_resource_id(),
-                               &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit"), .blend = blend});
+                               &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit"), .blend = blend});
 }
 
 // count entities outside the tree, each drawing the quad with material at its transform, carrying cog_visibility,
@@ -96,7 +96,7 @@ static void staying_still(void) {
     // Without cog_visibility: its layers are 1.
     create_quads((cog_transform[]){placed(0, 0, 100, 100)}, 1, unlit(COG_GFX_BLEND_NONE), false, &entity);
     reset_uploads();
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")));
     PROBE({AT(0, 0), WHITE}, {AT(-100, 0), BLACK});
     // Every frame since drew it, and only the first uploaded it, each column once, but the sprites', none.
     check_none(SCENE_COLUMN_SPRITE_OR_TEXT);
@@ -130,14 +130,14 @@ TEST(a_still_entity_uploads_nothing_to_the_mirror_after_its_first_frame) {
 
 // A 4 by 4 white sprite, as the atlas's RGBA pixels take it, in an atlas of its own sampled with nearest filtering.
 static cog_gfx_sprite white_sprite(void) {
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
-                                                                          .format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                          .filter = COG_GFX_FILTER_NEAREST,
-                                                                          .page_size = 64,
-                                                                      });
+    cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
+                                                                           .format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                           .filter = COG_GFX_FILTER_NEAREST,
+                                                                           .page_size = 64,
+                                                                       });
     uint8_t pixels[4 * 4][4];
     memset(pixels, 255, sizeof pixels);
-    return cog_gfx_atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
 }
 
 static void sprite_staying_still(void) {
@@ -204,7 +204,7 @@ static bool make_grid(void) {
     grid_material = unlit(COG_GFX_BLEND_NONE);
     create_quads(transforms, columns * rows, grid_material, true, cells);
     scene_inspect(true);
-    return settle_shader(cog_gfx_shader_get("cog:shaders/unlit"));
+    return settle_shader(gfx_api->shader_get("cog:shaders/unlit"));
 }
 
 static void moving_one_of_a_thousand(void) {
@@ -277,9 +277,9 @@ static void losing_the_device(void) {
           {AT(CELL_X(17) + 7, CELL_Y(9)), BLACK});
     uint32_t chunks = record_of(cells[0])->table->chunk_count;
     reset_uploads();
-    cog_gfx_shader shader = cog_gfx_shader_get("cog:shaders/unlit");
+    cog_gfx_shader shader = gfx_api->shader_get("cog:shaders/unlit");
     cog_test_lose_device();
-    while (cog_gfx_shader_get_state(shader) == COG_RESOURCE_READY) CHECK(cog_test_step());
+    while (gfx_api->shader_get_state(shader) == COG_RESOURCE_READY) CHECK(cog_test_step());
     // Then until everything the pixels read is back, then once more, so a render asks for the variants the grid draws
     // through, then until those are ready.
     while (grid_pending()) CHECK(cog_test_step());
@@ -328,7 +328,7 @@ static void ordering_outside_the_tree(void) {
     create_quads((cog_transform[]){placed(0, 0, 100, 100)}, 1, material, true, &second);
     CHECK(first.index < second.index);
     scene_inspect(true);
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")));
     PROBE({AT(0, 0), WHITE});
     const scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);
@@ -368,7 +368,7 @@ static cog_gfx_shader colored;
 
 // A material of colored_wgsl, opaque, naming tint as its instance component.
 static cog_material tinted(void) {
-    colored = cog_gfx_shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
+    colored = gfx_api->shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
     return cog_material_create(core_api->new_resource_id(),
                                &(cog_material_desc){.shader = colored, .instance_component = tint()});
 }

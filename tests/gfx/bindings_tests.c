@@ -16,12 +16,12 @@
 #include <string.h>
 
 TEST(binding_calls_outside_the_render_callback_do_nothing_and_set_the_last_error_naming_them) {
-    EXPECT_ERROR("cog_gfx_set_binding: valid only inside the render callback");
-    EXPECT_ERROR("cog_gfx_set_group: valid only inside the render callback");
-    cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = {"data", 4}});
-    CHECK_EQ_STR("cog_gfx_set_binding: valid only inside the render callback", core_api->get_last_error());
+    EXPECT_ERROR("gfx_api->set_binding: valid only inside the render callback");
+    EXPECT_ERROR("gfx_api->set_group: valid only inside the render callback");
+    gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = {"data", 4}});
+    CHECK_EQ_STR("gfx_api->set_binding: valid only inside the render callback", core_api->get_last_error());
     COG_GFX_SET_GROUP(0, {.data = {"data", 4}});
-    CHECK_EQ_STR("cog_gfx_set_group: valid only inside the render callback", core_api->get_last_error());
+    CHECK_EQ_STR("gfx_api->set_group: valid only inside the render callback", core_api->get_last_error());
 }
 
 // A cog_test_run body running checks, whose CHECKs return from it.
@@ -39,7 +39,7 @@ static void run_offscreen(cog_size size, cog_test_fn body) {
 // Steps while pipeline reads PENDING, as its shader is preprocessed in the background, reflected and compiled: false
 // if the engine quits first.
 static bool settle(cog_gfx_pipeline pipeline) {
-    while (cog_gfx_pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
+    while (gfx_api->pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
         if (!cog_test_step()) return false;
     return true;
 }
@@ -47,13 +47,13 @@ static bool settle(cog_gfx_pipeline pipeline) {
 // A pipeline from a new shader of wgsl, its vertex entry point vs and fragment entry point fragment, into the screen
 // format, with no vertex buffers: its vertices come from its bindings.
 static cog_gfx_pipeline make_pipeline(const char *wgsl, const char *fragment) {
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
-    return cog_gfx_pipeline_create(core_api->new_resource_id(), &(cog_gfx_pipeline_desc){
-                                                              .shader = shader,
-                                                              .vertex = "vs",
-                                                              .fragment = fragment,
-                                                              .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
-                                                          });
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
+    return gfx_api->pipeline_create(core_api->new_resource_id(), &(cog_gfx_pipeline_desc){
+                                                               .shader = shader,
+                                                               .vertex = "vs",
+                                                               .fragment = fragment,
+                                                               .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
+                                                           });
 }
 
 // A rectangle in clip space, its corners top left (x0, y0) and bottom right (x1, y1), and a colour.
@@ -94,7 +94,7 @@ static cog_bytes quad_bytes(const quad *q) {
 #define MAGENTA {255, 0, 255, 255}
 
 static void pass_begin(cog_gfx_texture target, bool keep) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}, .keep = keep}});
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}, .keep = keep}});
 }
 
 // ---- group 0 set once serves two pipelines, and is gone in the next pass
@@ -126,22 +126,22 @@ static void render_shared(void *, cog_gfx_texture target) {
     COG_GFX_SET_GROUP(0, {.texture = shared.red}, {.sampler = shared.nearest});
     quad left = pixels(20, 20, 0, 0, 10, 20, (cog_vec4){1, 1, 1, 1});
     quad right = pixels(20, 20, 10, 0, 10, 20, (cog_vec4){});
-    cog_gfx_set_pipeline(shared.plain);
-    cog_gfx_set_binding((cog_gfx_slot){1, 0}, (cog_gfx_bind){.data = quad_bytes(&left)});
-    cog_gfx_draw(0, 6, 1);
-    cog_gfx_set_pipeline(shared.inverted);
-    cog_gfx_set_binding((cog_gfx_slot){1, 0}, (cog_gfx_bind){.data = quad_bytes(&right)});
-    cog_gfx_draw(0, 6, 1);
-    cog_gfx_pass_end();
+    gfx_api->set_pipeline(shared.plain);
+    gfx_api->set_binding((cog_gfx_slot){1, 0}, (cog_gfx_bind){.data = quad_bytes(&left)});
+    gfx_api->draw(0, 6, 1);
+    gfx_api->set_pipeline(shared.inverted);
+    gfx_api->set_binding((cog_gfx_slot){1, 0}, (cog_gfx_bind){.data = quad_bytes(&right)});
+    gfx_api->draw(0, 6, 1);
+    gfx_api->pass_end();
     if (probe.wanted && !shared.tried_missing) {
         shared.tried_missing = true;
         pass_begin(target, true);
         quad middle = pixels(20, 20, 5, 5, 10, 10, (cog_vec4){1, 1, 1, 1});
-        cog_gfx_set_pipeline(shared.plain);
-        cog_gfx_set_binding((cog_gfx_slot){1, 0}, (cog_gfx_bind){.data = quad_bytes(&middle)});
-        cog_gfx_draw(0, 6, 1);
+        gfx_api->set_pipeline(shared.plain);
+        gfx_api->set_binding((cog_gfx_slot){1, 0}, (cog_gfx_bind){.data = quad_bytes(&middle)});
+        gfx_api->draw(0, 6, 1);
         snprintf(shared.missing, sizeof shared.missing, "%s", core_api->get_last_error());
-        cog_gfx_pass_end();
+        gfx_api->pass_end();
     }
     probe_read(target);
 }
@@ -149,18 +149,18 @@ static void render_shared(void *, cog_gfx_texture target) {
 static void sharing_a_group(void) {
     shared.plain = make_pipeline(sampled_wgsl, "fs");
     shared.inverted = make_pipeline(sampled_wgsl, "fs_inverted");
-    shared.red = cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
-                                                                   .format = COG_GFX_FORMAT_RGBA8,
-                                                                   .size = {1, 1},
-                                                                   .data = {(uint8_t[]){255, 0, 0, 255}, 4},
-                                                               });
-    shared.nearest = cog_gfx_sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){});
+    shared.red = gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
+                                                                    .format = COG_GFX_FORMAT_RGBA8,
+                                                                    .size = {1, 1},
+                                                                    .data = {(uint8_t[]){255, 0, 0, 255}, 4},
+                                                                });
+    shared.nearest = gfx_api->sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){});
     CHECK(settle(shared.plain) && settle(shared.inverted));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(shared.inverted));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(shared.inverted));
     // Red on the left, its inverse on the right, and the middle drawn without group 0 left as they were.
     PROBE({2, 10, RED}, {7, 10, RED}, {12, 10, CYAN}, {17, 10, CYAN});
     CHECK(shared.tried_missing);
-    CHECK_EQ_STR("cog_gfx_draw: the binding \"picture\" at group 0, binding 0 is not set", shared.missing);
+    CHECK_EQ_STR("gfx_api->draw: the binding \"picture\" at group 0, binding 0 is not set", shared.missing);
 }
 
 BODY(sharing_a_group)
@@ -176,7 +176,7 @@ TEST(a_group_set_once_serves_draws_with_two_pipelines_and_a_draw_in_the_next_pas
     struct test_child child;
     SPAWN(shares_a_group, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: cog_gfx_draw: the binding \"picture\" at group 0, binding 0 is not set\n",
+    CHECK_EQ_STR("ERROR: gfx_api->draw: the binding \"picture\" at group 0, binding 0 is not set\n",
                  after_version(&child));
 }
 
@@ -202,16 +202,16 @@ static float linear(uint8_t byte) {
 // Each pixel drawn by a draw of its own, its colour in its data.
 static void render_many(void *, cog_gfx_texture target) {
     pass_begin(target, false);
-    cog_gfx_set_pipeline(many_pipeline);
+    gfx_api->set_pipeline(many_pipeline);
     for (int32_t i = 0; i < many; i++) {
         uint8_t red, green;
         many_bytes(i, &red, &green);
         quad q = pixels(many_width, many_height, i % many_width, i / many_width, 1, 1,
                         (cog_vec4){linear(red), linear(green), 0, 1});
-        cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = quad_bytes(&q)});
-        cog_gfx_draw(0, 6, 1);
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = quad_bytes(&q)});
+        gfx_api->draw(0, 6, 1);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     many_blocks = cog_gfx_uniform_block_count();
     probe_read(target);
 }
@@ -219,7 +219,7 @@ static void render_many(void *, cog_gfx_texture target) {
 static void drawing_many(void) {
     many_pipeline = make_pipeline(rect_wgsl, "fs");
     CHECK(settle(many_pipeline));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(many_pipeline));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(many_pipeline));
     static probe_point points[many];
     for (int32_t i = 0; i < many; i++) {
         uint8_t red, green;
@@ -268,11 +268,11 @@ static struct {
 } cached;
 
 static cog_gfx_texture one_texel(const uint8_t rgba[4]) {
-    return cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
-                                                             .format = COG_GFX_FORMAT_RGBA8,
-                                                             .size = {1, 1},
-                                                             .data = {rgba, 4},
-                                                         });
+    return gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
+                                                              .format = COG_GFX_FORMAT_RGBA8,
+                                                              .size = {1, 1},
+                                                              .data = {rgba, 4},
+                                                          });
 }
 
 // Replaces texture's GPU object with one of rgba.
@@ -293,43 +293,43 @@ static void replace(cog_gfx_texture texture, const uint8_t rgba[4]) {
 // They are counted once more in the next frame, before it draws, once the green texture's release has run.
 static void render_cached(void *, cog_gfx_texture target) {
     pass_begin(target, false);
-    if (cog_gfx_pipeline_get_state(cached.pipeline) == COG_RESOURCE_READY) {
+    if (gfx_api->pipeline_get_state(cached.pipeline) == COG_RESOURCE_READY) {
         if (cached.measured && !cached.released) {
-            cached.released = true;
-            cached.after_release = cog_gfx_bind_group_count();
+        cached.released = true;
+        cached.after_release = cog_gfx_bind_group_count();
         }
         bool measure = probe.wanted && !cached.measured;
         if (measure) {
-            cached.measured = true;
-            cog_gfx_bind_groups_forget_layout(cog_gfx_pipeline_ready(cached.pipeline, "render_cached")->gpu->groups[0]);
-            cached.dropped = cog_gfx_bind_group_count();
+        cached.measured = true;
+        cog_gfx_bind_groups_forget_layout(cog_gfx_pipeline_ready(cached.pipeline, "render_cached")->gpu->groups[0]);
+        cached.dropped = cog_gfx_bind_group_count();
         }
         quad top_left = pixels(20, 20, 0, 0, 10, 10, (cog_vec4){1, 1, 1, 1});
         quad top_right = pixels(20, 20, 10, 0, 10, 10, (cog_vec4){1, 0, 1, 1});
         quad bottom_left = pixels(20, 20, 0, 10, 10, 10, (cog_vec4){1, 1, 1, 1});
-        cog_gfx_set_pipeline(cached.pipeline);
+        gfx_api->set_pipeline(cached.pipeline);
         COG_GFX_SET_GROUP(0, {.texture = cached.white}, {.sampler = cached.nearest}, {.data = quad_bytes(&top_left)});
-        cog_gfx_draw(0, 6, 1);
+        gfx_api->draw(0, 6, 1);
         cached.after_one = cog_gfx_bind_group_count();
-        cog_gfx_set_binding((cog_gfx_slot){0, 2}, (cog_gfx_bind){.data = quad_bytes(&top_right)});
-        cog_gfx_draw(0, 6, 1);
+        gfx_api->set_binding((cog_gfx_slot){0, 2}, (cog_gfx_bind){.data = quad_bytes(&top_right)});
+        gfx_api->draw(0, 6, 1);
         if (measure) {
-            cached.after_two = cog_gfx_bind_group_count();
-            COG_GFX_SET_GROUP(0, {.texture = cached.green}, {}, {.data = quad_bytes(&bottom_left)});
-            cog_gfx_draw(0, 6, 1);
-            cached.after_green = cog_gfx_bind_group_count();
-            // Inside the render callback, the destroy applies to the handle at once, and its GPU object goes at step 2
-            // of the next frame, once this frame's commands, which use it, are submitted.
-            cog_gfx_texture_destroy(cached.green);
-            cached.after_destroy = cog_gfx_bind_group_count();
-            replace(cached.white, (uint8_t[]){255, 0, 0, 255});
-            cached.after_replace = cog_gfx_bind_group_count();
-            COG_GFX_SET_GROUP(0, {.texture = cached.white}, {}, {.data = quad_bytes(&top_left)});
-            cog_gfx_draw(0, 6, 1);
-            cached.after_redraw = cog_gfx_bind_group_count();
+        cached.after_two = cog_gfx_bind_group_count();
+        COG_GFX_SET_GROUP(0, {.texture = cached.green}, {}, {.data = quad_bytes(&bottom_left)});
+        gfx_api->draw(0, 6, 1);
+        cached.after_green = cog_gfx_bind_group_count();
+        // Inside the render callback, the destroy applies to the handle at once, and its GPU object goes at step 2
+        // of the next frame, once this frame's commands, which use it, are submitted.
+        gfx_api->texture_destroy(cached.green);
+        cached.after_destroy = cog_gfx_bind_group_count();
+        replace(cached.white, (uint8_t[]){255, 0, 0, 255});
+        cached.after_replace = cog_gfx_bind_group_count();
+        COG_GFX_SET_GROUP(0, {.texture = cached.white}, {}, {.data = quad_bytes(&top_left)});
+        gfx_api->draw(0, 6, 1);
+        cached.after_redraw = cog_gfx_bind_group_count();
         }
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
@@ -337,9 +337,9 @@ static void caching_groups(void) {
     cached.pipeline = make_pipeline(tinted_wgsl, "fs");
     cached.white = one_texel((uint8_t[]){255, 255, 255, 255});
     cached.green = one_texel((uint8_t[]){0, 255, 0, 255});
-    cached.nearest = cog_gfx_sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){});
+    cached.nearest = gfx_api->sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){});
     CHECK(settle(cached.pipeline));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(cached.pipeline));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(cached.pipeline));
     // The top left drawn white, then red over it once replaced; the top right before the replacing, magenta.
     PROBE({5, 5, RED}, {15, 5, MAGENTA}, {5, 15, GREEN}, {15, 15, BLACK});
     CHECK(cached.measured);
@@ -394,46 +394,46 @@ static uint8_t colors[512];
 // right half from the colours buffer at offset 256, green.
 static void render_refused(void *, cog_gfx_texture target) {
     pass_begin(target, false);
-    if (cog_gfx_pipeline_get_state(refused.pipeline) == COG_RESOURCE_READY) {
-        cog_gfx_set_pipeline(refused.pipeline);
+    if (gfx_api->pipeline_get_state(refused.pipeline) == COG_RESOURCE_READY) {
+        gfx_api->set_pipeline(refused.pipeline);
         quad left = pixels(20, 20, 0, 0, 10, 20, (cog_vec4){0, 0, 1, 1});
         if (probe.wanted && !refused.tried) {
-            refused.tried = true;
-            cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = refused.texture});
-            cog_gfx_draw(0, 6, 1);
-            snprintf(refused.wrong_kind, sizeof refused.wrong_kind, "%s", core_api->get_last_error());
-            cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = refused.vertex_only});
-            cog_gfx_draw(0, 6, 1);
-            snprintf(refused.no_usage, sizeof refused.no_usage, "%s", core_api->get_last_error());
-            cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = refused.colors, .offset = 16});
-            cog_gfx_draw(0, 6, 1);
-            snprintf(refused.misaligned, sizeof refused.misaligned, "%s", core_api->get_last_error());
+        refused.tried = true;
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = refused.texture});
+        gfx_api->draw(0, 6, 1);
+        snprintf(refused.wrong_kind, sizeof refused.wrong_kind, "%s", core_api->get_last_error());
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = refused.vertex_only});
+        gfx_api->draw(0, 6, 1);
+        snprintf(refused.no_usage, sizeof refused.no_usage, "%s", core_api->get_last_error());
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = refused.colors, .offset = 16});
+        gfx_api->draw(0, 6, 1);
+        snprintf(refused.misaligned, sizeof refused.misaligned, "%s", core_api->get_last_error());
 
-            // Refused binds leave the left half's data set.
-            cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = quad_bytes(&left)});
-            cog_gfx_set_binding((cog_gfx_slot){0, 0},
-                                (cog_gfx_bind){.buffer = refused.colors, .data = quad_bytes(&left)});
-            snprintf(refused.two_set, sizeof refused.two_set, "%s", core_api->get_last_error());
-            static uint8_t large[cog_gfx_max_uniform_size + 1];
-            cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = {large, sizeof large}});
-            snprintf(refused.too_large, sizeof refused.too_large, "%s", core_api->get_last_error());
-            COG_GFX_SET_GROUP(0, {.buffer = refused.colors, .offset = 256},
-                              {.texture = refused.texture, .sampler = {1}});
-            snprintf(refused.group_two_set, sizeof refused.group_two_set, "%s", core_api->get_last_error());
-            cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){});
-            COG_GFX_SET_GROUP(0, {});
-            snprintf(refused.after_zero, sizeof refused.after_zero, "%s", core_api->get_last_error());
-            cog_gfx_draw(0, 6, 1);
-            cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = refused.stale});
-            snprintf(refused.stale_error, sizeof refused.stale_error, "%s", core_api->get_last_error());
+        // Refused binds leave the left half's data set.
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = quad_bytes(&left)});
+        gfx_api->set_binding((cog_gfx_slot){0, 0},
+                             (cog_gfx_bind){.buffer = refused.colors, .data = quad_bytes(&left)});
+        snprintf(refused.two_set, sizeof refused.two_set, "%s", core_api->get_last_error());
+        static uint8_t large[cog_gfx_max_uniform_size + 1];
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = {large, sizeof large}});
+        snprintf(refused.too_large, sizeof refused.too_large, "%s", core_api->get_last_error());
+        COG_GFX_SET_GROUP(0, {.buffer = refused.colors, .offset = 256},
+                          {.texture = refused.texture, .sampler = {1}});
+        snprintf(refused.group_two_set, sizeof refused.group_two_set, "%s", core_api->get_last_error());
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){});
+        COG_GFX_SET_GROUP(0, {});
+        snprintf(refused.after_zero, sizeof refused.after_zero, "%s", core_api->get_last_error());
+        gfx_api->draw(0, 6, 1);
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = refused.stale});
+        snprintf(refused.stale_error, sizeof refused.stale_error, "%s", core_api->get_last_error());
         } else {
-            cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = quad_bytes(&left)});
-            cog_gfx_draw(0, 6, 1);
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = quad_bytes(&left)});
+        gfx_api->draw(0, 6, 1);
         }
-        cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = refused.colors, .offset = 256});
-        cog_gfx_draw(0, 6, 1);
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = refused.colors, .offset = 256});
+        gfx_api->draw(0, 6, 1);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
@@ -441,36 +441,36 @@ static void refusing(void) {
     refused.pipeline = make_pipeline(rect_wgsl, "fs");
     quad right = pixels(20, 20, 10, 0, 10, 20, (cog_vec4){0, 1, 0, 1});
     memcpy(colors + 256, &right, sizeof right);
-    refused.colors = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_UNIFORM, COG_BYTES(colors));
-    refused.vertex_only = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(colors));
-    refused.texture = cog_gfx_texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
-                                                                        .format = COG_GFX_FORMAT_RGBA8,
-                                                                        .size = {1, 1},
-                                                                        .data = {(uint8_t[]){0, 0, 0, 255}, 4},
-                                                                    });
-    refused.stale = cog_gfx_buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_UNIFORM, COG_BYTES(colors));
-    cog_gfx_buffer_destroy(refused.stale);
+    refused.colors = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_UNIFORM, COG_BYTES(colors));
+    refused.vertex_only = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(colors));
+    refused.texture = gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
+                                                                         .format = COG_GFX_FORMAT_RGBA8,
+                                                                         .size = {1, 1},
+                                                                         .data = {(uint8_t[]){0, 0, 0, 255}, 4},
+                                                                     });
+    refused.stale = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_UNIFORM, COG_BYTES(colors));
+    gfx_api->buffer_destroy(refused.stale);
     CHECK(settle(refused.pipeline));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(refused.pipeline));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(refused.pipeline));
     PROBE({5, 10, BLUE}, {15, 10, GREEN});
     CHECK(refused.tried);
-    CHECK_EQ_STR("cog_gfx_draw: the binding \"quad\" at group 0, binding 0 takes a buffer or data, not a texture",
+    CHECK_EQ_STR("gfx_api->draw: the binding \"quad\" at group 0, binding 0 takes a buffer or data, not a texture",
                  refused.wrong_kind);
-    CHECK_EQ_STR("cog_gfx_draw: the binding \"quad\" at group 0, binding 0 is a uniform buffer, and the buffer bound "
+    CHECK_EQ_STR("gfx_api->draw: the binding \"quad\" at group 0, binding 0 is a uniform buffer, and the buffer bound "
                  "lacks COG_GFX_BUFFER_UNIFORM usage",
                  refused.no_usage);
-    CHECK_EQ_STR("cog_gfx_draw: the binding \"quad\" at group 0, binding 0 has a range at offset 16, not a multiple "
+    CHECK_EQ_STR("gfx_api->draw: the binding \"quad\" at group 0, binding 0 has a range at offset 16, not a multiple "
                  "of 256",
                  refused.misaligned);
-    CHECK_EQ_STR("cog_gfx_set_binding: bind sets more than one of buffer, texture, sampler and data", refused.two_set);
-    CHECK_EQ_STR("cog_gfx_set_binding: bind.data is 65537 bytes, more than the 65536 a uniform binding holds",
+    CHECK_EQ_STR("gfx_api->set_binding: bind sets more than one of buffer, texture, sampler and data", refused.two_set);
+    CHECK_EQ_STR("gfx_api->set_binding: bind.data is 65537 bytes, more than the 65536 a uniform binding holds",
                  refused.too_large);
-    CHECK_EQ_STR("cog_gfx_set_group: binds[1] sets more than one of buffer, texture, sampler and data",
+    CHECK_EQ_STR("gfx_api->set_group: binds[1] sets more than one of buffer, texture, sampler and data",
                  refused.group_two_set);
     // Handle 0 alone is ignored silently, leaving the last error as it was.
     CHECK_EQ_STR(refused.group_two_set, refused.after_zero);
     char expected[96];
-    snprintf(expected, sizeof expected, "cog_gfx_set_binding: resource 0x%016llx is stale",
+    snprintf(expected, sizeof expected, "gfx_api->set_binding: resource 0x%016llx is stale",
              (unsigned long long)refused.stale.id);
     CHECK_EQ_STR(expected, refused.stale_error);
     // The next frames draw both halves as before.
@@ -496,15 +496,15 @@ TEST(draws_with_a_binding_webgpu_would_refuse_and_binds_setting_two_or_too_much_
     CHECK(at && sscanf(at, "stale 0x%llx", &stale) == 1);
     char expected[1024];
     snprintf(expected, sizeof expected,
-             "ERROR: cog_gfx_draw: the binding \"quad\" at group 0, binding 0 takes a buffer or data, not a texture\n"
-             "ERROR: cog_gfx_draw: the binding \"quad\" at group 0, binding 0 is a uniform buffer, and the buffer "
+             "ERROR: gfx_api->draw: the binding \"quad\" at group 0, binding 0 takes a buffer or data, not a texture\n"
+             "ERROR: gfx_api->draw: the binding \"quad\" at group 0, binding 0 is a uniform buffer, and the buffer "
              "bound lacks COG_GFX_BUFFER_UNIFORM usage\n"
-             "ERROR: cog_gfx_draw: the binding \"quad\" at group 0, binding 0 has a range at offset 16, not a "
+             "ERROR: gfx_api->draw: the binding \"quad\" at group 0, binding 0 has a range at offset 16, not a "
              "multiple of 256\n"
-             "ERROR: cog_gfx_set_binding: bind sets more than one of buffer, texture, sampler and data\n"
-             "ERROR: cog_gfx_set_binding: bind.data is 65537 bytes, more than the 65536 a uniform binding holds\n"
-             "ERROR: cog_gfx_set_group: binds[1] sets more than one of buffer, texture, sampler and data\n"
-             "ERROR: cog_gfx_set_binding: resource 0x%016llx is stale\n"
+             "ERROR: gfx_api->set_binding: bind sets more than one of buffer, texture, sampler and data\n"
+             "ERROR: gfx_api->set_binding: bind.data is 65537 bytes, more than the 65536 a uniform binding holds\n"
+             "ERROR: gfx_api->set_group: binds[1] sets more than one of buffer, texture, sampler and data\n"
+             "ERROR: gfx_api->set_binding: resource 0x%016llx is stale\n"
              "stale 0x%016llx\n",
              stale, stale);
     CHECK_EQ_STR(expected, after_version(&child));
@@ -548,31 +548,31 @@ static struct {
 // and a colour render target as the depth one.
 static void render_typed(void *, cog_gfx_texture target) {
     pass_begin(target, false);
-    if (cog_gfx_pipeline_get_state(typed.pipeline) == COG_RESOURCE_READY) {
-        cog_gfx_set_pipeline(typed.pipeline);
+    if (gfx_api->pipeline_get_state(typed.pipeline) == COG_RESOURCE_READY) {
+        gfx_api->set_pipeline(typed.pipeline);
         if (probe.wanted && !typed.tried) {
-            typed.tried = true;
-            const struct {
-                uint32_t binding;
-                cog_gfx_texture texture;
-            } wrong[] = {{2, typed.plain}, {4, typed.plain}, {6, typed.target}, {5, typed.target}};
-            for (int i = 0; i < 4; i++) {
-                cog_gfx_set_group(0, typed.binds, 8);
-                cog_gfx_set_binding((cog_gfx_slot){0, wrong[i].binding}, (cog_gfx_bind){.texture = wrong[i].texture});
-                cog_gfx_draw(0, 3, 1);
-                snprintf(typed.errors[i], sizeof typed.errors[i], "%s", core_api->get_last_error());
-            }
+        typed.tried = true;
+        const struct {
+                 uint32_t binding;
+                 cog_gfx_texture texture;
+        } wrong[] = {{2, typed.plain}, {4, typed.plain}, {6, typed.target}, {5, typed.target}};
+        for (int i = 0; i < 4; i++) {
+                 gfx_api->set_group(0, typed.binds, 8);
+                 gfx_api->set_binding((cog_gfx_slot){0, wrong[i].binding}, (cog_gfx_bind){.texture = wrong[i].texture});
+                 gfx_api->draw(0, 3, 1);
+                 snprintf(typed.errors[i], sizeof typed.errors[i], "%s", core_api->get_last_error());
         }
-        cog_gfx_set_group(0, typed.binds, 8);
-        cog_gfx_draw(0, 3, 1);
+        }
+        gfx_api->set_group(0, typed.binds, 8);
+        gfx_api->draw(0, 3, 1);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
 // A texture of desc, in a new handle.
 static cog_gfx_texture texture_of(cog_gfx_texture_desc desc) {
-    return cog_gfx_texture_create(core_api->new_resource_id(), &desc);
+    return gfx_api->texture_create(core_api->new_resource_id(), &desc);
 }
 
 static void binding_types(void) {
@@ -598,22 +598,22 @@ static void binding_types(void) {
     b[5].texture = texture_of(
         (cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F, .size = {1, 1}, .render_target = true});
     b[6].texture = texture_of((cog_gfx_texture_desc){.format = rgba8, .size = {1, 1}, .storage = true});
-    b[7].sampler = cog_gfx_sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){
-                                                                     .filter = COG_GFX_FILTER_NEAREST,
-                                                                     .mip_filter = COG_GFX_FILTER_NEAREST,
-                                                                 });
+    b[7].sampler = gfx_api->sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){
+                                                                      .filter = COG_GFX_FILTER_NEAREST,
+                                                                      .mip_filter = COG_GFX_FILTER_NEAREST,
+                                                                  });
     CHECK(settle(typed.pipeline));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(typed.pipeline));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(typed.pipeline));
     // Every binding matching, the draw covers the target in red, green and blue at full alpha.
     PROBE({0, 0, WHITE}, {19, 19, WHITE});
     CHECK(typed.tried);
     static const char *const expected[] = {
-        "cog_gfx_draw: the binding \"cube\" at group 0, binding 2 is a texture_cube<f32>, and the texture bound is 2D",
-        "cog_gfx_draw: the binding \"samples\" at group 0, binding 4 is a texture_multisampled_2d<f32>, and the "
+        "gfx_api->draw: the binding \"cube\" at group 0, binding 2 is a texture_cube<f32>, and the texture bound is 2D",
+        "gfx_api->draw: the binding \"samples\" at group 0, binding 4 is a texture_multisampled_2d<f32>, and the "
         "texture bound is not multisampled",
-        "cog_gfx_draw: the binding \"written\" at group 0, binding 6 is a texture_storage_2d<rgba8unorm,write>, and "
+        "gfx_api->draw: the binding \"written\" at group 0, binding 6 is a texture_storage_2d<rgba8unorm,write>, and "
         "the texture bound is not created with storage",
-        "cog_gfx_draw: the binding \"depth\" at group 0, binding 5 is a texture_depth_2d, and the texture bound is "
+        "gfx_api->draw: the binding \"depth\" at group 0, binding 5 is a texture_depth_2d, and the texture bound is "
         "RGBA8",
     };
     for (int i = 0; i < 4; i++) CHECK_EQ_STR(expected[i], typed.errors[i]);
@@ -633,13 +633,13 @@ TEST(textures_of_every_type_multisampled_depth_and_storage_draw_where_declared_s
     SPAWN(binds_texture_types, &child);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK_EQ_STR(
-        "ERROR: cog_gfx_draw: the binding \"cube\" at group 0, binding 2 is a texture_cube<f32>, and the texture "
+        "ERROR: gfx_api->draw: the binding \"cube\" at group 0, binding 2 is a texture_cube<f32>, and the texture "
         "bound is 2D\n"
-        "ERROR: cog_gfx_draw: the binding \"samples\" at group 0, binding 4 is a texture_multisampled_2d<f32>, and "
+        "ERROR: gfx_api->draw: the binding \"samples\" at group 0, binding 4 is a texture_multisampled_2d<f32>, and "
         "the texture bound is not multisampled\n"
-        "ERROR: cog_gfx_draw: the binding \"written\" at group 0, binding 6 is a "
+        "ERROR: gfx_api->draw: the binding \"written\" at group 0, binding 6 is a "
         "texture_storage_2d<rgba8unorm,write>, and the texture bound is not created with storage\n"
-        "ERROR: cog_gfx_draw: the binding \"depth\" at group 0, binding 5 is a texture_depth_2d, and the texture "
+        "ERROR: gfx_api->draw: the binding \"depth\" at group 0, binding 5 is a texture_depth_2d, and the texture "
         "bound is RGBA8\n",
         after_version(&child));
 }

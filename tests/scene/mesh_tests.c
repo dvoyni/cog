@@ -90,7 +90,7 @@ static cog_entity pick(cog_mesh mesh, cog_material material, float x, float y, f
 
 // A material of a test shader's source, reading a u32 instance component, settled.
 static cog_material settled_material(const char *source) {
-    cog_gfx_shader shader = cog_gfx_shader_create(core_api->new_resource_id(), source, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), source, nullptr, 0);
     cog_material material =
         cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader,
                                                                         .instance_component = sized_component(4)});
@@ -357,7 +357,7 @@ static cog_mesh square_ending(uint32_t count) {
 static void drawing_index_sizes(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_material unlit = cog_material_create(core_api->new_resource_id(),
-                                             &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
+                                             &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit")});
     cog_mesh narrow = square_ending(many - 1), wide = square_ending(many);
     float unindexed[18];
     for (int i = 0; i < 6; i++) {
@@ -369,7 +369,7 @@ static void drawing_index_sizes(void) {
     pick(narrow, unlit, -200, 0, 100, 0);
     pick(wide, unlit, 0, 0, 100, 0);
     pick(none, unlit, 200, 0, 100, 0);
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")));
     CHECK(step_until_ready(narrow) && step_until_ready(wide) && step_until_ready(none));
     // The highest index 65535 fits 16 bits, 65536 does not.
     CHECK_EQ_INT(COG_GFX_INDEX_U16, scene_mesh_ready(narrow, "test")->index_format);
@@ -458,13 +458,13 @@ static bool update_in_the_background(void *, uint32_t) {
 static void updating(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_material unlit = cog_material_create(core_api->new_resource_id(),
-                                             &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
+                                             &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit")});
     float vertices[12];
     uint32_t indices[6];
     square_at(-2, 4, vertices, indices);
     updated = cog_mesh_create(core_api->new_resource_id(), position_only, COG_BYTES(vertices), COG_BYTES(indices));
     cog_entity entity = pick(updated, unlit, 0, 0, 100, 0);
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")));
     CHECK(step_until_ready(updated));
     PROBE({AT(-200, 0), WHITE}, {AT(0, 0), BLUE}, {AT(200, 0), BLUE});
     check_box(cog_mesh_get_bounds(updated), (cog_vec3){-2.5f, -0.5f, 0}, (cog_vec3){-1.5f, 0.5f, 0}, 0);
@@ -550,12 +550,12 @@ static void managing(void) {
     serve(FILES({managed, "mesh"}), true);
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_material unlit = cog_material_create(core_api->new_resource_id(),
-                                             &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
+                                             &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit")});
     // Given to an entity before it is ready: nothing drawn, nothing logged.
     cog_mesh mesh = cog_mesh_get(managed);
     CHECK(mesh.id != 0);
     pick(mesh, unlit, 0, 0, 100, 0);
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")));
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), BLUE}, {AT(200, 0), BLUE});
     // Updates while it loads: held, and made after its loader's data, in order.
     move_mesh_to(mesh, 0);

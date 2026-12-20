@@ -89,13 +89,13 @@ static cog_gfx_text text_in(cog_entity entity) {
 }
 
 static const char *string_in(cog_entity entity) {
-    return cog_gfx_text_get_info(text_in(entity)).string;
+    return gfx_api->text_get_info(text_in(entity)).string;
 }
 
 // A text of string in the default font at 20 units an em, the game's own.
 static cog_gfx_text text_of(const char *string) {
-    return cog_gfx_text_create(core_api->new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
-                               &(cog_gfx_text_style){.size = 20});
+    return gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), string,
+                                &(cog_gfx_text_style){.size = 20});
 }
 
 // The height of a line of the default font at 20 units an em, which the first text made finds.
@@ -107,9 +107,9 @@ static void settle_text(cog_gfx_text text) {
     uint32_t length;
     do {
         CHECK(cog_test_step());
-        length = (uint32_t)strlen(cog_gfx_text_get_info(text).string);
-    } while (cog_gfx_text_get_state(text) != COG_RESOURCE_READY || cog_gfx_text_get_line(text, length).last != length);
-    line = cog_gfx_text_get_caret(text, 0).h;
+        length = (uint32_t)strlen(gfx_api->text_get_info(text).string);
+    } while (gfx_api->text_get_state(text) != COG_RESOURCE_READY || gfx_api->text_get_line(text, length).last != length);
+    line = gfx_api->text_get_caret(text, 0).h;
 }
 
 // The field under test, and its root.
@@ -160,15 +160,15 @@ static cog_ui_scroll scroll_of(cog_entity entity) {
 
 // The height a multi-line field of text needs: whole pixels.
 static float height_of(cog_gfx_text text) {
-    return ceilf(cog_gfx_text_get_info(text).size.y - 0.001f);
+    return ceilf(gfx_api->text_get_info(text).size.y - 0.001f);
 }
 
 // How far down field's block of text the top of the line of offset lies, in the root's units: the block is the text's
 // height on whole pixels, the text in its middle, as its pivot has it.
 static float line_top(uint32_t offset) {
     cog_gfx_text text = text_in(field);
-    cog_rect first = cog_gfx_text_get_caret(text, 0), at = cog_gfx_text_get_caret(text, offset);
-    float height = cog_gfx_text_get_info(text).size.y;
+    cog_rect first = gfx_api->text_get_caret(text, 0), at = gfx_api->text_get_caret(text, offset);
+    float height = gfx_api->text_get_info(text).size.y;
     return (height_of(text) - height) / 2 + first.y + first.h - at.y - at.h;
 }
 
@@ -256,7 +256,7 @@ static bool told_of(cog_ui_interaction_kind kind) {
 
 // Where offset of field's text stands in the window, dx across from it, halfway up its line.
 static cog_vec2 point_of(uint32_t offset, float dx) {
-    cog_rect at = cog_gfx_text_get_caret(text_in(field), offset);
+    cog_rect at = gfx_api->text_get_caret(text_in(field), offset);
     const cog_transform *drawn = cog_entity_read(scene_world, field, cog_transform_component());
     return (cog_vec2){drawn->position.x + at.x + dx, -drawn->position.y - at.y - at.h / 2};
 }
@@ -346,7 +346,7 @@ static void growing(void) {
         CHECK_EQ_FLOAT(100, box.w, 0);
         CHECK_EQ_FLOAT(want, box.h, 0.01f);
         // It wraps at its content box's width.
-        CHECK_EQ_FLOAT(100, cog_gfx_text_get_info(text).style.max_width, 0);
+        CHECK_EQ_FLOAT(100, gfx_api->text_get_info(text).style.max_width, 0);
         cog_ui_scroll scroll = scroll_of(made[i]);
         CHECK_EQ_FLOAT(cases[i].scrolls ? height_of(text) - want : 0, scroll.range.y, 0.01f);
     }
@@ -722,7 +722,7 @@ MULTILINE_TEST(ui_brings_a_multiline_fields_caret_into_view_as_the_game_edits_at
 static void masked(void) {
     make_multiline("p\xC3\xA9\nxxxxxxxxxxxx\nab", 10, (cog_ui_field){});
     cog_gfx_text text = text_in(field);
-    cog_gfx_text_update(text, nullptr, &(cog_gfx_text_style){.size = 20, .mask = '*'});
+    gfx_api->text_update(text, nullptr, &(cog_gfx_text_style){.size = 20, .mask = '*'});
     settle_text(text);
     CHECK(cog_test_step());
     CHECK_EQ_FLOAT(height_of(text), box_of(field).h, 0.01f);
@@ -755,7 +755,7 @@ static float text_start(void) {
 // it.
 static float slid_to_caret(void) {
     cog_gfx_text text = text_in(field);
-    float caret = cog_gfx_text_get_caret(text, selection_of().caret).x - cog_gfx_text_get_caret(text, 0).x;
+    float caret = gfx_api->text_get_caret(text, selection_of().caret).x - gfx_api->text_get_caret(text, 0).x;
     return 5 - roundf(caret - 99);
 }
 
@@ -803,7 +803,7 @@ static void one_line(void) {
     CHECK_EQ_FLOAT(104, box_of(caret).x, 0.01f);
     // It slides no further than it must from where it was.
     float start = text_start();
-    cog_gfx_text_update(text_in(field), "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", nullptr);
+    gfx_api->text_update(text_in(field), "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", nullptr);
     settle_text(text_in(field));
     tap(COG_KEY_BACKSPACE);
     CHECK(cog_test_step());
@@ -817,7 +817,7 @@ static void one_line(void) {
     CHECK_EQ_FLOAT(5, text_start(), 0.01f);
 
     // Text that fits is not slid or cut, and its caret shows inside the field.
-    cog_gfx_text_update(text_in(field), "xxxx", nullptr);
+    gfx_api->text_update(text_in(field), "xxxx", nullptr);
     settle_text(text_in(field));
     start_editing();
     CHECK_EQ_FLOAT(5, text_start(), 0.01f);

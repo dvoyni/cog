@@ -18,8 +18,8 @@
 // An opaque colour's 4 bytes in the window's target's order: B, G, R, A, but R, G, B, A where the screen format is
 // RGBA8_SRGB, as on Android and on the web where the browser prefers it.
 #define SCREEN_BYTES(r, g, b)                                                                                          \
-    cog_gfx_get_screen_format() == COG_GFX_FORMAT_RGBA8_SRGB ? (r) : (b), (g),                                         \
-        cog_gfx_get_screen_format() == COG_GFX_FORMAT_RGBA8_SRGB ? (b) : (r), 255
+    gfx_api->get_screen_format() == COG_GFX_FORMAT_RGBA8_SRGB ? (r) : (b), (g),                                         \
+        gfx_api->get_screen_format() == COG_GFX_FORMAT_RGBA8_SRGB ? (b) : (r), 255
 
 // A point of the target, in pixels from its top left, and the bytes expected there, each within tolerance of it.
 typedef struct probe_point {
@@ -50,7 +50,7 @@ static inline void probe_read(cog_gfx_texture target) {
 #if defined(__wasm__)
     if (cog_gfx_unread_answer_count()) return;
 #endif
-    probe.readback = cog_gfx_read_texture(target, nullptr);
+    probe.readback = gfx_api->read_texture(target, nullptr);
     probe.size = cog_gfx_target_size();
 }
 
@@ -76,7 +76,7 @@ static inline uint8_t srgb_byte(double value) {
 static inline bool probe_step_until_read(const char *file, int line) {
     probe.wanted = true;
     cog_gfx_readback_state state = COG_GFX_READBACK_PENDING;
-    while (!probe.readback.id || (state = cog_gfx_readback_poll(probe.readback)) == COG_GFX_READBACK_PENDING) {
+    while (!probe.readback.id || (state = gfx_api->readback_poll(probe.readback)) == COG_GFX_READBACK_PENDING) {
         if (!cog_test_step()) return probe_fail(file, line, "the engine quit before the target was read");
         if (cog_gfx_window_occluded) {
             printf("%s\n", never_drawn);
@@ -90,7 +90,7 @@ static inline bool probe_step_until_read(const char *file, int line) {
 
 // Checks the read's bytes: their count, and those at each point. False, failing the test, if any differ.
 static inline bool probe_check_bytes(const probe_point *points, size_t count, const char *file, int line) {
-    cog_bytes data = cog_gfx_readback_get_data(probe.readback);
+    cog_bytes data = gfx_api->readback_get_data(probe.readback);
     size_t want = (size_t)probe.size.w * (size_t)probe.size.h * 4;
     if (data.size != want)
         return probe_fail(file, line, "read %zu bytes, not the %zu of a {%d, %d} target", data.size, want,
@@ -117,7 +117,7 @@ static inline bool probe_check_bytes(const probe_point *points, size_t count, co
 // Reads the target at the next render, as probe_read leaves it, and checks the bytes at count points.
 static inline bool probe_check(const probe_point *points, size_t count, const char *file, int line) {
     bool same = probe_step_until_read(file, line) && probe_check_bytes(points, count, file, line);
-    cog_gfx_readback_close(probe.readback);
+    gfx_api->readback_close(probe.readback);
     probe = (typeof(probe)){};
     return same;
 }

@@ -16,6 +16,7 @@
 // was last told is edited and what is.
 
 #include "ecs/ecs.h"
+#include "gfx/api.h"
 #include "gfx/gfx.h"
 #include "platform/api.h"
 #include "scene/scene.h"
@@ -573,8 +574,8 @@ static uint32_t destination_of(edit_action action, cog_gfx_text text, const char
     case EDIT_DELETE_WORD_FORWARD:
         return habits == UI_HABITS_WINDOWS ? next_word_start(string, offset) : next_word_end(string, offset);
     case EDIT_LINE_START:
-    case EDIT_DELETE_TO_LINE_START: return cog_gfx_text_get_line(text, offset).first;
-    case EDIT_LINE_END: return cog_gfx_text_get_line(text, offset).last;
+    case EDIT_DELETE_TO_LINE_START: return gfx_api->text_get_line(text, offset).first;
+    case EDIT_LINE_END: return gfx_api->text_get_line(text, offset).last;
     case EDIT_TEXT_END: return (uint32_t)strlen(string);
     default: return 0;
     }
@@ -595,7 +596,7 @@ static float shown_height(const ui_object *u) {
 static uint32_t move_by_line(ui_object *u, edit_action action, cog_gfx_text text, const char *string,
                              uint32_t offset) {
     ui_editing *e = &u->editing;
-    cog_rect caret = cog_gfx_text_get_caret(text, offset);
+    cog_rect caret = gfx_api->text_get_caret(text, offset);
     if (!e->has_column) e->column = caret.x;
     e->has_column = true;
     bool down = action == EDIT_DOWN || action == EDIT_PAGE_DOWN;
@@ -605,13 +606,13 @@ static uint32_t move_by_line(ui_object *u, edit_action action, cog_gfx_text text
     if (page && caret.h > 0) distance *= fmaxf(floorf(shown_height(u) / caret.h + 1.0f / 64), 1);
     uint32_t length = (uint32_t)strlen(string);
     // A text's units are +Y up, so the line below is lower, and the first line is the highest.
-    float top = cog_gfx_text_get_caret(text, 0).y + caret.h, bottom = cog_gfx_text_get_caret(text, length).y;
+    float top = gfx_api->text_get_caret(text, 0).y + caret.h, bottom = gfx_api->text_get_caret(text, length).y;
     float y = caret.y + caret.h / 2 + (down ? -distance : distance);
     if (page) y = cog_clamp(y, bottom + caret.h / 2, top - caret.h / 2);
     if (y > caret.y && y < caret.y + caret.h) return offset;
     if (y > bottom && y < top) {
-        uint32_t place = cog_gfx_text_get_offset_at(text, (cog_vec2){e->column, y});
-        cog_rect at = cog_gfx_text_get_caret(text, place);
+        uint32_t place = gfx_api->text_get_offset_at(text, (cog_vec2){e->column, y});
+        cog_rect at = gfx_api->text_get_caret(text, place);
         return at.y + at.h < y ? character_before(string, place) : place;
     }
     return u->habits != UI_HABITS_MACOS ? offset : down ? length : 0;
@@ -865,9 +866,9 @@ static bool composing(const ui_editing *e) {
 static void show_composition(ui_object *u) {
     ui_editing *e = &u->editing;
     cog_gfx_text text = composing(e) ? text_of(u, e->entity) : (cog_gfx_text){};
-    if (e->composed.id && e->composed.id != text.id) cog_gfx_text_set_composition(e->composed, 0, nullptr);
+    if (e->composed.id && e->composed.id != text.id) gfx_api->text_set_composition(e->composed, 0, nullptr);
     e->composed = text;
-    if (text.id) cog_gfx_text_set_composition(text, snap(string_of(text), e->selection.caret), e->composition);
+    if (text.id) gfx_api->text_set_composition(text, snap(string_of(text), e->selection.caret), e->composition);
 }
 
 // The pointer in the units of the text of the field at item, from its origin, +Y up.
@@ -881,9 +882,9 @@ static cog_vec2 text_point(const ui_object *u, uint32_t item) {
 // The character of string, text's, that point, in the text's units, is inside, or where it is inside none, the one
 // before it on its line.
 static uint32_t character_under(cog_gfx_text text, const char *string, cog_vec2 point) {
-    uint32_t place = cog_gfx_text_get_offset_at(text, point);
-    cog_gfx_text_line line = cog_gfx_text_get_line(text, place);
-    bool before = place >= line.last || point.x < cog_gfx_text_get_caret(text, place).x;
+    uint32_t place = gfx_api->text_get_offset_at(text, point);
+    cog_gfx_text_line line = gfx_api->text_get_line(text, place);
+    bool before = place >= line.last || point.x < gfx_api->text_get_caret(text, place).x;
     return place > line.first && before ? character_before(string, place) : place;
 }
 
@@ -891,12 +892,12 @@ static uint32_t character_under(cog_gfx_text text, const char *string, cog_vec2 
 // nearest place; with two, the word of the character under it, all of a masked text, which shows no words; with
 // three and more, its line. The caret is at its end.
 static cog_ui_selection selection_at(cog_gfx_text text, cog_vec2 point, uint32_t clicks) {
-    if (clicks < 2) return caret_at(cog_gfx_text_get_offset_at(text, point));
+    if (clicks < 2) return caret_at(gfx_api->text_get_offset_at(text, point));
     const char *string = string_of(text);
     if (clicks == 2 && ui_text_get_info(text).style.mask) return (cog_ui_selection){0, (uint32_t)strlen(string)};
     uint32_t character = character_under(text, string, point);
     if (clicks > 2) {
-        cog_gfx_text_line line = cog_gfx_text_get_line(text, character);
+        cog_gfx_text_line line = gfx_api->text_get_line(text, character);
         return (cog_ui_selection){line.first, line.last};
     }
     uint32_t from = previous_word_start(string, character_after(string, character));
@@ -1068,13 +1069,13 @@ static uint32_t shown_caret(const ui_editing *e, cog_gfx_text text) {
 static uint32_t range_rects(const ui_object *u, uint32_t field, cog_gfx_text text, uint32_t from, uint32_t to,
                             cog_rect rects[3]) {
     if (from == to) return 0;
-    cog_rect start = cog_gfx_text_get_caret(text, from), end = cog_gfx_text_get_caret(text, to);
-    cog_gfx_text_line first = cog_gfx_text_get_line(text, from), last = cog_gfx_text_get_line(text, to);
+    cog_rect start = gfx_api->text_get_caret(text, from), end = gfx_api->text_get_caret(text, to);
+    cog_gfx_text_line first = gfx_api->text_get_line(text, from), last = gfx_api->text_get_line(text, to);
     if (first.index == last.index) {
         rects[0] = in_root(u, field, text, (cog_rect){start.x, start.y, end.x - start.x, start.h});
         return 1;
     }
-    float first_end = cog_gfx_text_get_caret(text, first.last).x, last_start = cog_gfx_text_get_caret(text, last.first).x;
+    float first_end = gfx_api->text_get_caret(text, first.last).x, last_start = gfx_api->text_get_caret(text, last.first).x;
     rects[0] = in_root(u, field, text, (cog_rect){start.x, start.y, first_end - start.x, start.h});
     cog_rect closing = in_root(u, field, text, (cog_rect){last_start, end.y, end.x - last_start, end.h});
     if (last.index == first.index + 1) {
@@ -1093,7 +1094,7 @@ static uint32_t range_rects(const ui_object *u, uint32_t field, cog_gfx_text tex
 static void scroll_to_caret(ui_object *u, uint32_t i) {
     ui_item *field = &u->items[i];
     cog_gfx_text text = text_of(u, field->entity);
-    cog_rect line = in_root(u, i, text, cog_gfx_text_get_caret(text, shown_caret(&u->editing, text)));
+    cog_rect line = in_root(u, i, text, gfx_api->text_get_caret(text, shown_caret(&u->editing, text)));
     // The line on whole pixels.
     if (field->pixels > 0) {
         float top = roundf(line.y * field->pixels) / field->pixels;
@@ -1165,7 +1166,7 @@ static void slide_line(ui_object *u, uint32_t i) {
     cog_rect content = field->box.content;
     // Across from the content box's left, in the root's units.
     float origin = ui_pivot_in(field->text, ui_text_get_info(text).style.pivot).x - content.x;
-    float caret = origin + cog_gfx_text_get_caret(text, shown_caret(e, text)).x;
+    float caret = origin + gfx_api->text_get_caret(text, shown_caret(e, text)).x;
     float left = field->text.x - content.x, width = field->text.w, furthest = content.w - caret_width(u, i);
     float slide = 0;
     if (width > content.w + tolerance) {
@@ -1227,7 +1228,7 @@ static void give_text_input_area(ui_object *u, uint32_t i) {
     const ui_item *field = &u->items[i];
     cog_gfx_text text = text_of(u, field->entity);
     if (!text.id) return;
-    cog_rect caret = in_root(u, i, text, cog_gfx_text_get_caret(text, shown_caret(&u->editing, text)));
+    cog_rect caret = in_root(u, i, text, gfx_api->text_get_caret(text, shown_caret(&u->editing, text)));
     cog_rect line = {field->box.content.x, caret.y, field->box.content.w, caret.h}, area, at;
     if (!ui_window_rect_of(u, field->root, line, &area) || !ui_window_rect_of(u, field->root, caret, &at)) return;
     ui_set_text_input_area(area, at.x - area.x);
@@ -1261,7 +1262,7 @@ bool ui_field_place(ui_object *u, double now) {
         // As wide as the game set it, and as high as its line, inside the content box where it fits across, at its
         // left where it does not.
         cog_gfx_text text = text_of(u, u->items[field].entity);
-        cog_rect at = cog_gfx_text_get_caret(text, shown_caret(e, text));
+        cog_rect at = gfx_api->text_get_caret(text, shown_caret(e, text));
         float width = u->items[i].box.rect.w;
         cog_rect caret = in_root(u, field, text, (cog_rect){at.x, at.y, width, at.h});
         const cog_rect *content = &u->items[field].box.content;

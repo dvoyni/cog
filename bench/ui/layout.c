@@ -20,10 +20,13 @@ static struct {
     cog_gfx_text_info info;
 } kept[SLOTS];
 
+// What layout reached a text's info through before the stand-in took its place: gfx's.
+static cog_gfx_text_info (*real_text_get_info)(cog_gfx_text text);
+
 static cog_gfx_text_info stand_in(cog_gfx_text text) {
     uint32_t slot = (uint32_t)(text.id * 0x9E3779B97F4A7C15u >> 50);
     while (kept[slot].id && kept[slot].id != text.id) slot = (slot + 1) % SLOTS;
-    if (!kept[slot].id) kept[slot].id = text.id, kept[slot].info = cog_gfx_text_get_info(text);
+    if (!kept[slot].id) kept[slot].id = text.id, kept[slot].info = real_text_get_info(text);
     return kept[slot].info;
 }
 
@@ -48,10 +51,11 @@ layout_times layout_measure(cog_ui ui) {
     for (uint32_t i = 0; i < u->count; i++)
         u->items[i].element = cog_entity_read(u->world, u->items[i].entity, cog_ui_element_component());
     layout_times times = {.real = lay_out(u)};
+    real_text_get_info = ui_text_get_info;
     ui_text_get_info = stand_in;
     lay_out(u); // fills the stand-in's infos
     times.stood_in = lay_out(u);
-    ui_text_get_info = cog_gfx_text_get_info;
+    ui_text_get_info = real_text_get_info;
     // Slid and cut again, as the update left them, for the next input's hit tests.
     for (uint32_t r = 0; r < u->root_count; r++) ui_place_root(u, r);
     return times;
