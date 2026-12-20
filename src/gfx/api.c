@@ -44,6 +44,19 @@ static const struct {
 
 // ---- the api
 
+const cog_resource_type *gfx_resource_type(cog_gfx_resource resource) {
+    static const cog_resource_type *const types[] = {
+        [COG_GFX_RESOURCE_BUFFER] = &cog_gfx_buffer_resource, [COG_GFX_RESOURCE_TEXTURE] = &cog_gfx_texture_resource,
+        [COG_GFX_RESOURCE_SAMPLER] = &cog_gfx_sampler_resource, [COG_GFX_RESOURCE_ATLAS] = &cog_gfx_atlas_resource,
+        [COG_GFX_RESOURCE_SPRITE] = &cog_gfx_sprite_resource, [COG_GFX_RESOURCE_FONT] = &cog_gfx_font_resource,
+        [COG_GFX_RESOURCE_TEXT] = &cog_gfx_text_resource, [COG_GFX_RESOURCE_SHADER] = &cog_gfx_shader_resource,
+        [COG_GFX_RESOURCE_PIPELINE] = &cog_gfx_pipeline_resource,
+    };
+    if ((uint32_t)resource < sizeof types / sizeof *types) return types[resource];
+    core_api->fail_at_call("gfx_api->resource_type", "resource %u is no cog_gfx_resource", (unsigned)resource);
+    return nullptr;
+}
+
 static const cog_gfx_api api = {
     .is_format_supported = gfx_is_format_supported,
     .get_screen_format = gfx_get_screen_format,
@@ -120,6 +133,22 @@ static const cog_gfx_api api = {
     .readback_poll = gfx_readback_poll,
     .readback_get_data = gfx_readback_get_data,
     .readback_close = gfx_readback_close,
+    .resource_type = gfx_resource_type,
+    .buffer_create_part = gfx_buffer_create_part,
+    .texture_ready = gfx_texture_ready,
+    .target_size = cog_gfx_target_size,
+    .rendering = cog_gfx_rendering,
+    .pass_targets = cog_gfx_pass_targets,
+    .lost_since = cog_gfx_lost_since,
+    .made_add = cog_gfx_made_add,
+    .made_remove = cog_gfx_made_remove,
+    .shader_reflection = cog_gfx_shader_reflection,
+    .wgsl_find_binding = cog_wgsl_find_binding,
+    .embed_wgsl = cog_gfx_embed_wgsl,
+    .text_hold_layout = cog_gfx_text_hold_layout,
+    .text_layout_drop = cog_gfx_text_layout_drop,
+    .text_layouts_made = cog_gfx_text_layouts_made,
+    .text_layout_pending = cog_gfx_text_layout_pending,
 };
 
 void *cog_gfx_plugin(const void *current, uint32_t *out_version) {

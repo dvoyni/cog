@@ -51,10 +51,9 @@ typedef struct held {
 } held;
 
 typedef struct atlas {
+    cog_gfx_atlas_head head; // published, first: the pages' handle, for good, and its filter
     uint64_t handle;
     cog_gfx_format format;
-    cog_gfx_filter filter;
-    cog_gfx_texture texture; // the pages' handle, for good
     cog_gfx_object *object;  // the texture's, held
     // Under the lock.
     cog_gfx_pages pages;
@@ -66,6 +65,7 @@ typedef struct atlas {
 } atlas;
 
 struct sprite {
+    cog_gfx_sprite_head head; // published, first: its placement, set once under the lock, its flag stored last
     uint64_t handle;
     uint64_t atlas; // its atlas's handle, as its insert was given it
     cog_size size;  // {0, 0} until its image decodes, set under the lock
@@ -152,7 +152,7 @@ static void destroy_atlas(void *object) {
     a->sprite_count = 0;
     core_api->mutex_unlock(&lock);
     static const char call[] = "gfx_api->atlas_destroy";
-    core_api->resource_destroy(a->texture.id, &cog_gfx_texture_resource, call);
+    core_api->resource_destroy(a->head.texture.id, &cog_gfx_texture_resource, call);
     for (uint32_t i = 0; i < count; i++) {
         if (core_api->resource_managed(sprites[i].handle))
             core_api->resource_failed(sprites[i].handle, sprites[i].object, "its atlas was destroyed");
@@ -269,10 +269,9 @@ static cog_gfx_atlas create(cog_resource res, const cog_gfx_atlas_desc *desc, pu
     cog_gfx_object_hold(object);
     atlas *a = core_api->alloc(sizeof *a);
     // Its handle's reference, and its texture's first write's.
-    *a = (atlas){.handle = res.id,
+    *a = (atlas){.head = {.texture = {core_api->new_resource_id().id}, .filter = desc->filter},
+                 .handle = res.id,
                  .format = desc->format,
-                 .filter = desc->filter,
-                 .texture = {core_api->new_resource_id().id},
                  .object = object,
                  .refs = 2};
     cog_gfx_pages_init(&a->pages,
@@ -284,7 +283,7 @@ static cog_gfx_atlas create(cog_resource res, const cog_gfx_atlas_desc *desc, pu
     atlases = a;
     core_api->mutex_unlock(&lock);
     // The texture first, so every write into it queues after its upload.
-    if (!cog_gfx_put_part((cog_resource){a->texture.id}, &cog_gfx_texture_resource, object, call)) {
+    if (!cog_gfx_put_part((cog_resource){a->head.texture.id}, &cog_gfx_texture_resource, object, call)) {
         free_atlas(a);
         return (cog_gfx_atlas){};
     }
@@ -308,12 +307,7 @@ cog_gfx_atlas cog_gfx_atlas_create_part(cog_resource res, const cog_gfx_atlas_de
 
 cog_gfx_texture gfx_atlas_get_texture(cog_gfx_atlas atlas) {
     const struct atlas *a = core_api->resource_object(atlas.id, &cog_gfx_atlas_resource, "gfx_api->atlas_get_texture", nullptr, nullptr);
-    return a ? a->texture : (cog_gfx_texture){};
-}
-
-cog_gfx_filter cog_gfx_atlas_get_filter(cog_gfx_atlas atlas) {
-    const struct atlas *a = core_api->resource_object(atlas.id, &cog_gfx_atlas_resource, __func__, nullptr, nullptr);
-    return a ? a->filter : COG_GFX_FILTER_LINEAR;
+    return a ? a->head.texture : (cog_gfx_texture){};
 }
 
 cog_gfx_atlas gfx_atlas_get(const char *id) {
@@ -333,6 +327,8 @@ static bool pixels_fit(const atlas *a, cog_size size, size_t bytes, char *why, s
              want, size.w, size.h);
     return false;
 }
+
+static cog_gfx_sprite_info info_of(const sprite *s);
 
 // Places s on a's first page with room for it, adding a page when none has: false, with why, when its pixels, of
 // bytes, are not of its size in the atlas's format, its cell does not fit a page, or every page is full.
@@ -360,6 +356,9 @@ static bool place(atlas *a, sprite *s, size_t bytes, char *why, size_t why_size)
         a->sprites[a->sprite_count++] = s;
         a->refs++;
         s->placed_in = a;
+        // Published for cog_gfx_sprite_placement, which reads it with no lock: the flag stored after the info.
+        s->head.info = info_of(s);
+        __atomic_store_n(&s->head.placed, 1, __ATOMIC_RELEASE);
     }
     bool destroyed = a->destroyed;
     core_api->mutex_unlock(&lock);
@@ -861,15 +860,4 @@ cog_resource_state gfx_sprite_get_state(cog_gfx_sprite sprite) {
     cog_resource_state state;
     core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, "gfx_api->sprite_get_state", &state, nullptr);
     return state;
-}
-
-bool cog_gfx_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_sprite_info *info,
-                           cog_resource_state *state) {
-    const struct sprite *s = core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, call, state, nullptr);
-    if (!s || *state == COG_RESOURCE_FAILED) return false;
-    core_api->mutex_lock(&lock);
-    bool placed = s->placed_in;
-    if (placed) *info = info_of(s);
-    core_api->mutex_unlock(&lock);
-    return placed;
 }

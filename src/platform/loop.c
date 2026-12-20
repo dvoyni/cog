@@ -10,6 +10,7 @@
 
 #include "audio/audio.h"
 #include "core/core.h"
+#include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "scene/scene.h"
 #include "cog.h"

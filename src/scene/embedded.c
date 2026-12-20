@@ -1,5 +1,6 @@
 // Scene's embedded resources (api.md, Resources): the WGSL sources "cog:wgsl/scene", "cog:wgsl/lighting",
-// "cog:wgsl/sprite" and "cog:wgsl/text", registered before main(), so any shader can include them; and the shaders
+// "cog:wgsl/sprite" and "cog:wgsl/text", embedded through gfx_api->embed_wgsl by scene's first call, so any shader
+// created after it can include them; and the shaders
 // "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear" and
 // "cog:shaders/debug", the material "cog:materials/default", and the meshes "cog:meshes/quad", "cog:meshes/plane",
 // "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids
@@ -9,7 +10,6 @@
 // id's reload makes again: the first prepare after a device loss makes them again, into handles of their own.
 
 #include "gfx/api.h"
-#include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "core/api.h"
@@ -272,7 +272,7 @@ cog_gfx_shader scene_debug_text_shader(void) {
 
 void scene_shader_variants_renew(void) {
     static uint64_t losses;
-    if (!cog_gfx_lost_since(&losses)) return;
+    if (!gfx_api->lost_since(&losses)) return;
     // A variant still preprocessing at the loss is not lost, and could take no create into its handle: each is made
     // anew instead.
     for (uint32_t i = 0; i < variants.count; i++) {
@@ -297,19 +297,18 @@ static void load_default_material(void *, cog_resource res, const char *, cog_by
                           "cog:materials/default");
 }
 
-[[gnu::constructor]] static void embed_wgsl(void) {
-    cog_gfx_embed_wgsl("cog:wgsl/scene", scene_wgsl);
-    cog_gfx_embed_wgsl("cog:wgsl/lighting", lighting_wgsl);
-    cog_gfx_embed_wgsl("cog:wgsl/sprite", sprite_wgsl);
-    cog_gfx_embed_wgsl("cog:wgsl/text", text_wgsl);
-}
-
 void scene_embed(void) {
     static uint32_t embedded;
     static cog_mutex embedding;
     if (__atomic_load_n(&embedded, __ATOMIC_ACQUIRE)) return;
     core_api->mutex_lock(&embedding);
     if (!embedded) {
+        // Its WGSL sources first, through the registry's gfx, ahead of every shader including them: a game's own
+        // shader including them is created after scene's first call.
+        gfx_api->embed_wgsl("cog:wgsl/scene", scene_wgsl);
+        gfx_api->embed_wgsl("cog:wgsl/lighting", lighting_wgsl);
+        gfx_api->embed_wgsl("cog:wgsl/sprite", sprite_wgsl);
+        gfx_api->embed_wgsl("cog:wgsl/text", text_wgsl);
         for (size_t i = 0; i < built_in_count; i++)
             core_api->resource_embed(built_in_shaders[i].id, load_shader, (void *)built_in_shaders[i].source);
         core_api->resource_embed("cog:meshes/quad", load_face, (void *)&quad_normal);

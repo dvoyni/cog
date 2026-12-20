@@ -24,7 +24,6 @@
 
 #include "ecs/ecs.h"
 #include "gfx/api.h"
-#include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "core/api.h"
@@ -99,7 +98,7 @@ scene_texts *scene_texts_make(cog_world world) {
     system->world = world;
     system->changed = cog_query_create(world, changed_terms, sizeof changed_terms / sizeof *changed_terms);
     system->removed = cog_query_create(world, removed_terms, 1);
-    cog_gfx_lost_since(&system->losses);
+    gfx_api->lost_since(&system->losses);
     return system;
 }
 
@@ -177,14 +176,14 @@ static void build(glyph_mesh *glyphs, const cog_gfx_text_layout *layout) {
 static void refresh(scene_texts *system, glyph_mesh *glyphs) {
     if (glyphs->ended) return;
     bool settled;
-    const cog_gfx_text_layout *layout = cog_gfx_text_hold_layout(glyphs->text, call, &settled);
+    const cog_gfx_text_layout *layout = gfx_api->text_hold_layout(glyphs->text, call, &settled);
     uint32_t from = 0;
     if (!layout && settled) glyphs->ended = true;
     else if (layout && layout->generation != glyphs->built) {
-        if (cog_gfx_text_layout_pending(layout, &from)) system->behind = true;
+        if (gfx_api->text_layout_pending(layout, &from)) system->behind = true;
         else build(glyphs, layout);
     }
-    cog_gfx_text_layout_drop(layout);
+    gfx_api->text_layout_drop(layout);
 }
 
 // text's glyph mesh, made where system has none, and brought up to its last whole layout.
@@ -280,7 +279,8 @@ static bool strip(scene_texts *system, cog_command_buffer buffer, cog_entity ent
 // The CogText of text drawn in font: its colours made linear, and its outline clamped to the font's max_outline, which
 // only an SDF font has.
 static cog_text_data data_of(const cog_text *text, cog_gfx_font font) {
-    cog_gfx_font_face how = cog_gfx_font_get_face(font);
+    cog_gfx_font_face how = cog_gfx_font_raster(
+        core_api->resource_object(font.id, gfx_type(COG_GFX_RESOURCE_FONT), call, nullptr, nullptr));
     float max_outline = how.rendering == COG_GFX_FONT_SDF && how.raster_size ? how.spread / how.raster_size : 0;
     cog_color c = text->color, o = text->outline_color;
     return (cog_text_data){
@@ -328,7 +328,7 @@ static bool derive(scene_texts *system, cog_command_buffer buffer, cog_entity en
             any = true;
         }
     }
-    scene_atlas atlas = scene_atlas_of(gfx_api->font_get_atlas(glyphs->font));
+    scene_atlas atlas = scene_atlas_of(gfx_api->font_get_atlas(glyphs->font), call);
     if (!has.atlas || memcmp(has.atlas, &atlas, sizeof atlas)) {
         cog_command_buffer_set_or_add(buffer, &entity, 1, scene_components.atlas, &atlas);
         any = true;
@@ -370,8 +370,8 @@ void scene_texts_update(scene_texts *system, cog_command_buffer buffer) {
     // The glyph meshes held, brought up to their texts' layouts, those lost with the device made again: only where a
     // text has a new whole layout, one's glyphs were not all there, or the device went, so a still frame takes no lock.
     sweep(system);
-    bool lost = cog_gfx_lost_since(&system->losses);
-    uint64_t layouts = cog_gfx_text_layouts_made();
+    bool lost = gfx_api->lost_since(&system->losses);
+    uint64_t layouts = gfx_api->text_layouts_made();
     if (lost || system->behind || layouts != system->layouts) {
         system->layouts = layouts;
         system->behind = false;

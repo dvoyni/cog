@@ -20,7 +20,6 @@
 
 #include "ecs/ecs.h"
 #include "gfx/api.h"
-#include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "core/api.h"
@@ -327,7 +326,7 @@ void scene_mirror_sync(scene_mirror *mirror, const char *call) {
     }
     match(mirror, world, chunks, count);
     // Those made before a device loss went with it.
-    if (cog_gfx_lost_since(&mirror->losses)) destroy_buffers(mirror);
+    if (gfx_api->lost_since(&mirror->losses)) destroy_buffers(mirror);
     keep_instance_columns(mirror);
     make_buffers(mirror);
     cog_arena *arena = core_api->get_thread_arena();

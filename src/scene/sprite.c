@@ -23,7 +23,6 @@
 
 #include "ecs/ecs.h"
 #include "gfx/api.h"
-#include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "core/api.h"
@@ -131,7 +130,7 @@ static bool derive(cog_world world, cog_command_buffer buffer, cog_entity entity
     cog_resource_state state;
     cog_gfx_sprite_info info;
     // A stale sprite fails the update; one that failed was logged where it failed.
-    if (!cog_gfx_sprite_placed(sprite->sprite, call, &info, &state)) {
+    if (!scene_sprite_placed(sprite->sprite, call, &info, &state)) {
         if (!sprite->sprite.id || state == COG_RESOURCE_FAILED) return strip(buffer, entity, has);
         *result = WAITS;
         if (!has.mesh) return false;
@@ -159,7 +158,7 @@ static bool derive(cog_world world, cog_command_buffer buffer, cog_entity entity
             any = true;
         }
     }
-    scene_atlas atlas = scene_atlas_of(info.atlas);
+    scene_atlas atlas = scene_atlas_of(info.atlas, call);
     if (!has.atlas || memcmp(has.atlas, &atlas, sizeof atlas)) {
         cog_command_buffer_set_or_add(buffer, &entity, 1, scene_components.atlas, &atlas);
         any = true;

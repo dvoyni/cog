@@ -421,6 +421,14 @@ cog_gfx_object *cog_gfx_texture_ready(cog_gfx_texture handle, const char *call) 
     return object && state == COG_RESOURCE_READY && object->gpu ? object : nullptr;
 }
 
+bool gfx_texture_ready(cog_gfx_texture texture, uint32_t mip, const char *call, cog_size *size, uint32_t *samples) {
+    const cog_gfx_object *object = cog_gfx_texture_ready(texture, call);
+    if (!object) return false;
+    if (size) *size = cog_gfx_mip_size(&object->texture, mip);
+    if (samples) *samples = object->texture.samples;
+    return true;
+}
+
 cog_resource_state gfx_texture_get_state(cog_gfx_texture texture) {
     cog_resource_state state;
     core_api->resource_object(texture.id, &cog_gfx_texture_resource, "gfx_api->texture_get_state", &state, nullptr);

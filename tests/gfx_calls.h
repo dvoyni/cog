@@ -10,7 +10,8 @@
 
 // The calls the wrapper saw since the child composed it, counted atomically, since loaders run on workers.
 static struct test_gfx_calls {
-    int64_t texture_create_image, shader_create, font_create, buffer_create, pass_begin, draws, text_get_offset_at;
+    int64_t texture_create_image, shader_create, font_create, buffer_create, pass_begin, draws, text_get_offset_at,
+        buffer_create_part, pass_targets;
 } test_gfx_calls;
 
 static const cog_gfx_api *test_gfx_calls_wrapped;
@@ -60,6 +61,16 @@ static uint32_t test_gfx_calls_text_get_offset_at(cog_gfx_text text, cog_vec2 po
     return test_gfx_calls_wrapped->text_get_offset_at(text, point);
 }
 
+static cog_gfx_buffer test_gfx_calls_buffer_create_part(cog_resource res, uint32_t usage, cog_bytes data) {
+    TEST_GFX_CALLS_COUNT(buffer_create_part);
+    return test_gfx_calls_wrapped->buffer_create_part(res, usage, data);
+}
+
+static cog_gfx_targets test_gfx_calls_pass_targets(void) {
+    TEST_GFX_CALLS_COUNT(pass_targets);
+    return test_gfx_calls_wrapped->pass_targets();
+}
+
 // The plugin constructor: current with those calls counted, at current's version.
 static void *test_gfx_calls_gfx(const void *current, uint32_t *out_version) {
     (void)out_version; // current's, which the wrapper reports as it is
@@ -73,6 +84,8 @@ static void *test_gfx_calls_gfx(const void *current, uint32_t *out_version) {
     test_gfx_calls_api.draw = test_gfx_calls_draw;
     test_gfx_calls_api.draw_indexed = test_gfx_calls_draw_indexed;
     test_gfx_calls_api.text_get_offset_at = test_gfx_calls_text_get_offset_at;
+    test_gfx_calls_api.buffer_create_part = test_gfx_calls_buffer_create_part;
+    test_gfx_calls_api.pass_targets = test_gfx_calls_pass_targets;
     return &test_gfx_calls_api;
 }
 

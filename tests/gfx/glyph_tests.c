@@ -34,6 +34,13 @@ static const unsigned char noto_sans_symbols[] = {
 // The characters the test fonts hold: 日 and 本 only in the CJK one, ♞ only in the symbol one, and ก in none.
 constexpr uint32_t ri = 0x65E5, ben = 0x672C, knight = 0x265E, ko_kai = 0x0E01;
 
+// How atlas's sprites are sampled, read as a renderer reads it: cog_gfx_atlas_filter over the object core gives for
+// gfx's atlas type.
+static cog_gfx_filter atlas_filter(cog_gfx_atlas atlas) {
+    const cog_resource_type *type = gfx_api->resource_type(COG_GFX_RESOURCE_ATLAS);
+    return cog_gfx_atlas_filter(core_api->resource_object(atlas.id, type, "atlas_filter", nullptr, nullptr));
+}
+
 static cog_gfx_font font_of(const unsigned char *file, size_t size, cog_gfx_font_rendering rendering,
                             float raster_size) {
     cog_gfx_font font = gfx_api->font_create(core_api->new_resource_id(), (cog_bytes){file, size},
@@ -66,9 +73,9 @@ TEST(bitmap_and_pixel_fonts_rasterize_at_16_pixels_per_em_by_default_and_sdf_one
     CHECK_EQ_INT(COG_GFX_FONT_SDF, face.rendering);
     CHECK_EQ_FLOAT(48, face.raster_size, 0);
     // The atlases: a pixel font's sampled NEAREST, the others' LINEAR.
-    CHECK_EQ_INT(COG_GFX_FILTER_NEAREST, cog_gfx_atlas_get_filter(gfx_api->font_get_atlas(pixel)));
-    CHECK_EQ_INT(COG_GFX_FILTER_LINEAR, cog_gfx_atlas_get_filter(gfx_api->font_get_atlas(bitmap)));
-    CHECK_EQ_INT(COG_GFX_FILTER_LINEAR, cog_gfx_atlas_get_filter(gfx_api->font_get_atlas(sdf)));
+    CHECK_EQ_INT(COG_GFX_FILTER_NEAREST, atlas_filter(gfx_api->font_get_atlas(pixel)));
+    CHECK_EQ_INT(COG_GFX_FILTER_LINEAR, atlas_filter(gfx_api->font_get_atlas(bitmap)));
+    CHECK_EQ_INT(COG_GFX_FILTER_LINEAR, atlas_filter(gfx_api->font_get_atlas(sdf)));
     gfx_api->font_destroy(bitmap);
     gfx_api->font_destroy(pixel);
     gfx_api->font_destroy(sdf);
@@ -467,8 +474,8 @@ TEST(after_preloading_a_text_and_a_few_steps_every_glyph_sprite_of_it_reads_read
 
 static void check_pixel_and_bitmap_atlases(void) {
     cog_gfx_font fonts[2] = {FONT(proggy_clean, COG_GFX_FONT_PIXEL, 0), FONT(jetbrains_mono, COG_GFX_FONT_BITMAP, 0)};
-    CHECK_EQ_INT(COG_GFX_FILTER_NEAREST, cog_gfx_atlas_get_filter(gfx_api->font_get_atlas(fonts[0])));
-    CHECK_EQ_INT(COG_GFX_FILTER_LINEAR, cog_gfx_atlas_get_filter(gfx_api->font_get_atlas(fonts[1])));
+    CHECK_EQ_INT(COG_GFX_FILTER_NEAREST, atlas_filter(gfx_api->font_get_atlas(fonts[0])));
+    CHECK_EQ_INT(COG_GFX_FILTER_LINEAR, atlas_filter(gfx_api->font_get_atlas(fonts[1])));
     cog_gfx_sprite sprites[2];
     for (int i = 0; i < 2; i++) sprites[i] = place(fonts[i], '&', (cog_vec2){}).sprite;
     step_until_ready(sprites, 2);
