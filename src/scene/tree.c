@@ -6,7 +6,6 @@
 // Moving a node rewrites links, never rows, and stamps cog_node where they change. A tree call on a world with no scene
 // over it does nothing and logs.
 
-#include "core/core.h"
 #include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "core/api.h"
@@ -211,7 +210,7 @@ static void link_arrivals(const relink *run, const cog_chunk *chunks, uint32_t c
         if (refusal && departed_find(run, parent)) {
             parent = (cog_entity){}; // its parent left before either was linked: a root, as its children become
         } else if (refusal) {
-            cog_fail_later("node %u: its parent %u %s, so it is made a root", entity.index, parent.index, refusal);
+            core_api->fail_later("node %u: its parent %u %s, so it is made a root", entity.index, parent.index, refusal);
             parent = (cog_entity){};
         }
         attach(run, entity, parent, *last_of(run, parent));
@@ -270,12 +269,12 @@ static void place(cog_world handle, cog_entity entity, cog_entity parent, cog_en
     ecs_world *world = world_settled(handle, call, &tree);
     if (!world) return;
     if (!node_of(world, entity)) {
-        cog_fail_at_call(call, "entity %u is no node", entity.index);
+        core_api->fail_at_call(call, "entity %u is no node", entity.index);
         return;
     }
     const char *refusal = parent_refusal(world, entity, parent);
     if (refusal) {
-        cog_fail_at_call(call, "parent %u of node %u %s", parent.index, entity.index, refusal);
+        core_api->fail_at_call(call, "parent %u of node %u %s", parent.index, entity.index, refusal);
         return;
     }
     if (last) {
@@ -283,7 +282,7 @@ static void place(cog_world handle, cog_entity entity, cog_entity parent, cog_en
     } else if (after.index) {
         cog_node *sibling = node_of(world, after);
         if (!sibling || !same(sibling->parent, parent)) {
-            cog_fail_at_call(call, "entity %u is no child of %u", after.index, parent.index);
+            core_api->fail_at_call(call, "entity %u is no child of %u", after.index, parent.index);
             return;
         }
     }
@@ -314,7 +313,7 @@ void cog_node_destroy_subtree(cog_world handle, cog_command_buffer buffer, cog_e
     ecs_world *world = world_settled(handle, call, &tree);
     if (!world) return;
     if (!node_of(world, node)) {
-        cog_fail_at_call(call, "entity %u is no node", node.index);
+        core_api->fail_at_call(call, "entity %u is no node", node.index);
         return;
     }
     // Children first: each node after its whole subtree, siblings in order.

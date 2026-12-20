@@ -3,7 +3,6 @@
 // handle, so a reload makes it again in the same handle. The white sprite is one white pixel in an atlas of its own,
 // made once before it and held for good, so a reload's insert keeps the sprite in its place.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "core/api.h"
@@ -62,13 +61,13 @@ void cog_gfx_embed_defaults(void) {
     core_api->mutex_lock(&embedding);
     if (!embedded) {
         for (size_t i = 0; i < sizeof textures / sizeof *textures; i++)
-            cog_resource_embed(textures[i].id, load_texture, (void *)&textures[i]);
+            core_api->resource_embed(textures[i].id, load_texture, (void *)&textures[i]);
         for (size_t i = 0; i < sizeof samplers / sizeof *samplers; i++)
-            cog_resource_embed(samplers[i].id, load_sampler, (void *)&samplers[i]);
+            core_api->resource_embed(samplers[i].id, load_sampler, (void *)&samplers[i]);
         const cog_gfx_atlas_desc white_desc = {
             .format = COG_GFX_FORMAT_RGBA8, .filter = COG_GFX_FILTER_NEAREST, .page_size = 16};
         white_atlas = cog_gfx_atlas_create(core_api->new_resource_id(), &white_desc);
-        cog_resource_embed("cog:sprites/white", load_white_sprite, nullptr);
+        core_api->resource_embed("cog:sprites/white", load_white_sprite, nullptr);
         __atomic_store_n(&embedded, 1, __ATOMIC_RELEASE);
     }
     core_api->mutex_unlock(&embedding);

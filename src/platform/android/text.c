@@ -19,7 +19,6 @@
 // the CursorAnchorInfo of an IME that asks: a change of it asks the activity to follow text input as a change of kind
 // does, and the field reads it through textInputCaret.
 
-#include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "core/api.h"

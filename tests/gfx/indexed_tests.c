@@ -4,7 +4,6 @@
 // and coloured by instance_index, indirect draws taking their arguments from a buffer at an offset, written by a
 // dispatch earlier in the frame or not, and draws refused for what WebGPU would refuse, all read back at probe pixels.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "gfx/lacks.h"

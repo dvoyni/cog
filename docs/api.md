@@ -139,10 +139,38 @@ typedef COG_THREADSAFE bool (*cog_job_fn)(void *payload, uint32_t index);   // t
 
 // Mutex. Zero-initialised means unlocked; there is no init or destroy.
 // Does nothing in single-thread mode, where try-lock returns true.
+// Its layout is published for cog_handle_get, which takes the uncontended lock inline: state reads 0 unlocked,
+// 1 locked and 2 locked with threads waiting.
 typedef struct cog_mutex { uint32_t state; } cog_mutex;
 
 // PCG32. Each caller owns its own generator, used by one thread at a time.
 typedef struct cog_rng { uint64_t state, inc; } cog_rng;
+```
+
+Handle tables, which a plugin makes its handles with, as cog's modules make theirs. Their layout is published so that `cog_handle_get`, after the struct, reads one inline: it takes the table's mutex with an atomic compare-and-swap on its word, reaching core's `mutex_lock` and `mutex_unlock` only while another thread holds it, and `handle_fail_stale` only for a stale handle. So the mutex's word is published too, and a wrapper of core's mutex keeps its meaning. Making, putting and retiring are the api's `handle_` fields.
+
+```c
+// Handle tables: one type's handles, each a 64-bit id never reused, from any thread at once. An id is its slot's index
+// in bits 0 to 31, its table's tag in bits 32 to 39, never 0, and its slot's counter in bits 40 to 63. A table starts
+// zeroed but for name, silent and first_counter, and is never freed; the rest is the table's own.
+typedef struct cog_handle_slot {
+    void *object;
+    uint32_t counter;     // its handle's while live; while free, the next handle's
+    uint32_t next_free;   // while free: the next free slot's index plus 1, or 0 for none
+} cog_handle_slot;
+
+typedef struct cog_handles {
+    const char *name;         // the type's name in messages, such as "job"
+    bool silent;              // stale uses log nothing, for objects that end by themselves, such as voices
+    uint32_t first_counter;   // the counter each new slot starts at: 0, or near its end in tests
+    cog_mutex mutex;
+    uint32_t tag;             // 0 until the first handle is made
+    cog_handle_slot *slots;
+    uint32_t count, capacity;
+    uint32_t free;            // the first free slot's index plus 1, or 0 for none
+} cog_handles;
+
+#define COG_HANDLE_LAST_COUNTER ((1u << 24) - 1)   // the largest counter a slot reaches; at it, the slot retires with its handle
 ```
 
 Logging, and the version:
@@ -177,6 +205,16 @@ typedef enum cog_resource_state {
 typedef void (*cog_resource_progress_fn)(void *payload, bool loading, float progress);
 
 #define COG_SOUND_STREAM_SIZE (1024 * 1024)   // built-in sound loaders: files larger than this are streamed
+
+// A plugin's type of resource, such as a texture, defined statically: its address tells types apart. destroy runs on
+// the thread that unloads, fails or destroys the resource, or whose create was refused or dropped, with no lock of
+// core's held; it may defer the work, such as to the main thread.
+typedef struct cog_resource_type {
+    const char *name;   // in messages
+    void (*destroy)(void *object);
+} cog_resource_type;
+
+#define COG_RESOURCE_WHY_SIZE 256   // resource_object_why's why
 ```
 
 ### Memory
@@ -284,7 +322,29 @@ A call that fails at the call returns handle 0 or false or, if it returns nothin
     COG_THREADSAFE int (*get_version)(void);   // the linked library's, as COG_VERSION_NUM gives it
 ```
 
+A plugin reports its errors as cog's modules do, through the same limiter: each distinct message is logged at `COG_LOG_ERROR` at most once a second, its repeats counted and reported with the next one. `fail_at_call` is for a call that fails at the call, its message `"<call>: <fmt's text>"`, which also becomes the calling thread's last error, every time; `fail_later` for a failure found later, its message starting with the id or path, setting no last error; `fail_engine` for an engine that cannot start or go on, which logs its message and exits the process with code 1, or on the web stops the frames and shows the page's failure message, and never returns.
+
+```c
+    // A call that fails at the call: logs "<call>: <fmt's text>", and makes it the calling thread's last error.
+    COG_THREADSAFE void (*fail_at_call)(const char *call, const char *fmt, ...);
+    COG_THREADSAFE void (*fail_later)(const char *fmt, ...);   // a failure found later, starting with the id or path: logged, no last error
+    COG_THREADSAFE void (*fail_engine)(const char *fmt, ...);   // the engine cannot start or go on: logs, then exits with 1; never returns
+```
+
 Until 1.0, a minor release may break the API; a patch release never does.
+
+### Handle tables
+
+A table holds one type's handles, as Handles above describes them, and its type's name for messages: a call given a stale handle does nothing and fails, `"<call>: <name> 0x<id> is stale"`, unless the table is silent, for objects that end by themselves, such as voices, or the call's name is NULL, for a caller holding a lock a log sink may need, which reports the stale handle with `handle_fail_stale` once it lets go. A live handle may hold no object, one made before its object or whose object was put away, and a call given it does nothing and logs nothing. `cog_handle_get`, after the struct, reads one inline.
+
+```c
+    // Handle tables. A stale handle fails call, "<call>: <name> 0x<id> is stale", unless the table is silent or call
+    // is NULL; handle 0 is ignored silently. cog_handle_get, outside the struct, reads one.
+    COG_THREADSAFE uint64_t (*handle_make)(cog_handles *handles, void *object);   // a new live handle holding object, which may be NULL
+    COG_THREADSAFE bool (*handle_put)(cog_handles *handles, uint64_t id, void *object, const char *call);   // false for 0 and a stale handle
+    COG_THREADSAFE void *(*handle_retire)(cog_handles *handles, uint64_t id, const char *call);   // stale from now on; gives the object it held
+    COG_THREADSAFE void (*handle_fail_stale)(const cog_handles *handles, uint64_t id, const char *call);
+```
 
 ### Resources
 
@@ -303,6 +363,41 @@ Every resource is created into a handle that exists before it does. An id, a nam
     // CPU data: bytes kept in memory as a resource. The built-in "*" loader makes one for ids no other loader matches.
     COG_THREADSAFE void (*data_create)(cog_resource res, cog_bytes data);   // copied
     COG_THREADSAFE cog_bytes (*data_get)(const char *id);   // loads on first use; empty until ready
+```
+
+Resource types: a plugin makes its own resources as cog's modules make theirs, with a `cog_resource_type` of its own, defined statically. Its get calls `resource_get`, which gives the id's handle at once and starts loading it as above. Its create makes the object and ends with `resource_put`, which puts it into the handle it was given, or refuses it as Resources above says, destroying it; inside a loader, into the loading id's handle or a sub-id's, and outside one into a handle from `new_resource_id`. A resource made later, such as a texture decoding, is put PENDING, and turned ready or failed by `resource_ready` and `resource_failed`; a managed one failing fails its id, and every resource under it is destroyed. Its other calls read the object a handle holds with `resource_object`, which logs a stale handle or one holding another type, and `resource_destroy` an unmanaged one. A device loss marks a resource lost with `resource_lost` and requests its ids again with `resource_reload_lost`; inside a reload, `resource_awaited` gives the object a handle still holds and `resource_keep` keeps it as the reload's create. `resource_embed` makes a `cog:` id's resources at once, for good, as each builtin embeds its own. See architecture.md, Resources.
+
+```c
+    // Resource types: a plugin's gets and creates, as cog's modules make theirs. call names the caller in failures.
+    // A get: the id's handle at once, loading it on first use; 0 for a NULL id and one holding another type.
+    // ready, when given, gets the object once its id is READY, NULL otherwise.
+    COG_THREADSAFE cog_resource (*resource_get)(const char *id, const cog_resource_type *type, const char *call, void **ready);
+    // A create's end: puts object, PENDING or READY, into res, giving res's handle, or 0 where the create is refused;
+    // refused or dropped, object is destroyed before this returns.
+    COG_THREADSAFE uint64_t (*resource_put)(cog_resource res, const cog_resource_type *type, void *object, cog_resource_state state, const char *call);
+    // resource_put for a part of another resource, which its owner destroys with itself: res from new_resource_id.
+    COG_THREADSAFE uint64_t (*resource_put_part)(cog_resource res, const cog_resource_type *type, void *object, cog_resource_state state, const char *call);
+    COG_THREADSAFE bool (*resource_managed)(uint64_t handle);   // an id's or a sub-id's handle
+    COG_THREADSAFE const char *(*resource_id_of)(uint64_t handle);   // the id or sub-id of a managed handle, for the process's life; NULL otherwise
+    COG_THREADSAFE void (*resource_ready)(uint64_t handle, const void *object);   // a pending resource turned ready
+    // A pending resource failed: a managed one fails its id, destroying all it holds before this returns.
+    COG_THREADSAFE void (*resource_failed)(uint64_t handle, const void *object, const char *fmt, ...);
+    // The object of type handle holds, and its state when given; reloading, when given, says its id's reload has not
+    // created into it yet, so updates are held until it has.
+    COG_THREADSAFE void *(*resource_object)(uint64_t handle, const cog_resource_type *type, const char *call, cog_resource_state *state, bool *reloading);
+    // resource_object for a call refusing a FAILED handle: why gets the reason to fail the call with, "" when none.
+    COG_THREADSAFE void *(*resource_object_why)(uint64_t handle, const cog_resource_type *type, const char *call, cog_resource_state *state, char why[COG_RESOURCE_WHY_SIZE]);
+    COG_THREADSAFE void (*resource_destroy)(uint64_t handle, const cog_resource_type *type, const char *call);   // an unmanaged resource's; an id's is refused
+    // Embeds id, a "cog:" one, for good, fn its loader, which no pattern replaces: what fn creates is in place on return.
+    COG_THREADSAFE void (*resource_embed)(const char *id, cog_resource_loader_fn fn, void *payload);
+    // Device loss: a resource whose contents are gone reads PENDING, and the next create into its handle replaces it.
+    COG_THREADSAFE void (*resource_lost)(uint64_t handle, const void *object);
+    // Inside handle's id's reload, not yet created into: the object it holds, and whether it is lost; NULL otherwise.
+    COG_THREADSAFE void *(*resource_awaited)(uint64_t handle, const cog_resource_type *type, bool *lost);
+    COG_THREADSAFE bool (*resource_keep)(uint64_t handle, const void *object);   // inside that reload, keeps object as its create; false otherwise
+    COG_THREADSAFE void (*resource_pending)(uint64_t handle, const void *object);   // an unmanaged resource its module makes again in place
+    COG_THREADSAFE void (*resource_reload)(const char *id);   // requests a loaded id again, its loader given reload true
+    COG_THREADSAFE void (*resource_reload_lost)(void);   // requests again every loaded id holding a lost resource
     // Gets: the id's handle at once, loading the id on first use and holding it as one resources_load would;
     // 0 only if the id already holds a resource of another type.
     // Also: cog_gfx_buffer_get, cog_gfx_texture_get, cog_gfx_sampler_get, cog_gfx_shader_get, cog_gfx_pipeline_get,
@@ -350,13 +445,18 @@ Built-in meshes have position, normal, UV and tangent, at the locations the buil
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers first. `cog_core_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers first. `cog_core_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss; so is `cog_handle_get`, a handle table's reader (see Handle tables).
 
 ```c
 #define COG_CORE_API         "cog.core"
 #define COG_CORE_API_VERSION COG_VERSION_NUM(1, 0, 0)
 
 const cog_core_api *cog_core_api_get(void);   // the registered core at this header's version, or NULL
+
+// The object id holds: NULL for 0, a live handle holding nothing and a stale one, failing call for a stale one.
+// *failed, when given, says whether id is 0 or stale. Takes the table's lock inline, reaching core only when another
+// thread holds it or id is stale.
+void *cog_handle_get(cog_handles *handles, uint64_t id, const char *call, bool *failed);
 
 // core's plugin constructor, which cog_plugin_register_builtins registers under COG_CORE_API, first: it replaces
 // current with cog's core. Requires nothing.

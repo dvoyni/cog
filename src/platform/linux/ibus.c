@@ -17,7 +17,6 @@
 // connection closes.
 
 #include "platform/linux/ibus.h"
-#include "core/core.h"
 #include "platform/linux/keyboard.h"
 #include "platform/platform.h"
 #include "core/api.h"

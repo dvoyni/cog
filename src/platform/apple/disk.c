@@ -4,7 +4,6 @@
 // Apple's disks ignore case by default, so each name the game gave is checked against the one on disk.
 
 #include "platform/platform.h"
-#include "core/core.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -37,7 +36,7 @@ char *cog_disk_files_folder(const char *call) {
     char *path = core_api->alloc(size);
     char resolved[PATH_MAX];
     bool found = _NSGetExecutablePath(path, &size) == 0 && realpath(path, resolved);
-    if (!found) cog_fail_at_call(call, "could not find the executable's folder from \"%s\"", path);
+    if (!found) core_api->fail_at_call(call, "could not find the executable's folder from \"%s\"", path);
     core_api->free(path);
     return found ? cog_disk_files_folder_of(resolved) : nullptr;
 }

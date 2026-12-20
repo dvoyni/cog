@@ -3,7 +3,6 @@
 // their handle or their desc, a texture the device refused, destroys and stale handles, and handle 0 (api.md, Buffers,
 // Textures, Samplers; architecture.md, Graphics, Resources, Threading and Errors). Engine tests run in a child each.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "gfx/resources.h"

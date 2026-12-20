@@ -7,7 +7,6 @@
 // nothing until got again into the same handles. Probes draw into a 16 x 16 target: the texture's last mip over its
 // top half, and the buffer's quad, green, over its bottom left quarter.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "gfx/images.h"

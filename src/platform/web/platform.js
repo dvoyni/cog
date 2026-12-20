@@ -105,7 +105,7 @@ cogImports.wait_for_frame = WebAssembly.Suspending
       throw new Error("cog.js: cog_test_run's steps need JSPI, which this browser lacks");
     };
 
-// cog_fail_engine's, which traps once this returns.
+// core_api->fail_engine's, which traps once this returns.
 cogImports.stop_engine = () => {
   gameStopped = true;
   engineFailed = true;

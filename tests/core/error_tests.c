@@ -48,7 +48,7 @@ TEST(a_new_thread_reads_no_last_error) {
     SKIP("no threads on the web");
 #else
     EXPECT_ERROR("test_call: this thread failed");
-    cog_fail_at_call("test_call", "this thread failed");
+    core_api->fail_at_call("test_call", "this thread failed");
     strcpy(read_by_new_thread, "unread");
     CHECK(run_threads(1, read_last_error));
     CHECK_EQ_STR("", read_by_new_thread);
@@ -57,7 +57,7 @@ TEST(a_new_thread_reads_no_last_error) {
 
 TEST(a_failure_at_the_call_sets_the_last_error_and_logs_it) {
     EXPECT_ERROR("cog_file_read: \"../save.dat\": paths may not contain \"..\"");
-    cog_fail_at_call("cog_file_read", "\"%s\": paths may not contain \"..\"", "../save.dat");
+    core_api->fail_at_call("cog_file_read", "\"%s\": paths may not contain \"..\"", "../save.dat");
     CHECK_EQ_STR("cog_file_read: \"../save.dat\": paths may not contain \"..\"", core_api->get_last_error());
 }
 
@@ -82,7 +82,7 @@ static void fail_as_own_call(int index) {
     char expected[64];
     snprintf(expected, sizeof expected, "%s: failed", call);
     for (int i = 0; i < 10000; i++) {
-        cog_fail_at_call(call, "failed");
+        core_api->fail_at_call(call, "failed");
         if (strcmp(expected, core_api->get_last_error()) != 0) return;
     }
     own_errors_read++;
@@ -105,7 +105,7 @@ TEST(a_failure_found_later_logs_and_leaves_the_last_error) {
     EXPECT_ERROR("core_api->rng_float: rng is NULL");
     EXPECT_ERROR("\"ui/logo.png\": texture: not a PNG or JPEG");
     core_api->rng_float(nullptr);
-    cog_fail_later("\"%s\": texture: not a PNG or JPEG", "ui/logo.png");
+    core_api->fail_later("\"%s\": texture: not a PNG or JPEG", "ui/logo.png");
     CHECK_EQ_STR("core_api->rng_float: rng is NULL", core_api->get_last_error());
 }
 

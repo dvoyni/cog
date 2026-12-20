@@ -1,7 +1,6 @@
 // The component registry (architecture.md, ECS, Components): once per process, ids dense from 1 in registration
 // order. Registering is not thread-safe, so nothing here locks.
 
-#include "core/core.h"
 #include "ecs/ecs.h"
 #include "core/api.h"
 
@@ -32,17 +31,17 @@ uint32_t ecs_component_size(cog_component id) {
 cog_component cog_component_register(const char *name, uint32_t size) {
     static const char call[] = "cog_component_register";
     if (!name || !*name) {
-        cog_fail_at_call(call, "name is %s", name ? "empty" : "NULL");
+        core_api->fail_at_call(call, "name is %s", name ? "empty" : "NULL");
         return 0;
     }
     for (cog_component id = 1; id <= ecs_component_count(); id++) {
         if (strcmp(component_of(id)->name, name) == 0) {
-            cog_fail_at_call(call, "\"%s\" is registered already, as component %u", name, id);
+            core_api->fail_at_call(call, "\"%s\" is registered already, as component %u", name, id);
             return 0;
         }
     }
     if (size > ECS_COMPONENT_MAX_SIZE) {
-        cog_fail_at_call(call, "\"%s\"'s size %u is more than a chunk holds, %u", name, size, ECS_COMPONENT_MAX_SIZE);
+        core_api->fail_at_call(call, "\"%s\"'s size %u is more than a chunk holds, %u", name, size, ECS_COMPONENT_MAX_SIZE);
         return 0;
     }
     if (registered_count == registered_capacity) {
@@ -57,7 +56,7 @@ cog_component cog_component_register(const char *name, uint32_t size) {
 bool cog_component_info(cog_component id, const char **name, uint32_t *size) {
     const component *found = component_of(id);
     if (!found) {
-        if (id) cog_fail_at_call("cog_component_info", "component %u is not registered", id);
+        if (id) core_api->fail_at_call("cog_component_info", "component %u is not registered", id);
         return false;
     }
     if (name) *name = found->name;

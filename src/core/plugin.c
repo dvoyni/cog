@@ -61,7 +61,7 @@ static size_t find_or_add(const char *name) {
 
 void cog_plugin_register(const char *name, cog_plugin_constructor constructor) {
     if (!name || !constructor) {
-        cog_fail_at_call(__func__, "%s is NULL", !name ? "name" : "constructor");
+        core_fail_at_call(__func__, "%s is NULL", !name ? "name" : "constructor");
         return;
     }
     size_t i = find_or_add(name);
@@ -175,7 +175,7 @@ static void put_builtin_loaders(void) {
 
 void cog_plugin_register_loader(const char *pattern, bool read_file, cog_resource_loader_fn fn, void *payload) {
     if (!pattern) {
-        cog_fail_at_call(__func__, "pattern is NULL");
+        core_fail_at_call(__func__, "pattern is NULL");
         return;
     }
     core_mutex_lock(&loaders.lock);

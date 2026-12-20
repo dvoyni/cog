@@ -3,7 +3,7 @@
 // cog_test_run, whose steps wait for the browser's frames through JSPI (architecture.md, Main loop, Entry points and
 // Testing).
 
-#include "core/core.h"
+#include "core/api.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"

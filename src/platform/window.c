@@ -5,7 +5,6 @@
 // focus releasing the input still down and asking the cursor's lock off (api.md, Window, Window events and lifecycle;
 // architecture.md, Window, Window events and lifecycle, Input; platform.h).
 
-#include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "core/api.h"
@@ -57,7 +56,7 @@ const char *cog_window_failure;
 
 void cog_set_window_title(const char *title) {
     if (!title) {
-        cog_fail_at_call(__func__, "title is NULL");
+        core_api->fail_at_call(__func__, "title is NULL");
         return;
     }
     size_t size = strlen(title) + 1;
@@ -70,7 +69,7 @@ void cog_set_window_title(const char *title) {
 
 bool cog_size_ok(const char *call, cog_size size) {
     if (size.w > 0 && size.h > 0) return true;
-    cog_fail_at_call(call, "{%" PRId32 ", %" PRId32 "}: a side is 0 or less", size.w, size.h);
+    core_api->fail_at_call(call, "{%" PRId32 ", %" PRId32 "}: a side is 0 or less", size.w, size.h);
     return false;
 }
 
@@ -93,7 +92,7 @@ void cog_set_window_fullscreen(bool fullscreen) {
 // Ignored on desktop and the web, where it still asks for the window.
 void cog_set_window_orientation(cog_orientation orientation) {
     if ((unsigned)orientation > COG_ORIENTATION_PORTRAIT) {
-        cog_fail_at_call(__func__, "orientation %d is not a cog_orientation", (int)orientation);
+        core_api->fail_at_call(__func__, "orientation %d is not a cog_orientation", (int)orientation);
         return;
     }
     CHANGE((window.changes.orientation_set = true, window.changes.orientation = orientation));
@@ -101,7 +100,7 @@ void cog_set_window_orientation(cog_orientation orientation) {
 
 void cog_set_cursor(cog_cursor cursor) {
     if ((unsigned)cursor > COG_CURSOR_MOVE) {
-        cog_fail_at_call(__func__, "cursor %d is not a cog_cursor", (int)cursor);
+        core_api->fail_at_call(__func__, "cursor %d is not a cog_cursor", (int)cursor);
         return;
     }
     RECORD((window.changes.cursor_set = true, window.changes.cursor = window.cursor = cursor));
@@ -124,7 +123,7 @@ void cog_set_cursor_locked(bool locked) {
 
 void cog_set_text_input(cog_text_input kind) {
     if ((unsigned)kind > COG_TEXT_INPUT_PASSWORD) {
-        cog_fail_at_call(__func__, "kind %d is not a cog_text_input", (int)kind);
+        core_api->fail_at_call(__func__, "kind %d is not a cog_text_input", (int)kind);
         return;
     }
     RECORD((window.changes.text_input_set = true, window.changes.text_input = kind));
@@ -228,7 +227,7 @@ void cog_window_begin_frame(const char *(*open)(const cog_window_changes *),
     if (!changes.size.w) changes.size = open_size;
     if (!changes.resizable_set) changes.resizable_set = changes.resizable = true;
     const char *reason = cog_window_failure ? cog_window_failure : open(&changes);
-    if (reason) cog_fail_engine("cog_run: the window cannot be made: %s", reason);
+    if (reason) core_api->fail_engine("cog_run: the window cannot be made: %s", reason);
     window.open = true;
 }
 

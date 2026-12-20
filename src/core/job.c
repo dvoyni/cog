@@ -160,7 +160,7 @@ static void finish_job(record *j) {
     core_api->free(j->again);
     if (j->released || fits_in_pointer(j->progress)) {
         // Unreleased, its handle is live, so the put reports nothing under the lock.
-        if (!j->released) cog_handle_put(&handles, j->id, done_value(j->progress), nullptr);
+        if (!j->released) core_handle_put(&handles, j->id, done_value(j->progress), nullptr);
         core_api->free(j);
     }
     __atomic_fetch_add(&jobs.signal, 1, __ATOMIC_SEQ_CST);
@@ -296,15 +296,15 @@ static uint32_t start_workers(void) {
 
 cog_job core_job_run(cog_job_fn fn, void *payload, uint32_t count, cog_job_priority priority) {
     if (!fn) {
-        cog_fail_at_call("core_api->job_run", "fn is NULL");
+        core_fail_at_call("core_api->job_run", "fn is NULL");
         return (cog_job){};
     }
     if (priority != COG_JOB_HIGH && priority != COG_JOB_BACKGROUND) {
-        cog_fail_at_call("core_api->job_run", "priority %d is not a cog_job_priority", (int)priority);
+        core_fail_at_call("core_api->job_run", "priority %d is not a cog_job_priority", (int)priority);
         return (cog_job){};
     }
     start_workers();
-    if (count == 0) return (cog_job){cog_handle_make(&handles, done_value(0))};
+    if (count == 0) return (cog_job){core_handle_make(&handles, done_value(0))};
     record *j = core_api->alloc(sizeof *j);
     *j = (record){
         .fn = fn,
@@ -314,7 +314,7 @@ cog_job core_job_run(cog_job_fn fn, void *payload, uint32_t count, cog_job_prior
         .background = priority == COG_JOB_BACKGROUND || in_background_item,
     };
     // Before the lock, since a full handle table is logged; no other thread has the id until it is returned.
-    uint64_t id = j->id = cog_handle_make(&handles, j);
+    uint64_t id = j->id = core_handle_make(&handles, j);
     core_mutex_lock(&jobs.lock);
     j->queued_next = jobs.queue[priority];
     jobs.queue[priority] = j;
@@ -347,7 +347,7 @@ static void *held_by(cog_job job, bool *stale) {
 // Lets the lock go, then fails call for job's stale use, if any.
 static void unlock_reporting(cog_job job, bool stale, const char *call) {
     core_mutex_unlock(&jobs.lock);
-    if (stale) cog_handle_fail_stale(&handles, job.id, call);
+    if (stale) core_handle_fail_stale(&handles, job.id, call);
 }
 
 void core_job_wait(cog_job job) {
@@ -361,7 +361,7 @@ void core_job_wait(cog_job job) {
             // Logged outside the lock, since the game's log callback may run jobs.
             logged = true;
             core_mutex_unlock(&jobs.lock);
-            cog_fail_at_call("core_api->job_wait",
+            core_fail_at_call("core_api->job_wait",
                              "job 0x%016" PRIx64 " has an item that returned false, which would hang the web build: "
                              "poll it with core_api->job_is_done instead",
                              job.id);
@@ -420,7 +420,7 @@ void core_job_cancel(cog_job job) {
 
 void core_job_release(cog_job job) {
     core_mutex_lock(&jobs.lock);
-    void *held = cog_handle_retire(&handles, job.id, nullptr);
+    void *held = core_handle_retire(&handles, job.id, nullptr);
     bool stale = is_stale(job, held);
     if (is_record(held)) {
         record *j = held;
@@ -435,7 +435,7 @@ void core_job_release(cog_job job) {
 
 void core_set_background_budget(float seconds) {
     if (!(seconds >= 0)) {
-        cog_fail_at_call("core_api->set_background_budget", "seconds is %g, not 0 or more", (double)seconds);
+        core_fail_at_call("core_api->set_background_budget", "seconds is %g, not 0 or more", (double)seconds);
         return;
     }
     core_mutex_lock(&jobs.lock);

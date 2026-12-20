@@ -5,7 +5,6 @@
 // draw reads the bytes it was given. The memory grows by a block whenever a frame needs more than the blocks free. All
 // of it is the main thread's.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "core/api.h"

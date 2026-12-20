@@ -28,7 +28,7 @@
 #import <AppKit/AppKit.h>
 #import <CoreVideo/CoreVideo.h>
 
-#include "core/core.h"
+#include "core/api.h"
 #include "gfx/gfx.h"
 #include "platform/macos/macos.h"
 #include "platform/platform.h"

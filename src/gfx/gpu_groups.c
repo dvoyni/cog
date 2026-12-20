@@ -4,7 +4,6 @@
 // an object it holds is unmade or its GPU object replaced, or once no shader shares its layout; one a pipeline
 // outliving its shader makes after that stays until an object in it goes. All of it is the main thread's.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "core/api.h"

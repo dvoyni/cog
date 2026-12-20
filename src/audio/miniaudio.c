@@ -121,7 +121,6 @@ static FILE *open_no_file(const char *, const char *) {
 // ---- cog's code calling them.
 
 #include "audio/audio.h"
-#include "core/core.h"
 #include "platform/platform.h"
 
 #include <inttypes.h>
@@ -322,7 +321,7 @@ static bool start(cog_audio_voice *voice) {
     ma_result result = make_node(&p->node, &config, voice->bus->node);
     if (result != MA_SUCCESS) {
         core_api->free(p);
-        cog_fail_later("sound 0x%016" PRIx64 ": its voice does not start: %s", voice->sound_handle,
+        core_api->fail_later("sound 0x%016" PRIx64 ": its voice does not start: %s", voice->sound_handle,
                        ma_result_description(result));
         return false;
     }
@@ -366,7 +365,7 @@ void cog_audio_mix_bus_make(cog_audio_bus *bus) {
     ma_result result = make_node(&m->node, &config, mixed_into(bus));
     if (result != MA_SUCCESS) {
         core_api->free(m);
-        cog_fail_later("bus 0x%016" PRIx64 ": its node is not made: %s", bus->handle, ma_result_description(result));
+        core_api->fail_later("bus 0x%016" PRIx64 ": its node is not made: %s", bus->handle, ma_result_description(result));
         return;
     }
     bus->node = m;

@@ -5,7 +5,6 @@
 // clip, or of an empty one, left out of the draws by the inspection hook, with a still clipped entity uploading
 // nothing after its first frame and a change of its clip only its chunk's row of the mirror's one entity column.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"

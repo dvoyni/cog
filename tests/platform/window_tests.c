@@ -3,7 +3,6 @@
 // close and quit and the title, size, minimum size and resizability applied to the NSWindow (api.md, Window;
 // architecture.md, Main loop and Window), each in a child, on a fake surface, so no GPU device is made.
 
-#include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "run.h"

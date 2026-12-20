@@ -6,11 +6,11 @@
 // Whether p can take an atomic, failing the call if not.
 static bool atomic_ok(const char *call, volatile uint64_t *p) {
     if (!p) {
-        cog_fail_at_call(call, "p is NULL");
+        core_fail_at_call(call, "p is NULL");
         return false;
     }
     if ((uintptr_t)p % 8 != 0) {
-        cog_fail_at_call(call, "p (%p) is not 8-byte aligned", (void *)p);
+        core_fail_at_call(call, "p (%p) is not 8-byte aligned", (void *)p);
         return false;
     }
     return true;
@@ -42,7 +42,7 @@ enum { unlocked, locked, contended };
 
 void core_mutex_lock(cog_mutex *mutex) {
     if (!mutex) {
-        cog_fail_at_call("core_api->mutex_lock", "mutex is NULL");
+        core_fail_at_call("core_api->mutex_lock", "mutex is NULL");
         return;
     }
 #ifndef COG_SINGLE_THREAD
@@ -59,7 +59,7 @@ void core_mutex_lock(cog_mutex *mutex) {
 
 bool core_mutex_try_lock(cog_mutex *mutex) {
     if (!mutex) {
-        cog_fail_at_call("core_api->mutex_try_lock", "mutex is NULL");
+        core_fail_at_call("core_api->mutex_try_lock", "mutex is NULL");
         return false;
     }
 #ifdef COG_SINGLE_THREAD
@@ -72,7 +72,7 @@ bool core_mutex_try_lock(cog_mutex *mutex) {
 
 void core_mutex_unlock(cog_mutex *mutex) {
     if (!mutex) {
-        cog_fail_at_call("core_api->mutex_unlock", "mutex is NULL");
+        core_fail_at_call("core_api->mutex_unlock", "mutex is NULL");
         return;
     }
 #ifndef COG_SINGLE_THREAD

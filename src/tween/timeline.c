@@ -2,7 +2,6 @@
 // each of which first lets go of the overrides that have ended and then, unless paused, brings due the markers it
 // reaches, and by a skip to its last end.
 
-#include "core/core.h"
 #include "tween/tween.h"
 #include "core/api.h"
 
@@ -15,11 +14,11 @@ tween_timeline *tween_timeline_get(cog_timeline timeline, const char *call) {
 cog_timeline tween_timeline_create(void) {
     tween_timeline *timeline = core_api->alloc_zero(sizeof *timeline);
     timeline->speed = 1;
-    return (cog_timeline){cog_handle_make(&timelines, timeline)};
+    return (cog_timeline){core_api->handle_make(&timelines, timeline)};
 }
 
 void tween_timeline_destroy(cog_timeline timeline) {
-    tween_timeline *retired = cog_handle_retire(&timelines, timeline.id, "tween_api->timeline_destroy");
+    tween_timeline *retired = core_api->handle_retire(&timelines, timeline.id, "tween_api->timeline_destroy");
     if (!retired) return;
     tween_overrides_free(retired);
     tween_markers_free(retired);
@@ -49,7 +48,7 @@ void tween_timeline_set_speed(cog_timeline handle, double speed) {
     tween_timeline *timeline = tween_timeline_get(handle, "tween_api->timeline_set_speed");
     if (!timeline) return;
     if (!(speed >= 0)) {
-        cog_fail_at_call("tween_api->timeline_set_speed", "speed %g is not 0 or more", speed);
+        core_api->fail_at_call("tween_api->timeline_set_speed", "speed %g is not 0 or more", speed);
         return;
     }
     timeline->speed = speed;

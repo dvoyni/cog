@@ -35,6 +35,9 @@
 +#include <stddef.h>
 +#include <stdint.h>
 +#include "plugin.h"
++#if defined(_MSC_VER) && !defined(__clang__)
++#include <intrin.h> // cog_handle_get's lock, under MSVC
++#endif
 +#ifdef __cplusplus
 +extern "C" {
 +#endif

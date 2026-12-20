@@ -4,7 +4,6 @@
 // answered; it holds the shader's bind group layouts for its draws, and a strip's its module and layout, which its
 // indexed draws make it again with.
 
-#include "core/core.h"
 #include "gfx/gpu.h"
 #include "core/api.h"
 

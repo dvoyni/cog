@@ -492,7 +492,7 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     cog_test_desc desc;
     if (!cog_test_begin(given, body, &desc)) return 1;
     if (!desc.offscreen && !main_started) {
-        cog_fail_at_call("cog_test_run", "a window needs an app: a plain executable, as run through adb shell, runs "
+        core_api->fail_at_call("cog_test_run", "a window needs an app: a plain executable, as run through adb shell, runs "
                                          "offscreen tests only");
         return 1;
     }

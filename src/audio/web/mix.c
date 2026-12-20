@@ -25,7 +25,6 @@
 // and its node ends once its worklet has played the last frame of a sound that does not loop.
 
 #include "audio/audio.h"
-#include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "core/api.h"

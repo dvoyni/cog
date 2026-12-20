@@ -11,7 +11,6 @@
 // data move as what plays changes. It writes a chunk's rows and stamps them only where they differ from what the chunk
 // holds, so a still entity's row is stamped once and uploaded once.
 
-#include "core/core.h"
 #include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"

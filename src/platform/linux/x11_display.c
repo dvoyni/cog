@@ -10,7 +10,6 @@
 // getenv, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
 
-#include "core/core.h"
 #include "platform/linux/x11.h"
 #include "platform/platform.h"
 #include "cog.h"

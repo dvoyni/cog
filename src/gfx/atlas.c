@@ -31,7 +31,6 @@
 // cell back as it goes, so none of its writes can land on a later sprite's. Destroying an atlas destroys its texture
 // and its unmanaged sprites, and fails its managed ones, which goes with their id.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
@@ -93,7 +92,7 @@ struct sprite {
 static cog_mutex lock;
 static atlas *atlases; // under the lock
 
-// How an atlas or a sprite is put into its handle: cog_resource_put, or cog_resource_put_part for a part.
+// How an atlas or a sprite is put into its handle: core_api->resource_put, or core_api->resource_put_part for a part.
 typedef uint64_t (*put_fn)(cog_resource res, const cog_resource_type *type, void *object, cog_resource_state state,
                            const char *call);
 
@@ -153,12 +152,12 @@ static void destroy_atlas(void *object) {
     a->sprite_count = 0;
     core_api->mutex_unlock(&lock);
     static const char call[] = "cog_gfx_atlas_destroy";
-    cog_resource_destroy(a->texture.id, &cog_gfx_texture_resource, call);
+    core_api->resource_destroy(a->texture.id, &cog_gfx_texture_resource, call);
     for (uint32_t i = 0; i < count; i++) {
-        if (cog_resource_managed(sprites[i].handle))
-            cog_resource_failed(sprites[i].handle, sprites[i].object, "its atlas was destroyed");
+        if (core_api->resource_managed(sprites[i].handle))
+            core_api->resource_failed(sprites[i].handle, sprites[i].object, "its atlas was destroyed");
         else
-            cog_resource_destroy(sprites[i].handle, &cog_gfx_sprite_resource, call);
+            core_api->resource_destroy(sprites[i].handle, &cog_gfx_sprite_resource, call);
     }
     core_api->free(sprites);
     unref_atlas(a);
@@ -210,33 +209,33 @@ static bool valid(const char *call, const cog_gfx_atlas_desc *desc, layout *page
                         : desc->filter > COG_GFX_FILTER_NEAREST  ? "filter is no cog_gfx_filter"
                                                                  : nullptr;
     if (wrong) {
-        cog_fail_at_call(call, "%s", wrong);
+        core_api->fail_at_call(call, "%s", wrong);
         return false;
     }
     uint32_t page_size = desc->page_size ? desc->page_size : default_page_size, mips = desc->mips ? desc->mips : 1;
     if (page_size > max_page_size) {
-        cog_fail_at_call(call, "page_size %" PRIu32 " is above %" PRIu32, page_size, max_page_size);
+        core_api->fail_at_call(call, "page_size %" PRIu32 " is above %" PRIu32, page_size, max_page_size);
         return false;
     }
     uint32_t chain = cog_gfx_full_chain(page_size);
     if (mips > chain) {
-        cog_fail_at_call(call, "mips is %" PRIu32 ", more than the %" PRIu32 " of a full chain of page_size %" PRIu32,
+        core_api->fail_at_call(call, "mips is %" PRIu32 ", more than the %" PRIu32 " of a full chain of page_size %" PRIu32,
                          mips, chain, page_size);
         return false;
     }
     char why[128];
     cog_gfx_texture_shape shape = {.type = COG_GFX_TEXTURE_2D_ARRAY, .format = desc->format, .samples = 1};
     if (mips > 1 && !cog_gfx_mips_generated(&shape, why, sizeof why)) {
-        cog_fail_at_call(call, "mips is %" PRIu32 ", but %s", mips, why);
+        core_api->fail_at_call(call, "mips is %" PRIu32 ", but %s", mips, why);
         return false;
     }
     // Sprites are padded by a pixel for filtering, and 2^(N-1) for N mips: a larger padding is kept.
     uint32_t needed = 1u << (mips - 1), padding = desc->padding > needed ? desc->padding : needed;
     if (padding >= page_size / 2) {
         if (desc->padding >= needed)
-            cog_fail_at_call(call, "padding %" PRIu32 " leaves no room on a page of %" PRIu32, padding, page_size);
+            core_api->fail_at_call(call, "padding %" PRIu32 " leaves no room on a page of %" PRIu32, padding, page_size);
         else
-            cog_fail_at_call(call, "mips %" PRIu32 " pads each sprite by %" PRIu32 ", leaving no room on a page of %"
+            core_api->fail_at_call(call, "mips %" PRIu32 " pads each sprite by %" PRIu32 ", leaving no room on a page of %"
                              PRIu32, mips, padding, page_size);
         return false;
     }
@@ -248,9 +247,9 @@ static bool valid(const char *call, const cog_gfx_atlas_desc *desc, layout *page
 static void texture_made(void *payload, bool ok, const char *why) {
     atlas *a = payload;
     if (ok)
-        cog_resource_ready(a->handle, a);
+        core_api->resource_ready(a->handle, a);
     else
-        cog_resource_failed(a->handle, a, "%s", why);
+        core_api->resource_failed(a->handle, a, "%s", why);
     unref_atlas(a);
 }
 
@@ -300,29 +299,29 @@ static cog_gfx_atlas create(cog_resource res, const cog_gfx_atlas_desc *desc, pu
 }
 
 cog_gfx_atlas cog_gfx_atlas_create(cog_resource res, const cog_gfx_atlas_desc *desc) {
-    return create(res, desc, cog_resource_put, __func__);
+    return create(res, desc, core_api->resource_put, __func__);
 }
 
 cog_gfx_atlas cog_gfx_atlas_create_part(cog_resource res, const cog_gfx_atlas_desc *desc, const char *call) {
-    return create(res, desc, cog_resource_put_part, call);
+    return create(res, desc, core_api->resource_put_part, call);
 }
 
 cog_gfx_texture cog_gfx_atlas_get_texture(cog_gfx_atlas atlas) {
-    const struct atlas *a = cog_resource_object(atlas.id, &cog_gfx_atlas_resource, __func__, nullptr, nullptr);
+    const struct atlas *a = core_api->resource_object(atlas.id, &cog_gfx_atlas_resource, __func__, nullptr, nullptr);
     return a ? a->texture : (cog_gfx_texture){};
 }
 
 cog_gfx_filter cog_gfx_atlas_get_filter(cog_gfx_atlas atlas) {
-    const struct atlas *a = cog_resource_object(atlas.id, &cog_gfx_atlas_resource, __func__, nullptr, nullptr);
+    const struct atlas *a = core_api->resource_object(atlas.id, &cog_gfx_atlas_resource, __func__, nullptr, nullptr);
     return a ? a->filter : COG_GFX_FILTER_LINEAR;
 }
 
 cog_gfx_atlas cog_gfx_atlas_get(const char *id) {
-    return (cog_gfx_atlas){cog_resource_get(id, &cog_gfx_atlas_resource, __func__, nullptr).id};
+    return (cog_gfx_atlas){core_api->resource_get(id, &cog_gfx_atlas_resource, __func__, nullptr).id};
 }
 
 void cog_gfx_atlas_destroy(cog_gfx_atlas atlas) {
-    cog_resource_destroy(atlas.id, &cog_gfx_atlas_resource, __func__);
+    core_api->resource_destroy(atlas.id, &cog_gfx_atlas_resource, __func__);
 }
 
 // Whether pixels of bytes are those of a sprite of size in a's format: false, with why, if not.
@@ -428,9 +427,9 @@ static cog_gfx_image_state decode_image(const atlas *a, sprite *s, char *why, si
 static void sprite_written(void *payload, bool ok, const char *why) {
     sprite *s = payload;
     if (ok)
-        cog_resource_ready(s->handle, s);
+        core_api->resource_ready(s->handle, s);
     else
-        cog_resource_failed(s->handle, s, "%s", why);
+        core_api->resource_failed(s->handle, s, "%s", why);
     unref_sprite(s);
 }
 
@@ -496,7 +495,7 @@ static void write_first(sprite *s, const void *pixels, uint32_t bitmap) {
         for (uint32_t i = 0; i < count; i++) {
             char why[256];
             if (pixels_fit(s->placed_in, s->size, updates[i].bytes, why, sizeof why)) continue;
-            cog_fail_later("cog_gfx_sprite_update: sprite 0x%016" PRIx64 ": %s", s->handle, why);
+            core_api->fail_later("cog_gfx_sprite_update: sprite 0x%016" PRIx64 ": %s", s->handle, why);
             core_api->free(updates[i].pixels);
             updates[i].pixels = nullptr;
             unref_sprite(s);
@@ -515,11 +514,11 @@ static void write_first(sprite *s, const void *pixels, uint32_t bitmap) {
 
 // Fails s, waiting in a background job item, for why, naming its atlas, which gives up its wait's reference.
 static void fail_waiting(sprite *s, const char *why) {
-    const char *id = cog_resource_id_of(s->atlas);
+    const char *id = core_api->resource_id_of(s->atlas);
     if (id)
-        cog_resource_failed(s->handle, s, "into atlas \"%s\": %s", id, why);
+        core_api->resource_failed(s->handle, s, "into atlas \"%s\": %s", id, why);
     else
-        cog_resource_failed(s->handle, s, "into atlas 0x%016" PRIx64 ": %s", s->atlas, why);
+        core_api->resource_failed(s->handle, s, "into atlas 0x%016" PRIx64 ": %s", s->atlas, why);
     unref_sprite(s);
 }
 
@@ -540,7 +539,7 @@ static bool fill(void *payload, uint32_t) {
         // The atlas is looked up silently: one gone while the sprite still waits fails the sprite, logged as its
         // failure, and one gone after the sprite was destroyed, whose wait ends with it, is no error.
         cog_resource_state state;
-        atlas *a = cog_resource_object(s->atlas, &cog_gfx_atlas_resource, nullptr, &state, nullptr);
+        atlas *a = core_api->resource_object(s->atlas, &cog_gfx_atlas_resource, nullptr, &state, nullptr);
         if (!a && state == COG_RESOURCE_PENDING) return false;
         if (s->image && __atomic_load_n(&cog_gfx_image_decodes_held, __ATOMIC_ACQUIRE)) return false;
         core_api->mutex_lock(&lock);
@@ -639,13 +638,13 @@ static uint64_t keep(cog_resource res, sprite *s, bool lost, cog_bytes pixels, c
     char why[256];
     bool sized = size.w == s->size.w && size.h == s->size.h;
     if (lost && sized && !pixels_fit(s->placed_in, size, pixels.size, why, sizeof why)) {
-        cog_fail_at_call(call, "%s", why);
+        core_api->fail_at_call(call, "%s", why);
         return 0;
     }
     // Dropped, as an unloaded id's create is.
-    if (!cog_resource_keep(res.id, s) || !lost) return res.id;
+    if (!core_api->resource_keep(res.id, s) || !lost) return res.id;
     if (!sized) {
-        cog_resource_failed(res.id, s,
+        core_api->resource_failed(res.id, s,
                             "its reload's pixels are {%" PRId32 ", %" PRId32 "}, not the {%" PRId32 ", %" PRId32
                             "} of its place",
                             size.w, size.h, s->size.w, s->size.h);
@@ -675,7 +674,7 @@ void cog_gfx_atlases_lose(void) {
     for (uint32_t i = 0; i < count; i++) {
         sprite *s = sprites[i];
         // Unmanaged sprites of the game's pixels are the game's to update.
-        if (!s->make && !cog_resource_managed(s->handle)) {
+        if (!s->make && !core_api->resource_managed(s->handle)) {
             unref_sprite(s);
             continue;
         }
@@ -685,10 +684,10 @@ void cog_gfx_atlases_lose(void) {
         core_api->mutex_unlock(&lock);
         // A managed one is refilled by its id's reload; one whose pixels are made reads PENDING until made again.
         if (s->make) {
-            cog_resource_pending(s->handle, s);
+            core_api->resource_pending(s->handle, s);
             refill_later(s, (cog_bytes){});
         } else {
-            cog_resource_lost(s->handle, s);
+            core_api->resource_lost(s->handle, s);
         }
         unref_sprite(s);
     }
@@ -701,11 +700,11 @@ void cog_gfx_atlases_lose(void) {
 // atlas's id still loads.
 static bool insertable(cog_gfx_atlas atlas, const cog_gfx_sprite_desc *desc, const char *call, struct atlas **a) {
     if (desc && desc->flags & ~(uint32_t)COG_GFX_SPRITE_WRAP) {
-        cog_fail_at_call(call, "desc->flags 0x%" PRIx32 " has flags no COG_GFX_SPRITE_* names", desc->flags);
+        core_api->fail_at_call(call, "desc->flags 0x%" PRIx32 " has flags no COG_GFX_SPRITE_* names", desc->flags);
         return false;
     }
     cog_resource_state state;
-    *a = cog_resource_object(atlas.id, &cog_gfx_atlas_resource, call, &state, nullptr);
+    *a = core_api->resource_object(atlas.id, &cog_gfx_atlas_resource, call, &state, nullptr);
     // A stale atlas failed the call; one of an id not loaded does nothing.
     return *a || state == COG_RESOURCE_PENDING;
 }
@@ -731,7 +730,7 @@ static cog_gfx_sprite insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pi
                              put_fn put, const char *call) {
     bool ok = res.id && atlas.id && cog_size_ok(call, size);
     if (ok && !make && !pixels.ptr) {
-        cog_fail_at_call(call, "pixels.ptr is NULL");
+        core_api->fail_at_call(call, "pixels.ptr is NULL");
         ok = false;
     }
     struct atlas *a;
@@ -741,14 +740,14 @@ static cog_gfx_sprite insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pi
     }
     // A reload's insert into a sprite it keeps takes no new place.
     bool lost;
-    sprite *kept = make ? nullptr : cog_resource_awaited(res.id, &cog_gfx_sprite_resource, &lost);
+    sprite *kept = make ? nullptr : core_api->resource_awaited(res.id, &cog_gfx_sprite_resource, &lost);
     if (kept) return (cog_gfx_sprite){keep(res, kept, lost, pixels, size, call)};
     sprite *s = core_api->alloc(sizeof *s);
     *s = (sprite){.handle = res.id, .atlas = atlas.id, .size = size, .desc = desc ? *desc : (cog_gfx_sprite_desc){},
                   .bytes = pixels.size, .make = make, .make_payload = make_payload, .refs = 2};
     char why[256];
     if (a && !place(a, s, pixels.size, why, sizeof why)) {
-        cog_fail_at_call(call, "%s", why);
+        core_api->fail_at_call(call, "%s", why);
         s->refs = 1;
         unref_sprite(s);
         return (cog_gfx_sprite){};
@@ -760,13 +759,13 @@ static cog_gfx_sprite insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pi
 
 cog_gfx_sprite cog_gfx_atlas_insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
                                     const cog_gfx_sprite_desc *desc) {
-    return insert(res, atlas, pixels, size, desc, nullptr, nullptr, cog_resource_put, __func__);
+    return insert(res, atlas, pixels, size, desc, nullptr, nullptr, core_api->resource_put, __func__);
 }
 
 cog_gfx_sprite cog_gfx_atlas_insert_part(cog_resource res, cog_gfx_atlas atlas, cog_size size,
                                          const cog_gfx_sprite_desc *desc, cog_gfx_sprite_make_fn make, void *payload,
                                          const char *call) {
-    return insert(res, atlas, (cog_bytes){}, size, desc, make, payload, cog_resource_put_part, call);
+    return insert(res, atlas, (cog_bytes){}, size, desc, make, payload, core_api->resource_put_part, call);
 }
 
 cog_gfx_sprite cog_gfx_atlas_insert_image(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
@@ -778,14 +777,14 @@ cog_gfx_sprite cog_gfx_atlas_insert_image(cog_resource res, cog_gfx_atlas atlas,
     if (a && !takes_images(a->format)) {
         char why[160];
         refuses_images(a->format, why, sizeof why);
-        cog_fail_at_call(call, "%s", why);
+        core_api->fail_at_call(call, "%s", why);
         return (cog_gfx_sprite){};
     }
     bool lost;
-    sprite *kept = cog_resource_awaited(res.id, &cog_gfx_sprite_resource, &lost);
+    sprite *kept = core_api->resource_awaited(res.id, &cog_gfx_sprite_resource, &lost);
     // A reload's insert into a sprite it keeps takes no new place: a lost one decodes its image again.
     if (kept) {
-        if (cog_resource_keep(res.id, kept) && lost) refill_later(kept, file);
+        if (core_api->resource_keep(res.id, kept) && lost) refill_later(kept, file);
         return (cog_gfx_sprite){res.id};
     }
     sprite *s = core_api->alloc(sizeof *s);
@@ -793,12 +792,12 @@ cog_gfx_sprite cog_gfx_atlas_insert_image(cog_resource res, cog_gfx_atlas atlas,
     *s = (sprite){.handle = res.id, .atlas = atlas.id, .desc = desc ? *desc : (cog_gfx_sprite_desc){},
                   .pixels = memcpy(core_api->alloc(file.size), file.ptr, file.size), .bytes = file.size, .image = true,
                   .refs = 2};
-    return (cog_gfx_sprite){put_sprite(res, s, nullptr, cog_resource_put, call)};
+    return (cog_gfx_sprite){put_sprite(res, s, nullptr, core_api->resource_put, call)};
 }
 
 cog_gfx_sprite cog_gfx_sprite_get(const char *id) {
     cog_gfx_embed_defaults();
-    return (cog_gfx_sprite){cog_resource_get(id, &cog_gfx_sprite_resource, __func__, nullptr).id};
+    return (cog_gfx_sprite){core_api->resource_get(id, &cog_gfx_sprite_resource, __func__, nullptr).id};
 }
 
 // Holds an update of pixels, copied, for s until its first write is queued. Under the lock.
@@ -813,11 +812,11 @@ static void hold(sprite *s, cog_bytes pixels) {
 
 void cog_gfx_sprite_update(cog_gfx_sprite sprite, cog_bytes pixels) {
     cog_resource_state state;
-    struct sprite *s = cog_resource_object(sprite.id, &cog_gfx_sprite_resource, __func__, &state, nullptr);
+    struct sprite *s = core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, __func__, &state, nullptr);
     // One that failed takes no pixels.
     if (!s || state == COG_RESOURCE_FAILED) return;
     if (!pixels.ptr) {
-        cog_fail_at_call(__func__, "pixels.ptr is NULL");
+        core_api->fail_at_call(__func__, "pixels.ptr is NULL");
         return;
     }
     char why[256] = "";
@@ -830,12 +829,12 @@ void cog_gfx_sprite_update(cog_gfx_sprite sprite, cog_bytes pixels) {
     else if (takes)
         hold(s, pixels);
     core_api->mutex_unlock(&lock);
-    if (*why) cog_fail_at_call(__func__, "%s", why);
+    if (*why) core_api->fail_at_call(__func__, "%s", why);
     if (now) write_pixels(s, pixels.ptr, 0, update_written);
 }
 
 void cog_gfx_sprite_destroy(cog_gfx_sprite sprite) {
-    cog_resource_destroy(sprite.id, &cog_gfx_sprite_resource, __func__);
+    core_api->resource_destroy(sprite.id, &cog_gfx_sprite_resource, __func__);
 }
 
 // s's info. Under the lock.
@@ -850,7 +849,7 @@ static cog_gfx_sprite_info info_of(const sprite *s) {
 }
 
 cog_gfx_sprite_info cog_gfx_sprite_get_info(cog_gfx_sprite sprite) {
-    const struct sprite *s = cog_resource_object(sprite.id, &cog_gfx_sprite_resource, __func__, nullptr, nullptr);
+    const struct sprite *s = core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, __func__, nullptr, nullptr);
     if (!s) return (cog_gfx_sprite_info){};
     core_api->mutex_lock(&lock);
     cog_gfx_sprite_info info = info_of(s);
@@ -860,13 +859,13 @@ cog_gfx_sprite_info cog_gfx_sprite_get_info(cog_gfx_sprite sprite) {
 
 cog_resource_state cog_gfx_sprite_get_state(cog_gfx_sprite sprite) {
     cog_resource_state state;
-    cog_resource_object(sprite.id, &cog_gfx_sprite_resource, __func__, &state, nullptr);
+    core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, __func__, &state, nullptr);
     return state;
 }
 
 bool cog_gfx_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_sprite_info *info,
                            cog_resource_state *state) {
-    const struct sprite *s = cog_resource_object(sprite.id, &cog_gfx_sprite_resource, call, state, nullptr);
+    const struct sprite *s = core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, call, state, nullptr);
     if (!s || *state == COG_RESOURCE_FAILED) return false;
     core_api->mutex_lock(&lock);
     bool placed = s->placed_in;

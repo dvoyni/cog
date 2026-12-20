@@ -2,7 +2,7 @@
 // derived, cog_bounds, of the entities it derived shown whose layers share a bit with the caller's, nearest first.
 // The picks query hands out only entities with bounds, so the rest are never tested.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"
@@ -37,7 +37,7 @@ static uint32_t cast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hi
     cog_query query = scene_get_query(scene, SCENE_QUERY_PICKS, call);
     if (!query.id) return 0;
     if (!hits && max) {
-        cog_fail_at_call(call, "%s is NULL", hits_name);
+        core_api->fail_at_call(call, "%s is NULL", hits_name);
         return 0;
     }
     if (!layers || !max) return 0;

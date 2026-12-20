@@ -5,7 +5,7 @@
 // they are written, so the average is in linear space. One shader and layout serve every format, with a pipeline for
 // each format as it is first asked for, all kept with the device. The shader is src/gfx/wgsl/mips.wgsl, embedded.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 

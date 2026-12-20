@@ -16,7 +16,6 @@
 //
 // ui's calls are not thread-safe, as scene's are not: the game calls them from its update.
 
-#include "core/core.h"
 #include "ecs/ecs.h"
 #include "platform/platform.h"
 #include "scene/scene.h"
@@ -81,7 +80,7 @@ static bool register_components(const char *call) {
     if (element_component && box_component && state_component && looks_component && neighbours_component &&
         shown_component && scroll_component && fields)
         return true;
-    cog_fail_at_call(call, "cog_ui_element, cog_ui_box, cog_ui_state, cog_ui_looks, cog_ui_neighbours, cog_ui_shown, "
+    core_api->fail_at_call(call, "cog_ui_element, cog_ui_box, cog_ui_state, cog_ui_looks, cog_ui_neighbours, cog_ui_shown, "
                            "cog_ui_scroll, cog_ui_field or cog_ui_selection is a component's name already");
     return false;
 }
@@ -119,14 +118,14 @@ cog_ui cog_ui_create(cog_scene scene) {
     if (!world.id || !register_components(__func__)) return (cog_ui){};
     for (uint32_t i = 0; i < created.count; i++) {
         if (created.objects[i]->scene.id == scene.id) {
-            cog_fail_at_call(__func__, "scene 0x%016" PRIx64 " has a ui already, ui 0x%016" PRIx64, scene.id,
+            core_api->fail_at_call(__func__, "scene 0x%016" PRIx64 " has a ui already, ui 0x%016" PRIx64, scene.id,
                              created.objects[i]->handle.id);
             return (cog_ui){};
         }
     }
     ui_object *u = core_api->alloc_zero(sizeof *u);
     allocations++;
-    u->handle = (cog_ui){cog_handle_make(&objects, u)};
+    u->handle = (cog_ui){core_api->handle_make(&objects, u)};
     u->scene = scene;
     u->world = world;
     u->ecs = ecs_world_get(world, __func__);
@@ -147,7 +146,7 @@ cog_ui cog_ui_create(cog_scene scene) {
 
 void cog_ui_destroy(cog_ui id) {
     if (!id.id) return;
-    ui_object *u = cog_handle_retire(&objects, id.id, __func__);
+    ui_object *u = core_api->handle_retire(&objects, id.id, __func__);
     if (!u) return;
     ui_give_cursor_back(u);
     uint32_t i = 0;

@@ -2,7 +2,7 @@
 // thread; the embedded "cog:samplers/*"; and the gets (api.md, Samplers and Resources; architecture.md, Graphics and
 // Resources; gfx.h).
 
-#include "core/core.h"
+#include "core/api.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 
@@ -19,12 +19,12 @@ static bool valid(const char *call, const cog_gfx_sampler_desc *desc) {
                         : desc->compare > COG_GFX_COMPARE_ALWAYS    ? "compare is no cog_gfx_compare"
                                                                     : nullptr;
     if (wrong) {
-        cog_fail_at_call(call, "%s", wrong);
+        core_api->fail_at_call(call, "%s", wrong);
         return false;
     }
     // WebGPU allows anisotropy only with every filter linear.
     if (desc->anisotropy > 1 && (desc->filter != COG_GFX_FILTER_LINEAR || desc->mip_filter != COG_GFX_FILTER_LINEAR)) {
-        cog_fail_at_call(call, "anisotropy %" PRIu32 " needs filter and mip_filter LINEAR", desc->anisotropy);
+        core_api->fail_at_call(call, "anisotropy %" PRIu32 " needs filter and mip_filter LINEAR", desc->anisotropy);
         return false;
     }
     return true;
@@ -39,9 +39,9 @@ cog_gfx_sampler cog_gfx_sampler_create(cog_resource res, const cog_gfx_sampler_d
 
 cog_gfx_sampler cog_gfx_sampler_get(const char *id) {
     cog_gfx_embed_defaults();
-    return (cog_gfx_sampler){cog_resource_get(id, &cog_gfx_sampler_resource, __func__, nullptr).id};
+    return (cog_gfx_sampler){core_api->resource_get(id, &cog_gfx_sampler_resource, __func__, nullptr).id};
 }
 
 void cog_gfx_sampler_destroy(cog_gfx_sampler sampler) {
-    cog_resource_destroy(sampler.id, &cog_gfx_sampler_resource, __func__);
+    core_api->resource_destroy(sampler.id, &cog_gfx_sampler_resource, __func__);
 }

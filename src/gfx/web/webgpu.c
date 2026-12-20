@@ -5,7 +5,6 @@
 // webgpu.h's functions here, rather than importing them under their own names, keeps every caller's object an ordinary
 // C one: whatever calls one links this file, and with it the exports.
 
-#include "core/core.h"
 #include "gfx/web/web.h"
 #include "webgpu.h"
 #include "core/api.h"

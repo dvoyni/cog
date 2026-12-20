@@ -19,7 +19,6 @@
 // on Wayland, its first configure acknowledged as it opens; on X11, until the server has mapped it. An offscreen test
 // opens no display.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "platform/linux/wayland.h"
 #include "platform/linux/x11.h"

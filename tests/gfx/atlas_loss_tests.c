@@ -8,7 +8,6 @@
 // glyphs, a fallback's included, read PENDING after the loss and are rasterized again into their places by themselves,
 // its layout unchanged. Single-thread mode runs the same tests, the refills made on the main thread over steps.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "cog.h"
@@ -71,7 +70,7 @@ static void lose(void) {
 
 // The GPU texture handle holds, made.
 static WGPUTexture gpu_of(cog_gfx_texture texture) {
-    const cog_gfx_object *object = cog_resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);
+    const cog_gfx_object *object = core_api->resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);
     return object ? object->gpu : nullptr;
 }
 

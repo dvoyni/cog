@@ -5,7 +5,6 @@
 // The recorded list is the main thread's, and the taken one the update job's: the main thread swaps them only while
 // no update runs. The callbacks are set from any thread under the lock.
 
-#include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "core/api.h"

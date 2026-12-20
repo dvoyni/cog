@@ -3,7 +3,6 @@
 // the RAM available from Mach's VM statistics, and keep-awake as IOKit's PreventUserIdleDisplaySleep assertion, as
 // SDL and the Go engine hold it. A Mac does not vibrate. URLs open through AppKit, in url.m.
 
-#include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "core/api.h"

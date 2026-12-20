@@ -5,7 +5,6 @@
 // they lack, draws of a shader or texture still loading drawing nothing until they are ready, and draws refused
 // outside a pass, missing a binding or with a stale pipeline.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "probe.h"

@@ -6,7 +6,6 @@
 #include "test.h"
 
 #include "cog.h"
-#include "core/core.h"
 #include "ecs/ecs.h"
 
 #include <stdio.h>

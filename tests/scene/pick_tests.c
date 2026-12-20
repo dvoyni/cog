@@ -4,7 +4,6 @@
 // the origin or holding it, hidden entities and their children, entities without a mesh or one not ready, layers,
 // entities moved, scaled and turned, hit where the last update left them, and misses, the child logging nothing.
 
-#include "core/core.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "entities.h"

@@ -22,7 +22,6 @@
 // mips. A generation of mips is queued and held as an update is. The layers layer_mips writes land on have their mips
 // generated once a frame, however many writes land on each.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
@@ -96,14 +95,14 @@ static bool make(cog_gfx_object *object) {
     if (made)
         cog_gfx_made_add(&object->made, object->handle, object, object->kept ? remake : unmake);
     else
-        cog_resource_failed(object->handle, object, "%s", why);
+        core_api->resource_failed(object->handle, object, "%s", why);
     return made;
 }
 
 // Makes object's GPU object, unless its handle let it go, and gives up the upload's reference. The main thread's.
 static void upload(cog_gfx_object *object) {
     if (!__atomic_load_n(&object->released, __ATOMIC_ACQUIRE) && make(object))
-        cog_resource_ready(object->handle, object);
+        core_api->resource_ready(object->handle, object);
     free_data(object);
     cog_gfx_object_drop(object);
 }
@@ -171,7 +170,7 @@ void cog_gfx_generate_written_mips(void) {
             if (cog_gfx_generate_mips(w->texture, layer, end - layer, why))
                 for (uint32_t counted = layer; counted < end; counted++) cog_gfx_layer_mips_generated[counted]++;
             else
-                cog_fail_later("texture 0x%016" PRIx64 ": the mips of layers %" PRIu32 " to %" PRIu32 ": %s",
+                core_api->fail_later("texture 0x%016" PRIx64 ": the mips of layers %" PRIu32 " to %" PRIu32 ": %s",
                                w->texture->handle, layer, end - 1, why);
             layer = end;
         }
@@ -288,9 +287,9 @@ static const cog_resource_type *type_of(cog_gfx_kind kind) {
 static void fail_later(const cog_gfx_object *object, bool mips, const char *why) {
     const char *name = type_of(object->kind)->name;
     if (mips)
-        cog_fail_later("cog_gfx_texture_generate_mips: texture 0x%016" PRIx64 ": %s", object->handle, why);
+        core_api->fail_later("cog_gfx_texture_generate_mips: texture 0x%016" PRIx64 ": %s", object->handle, why);
     else
-        cog_fail_later("cog_gfx_%s_update: %s 0x%016" PRIx64 ": %s", name, name, object->handle, why);
+        core_api->fail_later("cog_gfx_%s_update: %s 0x%016" PRIx64 ": %s", name, name, object->handle, why);
 }
 
 // An update or a generation of mips has run: one into an object made that the device refused is logged; one into an
@@ -357,7 +356,7 @@ static void take_held(uint64_t handle, works *into) {
         held *h = &holding.items[i];
         cog_gfx_object *object = h->handle != handle
                                      ? nullptr
-                                     : cog_resource_object(handle, type_of(h->to.kind), nullptr, nullptr, nullptr);
+                                     : core_api->resource_object(handle, type_of(h->to.kind), nullptr, nullptr, nullptr);
         if (h->handle != handle || (object && object->decoding)) {
             holding.items[kept++] = *h;
             continue;
@@ -394,7 +393,7 @@ static void drop_abandoned(void) {
         held *h = &holding.items[i];
         cog_resource_state state;
         bool reloading;
-        cog_gfx_object *object = cog_resource_object(h->handle, type_of(h->to.kind), nullptr, &state, &reloading);
+        cog_gfx_object *object = core_api->resource_object(h->handle, type_of(h->to.kind), nullptr, &state, &reloading);
         if (object ? reloading || object->decoding : state == COG_RESOURCE_PENDING)
             holding.items[kept++] = *h;
         else
@@ -427,7 +426,7 @@ static void queue_or_hold(uint64_t handle, const update *to, cog_bytes data, con
     // Copied before the lock, so no update waits on another's copy.
     void *copy = to->mips ? nullptr : memcpy(core_api->alloc(data.size ? data.size : 1), data.ptr, data.size);
     core_api->mutex_lock(&holding.lock);
-    cog_gfx_object *object = cog_resource_object(handle, type_of(to->kind), call, &state, &reloading);
+    cog_gfx_object *object = core_api->resource_object(handle, type_of(to->kind), call, &state, &reloading);
     bool waits = object ? reloading || object->decoding : state == COG_RESOURCE_PENDING;
     cog_gfx_write write = {};
     // An object reloading is checked against what it was: its reload is expected to make it again alike. An image
@@ -448,7 +447,7 @@ static void queue_or_hold(uint64_t handle, const update *to, cog_bytes data, con
         cog_gfx_object_drop(object);
     }
     if (!taken) core_api->free(copy);
-    if (!fits) cog_fail_at_call(call, "%s", why);
+    if (!fits) core_api->fail_at_call(call, "%s", why);
 }
 
 void cog_gfx_queue_update(uint64_t handle, const cog_gfx_texture_region *region, cog_bytes data, const char *call) {
@@ -503,11 +502,11 @@ static uint64_t put_with(uint64_t (*put)(cog_resource, const cog_resource_type *
 }
 
 uint64_t cog_gfx_put(cog_resource res, const cog_resource_type *type, cog_gfx_object *object, const char *call) {
-    return put_with(cog_resource_put, res, type, object, call);
+    return put_with(core_api->resource_put, res, type, object, call);
 }
 
 uint64_t cog_gfx_put_part(cog_resource res, const cog_resource_type *type, cog_gfx_object *object, const char *call) {
-    return put_with(cog_resource_put_part, res, type, object, call);
+    return put_with(core_api->resource_put_part, res, type, object, call);
 }
 
 // A decoded image, which the main thread gives its texture, since only the main thread lets a texture's data go.
@@ -521,7 +520,7 @@ typedef struct landed {
 static void bitmap_written(void *payload, bool ok, const char *why) {
     const cog_gfx_object *texture = payload;
     if (!ok && texture->gpu)
-        cog_fail_later("texture 0x%016" PRIx64 ": its image was not written: %s", texture->handle, why);
+        core_api->fail_later("texture 0x%016" PRIx64 ": its image was not written: %s", texture->handle, why);
 }
 
 // Queues write into texture, holding it, to run as soon as the device can.
@@ -565,7 +564,7 @@ void cog_gfx_image_decoded(cog_gfx_object *texture, cog_gfx_image image) {
 
 void cog_gfx_image_failed(cog_gfx_object *texture, const char *why) {
     // Failed first, so no update finds it decoded with no shape.
-    cog_resource_failed(texture->handle, texture, "%s", why);
+    core_api->resource_failed(texture->handle, texture, "%s", why);
     core_api->mutex_lock(&holding.lock);
     texture->decoding = false;
     drop_held(texture->handle);

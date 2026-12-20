@@ -5,7 +5,6 @@
 // layout the device refuses failing its pipeline, pipelines not matching the pass's targets refused while the frame's
 // other draws show, and the gets.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "probe.h"

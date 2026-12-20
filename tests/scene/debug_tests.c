@@ -5,7 +5,6 @@
 // keeping a shape, hidden parts drawn faint, shapes from job items and another thread, the debug layers, and a game's
 // own pipeline drawing them through cog_scene_draw_debug, with nothing among the inspected draws.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "scene/scene.h"

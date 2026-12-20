@@ -15,7 +15,7 @@
 // header.
 #define _GNU_SOURCE
 
-#include "core/core.h"
+#include "core/api.h"
 #include "platform/linux/dbus.h"
 #include "platform/linux/wayland.h"
 #include "platform/linux/x11.h"
@@ -102,7 +102,7 @@ static bool find_on_path(const char *name, char *path, size_t size) {
 void cog_system_open_url(const char *url) {
     char program[PATH_MAX];
     if (!find_on_path("xdg-open", program, sizeof program)) {
-        cog_fail_later("%s: there is no xdg-open on PATH to open it", url);
+        core_api->fail_later("%s: there is no xdg-open on PATH to open it", url);
         return;
     }
     char *const arguments[] = {"xdg-open", (char *)url, nullptr};
@@ -119,7 +119,7 @@ void cog_system_open_url(const char *url) {
     if (child > 0)
         while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
     if (child < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
-        cog_fail_later("%s: xdg-open could not be started", url);
+        core_api->fail_later("%s: xdg-open could not be started", url);
 }
 
 // ---- Keep-awake

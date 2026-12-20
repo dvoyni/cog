@@ -6,7 +6,6 @@
 #define _DEFAULT_SOURCE
 
 #include "platform/platform.h"
-#include "core/core.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -40,7 +39,7 @@ char *cog_disk_home_folder(const char *call, const char *under) {
         if (!found || !found->pw_dir || !*found->pw_dir) {
             char reason[cog_disk_reason_size] = "it has no entry for the user";
             if (error) describe(error, reason);
-            cog_fail_at_call(call, "HOME is not set, and the user database gives no home folder: %s", reason);
+            core_api->fail_at_call(call, "HOME is not set, and the user database gives no home folder: %s", reason);
             return nullptr;
         }
         home = found->pw_dir;

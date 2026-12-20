@@ -21,7 +21,6 @@
 // drawn stays until the frame ends, and its parts go with it once both have let go. An update finds the mesh under the
 // lock, so it never finds one freed.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "scene/scene.h"
@@ -58,8 +57,8 @@ typedef struct mesh {
 static cog_mutex lock;
 
 static void destroy_parts(const scene_mesh *drawn) {
-    cog_resource_destroy(drawn->vertices.id, &cog_gfx_buffer_resource, "cog_mesh_destroy");
-    cog_resource_destroy(drawn->indices.id, &cog_gfx_buffer_resource, "cog_mesh_destroy");
+    core_api->resource_destroy(drawn->vertices.id, &cog_gfx_buffer_resource, "cog_mesh_destroy");
+    core_api->resource_destroy(drawn->indices.id, &cog_gfx_buffer_resource, "cog_mesh_destroy");
 }
 
 static void destroy_parts_queued(void *data) {
@@ -109,7 +108,7 @@ static bool lose(void *object) {
 static cog_resource_state part_state(cog_gfx_buffer part) {
     if (!part.id) return COG_RESOURCE_READY;
     cog_resource_state state;
-    cog_resource_object(part.id, &cog_gfx_buffer_resource, "cog_mesh_create", &state, nullptr);
+    core_api->resource_object(part.id, &cog_gfx_buffer_resource, "cog_mesh_create", &state, nullptr);
     return state;
 }
 
@@ -127,16 +126,16 @@ static bool settle(mesh *m) {
         if (failed) {
             destroy_parts(&v.drawn);
             if (m->drawn.vertices.id) {
-                const char *id = cog_resource_id_of(m->handle);
+                const char *id = core_api->resource_id_of(m->handle);
                 if (id)
-                    cog_fail_later("\"%s\": mesh: an update's %s buffer failed", id, failed);
+                    core_api->fail_later("\"%s\": mesh: an update's %s buffer failed", id, failed);
                 else
-                    cog_fail_later("mesh 0x%016" PRIx64 ": an update's %s buffer failed", m->handle, failed);
+                    core_api->fail_later("mesh 0x%016" PRIx64 ": an update's %s buffer failed", m->handle, failed);
                 continue;
             }
             for (uint32_t i = 0; i < m->count; i++) destroy_parts(&m->versions[i].drawn);
             m->count = 0;
-            cog_resource_failed(m->handle, m, "its %s buffer failed", failed);
+            core_api->resource_failed(m->handle, m, "its %s buffer failed", failed);
             return true;
         }
         // What was drawn may be in a pass encoded this frame.
@@ -145,7 +144,7 @@ static bool settle(mesh *m) {
         m->drawn = v.drawn;
         m->bounds = v.bounds;
         scene_bounds_changed();
-        if (first) cog_resource_ready(m->handle, m);
+        if (first) core_api->resource_ready(m->handle, m);
     }
     return true;
 }
@@ -423,7 +422,7 @@ static void drop_abandoned(void) {
         held *h = &holding.items[i];
         cog_resource_state state;
         bool reloading;
-        mesh *m = cog_resource_object(h->handle, &scene_mesh_resource, nullptr, &state, &reloading);
+        mesh *m = core_api->resource_object(h->handle, &scene_mesh_resource, nullptr, &state, &reloading);
         if (waits(m, state, reloading))
             holding.items[kept++] = *h;
         else
@@ -456,7 +455,7 @@ static mesh *take_held(uint64_t handle) {
     if (!holding.count) return nullptr;
     cog_resource_state state;
     bool reloading;
-    mesh *m = cog_resource_object(handle, &scene_mesh_resource, nullptr, &state, &reloading);
+    mesh *m = core_api->resource_object(handle, &scene_mesh_resource, nullptr, &state, &reloading);
     if (waits(m, state, reloading)) return nullptr;
     bool settling = false;
     uint32_t kept = 0;
@@ -474,7 +473,7 @@ static mesh *take_held(uint64_t handle) {
                 add_version(m, drawn, vertices, indices, "cog_mesh_update");
                 settling = start_settling(m) || settling;
             } else {
-                cog_fail_later("cog_mesh_update: mesh 0x%016" PRIx64 ": %s", handle, wrong);
+                core_api->fail_later("cog_mesh_update: mesh 0x%016" PRIx64 ": %s", handle, wrong);
             }
         }
         free_held(h);
@@ -493,7 +492,7 @@ cog_mesh cog_mesh_create(cog_resource res, cog_mesh_layout layout, cog_bytes ver
     bool valid = lay_out(&shape, wrong) && data_valid(vertices, indices, wrong);
     scene_mesh drawn = shape;
     if (!valid || !fits(&drawn, vertices, indices, wrong)) {
-        cog_fail_at_call(call, "%s", wrong);
+        core_api->fail_at_call(call, "%s", wrong);
         return (cog_mesh){};
     }
     mesh *m = core_api->alloc_zero(sizeof *m);
@@ -509,7 +508,7 @@ cog_mesh cog_mesh_create(cog_resource res, cog_mesh_layout layout, cog_bytes ver
     add_version(m, drawn, vertices, indices, call);
     // Refused or dropped, m was destroyed, and the settling only lets go of it. Once queued, m may be gone.
     core_api->mutex_lock(&lock);
-    uint64_t handle = cog_resource_put(res, &scene_mesh_resource, m, COG_RESOURCE_PENDING, call);
+    uint64_t handle = core_api->resource_put(res, &scene_mesh_resource, m, COG_RESOURCE_PENDING, call);
     mesh *kept = take_held(res.id);
     core_api->mutex_unlock(&lock);
     queue_settling(m);
@@ -523,14 +522,14 @@ void cog_mesh_update(cog_mesh mesh, cog_bytes vertices, cog_bytes indices) {
     char wrong[wrong_size];
     if (!mesh.id) return;
     if (!data_valid(vertices, indices, wrong)) {
-        cog_fail_at_call(call, "%s", wrong);
+        core_api->fail_at_call(call, "%s", wrong);
         return;
     }
     bool settling = false;
     core_api->mutex_lock(&lock);
     cog_resource_state state;
     bool reloading;
-    struct mesh *m = cog_resource_object(mesh.id, &scene_mesh_resource, call, &state, &reloading);
+    struct mesh *m = core_api->resource_object(mesh.id, &scene_mesh_resource, call, &state, &reloading);
     scene_mesh drawn = m ? m->shape : (scene_mesh){};
     // A failed mesh takes no update. One reloading is checked against what it was: its reload is expected to make it
     // again alike.
@@ -542,14 +541,14 @@ void cog_mesh_update(cog_mesh mesh, cog_bytes vertices, cog_bytes indices) {
         settling = start_settling(m);
     }
     core_api->mutex_unlock(&lock);
-    if (misfit) cog_fail_at_call(call, "%s", wrong);
+    if (misfit) core_api->fail_at_call(call, "%s", wrong);
     if (settling) queue_settling(m);
 }
 
 cog_box cog_mesh_get_bounds(cog_mesh mesh) {
     cog_box bounds = {};
     core_api->mutex_lock(&lock);
-    struct mesh *m = cog_resource_object(mesh.id, &scene_mesh_resource, __func__, nullptr, nullptr);
+    struct mesh *m = core_api->resource_object(mesh.id, &scene_mesh_resource, __func__, nullptr, nullptr);
     if (m && m->drawn.vertices.id) bounds = m->bounds;
     core_api->mutex_unlock(&lock);
     return bounds;
@@ -557,16 +556,16 @@ cog_box cog_mesh_get_bounds(cog_mesh mesh) {
 
 cog_mesh cog_mesh_get(const char *id) {
     scene_embed();
-    return (cog_mesh){cog_resource_get(id, &scene_mesh_resource, __func__, nullptr).id};
+    return (cog_mesh){core_api->resource_get(id, &scene_mesh_resource, __func__, nullptr).id};
 }
 
 void cog_mesh_destroy(cog_mesh mesh) {
-    cog_resource_destroy(mesh.id, &scene_mesh_resource, __func__);
+    core_api->resource_destroy(mesh.id, &scene_mesh_resource, __func__);
 }
 
 bool scene_mesh_lost(cog_mesh mesh) {
     core_api->mutex_lock(&lock);
-    struct mesh *m = cog_resource_object(mesh.id, &scene_mesh_resource, nullptr, nullptr, nullptr);
+    struct mesh *m = core_api->resource_object(mesh.id, &scene_mesh_resource, nullptr, nullptr, nullptr);
     bool lost = m && m->lost;
     core_api->mutex_unlock(&lock);
     return lost;
@@ -575,7 +574,7 @@ bool scene_mesh_lost(cog_mesh mesh) {
 bool scene_mesh_bounds(cog_mesh mesh, cog_box *bounds) {
     cog_resource_state state;
     core_api->mutex_lock(&lock);
-    struct mesh *m = cog_resource_object(mesh.id, &scene_mesh_resource, nullptr, &state, nullptr);
+    struct mesh *m = core_api->resource_object(mesh.id, &scene_mesh_resource, nullptr, &state, nullptr);
     bool ready = m && state == COG_RESOURCE_READY;
     if (ready) *bounds = m->bounds;
     core_api->mutex_unlock(&lock);
@@ -584,7 +583,7 @@ bool scene_mesh_bounds(cog_mesh mesh, cog_box *bounds) {
 
 const scene_mesh *scene_mesh_ready(cog_mesh mesh, const char *call) {
     cog_resource_state state;
-    struct mesh *m = cog_resource_object(mesh.id, &scene_mesh_resource, call, &state, nullptr);
+    struct mesh *m = core_api->resource_object(mesh.id, &scene_mesh_resource, call, &state, nullptr);
     return m && state == COG_RESOURCE_READY ? &m->drawn : nullptr;
 }
 

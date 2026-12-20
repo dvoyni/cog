@@ -3,7 +3,6 @@
 // term handing out only the chunks stamped since their previous call; queries of a REMOVED term buffering the rows
 // that lose its component and handing those out instead; and one entity's component read or written in place.
 
-#include "core/core.h"
 #include "ecs/ecs.h"
 #include "core/api.h"
 
@@ -248,12 +247,12 @@ cog_query cog_query_create(cog_world world_handle, const cog_term *terms, uint32
     ecs_world *world = ecs_world_use(world_handle, call);
     if (!world) return (cog_query){};
     if (count && !terms) {
-        cog_fail_at_call(call, "terms is NULL for %u terms", count);
+        core_api->fail_at_call(call, "terms is NULL for %u terms", count);
         return (cog_query){};
     }
     for (uint32_t i = 0; i < count; i++) {
         if (terms[i].component == 0 || terms[i].component > ecs_component_count()) {
-            cog_fail_at_call(call, "component %u is not registered", terms[i].component);
+            core_api->fail_at_call(call, "component %u is not registered", terms[i].component);
             return (cog_query){};
         }
     }
@@ -262,7 +261,7 @@ cog_query cog_query_create(cog_world world_handle, const cog_term *terms, uint32
     for (uint32_t i = 0; i < count; i++) removal |= (terms[i].flags & COG_TERM_REMOVED) != 0;
     ecs_removals *removals = removal ? removals_make(terms, count) : nullptr;
     if (removal && !removals) {
-        cog_fail_at_call(call, "the %u terms' row is more than a chunk holds beside its id", count);
+        core_api->fail_at_call(call, "the %u terms' row is more than a chunk holds beside its id", count);
         return (cog_query){};
     }
 
@@ -279,7 +278,7 @@ cog_query cog_query_create(cog_world world_handle, const cog_term *terms, uint32
         world->queries = core_api->realloc(world->queries, world->query_capacity * sizeof *world->queries);
     }
     world->queries[world->query_count++] = query;
-    query->handle = cog_handle_make(&queries, query);
+    query->handle = core_api->handle_make(&queries, query);
     return (cog_query){query->handle};
 }
 
@@ -295,7 +294,7 @@ static void query_free(ecs_query *query) {
 }
 
 void cog_query_destroy(cog_query handle) {
-    ecs_query *query = cog_handle_retire(&queries, handle.id, "cog_query_destroy");
+    ecs_query *query = core_api->handle_retire(&queries, handle.id, "cog_query_destroy");
     if (!query) return;
     ecs_world *world = query->world;
     ecs_stamps_land(world);
@@ -312,7 +311,7 @@ void cog_query_destroy(cog_query handle) {
 
 void ecs_queries_destroy(ecs_world *world) {
     for (uint32_t i = 0; i < world->query_count; i++) {
-        cog_handle_retire(&queries, world->queries[i]->handle, nullptr);
+        core_api->handle_retire(&queries, world->queries[i]->handle, nullptr);
         query_free(world->queries[i]);
     }
     core_api->free(world->queries);

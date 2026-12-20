@@ -12,7 +12,7 @@
 // keep-awake works with any activity. Every local reference a call makes is freed with its local frame, since cog's
 // main thread, attached for good, never returns to Java to free them.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "platform/platform.h"
 #include "platform/posix/proc.h"
 #include "cog.h"
@@ -167,7 +167,7 @@ void cog_system_open_url(const char *url) {
     url_opening opening = {.url = url};
     if (!cog_android_call_activity(open_url_from_activity, &opening))
         snprintf(opening.problem.text, sizeof opening.problem.text, "%s: no CogActivity is alive to open it from", url);
-    if (*opening.problem.text) cog_fail_later("%s", opening.problem.text);
+    if (*opening.problem.text) core_api->fail_later("%s", opening.problem.text);
 }
 
 // ---- Keep-awake
@@ -268,7 +268,7 @@ void cog_system_vibrate(float strength, float seconds) {
     // Some 35 years stand for any longer.
     vibration asked = {.strength = strength, .milliseconds = (jlong)fmin(milliseconds, 0x1p40)};
     cog_android_call_activity(vibrate_from_activity, &asked);
-    if (*asked.problem.text) cog_fail_later("%s", asked.problem.text);
+    if (*asked.problem.text) core_api->fail_later("%s", asked.problem.text);
 }
 
 // cog_system_poll_low_memory is the lifecycle's, in run.c, which hands the warnings the UI thread recorded to the loop.

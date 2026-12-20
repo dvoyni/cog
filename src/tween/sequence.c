@@ -2,7 +2,7 @@
 // markers at starts worked out as they are placed. One the timeline refuses places nothing and leaves the sequence
 // where it was.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "tween/tween.h"
 
 #include <math.h>
@@ -95,7 +95,7 @@ void tween_sequence_with_quat(cog_tween_sequence *sequence, uint64_t path, const
 
 void tween_sequence_wait(cog_tween_sequence *sequence, double seconds) {
     if (!(seconds >= 0)) {
-        cog_fail_at_call("tween_api->sequence_wait", "seconds %g is less than 0", seconds);
+        core_api->fail_at_call("tween_api->sequence_wait", "seconds %g is less than 0", seconds);
         return;
     }
     sequence->end += seconds;
