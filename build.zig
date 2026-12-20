@@ -1466,8 +1466,9 @@ fn zipLink(b: *std.Build, o: Options, line: LinkLine, unzipped: std.Build.LazyPa
         .cl => unreachable,
     };
     // The program reaches wgpu-native through libcog.a, so that its
-    // system libraries are needed.
-    if (line.beside == null) cc.addArg("-DCHECK_WGPU");
+    // system libraries are needed. The web has no wgpu-native: it draws
+    // through the browser's WebGPU, whose calls cog.js answers.
+    if (line.beside == null and !OsDir.web.builds(o.target.result)) cc.addArg("-DCHECK_WGPU");
     for (line.args) |arg| {
         if (std.mem.eql(u8, arg, game_c))
             cc.addFileArg(b.path("tests/build/zip.c"))
