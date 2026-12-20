@@ -1093,13 +1093,15 @@ static const char *refusal_in(struct test_child *child, int *length) {
     return refusal;
 }
 
-// Spawns the child and skips where it could not take the foreground, saying which window has it.
+// Spawns the child and skips where it could not take the foreground, saying which window has it, or where another
+// window took it mid-test, saying which.
 #define SPAWN_IN_FOREGROUND(name, child)                                                                               \
     do {                                                                                                               \
         SPAWN(name, child);                                                                                            \
         int refusal_length_;                                                                                           \
         const char *refusal_ = refusal_in(child, &refusal_length_);                                                    \
         if ((child)->exit_code == 0 && refusal_) SKIP("%.*s", refusal_length_, refusal_);                              \
+        SKIP_WHERE_STOLEN(child);                                                                                      \
     } while (0)
 
 // Brings the test's window to the foreground, stepping with no limit until its update reads the focus, which the
@@ -1111,6 +1113,19 @@ static bool take_foreground(void) {
     if (GetForegroundWindow() == cog_window() && cog_has_window_focus()) return true;
     printf("%s\n", foreground_refused);
     print_window("  the foreground window", GetForegroundWindow());
+    return false;
+}
+
+// Whether another window has taken the foreground from the test's window since take_foreground gave it.
+static bool stolen;
+
+// Whether the test's window keeps the foreground, which the keys go to: false once another window has taken it,
+// printing foreground_stolen and that window the first time, so the test skips saying what took it.
+static bool keeps_foreground(void) {
+    if (stolen) return false;
+    if (GetForegroundWindow() == cog_window()) return true;
+    stolen = true;
+    print_window(foreground_stolen, GetForegroundWindow());
     return false;
 }
 
@@ -1161,10 +1176,11 @@ static bool step_gathering_reads(void) {
 }
 
 // Steps until key has read read since forget_reads, for as long as the test's window keeps the foreground, which the
-// keys go to. False, printing which window took the foreground, where it left first.
+// keys go to. False where it left first, or where the engine quit, printing why.
 static bool step_until_read(cog_key key, enum key_read read) {
-    while (!reads.seen[key][read] && GetForegroundWindow() == cog_window() && step_gathering_reads()) {}
+    while (!reads.seen[key][read] && keeps_foreground() && step_gathering_reads()) {}
     if (reads.seen[key][read]) return true;
+    if (stolen) return false;
     char lead[128];
     snprintf(lead, sizeof lead, "%s never read %s; the foreground window", cog_key_get_label(key),
              read == key_pressed ? "pressed" : read == key_released ? "released" : "repeated");
@@ -1231,8 +1247,9 @@ static int body_inputting_each_key(void *) {
 TEST_CHILD(win32_keys_inputs_each_key) {
     cog_plugin_register_builtins();
     test_get_apis();
-    CHECK_EQ_INT(0, run_windowed(body_inputting_each_key));
-    if (refused) return;
+    int code = run_windowed(body_inputting_each_key);
+    if (refused || stolen) return;
+    CHECK_EQ_INT(0, code);
     for (int key = COG_KEY_A; key < COG_KEY_COUNT; key++) {
         if (!input_key[key]) continue;
         if (strcmp("down pressed", input_down[key]) != 0)
@@ -1296,16 +1313,15 @@ static int body_inputting_taps_repeats_alt_and_blur(void *) {
     menu_after_alt = thread.flags & (GUI_INMENUMODE | GUI_SYSTEMMENUMODE | GUI_POPUPMENUMODE);
     // Alt+F4 closes whichever window has the foreground, or on the desktop opens the shell's shut-down dialog, so it is
     // sent only while the test's window has it.
-    if (GetForegroundWindow() == cog_window()) {
-        input_scancode(scancode_left_alt, false);
-        input_scancode(scancode_f4, false);
-        input_scancode(scancode_f4, true);
-        input_scancode(scancode_left_alt, true);
-        // The close reaches the window in its own time, so this steps with no limit while the window keeps the
-        // foreground, which Alt+F4 goes to.
-        while (!closes && GetForegroundWindow() == cog_window() && cog_test_step()) {}
-        if (!closes) print_window("Alt+F4 never closed the window; the foreground window", GetForegroundWindow());
-    }
+    if (!keeps_foreground()) return 2;
+    input_scancode(scancode_left_alt, false);
+    input_scancode(scancode_f4, false);
+    input_scancode(scancode_f4, true);
+    input_scancode(scancode_left_alt, true);
+    // The close reaches the window in its own time, so this steps with no limit while the window keeps the foreground,
+    // which Alt+F4 goes to.
+    while (!closes && keeps_foreground() && cog_test_step()) {}
+    if (stolen) return 2;
 
     HINSTANCE instance = GetModuleHandleW(nullptr);
     RegisterClassExW(&(WNDCLASSEXW){.cbSize = sizeof(WNDCLASSEXW), .lpfnWndProc = DefWindowProcW,
@@ -1332,8 +1348,9 @@ TEST_CHILD(win32_keys_inputs_taps_repeats_alt_and_blur) {
     cog_plugin_register_builtins();
     test_get_apis();
     cog_on_window_close(count_close, nullptr);
-    CHECK_EQ_INT(0, run_windowed(body_inputting_taps_repeats_alt_and_blur));
-    if (refused) return;
+    int code = run_windowed(body_inputting_taps_repeats_alt_and_blur);
+    if (refused || stolen) return;
+    CHECK_EQ_INT(0, code);
     CHECK_EQ_STR("pressed released", tap_read);
     CHECK_EQ_STR("down pressed repeated", repeats_read);
     CHECK_EQ_STR("pressed released", alt_then_letter[0]);
@@ -1427,8 +1444,9 @@ static int body_inputting_under_german(void *) {
 TEST_CHILD(win32_keys_inputs_under_german) {
     cog_plugin_register_builtins();
     test_get_apis();
-    CHECK_EQ_INT(0, run_windowed(body_inputting_under_german));
-    if (refused) return;
+    int code = run_windowed(body_inputting_under_german);
+    if (refused || stolen) return;
+    CHECK_EQ_INT(0, code);
     CHECK(german);
     CHECK_EQ_STR("down pressed", altgr_input[0][0]);
     CHECK_EQ_STR("", altgr_input[0][1]);
@@ -1481,8 +1499,9 @@ static int body_switching_to_french(void *) {
 TEST_CHILD(win32_keys_switches_to_french) {
     cog_plugin_register_builtins();
     test_get_apis();
-    CHECK_EQ_INT(0, run_windowed(body_switching_to_french));
-    if (refused) return;
+    int code = run_windowed(body_switching_to_french);
+    if (refused || stolen) return;
+    CHECK_EQ_INT(0, code);
     CHECK(french);
     CHECK_EQ_STR("Q", us_q);
     CHECK_EQ_STR("A", french_labels[0]);
@@ -1583,8 +1602,9 @@ static int body_inputting_text(void *) {
 TEST_CHILD(win32_text_inputs_text) {
     cog_plugin_register_builtins();
     test_get_apis();
-    CHECK_EQ_INT(0, run_windowed(body_inputting_text));
-    if (refused) return;
+    int code = run_windowed(body_inputting_text);
+    if (refused || stolen) return;
+    CHECK_EQ_INT(0, code);
     CHECK_EQ_STR("", unicode_typed[0]);
     CHECK(!context_while_off);
     CHECK_EQ_STR("héllo 日本 😀", unicode_typed[1]);

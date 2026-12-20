@@ -384,15 +384,19 @@ TEST(wm_activate_gives_a_focus_gain_and_wa_inactive_a_loss) {
 }
 
 static const char *foreground_refused; // why the test could not take the foreground, if it could not
+static bool foreground_lost;           // whether another window took it mid-test
 static char heard_activating_cog[64], heard_activating_own[64], heard_activating_cog_again[64];
 
 // Steps with no limit until the update reads focus as wanted, which the activation brings in its own time, for as long
-// as activated_window keeps the foreground. Where another window takes it first, prints which.
+// as activated_window keeps the foreground. Where another window takes it first, prints foreground_stolen and which,
+// so the test skips; where the engine quits first, prints which window has it.
 static void step_until_focus(bool focused, HWND activated_window) {
     while (read_in_update.focused != focused && GetForegroundWindow() == activated_window && cog_test_step()) {}
     if (read_in_update.focused == focused) return;
-    print_window(focused ? "the focus never came; the foreground window"
-                         : "the focus never left; the foreground window",
+    foreground_lost = GetForegroundWindow() != activated_window;
+    print_window(foreground_lost ? foreground_stolen
+                 : focused       ? "the focus never came; the foreground window"
+                                 : "the focus never left; the foreground window",
                  GetForegroundWindow());
 }
 
@@ -433,6 +437,7 @@ TEST_CHILD(win32_activates_windows) {
         printf("%s\n", foreground_refused);
         return;
     }
+    if (foreground_lost) return;
     CHECK_EQ_STR("focus ", heard_activating_cog);
     CHECK_EQ_STR("blur ", heard_activating_own);
     CHECK_EQ_STR("focus ", heard_activating_cog_again);
@@ -445,6 +450,7 @@ TEST(activating_a_window_of_the_tests_own_gives_a_focus_loss_and_activating_cogs
     CHECK_EQ_INT(0, child.exit_code);
     const char *refused = strstr(child.output, "Windows refuses the foreground");
     if (refused) SKIP("%s", "Windows refuses the foreground to this process, so its windows cannot be activated");
+    SKIP_WHERE_STOLEN(&child);
     check_child(&child);
 }
 

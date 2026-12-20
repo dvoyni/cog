@@ -191,6 +191,9 @@ constexpr int columns = 40, rows = 25;
 
 static cog_entity cells[columns * rows];
 
+// The grid's material.
+static cog_material grid_material;
+
 // Makes the grid, and steps until it is drawn.
 static bool make_grid(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
@@ -198,7 +201,8 @@ static bool make_grid(void) {
     for (int row = 0; row < rows; row++)
         for (int column = 0; column < columns; column++)
             transforms[row * columns + column] = placed(CELL_X(column), CELL_Y(row), 14, 6);
-    create_quads(transforms, columns * rows, unlit(COG_GFX_BLEND_NONE), true, cells);
+    grid_material = unlit(COG_GFX_BLEND_NONE);
+    create_quads(transforms, columns * rows, grid_material, true, cells);
     scene_inspect(true);
     return settle_shader(cog_gfx_shader_get("cog:shaders/unlit"));
 }
@@ -246,6 +250,27 @@ TEST(moving_one_of_a_thousand_entities_uploads_only_its_chunks_world_transforms)
     check_child(&child);
 }
 
+// The embedded ids the grid's pixels read, each with its type: the quad, the unlit shader, and the texture and sampler
+// its material binds by default.
+static const struct {
+    const char *id;
+    const cog_resource_type *type;
+} grid_ids[] = {
+    {"cog:meshes/quad", &scene_mesh_resource},
+    {"cog:shaders/unlit", &cog_gfx_shader_resource},
+    {"cog:textures/white", &cog_gfx_texture_resource},
+    {"cog:samplers/linear_repeat", &cog_gfx_sampler_resource},
+};
+
+// Whether anything the grid's pixels read is still pending: an embedded id's resource, read through its handle as its
+// reload after a loss leaves it, or the material.
+static bool grid_pending(void) {
+    for (size_t i = 0; i < sizeof grid_ids / sizeof *grid_ids; i++)
+        if (embedded_state(grid_ids[i].id, grid_ids[i].type) == COG_RESOURCE_PENDING) return true;
+    cog_component instance;
+    return !scene_material_ready(grid_material, &instance, "test");
+}
+
 static void losing_the_device(void) {
     CHECK(make_grid());
     PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(17), CELL_Y(9)), WHITE},
@@ -255,7 +280,10 @@ static void losing_the_device(void) {
     cog_gfx_shader shader = cog_gfx_shader_get("cog:shaders/unlit");
     cog_test_lose_device();
     while (cog_gfx_shader_get_state(shader) == COG_RESOURCE_READY) CHECK(cog_test_step());
-    CHECK(settle_shader(shader));
+    // Then until everything the pixels read is back, then once more, so a render asks for the variants the grid draws
+    // through, then until those are ready.
+    while (grid_pending()) CHECK(cog_test_step());
+    CHECK(cog_test_step() && settle_variants());
     PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(17), CELL_Y(9)), WHITE},
           {AT(CELL_X(17) + 7, CELL_Y(9)), BLACK});
     // Every chunk again, each column: at least once, as the web's device may come back over several frames.
