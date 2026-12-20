@@ -14,7 +14,6 @@
 
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 
@@ -157,6 +156,8 @@ TEST(wayland_connects_to_no_compositor_without_wayland_display_or_where_its_disp
 }
 
 TEST_CHILD(wayland_connects_to_nothing_without_libwayland) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     setenv("WAYLAND_DISPLAY", "cog-test-display", 1);
     cog_wayland_library = "libcog-test-no-such-wayland.so.0";
     const char *reason = cog_wayland_connect();
@@ -172,10 +173,12 @@ TEST(without_libwayland_wayland_connects_to_no_compositor_saying_the_library_cou
 // Where neither Wayland nor X11 can be used, the first window setter logs both reasons and exits with 1.
 
 TEST_CHILD(wayland_and_x11_both_refuse_the_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     setenv("WAYLAND_DISPLAY", "cog-test-display", 1);
     cog_wayland_library = "libcog-test-no-such-wayland.so.0";
     cog_xlib_library = "libcog-test-no-such-x11.so.6";
-    cog_set_window_title("cog");
+    platform_api->set_window_title("cog");
     cog_run();
 }
 
@@ -252,8 +255,8 @@ static const char *why_no_x11_display(void) {
 // The window's surface cleared to red and read back at probe points.
 
 static void render_clearing_red(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 0, 1}}});
-    cog_gfx_pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 0, 1}}});
+    gfx_api->pass_end();
     probe_read(target);
 }
 
@@ -267,21 +270,23 @@ static void note_the_window_system(void) {
 static void check_cleared_red(void) {
     // Red in the screen format's byte order.
     uint8_t r = 255, b = 0;
-    if (cog_gfx_get_screen_format() == COG_GFX_FORMAT_BGRA8_SRGB) r = 0, b = 255;
+    if (gfx_api->get_screen_format() == COG_GFX_FORMAT_BGRA8_SRGB) r = 0, b = 255;
     PROBE({0, 0, {r, 0, b, 255}}, {319, 0, {r, 0, b, 255}}, {0, 239, {r, 0, b, 255}}, {319, 239, {r, 0, b, 255}},
           {160, 120, {r, 0, b, 255}});
 }
 
 static int body_clearing(void *) {
-    cog_test_step();
+    platform_api->test_step();
     note_the_window_system();
     check_cleared_red();
     return 0;
 }
 
 TEST_CHILD(wayland_reads_the_cleared_window_without_display) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("DISPLAY");
-    cog_on_render(render_clearing_red, nullptr);
+    platform_api->on_render(render_clearing_red, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_clearing, nullptr));
     CHECK(opened_on_wayland);
 }
@@ -308,8 +313,10 @@ static int drop_anyway_lines(struct test_child *child) {
 }
 
 TEST_CHILD(wayland_reads_the_cleared_window_anyway) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("DISPLAY");
-    cog_on_render(render_clearing_red, nullptr);
+    platform_api->on_render(render_clearing_red, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_clearing, nullptr));
     CHECK(opened_on_wayland);
 }
@@ -340,12 +347,14 @@ static void use_fake_surface(void) {
 }
 
 static int body_noting_the_window_system(void *) {
-    cog_test_step();
+    platform_api->test_step();
     note_the_window_system();
     return 0;
 }
 
 TEST_CHILD(wayland_leaves_the_window_to_x11_without_fifo_v1) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fake_surface();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_noting_the_window_system, nullptr));
     CHECK(opened_on_x11);
@@ -400,7 +409,7 @@ static cog_size scale_to_pixels(cog_size logical, float scale) {
 static cog_size configured_400_by_300;
 
 static int body_configuring_and_closing(void *) {
-    cog_test_step();
+    platform_api->test_step();
     note_the_window_system();
     heard[0] = '\0';
     // At the size the compositor gave, which may be its own, as a kiosk's is.
@@ -409,18 +418,20 @@ static int body_configuring_and_closing(void *) {
     configure(given.w, given.h, true);
     configure(400, 300, true);
     configured_400_by_300 = scale_to_pixels((cog_size){400, 300}, cog_window_reported()->scale);
-    cog_test_step();
+    platform_api->test_step();
     snprintf(heard_after_configures, sizeof heard_after_configures, "%s", heard);
     cog_wayland_hear_toplevel_close();
-    stepped_after_close = cog_test_step();
+    stepped_after_close = platform_api->test_step();
     return 0;
 }
 
 TEST_CHILD(wayland_configures_and_closes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("DISPLAY");
     use_fake_surface();
-    cog_on_window_resize(hear_resize, nullptr);
-    cog_on_window_focus(hear_focus, nullptr);
+    platform_api->on_window_resize(hear_resize, nullptr);
+    platform_api->on_window_focus(hear_focus, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_configuring_and_closing, nullptr));
     CHECK(opened_on_wayland);
     // A blur first where the compositor had activated the window.
@@ -459,9 +470,9 @@ static struct {
 } read_in_update;
 
 static void update_reading(void *) {
-    read_in_update.size = cog_get_window_size();
-    read_in_update.fullscreen = cog_is_window_fullscreen();
-    read_in_update.scale = cog_get_window_scale();
+    read_in_update.size = platform_api->get_window_size();
+    read_in_update.fullscreen = platform_api->is_window_fullscreen();
+    read_in_update.scale = platform_api->get_window_scale();
 }
 
 // What the window read after its first step.
@@ -472,7 +483,7 @@ static struct {
 } window_read;
 
 static int body_reading_the_window(void *) {
-    cog_test_step();
+    platform_api->test_step();
     window_read.framed = cog_wayland_libdecor_frame();
     window_read.toplevel = cog_wayland_toplevel();
     window_read.size = read_in_update.size;
@@ -480,8 +491,10 @@ static int body_reading_the_window(void *) {
 }
 
 TEST_CHILD(wayland_frames_the_window_with_libdecor) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("DISPLAY");
-    cog_on_update(update_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
     use_fake_surface();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_reading_the_window, nullptr));
     CHECK(window_read.framed);
@@ -523,8 +536,10 @@ static void destroy_fake_decoration(struct zxdg_toplevel_decoration_v1 *decorati
 }
 
 TEST_CHILD(wayland_asks_for_server_side_decorations) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("DISPLAY");
-    cog_on_update(update_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
     use_fake_surface();
     cog_wayland_decoration_manager = (struct zxdg_decoration_manager_v1 *)&fake_decoration_manager;
     cog_wayland_decoration_requests = (cog_wayland_decoration_calls){
@@ -600,8 +615,8 @@ static void read_outputs(void) {
 // Fullscreen, asked of a window shown, cleared each frame, and left.
 
 static void render_clearing(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 1, 1}}});
-    cog_gfx_pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 1, 1}}});
+    gfx_api->pass_end();
 }
 
 static int resizes_heard;
@@ -617,28 +632,30 @@ static struct {
 } fullscreen_read;
 
 static int body_going_fullscreen(void *) {
-    cog_test_step();
+    platform_api->test_step();
     fullscreen_read.still_floating = !read_in_update.fullscreen;
     resizes_heard = 0;
-    cog_set_window_fullscreen(true);
+    platform_api->set_window_fullscreen(true);
     // Waits for the compositor, with no time limit.
     while (!read_in_update.fullscreen)
-        if (!cog_test_step()) return 1;
+        if (!platform_api->test_step()) return 1;
     fullscreen_read.in_fullscreen = read_in_update.size;
     fullscreen_read.resizes_entering = resizes_heard;
-    cog_set_window_fullscreen(false);
+    platform_api->set_window_fullscreen(false);
     while (read_in_update.fullscreen)
-        if (!cog_test_step()) return 1;
+        if (!platform_api->test_step()) return 1;
     fullscreen_read.after = read_in_update.size;
     return 0;
 }
 
 TEST_CHILD(wayland_goes_fullscreen) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("DISPLAY");
-    cog_on_update(update_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
     read_outputs();
-    cog_on_render(render_clearing, nullptr);
-    cog_on_window_resize(count_resize, nullptr);
+    platform_api->on_render(render_clearing, nullptr);
+    platform_api->on_window_resize(count_resize, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_going_fullscreen, nullptr));
     CHECK(fullscreen_read.still_floating);
     CHECK_SIZE(outputs_read.mode.w, outputs_read.mode.h, fullscreen_read.in_fullscreen);
@@ -665,24 +682,26 @@ static struct {
 } sizes_read;
 
 static int body_sizing(void *) {
-    cog_test_step();
-    cog_set_window_size((cog_size){400, 300});
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->set_window_size((cog_size){400, 300});
+    platform_api->test_step();
     sizes_read.set = read_in_update.size;
     sizes_read.logical_set = cog_wayland_logical_size();
     sizes_read.scale = read_in_update.scale;
-    cog_set_window_min_size((cog_size){480, 360});
-    cog_test_step();
+    platform_api->set_window_min_size((cog_size){480, 360});
+    platform_api->test_step();
     sizes_read.grown_to_minimum = read_in_update.size;
-    cog_set_window_size((cog_size){200, 100});
-    cog_test_step();
+    platform_api->set_window_size((cog_size){200, 100});
+    platform_api->test_step();
     sizes_read.raised_to_minimum = read_in_update.size;
     return 0;
 }
 
 TEST_CHILD(wayland_sizes_the_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("DISPLAY");
-    cog_on_update(update_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
     use_fake_surface();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_sizing, nullptr));
     CHECK_SIZE(400, 300, sizes_read.set);
@@ -712,7 +731,7 @@ static struct {
 } read_after_configures;
 
 static int body_taking_configures(void *) {
-    cog_test_step();
+    platform_api->test_step();
     read_after_configures.floating = cog_wayland_logical_size();
     cog_size floating = read_after_configures.floating;
     configure_with(640, 480, fullscreen_state, 1);
@@ -724,16 +743,18 @@ static int body_taking_configures(void *) {
     read_after_configures.left_read = cog_window_reported()->fullscreen;
     configure_with(floating.w + 10, floating.h + 20, nullptr, 0);
     read_after_configures.suggested = cog_wayland_logical_size();
-    cog_set_window_resizable(false);
-    cog_test_step();
+    platform_api->set_window_resizable(false);
+    platform_api->test_step();
     configure_with(floating.w + 50, floating.h + 50, nullptr, 0);
     read_after_configures.kept_fixed = cog_wayland_logical_size();
     return 0;
 }
 
 TEST_CHILD(wayland_takes_configures) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("DISPLAY");
-    cog_on_update(update_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
     use_fake_surface();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_taking_configures, nullptr));
     cog_size floating = read_after_configures.floating;
@@ -764,7 +785,7 @@ static struct {
 } unscaled, rescaled;
 
 static int body_rescaling(void *) {
-    cog_test_step();
+    platform_api->test_step();
     unscaled.size = read_in_update.size;
     unscaled.logical = cog_wayland_logical_size();
     unscaled.scale = read_in_update.scale;
@@ -773,17 +794,19 @@ static int body_rescaling(void *) {
     rescaled.logical = cog_wayland_logical_size();
     rescaled.size = cog_window_reported()->size;
     rescaled.scale = cog_window_reported()->scale;
-    cog_test_step();
+    platform_api->test_step();
     return 0;
 }
 
 TEST_CHILD(wayland_scales_the_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("DISPLAY");
-    cog_on_update(update_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
     ask_compositor();
     read_outputs();
     use_fake_surface();
-    cog_on_window_resize(hear_resize, nullptr);
+    platform_api->on_window_resize(hear_resize, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_rescaling, nullptr));
     if (!compositor.fractional_scale) CHECK_EQ_FLOAT((float)outputs_read.scale, unscaled.scale, 0);
     CHECK_SIZE(320, 240, unscaled.size);

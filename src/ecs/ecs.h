@@ -32,15 +32,10 @@ typedef struct ecs_edge {
     ecs_table *add, *remove;
 } ecs_edge;
 
-// A chunk's versions (architecture.md, ECS, Changes): one per component of its table, in the table's order, each the
-// world's version at the last stamp of that column. They live outside the block, grown as a pooled chunk joins a table
-// of more components.
-typedef struct ecs_chunk {
-    void *allocation; // what was allocated, the block aligned within it
-    uint32_t count;
-    uint32_t version_capacity;
-    uint64_t *versions;
-} ecs_chunk;
+// A chunk's header, published as cog_chunk_head: allocation is what was allocated, the block aligned within it. Its
+// versions (architecture.md, ECS, Changes) live outside the block, grown as a pooled chunk joins a table of more
+// components.
+typedef cog_chunk_head ecs_chunk;
 
 static_assert(sizeof(ecs_chunk) <= ECS_CHUNK_HEADER_SIZE, "a chunk's header fits before its ids");
 
@@ -52,14 +47,9 @@ typedef struct ecs_watcher {
     uint32_t group;
 } ecs_watcher;
 
+// A table begins with its published layout, which a record's table points at.
 struct ecs_table {
-    cog_component *components; // ascending
-    uint32_t *offsets;         // each component's column from its chunk's start, in components' order; 0 for a tag
-    uint32_t component_count;
-    uint16_t *columns;         // by component id, up to its last component's: its index in components plus 1, 0 for
-                               // none
-
-    uint32_t capacity;         // rows per chunk
+    cog_table layout;
     ecs_chunk **chunks;
     uint32_t chunk_count, chunk_capacity;
     uint64_t hash;             // of components
@@ -76,8 +66,7 @@ static inline cog_entity *ecs_chunk_ids(ecs_chunk *chunk) {
 
 // The index of component in table's components, UINT32_MAX where the table lacks it.
 static inline uint32_t ecs_column_of(const ecs_table *table, cog_component component) {
-    bool within = table->component_count && component <= table->components[table->component_count - 1];
-    return within && table->columns[component] ? table->columns[component] - 1u : UINT32_MAX;
+    return cog_table_find(&table->layout, component);
 }
 
 // Whether a row of these components fits a chunk beside its id.
@@ -117,7 +106,8 @@ ecs_table *ecs_table_without(ecs_world *world, ecs_table *table, cog_component c
 // NULL is zeroed.
 void ecs_entity_move(ecs_world *world, cog_entity entity, ecs_table *target, const void *value);
 
-// Stamps every component of chunk, a chunk of table, with its world's version: a drain does so wherever it changes rows.
+// Stamps every component of chunk, a chunk of table, with its world's version: a drain does so wherever it changes
+// rows.
 void ecs_chunk_stamp(ecs_world *world, ecs_table *table, ecs_chunk *chunk);
 
 // Stamps chunk's column of table's component alone, with world's version, where table has it.
@@ -134,11 +124,6 @@ typedef struct ecs_command_buffer ecs_command_buffer;
 
 void ecs_command_buffers_destroy(ecs_world *world);
 
-// Applies a taken buffer's commands at once, as a drain would apply it alone, leaving the world's queue as it is, and
-// empties it, still taken: for a module whose calls on entities must act at once, applying its own buffer as it
-// records. The number of commands dropped; 0, failing call, for a stale buffer.
-uint32_t ecs_command_buffer_apply(cog_command_buffer buffer, const char *call);
-
 // Queries, which query.c defines. ecs_queries_match matches a table just made against world's queries;
 // ecs_queries_forget drops a table about to be freed from those that matched it; ecs_queries_destroy frees world's and
 // makes their handles stale.
@@ -146,13 +131,13 @@ void ecs_queries_match(ecs_world *world, ecs_table *table);
 void ecs_queries_forget(ecs_world *world, ecs_table *table);
 void ecs_queries_destroy(ecs_world *world);
 
-// Removal buffers (architecture.md, ECS, Changes). A query of a COG_TERM_REMOVED term watches every table it matches;
-// a row leaving one and losing any of its REMOVED terms' components, by a destruction or a move, is copied first into
-// the query's buffer, its id and its terms' values. The buffer's chunks are laid out as the query's terms are: the ids'
+// Removal buffers (architecture.md, ECS, Changes). A query of a COG_TERM_REMOVED term watches every table it matches; a
+// row leaving one and losing any of its REMOVED terms' components, by a destruction or a move, is copied first into the
+// query's buffer, its id and its terms' values. The buffer's chunks are laid out as the query's terms are: the ids'
 // column at ECS_CHUNK_HEADER_SIZE, then each term's but excluded ones', its capacity fitting them all. Its rows are
 // grouped by the optional terms they had, a group's offset of one they lacked being COG_NO_COLUMN, so each group's
-// chunks are ordinary cog_chunks of its offsets. cog_query_chunks hands out every group's rows, and its next call, or
-// the first row buffered after, empties the groups, keeping their blocks.
+// chunks are ordinary cog_chunks of its offsets. ecs_api->query_chunks hands out every group's rows, and its next call,
+// or the first row buffered after, empties the groups, keeping their blocks.
 typedef struct ecs_removal_group {
     uint32_t *offsets;  // as cog_chunk gives them: the ids' column's, then each term's
     ecs_chunk **chunks; // the first used hold rows, every one but the last used full; the rest are blocks kept
@@ -167,22 +152,21 @@ typedef struct ecs_removals {
     bool handed_out;         // its rows were handed out, to be emptied before any is buffered or handed out again
 } ecs_removals;
 
-// A query's removal buffer; NULL for 0, a stale query or one of no REMOVED term. Code over ecs that consumes departed
-// rows itself makes a query of a REMOVED term with cog_query_create, reads each group's used chunks here, then empties
-// the buffer with ecs_removals_empty, its blocks kept, rather than walking it with cog_query_chunks.
+// A query's removal buffer, for ecs's tests to read where ecs buffers it; NULL for 0, a stale query or one of no
+// REMOVED term. Code over ecs walks it with ecs_api->query_chunks.
 ecs_removals *ecs_query_removals(cog_query query);
-void ecs_removals_empty(ecs_removals *removals);
 
 // Buffers row of chunk, a chunk of table, for each removal query watching table whose REMOVED components target does
 // not all have, before the row leaves; target is NULL for a destruction. Nothing is paid where none watches.
 void ecs_removals_buffer(ecs_table *table, ecs_chunk *chunk, uint32_t row, const ecs_table *target);
 
-// Stamps (architecture.md, ECS, Changes). A world's version goes up at each cog_query_chunks, cog_entity_write and
-// drain; a stamp sets a chunk's column to the version of the call that made it, never lowering it, so a query whose
-// version is a stamp's does not see it as a change. cog_query_chunks and cog_entity_write leave their stamps pending,
-// and ecs_stamps_land, which query.c defines, lands them, skipping a handed-out chunk whose unchanged byte the game
-// set. Every world call lands them first, through ecs_world_use, but for the command buffers' calls, which other
-// threads make while the game may hold chunks; a stamp is only ever read by a world call, so none sees it unlanded.
+// Stamps (architecture.md, ECS, Changes). A world's version goes up at each ecs_api->query_chunks,
+// ecs_api->entity_write and drain; a stamp sets a chunk's column to the version of the call that made it, never
+// lowering it, so a query whose version is a stamp's does not see it as a change. ecs_api->query_chunks and
+// ecs_api->entity_write leave their stamps pending, and ecs_stamps_land, which query.c defines, lands them, skipping a
+// handed-out chunk whose unchanged byte the game set. Every world call lands them first, through ecs_world_use, but for
+// the command buffers' calls, which other threads make while the game may hold chunks; a stamp is only ever read by a
+// world call, so none sees it unlanded.
 typedef struct ecs_stamp {
     ecs_chunk *chunk;
     uint32_t column; // in its table's components
@@ -195,26 +179,27 @@ void ecs_stamps_land(ecs_world *world);
 // so finding it is one load and a compare. Index 0 is never given, so {0} is no entity. A record's generation is its
 // entity's while the index is reserved or alive, and 0 while it is free, which no entity has. An entity is alive once
 // placed in a table; reserved, it has none.
-constexpr uint32_t ECS_PAGE_RECORDS = 1024;
+// A record is published as cog_record; while free, its row is the next free index, or 0 for none.
+constexpr uint32_t ECS_PAGE_RECORDS = COG_WORLD_PAGE_RECORDS;
 
-typedef struct ecs_record {
-    uint32_t generation;
-    uint32_t row;       // in its chunk; while free, the next free index, or 0 for none
-    ecs_table *table;   // NULL until placed
-    ecs_chunk *chunk;
-} ecs_record;
+typedef cog_record ecs_record;
+
+// The table a record's points at, NULL until placed.
+static inline ecs_table *ecs_table_of(const ecs_record *record) {
+    return (ecs_table *)record->table;
+}
 
 // A world. Its mutex guards taking, discarding and submitting command buffers, reserving ids and draining, which may
 // run on several threads; nothing else in it is guarded.
 struct ecs_world {
-    // The pages, each never moved. Reserving, under the mutex, publishes a grown directory and then next_index, both
-    // atomically, so a thread reading the index beside it sees every page an index below next_index needs. A
-    // directory outgrown is kept until the world is destroyed, since a reader may still hold it.
-    ecs_record **pages;
+    // Published, first: the pages, each never moved, next_index and the version, the last a call took. Reserving,
+    // under the mutex, publishes a grown directory and then next_index, both atomically, so a thread reading the index
+    // beside it sees every page an index below next_index needs. A directory outgrown is kept until the world is
+    // destroyed, since a reader may still hold it.
+    cog_world_head head;
     uint32_t page_count, page_capacity;
     ecs_record ***retired_pages; // the directories outgrown
     uint32_t retired_count;
-    uint32_t next_index; // the first index never given
     uint32_t free;       // the first free index, or 0 for none
 
     ecs_table **tables; // in the order made
@@ -233,9 +218,8 @@ struct ecs_world {
     ecs_query **queries; // in no order
     uint32_t query_count, query_capacity;
 
-    uint64_t version;        // the last version a call took
     bool stamps_pending;     // a query's handed-out chunks or a write wait to be stamped
-    ecs_stamp *writes;       // cog_entity_write's pending stamps
+    ecs_stamp *writes;       // ecs_api->entity_write's pending stamps
     uint32_t write_count, write_capacity;
 };
 
@@ -258,11 +242,36 @@ void ecs_entity_free(ecs_world *world, cog_entity entity);
 // The record of a reserved or alive entity; NULL for {0}, a stale id or another world's.
 ecs_record *ecs_entity_record(ecs_world *world, cog_entity entity);
 
-// cog_entity_read in a world already got, with no lookup of its handle: for a caller reading many entities in a row.
-const void *ecs_entity_read(ecs_world *world, cog_entity entity, cog_component component);
+// ---- The api (api.c): the functions cog_ecs_plugin puts in ecs's api, each named ecs_ and its field (api.md, ecs).
 
-// The component of the entity whose record this is, as cog_entity_read reads it, for a caller reading several of one
-// entity's: NULL where it lacks it, and for a NULL record.
-const void *ecs_record_read(const ecs_record *record, cog_component component);
+cog_world ecs_world_create(void);
+void ecs_world_destroy(cog_world world);
+void ecs_world_shrink(cog_world world);
+const cog_world_head *ecs_world_head(cog_world world, const char *call);
+uint64_t ecs_world_take_version(cog_world world);
+bool ecs_entity_is_alive(cog_world world, cog_entity entity);
+cog_component ecs_component_register(const char *name, uint32_t size);
+bool ecs_component_info(cog_component component, const char **name, uint32_t *size);
+cog_query ecs_query_create(cog_world world, const cog_term *terms, uint32_t count);
+void ecs_query_destroy(cog_query query);
+cog_chunk *ecs_query_chunks(cog_query query, uint32_t *count);
+const void *ecs_entity_read(cog_world world, cog_entity entity, cog_component component);
+void *ecs_entity_write(cog_world world, cog_entity entity, cog_component component);
+cog_command_buffer ecs_world_get_command_buffer(cog_world world);
+void ecs_command_buffer_discard(cog_command_buffer buffer);
+void ecs_command_buffer_create_entities(cog_command_buffer buffer, uint32_t count, const cog_component *components,
+                                        const void *const *values, uint32_t component_count, cog_entity *entities);
+void ecs_command_buffer_destroy_entities(cog_command_buffer buffer, const cog_entity *entities, uint32_t count);
+void ecs_command_buffer_add(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
+                            cog_component component, const void *values);
+void ecs_command_buffer_remove(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
+                               cog_component component);
+void ecs_command_buffer_set(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
+                            cog_component component, const void *values);
+void ecs_command_buffer_set_or_add(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
+                                   cog_component component, const void *values);
+void ecs_world_submit(cog_world world, cog_command_buffer buffer);
+uint32_t ecs_world_drain_buffers(cog_world world);
+uint32_t ecs_command_buffer_apply(cog_command_buffer buffer, const char *call);
 
 #endif

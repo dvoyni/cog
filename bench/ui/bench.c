@@ -3,7 +3,7 @@
 // a count, with a tooltip under one, rebuilt as cog elements in the default font; the same screen with 1000 rows, its
 // list a scroll area, still; and that list scrolled by the wheel. Each runs offscreen, one frame at a time, the game's
 // update making the calls an update with UI makes, then FRAMES frames are measured: the calls into cog an update makes,
-// cog_ui_update's time, which gathers, lays out and writes back the whole tree each update, its mean and its least,
+// ui_api->update's time, which gathers, lays out and writes back the whole tree each update, its mean and its least,
 // layout's time alone, as Go's is measured, ui_layout over the items each update gathered, its mean and its least, and
 // its least with each text's info stood in, as Go's text was, what each frame uploads to scene's mirror, the entities
 // whose transforms it copies, their most, and the bytes over every column, and the whole frame's time, rendering
@@ -14,11 +14,17 @@
 #include "uploads.h"
 
 #include <cog.h>
-#include <cog_test.h>
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
+
+static const cog_core_api *core_api; // got right after the composition
+static const cog_platform_api *platform_api; // got right after the composition
+static const cog_gfx_api *gfx_api;           // got right after the composition
+static const cog_ecs_api *ecs_api;           // got right after the composition
+static const cog_scene_api *scene_api;       // got right after the composition
+static const cog_ui_api *ui_api;             // got right after the composition
 
 // The view, in pixels as Go's screenSize, and a unit of the camera a pixel.
 enum { WIDTH = 1280, HEIGHT = 720, RATE = 60 };
@@ -75,19 +81,19 @@ static struct {
 static void update(void *payload) {
     (void)payload;
     calls = 0;
-    CALL(cog_ui_input(ui));
+    CALL(ui_api->input(ui));
     uint32_t interaction_count;
-    CALL(cog_ui_get_interactions(ui, &interaction_count));
-    CALL(cog_world_drain_buffers(world));
+    CALL(ui_api->get_interactions(ui, &interaction_count));
+    CALL(ecs_api->world_drain_buffers(world));
     double start = now();
-    CALL(cog_ui_update(ui));
+    CALL(ui_api->update(ui));
     double seconds = now() - start;
-    CALL(cog_scene_update(scene));
+    CALL(scene_api->update(scene));
     measured.ui_seconds += seconds;
     if (seconds < measured.ui_least) measured.ui_least = seconds;
     measured.calls += calls;
     if (calls > measured.most) measured.most = calls;
-    // Layout alone, timed again over what cog_ui_update gathered: no call of the game's.
+    // Layout alone, timed again over what ui_api->update gathered: no call of the game's.
     double probe = now();
     layout_times layout = layout_measure(ui);
     measured.probing += now() - probe;
@@ -108,33 +114,33 @@ static const char *words(char *out, uint32_t characters) {
 
 static cog_gfx_text text_of(const char *string) {
     return texts[text_count++] =
-               cog_gfx_text_create(cog_new_resource_id(), font, string, &(cog_gfx_text_style){.size = 20});
+               gfx_api->text_create(core_api->new_resource_id(), font, string, &(cog_gfx_text_style){.size = 20});
 }
 
 // Records an element under parent into buffer.
 static cog_entity add(cog_command_buffer buffer, cog_entity parent, cog_ui_element element) {
     const cog_node node = {.parent = parent};
     cog_entity entity;
-    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){cog_node_component(), cog_ui_element_component()},
-                                       (const void *const[]){&node, &element}, 2, &entity);
+    ecs_api->command_buffer_create_entities(buffer, 1, (const cog_component[]){scene_api->node_component(), ui_api->element_component()},
+                                            (const void *const[]){&node, &element}, 2, &entity);
     element_count++;
     return entity;
 }
 
 // Go's screen with rows rows, as its declare builds it, under an orthographic camera of a unit a pixel.
 static void screen_start(uint32_t rows, bool scrolls) {
-    world = cog_world_create();
-    scene = cog_scene_create(world);
-    ui = cog_ui_create(scene);
+    world = ecs_api->world_create();
+    scene = scene_api->create(world);
+    ui = ui_api->create(scene);
     texts = malloc((rows + 3) * sizeof *texts);
     text_count = element_count = 0;
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     const cog_node top = {0};
     const cog_transform at = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
     const cog_camera view = {.projection = COG_CAMERA_ORTHOGRAPHIC};
     cog_entity camera;
-    cog_command_buffer_create_entities(
-        buffer, 1, (const cog_component[]){cog_node_component(), cog_transform_component(), cog_camera_component()},
+    ecs_api->command_buffer_create_entities(
+        buffer, 1, (const cog_component[]){scene_api->node_component(), scene_api->transform_component(), scene_api->camera_component()},
         (const void *const[]){&top, &at, &view}, 3, &camera);
 
     cog_entity root = add(buffer, camera, (cog_ui_element){
@@ -165,21 +171,21 @@ static void screen_start(uint32_t rows, bool scrolls) {
             add(buffer, tooltip, (cog_ui_element){.text = tip, .flags = COG_UI_AUTO_SIZE | COG_UI_WRAP});
         }
     }
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
 }
 
 static void screen_end(void) {
-    cog_ui_destroy(ui);
-    cog_scene_destroy(scene);
-    cog_world_destroy(world);
-    for (uint32_t i = 0; i < text_count; i++) cog_gfx_text_destroy(texts[i]);
+    ui_api->destroy(ui);
+    scene_api->destroy(scene);
+    ecs_api->world_destroy(world);
+    for (uint32_t i = 0; i < text_count; i++) gfx_api->text_destroy(texts[i]);
     free(texts);
 }
 
 static bool texts_ready(void) {
     for (uint32_t i = 0; i < text_count; i++)
-        if (cog_gfx_text_get_state(texts[i]) != COG_RESOURCE_READY) return false;
+        if (gfx_api->text_get_state(texts[i]) != COG_RESOURCE_READY) return false;
     return true;
 }
 
@@ -188,11 +194,11 @@ static int body(void *payload) {
     // A 32 by 32 white square, Go's icon.
     static cog_color pixels[32 * 32];
     for (int i = 0; i < 32 * 32; i++) pixels[i] = (cog_color){255, 255, 255, 255};
-    atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+    atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
-    icon = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, (cog_bytes){pixels, sizeof pixels}, (cog_size){32, 32},
-                                NULL);
-    font = cog_gfx_font_get("cog:fonts/default");
+    icon = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, (cog_bytes){pixels, sizeof pixels}, (cog_size){32, 32},
+                                 NULL);
+    font = gfx_api->font_get("cog:fonts/default");
 
     printf("%-6s %-12s %8s %14s %6s %12s %10s %10s %10s %14s %15s %6s %10s %10s\n", "side", "scenario", "elements",
            "calls a frame", "most", "ui update us", "least us", "layout us", "least us", "stood in least",
@@ -200,12 +206,12 @@ static int body(void *payload) {
     for (size_t i = 0; i < sizeof scenarios / sizeof *scenarios; i++) {
         const scenario *current = &scenarios[i];
         screen_start(current->rows, current->scrolls);
-        cog_on_update(update, NULL);
+        platform_api->on_update(update, NULL);
         uploads_count(scene);
         // Until every text is laid out, then a second for layout and the mirror to settle.
-        while (!texts_ready()) cog_test_step();
-        for (int frame = 0; frame < RATE; frame++) cog_test_step();
-        if (current->wheel) cog_test_mouse_move((cog_vec2){100, 300});
+        while (!texts_ready()) platform_api->test_step();
+        for (int frame = 0; frame < RATE; frame++) platform_api->test_step();
+        if (current->wheel) platform_api->test_mouse_move((cog_vec2){100, 300});
         measured.calls = measured.most = 0;
         measured.ui_seconds = 0;
         measured.ui_least = 1e9;
@@ -216,8 +222,8 @@ static int body(void *payload) {
         uploads_take();
         double start = now();
         for (int frame = 0; frame < FRAMES; frame++) {
-            if (current->wheel && frame % NOTCH_FRAMES == 0) cog_test_mouse_wheel((cog_vec2){0, -1});
-            cog_test_step();
+            if (current->wheel && frame % NOTCH_FRAMES == 0) platform_api->test_mouse_wheel((cog_vec2){0, -1});
+            platform_api->test_step();
             uploads taken = uploads_take();
             uploaded.entities += taken.entities;
             uploaded.bytes += taken.bytes;
@@ -225,7 +231,7 @@ static int body(void *payload) {
         }
         double frames = now() - start - measured.probing;
         uploads_count((cog_scene){0});
-        cog_on_update(NULL, NULL);
+        platform_api->on_update(NULL, NULL);
         screen_end();
         printf("%-6s %-12s %8u %14.1f %6u %12.1f %10.1f %10.1f %10.1f %14.1f %15.1f %6llu %10.1f %10.3f\n", "C",
                current->name, element_count, (double)measured.calls / FRAMES, measured.most,
@@ -235,11 +241,19 @@ static int body(void *payload) {
                (double)uploaded.bytes / 1024 / FRAMES, 1e3 * frames / FRAMES);
         fflush(stdout);
     }
-    cog_gfx_atlas_destroy(atlas);
+    gfx_api->atlas_destroy(atlas);
     return 0;
 }
 
 int main(void) {
-    cog_set_update_rate(RATE, 0);
+    cog_plugin_register_builtins();
+    layout_compose();
+    core_api = cog_core_api_get();
+    platform_api = cog_platform_api_get();
+    gfx_api = cog_gfx_api_get();
+    ecs_api = cog_ecs_api_get();
+    scene_api = cog_scene_api_get();
+    ui_api = cog_ui_api_get();
+    platform_api->set_update_rate(RATE, 0);
     return cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {WIDTH, HEIGHT}}, body, NULL);
 }

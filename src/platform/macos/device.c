@@ -3,9 +3,9 @@
 // the RAM available from Mach's VM statistics, and keep-awake as IOKit's PreventUserIdleDisplaySleep assertion, as
 // SDL and the Go engine hold it. A Mac does not vibrate. URLs open through AppKit, in url.m.
 
-#include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
@@ -49,7 +49,7 @@ void cog_system_keep_awake(bool awake) {
     CFRelease(name);
     if (taken != kIOReturnSuccess) {
         assertion = kIOPMNullAssertionID;
-        cog_log(COG_LOG_WARN, "keep-awake: IOKit refused the display assertion, so the screen may sleep");
+        core_api->log(COG_LOG_WARN, "keep-awake: IOKit refused the display assertion, so the screen may sleep");
     }
 }
 

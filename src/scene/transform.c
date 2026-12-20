@@ -20,14 +20,13 @@
 // derived again as it was, such as one sharing a chunk with one that moved, uploads nothing; never cog_transform,
 // cog_node or cog_visibility, so its own writes are no change it sees.
 
-#include "core/core.h"
-#include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <string.h>
 
-static const char call[] = "cog_scene_update";
+static const char call[] = "scene_api->update";
 
 static uint64_t bounds_changes; // atomically
 
@@ -98,56 +97,48 @@ scene_derived *scene_derived_make(cog_world world) {
                     {scene_components.bounds, COG_TERM_READONLY | COG_TERM_OPTIONAL}},
     };
 
-    scene_derived *d = cog_alloc_zero(sizeof *d);
+    scene_derived *d = core_api->alloc_zero(sizeof *d);
     d->world = world;
     for (query_kind kind = 0; kind < QUERY_COUNT; kind++) {
         uint32_t count = 0;
         while (count < sizeof terms[kind] / sizeof *terms[kind] && terms[kind][count].component) count++;
-        d->queries[kind] = cog_query_create(world, terms[kind], count);
+        d->queries[kind] = ecs_api->query_create(world, terms[kind], count);
     }
     d->stack_capacity = 16;
-    d->stack = cog_alloc(d->stack_capacity * sizeof *d->stack);
+    d->stack = core_api->alloc(d->stack_capacity * sizeof *d->stack);
     return d;
 }
 
 void scene_derived_free(scene_derived *d) {
     for (query_kind kind = 0; kind < QUERY_COUNT; kind++) scene_query_destroy(d->world, d->queries[kind]);
     entities *lists[] = {&d->changed, &d->add_world, &d->drop_world, &d->add_bounds, &d->drop_bounds, &d->bounded};
-    for (size_t i = 0; i < sizeof lists / sizeof *lists; i++) cog_free(lists[i]->items);
-    cog_free(d->found);
-    cog_free(d->stack);
-    cog_free(d);
+    for (size_t i = 0; i < sizeof lists / sizeof *lists; i++) core_api->free(lists[i]->items);
+    core_api->free(d->found);
+    core_api->free(d->stack);
+    core_api->free(d);
 }
 
 static void push(entities *list, cog_entity entity) {
     if (list->count == list->capacity) {
         list->capacity = list->capacity ? list->capacity * 2 : 64;
-        list->items = cog_realloc(list->items, list->capacity * sizeof *list->items);
+        list->items = core_api->realloc(list->items, list->capacity * sizeof *list->items);
     }
     list->items[list->count++] = entity;
-}
-
-static const cog_entity *ids_of(const cog_chunk *chunk) {
-    return ecs_chunk_ids(chunk->base);
-}
-
-static bool same(cog_entity a, cog_entity b) {
-    return a.index == b.index && a.generation == b.generation;
 }
 
 // Every entity query hands out, into list.
 static void collect(cog_query query, entities *list) {
     uint32_t count;
-    const cog_chunk *chunks = cog_query_chunks(query, &count);
+    const cog_chunk *chunks = ecs_api->query_chunks(query, &count);
     for (uint32_t i = 0; i < count; i++)
-        for (uint32_t row = 0; row < chunks[i].count; row++) push(list, ids_of(&chunks[i])[row]);
+        for (uint32_t row = 0; row < chunks[i].count; row++) push(list, cog_chunk_ids(&chunks[i])[row]);
 }
 
 // Sorts the rows of one of the mesh queries' chunks: those whose mesh is ready gain cog_bounds where they lack it and
 // have it derived again where they have it, and the others lose it.
 static void sort_meshes(scene_derived *d, cog_query query) {
     uint32_t count;
-    const cog_chunk *chunks = cog_query_chunks(query, &count);
+    const cog_chunk *chunks = ecs_api->query_chunks(query, &count);
     for (uint32_t i = 0; i < count; i++) {
         const cog_chunk *chunk = &chunks[i];
         const cog_mesh *meshes = cog_chunk_column(chunk, 0);
@@ -155,8 +146,8 @@ static void sort_meshes(scene_derived *d, cog_query query) {
         for (uint32_t row = 0; row < chunk->count; row++) {
             cog_box box;
             bool ready = scene_mesh_bounds(meshes[row], &box);
-            if (ready) push(bounded ? &d->bounded : &d->add_bounds, ids_of(chunk)[row]);
-            else if (bounded) push(&d->drop_bounds, ids_of(chunk)[row]);
+            if (ready) push(bounded ? &d->bounded : &d->add_bounds, cog_chunk_ids(chunk)[row]);
+            else if (bounded) push(&d->drop_bounds, cog_chunk_ids(chunk)[row]);
         }
     }
 }
@@ -164,61 +155,49 @@ static void sort_meshes(scene_derived *d, cog_query query) {
 // Records list's change into buffer, emptying it: true where it held any.
 static bool record(cog_command_buffer buffer, entities *list, cog_component component, bool add) {
     if (!list->count) return false;
-    if (add) cog_command_buffer_add(buffer, list->items, list->count, component, nullptr);
-    else cog_command_buffer_remove(buffer, list->items, list->count, component);
+    if (add) ecs_api->command_buffer_add(buffer, list->items, list->count, component, nullptr);
+    else ecs_api->command_buffer_remove(buffer, list->items, list->count, component);
     list->count = 0;
     return true;
 }
 
-// An alive entity's row, its component's value there, NULL where it lacks it.
-static void *value_of(const ecs_record *row, cog_component component) {
-    char *column = ecs_chunk_column(row->table, row->chunk, component);
-    return column ? column + (size_t)row->row * ecs_component_size(component) : nullptr;
-}
-
-// Stamps row's chunk's column of component, which its table has, with version.
-static void stamp(const ecs_record *row, cog_component component, uint64_t version) {
-    uint32_t column = ecs_column_of(row->table, component);
-    if (row->chunk->versions[column] < version) row->chunk->versions[column] = version;
-}
-
 // The links of the entity row holds, NULL for one outside the tree.
-static const cog_node *links_at(const ecs_record *row) {
-    return value_of(row, scene_components.node);
+static const cog_node *links_at(const cog_record *row) {
+    return cog_record_value(row, scene_components.node);
 }
 
 // An alive entity's row, NULL for a stale one.
-static const ecs_record *row_of(ecs_world *world, cog_entity entity) {
-    const ecs_record *row = ecs_entity_record(world, entity);
+static const cog_record *row_of(const cog_world_head *world, cog_entity entity) {
+    const cog_record *row = cog_world_record(world, entity);
     return row && row->table ? row : nullptr;
 }
 
 // Derives the bounds of row's entity under matrix, where it has cog_bounds and its mesh is ready.
-static void derive_bounds(const ecs_record *row, cog_mat4 matrix, uint64_t version) {
-    cog_bounds *bounds = value_of(row, scene_components.bounds);
-    const cog_mesh *mesh = value_of(row, scene_components.mesh);
+static void derive_bounds(const cog_record *row, cog_mat4 matrix, uint64_t version) {
+    cog_bounds *bounds = cog_record_value(row, scene_components.bounds);
+    const cog_mesh *mesh = cog_record_value(row, scene_components.mesh);
     cog_box box;
     if (!bounds || !mesh || !scene_mesh_bounds(*mesh, &box)) return;
-    const cog_sprite_data *sprite = value_of(row, scene_components.sprite_data);
-    if (sprite) box = scene_sprite_bounds(sprite, value_of(row, scene_components.animation_state), box, call);
+    const cog_sprite_data *sprite = cog_record_value(row, scene_components.sprite_data);
+    if (sprite) box = scene_sprite_bounds(sprite, cog_record_value(row, scene_components.animation_state), box, call);
     box = scene_box_transform(box, matrix);
     if (!memcmp(&bounds->box, &box, sizeof box)) return;
     bounds->box = box;
-    stamp(row, scene_components.bounds, version);
+    cog_record_stamp(row, scene_components.bounds, version);
 }
 
 // Derives row's entity under its parent's placement, giving its own, for its children.
-static placement derive(const ecs_record *row, placement parent, uint64_t version) {
-    const cog_transform *t = value_of(row, scene_components.transform);
-    const cog_visibility *v = value_of(row, scene_components.visibility);
+static placement derive(const cog_record *row, placement parent, uint64_t version) {
+    const cog_transform *t = cog_record_value(row, scene_components.transform);
+    const cog_visibility *v = cog_record_value(row, scene_components.visibility);
     placement own = {
         .matrix = t ? cog_mat4_mul(parent.matrix, cog_mat4_trs(t->position, t->rotation, t->scale)) : parent.matrix,
         .shown = parent.shown && (!v || v->visible),
     };
-    cog_world_transform *world = value_of(row, scene_components.world_transform);
+    cog_world_transform *world = cog_record_value(row, scene_components.world_transform);
     if (world && (memcmp(&world->matrix, &own.matrix, sizeof own.matrix) || world->shown != own.shown)) {
         *world = (cog_world_transform){own.matrix, own.shown};
-        stamp(row, scene_components.world_transform, version);
+        cog_record_stamp(row, scene_components.world_transform, version);
     }
     derive_bounds(row, own.matrix, version);
     return own;
@@ -226,15 +205,15 @@ static placement derive(const ecs_record *row, placement parent, uint64_t versio
 
 // The placement entity's parent hands down: the world transform of the nearest node above it carrying one, the nodes
 // between moving nothing, and shown where that one and every node between are visible.
-static placement placement_above(ecs_world *world, const ecs_record *row) {
+static placement placement_above(const cog_world_head *world, const cog_record *row) {
     bool shown = true;
     const cog_node *links = links_at(row);
     for (cog_entity above = links ? links->parent : (cog_entity){}; above.index;) {
-        const ecs_record *at = row_of(world, above);
+        const cog_record *at = row_of(world, above);
         if (!at) break;
-        const cog_world_transform *derived = value_of(at, scene_components.world_transform);
+        const cog_world_transform *derived = cog_record_value(at, scene_components.world_transform);
         if (derived) return (placement){derived->matrix, derived->shown && shown};
-        const cog_visibility *v = value_of(at, scene_components.visibility);
+        const cog_visibility *v = cog_record_value(at, scene_components.visibility);
         if (v && !v->visible) shown = false;
         links = links_at(at);
         above = links ? links->parent : (cog_entity){};
@@ -243,11 +222,11 @@ static placement placement_above(ecs_world *world, const ecs_record *row) {
 }
 
 // Whether a node above the alive entity row holds was found changed in this update.
-static bool found_above(const scene_derived *d, ecs_world *world, const ecs_record *row) {
+static bool found_above(const scene_derived *d, const cog_world_head *world, const cog_record *row) {
     const cog_node *links = links_at(row);
     for (cog_entity above = links ? links->parent : (cog_entity){}; above.index;) {
         if (d->found[above.index] >= d->updates * 2) return true;
-        const ecs_record *at = row_of(world, above);
+        const cog_record *at = row_of(world, above);
         links = at ? links_at(at) : nullptr;
         above = links ? links->parent : (cog_entity){};
     }
@@ -255,37 +234,38 @@ static bool found_above(const scene_derived *d, ecs_world *world, const ecs_reco
 }
 
 // Derives top's subtree, depth first, from its parent's placement.
-static void derive_below(scene_derived *d, ecs_world *world, cog_entity top, placement parent, uint64_t version) {
+static void derive_below(scene_derived *d, const cog_world_head *world, cog_entity top, placement parent,
+                         uint64_t version) {
     uint32_t depth = 0;
     d->stack[0] = parent;
     for (cog_entity at = top;;) {
-        const ecs_record *row = row_of(world, at);
+        const cog_record *row = row_of(world, at);
         placement own = derive(row, d->stack[depth], version);
         d->found[at.index] = d->updates * 2 + 1;
         const cog_node *links = links_at(row);
         if (links && links->first_child.index) {
             if (++depth == d->stack_capacity) {
                 d->stack_capacity *= 2;
-                d->stack = cog_realloc(d->stack, d->stack_capacity * sizeof *d->stack);
+                d->stack = core_api->realloc(d->stack, d->stack_capacity * sizeof *d->stack);
             }
             d->stack[depth] = own;
             at = links->first_child;
             continue;
         }
         // The next sibling of at or of the nearest node above it, below top.
-        while (!same(at, top)) {
+        while (!cog_entity_equal(at, top)) {
             links = links_at(row_of(world, at));
             if (links->next_sibling.index) break;
             at = links->parent;
             depth--;
         }
-        if (same(at, top)) return;
+        if (cog_entity_equal(at, top)) return;
         at = links->next_sibling;
     }
 }
 
 void scene_derived_update(scene_derived *d, cog_command_buffer buffer) {
-    ecs_world *world = ecs_world_use(d->world, call);
+    const cog_world_head *world = ecs_api->world_head(d->world, call);
     if (!world) return;
     collect(d->queries[UNDERIVED], &d->add_world);
     collect(d->queries[STRAY], &d->drop_world);
@@ -300,7 +280,7 @@ void scene_derived_update(scene_derived *d, cog_command_buffer buffer) {
     moved |= record(buffer, &d->drop_bounds, scene_components.bounds, false);
     moved |= record(buffer, &d->add_world, scene_components.world_transform, true);
     moved |= record(buffer, &d->add_bounds, scene_components.bounds, true);
-    if (moved) ecs_command_buffer_apply(buffer, call);
+    if (moved) ecs_api->command_buffer_apply(buffer, call);
 
     // Rows the changes moved are stamped, so these find them.
     d->updates++;
@@ -311,15 +291,15 @@ void scene_derived_update(scene_derived *d, cog_command_buffer buffer) {
     if (world->next_index > d->found_capacity) {
         uint32_t capacity = d->found_capacity ? d->found_capacity : 64;
         while (capacity < world->next_index) capacity *= 2;
-        d->found = cog_realloc(d->found, capacity * sizeof *d->found);
+        d->found = core_api->realloc(d->found, capacity * sizeof *d->found);
         memset(d->found + d->found_capacity, 0, (capacity - d->found_capacity) * sizeof *d->found);
         d->found_capacity = capacity;
     }
     for (uint32_t i = 0; i < d->changed.count; i++) d->found[d->changed.items[i].index] = d->updates * 2;
-    uint64_t version = ++world->version;
+    uint64_t version = ecs_api->world_take_version(d->world);
     for (uint32_t i = 0; i < d->changed.count; i++) {
         cog_entity entity = d->changed.items[i];
-        const ecs_record *row = row_of(world, entity);
+        const cog_record *row = row_of(world, entity);
         // Found twice, by two of its components, derived by a walk already, or below a node found, whose walk derives
         // it.
         if (d->found[entity.index] != d->updates * 2 || found_above(d, world, row)) continue;
@@ -328,17 +308,17 @@ void scene_derived_update(scene_derived *d, cog_command_buffer buffer) {
     for (uint32_t i = 0; i < d->bounded.count; i++) {
         // A walk derived its bounds already.
         if (d->found[d->bounded.items[i].index] == d->updates * 2 + 1) continue;
-        const ecs_record *row = row_of(world, d->bounded.items[i]);
-        const cog_world_transform *derived = row ? value_of(row, scene_components.world_transform) : nullptr;
+        const cog_record *row = row_of(world, d->bounded.items[i]);
+        const cog_world_transform *derived = row ? cog_record_value(row, scene_components.world_transform) : nullptr;
         if (derived) derive_bounds(row, derived->matrix, version);
     }
 }
 
-cog_mat4 cog_entity_world_transform(cog_world world_handle, cog_entity entity) {
-    ecs_world *world = ecs_world_use(world_handle, __func__);
+cog_mat4 scene_entity_world_transform(cog_world world_handle, cog_entity entity) {
+    const cog_world_head *world = ecs_api->world_head(world_handle, "scene_api->entity_world_transform");
     cog_mat4 matrix = cog_mat4_identity();
-    for (const ecs_record *row = world ? row_of(world, entity) : nullptr; row;) {
-        const cog_transform *t = value_of(row, scene_components.transform);
+    for (const cog_record *row = world ? row_of(world, entity) : nullptr; row;) {
+        const cog_transform *t = cog_record_value(row, scene_components.transform);
         if (t) matrix = cog_mat4_mul(cog_mat4_trs(t->position, t->rotation, t->scale), matrix);
         const cog_node *links = links_at(row);
         row = links && links->parent.index ? row_of(world, links->parent) : nullptr;

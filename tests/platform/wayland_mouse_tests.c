@@ -18,7 +18,6 @@
 
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 #include "input_events.h"
@@ -103,34 +102,36 @@ static struct {
 } positions_read;
 
 static int body_moving(void *) {
-    cog_test_step();
+    platform_api->test_step();
     cog_wayland_take_scale(2);
     cog_input_snapshot();
     cog_wayland_hear_pointer_enter(5, 10, 20);
     cog_input_snapshot();
-    positions_read.entered = cog_get_mouse_position();
-    positions_read.entered_delta = cog_get_mouse_delta();
+    positions_read.entered = platform_api->get_mouse_position();
+    positions_read.entered_delta = platform_api->get_mouse_delta();
     describe_input_events(positions_read.entered_events, sizeof positions_read.entered_events);
     cog_wayland_hear_pointer_motion(30.5, 40.25);
     cog_input_snapshot();
-    positions_read.moved = cog_get_mouse_position();
-    positions_read.moved_delta = cog_get_mouse_delta();
+    positions_read.moved = platform_api->get_mouse_position();
+    positions_read.moved_delta = platform_api->get_mouse_delta();
     describe_input_events(positions_read.moved_events, sizeof positions_read.moved_events);
     cog_wayland_hear_pointer_motion(32, 41);
     cog_wayland_hear_pointer_motion(35, 40);
     cog_input_snapshot();
-    positions_read.moved_again_delta = cog_get_mouse_delta();
+    positions_read.moved_again_delta = platform_api->get_mouse_delta();
     describe_input_events(positions_read.moved_again_events, sizeof positions_read.moved_again_events);
     // Over a libdecor frame's decorations, or elsewhere, the pointer's motion is not the window's.
     cog_wayland_hear_pointer_leave();
     cog_wayland_hear_pointer_motion(1, 1);
     cog_input_snapshot();
-    positions_read.after_leave = cog_get_mouse_position();
+    positions_read.after_leave = platform_api->get_mouse_position();
     describe_input_events(positions_read.after_leave_events, sizeof positions_read.after_leave_events);
     return 0;
 }
 
 TEST_CHILD(wayland_mouse_moves_at_scale_2) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_wayland(body_moving);
     check_vec2((cog_vec2){20, 40}, positions_read.entered);
     check_vec2((cog_vec2){0, 0}, positions_read.entered_delta);
@@ -165,7 +166,7 @@ static void press(uint32_t button, bool down) {
 }
 
 static int body_pressing(void *) {
-    cog_test_step();
+    platform_api->test_step();
     cog_wayland_hear_pointer_enter(1, 5, 5);
     cog_input_snapshot();
     press(BTN_LEFT, true);
@@ -178,23 +179,25 @@ static int body_pressing(void *) {
     press(BTN_TASK, true); // none of cog's
     cog_input_snapshot();
     for (int i = 0; i < COG_MOUSE_BUTTON_COUNT; i++) {
-        buttons_read.down[i] = cog_is_mouse_button_down((cog_mouse_button)i);
-        buttons_read.pressed[i] = cog_is_mouse_button_pressed((cog_mouse_button)i);
-        buttons_read.released[i] = cog_is_mouse_button_released((cog_mouse_button)i);
+        buttons_read.down[i] = platform_api->is_mouse_button_down((cog_mouse_button)i);
+        buttons_read.pressed[i] = platform_api->is_mouse_button_pressed((cog_mouse_button)i);
+        buttons_read.released[i] = platform_api->is_mouse_button_released((cog_mouse_button)i);
     }
-    buttons_read.position = cog_get_mouse_position();
+    buttons_read.position = platform_api->get_mouse_position();
     describe_input_events(buttons_read.pressed_events, sizeof buttons_read.pressed_events);
     cog_wayland_hear_pointer_leave();
     cog_input_snapshot();
     for (int i = 0; i < COG_MOUSE_BUTTON_COUNT; i++) {
-        buttons_read.down_after_leave[i] = cog_is_mouse_button_down((cog_mouse_button)i);
-        buttons_read.released_by_leave[i] = cog_is_mouse_button_released((cog_mouse_button)i);
+        buttons_read.down_after_leave[i] = platform_api->is_mouse_button_down((cog_mouse_button)i);
+        buttons_read.released_by_leave[i] = platform_api->is_mouse_button_released((cog_mouse_button)i);
     }
     describe_input_events(buttons_read.leave_events, sizeof buttons_read.leave_events);
     return 0;
 }
 
 TEST_CHILD(wayland_mouse_presses_five_buttons) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_wayland(body_pressing);
     // Left, right, middle, back, forward.
     static const bool down[] = {true, true, false, true, false}, released[] = {false, false, true, false, true};
@@ -234,11 +237,11 @@ static struct {
 
 static cog_vec2 snapshot_wheel(void) {
     cog_input_snapshot();
-    return cog_get_mouse_wheel();
+    return platform_api->get_mouse_wheel();
 }
 
 static int body_scrolling(void *) {
-    cog_test_step();
+    platform_api->test_step();
     cog_wayland_hear_pointer_enter(1, 5, 5);
     // value120 counts over discrete steps and the continuous value, once a frame closes it.
     cog_wayland_hear_pointer_axis(WL_POINTER_AXIS_VERTICAL_SCROLL, -15);
@@ -270,6 +273,8 @@ static int body_scrolling(void *) {
 }
 
 TEST_CHILD(wayland_mouse_scrolls) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_wayland(body_scrolling);
     check_vec2((cog_vec2){0, 0}, wheel_read.before_frame);
     check_vec2((cog_vec2){0, 1}, wheel_read.value120);
@@ -287,12 +292,13 @@ TEST(a_wayland_axis_value120_of_minus_120_gives_a_notch_on_y_and_discrete_and_co
 
 // Each frame's turn listed, precise where its axis source is a finger or a continuous device, and where no source is
 // told, as by a pointer older than version 5, where it turns a fraction of a notch; a wheel's or a tilted wheel's is
-// not.
+// not. At scale 1, whatever the compositor's output, so the positions listed are the surface's own.
 
 static char precise_events[512];
 
 static int body_scrolling_precisely(void *) {
-    cog_test_step();
+    platform_api->test_step();
+    cog_wayland_take_scale(1);
     cog_wayland_hear_pointer_enter(1, 5, 6);
     cog_wayland_hear_pointer_axis_source(WL_POINTER_AXIS_SOURCE_WHEEL);
     cog_wayland_hear_pointer_axis_value120(WL_POINTER_AXIS_VERTICAL_SCROLL, -120);
@@ -316,6 +322,8 @@ static int body_scrolling_precisely(void *) {
 }
 
 TEST_CHILD(wayland_mouse_scrolls_precisely) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_wayland(body_scrolling_precisely);
     CHECK_EQ_STR("move left 5,6 mouse | wheel 0,1 at 5,6 mouse | wheel 0,-1 at 5,6 mouse precise | "
                  "wheel 2,0 at 5,6 mouse precise | wheel 1,0 at 5,6 mouse | wheel 0,-0.5 at 5,6 mouse precise | "
@@ -404,7 +412,7 @@ static void take_heard(char *taken, size_t size) {
 static bool locked_in_update;
 
 static void update_reading_the_lock(void *) {
-    locked_in_update = cog_is_cursor_locked();
+    locked_in_update = platform_api->is_cursor_locked();
 }
 
 static struct {
@@ -414,16 +422,16 @@ static struct {
 } lock_read;
 
 static int body_locking(void *) {
-    cog_test_step();
+    platform_api->test_step();
     cog_wayland_take_scale(1);
     use_fake_pointer(true);
     activate_window();
     cog_wayland_hear_pointer_enter(9, 10, 10);
     cog_input_snapshot();
-    lock_read.position_before = cog_get_mouse_position();
+    lock_read.position_before = platform_api->get_mouse_position();
     heard[0] = '\0';
-    cog_set_cursor_locked(true);
-    cog_test_step();
+    platform_api->set_cursor_locked(true);
+    platform_api->test_step();
     take_heard(lock_read.asked, sizeof lock_read.asked);
     lock_read.before = locked_in_update;
     // Locked: relative motion adds up, pointer motion is dropped.
@@ -433,9 +441,9 @@ static int body_locking(void *) {
     cog_wayland_hear_pointer_motion(50, 50);
     cog_wayland_hear_relative_motion(-1, 0.5);
     cog_input_snapshot();
-    lock_read.locked_position = cog_get_mouse_position();
-    lock_read.locked_delta = cog_get_mouse_delta();
-    cog_test_step();
+    lock_read.locked_position = platform_api->get_mouse_position();
+    lock_read.locked_delta = platform_api->get_mouse_delta();
+    platform_api->test_step();
     lock_read.after_locked = locked_in_update;
     // Unlocked, the persistent lock kept: relative motion adds nothing, and the first motion places the mouse.
     cog_wayland_hear_unlocked();
@@ -443,21 +451,23 @@ static int body_locking(void *) {
     cog_wayland_hear_relative_motion(7, 7);
     cog_wayland_hear_pointer_motion(20, 30);
     cog_input_snapshot();
-    lock_read.unlocked_position = cog_get_mouse_position();
-    lock_read.unlocked_delta = cog_get_mouse_delta();
+    lock_read.unlocked_position = platform_api->get_mouse_position();
+    lock_read.unlocked_delta = platform_api->get_mouse_delta();
     cog_wayland_hear_pointer_motion(21, 30);
     cog_input_snapshot();
-    lock_read.moved_delta = cog_get_mouse_delta();
-    cog_test_step();
+    lock_read.moved_delta = platform_api->get_mouse_delta();
+    platform_api->test_step();
     lock_read.after_unlocked = locked_in_update;
-    cog_set_cursor_locked(false);
-    cog_test_step();
+    platform_api->set_cursor_locked(false);
+    platform_api->test_step();
     take_heard(lock_read.heard_let_go, sizeof lock_read.heard_let_go);
     return 0;
 }
 
 TEST_CHILD(wayland_cursor_locks) {
-    cog_on_update(update_reading_the_lock, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(update_reading_the_lock, nullptr);
     run_on_wayland(body_locking);
     CHECK_EQ_STR("lock ", lock_read.asked);
     CHECK(!lock_read.before);
@@ -487,24 +497,26 @@ static struct {
 } unconstrained_read;
 
 static int body_locking_unconstrained(void *) {
-    cog_test_step();
+    platform_api->test_step();
     use_fake_pointer(true);
     cog_wayland_pointer_constraints = nullptr;
     activate_window();
     cog_wayland_hear_pointer_enter(3, 10, 10);
     heard[0] = '\0';
-    cog_set_cursor_locked(true);
-    cog_test_step();
+    platform_api->set_cursor_locked(true);
+    platform_api->test_step();
     unconstrained_read.after_asked = locked_in_update;
     cog_wayland_hear_locked();
-    cog_test_step();
+    platform_api->test_step();
     unconstrained_read.after_locked = locked_in_update;
     take_heard(unconstrained_read.heard_asked, sizeof unconstrained_read.heard_asked);
     return 0;
 }
 
 TEST_CHILD(wayland_cursor_locks_without_pointer_constraints) {
-    cog_on_update(update_reading_the_lock, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(update_reading_the_lock, nullptr);
     run_on_wayland(body_locking_unconstrained);
     CHECK_EQ_STR("", unconstrained_read.heard_asked);
     CHECK(!unconstrained_read.after_asked);
@@ -523,35 +535,37 @@ TEST(without_pointer_constraints_a_wayland_lock_asked_reads_false) {
 static char shapes_heard[512];
 
 static int body_shaping(void *) {
-    cog_test_step();
+    platform_api->test_step();
     use_fake_pointer(true);
     heard[0] = '\0';
     // The arrow at the enter, and each shape set after with its serial.
     cog_wayland_hear_pointer_enter(21, 10, 10);
     for (cog_cursor shape = COG_CURSOR_TEXT; shape <= COG_CURSOR_MOVE; shape++) {
-        cog_set_cursor(shape);
-        cog_test_step();
+        platform_api->set_cursor(shape);
+        platform_api->test_step();
     }
     // A new enter sets the shape again with its own serial; hiding sets no surface, and showing the shape kept.
-    cog_set_cursor(COG_CURSOR_HAND);
-    cog_test_step();
+    platform_api->set_cursor(COG_CURSOR_HAND);
+    platform_api->test_step();
     cog_wayland_hear_pointer_enter(22, 10, 10);
-    cog_set_cursor_visible(false);
-    cog_test_step();
-    cog_set_cursor(COG_CURSOR_TEXT);
-    cog_test_step();
-    cog_set_cursor_visible(true);
-    cog_test_step();
+    platform_api->set_cursor_visible(false);
+    platform_api->test_step();
+    platform_api->set_cursor(COG_CURSOR_TEXT);
+    platform_api->test_step();
+    platform_api->set_cursor_visible(true);
+    platform_api->test_step();
     // While the pointer is elsewhere, nothing is set until it enters.
     cog_wayland_hear_pointer_leave();
-    cog_set_cursor(COG_CURSOR_WAIT);
-    cog_test_step();
+    platform_api->set_cursor(COG_CURSOR_WAIT);
+    platform_api->test_step();
     cog_wayland_hear_pointer_enter(23, 10, 10);
     take_heard(shapes_heard, sizeof shapes_heard);
     return 0;
 }
 
 TEST_CHILD(wayland_cursor_sets_shapes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_wayland(body_shaping);
     CHECK_EQ_STR("device shape 21 1 shape 21 9 shape 21 4 shape 21 8 shape 21 26 shape 21 27 shape 21 15 shape 21 6 "
                  "shape 21 29 shape 21 28 shape 21 13 shape 21 4 shape 22 4 cursor 22 none shape 22 9 shape 23 6 ",
@@ -571,21 +585,23 @@ static struct {
 } theme_read;
 
 static int body_using_the_theme(void *) {
-    cog_test_step();
+    platform_api->test_step();
     use_fake_pointer(false);
     cog_wayland_take_scale(2);
     heard[0] = '\0';
     cog_wayland_hear_pointer_enter(31, 10, 10);
     take_heard(theme_read.heard_entering, sizeof theme_read.heard_entering);
     theme_read.own_surface = theme_surface_set && theme_surface_set != cog_wayland_surface();
-    cog_set_cursor(COG_CURSOR_RESIZE_H);
-    cog_set_cursor_visible(false);
-    cog_test_step();
+    platform_api->set_cursor(COG_CURSOR_RESIZE_H);
+    platform_api->set_cursor_visible(false);
+    platform_api->test_step();
     take_heard(theme_read.heard_hidden, sizeof theme_read.heard_hidden);
     return 0;
 }
 
 TEST_CHILD(wayland_cursor_uses_the_theme) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_wayland(body_using_the_theme);
     CHECK_EQ_STR("cursor 31 surface ", theme_read.heard_entering);
     CHECK(theme_read.own_surface);
@@ -605,25 +621,27 @@ TEST(without_cursor_shape_v1_the_wayland_cursor_is_the_themes_image_on_a_surface
 // Where the compositor has no seat, as headless weston, there is no pointer, so nothing is sent.
 
 static int body_locking_and_shaping(void *) {
-    cog_test_step();
-    cog_set_cursor_locked(true);
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->set_cursor_locked(true);
+    platform_api->test_step();
     for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_MOVE; shape++) {
-        cog_set_cursor(shape);
-        cog_test_step();
+        platform_api->set_cursor(shape);
+        platform_api->test_step();
     }
-    cog_set_cursor_visible(false);
-    cog_test_step();
-    cog_set_cursor_visible(true);
-    cog_set_cursor_locked(false);
-    cog_test_step();
+    platform_api->set_cursor_visible(false);
+    platform_api->test_step();
+    platform_api->set_cursor_visible(true);
+    platform_api->set_cursor_locked(false);
+    platform_api->test_step();
     // A round trip, so the compositor has answered every request.
     cog_wayland.wl_display_roundtrip(cog_wayland_connection());
-    cog_test_step();
+    platform_api->test_step();
     return 0;
 }
 
 TEST_CHILD(wayland_cursor_locks_and_shapes_with_the_compositor) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_on_wayland(body_locking_and_shaping);
 }
 

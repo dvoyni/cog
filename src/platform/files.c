@@ -14,11 +14,12 @@
 // one is reported once the lock is let go.
 //
 // The default mount is made by the first call that reaches the mounts, rather than as the library loads, since the
-// game's cog_set_allocator must come before cog's first allocation.
+// game's composition must come before cog's first allocation.
 
 #include "platform/platform.h"
 #include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -92,17 +93,17 @@ static cog_handles requests = {.name = "file system request"};
 // Takes the lock and gives the object id holds, retiring id when asked to. For 0 and a stale id, gives NULL with the
 // lock let go, failing call for a stale one.
 static void *lock_object(const char *call, cog_handles *handles, uint64_t id, bool retire) {
-    cog_mutex_lock(&space.lock);
+    core_api->mutex_lock(&space.lock);
     bool failed = true;
-    void *object = retire ? cog_handle_retire(handles, id, nullptr) : cog_handle_get(handles, id, nullptr, &failed);
+    void *object = retire ? core_api->handle_retire(handles, id, nullptr) : cog_handle_get(handles, id, nullptr, &failed);
     if (object) return object;
-    cog_mutex_unlock(&space.lock);
-    if (id != 0) cog_handle_fail_stale(handles, id, call);
+    core_api->mutex_unlock(&space.lock);
+    if (id != 0) core_api->handle_fail_stale(handles, id, call);
     return nullptr;
 }
 
 static char *copy(const char *text, size_t length) {
-    char *c = cog_alloc(length + 1);
+    char *c = core_api->alloc(length + 1);
     memcpy(c, text, length);
     c[length] = '\0';
     return c;
@@ -117,7 +118,7 @@ static size_t trimmed_length(const char *path) {
 
 // ---- paths
 
-const char *cog_file_path_problem(const char *path) {
+const char *platform_file_path_problem(const char *path) {
     if (path[0] == '/') return "paths may not start with \"/\"";
     if (strstr(path, "..")) return "paths may not contain \"..\"";
     return nullptr;
@@ -126,11 +127,11 @@ const char *cog_file_path_problem(const char *path) {
 // Whether path may name a file or a mount, failing call with the reason if not.
 static bool path_ok(const char *call, const char *path) {
     if (!path) {
-        cog_fail_at_call(call, "path is NULL");
+        core_api->fail_at_call(call, "path is NULL");
         return false;
     }
-    const char *problem = cog_file_path_problem(path);
-    if (problem) cog_fail_at_call(call, "\"%s\": %s", path, problem);
+    const char *problem = platform_file_path_problem(path);
+    if (problem) core_api->fail_at_call(call, "\"%s\": %s", path, problem);
     return !problem;
 }
 
@@ -166,7 +167,7 @@ static void unmount(file_system *fs) {
         if (space.mounts[i] != fs) continue;
         memmove(&space.mounts[i], &space.mounts[i + 1], (space.mount_count - i - 1) * sizeof *space.mounts);
         space.mount_count--;
-        cog_free(fs->mount_path);
+        core_api->free(fs->mount_path);
         fs->mount_path = nullptr;
         return;
     }
@@ -177,7 +178,7 @@ static void mount(file_system *fs, const char *path, size_t length, int32_t prio
     unmount(fs);
     if (space.mount_count == space.mount_capacity) {
         space.mount_capacity = space.mount_capacity ? space.mount_capacity * 2 : 8;
-        space.mounts = cog_realloc(space.mounts, space.mount_capacity * sizeof *space.mounts);
+        space.mounts = core_api->realloc(space.mounts, space.mount_capacity * sizeof *space.mounts);
     }
     fs->mount_path = copy(path, length);
     fs->priority = priority;
@@ -198,7 +199,7 @@ static bool let_go(file_system *fs) {
 // Destroys the backend of a file system that nothing holds, and frees it. Without the lock.
 static void finish(file_system *fs) {
     if (fs->reader.destroy) fs->reader.destroy(fs->payload);
-    cog_free(fs);
+    core_api->free(fs);
 }
 
 // Frees a file nothing else reaches, releasing a ready read's data first. Without the lock.
@@ -206,18 +207,18 @@ static void discard(file *f) {
     if (f->operation == operation_read && f->state == COG_FILE_READY) {
         file_system *fs = f->asked;
         if (fs->reader.release) fs->reader.release(fs->payload, (cog_fs_request){f->request});
-        cog_mutex_lock(&space.lock);
+        core_api->mutex_lock(&space.lock);
         bool finished = let_go(fs);
-        cog_mutex_unlock(&space.lock);
+        core_api->mutex_unlock(&space.lock);
         if (finished) finish(fs);
     }
-    if (f->operation == operation_write) cog_free((void *)f->data.ptr);
-    for (uint32_t i = 0; i < f->listed_count; i++) cog_free((char *)f->listed[i].entry.name);
-    for (uint32_t i = 0; i < f->entry_count; i++) cog_free((char *)f->entries[i].name);
-    cog_free(f->listed);
-    cog_free(f->entries);
-    cog_free(f->path);
-    cog_free(f);
+    if (f->operation == operation_write) core_api->free((void *)f->data.ptr);
+    for (uint32_t i = 0; i < f->listed_count; i++) core_api->free((char *)f->listed[i].entry.name);
+    for (uint32_t i = 0; i < f->entry_count; i++) core_api->free((char *)f->entries[i].name);
+    core_api->free(f->listed);
+    core_api->free(f->entries);
+    core_api->free(f->path);
+    core_api->free(f);
 }
 
 // ---- lists
@@ -226,7 +227,7 @@ static void discard(file *f) {
 static void add_entry(file *f, const char *name, size_t length, bool is_directory, uint64_t size) {
     if (f->listed_count == f->listed_capacity) {
         f->listed_capacity = f->listed_capacity ? f->listed_capacity * 2 : 16;
-        f->listed = cog_realloc(f->listed, f->listed_capacity * sizeof *f->listed);
+        f->listed = core_api->realloc(f->listed, f->listed_capacity * sizeof *f->listed);
     }
     f->listed[f->listed_count] = (listed_entry){{copy(name, length), is_directory, size}, f->listed_count};
     f->listed_count++;
@@ -242,15 +243,15 @@ static int by_name_then_rank(const void *a, const void *b) {
 static void merge(file *f) {
     if (f->listed_count == 0) return;
     qsort(f->listed, f->listed_count, sizeof *f->listed, by_name_then_rank);
-    f->entries = cog_alloc(f->listed_count * sizeof *f->entries);
+    f->entries = core_api->alloc(f->listed_count * sizeof *f->entries);
     uint32_t n = 0;
     for (uint32_t i = 0; i < f->listed_count; i++) {
         cog_fs_entry entry = f->listed[i].entry;
-        if (n > 0 && strcmp(f->entries[n - 1].name, entry.name) == 0) cog_free((char *)entry.name);
+        if (n > 0 && strcmp(f->entries[n - 1].name, entry.name) == 0) core_api->free((char *)entry.name);
         else f->entries[n++] = entry;
     }
     f->entry_count = n;
-    cog_free(f->listed);
+    core_api->free(f->listed);
     f->listed = nullptr;
     f->listed_count = 0;
 }
@@ -261,11 +262,11 @@ static void merge(file *f) {
 static void settle_list(file *f) {
     cog_file_state state = f->found ? COG_FILE_READY : f->failed ? COG_FILE_FAILED : COG_FILE_NOT_FOUND;
     if (state == COG_FILE_READY) merge(f);
-    if (state == COG_FILE_FAILED) cog_fail_later("\"%s\": a file system failed to list it", f->path);
-    cog_mutex_lock(&space.lock);
+    if (state == COG_FILE_FAILED) core_api->fail_later("\"%s\": a file system failed to list it", f->path);
+    core_api->mutex_lock(&space.lock);
     f->state = state;
     bool abandoned = f->abandoned;
-    cog_mutex_unlock(&space.lock);
+    core_api->mutex_unlock(&space.lock);
     if (abandoned) discard(f);
 }
 
@@ -287,18 +288,18 @@ static thread_local bool making_default;
 static void mount_default(void) {
     if (__atomic_load_n(&default_mount.made, __ATOMIC_ACQUIRE) || making_default) return;
     making_default = true;
-    cog_mutex_lock(&default_mount.lock);
+    core_api->mutex_lock(&default_mount.lock);
     if (!default_mount.made) {
-        cog_fs fs = cog_fs_create_disk("");
-        cog_fs_mount_read_only(fs, "", 0);
+        cog_fs fs = platform_fs_create_disk("");
+        platform_fs_mount_read_only(fs, "", 0);
         default_mount.fs = fs;
         __atomic_store_n(&default_mount.made, true, __ATOMIC_RELEASE);
     }
-    cog_mutex_unlock(&default_mount.lock);
+    core_api->mutex_unlock(&default_mount.lock);
     making_default = false;
 }
 
-cog_fs cog_fs_get_default(void) {
+cog_fs platform_fs_get_default(void) {
     mount_default();
     return default_mount.fs;
 }
@@ -309,9 +310,9 @@ cog_fs cog_fs_get_default(void) {
 // directory on the way, or settles f when none is left: a read or a stat not found. An abandoned file is discarded
 // instead. Without the lock.
 static void ask_next(file *f) {
-    cog_mutex_lock(&space.lock);
+    core_api->mutex_lock(&space.lock);
     if (f->abandoned) {
-        cog_mutex_unlock(&space.lock);
+        core_api->mutex_unlock(&space.lock);
         discard(f);
         return;
     }
@@ -337,7 +338,7 @@ static void ask_next(file *f) {
     if (!fs) {
         bool list = f->operation == operation_list;
         if (!list) f->state = COG_FILE_NOT_FOUND;
-        cog_mutex_unlock(&space.lock);
+        core_api->mutex_unlock(&space.lock);
         if (list) settle_list(f);
         else if (f->settled) f->settled(f->settled_payload, (cog_file){f->id});
         return;
@@ -345,14 +346,14 @@ static void ask_next(file *f) {
     f->asked = fs;
     f->asked_priority = fs->priority;
     f->asked_order = fs->order;
-    f->request = cog_handle_make(&requests, f);
+    f->request = core_api->handle_make(&requests, f);
     fs->held++;
     cog_fs_request request = {f->request};
     void (*fn)(void *, cog_fs_request, const char *) = f->operation == operation_read   ? fs->reader.read
                                                       : f->operation == operation_stat ? fs->reader.stat
                                                                                        : fs->reader.list;
     void *payload = fs->payload;
-    cog_mutex_unlock(&space.lock);
+    core_api->mutex_unlock(&space.lock);
     fn(payload, request, path);
 }
 
@@ -360,25 +361,25 @@ static void ask_next(file *f) {
 static cog_file start(operation operation, const char *path, size_t length, void (*settled)(void *, cog_file),
                       void *payload) {
     mount_default();
-    file *f = cog_alloc_zero(sizeof *f);
+    file *f = core_api->alloc_zero(sizeof *f);
     f->operation = operation;
     f->path = copy(path, length);
     f->state = COG_FILE_PENDING;
     f->settled = settled;
     f->settled_payload = payload;
-    f->id = cog_handle_make(&files, f);
+    f->id = core_api->handle_make(&files, f);
     // A pack's read may be settled and closed inside.
     cog_file result = {f->id};
     ask_next(f);
     return result;
 }
 
-cog_file cog_file_read(const char *path) {
-    if (!path_ok(__func__, path)) return (cog_file){};
+cog_file platform_file_read(const char *path) {
+    if (!path_ok("platform_api->file_read", path)) return (cog_file){};
     return start(operation_read, path, strlen(path), nullptr, nullptr);
 }
 
-bool cog_file_path_ok(const char *call, const char *path) {
+bool platform_file_path_ok(const char *call, const char *path) {
     return path_ok(call, path);
 }
 
@@ -387,13 +388,13 @@ cog_file cog_file_read_pack(const char *path, void (*settled)(void *payload, cog
     return start(operation_read, path, strlen(path), settled, payload);
 }
 
-cog_file cog_file_stat(const char *path) {
-    if (!path_ok(__func__, path)) return (cog_file){};
+cog_file platform_file_stat(const char *path) {
+    if (!path_ok("platform_api->file_stat", path)) return (cog_file){};
     return start(operation_stat, path, strlen(path), nullptr, nullptr);
 }
 
-cog_file cog_file_list(const char *path) {
-    if (!path_ok(__func__, path)) return (cog_file){};
+cog_file platform_file_list(const char *path) {
+    if (!path_ok("platform_api->file_list", path)) return (cog_file){};
     return start(operation_list, path, trimmed_length(path), nullptr, nullptr);
 }
 
@@ -402,20 +403,20 @@ cog_file cog_file_list(const char *path) {
 static cog_file change(const char *call, operation operation, const char *path, cog_bytes data) {
     if (!path_ok(call, path)) return (cog_file){};
     if (!data.ptr && data.size > 0) {
-        cog_fail_at_call(call, "\"%s\": data is NULL with size %zu", path, data.size);
+        core_api->fail_at_call(call, "\"%s\": data is NULL with size %zu", path, data.size);
         return (cog_file){};
     }
-    file *f = cog_alloc_zero(sizeof *f);
+    file *f = core_api->alloc_zero(sizeof *f);
     f->operation = operation;
     f->path = copy(path, strlen(path));
     f->state = COG_FILE_PENDING;
     if (data.size > 0) {
-        void *bytes = cog_alloc(data.size);
+        void *bytes = core_api->alloc(data.size);
         memcpy(bytes, data.ptr, data.size);
         f->data = (cog_bytes){bytes, data.size};
     }
     mount_default();
-    cog_mutex_lock(&space.lock);
+    core_api->mutex_lock(&space.lock);
     file_system *fs = nullptr;
     const char *under_path = nullptr;
     for (uint32_t i = 0; i < space.mount_count && !fs; i++) {
@@ -424,39 +425,39 @@ static cog_file change(const char *call, operation operation, const char *path, 
         if (under_path) fs = space.mounts[i];
     }
     if (!fs) {
-        cog_mutex_unlock(&space.lock);
+        core_api->mutex_unlock(&space.lock);
         discard(f);
-        cog_fail_at_call(call, "\"%s\": no read-write mount covers it", path);
+        core_api->fail_at_call(call, "\"%s\": no read-write mount covers it", path);
         return (cog_file){};
     }
     f->asked = fs;
-    f->request = cog_handle_make(&requests, f);
+    f->request = core_api->handle_make(&requests, f);
     fs->held++;
     space.writes_in_flight++;
-    cog_file result = {cog_handle_make(&files, f)};
+    cog_file result = {core_api->handle_make(&files, f)};
     cog_fs_request request = {f->request};
     void *payload = fs->payload;
     void (*write)(void *, cog_fs_request, const char *, cog_bytes) = fs->write;
     void (*remove)(void *, cog_fs_request, const char *) = fs->remove;
     cog_bytes written = f->data;
-    cog_mutex_unlock(&space.lock);
+    core_api->mutex_unlock(&space.lock);
     if (operation == operation_write) write(payload, request, under_path, written);
     else remove(payload, request, under_path);
     return result;
 }
 
-cog_file cog_file_write(const char *path, cog_bytes data) {
-    return change(__func__, operation_write, path, data);
+cog_file platform_file_write(const char *path, cog_bytes data) {
+    return change("platform_api->file_write", operation_write, path, data);
 }
 
-cog_file cog_file_remove(const char *path) {
-    return change(__func__, operation_remove, path, (cog_bytes){});
+cog_file platform_file_remove(const char *path) {
+    return change("platform_api->file_remove", operation_remove, path, (cog_bytes){});
 }
 
 uint32_t cog_file_writes_in_flight(void) {
-    cog_mutex_lock(&space.lock);
+    core_api->mutex_lock(&space.lock);
     uint32_t count = space.writes_in_flight;
-    cog_mutex_unlock(&space.lock);
+    core_api->mutex_unlock(&space.lock);
     return count;
 }
 
@@ -470,7 +471,7 @@ void cog_file_wait_for_writes(void) {
         if (writes_left && writes_left <= cog_web_disk_writes_in_browser() && !cog_web_wait_for_frame_in_test()) return;
 #endif
 #else
-        if (cog_job_get_worker_count() == 0)
+        if (core_api->job_get_worker_count() == 0)
             cog_job_run_background(cog_hooks.clock);
         else
             cog_wait(&space.writes_in_flight, count);
@@ -495,18 +496,18 @@ typedef struct answer {
 // read's data released.
 static void complete(const char *call, uint32_t expected, cog_fs_request request, answer a) {
     if ((unsigned)a.result > COG_FS_ERROR) {
-        cog_fail_at_call(call, "result %d is not a cog_fs_result", (int)a.result);
+        core_api->fail_at_call(call, "result %d is not a cog_fs_result", (int)a.result);
         return;
     }
     file *f = lock_object(call, &requests, request.id, false);
     if (!f) return;
     operation operation = f->operation;
     if (!(expected & 1u << operation)) {
-        cog_mutex_unlock(&space.lock);
-        cog_fail_at_call(call, "request 0x%016llx is a %s's", (unsigned long long)request.id, operation_names[operation]);
+        core_api->mutex_unlock(&space.lock);
+        core_api->fail_at_call(call, "request 0x%016llx is a %s's", (unsigned long long)request.id, operation_names[operation]);
         return;
     }
-    cog_handle_retire(&requests, request.id, nullptr);
+    core_api->handle_retire(&requests, request.id, nullptr);
     file_system *fs = f->asked;
     // A ready read holds its file system until its data is released.
     bool finished = !(a.result == COG_FS_OK && operation == operation_read) && let_go(fs);
@@ -539,55 +540,55 @@ static void complete(const char *call, uint32_t expected, cog_fs_request request
     }
     bool abandoned = f->abandoned;
     bool settled = f->settled != nullptr;
-    cog_mutex_unlock(&space.lock);
+    core_api->mutex_unlock(&space.lock);
 #ifndef COG_SINGLE_THREAD
     if (writes_done) cog_wake_all(&space.writes_in_flight);
 #endif
 
     if (failed_path) {
-        cog_fail_later("\"%s\": a file system failed to %s it", failed_path, operation_names[operation]);
-        cog_free(failed_path);
+        core_api->fail_later("\"%s\": a file system failed to %s it", failed_path, operation_names[operation]);
+        core_api->free(failed_path);
     }
-    cog_free(written);
+    core_api->free(written);
     if (finished) finish(fs);
     if (asks_next) ask_next(f);
     else if (abandoned) discard(f);
     else if (settled) f->settled(f->settled_payload, (cog_file){f->id});
 }
 
-void cog_fs_complete_read(cog_fs_request request, cog_fs_result result, cog_bytes data) {
-    complete(__func__, 1u << operation_read, request, (answer){.result = result, .data = data});
+void platform_fs_complete_read(cog_fs_request request, cog_fs_result result, cog_bytes data) {
+    complete("platform_api->fs_complete_read", 1u << operation_read, request, (answer){.result = result, .data = data});
 }
 
-void cog_fs_complete_stat(cog_fs_request request, cog_fs_result result, cog_fs_entry info) {
-    complete(__func__, 1u << operation_stat, request, (answer){.result = result, .info = info});
+void platform_fs_complete_stat(cog_fs_request request, cog_fs_result result, cog_fs_entry info) {
+    complete("platform_api->fs_complete_stat", 1u << operation_stat, request, (answer){.result = result, .info = info});
 }
 
-void cog_fs_complete_list(cog_fs_request request, cog_fs_result result, const cog_fs_entry *entries, uint32_t count) {
+void platform_fs_complete_list(cog_fs_request request, cog_fs_result result, const cog_fs_entry *entries, uint32_t count) {
     if (result == COG_FS_OK && count > 0 && !entries) {
-        cog_fail_at_call(__func__, "entries is NULL with count %u", count);
+        core_api->fail_at_call("platform_api->fs_complete_list", "entries is NULL with count %u", count);
         return;
     }
     for (uint32_t i = 0; result == COG_FS_OK && i < count; i++) {
         if (entries[i].name) continue;
-        cog_fail_at_call(__func__, "entry %u has no name", i);
+        core_api->fail_at_call("platform_api->fs_complete_list", "entry %u has no name", i);
         return;
     }
-    complete(__func__, 1u << operation_list, request,
+    complete("platform_api->fs_complete_list", 1u << operation_list, request,
              (answer){.result = result, .entries = entries, .entry_count = count});
 }
 
-void cog_fs_complete(cog_fs_request request, cog_fs_result result) {
-    complete(__func__, 1u << operation_write | 1u << operation_remove, request, (answer){.result = result});
+void platform_fs_complete(cog_fs_request request, cog_fs_result result) {
+    complete("platform_api->fs_complete", 1u << operation_write | 1u << operation_remove, request, (answer){.result = result});
 }
 
 // ---- results
 
-cog_file_state cog_file_poll(cog_file file) {
-    struct file *f = lock_object(__func__, &files, file.id, false);
+cog_file_state platform_file_poll(cog_file file) {
+    struct file *f = lock_object("platform_api->file_poll", &files, file.id, false);
     if (!f) return COG_FILE_FAILED;
     cog_file_state state = f->state;
-    cog_mutex_unlock(&space.lock);
+    core_api->mutex_unlock(&space.lock);
     return state;
 }
 
@@ -596,30 +597,30 @@ cog_file_state cog_file_poll(cog_file file) {
 static file *lock_result(const char *call, cog_file file, operation operation) {
     struct file *f = lock_object(call, &files, file.id, false);
     if (!f || f->operation == operation) return f;
-    cog_mutex_unlock(&space.lock);
-    cog_fail_at_call(call, "file 0x%016llx is a %s, not a %s", (unsigned long long)file.id,
+    core_api->mutex_unlock(&space.lock);
+    core_api->fail_at_call(call, "file 0x%016llx is a %s, not a %s", (unsigned long long)file.id,
                      operation_names[f->operation], operation_names[operation]);
     return nullptr;
 }
 
-cog_bytes cog_file_get_data(cog_file file) {
-    struct file *f = lock_result(__func__, file, operation_read);
+cog_bytes platform_file_get_data(cog_file file) {
+    struct file *f = lock_result("platform_api->file_get_data", file, operation_read);
     if (!f) return (cog_bytes){};
     cog_bytes data = f->data;
-    cog_mutex_unlock(&space.lock);
+    core_api->mutex_unlock(&space.lock);
     return data;
 }
 
-cog_fs_entry cog_file_get_info(cog_file file) {
-    struct file *f = lock_result(__func__, file, operation_stat);
+cog_fs_entry platform_file_get_info(cog_file file) {
+    struct file *f = lock_result("platform_api->file_get_info", file, operation_stat);
     if (!f) return (cog_fs_entry){};
     cog_fs_entry info = f->info;
-    cog_mutex_unlock(&space.lock);
+    core_api->mutex_unlock(&space.lock);
     return info;
 }
 
-const cog_fs_entry *cog_file_get_entries(cog_file file, uint32_t *count) {
-    struct file *f = lock_result(__func__, file, operation_list);
+const cog_fs_entry *platform_file_get_entries(cog_file file, uint32_t *count) {
+    struct file *f = lock_result("platform_api->file_get_entries", file, operation_list);
     const cog_fs_entry *entries = nullptr;
     uint32_t n = 0;
     if (f) {
@@ -628,18 +629,18 @@ const cog_fs_entry *cog_file_get_entries(cog_file file, uint32_t *count) {
             entries = f->entries;
             n = f->entry_count;
         }
-        cog_mutex_unlock(&space.lock);
+        core_api->mutex_unlock(&space.lock);
     }
     if (count) *count = n;
     return entries;
 }
 
-void cog_file_close(cog_file file) {
-    struct file *f = lock_object(__func__, &files, file.id, true);
+void platform_file_close(cog_file file) {
+    struct file *f = lock_object("platform_api->file_close", &files, file.id, true);
     if (!f) return;
     bool pending = f->state == COG_FILE_PENDING;
     f->abandoned = pending;
-    cog_mutex_unlock(&space.lock);
+    core_api->mutex_unlock(&space.lock);
     if (!pending) discard(f);
 }
 
@@ -650,7 +651,7 @@ void cog_file_close(cog_file file) {
 static file_system *create(const char *call, const char *noun, const cog_fs_reader *reader,
                            const cog_fs_writer *writer, void *payload) {
     if (!reader) {
-        cog_fail_at_call(call, "%s is NULL", noun);
+        core_api->fail_at_call(call, "%s is NULL", noun);
         return nullptr;
     }
     const char *missing = !reader->read              ? "read"
@@ -660,10 +661,10 @@ static file_system *create(const char *call, const char *noun, const cog_fs_read
                           : writer && !writer->remove ? "remove"
                                                       : nullptr;
     if (missing) {
-        cog_fail_at_call(call, "%s has no %s", noun, missing);
+        core_api->fail_at_call(call, "%s has no %s", noun, missing);
         return nullptr;
     }
-    file_system *fs = cog_alloc_zero(sizeof *fs);
+    file_system *fs = core_api->alloc_zero(sizeof *fs);
     fs->reader = *reader;
     fs->write = writer ? writer->write : nullptr;
     fs->remove = writer ? writer->remove : nullptr;
@@ -671,21 +672,21 @@ static file_system *create(const char *call, const char *noun, const cog_fs_read
     return fs;
 }
 
-cog_fs cog_fs_create(const cog_fs_reader *reader, void *payload) {
-    file_system *fs = create(__func__, "reader", reader, nullptr, payload);
-    return (cog_fs){fs ? cog_handle_make(&file_systems, fs) : 0};
+cog_fs platform_fs_create(const cog_fs_reader *reader, void *payload) {
+    file_system *fs = create("platform_api->fs_create", "reader", reader, nullptr, payload);
+    return (cog_fs){fs ? core_api->handle_make(&file_systems, fs) : 0};
 }
 
 cog_fs cog_fs_create_pack_reader(const cog_fs_reader *reader, void *payload) {
     file_system *fs = create(__func__, "reader", reader, nullptr, payload);
     if (!fs) return (cog_fs){};
     fs->pack = true;
-    return (cog_fs){cog_handle_make(&file_systems, fs)};
+    return (cog_fs){core_api->handle_make(&file_systems, fs)};
 }
 
-cog_fs_rw cog_fs_rw_create(const cog_fs_writer *writer, void *payload) {
-    file_system *fs = create(__func__, "writer", writer ? &writer->reader : nullptr, writer, payload);
-    return (cog_fs_rw){fs ? cog_handle_make(&rw_file_systems, fs) : 0};
+cog_fs_rw platform_fs_rw_create(const cog_fs_writer *writer, void *payload) {
+    file_system *fs = create("platform_api->fs_rw_create", "writer", writer ? &writer->reader : nullptr, writer, payload);
+    return (cog_fs_rw){fs ? core_api->handle_make(&rw_file_systems, fs) : 0};
 }
 
 static void destroy(const char *call, cog_handles *handles, uint64_t id) {
@@ -694,16 +695,16 @@ static void destroy(const char *call, cog_handles *handles, uint64_t id) {
     unmount(fs);
     fs->destroyed = true;
     bool finished = fs->held == 0;
-    cog_mutex_unlock(&space.lock);
+    core_api->mutex_unlock(&space.lock);
     if (finished) finish(fs);
 }
 
-void cog_fs_destroy(cog_fs fs) {
-    destroy(__func__, &file_systems, fs.id);
+void platform_fs_destroy(cog_fs fs) {
+    destroy("platform_api->fs_destroy", &file_systems, fs.id);
 }
 
-void cog_fs_rw_destroy(cog_fs_rw fs) {
-    destroy(__func__, &rw_file_systems, fs.id);
+void platform_fs_rw_destroy(cog_fs_rw fs) {
+    destroy("platform_api->fs_rw_destroy", &rw_file_systems, fs.id);
 }
 
 static void mount_at(const char *call, cog_handles *handles, uint64_t id, const char *mount_path, int32_t priority) {
@@ -712,28 +713,28 @@ static void mount_at(const char *call, cog_handles *handles, uint64_t id, const 
     file_system *fs = lock_object(call, handles, id, false);
     if (!fs) return;
     mount(fs, mount_path, trimmed_length(mount_path), priority);
-    cog_mutex_unlock(&space.lock);
+    core_api->mutex_unlock(&space.lock);
 }
 
-void cog_fs_mount_read_only(cog_fs fs, const char *mount_path, int32_t priority) {
-    mount_at(__func__, &file_systems, fs.id, mount_path, priority);
+void platform_fs_mount_read_only(cog_fs fs, const char *mount_path, int32_t priority) {
+    mount_at("platform_api->fs_mount_read_only", &file_systems, fs.id, mount_path, priority);
 }
 
-void cog_fs_mount_read_write(cog_fs_rw fs, const char *mount_path, int32_t priority) {
-    mount_at(__func__, &rw_file_systems, fs.id, mount_path, priority);
+void platform_fs_mount_read_write(cog_fs_rw fs, const char *mount_path, int32_t priority) {
+    mount_at("platform_api->fs_mount_read_write", &rw_file_systems, fs.id, mount_path, priority);
 }
 
 static void unmount_from(const char *call, cog_handles *handles, uint64_t id) {
     file_system *fs = lock_object(call, handles, id, false);
     if (!fs) return;
     unmount(fs);
-    cog_mutex_unlock(&space.lock);
+    core_api->mutex_unlock(&space.lock);
 }
 
-void cog_fs_unmount(cog_fs fs) {
-    unmount_from(__func__, &file_systems, fs.id);
+void platform_fs_unmount(cog_fs fs) {
+    unmount_from("platform_api->fs_unmount", &file_systems, fs.id);
 }
 
-void cog_fs_rw_unmount(cog_fs_rw fs) {
-    unmount_from(__func__, &rw_file_systems, fs.id);
+void platform_fs_rw_unmount(cog_fs_rw fs) {
+    unmount_from("platform_api->fs_rw_unmount", &rw_file_systems, fs.id);
 }

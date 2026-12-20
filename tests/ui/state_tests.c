@@ -7,10 +7,8 @@
 // nothing. Each Go test ported from the Go engine's libs/ui/visualstate_test.go at 6986f91c is named where it is, with
 // where cog changed. Nothing in cog sets ui's own states yet, so the tests write cog_ui_state as the pointer would.
 
-#include "ecs/ecs.h"
 #include "ui/ui.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "test.h"
 
 #include "scene/offscreen.h"
@@ -20,13 +18,13 @@
 static cog_ui ui;
 
 static void update_ui(void *) {
-    cog_ui_update(ui);
+    ui_api->update(ui);
 }
 
 // A node of scene_world under parent with count more components of values, drained at once.
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_component all[4] = {cog_node_component()};
+    cog_component all[4] = {scene_api->node_component()};
     const cog_node node = {.parent = parent};
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
@@ -36,24 +34,24 @@ static cog_entity node_with(cog_entity parent, const cog_component *components, 
 // The scene and its ui, which each update lays out before render_scene updates and draws the scene, under an
 // orthographic camera at the origin of one unit a pixel, clearing to black: a root's space is the target's.
 static void make_ui(void) {
-    scene_world = cog_world_create();
-    scene = cog_scene_create(scene_world);
-    ui = cog_ui_create(scene);
-    cog_on_update(update_ui, nullptr);
-    cog_on_render(render_scene, nullptr);
+    scene_world = ecs_api->world_create();
+    scene = scene_api->create(scene_world);
+    ui = ui_api->create(scene);
+    platform_api->on_update(update_ui, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
-    scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                              (const void *const[]){&transform, &camera}, 2);
 }
 
 static cog_entity element(cog_entity parent, cog_ui_element e) {
-    return node_with(parent, (const cog_component[]){cog_ui_element_component()}, (const void *const[]){&e}, 1);
+    return node_with(parent, (const cog_component[]){ui_api->element_component()}, (const void *const[]){&e}, 1);
 }
 
 // An element with looks beside it.
 static cog_entity element_with_looks(cog_entity parent, cog_ui_element e, cog_ui_looks looks) {
-    return node_with(parent, (const cog_component[]){cog_ui_element_component(), cog_ui_looks_component()},
+    return node_with(parent, (const cog_component[]){ui_api->element_component(), ui_api->looks_component()},
                      (const void *const[]){&e, &looks}, 2);
 }
 
@@ -62,12 +60,12 @@ static cog_entity make_root(void) {
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return cog_entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, ui_api->element_component());
 }
 
 // Gives entity ui's states, as the pointer would.
 static void set_ui_states(cog_entity entity, uint32_t states) {
-    put(scene_world, entity, cog_ui_state_component(), &(cog_ui_state){states});
+    put(scene_world, entity, ui_api->state_component(), &(cog_ui_state){states});
 }
 
 // An element placed by its left and top edges at x, y, of width by height, showing color: a colour panel.
@@ -78,15 +76,15 @@ static cog_ui_element panel(float x, float y, float width, float height, cog_col
 
 // A sprite of width by height pixels, at most 16 by 16, in an atlas of its own, red.
 static cog_gfx_sprite test_sprite(uint32_t width, uint32_t height) {
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
-                                                                          .format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                          .filter = COG_GFX_FILTER_NEAREST,
-                                                                          .page_size = 64,
-                                                                      });
+    cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
+                                                                           .format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                           .filter = COG_GFX_FILTER_NEAREST,
+                                                                           .page_size = 64,
+                                                                       });
     uint8_t pixels[16 * 16][4];
     for (uint32_t i = 0; i < width * height; i++) memcpy(pixels[i], (uint8_t[4]){255, 0, 0, 255}, 4);
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, (cog_bytes){pixels, width * height * 4},
-                                (cog_size){width, height}, &(cog_gfx_sprite_desc){});
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, (cog_bytes){pixels, width * height * 4},
+                                 (cog_size){width, height}, &(cog_gfx_sprite_desc){});
 }
 
 static void check_color(cog_color expected, cog_color actual) {
@@ -98,22 +96,20 @@ static void check_color(cog_color expected, cog_color actual) {
 
 // The colour of entity's derived cog_sprite, {1, 2, 3, 4}, which no test expects, where it has none.
 static cog_color shown_color(cog_entity entity) {
-    const cog_sprite *derived = cog_entity_read(scene_world, entity, cog_sprite_component());
+    const cog_sprite *derived = ecs_api->entity_read(scene_world, entity, scene_api->sprite_component());
     return derived ? derived->color : (cog_color){1, 2, 3, 4};
 }
 
 // Steps until cog:sprites/white and the sprite shader are ready, then once more, so the panels' pipelines are made
 // and no compiling is under way as the test ends.
 static bool settle_white(void) {
-    return settle_sprite(cog_gfx_sprite_get("cog:sprites/white"));
+    return settle_sprite(gfx_api->sprite_get("cog:sprites/white"));
 }
 
-// The version of component in entity's chunk, read through ecs's private header, which lands nothing.
+// The version of component in entity's chunk, read through ecs's readers, the world's pending stamps landed.
 static uint64_t version_of(cog_entity entity, cog_component component) {
-    const ecs_record *record = ecs_entity_record(ecs_world_get(scene_world, "test"), entity);
-    for (uint32_t i = 0; i < record->table->component_count; i++)
-        if (record->table->components[i] == component) return record->chunk->versions[i];
-    return UINT64_MAX;
+    const cog_record *record = cog_world_record(ecs_api->world_head(scene_world, "test"), entity);
+    return cog_table_find(record->table, component) == UINT32_MAX ? UINT64_MAX : cog_record_version(record, component);
 }
 
 // One colour for each state a test gives a look, and the elements' own.
@@ -168,6 +164,8 @@ static void inheriting_states(void) {
 BODY(inheriting_states)
 
 TEST_CHILD(ui_inherits_states) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_inheriting_states);
 }
 
@@ -192,13 +190,13 @@ static void finding_states_anew(void) {
     check_color(active_color, shown_color(parent));
     check_color(active_color, shown_color(child));
     set_ui_states(parent, COG_UI_HOVERED);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     check_color(hovered_color, shown_color(parent));
     check_color(hovered_color, shown_color(child));
     // Its own states gone, the parent's go from the child too.
     set_ui_states(parent, 0);
     element_of(parent)->states = 0;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     check_color(own, shown_color(child));
 
     // The anchor in disabled, hovered and selected; the floating element in its own active, and what is inside it too.
@@ -211,7 +209,7 @@ static void finding_states_anew(void) {
     shape.states = COG_UI_ACTIVE;
     cog_entity floating = element_with_looks(anchor, shape, some_looks);
     cog_entity inside = element_with_looks(floating, panel(0, 0, 5, 5, own), some_looks);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     check_color(selected_color, shown_color(anchor));
     check_color(active_color, shown_color(floating));
     check_color(active_color, shown_color(inside));
@@ -220,6 +218,8 @@ static void finding_states_anew(void) {
 BODY(finding_states_anew)
 
 TEST_CHILD(ui_finds_states_anew) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_finding_states_anew);
 }
 
@@ -272,7 +272,7 @@ static void choosing_looks(void) {
             states |= risings[round * 4 + i].state;
             entities[i] = in_states(root, (float)(round * 4 + i) * 12, states, looks);
         }
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         for (uint32_t i = 0; i < 4; i++) check_color(risings[round * 4 + i].color, shown_color(entities[i]));
     }
 
@@ -295,7 +295,7 @@ static void choosing_looks(void) {
     // Of two looks for one state, the last.
     const cog_ui_looks twice = {{{COG_UI_HOVERED, hovered_color}, {COG_UI_HOVERED, pressed_color}}};
     cog_entity last = in_states(root, 184, COG_UI_HOVERED, twice);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     check_color(own, shown_color(pressed));
     check_color(hovered_color, shown_color(pressed_hovered));
     check_color(hovered_color, shown_color(shared_disabled));
@@ -309,6 +309,8 @@ static void choosing_looks(void) {
 BODY(choosing_looks)
 
 TEST_CHILD(ui_chooses_looks) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_choosing_looks);
 }
 
@@ -345,52 +347,54 @@ static void replacing_with_looks(void) {
     cog_ui_element colored = panel(100, 0, 20, 20, own);
     colored.states = COG_UI_ACTIVE;
     cog_entity panel_replaced = element_with_looks(root, colored, whole);
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "Text",
-                                            &(cog_gfx_text_style){.size = 20});
+    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "Text",
+                                             &(cog_gfx_text_style){.size = 20});
     cog_entity label = element_with_looks(
         root, (cog_ui_element){.text = text, .flags = COG_UI_AUTO_SIZE, .states = COG_UI_ACTIVE}, whole);
     CHECK(settle_sprite(large));
     CHECK(settle_sprite(wide));
     CHECK(settle_sprite(small));
-    const cog_sprite *derived = cog_entity_read(scene_world, replaced, cog_sprite_component());
+    const cog_sprite *derived = ecs_api->entity_read(scene_world, replaced, scene_api->sprite_component());
     CHECK(derived);
     CHECK_EQ_UINT(large.id, derived->sprite.id);
     check_color(active_color, derived->color);
     // The size is the element's own, stretched over its box, never the look's sprite's 8 by 8.
-    const cog_ui_box *box = cog_entity_read(scene_world, replaced, cog_ui_box_component());
+    const cog_ui_box *box = ecs_api->entity_read(scene_world, replaced, ui_api->box_component());
     CHECK_EQ_FLOAT(4, box->rect.w, 0);
     CHECK_EQ_FLOAT(4, box->rect.h, 0);
     CHECK_EQ_FLOAT(4, derived->size.x, 0);
-    box = cog_entity_read(scene_world, sized, cog_ui_box_component());
+    box = ecs_api->entity_read(scene_world, sized, ui_api->box_component());
     CHECK_EQ_FLOAT(4, box->rect.w, 0);
     CHECK_EQ_FLOAT(4, box->rect.h, 0);
-    derived = cog_entity_read(scene_world, sized, cog_sprite_component());
+    derived = ecs_api->entity_read(scene_world, sized, scene_api->sprite_component());
     CHECK_EQ_UINT(large.id, derived->sprite.id);
-    box = cog_entity_read(scene_world, ratio, cog_ui_box_component());
+    box = ecs_api->entity_read(scene_world, ratio, ui_api->box_component());
     CHECK_EQ_FLOAT(12, box->rect.w, 0);
     CHECK_EQ_FLOAT(12, box->rect.h, 0);
-    derived = cog_entity_read(scene_world, ratio, cog_sprite_component());
+    derived = ecs_api->entity_read(scene_world, ratio, scene_api->sprite_component());
     CHECK_EQ_UINT(wide.id, derived->sprite.id);
-    derived = cog_entity_read(scene_world, sprite_only, cog_sprite_component());
+    derived = ecs_api->entity_read(scene_world, sprite_only, scene_api->sprite_component());
     CHECK_EQ_UINT(large.id, derived->sprite.id);
     check_color(own, derived->color);
-    derived = cog_entity_read(scene_world, color_only, cog_sprite_component());
+    derived = ecs_api->entity_read(scene_world, color_only, scene_api->sprite_component());
     CHECK_EQ_UINT(small.id, derived->sprite.id);
     check_color(active_color, derived->color);
-    derived = cog_entity_read(scene_world, panel_replaced, cog_sprite_component());
+    derived = ecs_api->entity_read(scene_world, panel_replaced, scene_api->sprite_component());
     CHECK_EQ_UINT(large.id, derived->sprite.id);
     CHECK_EQ_FLOAT(20, derived->size.x, 0);
-    const cog_text *shown_text = cog_entity_read(scene_world, label, cog_text_component());
+    const cog_text *shown_text = ecs_api->entity_read(scene_world, label, scene_api->text_component());
     CHECK(shown_text);
     CHECK_EQ_UINT(text.id, shown_text->text.id);
     check_color(active_color, shown_text->color);
-    CHECK(!cog_entity_read(scene_world, label, cog_sprite_component()));
-    cog_gfx_text_destroy(text);
+    CHECK(!ecs_api->entity_read(scene_world, label, scene_api->sprite_component()));
+    gfx_api->text_destroy(text);
 }
 
 BODY(replacing_with_looks)
 
 TEST_CHILD(ui_replaces_with_looks) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_replacing_with_looks);
 }
 
@@ -418,7 +422,7 @@ static void disabling_a_parent(void) {
                                                       .width = 100,
                                                       .height = 100});
     element_with_looks(row, panel(0, 0, 50, 50, red), disabled);
-    CHECK(settle_sprite(cog_gfx_sprite_get("cog:sprites/white")));
+    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
     PROBE({30, 30, GREEN}, {130, 30, GREEN}, {5, 5, BLACK});
     element_of(window)->states = 0;
     PROBE({30, 30, RED}, {130, 30, RED}, {5, 5, BLACK});
@@ -427,6 +431,8 @@ static void disabling_a_parent(void) {
 BODY(disabling_a_parent)
 
 TEST_CHILD(ui_disables_a_parent) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_disabling_a_parent);
 }
 
@@ -467,18 +473,18 @@ static const char fade_wgsl[] =
 static void fading_a_window(void) {
     make_ui();
     cog_entity root = make_root();
-    cog_component fade_component = cog_component_register("fade", sizeof(fade_fields));
-    cog_gfx_shader fade_shader = cog_gfx_shader_create(cog_new_resource_id(), fade_wgsl, nullptr, 0);
-    cog_material fade = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
+    cog_component fade_component = ecs_api->component_register("fade", sizeof(fade_fields));
+    cog_gfx_shader fade_shader = gfx_api->shader_create(core_api->new_resource_id(), fade_wgsl, nullptr, 0);
+    cog_material fade = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){
         .shader = fade_shader,
         .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true, .instance_component = fade_component});
-    cog_material text_fade = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
-        .shader = cog_gfx_shader_get("cog:shaders/text"), .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true});
+    cog_material text_fade = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){
+        .shader = gfx_api->shader_get("cog:shaders/text"), .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true});
     const cog_color red = {255, 0, 0, 255};
     cog_ui_element shape = panel(10, 10, 300, 100, red);
     shape.material = fade;
     const fade_fields half = {0.5f};
-    cog_entity window = node_with(root, (const cog_component[]){cog_ui_element_component(), fade_component},
+    cog_entity window = node_with(root, (const cog_component[]){ui_api->element_component(), fade_component},
                                   (const void *const[]){&shape, &half}, 2);
     cog_entity inner = element(window, panel(20, 20, 50, 50, red));
     cog_entity row = element(window, (cog_ui_element){.flags = COG_UI_LEFT | COG_UI_TOP,
@@ -488,28 +494,28 @@ static void fading_a_window(void) {
     cog_entity deep = element(row, panel(20, 20, 50, 50, red));
     shape = panel(200, 20, 0, 0, (cog_color){});
     shape.flags |= COG_UI_AUTO_SIZE;
-    shape.text = cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "Label",
-                                     &(cog_gfx_text_style){.size = 20});
+    shape.text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "Label",
+                                      &(cog_gfx_text_style){.size = 20});
     cog_entity label = element(window, shape);
-    CHECK(settle_sprite(cog_gfx_sprite_get("cog:sprites/white")));
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/text")));
+    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/text")));
     CHECK(settle_shader(fade_shader));
     // Each sprite inside draws with the window's material and its value; the row shows nothing and gets none.
     const cog_entity sprites[] = {window, inner, deep};
     for (int i = 0; i < 3; i++) {
-        const cog_material *material = cog_entity_read(scene_world, sprites[i], cog_material_component());
+        const cog_material *material = ecs_api->entity_read(scene_world, sprites[i], scene_api->material_component());
         CHECK(material);
         CHECK_EQ_UINT(fade.id, material->id);
-        const fade_fields *fields = cog_entity_read(scene_world, sprites[i], fade_component);
+        const fade_fields *fields = ecs_api->entity_read(scene_world, sprites[i], fade_component);
         CHECK(fields);
         CHECK_EQ_FLOAT(0.5f, fields->amount, 0);
     }
-    CHECK(!cog_entity_read(scene_world, row, cog_material_component()));
-    CHECK(!cog_entity_read(scene_world, row, fade_component));
+    CHECK(!ecs_api->entity_read(scene_world, row, scene_api->material_component()));
+    CHECK(!ecs_api->entity_read(scene_world, row, fade_component));
     // A material for sprites is none of a text's.
-    const cog_material *label_material = cog_entity_read(scene_world, label, cog_material_component());
+    const cog_material *label_material = ecs_api->entity_read(scene_world, label, scene_api->material_component());
     CHECK(!label_material || label_material->id != fade.id);
-    CHECK(!cog_entity_read(scene_world, label, fade_component));
+    CHECK(!ecs_api->entity_read(scene_world, label, fade_component));
     uint8_t half_red = srgb_byte(0.5);
     PROBE({15, 15, {0, 0, half_red, 255}, 2}, {50, 50, {0, 0, half_red, 255}, 2},
           {150, 50, {0, 0, half_red, 255}, 2}, {5, 5, BLACK});
@@ -518,23 +524,23 @@ static void fading_a_window(void) {
     put(scene_world, window, fade_component, &(fade_fields){1});
     PROBE({15, 15, RED}, {50, 50, RED}, {150, 50, RED});
     for (int i = 0; i < 3; i++)
-        CHECK_EQ_FLOAT(1, ((const fade_fields *)cog_entity_read(scene_world, sprites[i], fade_component))->amount, 0);
+        CHECK_EQ_FLOAT(1, ((const fade_fields *)ecs_api->entity_read(scene_world, sprites[i], fade_component))->amount, 0);
 
     // A text material reaches the texts inside alone.
     element_of(window)->text_material = text_fade;
-    CHECK(cog_test_step());
-    label_material = cog_entity_read(scene_world, label, cog_material_component());
+    CHECK(platform_api->test_step());
+    label_material = ecs_api->entity_read(scene_world, label, scene_api->material_component());
     CHECK(label_material);
     CHECK_EQ_UINT(text_fade.id, label_material->id);
-    CHECK_EQ_UINT(fade.id, ((const cog_material *)cog_entity_read(scene_world, inner, cog_material_component()))->id);
+    CHECK_EQ_UINT(fade.id, ((const cog_material *)ecs_api->entity_read(scene_world, inner, scene_api->material_component()))->id);
 
     // Removing the element takes away what ui derived on it.
-    put(scene_world, deep, cog_ui_state_component(), &(cog_ui_state){COG_UI_HOVERED});
-    put(scene_world, deep, cog_ui_element_component(), nullptr);
-    CHECK(cog_test_step());
-    CHECK(!cog_entity_read(scene_world, deep, fade_component));
-    CHECK(!cog_entity_read(scene_world, deep, cog_ui_state_component()));
-    const cog_material *deep_material = cog_entity_read(scene_world, deep, cog_material_component());
+    put(scene_world, deep, ui_api->state_component(), &(cog_ui_state){COG_UI_HOVERED});
+    put(scene_world, deep, ui_api->element_component(), nullptr);
+    CHECK(platform_api->test_step());
+    CHECK(!ecs_api->entity_read(scene_world, deep, fade_component));
+    CHECK(!ecs_api->entity_read(scene_world, deep, ui_api->state_component()));
+    const cog_material *deep_material = ecs_api->entity_read(scene_world, deep, scene_api->material_component());
     CHECK(!deep_material || deep_material->id != fade.id);
 
     // Both set to 0, the sprites draw with scene's own material again, at full red, and their copies are gone.
@@ -542,17 +548,19 @@ static void fading_a_window(void) {
     element_of(window)->material = (cog_material){};
     element_of(window)->text_material = (cog_material){};
     PROBE({15, 15, RED}, {50, 50, RED}, {5, 5, BLACK});
-    CHECK(!cog_entity_read(scene_world, inner, fade_component));
-    const cog_material *inner_material = cog_entity_read(scene_world, inner, cog_material_component());
+    CHECK(!ecs_api->entity_read(scene_world, inner, fade_component));
+    const cog_material *inner_material = ecs_api->entity_read(scene_world, inner, scene_api->material_component());
     CHECK(inner_material && inner_material->id != fade.id);
-    label_material = cog_entity_read(scene_world, label, cog_material_component());
+    label_material = ecs_api->entity_read(scene_world, label, scene_api->material_component());
     CHECK(label_material && label_material->id != text_fade.id);
-    cog_gfx_text_destroy(element_of(label)->text);
+    gfx_api->text_destroy(element_of(label)->text);
 }
 
 BODY(fading_a_window)
 
 TEST_CHILD(ui_fades_a_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_fading_a_window);
 }
 
@@ -567,27 +575,27 @@ TEST(ui_draws_every_sprite_inside_a_window_with_its_material_and_the_value_set_o
 static void staying_still(void) {
     make_ui();
     cog_entity root = make_root();
-    cog_component fade_component = cog_component_register("still_fade", sizeof(fade_fields));
-    cog_material fade = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
-        .shader = cog_gfx_shader_get("cog:shaders/sprite"), .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true,
+    cog_component fade_component = ecs_api->component_register("still_fade", sizeof(fade_fields));
+    cog_material fade = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){
+        .shader = gfx_api->shader_get("cog:shaders/sprite"), .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true,
         .instance_component = fade_component});
     cog_ui_element shape = panel(0, 0, 100, 100, own);
     shape.states = COG_UI_DISABLED;
     shape.material = fade;
     const fade_fields half = {0.5f};
-    cog_entity window = node_with(root, (const cog_component[]){cog_ui_element_component(), fade_component},
+    cog_entity window = node_with(root, (const cog_component[]){ui_api->element_component(), fade_component},
                                   (const void *const[]){&shape, &half}, 2);
     cog_entity child = element_with_looks(window, panel(0, 0, 10, 10, own), some_looks);
     set_ui_states(child, COG_UI_HOVERED);
-    CHECK(settle_sprite(cog_gfx_sprite_get("cog:sprites/white")));
-    CHECK(cog_test_step());
+    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
+    CHECK(platform_api->test_step());
     check_color(hovered_color, shown_color(child));
-    const cog_component components[] = {cog_sprite_component(), cog_material_component(), fade_component,
-                                        cog_ui_state_component()};
+    const cog_component components[] = {scene_api->sprite_component(), scene_api->material_component(), fade_component,
+                                        ui_api->state_component()};
     uint64_t versions[4];
     for (int i = 0; i < 4; i++) versions[i] = version_of(child, components[i]);
     uint64_t allocated = ui_allocations();
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     for (int i = 0; i < 4; i++) CHECK_EQ_UINT(versions[i], version_of(child, components[i]));
     CHECK_EQ_UINT(allocated, ui_allocations());
 }
@@ -595,6 +603,8 @@ static void staying_still(void) {
 BODY(staying_still)
 
 TEST_CHILD(ui_stays_still_in_states) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_staying_still);
 }
 

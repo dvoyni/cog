@@ -4,9 +4,9 @@
 // an object it holds is unmade or its GPU object replaced, or once no shader shares its layout; one a pipeline
 // outliving its shader makes after that stays until an object in it goes. All of it is the main thread's.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
+#include "core/api.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -64,7 +64,7 @@ static bool same(const cached *c, uint64_t hash, WGPUBindGroupLayout layout, con
 static void grow(void) {
     if (cache.count < cache.bucket_count) return;
     uint32_t count = cache.bucket_count ? cache.bucket_count * 2 : 64;
-    cached **buckets = cog_alloc_zero(count * sizeof *buckets);
+    cached **buckets = core_api->alloc_zero(count * sizeof *buckets);
     for (uint32_t i = 0; i < cache.bucket_count; i++)
         for (cached *c = cache.buckets[i], *next; c; c = next) {
             next = c->next;
@@ -72,7 +72,7 @@ static void grow(void) {
             c->next = *into;
             *into = c;
         }
-    cog_free(cache.buckets);
+    core_api->free(cache.buckets);
     cache.buckets = buckets;
     cache.bucket_count = count;
 }
@@ -95,7 +95,7 @@ WGPUBindGroup cog_gfx_bind_group(WGPUBindGroupLayout layout, const cog_gfx_group
         return nullptr;
     }
     grow();
-    cached *c = cog_alloc(sizeof *c + count * sizeof c->entries[0]);
+    cached *c = core_api->alloc(sizeof *c + count * sizeof c->entries[0]);
     // Held, so no layout made later takes its address while an entry names it.
     wgpuBindGroupLayoutAddRef(layout);
     *c = (cached){.hash = hash, .layout = layout, .group = group, .count = count};
@@ -120,7 +120,7 @@ static void drop_where(bool (*drop)(const cached *c, const void *what), const vo
             // A pass it was set in holds it until the pass ends.
             wgpuBindGroupRelease(c->group);
             wgpuBindGroupLayoutRelease(c->layout);
-            cog_free(c);
+            core_api->free(c);
             cache.count--;
         }
 }

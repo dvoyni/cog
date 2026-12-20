@@ -7,7 +7,6 @@
 
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "input_events.h"
 #include "run.h"
 #include "test.h"
@@ -29,8 +28,8 @@ static reading readings[most_readings];
 static uint32_t updates_read;
 
 static void describe(char *words, size_t size, cog_key key) {
-    snprintf(words, size, "%s%s%s", cog_is_key_down(key) ? "down " : "", cog_is_key_pressed(key) ? "pressed " : "",
-             cog_is_key_released(key) ? "released " : "");
+    snprintf(words, size, "%s%s%s", platform_api->is_key_down(key) ? "down " : "", platform_api->is_key_pressed(key) ? "pressed " : "",
+             platform_api->is_key_released(key) ? "released " : "");
     size_t length = strlen(words);
     if (length) words[length - 1] = 0;
 }
@@ -40,7 +39,7 @@ static void read_in_update(void *) {
         reading *read = &readings[updates_read];
         describe(read->backspace, sizeof read->backspace, COG_KEY_BACKSPACE);
         describe(read->enter, sizeof read->enter, COG_KEY_ENTER);
-        snprintf(read->text, sizeof read->text, "%s", cog_get_text_input());
+        snprintf(read->text, sizeof read->text, "%s", platform_api->get_text_input());
     }
     updates_read++;
 }
@@ -64,21 +63,23 @@ static void *edit_as_the_ui_thread(void *) {
 }
 
 static int body_editing(void *) {
-    cog_test_step();
+    platform_api->test_step();
     pthread_t thread;
     pthread_create(&thread, nullptr, edit_as_the_ui_thread, nullptr);
     pthread_join(thread, nullptr);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
     return 0;
 }
 
 TEST_CHILD(android_text_edits) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     // Step 1 takes what the field recorded, as Android's begin_frame does.
     cog_hooks.begin_frame = cog_android_take_text_edits;
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(read_in_update, nullptr);
+    platform_api->on_update(read_in_update, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_editing, nullptr));
     CHECK_EQ_UINT(3, updates_read);
     CHECK_EQ_STR("", readings[0].backspace);
@@ -107,7 +108,7 @@ static char composition_readings[most_event_readings][64];
 static void read_events_and_composition(void *) {
     if (updates_read < most_event_readings) {
         describe_input_events(event_readings[updates_read], sizeof *event_readings);
-        cog_text_composition composition = cog_get_text_composition();
+        cog_text_composition composition = platform_api->get_text_composition();
         snprintf(composition_readings[updates_read], sizeof *composition_readings, "\"%s\" %u-%u", composition.text,
                  composition.selection_start, composition.selection_end);
     }
@@ -136,18 +137,20 @@ static void as_the_ui_thread(void *(*edit)(void *)) {
 
 static int body_composing(void *) {
     as_the_ui_thread(compose_as_the_ui_thread);
-    cog_test_step();
+    platform_api->test_step();
     as_the_ui_thread(commit_as_the_ui_thread);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
     return 0;
 }
 
 TEST_CHILD(android_composition) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_hooks.begin_frame = cog_android_take_text_edits;
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(read_events_and_composition, nullptr);
+    platform_api->on_update(read_events_and_composition, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_composing, nullptr));
     CHECK_EQ_UINT(3, updates_read);
     CHECK_EQ_STR("composition \"\xf0\x9f\x98\x80\xe3\x81\xab\xe3\x81\xbb\" 7-7", event_readings[0]);
@@ -175,15 +178,17 @@ static void *select_as_the_ui_thread(void *) {
 
 static int body_selecting(void *) {
     as_the_ui_thread(select_as_the_ui_thread);
-    cog_test_step();
+    platform_api->test_step();
     return 0;
 }
 
 TEST_CHILD(android_composition_selection) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_hooks.begin_frame = cog_android_take_text_edits;
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(read_events_and_composition, nullptr);
+    platform_api->on_update(read_events_and_composition, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_selecting, nullptr));
     CHECK_EQ_STR("\"\xf0\x9f\x98\x80\xe3\x81\xab\xe3\x81\xbb\" 0-10", composition_readings[0]);
 }

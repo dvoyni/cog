@@ -5,10 +5,8 @@
 // with a colour target writing depth alone in a pass drawing colour, the viewport and scissor, a draw sampling a
 // texture its pass renders into, and refused passes while the frame's other passes draw.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "probe.h"
 #include "run.h"
 #include "test.h"
@@ -17,12 +15,12 @@
 #include <string.h>
 
 TEST(a_pass_begun_or_ended_outside_the_render_callback_does_nothing_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_gfx_pass_begin: valid only inside the render callback");
-    EXPECT_ERROR("cog_gfx_pass_end: valid only inside the render callback");
-    cog_gfx_pass_begin(&(cog_gfx_pass){});
-    CHECK_EQ_STR("cog_gfx_pass_begin: valid only inside the render callback", cog_get_last_error());
-    cog_gfx_pass_end();
-    CHECK_EQ_STR("cog_gfx_pass_end: valid only inside the render callback", cog_get_last_error());
+    EXPECT_ERROR("gfx_api->pass_begin: valid only inside the render callback");
+    EXPECT_ERROR("gfx_api->pass_end: valid only inside the render callback");
+    gfx_api->pass_begin(&(cog_gfx_pass){});
+    CHECK_EQ_STR("gfx_api->pass_begin: valid only inside the render callback", core_api->get_last_error());
+    gfx_api->pass_end();
+    CHECK_EQ_STR("gfx_api->pass_end: valid only inside the render callback", core_api->get_last_error());
 }
 
 // A triangle covering the whole target from the vertex index alone, and fragments of one colour each.
@@ -54,24 +52,24 @@ static const char full_wgsl[] = FULL_WGSL;
 
 // Runs body offscreen in a target of size, rendering with render, failing the child if cog_test_run does.
 static void run_offscreen(cog_size size, cog_render_fn render, cog_test_fn body) {
-    cog_on_render(render, nullptr);
+    platform_api->on_render(render, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = size}, body, nullptr));
 }
 
 // Steps while pipeline reads PENDING, as its shader is preprocessed in the background, reflected and compiled: false
 // if the engine quits first.
 static bool settle(cog_gfx_pipeline pipeline) {
-    while (cog_gfx_pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+    while (gfx_api->pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
 // Creates a pipeline of desc into pipeline and settles it: READY, or a failed CHECK.
 #define CREATE_READY(pipeline, desc)                                                                                   \
     do {                                                                                                               \
-        (pipeline) = cog_gfx_pipeline_create(cog_new_resource_id(), (desc));                                           \
+        (pipeline) = gfx_api->pipeline_create(core_api->new_resource_id(), (desc));                                    \
         CHECK(settle(pipeline));                                                                                       \
-        CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(pipeline));                                        \
+        CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(pipeline));                                       \
     } while (0)
 
 // A pipeline drawing the full triangle with shader's fragment into one target of format.
@@ -82,12 +80,12 @@ static cog_gfx_pipeline_desc full_desc(cog_gfx_shader shader, const char *fragme
 // A render target of type, format and size, with layers and mips, uploaded at the next step.
 static cog_gfx_texture target_of(cog_gfx_texture_type type, cog_gfx_format format, cog_size size, uint32_t layers,
                                  uint32_t mips) {
-    return cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){.type = type,
-                                                                                 .format = format,
-                                                                                 .size = size,
-                                                                                 .layers = layers,
-                                                                                 .mips = mips,
-                                                                                 .render_target = true});
+    return gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.type = type,
+                                                                                  .format = format,
+                                                                                  .size = size,
+                                                                                  .layers = layers,
+                                                                                  .mips = mips,
+                                                                                  .render_target = true});
 }
 
 static cog_gfx_texture target_2d(cog_gfx_format format, cog_size size) {
@@ -135,25 +133,25 @@ static void render_four(void *, cog_gfx_texture target) {
     if (scene.ready) {
         cog_gfx_pass pass = {};
         for (int i = 0; i < 4; i++) pass.color[i] = (cog_gfx_attachment){.texture = scene.textures[i]};
-        cog_gfx_pass_begin(&pass);
-        cog_gfx_set_pipeline(scene.draw[0]);
-        cog_gfx_draw(0, 3, 1);
-        cog_gfx_pass_end();
+        gfx_api->pass_begin(&pass);
+        gfx_api->set_pipeline(scene.draw[0]);
+        gfx_api->draw(0, 3, 1);
+        gfx_api->pass_end();
     }
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
     if (scene.ready) {
-        cog_gfx_set_pipeline(scene.show);
+        gfx_api->set_pipeline(scene.show);
         for (uint32_t i = 0; i < 4; i++)
-            cog_gfx_set_binding((cog_gfx_slot){0, i}, (cog_gfx_bind){.texture = scene.textures[i]});
-        cog_gfx_draw(0, 3, 1);
+            gfx_api->set_binding((cog_gfx_slot){0, i}, (cog_gfx_bind){.texture = scene.textures[i]});
+        gfx_api->draw(0, 3, 1);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
 static void drawing_four_targets(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), four_wgsl, nullptr, 0);
-    cog_gfx_shader shower = cog_gfx_shader_create(cog_new_resource_id(), show_four_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), four_wgsl, nullptr, 0);
+    cog_gfx_shader shower = gfx_api->shader_create(core_api->new_resource_id(), show_four_wgsl, nullptr, 0);
     cog_gfx_pipeline_desc four = {.shader = shader, .vertex = "full", .fragment = "four"};
     memcpy(four.color, four_formats, sizeof four.color);
     for (int i = 0; i < 4; i++) scene.textures[i] = target_2d(four_formats[i], (cog_size){20, 20});
@@ -168,6 +166,8 @@ static void drawing_four_targets(void) {
 BODY(drawing_four_targets)
 
 TEST_CHILD(draws_four_targets) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen((cog_size){20, 20}, render_four, body_drawing_four_targets);
 }
 
@@ -205,38 +205,38 @@ static void render_layers(void *, cog_gfx_texture target) {
         // Mip 1, array layer 2, cube face 3 (-Y) and 3D slice 1.
         static const uint32_t mips[] = {1, 0, 0, 0}, layers[] = {0, 2, 3, 1};
         for (int i = 0; i < 4; i++) {
-            cog_gfx_pass_begin(
+            gfx_api->pass_begin(
                 &(cog_gfx_pass){.color[0] = {.texture = scene.textures[i], .mip = mips[i], .layer = layers[i]}});
-            cog_gfx_set_pipeline(scene.draw[0]);
-            cog_gfx_draw(0, 3, 1);
-            cog_gfx_pass_end();
+            gfx_api->set_pipeline(scene.draw[0]);
+            gfx_api->draw(0, 3, 1);
+            gfx_api->pass_end();
         }
     }
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
     if (scene.ready) {
-        cog_gfx_set_pipeline(scene.show);
+        gfx_api->set_pipeline(scene.show);
         for (uint32_t i = 0; i < 4; i++)
-            cog_gfx_set_binding((cog_gfx_slot){0, i}, (cog_gfx_bind){.texture = scene.textures[i]});
-        cog_gfx_set_binding((cog_gfx_slot){0, 4}, (cog_gfx_bind){.sampler = scene.sampler});
-        cog_gfx_draw(0, 3, 1);
+            gfx_api->set_binding((cog_gfx_slot){0, i}, (cog_gfx_bind){.texture = scene.textures[i]});
+        gfx_api->set_binding((cog_gfx_slot){0, 4}, (cog_gfx_bind){.sampler = scene.sampler});
+        gfx_api->draw(0, 3, 1);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
 static void drawing_into_layers(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), full_wgsl, nullptr, 0);
-    cog_gfx_shader shower = cog_gfx_shader_create(cog_new_resource_id(), show_layers_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), full_wgsl, nullptr, 0);
+    cog_gfx_shader shower = gfx_api->shader_create(core_api->new_resource_id(), show_layers_wgsl, nullptr, 0);
     cog_size size = {4, 4};
     scene.textures[0] = target_of(COG_GFX_TEXTURE_2D, COG_GFX_FORMAT_RGBA8, size, 0, 2);
     scene.textures[1] = target_of(COG_GFX_TEXTURE_2D_ARRAY, COG_GFX_FORMAT_RGBA8, size, 3, 0);
     scene.textures[2] = target_of(COG_GFX_TEXTURE_CUBE, COG_GFX_FORMAT_RGBA8, size, 0, 0);
     scene.textures[3] = target_of(COG_GFX_TEXTURE_3D, COG_GFX_FORMAT_RGBA8, size, 2, 0);
-    scene.sampler = cog_gfx_sampler_create(cog_new_resource_id(), &(cog_gfx_sampler_desc){
-                                                                      .filter = COG_GFX_FILTER_NEAREST,
-                                                                      .mip_filter = COG_GFX_FILTER_NEAREST,
-                                                                      .address = COG_GFX_ADDRESS_CLAMP,
-                                                                  });
+    scene.sampler = gfx_api->sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){
+                                                                       .filter = COG_GFX_FILTER_NEAREST,
+                                                                       .mip_filter = COG_GFX_FILTER_NEAREST,
+                                                                       .address = COG_GFX_ADDRESS_CLAMP,
+                                                                   });
     cog_gfx_pipeline_desc red = full_desc(shader, "red", COG_GFX_FORMAT_RGBA8);
     CREATE_READY(scene.draw[0], &red);
     cog_gfx_pipeline_desc show = full_desc(shower, "show", COG_GFX_FORMAT_BGRA8_SRGB);
@@ -250,6 +250,8 @@ static void drawing_into_layers(void) {
 BODY(drawing_into_layers)
 
 TEST_CHILD(draws_into_layers) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen((cog_size){16, 2}, render_layers, body_drawing_into_layers);
 }
 
@@ -295,30 +297,30 @@ static cog_gfx_pipeline_desc depth_desc(cog_gfx_shader shader, const char *fragm
 // Red at 0.4 and green at 0.6 over depth cleared to 0.5, then, once second is set, blue at 0.45 in a second pass
 // keeping both.
 static void render_depth(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}},
-                                       .depth = {.texture = scene.textures[0], .clear = {0.5f}}});
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}},
+                                        .depth = {.texture = scene.textures[0], .clear = {0.5f}}});
     if (scene.ready) {
-        cog_gfx_set_vertex_buffers(&scene.vertices, 1);
-        cog_gfx_set_pipeline(scene.draw[0]);
-        cog_gfx_draw(0, 6, 1);
-        cog_gfx_set_pipeline(scene.draw[1]);
-        cog_gfx_draw(6, 6, 1);
+        gfx_api->set_vertex_buffers(&scene.vertices, 1);
+        gfx_api->set_pipeline(scene.draw[0]);
+        gfx_api->draw(0, 6, 1);
+        gfx_api->set_pipeline(scene.draw[1]);
+        gfx_api->draw(6, 6, 1);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     if (scene.ready && scene.second) {
-        cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .keep = true},
-                                           .depth = {.texture = scene.textures[0], .keep = true}});
-        cog_gfx_set_vertex_buffers(&scene.vertices, 1);
-        cog_gfx_set_pipeline(scene.draw[2]);
-        cog_gfx_draw(12, 6, 1);
-        cog_gfx_pass_end();
+        gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .keep = true},
+                                            .depth = {.texture = scene.textures[0], .keep = true}});
+        gfx_api->set_vertex_buffers(&scene.vertices, 1);
+        gfx_api->set_pipeline(scene.draw[2]);
+        gfx_api->draw(12, 6, 1);
+        gfx_api->pass_end();
     }
     probe_read(target);
 }
 
 static void testing_depth(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), depth_wgsl, nullptr, 0);
-    scene.vertices = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(depth_quads));
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), depth_wgsl, nullptr, 0);
+    scene.vertices = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(depth_quads));
     scene.textures[0] = target_2d(COG_GFX_FORMAT_DEPTH32F, (cog_size){30, 10});
     cog_gfx_pipeline_desc desc = depth_desc(shader, "red", true);
     CREATE_READY(scene.draw[0], &desc);
@@ -337,6 +339,8 @@ static void testing_depth(void) {
 BODY(testing_depth)
 
 TEST_CHILD(tests_depth) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen((cog_size){30, 10}, render_depth, body_testing_depth);
 }
 
@@ -364,29 +368,29 @@ static const float triangle[] = {-1, 1, 1, -1, -1, -1};
 
 static void render_resolved(void *, cog_gfx_texture target) {
     if (scene.ready) {
-        cog_gfx_pass_begin(&(cog_gfx_pass){
+        gfx_api->pass_begin(&(cog_gfx_pass){
             .color[0] = {.texture = scene.textures[0], .resolve = scene.textures[1], .clear = {0, 0, 0, 1}}});
-        cog_gfx_set_pipeline(scene.draw[0]);
-        cog_gfx_set_vertex_buffers(&scene.vertices, 1);
-        cog_gfx_draw(0, 3, 1);
-        cog_gfx_pass_end();
+        gfx_api->set_pipeline(scene.draw[0]);
+        gfx_api->set_vertex_buffers(&scene.vertices, 1);
+        gfx_api->draw(0, 3, 1);
+        gfx_api->pass_end();
     }
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
     if (scene.ready) {
-        cog_gfx_set_pipeline(scene.show);
-        cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = scene.textures[1]});
-        cog_gfx_draw(0, 3, 1);
+        gfx_api->set_pipeline(scene.show);
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = scene.textures[1]});
+        gfx_api->draw(0, 3, 1);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
 static void resolving(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), triangle_wgsl, nullptr, 0);
-    cog_gfx_shader shower = cog_gfx_shader_create(cog_new_resource_id(), show_wgsl, nullptr, 0);
-    scene.vertices = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(triangle));
-    scene.textures[0] = cog_gfx_texture_create(
-        cog_new_resource_id(),
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), triangle_wgsl, nullptr, 0);
+    cog_gfx_shader shower = gfx_api->shader_create(core_api->new_resource_id(), show_wgsl, nullptr, 0);
+    scene.vertices = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(triangle));
+    scene.textures[0] = gfx_api->texture_create(
+        core_api->new_resource_id(),
         &(cog_gfx_texture_desc){
             .format = COG_GFX_FORMAT_RGBA8, .size = {20, 20}, .samples = 4, .render_target = true});
     scene.textures[1] = target_2d(COG_GFX_FORMAT_RGBA8, (cog_size){20, 20});
@@ -411,6 +415,8 @@ static void resolving(void) {
 BODY(resolving)
 
 TEST_CHILD(resolves) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen((cog_size){20, 20}, render_resolved, body_resolving);
 }
 
@@ -425,26 +431,26 @@ TEST(a_four_sample_triangle_resolved_into_a_plain_texture_gives_blended_pixels_a
 // Depth only, 0.3 over the left half of depth cleared to 1; then blue at 0.5, tested against it.
 static void render_depth_only(void *, cog_gfx_texture target) {
     if (scene.ready) {
-        cog_gfx_pass_begin(&(cog_gfx_pass){.depth = {.texture = scene.textures[0], .clear = {1}}});
-        cog_gfx_set_pipeline(scene.draw[0]);
-        cog_gfx_set_vertex_buffers(&scene.vertices, 1);
-        cog_gfx_draw(18, 6, 1);
-        cog_gfx_pass_end();
+        gfx_api->pass_begin(&(cog_gfx_pass){.depth = {.texture = scene.textures[0], .clear = {1}}});
+        gfx_api->set_pipeline(scene.draw[0]);
+        gfx_api->set_vertex_buffers(&scene.vertices, 1);
+        gfx_api->draw(18, 6, 1);
+        gfx_api->pass_end();
     }
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}},
-                                       .depth = {.texture = scene.textures[0], .keep = true}});
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}},
+                                        .depth = {.texture = scene.textures[0], .keep = true}});
     if (scene.ready) {
-        cog_gfx_set_pipeline(scene.draw[1]);
-        cog_gfx_set_vertex_buffers(&scene.vertices, 1);
-        cog_gfx_draw(24, 6, 1);
+        gfx_api->set_pipeline(scene.draw[1]);
+        gfx_api->set_vertex_buffers(&scene.vertices, 1);
+        gfx_api->draw(24, 6, 1);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
 static void filling_depth_only(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), depth_wgsl, nullptr, 0);
-    scene.vertices = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(depth_quads));
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), depth_wgsl, nullptr, 0);
+    scene.vertices = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(depth_quads));
     scene.textures[0] = target_2d(COG_GFX_FORMAT_DEPTH32F, (cog_size){20, 20});
     cog_gfx_pipeline_desc desc = depth_desc(shader, nullptr, true);
     CREATE_READY(scene.draw[0], &desc);
@@ -457,6 +463,8 @@ static void filling_depth_only(void) {
 BODY(filling_depth_only)
 
 TEST_CHILD(fills_depth_only) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen((cog_size){20, 20}, render_depth_only, body_filling_depth_only);
 }
 
@@ -471,22 +479,22 @@ TEST(a_depth_only_pipeline_fills_a_depth_target_that_a_later_pass_tests_against)
 // In one pass over black and depth cleared to 1: depth only, 0.3 over the left half, then blue at 0.5 tested against
 // it.
 static void render_depth_among_colour(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}},
-                                       .depth = {.texture = scene.textures[0], .clear = {1}}});
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}},
+                                        .depth = {.texture = scene.textures[0], .clear = {1}}});
     if (scene.ready) {
-        cog_gfx_set_vertex_buffers(&scene.vertices, 1);
-        cog_gfx_set_pipeline(scene.draw[0]);
-        cog_gfx_draw(18, 6, 1);
-        cog_gfx_set_pipeline(scene.draw[1]);
-        cog_gfx_draw(24, 6, 1);
+        gfx_api->set_vertex_buffers(&scene.vertices, 1);
+        gfx_api->set_pipeline(scene.draw[0]);
+        gfx_api->draw(18, 6, 1);
+        gfx_api->set_pipeline(scene.draw[1]);
+        gfx_api->draw(24, 6, 1);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
 static void filling_depth_among_colour(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), depth_wgsl, nullptr, 0);
-    scene.vertices = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(depth_quads));
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), depth_wgsl, nullptr, 0);
+    scene.vertices = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(depth_quads));
     scene.textures[0] = target_2d(COG_GFX_FORMAT_DEPTH32F, (cog_size){20, 20});
     cog_gfx_pipeline_desc desc = depth_desc(shader, nullptr, true);
     desc.color[0] = COG_GFX_FORMAT_BGRA8_SRGB;
@@ -505,6 +513,8 @@ static void filling_depth_among_colour(void) {
 BODY(filling_depth_among_colour)
 
 TEST_CHILD(fills_depth_among_colour) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen((cog_size){20, 20}, render_depth_among_colour, body_filling_depth_among_colour);
 }
 
@@ -519,28 +529,28 @@ TEST(a_depth_only_pipeline_with_a_colour_target_writes_depth_and_no_colour_in_a_
 // Red in the top left quadrant's viewport and green in the bottom right one's scissor, then blue added everywhere in a
 // second pass.
 static void render_rectangles(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}}});
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}}});
     if (scene.ready) {
-        cog_gfx_set_viewport((cog_rect){0, 0, 10, 10});
-        cog_gfx_set_pipeline(scene.draw[0]);
-        cog_gfx_draw(0, 3, 1);
-        cog_gfx_set_viewport((cog_rect){0, 0, 20, 20});
-        cog_gfx_set_scissor((cog_rect){10, 10, 10, 10});
-        cog_gfx_set_pipeline(scene.draw[1]);
-        cog_gfx_draw(0, 3, 1);
+        gfx_api->set_viewport((cog_rect){0, 0, 10, 10});
+        gfx_api->set_pipeline(scene.draw[0]);
+        gfx_api->draw(0, 3, 1);
+        gfx_api->set_viewport((cog_rect){0, 0, 20, 20});
+        gfx_api->set_scissor((cog_rect){10, 10, 10, 10});
+        gfx_api->set_pipeline(scene.draw[1]);
+        gfx_api->draw(0, 3, 1);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     if (scene.ready) {
-        cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .keep = true}});
-        cog_gfx_set_pipeline(scene.draw[2]);
-        cog_gfx_draw(0, 3, 1);
-        cog_gfx_pass_end();
+        gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .keep = true}});
+        gfx_api->set_pipeline(scene.draw[2]);
+        gfx_api->draw(0, 3, 1);
+        gfx_api->pass_end();
     }
     probe_read(target);
 }
 
 static void limiting_rectangles(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), full_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), full_wgsl, nullptr, 0);
     cog_gfx_pipeline_desc desc = full_desc(shader, "red", COG_GFX_FORMAT_BGRA8_SRGB);
     CREATE_READY(scene.draw[0], &desc);
     desc = full_desc(shader, "green", COG_GFX_FORMAT_BGRA8_SRGB);
@@ -556,6 +566,8 @@ static void limiting_rectangles(void) {
 BODY(limiting_rectangles)
 
 TEST_CHILD(limits_rectangles) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen((cog_size){20, 20}, render_rectangles, body_limiting_rectangles);
 }
 
@@ -575,28 +587,28 @@ static struct {
 // Green into the texture, with a draw sampling it there once, then the texture shown.
 static void render_sampled(void *, cog_gfx_texture target) {
     if (scene.ready) {
-        cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = scene.textures[0], .clear = {0, 1, 0, 1}}});
+        gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = scene.textures[0], .clear = {0, 1, 0, 1}}});
         if (!sampled.tried) {
             sampled.tried = true;
-            cog_gfx_set_pipeline(scene.draw[0]);
-            cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = scene.textures[0]});
-            cog_gfx_draw(0, 3, 1);
-            snprintf(sampled.error, sizeof sampled.error, "%s", cog_get_last_error());
+            gfx_api->set_pipeline(scene.draw[0]);
+            gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = scene.textures[0]});
+            gfx_api->draw(0, 3, 1);
+            snprintf(sampled.error, sizeof sampled.error, "%s", core_api->get_last_error());
         }
-        cog_gfx_pass_end();
+        gfx_api->pass_end();
     }
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
     if (scene.ready) {
-        cog_gfx_set_pipeline(scene.show);
-        cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = scene.textures[0]});
-        cog_gfx_draw(0, 3, 1);
+        gfx_api->set_pipeline(scene.show);
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = scene.textures[0]});
+        gfx_api->draw(0, 3, 1);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
 static void sampling_what_renders(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), show_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), show_wgsl, nullptr, 0);
     scene.textures[0] = target_2d(COG_GFX_FORMAT_RGBA8, (cog_size){20, 20});
     cog_gfx_pipeline_desc desc = full_desc(shader, "show", COG_GFX_FORMAT_RGBA8);
     CREATE_READY(scene.draw[0], &desc);
@@ -606,13 +618,15 @@ static void sampling_what_renders(void) {
     // The texture keeps its clear, and the later pass samples it.
     PROBE({0, 0, GREEN}, {10, 10, GREEN}, {19, 19, GREEN});
     CHECK(sampled.tried);
-    CHECK_EQ_STR("cog_gfx_draw: the binding \"picture\" at group 0, binding 0 is a texture the pass renders into",
+    CHECK_EQ_STR("gfx_api->draw: the binding \"picture\" at group 0, binding 0 is a texture the pass renders into",
                  sampled.error);
 }
 
 BODY(sampling_what_renders)
 
 TEST_CHILD(samples_what_renders) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen((cog_size){20, 20}, render_sampled, body_sampling_what_renders);
 }
 
@@ -620,7 +634,7 @@ TEST(a_draw_binding_a_texture_its_pass_renders_into_does_nothing_and_logs_it_and
     struct test_child child;
     SPAWN(samples_what_renders, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: cog_gfx_draw: the binding \"picture\" at group 0, binding 0 is a texture the pass renders "
+    CHECK_EQ_STR("ERROR: gfx_api->draw: the binding \"picture\" at group 0, binding 0 is a texture the pass renders "
                  "into\n",
                  after_version(&child));
 }
@@ -628,20 +642,20 @@ TEST(a_draw_binding_a_texture_its_pass_renders_into_does_nothing_and_logs_it_and
 // ---- refused passes, the frame's other passes still drawing
 
 static const char *const refusals[] = {
-    "cog_gfx_pass_begin: pass is NULL",
-    "cog_gfx_pass_begin: pass->depth.clear.x is 2, outside 0 to 1",
-    "cog_gfx_pass_begin: pass->color[1] is {10, 10}, pass->color[0] {20, 20}",
-    "cog_gfx_pass_begin: pass->color[0].texture was not created with render_target",
-    "cog_gfx_pass_begin: pass->color[0].mip 2 is past the texture's 2 mips",
-    "cog_gfx_pass_begin: pass->color[0].layer 3 is past the 3 layers of mip 0",
-    "cog_gfx_pass_begin: pass->color[0].resolve is RGBA16F, the texture RGBA8",
-    "cog_gfx_pass_begin: pass->color[0].resolve is {10, 10} at mip 0, the texture {20, 20}",
-    "cog_gfx_pass_begin: pass->depth.texture is RGBA8, not a depth format",
-    "cog_gfx_pass_begin: pass->color[1] renders into the mip and layer pass->color[0] does",
-    "cog_gfx_pass_end: no pass is begun",
-    "cog_gfx_pass_begin: a pass is begun already: end it first",
-    "cog_gfx_set_viewport: rect {0, 0, 30, 20} is not inside the pass's {20, 20} target",
-    "cog_gfx_set_scissor: rect {-1, 0, 5, 5} is not inside the pass's {20, 20} target",
+    "gfx_api->pass_begin: pass is NULL",
+    "gfx_api->pass_begin: pass->depth.clear.x is 2, outside 0 to 1",
+    "gfx_api->pass_begin: pass->color[1] is {10, 10}, pass->color[0] {20, 20}",
+    "gfx_api->pass_begin: pass->color[0].texture was not created with render_target",
+    "gfx_api->pass_begin: pass->color[0].mip 2 is past the texture's 2 mips",
+    "gfx_api->pass_begin: pass->color[0].layer 3 is past the 3 layers of mip 0",
+    "gfx_api->pass_begin: pass->color[0].resolve is RGBA16F, the texture RGBA8",
+    "gfx_api->pass_begin: pass->color[0].resolve is {10, 10} at mip 0, the texture {20, 20}",
+    "gfx_api->pass_begin: pass->depth.texture is RGBA8, not a depth format",
+    "gfx_api->pass_begin: pass->color[1] renders into the mip and layer pass->color[0] does",
+    "gfx_api->pass_end: no pass is begun",
+    "gfx_api->pass_begin: a pass is begun already: end it first",
+    "gfx_api->set_viewport: rect {0, 0, 30, 20} is not inside the pass's {20, 20} target",
+    "gfx_api->set_scissor: rect {-1, 0, 5, 5} is not inside the pass's {20, 20} target",
 };
 
 constexpr int refusal_count = sizeof refusals / sizeof refusals[0];
@@ -653,29 +667,29 @@ static struct {
 
 // Keeps the last error as the refusal at i.
 static void keep_error(int i) {
-    snprintf(refused.errors[i], sizeof refused.errors[i], "%s", cog_get_last_error());
+    snprintf(refused.errors[i], sizeof refused.errors[i], "%s", core_api->get_last_error());
 }
 
 // Begins pass, which is refused, draws in it, which does nothing silently, and ends it, keeping the error as the
 // refusal at i.
 static void refuse(const cog_gfx_pass *pass, int i) {
-    cog_gfx_pass_begin(pass);
-    cog_gfx_set_pipeline(scene.draw[0]);
-    cog_gfx_set_viewport((cog_rect){0, 0, 1, 1});
-    cog_gfx_draw(0, 3, 1);
-    cog_gfx_pass_end();
+    gfx_api->pass_begin(pass);
+    gfx_api->set_pipeline(scene.draw[0]);
+    gfx_api->set_viewport((cog_rect){0, 0, 1, 1});
+    gfx_api->draw(0, 3, 1);
+    gfx_api->pass_end();
     keep_error(i);
 }
 
 // Red over the whole target in the first pass, then, in the frame PROBE reads, every refusal, and green over the
 // whole target in a pass of its own.
 static void render_refused(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
     if (scene.ready) {
-        cog_gfx_set_pipeline(scene.draw[0]);
-        cog_gfx_draw(0, 3, 1);
+        gfx_api->set_pipeline(scene.draw[0]);
+        gfx_api->draw(0, 3, 1);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     if (!scene.ready || refused.tried || !probe.wanted) {
         probe_read(target);
         return;
@@ -692,31 +706,31 @@ static void render_refused(void *, cog_gfx_texture target) {
     refuse(&(cog_gfx_pass){.color[0] = {.texture = t[4], .resolve = t[0]}}, 7);
     refuse(&(cog_gfx_pass){.color[0] = {.texture = target}, .depth = {.texture = t[6]}}, 8);
     refuse(&(cog_gfx_pass){.color = {{.texture = t[3], .layer = 1}, {.texture = t[3], .layer = 1}}}, 9);
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     keep_error(10);
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .keep = true}});
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target}});
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .keep = true}});
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target}});
     keep_error(11);
-    cog_gfx_set_viewport((cog_rect){0, 0, 30, 20});
+    gfx_api->set_viewport((cog_rect){0, 0, 30, 20});
     keep_error(12);
-    cog_gfx_set_scissor((cog_rect){-1, 0, 5, 5});
+    gfx_api->set_scissor((cog_rect){-1, 0, 5, 5});
     keep_error(13);
-    cog_gfx_set_pipeline(scene.draw[1]);
-    cog_gfx_draw(0, 3, 1);
-    cog_gfx_pass_end();
+    gfx_api->set_pipeline(scene.draw[1]);
+    gfx_api->draw(0, 3, 1);
+    gfx_api->pass_end();
     probe_read(target);
 }
 
 static void refusing_passes(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), full_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), full_wgsl, nullptr, 0);
     cog_gfx_texture *t = scene.textures;
     t[0] = target_2d(COG_GFX_FORMAT_RGBA8, (cog_size){10, 10});
-    t[1] = cog_gfx_texture_create(cog_new_resource_id(),
-                                  &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .size = {20, 20}});
+    t[1] = gfx_api->texture_create(core_api->new_resource_id(),
+                                   &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .size = {20, 20}});
     t[2] = target_of(COG_GFX_TEXTURE_2D, COG_GFX_FORMAT_RGBA8, (cog_size){20, 20}, 0, 2);
     t[3] = target_of(COG_GFX_TEXTURE_2D_ARRAY, COG_GFX_FORMAT_RGBA8, (cog_size){20, 20}, 3, 0);
-    t[4] = cog_gfx_texture_create(
-        cog_new_resource_id(),
+    t[4] = gfx_api->texture_create(
+        core_api->new_resource_id(),
         &(cog_gfx_texture_desc){
             .format = COG_GFX_FORMAT_RGBA8, .size = {20, 20}, .samples = 4, .render_target = true});
     t[5] = target_2d(COG_GFX_FORMAT_RGBA16F, (cog_size){20, 20});
@@ -737,6 +751,8 @@ static void refusing_passes(void) {
 BODY(refusing_passes)
 
 TEST_CHILD(refuses_passes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen((cog_size){20, 20}, render_refused, body_refusing_passes);
 }
 

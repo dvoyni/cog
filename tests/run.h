@@ -29,10 +29,10 @@ static inline void check_child(struct test_child *child) {
     CHECK_EQ_INT(0, child->exit_code);
 }
 
-// Skips a test of quitting on iOS, whose apps never quit themselves: there cog_quit does nothing.
+// Skips a test of quitting on iOS, whose apps never quit themselves: there platform_api->quit does nothing.
 #if TARGET_OS_IOS
 #define SKIP_QUITTING_ON_IOS()                                                                                         \
-    SKIP("cog_quit does nothing on iOS, whose apps never quit themselves, so cog_run never returns and cog_test_step " \
+    SKIP("platform_api->quit does nothing on iOS, whose apps never quit themselves, so cog_run never returns and platform_api->test_step " \
          "never returns false there")
 #else
 #define SKIP_QUITTING_ON_IOS()                                                                                         \

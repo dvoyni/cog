@@ -2,15 +2,15 @@
 // and drained one per call by the earliest time, then the earliest scheduled. A drain or a cancel moves the store's
 // last marker into the hole, so once the store has grown nothing allocates.
 
-#include "core/core.h"
 #include "tween/tween.h"
+#include "core/api.h"
 
-uint64_t cog_tween_mark(cog_timeline handle, double at, uint64_t value) {
-    tween_timeline *timeline = tween_timeline_get(handle, "cog_tween_mark");
+uint64_t tween_mark(cog_timeline handle, double at, uint64_t value) {
+    tween_timeline *timeline = tween_timeline_get(handle, "tween_api->mark");
     if (!timeline) return 0;
     if (timeline->marker_count == timeline->marker_capacity) {
         timeline->marker_capacity = timeline->marker_capacity ? timeline->marker_capacity * 2 : 16;
-        timeline->markers = cog_realloc(timeline->markers, timeline->marker_capacity * sizeof *timeline->markers);
+        timeline->markers = core_api->realloc(timeline->markers, timeline->marker_capacity * sizeof *timeline->markers);
         tween_count_allocation();
     }
     uint64_t id = ++timeline->last_marker_id;
@@ -23,8 +23,8 @@ static void marker_remove(tween_timeline *timeline, uint32_t index) {
     timeline->markers[index] = timeline->markers[--timeline->marker_count];
 }
 
-void cog_tween_unmark(cog_timeline handle, uint64_t id) {
-    tween_timeline *timeline = tween_timeline_get(handle, "cog_tween_unmark");
+void tween_unmark(cog_timeline handle, uint64_t id) {
+    tween_timeline *timeline = tween_timeline_get(handle, "tween_api->unmark");
     if (!timeline) return;
     for (uint32_t i = 0; i < timeline->marker_count; i++) {
         if (timeline->markers[i].id != id) continue;
@@ -33,8 +33,8 @@ void cog_tween_unmark(cog_timeline handle, uint64_t id) {
     }
 }
 
-bool cog_timeline_next_marker(cog_timeline handle, uint64_t *value, double *due) {
-    tween_timeline *timeline = tween_timeline_get(handle, "cog_timeline_next_marker");
+bool tween_timeline_next_marker(cog_timeline handle, uint64_t *value, double *due) {
+    tween_timeline *timeline = tween_timeline_get(handle, "tween_api->timeline_next_marker");
     if (!timeline) return false;
     uint32_t next = UINT32_MAX;
     for (uint32_t i = 0; i < timeline->marker_count; i++) {
@@ -64,5 +64,5 @@ double tween_markers_last_end(const tween_timeline *timeline) {
 }
 
 void tween_markers_free(tween_timeline *timeline) {
-    cog_free(timeline->markers);
+    core_api->free(timeline->markers);
 }

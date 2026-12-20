@@ -3,7 +3,6 @@
 // close and quit and the title, size, minimum size and resizability applied to the NSWindow (api.md, Window;
 // architecture.md, Main loop and Window), each in a child, on a fake surface, so no GPU device is made.
 
-#include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "run.h"
@@ -32,12 +31,14 @@ static bool created_while_windowless;
 
 static void update_windowless(void *) {
     updates++;
-    created_while_windowless |= cog_is_window_created();
-    if (updates == 15) cog_quit();
+    created_while_windowless |= platform_api->is_window_created();
+    if (updates == 15) platform_api->quit();
 }
 
 TEST_CHILD(runs_without_a_setter) {
-    cog_on_update(update_windowless, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(update_windowless, nullptr);
     run();
     CHECK_EQ_UINT(15, updates);
     CHECK(!created_while_windowless);
@@ -88,18 +89,20 @@ static void check_quiet_child(struct test_child *child) {
 }
 
 TEST_CHILD(opens_with_the_last_values_then_applies_the_changes_since) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     char title[] = "first";
-    cog_set_window_title(title);
-    cog_set_window_title("second");
+    platform_api->set_window_title(title);
+    platform_api->set_window_title("second");
     title[0] = 'F';
-    cog_set_window_size((cog_size){640, 480});
-    cog_set_window_size((cog_size){800, 600});
-    cog_set_window_min_size((cog_size){320, 240});
-    cog_set_window_resizable(false);
-    cog_set_window_fullscreen(true);
-    cog_set_window_fullscreen(false);
-    cog_set_window_orientation(COG_ORIENTATION_PORTRAIT);
-    cog_set_window_orientation(COG_ORIENTATION_LANDSCAPE);
+    platform_api->set_window_size((cog_size){640, 480});
+    platform_api->set_window_size((cog_size){800, 600});
+    platform_api->set_window_min_size((cog_size){320, 240});
+    platform_api->set_window_resizable(false);
+    platform_api->set_window_fullscreen(true);
+    platform_api->set_window_fullscreen(false);
+    platform_api->set_window_orientation(COG_ORIENTATION_PORTRAIT);
+    platform_api->set_window_orientation(COG_ORIENTATION_LANDSCAPE);
     begin_frame();
     CHECK_EQ_UINT(1, opens);
     CHECK_EQ_UINT(0, applies);
@@ -114,7 +117,7 @@ TEST_CHILD(opens_with_the_last_values_then_applies_the_changes_since) {
     CHECK_EQ_INT(COG_ORIENTATION_LANDSCAPE, opened_with.orientation);
     begin_frame();
     CHECK_EQ_UINT(0, applies);
-    cog_set_window_fullscreen(true);
+    platform_api->set_window_fullscreen(true);
     begin_frame();
     begin_frame();
     CHECK_EQ_UINT(1, opens);
@@ -122,7 +125,7 @@ TEST_CHILD(opens_with_the_last_values_then_applies_the_changes_since) {
     CHECK(!applied_with.title && !applied_with.size.w && !applied_with.min_size.w && !applied_with.resizable_set);
     CHECK(applied_with.fullscreen_set && applied_with.fullscreen);
     CHECK(!applied_with.orientation_set);
-    cog_set_window_orientation(COG_ORIENTATION_ANY);
+    platform_api->set_window_orientation(COG_ORIENTATION_ANY);
     begin_frame();
     CHECK_EQ_UINT(2, applies);
     CHECK(applied_with.orientation_set && !applied_with.fullscreen_set);
@@ -136,9 +139,11 @@ TEST(the_window_opens_with_the_last_value_of_each_setter_and_a_copy_of_the_title
 }
 
 TEST_CHILD(opens_with_the_defaults) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     begin_frame();
     CHECK_EQ_UINT(0, opens);
-    cog_set_window_fullscreen(true);
+    platform_api->set_window_fullscreen(true);
     begin_frame();
     CHECK_EQ_UINT(1, opens);
     CHECK(!opened_with.title && !opened_with.min_size.w);
@@ -155,17 +160,19 @@ TEST(without_a_setter_no_window_opens_and_the_first_opens_it_at_1280_by_720_resi
 }
 
 TEST_CHILD(records_text_input_without_asking_for_the_window) {
-    cog_set_text_input(COG_TEXT_INPUT_EMAIL);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->set_text_input(COG_TEXT_INPUT_EMAIL);
     begin_frame();
     CHECK_EQ_UINT(0, opens);
-    cog_set_window_title("cog");
+    platform_api->set_window_title("cog");
     begin_frame();
     CHECK_EQ_UINT(1, opens);
     CHECK(opened_with.text_input_set);
     CHECK_EQ_INT(COG_TEXT_INPUT_EMAIL, opened_with.text_input);
     begin_frame();
     CHECK_EQ_UINT(0, applies);
-    cog_set_text_input(COG_TEXT_INPUT_OFF);
+    platform_api->set_text_input(COG_TEXT_INPUT_OFF);
     begin_frame();
     CHECK_EQ_UINT(1, applies);
     CHECK(applied_with.text_input_set);
@@ -180,12 +187,14 @@ TEST(text_input_asked_opens_no_window_and_reaches_the_window_as_it_opens_then_as
 }
 
 TEST_CHILD(records_the_text_input_area_only_where_it_changed) {
-    cog_set_window_title("cog");
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->set_window_title("cog");
     begin_frame();
-    cog_set_text_input_area((cog_rect){0, 0, 0, 0}, 0);
+    platform_api->set_text_input_area((cog_rect){0, 0, 0, 0}, 0);
     begin_frame();
     CHECK_EQ_UINT(0, applies);
-    cog_set_text_input_area((cog_rect){10, 20, 200, 30}, 50);
+    platform_api->set_text_input_area((cog_rect){10, 20, 200, 30}, 50);
     begin_frame();
     CHECK_EQ_UINT(1, applies);
     CHECK(applied_with.text_input_area_set);
@@ -194,15 +203,15 @@ TEST_CHILD(records_the_text_input_area_only_where_it_changed) {
     CHECK_EQ_FLOAT(200, applied_with.text_input_area.w, 0);
     CHECK_EQ_FLOAT(30, applied_with.text_input_area.h, 0);
     CHECK_EQ_FLOAT(50, applied_with.text_input_caret_x, 0);
-    cog_set_text_input_area((cog_rect){10, 20, 200, 30}, 50);
+    platform_api->set_text_input_area((cog_rect){10, 20, 200, 30}, 50);
     begin_frame();
     CHECK_EQ_UINT(1, applies);
-    cog_set_text_input_area((cog_rect){10, 20, 200, 30}, 60);
-    cog_set_text_input_area((cog_rect){10, 20, 200, 30}, 50);
+    platform_api->set_text_input_area((cog_rect){10, 20, 200, 30}, 60);
+    platform_api->set_text_input_area((cog_rect){10, 20, 200, 30}, 50);
     begin_frame();
     CHECK_EQ_UINT(2, applies);
     CHECK_EQ_FLOAT(50, applied_with.text_input_caret_x, 0);
-    cog_set_text_input(COG_TEXT_INPUT_TEXT);
+    platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
     begin_frame();
     CHECK_EQ_UINT(3, applies);
     CHECK(!applied_with.text_input_area_set);
@@ -215,21 +224,23 @@ TEST(the_text_input_area_reaches_the_window_at_the_next_frame_only_where_it_chan
 }
 
 TEST_CHILD(changes_nothing_for_bad_arguments) {
-    cog_set_window_size((cog_size){0, 600});
-    CHECK_EQ_STR("cog_set_window_size: {0, 600}: a side is 0 or less", cog_get_last_error());
-    cog_set_window_min_size((cog_size){320, -1});
-    CHECK_EQ_STR("cog_set_window_min_size: {320, -1}: a side is 0 or less", cog_get_last_error());
-    cog_set_window_title(nullptr);
-    CHECK_EQ_STR("cog_set_window_title: title is NULL", cog_get_last_error());
-    cog_set_window_orientation((cog_orientation)3);
-    CHECK_EQ_STR("cog_set_window_orientation: orientation 3 is not a cog_orientation", cog_get_last_error());
-    cog_set_text_input((cog_text_input)(COG_TEXT_INPUT_PASSWORD + 1));
-    CHECK_EQ_STR("cog_set_text_input: kind 7 is not a cog_text_input", cog_get_last_error());
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->set_window_size((cog_size){0, 600});
+    CHECK_EQ_STR("platform_api->set_window_size: {0, 600}: a side is 0 or less", core_api->get_last_error());
+    platform_api->set_window_min_size((cog_size){320, -1});
+    CHECK_EQ_STR("platform_api->set_window_min_size: {320, -1}: a side is 0 or less", core_api->get_last_error());
+    platform_api->set_window_title(nullptr);
+    CHECK_EQ_STR("platform_api->set_window_title: title is NULL", core_api->get_last_error());
+    platform_api->set_window_orientation((cog_orientation)3);
+    CHECK_EQ_STR("platform_api->set_window_orientation: orientation 3 is not a cog_orientation", core_api->get_last_error());
+    platform_api->set_text_input((cog_text_input)(COG_TEXT_INPUT_PASSWORD + 1));
+    CHECK_EQ_STR("platform_api->set_text_input: kind 7 is not a cog_text_input", core_api->get_last_error());
     begin_frame();
     CHECK_EQ_UINT(0, opens);
-    cog_set_window_title("cog");
+    platform_api->set_window_title("cog");
     begin_frame();
-    cog_set_window_size((cog_size){-1, 600});
+    platform_api->set_window_size((cog_size){-1, 600});
     begin_frame();
     CHECK_EQ_UINT(1, opens);
     CHECK_EQ_UINT(0, applies);
@@ -239,25 +250,25 @@ TEST(a_size_or_minimum_size_with_a_side_of_0_or_less_a_null_title_or_no_cog_orie
     struct test_child child;
     SPAWN(changes_nothing_for_bad_arguments, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(child.output, "cog_set_window_size: {0, 600}: a side is 0 or less\n"));
-    CHECK(strstr(child.output, "cog_set_window_min_size: {320, -1}: a side is 0 or less\n"));
-    CHECK(strstr(child.output, "cog_set_window_title: title is NULL\n"));
-    CHECK(strstr(child.output, "cog_set_window_orientation: orientation 3 is not a cog_orientation\n"));
-    CHECK(strstr(child.output, "cog_set_text_input: kind 7 is not a cog_text_input\n"));
-    CHECK(strstr(child.output, "cog_set_window_size: {-1, 600}: a side is 0 or less\n"));
+    CHECK(strstr(child.output, "platform_api->set_window_size: {0, 600}: a side is 0 or less\n"));
+    CHECK(strstr(child.output, "platform_api->set_window_min_size: {320, -1}: a side is 0 or less\n"));
+    CHECK(strstr(child.output, "platform_api->set_window_title: title is NULL\n"));
+    CHECK(strstr(child.output, "platform_api->set_window_orientation: orientation 3 is not a cog_orientation\n"));
+    CHECK(strstr(child.output, "platform_api->set_text_input: kind 7 is not a cog_text_input\n"));
+    CHECK(strstr(child.output, "platform_api->set_window_size: {-1, 600}: a side is 0 or less\n"));
 }
 
 TEST(the_getters_read_the_state_reported_as_of_the_last_snapshot) {
     cog_window_report(&(cog_window_state){{1280, 720}, false});
     cog_window_snapshot();
     cog_window_report(&(cog_window_state){{1920, 1080}, true});
-    CHECK_EQ_INT(1280, cog_get_window_size().w);
-    CHECK_EQ_INT(720, cog_get_window_size().h);
-    CHECK(!cog_is_window_fullscreen());
+    CHECK_EQ_INT(1280, platform_api->get_window_size().w);
+    CHECK_EQ_INT(720, platform_api->get_window_size().h);
+    CHECK(!platform_api->is_window_fullscreen());
     cog_window_snapshot();
-    CHECK_EQ_INT(1920, cog_get_window_size().w);
-    CHECK_EQ_INT(1080, cog_get_window_size().h);
-    CHECK(cog_is_window_fullscreen());
+    CHECK_EQ_INT(1920, platform_api->get_window_size().w);
+    CHECK_EQ_INT(1080, platform_api->get_window_size().h);
+    CHECK(platform_api->is_window_fullscreen());
     cog_window_report(&(cog_window_state){});
     cog_window_snapshot();
     // The reports recorded resize and focus events: taken as an update would, with no callback set in this process,
@@ -271,17 +282,19 @@ TEST(the_getters_read_the_state_reported_as_of_the_last_snapshot) {
 
 static void update_with_bad_arguments(void *) {
     updates++;
-    created_while_windowless |= cog_is_window_created();
+    created_while_windowless |= platform_api->is_window_created();
     if (updates == 1) {
-        cog_set_window_size((cog_size){-640, 480});
-        cog_set_window_min_size((cog_size){320, 0});
-        cog_set_window_title(nullptr);
+        platform_api->set_window_size((cog_size){-640, 480});
+        platform_api->set_window_min_size((cog_size){320, 0});
+        platform_api->set_window_title(nullptr);
     }
-    if (updates == 5) cog_quit();
+    if (updates == 5) platform_api->quit();
 }
 
 TEST_CHILD(runs_windowless_after_bad_arguments) {
-    cog_on_update(update_with_bad_arguments, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(update_with_bad_arguments, nullptr);
     run();
     CHECK(!created_while_windowless);
 }
@@ -291,9 +304,9 @@ TEST(setters_given_bad_arguments_open_no_window) {
     struct test_child child;
     SPAWN(runs_windowless_after_bad_arguments, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(child.output, "cog_set_window_size: {-640, 480}: a side is 0 or less\n"));
-    CHECK(strstr(child.output, "cog_set_window_min_size: {320, 0}: a side is 0 or less\n"));
-    CHECK(strstr(child.output, "cog_set_window_title: title is NULL\n"));
+    CHECK(strstr(child.output, "platform_api->set_window_size: {-640, 480}: a side is 0 or less\n"));
+    CHECK(strstr(child.output, "platform_api->set_window_min_size: {320, 0}: a side is 0 or less\n"));
+    CHECK(strstr(child.output, "platform_api->set_window_title: title is NULL\n"));
 }
 
 // When a change first shows in the snapshot, however the loop batches updates into jobs. The update queues watch, then
@@ -309,7 +322,7 @@ static uint32_t windows_when_applied; // the NSWindows open then
 
 static void watch(void *) {
     if (!applied()) {
-        cog_loop_queue(watch, nullptr, 0);
+        platform_loop_queue(watch, nullptr, 0);
         return;
     }
 #if TARGET_OS_OSX
@@ -321,7 +334,7 @@ static void watch(void *) {
 
 static void watch_then(bool (*applied_now)(void)) {
     applied = applied_now;
-    cog_loop_queue(watch, nullptr, 0);
+    platform_loop_queue(watch, nullptr, 0);
 }
 
 static uint64_t first_reading_known(void) {
@@ -340,16 +353,16 @@ static void quit_at_the_end(void *) {
 #if TARGET_OS_OSX
     windows_at_end = cog_macos_window_count();
 #endif
-    cog_quit();
+    platform_api->quit();
 }
 
 // Opens the window at the setter's update, and ends the test two updates after it reads the window created.
 static void update_opening(void (*set)(void)) {
     updates++;
     uint64_t update = updates - 1;
-    if (cog_is_window_created()) {
+    if (platform_api->is_window_created()) {
         if (first_created == UINT64_MAX) first_created = update;
-        if (update == first_created + 2) cog_loop_queue(quit_at_the_end, nullptr, 0);
+        if (update == first_created + 2) platform_loop_queue(quit_at_the_end, nullptr, 0);
     } else if (update == setter_update) {
         watch_then(cog_window_is_open);
         set();
@@ -357,7 +370,7 @@ static void update_opening(void (*set)(void)) {
 }
 
 static void set_title(void) {
-    cog_set_window_title("cog");
+    platform_api->set_window_title("cog");
 }
 
 static void update_setting_the_title(void *) {
@@ -365,7 +378,9 @@ static void update_setting_the_title(void *) {
 }
 
 TEST_CHILD(opens_the_window_from_the_update) {
-    cog_on_update(update_setting_the_title, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(update_setting_the_title, nullptr);
     run();
     CHECK(first_created > setter_update);
     CHECK_EQ_UINT(first_reading_known(), first_created);
@@ -386,21 +401,21 @@ TEST(a_title_set_from_the_update_opens_the_window_at_a_frame_after_it_read_creat
 // Each item calls one of the setters.
 static bool set_one(void *, uint32_t index) {
     switch (index % 6) {
-    case 0: cog_set_window_title("cog"); break;
-    case 1: cog_set_window_size((cog_size){640, 480}); break;
-    case 2: cog_set_window_min_size((cog_size){320, 240}); break;
-    case 3: cog_set_window_resizable(false); break;
-    case 4: cog_set_window_fullscreen(false); break;
-    default: cog_set_window_orientation(COG_ORIENTATION_ANY); break;
+    case 0: platform_api->set_window_title("cog"); break;
+    case 1: platform_api->set_window_size((cog_size){640, 480}); break;
+    case 2: platform_api->set_window_min_size((cog_size){320, 240}); break;
+    case 3: platform_api->set_window_resizable(false); break;
+    case 4: platform_api->set_window_fullscreen(false); break;
+    default: platform_api->set_window_orientation(COG_ORIENTATION_ANY); break;
     }
     return true;
 }
 
 static void set_from_several_threads(void) {
-    cog_job job = cog_job_run(set_one, nullptr, 48, COG_JOB_HIGH);
-    cog_set_window_title("cog");
-    cog_job_wait(job);
-    cog_job_release(job);
+    cog_job job = core_api->job_run(set_one, nullptr, 48, COG_JOB_HIGH);
+    platform_api->set_window_title("cog");
+    core_api->job_wait(job);
+    core_api->job_release(job);
 }
 
 static void update_setting_from_several_threads(void *) {
@@ -408,7 +423,9 @@ static void update_setting_from_several_threads(void *) {
 }
 
 TEST_CHILD(opens_one_window_for_setters_on_several_threads) {
-    cog_on_update(update_setting_from_several_threads, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(update_setting_from_several_threads, nullptr);
     run();
     CHECK_EQ_UINT(first_reading_known(), first_created);
 #if TARGET_OS_OSX
@@ -433,22 +450,24 @@ static double refresh_rate;
 static cog_rect keyboard_area;
 
 static void render_reading_the_refresh_rate(void *, cog_gfx_texture) {
-    refresh_rate = cog_get_display_refresh_rate();
+    refresh_rate = platform_api->get_display_refresh_rate();
     __atomic_fetch_add(&renders, 1, __ATOMIC_RELEASE);
 }
 
 static void update_until_rendered(void *) {
     updates++;
-    if (updates == 1) cog_set_window_title("cog");
+    if (updates == 1) platform_api->set_window_title("cog");
     if (__atomic_load_n(&renders, __ATOMIC_ACQUIRE)) {
-        keyboard_area = cog_get_window_keyboard_area();
-        cog_quit();
+        keyboard_area = platform_api->get_window_keyboard_area();
+        platform_api->quit();
     }
 }
 
 TEST_CHILD(renders_reading_the_refresh_rate) {
-    cog_on_update(update_until_rendered, nullptr);
-    cog_on_render(render_reading_the_refresh_rate, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(update_until_rendered, nullptr);
+    platform_api->on_render(render_reading_the_refresh_rate, nullptr);
     run();
 #if defined(__linux__) && !defined(__ANDROID__)
     CHECK(refresh_rate >= 0);
@@ -496,8 +515,10 @@ TEST(a_rectangle_cut_to_the_window_is_empty_where_none_of_it_lies_inside) {
 }
 
 TEST_CHILD(fails_to_make_the_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_window_failure = "forced by a test";
-    cog_set_window_title("cog");
+    platform_api->set_window_title("cog");
     run();
 }
 
@@ -527,21 +548,23 @@ static void (*end_the_run)(void *);
 
 static void update_ending_the_run(void *) {
     updates++;
-    if (updates == 1) cog_set_window_title("cog");
-    if (cog_is_window_created() && first_created == UINT64_MAX) {
+    if (updates == 1) platform_api->set_window_title("cog");
+    if (platform_api->is_window_created() && first_created == UINT64_MAX) {
         first_created = updates - 1;
-        cog_loop_queue(end_the_run, nullptr, 0);
+        platform_loop_queue(end_the_run, nullptr, 0);
     }
 }
 
 static void run_until_ended_by(void (*end)(void *)) {
     end_the_run = end;
-    cog_on_update(update_ending_the_run, nullptr);
+    platform_api->on_update(update_ending_the_run, nullptr);
     run();
     CHECK(first_created != UINT64_MAX);
 }
 
 TEST_CHILD(ends_on_a_close_request) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_until_ended_by(close_window);
 }
 
@@ -553,6 +576,8 @@ TEST(a_close_request_ends_cog_run) {
 }
 
 TEST_CHILD(ends_on_terminate) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_until_ended_by(terminate);
 }
 
@@ -579,7 +604,7 @@ static void read_into(void *data) {
 
 // Reads the NSWindow into *info at step 2 of the next frame.
 static void queue_read(cog_macos_window_info *info) {
-    cog_loop_queue(read_into, &info, sizeof info);
+    platform_loop_queue(read_into, &info, sizeof info);
 }
 
 static bool has_read(cog_macos_window_info *info) {
@@ -608,7 +633,7 @@ static cog_size size_after_setting;
 
 // The first update after the window opened: the setters' update.
 static bool first_open_update(void) {
-    if (!cog_is_window_created() || first_created != UINT64_MAX) return false;
+    if (!platform_api->is_window_created() || first_created != UINT64_MAX) return false;
     first_created = setters_at = updates - 1;
     return true;
 }
@@ -616,19 +641,19 @@ static bool first_open_update(void) {
 // Counts the update and keeps the size it read.
 static void record_update(void) {
     updates++;
-    sizes_read = cog_realloc(sizes_read, updates * sizeof *sizes_read);
-    sizes_read[updates - 1] = cog_get_window_size();
+    sizes_read = core_api->realloc(sizes_read, updates * sizeof *sizes_read);
+    sizes_read[updates - 1] = platform_api->get_window_size();
 }
 
 // Reads the NSWindow two updates after the first to read the change, and then quits.
 static void read_window_and_quit(void *) {
     cog_macos_read_window(&shown);
-    cog_quit();
+    platform_api->quit();
 }
 
 static void read_once_read_back(void) {
     uint64_t first = first_reading_known();
-    if (first != UINT64_MAX && updates - 1 == first + 2) cog_loop_queue(read_window_and_quit, nullptr, 0);
+    if (first != UINT64_MAX && updates - 1 == first + 2) platform_loop_queue(read_window_and_quit, nullptr, 0);
 }
 
 static bool not_resizable(void) {
@@ -640,24 +665,26 @@ static bool not_resizable(void) {
 static void update_setting_the_properties(void *) {
     record_update();
     if (updates == 1) {
-        cog_set_window_size((cog_size){800, 600});
-        cog_set_window_title("opened");
+        platform_api->set_window_size((cog_size){800, 600});
+        platform_api->set_window_title("opened");
     }
     if (first_open_update()) {
         watch_then(not_resizable);
-        cog_set_window_title("cog properties");
-        cog_set_window_size((cog_size){500, 400});
-        cog_set_window_size((cog_size){640, 480});
-        cog_set_window_min_size((cog_size){320, 240});
+        platform_api->set_window_title("cog properties");
+        platform_api->set_window_size((cog_size){500, 400});
+        platform_api->set_window_size((cog_size){640, 480});
+        platform_api->set_window_min_size((cog_size){320, 240});
         // Last, so that once the watch sees it, every setter's change has been applied.
-        cog_set_window_resizable(false);
-        size_after_setting = cog_get_window_size();
+        platform_api->set_window_resizable(false);
+        size_after_setting = platform_api->get_window_size();
     }
     read_once_read_back();
 }
 
 TEST_CHILD(applies_the_properties_at_a_frame_after_the_update) {
-    cog_on_update(update_setting_the_properties, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(update_setting_the_properties, nullptr);
     run();
     uint64_t first = first_reading_known();
     CHECK(first > setters_at && first + 2 < updates);
@@ -706,11 +733,11 @@ static bool grown(void) {
 
 static void update_bounding_the_size(void *) {
     record_update();
-    if (updates == 1) cog_set_window_title("cog minimum size");
+    if (updates == 1) platform_api->set_window_title("cog minimum size");
     if (first_open_update()) {
         watch_then(raised);
-        cog_set_window_min_size((cog_size){700, 500});
-        cog_set_window_size((cog_size){400, 300});
+        platform_api->set_window_min_size((cog_size){700, 500});
+        platform_api->set_window_size((cog_size){400, 300});
         return;
     }
     if (raised_first == UINT64_MAX) {
@@ -721,14 +748,16 @@ static void update_bounding_the_size(void *) {
         __atomic_store_n(&first_reading, UINT64_MAX, __ATOMIC_RELEASE);
         setters_at = updates - 1;
         watch_then(grown);
-        cog_set_window_min_size((cog_size){900, 640});
+        platform_api->set_window_min_size((cog_size){900, 640});
     } else {
         read_once_read_back();
     }
 }
 
 TEST_CHILD(bounds_the_content_by_the_minimum_size) {
-    cog_on_update(update_bounding_the_size, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(update_bounding_the_size, nullptr);
     run();
     uint64_t first = first_reading_known();
     CHECK(raised_first <= setters_at && first > setters_at && first + 2 < updates);

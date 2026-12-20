@@ -6,12 +6,11 @@
 // freed as they are unmapped (architecture.md, Build, Graphics and Errors). cog_test_run runs once per page, so each
 // test runs its body in a child.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
+#include "allocations.h"
 #include "test.h"
 
 #if defined(__wasm__)
@@ -50,12 +49,12 @@ static void count_web_device_update(void *) {
     web_device_updates++;
 }
 
-// Steps until the device has come, as cog_gfx_is_format_supported tells, counting the steps: with no time limit, the
+// Steps until the device has come, as gfx_api->is_format_supported tells, counting the steps: with no time limit, the
 // runner's timeout ending a device that never comes.
 static uint64_t step_until_the_device_comes(void) {
     uint64_t steps = 0;
-    while (!cog_gfx_is_format_supported(COG_GFX_FORMAT_RGBA8)) {
-        cog_test_step();
+    while (!gfx_api->is_format_supported(COG_GFX_FORMAT_RGBA8)) {
+        platform_api->test_step();
         steps++;
     }
     return steps;
@@ -64,7 +63,7 @@ static uint64_t step_until_the_device_comes(void) {
 // The window opens before the body, so the device is asked for, but no step has delivered it yet; every step until
 // it comes runs its update.
 static void wait_for_the_device_counting_updates(void) {
-    CHECK(!cog_gfx_is_format_supported(COG_GFX_FORMAT_RGBA8));
+    CHECK(!gfx_api->is_format_supported(COG_GFX_FORMAT_RGBA8));
     CHECK_EQ_STR("", cog_gfx_adapter_vendor());
     uint64_t steps = step_until_the_device_comes();
     CHECK(steps > 0);
@@ -80,8 +79,10 @@ static int body_waiting_for_the_device(void *) {
 }
 
 TEST_CHILD(web_device_arrives) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     keep_the_last_adapter_and_device();
-    cog_on_update(count_web_device_update, nullptr);
+    platform_api->on_update(count_web_device_update, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_waiting_for_the_device, nullptr));
 }
 
@@ -108,9 +109,9 @@ static void check_formats_as_the_device_has_them(void) {
     for (size_t i = 0; i < sizeof compressed_formats / sizeof *compressed_formats; i++) {
         char has[96];
         snprintf(has, sizeof has, "return lastDevice.features.has(\"%s\");", compressed_formats[i].feature);
-        CHECK_EQ_INT(test_web_run_script(has), cog_gfx_is_format_supported(compressed_formats[i].format));
+        CHECK_EQ_INT(test_web_run_script(has), gfx_api->is_format_supported(compressed_formats[i].format));
     }
-    CHECK(!cog_gfx_is_format_supported(COG_GFX_FORMAT_ETC2_RGB8));
+    CHECK(!gfx_api->is_format_supported(COG_GFX_FORMAT_ETC2_RGB8));
 }
 
 static int body_reading_the_formats(void *) {
@@ -120,6 +121,8 @@ static int body_reading_the_formats(void *) {
 }
 
 TEST_CHILD(web_device_formats) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     keep_the_last_adapter_and_device();
     test_web_run_script("leftOut.push('texture-compression-etc2'); return 0;");
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_reading_the_formats, nullptr));
@@ -135,7 +138,7 @@ TEST(on_the_web_each_compressed_format_is_supported_as_the_devices_features_say)
 
 static void check_no_compressed_format(void) {
     for (size_t i = 0; i < sizeof compressed_formats / sizeof *compressed_formats; i++)
-        CHECK(!cog_gfx_is_format_supported(compressed_formats[i].format));
+        CHECK(!gfx_api->is_format_supported(compressed_formats[i].format));
 }
 
 static int body_reading_no_compressed_format(void *) {
@@ -145,6 +148,8 @@ static int body_reading_no_compressed_format(void *) {
 }
 
 TEST_CHILD(web_device_without_compression) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_gfx_without_compression = true;
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_reading_no_compressed_format, nullptr));
 }
@@ -162,11 +167,13 @@ static int body_dispatching_an_uncaptured_error(void *) {
     test_web_run_script("lastDevice.dispatchEvent(new GPUUncapturedErrorEvent('uncapturederror',"
                         "  { error: new GPUValidationError('a test dispatched this') }));"
                         "return 0;");
-    cog_test_step();
+    platform_api->test_step();
     return 0;
 }
 
 TEST_CHILD(web_device_uncaptured_error) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     keep_the_last_adapter_and_device();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_dispatching_an_uncaptured_error, nullptr));
 }
@@ -182,7 +189,7 @@ TEST(on_the_web_an_uncaptured_error_on_the_device_is_logged_at_error) {
 
 static void check_the_device_made(void) {
     CHECK(cog_gfx_has_device());
-    CHECK(cog_gfx_is_format_supported(COG_GFX_FORMAT_RGBA8));
+    CHECK(gfx_api->is_format_supported(COG_GFX_FORMAT_RGBA8));
 }
 
 static int body_reading_the_device_at_once(void *) {
@@ -191,6 +198,8 @@ static int body_reading_the_device_at_once(void *) {
 }
 
 TEST_CHILD(web_device_offscreen) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_reading_the_device_at_once, nullptr));
 }
 
@@ -214,8 +223,8 @@ static cog_gfx_format screen_format_of_the_page(void) {
 // render target and a copy source.
 
 static void check_the_canvas_configuration(void) {
-    CHECK_EQ_INT(screen_format_of_the_page(), cog_gfx_get_screen_format());
-    CHECK(!cog_gfx_is_format_supported(COG_GFX_FORMAT_RGBA8));
+    CHECK_EQ_INT(screen_format_of_the_page(), gfx_api->get_screen_format());
+    CHECK(!gfx_api->is_format_supported(COG_GFX_FORMAT_RGBA8));
     step_until_the_device_comes();
     CHECK(test_web_run_script("const configuration = document.querySelector('canvas').getContext('webgpu')"
                               "  .getConfiguration();"
@@ -235,7 +244,9 @@ static int body_checking_the_canvas_configuration(void *) {
 }
 
 TEST_CHILD(web_canvas_configuration) {
-    CHECK_EQ_INT(COG_GFX_FORMAT_NONE, cog_gfx_get_screen_format());
+    cog_plugin_register_builtins();
+    test_get_apis();
+    CHECK_EQ_INT(COG_GFX_FORMAT_NONE, gfx_api->get_screen_format());
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_checking_the_canvas_configuration, nullptr));
 }
 
@@ -255,13 +266,13 @@ static struct {
 
 static void render_reading_the_target(void *, cog_gfx_texture target) {
     canvas_target.renders++;
-    canvas_target.size = cog_gfx_texture_get_size(target);
+    canvas_target.size = gfx_api->texture_get_size(target);
 }
 
 // Steps until the render callback has run once more.
 static void step_until_rendered(void) {
     uint64_t renders = canvas_target.renders;
-    while (canvas_target.renders == renders) cog_test_step();
+    while (canvas_target.renders == renders) platform_api->test_step();
 }
 
 // Lays the canvas's box out at w by h pixels, which its pixels follow from the next frame.
@@ -293,7 +304,9 @@ static int body_following_the_canvas(void *) {
 }
 
 TEST_CHILD(web_canvas_target_size) {
-    cog_on_render(render_reading_the_target, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_reading_the_target, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_following_the_canvas, nullptr));
 }
 
@@ -306,28 +319,28 @@ TEST(on_the_web_the_render_callbacks_target_is_the_canvass_size_and_follows_it) 
 // A screen-sized render target keeps its handle as the canvas is resized, and takes its size times its screen_scale.
 
 static void step_until_settled(cog_gfx_texture texture) {
-    while (cog_gfx_texture_get_state(texture) == COG_RESOURCE_PENDING) cog_test_step();
+    while (gfx_api->texture_get_state(texture) == COG_RESOURCE_PENDING) platform_api->test_step();
 }
 
 static void follow_the_canvas_with_a_target(void) {
-    cog_gfx_texture half = cog_gfx_texture_create(
-        cog_new_resource_id(),
+    cog_gfx_texture half = gfx_api->texture_create(
+        core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .screen_scale = 0.5f, .render_target = true});
     step_until_settled(half);
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(half));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(half));
     step_until_rendered();
     cog_size canvas = {test_web_run_script("return document.querySelector('canvas').width;"),
                        test_web_run_script("return document.querySelector('canvas').height;")};
-    cog_size size = cog_gfx_texture_get_size(half);
+    cog_size size = gfx_api->texture_get_size(half);
     CHECK_EQ_INT(cog_gfx_screen_scaled(canvas, 0.5f).w, size.w);
     CHECK_EQ_INT(cog_gfx_screen_scaled(canvas, 0.5f).h, size.h);
     size_the_canvas(200, 100);
     step_until_rendered();
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(half));
-    size = cog_gfx_texture_get_size(half);
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(half));
+    size = gfx_api->texture_get_size(half);
     CHECK_EQ_INT(100, size.w);
     CHECK_EQ_INT(50, size.h);
-    cog_gfx_texture_destroy(half);
+    gfx_api->texture_destroy(half);
 }
 
 static int body_following_the_canvas_with_a_target(void *) {
@@ -337,7 +350,9 @@ static int body_following_the_canvas_with_a_target(void *) {
 }
 
 TEST_CHILD(web_canvas_screen_sized_target) {
-    cog_on_render(render_reading_the_target, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_reading_the_target, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_following_the_canvas_with_a_target, nullptr));
 }
 
@@ -401,7 +416,7 @@ static void scope_popped(WGPUPopErrorScopeStatus status, WGPUErrorType type, WGP
 // one that never comes.
 static void wait_for(WGPUInstance instance, const answer *a) {
     while (!a->answered) {
-        cog_test_step();
+        platform_api->test_step();
         wgpuInstanceProcessEvents(instance);
     }
 }
@@ -544,6 +559,8 @@ static int body_holding_and_releasing(void *) {
 }
 
 TEST_CHILD(web_webgpu_handles) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     keep_the_last_adapter_and_device();
     run_without_gfx(body_holding_and_releasing);
 }
@@ -555,25 +572,16 @@ TEST(on_the_web_webgpu_h_gives_its_answers_from_process_events_and_each_release_
 }
 
 // Buffers: bytes written into a map-read buffer come back in wasm memory once it is mapped, as a copy that unmapping
-// frees, which a counting allocator sees; a buffer mapped at creation takes what is written into its range; and an
+// frees, which a counting core sees; a buffer mapped at creation takes what is written into its range; and an
 // unmap before the map has answered aborts it.
 
-// The copy unmapping is to free, and whether the allocator has seen it freed.
+// The copy unmapping is to free, and whether the counting core has seen it freed.
 static const void *watched_copy;
 static bool watched_copy_freed;
 
-static void *watching_alloc(void *, size_t size) {
-    return malloc(size);
-}
-
-static void *watching_realloc(void *, void *ptr, size_t size) {
-    return realloc(ptr, size);
-}
-
-static void watching_free(void *, void *ptr) {
-    if (ptr && ptr == __atomic_load_n(&watched_copy, __ATOMIC_ACQUIRE))
-        __atomic_store_n(&watched_copy_freed, true, __ATOMIC_RELEASE);
-    free(ptr);
+// The counting core's on_free.
+static void watch_free(void *ptr) {
+    if (ptr == __atomic_load_n(&watched_copy, __ATOMIC_ACQUIRE)) __atomic_store_n(&watched_copy_freed, true, __ATOMIC_RELEASE);
 }
 
 static void buffer_mapped(WGPUMapAsyncStatus status, WGPUStringView message, void *to, void *) {
@@ -679,7 +687,8 @@ static int body_mapping_and_reading(void *) {
 }
 
 TEST_CHILD(web_webgpu_mapped_reads) {
-    cog_set_allocator(&(cog_allocator){watching_alloc, watching_realloc, watching_free, nullptr});
+    test_allocations.on_free = watch_free;
+    test_compose_counting_core();
     run_without_gfx(body_mapping_and_reading);
 }
 

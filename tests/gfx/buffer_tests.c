@@ -6,10 +6,8 @@
 // usage, updates from a background job and inside the render callback, gets that load on first use, destroys right
 // after a draw and before any render, and updates to a buffer still loading or reloading held until its loader's data.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "probe.h"
 #include "run.h"
 #include "test.h"
@@ -24,34 +22,34 @@ static const float red[4] = {1, 0, 0, 1};
 static const char refusing[] = "an update refused";
 
 TEST(an_update_past_the_end_or_off_4_bytes_does_nothing_sets_the_last_error_and_logs_it) {
-    EXPECT_ERROR("cog_gfx_buffer_update: 16 bytes at 4 end past the 16 of buffer 0x");
-    EXPECT_ERROR("cog_gfx_buffer_update: offset 2 is not a multiple of 4");
-    EXPECT_ERROR("cog_gfx_buffer_update: data.size 6 is not a multiple of 4");
-    EXPECT_ERROR("cog_gfx_buffer_update: data.ptr is NULL");
-    cog_gfx_buffer buffer = cog_gfx_buffer_create(cog_new_resource_id(), 0, COG_BYTES(red));
+    EXPECT_ERROR("gfx_api->buffer_update: 16 bytes at 4 end past the 16 of buffer 0x");
+    EXPECT_ERROR("gfx_api->buffer_update: offset 2 is not a multiple of 4");
+    EXPECT_ERROR("gfx_api->buffer_update: data.size 6 is not a multiple of 4");
+    EXPECT_ERROR("gfx_api->buffer_update: data.ptr is NULL");
+    cog_gfx_buffer buffer = gfx_api->buffer_create(core_api->new_resource_id(), 0, COG_BYTES(red));
     CHECK(buffer.id != 0);
     char past[96];
-    snprintf(past, sizeof past, "cog_gfx_buffer_update: 16 bytes at 4 end past the 16 of buffer 0x%016llx",
+    snprintf(past, sizeof past, "gfx_api->buffer_update: 16 bytes at 4 end past the 16 of buffer 0x%016llx",
              (unsigned long long)buffer.id);
-    cog_gfx_buffer_update(buffer, 4, COG_BYTES(red));
-    CHECK_EQ_STR(past, cog_get_last_error());
-    cog_gfx_buffer_update(buffer, 2, (cog_bytes){refusing, 4});
-    CHECK_EQ_STR("cog_gfx_buffer_update: offset 2 is not a multiple of 4", cog_get_last_error());
-    cog_gfx_buffer_update(buffer, 0, (cog_bytes){refusing, 6});
-    CHECK_EQ_STR("cog_gfx_buffer_update: data.size 6 is not a multiple of 4", cog_get_last_error());
-    cog_gfx_buffer_update(buffer, 0, (cog_bytes){nullptr, 4});
-    CHECK_EQ_STR("cog_gfx_buffer_update: data.ptr is NULL", cog_get_last_error());
-    cog_gfx_buffer_destroy(buffer);
+    gfx_api->buffer_update(buffer, 4, COG_BYTES(red));
+    CHECK_EQ_STR(past, core_api->get_last_error());
+    gfx_api->buffer_update(buffer, 2, (cog_bytes){refusing, 4});
+    CHECK_EQ_STR("gfx_api->buffer_update: offset 2 is not a multiple of 4", core_api->get_last_error());
+    gfx_api->buffer_update(buffer, 0, (cog_bytes){refusing, 6});
+    CHECK_EQ_STR("gfx_api->buffer_update: data.size 6 is not a multiple of 4", core_api->get_last_error());
+    gfx_api->buffer_update(buffer, 0, (cog_bytes){nullptr, 4});
+    CHECK_EQ_STR("gfx_api->buffer_update: data.ptr is NULL", core_api->get_last_error());
+    gfx_api->buffer_destroy(buffer);
 }
 
 TEST(a_zero_filled_buffer_is_created_with_no_data_and_buffer_calls_ignore_handle_0_silently) {
-    cog_gfx_buffer zeros = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_UNIFORM, (cog_bytes){nullptr, 16});
+    cog_gfx_buffer zeros = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_UNIFORM, (cog_bytes){nullptr, 16});
     CHECK(zeros.id != 0);
-    cog_gfx_buffer_destroy(zeros);
-    cog_gfx_buffer_update((cog_gfx_buffer){}, 0, COG_BYTES(red));
-    cog_gfx_buffer_update((cog_gfx_buffer){}, 3, (cog_bytes){refusing, 5});
+    gfx_api->buffer_destroy(zeros);
+    gfx_api->buffer_update((cog_gfx_buffer){}, 0, COG_BYTES(red));
+    gfx_api->buffer_update((cog_gfx_buffer){}, 3, (cog_bytes){refusing, 5});
     // Silently: the harness fails a test on any error it did not expect.
-    cog_gfx_buffer_destroy((cog_gfx_buffer){});
+    gfx_api->buffer_destroy((cog_gfx_buffer){});
 }
 
 #include "gfx/gpu.h"
@@ -115,55 +113,55 @@ static struct {
 } drawn;
 
 static void render(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
-    cog_gfx_set_pipeline(drawn.pipeline);
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
+    gfx_api->set_pipeline(drawn.pipeline);
     for (uint32_t i = 0; i < drawn.count; i++) {
-        cog_gfx_set_vertex_buffers(&drawn.draws[i].vertices, 1);
-        cog_gfx_set_binding((cog_gfx_slot){0, 0},
-                            (cog_gfx_bind){.buffer = drawn.draws[i].uniform, .offset = drawn.draws[i].offset, .size = 16});
-        cog_gfx_draw(0, 6, 1);
+        gfx_api->set_vertex_buffers(&drawn.draws[i].vertices, 1);
+        gfx_api->set_binding((cog_gfx_slot){0, 0},
+                             (cog_gfx_bind){.buffer = drawn.draws[i].uniform, .offset = drawn.draws[i].offset, .size = 16});
+        gfx_api->draw(0, 6, 1);
         if (i) continue;
-        if (drawn.between.ptr) cog_gfx_buffer_update(drawn.draws[0].uniform, 0, drawn.between);
+        if (drawn.between.ptr) gfx_api->buffer_update(drawn.draws[0].uniform, 0, drawn.between);
         if (drawn.destroy_first) {
             drawn.destroy_first = false;
-            cog_gfx_buffer_destroy(drawn.draws[0].uniform);
+            gfx_api->buffer_destroy(drawn.draws[0].uniform);
             drawn.released_in_frame = __atomic_load_n(&cog_gfx_gpu_buffers_released, __ATOMIC_RELAXED);
         }
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
 static cog_gfx_buffer vertex_buffer(const float vertices[12]) {
-    return cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, (cog_bytes){vertices, 12 * sizeof(float)});
+    return gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, (cog_bytes){vertices, 12 * sizeof(float)});
 }
 
 static cog_gfx_buffer uniform_buffer(const float colour[4]) {
-    return cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_UNIFORM, (cog_bytes){colour, 16});
+    return gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_UNIFORM, (cog_bytes){colour, 16});
 }
 
 // Makes the pipeline, and steps while it reads PENDING, as its shader is preprocessed, reflected and compiled, and
 // while buffer, if given, does: whether the pipeline is ready, false if the engine quits first.
 static bool settle(cog_gfx_buffer buffer) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), colour_wgsl, nullptr, 0);
-    drawn.pipeline = cog_gfx_pipeline_create(
-        cog_new_resource_id(),
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), colour_wgsl, nullptr, 0);
+    drawn.pipeline = gfx_api->pipeline_create(
+        core_api->new_resource_id(),
         &(cog_gfx_pipeline_desc){.shader = shader,
-                                 .vertex = "vs",
-                                 .fragment = "fs",
-                                 .buffers[0] = {.stride = 8, .attributes = {{0, COG_GFX_VERTEX_FLOAT32X2, 0}}},
-                                 .color[0] = COG_GFX_FORMAT_BGRA8_SRGB});
-    while (cog_gfx_pipeline_get_state(drawn.pipeline) == COG_RESOURCE_PENDING ||
+                                  .vertex = "vs",
+                                  .fragment = "fs",
+                                  .buffers[0] = {.stride = 8, .attributes = {{0, COG_GFX_VERTEX_FLOAT32X2, 0}}},
+                                  .color[0] = COG_GFX_FORMAT_BGRA8_SRGB});
+    while (gfx_api->pipeline_get_state(drawn.pipeline) == COG_RESOURCE_PENDING ||
            (buffer.id && state_of(buffer.id, &cog_gfx_buffer_resource) == COG_RESOURCE_PENDING))
-        if (!cog_test_step()) return false;
-    return cog_gfx_pipeline_get_state(drawn.pipeline) == COG_RESOURCE_READY;
+        if (!platform_api->test_step()) return false;
+    return gfx_api->pipeline_get_state(drawn.pipeline) == COG_RESOURCE_READY;
 }
 
 // ---- a zero-filled uniform buffer
 
 static void drawing_zeros(void) {
     cog_gfx_buffer zeros =
-        cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_UNIFORM, (cog_bytes){nullptr, 16});
+        gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_UNIFORM, (cog_bytes){nullptr, 16});
     drawn.draws[0] = (typeof(drawn.draws[0])){vertex_buffer(left), zeros};
     drawn.count = 1;
     CHECK(settle(zeros));
@@ -173,7 +171,9 @@ static void drawing_zeros(void) {
 BODY(drawing_zeros)
 
 TEST_CHILD(draws_a_zero_filled_uniform) {
-    cog_on_render(render, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render, nullptr);
     run_offscreen(body_drawing_zeros);
 }
 
@@ -190,7 +190,7 @@ static cog_gfx_buffer vertex_and_uniform(uint32_t usage, const float vertices[12
     uint8_t bytes[256 + 16] = {};
     memcpy(bytes, vertices, 12 * sizeof(float));
     memcpy(bytes + 256, colour, 16);
-    return cog_gfx_buffer_create(cog_new_resource_id(), usage, COG_BYTES(bytes));
+    return gfx_api->buffer_create(core_api->new_resource_id(), usage, COG_BYTES(bytes));
 }
 
 static void drawing_from_one_buffer(void) {
@@ -206,7 +206,9 @@ static void drawing_from_one_buffer(void) {
 BODY(drawing_from_one_buffer)
 
 TEST_CHILD(draws_from_one_buffer) {
-    cog_on_render(render, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render, nullptr);
     run_offscreen(body_drawing_from_one_buffer);
 }
 
@@ -246,18 +248,18 @@ static struct {
 } summed;
 
 static void render_summed(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
-    cog_gfx_set_pipeline(summed.pipeline);
-    cog_gfx_set_vertex_buffers(&summed.all, 1);
-    cog_gfx_set_index_buffer(summed.all, COG_GFX_INDEX_U16);
-    cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = summed.all, .offset = 256, .size = 16});
-    cog_gfx_set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.buffer = summed.all, .offset = 512, .size = 16});
-    cog_gfx_draw_indexed(16, 6, 1);
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
+    gfx_api->set_pipeline(summed.pipeline);
+    gfx_api->set_vertex_buffers(&summed.all, 1);
+    gfx_api->set_index_buffer(summed.all, COG_GFX_INDEX_U16);
+    gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = summed.all, .offset = 256, .size = 16});
+    gfx_api->set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.buffer = summed.all, .offset = 512, .size = 16});
+    gfx_api->draw_indexed(16, 6, 1);
     if (summed.indirect) {
         summed.indirect = false;
-        cog_gfx_draw_indexed_indirect(summed.all, 0);
+        gfx_api->draw_indexed_indirect(summed.all, 0);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
@@ -270,19 +272,19 @@ static bool settle_summed(void) {
     memcpy(bytes + 32, corner_indices, sizeof corner_indices);
     memcpy(bytes + 256, green, 16);
     memcpy(bytes + 512, blue, 16);
-    summed.all = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_ALL, COG_BYTES(bytes));
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), summed_wgsl, nullptr, 0);
-    summed.pipeline = cog_gfx_pipeline_create(
-        cog_new_resource_id(),
+    summed.all = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_ALL, COG_BYTES(bytes));
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), summed_wgsl, nullptr, 0);
+    summed.pipeline = gfx_api->pipeline_create(
+        core_api->new_resource_id(),
         &(cog_gfx_pipeline_desc){.shader = shader,
-                                 .vertex = "vs",
-                                 .fragment = "fs",
-                                 .buffers[0] = {.stride = 8, .attributes = {{0, COG_GFX_VERTEX_FLOAT32X2, 0}}},
-                                 .color[0] = COG_GFX_FORMAT_BGRA8_SRGB});
-    while (cog_gfx_pipeline_get_state(summed.pipeline) == COG_RESOURCE_PENDING ||
+                                  .vertex = "vs",
+                                  .fragment = "fs",
+                                  .buffers[0] = {.stride = 8, .attributes = {{0, COG_GFX_VERTEX_FLOAT32X2, 0}}},
+                                  .color[0] = COG_GFX_FORMAT_BGRA8_SRGB});
+    while (gfx_api->pipeline_get_state(summed.pipeline) == COG_RESOURCE_PENDING ||
            state_of(summed.all.id, &cog_gfx_buffer_resource) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
-    return cog_gfx_pipeline_get_state(summed.pipeline) == COG_RESOURCE_READY &&
+        if (!platform_api->test_step()) return false;
+    return gfx_api->pipeline_get_state(summed.pipeline) == COG_RESOURCE_READY &&
            state_of(summed.all.id, &cog_gfx_buffer_resource) == COG_RESOURCE_READY;
 }
 
@@ -292,7 +294,7 @@ static void serving_every_usage(void) {
     CHECK(settle_summed());
     PROBE(LEFT(CYAN), RIGHT(CYAN));
     const cog_gfx_object *buffer =
-        cog_resource_object(summed.all.id, &cog_gfx_buffer_resource, "test", nullptr, nullptr);
+        core_api->resource_object(summed.all.id, &cog_gfx_buffer_resource, "test", nullptr, nullptr);
     bool indirect = device_makes_indirect_buffers();
     CHECK_EQ_INT(indirect, (wgpuBufferGetUsage(buffer->gpu) & WGPUBufferUsage_Indirect) != 0);
     CHECK_EQ_INT(indirect, (buffer->usage & COG_GFX_BUFFER_INDIRECT) != 0);
@@ -301,7 +303,9 @@ static void serving_every_usage(void) {
 BODY(serving_every_usage)
 
 TEST_CHILD(serves_every_usage_from_one_buffer) {
-    cog_on_render(render_summed, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_summed, nullptr);
     run_offscreen(body_serving_every_usage);
 }
 
@@ -324,9 +328,9 @@ static void refusing_indirect(void) {
         return;
     }
     const uint32_t args[5] = {6, 1, 16, 0, 0};
-    cog_gfx_buffer indirect = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(args));
+    cog_gfx_buffer indirect = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(args));
     CHECK(settle_summed());
-    while (state_of(indirect.id, &cog_gfx_buffer_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (state_of(indirect.id, &cog_gfx_buffer_resource) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_FAILED, state_of(indirect.id, &cog_gfx_buffer_resource));
     summed.indirect = true;
     PROBE(LEFT(CYAN), RIGHT(CYAN));
@@ -335,7 +339,9 @@ static void refusing_indirect(void) {
 BODY(refusing_indirect)
 
 TEST_CHILD(refuses_indirect_without_indirect_buffers) {
-    cog_on_render(render_summed, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_summed, nullptr);
     run_offscreen(body_refusing_indirect);
 }
 
@@ -347,7 +353,7 @@ TEST(an_indirect_buffer_fails_and_one_of_every_usage_draws_but_not_indirectly_wh
     if (strcmp(output, makes_indirect) == 0) SKIP("the device makes indirect buffers, so it refuses neither");
     // The indirect buffer's failure, logged with its handle and the device's reason, then the draw's refusal.
     static const char failed[] = "ERROR: buffer 0x",
-                      refused[] = "ERROR: cog_gfx_draw_indexed_indirect: the buffer lacks COG_GFX_BUFFER_INDIRECT "
+                      refused[] = "ERROR: gfx_api->draw_indexed_indirect: the buffer lacks COG_GFX_BUFFER_INDIRECT "
                                   "usage\n";
     size_t length = strlen(output);
     CHECK(strncmp(output, failed, strlen(failed)) == 0);
@@ -358,7 +364,7 @@ TEST(an_indirect_buffer_fails_and_one_of_every_usage_draws_but_not_indirectly_wh
 // ---- an update from a background job
 
 static bool update_to_green(void *payload, uint32_t) {
-    cog_gfx_buffer_update(*(cog_gfx_buffer *)payload, 0, (cog_bytes){green, 16});
+    gfx_api->buffer_update(*(cog_gfx_buffer *)payload, 0, (cog_bytes){green, 16});
     return true;
 }
 
@@ -376,7 +382,9 @@ static void updating_from_a_job(void) {
 BODY(updating_from_a_job)
 
 TEST_CHILD(updates_from_a_job) {
-    cog_on_render(render, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render, nullptr);
     run_offscreen(body_updating_from_a_job);
 }
 
@@ -402,7 +410,9 @@ static void updating_between_draws(void) {
 BODY(updating_between_draws)
 
 TEST_CHILD(updates_between_draws) {
-    cog_on_render(render, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render, nullptr);
     run_offscreen(body_updating_between_draws);
 }
 
@@ -418,27 +428,27 @@ static const char colour_id[] = "gen/colour", sampler_id[] = "gen/sampler";
 
 // The buffer's data: green, at every load.
 static void load_colour(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_gfx_buffer_create(res, COG_GFX_BUFFER_UNIFORM, (cog_bytes){green, 16});
+    gfx_api->buffer_create(res, COG_GFX_BUFFER_UNIFORM, (cog_bytes){green, 16});
 }
 
 static void load_sampler(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_gfx_sampler_create(res, &(cog_gfx_sampler_desc){});
+    gfx_api->sampler_create(res, &(cog_gfx_sampler_desc){});
 }
 
 // Steps until the file system holds a read.
 static void step_until_read(void) {
-    while (!held_count()) CHECK(cog_test_step());
+    while (!held_count()) CHECK(platform_api->test_step());
 }
 
 static void step_until_ready(const char *id) {
-    while (cog_get_resource_state(id) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(id));
+    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(id));
 }
 
 static void getting(void) {
     serve(FILES({colour_id, "colour"}), true);
-    cog_gfx_buffer colour = cog_gfx_buffer_get(colour_id);
-    CHECK_EQ_UINT(cog_resource_id(colour_id).id, colour.id);
+    cog_gfx_buffer colour = gfx_api->buffer_get(colour_id);
+    CHECK_EQ_UINT(core_api->resource_id(colour_id).id, colour.id);
     drawn.draws[0] = (typeof(drawn.draws[0])){vertex_buffer(left), colour};
     drawn.count = 1;
     CHECK(settle((cog_gfx_buffer){}));
@@ -449,25 +459,27 @@ static void getting(void) {
     step_until_ready(colour_id);
     PROBE(LEFT(GREEN));
     // Unloaded, it draws nothing; got again, it loads into the same handle.
-    cog_resources_unload((const char *[]){colour_id}, 1);
+    core_api->resources_unload((const char *[]){colour_id}, 1);
     PROBE(LEFT(MAGENTA));
-    CHECK_EQ_UINT(colour.id, cog_gfx_buffer_get(colour_id).id);
+    CHECK_EQ_UINT(colour.id, gfx_api->buffer_get(colour_id).id);
     step_until_read();
     answer_held();
     step_until_ready(colour_id);
     PROBE(LEFT(GREEN));
     // An id holding a sampler.
-    cog_gfx_sampler_get(sampler_id);
+    gfx_api->sampler_get(sampler_id);
     step_until_ready(sampler_id);
-    CHECK_EQ_UINT(0, cog_gfx_buffer_get(sampler_id).id);
+    CHECK_EQ_UINT(0, gfx_api->buffer_get(sampler_id).id);
 }
 
 BODY(getting)
 
 TEST_CHILD(gets_a_buffer) {
-    cog_on_resource_request(colour_id, true, load_colour, nullptr);
-    cog_on_resource_request(sampler_id, false, load_sampler, nullptr);
-    cog_on_render(render, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    cog_plugin_register_loader(colour_id, true, load_colour, nullptr);
+    cog_plugin_register_loader(sampler_id, false, load_sampler, nullptr);
+    platform_api->on_render(render, nullptr);
     run_offscreen(body_getting);
 }
 
@@ -476,7 +488,7 @@ TEST(a_get_gives_a_handle_at_once_drawing_nothing_until_loaded_the_same_once_loa
     SPAWN(gets_a_buffer, &child);
     CHECK_EQ_INT(0, child.exit_code);
     char refused[160];
-    snprintf(refused, sizeof refused, "ERROR: cog_gfx_buffer_get: \"%s\" holds a sampler, not a buffer\n", sampler_id);
+    snprintf(refused, sizeof refused, "ERROR: gfx_api->buffer_get: \"%s\" holds a sampler, not a buffer\n", sampler_id);
     CHECK_EQ_STR(refused, after_version(&child));
 }
 
@@ -485,8 +497,8 @@ TEST(a_get_gives_a_handle_at_once_drawing_nothing_until_loaded_the_same_once_loa
 static void destroying(void) {
     // Before any render: never made.
     uint32_t made = __atomic_load_n(&cog_gfx_gpu_buffers_made, __ATOMIC_RELAXED);
-    cog_gfx_buffer_destroy(uniform_buffer(red));
-    CHECK(cog_test_step());
+    gfx_api->buffer_destroy(uniform_buffer(red));
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(made, __atomic_load_n(&cog_gfx_gpu_buffers_made, __ATOMIC_RELAXED));
     // Right after a draw that used it: the draw stands, and its GPU buffer goes at step 2 of the next frame.
     cog_gfx_buffer colour = uniform_buffer(red);
@@ -501,14 +513,16 @@ static void destroying(void) {
     // Later uses: nothing drawn, each logged as stale.
     PROBE(LEFT(MAGENTA));
     CHECK_EQ_UINT(released + 1, __atomic_load_n(&cog_gfx_gpu_buffers_released, __ATOMIC_RELAXED));
-    cog_gfx_buffer_update(colour, 0, (cog_bytes){green, 16});
-    cog_gfx_buffer_destroy(colour);
+    gfx_api->buffer_update(colour, 0, (cog_bytes){green, 16});
+    gfx_api->buffer_destroy(colour);
 }
 
 BODY(destroying)
 
 TEST_CHILD(destroys_buffers) {
-    cog_on_render(render, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render, nullptr);
     run_offscreen(body_destroying);
 }
 
@@ -517,7 +531,7 @@ TEST(a_buffer_destroyed_right_after_a_draw_leaves_it_drawn_goes_after_the_frame_
     SPAWN(destroys_buffers, &child);
     CHECK_EQ_INT(0, child.exit_code);
     const char *logs = after_version(&child);
-    static const char *const stale[] = {"cog_gfx_set_binding", "cog_gfx_buffer_update", "cog_gfx_buffer_destroy"};
+    static const char *const stale[] = {"gfx_api->set_binding", "gfx_api->buffer_update", "gfx_api->buffer_destroy"};
     for (size_t i = 0; i < sizeof stale / sizeof stale[0]; i++) {
         char expected[64];
         snprintf(expected, sizeof expected, "ERROR: %s: resource 0x", stale[i]);
@@ -532,26 +546,26 @@ static const char held_id[] = "gen/held";
 
 // The buffer's data: black, at every load.
 static void load_held(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_gfx_buffer_create(res, COG_GFX_BUFFER_UNIFORM, (cog_bytes){black, 16});
+    gfx_api->buffer_create(res, COG_GFX_BUFFER_UNIFORM, (cog_bytes){black, 16});
 }
 
 static void holding(void) {
     serve(FILES({held_id, "colour"}), true);
-    cog_gfx_buffer colour = cog_gfx_buffer_get(held_id);
+    cog_gfx_buffer colour = gfx_api->buffer_get(held_id);
     drawn.draws[0] = (typeof(drawn.draws[0])){vertex_buffer(left), colour};
     drawn.count = 1;
     CHECK(settle((cog_gfx_buffer){}));
     step_until_read();
     // Into a handle holding nothing yet: red, then green over its second float, in order, over the loader's black.
-    cog_gfx_buffer_update(colour, 0, (cog_bytes){red, 16});
-    cog_gfx_buffer_update(colour, 4, (cog_bytes){&green[1], 4});
+    gfx_api->buffer_update(colour, 0, (cog_bytes){red, 16});
+    gfx_api->buffer_update(colour, 4, (cog_bytes){&green[1], 4});
     answer_held();
     step_until_ready(held_id);
     PROBE(LEFT(YELLOW));
     // Lost, as with the device, and reloading: blue waits for the reload's black.
-    cog_resource_lost(colour.id, cog_resource_object(colour.id, &cog_gfx_buffer_resource, "test", nullptr, nullptr));
-    cog_resource_reload(held_id);
-    cog_gfx_buffer_update(colour, 8, (cog_bytes){&blue[2], 4});
+    core_api->resource_lost(colour.id, core_api->resource_object(colour.id, &cog_gfx_buffer_resource, "test", nullptr, nullptr));
+    core_api->resource_reload(held_id);
+    gfx_api->buffer_update(colour, 8, (cog_bytes){&blue[2], 4});
     step_until_read();
     answer_held();
     step_until_ready(held_id);
@@ -561,8 +575,10 @@ static void holding(void) {
 BODY(holding)
 
 TEST_CHILD(updates_a_loading_buffer) {
-    cog_on_resource_request(held_id, true, load_held, nullptr);
-    cog_on_render(render, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    cog_plugin_register_loader(held_id, true, load_held, nullptr);
+    platform_api->on_render(render, nullptr);
     run_offscreen(body_holding);
 }
 

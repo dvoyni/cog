@@ -9,14 +9,14 @@
 // Go's UI drew no composition, so its tests are cog's own; Go's tests of what the on-screen keyboard covers at
 // 6986f91c (libs/ui/coveredarea_test.go, and the plugin's coveredarea_test.go) are each named where they are ported,
 // with where cog changed. Throughout: an element is its entity; the keyboard's area is injected through
-// cog_test_window_keyboard_area, where Go's typist and harness set what is covered; and the screen is 640 by 200, the
+// platform_api->test_window_keyboard_area, where Go's typist and harness set what is covered; and the screen is 640 by 200, the
 // keyboard covering what lies below 140, where Go's covered below 400 of 600 and below 140 of 240, so the places are
 // moved to fit, and its fields are 30 high, higher than a line, where Go's stand-ins were 20.
 
 #include "ui/ui.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "test.h"
+#include "ui/stand_ins.h"
 
 #include "scene/offscreen.h"
 
@@ -24,17 +24,17 @@
 
 static cog_ui ui;
 
-// The interactions the last update's cog_ui_input found.
+// The interactions the last update's ui_api->input found.
 static cog_ui_interaction told[64];
 static uint32_t told_count;
 
 static void update_ui(void *) {
-    cog_ui_input(ui);
+    ui_api->input(ui);
     uint32_t count;
-    const cog_ui_interaction *interactions = cog_ui_get_interactions(ui, &count);
+    const cog_ui_interaction *interactions = ui_api->get_interactions(ui, &count);
     told_count = count < 64 ? count : 64;
     if (told_count) memcpy(told, interactions, told_count * sizeof *told);
-    cog_ui_update(ui);
+    ui_api->update(ui);
 }
 
 static const float step_time = 0.125f;
@@ -58,7 +58,7 @@ static void record_text_input_area(cog_rect area, float caret_x) {
 // A node of scene_world under parent with count more components of values, drained at once.
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_component all[4] = {cog_node_component()};
+    cog_component all[4] = {scene_api->node_component()};
     const cog_node node = {.parent = parent};
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
@@ -66,7 +66,7 @@ static cog_entity node_with(cog_entity parent, const cog_component *components, 
 }
 
 static cog_entity element(cog_entity parent, cog_ui_element e) {
-    return node_with(parent, (const cog_component[]){cog_ui_element_component()}, (const void *const[]){&e}, 1);
+    return node_with(parent, (const cog_component[]){ui_api->element_component()}, (const void *const[]){&e}, 1);
 }
 
 static const cog_transform at_origin = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
@@ -75,23 +75,21 @@ static const cog_transform at_origin = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
 // a root as large as the target, of flags, which shows nothing: a root's space is the window's. ui's text input and the
 // candidates' place go to the recorders.
 static cog_entity make_ui(uint32_t flags) {
-    scene_world = cog_world_create();
-    scene = cog_scene_create(scene_world);
-    ui = cog_ui_create(scene);
-    cog_ui_set_settings(ui, &(cog_ui_settings){.instant = true, .steady_caret = true});
-    ui_set_text_input = record_text_input;
-    ui_set_text_input_area = record_text_input_area;
-    cog_set_update_rate(1 / step_time, 0);
-    cog_on_update(update_ui, nullptr);
-    cog_on_render(render_scene, nullptr);
+    scene_world = ecs_api->world_create();
+    scene = scene_api->create(scene_world);
+    ui = ui_api->create(scene);
+    ui_api->set_settings(ui, &(cog_ui_settings){.instant = true, .steady_caret = true});
+    platform_api->set_update_rate(1 / step_time, 0);
+    platform_api->on_update(update_ui, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
-    scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                              (const void *const[]){&at_origin, &camera}, 2);
     return element(scene_camera, (cog_ui_element){.flags = flags, .width = target_width, .height = target_height});
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return cog_entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, ui_api->element_component());
 }
 
 static cog_gfx_text text_in(cog_entity entity) {
@@ -99,7 +97,7 @@ static cog_gfx_text text_in(cog_entity entity) {
 }
 
 static const char *string_in(cog_entity entity) {
-    return cog_gfx_text_get_info(text_in(entity)).string;
+    return gfx_api->text_get_info(text_in(entity)).string;
 }
 
 // A field of string in the default font at 20 units an em under parent, of flags beside its own, its left and top
@@ -110,11 +108,11 @@ static cog_entity field_in(cog_entity parent, uint32_t flags, float left, float 
         .edges = {left, top, 0, 0},
         .width = width,
         .height = 30,
-        .text = cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
-                                    &(cog_gfx_text_style){.size = 20}),
+        .text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), string,
+                                     &(cog_gfx_text_style){.size = 20}),
     };
     const cog_ui_field limits = {};
-    return node_with(parent, (const cog_component[]){cog_ui_element_component(), cog_ui_field_component()},
+    return node_with(parent, (const cog_component[]){ui_api->element_component(), ui_api->field_component()},
                      (const void *const[]){&e, &limits}, 2);
 }
 
@@ -123,13 +121,13 @@ static cog_entity field_in(cog_entity parent, uint32_t flags, float left, float 
 // that step's update placed the fields: one step more has ui place them by it.
 static void settle_shown(cog_entity entity, uint32_t length) {
     cog_gfx_text text = text_in(entity);
-    do CHECK(cog_test_step());
-    while (cog_gfx_text_get_state(text) != COG_RESOURCE_READY || cog_gfx_text_get_line(text, length).last != length);
-    CHECK(cog_test_step());
+    do CHECK(platform_api->test_step());
+    while (gfx_api->text_get_state(text) != COG_RESOURCE_READY || gfx_api->text_get_line(text, length).last != length);
+    CHECK(platform_api->test_step());
 }
 
 static cog_rect box_of(cog_entity entity) {
-    return ((const cog_ui_box *)cog_entity_read(scene_world, entity, cog_ui_box_component()))->rect;
+    return ((const cog_ui_box *)ecs_api->entity_read(scene_world, entity, ui_api->box_component()))->rect;
 }
 
 #define CHECK_RECT(want, got)                                                                                          \
@@ -143,13 +141,13 @@ static cog_rect box_of(cog_entity entity) {
 
 // Whether entity, a child ui places, shows: cut by no clip, or by one that leaves some of it.
 static bool shows(cog_entity entity) {
-    const cog_clip *clip = cog_entity_read(scene_world, entity, cog_clip_component());
+    const cog_clip *clip = ecs_api->entity_read(scene_world, entity, scene_api->clip_component());
     return !clip || (clip->rect.w > 0 && clip->rect.h > 0);
 }
 
 // rect, in the units of the text field shows, +Y up from its origin, in the root's, +Y down.
 static cog_rect in_root(cog_entity field, cog_rect rect) {
-    const cog_transform *drawn = cog_entity_read(scene_world, field, cog_transform_component());
+    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, scene_api->transform_component());
     return (cog_rect){drawn->position.x + rect.x, -drawn->position.y - rect.y - rect.h, rect.w, rect.h};
 }
 
@@ -161,31 +159,35 @@ static uint32_t edits_of(cog_entity entity) {
 }
 
 static cog_ui_selection selection_of(cog_entity field) {
-    const cog_ui_selection *selection = cog_entity_read(scene_world, field, cog_ui_selection_component());
+    const cog_ui_selection *selection = ecs_api->entity_read(scene_world, field, ui_api->selection_component());
     return selection ? *selection : (cog_ui_selection){UINT32_MAX, UINT32_MAX};
 }
 
 // Writes field's selection, as the game sets it, drained at once.
 static void select_in(cog_entity field, uint32_t anchor, uint32_t caret) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_set_or_add(buffer, &field, 1, cog_ui_selection_component(), &(cog_ui_selection){anchor, caret});
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_set_or_add(buffer, &field, 1, ui_api->selection_component(), &(cog_ui_selection){anchor, caret});
     drain(scene_world, buffer);
 }
 
 static void click_at(float x, float y) {
-    cog_test_mouse_move((cog_vec2){x, y});
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    platform_api->test_mouse_move((cog_vec2){x, y});
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
 }
 
 static void tap(cog_key key) {
-    cog_test_key_down(key);
-    cog_test_key_up(key);
+    platform_api->test_key_down(key);
+    platform_api->test_key_up(key);
 }
 
 #define COMPOSITION_TEST(name, fn)                                                                                     \
     BODY(fn)                                                                                                           \
     TEST_CHILD(name##_child) {                                                                                         \
+        cog_plugin_register_builtins();                                                                                \
+        test_stand_ins.set_text_input = record_text_input;                                                             \
+        test_stand_ins.set_text_input_area = record_text_input_area;                                                   \
+        test_compose_stand_ins();                                                                                      \
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true,                                               \
                                                       .size = {target_width, target_height},                           \
                                                       .frame_time = step_time},                                        \
@@ -211,15 +213,15 @@ static void make_field(const char *string) {
         underlines[i] = element(field, (cog_ui_element){.flags = COG_UI_COMPOSITION, .color = {255, 255, 255, 255}});
         selections[i] = element(field, (cog_ui_element){.flags = COG_UI_SELECTION, .color = {0, 0, 255, 96}});
     }
-    CHECK(settle_id("cog:fonts/default"));
+    CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     settle_shown(field, (uint32_t)strlen(string));
 }
 
 // Starts editing the field with a click past its text's end, which puts the caret there.
 static void start_editing(void) {
     click_at(190, 15);
-    CHECK(cog_test_step());
-    CHECK(same_entity(field, cog_ui_get_editing(ui)));
+    CHECK(platform_api->test_step());
+    CHECK(same_entity(field, ui_api->get_editing(ui)));
 }
 
 static void composition_drawn(void) {
@@ -228,19 +230,19 @@ static void composition_drawn(void) {
     for (uint32_t i = 0; i < 3; i++) CHECK(!shows(underlines[i]));
 
     // Shown at the caret, the string never holding it, and no edit told.
-    cog_test_composition("xyz", 1, 1);
+    platform_api->test_composition("xyz", 1, 1);
     settle_shown(field, 5);
     CHECK_EQ_STR("ab", string_in(field));
     CHECK_EQ_UINT(0, edits_of(field));
     CHECK_EQ_UINT(2, selection_of(field).caret);
     cog_gfx_text text = text_in(field);
-    cog_rect from = cog_gfx_text_get_caret(text, 2), to = cog_gfx_text_get_caret(text, 5);
+    cog_rect from = gfx_api->text_get_caret(text, 2), to = gfx_api->text_get_caret(text, 5);
     CHECK(to.x > from.x);
     // Underlined on one line, by the first child, the others hidden.
     CHECK(shows(underlines[0]) && !shows(underlines[1]) && !shows(underlines[2]));
     CHECK_RECT(in_root(field, (cog_rect){from.x, from.y, to.x - from.x, from.h}), box_of(underlines[0]));
     // The caret child at the composition's caret, and no selection.
-    cog_rect at = cog_gfx_text_get_caret(text, 3);
+    cog_rect at = gfx_api->text_get_caret(text, 3);
     CHECK(shows(caret));
     CHECK_RECT(in_root(field, (cog_rect){at.x, at.y, 2, at.h}), box_of(caret));
     for (uint32_t i = 0; i < 3; i++) CHECK(!shows(selections[i]));
@@ -250,15 +252,15 @@ static void composition_drawn(void) {
     CHECK(input_area_count > 0);
 
     // A range puts the caret at its end.
-    cog_test_composition("xyz", 0, 2);
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
-    cog_rect end = cog_gfx_text_get_caret(text, 4);
+    platform_api->test_composition("xyz", 0, 2);
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
+    cog_rect end = gfx_api->text_get_caret(text, 4);
     CHECK_RECT(in_root(field, (cog_rect){end.x, end.y, 2, end.h}), box_of(caret));
 
     // Committed, as platform lists it: the text typed, then the composition ended.
-    cog_test_text("XYZ");
-    cog_test_composition("", 0, 0);
+    platform_api->test_text("XYZ");
+    platform_api->test_composition("", 0, 0);
     settle_shown(field, 5);
     CHECK_EQ_STR("abXYZ", string_in(field));
     CHECK_EQ_UINT(5, selection_of(field).caret);
@@ -274,18 +276,18 @@ static void selection_deleted(void) {
     make_field("abcd");
     start_editing();
     select_in(field, 1, 3);
-    CHECK(cog_test_step());
-    cog_test_composition("x", 1, 1);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    platform_api->test_composition("x", 1, 1);
+    CHECK(platform_api->test_step());
     CHECK_EQ_STR("ad", string_in(field));
     CHECK_EQ_UINT(1, edits_of(field));
     CHECK_EQ_UINT(1, selection_of(field).caret);
     CHECK_EQ_UINT(1, selection_of(field).anchor);
-    cog_test_composition("xy", 2, 2);
-    CHECK(cog_test_step());
+    platform_api->test_composition("xy", 2, 2);
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(0, edits_of(field));
-    cog_test_composition("", 0, 0);
-    CHECK(cog_test_step());
+    platform_api->test_composition("", 0, 0);
+    CHECK(platform_api->test_step());
     CHECK_EQ_STR("ad", string_in(field));
     CHECK_EQ_UINT(0, edits_of(field));
 }
@@ -299,51 +301,51 @@ static void leaving_commits(void) {
     cog_entity root = make_ui(0);
     field = field_in(root, COG_UI_LEFT | COG_UI_TOP, 0, 0, 200, "ab");
     cog_entity other = field_in(root, COG_UI_LEFT | COG_UI_TOP, 0, 100, 200, "");
-    CHECK(settle_id("cog:fonts/default"));
+    CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     settle_shown(field, 2);
     start_editing();
-    cog_test_composition("xy", 2, 2);
+    platform_api->test_composition("xy", 2, 2);
     settle_shown(field, 4);
 
     // A click elsewhere ends editing; the composition is shown no more.
     click_at(500, 150);
-    CHECK(cog_test_step());
-    CHECK(!cog_ui_get_editing(ui).index);
+    CHECK(platform_api->test_step());
+    CHECK(!ui_api->get_editing(ui).index);
     CHECK_EQ_INT(COG_TEXT_INPUT_OFF, text_input);
     settle_shown(field, 2);
     CHECK_EQ_STR("ab", string_in(field));
     // A later update's commit goes into the field left, at the selection it kept.
-    cog_test_text("xy");
-    cog_test_composition("", 0, 0);
-    CHECK(cog_test_step());
+    platform_api->test_text("xy");
+    platform_api->test_composition("", 0, 0);
+    CHECK(platform_api->test_step());
     CHECK_EQ_STR("abxy", string_in(field));
     CHECK_EQ_UINT(1, edits_of(field));
     CHECK_EQ_UINT(4, selection_of(field).caret);
 
     // In the same update as the press that leaves it, too.
     start_editing();
-    cog_test_composition("z", 1, 1);
-    CHECK(cog_test_step());
+    platform_api->test_composition("z", 1, 1);
+    CHECK(platform_api->test_step());
     click_at(500, 150);
-    cog_test_text("z");
-    cog_test_composition("", 0, 0);
-    CHECK(cog_test_step());
-    CHECK(!cog_ui_get_editing(ui).index);
+    platform_api->test_text("z");
+    platform_api->test_composition("", 0, 0);
+    CHECK(platform_api->test_step());
+    CHECK(!ui_api->get_editing(ui).index);
     CHECK_EQ_STR("abxyz", string_in(field));
     CHECK_EQ_UINT(1, edits_of(field));
 
     // Once the composition has changed, nothing more goes there; nor does text after a field left with none.
-    cog_test_text("q");
-    CHECK(cog_test_step());
+    platform_api->test_text("q");
+    CHECK(platform_api->test_step());
     CHECK_EQ_STR("abxyz", string_in(field));
     click_at(190, 115);
-    cog_test_text("w");
-    CHECK(cog_test_step());
-    CHECK(same_entity(other, cog_ui_get_editing(ui)));
+    platform_api->test_text("w");
+    CHECK(platform_api->test_step());
+    CHECK(same_entity(other, ui_api->get_editing(ui)));
     tap(COG_KEY_ESCAPE);
-    CHECK(cog_test_step());
-    cog_test_text("v");
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    platform_api->test_text("v");
+    CHECK(platform_api->test_step());
     CHECK_EQ_STR("abxyz", string_in(field));
     CHECK_EQ_STR("w", string_in(other));
     CHECK_EQ_UINT(0, edits_of(other));
@@ -369,14 +371,14 @@ static void parts_children_laid_out(void) {
         selections[i] = element(field, (cog_ui_element){.flags = COG_UI_SELECTION, .color = {0, 0, 255, 96}});
         under_selection[i] = element(selections[i], line);
     }
-    CHECK(settle_id("cog:fonts/default"));
+    CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     settle_shown(field, 8);
     start_editing();
 
     // The selection over three lines: a line at the bottom of each of its rectangles, inside its box.
     select_in(field, 1, 7);
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
     for (uint32_t i = 0; i < 3; i++) {
         cog_rect part = box_of(selections[i]);
         CHECK(shows(selections[i]) && shows(under_selection[i]));
@@ -388,8 +390,8 @@ static void parts_children_laid_out(void) {
 
     // Over one line: the line under the first rectangle, those of the others hidden with them.
     select_in(field, 4, 5);
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
     cog_rect part = box_of(selections[0]);
     CHECK_RECT(((cog_rect){part.x, part.y + part.h - 2, part.w, 2}), box_of(under_selection[0]));
     CHECK(shows(under_selection[0]) && !shows(under_selection[1]) && !shows(under_selection[2]));
@@ -397,8 +399,8 @@ static void parts_children_laid_out(void) {
     // A composition over three lines at the caret: a line at the bottom of each of its rectangles; the caret's child
     // following the caret to the composition's.
     select_in(field, 2, 2);
-    CHECK(cog_test_step());
-    cog_test_composition("x\ny\nz", 5, 5);
+    CHECK(platform_api->test_step());
+    platform_api->test_composition("x\ny\nz", 5, 5);
     settle_shown(field, 13);
     for (uint32_t i = 0; i < 3; i++) {
         CHECK(!shows(under_selection[i]));
@@ -407,12 +409,12 @@ static void parts_children_laid_out(void) {
         CHECK_RECT(((cog_rect){part.x, part.y + part.h - 2, part.w, 2}), box_of(under_composition[i]));
     }
     cog_gfx_text text = text_in(field);
-    cog_rect at = cog_gfx_text_get_caret(text, 7);
+    cog_rect at = gfx_api->text_get_caret(text, 7);
     CHECK_RECT(in_root(field, (cog_rect){at.x, at.y, 2, at.h}), box_of(caret));
     CHECK_RECT(box_of(caret), box_of(in_caret));
 
     // Ended, each part is hidden with its child.
-    cog_test_composition("", 0, 0);
+    platform_api->test_composition("", 0, 0);
     settle_shown(field, 8);
     for (uint32_t i = 0; i < 3; i++) CHECK(!shows(underlines[i]) && !shows(under_composition[i]));
 }
@@ -426,7 +428,7 @@ static cog_entity page, spacer;
 
 // The keyboard covering what lies below 140, across the target, from the next step.
 static void cover(void) {
-    cog_test_window_keyboard_area((cog_rect){0, 140, target_width, target_height - 140});
+    platform_api->test_window_keyboard_area((cog_rect){0, 140, target_width, target_height - 140});
 }
 
 // A vertical column under parent at its left, top down, 100 wide, of flags beside its own, holding count elements: of rows'
@@ -448,12 +450,12 @@ static cog_entity column(cog_entity parent, uint32_t flags, float top, float hei
 }
 
 static void settle_field(void) {
-    CHECK(settle_id("cog:fonts/default"));
+    CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     settle_shown(field, 0);
 }
 
 static float scrolled_of(cog_entity area) {
-    const cog_ui_scroll *scroll = cog_entity_read(scene_world, area, cog_ui_scroll_component());
+    const cog_ui_scroll *scroll = ecs_api->entity_read(scene_world, area, ui_api->scroll_component());
     return scroll ? scroll->position.y : 0;
 }
 
@@ -466,8 +468,8 @@ static void scrolled_above(void) {
     settle_field();
     cover();
     click_at(5, 165);
-    CHECK(cog_test_step());
-    CHECK(same_entity(field, cog_ui_get_editing(ui)));
+    CHECK(platform_api->test_step());
+    CHECK(same_entity(field, ui_api->get_editing(ui)));
     CHECK_RECT(((cog_rect){0, 110, 100, 30}), box_of(field));
     CHECK_RECT(((cog_rect){0, 0, 100, 200}), box_of(page));
     CHECK_EQ_FLOAT(50, scrolled_of(page), 0);
@@ -483,8 +485,8 @@ static void scrolled_then_moved(void) {
     settle_field();
     cover();
     click_at(5, 185);
-    CHECK(cog_test_step());
-    CHECK(same_entity(field, cog_ui_get_editing(ui)));
+    CHECK(platform_api->test_step());
+    CHECK(same_entity(field, ui_api->get_editing(ui)));
     CHECK_EQ_FLOAT(20, scrolled_of(page), 0);
     CHECK_RECT(((cog_rect){0, 110, 100, 30}), box_of(field));
     CHECK_RECT(((cog_rect){0, -20, 100, 170}), box_of(page));
@@ -501,25 +503,25 @@ static void moved_until_editing_ends(void) {
     settle_field();
     cover();
     click_at(5, 165);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_RECT(((cog_rect){0, 90, 100, 20}), box_of(spacer));
     CHECK_RECT(((cog_rect){0, 110, 100, 30}), box_of(field));
     // A click reaches the field where it is drawn.
     click_at(5, 125);
-    CHECK(cog_test_step());
-    CHECK(same_entity(field, cog_ui_get_editing(ui)));
+    CHECK(platform_api->test_step());
+    CHECK(same_entity(field, ui_api->get_editing(ui)));
     tap(COG_KEY_ESCAPE);
-    CHECK(cog_test_step());
-    CHECK(!cog_ui_get_editing(ui).index);
+    CHECK(platform_api->test_step());
+    CHECK(!ui_api->get_editing(ui).index);
     CHECK_RECT(((cog_rect){0, 140, 100, 20}), box_of(spacer));
     CHECK_RECT(((cog_rect){0, 160, 100, 30}), box_of(field));
 
     click_at(5, 165);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_RECT(((cog_rect){0, 110, 100, 30}), box_of(field));
-    cog_test_window_keyboard_area((cog_rect){});
-    CHECK(cog_test_step());
-    CHECK(same_entity(field, cog_ui_get_editing(ui)));
+    platform_api->test_window_keyboard_area((cog_rect){});
+    CHECK(platform_api->test_step());
+    CHECK(same_entity(field, ui_api->get_editing(ui)));
     CHECK_RECT(((cog_rect){0, 160, 100, 30}), box_of(field));
 }
 
@@ -533,8 +535,8 @@ static void clear_moves_nothing(void) {
     settle_field();
     cover();
     click_at(5, 115);
-    CHECK(cog_test_step());
-    CHECK(same_entity(field, cog_ui_get_editing(ui)));
+    CHECK(platform_api->test_step());
+    CHECK(same_entity(field, ui_api->get_editing(ui)));
     CHECK_RECT(((cog_rect){0, 110, 100, 30}), box_of(field));
     CHECK_EQ_FLOAT(0, scrolled_of(page), 0);
 }
@@ -546,10 +548,10 @@ static void beside_moves_nothing(void) {
     cog_entity root = make_ui(0);
     field = field_in(root, COG_UI_LEFT | COG_UI_TOP, 0, 150, 100, "");
     settle_field();
-    cog_test_window_keyboard_area((cog_rect){100, 140, target_width - 100, target_height - 140});
+    platform_api->test_window_keyboard_area((cog_rect){100, 140, target_width - 100, target_height - 140});
     click_at(5, 155);
-    CHECK(cog_test_step());
-    CHECK(same_entity(field, cog_ui_get_editing(ui)));
+    CHECK(platform_api->test_step());
+    CHECK(same_entity(field, ui_api->get_editing(ui)));
     CHECK_RECT(((cog_rect){0, 150, 100, 30}), box_of(field));
 }
 
@@ -564,8 +566,8 @@ static void cover_screen_stays(void) {
     settle_field();
     cover();
     click_at(5, 185);
-    CHECK(cog_test_step());
-    CHECK(same_entity(field, cog_ui_get_editing(ui)));
+    CHECK(platform_api->test_step());
+    CHECK(same_entity(field, ui_api->get_editing(ui)));
     CHECK_EQ_FLOAT(20, scrolled_of(page), 0);
     CHECK_RECT(((cog_rect){0, 30, 100, 170}), box_of(page));
     CHECK_RECT(((cog_rect){0, 160, 100, 30}), box_of(field));
@@ -577,17 +579,17 @@ COMPOSITION_TEST(ui_never_moves_a_root_that_covers_the_screen_for_an_edited_fiel
 // stays where it is laid out, and the field ends above the keyboard.
 static void root_stays_while_gliding(void) {
     cog_entity root = make_ui(0);
-    cog_ui_set_settings(ui, &(cog_ui_settings){.steady_caret = true});
+    ui_api->set_settings(ui, &(cog_ui_settings){.steady_caret = true});
     page = column(root, COG_UI_SCROLL_Y, 0, 200, (const float[]){160, 0, 100}, 3, 1);
     settle_field();
     cover();
     click_at(5, 165);
-    CHECK(cog_test_step());
-    CHECK(same_entity(field, cog_ui_get_editing(ui)));
+    CHECK(platform_api->test_step());
+    CHECK(same_entity(field, ui_api->get_editing(ui)));
     CHECK_RECT(((cog_rect){0, 0, 100, 200}), box_of(page));
     CHECK_RECT(((cog_rect){0, 160, 100, 30}), box_of(field));
     // The glide, of 0.1 s, has arrived by the next step's input, 0.125 s later.
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_RECT(((cog_rect){0, 0, 100, 200}), box_of(page));
     CHECK_RECT(((cog_rect){0, 110, 100, 30}), box_of(field));
 }

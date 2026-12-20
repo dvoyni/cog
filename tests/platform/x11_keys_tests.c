@@ -16,7 +16,6 @@
 
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 
@@ -54,7 +53,7 @@ TEST(every_cog_key_but_unknown_has_an_evdev_code_for_x11_and_wayland) {
     for (int key = COG_KEY_A; key < COG_KEY_COUNT; key++) {
         size_t length = strlen(without_code);
         if (!has_code[key])
-            snprintf(without_code + length, sizeof without_code - length, "%s ", cog_key_get_label((cog_key)key));
+            snprintf(without_code + length, sizeof without_code - length, "%s ", platform_api->key_get_label((cog_key)key));
     }
     CHECK_EQ_STR("", without_code);
 }
@@ -146,13 +145,13 @@ static void present_nothing(void) {}
 static bool focused_in_update;
 
 static void update_reading_focus(void *) {
-    focused_in_update = cog_has_window_focus();
+    focused_in_update = platform_api->has_window_focus();
 }
 
 static int run_window(cog_test_fn body) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(update_reading_focus, nullptr);
+    platform_api->on_update(update_reading_focus, nullptr);
     return cog_test_run(&(cog_test_desc){.size = {320, 240}}, body, nullptr);
 }
 
@@ -161,7 +160,7 @@ static int run_window(cog_test_fn body) {
 static bool step_until(bool (*done)(void)) {
     while (true) {
         sync_both();
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
         if (done()) return true;
         usleep(1000);
     }
@@ -185,8 +184,8 @@ static bool focus_cogs_window(void) {
 
 // What a key read at the last step, as words.
 static void describe(char *words, size_t size, cog_key key) {
-    snprintf(words, size, "%s%s%s%s", cog_is_key_down(key) ? "down " : "", cog_is_key_pressed(key) ? "pressed " : "",
-             cog_is_key_released(key) ? "released " : "", cog_is_key_repeated(key) ? "repeated " : "");
+    snprintf(words, size, "%s%s%s%s", platform_api->is_key_down(key) ? "down " : "", platform_api->is_key_pressed(key) ? "pressed " : "",
+             platform_api->is_key_released(key) ? "released " : "", platform_api->is_key_repeated(key) ? "repeated " : "");
     size_t length = strlen(words);
     if (length) words[length - 1] = 0;
 }
@@ -199,7 +198,7 @@ static void note_misread(cog_key key, const char *when) {
     char words[64];
     describe(words, sizeof words, key);
     size_t length = strlen(misread);
-    snprintf(misread + length, sizeof misread - length, "%s %s: %s; ", cog_key_get_label(key), when, words);
+    snprintf(misread + length, sizeof misread - length, "%s %s: %s; ", platform_api->key_get_label(key), when, words);
 }
 
 static int body_posting_every_key(void *) {
@@ -208,23 +207,25 @@ static int body_posting_every_key(void *) {
         cog_key key = cog_linux_key_of_evdev_code(code);
         if (key == COG_KEY_UNKNOWN) continue;
         post_key(code, true);
-        cog_test_step();
-        if (!cog_is_key_down(key) || !cog_is_key_pressed(key) || cog_is_key_released(key))
+        platform_api->test_step();
+        if (!platform_api->is_key_down(key) || !platform_api->is_key_pressed(key) || platform_api->is_key_released(key))
             note_misread(key, "after its press");
         post_key(code, false);
-        cog_test_step();
-        if (cog_is_key_down(key) || !cog_is_key_released(key)) note_misread(key, "after its release");
+        platform_api->test_step();
+        if (platform_api->is_key_down(key) || !platform_api->is_key_released(key)) note_misread(key, "after its release");
         // A lock key toggled back, as it was.
         if (key == COG_KEY_CAPS_LOCK || key == COG_KEY_NUM_LOCK || key == COG_KEY_SCROLL_LOCK) {
             post_key(code, true);
             post_key(code, false);
-            cog_test_step();
+            platform_api->test_step();
         }
     }
     return 0;
 }
 
 TEST_CHILD(x11_keys_posts_every_key) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_posting_every_key));
     CHECK_EQ_STR("", misread);
@@ -259,12 +260,14 @@ static int body_tapping(void *) {
     if (!focus_cogs_window()) return 1;
     post_key(KEY_SPACE, true);
     post_key(KEY_SPACE, false);
-    cog_test_step();
+    platform_api->test_step();
     describe(read_tapped, sizeof read_tapped, COG_KEY_SPACE);
     return 0;
 }
 
 TEST_CHILD(x11_keys_taps) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_tapping));
     CHECK_EQ_STR("pressed released", read_tapped);
@@ -287,10 +290,10 @@ static char read_after_release[64];
 // Counts what the held key read at the step just taken: whether it read repeated, or anything the checks fail on, for
 // the steps to go on until either.
 static bool count_held_until_repeated_or_misread(void) {
-    presses_while_held += cog_is_key_pressed(COG_KEY_A);
-    releases_while_held += cog_is_key_released(COG_KEY_A);
-    steps_not_down += !cog_is_key_down(COG_KEY_A);
-    return cog_is_key_repeated(COG_KEY_A) || presses_while_held > 1 || releases_while_held || steps_not_down;
+    presses_while_held += platform_api->is_key_pressed(COG_KEY_A);
+    releases_while_held += platform_api->is_key_released(COG_KEY_A);
+    steps_not_down += !platform_api->is_key_down(COG_KEY_A);
+    return platform_api->is_key_repeated(COG_KEY_A) || presses_while_held > 1 || releases_while_held || steps_not_down;
 }
 
 static int body_holding(void *) {
@@ -303,7 +306,7 @@ static int body_holding(void *) {
     // A repeat taken at the next step too: never a press.
     stepped = stepped && step_until(count_held_until_repeated_or_misread);
     post_key(KEY_A, false);
-    cog_test_step();
+    platform_api->test_step();
     describe(read_after_release, sizeof read_after_release, COG_KEY_A);
     test_x11.XkbSetAutoRepeatRate(test_connection, XkbUseCoreKbd, delay, interval);
     cog_xlib.XSync(test_connection, False);
@@ -320,6 +323,8 @@ static void check_held(void) {
 }
 
 TEST_CHILD(x11_keys_holds_with_detectable_autorepeat) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     check_held();
 }
@@ -338,6 +343,8 @@ static Bool refuse_detectable_autorepeat(Display *, Bool, Bool *supported) {
 }
 
 TEST_CHILD(x11_keys_holds_without_detectable_autorepeat) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK(!cog_xlib_load());
     cog_xlib.XkbSetDetectableAutoRepeat = refuse_detectable_autorepeat;
@@ -354,18 +361,18 @@ TEST(without_x11_detectable_autorepeat_a_held_keys_repeats_releases_and_presses_
 // The labels of the layout setxkbmap loads, at a later update: French's, then US's again; a key by its place still.
 
 static bool is_labelled_french(void) {
-    return strcmp(cog_key_get_label(COG_KEY_Q), "A") == 0;
+    return strcmp(platform_api->key_get_label(COG_KEY_Q), "A") == 0;
 }
 
 static bool is_labelled_us(void) {
-    return strcmp(cog_key_get_label(COG_KEY_Q), "Q") == 0;
+    return strcmp(platform_api->key_get_label(COG_KEY_Q), "Q") == 0;
 }
 
 static char french_labels[32], us_labels[32], read_q_on_french[64];
 
 static void read_labels(char *labels, size_t size) {
-    snprintf(labels, size, "%s %s %s", cog_key_get_label(COG_KEY_Q), cog_key_get_label(COG_KEY_W),
-             cog_key_get_label(COG_KEY_SEMICOLON));
+    snprintf(labels, size, "%s %s %s", platform_api->key_get_label(COG_KEY_Q), platform_api->key_get_label(COG_KEY_W),
+             platform_api->key_get_label(COG_KEY_SEMICOLON));
 }
 
 static int body_switching_layouts(void *) {
@@ -374,7 +381,7 @@ static int body_switching_layouts(void *) {
     if (!step_until(is_labelled_french)) return 3;
     read_labels(french_labels, sizeof french_labels);
     post_key(KEY_Q, true);
-    cog_test_step();
+    platform_api->test_step();
     describe(read_q_on_french, sizeof read_q_on_french, COG_KEY_Q);
     post_key(KEY_Q, false);
     if (!load_layout("us")) return 4;
@@ -384,6 +391,8 @@ static int body_switching_layouts(void *) {
 }
 
 TEST_CHILD(x11_keys_switches_layouts) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_switching_layouts));
     CHECK_EQ_STR("A Z M", french_labels);
@@ -404,12 +413,14 @@ TEST(after_x11_setxkbmap_fr_the_labels_are_frenchs_at_a_later_update_with_the_q_
 static char labels_without_xkbcommon[32];
 
 static int body_reading_labels(void *) {
-    for (int i = 0; i < 3; i++) cog_test_step();
+    for (int i = 0; i < 3; i++) platform_api->test_step();
     read_labels(labels_without_xkbcommon, sizeof labels_without_xkbcommon);
     return 0;
 }
 
 TEST_CHILD(x11_keys_labels_without_xkbcommon) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     cog_xkbcommon_library = "libcog-test-no-such-library.so.0";
     CHECK_EQ_INT(0, run_window(body_reading_labels));
@@ -448,7 +459,7 @@ static void note_focus_loss(void *, bool focused) {
 
 // The update's focus, and D's state at the first update the loss was reported at.
 static void update_reading_key_at_focus_loss(void *) {
-    focused_in_update = cog_has_window_focus();
+    focused_in_update = platform_api->has_window_focus();
     if (!focus_loss_reported || key_read_at_focus_loss) return;
     describe(read_on_focus_loss, sizeof read_on_focus_loss, COG_KEY_D);
     key_read_at_focus_loss = true;
@@ -461,9 +472,9 @@ static bool has_key_been_read_at_focus_loss(void) {
 static int body_losing_focus(void *) {
     if (!focus_cogs_window()) return 1;
     post_key(KEY_D, true);
-    cog_test_step();
-    cog_on_window_focus(note_focus_loss, nullptr);
-    cog_on_update(update_reading_key_at_focus_loss, nullptr);
+    platform_api->test_step();
+    platform_api->on_window_focus(note_focus_loss, nullptr);
+    platform_api->on_update(update_reading_key_at_focus_loss, nullptr);
     cog_xlib.XSetInputFocus(test_connection, DefaultRootWindow(test_connection), RevertToNone, CurrentTime);
     if (!step_until(has_key_been_read_at_focus_loss)) return 2;
     post_key(KEY_D, false);
@@ -471,6 +482,8 @@ static int body_losing_focus(void *) {
 }
 
 TEST_CHILD(x11_keys_loses_focus) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_losing_focus));
     CHECK_EQ_STR("released", read_on_focus_loss);
@@ -493,9 +506,9 @@ TEST(the_x11_windows_focus_moved_away_by_the_test_releases_a_key_still_down) {
 static int ask_text_input = -1;
 
 static void update_typing(void *) {
-    focused_in_update = cog_has_window_focus();
+    focused_in_update = platform_api->has_window_focus();
     if (ask_text_input < 0) return;
-    cog_set_text_input(ask_text_input ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
+    platform_api->set_text_input(ask_text_input ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
     ask_text_input = -1;
 }
 
@@ -514,7 +527,7 @@ static int run_typing_window_with(cog_test_fn body, bool keep_session_bus) {
     setenv("XDG_CONFIG_HOME", "/nonexistent/cog-x11-keys", 1);
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(update_typing, nullptr);
+    platform_api->on_update(update_typing, nullptr);
     return cog_test_run(&(cog_test_desc){.size = {320, 240}}, body, nullptr);
 }
 
@@ -525,8 +538,8 @@ static int run_typing_window(cog_test_fn body) {
 // Text input asked through the update, then the step that applies it.
 static void turn_text_input(bool enabled) {
     ask_text_input = enabled;
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
 }
 
 // The key of evdev code tapped, read at the next step.
@@ -563,13 +576,13 @@ static void type_on_us(const char *text) {
 }
 
 static void copy_text(char *text, size_t size) {
-    snprintf(text, size, "%s", cog_get_text_input());
+    snprintf(text, size, "%s", platform_api->get_text_input());
 }
 
 // The text the last step's update read, appended to text.
 static void append_text(char *text, size_t size) {
     size_t length = strlen(text);
-    snprintf(text + length, size - length, "%s", cog_get_text_input());
+    snprintf(text + length, size - length, "%s", platform_api->get_text_input());
 }
 
 // Typed while on, then at the update after, and typed while off, with the keys still read.
@@ -581,19 +594,21 @@ static int body_typing_hello(void *) {
     if (!focus_cogs_window()) return 1;
     turn_text_input(true);
     type_on_us("Hello, world!");
-    cog_test_step();
+    platform_api->test_step();
     copy_text(typed_on, sizeof typed_on);
-    cog_test_step();
+    platform_api->test_step();
     copy_text(typed_after, sizeof typed_after);
     turn_text_input(false);
     type_on_us("Hello, world!");
-    cog_test_step();
+    platform_api->test_step();
     copy_text(typed_off, sizeof typed_off);
-    h_pressed_while_off = cog_is_key_pressed(COG_KEY_H);
+    h_pressed_while_off = platform_api->is_key_pressed(COG_KEY_H);
     return 0;
 }
 
 TEST_CHILD(x11_text_types_hello) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_typing_window(body_typing_hello));
     CHECK_EQ_STR("Hello, world!", typed_on);
     CHECK_EQ_STR("", typed_after);
@@ -620,20 +635,22 @@ static int body_typing_controls(void *) {
     post_key(KEY_LEFTCTRL, true);
     tap_key(KEY_A);
     post_key(KEY_LEFTCTRL, false);
-    cog_test_step();
+    platform_api->test_step();
     copy_text(typed_controls, sizeof typed_controls);
     static const cog_key keys[] = {COG_KEY_ENTER, COG_KEY_BACKSPACE, COG_KEY_TAB, COG_KEY_ESCAPE, COG_KEY_LEFT_CTRL,
                                    COG_KEY_A};
     for (size_t i = 0; i < sizeof keys / sizeof *keys; i++) {
         size_t length = strlen(controls_unpressed);
-        if (!cog_is_key_pressed(keys[i]))
+        if (!platform_api->is_key_pressed(keys[i]))
             snprintf(controls_unpressed + length, sizeof controls_unpressed - length, "%s ",
-                     cog_key_get_label(keys[i]));
+                     platform_api->key_get_label(keys[i]));
     }
     return 0;
 }
 
 TEST_CHILD(x11_text_types_controls) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_typing_window(body_typing_controls));
     CHECK_EQ_STR("", typed_controls);
     CHECK_EQ_STR("", controls_unpressed);
@@ -653,7 +670,7 @@ static uint32_t repeated_steps;
 
 static bool gather_held_until_repeated_twice(void) {
     append_text(typed_held, sizeof typed_held);
-    repeated_steps += cog_is_key_repeated(COG_KEY_A);
+    repeated_steps += platform_api->is_key_repeated(COG_KEY_A);
     return repeated_steps >= 2 || strlen(typed_held) >= sizeof typed_held - 8;
 }
 
@@ -678,6 +695,8 @@ static bool is_repeated_character(const char *text, char character) {
 }
 
 TEST_CHILD(x11_text_types_repeats) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_typing_window(body_holding_a_key));
     CHECK(is_repeated_character(typed_held, 'a'));
 }
@@ -697,7 +716,7 @@ TEST(x11_a_key_held_with_text_input_on_types_again_at_each_repeat) {
 static bool load_keymap(const char *options) {
     if (!load_layout(options)) return false;
     sync_both();
-    return cog_test_step();
+    return platform_api->test_step();
 }
 
 // The US layout, its variant and options cleared.
@@ -713,33 +732,35 @@ static int body_composing(void *) {
     if (!load_keymap("-layout us -variant intl")) return 2;
     tap_key(KEY_APOSTROPHE);
     tap_key(KEY_E);
-    cog_test_step();
+    platform_api->test_step();
     copy_text(typed_dead_acute, sizeof typed_dead_acute);
     tap_key(KEY_APOSTROPHE);
-    cog_test_step();
+    platform_api->test_step();
     turn_text_input(false);
     turn_text_input(true);
     tap_key(KEY_E);
-    cog_test_step();
+    platform_api->test_step();
     copy_text(typed_cut_by_off, sizeof typed_cut_by_off);
     tap_key(KEY_APOSTROPHE);
-    cog_test_step();
+    platform_api->test_step();
     cog_xlib.XSetInputFocus(test_connection, DefaultRootWindow(test_connection), RevertToNone, CurrentTime);
     if (!step_until(is_unfocused)) return 3;
     if (!focus_cogs_window()) return 4;
     tap_key(KEY_E);
-    cog_test_step();
+    platform_api->test_step();
     copy_text(typed_cut_by_focus, sizeof typed_cut_by_focus);
     if (!load_keymap("-layout us -variant intl -option compose:ralt")) return 5;
     tap_key(KEY_RIGHTALT);
     tap_key(KEY_O);
     tap_key(KEY_C);
-    cog_test_step();
+    platform_api->test_step();
     copy_text(typed_compose, sizeof typed_compose);
     return 0;
 }
 
 TEST_CHILD(x11_text_composes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_typing_window(body_composing));
     CHECK_EQ_STR("é", typed_dead_acute);
     CHECK_EQ_STR("e", typed_cut_by_off);
@@ -763,7 +784,7 @@ TEST(x11_on_us_intl_dead_acute_then_e_types_e_acute_with_compose_ralt_right_alt_
 static void settle_ibus(void) {
     do {
         cog_ibus_sync();
-        cog_test_step();
+        platform_api->test_step();
     } while (cog_ibus_awaiting());
 }
 
@@ -772,12 +793,12 @@ static void settle_ibus(void) {
 // very step that read it, which reads it and types its text there.
 static void gather_until_ibus_settles(char *text, size_t size, cog_key key, bool *pressed) {
     append_text(text, size);
-    *pressed = cog_is_key_pressed(key);
+    *pressed = platform_api->is_key_pressed(key);
     while (cog_ibus_awaiting()) {
         cog_ibus_sync();
-        cog_test_step();
+        platform_api->test_step();
         append_text(text, size);
-        *pressed = *pressed || cog_is_key_pressed(key);
+        *pressed = *pressed || platform_api->is_key_pressed(key);
     }
 }
 
@@ -792,20 +813,22 @@ static int body_handing_keys_to_ibus(void *) {
     post_key(KEY_LEFTSHIFT, true);
     tap_key(KEY_H);
     post_key(KEY_LEFTSHIFT, false);
-    cog_test_step();
+    platform_api->test_step();
     gather_until_ibus_settles(typed_through_ibus, sizeof typed_through_ibus, COG_KEY_H, &h_pressed_once_passed);
     standin_read(standin.keys, keys_handed_by_x11, sizeof keys_handed_by_x11);
     turn_text_input(false);
     // The FocusOut that turning text input off sends, with the window focused, answered.
     settle_ibus();
     tap_key(KEY_J);
-    cog_test_step();
-    j_pressed_while_off = cog_is_key_pressed(COG_KEY_J);
+    platform_api->test_step();
+    j_pressed_while_off = platform_api->is_key_pressed(COG_KEY_J);
     standin_read(standin.keys, keys_after_off, sizeof keys_after_off);
     return 0;
 }
 
 TEST_CHILD(x11_ibus_hands_keys) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_typing_window_with(body_handing_keys_to_ibus, true));
     CHECK_EQ_STR("ffe1 2a 0;48 23 1;48 23 40000001;ffe1 2a 40000001;", keys_handed_by_x11);
     CHECK(h_pressed_once_passed);
@@ -828,7 +851,7 @@ static char locations_by_x11[64], location_expected[64];
 static int body_placing_candidates(void *) {
     if (!standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES)) return 3;
     if (!focus_cogs_window()) return 1;
-    cog_set_text_input_area((cog_rect){20, 30, 100, 16}, 5);
+    platform_api->set_text_input_area((cog_rect){20, 30, 100, 16}, 5);
     turn_text_input(true);
     settle_ibus();
     cog_ibus_sync();
@@ -842,6 +865,8 @@ static int body_placing_candidates(void *) {
 }
 
 TEST_CHILD(x11_ibus_places_candidates) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_typing_window_with(body_placing_candidates, true));
     CHECK_EQ_STR(location_expected, locations_by_x11);
 }
@@ -871,8 +896,8 @@ static bool has_window_lost_focus(void) {
 static int body_moving_focus_under_ibus(void *) {
     if (!standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES)) return 3;
     if (!focus_cogs_window()) return 1;
-    note_window_focus(nullptr, cog_has_window_focus());
-    cog_on_window_focus(note_window_focus, nullptr);
+    note_window_focus(nullptr, platform_api->has_window_focus());
+    platform_api->on_window_focus(note_window_focus, nullptr);
     turn_text_input(true);
     settle_ibus();
     cog_xlib.XSetInputFocus(test_connection, DefaultRootWindow(test_connection), RevertToNone, CurrentTime);
@@ -885,6 +910,8 @@ static int body_moving_focus_under_ibus(void *) {
 }
 
 TEST_CHILD(x11_ibus_follows_focus) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_typing_window_with(body_moving_focus_under_ibus, true));
     // The window lost the focus the test moved away, then gained it again.
     CHECK(strstr(focus_seen_by_window, "out in ") != nullptr);

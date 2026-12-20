@@ -6,9 +6,9 @@
 // analytic field on average, right for CFF outlines and overlapping contours alike, as Mapbox's TinySDF builds its
 // fields from a canvas's raster.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 
@@ -72,16 +72,16 @@ void cog_gfx_sdf_from_coverage(const uint8_t *coverage, cog_size size, float spr
     int32_t width = 2 * size.w, height = 2 * size.h, longest = width > height ? width : height;
     size_t count = (size_t)width * (size_t)height;
     // Squared distances to the nearest inside pixel, and to the nearest outside one.
-    double *to_inside = cog_alloc(count * sizeof *to_inside), *to_outside = cog_alloc(count * sizeof *to_outside);
+    double *to_inside = core_api->alloc(count * sizeof *to_inside), *to_outside = core_api->alloc(count * sizeof *to_outside);
     for (size_t i = 0; i < count; i++) {
         bool inside = coverage[i] >= 128;
         to_inside[i] = inside ? 0 : unreached;
         to_outside[i] = inside ? unreached : 0;
     }
-    line l = {.f = cog_alloc((size_t)longest * sizeof *l.f),
-              .d = cog_alloc((size_t)longest * sizeof *l.d),
-              .z = cog_alloc(((size_t)longest + 1) * sizeof *l.z),
-              .v = cog_alloc((size_t)longest * sizeof *l.v)};
+    line l = {.f = core_api->alloc((size_t)longest * sizeof *l.f),
+              .d = core_api->alloc((size_t)longest * sizeof *l.d),
+              .z = core_api->alloc(((size_t)longest + 1) * sizeof *l.z),
+              .v = core_api->alloc((size_t)longest * sizeof *l.v)};
     transform(to_inside, width, height, &l);
     transform(to_outside, width, height, &l);
     // A raster pixel's signed distance to the edge, positive outside, is half a pixel less than to the nearest pixel
@@ -98,10 +98,10 @@ void cog_gfx_sdf_from_coverage(const uint8_t *coverage, cog_size size, float spr
             sdf[y * size.w + x] = (uint8_t)(value <= 0 ? 0 : value >= 255 ? 255 : value + 0.5);
         }
     }
-    cog_free(l.f);
-    cog_free(l.d);
-    cog_free(l.z);
-    cog_free(l.v);
-    cog_free(to_inside);
-    cog_free(to_outside);
+    core_api->free(l.f);
+    core_api->free(l.d);
+    core_api->free(l.z);
+    core_api->free(l.v);
+    core_api->free(to_inside);
+    core_api->free(to_outside);
 }

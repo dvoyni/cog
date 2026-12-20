@@ -1,4 +1,4 @@
-// Wickwalk's own tests (architecture.md, Testing): the release game driven offscreen through cog_test.h with no audio
+// Wickwalk's own tests (architecture.md, Testing): the release game driven offscreen through cog/test.h with no audio
 // device, its update at its own rate, one step of 1/60 s each. Each runs in a child of its own, since cog_test_run runs
 // once a process, from the title, where each clicks Play but the menus' own: a held D walks the lamplighter exactly
 // its speed times the steps' time; its cloak is drawn where it stands; a wisp's touch is the first sound in the mix but
@@ -11,7 +11,7 @@
 // pauses; a save made as the app suspends reads back and a new run starts from it; a close asks whether to save, and
 // confirming saves and quits; the debug key and the touch gesture lose the device, and the game comes back under its
 // loading screen drawing as before; a low memory warning unloads the level loaded ahead; the title, pause and settings
-// menus open and close by cog_test_ui_click and by a gamepad's presses; Resume by Enter or south does nothing in the
+// menus open and close by ui_api->test_click and by a gamepad's presses; Resume by Enter or south does nothing in the
 // yard; and the settings' sliders move by a click on the track and a drag of the thumb, and a tap on a menu is a click.
 // The game's data reaches it through a file system the tests provide, holding its files embedded, and its saves go to a
 // home of the tests' own, so they read and write no folder of anyone's; on the web, to the page's IndexedDB database,
@@ -23,7 +23,6 @@
 
 #include "scene/scene.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "game.h"
 #include "probe.h"
 #include "run.h"
@@ -60,7 +59,7 @@ constexpr int32_t width = 640, height = 360;
 
 // The game's own scene through the forward pipeline, as its default render draws it, read for PROBE.
 static void render(void *, cog_gfx_texture target) {
-    cog_scene_render_forward(game.scene, target);
+    scene_api->render_forward(game.scene, target);
     probe_read(target);
 }
 
@@ -122,16 +121,16 @@ static cog_bytes data_file(const char *path) {
 // tests.
 static void data_read(void *, cog_fs_request request, const char *path) {
     cog_bytes file = data_file(path);
-    cog_fs_complete_read(request, file.size ? COG_FS_OK : COG_FS_NOT_FOUND, file);
+    platform_api->fs_complete_read(request, file.size ? COG_FS_OK : COG_FS_NOT_FOUND, file);
 }
 
 static void data_stat(void *, cog_fs_request request, const char *path) {
     cog_bytes file = data_file(path);
-    cog_fs_complete_stat(request, file.size ? COG_FS_OK : COG_FS_NOT_FOUND, (cog_fs_entry){.size = file.size});
+    platform_api->fs_complete_stat(request, file.size ? COG_FS_OK : COG_FS_NOT_FOUND, (cog_fs_entry){.size = file.size});
 }
 
 static void data_list(void *, cog_fs_request request, const char *) {
-    cog_fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
+    platform_api->fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
 }
 
 static const cog_fs_reader data_reader = {data_read, data_stat, data_list, nullptr, nullptr};
@@ -271,8 +270,8 @@ static void use_saves(bool) {
 static void run_game_saved(void (*checks)(void), bool from_last_save) {
     checks_run = checks;
     use_saves(from_last_save);
-    game_start(cog_fs_create(&data_reader, nullptr));
-    cog_on_render(render, nullptr);
+    game_start(platform_api->fs_create(&data_reader, nullptr));
+    platform_api->on_render(render, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {width, height}}, body,
                                  nullptr));
 }
@@ -284,15 +283,15 @@ static void run_game(void (*checks)(void)) {
 // The glyphs of a line of help, laid out as its node lays it out, from the node's place: their count.
 enum { MOST_GLYPHS = 96 };
 static uint32_t help_glyphs(const char *text, cog_gfx_text_glyph glyphs[MOST_GLYPHS]) {
-    return cog_gfx_font_layout_text(game.font, text, &help_style, glyphs, MOST_GLYPHS);
+    return gfx_api->font_layout_text(game.font, text, &help_style, glyphs, MOST_GLYPHS);
 }
 
 // Whether every glyph of text, in font at style, is rasterized: false while the font is not ready.
 static bool rasterized(cog_gfx_font font, const char *text, const cog_gfx_text_style *style) {
     cog_gfx_text_glyph glyphs[MOST_GLYPHS];
-    uint32_t count = cog_gfx_font_layout_text(font, text, style, glyphs, MOST_GLYPHS);
+    uint32_t count = gfx_api->font_layout_text(font, text, style, glyphs, MOST_GLYPHS);
     for (uint32_t i = 0; i < count; i++)
-        if (glyphs[i].sprite.id && cog_gfx_sprite_get_state(glyphs[i].sprite) != COG_RESOURCE_READY) return false;
+        if (glyphs[i].sprite.id && gfx_api->sprite_get_state(glyphs[i].sprite) != COG_RESOURCE_READY) return false;
     return count > 0 || !text[0];
 }
 
@@ -303,10 +302,10 @@ static bool load_under_title(void) {
                                       "art/lantern-lit", "art/wisp", "art/spark", "art/stick", "art/knob",
                                       "art/button", HELP_FONT, MUSIC};
     for (size_t i = 0; i < sizeof ids / sizeof ids[0]; i++)
-        while (cog_get_resource_state(ids[i]) == COG_RESOURCE_PENDING)
-            if (!cog_test_step()) return false;
+        while (core_api->get_resource_state(ids[i]) == COG_RESOURCE_PENDING)
+            if (!platform_api->test_step()) return false;
     while (game.level_index < 0 || game.loading_index >= 0 || game.resources_loading || !game.music_voice.id)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
@@ -316,20 +315,20 @@ static bool load_under_title(void) {
 static bool settle(void) {
     if (!load_under_title()) return false;
     if (game.menu == MENU_TITLE &&
-        (!cog_test_ui_click(game.ui, game.menus.play) || !cog_test_step() || game.menu != MENU_NONE))
+        (!ui_api->test_click(game.ui, game.menus.play) || !platform_api->test_step() || game.menu != MENU_NONE))
         return false;
     while (!rasterized(game.font, goal_text, &help_style) || !rasterized(game.font, game.controls_line, &help_style) ||
            !rasterized(game.hud_font, game.level.name, &score_style) ||
            !rasterized(game.hud_font, game.score_line, &score_style) ||
            !rasterized(game.hud_font, game.message_line, &score_style))
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     const cog_sound sounds[] = {game.sounds.hit, game.sounds.light, game.sounds.clear, game.sounds.crackle};
     for (size_t i = 0; i < sizeof sounds / sizeof sounds[0]; i++)
-        while (cog_sound_get_state(sounds[i]) == COG_RESOURCE_PENDING)
-            if (!cog_test_step()) return false;
-    if (!cog_test_step()) return false;
+        while (audio_api->sound_get_state(sounds[i]) == COG_RESOURCE_PENDING)
+            if (!platform_api->test_step()) return false;
+    if (!platform_api->test_step()) return false;
     while (scene_shader_variants_pending())
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
@@ -342,19 +341,19 @@ static cog_vec2 player_at(void) {
 // The first entity query hands out, {0} for none: the game's own queries, walked as it walks them.
 static cog_entity first_of(cog_query query) {
     uint32_t count;
-    cog_chunk *chunks = cog_query_chunks(query, &count);
+    cog_chunk *chunks = ecs_api->query_chunks(query, &count);
     return count ? chunk_entities(&chunks[0])[0] : (cog_entity){};
 }
 
 // Destroys the wisps at once, so that none drifts over a pixel a test compares from step to step.
 static void destroy_wisps(void) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(game.world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(game.world);
     uint32_t count;
-    cog_chunk *chunks = cog_query_chunks(game.queries.wisps, &count);
+    cog_chunk *chunks = ecs_api->query_chunks(game.queries.wisps, &count);
     for (uint32_t i = 0; i < count; i++)
-        cog_command_buffer_destroy_entities(buffer, chunk_entities(&chunks[i]), chunks[i].count);
-    cog_world_submit(game.world, buffer);
-    cog_world_drain_buffers(game.world);
+        ecs_api->command_buffer_destroy_entities(buffer, chunk_entities(&chunks[i]), chunks[i].count);
+    ecs_api->world_submit(game.world, buffer);
+    ecs_api->world_drain_buffers(game.world);
 }
 
 // The target pixel at the top left of the art pixel whose bottom left is the yard's place at, expected in color.
@@ -369,20 +368,22 @@ static probe_point at_pixel(cog_vec2 at, cog_color color) {
 static void hold_d(void) {
     CHECK(settle());
     cog_vec2 from = player_at();
-    cog_test_key_down(COG_KEY_D);
+    platform_api->test_key_down(COG_KEY_D);
     for (int steps = 1; steps <= 40; steps++) {
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_EQ_FLOAT(from.x + WALK_SPEED * (float)steps / RATE, player_at().x, 0);
         CHECK_EQ_FLOAT(from.y, player_at().y, 0);
     }
     // Let go, it stops where it is.
     cog_vec2 stopped = player_at();
-    cog_test_key_up(COG_KEY_D);
-    CHECK(cog_test_step());
+    platform_api->test_key_up(COG_KEY_D);
+    CHECK(platform_api->test_step());
     CHECK_EQ_FLOAT(stopped.x, player_at().x, 0);
 }
 
 TEST_CHILD(wickwalk_holds_d) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(hold_d);
 }
 
@@ -398,17 +399,19 @@ static void drawn(void) {
     CHECK(settle());
     PROBE(at_pixel(player_at(), cloak_color));
     // Walked left, mirrored, and right again, its cloak is where it now stands.
-    cog_test_key_down(COG_KEY_LEFT);
-    for (int i = 0; i < 25; i++) CHECK(cog_test_step());
-    cog_test_key_up(COG_KEY_LEFT);
+    platform_api->test_key_down(COG_KEY_LEFT);
+    for (int i = 0; i < 25; i++) CHECK(platform_api->test_step());
+    platform_api->test_key_up(COG_KEY_LEFT);
     PROBE(at_pixel(player_at(), cloak_color));
-    cog_test_key_down(COG_KEY_RIGHT);
-    for (int i = 0; i < 50; i++) CHECK(cog_test_step());
-    cog_test_key_up(COG_KEY_RIGHT);
+    platform_api->test_key_down(COG_KEY_RIGHT);
+    for (int i = 0; i < 50; i++) CHECK(platform_api->test_step());
+    platform_api->test_key_up(COG_KEY_RIGHT);
     PROBE(at_pixel(player_at(), cloak_color));
 }
 
 TEST_CHILD(wickwalk_drawn) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(drawn);
 }
 
@@ -426,7 +429,7 @@ static float mix[STEP_FRAMES * 2];
 
 // Renders a step's frames of the mix: whether all of them are silent.
 static bool silent_step(void) {
-    if (cog_test_audio_render(mix, STEP_FRAMES) != STEP_FRAMES) return false;
+    if (audio_api->test_render(mix, STEP_FRAMES) != STEP_FRAMES) return false;
     for (uint32_t i = 0; i < STEP_FRAMES * 2; i++)
         if (mix[i] != 0) return false;
     return true;
@@ -434,14 +437,14 @@ static bool silent_step(void) {
 
 // Holds key while want, and lets it go otherwise, injecting only changes.
 static void hold(cog_key key, bool want) {
-    if (want == cog_is_key_down(key)) return;
-    if (want) cog_test_key_down(key);
-    else cog_test_key_up(key);
+    if (want == platform_api->is_key_down(key)) return;
+    if (want) platform_api->test_key_down(key);
+    else platform_api->test_key_up(key);
 }
 
 static void touched(void) {
     // The music's bus paused, so the mix holds the effects alone.
-    cog_bus_set_paused(game.music_bus, true);
+    audio_api->bus_set_paused(game.music_bus, true);
     CHECK(settle());
     CHECK_EQ_INT(LIVES, game.lives);
     cog_entity wisp = first_of(game.queries.wisps);
@@ -454,13 +457,15 @@ static void touched(void) {
         hold(COG_KEY_W, to.y > 1);
         hold(COG_KEY_S, to.y < -1);
         CHECK(silent_step());
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
     }
     CHECK_EQ_INT(LIVES - 1, game.lives);
     CHECK(!silent_step());
 }
 
 TEST_CHILD(wickwalk_touched) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(touched);
 }
 
@@ -479,24 +484,24 @@ static void walk_frames(void) {
     // Every 1/240 s through the walk and past its end, where the last frame stays.
     for (int i = 0; i <= (int)(total * 240) + 24; i++) {
         float time = (float)i / 240;
-        CHECK_EQ_UINT(frame_in_table(time), cog_animation_get_flipbook_frame(game.walk, time));
+        CHECK_EQ_UINT(frame_in_table(time), scene_api->animation_get_flipbook_frame(game.walk, time));
     }
     // Each frame's first and last moment.
     double start = 0;
     for (uint32_t i = 0; i < WALK_FRAMES; i++) {
-        CHECK_EQ_UINT(i, cog_animation_get_flipbook_frame(game.walk, (float)start));
+        CHECK_EQ_UINT(i, scene_api->animation_get_flipbook_frame(game.walk, (float)start));
         start += walk_durations[i];
         if (i + 1 < WALK_FRAMES)
-            CHECK_EQ_UINT(i, cog_animation_get_flipbook_frame(game.walk, nextafterf((float)start, 0)));
+            CHECK_EQ_UINT(i, scene_api->animation_get_flipbook_frame(game.walk, nextafterf((float)start, 0)));
     }
     // Walking, the lamplighter plays its walk round and round: each step shows the frame the table names for its time,
     // and every frame comes.
     bool seen[WALK_FRAMES] = {};
-    cog_test_key_down(COG_KEY_D);
+    platform_api->test_key_down(COG_KEY_D);
     for (int steps = 0; steps < RATE; steps++) {
-        CHECK(cog_test_step());
-        float time = cog_animation_get_time(game.scene, game.player);
-        uint32_t frame = cog_animation_get_flipbook_frame(game.walk, time);
+        CHECK(platform_api->test_step());
+        float time = scene_api->animation_get_time(game.scene, game.player);
+        uint32_t frame = scene_api->animation_get_flipbook_frame(game.walk, time);
         CHECK_EQ_UINT(frame_in_table(time), frame);
         seen[frame] = true;
     }
@@ -504,6 +509,8 @@ static void walk_frames(void) {
 }
 
 TEST_CHILD(wickwalk_walk_frames) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(walk_frames);
 }
 
@@ -528,7 +535,7 @@ static void resizes(void) {
     static const cog_size sizes[] = {{1000, 600}, {700, 400}, {YARD_WIDTH, YARD_HEIGHT}, {400, 1000}, {1280, 720}};
     for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
         cog_size size = sizes[i];
-        cog_test_window_resize(size);
+        platform_api->test_window_resize(size);
         int zoom = size.w / YARD_WIDTH < size.h / YARD_HEIGHT ? size.w / YARD_WIDTH : size.h / YARD_HEIGHT;
         int32_t left = size.w / 2 - YARD_WIDTH / 2 * zoom, top = size.h / 2 - YARD_HEIGHT / 2 * zoom,
                 right = left + YARD_WIDTH * zoom - 1, bottom = top + YARD_HEIGHT * zoom - 1;
@@ -554,6 +561,8 @@ static void resizes(void) {
 }
 
 TEST_CHILD(wickwalk_resizes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(resizes);
 }
 
@@ -570,23 +579,25 @@ static void throws(void) {
     cog_entity aimed = first_of(game.queries.lanterns);
     cog_vec2 at = thing_of(aimed)->at;
     probe_point aim = at_pixel(at, (cog_color){});
-    cog_test_mouse_move((cog_vec2){(float)aim.x, (float)aim.y});
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
-    CHECK(cog_test_step());
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    platform_api->test_mouse_move((cog_vec2){(float)aim.x, (float)aim.y});
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
+    CHECK(platform_api->test_step());
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
     CHECK(game.spark_left > 0);
     // It flies until it reaches the lantern, which lights, and ends there.
     for (int steps = 0; game.spark_left; steps++) {
         CHECK(steps < 2 * RATE);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
     }
-    CHECK(((const lantern *)cog_entity_read(game.world, aimed, game.components.lantern))->lit);
+    CHECK(((const lantern *)ecs_api->entity_read(game.world, aimed, game.components.lantern))->lit);
     CHECK_EQ_INT(1, game.lit_count);
     // Its glass glows: the art pixel 3 across and 3 down from the 8 by 14 lantern's top left.
     PROBE(at_pixel(cog_vec2_add(at, (cog_vec2){-1, 3}), (cog_color){255, 230, 140, 255}));
 }
 
 TEST_CHILD(wickwalk_throws) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(throws);
 }
 
@@ -656,11 +667,11 @@ static void helps(void) {
     static const cog_size sizes[] = {{width, height}, {1280, 720}, {YARD_WIDTH, YARD_HEIGHT}, {1000, 600}};
     for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
         cog_size size = sizes[i];
-        if (i > 0) cog_test_window_resize(size);
+        if (i > 0) platform_api->test_window_resize(size);
         int zoom = size.w / YARD_WIDTH < size.h / YARD_HEIGHT ? size.w / YARD_WIDTH : size.h / YARD_HEIGHT;
         if (!probe_step_until_read(__FILE__, __LINE__)) return;
         CHECK_EQ_INT(zoom, game.zoom);
-        cog_bytes data = cog_gfx_readback_get_data(probe.readback);
+        cog_bytes data = gfx_api->readback_get_data(probe.readback);
         CHECK_EQ_UINT((size_t)size.w * (size_t)size.h * 4, data.size);
         // The goal on the top wall's middle rows right of the lives, the controls on the bottom wall's.
         bool drawn = check_line(data, size, zoom, goal_text, goal_at, goal_color, inside_y + 1, YARD_HEIGHT / 2 - 1,
@@ -674,13 +685,15 @@ static void helps(void) {
                 if (pixel_is(data, size, x, y, goal_color) || pixel_is(data, size, x, y, controls_color))
                     drawn = probe_fail(__FILE__, __LINE__, "the help's colour at (%d, %d) on the floor at zoom %d",
                                        (int)x, (int)y, zoom);
-        cog_gfx_readback_close(probe.readback);
+        gfx_api->readback_close(probe.readback);
         probe = (typeof(probe)){};
         if (!drawn) return;
     }
 }
 
 TEST_CHILD(wickwalk_helps) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(helps);
 }
 
@@ -702,14 +715,16 @@ static void loads_next(void) {
     // is done.
     while (game.level_index != 1 || game.resources_loading) {
         CHECK(!silent_step());
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
     }
     CHECK(!silent_step());
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(level_ids[1]));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(level_ids[1]));
     CHECK_EQ_STR("The Mossy Court", game.level.name);
 }
 
 TEST_CHILD(wickwalk_loads_next) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(loads_next);
 }
 
@@ -728,8 +743,8 @@ static const cog_vec2 empty_cell = {-(MAP_COLUMNS - 1) / 2.0f * MAP_CELL, -(MAP_
 static bool read_at(cog_vec2 at, uint8_t bytes[4]) {
     if (!probe_step_until_read(__FILE__, __LINE__)) return false;
     probe_point p = at_pixel(at, (cog_color){});
-    memcpy(bytes, (const uint8_t *)cog_gfx_readback_get_data(probe.readback).ptr + ((size_t)p.y * width + p.x) * 4, 4);
-    cog_gfx_readback_close(probe.readback);
+    memcpy(bytes, (const uint8_t *)gfx_api->readback_get_data(probe.readback).ptr + ((size_t)p.y * width + p.x) * 4, 4);
+    gfx_api->readback_close(probe.readback);
     probe = (typeof(probe)){};
     return true;
 }
@@ -739,35 +754,35 @@ static void unloads(void) {
     destroy_wisps();
     // Level 1's materials: granite, its cubes' alone, and moss, its spheres', which level 2 shares.
     cog_material granite = game.level.materials[STONE_CUBE];
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/granite"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/moss"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/granite"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/moss"));
     // A cube of granite on an empty cell draws over the floor there.
     uint8_t floor[4], drawn[4];
     if (!read_at(empty_cell, floor)) return;
-    cog_command_buffer buffer = cog_world_get_command_buffer(game.world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(game.world);
     cog_transform transform = {{empty_cell.x, empty_cell.y, 0}, cog_quat_identity(),
                                {STONE_SIZE, STONE_SIZE, STONE_SIZE}};
-    cog_mesh mesh = cog_mesh_get("cog:meshes/cube");
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_node_component(),
-                                                               cog_visibility_component(), cog_mesh_component(),
-                                                               cog_material_component()},
+    cog_mesh mesh = scene_api->mesh_get("cog:meshes/cube");
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){scene_api->transform_component(), scene_api->node_component(),
+                                                               scene_api->visibility_component(), scene_api->mesh_component(),
+                                                               scene_api->material_component()},
                                        (const void *const[]){&transform, &(cog_node){.parent = game.stage},
                                                              &(cog_visibility){true, LAYER_STONES}, &mesh, &granite},
                                        5, nullptr);
-    cog_world_submit(game.world, buffer);
-    cog_world_drain_buffers(game.world);
+    ecs_api->world_submit(game.world, buffer);
+    ecs_api->world_drain_buffers(game.world);
     if (!read_at(empty_cell, drawn)) return;
     CHECK(memcmp(floor, drawn, 4) != 0);
 
     level_load(1);
     game.resources_loading = true;
-    while (game.level_index != 1 || game.resources_loading) CHECK(cog_test_step());
+    while (game.level_index != 1 || game.resources_loading) CHECK(platform_api->test_step());
     // Level 1 and granite read as ids not loaded do; moss stays, held by level 2.
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(level_ids[0]));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("materials/granite"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/moss"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/jade"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state(level_ids[0]));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("materials/granite"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/moss"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/jade"));
     // Granite's handle draws nothing now, and logs nothing: the floor shows again where the cube is.
     destroy_wisps();
     uint8_t after[4];
@@ -776,6 +791,8 @@ static void unloads(void) {
 }
 
 TEST_CHILD(wickwalk_unloads) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(unloads);
 }
 
@@ -793,17 +810,19 @@ static void misses(void) {
     // It fails, the game says so, and goes on to the level after it.
     bool told = false;
     while (game.level_index != 2) {
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         told |= !strcmp(game.message_line, "levels/2.level failed to load");
     }
     CHECK(told);
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(level_ids[1]));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state(level_ids[1]));
     CHECK_EQ_STR("The Verdigris Walk", game.level.name);
     // The level after it, round again, is the first, loaded ahead.
     CHECK_EQ_INT(0, game.preloaded_index);
 }
 
 TEST_CHILD(wickwalk_misses) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     missing_path = "levels/2.level";
     run_game(misses);
 }
@@ -835,10 +854,10 @@ static void score_whole(void) {
         if (!probe_step_until_read(__FILE__, __LINE__)) return;
         frames = realloc(frames, (count + 1) * frame_bytes);
         memcpy(frames + count * frame_bytes,
-               (const uint8_t *)cog_gfx_readback_get_data(probe.readback).ptr + (size_t)first_row * row_bytes,
+               (const uint8_t *)gfx_api->readback_get_data(probe.readback).ptr + (size_t)first_row * row_bytes,
                frame_bytes);
         count++;
-        cog_gfx_readback_close(probe.readback);
+        gfx_api->readback_close(probe.readback);
         probe = (typeof(probe)){};
         if (game.score_line[0] && rasterized(game.hud_font, game.score_line, &score_style) &&
             !scene_shader_variants_pending())
@@ -846,7 +865,7 @@ static void score_whole(void) {
     }
     // In the last, a pixel of the text's colour in its first glyph and one in its last.
     cog_gfx_text_glyph glyphs[MOST_GLYPHS];
-    uint32_t glyph_count = cog_gfx_font_layout_text(game.hud_font, game.score_line, &score_style, glyphs, MOST_GLYPHS);
+    uint32_t glyph_count = gfx_api->font_layout_text(game.hud_font, game.score_line, &score_style, glyphs, MOST_GLYPHS);
     const cog_vec2 at = score_at;
     uint8_t text[4];
     bytes_of(hud_color, text);
@@ -886,6 +905,8 @@ static void score_whole(void) {
 }
 
 TEST_CHILD(wickwalk_score_whole) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(score_whole);
 }
 
@@ -899,7 +920,7 @@ TEST(the_score_appears_whole_its_first_and_last_glyphs_drawn_at_the_same_step) {
 
 // The brightness of the target's bytes at pixel: their colour's channels summed.
 static int brightness_at(cog_vec2 pixel) {
-    const uint8_t *b = (const uint8_t *)cog_gfx_readback_get_data(probe.readback).ptr +
+    const uint8_t *b = (const uint8_t *)gfx_api->readback_get_data(probe.readback).ptr +
                        ((size_t)lroundf(pixel.y) * width + (size_t)lroundf(pixel.x)) * 4;
     return b[0] + b[1] + b[2];
 }
@@ -911,7 +932,7 @@ static void lit_cube(void) {
     cog_entity farthest = {};
     float distance = 0;
     uint32_t count;
-    cog_chunk *chunks = cog_query_chunks(game.queries.stones, &count);
+    cog_chunk *chunks = ecs_api->query_chunks(game.queries.stones, &count);
     for (uint32_t i = 0; i < count; i++) {
         const cog_entity *entities = chunk_entities(&chunks[i]);
         const stone *stones = cog_chunk_column(&chunks[i], 0);
@@ -923,11 +944,11 @@ static void lit_cube(void) {
     CHECK(farthest.index != 0);
     // Its faces the perspective camera sees, by where their middles appear: the one the moon lights most, and the
     // one it lights least.
-    cog_mat4 cube = cog_entity_world_transform(game.world, farthest);
-    cog_mat4 moon = cog_entity_world_transform(game.world, game.moon);
+    cog_mat4 cube = scene_api->entity_world_transform(game.world, farthest);
+    cog_mat4 moon = scene_api->entity_world_transform(game.world, game.moon);
     cog_vec3 toward_moon = cog_vec3_normalize(cog_vec3_sub(cog_mat4_transform_point(moon, (cog_vec3){}),
                                                            cog_mat4_transform_point(moon, (cog_vec3){0, 0, -1})));
-    cog_vec3 eye = cog_mat4_transform_point(cog_entity_world_transform(game.world, game.stone_camera), (cog_vec3){});
+    cog_vec3 eye = cog_mat4_transform_point(scene_api->entity_world_transform(game.world, game.stone_camera), (cog_vec3){});
     static const cog_vec3 normals[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
     cog_vec2 lit = {}, far = {};
     float most = -2, least = 2;
@@ -936,7 +957,7 @@ static void lit_cube(void) {
         cog_vec3 normal = cog_vec3_normalize(cog_vec3_sub(middle, cog_mat4_transform_point(cube, (cog_vec3){})));
         if (cog_vec3_dot(normal, cog_vec3_sub(eye, middle)) <= 0) continue;
         cog_vec2 pixel;
-        CHECK(cog_camera_get_target_pixel(game.scene, game.stone_camera, middle, &pixel));
+        CHECK(scene_api->camera_get_target_pixel(game.scene, game.stone_camera, middle, &pixel));
         float light = cog_vec3_dot(normal, toward_moon);
         if (light > most) most = light, lit = pixel;
         if (light < least) least = light, far = pixel;
@@ -945,7 +966,7 @@ static void lit_cube(void) {
     CHECK(least <= 0);
     if (!probe_step_until_read(__FILE__, __LINE__)) return;
     int toward = brightness_at(lit), away = brightness_at(far);
-    cog_gfx_readback_close(probe.readback);
+    gfx_api->readback_close(probe.readback);
     probe = (typeof(probe)){};
     // The face toward the moon is the brighter, and the far face is no black: the night's ambient light lights it.
     CHECK(toward > away);
@@ -953,6 +974,8 @@ static void lit_cube(void) {
 }
 
 TEST_CHILD(wickwalk_lit_cube) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(lit_cube);
 }
 
@@ -970,26 +993,26 @@ static const char save_written_on_quitting[] = "wickwalk 1\nlevel 0\nyard 1\nsco
 static void closes(void) {
     CHECK(settle());
     // Closing asks whether to save, holding the yard still, and Esc plays on.
-    cog_test_window_close();
-    CHECK(cog_test_step());
+    platform_api->test_window_close();
+    CHECK(platform_api->test_step());
     CHECK(game.closing);
     CHECK_EQ_STR("Save before quitting?\nY: save  N: don't  Esc: play on", game.message_line);
     cog_vec2 from = player_at();
-    cog_test_key_down(COG_KEY_D);
-    CHECK(cog_test_step());
+    platform_api->test_key_down(COG_KEY_D);
+    CHECK(platform_api->test_step());
     CHECK_EQ_FLOAT(from.x, player_at().x, 0);
-    cog_test_key_up(COG_KEY_D);
-    cog_test_key_down(COG_KEY_ESCAPE);
-    CHECK(cog_test_step());
-    cog_test_key_up(COG_KEY_ESCAPE);
+    platform_api->test_key_up(COG_KEY_D);
+    platform_api->test_key_down(COG_KEY_ESCAPE);
+    CHECK(platform_api->test_step());
+    platform_api->test_key_up(COG_KEY_ESCAPE);
     CHECK(!game.closing);
     CHECK_EQ_INT(MENU_NONE, game.menu);
     // Closed again, Y saves and quits: the step quitting returns false once the save is written.
-    cog_test_window_close();
-    CHECK(cog_test_step());
+    platform_api->test_window_close();
+    CHECK(platform_api->test_step());
     CHECK(game.closing);
-    cog_test_key_down(COG_KEY_Y);
-    CHECK(!cog_test_step());
+    platform_api->test_key_down(COG_KEY_Y);
+    CHECK(!platform_api->test_step());
 #if !defined(__wasm__)
     char paths[4][PATH_SIZE];
     save_paths(saves_home, paths);
@@ -1004,23 +1027,27 @@ static void closes(void) {
 }
 
 TEST_CHILD(wickwalk_closes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(closes);
 }
 
 #if defined(__wasm__)
 // On the web the save is in IndexedDB, which the engine reads alone, so a child of its own prints it.
 static void printing_the_save(void) {
-    cog_file save = cog_file_read(SAVE_PATH);
-    while (cog_file_poll(save) == COG_FILE_PENDING) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_FILE_READY, cog_file_poll(save));
-    cog_bytes data = cog_file_get_data(save);
+    cog_file save = platform_api->file_read(SAVE_PATH);
+    while (platform_api->file_poll(save) == COG_FILE_PENDING) CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(save));
+    cog_bytes data = platform_api->file_get_data(save);
     printf("%.*s", (int)data.size, (const char *)data.ptr);
-    cog_file_close(save);
+    platform_api->file_close(save);
 }
 
 TEST_CHILD(wickwalk_prints_the_save) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     checks_run = printing_the_save;
-    cog_fs_mount_read_write(cog_fs_rw_create_disk(APP_NAME, ""), "saves", 0);
+    platform_api->fs_mount_read_write(platform_api->fs_rw_create_disk(APP_NAME, ""), "saves", 0);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {16, 16}}, body,
                                  nullptr));
 }
@@ -1045,10 +1072,10 @@ static void two_fingers(void) {
     const touch_controls *on_screen = &game.touch;
     cog_vec2 from = player_at();
     // In one step, one finger takes the stick and drags it right while another presses the button.
-    cog_test_touch_down(1, on_screen->stick_at);
-    cog_test_touch_move(1, (cog_vec2){on_screen->stick_at.x + on_screen->radius, on_screen->stick_at.y});
-    cog_test_touch_down(2, on_screen->button_at);
-    CHECK(cog_test_step());
+    platform_api->test_touch_down(1, on_screen->stick_at);
+    platform_api->test_touch_move(1, (cog_vec2){on_screen->stick_at.x + on_screen->radius, on_screen->stick_at.y});
+    platform_api->test_touch_down(2, on_screen->button_at);
+    CHECK(platform_api->test_step());
     CHECK(game.touch.shown);
     CHECK_EQ_FLOAT(from.x + WALK_SPEED / RATE, player_at().x, 0);
     CHECK_EQ_FLOAT(from.y, player_at().y, 0);
@@ -1058,23 +1085,25 @@ static void two_fingers(void) {
     CHECK_EQ_FLOAT(0, thing_of(game.spark)->velocity.y, 0);
     // Held, the stick walks on, and the button throws no second spark; dragged up, the stick walks up.
     for (int steps = 2; steps <= 10; steps++) {
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_EQ_FLOAT(from.x + WALK_SPEED * (float)steps / RATE, player_at().x, 0);
     }
-    cog_test_touch_move(1, (cog_vec2){on_screen->stick_at.x, on_screen->stick_at.y - on_screen->radius});
-    CHECK(cog_test_step());
+    platform_api->test_touch_move(1, (cog_vec2){on_screen->stick_at.x, on_screen->stick_at.y - on_screen->radius});
+    CHECK(platform_api->test_step());
     CHECK_EQ_FLOAT(from.y + WALK_SPEED / RATE, player_at().y, 0);
     // Lifted, it stops.
-    cog_test_touch_up(1);
-    cog_test_touch_up(2);
-    CHECK(cog_test_step());
+    platform_api->test_touch_up(1);
+    platform_api->test_touch_up(2);
+    CHECK(platform_api->test_step());
     cog_vec2 stopped = player_at();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_FLOAT(stopped.x, player_at().x, 0);
     CHECK_EQ_FLOAT(stopped.y, player_at().y, 0);
 }
 
 TEST_CHILD(wickwalk_two_fingers) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(two_fingers);
 }
 
@@ -1095,16 +1124,16 @@ static bool inside(cog_vec2 at, float radius, cog_rect area) {
 static void safe_area(void) {
     CHECK(settle());
     // A tap away from the controls shows them.
-    cog_test_touch_down(1, (cog_vec2){width / 2, height / 4});
-    CHECK(cog_test_step());
-    cog_test_touch_up(1);
-    CHECK(cog_test_step());
+    platform_api->test_touch_down(1, (cog_vec2){width / 2, height / 4});
+    CHECK(platform_api->test_step());
+    platform_api->test_touch_up(1);
+    CHECK(platform_api->test_step());
     CHECK(game.touch.shown);
     static const cog_rect areas[] = {{40, 0, 560, 360}, {0, 0, 640, 300}, {100, 30, 400, 280}};
     for (size_t i = 0; i < sizeof areas / sizeof areas[0]; i++) {
         cog_rect area = areas[i];
-        cog_test_window_safe_area(area);
-        CHECK(cog_test_step());
+        platform_api->test_window_safe_area(area);
+        CHECK(platform_api->test_step());
         const touch_controls *on_screen = &game.touch;
         CHECK(inside(on_screen->stick_at, on_screen->radius, area));
         CHECK(inside(on_screen->button_at, on_screen->radius, area));
@@ -1114,13 +1143,15 @@ static void safe_area(void) {
         PROBE((probe_point){x, y, {c.b, c.g, c.r, c.a}});
     }
     // A resize makes the whole window safe again, and the controls go back to its corners.
-    cog_test_window_resize((cog_size){1280, 720});
-    CHECK(cog_test_step());
+    platform_api->test_window_resize((cog_size){1280, 720});
+    CHECK(platform_api->test_step());
     CHECK(inside(game.touch.stick_at, game.touch.radius, (cog_rect){0, 0, 1280, 720}));
     CHECK_EQ_FLOAT(1280 - game.touch.button_at.x, game.touch.stick_at.x, 0);
 }
 
 TEST_CHILD(wickwalk_safe_area) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(safe_area);
 }
 
@@ -1134,53 +1165,55 @@ TEST(after_the_safe_area_changes_the_touch_controls_sit_inside_it) {
 
 static void gamepad(void) {
     CHECK(settle());
-    cog_test_gamepad_connect(0);
-    CHECK(cog_test_step());
+    platform_api->test_gamepad_connect(0);
+    CHECK(platform_api->test_step());
     // The left stick walks.
     cog_vec2 from = player_at();
-    cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, 1);
+    platform_api->test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, 1);
     for (int steps = 1; steps <= 20; steps++) {
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK_EQ_FLOAT(from.x + WALK_SPEED * (float)steps / RATE, player_at().x, 0);
     }
-    cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, 0);
+    platform_api->test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, 0);
     // Within the dead zone, it stands; the D-pad walks too.
-    cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_Y, 0.1f);
-    CHECK(cog_test_step());
+    platform_api->test_gamepad_axis(0, COG_GAMEPAD_LEFT_Y, 0.1f);
+    CHECK(platform_api->test_step());
     cog_vec2 stood = player_at();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_FLOAT(stood.y, player_at().y, 0);
-    cog_test_gamepad_button_down(0, COG_GAMEPAD_DPAD_DOWN);
-    CHECK(cog_test_step());
+    platform_api->test_gamepad_button_down(0, COG_GAMEPAD_DPAD_DOWN);
+    CHECK(platform_api->test_step());
     CHECK_EQ_FLOAT(stood.y - WALK_SPEED / RATE, player_at().y, 0);
-    cog_test_gamepad_button_up(0, COG_GAMEPAD_DPAD_DOWN);
+    platform_api->test_gamepad_button_up(0, COG_GAMEPAD_DPAD_DOWN);
     // South throws a spark the way the lamplighter last walked, down.
-    cog_test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
-    CHECK(cog_test_step());
-    cog_test_gamepad_button_up(0, COG_GAMEPAD_SOUTH);
+    platform_api->test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
+    CHECK(platform_api->test_step());
+    platform_api->test_gamepad_button_up(0, COG_GAMEPAD_SOUTH);
     CHECK(game.spark_left > 0);
     CHECK(thing_of(game.spark)->velocity.y < 0);
     // The help names its buttons: Xbox's, for a pad whose name says nothing of its maker.
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_STR("Stick/D-pad: walk  A: throw spark  Menu: pause", game.controls_line);
     // Start pauses, and plays on.
-    cog_test_gamepad_button_down(0, COG_GAMEPAD_START);
-    CHECK(cog_test_step());
-    cog_test_gamepad_button_up(0, COG_GAMEPAD_START);
+    platform_api->test_gamepad_button_down(0, COG_GAMEPAD_START);
+    CHECK(platform_api->test_step());
+    platform_api->test_gamepad_button_up(0, COG_GAMEPAD_START);
     CHECK_EQ_INT(MENU_PAUSE, game.menu);
     // The menu's from here, start released for a step before it is pressed again.
-    CHECK(cog_test_step());
-    cog_test_gamepad_button_down(0, COG_GAMEPAD_START);
-    CHECK(cog_test_step());
-    cog_test_gamepad_button_up(0, COG_GAMEPAD_START);
+    CHECK(platform_api->test_step());
+    platform_api->test_gamepad_button_down(0, COG_GAMEPAD_START);
+    CHECK(platform_api->test_step());
+    platform_api->test_gamepad_button_up(0, COG_GAMEPAD_START);
     CHECK_EQ_INT(MENU_NONE, game.menu);
     // The pad leaving pauses the game.
-    cog_test_gamepad_disconnect(0);
-    CHECK(cog_test_step());
+    platform_api->test_gamepad_disconnect(0);
+    CHECK(platform_api->test_step());
     CHECK_EQ_INT(MENU_PAUSE, game.menu);
 }
 
 TEST_CHILD(wickwalk_gamepad) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(gamepad);
 }
 
@@ -1194,27 +1227,29 @@ TEST(a_gamepad_walks_and_throws_names_its_buttons_and_pauses_the_game_as_it_leav
 
 static void unfocused(void) {
     CHECK(settle());
-    cog_test_window_focus(false);
-    CHECK(cog_test_step());
+    platform_api->test_window_focus(false);
+    CHECK(platform_api->test_step());
     CHECK_EQ_INT(MENU_PAUSE, game.menu);
     // Paused, the yard holds still, and focus coming back leaves it paused.
-    cog_test_window_focus(true);
+    platform_api->test_window_focus(true);
     cog_vec2 from = player_at();
-    cog_test_key_down(COG_KEY_D);
-    CHECK(cog_test_step());
+    platform_api->test_key_down(COG_KEY_D);
+    CHECK(platform_api->test_step());
     CHECK_EQ_INT(MENU_PAUSE, game.menu);
     CHECK_EQ_FLOAT(from.x, player_at().x, 0);
     // Esc plays on, the keys the menu's for that step, and D walks from the next.
-    cog_test_key_down(COG_KEY_ESCAPE);
-    CHECK(cog_test_step());
-    cog_test_key_up(COG_KEY_ESCAPE);
+    platform_api->test_key_down(COG_KEY_ESCAPE);
+    CHECK(platform_api->test_step());
+    platform_api->test_key_up(COG_KEY_ESCAPE);
     CHECK_EQ_INT(MENU_NONE, game.menu);
     CHECK_EQ_FLOAT(from.x, player_at().x, 0);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_FLOAT(from.x + WALK_SPEED / RATE, player_at().x, 0);
 }
 
 TEST_CHILD(wickwalk_unfocused) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(unfocused);
 }
 
@@ -1230,33 +1265,35 @@ static void saves(void) {
     CHECK(settle());
     // A spark lights a lantern, scoring 10, and the next level begins with it.
     probe_point aim = at_pixel(thing_of(first_of(game.queries.lanterns))->at, (cog_color){});
-    cog_test_mouse_move((cog_vec2){(float)aim.x, (float)aim.y});
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
-    CHECK(cog_test_step());
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
-    while (game.spark_left) CHECK(cog_test_step());
+    platform_api->test_mouse_move((cog_vec2){(float)aim.x, (float)aim.y});
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
+    CHECK(platform_api->test_step());
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
+    while (game.spark_left) CHECK(platform_api->test_step());
     CHECK_EQ_UINT(10, game.score);
     level_load(1);
     game.resources_loading = true;
-    while (game.level_index != 1 || game.resources_loading) CHECK(cog_test_step());
+    while (game.level_index != 1 || game.resources_loading) CHECK(platform_api->test_step());
     CHECK_EQ_UINT(2, game.yard);
     // Suspended, it saves; resumed, it shows the pause menu.
-    cog_test_app_suspend();
-    CHECK(cog_test_step());
-    cog_test_app_resume();
-    CHECK(cog_test_step());
+    platform_api->test_app_suspend();
+    CHECK(platform_api->test_step());
+    platform_api->test_app_resume();
+    CHECK(platform_api->test_step());
     CHECK_EQ_INT(MENU_PAUSE, game.menu);
-    cog_file save = cog_file_read(SAVE_PATH);
-    while (cog_file_poll(save) == COG_FILE_PENDING) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_FILE_READY, cog_file_poll(save));
-    cog_bytes data = cog_file_get_data(save);
+    cog_file save = platform_api->file_read(SAVE_PATH);
+    while (platform_api->file_poll(save) == COG_FILE_PENDING) CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(save));
+    cog_bytes data = platform_api->file_get_data(save);
     char text[64] = "";
     memcpy(text, data.ptr, data.size < sizeof text - 1 ? data.size : sizeof text - 1);
-    cog_file_close(save);
+    platform_api->file_close(save);
     CHECK_EQ_STR("wickwalk 1\nlevel 1\nyard 2\nscore 10\n", text);
 }
 
 TEST_CHILD(wickwalk_saves) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(saves);
 }
 
@@ -1269,6 +1306,8 @@ static void starts_from_save(void) {
 }
 
 TEST_CHILD(wickwalk_starts_from_save) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game_saved(starts_from_save, true);
 }
 
@@ -1301,10 +1340,10 @@ static uint8_t before[width * height * 4], after[width * height * 4];
 // Reads the target at the next render into frame.
 static bool read_frame(uint8_t *frame) {
     if (!probe_step_until_read(__FILE__, __LINE__)) return false;
-    cog_bytes data = cog_gfx_readback_get_data(probe.readback);
+    cog_bytes data = gfx_api->readback_get_data(probe.readback);
     bool whole = data.size == sizeof before;
     if (whole) memcpy(frame, data.ptr, sizeof before);
-    cog_gfx_readback_close(probe.readback);
+    gfx_api->readback_close(probe.readback);
     probe = (typeof(probe)){};
     return whole || probe_fail(__FILE__, __LINE__, "read %zu bytes, not a frame's %zu", data.size, sizeof before);
 }
@@ -1352,7 +1391,7 @@ static bool recover(void) {
     uint32_t heard = game.reload_progress_events;
     bool shown = false;
     do {
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
         shown |= !strncmp(game.message_line, "Loading", strlen("Loading"));
     } while (game.reload_progress_events == heard || game.recovering);
     if (!shown) return probe_fail(__FILE__, __LINE__, "the reload never showed on the loading screen");
@@ -1377,32 +1416,34 @@ static bool same_as_before(const loss_probes *p, const char *how) {
 static void loses_device(void) {
     CHECK(settle());
     // A tap away from the controls shows them first, so the gesture changes nothing drawn.
-    cog_test_touch_down(1, (cog_vec2){width / 2, height / 4});
-    CHECK(cog_test_step());
-    cog_test_touch_up(1);
+    platform_api->test_touch_down(1, (cog_vec2){width / 2, height / 4});
+    CHECK(platform_api->test_step());
+    platform_api->test_touch_up(1);
     CHECK(settle());
     destroy_wisps();
     loss_probes probes;
     if (!read_frame(before) || !find_probes(&probes)) return;
 
     // The debug key.
-    cog_test_key_down(LOSS_KEY);
-    CHECK(cog_test_step());
-    cog_test_key_up(LOSS_KEY);
+    platform_api->test_key_down(LOSS_KEY);
+    CHECK(platform_api->test_step());
+    platform_api->test_key_up(LOSS_KEY);
     CHECK(recover());
     if (!read_frame(after) || !same_as_before(&probes, "the debug key")) return;
 
     // Three fingers down at once.
     for (uint64_t finger = 1; finger <= LOSS_FINGERS; finger++)
-        cog_test_touch_down(10 + finger, (cog_vec2){width / 2 + 20 * (float)finger, height / 4});
-    CHECK(cog_test_step());
-    for (uint64_t finger = 1; finger <= LOSS_FINGERS; finger++) cog_test_touch_up(10 + finger);
+        platform_api->test_touch_down(10 + finger, (cog_vec2){width / 2 + 20 * (float)finger, height / 4});
+    CHECK(platform_api->test_step());
+    for (uint64_t finger = 1; finger <= LOSS_FINGERS; finger++) platform_api->test_touch_up(10 + finger);
     CHECK(recover());
     if (!read_frame(after)) return;
     same_as_before(&probes, "three fingers");
 }
 
 TEST_CHILD(wickwalk_loses_device) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(loses_device);
 }
 
@@ -1418,27 +1459,29 @@ static void low_memory(void) {
     CHECK(settle());
     // The next level is loaded ahead, with jade, its material alone.
     CHECK_EQ_INT(1, game.preloaded_index);
-    while (cog_get_resource_state(level_ids[1]) == COG_RESOURCE_PENDING ||
-           cog_get_resource_state("materials/jade") == COG_RESOURCE_PENDING)
-        CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(level_ids[1]));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/jade"));
-    cog_test_app_low_memory();
-    CHECK(cog_test_step());
+    while (core_api->get_resource_state(level_ids[1]) == COG_RESOURCE_PENDING ||
+           core_api->get_resource_state("materials/jade") == COG_RESOURCE_PENDING)
+        CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(level_ids[1]));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/jade"));
+    platform_api->test_app_low_memory();
+    CHECK(platform_api->test_step());
     // They go; the level played and its materials stay.
     CHECK_EQ_INT(-1, game.preloaded_index);
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(level_ids[1]));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("materials/jade"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(level_ids[0]));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/granite"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/moss"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state(level_ids[1]));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("materials/jade"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(level_ids[0]));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/granite"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/moss"));
     // The next level loads again as its yard comes.
     level_load(1);
-    while (game.level_index != 1) CHECK(cog_test_step());
+    while (game.level_index != 1) CHECK(platform_api->test_step());
     CHECK_EQ_STR("The Mossy Court", game.level.name);
 }
 
 TEST_CHILD(wickwalk_low_memory) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(low_memory);
 }
 
@@ -1456,47 +1499,47 @@ static bool same_entity(cog_entity one, cog_entity other) {
 
 // Whether a menu's element is in sight, as the last layout left it.
 static bool in_sight(cog_entity entity) {
-    cog_rect rect = cog_ui_get_window_rect(game.ui, entity);
+    cog_rect rect = ui_api->get_window_rect(game.ui, entity);
     return rect.w > 0 && rect.h > 0;
 }
 
-// Clicks a menu's element by cog_test_ui_click, taken at the next step.
+// Clicks a menu's element by ui_api->test_click, taken at the next step.
 static void click(cog_entity entity) {
-    CHECK(cog_test_ui_click(game.ui, entity));
-    CHECK(cog_test_step());
+    CHECK(ui_api->test_click(game.ui, entity));
+    CHECK(platform_api->test_step());
 }
 
 // A window pixel's click, taken at the next step.
 static void click_at(cog_vec2 pixel) {
-    cog_test_mouse_move(pixel);
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
-    CHECK(cog_test_step());
+    platform_api->test_mouse_move(pixel);
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
+    CHECK(platform_api->test_step());
 }
 
 // A key pressed for a step, then let go for one.
 static void tap_key(cog_key key) {
-    cog_test_key_down(key);
-    CHECK(cog_test_step());
-    cog_test_key_up(key);
-    CHECK(cog_test_step());
+    platform_api->test_key_down(key);
+    CHECK(platform_api->test_step());
+    platform_api->test_key_up(key);
+    CHECK(platform_api->test_step());
 }
 
 // A button of the pad in slot 0 pressed for a step, then let go for one.
 static void press(cog_gamepad_button button) {
-    cog_test_gamepad_button_down(0, button);
-    CHECK(cog_test_step());
-    cog_test_gamepad_button_up(0, button);
-    CHECK(cog_test_step());
+    platform_api->test_gamepad_button_down(0, button);
+    CHECK(platform_api->test_step());
+    platform_api->test_gamepad_button_up(0, button);
+    CHECK(platform_api->test_step());
 }
 
 static bool has_focus(cog_entity entity) {
-    return same_entity(entity, cog_ui_get_focus(game.ui));
+    return same_entity(entity, ui_api->get_focus(game.ui));
 }
 
 // Whether a game quits here: everywhere but iOS and the web, where the title hides Quit.
 static bool quits_here(void) {
-    cog_platform platform = cog_get_platform_info().platform;
+    cog_platform platform = platform_api->get_platform_info().platform;
     return platform != COG_PLATFORM_IOS && platform != COG_PLATFORM_WEB;
 }
 
@@ -1532,9 +1575,9 @@ static void menus_clicked(void) {
     CHECK_EQ_INT(MENU_NONE, game.menu);
     CHECK_EQ_INT(0, game.spark_left);
     // Restart lays the yard out again: the lamplighter, walked away, is back in its middle.
-    cog_test_key_down(COG_KEY_D);
-    for (int i = 0; i < 10; i++) CHECK(cog_test_step());
-    cog_test_key_up(COG_KEY_D);
+    platform_api->test_key_down(COG_KEY_D);
+    for (int i = 0; i < 10; i++) CHECK(platform_api->test_step());
+    platform_api->test_key_up(COG_KEY_D);
     CHECK(player_at().x > 0);
     tap_key(COG_KEY_ESCAPE);
     click(game.menus.restart);
@@ -1545,8 +1588,8 @@ static void menus_clicked(void) {
     click(game.menus.quit_to_title);
     CHECK_EQ_INT(MENU_TITLE, game.menu);
     if (!quits_here()) return;
-    CHECK(cog_test_ui_click(game.ui, game.menus.quit));
-    CHECK(!cog_test_step());
+    CHECK(ui_api->test_click(game.ui, game.menus.quit));
+    CHECK(!platform_api->test_step());
 #if !defined(__wasm__)
     char paths[4][PATH_SIZE];
     save_paths(saves_home, paths);
@@ -1560,6 +1603,8 @@ static void menus_clicked(void) {
 }
 
 TEST_CHILD(wickwalk_menus_clicked) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(menus_clicked);
 }
 
@@ -1571,14 +1616,14 @@ TEST(the_title_pause_and_settings_menus_open_and_close_by_clicks) {
 
 static void menus_by_gamepad(void) {
     CHECK(load_under_title());
-    cog_test_gamepad_connect(0);
-    CHECK(cog_test_step());
+    platform_api->test_gamepad_connect(0);
+    CHECK(platform_api->test_step());
     // Play has focus from the start, its look hidden until the pad is used: the first press only shows it.
     CHECK(has_focus(game.menus.play));
-    CHECK(!cog_ui_is_focus_shown(game.ui));
+    CHECK(!ui_api->is_focus_shown(game.ui));
     press(COG_GAMEPAD_DPAD_DOWN);
     CHECK(has_focus(game.menus.play));
-    CHECK(cog_ui_is_focus_shown(game.ui));
+    CHECK(ui_api->is_focus_shown(game.ui));
     press(COG_GAMEPAD_DPAD_DOWN);
     CHECK(has_focus(game.menus.open_settings));
     // South opens the settings, listing the pad's controls, whose sliders left and right move a step at a time.
@@ -1612,9 +1657,9 @@ static void menus_by_gamepad(void) {
     press(COG_GAMEPAD_EAST);
     CHECK_EQ_INT(MENU_NONE, game.menu);
     // Restart, the lamplighter walked away, lays the yard out again.
-    cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, 1);
-    for (int i = 0; i < 10; i++) CHECK(cog_test_step());
-    cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, 0);
+    platform_api->test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, 1);
+    for (int i = 0; i < 10; i++) CHECK(platform_api->test_step());
+    platform_api->test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, 0);
     CHECK(player_at().x > 0);
     press(COG_GAMEPAD_START);
     CHECK(has_focus(game.menus.resume));
@@ -1634,6 +1679,8 @@ static void menus_by_gamepad(void) {
 }
 
 TEST_CHILD(wickwalk_menus_by_gamepad) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(menus_by_gamepad);
 }
 
@@ -1645,35 +1692,37 @@ TEST(the_title_pause_and_settings_menus_open_and_close_by_gamepad_presses) {
 
 static void resumes_without_acting(void) {
     CHECK(settle());
-    cog_test_gamepad_connect(0);
-    CHECK(cog_test_step());
+    platform_api->test_gamepad_connect(0);
+    CHECK(platform_api->test_step());
     // Paused by Esc, focus is on Resume, its look hidden: the first Enter shows it, the second plays on.
     tap_key(COG_KEY_ESCAPE);
     CHECK_EQ_INT(MENU_PAUSE, game.menu);
     CHECK(has_focus(game.menus.resume));
-    CHECK(!cog_ui_is_focus_shown(game.ui));
+    CHECK(!ui_api->is_focus_shown(game.ui));
     tap_key(COG_KEY_ENTER);
     CHECK_EQ_INT(MENU_PAUSE, game.menu);
     tap_key(COG_KEY_ENTER);
     CHECK_EQ_INT(MENU_NONE, game.menu);
     CHECK(!game.closing);
-    CHECK(!cog_is_window_fullscreen());
+    CHECK(!platform_api->is_window_fullscreen());
     CHECK_EQ_INT(0, game.spark_left);
     // Paused by start, south on Resume plays on, and throws no spark, though south throws one in play.
     press(COG_GAMEPAD_START);
     CHECK_EQ_INT(MENU_PAUSE, game.menu);
     CHECK(has_focus(game.menus.resume));
-    CHECK(cog_ui_is_focus_shown(game.ui));
+    CHECK(ui_api->is_focus_shown(game.ui));
     press(COG_GAMEPAD_SOUTH);
     CHECK_EQ_INT(MENU_NONE, game.menu);
     CHECK_EQ_INT(0, game.spark_left);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_INT(0, game.spark_left);
     press(COG_GAMEPAD_SOUTH);
     CHECK(game.spark_left > 0);
 }
 
 TEST_CHILD(wickwalk_resumes_without_acting) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(resumes_without_acting);
 }
 
@@ -1687,37 +1736,39 @@ static void sliders_and_taps(void) {
     CHECK(load_under_title());
     click(game.menus.open_settings);
     // A click at the music's track's left end silences it, and at its right end makes it whole.
-    cog_rect track = cog_ui_get_window_rect(game.ui, game.menus.music.track);
+    cog_rect track = ui_api->get_window_rect(game.ui, game.menus.music.track);
     CHECK(track.w > 0);
     click_at((cog_vec2){track.x + 1, track.y + track.h / 2});
     CHECK_EQ_FLOAT(0, game.menus.music.value, 0);
     click_at((cog_vec2){track.x + track.w - 1, track.y + track.h / 2});
     CHECK_EQ_FLOAT(1, game.menus.music.value, 0);
     // Its thumb dragged left by a quarter of the room it moves in: three quarters.
-    cog_rect thumb = cog_ui_get_window_rect(game.ui, game.menus.music.thumb);
+    cog_rect thumb = ui_api->get_window_rect(game.ui, game.menus.music.thumb);
     cog_vec2 grab = {thumb.x + thumb.w / 2, thumb.y + thumb.h / 2};
     float quarter = (track.w - thumb.w) / 4;
-    cog_test_mouse_move(grab);
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
-    CHECK(cog_test_step());
-    cog_test_mouse_move((cog_vec2){grab.x - quarter, grab.y});
-    CHECK(cog_test_step());
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
-    CHECK(cog_test_step());
+    platform_api->test_mouse_move(grab);
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
+    CHECK(platform_api->test_step());
+    platform_api->test_mouse_move((cog_vec2){grab.x - quarter, grab.y});
+    CHECK(platform_api->test_step());
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
+    CHECK(platform_api->test_step());
     CHECK_EQ_FLOAT(0.75f, game.menus.music.value, 1e-5f);
     // A tap on a menu is a click: Back, then Play.
     const cog_entity tapped[] = {game.menus.back, game.menus.play};
     for (size_t i = 0; i < sizeof tapped / sizeof tapped[0]; i++) {
-        cog_rect rect = cog_ui_get_window_rect(game.ui, tapped[i]);
-        cog_test_touch_down(1, (cog_vec2){rect.x + rect.w / 2, rect.y + rect.h / 2});
-        CHECK(cog_test_step());
-        cog_test_touch_up(1);
-        CHECK(cog_test_step());
+        cog_rect rect = ui_api->get_window_rect(game.ui, tapped[i]);
+        platform_api->test_touch_down(1, (cog_vec2){rect.x + rect.w / 2, rect.y + rect.h / 2});
+        CHECK(platform_api->test_step());
+        platform_api->test_touch_up(1);
+        CHECK(platform_api->test_step());
     }
     CHECK_EQ_INT(MENU_NONE, game.menu);
 }
 
 TEST_CHILD(wickwalk_sliders_and_taps) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_game(sliders_and_taps);
 }
 

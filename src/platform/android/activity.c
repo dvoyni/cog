@@ -14,6 +14,7 @@
 
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <pthread.h>
 
@@ -101,11 +102,11 @@ static void bind_cog_activity(ANativeActivity *activity) {
         while (natives[count].name) count++;
         // ART warns of a registration of no natives, so none is made while the table is empty.
         if (count > 0 && (*env)->RegisterNatives(env, cog_activity, natives, count) != JNI_OK)
-            cog_log(COG_LOG_FATAL, "Android: %s's natives cannot be registered", cog_activity_class_name);
+            core_api->log(COG_LOG_FATAL, "Android: %s's natives cannot be registered", cog_activity_class_name);
         cog_activity_bound = true;
         natives_registration_count++;
     } else {
-        cog_log(COG_LOG_WARN,
+        core_api->log(COG_LOG_WARN,
                 "Android: the activity is not %s, which the manifest should name: typed text, safe-area changes, "
                 "URLs, vibrating and low memory from API 34 won't work",
                 cog_activity_class_name);
@@ -186,7 +187,7 @@ bool cog_android_call_activity(cog_android_activity_fn fn, void *payload) {
     if (attached) status = (*vm)->AttachCurrentThread(vm, &env, nullptr);
     if (status != JNI_OK) {
         pthread_mutex_unlock(&alive_lock);
-        cog_log(COG_LOG_ERROR, "Android: a thread cannot attach to the Java VM to call %s", cog_activity_class_name);
+        core_api->log(COG_LOG_ERROR, "Android: a thread cannot attach to the Java VM to call %s", cog_activity_class_name);
         return false;
     }
     fn(env, alive_object, payload);
@@ -194,7 +195,7 @@ bool cog_android_call_activity(cog_android_activity_fn fn, void *payload) {
         // Logcat gets the exception and its stack.
         (*env)->ExceptionDescribe(env);
         (*env)->ExceptionClear(env);
-        cog_log(COG_LOG_ERROR, "Android: a call into %s threw", cog_activity_class_name);
+        core_api->log(COG_LOG_ERROR, "Android: a call into %s threw", cog_activity_class_name);
     }
     pthread_mutex_unlock(&alive_lock);
     if (attached) (*vm)->DetachCurrentThread(vm);

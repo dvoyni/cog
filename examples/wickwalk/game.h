@@ -6,6 +6,16 @@
 
 #include <cog.h>
 
+// The core, the platform, the gfx, the audio, the ecs, the scene and the ui every file calls through: main.c gets them
+// right after the composition; the tests' harness fills its own.
+extern const cog_core_api *core_api;
+extern const cog_platform_api *platform_api;
+extern const cog_gfx_api *gfx_api;
+extern const cog_audio_api *audio_api;
+extern const cog_ecs_api *ecs_api;
+extern const cog_scene_api *scene_api;
+extern const cog_ui_api *ui_api;
+
 // Updates per second; each moves the game on by one step of 1/RATE seconds.
 enum { RATE = 60 };
 
@@ -49,8 +59,8 @@ extern const cog_gfx_text_style help_style;   // each line's block hangs from it
 extern const cog_vec2 goal_at, controls_at;   // where the lines' nodes are, in art pixels
 
 // The levels, played in this order and round again, each an id that levels.c's loader makes from data.pack: a level
-// file of settings, which names the level's map, read with cog_resource_read, and its stones' materials, which load
-// with it as its dependencies. The level is CPU data holding a level, below.
+// file of settings, which names the level's map, read with platform_api->resource_read, and its stones' materials,
+// which load with it as its dependencies. The level is CPU data holding a level, below.
 enum { LEVEL_COUNT = 3 };
 extern const char *const level_ids[LEVEL_COUNT];
 
@@ -116,7 +126,7 @@ static inline const cog_entity *chunk_entities(const cog_chunk *chunk) {
 }
 
 // A thing's component, for the game and its tests: NULL for an entity without one, a stale one among them. Valid
-// until the world's next drain or scene update, as cog_entity_write's.
+// until the world's next drain or scene update, as ecs_api->entity_write's.
 thing *thing_of(cog_entity entity);
 
 // controls.c: what the player asks of an update, from the keys and the mouse, any gamepad and the touch controls.
@@ -128,7 +138,7 @@ thing *thing_of(cog_entity entity);
 // - Touch: a stick in the safe area's lower left corner walks while a finger drags it, and a button in its lower right
 //   throws a spark the way the lamplighter faces, each read by its finger's id, so both work at once. At the close
 //   prompt, a tap on the left half saves and quits, and one on the right half plays on.
-// - F9, or three fingers down at once, loses the GPU device, as cog_test_lose_device does, to check the game survives.
+// - F9, or three fingers down at once, loses the GPU device, as platform_api->test_lose_device does, to check the game survives.
 //
 // While a menu shows, ui reads the keys, the gamepads and the pointer (menus.c): an update in which ui read its
 // bindings, or the pointer was on a menu, reads none of them, so a press answering a menu never also acts in the yard.

@@ -2,8 +2,7 @@
 // derived, cog_bounds, of the entities it derived shown whose layers share a bit with the caller's, nearest first.
 // The picks query hands out only entities with bounds, so the rest are never tested.
 
-#include "core/core.h"
-#include "ecs/ecs.h"
+#include "core/api.h"
 #include "scene/scene.h"
 #include "cog.h"
 
@@ -37,14 +36,14 @@ static uint32_t cast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hi
     cog_query query = scene_get_query(scene, SCENE_QUERY_PICKS, call);
     if (!query.id) return 0;
     if (!hits && max) {
-        cog_fail_at_call(call, "%s is NULL", hits_name);
+        core_api->fail_at_call(call, "%s is NULL", hits_name);
         return 0;
     }
     if (!layers || !max) return 0;
     uint32_t chunk_count, count = 0;
-    const cog_chunk *chunks = cog_query_chunks(query, &chunk_count);
+    const cog_chunk *chunks = ecs_api->query_chunks(query, &chunk_count);
     for (uint32_t i = 0; i < chunk_count; i++) {
-        const cog_entity *ids = ecs_chunk_ids(chunks[i].base);
+        const cog_entity *ids = cog_chunk_ids(&chunks[i]);
         const cog_bounds *bounds = cog_chunk_column(&chunks[i], 0);
         const cog_world_transform *world = cog_chunk_column(&chunks[i], 1);
         const cog_visibility *visibility = cog_chunk_column(&chunks[i], 2);
@@ -67,10 +66,10 @@ static uint32_t cast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hi
     return count;
 }
 
-bool cog_scene_raycast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hit) {
-    return cast(scene, ray, layers, hit, 1, __func__, "hit");
+bool scene_raycast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hit) {
+    return cast(scene, ray, layers, hit, 1, "scene_api->raycast", "hit");
 }
 
-uint32_t cog_scene_raycast_all(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hits, uint32_t max) {
-    return cast(scene, ray, layers, hits, max, __func__, "hits");
+uint32_t scene_raycast_all(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hits, uint32_t max) {
+    return cast(scene, ray, layers, hits, max, "scene_api->raycast_all", "hits");
 }

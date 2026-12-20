@@ -4,21 +4,23 @@
 
 #include "scene/scene.h"
 
+static const cog_scene_api *scene_api; // got as counting starts
 static cog_scene counted;
 static uploads uploaded;
 
 static void render(void *payload, cog_gfx_texture target) {
     (void)payload;
-    cog_scene_render_forward(counted, target);
+    scene_api->render_forward(counted, target);
     const scene_upload *columns = scene_uploads(counted);
     uploaded.entities += columns[SCENE_COLUMN_WORLD].entities;
     for (int i = 0; i < SCENE_COLUMN_COUNT; i++) uploaded.bytes += columns[i].bytes;
 }
 
 void uploads_count(cog_scene scene) {
+    scene_api = cog_scene_api_get();
     counted = scene;
     uploaded = (uploads){0};
-    cog_on_render(scene.id ? render : NULL, NULL);
+    cog_platform_api_get()->on_render(scene.id ? render : NULL, NULL);
 }
 
 uploads uploads_take(void) {

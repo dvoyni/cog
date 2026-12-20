@@ -5,11 +5,11 @@
 // loop, Window, Resources and Errors).
 // All of it is the main thread's, but the screen format, which any thread reads.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "cog.h"
 #include "wgpu.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -47,7 +47,7 @@ static uint32_t screen_format;
 // The formats a texture can be made in, a bit for each cog_gfx_format, set once the device is made, atomically.
 static uint64_t supported_formats;
 
-cog_gfx_format cog_gfx_get_screen_format(void) {
+cog_gfx_format gfx_get_screen_format(void) {
     return (cog_gfx_format)__atomic_load_n(&screen_format, __ATOMIC_ACQUIRE);
 }
 
@@ -66,11 +66,11 @@ static int length(WGPUStringView text) {
 }
 
 [[noreturn]] static void cannot_go_on(const char *what, const char *why) {
-    cog_fail_engine("cog_run: %s: %s", what, why);
+    core_api->fail_engine("cog_run: %s: %s", what, why);
 }
 
 static void uncaptured_error(WGPUDevice const *, WGPUErrorType type, WGPUStringView message, void *, void *) {
-    cog_fail_later("the GPU device: %s error: %.*s", cog_gfx_error_name(type), length(message), message.data);
+    core_api->fail_later("the GPU device: %s error: %.*s", cog_gfx_error_name(type), length(message), message.data);
 }
 
 // ---- Making the device
@@ -142,9 +142,9 @@ static void keep_supported_formats(WGPUDevice device) {
     __atomic_store_n(&supported_formats, formats, __ATOMIC_RELEASE);
 }
 
-bool cog_gfx_is_format_supported(cog_gfx_format format) {
+bool gfx_is_format_supported(cog_gfx_format format) {
     return format <= COG_GFX_FORMAT_ASTC_4X4 &&
-           __atomic_load_n(&supported_formats, __ATOMIC_ACQUIRE) & ((uint64_t)1 << format);
+       __atomic_load_n(&supported_formats, __ATOMIC_ACQUIRE) & ((uint64_t)1 << format);
 }
 
 // Whether the device makes indirect buffers, asked as it is made. The main thread's.
@@ -360,10 +360,10 @@ static void make_screen(void) {
     gpu.screen->screen = true;
     gpu.screen->texture = (cog_gfx_texture_shape){.format = screen, .size = gpu.pixels(), .layers = 1, .mips = 1,
                                                   .samples = 1, .render_target = true};
-    cog_resource res = cog_new_resource_id();
+    cog_resource res = core_api->new_resource_id();
     gpu.screen->handle = res.id;
     gpu.screen_handle.id =
-        cog_resource_put_part(res, &cog_gfx_texture_resource, gpu.screen, COG_RESOURCE_READY, "cog_run");
+        core_api->resource_put_part(res, &cog_gfx_texture_resource, gpu.screen, COG_RESOURCE_READY, "cog_run");
     __atomic_store_n(&screen_format, screen, __ATOMIC_RELEASE);
 }
 
@@ -450,7 +450,7 @@ static void end_frame(bool wait) {
     if (submit && !cog_gfx_readbacks_held) wgpuDevicePoll(gpu.device, wait && mapped, nullptr);
 }
 
-// Takes a loss cog_test_lose_device asked for, and makes a lost device again: false then, so the frame renders
+// Takes a loss gfx_api->lose_device asked for, and makes a lost device again: false then, so the frame renders
 // nothing. Device loss's section.
 static bool keep_device(void);
 

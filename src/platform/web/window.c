@@ -7,11 +7,10 @@
 // the next input giving user activation and left at once, and read from the browser as each frame begins, so the
 // user's Escape reads windowed. The cursor and the display are reported as each frame begins too.
 
-#include "core/core.h"
-#include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "platform/web/web.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <string.h>
 
@@ -72,7 +71,7 @@ static const char *open_window(const cog_window_changes *changes) {
     apply_window_changes(changes);
     report_canvas(cog_web_page_has_focus());
     cog_web_watch_pointer();
-    if (cog_hooks.acquire == cog_gfx_acquire_window) cog_gfx_open_window(&(cog_gfx_window){});
+    cog_loop_open_window(&(cog_gfx_window){});
     return nullptr;
 }
 
@@ -97,14 +96,14 @@ void cog_web_window_begin_frame(void) {
 COG_JS("refusal_reason") void cog_web_refusal_reason(char *destination);
 
 void cog_web_log_refusal(const char *call, const char *what, size_t length) {
-    char *reason = cog_alloc(length + 1);
+    char *reason = core_api->alloc(length + 1);
     cog_web_refusal_reason(reason);
     reason[length] = 0;
-    cog_fail_later("%s: the browser refused %s: %s", call, what, reason);
-    cog_free(reason);
+    core_api->fail_later("%s: the browser refused %s: %s", call, what, reason);
+    core_api->free(reason);
 }
 
 // cog.js's, as the browser refuses fullscreen, the reason length bytes: the canvas stays as it is.
 [[clang::export_name("cog_web_fullscreen_refused")]] void cog_web_fullscreen_refused(size_t length) {
-    cog_web_log_refusal("cog_set_window_fullscreen", "fullscreen", length);
+    cog_web_log_refusal("platform_api->set_window_fullscreen", "fullscreen", length);
 }

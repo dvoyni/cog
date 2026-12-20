@@ -1,4 +1,4 @@
-// Passes drawn through gfx (api.md, scene; architecture.md, Scene, Materials and Render pipelines): cog_scene_draw
+// Passes drawn through gfx (api.md, scene; architecture.md, Scene, Materials and Render pipelines): scene_api->draw
 // refused outside the render callback, in this process; then, each in a child stepping an offscreen cog_test_run, its
 // arguments refused inside it, a pass's entry points by name, depth only in a pass drawing colour too, a depth-only
 // pass with its own view writing a depth target a later pass keeps, one pipeline per material, pass, mesh layout and
@@ -6,11 +6,9 @@
 // a resize, and group 2's data, also beside the atlas scene binds in group 3, read through scene's inspection hook and
 // at probe pixels.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "probe.h"
 #include "run.h"
 #include "test.h"
@@ -18,11 +16,11 @@
 #include <string.h>
 
 TEST(drawing_a_pass_outside_the_render_callback_does_nothing_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_scene_draw: valid only inside the render callback");
-    cog_scene scene = cog_scene_create(cog_world_create());
-    cog_scene_draw(scene, nullptr);
-    CHECK_EQ_STR("cog_scene_draw: valid only inside the render callback", cog_get_last_error());
-    cog_scene_destroy(scene);
+    EXPECT_ERROR("scene_api->draw: valid only inside the render callback");
+    cog_scene scene = scene_api->create(ecs_api->world_create());
+    scene_api->draw(scene, nullptr);
+    CHECK_EQ_STR("scene_api->draw: valid only inside the render callback", core_api->get_last_error());
+    scene_api->destroy(scene);
 }
 
 #include "offscreen.h"
@@ -42,11 +40,11 @@ TEST(drawing_a_pass_outside_the_render_callback_does_nothing_and_sets_the_last_e
 #define FRAGMENT(name, color) "@fragment fn fs_" name "() -> @location(0) vec4f { return vec4f(" color "); }\n"
 
 static cog_gfx_shader shader_of(const char *wgsl) {
-    return cog_gfx_shader_create(cog_new_resource_id(), wgsl, nullptr, 0);
+    return gfx_api->shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
 }
 
 static cog_material material_from(const cog_material_desc *desc) {
-    return cog_material_create(cog_new_resource_id(), desc);
+    return scene_api->material_create(core_api->new_resource_id(), desc);
 }
 
 // Checks that child exited with 0 having logged each of the count errors and nothing else: every line it wrote past
@@ -76,17 +74,17 @@ static void check_child_logged(struct test_child *child, const char *const *erro
 
 // The scene's one camera.
 static cog_entity camera_entity(void) {
-    return cog_scene_get_cameras(scene, nullptr)[0];
+    return scene_api->get_cameras(scene, nullptr)[0];
 }
 
 // An entity drawing the quad with material, 100 by 100, at x, y, z, with the linear colour r, g, b, a in its
 // 16-byte instance component.
 static cog_entity colored(float x, float y, float z, cog_material material, float r, float g, float b, float a) {
     const cog_transform transform = {{x, y, z}, cog_quat_identity(), {100, 100, 1}};
-    const cog_mesh quad = cog_mesh_get("cog:meshes/quad");
+    const cog_mesh quad = scene_api->mesh_get("cog:meshes/quad");
     const float color[4] = {r, g, b, a};
-    return make_entity((const cog_component[]){cog_transform_component(), cog_mesh_component(),
-                                               cog_material_component(), sized_component(16)},
+    return make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_component(),
+                                               scene_api->material_component(), sized_component(16)},
                        (const void *const[]){&transform, &quad, &material, color}, 4);
 }
 
@@ -99,10 +97,10 @@ static void own_view(cog_scene_pass *pass) {
 
 // A depth target the size of the target.
 static cog_gfx_texture depth_target(void) {
-    return cog_gfx_texture_create(cog_new_resource_id(),
-                                  &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F,
-                                                          .size = {target_width, target_height},
-                                                          .render_target = true});
+    return gfx_api->texture_create(core_api->new_resource_id(),
+                                   &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F,
+                                                           .size = {target_width, target_height},
+                                                           .render_target = true});
 }
 
 // The target cleared to blue, as each child's camera clears it.
@@ -117,13 +115,13 @@ static cog_gfx_texture depth;
 
 // An outline pass into the target, cleared to blue, and the depth target.
 static void render_outline(void *, cog_gfx_texture target) {
-    cog_scene_update(scene);
+    scene_api->update(scene);
     cog_scene_pass pass = {
         .name = "outline",
         .camera = camera_entity(),
         .targets = {.color[0] = blue_target(target), .depth = {.texture = depth, .clear = {1}}},
     };
-    cog_scene_draw(scene, &pass);
+    scene_api->draw(scene, &pass);
     probe_read(target);
 }
 
@@ -165,14 +163,16 @@ static void drawing_an_outline(void) {
     CHECK_EQ_STR("fs_outline", drawn_a->desc.fragment);
     // Depth only, with the pass's colour target, which it leaves as it is.
     CHECK_EQ_PTR(nullptr, drawn_b->desc.fragment);
-    CHECK_EQ_INT(cog_gfx_get_screen_format(), drawn_b->desc.color[0]);
+    CHECK_EQ_INT(gfx_api->get_screen_format(), drawn_b->desc.color[0]);
     CHECK_EQ_INT(COG_GFX_FORMAT_DEPTH32F, drawn_b->desc.depth);
 }
 
 BODY(drawing_an_outline)
 
 TEST_CHILD(draws_an_outline) {
-    cog_on_render(render_outline, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_outline, nullptr);
     run_offscreen(body_drawing_an_outline);
 }
 
@@ -186,13 +186,13 @@ TEST(a_pass_named_outline_draws_its_entry_points_depth_only_without_fs_outline_a
 
 // A shadow pass into the depth target alone, then a color pass into the target keeping it, both from their own view.
 static void render_shadowed(void *, cog_gfx_texture target) {
-    cog_scene_update(scene);
+    scene_api->update(scene);
     cog_scene_pass pass = {.name = "shadow", .targets.depth = {.texture = depth, .clear = {1}}};
     own_view(&pass);
-    cog_scene_draw(scene, &pass);
+    scene_api->draw(scene, &pass);
     pass.name = "color";
     pass.targets = (cog_gfx_pass){.color[0] = blue_target(target), .depth = {.texture = depth, .keep = true}};
-    cog_scene_draw(scene, &pass);
+    scene_api->draw(scene, &pass);
     probe_read(target);
 }
 
@@ -220,7 +220,9 @@ static void drawing_a_shadow(void) {
 BODY(drawing_a_shadow)
 
 TEST_CHILD(draws_a_shadow) {
-    cog_on_render(render_shadowed, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_shadowed, nullptr);
     run_offscreen(body_drawing_a_shadow);
 }
 
@@ -242,13 +244,13 @@ static struct {
 // Renders through the forward pipeline, then asks pipelines of the first material for each pass, layout and targets,
 // and one of the second.
 static void render_asking(void *, cog_gfx_texture target) {
-    cog_scene_update(scene);
-    cog_scene_render_forward(scene, target);
+    scene_api->update(scene);
+    scene_api->render_forward(scene, target);
     probe_read(target);
-    const scene_mesh *quad = scene_mesh_ready(cog_mesh_get("cog:meshes/quad"), "test");
+    const scene_mesh *quad = scene_mesh_ready(scene_api->mesh_get("cog:meshes/quad"), "test");
     const scene_mesh *mesh = scene_mesh_ready(asked.mesh, "test");
     if (!quad || !mesh) return;
-    cog_gfx_format screen = cog_gfx_get_screen_format();
+    cog_gfx_format screen = gfx_api->get_screen_format();
     const cog_gfx_targets forward = {{screen}, COG_GFX_FORMAT_DEPTH32F, 1}, no_depth = {{screen}, 0, 1},
                           half = {{COG_GFX_FORMAT_RGBA16F}, COG_GFX_FORMAT_DEPTH32F, 1};
     asked.got[0] = scene_material_pipeline(asked.first, "color", quad, &forward, "test");
@@ -261,7 +263,7 @@ static void render_asking(void *, cog_gfx_texture target) {
 
 // A shader's source, given by "late/*.shader" once a held read lands.
 static void load_late(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_gfx_shader_create(res, colored_wgsl, nullptr, 0);
+    gfx_api->shader_create(res, colored_wgsl, nullptr, 0);
 }
 
 static void making_pipelines_once(void) {
@@ -274,7 +276,7 @@ static void making_pipelines_once(void) {
     // Positions and UVs, so a layout of its own.
     const float vertices[] = {0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1};
     const cog_mesh_layout layout = {{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X2}};
-    asked.mesh = cog_mesh_create(cog_new_resource_id(), layout, COG_BYTES(vertices), (cog_bytes){});
+    asked.mesh = scene_api->mesh_create(core_api->new_resource_id(), layout, COG_BYTES(vertices), (cog_bytes){});
     cog_entity drawn = square((cog_entity){}, -200, 0, asked.first);
     scene_inspect(true);
     CHECK(settle_shader(shader));
@@ -301,14 +303,14 @@ static void making_pipelines_once(void) {
     // A material whose shader is ready only once its id has loaded draws nothing until then, and then draws with a
     // pipeline made for it.
     cog_material late =
-        material_from(&(cog_material_desc){.shader = cog_gfx_shader_get("held/late.shader"),
+        material_from(&(cog_material_desc){.shader = gfx_api->shader_get("held/late.shader"),
                                          .instance_component = sized_component(16)});
     colored(200, 0, 0, late, 0, 1, 0, 1);
     PROBE({AT(-200, 0), WHITE}, {AT(200, 0), BLUE});
     CHECK_EQ_UINT(made, scene_pipelines_made());
     CHECK(release_read());
     CHECK(settle_id("held/late.shader"));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     PROBE({AT(-200, 0), WHITE}, {AT(200, 0), GREEN});
     CHECK_EQ_UINT(made + 1, scene_pipelines_made());
 }
@@ -316,8 +318,10 @@ static void making_pipelines_once(void) {
 BODY(making_pipelines_once)
 
 TEST_CHILD(makes_pipelines_once) {
-    cog_on_resource_request("held/*.shader", true, load_late, nullptr);
-    cog_on_render(render_asking, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    cog_plugin_register_loader("held/*.shader", true, load_late, nullptr);
+    platform_api->on_render(render_asking, nullptr);
     run_offscreen(body_making_pipelines_once);
 }
 
@@ -373,7 +377,9 @@ static void blending(void) {
 BODY(blending)
 
 TEST_CHILD(pass_blends) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_blending);
 }
 
@@ -414,15 +420,17 @@ static void drawing_with_state(void) {
     PROBE({AT(-250, 0), RED}, {AT(-150, 0), BLUE}, {AT(-50, 0), RED}, {AT(40, 0), RED}, {AT(90, 0), GREEN},
           {AT(140, 0), GREEN}, {AT(190, 0), RED}, {AT(240, 0), GREEN}, {AT(290, 0), GREEN});
     // With the default depth test and writes, the nearer red entities hide the green ones where they overlap.
-    put(scene_world, through, cog_material_component(), &farther);
-    put(scene_world, nearer, cog_material_component(), &plain);
+    put(scene_world, through, scene_api->material_component(), &farther);
+    put(scene_world, nearer, scene_api->material_component(), &plain);
     PROBE({AT(90, 0), RED}, {AT(140, 0), GREEN}, {AT(240, 0), RED}, {AT(290, 0), GREEN});
 }
 
 BODY(drawing_with_state)
 
 TEST_CHILD(draws_with_state) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_with_state);
 }
 
@@ -445,14 +453,16 @@ static void hiding_behind(void) {
     CHECK(settle_shader(shader));
     PROBE({AT(-25, 0), RED}, {AT(25, 0), RED}, {AT(75, 0), GREEN}, {AT(150, 0), BLUE});
     // A target of another size: the depth buffer is made again at its size. One unit is still a pixel, from its centre.
-    cog_test_window_resize((cog_size){400, 300});
+    platform_api->test_window_resize((cog_size){400, 300});
     PROBE({200 - 25, 150, RED}, {200 + 25, 150, RED}, {200 + 75, 150, GREEN}, {200 + 150, 150, BLUE});
 }
 
 BODY(hiding_behind)
 
 TEST_CHILD(hides_behind) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_hiding_behind);
 }
 
@@ -468,7 +478,7 @@ static const float yellow[4] = {1, 1, 0, 1};
 
 // A color pass with yellow as its group 2 data.
 static void render_tinted(void *, cog_gfx_texture target) {
-    cog_scene_update(scene);
+    scene_api->update(scene);
     cog_scene_pass pass = {
         .name = "color",
         .camera = camera_entity(),
@@ -476,7 +486,7 @@ static void render_tinted(void *, cog_gfx_texture target) {
         .bindings[0] = {.data = COG_BYTES(yellow)},
         .binding_count = 1,
     };
-    cog_scene_draw(scene, &pass);
+    scene_api->draw(scene, &pass);
     probe_read(target);
 }
 
@@ -501,7 +511,9 @@ static void tinting_by_pass(void) {
 BODY(tinting_by_pass)
 
 TEST_CHILD(tints_by_pass) {
-    cog_on_render(render_tinted, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_tinted, nullptr);
     run_offscreen(body_tinting_by_pass);
 }
 
@@ -515,15 +527,15 @@ TEST(a_data_binding_in_a_passs_group_2_reaches_every_draw_of_the_pass) {
 
 // An 8 by 8 sprite of color, its bytes in RGBA order, in an RGBA8_SRGB atlas of its own sampled nearest.
 static cog_gfx_sprite sprite_in_atlas_of_its_own(const uint8_t color[4]) {
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
-                                                                          .format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                          .filter = COG_GFX_FILTER_NEAREST,
-                                                                          .page_size = 64,
-                                                                      });
+    cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
+                                                                           .format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                           .filter = COG_GFX_FILTER_NEAREST,
+                                                                           .page_size = 64,
+                                                                       });
     uint8_t pixels[8 * 8][4];
     for (int i = 0; i < 8 * 8; i++) memcpy(pixels[i], color, 4);
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 8},
-                                &(cog_gfx_sprite_desc){});
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 8},
+                                 &(cog_gfx_sprite_desc){});
 }
 
 static void tinting_sprites_by_pass(void) {
@@ -545,10 +557,10 @@ static void tinting_sprites_by_pass(void) {
                    cyan = sprite_in_atlas_of_its_own((const uint8_t[]){0, 255, 255, 255});
     cog_entity entities[] = {sprite_entity(scene_world, white, (cog_vec2){40, 40}, -150, 0),
                              sprite_entity(scene_world, cyan, (cog_vec2){40, 40}, 150, 0)};
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_add(buffer, entities, 2, cog_material_component(), (const cog_material[]){tinted, tinted});
-    cog_world_submit(scene_world, buffer);
-    CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_add(buffer, entities, 2, scene_api->material_component(), (const cog_material[]){tinted, tinted});
+    ecs_api->world_submit(scene_world, buffer);
+    CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(scene_world));
     scene_inspect(true);
     CHECK(settle_sprite(white) && settle_sprite(cyan) && settle_shader(shader));
     PROBE({AT(-150, 0), YELLOW}, {AT(150, 0), GREEN}, {AT(0, 0), BLUE});
@@ -562,7 +574,9 @@ static void tinting_sprites_by_pass(void) {
 BODY(tinting_sprites_by_pass)
 
 TEST_CHILD(tints_sprites_by_pass) {
-    cog_on_render(render_tinted, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_tinted, nullptr);
     run_offscreen(body_tinting_sprites_by_pass);
 }
 
@@ -572,7 +586,7 @@ TEST(a_passs_group_2_reaches_a_sprite_shader_beside_the_atlas_scene_binds_in_gro
     check_child(&child);
 }
 
-// ---- cog_scene_draw's arguments refused inside the render callback
+// ---- scene_api->draw's arguments refused inside the render callback
 
 // The last error after each refused draw, kept by the first render.
 static struct {
@@ -585,7 +599,7 @@ static struct {
 static void render_refused(void *, cog_gfx_texture target) {
     if (refused.done) return;
     refused.done = true;
-    cog_scene_update(scene);
+    scene_api->update(scene);
     cog_entity camera = camera_entity();
     const cog_scene_pass bad[] = {
         {.name = nullptr, .camera = camera},
@@ -594,33 +608,33 @@ static void render_refused(void *, cog_gfx_texture target) {
         {.name = "color", .camera = refused.plain},
         {.name = "color", .camera = refused.stale},
     };
-    cog_scene_draw(scene, nullptr);
-    snprintf(refused.errors[0], sizeof refused.errors[0], "%s", cog_get_last_error());
+    scene_api->draw(scene, nullptr);
+    snprintf(refused.errors[0], sizeof refused.errors[0], "%s", core_api->get_last_error());
     for (int i = 0; i < 5; i++) {
         cog_gfx_pass targets = {.color[0] = blue_target(target)};
         cog_scene_pass pass = bad[i];
         pass.targets = targets;
-        cog_scene_draw(scene, &pass);
-        snprintf(refused.errors[i + 1], sizeof refused.errors[i + 1], "%s", cog_get_last_error());
+        scene_api->draw(scene, &pass);
+        snprintf(refused.errors[i + 1], sizeof refused.errors[i + 1], "%s", core_api->get_last_error());
     }
     scene_inspection(&refused.passes);
 }
 
 static void refusing(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    refused.plain = make_entity((const cog_component[]){cog_transform_component()}, nullptr, 1);
-    refused.stale = make_entity((const cog_component[]){cog_transform_component()}, nullptr, 1);
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_destroy_entities(buffer, &refused.stale, 1);
+    refused.plain = make_entity((const cog_component[]){scene_api->transform_component()}, nullptr, 1);
+    refused.stale = make_entity((const cog_component[]){scene_api->transform_component()}, nullptr, 1);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_destroy_entities(buffer, &refused.stale, 1);
     drain(scene_world, buffer);
     scene_inspect(true);
-    while (!refused.done) CHECK(cog_test_step());
-    CHECK_EQ_STR("cog_scene_draw: pass is NULL", refused.errors[0]);
-    CHECK_EQ_STR("cog_scene_draw: pass->name is NULL", refused.errors[1]);
-    CHECK_EQ_STR("cog_scene_draw: pass->name is empty", refused.errors[2]);
-    CHECK_EQ_STR("cog_scene_draw: pass->binding_count is 9, more than its 8 bindings", refused.errors[3]);
-    CHECK_EQ_STR("cog_scene_draw: pass->camera has no camera", refused.errors[4]);
-    CHECK_EQ_STR("cog_scene_draw: pass->camera has no camera", refused.errors[5]);
+    while (!refused.done) CHECK(platform_api->test_step());
+    CHECK_EQ_STR("scene_api->draw: pass is NULL", refused.errors[0]);
+    CHECK_EQ_STR("scene_api->draw: pass->name is NULL", refused.errors[1]);
+    CHECK_EQ_STR("scene_api->draw: pass->name is empty", refused.errors[2]);
+    CHECK_EQ_STR("scene_api->draw: pass->binding_count is 9, more than its 8 bindings", refused.errors[3]);
+    CHECK_EQ_STR("scene_api->draw: pass->camera has no camera", refused.errors[4]);
+    CHECK_EQ_STR("scene_api->draw: pass->camera has no camera", refused.errors[5]);
     // None of them drew a pass.
     CHECK_EQ_UINT(0, refused.passes);
 }
@@ -628,15 +642,17 @@ static void refusing(void) {
 BODY(refusing)
 
 TEST_CHILD(refuses) {
-    cog_on_render(render_refused, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_refused, nullptr);
     run_offscreen(body_refusing);
 }
 
 TEST(a_null_pass_or_name_9_bindings_or_a_camera_entity_without_a_camera_stale_or_not_sets_the_last_error) {
     struct test_child child;
     SPAWN(refuses, &child);
-    CHECK_CHILD_LOGGED(&child, "cog_scene_draw: pass is NULL", "cog_scene_draw: pass->name is NULL",
-                       "cog_scene_draw: pass->name is empty",
-                       "cog_scene_draw: pass->binding_count is 9, more than its 8 bindings",
-                       "cog_scene_draw: pass->camera has no camera");
+    CHECK_CHILD_LOGGED(&child, "scene_api->draw: pass is NULL", "scene_api->draw: pass->name is NULL",
+                       "scene_api->draw: pass->name is empty",
+                       "scene_api->draw: pass->binding_count is 9, more than its 8 bindings",
+                       "scene_api->draw: pass->camera has no camera");
 }

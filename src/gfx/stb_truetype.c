@@ -5,18 +5,18 @@
 // glyph rasters (gfx.h, Fonts). It allocates through cog's allocator
 // (architecture.md, Errors).
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <stdio.h>
 #include <string.h>
 
-#define STBTT_malloc(size, user) ((void)(user), cog_alloc(size))
-#define STBTT_free(ptr, user) ((void)(user), cog_free(ptr))
+#define STBTT_malloc(size, user) ((void)(user), core_api->alloc(size))
+#define STBTT_free(ptr, user) ((void)(user), core_api->free(ptr))
 // A malformed composite glyph reaches stb_truetype's checks, so a failed one logs rather than stops the game.
 #define STBTT_assert(x)                                                                                                \
-    ((x) ? (void)0 : cog_log(COG_LOG_ERROR, "stb_truetype: a malformed font fails its check \"%s\"", #x))
+    ((x) ? (void)0 : core_api->log(COG_LOG_ERROR, "stb_truetype: a malformed font fails its check \"%s\"", #x))
 #define STBTT_STATIC
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
@@ -58,7 +58,7 @@ cog_gfx_face *cog_gfx_face_open(cog_bytes file, char *why, size_t why_size) {
     bool collection = file.size >= 4 && memcmp(data, "ttcf", 4) == 0;
     int offset = file.size < (collection ? 16u : 12u) ? -1 : stbtt_GetFontOffsetForIndex(data, 0);
     const char *problem = directory_problem(data, file.size, offset, why, why_size);
-    cog_gfx_face *face = problem ? nullptr : cog_alloc(sizeof *face);
+    cog_gfx_face *face = problem ? nullptr : core_api->alloc(sizeof *face);
     if (!problem && !stbtt_InitFont(&face->info, data, offset))
         problem = "stb_truetype cannot read it: a table it needs is missing, or its outlines are CFF2";
     if (!problem) {
@@ -67,12 +67,12 @@ cog_gfx_face *cog_gfx_face_open(cog_bytes file, char *why, size_t why_size) {
     }
     if (!problem) return face;
     if (problem != why) snprintf(why, why_size, "%s", problem);
-    cog_free(face);
+    core_api->free(face);
     return nullptr;
 }
 
 void cog_gfx_face_close(cog_gfx_face *face) {
-    cog_free(face);
+    core_api->free(face);
 }
 
 cog_gfx_font_metrics cog_gfx_face_metrics(const cog_gfx_face *face) {
@@ -139,7 +139,7 @@ cog_gfx_glyph_raster cog_gfx_face_coverage(const cog_gfx_face *face, uint32_t gl
     float scale = stbtt_ScaleForMappingEmToPixels(&face->info, raster_size);
     cog_gfx_glyph_raster raster = {};
     if (!box(face, glyph, scale, padding, &raster.x, &raster.y, &raster.size)) return raster;
-    raster.pixels = cog_alloc_zero((size_t)raster.size.w * (size_t)raster.size.h);
+    raster.pixels = core_api->alloc_zero((size_t)raster.size.w * (size_t)raster.size.h);
     cover(face, glyph, scale, raster.pixels, raster.x, raster.y, raster.size.w);
     return raster;
 }
@@ -151,10 +151,10 @@ cog_gfx_glyph_raster cog_gfx_face_sdf(const cog_gfx_face *face, uint32_t glyph, 
     // At twice the scale the box doubles, and the glyph's own box lies inside it: stb_truetype floors and ceils its
     // corners, and the floor of half the floor of 2a is the floor of a.
     size_t width = 2 * (size_t)raster.size.w, height = 2 * (size_t)raster.size.h;
-    uint8_t *coverage = cog_alloc_zero(width * height);
+    uint8_t *coverage = core_api->alloc_zero(width * height);
     cover(face, glyph, 2 * scale, coverage, 2 * raster.x, 2 * raster.y, (int32_t)width);
-    raster.pixels = cog_alloc((size_t)raster.size.w * (size_t)raster.size.h);
+    raster.pixels = core_api->alloc((size_t)raster.size.w * (size_t)raster.size.h);
     cog_gfx_sdf_from_coverage(coverage, raster.size, spread, raster.pixels);
-    cog_free(coverage);
+    core_api->free(coverage);
     return raster;
 }

@@ -28,7 +28,7 @@ static cog_file_state from_memory(void *payload, const char *path, cog_bytes *te
 
 // A frame's background step where no worker runs the job, and otherwise a short sleep while the workers run it.
 static void step(void) {
-    if (cog_job_get_worker_count() == 0) {
+    if (core_api->job_get_worker_count() == 0) {
         cog_job_run_background(nullptr);
         return;
     }
@@ -181,20 +181,20 @@ TEST(reads_completed_later_finish_the_preprocessing_with_no_thread_blocked) {
     while (held_count() < 3) step();
     CHECK_EQ_INT(3, held_count());
     // Frames stepped without answers leave it unfinished.
-    if (cog_job_get_worker_count() == 0)
+    if (core_api->job_get_worker_count() == 0)
         for (int i = 0; i < 3; i++) step();
     CHECK_EQ_PTR(nullptr, cog_wgsl_reading_poll(r));
 #if defined(COG_SINGLE_THREAD)
     // Each frame answers what the one before asked.
     check_lit_reads(finish(r, true), files);
 #else
-    int workers = (int)cog_job_get_worker_count();
+    int workers = (int)core_api->job_get_worker_count();
     if (workers > 0) {
         running = 0;
-        cog_job job = cog_job_run(hold_until_all_run, &workers, (uint32_t)workers, COG_JOB_BACKGROUND);
-        while (!cog_job_is_done(job)) sleep_ms(1);
+        cog_job job = core_api->job_run(hold_until_all_run, &workers, (uint32_t)workers, COG_JOB_BACKGROUND);
+        while (!core_api->job_is_done(job)) sleep_ms(1);
         CHECK_EQ_INT(workers, running);
-        cog_job_release(job);
+        core_api->job_release(job);
     }
     const cog_wgsl *w = nullptr;
     while (!(w = cog_wgsl_reading_poll(r))) {

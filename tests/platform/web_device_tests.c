@@ -3,16 +3,15 @@
 // GPU fields "" until the canvas's device exists and the adapter's after; a URL opened in a new page at the next
 // trusted click or key press, not at a dispatched click or an Escape, the last one asked, and logged as the browser
 // refuses it; a screen wake lock held while the page is visible, taken again as it shows, and released after
-// cog_set_keep_awake(false) and as the engine stops; and the browser's vibrate given the duration, where it has one
-// (api.md, Platform info, Device; architecture.md, Platform info and device). cog_test_run runs once per page, so each
-// test runs its body in a child. The browser's window.open, wake lock and vibrate are stood in for, recording their
-// calls, since a test's page cannot see Chromium's own: the stand-ins are put in place before the child's engine
+// platform_api->set_keep_awake(false) and as the engine stops; and the browser's vibrate given the duration, where it
+// has one (api.md, Platform info, Device; architecture.md, Platform info and device). cog_test_run runs once per page,
+// so each test runs its body in a child. The browser's window.open, wake lock and vibrate are stood in for, recording
+// their calls, since a test's page cannot see Chromium's own: the stand-ins are put in place before the child's engine
 // starts, which takes keep-awake at once.
 
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 
@@ -34,7 +33,7 @@ static int run_offscreen(void (*checks)(void)) {
 
 // Steps while the page's script says so, with no time limit.
 static void step_while(const char *script) {
-    while (test_web_run_script(script)) cog_test_step();
+    while (test_web_run_script(script)) platform_api->test_step();
 }
 
 // Whether script, a function's body run in the page, returns true given text, percent-encoded into its `text`.
@@ -57,7 +56,7 @@ static bool page_says(const char *script, const char *text) {
 // tell; the GPU's are the adapter's, an offscreen body starting with the device made.
 
 static void check_the_info(void) {
-    cog_platform_info info = cog_get_platform_info();
+    cog_platform_info info = platform_api->get_platform_info();
     CHECK_EQ_INT(COG_PLATFORM_WEB, info.platform);
     CHECK(page_says("return text === navigator.language;", info.locale));
     CHECK_EQ_INT(test_web_run_script("return navigator.hardwareConcurrency;"), info.cpu_cores);
@@ -76,6 +75,8 @@ static void check_the_info(void) {
 }
 
 TEST_CHILD(web_device_reads_the_info) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_offscreen(check_the_info));
 }
 
@@ -89,15 +90,17 @@ TEST(on_the_web_the_info_is_the_webs_with_the_browsers_language_cores_and_memory
 // after.
 
 static void check_the_gpu_once_the_device_exists(void) {
-    while (!cog_gfx_has_device()) cog_test_step();
-    cog_platform_info info = cog_get_platform_info();
+    while (!cog_gfx_has_device()) platform_api->test_step();
+    cog_platform_info info = platform_api->get_platform_info();
     CHECK(*info.gpu_vendor);
     CHECK_EQ_STR(cog_gfx_adapter_vendor(), info.gpu_vendor);
     CHECK_EQ_STR(cog_gfx_adapter_name(), info.gpu_name);
 }
 
 TEST_CHILD(web_device_reads_the_gpu) {
-    CHECK_EQ_STR("", cog_get_platform_info().gpu_vendor);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    CHECK_EQ_STR("", platform_api->get_platform_info().gpu_vendor);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {64, 64}}, body_checking,
                                  (void *)check_the_gpu_once_the_device_exists));
 }
@@ -138,31 +141,33 @@ static void click_the_page(void) {
 static void check_opening_urls(void) {
     // A click with nothing asked opens nothing, and focuses the child's page, so its keys reach it.
     click_the_page();
-    cog_test_step();
-    cog_open_url("https://example.com/first");
-    cog_open_url("https://example.com/a?b=c#d");
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->open_url("https://example.com/first");
+    platform_api->open_url("https://example.com/a?b=c#d");
+    platform_api->test_step();
     test_web_trusted_key_press("Escape");
     test_web_run_script(dispatch_click);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
     CHECK_EQ_INT(0, test_web_run_script("return cogOpened.length;"));
     click_the_page();
     step_while("return cogOpened.length === 0;");
     CHECK(test_web_run_script("const [opened] = cogOpened; return opened.url === 'https://example.com/a?b=c#d' &&"
                               "  opened.target === '_blank' && opened.active && opened.opener === null;"));
     click_the_page();
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
     CHECK_EQ_INT(1, test_web_run_script("return cogOpened.length;"));
-    cog_open_url("https://example.com/key");
-    cog_test_step();
+    platform_api->open_url("https://example.com/key");
+    platform_api->test_step();
     test_web_trusted_key_press("KeyA");
     step_while("return cogOpened.length === 1;");
     CHECK(test_web_run_script("return cogOpened.length === 2 && cogOpened[1].url === 'https://example.com/key';"));
 }
 
 TEST_CHILD(web_device_opens_urls_at_the_next_input) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     test_web_run_script(stand_in_for_window_open);
     CHECK_EQ_INT(0, run_offscreen(check_opening_urls));
 }
@@ -177,19 +182,21 @@ TEST(on_the_web_cog_open_url_opens_one_new_page_at_the_next_trusted_click_or_key
 
 static void check_refused_urls(void) {
     test_web_run_script("window.cogOpensNothing = true;");
-    cog_open_url("https://example.com/blocked");
-    cog_test_step();
+    platform_api->open_url("https://example.com/blocked");
+    platform_api->test_step();
     click_the_page();
-    cog_test_step();
+    platform_api->test_step();
     test_web_run_script("window.open = () => { throw new TypeError('no pages today'); };");
-    cog_open_url("https://example.com/thrown");
-    cog_test_step();
+    platform_api->open_url("https://example.com/thrown");
+    platform_api->test_step();
     click_the_page();
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
 }
 
 TEST_CHILD(web_device_logs_refused_urls) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     test_web_run_script(stand_in_for_window_open);
     CHECK_EQ_INT(0, run_offscreen(check_refused_urls));
 }
@@ -198,13 +205,14 @@ TEST(on_the_web_a_url_the_browser_opens_no_page_for_is_logged_with_why) {
     struct test_child child;
     SPAWN(web_device_logs_refused_urls, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(child.output, "cog_open_url: the browser refused a new page: it opened none, as a popup blocker does\n"));
-    CHECK(strstr(child.output, "cog_open_url: the browser refused a new page: no pages today\n"));
+    CHECK(strstr(child.output, "platform_api->open_url: the browser refused a new page: it opened none, as a popup blocker does\n"));
+    CHECK(strstr(child.output, "platform_api->open_url: the browser refused a new page: no pages today\n"));
 }
 
-// Keep-awake: a screen wake lock taken as the engine starts; released by the browser as the page hides, and taken
-// again as it shows; released after cog_set_keep_awake(false), not taken as the page shows then, and taken again after
-// true; let go as soon as it comes when keep-awake is turned off while it is asked; and released as the engine stops.
+// Keep-awake: a screen wake lock taken as the engine starts; released by the browser as the page hides, and taken again
+// as it shows; released after platform_api->set_keep_awake(false), not taken as the page shows then, and taken again
+// after true; let go as soon as it comes when keep-awake is turned off while it is asked; and released as the engine
+// stops.
 
 // navigator.wakeLock stood in for: each lock granted kept in cogWakeLocks, a sentinel the browser releases as it
 // would, refused while the page is hidden; with cogWakeLockDeferred set, a request waits until cogGrantWakeLock().
@@ -243,44 +251,46 @@ static void check_keeping_awake(void) {
     CHECK(test_web_run_script("return cogWakeLocksHeld() === 1 && cogWakeLocks[0].type === 'screen';"));
     // Hidden, the browser releases it; shown, it is taken again.
     test_web_run_script(page_visibility("hidden"));
-    cog_test_step();
+    platform_api->test_step();
     CHECK(test_web_run_script("return cogWakeLocks.length === 1 && cogWakeLocksHeld() === 0;"));
     test_web_run_script(page_visibility("visible"));
     step_while("return cogWakeLocks.length === 1;");
     CHECK_EQ_INT(1, test_web_run_script("return cogWakeLocksHeld();"));
     // Turned off: released, and not taken as the page shows again.
-    cog_set_keep_awake(false);
+    platform_api->set_keep_awake(false);
     step_while("return cogWakeLocksHeld() !== 0;");
     test_web_run_script(page_visibility("hidden"));
-    cog_test_step();
+    platform_api->test_step();
     test_web_run_script(page_visibility("visible"));
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
     CHECK_EQ_INT(2, test_web_run_script("return cogWakeLocks.length;"));
     // Turned on again: taken.
-    cog_set_keep_awake(true);
+    platform_api->set_keep_awake(true);
     step_while("return cogWakeLocks.length === 2;");
     CHECK_EQ_INT(1, test_web_run_script("return cogWakeLocksHeld();"));
     // Turned off while a request is still waiting: let go as soon as it is granted.
-    cog_set_keep_awake(false);
+    platform_api->set_keep_awake(false);
     step_while("return cogWakeLocksHeld() !== 0;");
     test_web_run_script("window.cogWakeLockDeferred = true;");
-    cog_set_keep_awake(true);
+    platform_api->set_keep_awake(true);
     step_while("return window.cogGrantWakeLock === undefined;");
-    cog_set_keep_awake(false);
-    cog_test_step();
+    platform_api->set_keep_awake(false);
+    platform_api->test_step();
     test_web_run_script("cogGrantWakeLock();");
     step_while("return cogWakeLocks.length === 3;");
-    cog_test_step();
+    platform_api->test_step();
     CHECK(test_web_run_script("return cogWakeLocks.length === 4 && cogWakeLocksHeld() === 0;"));
     // On again, held as the engine stops: a step after the grant lets it reach the engine.
     test_web_run_script("window.cogWakeLockDeferred = false;");
-    cog_set_keep_awake(true);
+    platform_api->set_keep_awake(true);
     step_while("return cogWakeLocksHeld() === 0;");
-    cog_test_step();
+    platform_api->test_step();
 }
 
 TEST_CHILD(web_device_keeps_awake) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     test_web_run_script(stand_in_for_the_wake_lock);
     CHECK_EQ_INT(0, run_offscreen(check_keeping_awake));
     CHECK(test_web_run_script("return cogWakeLocks.length === 5 && cogWakeLocksHeld() === 0;"));
@@ -295,14 +305,16 @@ TEST(on_the_web_keep_awake_holds_a_screen_wake_lock_while_visible_and_releases_i
 // Without a wake lock, as in a browser that has none, keep-awake does nothing and logs nothing.
 
 static void check_keeping_awake_without_a_wake_lock(void) {
-    cog_test_step();
-    cog_set_keep_awake(false);
-    cog_test_step();
-    cog_set_keep_awake(true);
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->set_keep_awake(false);
+    platform_api->test_step();
+    platform_api->set_keep_awake(true);
+    platform_api->test_step();
 }
 
 TEST_CHILD(web_device_keeps_awake_without_a_wake_lock) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     test_web_run_script("Object.defineProperty(navigator, 'wakeLock', {configurable: true, value: undefined});");
     CHECK_EQ_INT(0, run_offscreen(check_keeping_awake_without_a_wake_lock));
 }
@@ -317,12 +329,14 @@ TEST(on_the_web_without_a_wake_lock_keep_awake_does_nothing_and_logs_nothing) {
 // is logged.
 
 static void check_vibrating(void) {
-    cog_vibrate(0.5f, 0.2f);
+    platform_api->vibrate(0.5f, 0.2f);
     step_while("return cogVibrations.length === 0;");
     CHECK(test_web_run_script("return cogVibrations.length === 1 && cogVibrations[0] === 200;"));
 }
 
 TEST_CHILD(web_device_vibrates) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     test_web_run_script("window.cogVibrations = [];"
                         "Object.defineProperty(navigator, 'vibrate', {configurable: true,"
                         "  value: (pattern) => { cogVibrations.push(pattern); return true; }});");
@@ -336,13 +350,15 @@ TEST(on_the_web_cog_vibrate_calls_the_browsers_vibrate_with_the_duration_in_mill
 }
 
 static void check_vibrating_without_vibrate(void) {
-    cog_vibrate(0.5f, 0.2f);
-    cog_test_step();
-    cog_test_step();
-    CHECK_EQ_STR("", cog_get_last_error());
+    platform_api->vibrate(0.5f, 0.2f);
+    platform_api->test_step();
+    platform_api->test_step();
+    CHECK_EQ_STR("", core_api->get_last_error());
 }
 
 TEST_CHILD(web_device_vibrates_without_vibrate) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     test_web_run_script("Object.defineProperty(navigator, 'vibrate', {configurable: true, value: undefined});");
     CHECK_EQ_INT(0, run_offscreen(check_vibrating_without_vibrate));
 }

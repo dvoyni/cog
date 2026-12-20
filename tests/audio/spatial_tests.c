@@ -5,7 +5,6 @@
 
 #include "audio/audio.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "mix.h"
 #include "run.h"
 #include "test.h"
@@ -86,12 +85,12 @@ TEST(the_listeners_place_and_orientation_set_the_direction) {
 
 TEST(a_negative_distance_or_a_minimum_above_the_maximum_makes_playing_return_0_with_why) {
     static const char *const errors[] = {
-        "cog_sound_play: desc->min_distance is -1, not 0 or more",
-        "cog_sound_play: desc->max_distance is -2, not 0 or more",
-        "cog_sound_play: desc->min_distance 10 is more than desc->max_distance 5",
-        "cog_sound_play: desc->min_distance 200 is more than desc->max_distance 100",
-        "cog_sound_play: desc->min_distance 1 is more than desc->max_distance 0.5",
-        "cog_sound_play: desc->position is (nan, 0, 0), not finite",
+        "audio_api->sound_play: desc->min_distance is -1, not 0 or more",
+        "audio_api->sound_play: desc->max_distance is -2, not 0 or more",
+        "audio_api->sound_play: desc->min_distance 10 is more than desc->max_distance 5",
+        "audio_api->sound_play: desc->min_distance 200 is more than desc->max_distance 100",
+        "audio_api->sound_play: desc->min_distance 1 is more than desc->max_distance 0.5",
+        "audio_api->sound_play: desc->position is (nan, 0, 0), not finite",
     };
     for (size_t i = 0; i < sizeof errors / sizeof *errors; i++) EXPECT_ERROR(errors[i]);
     cog_sound sound = {1};
@@ -104,28 +103,28 @@ TEST(a_negative_distance_or_a_minimum_above_the_maximum_makes_playing_return_0_w
         {.spatial = true, .position = {NAN, 0, 0}},
     };
     for (size_t i = 0; i < sizeof descs / sizeof *descs; i++) {
-        CHECK_EQ_UINT(0, cog_sound_play(sound, &descs[i]).id);
-        CHECK_EQ_STR(errors[i], cog_get_last_error());
+        CHECK_EQ_UINT(0, audio_api->sound_play(sound, &descs[i]).id);
+        CHECK_EQ_STR(errors[i], core_api->get_last_error());
     }
 }
 
 TEST(a_position_or_orientation_not_finite_fails_the_setter) {
     static const char *const errors[] = {
-        "cog_voice_set_position: position is (inf, 0, 0), not finite",
-        "cog_set_listener: position is (0, nan, 0), not finite",
-        "cog_set_listener: orientation is (0, 0, -inf, 1), not finite",
+        "audio_api->voice_set_position: position is (inf, 0, 0), not finite",
+        "audio_api->set_listener: position is (0, nan, 0), not finite",
+        "audio_api->set_listener: orientation is (0, 0, -inf, 1), not finite",
     };
     for (size_t i = 0; i < sizeof errors / sizeof *errors; i++) EXPECT_ERROR(errors[i]);
-    cog_voice_set_position((cog_voice){1}, (cog_vec3){INFINITY, 0, 0});
-    CHECK_EQ_STR(errors[0], cog_get_last_error());
-    cog_set_listener((cog_vec3){0, NAN, 0}, cog_quat_identity());
-    CHECK_EQ_STR(errors[1], cog_get_last_error());
-    cog_set_listener((cog_vec3){}, (cog_quat){0, 0, -INFINITY, 1});
-    CHECK_EQ_STR(errors[2], cog_get_last_error());
+    audio_api->voice_set_position((cog_voice){1}, (cog_vec3){INFINITY, 0, 0});
+    CHECK_EQ_STR(errors[0], core_api->get_last_error());
+    audio_api->set_listener((cog_vec3){0, NAN, 0}, cog_quat_identity());
+    CHECK_EQ_STR(errors[1], core_api->get_last_error());
+    audio_api->set_listener((cog_vec3){}, (cog_quat){0, 0, -INFINITY, 1});
+    CHECK_EQ_STR(errors[2], core_api->get_last_error());
 }
 
 TEST(setting_the_position_of_voice_0_does_nothing_silently) {
-    cog_voice_set_position((cog_voice){}, (cog_vec3){NAN, 0, 0});
+    audio_api->voice_set_position((cog_voice){}, (cog_vec3){NAN, 0, 0});
 }
 
 // The sounds the engine tests play, each looping from 0 at 48 kHz: a constant, a sine with a period of 100 frames,
@@ -166,15 +165,17 @@ static void check_sides(uint32_t count, float left, float right) {
 // the listener half round moves it to the left.
 
 static void check_sides_turning(void) {
-    cog_sound_play(constant(), &(cog_voice_desc){.spatial = true, .position = {2, 0, 0}, .loop = true});
+    audio_api->sound_play(constant(), &(cog_voice_desc){.spatial = true, .position = {2, 0, 0}, .loop = true});
     render(100);
     check_sides(100, 0, level / 2);
-    cog_set_listener((cog_vec3){}, turned_half_round().orientation);
+    audio_api->set_listener((cog_vec3){}, turned_half_round().orientation);
     render(100);
     check_sides(100, level / 2, 0);
 }
 
 TEST_CHILD(sides) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_sides_turning);
 }
 
@@ -189,16 +190,19 @@ TEST(a_voice_on_the_listeners_right_renders_on_the_right_and_turning_the_listene
 
 static void check_centred(void) {
     cog_sound sound = constant();
-    cog_voice ahead = cog_sound_play(sound, &(cog_voice_desc){.spatial = true, .position = {0, 0, -4}, .loop = true});
+    cog_voice ahead =
+        audio_api->sound_play(sound, &(cog_voice_desc){.spatial = true, .position = {0, 0, -4}, .loop = true});
     render(100);
     check_sides(100, level / 4 * 0.70710678f, level / 4 * 0.70710678f);
-    cog_voice_stop(ahead, 0);
-    cog_sound_play(sound, &(cog_voice_desc){.spatial = true, .position = {0, 0, 4}, .loop = true});
+    audio_api->voice_stop(ahead, 0);
+    audio_api->sound_play(sound, &(cog_voice_desc){.spatial = true, .position = {0, 0, 4}, .loop = true});
     render(100);
     check_sides(100, level / 4 * 0.70710678f, level / 4 * 0.70710678f);
 }
 
 TEST_CHILD(centred) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_centred);
 }
 
@@ -212,7 +216,8 @@ TEST(a_voice_ahead_or_behind_renders_equal_on_both_sides_at_the_mono_laws_centre
 // desc's pan ignored.
 
 static void check_mono_mix(void) {
-    cog_sound_play(waveform(), &(cog_voice_desc){.spatial = true, .position = {1, 0, 0}, .pan = -1, .loop = true});
+    audio_api->sound_play(waveform(),
+                          &(cog_voice_desc){.spatial = true, .position = {1, 0, 0}, .pan = -1, .loop = true});
     render(sound_frames);
     for (uint32_t i = 0; i < sound_frames; i++) {
         CHECK_EQ_FLOAT(0, rendered[i * 2], 0);
@@ -221,6 +226,8 @@ static void check_mono_mix(void) {
 }
 
 TEST_CHILD(mono_mix) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_mono_mix);
 }
 
@@ -246,17 +253,20 @@ static void check_sine(uint32_t count, float left, float right) {
 }
 
 static void check_motion(void) {
-    cog_voice voice = cog_sound_play(sine(), &(cog_voice_desc){.spatial = true, .position = {1, 0, 0}, .loop = true});
+    cog_voice voice =
+        audio_api->sound_play(sine(), &(cog_voice_desc){.spatial = true, .position = {1, 0, 0}, .loop = true});
     check_sine(150, 0, 1);
-    cog_voice_set_position(voice, (cog_vec3){-10, 0, 0});
+    audio_api->voice_set_position(voice, (cog_vec3){-10, 0, 0});
     check_sine(150, 0.1f, 0);
-    cog_set_listener((cog_vec3){-10, 0, -1}, cog_quat_identity());
+    audio_api->set_listener((cog_vec3){-10, 0, -1}, cog_quat_identity());
     check_sine(150, 0.70710678f, 0.70710678f);
-    cog_voice_set_position(voice, (cog_vec3){-10, 0, -201});
+    audio_api->voice_set_position(voice, (cog_vec3){-10, 0, -201});
     check_sine(150, 0.01f * 0.70710678f, 0.01f * 0.70710678f);
 }
 
 TEST_CHILD(motion) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_motion);
 }
 

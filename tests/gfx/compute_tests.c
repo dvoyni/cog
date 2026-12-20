@@ -4,10 +4,8 @@
 // dispatch before it, an indirect dispatch running the workgroups a buffer holds, and dispatches and a storage binding
 // refused for what WebGPU would refuse, all read back at probe pixels.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "gfx/lacks.h"
 #include "probe.h"
 #include "run.h"
@@ -17,12 +15,12 @@
 #include <string.h>
 
 TEST(dispatches_outside_the_render_callback_do_nothing_and_set_the_last_error_naming_them) {
-    EXPECT_ERROR("cog_gfx_dispatch: valid only inside the render callback");
-    EXPECT_ERROR("cog_gfx_dispatch_indirect: valid only inside the render callback");
-    cog_gfx_dispatch(1, 1, 1);
-    CHECK_EQ_STR("cog_gfx_dispatch: valid only inside the render callback", cog_get_last_error());
-    cog_gfx_dispatch_indirect((cog_gfx_buffer){}, 0);
-    CHECK_EQ_STR("cog_gfx_dispatch_indirect: valid only inside the render callback", cog_get_last_error());
+    EXPECT_ERROR("gfx_api->dispatch: valid only inside the render callback");
+    EXPECT_ERROR("gfx_api->dispatch_indirect: valid only inside the render callback");
+    gfx_api->dispatch(1, 1, 1);
+    CHECK_EQ_STR("gfx_api->dispatch: valid only inside the render callback", core_api->get_last_error());
+    gfx_api->dispatch_indirect((cog_gfx_buffer){}, 0);
+    CHECK_EQ_STR("gfx_api->dispatch_indirect: valid only inside the render callback", core_api->get_last_error());
 }
 
 // A cog_test_run body running checks, whose CHECKs return from it.
@@ -40,26 +38,26 @@ static void run_offscreen(cog_test_fn body) {
 // Steps while pipeline reads PENDING, as its shader is preprocessed in the background, reflected and compiled: false
 // if the engine quits first.
 static bool settle(cog_gfx_pipeline pipeline) {
-    while (cog_gfx_pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+    while (gfx_api->pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
 static cog_gfx_pipeline compute_pipeline(const char *wgsl, const char *entry) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), wgsl, nullptr, 0);
-    return cog_gfx_pipeline_create(cog_new_resource_id(), &(cog_gfx_pipeline_desc){.shader = shader, .compute = entry});
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
+    return gfx_api->pipeline_create(core_api->new_resource_id(), &(cog_gfx_pipeline_desc){.shader = shader, .compute = entry});
 }
 
 // A pipeline from wgsl's vs and fs, into the screen format, with no vertex buffers: its vertices come from its
 // bindings.
 static cog_gfx_pipeline render_pipeline(const char *wgsl) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), wgsl, nullptr, 0);
-    return cog_gfx_pipeline_create(cog_new_resource_id(), &(cog_gfx_pipeline_desc){
-                                                              .shader = shader,
-                                                              .vertex = "vs",
-                                                              .fragment = "fs",
-                                                              .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
-                                                          });
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
+    return gfx_api->pipeline_create(core_api->new_resource_id(), &(cog_gfx_pipeline_desc){
+                                                               .shader = shader,
+                                                               .vertex = "vs",
+                                                               .fragment = "fs",
+                                                               .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
+                                                           });
 }
 
 // A rectangle in clip space, its corners top left (x0, y0) and bottom right (x1, y1), and a colour.
@@ -80,7 +78,7 @@ static rect pixels(int32_t x, int32_t y, int32_t w, int32_t h, cog_vec4 color) {
 #define WHITE {255, 255, 255, 255}
 
 static void pass_begin(cog_gfx_texture target, bool keep) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}, .keep = keep}});
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}, .keep = keep}});
 }
 
 // The corners of a rectangle's two triangles, 6 of them.
@@ -117,12 +115,12 @@ static struct {
 // Makes the storage buffer and texture, and the pipelines writing and reading them: false if the engine quits before
 // they are ready or failed.
 static bool make_storage(void) {
-    storage.corners = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE, (cog_bytes){nullptr, 96});
-    storage.color = cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){
-                                                                      .format = COG_GFX_FORMAT_RGBA8,
-                                                                      .size = {1, 1},
-                                                                      .storage = true,
-                                                                  });
+    storage.corners = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, (cog_bytes){nullptr, 96});
+    storage.color = gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
+                                                                       .format = COG_GFX_FORMAT_RGBA8,
+                                                                       .size = {1, 1},
+                                                                       .storage = true,
+                                                                   });
     storage.write = compute_pipeline(write_wgsl, "fill");
     storage.read = render_pipeline(read_wgsl);
     return settle(storage.write) && settle(storage.read);
@@ -131,14 +129,14 @@ static bool make_storage(void) {
 // Writes rect into the storage buffer and texture with a dispatch, then draws what they hold in a pass, keeping what
 // the passes before drew if keep.
 static void write_then_draw(cog_gfx_texture target, rect r, bool keep) {
-    cog_gfx_set_pipeline(storage.write);
+    gfx_api->set_pipeline(storage.write);
     COG_GFX_SET_GROUP(0, {.data = {&r, sizeof r}}, {.buffer = storage.corners}, {.texture = storage.color});
-    cog_gfx_dispatch(1, 1, 1);
+    gfx_api->dispatch(1, 1, 1);
     pass_begin(target, keep);
-    cog_gfx_set_pipeline(storage.read);
+    gfx_api->set_pipeline(storage.read);
     COG_GFX_SET_GROUP(0, {.buffer = storage.corners}, {.texture = storage.color});
-    cog_gfx_draw(0, 6, 1);
-    cog_gfx_pass_end();
+    gfx_api->draw(0, 6, 1);
+    gfx_api->pass_end();
 }
 
 // Dispatch, pass, dispatch, pass: the left half red, then the right half green, into the same buffer and texture.
@@ -148,22 +146,24 @@ static void render_storage(void *, cog_gfx_texture target) {
         write_then_draw(target, pixels(10, 0, 10, 20, (cog_vec4){0, 1, 0, 1}), true);
     } else {
         pass_begin(target, false);
-        cog_gfx_pass_end();
+        gfx_api->pass_end();
     }
     probe_read(target);
 }
 
 static void dispatching_into_storage(void) {
     CHECK(make_storage());
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(storage.write));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(storage.read));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(storage.write));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(storage.read));
     PROBE({5, 10, RED}, {0, 0, RED}, {9, 19, RED}, {15, 10, GREEN}, {10, 0, GREEN}, {19, 19, GREEN});
 }
 
 BODY(dispatching_into_storage)
 
 TEST_CHILD(dispatches_into_storage) {
-    cog_on_render(render_storage, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_storage, nullptr);
     run_offscreen(body_dispatching_into_storage);
 }
 
@@ -198,17 +198,17 @@ static struct {
 
 static void render_columns(void *, cog_gfx_texture target) {
     if (columns.draw.id) {
-        cog_gfx_set_pipeline(columns.write);
-        cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = columns.columns});
-        cog_gfx_dispatch_indirect(columns.args, 4);
+        gfx_api->set_pipeline(columns.write);
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = columns.columns});
+        gfx_api->dispatch_indirect(columns.args, 4);
     }
     pass_begin(target, false);
     if (columns.draw.id) {
-        cog_gfx_set_pipeline(columns.draw);
-        cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = columns.columns});
-        cog_gfx_draw(0, 6, 4);
+        gfx_api->set_pipeline(columns.draw);
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = columns.columns});
+        gfx_api->draw(0, 6, 4);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
@@ -216,19 +216,21 @@ static void dispatching_indirect(void) {
     if (!makes_indirect_buffers()) return;
     // 3 by 1 by 1 workgroups at byte 4.
     const uint32_t args[4] = {0, 3, 1, 1};
-    columns.args = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(args));
-    columns.columns = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE, (cog_bytes){nullptr, 64});
+    columns.args = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(args));
+    columns.columns = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, (cog_bytes){nullptr, 64});
     columns.write = compute_pipeline(columns_wgsl, "write");
     columns.draw = render_pipeline(draw_columns_wgsl);
     CHECK(settle(columns.write) && settle(columns.draw));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(columns.write));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(columns.write));
     PROBE({2, 10, WHITE}, {7, 10, WHITE}, {12, 10, WHITE}, {17, 10, BLACK}, {19, 0, BLACK});
 }
 
 BODY(dispatching_indirect)
 
 TEST_CHILD(dispatches_indirect) {
-    cog_on_render(render_columns, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_columns, nullptr);
     run_offscreen(body_dispatching_indirect);
 }
 
@@ -249,7 +251,7 @@ static struct {
 
 // Keeps the last error, the count's.
 static void keep_error(int *count) {
-    snprintf(refused.errors[*count], sizeof refused.errors[0], "%s", cog_get_last_error());
+    snprintf(refused.errors[*count], sizeof refused.errors[0], "%s", core_api->get_last_error());
     ++*count;
 }
 
@@ -258,38 +260,38 @@ static void render_refused(void *, cog_gfx_texture target) {
     if (storage.read.id && probe.wanted && !refused.tried) {
         refused.tried = true;
         int count = 0;
-        cog_gfx_dispatch(1, 1, 1);
+        gfx_api->dispatch(1, 1, 1);
         keep_error(&count);
-        cog_gfx_set_pipeline(storage.read);
-        cog_gfx_dispatch(1, 1, 1);
+        gfx_api->set_pipeline(storage.read);
+        gfx_api->dispatch(1, 1, 1);
         keep_error(&count);
-        cog_gfx_set_pipeline(storage.write);
+        gfx_api->set_pipeline(storage.write);
         rect r = pixels(0, 0, 20, 20, (cog_vec4){0, 1, 0, 1});
         COG_GFX_SET_GROUP(0, {.data = {&r, sizeof r}}, {.buffer = storage.corners}, {.texture = storage.color});
-        cog_gfx_dispatch(65536, 1, 1);
+        gfx_api->dispatch(65536, 1, 1);
         keep_error(&count);
-        cog_gfx_set_binding((cog_gfx_slot){0, 2}, (cog_gfx_bind){.texture = refused.plain});
-        cog_gfx_dispatch(1, 1, 1);
+        gfx_api->set_binding((cog_gfx_slot){0, 2}, (cog_gfx_bind){.texture = refused.plain});
+        gfx_api->dispatch(1, 1, 1);
         keep_error(&count);
-        cog_gfx_set_binding((cog_gfx_slot){0, 2}, (cog_gfx_bind){.texture = storage.color});
-        cog_gfx_dispatch_indirect(refused.storage_only, 0);
+        gfx_api->set_binding((cog_gfx_slot){0, 2}, (cog_gfx_bind){.texture = storage.color});
+        gfx_api->dispatch_indirect(refused.storage_only, 0);
         keep_error(&count);
         if (refused.indirect) {
-            cog_gfx_dispatch_indirect(refused.args, 6);
+            gfx_api->dispatch_indirect(refused.args, 6);
             keep_error(&count);
-            cog_gfx_dispatch_indirect(refused.args, 8);
+            gfx_api->dispatch_indirect(refused.args, 8);
             keep_error(&count);
         }
         pass_begin(target, false);
-        cog_gfx_dispatch(1, 1, 1);
+        gfx_api->dispatch(1, 1, 1);
         keep_error(&count);
-        cog_gfx_pass_end();
+        gfx_api->pass_end();
     }
     if (storage.read.id)
         write_then_draw(target, pixels(0, 0, 20, 20, (cog_vec4){1, 0, 0, 1}), false);
     else {
         pass_begin(target, false);
-        cog_gfx_pass_end();
+        gfx_api->pass_end();
     }
     probe_read(target);
 }
@@ -299,27 +301,27 @@ static const struct {
     const char *error;
     bool indirect;
 } refusals[] = {
-    {"cog_gfx_dispatch: no pipeline is set"},
-    {"cog_gfx_dispatch: the pipeline is a render one, which draws inside passes"},
-    {"cog_gfx_dispatch: 65536 by 1 by 1 workgroups is more than the 65535 a dispatch takes along each dimension"},
-    {"cog_gfx_dispatch: the binding \"color\" at group 0, binding 2 is a texture_storage_2d<rgba8unorm,write>, and the "
+    {"gfx_api->dispatch: no pipeline is set"},
+    {"gfx_api->dispatch: the pipeline is a render one, which draws inside passes"},
+    {"gfx_api->dispatch: 65536 by 1 by 1 workgroups is more than the 65535 a dispatch takes along each dimension"},
+    {"gfx_api->dispatch: the binding \"color\" at group 0, binding 2 is a texture_storage_2d<rgba8unorm,write>, and the "
      "texture bound is not created with storage"},
-    {"cog_gfx_dispatch_indirect: the buffer lacks COG_GFX_BUFFER_INDIRECT usage"},
-    {"cog_gfx_dispatch_indirect: offset 6 is not a multiple of 4", true},
-    {"cog_gfx_dispatch_indirect: the 12 bytes of arguments at offset 8 run past the buffer's 16", true},
-    {"cog_gfx_dispatch: valid only outside passes: end the pass first"},
+    {"gfx_api->dispatch_indirect: the buffer lacks COG_GFX_BUFFER_INDIRECT usage"},
+    {"gfx_api->dispatch_indirect: offset 6 is not a multiple of 4", true},
+    {"gfx_api->dispatch_indirect: the 12 bytes of arguments at offset 8 run past the buffer's 16", true},
+    {"gfx_api->dispatch: valid only outside passes: end the pass first"},
 };
 
 constexpr int refusal_count = sizeof refusals / sizeof refusals[0];
 
 static void refusing(void) {
     const uint32_t args[4] = {1, 1, 1, 1};
-    refused.storage_only = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE, COG_BYTES(args));
+    refused.storage_only = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, COG_BYTES(args));
     refused.indirect = makes_indirect_buffers();
     if (refused.indirect)
-        refused.args = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(args));
-    refused.plain = cog_gfx_texture_create(cog_new_resource_id(),
-                                           &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .size = {1, 1}});
+        refused.args = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(args));
+    refused.plain = gfx_api->texture_create(core_api->new_resource_id(),
+                                            &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .size = {1, 1}});
     CHECK(make_storage());
     PROBE({0, 0, RED}, {10, 10, RED}, {19, 19, RED});
     CHECK(refused.tried);
@@ -332,7 +334,9 @@ static void refusing(void) {
 BODY(refusing)
 
 TEST_CHILD(refuses_dispatches) {
-    cog_on_render(render_refused, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_refused, nullptr);
     run_offscreen(body_refusing);
 }
 

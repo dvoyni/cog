@@ -4,10 +4,10 @@
 // window last reported, which a test's offscreen target follows too, and the frame's target has once acquired, so
 // every system's window shares this. All of it is the main thread's.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 
@@ -34,11 +34,11 @@ static void set_size(cog_gfx_object *object, cog_size size) {
 }
 
 bool cog_gfx_make_screen_sized(cog_gfx_object *object, char why[cog_gfx_why_size]) {
-    set_size(object, cog_gfx_screen_scaled(cog_window_reported()->size, object->texture.screen_scale));
+    set_size(object, cog_gfx_screen_scaled(platform_api->window_reported_size(), object->texture.screen_scale));
     if (!cog_gfx_make(object, why)) return false;
     if (following.count == following.capacity) {
         following.capacity = following.capacity ? following.capacity * 2 : 8;
-        following.items = cog_realloc(following.items, following.capacity * sizeof *following.items);
+        following.items = core_api->realloc(following.items, following.capacity * sizeof *following.items);
     }
     following.items[following.count++] = object;
     return true;
@@ -64,7 +64,7 @@ void cog_gfx_follow_screen(cog_size screen) {
         __atomic_add_fetch(&cog_gfx_screen_remakes, 1, __ATOMIC_RELAXED);
         char why[cog_gfx_why_size];
         if (!cog_gfx_make(object, why))
-            cog_fail_later("texture 0x%016" PRIx64 ": not made again at {%" PRId32 ", %" PRId32 "}: %s",
+            core_api->fail_later("texture 0x%016" PRIx64 ": not made again at {%" PRId32 ", %" PRId32 "}: %s",
                            object->handle, size.w, size.h, why);
     }
 }

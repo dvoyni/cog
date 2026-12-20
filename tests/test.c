@@ -282,8 +282,8 @@ static void harness_sink(void *, cog_log_level level, const char *message) {
 
 // Makes the harness cog's log sink, at the default level, whatever the test set.
 static void install_sink(void) {
-    cog_on_log(harness_sink, nullptr);
-    cog_set_log_level(COG_LOG_INFO);
+    core_api->on_log(harness_sink, nullptr);
+    core_api->set_log_level(COG_LOG_INFO);
 }
 
 // Fails the running test for what the sink heard: errors it did not declare, and declared ones that never came.
@@ -513,7 +513,10 @@ static bool run_process(const char *const *argv, const char *forked, struct test
         .hStdError = write_end,
     };
     PROCESS_INFORMATION process;
-    BOOL started = CreateProcessW(path, command, nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &process);
+    // With no console of its own, the child never attaches to one, nor opens a terminal's window, which could take the
+    // foreground from a test's window: its output goes to the pipe alone.
+    BOOL started =
+        CreateProcessW(path, command, nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process);
     CloseHandle(write_end);
     if (!started) {
         CloseHandle(read_end);
@@ -575,6 +578,8 @@ bool (*test_gets_metal)(void) = process_gets_metal;
 // What iOS's test runner spawns before running a program in the Simulator: where it fails, a spawned process gets no
 // Metal, and the runner runs the program as an app instead.
 TEST_CHILD(gets_a_metal_device) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK(process_gets_metal());
 }
 #endif
@@ -665,6 +670,14 @@ const char *test_arg(int i) {
     return i >= 0 && i < arg_count ? args[i] : nullptr;
 }
 
+#define TEST_API_DEFINE(module) const struct cog_##module##_api *module##_api;
+TEST_APIS(TEST_API_DEFINE)
+
+void test_get_apis(void) {
+#define TEST_API_GET(module) module##_api = cog_##module##_api_get();
+    TEST_APIS(TEST_API_GET)
+}
+
 // The program's name without its directories, for the counts' line.
 static const char *program_name(const char *path) {
     const char *name = path;
@@ -712,6 +725,9 @@ int main(int argc, char **argv) {
         fprintf(stderr, "%s: its children cannot be forked: %s\n", program_name(program), strerror(errno));
         return 1;
     }
+    // After the forker starts, so that a forked child, as one started anew, composes its own registry.
+    cog_plugin_register_builtins();
+    test_get_apis();
     const char *filter = argc > 1 ? argv[1] : nullptr;
     if (argc > 2) args = argv + 2, arg_count = argc - 2;
 #if !defined(__wasm__)

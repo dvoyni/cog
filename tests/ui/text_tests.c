@@ -11,6 +11,8 @@
 #include "ui/ui.h"
 #include "cog.h"
 #include "test.h"
+#include "run.h"
+#include "ui/stand_ins.h"
 
 #include <math.h>
 #include <string.h>
@@ -85,12 +87,28 @@ static void stand_in_update(cog_gfx_text text, const char *string, const cog_gfx
     }
 }
 
-// Puts the stand-ins in place, with no texts.
-static void use_stand_ins(void) {
-    ui_text_get_info = stand_in_info;
-    ui_text_update = stand_in_update;
+// Forgets the stand-in's texts, and its writes.
+static void forget_texts(void) {
     text_count = writes = 0;
 }
+
+// A test over the stand-in font, in a child composed with gfx's text calls stood in by its own (ui/stand_ins.h), which
+// ui's layout reaches through the registry.
+#define STAND_IN_TEST(name)                                                                                            \
+    static void body_##name(void);                                                                                     \
+    TEST_CHILD(name##_child) {                                                                                         \
+        cog_plugin_register_builtins();                                                                                \
+        test_stand_ins.text_get_info = stand_in_info;                                                                  \
+        test_stand_ins.text_update = stand_in_update;                                                                  \
+        test_compose_stand_ins();                                                                                      \
+        body_##name();                                                                                                 \
+    }                                                                                                                  \
+    TEST(name) {                                                                                                       \
+        struct test_child child;                                                                                       \
+        SPAWN(name##_child, &child);                                                                                   \
+        check_child(&child);                                                                                           \
+    }                                                                                                                  \
+    static void body_##name(void)
 
 // A stand-in text of string in style.
 static cog_gfx_text text_in(const char *string, cog_gfx_text_style style) {
@@ -157,8 +175,7 @@ static const cog_ui_element row = {.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_H
 // ---- labels
 
 // A label is as large as its line with AUTO, and as the game sets it without.
-TEST(layout_sizes_a_label_by_its_text_with_auto_alone) {
-    use_stand_ins();
+STAND_IN_TEST(layout_sizes_a_label_by_its_text_with_auto_alone) {
     tree t = {};
     uint32_t root = add(&t, NONE, column);
     uint32_t sized = add(&t, root,
@@ -176,8 +193,7 @@ TEST(layout_sizes_a_label_by_its_text_with_auto_alone) {
 }
 
 // A sprite shows in a text's place, so the text gives no size.
-TEST(layout_measures_no_text_where_the_element_shows_a_sprite) {
-    use_stand_ins();
+STAND_IN_TEST(layout_measures_no_text_where_the_element_shows_a_sprite) {
     tree t = {};
     uint32_t root = add(&t, NONE,
                         (cog_ui_element){.sprite = {1}, .text = text_in("Sword", (cog_gfx_text_style){.size = 20}),
@@ -188,8 +204,7 @@ TEST(layout_measures_no_text_where_the_element_shows_a_sprite) {
 }
 
 // A text without COG_UI_WRAP is only read: the max_width the game set holds, and its size is the text's at it.
-TEST(layout_keeps_the_games_max_width_on_a_label_without_wrap) {
-    use_stand_ins();
+STAND_IN_TEST(layout_keeps_the_games_max_width_on_a_label_without_wrap) {
     tree t = {};
     uint32_t root = add(&t, NONE, (cog_ui_element){.width = 60, .flags = COG_UI_AUTO_HEIGHT});
     cog_gfx_text text = text_in(words(20), (cog_gfx_text_style){.size = 20, .max_width = 100});
@@ -205,8 +220,7 @@ TEST(layout_keeps_the_games_max_width_on_a_label_without_wrap) {
 // ---- wrapping
 
 // The ticket's: a wrapping label in a box that narrows wraps again, and while nothing changes nothing is written.
-TEST(layout_wraps_a_label_again_as_its_box_narrows_and_writes_nothing_while_still) {
-    use_stand_ins();
+STAND_IN_TEST(layout_wraps_a_label_again_as_its_box_narrows_and_writes_nothing_while_still) {
     tree t = {};
     uint32_t root = add(&t, NONE, (cog_ui_element){.width = 300, .flags = COG_UI_AUTO_HEIGHT});
     uint32_t label = add_wrapped(&t, root, words(50), (cog_ui_element){});
@@ -231,13 +245,13 @@ TEST(layout_wraps_a_label_again_as_its_box_narrows_and_writes_nothing_while_stil
 
 // Go's TestACappedListIsAsWideAsItsLongestItemAndWrapsWhatIsWider: a list with a maximum width, its items stretched
 // across it, is widened by its longest item and limited by its maximum, where that item wraps and the list grows.
-TEST(layout_widens_a_capped_list_by_its_longest_item_and_wraps_what_is_wider) {
+STAND_IN_TEST(layout_widens_a_capped_list_by_its_longest_item_and_wraps_what_is_wider) {
     const struct {
         uint32_t longest;
         float width, height;
     } cases[] = {{20, 200, 20}, {50, 300, 40}, {90, 300, 60}};
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
-        use_stand_ins();
+        forget_texts();
         tree t = {};
         cog_ui_element list = column;
         list.max_width = 300;
@@ -255,13 +269,13 @@ TEST(layout_widens_a_capped_list_by_its_longest_item_and_wraps_what_is_wider) {
 }
 
 // Go's TestAWrappedTooltipSizesItselfFromAMaximumWidthAlone.
-TEST(layout_sizes_a_wrapped_tooltip_from_a_maximum_width_alone) {
+STAND_IN_TEST(layout_sizes_a_wrapped_tooltip_from_a_maximum_width_alone) {
     const struct {
         uint32_t characters;
         cog_rect tooltip, text;
     } cases[] = {{9, {0, 0, 102, 32}, {6, 6, 90, 20}}, {60, {0, 0, 220, 72}, {6, 6, 208, 60}}};
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
-        use_stand_ins();
+        forget_texts();
         tree t = {};
         cog_ui_element tooltip = column;
         tooltip.padding = (cog_insets){6, 6, 6, 6};
@@ -275,8 +289,7 @@ TEST(layout_sizes_a_wrapped_tooltip_from_a_maximum_width_alone) {
 }
 
 // Go's TestARelativeCapWrapsTextAndTheElementAroundItGrows.
-TEST(layout_wraps_text_under_a_maximum_share_and_grows_what_is_around_it) {
-    use_stand_ins();
+STAND_IN_TEST(layout_wraps_text_under_a_maximum_share_and_grows_what_is_around_it) {
     tree t = {};
     cog_ui_element capped = column;
     capped.max_width_share = 0.5f;
@@ -294,8 +307,7 @@ TEST(layout_wraps_text_under_a_maximum_share_and_grows_what_is_around_it) {
 }
 
 // Go's TestTextsShrunkInARowGrowTaller.
-TEST(layout_grows_texts_shrunk_in_a_row_taller) {
-    use_stand_ins();
+STAND_IN_TEST(layout_grows_texts_shrunk_in_a_row_taller) {
     tree t = {};
     cog_ui_element set = row;
     set.flags = COG_UI_AUTO_HEIGHT;
@@ -311,8 +323,7 @@ TEST(layout_grows_texts_shrunk_in_a_row_taller) {
 
 // Go's TestAHeightForWidthIsAskedOfTheContentBoxAtItsFinalWidth, but its second element, of a share of padding, which
 // cog leaves out.
-TEST(layout_wraps_a_text_at_its_content_boxs_final_width) {
-    use_stand_ins();
+STAND_IN_TEST(layout_wraps_a_text_at_its_content_boxs_final_width) {
     tree t = {};
     uint32_t root = add(&t, NONE, column);
     uint32_t text = add_wrapped(&t, root, words(40), (cog_ui_element){.width = 120, .padding = {10, 5, 10, 5}});
@@ -323,8 +334,7 @@ TEST(layout_wraps_a_text_at_its_content_boxs_final_width) {
 }
 
 // Go's TestATextIsNotShrunkBelowTheHeightItGivesButASizeSetBeatsIt: a taller sibling gives way.
-TEST(layout_shrinks_no_text_below_its_height_but_a_size_set_beats_it) {
-    use_stand_ins();
+STAND_IN_TEST(layout_shrinks_no_text_below_its_height_but_a_size_set_beats_it) {
     tree t = {};
     uint32_t root = add(&t, NONE, (cog_ui_element){.layout = COG_UI_VERTICAL, .width = 100, .height = 60});
     uint32_t text = add_wrapped(&t, root, words(20), (cog_ui_element){});
@@ -341,8 +351,7 @@ TEST(layout_shrinks_no_text_below_its_height_but_a_size_set_beats_it) {
 
 // Go's TestABaselineIsOfTheContentBoxBelowThePadding, its text centred down its box by align_y, as Go's labels were:
 // two lines in a content box 60 tall put the first line's baseline 25 below its top, and the padding 3 above that.
-TEST(layout_finds_a_texts_baseline_in_its_content_box_below_its_padding) {
-    use_stand_ins();
+STAND_IN_TEST(layout_finds_a_texts_baseline_in_its_content_box_below_its_padding) {
     tree t = {};
     cog_ui_element on_baseline = row;
     on_baseline.align_y = COG_UI_BASELINE;
@@ -361,8 +370,7 @@ TEST(layout_finds_a_texts_baseline_in_its_content_box_below_its_padding) {
 // Go's TestARowsMinimumHeightHoldsItsChildrenOnTheirBaseline: a row squeezed by its column stops where it still holds
 // what sits on its baseline. Its texts sit at their tops, and Go's centred, which in boxes as tall as they are is the
 // same.
-TEST(layout_holds_texts_on_a_squeezed_rows_baseline) {
-    use_stand_ins();
+STAND_IN_TEST(layout_holds_texts_on_a_squeezed_rows_baseline) {
     tree t = {};
     uint32_t root = add(&t, NONE, (cog_ui_element){.layout = COG_UI_VERTICAL, .flags = COG_UI_AUTO_WIDTH,
                                                    .height = 120});
@@ -385,8 +393,7 @@ TEST(layout_holds_texts_on_a_squeezed_rows_baseline) {
 // ---- a text in a larger box
 
 // It sits by the element's own alignment, as a child would; a wrapped block is as wide as the box.
-TEST(layout_places_a_text_in_a_larger_box_by_the_elements_alignment) {
-    use_stand_ins();
+STAND_IN_TEST(layout_places_a_text_in_a_larger_box_by_the_elements_alignment) {
     tree t = {};
     uint32_t root = add(&t, NONE, (cog_ui_element){.width = 400, .height = 300});
     uint32_t end = add(&t, root,
@@ -403,8 +410,7 @@ TEST(layout_places_a_text_in_a_larger_box_by_the_elements_alignment) {
 
 // The ticket's: a paragraph with an aspect of 3 picks the narrowest width at least that ratio, and searches again only
 // once its string changes.
-TEST(layout_wraps_a_paragraph_to_its_aspect_and_searches_again_only_once_its_string_changes) {
-    use_stand_ins();
+STAND_IN_TEST(layout_wraps_a_paragraph_to_its_aspect_and_searches_again_only_once_its_string_changes) {
     tree t = {};
     uint32_t root = add(&t, NONE, column);
     uint32_t paragraph = add_wrapped(&t, root, words(100), (cog_ui_element){.aspect = 3});
@@ -428,8 +434,7 @@ TEST(layout_wraps_a_paragraph_to_its_aspect_and_searches_again_only_once_its_str
 }
 
 // The width it picks stays within its maximum and its room, whatever ratio that leaves it.
-TEST(layout_wraps_a_paragraph_to_its_aspect_within_its_maximum_and_its_room) {
-    use_stand_ins();
+STAND_IN_TEST(layout_wraps_a_paragraph_to_its_aspect_within_its_maximum_and_its_room) {
     tree t = {};
     uint32_t room = add(&t, NONE, (cog_ui_element){.layout = COG_UI_VERTICAL, .width = 200, .height = 300});
     uint32_t in_room = add_wrapped(&t, room, words(100), (cog_ui_element){.aspect = 3});
@@ -446,8 +451,7 @@ TEST(layout_wraps_a_paragraph_to_its_aspect_within_its_maximum_and_its_room) {
 // Go's TestAWrappingVerticalsColumnsAreNotBrokenAgain: a wrapping vertical breaks its columns by its texts' heights
 // with nothing wrapped, one line each, and not again once they wrap at its width and grow taller, so they run past its
 // bottom, and nothing is written on a text before its width is final.
-TEST(layout_breaks_a_wrapping_verticals_columns_by_its_texts_unwrapped_and_not_again) {
-    use_stand_ins();
+STAND_IN_TEST(layout_breaks_a_wrapping_verticals_columns_by_its_texts_unwrapped_and_not_again) {
     tree t = {};
     uint32_t root = add(&t, NONE,
                         (cog_ui_element){.flags = COG_UI_WRAP, .layout = COG_UI_VERTICAL, .width = 100, .height = 50});
@@ -462,8 +466,7 @@ TEST(layout_breaks_a_wrapping_verticals_columns_by_its_texts_unwrapped_and_not_a
 
 // Go's TestAGridChoosingByAHeightCountsWhatEachChildHolds, its text not yet wrapped: three lines of 20 at its width,
 // and one before it has any, so two rows of it fit in 45.
-TEST(layout_shapes_a_grid_by_a_height_from_its_texts_unwrapped) {
-    use_stand_ins();
+STAND_IN_TEST(layout_shapes_a_grid_by_a_height_from_its_texts_unwrapped) {
     tree t = {};
     uint32_t root = add(&t, NONE, (cog_ui_element){.flags = COG_UI_AUTO_WIDTH, .layout = COG_UI_GRID, .height = 45});
     uint32_t cells[4];
@@ -480,8 +483,7 @@ TEST(layout_shapes_a_grid_by_a_height_from_its_texts_unwrapped) {
 // Go's TestAGridsCellsAreSizedByVisualsAtAScale, at 150% as at 100%: the text's column gives by its room above its
 // widest word, as the box's by all of it, and the text is as tall as it is at the width in units its column got; a
 // share of its cell, 16 by 10 units, which is 24 by 15 pixels, has a part of a pixel rounded up.
-TEST(layout_sizes_a_grids_cells_by_their_texts_at_a_scale) {
-    use_stand_ins();
+STAND_IN_TEST(layout_sizes_a_grids_cells_by_their_texts_at_a_scale) {
     tree t = {};
     uint32_t root = add(&t, NONE,
                         (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_GRID, .columns = 2,

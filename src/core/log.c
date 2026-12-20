@@ -1,8 +1,8 @@
-// Logging: levels, a replaceable sink and the console, Android's log through platform's backend in an app, iOS's
-// unified log beside the console, and COG_LOG_FATAL's abort (api.md, Logging; architecture.md, Errors).
+// Logging: levels, a replaceable sink and the console, the system's own log through platform's api where it keeps one,
+// Android's in an app and iOS's unified log beside the console, and COG_LOG_FATAL's abort (api.md, Logging;
+// architecture.md, Errors).
 
 #include "core/core.h"
-#include "platform/platform.h"
 #include "cog.h"
 
 #include <stdarg.h>
@@ -41,11 +41,11 @@ static void unlock(void) {
     atomic_flag_clear_explicit(&sink_lock, memory_order_release);
 }
 
-void cog_set_log_level(cog_log_level min) {
+void core_set_log_level(cog_log_level min) {
     if (valid(min)) atomic_store_explicit(&min_level, min, memory_order_relaxed);
 }
 
-void cog_on_log(cog_log_fn fn, void *payload) {
+void core_on_log(cog_log_fn fn, void *payload) {
     lock();
     sink = fn;
     sink_payload = payload;
@@ -54,14 +54,35 @@ void cog_on_log(cog_log_fn fn, void *payload) {
 
 #if !defined(__wasm__)
 // Writes the console's line, length bytes with room for one more, ending it with "\n": one write per line, so lines
-// from several threads never interleave.
+// from several threads never interleave. Windows' C runtime writes a stream with no buffer, as stderr is, and stdout
+// where it is no console, in pieces: fwrite an odd length's last byte apart, printf each piece of its format. So there
+// the line is written holding stdout's lock too, which printf holds for all its pieces: where both streams reach one
+// console or pipe, neither another line nor a printf on another thread splits it, nor it them.
 static void write_to_stderr(char *line, size_t length) {
     line[length] = '\n';
+#if defined(_WIN32)
+    _lock_file(stdout);
+#endif
     fwrite(line, 1, length + 1, stderr);
+#if defined(_WIN32)
+    _unlock_file(stdout);
+#endif
 }
 #endif
 
-void cog_log(cog_log_level level, const char *fmt, ...) {
+// Formats nothing itself: the registered core's vlog does, so a wrapper of vlog alone sees every line, core's own
+// included. Got at each line, not kept, so core's errors still log, through core_vlog, before any core is registered,
+// as the registry's own may.
+void core_log(cog_log_level level, const char *fmt, ...) {
+    const cog_core_api *registered = cog_core_api_get();
+    va_list args;
+    va_start(args, fmt);
+    (registered ? registered->vlog : core_vlog)(level, fmt, args);
+    va_end(args);
+    if (fmt && level == COG_LOG_FATAL) abort(); // whatever a wrapper of vlog did with it; a NULL format logs nothing
+}
+
+void core_vlog(cog_log_level level, const char *fmt, va_list args) {
     if (!fmt || !valid(level) || (int)level < atomic_load_explicit(&min_level, memory_order_relaxed))
         return;
 
@@ -69,11 +90,8 @@ void cog_log(cog_log_level level, const char *fmt, ...) {
     char line[line_size];
     int prefix = snprintf(line, sizeof line, "%s: ", level_names[level]);
     char *message = line + prefix;
-    va_list args;
-    va_start(args, fmt);
     size_t room = sizeof line - (size_t)prefix - 1;
     int written = vsnprintf(message, room, fmt, args);
-    va_end(args);
     size_t length = written < 0 ? 0 : (size_t)written < room ? (size_t)written : room - 1;
     message[length] = '\0';
 
@@ -85,22 +103,17 @@ void cog_log(cog_log_level level, const char *fmt, ...) {
     if (fn) {
         fn(payload, level, message);
     } else {
+        // The system's own log, where platform is registered and the system keeps one, as Android's in an app, which
+        // takes the console's place, and iOS's unified log, beside it. Got at each line, not kept, since core logs
+        // before platform is registered too, and a platform reached that way would end the process for want of it.
+        const cog_platform_api *platform = cog_platform_api_get();
+        if (!platform || !platform->log_write(level, line)) {
 #if defined(__wasm__)
-        cog_web_console(level, line, (size_t)prefix + length);
-#elif defined(__ANDROID__)
-        // An app writes to logcat, which shows the level as the entry's priority; a plain executable, as run through
-        // adb shell, to its stderr.
-        if (cog_android_is_app())
-            cog_android_log_write(level, message, length);
-        else
-            write_to_stderr(line, (size_t)prefix + length);
-#elif TARGET_OS_IOS
-        // The unified log, for Xcode and Console.app, and stderr, for simctl spawn and --console launches.
-        cog_ios_log_write(level, line);
-        write_to_stderr(line, (size_t)prefix + length);
+            cog_web_console(level, line, (size_t)prefix + length);
 #else
-        write_to_stderr(line, (size_t)prefix + length);
+            write_to_stderr(line, (size_t)prefix + length);
 #endif
+        }
     }
 
     if (level == COG_LOG_FATAL) abort();

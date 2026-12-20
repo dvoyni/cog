@@ -8,7 +8,6 @@
 
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 #include "input_events.h"
@@ -25,7 +24,7 @@ constexpr uint64_t first_address = 0x600000a1c000, second_address = 0x600000a1c0
 static void list_touches(char *listed, size_t size) {
     cog_input_snapshot();
     uint32_t count;
-    const cog_touch *touches = cog_get_touches(&count);
+    const cog_touch *touches = platform_api->get_touches(&count);
     listed[0] = 0;
     for (uint32_t i = 0; i < count; i++) {
         size_t length = strlen(listed);
@@ -36,6 +35,8 @@ static void list_touches(char *listed, size_t size) {
 }
 
 TEST_CHILD(ios_reads_touches) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     char listed[256];
     // A touch beginning, moving twice and ending, its points at scale 3: one touch with one id, pressed, moved, then
     // released at the end's location, in pixels.
@@ -96,9 +97,9 @@ static char letter(uint64_t id) {
 
 // The left button's flags as words.
 static void describe_left(char *words, size_t size) {
-    snprintf(words, size, "%s%s%s", cog_is_mouse_button_down(COG_MOUSE_LEFT) ? "down " : "",
-             cog_is_mouse_button_pressed(COG_MOUSE_LEFT) ? "pressed " : "",
-             cog_is_mouse_button_released(COG_MOUSE_LEFT) ? "released " : "");
+    snprintf(words, size, "%s%s%s", platform_api->is_mouse_button_down(COG_MOUSE_LEFT) ? "down " : "",
+             platform_api->is_mouse_button_pressed(COG_MOUSE_LEFT) ? "pressed " : "",
+             platform_api->is_mouse_button_released(COG_MOUSE_LEFT) ? "released " : "");
     size_t length = strlen(words);
     if (length) words[length - 1] = 0;
 }
@@ -107,7 +108,7 @@ static void read_touches(void *) {
     if (updates_read < most_readings) {
         touch_reading *read = &readings[updates_read];
         uint32_t count = 0;
-        const cog_touch *touches = cog_get_touches(&count);
+        const cog_touch *touches = platform_api->get_touches(&count);
         size_t length = 0;
         for (uint32_t i = 0; i < count; i++)
             length += (size_t)snprintf(read->touches + length, sizeof read->touches - length, "%s%c %g,%g%s%s",
@@ -116,8 +117,8 @@ static void read_touches(void *) {
                                        touches[i].released ? " released" : "");
         describe_left(read->left, sizeof read->left);
         describe_input_events(read->events, sizeof read->events);
-        read->position = cog_get_mouse_position();
-        read->delta = cog_get_mouse_delta();
+        read->position = platform_api->get_mouse_position();
+        read->delta = platform_api->get_mouse_delta();
     }
     updates_read++;
 }
@@ -133,7 +134,7 @@ static void present_nothing(void) {}
 static void run_reading_touches(cog_test_fn body) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(read_touches, nullptr);
+    platform_api->on_update(read_touches, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body, nullptr));
 }
 
@@ -150,31 +151,33 @@ static void check_vec2(cog_vec2 expected, cog_vec2 actual) {
 
 static int body_cancelling_and_clicking(void *) {
     cog_ios_read_touch(COG_IOS_TOUCH_BEGAN, first_address, (cog_vec2){10, 20}, 2);
-    cog_test_step();
+    platform_api->test_step();
     cog_ios_read_touch(COG_IOS_TOUCH_CANCELLED, first_address, (cog_vec2){11, 21}, 2);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
     cog_ios_read_touch(COG_IOS_TOUCH_BEGAN, first_address, (cog_vec2){30, 40}, 2);
     cog_ios_read_touch(COG_IOS_TOUCH_BEGAN, second_address, (cog_vec2){50, 60}, 2);
-    cog_test_step();
+    platform_api->test_step();
     cog_ios_read_touch(COG_IOS_TOUCH_MOVED, second_address, (cog_vec2){70, 80}, 2);
-    cog_test_step();
+    platform_api->test_step();
     cog_ios_read_touch(COG_IOS_TOUCH_MOVED, first_address, (cog_vec2){35, 45}, 2);
-    cog_test_step();
+    platform_api->test_step();
     cog_ios_read_touch(COG_IOS_TOUCH_CANCELLED, first_address, (cog_vec2){35, 45}, 2);
     cog_ios_read_touch(COG_IOS_TOUCH_CANCELLED, second_address, (cog_vec2){70, 80}, 2);
-    cog_test_step();
+    platform_api->test_step();
     cog_ios_read_touch(COG_IOS_TOUCH_BEGAN, first_address, (cog_vec2){100, 200}, 3);
     cog_ios_read_touch(COG_IOS_TOUCH_ENDED, first_address, (cog_vec2){100, 200}, 3);
-    cog_test_step();
-    cog_set_touch_drives_mouse(false);
+    platform_api->test_step();
+    platform_api->set_touch_drives_mouse(false);
     cog_ios_read_touch(COG_IOS_TOUCH_BEGAN, first_address, (cog_vec2){150, 250}, 3);
     cog_ios_read_touch(COG_IOS_TOUCH_ENDED, first_address, (cog_vec2){150, 250}, 3);
-    cog_test_step();
+    platform_api->test_step();
     return 0;
 }
 
 TEST_CHILD(ios_cancels_and_clicks) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_reading_touches(body_cancelling_and_clicking);
     CHECK_EQ_UINT(9, updates_read);
     CHECK_EQ_STR("a 20,40 pressed", readings[0].touches);

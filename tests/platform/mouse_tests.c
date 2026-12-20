@@ -5,7 +5,6 @@
 
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 #include "input_events.h"
@@ -22,23 +21,25 @@ static void check_vec2(cog_vec2 expected, cog_vec2 actual) {
 // listed; a delta alone, or a measured move where the mouse is, leaves the position and lists nothing.
 
 TEST_CHILD(records_measured_motion) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     char events[256];
     cog_input_mouse_motion((cog_vec2){10, 20}, (cog_vec2){7, -3});
     cog_input_mouse_motion((cog_vec2){40, 5}, (cog_vec2){3, 1});
     cog_input_snapshot();
-    check_vec2((cog_vec2){40, 5}, cog_get_mouse_position());
-    check_vec2((cog_vec2){10, -2}, cog_get_mouse_delta());
+    check_vec2((cog_vec2){40, 5}, platform_api->get_mouse_position());
+    check_vec2((cog_vec2){10, -2}, platform_api->get_mouse_delta());
     describe_input_events(events, sizeof events);
     CHECK_EQ_STR("move left 10,20 mouse | move left 40,5 mouse", events);
     cog_input_mouse_delta((cog_vec2){2, 6});
     cog_input_mouse_motion((cog_vec2){40, 5}, (cog_vec2){1, 1});
     cog_input_snapshot();
-    check_vec2((cog_vec2){40, 5}, cog_get_mouse_position());
-    check_vec2((cog_vec2){3, 7}, cog_get_mouse_delta());
+    check_vec2((cog_vec2){40, 5}, platform_api->get_mouse_position());
+    check_vec2((cog_vec2){3, 7}, platform_api->get_mouse_delta());
     describe_input_events(events, sizeof events);
     CHECK_EQ_STR("", events);
     cog_input_snapshot();
-    check_vec2((cog_vec2){}, cog_get_mouse_delta());
+    check_vec2((cog_vec2){}, platform_api->get_mouse_delta());
 }
 
 TEST(a_measured_move_reads_its_position_and_its_own_delta_and_is_listed_and_a_delta_alone_leaves_the_position) {
@@ -50,7 +51,7 @@ TEST(a_measured_move_reads_its_position_and_its_own_delta_and_is_listed_and_a_de
 
 // AppKit's events posted to the application's own queue: macOS's own translation, which Windows' tests check with
 // SendInput in win32_mouse_tests.c and X11's with XTest in x11_mouse_tests.c; input_tests.c injects the mouse through
-// cog_test.h on every system.
+// cog/test.h on every system.
 
 #if TARGET_OS_OSX
 
@@ -80,7 +81,7 @@ static void update_nothing(void *) {}
     do {                                                                                                               \
         cog_hooks.acquire = acquire_once_open;                                                                         \
         cog_hooks.present = present_nothing;                                                                           \
-        cog_on_update((update), nullptr);                                                                              \
+        platform_api->on_update((update), nullptr);                                                                    \
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, (body), nullptr));                                          \
     } while (0)
 
@@ -99,18 +100,20 @@ static cog_vec2 moved, dragged, on_title_bar;
 static int body_moving(void *) {
     cog_macos_read_window(&window);
     cog_macos_post_mouse_move(40, 30, 0, 0, -1);
-    cog_test_step();
-    moved = cog_get_mouse_position();
+    platform_api->test_step();
+    moved = platform_api->get_mouse_position();
     cog_macos_post_mouse_move(61.5, 22, 0, 0, 0);
-    cog_test_step();
-    dragged = cog_get_mouse_position();
+    platform_api->test_step();
+    dragged = platform_api->get_mouse_position();
     cog_macos_post_mouse_move(40, window.height + 10, 0, 0, -1);
-    cog_test_step();
-    on_title_bar = cog_get_mouse_position();
+    platform_api->test_step();
+    on_title_bar = platform_api->get_mouse_position();
     return 0;
 }
 
 TEST_CHILD(posts_moves) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_WINDOWED(update_nothing, body_moving);
     check_vec2(pixels(40, 30), moved);
     check_vec2(pixels(61.5, 22), dragged);
@@ -129,17 +132,19 @@ TEST(a_posted_move_or_drag_reads_its_position_in_window_pixels_from_the_top_left
 static cog_vec2 summed, after;
 
 static int body_summing_deltas(void *) {
-    cog_test_step();
+    platform_api->test_step();
     cog_macos_post_mouse_move(50, 50, 7, -3, -1);
     cog_macos_post_mouse_move(52, 52, 3, 1, -1);
-    cog_test_step();
-    summed = cog_get_mouse_delta();
-    cog_test_step();
-    after = cog_get_mouse_delta();
+    platform_api->test_step();
+    summed = platform_api->get_mouse_delta();
+    platform_api->test_step();
+    after = platform_api->get_mouse_delta();
     return 0;
 }
 
 TEST_CHILD(posts_deltas) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_WINDOWED(update_nothing, body_summing_deltas);
     check_vec2((cog_vec2){10, -2}, summed);
     check_vec2((cog_vec2){}, after);
@@ -159,7 +164,7 @@ static bool lock_in_update;
 static void update_locking(void *) {
     if (!lock_in_update) return;
     lock_in_update = false;
-    cog_set_cursor_locked(true);
+    platform_api->set_cursor_locked(true);
 }
 
 static bool locked;
@@ -168,22 +173,24 @@ static cog_vec2 before_lock, locked_position, locked_delta;
 static int body_moving_locked(void *) {
     cog_macos_read_window(&window);
     // A lock holds only while the window has focus, which CI's runner never gives it.
-    if (!cog_window_reported()->focused) cog_test_window_focus(true);
+    if (!cog_window_reported()->focused) platform_api->test_window_focus(true);
     cog_macos_post_mouse_move(40, 30, 0, 0, -1);
     lock_in_update = true;
-    cog_test_step();
-    before_lock = cog_get_mouse_position();
-    cog_test_step();
-    locked = cog_is_cursor_locked();
+    platform_api->test_step();
+    before_lock = platform_api->get_mouse_position();
+    platform_api->test_step();
+    locked = platform_api->is_cursor_locked();
     cog_macos_post_mouse_move(100, 80, 5, 4, -1);
     cog_macos_post_mouse_move(20, 10, -1, 2, 0);
-    cog_test_step();
-    locked_position = cog_get_mouse_position();
-    locked_delta = cog_get_mouse_delta();
+    platform_api->test_step();
+    locked_position = platform_api->get_mouse_position();
+    locked_delta = platform_api->get_mouse_delta();
     return 0;
 }
 
 TEST_CHILD(posts_motion_while_locked) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_WINDOWED(update_locking, body_moving_locked);
     check_vec2(pixels(40, 30), before_lock);
     CHECK(locked);
@@ -205,29 +212,31 @@ static bool pressed[COG_MOUSE_BUTTON_COUNT], released[COG_MOUSE_BUTTON_COUNT], d
     others[COG_MOUSE_BUTTON_COUNT], later[COG_MOUSE_BUTTON_COUNT], listed[COG_MOUSE_BUTTON_COUNT];
 
 static int body_clicking_each_button(void *) {
-    cog_test_step();
+    platform_api->test_step();
     for (cog_mouse_button button = COG_MOUSE_LEFT; button < COG_MOUSE_BUTTON_COUNT; button++) {
         cog_macos_post_mouse_button(button, true, 40, 30);
         cog_macos_post_mouse_button(button, false, 40, 30);
-        cog_test_step();
-        pressed[button] = cog_is_mouse_button_pressed(button);
-        released[button] = cog_is_mouse_button_released(button);
-        down[button] = cog_is_mouse_button_down(button);
+        platform_api->test_step();
+        pressed[button] = platform_api->is_mouse_button_pressed(button);
+        released[button] = platform_api->is_mouse_button_released(button);
+        down[button] = platform_api->is_mouse_button_down(button);
         char events[256], expected[128];
         describe_input_events(events, sizeof events);
-        cog_vec2 at = cog_get_mouse_position();
+        cog_vec2 at = platform_api->get_mouse_position();
         snprintf(expected, sizeof expected, "press %1$s %2$g,%3$g mouse | release %1$s %2$g,%3$g mouse",
                  input_button_names[button], (double)at.x, (double)at.y);
         listed[button] = strcmp(events, expected) == 0;
         for (cog_mouse_button other = COG_MOUSE_LEFT; other < COG_MOUSE_BUTTON_COUNT; other++)
-            if (other != button) others[button] |= cog_is_mouse_button_pressed(other);
-        cog_test_step();
-        later[button] = cog_is_mouse_button_pressed(button) || cog_is_mouse_button_released(button);
+            if (other != button) others[button] |= platform_api->is_mouse_button_pressed(other);
+        platform_api->test_step();
+        later[button] = platform_api->is_mouse_button_pressed(button) || platform_api->is_mouse_button_released(button);
     }
     return 0;
 }
 
 TEST_CHILD(posts_each_button) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_WINDOWED(update_nothing, body_clicking_each_button);
     for (cog_mouse_button button = COG_MOUSE_LEFT; button < COG_MOUSE_BUTTON_COUNT; button++) {
         CHECK(pressed[button] && released[button]);
@@ -254,7 +263,7 @@ static bool away_listed, precise_listed;
 static bool turns_listed(int turns, float y, bool precise_turns) {
     char events[256], expected[256] = "";
     describe_input_events(events, sizeof events);
-    cog_vec2 at = cog_get_mouse_position();
+    cog_vec2 at = platform_api->get_mouse_position();
     for (int i = 0; i < turns; i++)
         snprintf(expected + strlen(expected), sizeof expected - strlen(expected), "%swheel 0,%g at %g,%g mouse%s",
                  i ? " | " : "", (double)y, (double)at.x, (double)at.y, precise_turns ? " precise" : "");
@@ -262,28 +271,30 @@ static bool turns_listed(int turns, float y, bool precise_turns) {
 }
 
 static int body_scrolling(void *) {
-    cog_test_step();
+    platform_api->test_step();
     cog_macos_post_scroll(40, 30, 0, 1, false, false);
-    cog_test_step();
-    away = cog_get_mouse_wheel();
+    platform_api->test_step();
+    away = platform_api->get_mouse_wheel();
     away_listed = turns_listed(1, 1, false);
     cog_macos_post_scroll(40, 30, -1, 0, false, false);
-    cog_test_step();
-    sideways = cog_get_mouse_wheel();
+    platform_api->test_step();
+    sideways = platform_api->get_mouse_wheel();
     cog_macos_post_scroll(40, 30, 1, -1, false, true);
-    cog_test_step();
-    inverted = cog_get_mouse_wheel();
+    platform_api->test_step();
+    inverted = platform_api->get_mouse_wheel();
     cog_macos_post_scroll(40, 30, 0, 5, true, false);
     cog_macos_post_scroll(40, 30, 0, 5, true, false);
-    cog_test_step();
-    precise = cog_get_mouse_wheel();
+    platform_api->test_step();
+    precise = platform_api->get_mouse_wheel();
     precise_listed = turns_listed(2, 0.5f, true);
-    cog_test_step();
-    none = cog_get_mouse_wheel();
+    platform_api->test_step();
+    none = platform_api->get_mouse_wheel();
     return 0;
 }
 
 TEST_CHILD(posts_scrolls) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     RUN_WINDOWED(update_nothing, body_scrolling);
     check_vec2((cog_vec2){0, 1}, away);
     check_vec2((cog_vec2){1, 0}, sideways);

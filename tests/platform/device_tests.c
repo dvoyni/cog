@@ -17,7 +17,6 @@
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 
@@ -29,47 +28,49 @@
 // The arguments refused, in a child, whose main thread starts with no last error.
 
 TEST_CHILD(vibrates_in_and_out_of_range) {
-    cog_vibrate(0.5f, 0.1f);
-    CHECK_EQ_STR("", cog_get_last_error());
-    cog_vibrate(1.5f, 0.1f);
-    CHECK_EQ_STR("cog_vibrate: strength is 1.5, not from 0 to 1", cog_get_last_error());
-    cog_vibrate(-0.25f, 0.1f);
-    CHECK_EQ_STR("cog_vibrate: strength is -0.25, not from 0 to 1", cog_get_last_error());
-    cog_vibrate(NAN, 0.1f);
-    CHECK_EQ_STR("cog_vibrate: strength is nan, not from 0 to 1", cog_get_last_error());
-    cog_vibrate(0.5f, -1);
-    CHECK_EQ_STR("cog_vibrate: seconds is -1, not 0 or more", cog_get_last_error());
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->vibrate(0.5f, 0.1f);
+    CHECK_EQ_STR("", core_api->get_last_error());
+    platform_api->vibrate(1.5f, 0.1f);
+    CHECK_EQ_STR("platform_api->vibrate: strength is 1.5, not from 0 to 1", core_api->get_last_error());
+    platform_api->vibrate(-0.25f, 0.1f);
+    CHECK_EQ_STR("platform_api->vibrate: strength is -0.25, not from 0 to 1", core_api->get_last_error());
+    platform_api->vibrate(NAN, 0.1f);
+    CHECK_EQ_STR("platform_api->vibrate: strength is nan, not from 0 to 1", core_api->get_last_error());
+    platform_api->vibrate(0.5f, -1);
+    CHECK_EQ_STR("platform_api->vibrate: seconds is -1, not 0 or more", core_api->get_last_error());
 }
 
 TEST(cog_vibrate_within_range_sets_no_error_and_a_strength_outside_0_to_1_or_negative_seconds_sets_the_last_error) {
     struct test_child child;
     SPAWN(vibrates_in_and_out_of_range, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: cog_vibrate: strength is 1.5, not from 0 to 1\n"
-                 "ERROR: cog_vibrate: strength is -0.25, not from 0 to 1\n"
-                 "ERROR: cog_vibrate: strength is nan, not from 0 to 1\n"
-                 "ERROR: cog_vibrate: seconds is -1, not 0 or more\n",
+    CHECK_EQ_STR("ERROR: platform_api->vibrate: strength is 1.5, not from 0 to 1\n"
+                 "ERROR: platform_api->vibrate: strength is -0.25, not from 0 to 1\n"
+                 "ERROR: platform_api->vibrate: strength is nan, not from 0 to 1\n"
+                 "ERROR: platform_api->vibrate: seconds is -1, not 0 or more\n",
                  child.output);
 }
 
 TEST(cog_open_url_given_null_empty_or_text_without_a_scheme_sets_the_last_error_and_logs_it) {
-    EXPECT_ERROR("cog_open_url: url is NULL");
-    cog_open_url(nullptr);
-    CHECK_EQ_STR("cog_open_url: url is NULL", cog_get_last_error());
-    EXPECT_ERROR("cog_open_url: url is empty");
-    cog_open_url("");
-    CHECK_EQ_STR("cog_open_url: url is empty", cog_get_last_error());
+    EXPECT_ERROR("platform_api->open_url: url is NULL");
+    platform_api->open_url(nullptr);
+    CHECK_EQ_STR("platform_api->open_url: url is NULL", core_api->get_last_error());
+    EXPECT_ERROR("platform_api->open_url: url is empty");
+    platform_api->open_url("");
+    CHECK_EQ_STR("platform_api->open_url: url is empty", core_api->get_last_error());
     // A bare path, which Windows' ShellExecuteW would run as a program; a drive letter, which is no scheme; a colon
     // after a path's slash; and a colon with nothing before it.
-    EXPECT_ERROR("cog_open_url: url \"notepad.exe\" has no scheme, such as https:");
-    cog_open_url("notepad.exe");
-    CHECK_EQ_STR("cog_open_url: url \"notepad.exe\" has no scheme, such as https:", cog_get_last_error());
-    EXPECT_ERROR("cog_open_url: url \"C:\\Windows\\notepad.exe\" has no scheme, such as https:");
-    cog_open_url("C:\\Windows\\notepad.exe");
-    EXPECT_ERROR("cog_open_url: url \"example.com/a:b\" has no scheme, such as https:");
-    cog_open_url("example.com/a:b");
-    EXPECT_ERROR("cog_open_url: url \"://example.com\" has no scheme, such as https:");
-    cog_open_url("://example.com");
+    EXPECT_ERROR("platform_api->open_url: url \"notepad.exe\" has no scheme, such as https:");
+    platform_api->open_url("notepad.exe");
+    CHECK_EQ_STR("platform_api->open_url: url \"notepad.exe\" has no scheme, such as https:", core_api->get_last_error());
+    EXPECT_ERROR("platform_api->open_url: url \"C:\\Windows\\notepad.exe\" has no scheme, such as https:");
+    platform_api->open_url("C:\\Windows\\notepad.exe");
+    EXPECT_ERROR("platform_api->open_url: url \"example.com/a:b\" has no scheme, such as https:");
+    platform_api->open_url("example.com/a:b");
+    EXPECT_ERROR("platform_api->open_url: url \"://example.com\" has no scheme, such as https:");
+    platform_api->open_url("://example.com");
 }
 
 // The locale tag's form, shared by every system.
@@ -112,9 +113,9 @@ static char vendor_after[64], name_after[128], adapter_vendor[64], adapter_name[
 
 static int body_reading_the_gpu(void *) {
     // Windowed, the web's device comes some steps after the window opens.
-    do cog_test_step();
+    do platform_api->test_step();
     while (!cog_gfx_has_device());
-    cog_platform_info info = cog_get_platform_info();
+    cog_platform_info info = platform_api->get_platform_info();
     snprintf(vendor_after, sizeof vendor_after, "%s", info.gpu_vendor);
     snprintf(name_after, sizeof name_after, "%s", info.gpu_name);
     snprintf(adapter_vendor, sizeof adapter_vendor, "%s", cog_gfx_adapter_vendor());
@@ -128,7 +129,7 @@ static int body_reading_the_gpu(void *) {
 // may be "".
 
 static void check_the_gpu_around(const cog_test_desc *desc) {
-    cog_platform_info before = cog_get_platform_info();
+    cog_platform_info before = platform_api->get_platform_info();
     CHECK_EQ_STR("", before.gpu_vendor);
     CHECK_EQ_STR("", before.gpu_name);
     CHECK_EQ_INT(0, cog_test_run(desc, body_reading_the_gpu, nullptr));
@@ -148,6 +149,8 @@ static void check_the_gpu_around(const cog_test_desc *desc) {
 }
 
 TEST_CHILD(reads_the_gpu_offscreen) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     check_the_gpu_around(&(cog_test_desc){.offscreen = true, .size = {64, 64}});
 }
 
@@ -158,6 +161,8 @@ TEST(offscreen_the_gpu_fields_are_empty_before_the_device_and_the_adapters_vendo
 }
 
 TEST_CHILD(reads_the_gpu_windowed) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     check_the_gpu_around(&(cog_test_desc){.size = {64, 64}});
 }
 
@@ -189,7 +194,7 @@ static void strings_of(const cog_platform_info *info, const char *strings[string
 
 // Counts each string that differs from the first call's, or a first call's string changed meanwhile.
 static bool call_again(void *, uint32_t) {
-    cog_platform_info info = cog_get_platform_info();
+    cog_platform_info info = platform_api->get_platform_info();
     const char *now[string_count], *then[string_count];
     strings_of(&info, now);
     strings_of(&first, then);
@@ -200,20 +205,22 @@ static bool call_again(void *, uint32_t) {
 }
 
 static int body_calling_from_many_threads(void *) {
-    cog_test_step();
-    first = cog_get_platform_info();
+    platform_api->test_step();
+    first = platform_api->get_platform_info();
     const char *strings[string_count];
     strings_of(&first, strings);
     for (int i = 0; i < string_count; i++) snprintf(first_copy[i], sizeof first_copy[i], "%s", strings[i]);
-    cog_job job = cog_job_run(call_again, nullptr, 256, COG_JOB_HIGH);
-    cog_job_wait(job);
-    cog_job_release(job);
-    cog_test_step();
+    cog_job job = core_api->job_run(call_again, nullptr, 256, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    core_api->job_release(job);
+    platform_api->test_step();
     call_again(nullptr, 0);
     return 0;
 }
 
 TEST_CHILD(calls_from_many_threads) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {64, 64}}, body_calling_from_many_threads,
                                  nullptr));
 #if defined(__wasm__)
@@ -247,40 +254,42 @@ static void record_url(const char *url) {
 }
 
 static bool open_url_from_a_worker(void *, uint32_t) {
-    url_opened_from_thread = cog_job_get_thread_index();
-    cog_open_url("https://example.com/a?b=c#d");
+    url_opened_from_thread = core_api->job_get_thread_index();
+    platform_api->open_url("https://example.com/a?b=c#d");
     return true;
 }
 
 static int body_opening_urls(void *) {
-    cog_open_url(nullptr);
-    cog_open_url("");
-    cog_job job = cog_job_run(open_url_from_a_worker, nullptr, 1, COG_JOB_HIGH);
-    // Waited for without running it here, so a worker runs it; with none, cog_job_wait runs it on this thread.
-    if (cog_job_get_worker_count() > 0)
-        while (!cog_job_is_done(job)) {}
+    platform_api->open_url(nullptr);
+    platform_api->open_url("");
+    cog_job job = core_api->job_run(open_url_from_a_worker, nullptr, 1, COG_JOB_HIGH);
+    // Waited for without running it here, so a worker runs it; with none, core_api->job_wait runs it on this thread.
+    if (core_api->job_get_worker_count() > 0)
+        while (!core_api->job_is_done(job)) {}
     else
-        cog_job_wait(job);
-    cog_job_release(job);
-    cog_test_step();
+        core_api->job_wait(job);
+    core_api->job_release(job);
+    platform_api->test_step();
     return 0;
 }
 
 TEST_CHILD(opens_urls) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     on_the_main_thread = true;
     cog_url_opener = record_url;
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {64, 64}}, body_opening_urls, nullptr));
     CHECK_EQ_UINT(1, opens);
     CHECK_EQ_STR("https://example.com/a?b=c#d", opened);
     CHECK(opened_on_the_main_thread);
-    if (cog_job_get_worker_count() > 0) CHECK(url_opened_from_thread > 0);
+    if (core_api->job_get_worker_count() > 0) CHECK(url_opened_from_thread > 0);
 }
 
 TEST(cog_open_url_from_a_worker_reaches_the_main_threads_opener_and_null_or_empty_does_nothing) {
     struct test_child child;
     SPAWN(opens_urls, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: cog_open_url: url is NULL\nERROR: cog_open_url: url is empty\n", after_version(&child));
+    CHECK_EQ_STR("ERROR: platform_api->open_url: url is NULL\nERROR: platform_api->open_url: url is empty\n", after_version(&child));
 }
 
 #if TARGET_OS_OSX
@@ -291,7 +300,7 @@ TEST(cog_open_url_from_a_worker_reaches_the_main_threads_opener_and_null_or_empt
 // The system's answers, read in this process: no engine runs, so no GPU device exists.
 
 TEST(platform_info_on_macos_matches_sw_vers_sysctl_and_the_preferred_languages) {
-    cog_platform_info info = cog_get_platform_info();
+    cog_platform_info info = platform_api->get_platform_info();
     char line[256];
     CHECK_EQ_INT(COG_PLATFORM_MACOS, info.platform);
     CHECK_EQ_STR("macOS", info.os_name);
@@ -326,16 +335,18 @@ static bool awake_at_start, awake_after_false, awake_after_true;
 
 static int body_switching_keep_awake(void *) {
     awake_at_start = cog_macos_display_kept_awake();
-    cog_set_keep_awake(false);
-    cog_test_step();
+    platform_api->set_keep_awake(false);
+    platform_api->test_step();
     awake_after_false = cog_macos_display_kept_awake();
-    cog_set_keep_awake(true);
-    cog_test_step();
+    platform_api->set_keep_awake(true);
+    platform_api->test_step();
     awake_after_true = cog_macos_display_kept_awake();
     return 0;
 }
 
 TEST_CHILD(switches_keep_awake) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK(!cog_macos_display_kept_awake());
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {64, 64}}, body_switching_keep_awake,
                                  nullptr));
@@ -359,7 +370,9 @@ static int body_reading_keep_awake(void *) {
 }
 
 TEST_CHILD(starts_with_keep_awake_off) {
-    cog_set_keep_awake(false);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->set_keep_awake(false);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {64, 64}}, body_reading_keep_awake,
                                  nullptr));
     CHECK(!awake_in_body);
@@ -419,7 +432,7 @@ static void read_registry_string(const wchar_t *key, const wchar_t *name, char *
 // The system's answers, read in this process with the calls the ticket names: no engine runs, so no GPU device exists.
 
 TEST(platform_info_on_windows_matches_rtlgetversion_the_bios_and_cpu_registry_values_and_the_preferred_languages) {
-    cog_platform_info info = cog_get_platform_info();
+    cog_platform_info info = platform_api->get_platform_info();
     CHECK_EQ_INT(COG_PLATFORM_WINDOWS, info.platform);
     CHECK_EQ_STR("Windows", info.os_name);
     RTL_OSVERSIONINFOW version = {.dwOSVersionInfoSize = sizeof version};
@@ -479,26 +492,28 @@ static bool record_launch(const wchar_t *url) {
 }
 
 static bool open_from_a_worker(void *, uint32_t) {
-    opened_from_thread = cog_job_get_thread_index();
-    cog_open_url("https://example.com/caf\xc3\xa9?b=c#d");
+    opened_from_thread = core_api->job_get_thread_index();
+    platform_api->open_url("https://example.com/caf\xc3\xa9?b=c#d");
     return true;
 }
 
 TEST_CHILD(device_launches_urls_on_windows) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_windows_launch_url = record_launch;
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     main_thread = GetCurrentThreadId();
     cog_loop_start();
-    cog_open_url(nullptr);
-    cog_open_url("");
-    cog_open_url("C:\\Windows\\System32\\notepad.exe");
-    cog_job job = cog_job_run(open_from_a_worker, nullptr, 1, COG_JOB_HIGH);
-    // Waited for without running it here, so a worker runs it; with none, cog_job_wait runs it on this thread.
-    if (cog_job_get_worker_count() > 0)
-        while (!cog_job_is_done(job)) {}
+    platform_api->open_url(nullptr);
+    platform_api->open_url("");
+    platform_api->open_url("C:\\Windows\\System32\\notepad.exe");
+    cog_job job = core_api->job_run(open_from_a_worker, nullptr, 1, COG_JOB_HIGH);
+    // Waited for without running it here, so a worker runs it; with none, core_api->job_wait runs it on this thread.
+    if (core_api->job_get_worker_count() > 0)
+        while (!core_api->job_is_done(job)) {}
     else
-        cog_job_wait(job);
-    cog_job_release(job);
+        core_api->job_wait(job);
+    core_api->job_release(job);
     CHECK_EQ_UINT(0, launches);
     run_next_frame();
     cog_loop_stop();
@@ -506,16 +521,16 @@ TEST_CHILD(device_launches_urls_on_windows) {
     CHECK_EQ_STR("https://example.com/caf\xc3\xa9?b=c#d", launched);
     CHECK_EQ_UINT(main_thread, launched_on_thread);
     CHECK_EQ_INT(S_FALSE, com_at_launch);
-    if (cog_job_get_worker_count() > 0) CHECK(opened_from_thread > 0);
+    if (core_api->job_get_worker_count() > 0) CHECK(opened_from_thread > 0);
 }
 
 TEST(on_windows_cog_open_url_from_a_worker_reaches_shellexecutew_on_the_main_thread_with_com_and_a_bare_path_does_nothing) {
     struct test_child child;
     SPAWN(device_launches_urls_on_windows, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: cog_open_url: url is NULL\n"
-                 "ERROR: cog_open_url: url is empty\n"
-                 "ERROR: cog_open_url: url \"C:\\Windows\\System32\\notepad.exe\" has no scheme, such as https:\n",
+    CHECK_EQ_STR("ERROR: platform_api->open_url: url is NULL\n"
+                 "ERROR: platform_api->open_url: url is empty\n"
+                 "ERROR: platform_api->open_url: url \"C:\\Windows\\System32\\notepad.exe\" has no scheme, such as https:\n",
                  after_version(&child));
 }
 
@@ -528,18 +543,20 @@ static bool display_required(void) {
 }
 
 TEST_CHILD(device_keeps_awake_on_windows) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     CHECK(!display_required());
     cog_loop_start();
     CHECK(display_required());
     run_next_frame();
     CHECK(display_required());
-    cog_set_keep_awake(false);
+    platform_api->set_keep_awake(false);
     CHECK(display_required());
     run_next_frame();
     CHECK(!display_required());
     CHECK(SetThreadExecutionState(0) & ES_CONTINUOUS);
-    cog_set_keep_awake(true);
+    platform_api->set_keep_awake(true);
     run_next_frame();
     CHECK(display_required());
     cog_loop_stop();
@@ -553,8 +570,10 @@ TEST(on_windows_keep_awake_requires_the_display_from_the_start_not_after_false_a
 }
 
 TEST_CHILD(device_starts_with_keep_awake_off_on_windows) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
-    cog_set_keep_awake(false);
+    platform_api->set_keep_awake(false);
     cog_loop_start();
     run_next_frame();
     CHECK(!display_required());
@@ -582,7 +601,7 @@ TEST(on_windows_keep_awake_turned_off_before_the_engine_starts_never_requires_th
 // The system's answers, read in this process as the ticket has them read: no engine runs, so no GPU device exists.
 
 TEST(platform_info_on_linux_matches_uname_dmi_cpuinfo_the_cores_online_and_meminfo) {
-    cog_platform_info info = cog_get_platform_info();
+    cog_platform_info info = platform_api->get_platform_info();
     const char *strings[] = {info.os_name,  info.os_version, info.device_vendor, info.device_name,
                              info.cpu_name, info.gpu_vendor, info.gpu_name,      info.locale};
     for (size_t i = 0; i < sizeof strings / sizeof *strings; i++) CHECK(strings[i]);
@@ -616,24 +635,30 @@ TEST(platform_info_on_linux_matches_uname_dmi_cpuinfo_the_cores_online_and_memin
 // The locale, from LC_ALL, LC_MESSAGES, then LANG, read once, at the first call, in a child each.
 
 TEST_CHILD(device_reads_lang_alone) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("LC_ALL");
     unsetenv("LC_MESSAGES");
     setenv("LANG", "de_DE.UTF-8", 1);
-    CHECK_EQ_STR("de-DE", cog_get_platform_info().locale);
+    CHECK_EQ_STR("de-DE", platform_api->get_platform_info().locale);
 }
 
 TEST_CHILD(device_reads_lang_c) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("LC_ALL");
     unsetenv("LC_MESSAGES");
     setenv("LANG", "C", 1);
-    CHECK_EQ_STR("", cog_get_platform_info().locale);
+    CHECK_EQ_STR("", platform_api->get_platform_info().locale);
 }
 
 TEST_CHILD(device_reads_lc_messages_before_lang) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("LC_ALL");
     setenv("LC_MESSAGES", "fr_FR.UTF-8", 1);
     setenv("LANG", "de_DE.UTF-8", 1);
-    CHECK_EQ_STR("fr-FR", cog_get_platform_info().locale);
+    CHECK_EQ_STR("fr-FR", platform_api->get_platform_info().locale);
 }
 
 TEST(on_linux_lang_de_de_utf8_gives_the_locale_de_de_lang_c_gives_none_and_lc_messages_comes_before_lang) {
@@ -649,6 +674,8 @@ TEST(on_linux_lang_de_de_utf8_gives_the_locale_de_de_lang_c_gives_none_and_lc_me
 // The GPU fields in an X11 window, as in any window above.
 
 TEST_CHILD(device_reads_the_gpu_in_an_x11_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     check_the_gpu_around(&(cog_test_desc){.size = {64, 64}});
 }
@@ -665,11 +692,13 @@ TEST(in_an_x11_window_the_gpu_fields_are_empty_before_the_device_and_the_adapter
 // the test reads, waiting for it with no time limit; nothing for NULL, "" or a bare path.
 
 static bool open_example_from_a_worker(void *, uint32_t) {
-    cog_open_url("https://example.com");
+    platform_api->open_url("https://example.com");
     return true;
 }
 
 TEST_CHILD(device_opens_urls_through_xdg_open_on_linux) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     char folder[] = "/tmp/cog-xdg-open-XXXXXX";
     CHECK(mkdtemp(folder));
     char script[64], fifo[64], path[4096];
@@ -689,16 +718,16 @@ TEST_CHILD(device_opens_urls_through_xdg_open_on_linux) {
 
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     cog_loop_start();
-    cog_open_url(nullptr);
-    cog_open_url("");
-    cog_open_url("/usr/bin/xterm");
-    cog_job job = cog_job_run(open_example_from_a_worker, nullptr, 1, COG_JOB_HIGH);
-    // Waited for without running it here, so a worker runs it; with none, cog_job_wait runs it on this thread.
-    if (cog_job_get_worker_count() > 0)
-        while (!cog_job_is_done(job)) {}
+    platform_api->open_url(nullptr);
+    platform_api->open_url("");
+    platform_api->open_url("/usr/bin/xterm");
+    cog_job job = core_api->job_run(open_example_from_a_worker, nullptr, 1, COG_JOB_HIGH);
+    // Waited for without running it here, so a worker runs it; with none, core_api->job_wait runs it on this thread.
+    if (core_api->job_get_worker_count() > 0)
+        while (!core_api->job_is_done(job)) {}
     else
-        cog_job_wait(job);
-    cog_job_release(job);
+        core_api->job_wait(job);
+    core_api->job_release(job);
     run_next_frame();
     cog_loop_stop();
 
@@ -724,9 +753,9 @@ TEST(on_linux_cog_open_url_from_a_worker_runs_xdg_open_with_it_leaving_no_zombie
     struct test_child child;
     SPAWN(device_opens_urls_through_xdg_open_on_linux, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: cog_open_url: url is NULL\n"
-                 "ERROR: cog_open_url: url is empty\n"
-                 "ERROR: cog_open_url: url \"/usr/bin/xterm\" has no scheme, such as https:\n",
+    CHECK_EQ_STR("ERROR: platform_api->open_url: url is NULL\n"
+                 "ERROR: platform_api->open_url: url is empty\n"
+                 "ERROR: platform_api->open_url: url \"/usr/bin/xterm\" has no scheme, such as https:\n",
                  after_version(&child));
 }
 
@@ -785,6 +814,8 @@ static void screensaver_wait_for_calls(uint32_t count, char *copy, size_t size) 
 }
 
 TEST_CHILD(device_inhibits_the_screensaver_on_linux) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK(standin_serve_as("org.freedesktop.ScreenSaver", screensaver_handle));
     char calls[1024];
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
@@ -794,13 +825,13 @@ TEST_CHILD(device_inhibits_the_screensaver_on_linux) {
     run_next_frame();
     // Inhibit's answer received, so that releasing reads its cookie; UnInhibit waits for the next frame.
     cog_linux_screensaver_sync();
-    cog_set_keep_awake(false);
+    platform_api->set_keep_awake(false);
     screensaver_wait_for_calls(1, calls, sizeof calls);
     CHECK_EQ_STR("Inhibit test-platform, Playing a game: 1; ", calls);
     run_next_frame();
     screensaver_wait_for_calls(2, calls, sizeof calls);
     CHECK_EQ_STR("Inhibit test-platform, Playing a game: 1; UnInhibit 1; ", calls);
-    cog_set_keep_awake(true);
+    platform_api->set_keep_awake(true);
     run_next_frame();
     screensaver_wait_for_calls(3, calls, sizeof calls);
     CHECK_EQ_STR("Inhibit test-platform, Playing a game: 1; UnInhibit 1; Inhibit test-platform, Playing a game: 2; ",
@@ -826,15 +857,17 @@ static void switch_keep_awake_over_frames(void) {
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     cog_loop_start();
     run_next_frame();
-    cog_set_keep_awake(false);
+    platform_api->set_keep_awake(false);
     run_next_frame();
-    cog_set_keep_awake(true);
+    platform_api->set_keep_awake(true);
     run_next_frame();
     cog_loop_stop();
-    CHECK_EQ_UINT(3, cog_loop_frames());
+    CHECK_EQ_UINT(3, platform_loop_frames());
 }
 
 TEST_CHILD(device_keeps_awake_without_a_session_bus_on_linux) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     // No bus named, and a runtime folder of the test's own, which holds no bus socket.
     unsetenv("DBUS_SESSION_BUS_ADDRESS");
     char runtime[] = "/tmp/cog-runtime-XXXXXX";
@@ -851,6 +884,8 @@ TEST(without_a_session_bus_keep_awake_logs_no_error_and_the_run_goes_on) {
 }
 
 TEST_CHILD(device_keeps_awake_without_a_screensaver_on_linux) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     switch_keep_awake_over_frames();
 }
 
@@ -869,11 +904,11 @@ static bool inhibited_at_start, inhibited_after_false, inhibited_after_true;
 
 static int body_switching_the_idle_inhibitor(void *) {
     inhibited_at_start = cog_wayland_idle_inhibitor();
-    cog_set_keep_awake(false);
-    cog_test_step();
+    platform_api->set_keep_awake(false);
+    platform_api->test_step();
     inhibited_after_false = cog_wayland_idle_inhibitor();
-    cog_set_keep_awake(true);
-    cog_test_step();
+    platform_api->set_keep_awake(true);
+    platform_api->test_step();
     inhibited_after_true = cog_wayland_idle_inhibitor();
     return 0;
 }
@@ -885,6 +920,8 @@ static cog_gfx_texture acquire_fake(void) {
 static void present_nothing(void) {}
 
 TEST_CHILD(device_inhibits_idle_on_wayland) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("DISPLAY");
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
@@ -925,7 +962,7 @@ TEST(on_wayland_keep_awake_holds_an_idle_inhibitor_on_the_windows_surface_not_af
 // The system's answers, read in this process as the ticket has them read: no engine runs, so no GPU device exists.
 
 TEST(platform_info_on_android_matches_the_system_properties_the_cores_configured_and_meminfo) {
-    cog_platform_info info = cog_get_platform_info();
+    cog_platform_info info = platform_api->get_platform_info();
     char line[256];
     CHECK_EQ_INT(COG_PLATFORM_ANDROID, info.platform);
     CHECK_EQ_STR("Android", info.os_name);
@@ -961,13 +998,15 @@ TEST(platform_info_on_android_matches_the_system_properties_the_cores_configured
 // nothing, for want of a CogActivity, and keep-awake and vibrating do nothing, logging nothing.
 
 TEST_CHILD(device_has_no_activity_on_android) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     cog_loop_start();
-    cog_open_url("https://example.com");
-    cog_vibrate(0.5f, 0.2f);
-    cog_set_keep_awake(false);
+    platform_api->open_url("https://example.com");
+    platform_api->vibrate(0.5f, 0.2f);
+    platform_api->set_keep_awake(false);
     run_next_frame();
-    cog_set_keep_awake(true);
+    platform_api->set_keep_awake(true);
     run_next_frame();
     cog_loop_stop();
 }
@@ -993,7 +1032,7 @@ TEST(in_a_plain_executable_on_android_a_url_is_logged_for_want_of_a_cog_activity
 // macOS's test checks.
 
 TEST(platform_info_on_ios_gives_its_version_apple_the_model_the_cores_and_ram_and_a_locale) {
-    cog_platform_info info = cog_get_platform_info();
+    cog_platform_info info = platform_api->get_platform_info();
     CHECK_EQ_INT(COG_PLATFORM_IOS, info.platform);
     CHECK_EQ_STR("iOS", info.os_name);
 #if TARGET_OS_SIMULATOR
@@ -1023,16 +1062,18 @@ TEST(platform_info_on_ios_gives_its_version_apple_the_model_the_cores_and_ram_an
 // nothing; in the Simulator, which has no haptics, so does vibrating.
 
 TEST_CHILD(device_has_no_application_on_ios) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     cog_loop_start();
-    cog_open_url("https://example.com");
-    cog_open_url("https://exa mple.com");
+    platform_api->open_url("https://example.com");
+    platform_api->open_url("https://exa mple.com");
 #if TARGET_OS_SIMULATOR
-    cog_vibrate(0.5f, 0.2f);
+    platform_api->vibrate(0.5f, 0.2f);
 #endif
-    cog_set_keep_awake(false);
+    platform_api->set_keep_awake(false);
     run_next_frame();
-    cog_set_keep_awake(true);
+    platform_api->set_keep_awake(true);
     run_next_frame();
     cog_loop_stop();
 }

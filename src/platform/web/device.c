@@ -47,7 +47,7 @@ void cog_system_open_url(const char *url) {
 
 // cog.js's, as the browser opens no page for a URL, the reason length bytes.
 [[clang::export_name("cog_web_url_refused")]] void cog_web_url_refused(size_t length) {
-    cog_web_log_refusal("cog_open_url", "a new page", length);
+    cog_web_log_refusal("platform_api->open_url", "a new page", length);
 }
 
 void cog_system_keep_awake(bool awake) {

@@ -4,10 +4,8 @@
 // and coloured by instance_index, indirect draws taking their arguments from a buffer at an offset, written by a
 // dispatch earlier in the frame or not, and draws refused for what WebGPU would refuse, all read back at probe pixels.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "gfx/lacks.h"
 #include "probe.h"
 #include "run.h"
@@ -17,18 +15,18 @@
 #include <string.h>
 
 TEST(indexed_and_indirect_calls_outside_the_render_callback_do_nothing_and_set_the_last_error_naming_them) {
-    EXPECT_ERROR("cog_gfx_set_index_buffer: valid only inside the render callback");
-    EXPECT_ERROR("cog_gfx_draw_indexed: valid only inside the render callback");
-    EXPECT_ERROR("cog_gfx_draw_indirect: valid only inside the render callback");
-    EXPECT_ERROR("cog_gfx_draw_indexed_indirect: valid only inside the render callback");
-    cog_gfx_set_index_buffer((cog_gfx_buffer){}, COG_GFX_INDEX_U16);
-    CHECK_EQ_STR("cog_gfx_set_index_buffer: valid only inside the render callback", cog_get_last_error());
-    cog_gfx_draw_indexed(0, 6, 1);
-    CHECK_EQ_STR("cog_gfx_draw_indexed: valid only inside the render callback", cog_get_last_error());
-    cog_gfx_draw_indirect((cog_gfx_buffer){}, 0);
-    CHECK_EQ_STR("cog_gfx_draw_indirect: valid only inside the render callback", cog_get_last_error());
-    cog_gfx_draw_indexed_indirect((cog_gfx_buffer){}, 0);
-    CHECK_EQ_STR("cog_gfx_draw_indexed_indirect: valid only inside the render callback", cog_get_last_error());
+    EXPECT_ERROR("gfx_api->set_index_buffer: valid only inside the render callback");
+    EXPECT_ERROR("gfx_api->draw_indexed: valid only inside the render callback");
+    EXPECT_ERROR("gfx_api->draw_indirect: valid only inside the render callback");
+    EXPECT_ERROR("gfx_api->draw_indexed_indirect: valid only inside the render callback");
+    gfx_api->set_index_buffer((cog_gfx_buffer){}, COG_GFX_INDEX_U16);
+    CHECK_EQ_STR("gfx_api->set_index_buffer: valid only inside the render callback", core_api->get_last_error());
+    gfx_api->draw_indexed(0, 6, 1);
+    CHECK_EQ_STR("gfx_api->draw_indexed: valid only inside the render callback", core_api->get_last_error());
+    gfx_api->draw_indirect((cog_gfx_buffer){}, 0);
+    CHECK_EQ_STR("gfx_api->draw_indirect: valid only inside the render callback", core_api->get_last_error());
+    gfx_api->draw_indexed_indirect((cog_gfx_buffer){}, 0);
+    CHECK_EQ_STR("gfx_api->draw_indexed_indirect: valid only inside the render callback", core_api->get_last_error());
 }
 
 // A cog_test_run body running checks, whose CHECKs return from it.
@@ -46,8 +44,8 @@ static void run_offscreen(cog_size size, cog_test_fn body) {
 // Steps while pipeline reads PENDING, as its shader is preprocessed in the background, reflected and compiled: false
 // if the engine quits first.
 static bool settle(cog_gfx_pipeline pipeline) {
-    while (cog_gfx_pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+    while (gfx_api->pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
@@ -60,19 +58,19 @@ static const char plain_wgsl[] = "@group(0) @binding(0) var<uniform> color: vec4
 
 // A pipeline of plain_wgsl's shader drawing primitive, positions of two floats in vertex buffer slot 0.
 static cog_gfx_pipeline plain_pipeline(cog_gfx_shader shader, cog_gfx_primitive primitive) {
-    return cog_gfx_pipeline_create(cog_new_resource_id(),
-                                   &(cog_gfx_pipeline_desc){
-                                       .shader = shader,
-                                       .vertex = "vs",
-                                       .fragment = "fs",
-                                       .buffers[0] = {.stride = 8, .attributes = {{0, COG_GFX_VERTEX_FLOAT32X2, 0}}},
-                                       .primitive = primitive,
-                                       .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
-                                   });
+    return gfx_api->pipeline_create(core_api->new_resource_id(),
+                                    &(cog_gfx_pipeline_desc){
+                                        .shader = shader,
+                                        .vertex = "vs",
+                                        .fragment = "fs",
+                                        .buffers[0] = {.stride = 8, .attributes = {{0, COG_GFX_VERTEX_FLOAT32X2, 0}}},
+                                        .primitive = primitive,
+                                        .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
+                                    });
 }
 
 static void set_color(cog_vec4 color) {
-    cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = {&color, sizeof color}});
+    gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = {&color, sizeof color}});
 }
 
 // The corners of a square of a 20 by 20 target, 8 pixels from (x, y) to (x + 8, y + 8), in clip space: top left, top
@@ -99,7 +97,7 @@ static void quadrant_corners(float corners_of[4][8]) {
 #define WHITE {255, 255, 255, 255}
 
 static void pass_begin(cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}}});
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}}});
 }
 
 // ---- a quad indexed as a list and as a strip, with 16-bit and 32-bit indices
@@ -115,23 +113,23 @@ static struct {
 static void render_indexed(void *, cog_gfx_texture target) {
     pass_begin(target);
     if (indexed.list.id) {
-        cog_gfx_set_vertex_buffers(&indexed.vertices, 1);
-        cog_gfx_set_pipeline(indexed.list);
-        cog_gfx_set_index_buffer(indexed.u16, COG_GFX_INDEX_U16);
+        gfx_api->set_vertex_buffers(&indexed.vertices, 1);
+        gfx_api->set_pipeline(indexed.list);
+        gfx_api->set_index_buffer(indexed.u16, COG_GFX_INDEX_U16);
         set_color((cog_vec4){1, 0, 0, 1});
-        cog_gfx_draw_indexed(0, 6, 1);
-        cog_gfx_set_index_buffer(indexed.u32, COG_GFX_INDEX_U32);
+        gfx_api->draw_indexed(0, 6, 1);
+        gfx_api->set_index_buffer(indexed.u32, COG_GFX_INDEX_U32);
         set_color((cog_vec4){0, 1, 0, 1});
-        cog_gfx_draw_indexed(0, 6, 1);
-        cog_gfx_set_pipeline(indexed.strip);
-        cog_gfx_set_index_buffer(indexed.u16, COG_GFX_INDEX_U16);
+        gfx_api->draw_indexed(0, 6, 1);
+        gfx_api->set_pipeline(indexed.strip);
+        gfx_api->set_index_buffer(indexed.u16, COG_GFX_INDEX_U16);
         set_color((cog_vec4){0, 0, 1, 1});
-        cog_gfx_draw_indexed(6, 4, 1);
-        cog_gfx_set_index_buffer(indexed.u32, COG_GFX_INDEX_U32);
+        gfx_api->draw_indexed(6, 4, 1);
+        gfx_api->set_index_buffer(indexed.u32, COG_GFX_INDEX_U32);
         set_color((cog_vec4){1, 1, 1, 1});
-        cog_gfx_draw_indexed(6, 4, 1);
+        gfx_api->draw_indexed(6, 4, 1);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
@@ -142,14 +140,14 @@ static void drawing_indexed(void) {
     // left, top right, bottom left, bottom right.
     const uint16_t u16[] = {0, 1, 2, 0, 2, 3, 8, 9, 11, 10};
     const uint32_t u32[] = {4, 5, 6, 4, 6, 7, 12, 13, 15, 14};
-    indexed.vertices = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
-    indexed.u16 = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_INDEX, COG_BYTES(u16));
-    indexed.u32 = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_INDEX, COG_BYTES(u32));
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), plain_wgsl, nullptr, 0);
+    indexed.vertices = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
+    indexed.u16 = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDEX, COG_BYTES(u16));
+    indexed.u32 = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDEX, COG_BYTES(u32));
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), plain_wgsl, nullptr, 0);
     indexed.strip = plain_pipeline(shader, COG_GFX_TRIANGLE_STRIP);
     indexed.list = plain_pipeline(shader, COG_GFX_TRIANGLES);
     CHECK(settle(indexed.list) && settle(indexed.strip));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(indexed.strip));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(indexed.strip));
     // Each square's centre and two opposite corners, one in each of its triangles, and clear between them.
     PROBE({5, 5, RED}, {2, 7, RED}, {7, 2, RED}, {14, 5, GREEN}, {12, 7, GREEN}, {17, 2, GREEN}, {5, 14, BLUE},
           {2, 17, BLUE}, {7, 12, BLUE}, {14, 14, WHITE}, {12, 17, WHITE}, {17, 12, WHITE}, {0, 0, BLACK},
@@ -159,7 +157,9 @@ static void drawing_indexed(void) {
 BODY(drawing_indexed)
 
 TEST_CHILD(draws_indexed) {
-    cog_on_render(render_indexed, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_indexed, nullptr);
     run_offscreen((cog_size){20, 20}, body_drawing_indexed);
 }
 
@@ -188,11 +188,11 @@ static struct {
 static void render_instanced(void *, cog_gfx_texture target) {
     pass_begin(target);
     if (instanced.pipeline.id) {
-        cog_gfx_set_pipeline(instanced.pipeline);
-        cog_gfx_set_vertex_buffers(instanced.buffers, 2);
-        cog_gfx_draw(0, 6, 16);
+        gfx_api->set_pipeline(instanced.pipeline);
+        gfx_api->set_vertex_buffers(instanced.buffers, 2);
+        gfx_api->draw(0, 6, 16);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
@@ -205,11 +205,11 @@ static void drawing_instances(void) {
         offsets[i][0] = (float)(i % 4) / 2;
         offsets[i][1] = -(float)(i / 4) / 2;
     }
-    instanced.buffers[0] = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(square));
-    instanced.buffers[1] = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(offsets));
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), instanced_wgsl, nullptr, 0);
-    instanced.pipeline = cog_gfx_pipeline_create(
-        cog_new_resource_id(),
+    instanced.buffers[0] = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(square));
+    instanced.buffers[1] = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(offsets));
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), instanced_wgsl, nullptr, 0);
+    instanced.pipeline = gfx_api->pipeline_create(
+        core_api->new_resource_id(),
         &(cog_gfx_pipeline_desc){
             .shader = shader,
             .vertex = "vs",
@@ -219,7 +219,7 @@ static void drawing_instances(void) {
             .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
         });
     CHECK(settle(instanced.pipeline));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(instanced.pipeline));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(instanced.pipeline));
     // Each instance's centre in its colour, within one step, and clear at the corner of its cell.
     probe_point points[32];
     for (int i = 0; i < 16; i++) {
@@ -233,7 +233,9 @@ static void drawing_instances(void) {
 BODY(drawing_instances)
 
 TEST_CHILD(draws_instances) {
-    cog_on_render(render_instanced, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_instanced, nullptr);
     run_offscreen((cog_size){40, 40}, body_drawing_instances);
 }
 
@@ -265,26 +267,26 @@ static struct {
 // square of a quadrant, then clears the written, so a frame draws them only if its own dispatch wrote them.
 static void render_indirect(void *, cog_gfx_texture target) {
     if (indirect.draw.id) {
-        cog_gfx_set_pipeline(indirect.write);
-        cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = indirect.written});
-        cog_gfx_dispatch(1, 1, 1);
+        gfx_api->set_pipeline(indirect.write);
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = indirect.written});
+        gfx_api->dispatch(1, 1, 1);
     }
     pass_begin(target);
     if (indirect.draw.id) {
-        cog_gfx_set_pipeline(indirect.draw);
-        cog_gfx_set_vertex_buffers(&indirect.vertices, 1);
-        cog_gfx_set_index_buffer(indirect.indices, COG_GFX_INDEX_U32);
+        gfx_api->set_pipeline(indirect.draw);
+        gfx_api->set_vertex_buffers(&indirect.vertices, 1);
+        gfx_api->set_index_buffer(indirect.indices, COG_GFX_INDEX_U32);
         set_color((cog_vec4){1, 1, 1, 1});
-        cog_gfx_draw_indirect(indirect.given, 4);
-        cog_gfx_draw_indexed_indirect(indirect.given, 24);
-        cog_gfx_draw_indirect(indirect.written, 16);
-        cog_gfx_draw_indexed_indirect(indirect.written, 32);
+        gfx_api->draw_indirect(indirect.given, 4);
+        gfx_api->draw_indexed_indirect(indirect.given, 24);
+        gfx_api->draw_indirect(indirect.written, 16);
+        gfx_api->draw_indexed_indirect(indirect.written, 32);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     if (indirect.draw.id) {
-        cog_gfx_set_pipeline(indirect.clear);
-        cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = indirect.written});
-        cog_gfx_dispatch(1, 1, 1);
+        gfx_api->set_pipeline(indirect.clear);
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = indirect.written});
+        gfx_api->dispatch(1, 1, 1);
     }
     probe_read(target);
 }
@@ -300,20 +302,20 @@ static void drawing_indirect(void) {
     const uint32_t indices[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
     // A draw of the top left square at byte 4, and an indexed one of the top right square's indices at byte 24.
     const uint32_t given[12] = {[1] = 6, 1, 0, 0, [6] = 6, 1, 6, 0, 0};
-    indirect.vertices = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
-    indirect.indices = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_INDEX, COG_BYTES(indices));
-    indirect.given = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(given));
-    indirect.written = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_INDIRECT | COG_GFX_BUFFER_STORAGE,
-                                             (cog_bytes){nullptr, 64});
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), plain_wgsl, nullptr, 0);
-    cog_gfx_shader arguments = cog_gfx_shader_create(cog_new_resource_id(), arguments_wgsl, nullptr, 0);
-    indirect.write = cog_gfx_pipeline_create(cog_new_resource_id(),
-                                             &(cog_gfx_pipeline_desc){.shader = arguments, .compute = "write"});
-    indirect.clear = cog_gfx_pipeline_create(cog_new_resource_id(),
-                                             &(cog_gfx_pipeline_desc){.shader = arguments, .compute = "clear"});
+    indirect.vertices = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
+    indirect.indices = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDEX, COG_BYTES(indices));
+    indirect.given = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(given));
+    indirect.written = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDIRECT | COG_GFX_BUFFER_STORAGE,
+                                              (cog_bytes){nullptr, 64});
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), plain_wgsl, nullptr, 0);
+    cog_gfx_shader arguments = gfx_api->shader_create(core_api->new_resource_id(), arguments_wgsl, nullptr, 0);
+    indirect.write = gfx_api->pipeline_create(core_api->new_resource_id(),
+                                              &(cog_gfx_pipeline_desc){.shader = arguments, .compute = "write"});
+    indirect.clear = gfx_api->pipeline_create(core_api->new_resource_id(),
+                                              &(cog_gfx_pipeline_desc){.shader = arguments, .compute = "clear"});
     indirect.draw = plain_pipeline(shader, COG_GFX_TRIANGLES);
     CHECK(settle(indirect.draw) && settle(indirect.write) && settle(indirect.clear));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(indirect.write));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(indirect.write));
     PROBE({5, 5, WHITE}, {2, 7, WHITE}, {14, 5, WHITE}, {17, 2, WHITE}, {5, 14, WHITE}, {7, 12, WHITE},
           {14, 14, WHITE}, {12, 17, WHITE}, {0, 0, BLACK}, {10, 10, BLACK}, {19, 19, BLACK});
 }
@@ -321,7 +323,9 @@ static void drawing_indirect(void) {
 BODY(drawing_indirect)
 
 TEST_CHILD(draws_indirect) {
-    cog_on_render(render_indirect, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_indirect, nullptr);
     run_offscreen((cog_size){20, 20}, body_drawing_indirect);
 }
 
@@ -342,7 +346,7 @@ static struct {
 
 // Keeps the last error, the count's.
 static void keep_error(int *count) {
-    snprintf(refused.errors[*count], sizeof refused.errors[0], "%s", cog_get_last_error());
+    snprintf(refused.errors[*count], sizeof refused.errors[0], "%s", core_api->get_last_error());
     ++*count;
 }
 
@@ -352,47 +356,47 @@ static void render_refused(void *, cog_gfx_texture target) {
     int count = 0;
     if (trying) {
         refused.tried = true;
-        cog_gfx_draw_indexed(0, 6, 1);
+        gfx_api->draw_indexed(0, 6, 1);
         keep_error(&count);
         // Set outside a pass, a compute pipeline is checked by the pass's draws.
-        cog_gfx_set_pipeline(refused.compute);
+        gfx_api->set_pipeline(refused.compute);
     }
     pass_begin(target);
     if (trying) {
-        cog_gfx_draw(0, 6, 1);
+        gfx_api->draw(0, 6, 1);
         keep_error(&count);
-        cog_gfx_set_pipeline(refused.list);
-        cog_gfx_set_vertex_buffers(&refused.corners, 1);
+        gfx_api->set_pipeline(refused.list);
+        gfx_api->set_vertex_buffers(&refused.corners, 1);
         set_color((cog_vec4){0, 1, 0, 1});
-        cog_gfx_draw(0, 6, 1);
+        gfx_api->draw(0, 6, 1);
         keep_error(&count);
-        cog_gfx_draw_indexed(0, 6, 1);
+        gfx_api->draw_indexed(0, 6, 1);
         keep_error(&count);
-        cog_gfx_set_index_buffer(refused.vertex_only, COG_GFX_INDEX_U16);
-        cog_gfx_draw_indexed(0, 6, 1);
+        gfx_api->set_index_buffer(refused.vertex_only, COG_GFX_INDEX_U16);
+        gfx_api->draw_indexed(0, 6, 1);
         keep_error(&count);
-        cog_gfx_set_index_buffer(refused.indices, COG_GFX_INDEX_U16);
-        cog_gfx_draw_indexed(4, 6, 1);
+        gfx_api->set_index_buffer(refused.indices, COG_GFX_INDEX_U16);
+        gfx_api->draw_indexed(4, 6, 1);
         keep_error(&count);
-        cog_gfx_draw_indirect(refused.vertex_only, 0);
+        gfx_api->draw_indirect(refused.vertex_only, 0);
         keep_error(&count);
     }
     if (trying && refused.indirect) {
-        cog_gfx_draw_indirect(refused.args, 2);
+        gfx_api->draw_indirect(refused.args, 2);
         keep_error(&count);
-        cog_gfx_draw_indexed_indirect(refused.args, 0);
+        gfx_api->draw_indexed_indirect(refused.args, 0);
         keep_error(&count);
-        cog_gfx_draw_indirect(refused.args, 4);
+        gfx_api->draw_indirect(refused.args, 4);
         keep_error(&count);
     }
     if (refused.list.id) {
-        cog_gfx_set_pipeline(refused.list);
-        cog_gfx_set_vertex_buffers(&refused.square, 1);
-        cog_gfx_set_index_buffer(refused.indices, COG_GFX_INDEX_U16);
+        gfx_api->set_pipeline(refused.list);
+        gfx_api->set_vertex_buffers(&refused.square, 1);
+        gfx_api->set_index_buffer(refused.indices, COG_GFX_INDEX_U16);
         set_color((cog_vec4){1, 0, 0, 1});
-        cog_gfx_draw_indexed(0, 6, 1);
+        gfx_api->draw_indexed(0, 6, 1);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
@@ -401,16 +405,16 @@ static const struct {
     const char *error;
     bool indirect;
 } refusals[] = {
-    {"cog_gfx_draw_indexed: valid only inside a pass: begin one first"},
-    {"cog_gfx_draw: the pipeline is a compute one, which is set and dispatched outside passes"},
-    {"cog_gfx_draw: the vertex buffer in slot 0 holds 4 vertices, and the draw reads 6"},
-    {"cog_gfx_draw_indexed: no index buffer is set"},
-    {"cog_gfx_draw_indexed: the index buffer set lacks COG_GFX_BUFFER_INDEX usage"},
-    {"cog_gfx_draw_indexed: the draw reads indices 4 to 9, past the 6 the index buffer holds"},
-    {"cog_gfx_draw_indirect: the buffer lacks COG_GFX_BUFFER_INDIRECT usage"},
-    {"cog_gfx_draw_indirect: offset 2 is not a multiple of 4", true},
-    {"cog_gfx_draw_indexed_indirect: the 20 bytes of arguments at offset 0 run past the buffer's 16", true},
-    {"cog_gfx_draw_indirect: the 16 bytes of arguments at offset 4 run past the buffer's 16", true},
+    {"gfx_api->draw_indexed: valid only inside a pass: begin one first"},
+    {"gfx_api->draw: the pipeline is a compute one, which is set and dispatched outside passes"},
+    {"gfx_api->draw: the vertex buffer in slot 0 holds 4 vertices, and the draw reads 6"},
+    {"gfx_api->draw_indexed: no index buffer is set"},
+    {"gfx_api->draw_indexed: the index buffer set lacks COG_GFX_BUFFER_INDEX usage"},
+    {"gfx_api->draw_indexed: the draw reads indices 4 to 9, past the 6 the index buffer holds"},
+    {"gfx_api->draw_indirect: the buffer lacks COG_GFX_BUFFER_INDIRECT usage"},
+    {"gfx_api->draw_indirect: offset 2 is not a multiple of 4", true},
+    {"gfx_api->draw_indexed_indirect: the 20 bytes of arguments at offset 0 run past the buffer's 16", true},
+    {"gfx_api->draw_indirect: the 16 bytes of arguments at offset 4 run past the buffer's 16", true},
 };
 
 constexpr int refusal_count = sizeof refusals / sizeof refusals[0];
@@ -422,17 +426,17 @@ static void refusing(void) {
     const float square[] = {-1, 1, 1, 1, 1, -1, -1, -1};
     const uint16_t indices[] = {0, 1, 2, 0, 2, 3};
     const uint32_t args[4] = {6, 1, 0, 0};
-    refused.corners = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(corners_of));
-    refused.square = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(square));
-    refused.indices = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_INDEX, COG_BYTES(indices));
-    refused.vertex_only = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(args));
+    refused.corners = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(corners_of));
+    refused.square = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(square));
+    refused.indices = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDEX, COG_BYTES(indices));
+    refused.vertex_only = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(args));
     refused.indirect = makes_indirect_buffers();
     if (refused.indirect)
-        refused.args = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(args));
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), plain_wgsl, nullptr, 0);
-    cog_gfx_shader arguments = cog_gfx_shader_create(cog_new_resource_id(), arguments_wgsl, nullptr, 0);
-    refused.compute = cog_gfx_pipeline_create(cog_new_resource_id(),
-                                              &(cog_gfx_pipeline_desc){.shader = arguments, .compute = "write"});
+        refused.args = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(args));
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), plain_wgsl, nullptr, 0);
+    cog_gfx_shader arguments = gfx_api->shader_create(core_api->new_resource_id(), arguments_wgsl, nullptr, 0);
+    refused.compute = gfx_api->pipeline_create(core_api->new_resource_id(),
+                                               &(cog_gfx_pipeline_desc){.shader = arguments, .compute = "write"});
     refused.list = plain_pipeline(shader, COG_GFX_TRIANGLES);
     CHECK(settle(refused.list) && settle(refused.compute));
     PROBE({0, 0, RED}, {10, 10, RED}, {19, 19, RED});
@@ -447,7 +451,9 @@ static void refusing(void) {
 BODY(refusing)
 
 TEST_CHILD(refuses_indexed_draws) {
-    cog_on_render(render_refused, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_refused, nullptr);
     run_offscreen((cog_size){20, 20}, body_refusing);
 }
 

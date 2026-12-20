@@ -4,9 +4,9 @@
 // decoder, which the item waits for, running again until it has answered. The upload with its pixels, or with the
 // browser's decoded image, and a full chain of mips follow on the main thread.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <string.h>
 
@@ -29,8 +29,8 @@ static bool decode_item(void *payload, uint32_t) {
     case COG_GFX_IMAGE_DECODED: cog_gfx_image_decoded(d->texture, d->image); break;
     case COG_GFX_IMAGE_FAILED: cog_gfx_image_failed(d->texture, why); break;
     }
-    cog_free(d->file);
-    cog_free(d);
+    core_api->free(d->file);
+    core_api->free(d);
     return true;
 }
 
@@ -43,18 +43,18 @@ const char *cog_gfx_image_kind(cog_bytes file) {
 
 bool cog_gfx_image_file_ok(cog_bytes file, const char *call) {
     if (!file.ptr && file.size) {
-        cog_fail_at_call(call, "file.ptr is NULL with a size of %zu", file.size);
+        core_api->fail_at_call(call, "file.ptr is NULL with a size of %zu", file.size);
         return false;
     }
     if (!file.size) {
-        cog_fail_at_call(call, "file is empty");
+        core_api->fail_at_call(call, "file is empty");
         return false;
     }
     return true;
 }
 
-cog_gfx_texture cog_gfx_texture_create_image(cog_resource res, cog_bytes file, bool linear) {
-    if (!res.id || !cog_gfx_image_file_ok(file, __func__)) return (cog_gfx_texture){};
+cog_gfx_texture gfx_texture_create_image(cog_resource res, cog_bytes file, bool linear) {
+    if (!res.id || !cog_gfx_image_file_ok(file, "gfx_api->texture_create_image")) return (cog_gfx_texture){};
     cog_gfx_object *texture = cog_gfx_object_new(COG_GFX_KIND_TEXTURE, nullptr, 0);
     texture->texture = (cog_gfx_texture_shape){
         .type = COG_GFX_TEXTURE_2D,
@@ -66,14 +66,14 @@ cog_gfx_texture cog_gfx_texture_create_image(cog_resource res, cog_bytes file, b
     };
     texture->decoding = true;
     // Copied before the put, as a refused put destroys the texture.
-    decode *d = cog_alloc(sizeof *d);
-    *d = (decode){.texture = texture, .file = memcpy(cog_alloc(file.size), file.ptr, file.size), .size = file.size};
-    cog_gfx_texture made = {cog_gfx_put(res, &cog_gfx_texture_resource, texture, __func__)};
+    decode *d = core_api->alloc(sizeof *d);
+    *d = (decode){.texture = texture, .file = memcpy(core_api->alloc(file.size), file.ptr, file.size), .size = file.size};
+    cog_gfx_texture made = {cog_gfx_put(res, &cog_gfx_texture_resource, texture, "gfx_api->texture_create_image")};
     if (!made.id) {
-        cog_free(d->file);
-        cog_free(d);
+        core_api->free(d->file);
+        core_api->free(d);
         return made;
     }
-    cog_job_release(cog_job_run(decode_item, d, 1, COG_JOB_BACKGROUND));
+    core_api->job_release(core_api->job_run(decode_item, d, 1, COG_JOB_BACKGROUND));
     return made;
 }

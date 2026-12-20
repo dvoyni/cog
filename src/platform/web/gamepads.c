@@ -11,7 +11,7 @@
 // Rumble plays a dual-rumble effect on the pad's vibrationActuator, the low-frequency strength as its strong magnitude
 // and the high-frequency one as its weak, for the duration in milliseconds. A pad without an actuator has no motors.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "platform/platform.h"
 #include "cog.h"
 

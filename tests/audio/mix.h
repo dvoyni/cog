@@ -7,7 +7,6 @@
 #include "audio/audio.h"
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "test.h"
 
 #include <math.h>
@@ -85,21 +84,21 @@ static inline int body_checking(void *) {
 static inline void run_without_device(cog_update_fn update, void (*check)(void)) {
     checks = check;
     cog_hooks.acquire = acquire_none;
-    cog_on_update(update, nullptr);
+    platform_api->on_update(update, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_checking, nullptr));
 }
 
 // Steps until sound is no longer pending, however long its decode takes, and gives its state.
 static inline cog_resource_state settle(cog_sound sound) {
-    while (cog_sound_get_state(sound) == COG_RESOURCE_PENDING) cog_test_step();
-    return cog_sound_get_state(sound);
+    while (audio_api->sound_get_state(sound) == COG_RESOURCE_PENDING) platform_api->test_step();
+    return audio_api->sound_get_state(sound);
 }
 
 // Steps until the id is no longer pending, however long its loader's work takes, and gives its state. An id's sound
 // reads READY before the id does, which waits for its loader to return.
 static inline cog_resource_state settle_id(const char *id) {
-    while (cog_get_resource_state(id) == COG_RESOURCE_PENDING) cog_test_step();
-    return cog_get_resource_state(id);
+    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING) platform_api->test_step();
+    return core_api->get_resource_state(id);
 }
 
 // The errors logged since hear_errors, which writes each message's line as the console does and counts the errors.
@@ -116,17 +115,17 @@ static inline void count_errors(void *, cog_log_level level, const char *message
 }
 
 static inline void hear_errors(void) {
-    cog_on_log(count_errors, nullptr);
+    core_api->on_log(count_errors, nullptr);
 }
 
 // Steps until count errors have been logged since hear_errors, however long the threads logging them take.
 static inline void wait_for_errors(uint32_t count) {
-    while (__atomic_load_n(&errors_logged, __ATOMIC_ACQUIRE) < count) cog_test_step();
+    while (__atomic_load_n(&errors_logged, __ATOMIC_ACQUIRE) < count) platform_api->test_step();
 }
 
 // A sound decoded from data, or streamed, settled.
 static inline cog_sound created_from(cog_bytes data, bool stream) {
-    cog_sound sound = cog_sound_create(cog_new_resource_id(), data, stream);
+    cog_sound sound = audio_api->sound_create(core_api->new_resource_id(), data, stream);
     settle(sound);
     return sound;
 }
@@ -141,7 +140,7 @@ static float rendered[most_frames * 2];
 // Renders frames into rendered, which must all be written.
 static inline void render(uint32_t frames) {
     memset(rendered, 0xff, (size_t)frames * 2 * sizeof *rendered);
-    CHECK_EQ_UINT(frames, cog_test_audio_render(rendered, frames));
+    CHECK_EQ_UINT(frames, audio_api->test_render(rendered, frames));
 }
 
 // The first index of count samples rendered from at that is not silent, or count.

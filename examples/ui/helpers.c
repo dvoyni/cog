@@ -11,12 +11,12 @@ bool same_entity(cog_entity one, cog_entity other) {
 }
 
 void begin_building(screen_builder *builder) {
-    builder->buffer = cog_world_get_command_buffer(builder->world);
+    builder->buffer = ecs_api->world_get_command_buffer(builder->world);
 }
 
 void end_building(screen_builder *builder) {
-    cog_world_submit(builder->world, builder->buffer);
-    cog_world_drain_buffers(builder->world);
+    ecs_api->world_submit(builder->world, builder->buffer);
+    ecs_api->world_drain_buffers(builder->world);
     builder->buffer = (cog_command_buffer){};
 }
 
@@ -24,16 +24,16 @@ cog_entity add_element(screen_builder *builder, cog_entity parent, cog_ui_elemen
     cog_entity entity;
     const cog_node node = {.parent = parent};
     const cog_visibility visibility = {.visible = true, .layers = builder->layers};
-    cog_command_buffer_create_entities(
+    ecs_api->command_buffer_create_entities(
         builder->buffer, 1,
-        (const cog_component[]){cog_node_component(), cog_ui_element_component(), cog_visibility_component()},
+        (const cog_component[]){scene_api->node_component(), ui_api->element_component(), scene_api->visibility_component()},
         (const void *const[]){&node, &element, &visibility}, 3, &entity);
     return entity;
 }
 
 cog_entity add_label(screen_builder *builder, cog_entity parent, const char *string, float size, cog_color color) {
     cog_gfx_text text =
-        cog_gfx_text_create(cog_new_resource_id(), builder->font, string, &(cog_gfx_text_style){.size = size});
+        gfx_api->text_create(core_api->new_resource_id(), builder->font, string, &(cog_gfx_text_style){.size = size});
     return add_element(builder, parent, (cog_ui_element){.text = text, .color = color, .flags = COG_UI_AUTO_SIZE});
 }
 
@@ -47,11 +47,11 @@ cog_entity add_labelled(screen_builder *builder, cog_entity parent, cog_ui_eleme
 }
 
 void add_looks(screen_builder *builder, cog_entity entity, cog_ui_looks looks) {
-    cog_command_buffer_add(builder->buffer, &entity, 1, cog_ui_looks_component(), &looks);
+    ecs_api->command_buffer_add(builder->buffer, &entity, 1, ui_api->looks_component(), &looks);
 }
 
 cog_gfx_text text_of(cog_world world, cog_entity element) {
-    const cog_ui_element *shown = cog_entity_read(world, element, cog_ui_element_component());
+    const cog_ui_element *shown = ecs_api->entity_read(world, element, ui_api->element_component());
     return shown ? shown->text : (cog_gfx_text){};
 }
 
@@ -62,34 +62,34 @@ void set_label(cog_world world, cog_entity element, const char *format, ...) {
     vsnprintf(string, sizeof string, format, arguments);
     va_end(arguments);
     cog_gfx_text text = text_of(world, element);
-    if (text.id && strcmp(cog_gfx_text_get_info(text).string, string) != 0) cog_gfx_text_update(text, string, nullptr);
+    if (text.id && strcmp(gfx_api->text_get_info(text).string, string) != 0) gfx_api->text_update(text, string, nullptr);
 }
 
 // Destroys the texts entity and everything below it show.
 static void destroy_texts(cog_world world, cog_entity entity) {
     cog_gfx_text text = text_of(world, entity);
-    if (text.id) cog_gfx_text_destroy(text);
-    for (cog_entity child = cog_node_get_first_child(world, entity); child.index;
-         child = cog_node_get_next_sibling(world, child))
+    if (text.id) gfx_api->text_destroy(text);
+    for (cog_entity child = scene_api->node_get_first_child(world, entity); child.index;
+         child = scene_api->node_get_next_sibling(world, child))
         destroy_texts(world, child);
 }
 
 void destroy_tree(screen_builder *builder, cog_entity entity) {
     destroy_texts(builder->world, entity);
-    cog_node_destroy_subtree(builder->world, builder->buffer, entity);
+    scene_api->node_destroy_subtree(builder->world, builder->buffer, entity);
 }
 
 void order_children(cog_world world, cog_entity parent, const cog_entity *children, uint32_t count) {
     cog_entity after = {};
     for (uint32_t i = 0; i < count; after = children[i++])
-        if (!same_entity(cog_node_get_prev_sibling(world, children[i]), after))
-            cog_node_set_parent_after(world, children[i], parent, after);
+        if (!same_entity(scene_api->node_get_prev_sibling(world, children[i]), after))
+            scene_api->node_set_parent_after(world, children[i], parent, after);
 }
 
 void show(cog_world world, cog_entity entity, bool shown) {
-    const cog_visibility *visibility = cog_entity_read(world, entity, cog_visibility_component());
+    const cog_visibility *visibility = ecs_api->entity_read(world, entity, scene_api->visibility_component());
     if (visibility && visibility->visible != shown)
-        ((cog_visibility *)cog_entity_write(world, entity, cog_visibility_component()))->visible = shown;
+        ((cog_visibility *)ecs_api->entity_write(world, entity, scene_api->visibility_component()))->visible = shown;
 }
 
 void add_field_parts(screen_builder *builder, cog_entity field, float width, cog_color caret_color,

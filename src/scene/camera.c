@@ -2,10 +2,9 @@
 // last rendered into, a camera's viewport and projection over a target, and its rays and target pixels over the target
 // of its last render (api.md, scene; architecture.md, Scene, Cameras).
 
-#include "core/core.h"
-#include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 #include <string.h>
@@ -14,41 +13,41 @@ constexpr float default_fov_y_degrees = 60, default_near = 0.1f, default_far = 1
 constexpr float default_ortho_near = -1000.0f, default_ortho_far = 1000.0f;
 
 void scene_cameras_free(scene_cameras *cameras) {
-    if (cameras->arena) cog_arena_destroy(cameras->arena);
-    cog_free(cameras->rendered);
+    if (cameras->arena) core_api->arena_destroy(cameras->arena);
+    core_api->free(cameras->rendered);
 }
 
 // The index of camera among those rendered so far, rendered_count for none.
 static uint32_t rendered_index(const scene_cameras *cameras, cog_entity camera) {
     uint32_t i = 0;
-    while (i < cameras->rendered_count && !scene_same_entity(cameras->rendered[i].camera, camera)) i++;
+    while (i < cameras->rendered_count && !cog_entity_equal(cameras->rendered[i].camera, camera)) i++;
     return i;
 }
 
 // Whether camera is among the count entities of list.
 static bool listed(cog_entity camera, const cog_entity *list, uint32_t count) {
     for (uint32_t i = 0; i < count; i++)
-        if (scene_same_entity(list[i], camera)) return true;
+        if (cog_entity_equal(list[i], camera)) return true;
     return false;
 }
 
 void scene_cameras_sort(scene_cameras *cameras, cog_query query, bool reset) {
     if (reset) {
-        if (cameras->arena) cog_arena_reset(cameras->arena);
+        if (cameras->arena) core_api->arena_reset(cameras->arena);
         cameras->entities = nullptr;
         cameras->count = 0;
     }
     uint32_t chunk_count, count = 0;
-    const cog_chunk *chunks = cog_query_chunks(query, &chunk_count);
+    const cog_chunk *chunks = ecs_api->query_chunks(query, &chunk_count);
     for (uint32_t i = 0; i < chunk_count; i++) count += chunks[i].count;
-    cog_arena *arena = cog_get_thread_arena();
-    size_t start = cog_arena_mark(arena);
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t start = core_api->arena_mark(arena);
     // An insertion sort by order, then index, as cameras are few.
     cog_entity *sorted = COG_ARENA_ALLOC_ARRAY(arena, cog_entity, count);
     int32_t *orders = COG_ARENA_ALLOC_ARRAY(arena, int32_t, count);
     uint32_t placed = 0;
     for (uint32_t i = 0; i < chunk_count; i++) {
-        const cog_entity *ids = ecs_chunk_ids(chunks[i].base);
+        const cog_entity *ids = cog_chunk_ids(&chunks[i]);
         const cog_camera *column = cog_chunk_column(&chunks[i], 0);
         for (uint32_t row = 0; row < chunks[i].count; row++, placed++) {
             uint32_t at = placed;
@@ -64,12 +63,12 @@ void scene_cameras_sort(scene_cameras *cameras, cog_query query, bool reset) {
     }
     size_t size = count * sizeof *sorted;
     if (cameras->count != count || (size && memcmp(cameras->entities, sorted, size))) {
-        if (!cameras->arena) cameras->arena = cog_arena_create(1024);
-        void *entities = size ? cog_arena_alloc(cameras->arena, size, alignof(cog_entity)) : nullptr;
+        if (!cameras->arena) cameras->arena = core_api->arena_create(1024);
+        void *entities = size ? core_api->arena_alloc(cameras->arena, size, alignof(cog_entity)) : nullptr;
         cameras->entities = size ? memcpy(entities, sorted, size) : nullptr;
         cameras->count = count;
     }
-    cog_arena_reset_to(arena, start);
+    core_api->arena_reset_to(arena, start);
     if (!reset) return;
     // A camera's entity gone, or its camera, its last target size goes with it.
     uint32_t kept = 0;
@@ -90,15 +89,15 @@ void scene_camera_set_rendered(scene_cameras *cameras, cog_entity camera, cog_si
     if (i == cameras->rendered_count) {
         if (cameras->rendered_count == cameras->rendered_capacity) {
             cameras->rendered_capacity = cameras->rendered_capacity ? cameras->rendered_capacity * 2 : 4;
-            cameras->rendered = cog_realloc(cameras->rendered, cameras->rendered_capacity * sizeof *cameras->rendered);
+            cameras->rendered = core_api->realloc(cameras->rendered, cameras->rendered_capacity * sizeof *cameras->rendered);
         }
         cameras->rendered_count++;
     }
     cameras->rendered[i] = (struct scene_rendered){camera, size};
 }
 
-const cog_entity *cog_scene_get_cameras(cog_scene scene, uint32_t *count) {
-    static const char call[] = "cog_scene_get_cameras";
+const cog_entity *scene_get_cameras(cog_scene scene, uint32_t *count) {
+    static const char call[] = "scene_api->get_cameras";
     if (count) *count = 0;
     scene_cameras *cameras = scene_get_camera_list(scene, call);
     if (!cameras) return nullptr;
@@ -134,8 +133,8 @@ const cog_camera *scene_camera_of(cog_scene scene, cog_entity camera, const char
     if (!scene.id || !camera.index) return nullptr;
     *world = scene_get_world(scene, call);
     if (!world->id) return nullptr;
-    const cog_camera *found = cog_entity_read(*world, camera, scene_components.camera);
-    if (!found) cog_fail_at_call(call, "%s has no camera", name);
+    const cog_camera *found = ecs_api->entity_read(*world, camera, scene_components.camera);
+    if (!found) core_api->fail_at_call(call, "%s has no camera", name);
     return found;
 }
 
@@ -150,7 +149,7 @@ static bool rendered_view(cog_scene scene, cog_entity camera_entity, const char 
     *viewport = scene_camera_viewport(camera, scene_camera_rendered(cameras, camera_entity));
     if (viewport->w <= 0 || viewport->h <= 0) return false;
     *projection = scene_camera_projection(camera, viewport->w, viewport->h);
-    *world = cog_entity_world_transform(scene_world, camera_entity);
+    *world = scene_entity_world_transform(scene_world, camera_entity);
     return true;
 }
 
@@ -173,7 +172,7 @@ static cog_vec3 unproject(cog_mat4 inverse, float x, float y, float depth) {
     return (cog_vec3){p.x / p.w, p.y / p.w, p.z / p.w};
 }
 
-// cog_camera_get_ray, as call.
+// scene_camera_get_ray, as call.
 static bool ray_of(cog_scene scene, cog_entity camera, cog_vec2 target_pixel, cog_ray *ray, const char *call) {
     if (ray) *ray = (cog_ray){};
     cog_rect viewport;
@@ -191,7 +190,7 @@ static bool ray_of(cog_scene scene, cog_entity camera, cog_vec2 target_pixel, co
     return holds(viewport, target_pixel);
 }
 
-// cog_camera_get_target_pixel, as call.
+// scene_camera_get_target_pixel, as call.
 static bool target_pixel_of(cog_scene scene, cog_entity camera, cog_vec3 world_position, cog_vec2 *pixel,
                             const char *call) {
     if (pixel) *pixel = (cog_vec2){};
@@ -208,10 +207,10 @@ static bool target_pixel_of(cog_scene scene, cog_entity camera, cog_vec3 world_p
     return clip.w > 0 && depth >= 0 && depth <= 1 && holds(viewport, at);
 }
 
-bool cog_camera_get_ray(cog_scene scene, cog_entity camera, cog_vec2 target_pixel, cog_ray *ray) {
-    return ray_of(scene, camera, target_pixel, ray, __func__);
+bool scene_camera_get_ray(cog_scene scene, cog_entity camera, cog_vec2 target_pixel, cog_ray *ray) {
+    return ray_of(scene, camera, target_pixel, ray, "scene_api->camera_get_ray");
 }
 
-bool cog_camera_get_target_pixel(cog_scene scene, cog_entity camera, cog_vec3 world_position, cog_vec2 *pixel) {
-    return target_pixel_of(scene, camera, world_position, pixel, __func__);
+bool scene_camera_get_target_pixel(cog_scene scene, cog_entity camera, cog_vec3 world_position, cog_vec2 *pixel) {
+    return target_pixel_of(scene, camera, world_position, pixel, "scene_api->camera_get_target_pixel");
 }

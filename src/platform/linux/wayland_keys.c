@@ -32,7 +32,7 @@
 #include "platform/linux/keyboard.h"
 #include "platform/linux/wayland.h"
 #include "platform/platform.h"
-#include "core/core.h"
+#include "core/api.h"
 
 #include <math.h>
 #include <string.h>
@@ -57,10 +57,10 @@ static struct {
     cog_text_input kind;       // text input's, COG_TEXT_INPUT_OFF while it is off
     bool text_input_entered;   // text-input-v3 has entered the window
     cog_text_input text_input_kind; // the kind text-input-v3 is enabled with, COG_TEXT_INPUT_OFF while disabled
-    char *committed;           // what text-input-v3 committed since its last done, from cog_alloc; NULL for nothing
-    char *preedit;             // the preedit since its last done, from cog_alloc; NULL for none
+    char *committed;           // what text-input-v3 committed since its last done, from core_api->alloc; NULL for nothing
+    char *preedit;             // the preedit since its last done, from core_api->alloc; NULL for none
     uint32_t preedit_start, preedit_end; // its caret or range, in bytes
-    char *composition;         // the preedit as the last done applied it, from cog_alloc; NULL for none
+    char *composition;         // the preedit as the last done applied it, from core_api->alloc; NULL for none
     bool area_set;             // the candidate area is known
     cog_rect area;             // the candidate area, in window pixels, and its caret in from its left
     float caret_x;
@@ -102,7 +102,7 @@ static void type_out_preedit(void) {
     if (!keyboard.composition) return;
     cog_input_text(keyboard.composition);
     cog_input_composition("", 0, 0);
-    cog_free(keyboard.composition);
+    core_api->free(keyboard.composition);
     keyboard.composition = nullptr;
 }
 
@@ -255,11 +255,11 @@ void cog_wayland_hear_text_input_leave(void) {
 }
 
 void cog_wayland_hear_preedit_string(const char *text, int32_t begin, int32_t end) {
-    cog_free(keyboard.preedit);
+    core_api->free(keyboard.preedit);
     keyboard.preedit = nullptr;
     if (!text || !*text) return;
     size_t size = strlen(text) + 1;
-    keyboard.preedit = cog_alloc(size);
+    keyboard.preedit = core_api->alloc(size);
     memcpy(keyboard.preedit, text, size);
     // No caret, both -1, puts it at the end; the shared input code clamps the rest.
     keyboard.preedit_start = begin < 0 ? UINT32_MAX : (uint32_t)begin;
@@ -267,11 +267,11 @@ void cog_wayland_hear_preedit_string(const char *text, int32_t begin, int32_t en
 }
 
 void cog_wayland_hear_commit_string(const char *text) {
-    cog_free(keyboard.committed);
+    core_api->free(keyboard.committed);
     keyboard.committed = nullptr;
     if (!text) return;
     size_t size = strlen(text) + 1;
-    keyboard.committed = cog_alloc(size);
+    keyboard.committed = core_api->alloc(size);
     memcpy(keyboard.committed, text, size);
 }
 
@@ -279,12 +279,12 @@ void cog_wayland_hear_text_input_done(void) {
     if (keyboard.text_input_kind != COG_TEXT_INPUT_OFF) {
         if (keyboard.committed) cog_input_text(keyboard.committed);
         cog_input_composition(keyboard.preedit ? keyboard.preedit : "", keyboard.preedit_start, keyboard.preedit_end);
-        cog_free(keyboard.composition);
+        core_api->free(keyboard.composition);
         keyboard.composition = keyboard.preedit;
         keyboard.preedit = nullptr;
     }
-    cog_free(keyboard.committed);
-    cog_free(keyboard.preedit);
+    core_api->free(keyboard.committed);
+    core_api->free(keyboard.preedit);
     keyboard.committed = keyboard.preedit = nullptr;
 }
 

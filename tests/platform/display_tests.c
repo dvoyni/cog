@@ -21,7 +21,7 @@
     } while (0)
 
 static cog_display_state read_display(void) {
-    return (cog_display_state){cog_get_display_size(), cog_get_display_refresh_rate()};
+    return (cog_display_state){platform_api->get_display_size(), platform_api->get_display_refresh_rate()};
 }
 
 TEST(the_display_getters_read_the_display_reported_as_of_the_last_snapshot) {
@@ -77,11 +77,11 @@ static void report_changed(void *) {
 }
 
 static void change_display_during_update(void) {
-    if (cog_job_get_worker_count() == 0) {
+    if (core_api->job_get_worker_count() == 0) {
         report_changed(nullptr);
         return;
     }
-    cog_loop_queue(report_changed, nullptr, 0);
+    platform_loop_queue(report_changed, nullptr, 0);
     __atomic_store_n(&asked, 1, __ATOMIC_RELEASE);
     cog_wake_all(&asked);
     while (!__atomic_load_n(&changed, __ATOMIC_ACQUIRE)) cog_wait(&changed, 0);
@@ -98,23 +98,25 @@ static void update_changing_the_display(void *) {
         before = read_display();
         change_display_during_update();
         after_change = read_display();
-        cog_job job = cog_job_run(read_in_job, nullptr, 1, COG_JOB_HIGH);
-        cog_job_wait(job);
-        cog_job_release(job);
+        cog_job job = core_api->job_run(read_in_job, nullptr, 1, COG_JOB_HIGH);
+        core_api->job_wait(job);
+        core_api->job_release(job);
     } else if (updates == 3) {
         next = read_display();
     }
 }
 
 TEST_CHILD(reads_one_display_for_a_whole_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     cog_display_report(&(cog_display_state){{1024, 768}, 60});
-    cog_on_update(update_changing_the_display, nullptr);
+    platform_api->on_update(update_changing_the_display, nullptr);
     cog_loop_start();
     for (uint32_t frame = 0; frame < 3; frame++) {
         now = frame / 60.0;
         cog_loop_frame();
-        if (frame == 1 && cog_job_get_worker_count() > 0) {
+        if (frame == 1 && core_api->job_get_worker_count() > 0) {
             while (!__atomic_load_n(&asked, __ATOMIC_ACQUIRE)) cog_wait(&asked, 0);
             cog_loop_frame();
         }
@@ -155,11 +157,13 @@ static void count_plainly(void *) {
 }
 
 TEST_CHILD(updates_at_the_rate_on_every_screens_frames) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     uint32_t screens = cog_macos_screen_count();
     CHECK(screens > 0);
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
-    cog_on_update(count_plainly, nullptr);
-    cog_set_update_rate(30, 0);
+    platform_api->on_update(count_plainly, nullptr);
+    platform_api->set_update_rate(30, 0);
     cog_loop_start();
     cog_loop_frame();
     cog_loop_wait_for_update();
@@ -191,13 +195,15 @@ static cog_display_state windowless_read;
 static void update_reading_windowless(void *) {
     updates++;
     windowless_read = read_display();
-    cog_quit();
+    platform_api->quit();
 }
 
 TEST_CHILD(reads_the_main_screen_windowless) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_macos_screen_info main_screen;
     cog_macos_read_screen(0, &main_screen);
-    cog_on_update(update_reading_windowless, nullptr);
+    platform_api->on_update(update_reading_windowless, nullptr);
     run();
     CHECK(!cog_macos_has_application());
     CHECK(main_screen.refresh_rate > 0);
@@ -235,25 +241,27 @@ static void read_the_window_screen_queued(void *) {
 // Counts the update and keeps the display it read; the first update after the window opened sets first_created.
 static void record_update(void) {
     updates++;
-    reads = cog_realloc(reads, updates * sizeof *reads);
+    reads = core_api->realloc(reads, updates * sizeof *reads);
     reads[updates - 1] = read_display();
-    if (updates == 1) cog_set_window_title("cog display");
+    if (updates == 1) platform_api->set_window_title("cog display");
 }
 
 static bool first_open_update(void) {
-    if (!cog_is_window_created() || first_created != UINT64_MAX) return false;
+    if (!platform_api->is_window_created() || first_created != UINT64_MAX) return false;
     first_created = updates - 1;
     return true;
 }
 
 static void update_reading_the_window_screen(void *) {
     record_update();
-    if (first_open_update()) cog_loop_queue(read_the_window_screen_queued, nullptr, 0);
-    if (__atomic_load_n(&shown, __ATOMIC_ACQUIRE)) cog_quit();
+    if (first_open_update()) platform_loop_queue(read_the_window_screen_queued, nullptr, 0);
+    if (__atomic_load_n(&shown, __ATOMIC_ACQUIRE)) platform_api->quit();
 }
 
 TEST_CHILD(reads_the_window_screen) {
-    cog_on_update(update_reading_the_window_screen, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(update_reading_the_window_screen, nullptr);
     run();
     CHECK(first_created < updates);
     CHECK(window_shown.screen != UINT32_MAX);
@@ -279,7 +287,7 @@ static uint64_t first_reading = UINT64_MAX; // an atomic: the first update to re
 
 static void watch(void *) {
     if (cog_macos_display_link_display() != to_screen.display) {
-        cog_loop_queue(watch, nullptr, 0);
+        platform_loop_queue(watch, nullptr, 0);
         return;
     }
     cog_loop_wait_for_update();
@@ -297,17 +305,19 @@ static void move_to_another_screen(void *) {
 
 static void update_moving_the_window(void *) {
     record_update();
-    if (first_open_update()) cog_loop_queue(move_to_another_screen, nullptr, 0);
+    if (first_open_update()) platform_loop_queue(move_to_another_screen, nullptr, 0);
     uint64_t first = __atomic_load_n(&first_reading, __ATOMIC_ACQUIRE);
-    if (first != UINT64_MAX && updates - 1 == first) cog_quit();
+    if (first != UINT64_MAX && updates - 1 == first) platform_api->quit();
 }
 
 TEST_CHILD(follows_the_window_to_another_screen) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     if (cog_macos_screen_count() < 2) {
         printf("one screen\n");
         return;
     }
-    cog_on_update(update_moving_the_window, nullptr);
+    platform_api->on_update(update_moving_the_window, nullptr);
     run();
     uint64_t first = first_reading;
     CHECK(first > first_created && first < updates);

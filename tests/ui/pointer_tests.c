@@ -2,7 +2,7 @@
 // a 640 by 200 target under an orthographic camera of one unit a pixel, eight steps a second, one update each, whose
 // update takes the input, keeps its interactions and lays the tree out: presses, releases, clicks and double clicks,
 // long presses, cancels, hovering and its dwell, what takes the pointer and what lets it through, the states hovered
-// and pressed, touch, cog_ui_get_window_rect, cog_ui_get_target_at and cog_test_ui_click, the settings, offset
+// and pressed, touch, ui_api->get_window_rect, ui_api->get_target_at and ui_api->test_click, the settings, offset
 // sliding an element with what is inside it, drags and their drop targets, cameras tried topmost down and a panel in 3D
 // hit by the camera's ray, and the cursor's shape.
 //
@@ -12,10 +12,9 @@
 // leaving it and no lock; Go's Hover kind is cog_ui_state's hovered; and Go's updates of 100 ms are 125 ms here, exact
 // in a float, its 400 ms long press 500 ms.
 
-#include "ecs/ecs.h"
 #include "ui/ui.h"
 #include "cog.h"
-#include "cog_test.h"
+#include "platform_calls.h"
 #include "test.h"
 
 #include "scene/offscreen.h"
@@ -25,17 +24,17 @@
 
 static cog_ui ui;
 
-// The interactions the last update's cog_ui_input found.
+// The interactions the last update's ui_api->input found.
 static cog_ui_interaction told[64];
 static uint32_t told_count;
 
 static void update_ui(void *) {
-    cog_ui_input(ui);
+    ui_api->input(ui);
     uint32_t count;
-    const cog_ui_interaction *interactions = cog_ui_get_interactions(ui, &count);
+    const cog_ui_interaction *interactions = ui_api->get_interactions(ui, &count);
     told_count = count < 64 ? count : 64;
     if (told_count) memcpy(told, interactions, told_count * sizeof *told);
-    cog_ui_update(ui);
+    ui_api->update(ui);
 }
 
 static const float step_time = 0.125f;
@@ -51,7 +50,7 @@ static void run_ui(cog_test_fn body) {
 // A node of scene_world under parent with count more components of values, drained at once.
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_component all[4] = {cog_node_component()};
+    cog_component all[4] = {scene_api->node_component()};
     const cog_node node = {.parent = parent};
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
@@ -59,27 +58,27 @@ static cog_entity node_with(cog_entity parent, const cog_component *components, 
 }
 
 static cog_entity element(cog_entity parent, cog_ui_element e) {
-    return node_with(parent, (const cog_component[]){cog_ui_element_component()}, (const void *const[]){&e}, 1);
+    return node_with(parent, (const cog_component[]){ui_api->element_component()}, (const void *const[]){&e}, 1);
 }
 
 // The scene and its ui under an orthographic camera at the origin of one unit a pixel, clearing to black, with a root
 // as large as the target, which shows nothing and so takes no pointer: a root's space is the window's.
 static cog_entity make_ui(void) {
-    scene_world = cog_world_create();
-    scene = cog_scene_create(scene_world);
-    ui = cog_ui_create(scene);
-    cog_set_update_rate(1 / step_time, 0);
-    cog_on_update(update_ui, nullptr);
-    cog_on_render(render_scene, nullptr);
+    scene_world = ecs_api->world_create();
+    scene = scene_api->create(scene_world);
+    ui = ui_api->create(scene);
+    platform_api->set_update_rate(1 / step_time, 0);
+    platform_api->on_update(update_ui, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
-    scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                              (const void *const[]){&transform, &camera}, 2);
     return element(scene_camera, (cog_ui_element){.width = target_width, .height = target_height});
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return cog_entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, ui_api->element_component());
 }
 
 static const cog_color grey = {100, 100, 100, 255}, green = {0, 255, 0, 255}, red = {255, 0, 0, 255};
@@ -104,25 +103,25 @@ static void place_boxes(cog_entity root, uint32_t count, cog_entity *boxes) {
 
 // Destroys entity at once.
 static void destroy(cog_entity entity) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_destroy_entities(buffer, &entity, 1);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_destroy_entities(buffer, &entity, 1);
     drain(scene_world, buffer);
 }
 
 // ---- injected input, as Go's player gives it
 
 static void point_to(float x, float y) {
-    cog_test_mouse_move((cog_vec2){x, y});
+    platform_api->test_mouse_move((cog_vec2){x, y});
 }
 
 static void press(cog_mouse_button button, float x, float y) {
     point_to(x, y);
-    cog_test_mouse_button_down(button);
+    platform_api->test_mouse_button_down(button);
 }
 
 static void release(cog_mouse_button button, float x, float y) {
     point_to(x, y);
-    cog_test_mouse_button_up(button);
+    platform_api->test_mouse_button_up(button);
 }
 
 static void click(float x, float y) {
@@ -183,7 +182,7 @@ static bool told_of(const want *wants, uint32_t count, bool all, const char *fil
 // Steps once, then checks the update told of what follows, the pointer's arriving and leaving left out.
 #define STEP_TOLD(...)                                                                                                 \
     do {                                                                                                               \
-        CHECK(cog_test_step());                                                                                        \
+        CHECK(platform_api->test_step());                                                                              \
         const want wants_[] = {__VA_ARGS__};                                                                           \
         if (!told_of(wants_, sizeof wants_ / sizeof wants_[0], false, __FILE__, __LINE__)) return;                     \
     } while (0)
@@ -191,7 +190,7 @@ static bool told_of(const want *wants, uint32_t count, bool all, const char *fil
 // STEP_TOLD's, with the pointer's arriving, leaving and dwelling.
 #define STEP_TOLD_ALL(...)                                                                                             \
     do {                                                                                                               \
-        CHECK(cog_test_step());                                                                                        \
+        CHECK(platform_api->test_step());                                                                              \
         const want wants_[] = {__VA_ARGS__};                                                                           \
         if (!told_of(wants_, sizeof wants_ / sizeof wants_[0], true, __FILE__, __LINE__)) return;                      \
     } while (0)
@@ -199,7 +198,7 @@ static bool told_of(const want *wants, uint32_t count, bool all, const char *fil
 // Steps once, then checks the update told of nothing, all saying whether of the pointer's arriving and leaving either.
 #define STEP_TOLD_NONE(all)                                                                                            \
     do {                                                                                                               \
-        CHECK(cog_test_step());                                                                                        \
+        CHECK(platform_api->test_step());                                                                              \
         if (!told_of(nullptr, 0, (all), __FILE__, __LINE__)) return;                                                   \
     } while (0)
 
@@ -218,7 +217,7 @@ static want hovering(cog_entity entity, cog_ui_interaction_kind kind, float x, f
 
 // ui's own states of entity.
 static uint32_t ui_states_of(cog_entity entity) {
-    const cog_ui_state *state = cog_entity_read(scene_world, entity, cog_ui_state_component());
+    const cog_ui_state *state = ecs_api->entity_read(scene_world, entity, ui_api->state_component());
     return state ? state->states : 0;
 }
 
@@ -236,6 +235,8 @@ static void hear(void *, cog_log_level, const char *message) {
 #define POINTER_TEST(name, fn)                                                                                         \
     BODY(fn)                                                                                                           \
     TEST_CHILD(name##_child) {                                                                                         \
+        cog_plugin_register_builtins();                                                                                \
+        test_get_apis();                                                                                               \
         run_ui(body_##fn);                                                                                             \
     }                                                                                                                  \
     TEST(name) {                                                                                                       \
@@ -251,13 +252,13 @@ static void hear(void *, cog_log_level, const char *message) {
 static void clicking_in_one_update_or_two(void) {
     cog_entity boxes[2];
     place_boxes(make_ui(), 2, boxes);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 15, 5);
     release(COG_MOUSE_LEFT, 16, 6);
     STEP_TOLD(of_left(boxes[1], COG_UI_DOWN, 15, 5), of_left(boxes[1], COG_UI_UP, 16, 6),
               of_left(boxes[1], COG_UI_CLICK, 16, 6));
     // Past the double-click time.
-    for (int i = 0; i < 5; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 5; i++) CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 15, 5);
     STEP_TOLD(of_left(boxes[1], COG_UI_DOWN, 15, 5));
     STEP_TOLD_NONE(false);
@@ -277,9 +278,9 @@ POINTER_TEST(ui_takes_a_press_and_a_release_over_one_target_as_its_click_in_one_
 static void releasing_elsewhere(void) {
     cog_entity boxes[2];
     place_boxes(make_ui(), 2, boxes);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     release(COG_MOUSE_LEFT, 15, 5);
     STEP_TOLD(of_left(boxes[0], COG_UI_UP, 15, 5));
     press(COG_MOUSE_LEFT, 5, 5);
@@ -357,12 +358,12 @@ static void finding_targets(void) {
     cases[count++].want = lower;
     CASE("an earlier one drawn later by its order", 5);
     lower = element(cases[count].root, button(0, 0, 10, 10));
-    put(scene_world, lower, cog_draw_order_component(), &(cog_draw_order){1});
+    put(scene_world, lower, scene_api->draw_order_component(), &(cog_draw_order){1});
     element(cases[count].root, button(0, 0, 10, 10));
     cases[count++].want = lower;
     CASE("the order before the nesting", 5);
     outer = element(cases[count].root, button(0, 0, 10, 10));
-    put(scene_world, element(outer, button(0, 0, 10, 10)), cog_draw_order_component(), &(cog_draw_order){-1});
+    put(scene_world, element(outer, button(0, 0, 10, 10)), scene_api->draw_order_component(), &(cog_draw_order){-1});
     cases[count++].want = outer;
     CASE("a disabled one", 5);
     element(cases[count].root, button(0, 0, 10, 10));
@@ -385,11 +386,11 @@ static void finding_targets(void) {
     inside = element(outer, floating);
     cases[count++].want = inside;
 #undef CASE
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     for (uint32_t i = 0; i < count; i++) {
         const hover_case *c = &cases[i];
         cog_vec2 point = {origin(i).x + c->x, origin(i).y + 5};
-        cog_entity target = cog_ui_get_target_at(ui, point);
+        cog_entity target = ui_api->get_target_at(ui, point);
         // A disabled target is what the pointer hits, and hovers nothing.
         bool disabled_case = i == 10 || i == 11;
         if (!disabled_case && !same_entity(target, c->want)) {
@@ -398,7 +399,7 @@ static void finding_targets(void) {
         }
         if (disabled_case) CHECK(target.index);
         point_to(point.x, point.y);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         cog_entity hovered = {};
         for (uint32_t t = 0; t < told_count; t++)
             if (told[t].kind == COG_UI_IN) hovered = told[t].entity;
@@ -419,23 +420,23 @@ POINTER_TEST(ui_finds_the_topmost_that_blocks_the_pointer_and_the_nearest_target
 static void holding_each_button(void) {
     cog_entity boxes[3];
     place_boxes(make_ui(), 3, boxes);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 5, 5);
     press(COG_MOUSE_RIGHT, 15, 5);
     release(COG_MOUSE_LEFT, 6, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     release(COG_MOUSE_RIGHT, 16, 5);
     STEP_TOLD(of_right(boxes[1], COG_UI_UP, 16, 5), of_right(boxes[1], COG_UI_CLICK, 16, 5));
 
     press(COG_MOUSE_LEFT, 5, 5);
     press(COG_MOUSE_RIGHT, 15, 5);
     press(COG_MOUSE_MIDDLE, 25, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     element_of(boxes[1])->states = COG_UI_DISABLED;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     STEP_TOLD(of_right(boxes[1], COG_UI_CANCEL, 25, 5));
     // Lost with the window's focus, the others are cancelled in the order pressed.
-    cog_test_window_focus(false);
+    platform_api->test_window_focus(false);
     STEP_TOLD(of_left(boxes[0], COG_UI_CANCEL, 25, 5), (want){boxes[2], COG_UI_CANCEL, COG_MOUSE_MIDDLE, 25, 5});
 }
 
@@ -452,11 +453,11 @@ static void pressing_disabled(void) {
     disabled.states = COG_UI_DISABLED;
     cog_entity container = element(root, disabled);
     element(container, button(0, 0, 5, 5));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 2, 2);
     release(COG_MOUSE_LEFT, 7, 7);
     STEP_TOLD_NONE(true);
-    CHECK(cog_ui_is_pointer_taken(ui));
+    CHECK(ui_api->is_pointer_taken(ui));
     CHECK_EQ_UINT(0, ui_states_of(container));
 }
 
@@ -471,43 +472,43 @@ POINTER_TEST(ui_lets_a_disabled_target_take_the_press_and_report_nothing, pressi
 static void losing_holds(void) {
     cog_entity root = make_ui();
     cog_entity box = element(root, button(0, 0, 10, 10));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 5, 5);
     STEP_TOLD_ALL(of_left(box, COG_UI_DOWN, 5, 5), hovering(box, COG_UI_IN, 5, 5));
     element_of(box)->states = COG_UI_DISABLED;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     release(COG_MOUSE_LEFT, 5, 5);
     STEP_TOLD_ALL(of_left(box, COG_UI_CANCEL, 5, 5), hovering(box, COG_UI_OUT, 5, 5));
     STEP_TOLD_NONE(true);
     element_of(box)->states = 0;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     STEP_TOLD_ALL(hovering(box, COG_UI_IN, 5, 5));
 
     // Gone.
     press(COG_MOUSE_RIGHT, 6, 5);
     STEP_TOLD(of_right(box, COG_UI_DOWN, 6, 5));
     destroy(box);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     STEP_TOLD_ALL(of_right(box, COG_UI_CANCEL, 6, 5), hovering(box, COG_UI_OUT, 6, 5));
-    CHECK(!cog_ui_is_pointer_taken(ui));
+    CHECK(!ui_api->is_pointer_taken(ui));
     release(COG_MOUSE_RIGHT, 6, 5);
     STEP_TOLD_NONE(true);
 
     // The window's focus lost, from a hold moved off its target too.
     box = element(root, button(0, 0, 10, 10));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     press(COG_MOUSE_RIGHT, 5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     point_to(15, 5);
-    CHECK(cog_test_step());
-    cog_test_window_focus(false);
+    CHECK(platform_api->test_step());
+    platform_api->test_window_focus(false);
     STEP_TOLD(of_right(box, COG_UI_CANCEL, 15, 5));
-    CHECK(!cog_ui_is_pointer_taken(ui));
-    cog_test_window_focus(true);
+    CHECK(!ui_api->is_pointer_taken(ui));
+    platform_api->test_window_focus(true);
     release(COG_MOUSE_RIGHT, 5, 5);
     STEP_TOLD_NONE(false);
     point_to(100, 100);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(0, ui_states_of(box));
 }
 
@@ -560,15 +561,15 @@ static void taking_the_pointer(void) {
     };
     for (uint32_t i = 0; i < sizeof steps / sizeof steps[0]; i++) {
         steps[i].input();
-        CHECK(cog_test_step());
-        if (cog_ui_is_pointer_taken(ui) != steps[i].taken) printf("%s\n", steps[i].name);
-        CHECK(cog_ui_is_pointer_taken(ui) == steps[i].taken);
+        CHECK(platform_api->test_step());
+        if (ui_api->is_pointer_taken(ui) != steps[i].taken) printf("%s\n", steps[i].name);
+        CHECK(ui_api->is_pointer_taken(ui) == steps[i].taken);
     }
     // The tree gone, nothing takes it.
-    put(scene_world, scene_camera, cog_camera_component(), nullptr);
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
-    CHECK(!cog_ui_is_pointer_taken(ui));
+    put(scene_world, scene_camera, scene_api->camera_component(), nullptr);
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
+    CHECK(!ui_api->is_pointer_taken(ui));
 }
 
 POINTER_TEST(ui_takes_the_pointer_while_over_something_that_blocks_it_or_holding_a_press, taking_the_pointer)
@@ -581,7 +582,7 @@ POINTER_TEST(ui_takes_the_pointer_while_over_something_that_blocks_it_or_holding
 static void arriving_and_leaving(void) {
     cog_entity boxes[2];
     place_boxes(make_ui(), 2, boxes);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     point_to(5, 5);
     STEP_TOLD_ALL(hovering(boxes[0], COG_UI_IN, 5, 5));
     STEP_TOLD_NONE(true);
@@ -595,7 +596,7 @@ static void arriving_and_leaving(void) {
 
     // What it passes over within an update is not told of.
     point_to(5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     point_to(15, 5);
     click(15, 5);
     point_to(5, 5);
@@ -604,7 +605,7 @@ static void arriving_and_leaving(void) {
 
     // Arriving comes after a press.
     point_to(500, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 5, 5);
     STEP_TOLD_ALL(of_left(boxes[0], COG_UI_DOWN, 5, 5), hovering(boxes[0], COG_UI_IN, 5, 5));
     // Held, what the pointer goes over is hovered.
@@ -625,7 +626,7 @@ POINTER_TEST(ui_tells_of_the_pointer_arriving_and_leaving_after_the_presses_and_
 static void leaving_however(void) {
     cog_entity root = make_ui();
     cog_entity box = element(root, button(0, 0, 10, 10));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     point_to(5, 5);
     STEP_TOLD_ALL(hovering(box, COG_UI_IN, 5, 5));
     // Covered.
@@ -633,24 +634,24 @@ static void leaving_however(void) {
     STEP_TOLD_NONE(true);
     STEP_TOLD_ALL(hovering(box, COG_UI_OUT, 5, 5));
     destroy(cover);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     STEP_TOLD_ALL(hovering(box, COG_UI_IN, 5, 5));
     // Drawn into a texture.
-    cog_gfx_texture texture = cog_gfx_texture_create(
-        cog_new_resource_id(),
+    cog_gfx_texture texture = gfx_api->texture_create(
+        core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 64}, .render_target = true});
-    ((cog_camera *)cog_entity_write(scene_world, scene_camera, cog_camera_component()))->target = texture;
-    CHECK(cog_test_step());
+    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()))->target = texture;
+    CHECK(platform_api->test_step());
     STEP_TOLD_ALL(hovering(box, COG_UI_OUT, 5, 5));
-    ((cog_camera *)cog_entity_write(scene_world, scene_camera, cog_camera_component()))->target = (cog_gfx_texture){};
-    CHECK(cog_test_step());
+    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()))->target = (cog_gfx_texture){};
+    CHECK(platform_api->test_step());
     STEP_TOLD_ALL(hovering(box, COG_UI_IN, 5, 5));
     // Moved, it is told of where it is now, in its root's units.
-    ((cog_camera *)cog_entity_write(scene_world, scene_camera, cog_camera_component()))->height = 400;
+    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()))->height = 400;
     cog_ui_element *shape = element_of(box);
     shape->edges.left = 100;
     shape->width = shape->height = 20;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     STEP_TOLD_ALL(hovering(box, COG_UI_OUT, 10, 10));
     point_to(55, 5);
     STEP_TOLD_ALL(hovering(box, COG_UI_IN, 110, 10));
@@ -659,7 +660,7 @@ static void leaving_however(void) {
     destroy(box);
     STEP_TOLD_NONE(true);
     STEP_TOLD_ALL(hovering(box, COG_UI_OUT, 112, 10));
-    cog_gfx_texture_destroy(texture);
+    gfx_api->texture_destroy(texture);
 }
 
 POINTER_TEST(ui_tells_of_the_pointer_leaving_a_target_however_it_comes_to_be_elsewhere, leaving_however)
@@ -676,7 +677,7 @@ static const cog_color hovered_color = {0, 0, 40, 255}, pressed_color = {0, 0, 5
 
 // The colour of entity's derived cog_sprite.
 static cog_color shown_color(cog_entity entity) {
-    const cog_sprite *derived = cog_entity_read(scene_world, entity, cog_sprite_component());
+    const cog_sprite *derived = ecs_api->entity_read(scene_world, entity, scene_api->sprite_component());
     return derived ? derived->color : (cog_color){1, 2, 3, 4};
 }
 
@@ -689,7 +690,7 @@ static void check_color(cog_color expected, cog_color actual) {
 
 static cog_entity with_looks(cog_entity parent, cog_ui_element shape) {
     const cog_ui_looks looks = {{{COG_UI_HOVERED, hovered_color}, {COG_UI_PRESSED, pressed_color}}};
-    return node_with(parent, (const cog_component[]){cog_ui_element_component(), cog_ui_looks_component()},
+    return node_with(parent, (const cog_component[]){ui_api->element_component(), ui_api->looks_component()},
                      (const void *const[]){&shape, &looks}, 2);
 }
 
@@ -702,37 +703,37 @@ static void looking_hovered_and_pressed(void) {
     cog_entity floating = with_looks(target, shape);
     cog_entity other = with_looks(root, button(10, 0, 10, 10));
     point_to(5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(COG_UI_HOVERED, ui_states_of(target));
     check_color(hovered_color, shown_color(target));
     check_color(hovered_color, shown_color(inside));
     check_color(grey, shown_color(floating));
     check_color(grey, shown_color(other));
     press(COG_MOUSE_MIDDLE, 5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(COG_UI_HOVERED | COG_UI_PRESSED, ui_states_of(target));
     check_color(pressed_color, shown_color(inside));
     // The holder stays pressed, and what the pointer is over is hovered.
     point_to(15, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(COG_UI_PRESSED, ui_states_of(target));
     check_color(pressed_color, shown_color(inside));
     check_color(grey, shown_color(floating));
     check_color(hovered_color, shown_color(other));
     release(COG_MOUSE_MIDDLE, 500, 150);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(0, ui_states_of(target));
     CHECK_EQ_UINT(0, ui_states_of(other));
     check_color(grey, shown_color(inside));
     // A disabled one looks neither.
     press(COG_MOUSE_LEFT, 5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     element_of(target)->states = COG_UI_DISABLED;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(0, ui_states_of(target));
     check_color(grey, shown_color(inside));
     release(COG_MOUSE_LEFT, 5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(0, ui_states_of(target));
 }
 
@@ -769,8 +770,8 @@ POINTER_TEST(ui_puts_what_is_laid_out_under_a_still_pointer_in_hovered_at_once, 
 static void pressing_long(void) {
     cog_entity boxes[2];
     place_boxes(make_ui(), 2, boxes);
-    cog_ui_set_settings(ui, &(cog_ui_settings){.long_press_time = 0.5f});
-    CHECK(cog_test_step());
+    ui_api->set_settings(ui, &(cog_ui_settings){.long_press_time = 0.5f});
+    CHECK(platform_api->test_step());
     const cog_mouse_button buttons[] = {COG_MOUSE_LEFT, COG_MOUSE_RIGHT};
     for (uint32_t b = 0; b < 2; b++) {
         uint8_t button = (uint8_t)buttons[b];
@@ -793,15 +794,15 @@ static void pressing_long(void) {
 
     // Released in the update its time is reached.
     press(COG_MOUSE_LEFT, 5, 5);
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     release(COG_MOUSE_LEFT, 5, 5);
     STEP_TOLD(of_left(boxes[0], COG_UI_LONG_PRESS, 5, 5), of_left(boxes[0], COG_UI_UP, 5, 5));
 
     // Moved past the threshold, though back within it, it is too late.
     press(COG_MOUSE_LEFT, 5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     point_to(5, 9.5f);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     point_to(5, 5);
     for (int i = 0; i < 5; i++) STEP_TOLD_NONE(false);
     release(COG_MOUSE_LEFT, 5, 5);
@@ -809,25 +810,25 @@ static void pressing_long(void) {
 
     // A long press moved off its target clicks nothing still.
     press(COG_MOUSE_LEFT, 5, 5);
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     STEP_TOLD(of_left(boxes[0], COG_UI_LONG_PRESS, 5, 5));
     point_to(15, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     release(COG_MOUSE_LEFT, 5, 5);
     STEP_TOLD(of_left(boxes[0], COG_UI_UP, 5, 5));
 
     // Lost before its time, it is cancelled as any is.
     press(COG_MOUSE_LEFT, 5, 5);
-    CHECK(cog_test_step());
-    cog_test_window_focus(false);
+    CHECK(platform_api->test_step());
+    platform_api->test_window_focus(false);
     STEP_TOLD(of_left(boxes[0], COG_UI_CANCEL, 5, 5));
-    cog_test_window_focus(true);
+    platform_api->test_window_focus(true);
     for (int i = 0; i < 5; i++) STEP_TOLD_NONE(false);
     release(COG_MOUSE_LEFT, 5, 5);
     STEP_TOLD_NONE(false);
 
     // With the time 0, never.
-    cog_ui_set_settings(ui, &(cog_ui_settings){});
+    ui_api->set_settings(ui, &(cog_ui_settings){});
     press(COG_MOUSE_LEFT, 5, 5);
     STEP_TOLD(of_left(boxes[0], COG_UI_DOWN, 5, 5));
     for (int i = 0; i < 20; i++) STEP_TOLD_NONE(false);
@@ -859,47 +860,47 @@ static bool ended_double(void) {
 static void double_clicking(void) {
     cog_entity boxes[2];
     place_boxes(make_ui(), 2, boxes);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     click(2, 5);
     for (int i = 0; i < 4; i++) click(6, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     char kinds[16];
     clicks_told(kinds);
     CHECK(!strcmp("ccdccdc", kinds));
 
     // Coming last, where its click is.
-    for (int i = 0; i < 5; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 5; i++) CHECK(platform_api->test_step());
     click(5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 6, 5);
     release(COG_MOUSE_LEFT, 7, 5);
     STEP_TOLD(of_left(boxes[0], COG_UI_DOWN, 6, 5), of_left(boxes[0], COG_UI_UP, 7, 5),
               of_left(boxes[0], COG_UI_CLICK, 7, 5), of_left(boxes[0], COG_UI_DOUBLE_CLICK, 7, 5));
 
     // As long after as may be, 500 ms, and too long after.
-    for (int i = 0; i < 5; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 5; i++) CHECK(platform_api->test_step());
     click(5, 5);
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     click(5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(ended_double());
-    for (int i = 0; i < 5; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 5; i++) CHECK(platform_api->test_step());
     click(5, 5);
-    for (int i = 0; i < 5; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 5; i++) CHECK(platform_api->test_step());
     click(5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!ended_double());
 
     // From press to press: released 375 ms after its press, the second pressed 125 ms later and released a second on.
-    for (int i = 0; i < 5; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 5; i++) CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 5, 5);
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     release(COG_MOUSE_LEFT, 5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 5, 5);
-    for (int i = 0; i < 8; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 8; i++) CHECK(platform_api->test_step());
     release(COG_MOUSE_LEFT, 5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(ended_double());
 
     // As far off as may be, the threshold of 4, and too far off, on another element, by another button, after a press
@@ -920,33 +921,33 @@ static void double_clicking(void) {
         {5, COG_MOUSE_LEFT, 5, 5, COG_MOUSE_LEFT, true, false},
     };
     for (uint32_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
-        for (int s = 0; s < 5; s++) CHECK(cog_test_step());
+        for (int s = 0; s < 5; s++) CHECK(platform_api->test_step());
         click(5, 5);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         if (cases[i].between_x >= 0) {
             press(cases[i].between_button, cases[i].between_x, cases[i].between_y);
             release(cases[i].between_button, cases[i].between_x, cases[i].between_releases_far ? 150 : cases[i].between_y);
         }
         press(cases[i].button, cases[i].x, 5);
         release(cases[i].button, cases[i].x, 5);
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         if (ended_double() != cases[i].want) printf("case %u\n", i);
         CHECK(ended_double() == cases[i].want);
     }
 
     // The time set: a second, and 0 for 500 ms.
-    cog_ui_set_settings(ui, &(cog_ui_settings){.double_click_time = 1});
-    for (int s = 0; s < 9; s++) CHECK(cog_test_step());
+    ui_api->set_settings(ui, &(cog_ui_settings){.double_click_time = 1});
+    for (int s = 0; s < 9; s++) CHECK(platform_api->test_step());
     click(5, 5);
-    for (int i = 0; i < 8; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 8; i++) CHECK(platform_api->test_step());
     click(5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(ended_double());
-    for (int s = 0; s < 9; s++) CHECK(cog_test_step());
+    for (int s = 0; s < 9; s++) CHECK(platform_api->test_step());
     click(5, 5);
-    for (int i = 0; i < 9; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 9; i++) CHECK(platform_api->test_step());
     click(5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!ended_double());
 }
 
@@ -955,19 +956,19 @@ POINTER_TEST(ui_takes_a_second_click_soon_after_another_near_it_as_a_double_one,
 // ---- the settings: 0 for each default, and one below 0 or not finite refused
 
 static void setting(void) {
-    heard.text = "cog_ui_set_settings: a setting of";
-    cog_on_log(hear, nullptr);
+    heard.text = "ui_api->set_settings: a setting of";
+    core_api->on_log(hear, nullptr);
     make_ui();
-    cog_ui_settings settings = cog_ui_get_settings(ui);
+    cog_ui_settings settings = ui_api->get_settings(ui);
     CHECK_EQ_FLOAT(0, settings.drag_threshold, 0);
     CHECK_EQ_FLOAT(0, settings.double_click_time, 0);
     CHECK_EQ_FLOAT(0, settings.long_press_time, 0);
     CHECK_EQ_FLOAT(0, settings.dwell_time, 0);
-    cog_ui_set_settings(ui, &(cog_ui_settings){.drag_threshold = 2, .dwell_time = 1});
-    cog_ui_set_settings(ui, &(cog_ui_settings){.long_press_time = -1});
-    CHECK(strstr(cog_get_last_error(), "cog_ui_set_settings"));
-    cog_ui_set_settings(ui, &(cog_ui_settings){.double_click_time = INFINITY});
-    settings = cog_ui_get_settings(ui);
+    ui_api->set_settings(ui, &(cog_ui_settings){.drag_threshold = 2, .dwell_time = 1});
+    ui_api->set_settings(ui, &(cog_ui_settings){.long_press_time = -1});
+    CHECK(strstr(core_api->get_last_error(), "ui_api->set_settings"));
+    ui_api->set_settings(ui, &(cog_ui_settings){.double_click_time = INFINITY});
+    settings = ui_api->get_settings(ui);
     CHECK_EQ_FLOAT(2, settings.drag_threshold, 0);
     CHECK_EQ_FLOAT(1, settings.dwell_time, 0);
     CHECK_EQ_FLOAT(0, settings.long_press_time, 0);
@@ -976,11 +977,11 @@ static void setting(void) {
     // The threshold set: 2 points.
     cog_entity boxes[1];
     place_boxes(element(scene_camera, (cog_ui_element){.width = 100, .height = 100}), 1, boxes);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     click(5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     click(7.5f, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!ended_double());
 }
 
@@ -991,8 +992,8 @@ POINTER_TEST(ui_takes_0_for_each_settings_default_and_refuses_one_below_0, setti
 static void dwelling(void) {
     cog_entity boxes[2];
     place_boxes(make_ui(), 2, boxes);
-    cog_ui_set_settings(ui, &(cog_ui_settings){.dwell_time = 0.5f});
-    CHECK(cog_test_step());
+    ui_api->set_settings(ui, &(cog_ui_settings){.dwell_time = 0.5f});
+    CHECK(platform_api->test_step());
     point_to(5, 5);
     STEP_TOLD_ALL(hovering(boxes[0], COG_UI_IN, 5, 5));
     point_to(6, 5);
@@ -1020,33 +1021,61 @@ static void clicking_a_label(void) {
     cog_ui_element shape = button(40, 50, 240, 100);
     shape.align_x = shape.align_y = COG_UI_CENTER;
     cog_entity play = element(root, shape);
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "Play",
-                                            &(cog_gfx_text_style){.size = 40});
+    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "Play",
+                                             &(cog_gfx_text_style){.size = 40});
     cog_entity label = element(play, (cog_ui_element){.text = text, .color = green, .flags = COG_UI_AUTO_SIZE});
-    while (cog_gfx_text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
-    CHECK(cog_test_step());
-    cog_rect label_box = cog_ui_get_window_rect(ui, label);
+    while (gfx_api->text_get_info(text).unwrapped_size.x == 0) CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
+    cog_rect label_box = ui_api->get_window_rect(ui, label);
     CHECK(label_box.w > 0 && label_box.h > 0);
     cog_vec2 centre = {label_box.x + label_box.w / 2, label_box.y + label_box.h / 2};
-    CHECK(same_entity(play, cog_ui_get_target_at(ui, centre)));
+    CHECK(same_entity(play, ui_api->get_target_at(ui, centre)));
     click(centre.x, centre.y);
     STEP_TOLD(of_left(play, COG_UI_DOWN, centre.x, centre.y), of_left(play, COG_UI_UP, centre.x, centre.y),
               of_left(play, COG_UI_CLICK, centre.x, centre.y));
-    // And cog_test_ui_click clicks the button, its label in its middle.
-    CHECK(cog_test_ui_click(ui, play));
+    // And ui_api->test_click clicks the button, its label in its middle.
+    CHECK(ui_api->test_click(ui, play));
     STEP_TOLD(of_left(play, COG_UI_DOWN, 160, 100), of_left(play, COG_UI_UP, 160, 100),
               of_left(play, COG_UI_CLICK, 160, 100), of_left(play, COG_UI_DOUBLE_CLICK, 160, 100));
-    cog_gfx_text_destroy(text);
+    gfx_api->text_destroy(text);
 }
 
 POINTER_TEST(ui_gives_a_click_on_a_buttons_label_to_the_button, clicking_a_label)
 
-// ---- cog_test_ui_click on a covered button returns false and injects nothing, and cog_ui_get_window_rect gives the
+// ---- ui_api->test_click injects its move, press and release through the registry's platform, as a plugin in ui's
+// place would
+
+static void clicking_through_platform(void) {
+    cog_entity root = make_ui();
+    cog_entity target = element(root, button(0, 0, 40, 40));
+    CHECK(platform_api->test_step());
+    CHECK(ui_api->test_click(ui, target));
+    CHECK_EQ_INT(1, TEST_PLATFORM_CALLS(test_mouse_move));
+    CHECK_EQ_INT(1, TEST_PLATFORM_CALLS(test_mouse_button_down));
+    CHECK_EQ_INT(1, TEST_PLATFORM_CALLS(test_mouse_button_up));
+    STEP_TOLD(of_left(target, COG_UI_DOWN, 20, 20), of_left(target, COG_UI_UP, 20, 20),
+              of_left(target, COG_UI_CLICK, 20, 20));
+}
+
+BODY(clicking_through_platform)
+
+TEST_CHILD(clicks_through_a_counting_platform) {
+    test_compose_counting_platform();
+    run_ui(body_clicking_through_platform);
+}
+
+TEST(ui_api_test_click_injects_its_move_press_and_release_through_the_registry_s_platform) {
+    struct test_child child;
+    SPAWN(clicks_through_a_counting_platform, &child);
+    check_child(&child);
+}
+
+// ---- ui_api->test_click on a covered button returns false and injects nothing, and ui_api->get_window_rect gives the
 // visible box in window pixels
 
 static void clicking_in_tests(void) {
-    heard.text = "cog_test_ui_click: entity";
-    cog_on_log(hear, nullptr);
+    heard.text = "ui_api->test_click: entity";
+    core_api->on_log(hear, nullptr);
     cog_entity root = make_ui();
     cog_entity covered = element(root, button(0, 0, 40, 40));
     cog_entity cover = element(root, panel(10, 10, 20, 20));
@@ -1057,39 +1086,39 @@ static void clicking_in_tests(void) {
                                                        .width = 100,
                                                        .height = 100});
     cog_entity cut = element(parent, button(50, 20, 100, 40));
-    CHECK(cog_test_step());
-    cog_rect rect = cog_ui_get_window_rect(ui, covered);
+    CHECK(platform_api->test_step());
+    cog_rect rect = ui_api->get_window_rect(ui, covered);
     CHECK_EQ_FLOAT(0, rect.x, 0);
     CHECK_EQ_FLOAT(40, rect.w, 0);
-    CHECK(!cog_test_ui_click(ui, covered));
-    CHECK(strstr(cog_get_last_error(), "cog_test_ui_click"));
+    CHECK(!ui_api->test_click(ui, covered));
+    CHECK(strstr(core_api->get_last_error(), "ui_api->test_click"));
     STEP_TOLD_NONE(true);
-    CHECK(!cog_ui_is_pointer_taken(ui));
+    CHECK(!ui_api->is_pointer_taken(ui));
     destroy(cover);
-    CHECK(cog_test_step());
-    CHECK(cog_test_ui_click(ui, covered));
+    CHECK(platform_api->test_step());
+    CHECK(ui_api->test_click(ui, covered));
     STEP_TOLD(of_left(covered, COG_UI_DOWN, 20, 20), of_left(covered, COG_UI_UP, 20, 20),
               of_left(covered, COG_UI_CLICK, 20, 20));
 
     // Nothing is laid out under a camera of height 400 but where the target's root is: the side root covers the
     // window too, in its own units.
-    ((cog_camera *)cog_entity_write(scene_world, scene_camera, cog_camera_component()))->height = 400;
-    CHECK(cog_test_step());
-    rect = cog_ui_get_window_rect(ui, cut);
+    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()))->height = 400;
+    CHECK(platform_api->test_step());
+    rect = ui_api->get_window_rect(ui, cut);
     // At (450, 120) to (500, 160) in units, cut at its parent's right: (225, 60) to (250, 80) in pixels.
     CHECK_EQ_FLOAT(225, rect.x, 0);
     CHECK_EQ_FLOAT(60, rect.y, 0);
     CHECK_EQ_FLOAT(25, rect.w, 0);
     CHECK_EQ_FLOAT(20, rect.h, 0);
-    CHECK(cog_test_ui_click(ui, cut));
+    CHECK(ui_api->test_click(ui, cut));
     STEP_TOLD(of_left(cut, COG_UI_DOWN, 475, 140), of_left(cut, COG_UI_UP, 475, 140),
               of_left(cut, COG_UI_CLICK, 475, 140));
     // Wholly clipped away, out of sight.
     element_of(cut)->edges.left = 200;
-    CHECK(cog_test_step());
-    rect = cog_ui_get_window_rect(ui, cut);
+    CHECK(platform_api->test_step());
+    rect = ui_api->get_window_rect(ui, cut);
     CHECK(rect.w == 0 && rect.h == 0);
-    CHECK(!cog_test_ui_click(ui, cut));
+    CHECK(!ui_api->test_click(ui, cut));
     STEP_TOLD_ALL(hovering(cut, COG_UI_OUT, 475, 140));
     CHECK_EQ_UINT(2, heard.count);
     (void)root;
@@ -1102,7 +1131,7 @@ POINTER_TEST(ui_test_click_on_a_covered_button_returns_false_and_injects_nothing
 static void tapping(void) {
     cog_entity boxes[1];
     place_boxes(make_ui(), 1, boxes);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     click(5, 5);
     click(5, 5);
     STEP_TOLD(of_left(boxes[0], COG_UI_DOWN, 5, 5), of_left(boxes[0], COG_UI_UP, 5, 5),
@@ -1111,21 +1140,21 @@ static void tapping(void) {
               of_left(boxes[0], COG_UI_DOUBLE_CLICK, 5, 5));
     // Each tap after the last click's double-click time.
     point_to(500, 150);
-    for (int i = 0; i < 5; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 5; i++) CHECK(platform_api->test_step());
 
     // A tap in one update: clicked, never hovered.
-    cog_test_touch_down(1, (cog_vec2){5, 5});
-    cog_test_touch_up(1);
+    platform_api->test_touch_down(1, (cog_vec2){5, 5});
+    platform_api->test_touch_up(1);
     STEP_TOLD_ALL(of_left(boxes[0], COG_UI_DOWN, 5, 5), of_left(boxes[0], COG_UI_UP, 5, 5),
                   of_left(boxes[0], COG_UI_CLICK, 5, 5));
     CHECK_EQ_UINT(0, ui_states_of(boxes[0]));
-    CHECK(!cog_ui_is_pointer_taken(ui));
+    CHECK(!ui_api->is_pointer_taken(ui));
     // In two, hovered until the finger lifts.
-    for (int i = 0; i < 5; i++) CHECK(cog_test_step());
-    cog_test_touch_down(2, (cog_vec2){6, 5});
+    for (int i = 0; i < 5; i++) CHECK(platform_api->test_step());
+    platform_api->test_touch_down(2, (cog_vec2){6, 5});
     STEP_TOLD_ALL(of_left(boxes[0], COG_UI_DOWN, 6, 5), hovering(boxes[0], COG_UI_IN, 6, 5));
     CHECK_EQ_UINT(COG_UI_HOVERED | COG_UI_PRESSED, ui_states_of(boxes[0]));
-    cog_test_touch_up(2);
+    platform_api->test_touch_up(2);
     STEP_TOLD_ALL(of_left(boxes[0], COG_UI_UP, 6, 5), of_left(boxes[0], COG_UI_CLICK, 6, 5),
                   hovering(boxes[0], COG_UI_OUT, 6, 5));
     CHECK_EQ_UINT(0, ui_states_of(boxes[0]));
@@ -1141,7 +1170,7 @@ POINTER_TEST(ui_takes_two_clicks_in_one_update_as_two_and_leaves_nothing_hovered
 // is drawn and what the pointer hits
 
 static cog_ui_box box_of(cog_entity entity) {
-    const cog_ui_box *box = cog_entity_read(scene_world, entity, cog_ui_box_component());
+    const cog_ui_box *box = ecs_api->entity_read(scene_world, entity, ui_api->box_component());
     return box ? *box : (cog_ui_box){};
 }
 
@@ -1163,24 +1192,24 @@ static void sliding(void) {
     shape.color = green;
     shape.offset = (cog_vec2){30, 0};
     cog_entity past = element(parent, shape);
-    CHECK(settle_sprite(cog_gfx_sprite_get("cog:sprites/white")));
+    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
     cog_rect rect = box_of(slid).rect;
     CHECK_EQ_FLOAT(130.5f, rect.x, 0);
     CHECK_EQ_FLOAT(60, rect.y, 0);
     CHECK_EQ_FLOAT(130.5f, box_of(inside).rect.x, 0);
     CHECK_EQ_FLOAT(60, box_of(inside).rect.y, 0);
     // Its transform at its sprite's centre, (150.5, 80), from its root's top left, +Y up.
-    const cog_transform *transform = cog_entity_read(scene_world, slid, cog_transform_component());
+    const cog_transform *transform = ecs_api->entity_read(scene_world, slid, scene_api->transform_component());
     CHECK_EQ_FLOAT(150.5f, transform->position.x, 0);
     CHECK_EQ_FLOAT(-80, transform->position.y, 0);
     CHECK_EQ_FLOAT(330, box_of(past).rect.x, 0);
-    CHECK(cog_entity_read(scene_world, past, cog_clip_component()));
+    CHECK(ecs_api->entity_read(scene_world, past, scene_api->clip_component()));
     PROBE({155, 85, GREEN}, {133, 63, RED}, {105, 55, BLACK}, {335, 60, GREEN}, {345, 60, BLACK});
-    CHECK(same_entity(slid, cog_ui_get_target_at(ui, (cog_vec2){155, 85})));
-    CHECK(same_entity(inside, cog_ui_get_target_at(ui, (cog_vec2){133, 63})));
-    CHECK(!cog_ui_get_target_at(ui, (cog_vec2){105, 55}).index);
-    CHECK(same_entity(past, cog_ui_get_target_at(ui, (cog_vec2){335, 60})));
-    CHECK(!cog_ui_get_target_at(ui, (cog_vec2){345, 60}).index);
+    CHECK(same_entity(slid, ui_api->get_target_at(ui, (cog_vec2){155, 85})));
+    CHECK(same_entity(inside, ui_api->get_target_at(ui, (cog_vec2){133, 63})));
+    CHECK(!ui_api->get_target_at(ui, (cog_vec2){105, 55}).index);
+    CHECK(same_entity(past, ui_api->get_target_at(ui, (cog_vec2){335, 60})));
+    CHECK(!ui_api->get_target_at(ui, (cog_vec2){345, 60}).index);
     click(155, 85);
     STEP_TOLD(of_left(slid, COG_UI_DOWN, 155, 85), of_left(slid, COG_UI_UP, 155, 85),
               of_left(slid, COG_UI_CLICK, 155, 85));
@@ -1189,6 +1218,8 @@ static void sliding(void) {
 BODY(sliding)
 
 TEST_CHILD(ui_slides_by_offset) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_ui(body_sliding);
 }
 
@@ -1200,25 +1231,24 @@ TEST(ui_slides_an_element_by_its_offset_with_what_is_inside_it_in_its_box_transf
 
 // ---- a still screen under a resting pointer and a held press stamps nothing and allocates nothing
 
+// The version of component in entity's chunk, read through ecs's readers, the world's pending stamps landed.
 static uint64_t version_of(cog_entity entity, cog_component component) {
-    const ecs_record *record = ecs_entity_record(ecs_world_get(scene_world, "test"), entity);
-    for (uint32_t i = 0; i < record->table->component_count; i++)
-        if (record->table->components[i] == component) return record->chunk->versions[i];
-    return UINT64_MAX;
+    const cog_record *record = cog_world_record(ecs_api->world_head(scene_world, "test"), entity);
+    return cog_table_find(record->table, component) == UINT32_MAX ? UINT64_MAX : cog_record_version(record, component);
 }
 
 static void staying_still(void) {
     cog_entity boxes[2];
     place_boxes(make_ui(), 2, boxes);
-    cog_ui_set_settings(ui, &(cog_ui_settings){.long_press_time = 0.5f, .dwell_time = 0.5f});
-    CHECK(cog_test_step());
+    ui_api->set_settings(ui, &(cog_ui_settings){.long_press_time = 0.5f, .dwell_time = 0.5f});
+    CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 5, 5);
-    for (int i = 0; i < 6; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 6; i++) CHECK(platform_api->test_step());
     uint64_t versions[2];
-    for (int i = 0; i < 2; i++) versions[i] = version_of(boxes[i], cog_ui_state_component());
+    for (int i = 0; i < 2; i++) versions[i] = version_of(boxes[i], ui_api->state_component());
     uint64_t allocated = ui_allocations();
     for (int i = 0; i < 4; i++) STEP_TOLD_NONE(true);
-    for (int i = 0; i < 2; i++) CHECK_EQ_UINT(versions[i], version_of(boxes[i], cog_ui_state_component()));
+    for (int i = 0; i < 2; i++) CHECK_EQ_UINT(versions[i], version_of(boxes[i], ui_api->state_component()));
     CHECK_EQ_UINT(allocated, ui_allocations());
 }
 
@@ -1251,7 +1281,7 @@ static void place_draggables(cog_entity root, uint32_t count, cog_entity *boxes)
 static void dragging_each_update(void) {
     cog_entity boxes[3];
     place_draggables(make_ui(), 3, boxes);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 5, 5);
     STEP_TOLD(of_left(boxes[0], COG_UI_DOWN, 5, 5));
     // Four points are no drag.
@@ -1273,14 +1303,14 @@ static void dragging_each_update(void) {
     STEP_TOLD_NONE(false);
 
     // Released past the threshold in the update of its press, as a flick is, it begins and ends.
-    for (int i = 0; i < 5; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 5; i++) CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 5, 5);
     release(COG_MOUSE_LEFT, 25, 5);
     STEP_TOLD(of_left(boxes[0], COG_UI_DOWN, 5, 5), dragging(boxes[0], COG_UI_DRAG_START, 25, 5, 0, 0, boxes[2]),
               dragging(boxes[0], COG_UI_DRAG_END, 25, 5, 20, 0, boxes[2]), of_left(boxes[0], COG_UI_UP, 25, 5));
 
     // Released within the threshold, it is clicked.
-    for (int i = 0; i < 5; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 5; i++) CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 2, 2);
     release(COG_MOUSE_LEFT, 6, 2);
     STEP_TOLD(of_left(boxes[0], COG_UI_DOWN, 2, 2), of_left(boxes[0], COG_UI_UP, 6, 2),
@@ -1299,7 +1329,7 @@ static void dragging_only_the_holder(void) {
     cog_entity draggable = element(root, shape);
     cog_entity inside = element(draggable, button(0, 0, 10, 10));
     element(draggable, panel(20, 0, 10, 10));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 5, 5);
     STEP_TOLD(of_left(inside, COG_UI_DOWN, 5, 5));
     point_to(55, 5);
@@ -1321,10 +1351,10 @@ POINTER_TEST(ui_drags_only_the_holding_target_and_only_one_that_is_draggable, dr
 static void dragging_each_button(void) {
     cog_entity boxes[2];
     place_draggables(make_ui(), 2, boxes);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     press(COG_MOUSE_RIGHT, 8, 5);
     press(COG_MOUSE_MIDDLE, 12, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     point_to(13, 5);
     STEP_TOLD(((want){boxes[0], COG_UI_DRAG_START, COG_MOUSE_RIGHT, 13, 5, 0, 0, boxes[1]}),
               ((want){boxes[0], COG_UI_DRAG, COG_MOUSE_RIGHT, 13, 5, 5, 0, boxes[1]}));
@@ -1343,8 +1373,8 @@ POINTER_TEST(ui_drags_each_button_on_its_own, dragging_each_button)
 static void dragging_in_units(void) {
     cog_entity boxes[1];
     place_draggables(make_ui(), 1, boxes);
-    ((cog_camera *)cog_entity_write(scene_world, scene_camera, cog_camera_component()))->height = 100;
-    CHECK(cog_test_step());
+    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()))->height = 100;
+    CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 4, 4);
     STEP_TOLD(of_left(boxes[0], COG_UI_DOWN, 2, 2));
     point_to(8, 4);
@@ -1352,7 +1382,7 @@ static void dragging_in_units(void) {
     point_to(14, 4);
     STEP_TOLD(dragging(boxes[0], COG_UI_DRAG_START, 7, 2, 0, 0, boxes[0]),
               dragging(boxes[0], COG_UI_DRAG, 7, 2, 5, 0, boxes[0]));
-    ((cog_transform *)cog_entity_write(scene_world, scene_camera, cog_transform_component()))->position.x = 100;
+    ((cog_transform *)ecs_api->entity_write(scene_world, scene_camera, scene_api->transform_component()))->position.x = 100;
     point_to(16, 4);
     STEP_TOLD(dragging(boxes[0], COG_UI_DRAG, 8, 2, 1, 0, boxes[0]));
 }
@@ -1374,27 +1404,27 @@ static void dropping(void) {
     shape.states = COG_UI_DISABLED;
     cog_entity disabled = element(root, shape);
     element(root, panel(30, 0, 10, 10));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     point_to(25, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(same_entity(disabled, last_over()));
     point_to(35, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!last_over().index);
     point_to(500, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!last_over().index);
     // Laid out by an update, it is under the pointer in the next.
     cog_entity above = element(root, button(20, 0, 10, 10));
     point_to(25, 5);
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
     CHECK(same_entity(above, last_over()));
     element_of(above)->flags |= COG_UI_PASS_POINTER;
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
     CHECK(same_entity(disabled, last_over()));
 }
 
@@ -1406,9 +1436,9 @@ POINTER_TEST(ui_gives_a_drag_the_target_under_the_pointer_as_its_drop_target, dr
 static void settling_at_the_press(void) {
     cog_entity boxes[1];
     place_draggables(make_ui(), 1, boxes);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     // A target still, as COG_UI_DRAGGABLE made it.
     element_of(boxes[0])->flags = (element_of(boxes[0])->flags & ~(uint32_t)COG_UI_DRAGGABLE) | COG_UI_TARGET;
     point_to(20, 5);
@@ -1417,18 +1447,18 @@ static void settling_at_the_press(void) {
     STEP_TOLD(dragging(boxes[0], COG_UI_DRAG_END, 20, 5, 0, 0, (cog_entity){}), of_left(boxes[0], COG_UI_UP, 20, 5));
 
     press(COG_MOUSE_LEFT, 5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     element_of(boxes[0])->flags |= COG_UI_DRAGGABLE;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     point_to(20, 5);
     STEP_TOLD_NONE(false);
     release(COG_MOUSE_LEFT, 20, 5);
     STEP_TOLD(of_left(boxes[0], COG_UI_UP, 20, 5));
 
     press(COG_MOUSE_LEFT, 5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     element_of(boxes[0])->edges.left = 100;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     point_to(20, 5);
     STEP_TOLD(dragging(boxes[0], COG_UI_DRAG_START, 20, 5, 0, 0, (cog_entity){}), dragging(boxes[0], COG_UI_DRAG, 20, 5, 15, 0, (cog_entity){}));
 }
@@ -1440,20 +1470,20 @@ POINTER_TEST(ui_settles_whether_a_hold_drags_as_it_is_pressed, settling_at_the_p
 static void setting_the_threshold(void) {
     cog_entity boxes[1];
     place_draggables(make_ui(), 1, boxes);
-    cog_ui_set_settings(ui, &(cog_ui_settings){.drag_threshold = 2});
-    CHECK(cog_test_step());
+    ui_api->set_settings(ui, &(cog_ui_settings){.drag_threshold = 2});
+    CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     point_to(7, 5);
     STEP_TOLD_NONE(false);
     point_to(5, 7.1f);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(2, told_count);
 
-    cog_ui_set_settings(ui, &(cog_ui_settings){});
+    ui_api->set_settings(ui, &(cog_ui_settings){});
     release(COG_MOUSE_LEFT, 5, 5);
     press(COG_MOUSE_LEFT, 5, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     point_to(5, 8.9f);
     STEP_TOLD_NONE(false);
 }
@@ -1466,22 +1496,22 @@ POINTER_TEST(ui_starts_a_drag_past_the_drag_threshold_set, setting_the_threshold
 static void losing_drags(void) {
     cog_entity boxes[2];
     place_draggables(make_ui(), 2, boxes);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     for (int lose_focus = 0; lose_focus < 2; lose_focus++) {
         for (int dragged = 0; dragged < 2; dragged++) {
             float x = dragged ? 15 : 6;
             press(COG_MOUSE_RIGHT, 5, 5);
-            CHECK(cog_test_step());
+            CHECK(platform_api->test_step());
             point_to(x, 5);
-            CHECK(cog_test_step());
+            CHECK(platform_api->test_step());
             if (lose_focus) {
-                cog_test_window_focus(false);
+                platform_api->test_window_focus(false);
             } else {
                 element_of(boxes[0])->states = COG_UI_DISABLED;
-                CHECK(cog_test_step());
+                CHECK(platform_api->test_step());
             }
             STEP_TOLD(of_right(boxes[0], COG_UI_CANCEL, x, 5));
-            cog_test_window_focus(true);
+            platform_api->test_window_focus(true);
             element_of(boxes[0])->states = 0;
             release(COG_MOUSE_RIGHT, 5, 5);
             STEP_TOLD_NONE(false);
@@ -1496,9 +1526,9 @@ POINTER_TEST(ui_ends_a_lost_drag_with_one_cancel, losing_drags)
 static void dragging_between_clicks(void) {
     cog_entity boxes[1];
     place_draggables(make_ui(), 1, boxes);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     point_to(2, 5);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     click(2, 5);
     press(COG_MOUSE_LEFT, 2, 5);
     release(COG_MOUSE_LEFT, 8, 5);
@@ -1520,10 +1550,10 @@ POINTER_TEST(ui_takes_no_drag_as_part_of_a_double_click, dragging_between_clicks
 static void dragging_after_a_long_press(void) {
     cog_entity boxes[3];
     place_draggables(make_ui(), 3, boxes);
-    cog_ui_set_settings(ui, &(cog_ui_settings){.long_press_time = 0.5f});
-    CHECK(cog_test_step());
+    ui_api->set_settings(ui, &(cog_ui_settings){.long_press_time = 0.5f});
+    CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 5, 5);
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     STEP_TOLD(of_left(boxes[0], COG_UI_LONG_PRESS, 5, 5));
     point_to(15, 5);
     STEP_TOLD_ALL(hovering(boxes[0], COG_UI_OUT, 15, 5), hovering(boxes[1], COG_UI_IN, 15, 5),
@@ -1545,7 +1575,7 @@ static cog_entity perspective_camera(int32_t order, uint32_t layers) {
     const cog_transform transform = {{0, 0, 10}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {
         .projection = COG_CAMERA_PERSPECTIVE, .order = order, .layers = layers, .keep_color = true};
-    return node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    return node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                      (const void *const[]){&transform, &camera}, 2);
 }
 
@@ -1557,8 +1587,8 @@ static cog_entity panel_in_3d(cog_vec3 position, float turn, uint32_t layers) {
                                      {0.01f, 0.01f, 0.01f}};
     const cog_visibility visibility = {.visible = true, .layers = layers};
     return node_with((cog_entity){},
-                     (const cog_component[]){cog_ui_element_component(), cog_transform_component(),
-                                             cog_visibility_component()},
+                     (const cog_component[]){ui_api->element_component(), scene_api->transform_component(),
+                                             scene_api->visibility_component()},
                      (const void *const[]){&shape, &transform, &visibility}, 3);
 }
 
@@ -1583,75 +1613,75 @@ static void clicking_in_3d(void) {
     cog_entity camera = perspective_camera(1, 2);
     // Turned, so it is foreshortened.
     cog_entity panel = panel_in_3d((cog_vec3){0, 0, 0}, 0.4f, 2);
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
     // At its centre's projected position, the click is at its centre.
     cog_vec2 centre;
-    CHECK(cog_camera_get_target_pixel(scene, camera, (cog_vec3){0, 0, 0}, &centre));
-    CHECK(same_entity(panel, cog_ui_get_target_at(ui, centre)));
+    CHECK(scene_api->camera_get_target_pixel(scene, camera, (cog_vec3){0, 0, 0}, &centre));
+    CHECK(same_entity(panel, ui_api->get_target_at(ui, centre)));
     click(centre.x, centre.y);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(clicked_near(panel, 100, 50));
     // At its top left corner's, a hair inside, the click is there.
     cog_vec2 corner;
-    cog_vec3 top_left = cog_mat4_transform_point(cog_entity_world_transform(scene_world, panel),
+    cog_vec3 top_left = cog_mat4_transform_point(scene_api->entity_world_transform(scene_world, panel),
                                                  (cog_vec3){-99.9f, 49.9f, 0});
-    CHECK(cog_camera_get_target_pixel(scene, camera, top_left, &corner));
-    for (int i = 0; i < 5; i++) CHECK(cog_test_step());
+    CHECK(scene_api->camera_get_target_pixel(scene, camera, top_left, &corner));
+    for (int i = 0; i < 5; i++) CHECK(platform_api->test_step());
     click(corner.x, corner.y);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(clicked_near(panel, 0.1f, 0.1f));
-    // Its window rectangle holds both, and cog_test_ui_click clicks it.
-    cog_rect rect = cog_ui_get_window_rect(ui, panel);
+    // Its window rectangle holds both, and ui_api->test_click clicks it.
+    cog_rect rect = ui_api->get_window_rect(ui, panel);
     CHECK(rect.x <= corner.x && rect.y <= corner.y && rect.x + rect.w > centre.x && rect.y + rect.h > centre.y);
-    CHECK(cog_test_ui_click(ui, panel));
-    CHECK(cog_test_step());
+    CHECK(ui_api->test_click(ui, panel));
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(COG_UI_CLICK, told[told_count - 1].kind);
     // Past its corner, nothing.
-    CHECK(!cog_ui_get_target_at(ui, (cog_vec2){corner.x - 2, corner.y - 2}).index);
+    CHECK(!ui_api->get_target_at(ui, (cog_vec2){corner.x - 2, corner.y - 2}).index);
 
     // The nearer of two is hit, though earlier in the tree.
     cog_entity nearer = panel;
     cog_entity farther = panel_in_3d((cog_vec3){0, 0, -1}, 0, 2);
-    CHECK(cog_test_step());
-    CHECK(same_entity(nearer, cog_ui_get_target_at(ui, centre)));
-    ((cog_transform *)cog_entity_write(scene_world, farther, cog_transform_component()))->position.z = 1;
-    CHECK(same_entity(farther, cog_ui_get_target_at(ui, centre)));
+    CHECK(platform_api->test_step());
+    CHECK(same_entity(nearer, ui_api->get_target_at(ui, centre)));
+    ((cog_transform *)ecs_api->entity_write(scene_world, farther, scene_api->transform_component()))->position.z = 1;
+    CHECK(same_entity(farther, ui_api->get_target_at(ui, centre)));
     destroy(farther);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
 
     // Cameras are tried topmost down: a target under the scene's own camera, of order 0, lies beneath the panel's,
     // until the panel's camera draws first.
     cog_entity beneath = element(root, button(0, 0, target_width, target_height));
-    CHECK(cog_test_step());
-    CHECK(same_entity(panel, cog_ui_get_target_at(ui, centre)));
-    ((cog_camera *)cog_entity_write(scene_world, camera, cog_camera_component()))->order = -1;
-    CHECK(cog_test_step());
-    CHECK(same_entity(beneath, cog_ui_get_target_at(ui, centre)));
+    CHECK(platform_api->test_step());
+    CHECK(same_entity(panel, ui_api->get_target_at(ui, centre)));
+    ((cog_camera *)ecs_api->entity_write(scene_world, camera, scene_api->camera_component()))->order = -1;
+    CHECK(platform_api->test_step());
+    CHECK(same_entity(beneath, ui_api->get_target_at(ui, centre)));
     destroy(beneath);
     // In sight, it keeps focus.
     element_of(panel)->flags |= COG_UI_FOCUSABLE;
-    cog_ui_focus(ui, panel);
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
-    CHECK(same_entity(panel, cog_ui_get_focus(ui)));
+    ui_api->focus(ui, panel);
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
+    CHECK(same_entity(panel, ui_api->get_focus(ui)));
     // A camera whose layers do not show the panel gives it no pointer and no focus, nor does one drawing into a
     // texture.
-    ((cog_camera *)cog_entity_write(scene_world, camera, cog_camera_component()))->layers = 4;
-    CHECK(cog_test_step());
-    CHECK(!cog_ui_get_target_at(ui, centre).index);
-    CHECK(!cog_ui_get_window_rect(ui, panel).w);
-    CHECK(!cog_ui_get_focus(ui).index);
-    cog_gfx_texture texture = cog_gfx_texture_create(
-        cog_new_resource_id(),
+    ((cog_camera *)ecs_api->entity_write(scene_world, camera, scene_api->camera_component()))->layers = 4;
+    CHECK(platform_api->test_step());
+    CHECK(!ui_api->get_target_at(ui, centre).index);
+    CHECK(!ui_api->get_window_rect(ui, panel).w);
+    CHECK(!ui_api->get_focus(ui).index);
+    cog_gfx_texture texture = gfx_api->texture_create(
+        core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 64}, .render_target = true});
-    cog_camera *drawn = cog_entity_write(scene_world, camera, cog_camera_component());
+    cog_camera *drawn = ecs_api->entity_write(scene_world, camera, scene_api->camera_component());
     drawn->layers = 2;
     drawn->target = texture;
-    CHECK(cog_test_step());
-    CHECK(!cog_ui_get_target_at(ui, centre).index);
-    ((cog_camera *)cog_entity_write(scene_world, camera, cog_camera_component()))->target = (cog_gfx_texture){};
-    cog_gfx_texture_destroy(texture);
+    CHECK(platform_api->test_step());
+    CHECK(!ui_api->get_target_at(ui, centre).index);
+    ((cog_camera *)ecs_api->entity_write(scene_world, camera, scene_api->camera_component()))->target = (cog_gfx_texture){};
+    gfx_api->texture_destroy(texture);
 }
 
 POINTER_TEST(ui_takes_a_click_and_keeps_focus_on_a_panel_in_3d_at_its_projected_position, clicking_in_3d)
@@ -1675,7 +1705,7 @@ static cog_ui_element with_cursor(cog_ui_element element, cog_cursor shape) {
 
 static void shaping_the_cursor(void) {
     cog_entity root = make_ui();
-    cog_set_cursor(game_cursor);
+    platform_api->set_cursor(game_cursor);
     cog_ui_element around = with_cursor(panel(0, 0, 100, 10), COG_CURSOR_MOVE);
     cog_entity outer = element(root, around);
     // Inherited, its own, and the arrow as its own.
@@ -1710,9 +1740,9 @@ static void shaping_the_cursor(void) {
     };
     for (uint32_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         point_to(cases[i].x, 5);
-        CHECK(cog_test_step());
-        if (cog_get_cursor() != cases[i].want) printf("at %g: %d\n", (double)cases[i].x, cog_get_cursor());
-        CHECK_EQ_INT(cases[i].want, cog_get_cursor());
+        CHECK(platform_api->test_step());
+        if (platform_api->get_cursor() != cases[i].want) printf("at %g: %d\n", (double)cases[i].x, platform_api->get_cursor());
+        CHECK_EQ_INT(cases[i].want, platform_api->get_cursor());
     }
 }
 
@@ -1724,36 +1754,36 @@ POINTER_TEST(ui_gives_the_cursor_the_shape_of_the_topmost_element_under_the_poin
 
 static void holding_the_cursor(void) {
     cog_entity root = make_ui();
-    cog_set_cursor(game_cursor);
+    platform_api->set_cursor(game_cursor);
     cog_entity row = element(root, with_cursor((cog_ui_element){.width = 10, .height = 10}, COG_CURSOR_MOVE));
     element(row, button(0, 0, 10, 10));
     element(root, with_cursor(button(10, 0, 10, 10), COG_CURSOR_TEXT));
     element(root, button(20, 0, 10, 10));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     press(COG_MOUSE_LEFT, 5, 5);
     point_to(15, 5);
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_MOVE, cog_get_cursor());
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_CURSOR_MOVE, platform_api->get_cursor());
     // Of the first pressed of two.
     press(COG_MOUSE_RIGHT, 15, 5);
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_MOVE, cog_get_cursor());
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_CURSOR_MOVE, platform_api->get_cursor());
     // As it is laid out now.
     element_of(row)->cursor = COG_CURSOR_WAIT;
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_WAIT, cog_get_cursor());
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_CURSOR_WAIT, platform_api->get_cursor());
     release(COG_MOUSE_LEFT, 15, 5);
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, platform_api->get_cursor());
     // A holder with none has none, whatever the pointer is over.
     release(COG_MOUSE_RIGHT, 15, 5);
     press(COG_MOUSE_LEFT, 25, 5);
     point_to(15, 5);
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(game_cursor, cog_get_cursor());
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(game_cursor, platform_api->get_cursor());
     release(COG_MOUSE_LEFT, 15, 5);
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, platform_api->get_cursor());
 }
 
 POINTER_TEST(ui_gives_the_cursor_the_holders_shape_while_a_button_is_held, holding_the_cursor)
@@ -1763,46 +1793,46 @@ POINTER_TEST(ui_gives_the_cursor_the_holders_shape_while_a_button_is_held, holdi
 
 static void restoring_the_cursor(void) {
     heard.text = "cursor 99 is no cog_cursor";
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     cog_entity root = make_ui();
-    cog_set_cursor(COG_CURSOR_CROSSHAIR);
+    platform_api->set_cursor(COG_CURSOR_CROSSHAIR);
     cog_entity field = element(root, with_cursor(button(0, 0, 100, 20), COG_CURSOR_TEXT));
     element(root, with_cursor(button(0, 30, 10, 10), (cog_cursor)99));
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, cog_get_cursor());
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, platform_api->get_cursor());
     point_to(50, 10);
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, platform_api->get_cursor());
     CHECK_EQ_UINT(1, heard.count);
     point_to(300, 100);
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, cog_get_cursor());
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, platform_api->get_cursor());
     // A shape that is no cog_cursor is none of its own.
     point_to(5, 35);
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, cog_get_cursor());
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, platform_api->get_cursor());
     // The game's shape set while ui shows its own is the one given back.
     point_to(50, 10);
-    CHECK(cog_test_step());
-    cog_set_cursor(COG_CURSOR_HAND);
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+    CHECK(platform_api->test_step());
+    platform_api->set_cursor(COG_CURSOR_HAND);
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, platform_api->get_cursor());
     point_to(300, 100);
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_HAND, cog_get_cursor());
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_CURSOR_HAND, platform_api->get_cursor());
     // A tap leaves, and destroying the ui gives the game's back too.
-    cog_test_touch_down(1, (cog_vec2){50, 10});
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
-    cog_test_touch_up(1);
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_HAND, cog_get_cursor());
+    platform_api->test_touch_down(1, (cog_vec2){50, 10});
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, platform_api->get_cursor());
+    platform_api->test_touch_up(1);
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_CURSOR_HAND, platform_api->get_cursor());
     point_to(51, 10);
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
-    cog_ui_destroy(ui);
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, platform_api->get_cursor());
+    ui_api->destroy(ui);
     ui = (cog_ui){};
-    CHECK_EQ_INT(COG_CURSOR_HAND, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_HAND, platform_api->get_cursor());
     (void)field;
 }
 

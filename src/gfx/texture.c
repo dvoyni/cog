@@ -3,9 +3,9 @@
 // Graphics and Resources; gfx.h). A desc is resolved into the shape the device makes, its defaults filled in, refusing
 // what WebGPU forbids, and a screen-sized one checked as cog builds it.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "cog.h"
 
 #include <inttypes.h>
@@ -224,23 +224,23 @@ static bool unwritable(const cog_gfx_texture_shape *shape, char *what, size_t si
 // Whether desc's data is mip 0 of every one of shape's layers, failing call if not.
 static bool data_fits(const char *call, const cog_gfx_texture_desc *desc, const cog_gfx_texture_shape *shape) {
     if (!desc->data.ptr && desc->data.size) {
-        cog_fail_at_call(call, "data.ptr is NULL with a size of %zu", desc->data.size);
+        core_api->fail_at_call(call, "data.ptr is NULL with a size of %zu", desc->data.size);
         return false;
     }
     if (!desc->data.ptr) return true;
     char what[96];
     if (unwritable(shape, what, sizeof what)) {
-        cog_fail_at_call(call, "data is given, but the texture is %s", what);
+        core_api->fail_at_call(call, "data is given, but the texture is %s", what);
         return false;
     }
     cog_gfx_format_layout layout = cog_gfx_format_layout_of(shape->format);
     uint64_t want = region_bytes(layout, shape->size) * shape->layers;
     if (desc->data.size == want) return true;
     if (shape->layers == 1)
-        cog_fail_at_call(call, "data is %zu bytes, not the %" PRIu64 " of {%" PRId32 ", %" PRId32 "} pixels",
+        core_api->fail_at_call(call, "data is %zu bytes, not the %" PRIu64 " of {%" PRId32 ", %" PRId32 "} pixels",
                          desc->data.size, want, shape->size.w, shape->size.h);
     else
-        cog_fail_at_call(call,
+        core_api->fail_at_call(call,
                          "data is %zu bytes, not the %" PRIu64 " of %" PRIu32 " layers of {%" PRId32 ", %" PRId32
                          "} pixels",
                          desc->data.size, want, shape->layers, shape->size.w, shape->size.h);
@@ -254,14 +254,14 @@ bool cog_gfx_texture_resolve(const char *call, const cog_gfx_texture_desc *desc,
                         : desc->format > COG_GFX_FORMAT_ASTC_4X4   ? "format is no cog_gfx_format"
                                                                    : nullptr;
     if (wrong) {
-        cog_fail_at_call(call, "%s", wrong);
+        core_api->fail_at_call(call, "%s", wrong);
         return false;
     }
     bool screen_sized = !desc->size.w && !desc->size.h;
-    if (!screen_sized && !cog_size_ok(call, desc->size)) return false;
+    if (!screen_sized && !platform_api->size_ok(call, desc->size)) return false;
     char why[256];
     if ((screen_sized && screen_sized_wrong(desc, why, sizeof why)) || layers_and_usage_wrong(desc, why, sizeof why)) {
-        cog_fail_at_call(call, "%s", why);
+        core_api->fail_at_call(call, "%s", why);
         return false;
     }
     uint32_t layers = desc->type == COG_GFX_TEXTURE_CUBE ? 6 : desc->layers ? desc->layers : 1;
@@ -269,7 +269,7 @@ bool cog_gfx_texture_resolve(const char *call, const cog_gfx_texture_desc *desc,
     uint32_t chain = cog_gfx_full_chain(desc->type == COG_GFX_TEXTURE_3D ? larger(longest, layers) : longest);
     uint32_t mips = desc->mips == COG_GFX_ALL_MIPS ? chain : desc->mips ? desc->mips : 1;
     if (mips > chain) {
-        cog_fail_at_call(call, "mips is %" PRIu32 ", more than the %" PRIu32 " of a full chain", mips, chain);
+        core_api->fail_at_call(call, "mips is %" PRIu32 ", more than the %" PRIu32 " of a full chain", mips, chain);
         return false;
     }
     *shape = (cog_gfx_texture_shape){
@@ -388,50 +388,58 @@ bool cog_gfx_read_resolve(const cog_gfx_texture_shape *shape, const cog_gfx_text
     return true;
 }
 
-cog_gfx_texture cog_gfx_texture_create(cog_resource res, const cog_gfx_texture_desc *desc) {
+cog_gfx_texture gfx_texture_create(cog_resource res, const cog_gfx_texture_desc *desc) {
     cog_gfx_texture_shape shape;
-    if (!res.id || !cog_gfx_texture_resolve(__func__, desc, &shape)) return (cog_gfx_texture){};
+    if (!res.id || !cog_gfx_texture_resolve("gfx_api->texture_create", desc, &shape)) return (cog_gfx_texture){};
     cog_gfx_object *texture = cog_gfx_object_new(COG_GFX_KIND_TEXTURE, desc->data.ptr, desc->data.size);
     texture->texture = shape;
-    return (cog_gfx_texture){cog_gfx_put(res, &cog_gfx_texture_resource, texture, __func__)};
+    return (cog_gfx_texture){cog_gfx_put(res, &cog_gfx_texture_resource, texture, "gfx_api->texture_create")};
 }
 
-void cog_gfx_texture_update(cog_gfx_texture texture, const cog_gfx_texture_region *region, cog_bytes data) {
+void gfx_texture_update(cog_gfx_texture texture, const cog_gfx_texture_region *region, cog_bytes data) {
     if (!texture.id) return;
     if (!data.ptr) {
-        cog_fail_at_call(__func__, "data.ptr is NULL");
+        core_api->fail_at_call("gfx_api->texture_update", "data.ptr is NULL");
         return;
     }
-    cog_gfx_queue_update(texture.id, region, data, __func__);
+    cog_gfx_queue_update(texture.id, region, data, "gfx_api->texture_update");
 }
 
-void cog_gfx_texture_generate_mips(cog_gfx_texture texture) {
-    if (texture.id) cog_gfx_queue_mips(texture.id, __func__);
+void gfx_texture_generate_mips(cog_gfx_texture texture) {
+    if (texture.id) cog_gfx_queue_mips(texture.id, "gfx_api->texture_generate_mips");
 }
 
-cog_size cog_gfx_texture_get_size(cog_gfx_texture texture) {
+cog_size gfx_texture_get_size(cog_gfx_texture texture) {
     cog_resource_state state;
-    const cog_gfx_object *object = cog_resource_object(texture.id, &cog_gfx_texture_resource, __func__, &state, nullptr);
+    const cog_gfx_object *object = core_api->resource_object(texture.id, &cog_gfx_texture_resource, "gfx_api->texture_get_size", &state, nullptr);
     return object && state == COG_RESOURCE_READY ? cog_gfx_mip_size(&object->texture, 0) : (cog_size){};
 }
 
 cog_gfx_object *cog_gfx_texture_ready(cog_gfx_texture handle, const char *call) {
     cog_resource_state state;
-    cog_gfx_object *object = cog_resource_object(handle.id, &cog_gfx_texture_resource, call, &state, nullptr);
+    cog_gfx_object *object = core_api->resource_object(handle.id, &cog_gfx_texture_resource, call, &state, nullptr);
     return object && state == COG_RESOURCE_READY && object->gpu ? object : nullptr;
 }
 
-cog_resource_state cog_gfx_texture_get_state(cog_gfx_texture texture) {
+bool gfx_texture_ready(cog_gfx_texture texture, uint32_t mip, const char *call, cog_size *size, uint32_t *samples) {
+    const cog_gfx_object *object = cog_gfx_texture_ready(texture, call);
+    if (!object) return false;
+    if (size) *size = cog_gfx_mip_size(&object->texture, mip);
+    if (samples) *samples = object->texture.samples;
+    return true;
+}
+
+cog_resource_state gfx_texture_get_state(cog_gfx_texture texture) {
     cog_resource_state state;
-    cog_resource_object(texture.id, &cog_gfx_texture_resource, __func__, &state, nullptr);
+    core_api->resource_object(texture.id, &cog_gfx_texture_resource, "gfx_api->texture_get_state", &state, nullptr);
     return state;
 }
 
-cog_gfx_texture cog_gfx_texture_get(const char *id) {
+cog_gfx_texture gfx_texture_get(const char *id) {
     cog_gfx_embed_defaults();
-    return (cog_gfx_texture){cog_resource_get(id, &cog_gfx_texture_resource, __func__, nullptr).id};
+    return (cog_gfx_texture){core_api->resource_get(id, &cog_gfx_texture_resource, "gfx_api->texture_get", nullptr).id};
 }
 
-void cog_gfx_texture_destroy(cog_gfx_texture texture) {
-    cog_resource_destroy(texture.id, &cog_gfx_texture_resource, __func__);
+void gfx_texture_destroy(cog_gfx_texture texture) {
+    core_api->resource_destroy(texture.id, &cog_gfx_texture_resource, "gfx_api->texture_destroy");
 }

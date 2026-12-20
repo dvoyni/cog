@@ -6,7 +6,6 @@
 
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 
@@ -63,8 +62,8 @@ TEST(a_device_whose_sources_include_the_gamepads_or_the_joysticks_is_a_pad_and_a
 }
 
 TEST(slot_4_is_never_connected_on_android) {
-    EXPECT_ERROR("cog_is_gamepad_connected: slot 4 is not a gamepad slot, 0 to 3");
-    CHECK(!cog_is_gamepad_connected(4));
+    EXPECT_ERROR("platform_api->is_gamepad_connected: slot 4 is not a gamepad slot, 0 to 3");
+    CHECK(!platform_api->is_gamepad_connected(4));
 }
 
 // ---- The stand-in devices
@@ -138,8 +137,10 @@ static const char *poll_and_hear(void) {
 }
 
 TEST_CHILD(android_gamepads_connect) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_stand_ins();
-    cog_on_gamepad_connect(hear_connection, nullptr);
+    platform_api->on_gamepad_connect(hear_connection, nullptr);
     plug(-1, AINPUT_SOURCE_KEYBOARD | AINPUT_SOURCE_DPAD, "Virtual", 0);
     plug(6, AINPUT_SOURCE_KEYBOARD | AINPUT_SOURCE_TOUCHSCREEN, "NVTCapacitiveTouchScreen", 0);
     plug(7, AINPUT_SOURCE_KEYBOARD, "gf-keys", 0);
@@ -151,8 +152,8 @@ TEST_CHILD(android_gamepads_connect) {
 
     cog_android_gamepads_start();
     CHECK_EQ_STR("connect 0; ", poll_and_hear());
-    CHECK_EQ_STR("Xbox Wireless Controller", cog_gamepad_get_name(0));
-    CHECK(!cog_is_gamepad_connected(1));
+    CHECK_EQ_STR("Xbox Wireless Controller", platform_api->gamepad_get_name(0));
+    CHECK(!platform_api->is_gamepad_connected(1));
     // A list as it was describes nothing again.
     uint32_t descriptions = present.descriptions;
     CHECK_EQ_STR("", poll_and_hear());
@@ -161,15 +162,15 @@ TEST_CHILD(android_gamepads_connect) {
     // A joystick alone is a pad too, and takes the next slot.
     plug(11, AINPUT_SOURCE_JOYSTICK, "Joystick", 0);
     CHECK_EQ_STR("connect 1; ", poll_and_hear());
-    CHECK_EQ_STR("Joystick", cog_gamepad_get_name(1));
+    CHECK_EQ_STR("Joystick", platform_api->gamepad_get_name(1));
 
     // The first gone frees slot 0, which the next new pad takes.
     unplug(10);
     CHECK_EQ_STR("disconnect 0; ", poll_and_hear());
-    CHECK_EQ_STR("", cog_gamepad_get_name(0));
+    CHECK_EQ_STR("", platform_api->gamepad_get_name(0));
     plug(12, pad_sources, "Pad C", 0);
     CHECK_EQ_STR("connect 0; ", poll_and_hear());
-    CHECK_EQ_STR("Pad C", cog_gamepad_get_name(0));
+    CHECK_EQ_STR("Pad C", platform_api->gamepad_get_name(0));
 
     // A fifth pad is left out until a slot frees.
     plug(13, pad_sources, "Pad D", 0);
@@ -178,7 +179,7 @@ TEST_CHILD(android_gamepads_connect) {
     CHECK_EQ_STR("connect 2; connect 3; ", poll_and_hear());
     unplug(11);
     CHECK_EQ_STR("disconnect 1; connect 1; ", poll_and_hear());
-    CHECK_EQ_STR("Pad F", cog_gamepad_get_name(1));
+    CHECK_EQ_STR("Pad F", platform_api->gamepad_get_name(1));
 
     // Stopping disconnects every pad, and polling lists nothing more.
     cog_android_gamepads_stop();
@@ -204,13 +205,15 @@ static bool read_pad_key(int32_t device_id, int32_t action, int32_t key_code, in
 // The flags of slot's button as the next update reads them, as words.
 static const char *button_flags(uint32_t slot, cog_gamepad_button button) {
     static char flags[64];
-    snprintf(flags, sizeof flags, "%s%s%s", cog_is_gamepad_button_down(slot, button) ? "down " : "",
-             cog_is_gamepad_button_pressed(slot, button) ? "pressed " : "",
-             cog_is_gamepad_button_released(slot, button) ? "released " : "");
+    snprintf(flags, sizeof flags, "%s%s%s", platform_api->is_gamepad_button_down(slot, button) ? "down " : "",
+             platform_api->is_gamepad_button_pressed(slot, button) ? "pressed " : "",
+             platform_api->is_gamepad_button_released(slot, button) ? "released " : "");
     return flags;
 }
 
 TEST_CHILD(android_gamepad_keys) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_stand_ins();
     plug(10, pad_sources, "Pad A", 0);
     plug(11, pad_sources, "Pad B", 0);
@@ -263,7 +266,7 @@ static const char *axes(uint32_t slot) {
     text[0] = 0;
     for (int axis = 0; axis < COG_GAMEPAD_AXIS_COUNT; axis++)
         snprintf(text + strlen(text), sizeof text - strlen(text), "%s%g", axis ? " " : "",
-                 (double)cog_gamepad_get_axis(slot, (cog_gamepad_axis)axis));
+                 (double)platform_api->gamepad_get_axis(slot, (cog_gamepad_axis)axis));
     return text;
 }
 
@@ -281,6 +284,8 @@ static const char *dpad(uint32_t slot) {
 }
 
 TEST_CHILD(android_gamepad_motions) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_stand_ins();
     plug(10, pad_sources, "Pad", 0);
     cog_android_gamepads_start();
@@ -379,28 +384,30 @@ static int body_rumbling(void *) {
     cog_android_poll_gamepads();
 
     // Both motors from API 31, low on the first and high on the second, for the duration.
-    cog_gamepad_rumble(0, 1, 0.5f, 0.25f);
+    platform_api->gamepad_rumble(0, 1, 0.5f, 0.25f);
     // The stronger on a single vibrator, as before API 31; nothing without one.
-    cog_gamepad_rumble(1, 0.25f, 0.5f, 2);
-    cog_gamepad_rumble(2, 1, 1, 1);
-    cog_test_step();
+    platform_api->gamepad_rumble(1, 0.25f, 0.5f, 2);
+    platform_api->gamepad_rumble(2, 1, 1, 1);
+    platform_api->test_step();
     snprintf(rumbled[0], sizeof rumbled[0], "%s", played());
 
     // A motor at 0 stops; so does a rumble of no duration.
-    cog_gamepad_rumble(0, 0, 1, 1);
-    cog_gamepad_rumble(1, 1, 1, 0);
-    cog_test_step();
+    platform_api->gamepad_rumble(0, 0, 1, 1);
+    platform_api->gamepad_rumble(1, 1, 1, 0);
+    platform_api->test_step();
     snprintf(rumbled[1], sizeof rumbled[1], "%s", played());
 
     // A strength too weak for an amplitude of 1 stops too.
-    cog_gamepad_rumble(1, 0.001f, 0, 1);
-    cog_test_step();
+    platform_api->gamepad_rumble(1, 0.001f, 0, 1);
+    platform_api->test_step();
     snprintf(rumbled[2], sizeof rumbled[2], "%s", played());
     cog_android_gamepads_stop();
     return 0;
 }
 
 TEST_CHILD(android_gamepad_rumbles) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_rumbling, nullptr));

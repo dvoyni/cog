@@ -2,13 +2,17 @@
 
 #include <cog.h>
 
+static const cog_platform_api *platform_api; // got right after the composition
+
 static void update(void *payload) {
     (void)payload;
-    cog_quit();
+    platform_api->quit();
 }
 
 int main(void) {
-    cog_on_update(update, NULL);
+    cog_plugin_register_builtins();
+    platform_api = cog_platform_api_get();
+    platform_api->on_update(update, NULL);
     cog_run();
     return 0;
 }

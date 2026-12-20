@@ -8,9 +8,10 @@
 // last update, so a still emitter is sent none. An emitter without cog_transform has no world transform and stays where
 // its voice is.
 
-#include "core/core.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "audio/api.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 
@@ -30,26 +31,27 @@ struct scene_sounds {
 scene_sounds *scene_sounds_make(cog_world world) {
     const cog_term moved_emitters[] = {{scene_components.sound_emitter, COG_TERM_READONLY | COG_TERM_CHANGED},
                                        {scene_components.world_transform, COG_TERM_READONLY | COG_TERM_CHANGED}};
-    scene_sounds *sounds = cog_alloc_zero(sizeof *sounds);
+    scene_sounds *sounds = core_api->alloc_zero(sizeof *sounds);
     sounds->world = world;
-    sounds->moved = cog_query_create(world, moved_emitters, 2);
+    sounds->moved = ecs_api->query_create(world, moved_emitters, 2);
     return sounds;
 }
 
 void scene_sounds_free(scene_sounds *sounds) {
     scene_query_destroy(sounds->world, sounds->moved);
-    cog_free(sounds);
+    core_api->free(sounds);
 }
 
 static void move_emitters(scene_sounds *sounds) {
     uint32_t chunk_count;
-    const cog_chunk *chunks = cog_query_chunks(sounds->moved, &chunk_count);
+    const cog_chunk *chunks = ecs_api->query_chunks(sounds->moved, &chunk_count);
+    const cog_audio_api *audio = chunk_count ? audio_api : nullptr; // got once, not per emitter
     for (const cog_chunk *chunk = chunks; chunk < chunks + chunk_count; chunk++) {
         const cog_sound_emitter *emitters = cog_chunk_column(chunk, 0);
         const cog_world_transform *worlds = cog_chunk_column(chunk, 1);
         for (uint32_t row = 0; row < chunk->count; row++) {
             const float *matrix = worlds[row].matrix.m;
-            cog_voice_set_position(emitters[row].voice, (cog_vec3){matrix[12], matrix[13], matrix[14]});
+            audio->voice_set_position(emitters[row].voice, (cog_vec3){matrix[12], matrix[13], matrix[14]});
         }
     }
 }
@@ -58,9 +60,9 @@ static void move_emitters(scene_sounds *sounds) {
 static cog_quat world_rotation(cog_world world, cog_entity entity) {
     cog_quat rotation = cog_quat_identity();
     while (entity.index) {
-        const cog_transform *transform = cog_entity_read(world, entity, scene_components.transform);
+        const cog_transform *transform = ecs_api->entity_read(world, entity, scene_components.transform);
         if (transform) rotation = cog_quat_mul(transform->rotation, rotation);
-        const cog_node *links = cog_entity_read(world, entity, scene_components.node);
+        const cog_node *links = ecs_api->entity_read(world, entity, scene_components.node);
         entity = links ? links->parent : (cog_entity){};
     }
     return rotation;
@@ -69,20 +71,21 @@ static cog_quat world_rotation(cog_world world, cog_entity entity) {
 void scene_sounds_update(scene_sounds *sounds, cog_scene scene) {
     move_emitters(sounds);
     // A listener entity destroyed leaves the listener where it was.
-    if (listener.scene.id != scene.id || !cog_entity_is_alive(sounds->world, listener.entity)) return;
-    cog_mat4 world = cog_entity_world_transform(sounds->world, listener.entity);
-    cog_set_listener((cog_vec3){world.m[12], world.m[13], world.m[14]}, world_rotation(sounds->world, listener.entity));
+    if (listener.scene.id != scene.id || !ecs_api->entity_is_alive(sounds->world, listener.entity)) return;
+    cog_mat4 world = scene_entity_world_transform(sounds->world, listener.entity);
+    audio_api->set_listener((cog_vec3){world.m[12], world.m[13], world.m[14]},
+                            world_rotation(sounds->world, listener.entity));
 }
 
-void cog_scene_set_listener(cog_scene scene, cog_entity entity) {
-    cog_world world = scene_get_world(scene, __func__);
+void scene_set_listener(cog_scene scene, cog_entity entity) {
+    cog_world world = scene_get_world(scene, "scene_api->set_listener");
     if (!world.id) return;
     if (!entity.index) {
         if (listener.scene.id == scene.id) listener = (listening){};
         return;
     }
-    if (!cog_entity_is_alive(world, entity)) {
-        cog_fail_at_call(__func__, "entity %u is not alive in the world of scene 0x%016" PRIx64, entity.index,
+    if (!ecs_api->entity_is_alive(world, entity)) {
+        core_api->fail_at_call("scene_api->set_listener", "entity %u is not alive in the world of scene 0x%016" PRIx64, entity.index,
                          scene.id);
         return;
     }

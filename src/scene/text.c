@@ -22,17 +22,16 @@
 //
 // Scene keeps one text material, scene_kept_material's for "cog:shaders/text", serving every font.
 
-#include "core/core.h"
-#include "ecs/ecs.h"
-#include "gfx/gfx.h"
+#include "gfx/api.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <math.h>
 #include <string.h>
 
-static const char call[] = "cog_scene_update";
+static const char call[] = "scene_api->update";
 
 // A corner of a glyph's quad: its position in the entity, its UV on its atlas's page, and the page, at the locations
 // cog:shaders/text reads.
@@ -94,22 +93,22 @@ scene_texts *scene_texts_make(cog_world world) {
 
     const cog_term removed_terms[] = {{scene_components.text, COG_TERM_REMOVED}};
 
-    scene_texts *system = cog_alloc_zero(sizeof *system);
+    scene_texts *system = core_api->alloc_zero(sizeof *system);
     system->world = world;
-    system->changed = cog_query_create(world, changed_terms, sizeof changed_terms / sizeof *changed_terms);
-    system->removed = cog_query_create(world, removed_terms, 1);
-    cog_gfx_lost_since(&system->losses);
+    system->changed = ecs_api->query_create(world, changed_terms, sizeof changed_terms / sizeof *changed_terms);
+    system->removed = ecs_api->query_create(world, removed_terms, 1);
+    gfx_api->lost_since(&system->losses);
     return system;
 }
 
 void scene_texts_free(scene_texts *system) {
     scene_query_destroy(system->world, system->changed);
     scene_query_destroy(system->world, system->removed);
-    for (uint32_t i = 0; i < system->mesh_count; i++) cog_mesh_destroy(system->meshes[i].mesh);
-    cog_free(system->meshes);
-    cog_free(system->held);
+    for (uint32_t i = 0; i < system->mesh_count; i++) scene_mesh_destroy(system->meshes[i].mesh);
+    core_api->free(system->meshes);
+    core_api->free(system->held);
     scene_waiting_free(&system->waiting);
-    cog_free(system);
+    core_api->free(system);
 }
 
 // Glyph meshes.
@@ -132,15 +131,15 @@ static glyph_mesh *find(scene_texts *system, cog_gfx_text text) {
 
 // Builds glyphs' mesh from layout, whole: made, updated in place, or made again in its handle after a device loss.
 static void build(glyph_mesh *glyphs, const cog_gfx_text_layout *layout) {
-    cog_arena *arena = cog_get_thread_arena();
-    size_t start = cog_arena_mark(arena);
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t start = core_api->arena_mark(arena);
     // One empty triangle at least, for a text drawing nothing.
     glyph_vertex *vertices = COG_ARENA_ALLOC_ARRAY(arena, glyph_vertex, layout->count ? layout->count * 6 : 3);
     uint32_t vertex_count = 0;
     for (uint32_t i = 0; i < layout->count; i++) {
         const cog_gfx_text_glyph *glyph = &layout->glyphs[i];
         if (!glyph->sprite.id) continue;
-        cog_gfx_sprite_info info = cog_gfx_sprite_get_info(glyph->sprite);
+        cog_gfx_sprite_info info = gfx_api->sprite_get_info(glyph->sprite);
         cog_rect r = glyph->rect, uv = info.uv;
         // Counter-clockwise seen from +Z; the rect's +Y is up and the UV's down.
         float left = r.x, right = r.x + r.w, bottom = r.y, top = r.y + r.h;
@@ -160,12 +159,12 @@ static void build(glyph_mesh *glyphs, const cog_gfx_text_layout *layout) {
     }
     cog_bytes bytes = {vertices, (size_t)vertex_count * sizeof *vertices};
     if (glyphs->mesh.id && !scene_mesh_lost(glyphs->mesh)) {
-        cog_mesh_update(glyphs->mesh, bytes, (cog_bytes){});
+        scene_mesh_update(glyphs->mesh, bytes, (cog_bytes){});
     } else {
-        cog_resource res = glyphs->mesh.id ? (cog_resource){glyphs->mesh.id} : cog_new_resource_id();
-        glyphs->mesh = cog_mesh_create(res, glyph_layout, bytes, (cog_bytes){});
+        cog_resource res = glyphs->mesh.id ? (cog_resource){glyphs->mesh.id} : core_api->new_resource_id();
+        glyphs->mesh = scene_mesh_create(res, glyph_layout, bytes, (cog_bytes){});
     }
-    cog_arena_reset_to(arena, start);
+    core_api->arena_reset_to(arena, start);
     meshes_built++;
     glyphs->built = layout->generation;
     glyphs->font = layout->font;
@@ -176,14 +175,14 @@ static void build(glyph_mesh *glyphs, const cog_gfx_text_layout *layout) {
 static void refresh(scene_texts *system, glyph_mesh *glyphs) {
     if (glyphs->ended) return;
     bool settled;
-    const cog_gfx_text_layout *layout = cog_gfx_text_hold_layout(glyphs->text, call, &settled);
+    const cog_gfx_text_layout *layout = gfx_api->text_hold_layout(glyphs->text, call, &settled);
     uint32_t from = 0;
     if (!layout && settled) glyphs->ended = true;
     else if (layout && layout->generation != glyphs->built) {
-        if (cog_gfx_text_layout_pending(layout, &from)) system->behind = true;
+        if (gfx_api->text_layout_pending(layout, &from)) system->behind = true;
         else build(glyphs, layout);
     }
-    cog_gfx_text_layout_drop(layout);
+    gfx_api->text_layout_drop(layout);
 }
 
 // text's glyph mesh, made where system has none, and brought up to its last whole layout.
@@ -193,7 +192,7 @@ static glyph_mesh *mesh_for(scene_texts *system, cog_gfx_text text) {
     uint32_t at = place_of(system, text);
     if (system->mesh_count == system->mesh_capacity) {
         system->mesh_capacity = system->mesh_capacity ? system->mesh_capacity * 2 : 16;
-        system->meshes = cog_realloc(system->meshes, system->mesh_capacity * sizeof *system->meshes);
+        system->meshes = core_api->realloc(system->meshes, system->mesh_capacity * sizeof *system->meshes);
     }
     memmove(&system->meshes[at + 1], &system->meshes[at], (system->mesh_count++ - at) * sizeof *system->meshes);
     glyphs = &system->meshes[at];
@@ -207,7 +206,7 @@ static void sweep(scene_texts *system) {
     uint32_t kept = 0;
     for (uint32_t i = 0; i < system->mesh_count; i++) {
         if (system->meshes[i].holders) system->meshes[kept++] = system->meshes[i];
-        else cog_mesh_destroy(system->meshes[i].mesh);
+        else scene_mesh_destroy(system->meshes[i].mesh);
     }
     system->mesh_count = kept;
 }
@@ -227,7 +226,7 @@ static bool hold(scene_texts *system, cog_entity entity, cog_gfx_text text) {
     if (entity.index >= system->held_capacity) {
         uint32_t capacity = system->held_capacity ? system->held_capacity : 64;
         while (capacity <= entity.index) capacity *= 2;
-        system->held = cog_realloc(system->held, capacity * sizeof *system->held);
+        system->held = core_api->realloc(system->held, capacity * sizeof *system->held);
         memset(system->held + system->held_capacity, 0, (capacity - system->held_capacity) * sizeof *system->held);
         system->held_capacity = capacity;
     }
@@ -248,16 +247,16 @@ typedef struct derived {
 } derived;
 
 static derived derived_of(cog_world world, cog_entity entity) {
-    return (derived){cog_entity_read(world, entity, scene_components.mesh),
-                     cog_entity_read(world, entity, scene_components.material),
-                     cog_entity_read(world, entity, scene_components.text_data),
-                     cog_entity_read(world, entity, scene_components.atlas)};
+    return (derived){ecs_api->entity_read(world, entity, scene_components.mesh),
+                     ecs_api->entity_read(world, entity, scene_components.material),
+                     ecs_api->entity_read(world, entity, scene_components.text_data),
+                     ecs_api->entity_read(world, entity, scene_components.atlas)};
 }
 
 // "cog:shaders/text": embedded, so loaded for good.
 static cog_gfx_shader text_shader(void) {
     static cog_gfx_shader shader;
-    if (!shader.id) shader = cog_gfx_shader_get("cog:shaders/text");
+    if (!shader.id) shader = gfx_api->shader_get("cog:shaders/text");
     return shader;
 }
 
@@ -267,19 +266,20 @@ static bool strip(scene_texts *system, cog_command_buffer buffer, cog_entity ent
     glyph_mesh *glyphs = find(system, held_by(system, entity));
     hold(system, entity, (cog_gfx_text){});
     bool any = false;
-    if (has.data) cog_command_buffer_remove(buffer, &entity, 1, scene_components.text_data), any = true;
+    if (has.data) ecs_api->command_buffer_remove(buffer, &entity, 1, scene_components.text_data), any = true;
     if (has.mesh && glyphs && has.mesh->id == glyphs->mesh.id)
-        cog_command_buffer_remove(buffer, &entity, 1, scene_components.mesh), any = true;
+        ecs_api->command_buffer_remove(buffer, &entity, 1, scene_components.mesh), any = true;
     if (has.material && scene_material_kept(*has.material))
-        cog_command_buffer_remove(buffer, &entity, 1, scene_components.material), any = true;
-    if (has.atlas) cog_command_buffer_remove(buffer, &entity, 1, scene_components.atlas), any = true;
+        ecs_api->command_buffer_remove(buffer, &entity, 1, scene_components.material), any = true;
+    if (has.atlas) ecs_api->command_buffer_remove(buffer, &entity, 1, scene_components.atlas), any = true;
     return any;
 }
 
 // The CogText of text drawn in font: its colours made linear, and its outline clamped to the font's max_outline, which
 // only an SDF font has.
 static cog_text_data data_of(const cog_text *text, cog_gfx_font font) {
-    cog_gfx_font_face how = cog_gfx_font_get_face(font);
+    cog_gfx_font_face how = cog_gfx_font_raster(
+        core_api->resource_object(font.id, gfx_type(COG_GFX_RESOURCE_FONT), call, nullptr, nullptr));
     float max_outline = how.rendering == COG_GFX_FONT_SDF && how.raster_size ? how.spread / how.raster_size : 0;
     cog_color c = text->color, o = text->outline_color;
     return (cog_text_data){
@@ -293,8 +293,8 @@ static cog_text_data data_of(const cog_text *text, cog_gfx_font font) {
 }
 
 // Records into buffer what entity of world, carrying text and has, needs to draw it, but for its cog_text_data's new
-// value where it has one, written in place with cog_entity_write, which stamps that column of its chunk alone: true
-// where it recorded any. *waits says whether its text has no glyph mesh yet.
+// value where it has one, written in place with ecs_api->entity_write, which stamps that column of its chunk alone:
+// true where it recorded any. *waits says whether its text has no glyph mesh yet.
 static bool derive(scene_texts *system, cog_command_buffer buffer, cog_entity entity, const cog_text *text,
                    derived has, bool *waits) {
     *waits = false;
@@ -304,52 +304,52 @@ static bool derive(scene_texts *system, cog_command_buffer buffer, cog_entity en
     if (!glyphs->mesh.id) {
         *waits = true;
         if (!has.mesh) return false;
-        cog_command_buffer_remove(buffer, &entity, 1, scene_components.mesh);
+        ecs_api->command_buffer_remove(buffer, &entity, 1, scene_components.mesh);
         return true;
     }
     bool any = false;
     cog_text_data data = data_of(text, glyphs->font);
     bool same = has.data && !memcmp(has.data, &data, sizeof data);
     if (!same && has.data) {
-        *(cog_text_data *)cog_entity_write(system->world, entity, scene_components.text_data) = data;
+        *(cog_text_data *)ecs_api->entity_write(system->world, entity, scene_components.text_data) = data;
     } else if (!same) {
-        cog_command_buffer_add(buffer, &entity, 1, scene_components.text_data, &data);
+        ecs_api->command_buffer_add(buffer, &entity, 1, scene_components.text_data, &data);
         any = true;
     }
     if (!has.mesh || ((moved || !same) && has.mesh->id != glyphs->mesh.id)) {
-        cog_command_buffer_set_or_add(buffer, &entity, 1, scene_components.mesh, &glyphs->mesh);
+        ecs_api->command_buffer_set_or_add(buffer, &entity, 1, scene_components.mesh, &glyphs->mesh);
         any = true;
     }
     if (!has.material || !has.material->id || scene_material_kept(*has.material)) {
         cog_material material = scene_kept_material(text_shader());
         if (!has.material || has.material->id != material.id) {
-            cog_command_buffer_set_or_add(buffer, &entity, 1, scene_components.material, &material);
+            ecs_api->command_buffer_set_or_add(buffer, &entity, 1, scene_components.material, &material);
             any = true;
         }
     }
-    scene_atlas atlas = scene_atlas_of(cog_gfx_font_get_atlas(glyphs->font));
+    scene_atlas atlas = scene_atlas_of(gfx_api->font_get_atlas(glyphs->font), call);
     if (!has.atlas || memcmp(has.atlas, &atlas, sizeof atlas)) {
-        cog_command_buffer_set_or_add(buffer, &entity, 1, scene_components.atlas, &atlas);
+        ecs_api->command_buffer_set_or_add(buffer, &entity, 1, scene_components.atlas, &atlas);
         any = true;
     }
     return any;
 }
 
 void scene_texts_update(scene_texts *system, cog_command_buffer buffer) {
-    ecs_world *world = ecs_world_use(system->world, call);
+    const cog_world_head *world = ecs_api->world_head(system->world, call);
     if (!world) return;
     bool recorded = false;
     uint32_t count;
-    const cog_chunk *chunks = cog_query_chunks(system->removed, &count);
+    const cog_chunk *chunks = ecs_api->query_chunks(system->removed, &count);
     for (uint32_t i = 0; i < count; i++)
         for (uint32_t row = 0; row < chunks[i].count; row++) {
-            cog_entity entity = ecs_chunk_ids(chunks[i].base)[row];
+            cog_entity entity = cog_chunk_ids(&chunks[i])[row];
             // A destroyed entity only lets go of its glyph mesh, and one given cog_text again since keeps what it has.
-            if (!ecs_entity_record(world, entity)) hold(system, entity, (cog_gfx_text){});
-            else if (!cog_entity_read(system->world, entity, scene_components.text))
+            if (!cog_world_record(world, entity)) hold(system, entity, (cog_gfx_text){});
+            else if (!ecs_api->entity_read(system->world, entity, scene_components.text))
                 recorded |= strip(system, buffer, entity, derived_of(system->world, entity));
         }
-    chunks = cog_query_chunks(system->changed, &count);
+    chunks = ecs_api->query_chunks(system->changed, &count);
     for (uint32_t i = 0; i < count; i++) {
         const cog_chunk *chunk = &chunks[i];
         const cog_text *texts = cog_chunk_column(chunk, TEXT_TERM);
@@ -358,7 +358,7 @@ void scene_texts_update(scene_texts *system, cog_command_buffer buffer) {
         const cog_text_data *data = cog_chunk_column(chunk, DATA_TERM);
         const scene_atlas *atlases = cog_chunk_column(chunk, ATLAS_TERM);
         for (uint32_t row = 0; row < chunk->count; row++) {
-            cog_entity entity = ecs_chunk_ids(chunk->base)[row];
+            cog_entity entity = cog_chunk_ids(chunk)[row];
             derived has = {meshes ? &meshes[row] : nullptr, materials ? &materials[row] : nullptr,
                            data ? &data[row] : nullptr, atlases ? &atlases[row] : nullptr};
             bool waits;
@@ -369,8 +369,8 @@ void scene_texts_update(scene_texts *system, cog_command_buffer buffer) {
     // The glyph meshes held, brought up to their texts' layouts, those lost with the device made again: only where a
     // text has a new whole layout, one's glyphs were not all there, or the device went, so a still frame takes no lock.
     sweep(system);
-    bool lost = cog_gfx_lost_since(&system->losses);
-    uint64_t layouts = cog_gfx_text_layouts_made();
+    bool lost = gfx_api->lost_since(&system->losses);
+    uint64_t layouts = gfx_api->text_layouts_made();
     if (lost || system->behind || layouts != system->layouts) {
         system->layouts = layouts;
         system->behind = false;
@@ -384,11 +384,11 @@ void scene_texts_update(scene_texts *system, cog_command_buffer buffer) {
     uint32_t waiting = scene_waiting_take(&system->waiting);
     for (uint32_t i = 0; i < waiting; i++) {
         cog_entity entity = system->waiting.entities[i];
-        const cog_text *text = cog_entity_read(system->world, entity, scene_components.text);
+        const cog_text *text = ecs_api->entity_read(system->world, entity, scene_components.text);
         bool waits;
         if (!text) continue;
         recorded |= derive(system, buffer, entity, text, derived_of(system->world, entity), &waits);
         if (waits) scene_waiting_add(&system->waiting, world->next_index, entity);
     }
-    if (recorded) ecs_command_buffer_apply(buffer, call);
+    if (recorded) ecs_api->command_buffer_apply(buffer, call);
 }

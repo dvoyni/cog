@@ -3,12 +3,10 @@
 // or surface that cannot be made, and the surface dropped and made again on the same device, as Android's native window
 // goes and comes (api.md, Handles and formats, Passes; architecture.md, Graphics, Window and Errors), each in a child.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "probe.h"
 #include "run.h"
 #include "test.h"
@@ -30,15 +28,17 @@
 static char refused_with[96];
 
 static void update_beginning_a_pass(void *) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){});
-    snprintf(refused_with, sizeof refused_with, "%s", cog_get_last_error());
-    cog_quit();
+    gfx_api->pass_begin(&(cog_gfx_pass){});
+    snprintf(refused_with, sizeof refused_with, "%s", core_api->get_last_error());
+    platform_api->quit();
 }
 
 TEST_CHILD(begins_a_pass_from_the_update) {
-    cog_on_update(update_beginning_a_pass, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(update_beginning_a_pass, nullptr);
     cog_run();
-    CHECK_EQ_STR("cog_gfx_pass_begin: valid only inside the render callback", refused_with);
+    CHECK_EQ_STR("gfx_api->pass_begin: valid only inside the render callback", refused_with);
 }
 
 TEST(a_pass_begun_from_the_update_does_nothing_sets_the_last_error_and_is_logged) {
@@ -46,7 +46,7 @@ TEST(a_pass_begun_from_the_update_does_nothing_sets_the_last_error_and_is_logged
     struct test_child child;
     SPAWN(begins_a_pass_from_the_update, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: cog_gfx_pass_begin: valid only inside the render callback\n", after_version(&child));
+    CHECK_EQ_STR("ERROR: gfx_api->pass_begin: valid only inside the render callback\n", after_version(&child));
 }
 
 // The screen format.
@@ -57,16 +57,18 @@ static cog_gfx_format format_before_setter = COG_GFX_FORMAT_RGBA32F, format_once
 static void update_reading_the_format(void *) {
     updates++;
     if (updates == 1) {
-        format_before_setter = cog_gfx_get_screen_format();
-        cog_set_window_title("cog");
-    } else if (cog_is_window_created()) {
-        format_once_created = cog_gfx_get_screen_format();
-        cog_quit();
+        format_before_setter = gfx_api->get_screen_format();
+        platform_api->set_window_title("cog");
+    } else if (platform_api->is_window_created()) {
+        format_once_created = gfx_api->get_screen_format();
+        platform_api->quit();
     }
 }
 
 TEST_CHILD(reads_the_screen_format) {
-    cog_on_update(update_reading_the_format, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(update_reading_the_format, nullptr);
     cog_run();
     CHECK_EQ_INT(COG_GFX_FORMAT_NONE, format_before_setter);
     CHECK_EQ_INT(COG_GFX_FORMAT_BGRA8_SRGB, format_once_created);
@@ -91,7 +93,7 @@ static bool ended_occluded;
 // acquire found the window occluded ends the body there, since an occluded window is not drawn.
 static int step_until_rendered(void *wanted) {
     while (renders < *(const uint64_t *)wanted) {
-        if (!cog_test_step()) return 1;
+        if (!platform_api->test_step()) return 1;
         if (cog_gfx_window_occluded) {
             ended_occluded = true;
             return 0;
@@ -120,15 +122,17 @@ static thread_local bool on_the_main_thread;
 static void render_clearing(void *, cog_gfx_texture target) {
     renders_on_the_main_thread &= on_the_main_thread;
     targets_given &= target.id != 0;
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
-    cog_gfx_pass_end();
-    errors_left |= *cog_get_last_error() != 0;
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
+    gfx_api->pass_end();
+    errors_left |= *core_api->get_last_error() != 0;
     renders++;
 }
 
 TEST_CHILD(clears_the_target) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     on_the_main_thread = true;
-    cog_on_render(render_clearing, nullptr);
+    platform_api->on_render(render_clearing, nullptr);
     if (!run_drawn(renders_wanted)) return;
     CHECK_EQ_UINT(renders_wanted, renders);
     CHECK(renders_on_the_main_thread);
@@ -150,27 +154,29 @@ static void render_stale_then_empty(void *, cog_gfx_texture target) {
     renders++;
     // Destroyed inside the render callback, it is gone at once.
     uint8_t pixel[4] = {};
-    cog_gfx_texture destroyed = cog_gfx_texture_create(
-        cog_new_resource_id(),
+    cog_gfx_texture destroyed = gfx_api->texture_create(
+        core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .size = {1, 1}, .data = COG_BYTES(pixel)});
-    cog_gfx_texture_destroy(destroyed);
+    gfx_api->texture_destroy(destroyed);
     uint64_t stale = destroyed.id;
     char expected[96];
-    snprintf(expected, sizeof expected, "cog_gfx_pass_begin: resource 0x%016llx is stale", (unsigned long long)stale);
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0].texture = {stale}});
-    stale_refused = strcmp(cog_get_last_error(), expected) == 0;
+    snprintf(expected, sizeof expected, "gfx_api->pass_begin: resource 0x%016llx is stale", (unsigned long long)stale);
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0].texture = {stale}});
+    stale_refused = strcmp(core_api->get_last_error(), expected) == 0;
     // It draws nothing, and ends logging nothing; one with no attachment does the same, and a pass on the target
     // begins.
-    cog_gfx_pass_end();
-    cog_gfx_pass_begin(&(cog_gfx_pass){});
-    cog_gfx_pass_end();
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0].texture = target});
-    cog_gfx_pass_end();
-    stale_not_begun = strcmp(cog_get_last_error(), expected) == 0;
+    gfx_api->pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){});
+    gfx_api->pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0].texture = target});
+    gfx_api->pass_end();
+    stale_not_begun = strcmp(core_api->get_last_error(), expected) == 0;
 }
 
 TEST_CHILD(begins_a_stale_pass_and_an_empty_one) {
-    cog_on_render(render_stale_then_empty, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_stale_then_empty, nullptr);
     if (!run_drawn(1)) return;
     CHECK(stale_refused);
     CHECK(stale_not_begun);
@@ -182,7 +188,7 @@ TEST(a_pass_on_a_stale_texture_logs_it_and_is_not_begun_and_one_with_no_attachme
     CHECK_EQ_INT(0, child.exit_code);
     // The stale texture's log alone.
     const char *logs = after_version(&child);
-    const char *stale = "ERROR: cog_gfx_pass_begin: resource 0x";
+    const char *stale = "ERROR: gfx_api->pass_begin: resource 0x";
     CHECK(strncmp(logs, stale, strlen(stale)) == 0);
     const char *end = strstr(logs, " is stale\n");
     CHECK(end);
@@ -196,13 +202,15 @@ static bool second_refused;
 static void render_twice_begun(void *, cog_gfx_texture target) {
     renders++;
     cog_gfx_pass pass = {.color[0].texture = target};
-    cog_gfx_pass_begin(&pass);
-    cog_gfx_pass_begin(&pass);
-    second_refused = strcmp(cog_get_last_error(), "cog_gfx_pass_begin: a pass is begun already: end it first") == 0;
+    gfx_api->pass_begin(&pass);
+    gfx_api->pass_begin(&pass);
+    second_refused = strcmp(core_api->get_last_error(), "gfx_api->pass_begin: a pass is begun already: end it first") == 0;
 }
 
 TEST_CHILD(begins_a_pass_twice_and_leaves_it_begun) {
-    cog_on_render(render_twice_begun, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_twice_begun, nullptr);
     if (!run_drawn(1)) return;
     CHECK(second_refused);
 }
@@ -212,17 +220,19 @@ TEST(a_pass_begun_while_one_is_fails_and_one_left_begun_ends_with_the_render_cal
     SPAWN_DRAWN(begins_a_pass_twice_and_leaves_it_begun, &child);
     CHECK_EQ_INT(0, child.exit_code);
     // The second begin's log alone: the device found nothing wrong with the frame.
-    CHECK_EQ_STR("ERROR: cog_gfx_pass_begin: a pass is begun already: end it first\n", after_version(&child));
+    CHECK_EQ_STR("ERROR: gfx_api->pass_begin: a pass is begun already: end it first\n", after_version(&child));
 }
 
 // A device or surface that cannot be made.
 
 static void run_opening_the_window(void) {
-    cog_set_window_title("cog");
+    platform_api->set_window_title("cog");
     cog_run();
 }
 
 TEST_CHILD(fails_to_make_the_device) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_gfx_device_failure = "forced by a test";
     run_opening_the_window();
 }
@@ -236,6 +246,8 @@ TEST(a_device_that_cannot_be_made_logs_why_and_exits_with_1) {
 }
 
 TEST_CHILD(fails_to_make_the_surface) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_gfx_surface_failure = "forced by a test";
     run_opening_the_window();
 }
@@ -281,8 +293,8 @@ static uint64_t window_renders;
 
 static void render_window(void *, cog_gfx_texture target) {
     window_renders++;
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = window_clear}});
-    cog_gfx_pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = window_clear}});
+    gfx_api->pass_end();
     probe_read(target);
 }
 
@@ -295,7 +307,7 @@ static void drop_and_make_the_surface(void) {
     WGPUDevice device = cog_gfx_device();
     cog_gfx_drop_surface();
     uint64_t renders_before = window_renders;
-    for (int i = 0; i < 3; i++) cog_test_step();
+    for (int i = 0; i < 3; i++) platform_api->test_step();
     CHECK_EQ_UINT(renders_before, window_renders);
     cog_gfx_window window;
     find_window_source(&window);
@@ -311,7 +323,9 @@ static int dropping_and_making_the_surface(void *) {
 }
 
 TEST_CHILD(drops_and_makes_the_surface) {
-    cog_on_render(render_window, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_window, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, dropping_and_making_the_surface, nullptr));
 }
 

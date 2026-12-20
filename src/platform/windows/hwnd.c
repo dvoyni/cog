@@ -24,10 +24,10 @@
 // which Alt or F10 would open and which takes the next key, is refused. The mouse's messages, raw input's WM_INPUT
 // among them, go to mouse.c.
 
-#include "core/core.h"
 #include "platform/platform.h"
 #include "platform/windows/win32.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <stdio.h>
 
@@ -204,10 +204,10 @@ static void set_title(const char *utf8) {
         SetWindowTextW(window.hwnd, L"");
         return;
     }
-    wchar_t *wide = cog_alloc((size_t)count * sizeof *wide);
+    wchar_t *wide = core_api->alloc((size_t)count * sizeof *wide);
     MultiByteToWideChar(CP_UTF8, 0, utf8, -1, wide, count);
     SetWindowTextW(window.hwnd, wide);
-    cog_free(wide);
+    core_api->free(wide);
 }
 
 // Gives the client area size, in pixels, at the window's style and DPI, its frame's top left corner kept in place, a

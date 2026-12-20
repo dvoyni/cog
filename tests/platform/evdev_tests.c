@@ -22,15 +22,15 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/input.h>
+#include <linux/netlink.h>
 #include <linux/uinput.h>
 #include <pthread.h>
-#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 static void set_bit(uint8_t *bits, uint32_t bit) {
@@ -71,18 +71,20 @@ constexpr float stick_rest = 1.0f / 65535;
 // A stand-in Xbox 360 pad through the backend interface, its snapshot taken by hand.
 
 TEST_CHILD(evdev_maps_a_stand_in) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_linux_evdev_device device = make_stand_in_xbox_360();
     device.ranges[ABS_X].value = 32767; // held right as it connects
     device.ranges[ABS_Z].value = 0;
     set_bit(device.keys_down, BTN_START);
     CHECK_EQ_UINT(0, cog_linux_gamepad_connect(&device, -1));
     cog_input_snapshot();
-    CHECK(cog_is_gamepad_connected(0));
-    CHECK_EQ_STR(xbox_360_name, cog_gamepad_get_name(0));
-    CHECK_EQ_FLOAT(1, cog_gamepad_get_axis(0, COG_GAMEPAD_LEFT_X), 0);
-    CHECK_EQ_FLOAT(stick_rest, cog_gamepad_get_axis(0, COG_GAMEPAD_LEFT_Y), 1e-6);
-    CHECK_EQ_FLOAT(0, cog_gamepad_get_axis(0, COG_GAMEPAD_LEFT_TRIGGER), 0);
-    CHECK(cog_is_gamepad_button_down(0, COG_GAMEPAD_START));
+    CHECK(platform_api->is_gamepad_connected(0));
+    CHECK_EQ_STR(xbox_360_name, platform_api->gamepad_get_name(0));
+    CHECK_EQ_FLOAT(1, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_X), 0);
+    CHECK_EQ_FLOAT(stick_rest, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_Y), 1e-6);
+    CHECK_EQ_FLOAT(0, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_TRIGGER), 0);
+    CHECK(platform_api->is_gamepad_button_down(0, COG_GAMEPAD_START));
 
     // Each change waits for the report that ends its packet.
     const struct input_event events[] = {
@@ -95,38 +97,38 @@ TEST_CHILD(evdev_maps_a_stand_in) {
     for (size_t i = 0; i < sizeof events / sizeof events[0]; i++)
         cog_linux_gamepad_event(0, events[i].type, events[i].code, events[i].value);
     cog_input_snapshot();
-    CHECK_EQ_FLOAT(stick_rest, cog_gamepad_get_axis(0, COG_GAMEPAD_LEFT_Y), 1e-6);
-    CHECK(!cog_is_gamepad_button_down(0, COG_GAMEPAD_SOUTH));
+    CHECK_EQ_FLOAT(stick_rest, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_Y), 1e-6);
+    CHECK(!platform_api->is_gamepad_button_down(0, COG_GAMEPAD_SOUTH));
 
     cog_linux_gamepad_event(0, EV_SYN, SYN_REPORT, 0);
     cog_input_snapshot();
     // The sticks keep evdev's direction, +Y down, scaled from their ranges; the triggers from 0 to 1.
-    CHECK_EQ_FLOAT(1, cog_gamepad_get_axis(0, COG_GAMEPAD_LEFT_X), 0);
-    CHECK_EQ_FLOAT(1, cog_gamepad_get_axis(0, COG_GAMEPAD_LEFT_Y), 0);
-    CHECK_EQ_FLOAT(-1, cog_gamepad_get_axis(0, COG_GAMEPAD_RIGHT_X), 0);
-    CHECK_EQ_FLOAT(-1, cog_gamepad_get_axis(0, COG_GAMEPAD_RIGHT_Y), 0);
-    CHECK_EQ_FLOAT(1, cog_gamepad_get_axis(0, COG_GAMEPAD_LEFT_TRIGGER), 0);
-    CHECK_EQ_FLOAT(0, cog_gamepad_get_axis(0, COG_GAMEPAD_RIGHT_TRIGGER), 0);
+    CHECK_EQ_FLOAT(1, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_X), 0);
+    CHECK_EQ_FLOAT(1, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_Y), 0);
+    CHECK_EQ_FLOAT(-1, platform_api->gamepad_get_axis(0, COG_GAMEPAD_RIGHT_X), 0);
+    CHECK_EQ_FLOAT(-1, platform_api->gamepad_get_axis(0, COG_GAMEPAD_RIGHT_Y), 0);
+    CHECK_EQ_FLOAT(1, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_TRIGGER), 0);
+    CHECK_EQ_FLOAT(0, platform_api->gamepad_get_axis(0, COG_GAMEPAD_RIGHT_TRIGGER), 0);
     // Buttons numbered by key code: A, Mode and the right stick are b0, b8 and b10; the hat is h0.
-    CHECK(cog_is_gamepad_button_pressed(0, COG_GAMEPAD_SOUTH));
-    CHECK(cog_is_gamepad_button_down(0, COG_GAMEPAD_GUIDE));
-    CHECK(cog_is_gamepad_button_down(0, COG_GAMEPAD_RIGHT_STICK));
-    CHECK(cog_is_gamepad_button_released(0, COG_GAMEPAD_START));
-    CHECK(cog_is_gamepad_button_down(0, COG_GAMEPAD_DPAD_UP));
-    CHECK(cog_is_gamepad_button_down(0, COG_GAMEPAD_DPAD_RIGHT));
-    CHECK(!cog_is_gamepad_button_down(0, COG_GAMEPAD_DPAD_DOWN));
-    CHECK(!cog_is_gamepad_button_down(0, COG_GAMEPAD_EAST));
+    CHECK(platform_api->is_gamepad_button_pressed(0, COG_GAMEPAD_SOUTH));
+    CHECK(platform_api->is_gamepad_button_down(0, COG_GAMEPAD_GUIDE));
+    CHECK(platform_api->is_gamepad_button_down(0, COG_GAMEPAD_RIGHT_STICK));
+    CHECK(platform_api->is_gamepad_button_released(0, COG_GAMEPAD_START));
+    CHECK(platform_api->is_gamepad_button_down(0, COG_GAMEPAD_DPAD_UP));
+    CHECK(platform_api->is_gamepad_button_down(0, COG_GAMEPAD_DPAD_RIGHT));
+    CHECK(!platform_api->is_gamepad_button_down(0, COG_GAMEPAD_DPAD_DOWN));
+    CHECK(!platform_api->is_gamepad_button_down(0, COG_GAMEPAD_EAST));
 
     // After dropped events, the packet up to the next report is skipped.
     cog_linux_gamepad_event(0, EV_SYN, SYN_DROPPED, 0);
     cog_linux_gamepad_event(0, EV_KEY, BTN_B, 1);
     cog_linux_gamepad_event(0, EV_SYN, SYN_REPORT, 0);
     cog_input_snapshot();
-    CHECK(!cog_is_gamepad_button_down(0, COG_GAMEPAD_EAST));
+    CHECK(!platform_api->is_gamepad_button_down(0, COG_GAMEPAD_EAST));
 
     cog_linux_gamepad_disconnect(0);
     cog_input_snapshot();
-    CHECK(!cog_is_gamepad_connected(0));
+    CHECK(!platform_api->is_gamepad_connected(0));
 }
 
 TEST(an_evdev_stand_in_with_an_xbox_360_pads_identity_maps_to_the_standard_layout_its_sticks_scaled_and_y_down) {
@@ -137,6 +139,8 @@ TEST(an_evdev_stand_in_with_an_xbox_360_pads_identity_maps_to_the_standard_layou
 }
 
 TEST_CHILD(evdev_leaves_out_stand_ins) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     // An Xbox 360 pad's identity, but a keyboard's keys alone.
     cog_linux_evdev_device keyboard = {.bus = BUS_USB, .vendor = 0x045e, .product = 0x028e, .version = 0x0114};
     strcpy(keyboard.name, xbox_360_name);
@@ -154,7 +158,7 @@ TEST_CHILD(evdev_leaves_out_stand_ins) {
     CHECK_EQ_UINT(COG_GAMEPAD_COUNT, cog_linux_gamepad_connect(&unknown, -1));
 
     cog_input_snapshot();
-    for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) CHECK(!cog_is_gamepad_connected(slot));
+    for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) CHECK(!platform_api->is_gamepad_connected(slot));
 }
 
 TEST(an_evdev_device_with_a_keyboards_keys_alone_or_one_no_line_maps_takes_no_slot) {
@@ -180,17 +184,43 @@ typedef struct virtual_kind {
 
 static const virtual_kind virtual_xbox_360 = {xbox_360_name, xbox_360_id, false};
 
-extern char **environ;
+// A socket hearing udev's events, each sent once udev has run its rules on a device, the mode of its node among them:
+// -1 where none opens.
+static int hear_udev(void) {
+    int events = socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_KOBJECT_UEVENT);
+    // udev's group; the kernel's own, 1, hears a device before udev's rules have run.
+    struct sockaddr_nl address = {.nl_family = AF_NETLINK, .nl_groups = 2};
+    if (events >= 0 && bind(events, (const struct sockaddr *)&address, sizeof address)) {
+        close(events);
+        return -1;
+    }
+    return events;
+}
 
-// Waits until node can be opened read-write, as udev's rules make it after the kernel made it, through
-// `udevadm settle`: whether it can.
-static bool wait_until_usable(const char *node) {
-    if (!access(node, R_OK | W_OK)) return true;
-    pid_t pid;
-    char *argv[] = {"udevadm", "settle", nullptr};
-    int status;
-    if (posix_spawnp(&pid, "udevadm", nullptr, nullptr, argv, environ) || waitpid(pid, &status, 0) != pid) return false;
-    return !access(node, R_OK | W_OK);
+// Waits on events, heard from before node was made, for udev's event adding node, the end of its rules for it: whether
+// node then opens read-write. An event is libudev's: a header, "libudev" first, whose words at 16 and 20 bytes give
+// where its properties lie and their length, each property a NUL-terminated KEY=value.
+static bool wait_until_usable(int events, const char *node) {
+    char named[96];
+    snprintf(named, sizeof named, "DEVNAME=%s", node);
+    static char event[8192 + 1];
+    for (;;) {
+        ssize_t size = recv(events, event, sizeof event - 1, 0);
+        if (size < 0 && errno == EINTR) continue;
+        if (size < 0) return false;
+        event[size] = '\0';
+        uint32_t at, length;
+        if (size < 24 || memcmp(event, "libudev", 8) != 0) continue;
+        memcpy(&at, event + 16, sizeof at);
+        memcpy(&length, event + 20, sizeof length);
+        if (at > (size_t)size || length > (size_t)size - at) continue;
+        bool added = false, node_named = false;
+        for (const char *property = event + at; property < event + at + length; property += strlen(property) + 1) {
+            added = added || !strcmp(property, "ACTION=add");
+            node_named = node_named || !strcmp(property, named);
+        }
+        if (added && node_named) return !access(node, R_OK | W_OK);
+    }
 }
 
 // Makes a device of kind through /dev/uinput, its node found under /dev/input: "", or why it could not.
@@ -219,10 +249,20 @@ static const char *make_virtual(virtual_device *device, const virtual_kind *kind
             made = made && !ioctl(fd, UI_SET_ABSBIT, axis.code) && !ioctl(fd, UI_ABS_SETUP, &axis);
         }
     }
-    char input[64] = "";
-    made = made && !ioctl(fd, UI_DEV_SETUP, &setup) && !ioctl(fd, UI_DEV_CREATE) &&
-           ioctl(fd, UI_GET_SYSNAME(sizeof input), input) >= 0;
     if (!made) return "uinput refused the device";
+    // Heard from before the device is made, so its node's event is among those heard.
+    int events = hear_udev();
+    if (events < 0) {
+        snprintf(reason, sizeof reason, "udev's events cannot be heard: %s", strerror(errno));
+        return reason;
+    }
+    char input[64] = "";
+    made = !ioctl(fd, UI_DEV_SETUP, &setup) && !ioctl(fd, UI_DEV_CREATE) &&
+           ioctl(fd, UI_GET_SYSNAME(sizeof input), input) >= 0;
+    if (!made) {
+        close(events);
+        return "uinput refused the device";
+    }
     char sysfs_folder[128];
     snprintf(sysfs_folder, sizeof sysfs_folder, "/sys/devices/virtual/input/%s", input);
     DIR *entries = opendir(sysfs_folder);
@@ -230,8 +270,10 @@ static const char *make_virtual(virtual_device *device, const virtual_kind *kind
         if (!strncmp(entry->d_name, "event", 5))
             snprintf(device->node, sizeof device->node, "/dev/input/%s", entry->d_name);
     if (entries) closedir(entries);
+    bool usable = device->node[0] && wait_until_usable(events, device->node);
+    close(events);
     if (!device->node[0]) return "the device's event node was not found in sysfs";
-    if (!wait_until_usable(device->node)) return "the event nodes uinput makes do not open read-write";
+    if (!usable) return "the event nodes uinput makes do not open read-write";
     return "";
 }
 
@@ -314,8 +356,8 @@ static void hear_connection(void *, uint32_t slot, bool connected) {
 
 static void start_reading(void) {
     cog_hooks = (cog_loop_hooks){.clock = fake_clock, .begin_frame = cog_linux_gamepads_read};
-    cog_on_update(update_nothing, nullptr);
-    cog_on_gamepad_connect(hear_connection, nullptr);
+    platform_api->on_update(update_nothing, nullptr);
+    platform_api->on_gamepad_connect(hear_connection, nullptr);
     cog_loop_start();
     make_folder();
     test_at_end(remove_folder);
@@ -360,18 +402,20 @@ static void *hear_rumble(void *data) {
 }
 
 TEST_CHILD(evdev_reads_a_virtual_pad) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     virtual_device pad;
     CHECK_EQ_STR("", make_virtual(&pad, &virtual_xbox_360));
     start_reading();
     step();
-    CHECK(!cog_is_gamepad_connected(0));
+    CHECK(!platform_api->is_gamepad_connected(0));
 
     // Plugged: it connects at the next step, its state as it is.
     link_node("event0", pad.node);
     step();
     CHECK_EQ_STR("connect 0;", heard);
-    CHECK(cog_is_gamepad_connected(0));
-    CHECK_EQ_STR(xbox_360_name, cog_gamepad_get_name(0));
+    CHECK(platform_api->is_gamepad_connected(0));
+    CHECK_EQ_STR(xbox_360_name, platform_api->gamepad_get_name(0));
 
     emit(&pad, EV_KEY, BTN_A, 1);
     emit(&pad, EV_ABS, ABS_X, 32767);
@@ -379,20 +423,20 @@ TEST_CHILD(evdev_reads_a_virtual_pad) {
     emit(&pad, EV_ABS, ABS_RZ, 255);
     emit(&pad, EV_SYN, SYN_REPORT, 0);
     step();
-    CHECK(cog_is_gamepad_button_pressed(0, COG_GAMEPAD_SOUTH));
-    CHECK_EQ_FLOAT(1, cog_gamepad_get_axis(0, COG_GAMEPAD_LEFT_X), 0);
-    CHECK_EQ_FLOAT(-1, cog_gamepad_get_axis(0, COG_GAMEPAD_LEFT_Y), 0);
-    CHECK_EQ_FLOAT(1, cog_gamepad_get_axis(0, COG_GAMEPAD_RIGHT_TRIGGER), 0);
+    CHECK(platform_api->is_gamepad_button_pressed(0, COG_GAMEPAD_SOUTH));
+    CHECK_EQ_FLOAT(1, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_X), 0);
+    CHECK_EQ_FLOAT(-1, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_Y), 0);
+    CHECK_EQ_FLOAT(1, platform_api->gamepad_get_axis(0, COG_GAMEPAD_RIGHT_TRIGGER), 0);
     emit(&pad, EV_KEY, BTN_A, 0);
     emit(&pad, EV_SYN, SYN_REPORT, 0);
     step();
-    CHECK(cog_is_gamepad_button_released(0, COG_GAMEPAD_SOUTH));
+    CHECK(platform_api->is_gamepad_button_released(0, COG_GAMEPAD_SOUTH));
 
     // Rumble: strong for the low-frequency motor, weak for the high, the duration its length, uploaded and played.
     rumble_heard rumble = {.device = &pad};
     pthread_t hearer;
     CHECK(!pthread_create(&hearer, nullptr, hear_rumble, &rumble));
-    cog_gamepad_rumble(0, 1, 0.5f, 0.25f);
+    platform_api->gamepad_rumble(0, 1, 0.5f, 0.25f);
     step();
     pthread_join(hearer, nullptr);
     CHECK_EQ_UINT(FF_RUMBLE, rumble.effect.type);
@@ -407,7 +451,7 @@ TEST_CHILD(evdev_reads_a_virtual_pad) {
     destroy_virtual(&pad);
     step();
     CHECK_EQ_STR("connect 0;disconnect 0;", heard);
-    CHECK(!cog_is_gamepad_connected(0));
+    CHECK(!platform_api->is_gamepad_connected(0));
     stop_reading();
 }
 
@@ -419,6 +463,8 @@ TEST(a_virtual_evdev_xbox_360_pad_connects_named_its_events_read_its_rumble_play
 }
 
 TEST_CHILD(evdev_leaves_out_virtual_devices) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     virtual_device unknown, keyboard, pad;
     CHECK_EQ_STR("", make_virtual(&unknown, &(virtual_kind){"cog's unmapped pad", {BUS_USB, 0xc0c0, 0x0001, 1}}));
     CHECK_EQ_STR("", make_virtual(&keyboard, &(virtual_kind){xbox_360_name, xbox_360_id, true}));
@@ -427,7 +473,7 @@ TEST_CHILD(evdev_leaves_out_virtual_devices) {
     link_node("event0", unknown.node);
     link_node("event1", keyboard.node);
     step();
-    for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) CHECK(!cog_is_gamepad_connected(slot));
+    for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) CHECK(!platform_api->is_gamepad_connected(slot));
 
     // Where a mapped pad takes the first slot.
     link_node("event2", pad.node);
@@ -444,6 +490,8 @@ TEST(a_virtual_evdev_device_no_line_maps_or_with_a_keyboards_keys_alone_takes_no
 }
 
 TEST_CHILD(evdev_opens_a_node_once_it_changes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     virtual_device pad;
     CHECK_EQ_STR("", make_virtual(&pad, &virtual_xbox_360));
     start_reading();
@@ -452,11 +500,11 @@ TEST_CHILD(evdev_opens_a_node_once_it_changes) {
     snprintf(later, sizeof later, "%s/later", folder);
     link_node("event0", later);
     step();
-    CHECK(!cog_is_gamepad_connected(0));
+    CHECK(!platform_api->is_gamepad_connected(0));
     // Openable now, but not tried again until its attributes change.
     link_node("later", pad.node);
     step();
-    CHECK(!cog_is_gamepad_connected(0));
+    CHECK(!platform_api->is_gamepad_connected(0));
     char node[160];
     snprintf(node, sizeof node, "%s/event0", folder);
     CHECK(!utimensat(AT_FDCWD, node, nullptr, AT_SYMLINK_NOFOLLOW));

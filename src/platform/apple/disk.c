@@ -4,8 +4,8 @@
 // Apple's disks ignore case by default, so each name the game gave is checked against the one on disk.
 
 #include "platform/platform.h"
-#include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <limits.h>
 #include <mach-o/dyld.h>
@@ -24,7 +24,7 @@ char *cog_disk_files_folder_of(const char *executable) {
     // In a bundle, Contents/MacOS becomes Contents/Resources.
     size_t kept = in_bundle ? length - (sizeof "MacOS" - 1) : length;
     const char *last = in_bundle ? "Resources" : "";
-    char *folder = cog_alloc(kept + strlen(last) + 1);
+    char *folder = core_api->alloc(kept + strlen(last) + 1);
     memcpy(folder, executable, kept);
     strcpy(folder + kept, last);
     return folder;
@@ -33,11 +33,11 @@ char *cog_disk_files_folder_of(const char *executable) {
 char *cog_disk_files_folder(const char *call) {
     uint32_t size = 0;
     _NSGetExecutablePath(nullptr, &size);
-    char *path = cog_alloc(size);
+    char *path = core_api->alloc(size);
     char resolved[PATH_MAX];
     bool found = _NSGetExecutablePath(path, &size) == 0 && realpath(path, resolved);
-    if (!found) cog_fail_at_call(call, "could not find the executable's folder from \"%s\"", path);
-    cog_free(path);
+    if (!found) core_api->fail_at_call(call, "could not find the executable's folder from \"%s\"", path);
+    core_api->free(path);
     return found ? cog_disk_files_folder_of(resolved) : nullptr;
 }
 

@@ -8,7 +8,6 @@
 
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 
@@ -160,7 +159,7 @@ static void hear_connection(void *, uint32_t slot, bool connected) {
 // The slot's name, or "-" without a pad.
 static void note_slot(uint32_t slot) {
     char text[160];
-    snprintf(text, sizeof text, "%u:%s", slot, cog_is_gamepad_connected(slot) ? cog_gamepad_get_name(slot) : "-");
+    snprintf(text, sizeof text, "%u:%s", slot, platform_api->is_gamepad_connected(slot) ? platform_api->gamepad_get_name(slot) : "-");
     append(text);
 }
 
@@ -175,7 +174,7 @@ static void note_buttons(uint32_t slot) {
     char text[COG_GAMEPAD_BUTTON_COUNT + 4] = "[";
     size_t length = 1;
     for (int button = 0; button < COG_GAMEPAD_BUTTON_COUNT; button++)
-        if (cog_is_gamepad_button_down(slot, (cog_gamepad_button)button))
+        if (platform_api->is_gamepad_button_down(slot, (cog_gamepad_button)button))
             text[length++] = letters[button] ? letters[button] : '+';
     text[length++] = ']';
     text[length] = '\0';
@@ -187,8 +186,8 @@ static void run_offscreen(int (*body)(void *)) {
     use_fake_dinput();
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(update_nothing, nullptr);
-    cog_on_gamepad_connect(hear_connection, nullptr);
+    platform_api->on_update(update_nothing, nullptr);
+    platform_api->on_gamepad_connect(hear_connection, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body, nullptr));
     CHECK(!cog_windows_window());
 }
@@ -201,21 +200,23 @@ static uint32_t unasked_enumeration_count;
 static int body_finding(void *) {
     attach_ps4(0);
     cog_windows_gamepads_start();
-    cog_test_step();
+    platform_api->test_step();
     note_slot(0);
     attach_ps4(1);
     uint32_t enumeration_count_before = enumeration_count;
-    cog_test_step();
+    platform_api->test_step();
     unasked_enumeration_count = enumeration_count - enumeration_count_before;
     note_slot(1);
     tell_device_change();
-    cog_test_step();
+    platform_api->test_step();
     note_slot(1);
     cog_windows_gamepads_stop();
     return 0;
 }
 
 TEST_CHILD(dinput_finds_pads) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_finding);
     CHECK_EQ_STR("connect 0; 0:Wireless Controller 1:- connect 1; 1:Wireless Controller", seen);
     CHECK_EQ_UINT(0, unasked_enumeration_count);
@@ -239,10 +240,10 @@ static int body_pressing(void *) {
     static const uint32_t presses[] = {1, 2, 0, 3};
     for (uint32_t i = 0; i < 4; i++) {
         fake_devices[0].state.buttons[presses[i]] = 0x80;
-        cog_test_step();
+        platform_api->test_step();
         note_buttons(0);
         fake_devices[0].state.buttons[presses[i]] = 0;
-        cog_test_step();
+        platform_api->test_step();
     }
     note_buttons(0);
     cog_windows_gamepads_stop();
@@ -250,6 +251,8 @@ static int body_pressing(void *) {
 }
 
 TEST_CHILD(dinput_maps_face_buttons) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_pressing);
     CHECK_EQ_STR("connect 0; [s] [e] [w] [n] []", seen);
 }
@@ -266,7 +269,7 @@ static float axes_read[3][COG_GAMEPAD_AXIS_COUNT];
 
 static void read_axes(float read[COG_GAMEPAD_AXIS_COUNT]) {
     for (int axis = 0; axis < COG_GAMEPAD_AXIS_COUNT; axis++)
-        read[axis] = cog_gamepad_get_axis(0, (cog_gamepad_axis)axis);
+        read[axis] = platform_api->gamepad_get_axis(0, (cog_gamepad_axis)axis);
 }
 
 static int body_hat_and_axes(void *) {
@@ -275,14 +278,14 @@ static int body_hat_and_axes(void *) {
     static const uint32_t angles[] = {0, 4500, 9000, 13500, 18000, 22500, 27000, 31500, 0xFFFFFFFF};
     for (uint32_t i = 0; i < sizeof angles / sizeof angles[0]; i++) {
         fake_devices[0].state.povs[0] = angles[i];
-        cog_test_step();
+        platform_api->test_step();
         note_buttons(0);
     }
     read_axes(axes_read[0]);
     // X, Y, Z, Rx, Ry, Rz: the left stick right and up, the right stick down, the left trigger held.
     fake_devices[0].state = (cog_dinput_state){.axes = {32767, -32768, 0, 32767, -32768, 32767}};
     fake_devices[0].state.povs[0] = 0xFFFFFFFF;
-    cog_test_step();
+    platform_api->test_step();
     read_axes(axes_read[1]);
     fake_devices[0].state.axes[0] = -32768;
     fake_devices[0].state.axes[1] = 32767;
@@ -290,13 +293,15 @@ static int body_hat_and_axes(void *) {
     fake_devices[0].state.axes[3] = -32768;
     fake_devices[0].state.axes[4] = 32767;
     fake_devices[0].state.axes[5] = -32768;
-    cog_test_step();
+    platform_api->test_step();
     read_axes(axes_read[2]);
     cog_windows_gamepads_stop();
     return 0;
 }
 
 TEST_CHILD(dinput_maps_hat_and_axes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_hat_and_axes);
     CHECK_EQ_STR("connect 0; [u] [ur] [r] [dr] [d] [dl] [l] [ul] []", seen);
     // An axis's raw 0 reads half a step past the middle of -32768 to 32767, as GLFW scales it.
@@ -337,7 +342,7 @@ static int body_skipping_xinput(void *) {
     fake_raw_inputs[1].product = 0x05c4;
     fake_raw_inputs[1].name = "\\\\?\\HID#VID_054C&PID_05C4#7&2b3c4d5e&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
     cog_windows_gamepads_start();
-    cog_test_step();
+    platform_api->test_step();
     note_slot(0);
     note_slot(1);
     cog_windows_gamepads_stop();
@@ -345,6 +350,8 @@ static int body_skipping_xinput(void *) {
 }
 
 TEST_CHILD(dinput_skips_xinput_pads) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_skipping_xinput);
     CHECK_EQ_STR("connect 0; 0:Wireless Controller 1:-", seen);
     CHECK_EQ_UINT(0, fake_devices[0].open_count);
@@ -361,13 +368,15 @@ TEST(a_directinput_device_with_ig_in_its_raw_input_name_takes_no_slot_so_an_xinp
 static int body_unmapped(void *) {
     attach(0, 0x1234, 0x5678, "Mystery Stick", xbox_objects, sizeof xbox_objects / sizeof xbox_objects[0]);
     cog_windows_gamepads_start();
-    cog_test_step();
+    platform_api->test_step();
     note_slot(0);
     cog_windows_gamepads_stop();
     return 0;
 }
 
 TEST_CHILD(dinput_leaves_unmapped_devices_out) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_unmapped);
     CHECK_EQ_STR("0:-", seen);
     CHECK_EQ_UINT(0, fake_devices[0].open_count);
@@ -388,26 +397,28 @@ static int body_losing(void *) {
     attach_ps4(0);
     attach_ps4(1);
     cog_windows_gamepads_start();
-    cog_test_step();
+    platform_api->test_step();
     fake_devices[0].acquired = false; // its input lost, with Cross pressed meanwhile
     fake_devices[0].state.buttons[1] = 0x80;
-    cog_test_step();
+    platform_api->test_step();
     acquire_count_after_loss = fake_devices[0].acquire_count;
     note_buttons(0);
     fake_devices[0].attached = fake_devices[0].acquired = false; // detached
     fake_devices[1].state.buttons[2] = 0x80;
-    cog_test_step();
+    platform_api->test_step();
     note_slot(0);
     note_buttons(1);
     fake_devices[1].state.buttons[2] = 0;
     fake_devices[1].state.buttons[3] = 0x80;
-    cog_test_step();
+    platform_api->test_step();
     note_buttons(1);
     cog_windows_gamepads_stop();
     return 0;
 }
 
 TEST_CHILD(dinput_acquires_again_and_disconnects_failing_pads) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_losing);
     CHECK_EQ_STR("connect 0; connect 1; [s] disconnect 0; 0:- [e] [n]", seen);
     CHECK_EQ_UINT(1, acquire_count_after_loss);
@@ -423,20 +434,22 @@ TEST(a_directinput_pad_whose_input_is_lost_is_acquired_again_and_one_that_keeps_
 // A pad left out while all four slots are taken connects once one is freed.
 
 static int body_left_out(void *) {
-    for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) cog_test_gamepad_connect(slot);
-    cog_test_step();
+    for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) platform_api->test_gamepad_connect(slot);
+    platform_api->test_step();
     attach_ps4(0);
     cog_windows_gamepads_start();
-    cog_test_step();
-    cog_test_gamepad_disconnect(2);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_gamepad_disconnect(2);
+    platform_api->test_step();
+    platform_api->test_step();
     note_slot(2);
     cog_windows_gamepads_stop();
     return 0;
 }
 
 TEST_CHILD(dinput_connects_a_pad_left_out) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_left_out);
     CHECK_EQ_STR("connect 0; connect 1; connect 2; connect 3; disconnect 2; connect 2; 2:Wireless Controller", seen);
 }
@@ -452,16 +465,18 @@ TEST(a_directinput_pad_left_out_while_all_four_slots_are_taken_connects_once_one
 static int body_rumbling(void *) {
     attach_ps4(0);
     cog_windows_gamepads_start();
-    cog_test_step();
-    cog_gamepad_rumble(0, 1, 1, 1);
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->gamepad_rumble(0, 1, 1, 1);
+    platform_api->test_step();
+    platform_api->test_step();
     note_slot(0);
     cog_windows_gamepads_stop();
     return 0;
 }
 
 TEST_CHILD(dinput_ignores_rumble) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_rumbling);
     CHECK_EQ_STR("connect 0; 0:Wireless Controller", seen);
 }
@@ -486,19 +501,21 @@ static void note_real_device(const cog_dinput_device *device, void *) {
 
 static int body_reading_real_dinput(void *) {
     cog_windows_gamepads_start();
-    cog_test_step();
+    platform_api->test_step();
     cog_windows_dinput.enumerate(note_real_device, nullptr);
     for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++)
-        if (cog_is_gamepad_connected(slot)) real_connected_slot_count++;
+        if (platform_api->is_gamepad_connected(slot)) real_connected_slot_count++;
     cog_windows_gamepads_stop();
     return 0;
 }
 
 TEST_CHILD(dinput_reads_the_real_one) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_xinput_without_pads();
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(update_nothing, nullptr);
+    platform_api->on_update(update_nothing, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_reading_real_dinput, nullptr));
     if (!real_device_found) CHECK_EQ_UINT(0, real_connected_slot_count);
 }

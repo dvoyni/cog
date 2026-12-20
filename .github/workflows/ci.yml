@@ -39,14 +39,16 @@ jobs:
           echo 'SUBSYSTEM=="input", KERNEL=="event*", MODE="0666"' | sudo tee /etc/udev/rules.d/99-cog-uinput.rules
           sudo udevadm control --reload-rules
           sudo chmod 0666 /dev/uinput
-      # check-vendor and check-web read the libraries with llvm-nm, which reads
-      # wasm too; zip and check-zip pack and unpack with zip and unzip. The
-      # X11 tests run under Xvfb, at 24 bits and never resetting as its last
-      # client leaves, on lavapipe's Vulkan, and under openbox where they
-      # need a window manager, which xprop waits for; the keys' tests post
-      # keys through libXtst, and their labels come through xkbcommon-x11;
-      # Adwaita is the cursor theme whose cursors they read.
-      - run: sudo apt-get update && sudo apt-get install -y adwaita-icon-theme dbus-daemon desktop-file-utils libvulkan1 libxkbcommon-x11-0 libxtst6 llvm mesa-vulkan-drivers openbox unzip x11-utils xvfb zip
+      # check-vendor, check-plugins and check-web read the libraries with
+      # llvm-nm, which reads wasm too, and check-plugins the web's linked
+      # program with llvm-19's llvm-nm-19, which alone reads its name section,
+      # and a Windows program's PDB with llvm-pdbutil; zip and check-zip pack
+      # and unpack with zip and unzip. The X11 tests run under Xvfb, at 24
+      # bits and never resetting as its last client leaves, on lavapipe's
+      # Vulkan, and under openbox where they need a window manager, which
+      # xprop waits for; the keys' tests post keys through libXtst, and their
+      # labels come through xkbcommon-x11; Adwaita is the cursor theme whose cursors they read.
+      - run: sudo apt-get update && sudo apt-get install -y adwaita-icon-theme dbus-daemon desktop-file-utils libvulkan1 libxkbcommon-x11-0 libxtst6 llvm llvm-19 mesa-vulkan-drivers openbox unzip x11-utils xvfb zip
       # cogtool's Android bundles, in the tests and test-apk below, take the
       # newest build-tools of 35 or later and platform 35's android.jar from the
       # runner's SDK, and run apksigner and keytool on its JDK.
@@ -60,11 +62,11 @@ jobs:
       # built, whose cached copy nothing writes.
       - name: Debug
         run: |
-          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor check-web examples 2>&1 | tee -a zig-build.log
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor check-plugins check-web examples 2>&1 | tee -a zig-build.log
           xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build run-minimal 2>&1 | tee -a zig-build.log
       - name: ReleaseFast
         if: ${{ !cancelled() }}
-        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor check-plugins -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
       - name: Single-thread
         if: ${{ !cancelled() }}
         run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test check-headers check-wgpu -Dsingle-thread 2>&1 | tee -a zig-build.log
@@ -121,7 +123,7 @@ jobs:
             release=ReleaseFast
             if [ "$target" = wasm32-wasi ]; then release=ReleaseSmall; fi
             for optimize in Debug "$release"; do
-              zig build zip check-zip check-headers check-vendor examples -Dtarget="$target" -Doptimize="$optimize" 2>&1 | tee -a zig-build.log
+              zig build zip check-zip check-headers check-vendor check-plugins examples -Dtarget="$target" -Doptimize="$optimize" 2>&1 | tee -a zig-build.log
             done
           done
       # An example linked by zig cc from each web zip with its README's line,
@@ -238,11 +240,11 @@ jobs:
       # run-minimal runs in a build of its own, as on the Linux job.
       - name: Debug
         run: |
-          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor examples 2>&1 | tee -a zig-build.log
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor check-plugins examples 2>&1 | tee -a zig-build.log
           xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build run-minimal 2>&1 | tee -a zig-build.log
       - name: ReleaseFast
         if: ${{ !cancelled() }}
-        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor check-plugins -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
       - name: Single-thread
         if: ${{ !cancelled() }}
         run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test check-headers check-wgpu -Dsingle-thread 2>&1 | tee -a zig-build.log
@@ -256,9 +258,35 @@ jobs:
         run: |
           xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test 2>&1 | tee -a zig-build.log
           xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test -Dsingle-thread 2>&1 | tee -a zig-build.log
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-linux-arm64
+          path: zig-build.log
+          if-no-files-found: ignore
+
+  # The Wayland runs are a job of their own beside the X11 one, so that each
+  # fits its time limit on the slower arm64 runners.
+  linux-arm64-wayland:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+      # The gamepad tests make virtual pads through /dev/uinput (architecture.md,
+      # Testing): uinput and the event nodes it makes open read-write for the
+      # runner's user, the nodes through a udev rule as udev makes them.
+      - name: uinput
+        run: |
+          sudo modprobe uinput
+          echo 'SUBSYSTEM=="input", KERNEL=="event*", MODE="0666"' | sudo tee /etc/udev/rules.d/99-cog-uinput.rules
+          sudo udevadm control --reload-rules
+          sudo chmod 0666 /dev/uinput
+      # The compositors run under Xvfb, with the libraries the tests load, as on
+      # the Linux job.
+      - run: sudo apt-get update && sudo apt-get install -y adwaita-icon-theme dbus-daemon desktop-file-utils libvulkan1 libxkbcommon-x11-0 libxtst6 mesa-vulkan-drivers openbox x11-utils xvfb
       # The suite runs under the Wayland compositors as on the Linux job.
       - name: Wayland
-        if: ${{ !cancelled() }}
         run: |
           sudo apt-get install -y --no-install-recommends weston libdecor-0-0 libdecor-0-plugin-1-cairo
           for compositor in tests/build/with_weston.sh "tests/build/with_weston.sh --scale=2" tests/build/with_mutter.sh; do
@@ -269,12 +297,12 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: logs-linux-arm64
+          name: logs-linux-arm64-wayland
           path: zig-build.log
           if-no-files-found: ignore
 
-  # check-vendor needs an nm, so it checks the Windows libraries on the Linux
-  # job, which builds their zips.
+  # check-vendor and check-plugins need llvm's tools, so they check the
+  # Windows libraries on the Linux job, which builds their zips.
   windows:
     runs-on: windows-latest
     # Each test step has a time limit of its own, so that a test waiting forever fails its step and the steps after
@@ -515,10 +543,10 @@ jobs:
           nohup caffeinate -dimsu > /dev/null 2>&1 &
           echo "CAFFEINATE_PID=$!" >> "$GITHUB_ENV"
       - name: Debug
-        run: zig build install test check-headers check-wgpu check-vendor examples run-minimal run-files 2>&1 | tee -a zig-build.log
+        run: zig build install test check-headers check-wgpu check-vendor check-plugins examples run-minimal run-files 2>&1 | tee -a zig-build.log
       - name: ReleaseFast
         if: ${{ !cancelled() }}
-        run: zig build install test check-headers check-wgpu check-vendor run-files -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+        run: zig build install test check-headers check-wgpu check-vendor check-plugins run-files -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
       # Every example builds in both thread modes, and the files example,
       # which opens no window, runs to its end in each.
       - name: Single-thread
@@ -534,7 +562,7 @@ jobs:
         run: |
           for target in aarch64-macos aarch64-ios aarch64-ios-simulator; do
             for optimize in Debug ReleaseFast; do
-              zig build zip check-zip check-vendor examples -Dtarget="$target" -Doptimize="$optimize" 2>&1 | tee -a zig-build.log
+              zig build zip check-zip check-vendor check-plugins examples -Dtarget="$target" -Doptimize="$optimize" 2>&1 | tee -a zig-build.log
             done
           done
       # The minimal example, built for the Simulator and bundled by the host's
@@ -659,7 +687,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, linux-arm64, windows, windows-arm64, macos, macos-from-linux, windows-msvc]
+    needs: [linux, linux-arm64, linux-arm64-wayland, windows, windows-arm64, macos, macos-from-linux, windows-msvc]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

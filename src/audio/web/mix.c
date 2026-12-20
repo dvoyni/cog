@@ -25,9 +25,9 @@
 // and its node ends once its worklet has played the last frame of a sound that does not loop.
 
 #include "audio/audio.h"
-#include "core/core.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <string.h>
 
@@ -171,7 +171,7 @@ static bool held(const cog_audio_voice *voice) {
 static bool start(cog_audio_voice *voice) {
     const cog_audio_sound *sound = voice->sound;
     if (!sound->frame_count) return false;
-    mixed_voice *mixed = cog_alloc(sizeof *mixed);
+    mixed_voice *mixed = core_api->alloc(sizeof *mixed);
     // Its fade is handed on as it starts, begun before or not.
     *mixed = (mixed_voice){.pitch = voice->pitch, .held = held(voice)};
     cog_audio_voice_side_gains(voice, mixed->side_gains);
@@ -193,7 +193,7 @@ static bool start(cog_audio_voice *voice) {
 static void release(cog_audio_voice *voice) {
     mixed_voice *mixed = voice->playing;
     cog_web_audio_node_unmake(mixed->node);
-    cog_free(mixed);
+    core_api->free(mixed);
 }
 
 static const cog_audio_runs runs = {start, release};
@@ -215,7 +215,7 @@ void cog_audio_mix_end_voices_on(const cog_audio_bus *bus) {
 }
 
 void cog_audio_mix_bus_make(cog_audio_bus *bus) {
-    mixed_bus *mixed = cog_alloc(sizeof *mixed);
+    mixed_bus *mixed = core_api->alloc(sizeof *mixed);
     *mixed = (mixed_bus){.bus = bus, .fades_begun = bus->fade.begun, .next = mix.buses};
     mixed->node = cog_web_audio_bus_make(node_of(bus->parent), bus->fade.volume);
     mix.buses = mixed;
@@ -237,7 +237,7 @@ void cog_audio_mix_bus_unmake(cog_audio_bus *bus) {
         break;
     }
     cog_web_audio_node_unmake(mixed->node);
-    cog_free(mixed);
+    core_api->free(mixed);
     bus->node = nullptr;
 }
 
@@ -305,7 +305,7 @@ static void feed(cog_audio_voice *voice, uint32_t frames) {
     mixed_voice *mixed = voice->playing;
     size_t samples = (size_t)frames * voice->sound->channels;
     if (samples > mix.feed_capacity) {
-        mix.feed_samples = cog_realloc(mix.feed_samples, samples * sizeof *mix.feed_samples);
+        mix.feed_samples = core_api->realloc(mix.feed_samples, samples * sizeof *mix.feed_samples);
         mix.feed_capacity = samples;
     }
     uint32_t written = cog_audio_voice_resample(voice, mix.feed_samples, frames, (uint32_t)mix.rate, &mixed->fed_all);
@@ -317,13 +317,13 @@ static void feed(cog_audio_voice *voice, uint32_t frames) {
 static void apply_frame(void *data) {
     uint32_t generation = *(const uint32_t *)data;
     if (!mix.started || generation != mix.generation) return;
-    cog_loop_queue(apply_frame, &generation, sizeof generation);
+    platform_api->loop_queue(apply_frame, &generation, sizeof generation);
     if (!mix.open) {
         if (!mix.queued) return;
         mix.rate = cog_web_audio_open();
         mix.open = true;
         if (!mix.rate) {
-            cog_log(COG_LOG_WARN, "audio: the browser has no WebAudio, so no sound");
+            core_api->log(COG_LOG_WARN, "audio: the browser has no WebAudio, so no sound");
             mix.rate = 48000;
         }
     }
@@ -348,7 +348,7 @@ void cog_audio_start(bool device) {
     }
     mix.started = true;
     mix.generation++;
-    cog_loop_queue(apply_frame, &mix.generation, sizeof mix.generation);
+    platform_api->loop_queue(apply_frame, &mix.generation, sizeof mix.generation);
 }
 
 void cog_audio_mix_add(cog_audio_voice *voice) {
@@ -366,7 +366,7 @@ void cog_audio_stop(void) {
     if (mix.open) cog_web_audio_close();
     mix.open = false;
     mix.suspended = false;
-    cog_free(mix.feed_samples);
+    core_api->free(mix.feed_samples);
     mix.feed_samples = nullptr;
     mix.feed_capacity = 0;
 }
@@ -382,9 +382,13 @@ static bool ended_by_now(cog_audio_voice *voice) {
     return voice->ended || (mixed && (mixed->fed_all || cog_web_audio_voice_ended(mixed->node)));
 }
 
+bool cog_audio_without_device(void) {
+    return mix.offline;
+}
+
 // Renders the offline mix's next frames, its calls applied first and its streamed voices fed those frames, and ends
 // the voices that ended in them; silence while suspended, with nothing moved on. Nothing without no_audio, which
-// cog_test_audio_render refuses before.
+// audio_api->test_render refuses before.
 uint32_t cog_audio_render(float *samples, uint32_t frames) {
     if (!mix.offline) return 0;
     if (mix.suspended) {

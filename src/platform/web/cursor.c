@@ -3,7 +3,7 @@
 // on the canvas, asked of the browser at the next input giving user activation and let go at once; whether the canvas
 // holds it is read from the browser as each frame begins, so the user's Escape, or a refusal, reads unlocked.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "platform/platform.h"
 #include "platform/web/web.h"
 #include "cog.h"
@@ -38,5 +38,5 @@ void cog_web_report_cursor_lock(void) {
 
 // cog.js's, as the browser refuses the pointer lock, the reason length bytes.
 [[clang::export_name("cog_web_pointer_lock_refused")]] void cog_web_pointer_lock_refused(size_t length) {
-    cog_web_log_refusal("cog_set_cursor_locked", "the pointer lock", length);
+    cog_web_log_refusal("platform_api->set_cursor_locked", "the pointer lock", length);
 }

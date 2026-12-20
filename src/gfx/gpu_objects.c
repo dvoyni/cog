@@ -3,7 +3,7 @@
 // object it refuses fails then, and a write it refuses is logged then (api.md, Buffers, Textures, Samplers;
 // architecture.md, Graphics, Resources and Errors; gpu.h). All of it is the main thread's.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "cog.h"
@@ -205,7 +205,7 @@ static void fill_texture(cog_gfx_object *object) {
 // Whether the device makes textures in object's format, with why if not.
 static bool format_made(const cog_gfx_object *object, char why[cog_gfx_why_size]) {
     cog_gfx_format format = object->texture.format;
-    if (cog_gfx_is_format_supported(format)) return true;
+    if (gfx_is_format_supported(format)) return true;
     snprintf(why, cog_gfx_why_size, "the device lacks %s, which %s needs",
              cog_gfx_feature_name(cog_gfx_format_feature(format)), cog_gfx_format_name(format));
     return false;
@@ -237,12 +237,12 @@ static void refused_made(cog_gfx_object *object, const char *why) {
     cog_gfx_made_remove(&object->made);
     if (cog_gfx_screen_sized(object)) cog_gfx_unfollow_screen(object);
     cog_gfx_unmake(object);
-    cog_resource_failed(object->handle, object, "%s", why);
+    core_api->resource_failed(object->handle, object, "%s", why);
 }
 
 // A write the device refused once written, as the web's device tells in a later frame: logged with its object.
 static void refused_write(cog_gfx_object *object, const char *why) {
-    cog_fail_later("%s 0x%016" PRIx64 ": a write was refused: %s",
+    core_api->fail_later("%s 0x%016" PRIx64 ": a write was refused: %s",
                    object->kind == COG_GFX_KIND_BUFFER ? "buffer" : "texture", object->handle, why);
 }
 

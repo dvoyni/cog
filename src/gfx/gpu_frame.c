@@ -4,7 +4,7 @@
 // mips of the layers written; and the pass begun, checked as it begins, its attachments' textures held while it is
 // encoded. All of it is the main thread's.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "cog.h"
@@ -82,7 +82,7 @@ bool cog_gfx_frame_end(bool submit) {
 // ---- Passes
 
 bool cog_gfx_may_draw(const char *call) {
-    if (!rendering) cog_fail_at_call(call, "valid only inside the render callback");
+    if (!rendering) core_api->fail_at_call(call, "valid only inside the render callback");
     return rendering;
 }
 
@@ -158,11 +158,11 @@ static WGPURenderPassDepthStencilAttachment depth_attachment(const cog_gfx_attac
     };
 }
 
-void cog_gfx_pass_begin(const cog_gfx_pass *pass) {
-    static const char call[] = "cog_gfx_pass_begin";
+void gfx_pass_begin(const cog_gfx_pass *pass) {
+    static const char call[] = "gfx_api->pass_begin";
     if (!cog_gfx_may_draw(call)) return;
     if (frame.in_pass) {
-        cog_fail_at_call(call, "a pass is begun already: end it first");
+        core_api->fail_at_call(call, "a pass is begun already: end it first");
         return;
     }
     // Refused or not ready, it is begun still, drawing nothing until it ends.
@@ -174,7 +174,7 @@ void cog_gfx_pass_begin(const cog_gfx_pass *pass) {
     for (size_t i = 0; i < 4; i++) {
         const cog_gfx_attached *at = &plan.attached[i];
         colors[i] = at->texture ? color_attachment(at)
-                                : (WGPURenderPassColorAttachment){.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED};
+                            : (WGPURenderPassColorAttachment){.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED};
         if (at->texture) count = i + 1;
     }
     const cog_gfx_attached *depth = &plan.attached[cog_gfx_depth_attached];
@@ -184,18 +184,18 @@ void cog_gfx_pass_begin(const cog_gfx_pass *pass) {
     frame.plan = plan;
     frame.pass = wgpuCommandEncoderBeginRenderPass(
         frame.encoder, &(WGPURenderPassDescriptor){.colorAttachmentCount = count,
-                                                 .colorAttachments = colors,
-                                                 .depthStencilAttachment = depth->texture ? &depth_stencil : nullptr});
+                                             .colorAttachments = colors,
+                                             .depthStencilAttachment = depth->texture ? &depth_stencil : nullptr});
     // The pass holds its views from here.
     for (uint32_t i = 0; i < viewed.count; i++) wgpuTextureViewRelease(viewed.views[i]);
     viewed.count = 0;
 }
 
-void cog_gfx_pass_end(void) {
-    static const char call[] = "cog_gfx_pass_end";
+void gfx_pass_end(void) {
+    static const char call[] = "gfx_api->pass_end";
     if (!cog_gfx_may_draw(call)) return;
     if (!frame.in_pass) {
-        cog_fail_at_call(call, "no pass is begun");
+        core_api->fail_at_call(call, "no pass is begun");
         return;
     }
     end_pass();

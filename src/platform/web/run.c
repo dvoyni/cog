@@ -3,11 +3,9 @@
 // cog_test_run, whose steps wait for the browser's frames through JSPI (architecture.md, Main loop, Entry points and
 // Testing).
 
-#include "core/core.h"
-#include "gfx/gfx.h"
+#include "core/api.h"
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 
 // cog.js's: once main returns, it runs a frame of the loop on every animation frame, rather than ending the game with
 // main's exit code.
@@ -27,8 +25,8 @@ static void start_loop(void) {
 
 // The window's frames, gfx's, unless a test put its own in place.
 static void use_window_hooks(void) {
-    if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_window;
-    if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_window;
+    if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_window;
+    if (!cog_hooks.present) cog_hooks.present = cog_loop_present_window;
 }
 
 // cog_run's step 1: the gamepads read, then the window's.
@@ -38,6 +36,7 @@ static void begin_frame(void) {
 }
 
 void cog_run(void) {
+    cog_loop_require("cog_run");
     use_window_hooks();
     cog_hooks.begin_frame = begin_frame;
     start_loop();
@@ -76,22 +75,22 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     if (desc.offscreen) {
         // The offscreen frames, unless a test put its own in place, which ask for the device; no window opens. The
         // device comes some frames after it is asked for, and the body starts with it, as natively.
-        if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_offscreen;
-        if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_offscreen;
-        if (cog_hooks.acquire == cog_gfx_acquire_offscreen) cog_gfx_open_offscreen(reported_pixels);
+        if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_offscreen;
+        if (!cog_hooks.present) cog_hooks.present = cog_loop_present_offscreen;
         // The frame whose acquire delivers it, rendering nothing, is presented at once.
-        while (cog_hooks.acquire == cog_gfx_acquire_offscreen && !cog_gfx_has_device()) {
-            cog_web_wait_for_frame();
-            cog_gfx_acquire_offscreen();
-            cog_gfx_present_offscreen();
-        }
+        if (cog_loop_open_offscreen(reported_pixels))
+            while (!cog_loop_gfx()->has_device()) {
+                cog_web_wait_for_frame();
+                cog_loop_acquire_offscreen();
+                cog_loop_present_offscreen();
+            }
     } else {
         // The canvas, open before the body; without WebGPU the engine cannot go on. Its keys are heard and the layout
         // read only here: an offscreen test, as natively, hears no keys and keeps the US labels or those it records.
         cog_web_watch_keyboard();
         use_window_hooks();
         if (!test_begin_frame) test_begin_frame = cog_web_window_begin_frame;
-        cog_set_window_size(desc.size);
+        platform_set_window_size(desc.size);
         cog_web_window_begin_frame();
     }
     int code = cog_test_body(body, payload);

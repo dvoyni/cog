@@ -5,8 +5,8 @@
 // keep case, so names need no check.
 
 #include "platform/platform.h"
-#include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <android/asset_manager_jni.h>
 #include <android/native_activity.h>
@@ -15,7 +15,7 @@
 #include <string.h>
 #include <unistd.h>
 
-// What cog_android_disks_record took, held in place, since cog allocates nothing before main() may set its allocator.
+// What cog_android_disks_record took, held in place, since cog allocates nothing before main() composes.
 // Empty where it could not be read.
 static AAssetManager *asset_manager;
 static char apk_path[PATH_MAX];
@@ -73,12 +73,12 @@ char *cog_disk_files_folder(const char *call) {
     char path[PATH_MAX];
     ssize_t length = readlink("/proc/self/exe", path, sizeof path);
     if (length <= 0 || length == sizeof path) {
-        cog_fail_at_call(call, "could not find the executable's folder from /proc/self/exe");
+        core_api->fail_at_call(call, "could not find the executable's folder from /proc/self/exe");
         return nullptr;
     }
     while (length > 0 && path[length - 1] != '/') length--;
     while (length > 0 && path[length - 1] == '/') length--;
-    char *folder = cog_alloc((size_t)length + 1);
+    char *folder = core_api->alloc((size_t)length + 1);
     memcpy(folder, path, (size_t)length);
     folder[length] = '\0';
     return folder;
@@ -88,10 +88,10 @@ char *cog_disk_user_folder(const char *call) {
     if (!cog_android_is_app()) return cog_disk_files_folder(call);
     size_t length = strlen(internal_data_path);
     if (length == 0) {
-        cog_fail_at_call(call, "the activity gave no internal data path");
+        core_api->fail_at_call(call, "the activity gave no internal data path");
         return nullptr;
     }
-    char *folder = cog_alloc(length + 1);
+    char *folder = core_api->alloc(length + 1);
     memcpy(folder, internal_data_path, length);
     folder[length] = '\0';
     return folder;

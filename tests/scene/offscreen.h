@@ -11,7 +11,6 @@
 #include "gfx/resources.h"
 #include "scene/scene.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "entities.h"
 #include "probe.h"
 #include "test.h"
@@ -39,8 +38,8 @@ static cog_world scene_world;
 static cog_entity scene_camera;
 
 static inline void render_scene(void *, cog_gfx_texture target) {
-    cog_scene_update(scene);
-    cog_scene_render_forward(scene, target);
+    scene_api->update(scene);
+    scene_api->render_forward(scene, target);
     probe_read(target);
 }
 
@@ -51,11 +50,11 @@ static inline cog_entity make_entity(const cog_component *components, const void
 
 // Makes the scene, with an orthographic camera of height 0 at the origin clearing to clear.
 static inline void make_scene_clearing_to(cog_color clear) {
-    scene_world = cog_world_create();
-    scene = cog_scene_create(scene_world);
+    scene_world = ecs_api->world_create();
+    scene = scene_api->create(scene_world);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = clear};
-    scene_camera = make_entity((const cog_component[]){cog_transform_component(), cog_camera_component()},
+    scene_camera = make_entity((const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                                (const void *const[]){&transform, &camera}, 2);
 }
 
@@ -63,10 +62,10 @@ static inline void make_scene_clearing_to(cog_color clear) {
 // the default for {0}.
 static inline cog_entity square(cog_entity parent, float x, float y, cog_material material) {
     const cog_transform transform = {{x, y, 0}, cog_quat_identity(), {100, 100, 1}};
-    const cog_mesh mesh = cog_mesh_get("cog:meshes/quad");
+    const cog_mesh mesh = scene_api->mesh_get("cog:meshes/quad");
     const cog_node node = {.parent = parent};
-    cog_component components[4] = {cog_node_component(), cog_transform_component(), cog_mesh_component(),
-                                   cog_material_component()};
+    cog_component components[4] = {scene_api->node_component(), scene_api->transform_component(), scene_api->mesh_component(),
+                                   scene_api->material_component()};
     const void *values[4] = {&node, &transform, &mesh, &material};
     return make_entity(components, values, material.id ? 4 : 3);
 }
@@ -75,7 +74,7 @@ static inline cog_entity square(cog_entity parent, float x, float y, cog_materia
 // some frames after they are made, until they are; natively, where it answers at once, never.
 static inline bool settle_answers(void) {
     while (cog_gfx_unread_answer_count())
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
@@ -85,9 +84,9 @@ static inline bool settle_answers(void) {
 // counts the same ones as natively.
 static inline bool settle_variants(void) {
     while (scene_shader_variants_pending())
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
 #if defined(__wasm__)
-    if (!cog_test_step()) return false;
+    if (!platform_api->test_step()) return false;
 #endif
     return settle_answers();
 }
@@ -95,9 +94,9 @@ static inline bool settle_variants(void) {
 // Steps until shader is ready, then once more, so the materials made with it are too and a render asks for the
 // variants it draws through, then until those are ready, so the next render draws with them.
 static inline bool settle_shader(cog_gfx_shader shader) {
-    while (cog_gfx_shader_get_state(shader) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
-    return cog_test_step() && settle_variants();
+    while (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING)
+        if (!platform_api->test_step()) return false;
+    return platform_api->test_step() && settle_variants();
 }
 
 // Reads under "held", each held until release_read completes it: a file system mounted by mount_held.
@@ -108,40 +107,40 @@ static struct {
 } held;
 
 static inline void hold_read(void *, cog_fs_request request, const char *) {
-    cog_mutex_lock(&held.lock);
+    core_api->mutex_lock(&held.lock);
     held.asked = true;
     held.request = request;
-    cog_mutex_unlock(&held.lock);
+    core_api->mutex_unlock(&held.lock);
 }
 
 static inline void answer_none(void *, cog_fs_request request, const char *) {
-    cog_fs_complete(request, COG_FS_NOT_FOUND);
+    platform_api->fs_complete(request, COG_FS_NOT_FOUND);
 }
 
 static inline void mount_held(void) {
-    cog_fs fs = cog_fs_create(&(cog_fs_reader){.read = hold_read, .stat = answer_none, .list = answer_none}, nullptr);
-    cog_fs_mount_read_only(fs, "held", 10);
+    cog_fs fs = platform_api->fs_create(&(cog_fs_reader){.read = hold_read, .stat = answer_none, .list = answer_none}, nullptr);
+    platform_api->fs_mount_read_only(fs, "held", 10);
 }
 
 // Steps until a held read is asked, then completes it with 4 bytes.
 static inline bool release_read(void) {
     for (;;) {
-        cog_mutex_lock(&held.lock);
+        core_api->mutex_lock(&held.lock);
         bool asked = held.asked;
         held.asked = false;
-        cog_mutex_unlock(&held.lock);
+        core_api->mutex_unlock(&held.lock);
         if (asked) break;
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     }
-    cog_fs_complete_read(held.request, COG_FS_OK, (cog_bytes){"held", 4});
+    platform_api->fs_complete_read(held.request, COG_FS_OK, (cog_bytes){"held", 4});
     return true;
 }
 
 // Steps until sprite is ready, then until cog:shaders/sprite is, then once more, so its materials are too.
 static inline bool settle_sprite(cog_gfx_sprite sprite) {
     while (state_of(sprite.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
-    return settle_shader(cog_gfx_shader_get("cog:shaders/sprite"));
+        if (!platform_api->test_step()) return false;
+    return settle_shader(gfx_api->shader_get("cog:shaders/sprite"));
 }
 
 // A sprite entity of world, outside the tree, drawing sprite at size, {0, 0} its pixel size, in white, at x, y: created
@@ -149,13 +148,13 @@ static inline bool settle_sprite(cog_gfx_sprite sprite) {
 static inline cog_entity sprite_entity(cog_world world, cog_gfx_sprite sprite, cog_vec2 size, float x, float y) {
     const cog_transform transform = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_sprite value = {sprite, size, {255, 255, 255, 255}};
-    const cog_component components[] = {cog_transform_component(), cog_sprite_component()};
+    const cog_component components[] = {scene_api->transform_component(), scene_api->sprite_component()};
     const void *values[] = {&transform, &value};
     cog_entity entity;
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_create_entities(buffer, 1, components, values, 2, &entity);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_create_entities(buffer, 1, components, values, 2, &entity);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
     return entity;
 }
 
@@ -163,30 +162,30 @@ static inline cog_entity sprite_entity(cog_world world, cog_gfx_sprite sprite, c
 static inline cog_entity text_entity(cog_world world, cog_gfx_text text, cog_color color, float x, float y) {
     const cog_transform transform = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_text value = {.text = text, .color = color};
-    const cog_component components[] = {cog_transform_component(), cog_text_component()};
+    const cog_component components[] = {scene_api->transform_component(), scene_api->text_component()};
     const void *values[] = {&transform, &value};
     cog_entity entity;
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_create_entities(buffer, 1, components, values, 2, &entity);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_create_entities(buffer, 1, components, values, 2, &entity);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
     return entity;
 }
 
 // Writes entity's cog_sprite's sprite and size, which it carries.
 static inline void write_sprite(cog_world world, cog_entity entity, cog_gfx_sprite sprite, cog_vec2 size) {
-    cog_sprite *value = cog_entity_write(world, entity, cog_sprite_component());
+    cog_sprite *value = ecs_api->entity_write(world, entity, scene_api->sprite_component());
     value->sprite = sprite;
     value->size = size;
 }
 
 static inline void write_sprite_color(cog_world world, cog_entity entity, cog_color color) {
-    ((cog_sprite *)cog_entity_write(world, entity, cog_sprite_component()))->color = color;
+    ((cog_sprite *)ecs_api->entity_write(world, entity, scene_api->sprite_component()))->color = color;
 }
 
 // Writes entity's cog_transform, which it carries: at x, y, scaled by scale.
 static inline void write_transform(cog_world world, cog_entity entity, float x, float y, cog_vec3 scale) {
-    *(cog_transform *)cog_entity_write(world, entity, cog_transform_component()) =
+    *(cog_transform *)ecs_api->entity_write(world, entity, scene_api->transform_component()) =
         (cog_transform){{x, y, 0}, cog_quat_identity(), scale};
 }
 
@@ -194,17 +193,30 @@ static inline void write_transform(cog_world world, cog_entity entity, float x, 
 // removal.
 static inline void change_component(cog_world world, cog_entity entity, cog_component component, const void *value,
                                     bool add) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    if (add) cog_command_buffer_add(buffer, &entity, 1, component, value);
-    else cog_command_buffer_remove(buffer, &entity, 1, component);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    if (add) ecs_api->command_buffer_add(buffer, &entity, 1, component, value);
+    else ecs_api->command_buffer_remove(buffer, &entity, 1, component);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
 }
 
-// Steps while id reads PENDING.
+// Steps while id reads PENDING. Never a cog: id, which reads READY by its id alone: settle_embedded reads one.
 static inline bool settle_id(const char *id) {
-    while (cog_get_resource_state(id) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+    while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING)
+        if (!platform_api->test_step()) return false;
+    return true;
+}
+
+// The state of what embedded id, a cog: id, holds, read through its handle as type: the id alone reads READY, always
+// loaded, while what it holds may be pending, as until there is a device, or as a device loss's reload leaves it.
+static inline cog_resource_state embedded_state(const char *id, const cog_resource_type *type) {
+    return state_of(core_api->resource_id(id).id, type);
+}
+
+// Steps while what embedded id holds reads PENDING through its handle as type.
+static inline bool settle_embedded(const char *id, const cog_resource_type *type) {
+    while (embedded_state(id, type) == COG_RESOURCE_PENDING)
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
@@ -244,10 +256,10 @@ static inline const scene_inspected_pass *passes_drawn(uint32_t count) {
 // The whole target as the next render draws it, into target: its B, G, R and A bytes row by row from its top left.
 [[maybe_unused]] static bool read_whole_target(uint8_t target[target_width * target_height * 4]) {
     if (!probe_step_until_read(__FILE__, __LINE__)) return false;
-    cog_bytes data = cog_gfx_readback_get_data(probe.readback);
+    cog_bytes data = gfx_api->readback_get_data(probe.readback);
     bool whole = data.size == (size_t)target_width * target_height * 4;
     if (whole) memcpy(target, data.ptr, data.size);
-    cog_gfx_readback_close(probe.readback);
+    gfx_api->readback_close(probe.readback);
     probe = (typeof(probe)){};
     return test_check(whole, __FILE__, __LINE__, "the whole target was read");
 }

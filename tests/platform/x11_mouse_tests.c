@@ -17,7 +17,6 @@
 
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 #include "input_events.h"
@@ -89,6 +88,8 @@ static void feed_emulated_click(int button) {
 }
 
 TEST_CHILD(x11_mouse_scrolls_by_valuators) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_xi.XIQueryDevice = query_fed_device;
     cog_xi.XIFreeDeviceInfo = free_nothing;
     // The first values set where the changes count from.
@@ -98,7 +99,7 @@ TEST_CHILD(x11_mouse_scrolls_by_valuators) {
     feed_emulated_click(5);
     feed_emulated_click(7);
     cog_input_snapshot();
-    check_vec2((cog_vec2){1.5f, -3}, cog_get_mouse_wheel());
+    check_vec2((cog_vec2){1.5f, -3}, platform_api->get_mouse_wheel());
     // X11 tells no precise device, so each turn is listed precise where it holds a fraction of a notch.
     char events[256];
     describe_input_events(events, sizeof events);
@@ -109,21 +110,21 @@ TEST_CHILD(x11_mouse_scrolls_by_valuators) {
     feed_button(4, XI_ButtonPress, 0);
     feed_button(4, XI_ButtonRelease, 0);
     cog_input_snapshot();
-    check_vec2((cog_vec2){0, 1}, cog_get_mouse_wheel());
+    check_vec2((cog_vec2){0, 1}, platform_api->get_mouse_wheel());
     feed_motion(1, (const int[]){2}, (double[]){370});
     cog_input_snapshot();
-    check_vec2((cog_vec2){0, 2}, cog_get_mouse_wheel());
+    check_vec2((cog_vec2){0, 2}, platform_api->get_mouse_wheel());
     // The valuators' motion the server emulates from a wheel's button adds nothing, and the next counts from it.
     feed_motion_flagged(XIPointerEmulated, 1, (const int[]){2}, (double[]){355});
     feed_motion(1, (const int[]){2}, (double[]){385});
     cog_input_snapshot();
-    check_vec2((cog_vec2){0, -2}, cog_get_mouse_wheel());
+    check_vec2((cog_vec2){0, -2}, platform_api->get_mouse_wheel());
     CHECK_EQ_INT(1, fed_queries);
     // The devices changed: the touchpad's valuators asked again, and their next values counting from there.
     feed(XI_HierarchyChanged, &(XIHierarchyEvent){.evtype = XI_HierarchyChanged});
     feed_motion(1, (const int[]){2}, (double[]){0});
     cog_input_snapshot();
-    check_vec2((cog_vec2){0, 0}, cog_get_mouse_wheel());
+    check_vec2((cog_vec2){0, 0}, platform_api->get_mouse_wheel());
     CHECK_EQ_INT(2, fed_queries);
 }
 
@@ -214,7 +215,7 @@ static void update_nothing(void *) {}
 static int run_window(cog_test_fn body) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(update_nothing, nullptr);
+    platform_api->on_update(update_nothing, nullptr);
     return cog_test_run(&(cog_test_desc){.size = {320, 240}}, body, nullptr);
 }
 
@@ -223,18 +224,18 @@ static int run_window(cog_test_fn body) {
 static bool step_until(bool (*done)(void)) {
     while (true) {
         sync_both();
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
         if (done()) return true;
         usleep(1000);
     }
 }
 
 static bool is_focused(void) {
-    return cog_has_window_focus();
+    return platform_api->has_window_focus();
 }
 
 static bool is_unfocused(void) {
-    return !cog_has_window_focus();
+    return !platform_api->has_window_focus();
 }
 
 // In the child: its own connection, opened as its body starts, and the window shown, with the keyboard's focus put on
@@ -242,7 +243,7 @@ static bool is_unfocused(void) {
 static bool open_test_connection(bool focused) {
     if (why_no_x11_pointer()) return false;
     sync_both();
-    if (!cog_test_step()) return false;
+    if (!platform_api->test_step()) return false;
     if (!focused) return true;
     cog_xlib.XSetInputFocus(test_connection, cog_x11_window(), RevertToNone, CurrentTime);
     return step_until(is_focused);
@@ -257,17 +258,19 @@ static char events_second[256];
 static int body_moving(void *) {
     if (!open_test_connection(false)) return 1;
     move_pointer(40, 30);
-    cog_test_step();
-    position_first = cog_get_mouse_position();
+    platform_api->test_step();
+    position_first = platform_api->get_mouse_position();
     move_pointer(100, 75);
-    cog_test_step();
-    position_second = cog_get_mouse_position();
-    delta_second = cog_get_mouse_delta();
+    platform_api->test_step();
+    position_second = platform_api->get_mouse_position();
+    delta_second = platform_api->get_mouse_delta();
     describe_input_events(events_second, sizeof events_second);
     return 0;
 }
 
 TEST_CHILD(x11_mouse_moves) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_moving));
     check_vec2((cog_vec2){40, 30}, position_first);
@@ -291,22 +294,24 @@ static cog_vec2 position_before_lock, position_locked, delta_locked;
 static int body_moving_locked(void *) {
     if (!open_test_connection(true)) return 1;
     move_pointer(160, 120);
-    cog_test_step();
-    position_before_lock = cog_get_mouse_position();
-    cog_set_cursor_locked(true);
-    if (!step_until(cog_is_cursor_locked)) return 2;
+    platform_api->test_step();
+    position_before_lock = platform_api->get_mouse_position();
+    platform_api->set_cursor_locked(true);
+    if (!step_until(platform_api->is_cursor_locked)) return 2;
     // The raw motion's selection, made as the lock was held, sent before the motions.
     cog_x11_sync();
     test_xtest.XTestFakeRelativeMotionEvent(test_connection, 15, -7, CurrentTime);
     test_xtest.XTestFakeRelativeMotionEvent(test_connection, 5, 0, CurrentTime);
     sync_both();
-    cog_test_step();
-    position_locked = cog_get_mouse_position();
-    delta_locked = cog_get_mouse_delta();
+    platform_api->test_step();
+    position_locked = platform_api->get_mouse_position();
+    delta_locked = platform_api->get_mouse_delta();
     return 0;
 }
 
 TEST_CHILD(x11_mouse_moves_locked) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_moving_locked));
     check_vec2((cog_vec2){160, 120}, position_before_lock);
@@ -338,16 +343,16 @@ static constexpr size_t posted_button_count = sizeof posted_buttons / sizeof *po
 static cog_mouse_button watched_button;
 
 static bool is_watched_button_down(void) {
-    return cog_is_mouse_button_down(watched_button);
+    return platform_api->is_mouse_button_down(watched_button);
 }
 
 static bool is_watched_button_up(void) {
-    return !cog_is_mouse_button_down(watched_button);
+    return !platform_api->is_mouse_button_down(watched_button);
 }
 
 static bool are_posted_buttons_down(void) {
     for (size_t i = 0; i < posted_button_count; i++)
-        if (!cog_is_mouse_button_down(posted_buttons[i].button)) return false;
+        if (!platform_api->is_mouse_button_down(posted_buttons[i].button)) return false;
     return true;
 }
 
@@ -373,18 +378,20 @@ static int body_pressing(void *) {
         watched_button = posted_buttons[i].button;
         post_button(posted_buttons[i].x11_button, true);
         if (!step_until(is_watched_button_down)) return 2;
-        if (!cog_is_mouse_button_pressed(watched_button) || cog_is_mouse_button_released(watched_button) ||
+        if (!platform_api->is_mouse_button_pressed(watched_button) || platform_api->is_mouse_button_released(watched_button) ||
             !lists("press", watched_button))
             note_misread(posted_buttons[i].x11_button, "at its press");
         post_button(posted_buttons[i].x11_button, false);
         if (!step_until(is_watched_button_up)) return 3;
-        if (!cog_is_mouse_button_released(watched_button) || !lists("release", watched_button))
+        if (!platform_api->is_mouse_button_released(watched_button) || !lists("release", watched_button))
             note_misread(posted_buttons[i].x11_button, "at its release");
     }
     return 0;
 }
 
 TEST_CHILD(x11_mouse_presses) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_pressing));
     CHECK_EQ_STR("", misread);
@@ -403,7 +410,7 @@ TEST(x11_xtest_buttons_1_2_3_8_and_9_read_as_left_middle_right_back_and_forward_
 static cog_vec2 wheel_read[4];
 
 static bool has_wheel_moved(void) {
-    cog_vec2 wheel = cog_get_mouse_wheel();
+    cog_vec2 wheel = platform_api->get_mouse_wheel();
     return wheel.x != 0 || wheel.y != 0;
 }
 
@@ -413,12 +420,14 @@ static int body_scrolling(void *) {
     for (unsigned i = 0; i < 4; i++) {
         click(4 + i);
         if (!step_until(has_wheel_moved)) return 2;
-        wheel_read[i] = cog_get_mouse_wheel();
+        wheel_read[i] = platform_api->get_mouse_wheel();
     }
     return 0;
 }
 
 TEST_CHILD(x11_mouse_scrolls) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_scrolling));
     check_vec2((cog_vec2){0, 1}, wheel_read[0]);
@@ -447,7 +456,7 @@ static int body_losing_focus(void *) {
     if (!step_until(is_unfocused)) return 3;
     for (size_t i = 0; i < posted_button_count; i++) {
         cog_mouse_button button = posted_buttons[i].button;
-        if (cog_is_mouse_button_down(button) || !cog_is_mouse_button_released(button) || !lists("cancel", button)) {
+        if (platform_api->is_mouse_button_down(button) || !platform_api->is_mouse_button_released(button) || !lists("cancel", button)) {
             size_t length = strlen(held_on_focus_loss);
             snprintf(held_on_focus_loss + length, sizeof held_on_focus_loss - length, "button %u; ",
                      posted_buttons[i].x11_button);
@@ -458,6 +467,8 @@ static int body_losing_focus(void *) {
 }
 
 TEST_CHILD(x11_mouse_loses_focus) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_losing_focus));
     CHECK_EQ_STR("", held_on_focus_loss);

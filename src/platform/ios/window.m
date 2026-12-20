@@ -20,7 +20,7 @@
 #import <QuartzCore/CAMetalLayer.h>
 #import <UIKit/UIKit.h>
 
-#include "core/core.h"
+#include "core/api.h"
 #include "platform/ios/ios.h"
 #include "platform/platform.h"
 #include "cog.h"
@@ -86,7 +86,7 @@ uint32_t cog_ios_supported_orientations(cog_orientation orientation, uint32_t bu
     if (shared) return shared;
     char names[64];
     name_orientations(bundle, names);
-    cog_fail_later("cog_set_window_orientation: %s shares no orientation with the bundle's Info.plist, which lists %s, "
+    core_api->fail_later("platform_api->set_window_orientation: %s shares no orientation with the bundle's Info.plist, which lists %s, "
                    "so the window keeps the bundle's",
                    asked[orientation].name, names);
     return bundle;
@@ -202,7 +202,7 @@ static void turn_to_supported(void) {
             [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:supported];
         [window.windowScene requestGeometryUpdateWithPreferences:preferences
                                                     errorHandler:^(NSError *error) {
-                                                      cog_fail_later("cog_set_window_orientation: iOS does not turn "
+                                                      core_api->fail_later("platform_api->set_window_orientation: iOS does not turn "
                                                                      "the window: %s",
                                                                      error.localizedDescription.UTF8String);
                                                     }];

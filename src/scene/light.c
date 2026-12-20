@@ -3,25 +3,24 @@
 // (api.md, scene; architecture.md, Scene, Lights). Shading by them is the shaders'; a light's layers apply per entity
 // there, since one array serves every entity of a view.
 
-#include "core/core.h"
-#include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 
 constexpr float default_intensity = 1, default_range = 10;
 constexpr float default_inner_degrees = 30, default_outer_degrees = 45;
 
-const cog_entity *cog_scene_get_visible_lights(cog_scene scene, cog_entity camera, uint32_t *count) {
-    static const char call[] = "cog_scene_get_visible_lights";
+const cog_entity *scene_get_visible_lights(cog_scene scene, cog_entity camera, uint32_t *count) {
+    static const char call[] = "scene_api->get_visible_lights";
     if (count) *count = 0;
     cog_world world;
     scene_lights *lights = scene_get_lights(scene, call);
     if (!lights || !scene_camera_of(scene, camera, "camera", &world, call)) return nullptr;
     // A camera given after the last update has none listed yet.
     for (uint32_t i = 0; i < lights->camera_count; i++) {
-        if (!scene_same_entity(lights->cameras[i], camera)) continue;
+        if (!cog_entity_equal(lights->cameras[i], camera)) continue;
         if (count) *count = lights->visible_counts[i];
         return lights->visible_counts[i] ? lights->visible + (size_t)i * lights->count : nullptr;
     }
@@ -29,11 +28,11 @@ const cog_entity *cog_scene_get_visible_lights(cog_scene scene, cog_entity camer
 }
 
 void scene_lights_free(scene_lights *l) {
-    cog_free(l->lights);
-    cog_free(l->entities);
-    cog_free(l->cameras);
-    cog_free(l->visible_counts);
-    cog_free(l->visible);
+    core_api->free(l->lights);
+    core_api->free(l->entities);
+    core_api->free(l->cameras);
+    core_api->free(l->visible_counts);
+    core_api->free(l->visible);
 }
 
 // value, or fallback for 0.
@@ -61,17 +60,17 @@ static scene_light in_world(const cog_light *light, cog_mat4 world) {
 
 void scene_lights_collect(scene_lights *l, cog_query query) {
     uint32_t chunk_count, count = 0;
-    const cog_chunk *chunks = cog_query_chunks(query, &chunk_count);
+    const cog_chunk *chunks = ecs_api->query_chunks(query, &chunk_count);
     for (uint32_t i = 0; i < chunk_count; i++) count += chunks[i].count;
     if (count > l->capacity) {
         l->capacity = count;
-        l->lights = cog_realloc(l->lights, l->capacity * sizeof *l->lights);
-        l->entities = cog_realloc(l->entities, l->capacity * sizeof *l->entities);
+        l->lights = core_api->realloc(l->lights, l->capacity * sizeof *l->lights);
+        l->entities = core_api->realloc(l->entities, l->capacity * sizeof *l->entities);
     }
     l->count = 0;
     l->camera_count = 0;
     for (uint32_t i = 0; i < chunk_count; i++) {
-        const cog_entity *ids = ecs_chunk_ids(chunks[i].base);
+        const cog_entity *ids = cog_chunk_ids(&chunks[i]);
         const cog_light *light = cog_chunk_column(&chunks[i], 0);
         const cog_world_transform *world = cog_chunk_column(&chunks[i], 1);
         for (uint32_t row = 0; row < chunks[i].count; row++) {
@@ -97,22 +96,22 @@ uint32_t scene_lights_cull(const scene_lights *l, cog_mat4 view_projection, uint
 void scene_lights_keep_visible(scene_lights *l, cog_entity camera_entity, cog_mat4 view_projection) {
     if (l->camera_count == l->camera_capacity) {
         l->camera_capacity = l->camera_capacity ? l->camera_capacity * 2 : 4;
-        l->cameras = cog_realloc(l->cameras, l->camera_capacity * sizeof *l->cameras);
-        l->visible_counts = cog_realloc(l->visible_counts, l->camera_capacity * sizeof *l->visible_counts);
+        l->cameras = core_api->realloc(l->cameras, l->camera_capacity * sizeof *l->cameras);
+        l->visible_counts = core_api->realloc(l->visible_counts, l->camera_capacity * sizeof *l->visible_counts);
     }
     size_t visible_needed = (size_t)(l->camera_count + 1) * l->count;
     if (visible_needed > l->visible_capacity) {
         l->visible_capacity = (uint32_t)visible_needed * 2;
-        l->visible = cog_realloc(l->visible, l->visible_capacity * sizeof *l->visible);
+        l->visible = core_api->realloc(l->visible, l->visible_capacity * sizeof *l->visible);
     }
     uint32_t camera = l->camera_count++;
     cog_entity *visible = l->visible + (size_t)camera * l->count;
-    cog_arena *arena = cog_get_thread_arena();
-    size_t start = cog_arena_mark(arena);
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t start = core_api->arena_mark(arena);
     uint32_t *indices = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, l->count);
     uint32_t count = scene_lights_cull(l, view_projection, indices);
     for (uint32_t i = 0; i < count; i++) visible[i] = l->entities[indices[i]];
-    cog_arena_reset_to(arena, start);
+    core_api->arena_reset_to(arena, start);
     l->cameras[camera] = camera_entity;
     l->visible_counts[camera] = count;
 }

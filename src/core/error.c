@@ -3,6 +3,7 @@
 
 #include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -55,7 +56,7 @@ void cog_report_error(const char *message, bool at_call, double now) {
     if (at_call) snprintf(last_error, sizeof last_error, "%s", message);
 
     uint64_t hash = hash_of(message);
-    cog_mutex_lock(&logged_mutex);
+    core_mutex_lock(&logged_mutex);
     struct logged *e = entry_for(hash);
     bool log = !e->used || now - e->at >= 1;
     uint32_t repeats = e->repeats;
@@ -63,13 +64,13 @@ void cog_report_error(const char *message, bool at_call, double now) {
         *e = (struct logged){.hash = hash, .at = now, .used = true};
     else
         e->repeats++;
-    cog_mutex_unlock(&logged_mutex);
+    core_mutex_unlock(&logged_mutex);
 
     if (!log) return;
     if (repeats == 0)
-        cog_log(COG_LOG_ERROR, "%s", message);
+        core_log(COG_LOG_ERROR, "%s", message);
     else
-        cog_log(COG_LOG_ERROR, "%s (repeated %u %s)", message, repeats, repeats == 1 ? "time" : "times");
+        core_log(COG_LOG_ERROR, "%s (repeated %u %s)", message, repeats, repeats == 1 ? "time" : "times");
 }
 
 // Formats "<call>: <fmt's text>", or fmt's text alone for a NULL call, and reports it now.
@@ -78,17 +79,17 @@ static void fail(const char *call, const char *fmt, va_list args) {
     int prefix = call ? snprintf(message, sizeof message, "%s: ", call) : 0;
     if (prefix >= 0 && (size_t)prefix < sizeof message)
         vsnprintf(message + prefix, sizeof message - (size_t)prefix, fmt, args);
-    cog_report_error(message, call != nullptr, cog_get_time());
+    cog_report_error(message, call != nullptr, core_get_time());
 }
 
-void cog_fail_at_call(const char *call, const char *fmt, ...) {
+void core_fail_at_call(const char *call, const char *fmt, ...) {
     va_list args;
     va_start(args, fmt);
     fail(call, fmt, args);
     va_end(args);
 }
 
-void cog_fail_later(const char *fmt, ...) {
+void core_fail_later(const char *fmt, ...) {
     va_list args;
     va_start(args, fmt);
     fail(nullptr, fmt, args);
@@ -100,13 +101,13 @@ void cog_fail_later(const char *fmt, ...) {
 [[clang::import_module("cog"), clang::import_name("stop_engine")]] void cog_web_stop_engine(void);
 #endif
 
-void cog_fail_engine(const char *fmt, ...) {
+void core_fail_engine(const char *fmt, ...) {
     char message[message_size];
     va_list args;
     va_start(args, fmt);
     vsnprintf(message, sizeof message, fmt, args);
     va_end(args);
-    cog_log(COG_LOG_ERROR, "%s", message);
+    core_log(COG_LOG_ERROR, "%s", message);
 #if defined(__wasm__)
     cog_web_stop_engine();
     __builtin_trap();
@@ -120,15 +121,15 @@ void cog_fail_engine(const char *fmt, ...) {
 }
 
 void cog_forget_logged_errors(void) {
-    cog_mutex_lock(&logged_mutex);
+    core_mutex_lock(&logged_mutex);
     memset(logged, 0, sizeof logged);
-    cog_mutex_unlock(&logged_mutex);
+    core_mutex_unlock(&logged_mutex);
 }
 
-const char *cog_get_last_error(void) {
+const char *core_get_last_error(void) {
     return last_error;
 }
 
-int cog_get_version(void) {
+int core_get_version(void) {
     return COG_VERSION;
 }

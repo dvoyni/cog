@@ -4,6 +4,7 @@
 #pragma once
 
 #include "cog.h"
+#include "test.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -47,42 +48,42 @@ static struct {
 static void answer(cog_fs_request request, const char *path) {
     const struct file *f = find(served.files, path);
     if (served.failing && strcmp(served.failing, path) == 0)
-        cog_fs_complete_read(request, COG_FS_ERROR, (cog_bytes){});
+        platform_api->fs_complete_read(request, COG_FS_ERROR, (cog_bytes){});
     else if (f)
-        cog_fs_complete_read(request, COG_FS_OK, (cog_bytes){f->text, f->size ? f->size : strlen(f->text)});
+        platform_api->fs_complete_read(request, COG_FS_OK, (cog_bytes){f->text, f->size ? f->size : strlen(f->text)});
     else
-        cog_fs_complete_read(request, COG_FS_NOT_FOUND, (cog_bytes){});
+        platform_api->fs_complete_read(request, COG_FS_NOT_FOUND, (cog_bytes){});
 }
 
 static void served_read(void *, cog_fs_request request, const char *path) {
-    cog_mutex_lock(&served.mutex);
+    core_api->mutex_lock(&served.mutex);
     if (served.read_count < served_capacity) snprintf(served.reads[served.read_count++], 64, "%s", path);
     bool hold = served.later && served.held_count < served_capacity;
     if (hold) {
         served.held[served.held_count].request = request;
         snprintf(served.held[served.held_count++].path, 64, "%s", path);
     }
-    cog_mutex_unlock(&served.mutex);
+    core_api->mutex_unlock(&served.mutex);
     if (!hold) answer(request, path);
 }
 
 static void served_stat(void *, cog_fs_request request, const char *) {
-    cog_fs_complete_stat(request, COG_FS_NOT_FOUND, (cog_fs_entry){});
+    platform_api->fs_complete_stat(request, COG_FS_NOT_FOUND, (cog_fs_entry){});
 }
 
 static void served_list(void *, cog_fs_request, const char *) {}
 
 static void served_release(void *, cog_fs_request) {
-    cog_mutex_lock(&served.mutex);
+    core_api->mutex_lock(&served.mutex);
     served.releases++;
-    cog_mutex_unlock(&served.mutex);
+    core_api->mutex_unlock(&served.mutex);
 }
 
 static const cog_fs_reader served_reader = {served_read, served_stat, served_list, served_release, nullptr};
 
 // Answers the reads held, oldest first.
 static void answer_held(void) {
-    cog_mutex_lock(&served.mutex);
+    core_api->mutex_lock(&served.mutex);
     int count = served.held_count;
     struct {
         cog_fs_request request;
@@ -90,14 +91,14 @@ static void answer_held(void) {
     } held[served_capacity];
     memcpy(held, served.held, sizeof held);
     served.held_count = 0;
-    cog_mutex_unlock(&served.mutex);
+    core_api->mutex_unlock(&served.mutex);
     for (int i = 0; i < count; i++) answer(held[i].request, held[i].path);
 }
 
 static int held_count(void) {
-    cog_mutex_lock(&served.mutex);
+    core_api->mutex_lock(&served.mutex);
     int count = served.held_count;
-    cog_mutex_unlock(&served.mutex);
+    core_api->mutex_unlock(&served.mutex);
     return count;
 }
 
@@ -112,11 +113,11 @@ static int reads_of(const char *path) {
 // and alone there: the default mount, which reads over HTTP on the web and answers only once the browser has a turn,
 // is unmounted.
 static void serve(const struct file *files, bool later) {
-    cog_fs_unmount(cog_fs_get_default());
-    if (served.fs.id) cog_fs_destroy(served.fs);
+    platform_api->fs_unmount(platform_api->fs_get_default());
+    if (served.fs.id) platform_api->fs_destroy(served.fs);
     memset(&served, 0, sizeof served);
     served.files = files;
     served.later = later;
-    served.fs = cog_fs_create(&served_reader, nullptr);
-    cog_fs_mount_read_only(served.fs, "", 0);
+    served.fs = platform_api->fs_create(&served_reader, nullptr);
+    platform_api->fs_mount_read_only(served.fs, "", 0);
 }

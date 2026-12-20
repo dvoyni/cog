@@ -4,7 +4,6 @@
 #include "test.h"
 
 #include "cog.h"
-#include "core/core.h"
 
 #include <math.h>
 #include <string.h>
@@ -221,19 +220,19 @@ TEST(a_filter_runs_the_tests_whose_names_contain_it) {
 }
 
 static void logs_an_error(void) {
-    cog_log(COG_LOG_ERROR, "cog_file_read: \"%s\": no such file", "save.dat");
+    core_api->log(COG_LOG_ERROR, "platform_api->file_read: \"%s\": no such file", "save.dat");
     ran_past = true;
 }
 
 TEST(an_undeclared_error_fails_its_test_naming_it) {
     CHECK_EQ_INT(TEST_FAILED, run(logs_an_error));
     CHECK(ran_past);
-    CHECK_EQ_STR("unexpected error: cog_file_read: \"save.dat\": no such file\n", message);
+    CHECK_EQ_STR("unexpected error: platform_api->file_read: \"save.dat\": no such file\n", message);
 }
 
 static void logs_two_errors(void) {
-    cog_log(COG_LOG_ERROR, "first");
-    cog_log(COG_LOG_ERROR, "second");
+    core_api->log(COG_LOG_ERROR, "first");
+    core_api->log(COG_LOG_ERROR, "second");
 }
 
 TEST(undeclared_errors_past_the_first_are_counted) {
@@ -268,13 +267,13 @@ static void declares_another_error(void) {
 
 TEST(an_error_unlike_the_declared_one_fails_its_test) {
     CHECK_EQ_INT(TEST_FAILED, run(declares_another_error));
-    CHECK(strstr(message, "unexpected error: cog_file_read: \"save.dat\": no such file\n"));
+    CHECK(strstr(message, "unexpected error: platform_api->file_read: \"save.dat\": no such file\n"));
     CHECK(strstr(message, "EXPECT_ERROR(\"not a PNG\") failed"));
 }
 
 static void fails_at_a_call(void) {
-    EXPECT_ERROR("cog_rng_u32: rng is NULL");
-    cog_rng_u32(nullptr);
+    EXPECT_ERROR("core_api->rng_u32: rng is NULL");
+    core_api->rng_u32(nullptr);
 }
 
 TEST(a_test_hears_the_error_the_test_before_it_logged_within_the_second) {
@@ -283,8 +282,8 @@ TEST(a_test_hears_the_error_the_test_before_it_logged_within_the_second) {
 }
 
 static void logs_below_error(void) {
-    cog_log(COG_LOG_WARN, "a warning");
-    cog_log(COG_LOG_INFO, "some news");
+    core_api->log(COG_LOG_WARN, "a warning");
+    core_api->log(COG_LOG_INFO, "some news");
 }
 
 TEST(messages_below_error_pass) {
@@ -294,8 +293,8 @@ TEST(messages_below_error_pass) {
 static void swallow(void *, cog_log_level, const char *) {}
 
 static void sets_its_own_sink(void) {
-    cog_on_log(swallow, nullptr);
-    cog_set_log_level(COG_LOG_FATAL);
+    core_api->on_log(swallow, nullptr);
+    core_api->set_log_level(COG_LOG_FATAL);
     logs_an_error();
 }
 
@@ -352,6 +351,8 @@ TEST(a_fifth_at_end_call_in_one_test_fails_it_and_the_four_before_it_run) {
 }
 
 TEST_CHILD(prints_two_lines) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     printf("one\ntwo\n");
 }
 
@@ -365,8 +366,10 @@ TEST(a_childs_lines_end_in_a_newline_on_every_system) {
 // Lines shaped as the system writes them: Apple's NSLog and CFLog lines, and Mali's Vulkan driver's, beside the
 // child's own, and near misses, which stay.
 TEST_CHILD(prints_lines_beside_the_systems) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     printf("2026-12-13 09:32:32.200 test-harness[10292:28752] TSM AdjustCapsLockLED - Auto\n"
-           "ERROR: cog_set_cursor: cursor 11 is not a cog_cursor\n"
+           "ERROR: platform_api->set_cursor: cursor 11 is not a cog_cursor\n"
            "2026-12-13 09:32:32.201 test-harness[10292:a0b] another\n"
            "Could not open module param file '/sys/module/mali_kbase/parameters/large_page_conf'\n"
            "tests/run.h:38: CHECK_EQ_STR(\"\", after_version(child)) failed\n"
@@ -379,7 +382,7 @@ TEST(a_childs_output_drops_the_lines_the_system_wrote_and_keeps_its_own) {
     struct test_child child;
     SPAWN(prints_lines_beside_the_systems, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: cog_set_cursor: cursor 11 is not a cog_cursor\n"
+    CHECK_EQ_STR("ERROR: platform_api->set_cursor: cursor 11 is not a cog_cursor\n"
                  "tests/run.h:38: CHECK_EQ_STR(\"\", after_version(child)) failed\n"
                  "2026-12-13 09:32:32 test-harness[10292:28752] no milliseconds\n"
                  "2026-12-13 09:32:32.202 test-harness: no process id\n",
@@ -390,7 +393,9 @@ TEST(a_childs_output_drops_the_lines_the_system_wrote_and_keeps_its_own) {
 // this process gets no Metal either; with Metal, and elsewhere, the test goes on past the spawn, failing as it would.
 
 TEST_CHILD(finds_no_gpu_adapter) {
-    cog_fail_engine("cog_run: no GPU adapter: forced by a test");
+    cog_plugin_register_builtins();
+    test_get_apis();
+    core_api->fail_engine("cog_run: no GPU adapter: forced by a test");
 }
 
 static void spawns_a_child_finding_no_gpu_adapter(void) {

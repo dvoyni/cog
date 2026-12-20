@@ -6,10 +6,8 @@
 // layer of an array; and files that fail once decoding, logged with their ids. Each probe draws one mip of one layer
 // of a texture over the 16 x 16 target, a pixel for each texel from the top left.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "gfx/images.h"
 #include "gfx/served.h"
 #include "probe.h"
@@ -22,27 +20,27 @@
 // ---- Refused at the call
 
 TEST(an_empty_image_file_returns_0_sets_the_last_error_and_logs_it) {
-    EXPECT_ERROR("cog_gfx_texture_create_image: file is empty");
-    EXPECT_ERROR("cog_gfx_texture_create_image: file.ptr is NULL with a size of 5");
-    CHECK_EQ_UINT(0, cog_gfx_texture_create_image(cog_new_resource_id(), (cog_bytes){rgba_png, 0}, false).id);
-    CHECK_EQ_STR("cog_gfx_texture_create_image: file is empty", cog_get_last_error());
-    CHECK_EQ_UINT(0, cog_gfx_texture_create_image(cog_new_resource_id(), (cog_bytes){nullptr, 5}, false).id);
-    CHECK_EQ_STR("cog_gfx_texture_create_image: file.ptr is NULL with a size of 5", cog_get_last_error());
+    EXPECT_ERROR("gfx_api->texture_create_image: file is empty");
+    EXPECT_ERROR("gfx_api->texture_create_image: file.ptr is NULL with a size of 5");
+    CHECK_EQ_UINT(0, gfx_api->texture_create_image(core_api->new_resource_id(), (cog_bytes){rgba_png, 0}, false).id);
+    CHECK_EQ_STR("gfx_api->texture_create_image: file is empty", core_api->get_last_error());
+    CHECK_EQ_UINT(0, gfx_api->texture_create_image(core_api->new_resource_id(), (cog_bytes){nullptr, 5}, false).id);
+    CHECK_EQ_STR("gfx_api->texture_create_image: file.ptr is NULL with a size of 5", core_api->get_last_error());
 }
 
 TEST(an_image_into_handle_0_returns_0_silently_and_mips_of_handle_0_are_ignored) {
-    CHECK_EQ_UINT(0, cog_gfx_texture_create_image((cog_resource){}, COG_BYTES(rgba_png), false).id);
-    cog_gfx_texture_generate_mips((cog_gfx_texture){});
+    CHECK_EQ_UINT(0, gfx_api->texture_create_image((cog_resource){}, COG_BYTES(rgba_png), false).id);
+    gfx_api->texture_generate_mips((cog_gfx_texture){});
 }
 
 TEST(an_image_texture_reads_pending_with_size_0_at_once) {
-    cog_gfx_texture texture = cog_gfx_texture_create_image(cog_new_resource_id(), COG_BYTES(rgba_png), false);
+    cog_gfx_texture texture = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(rgba_png), false);
     CHECK(texture.id != 0);
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(texture));
-    cog_size size = cog_gfx_texture_get_size(texture);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(texture));
+    cog_size size = gfx_api->texture_get_size(texture);
     CHECK_EQ_INT(0, size.w);
     CHECK_EQ_INT(0, size.h);
-    cog_gfx_texture_destroy(texture);
+    gfx_api->texture_destroy(texture);
 }
 
 typedef struct mips_refused {
@@ -66,13 +64,13 @@ static const mips_refused mips_refusals[] = {
 TEST(mips_of_a_compressed_integer_depth_msaa_or_3d_texture_do_nothing_set_the_last_error_and_log_it) {
     char error[160];
     for (size_t i = 0; i < sizeof mips_refusals / sizeof *mips_refusals; i++) {
-        cog_gfx_texture texture = cog_gfx_texture_create(cog_new_resource_id(), &mips_refusals[i].desc);
+        cog_gfx_texture texture = gfx_api->texture_create(core_api->new_resource_id(), &mips_refusals[i].desc);
         CHECK(texture.id != 0);
-        snprintf(error, sizeof error, "cog_gfx_texture_generate_mips: %s", mips_refusals[i].error);
+        snprintf(error, sizeof error, "gfx_api->texture_generate_mips: %s", mips_refusals[i].error);
         EXPECT_ERROR(strdup(error));
-        cog_gfx_texture_generate_mips(texture);
-        CHECK_EQ_STR(error, cog_get_last_error());
-        cog_gfx_texture_destroy(texture);
+        gfx_api->texture_generate_mips(texture);
+        CHECK_EQ_STR(error, core_api->get_last_error());
+        gfx_api->texture_destroy(texture);
     }
 }
 
@@ -111,13 +109,13 @@ static struct {
 } shown;
 
 static void render_shown(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
     if (shown.pipeline.id) {
-        cog_gfx_set_pipeline(shown.pipeline);
-        cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = shown.texture});
-        cog_gfx_draw(0, 3, 1);
+        gfx_api->set_pipeline(shown.pipeline);
+        gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = shown.texture});
+        gfx_api->draw(0, 3, 1);
     }
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     probe_read(target);
 }
 
@@ -128,28 +126,28 @@ static bool show(cog_gfx_texture texture, uint32_t mip, uint32_t layer, bool arr
     snprintf(level, sizeof level, "LEVEL=%u", mip);
     snprintf(at, sizeof at, "LAYER=%u", layer);
     const char *defines[] = {level, at, "ARRAY"};
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), shown_wgsl, defines, array ? 3 : 2);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), shown_wgsl, defines, array ? 3 : 2);
     shown.texture = texture;
-    shown.pipeline = cog_gfx_pipeline_create(cog_new_resource_id(), &(cog_gfx_pipeline_desc){
-                                                                        .shader = shader,
-                                                                        .vertex = "vs",
-                                                                        .fragment = "fs",
-                                                                        .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
-                                                                    });
-    while (cog_gfx_pipeline_get_state(shown.pipeline) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
-    return cog_gfx_pipeline_get_state(shown.pipeline) == COG_RESOURCE_READY;
+    shown.pipeline = gfx_api->pipeline_create(core_api->new_resource_id(), &(cog_gfx_pipeline_desc){
+                                                                         .shader = shader,
+                                                                         .vertex = "vs",
+                                                                         .fragment = "fs",
+                                                                         .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
+                                                                     });
+    while (gfx_api->pipeline_get_state(shown.pipeline) == COG_RESOURCE_PENDING)
+        if (!platform_api->test_step()) return false;
+    return gfx_api->pipeline_get_state(shown.pipeline) == COG_RESOURCE_READY;
 }
 
 static bool step_until_settled(cog_gfx_texture texture) {
-    while (cog_gfx_texture_get_state(texture) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
+    while (gfx_api->texture_get_state(texture) == COG_RESOURCE_PENDING)
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
 // Runs body offscreen in a 16 by 16 target, drawing what is shown, failing the child if cog_test_run does.
 static void run_shown(cog_test_fn body) {
-    cog_on_render(render_shown, nullptr);
+    platform_api->on_render(render_shown, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {16, 16}}, body, nullptr));
 }
 
@@ -160,35 +158,37 @@ static void run_shown(cog_test_fn body) {
 
 static void check_decoded(void) {
     __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
-    cog_gfx_texture png = cog_gfx_texture_create_image(cog_new_resource_id(), COG_BYTES(rgba_png), false);
-    cog_gfx_texture jpeg = cog_gfx_texture_create_image(cog_new_resource_id(), COG_BYTES(quadrants_jpg), false);
+    cog_gfx_texture png = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(rgba_png), false);
+    cog_gfx_texture jpeg = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(quadrants_jpg), false);
     CHECK(png.id && jpeg.id);
     CHECK(show(png, 0, 0, false));
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(png));
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(jpeg));
-    CHECK_EQ_INT(0, cog_gfx_texture_get_size(png).w);
-    CHECK_EQ_INT(0, cog_gfx_texture_get_size(jpeg).h);
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(png));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(jpeg));
+    CHECK_EQ_INT(0, gfx_api->texture_get_size(png).w);
+    CHECK_EQ_INT(0, gfx_api->texture_get_size(jpeg).h);
     // Drawn while pending: skipped, and nothing logged.
     PROBE({0, 0, MAGENTA}, {3, 3, MAGENTA}, {15, 15, MAGENTA});
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
     CHECK(step_until_settled(png) && step_until_settled(jpeg));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(png));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(jpeg));
-    CHECK_EQ_INT(4, cog_gfx_texture_get_size(png).w);
-    CHECK_EQ_INT(4, cog_gfx_texture_get_size(png).h);
-    CHECK_EQ_INT(16, cog_gfx_texture_get_size(jpeg).w);
-    CHECK_EQ_INT(16, cog_gfx_texture_get_size(jpeg).h);
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(png));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(jpeg));
+    CHECK_EQ_INT(4, gfx_api->texture_get_size(png).w);
+    CHECK_EQ_INT(4, gfx_api->texture_get_size(png).h);
+    CHECK_EQ_INT(16, gfx_api->texture_get_size(jpeg).w);
+    CHECK_EQ_INT(16, gfx_api->texture_get_size(jpeg).h);
     PROBE(RGBA_PNG_AT(0, 0), RGBA_PNG_AT(1, 0), RGBA_PNG_AT(3, 0), RGBA_PNG_AT(2, 1), RGBA_PNG_AT(0, 2),
           RGBA_PNG_AT(1, 3), RGBA_PNG_AT(3, 3));
     CHECK(show(jpeg, 0, 0, false));
     PROBE(QUADRANTS);
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
 }
 
 BODY(check_decoded)
 
 TEST_CHILD(decodes_a_png_and_a_jpeg) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_shown(body_check_decoded);
 }
 
@@ -207,26 +207,28 @@ static void run_undrawn(cog_test_fn body) {
 
 static void check_settled(void) {
     __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
-    cog_gfx_texture png = cog_gfx_texture_create_image(cog_new_resource_id(), COG_BYTES(dot_png), false);
-    cog_gfx_texture jpeg = cog_gfx_texture_create_image(cog_new_resource_id(), COG_BYTES(dot_jpg), true);
+    cog_gfx_texture png = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(dot_png), false);
+    cog_gfx_texture jpeg = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(dot_jpg), true);
     CHECK(png.id && jpeg.id);
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(png));
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(jpeg));
-    CHECK_EQ_INT(0, cog_gfx_texture_get_size(png).w);
-    CHECK_EQ_INT(0, cog_gfx_texture_get_size(jpeg).h);
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(png));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(jpeg));
+    CHECK_EQ_INT(0, gfx_api->texture_get_size(png).w);
+    CHECK_EQ_INT(0, gfx_api->texture_get_size(jpeg).h);
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
     CHECK(step_until_settled(png) && step_until_settled(jpeg));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(png));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(jpeg));
-    cog_size png_size = cog_gfx_texture_get_size(png), jpeg_size = cog_gfx_texture_get_size(jpeg);
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(png));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(jpeg));
+    cog_size png_size = gfx_api->texture_get_size(png), jpeg_size = gfx_api->texture_get_size(jpeg);
     CHECK(png_size.w == 1 && png_size.h == 1 && jpeg_size.w == 1 && jpeg_size.h == 1);
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
 }
 
 BODY(check_settled)
 
 TEST_CHILD(image_settles_undrawn) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_undrawn(body_check_settled);
 }
 
@@ -254,27 +256,29 @@ static void check_loaded(void) {
     // A handle at once, PENDING: decodes held, so no worker can fail a file before its state is read.
     __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
     for (int i = 0; i < 5; i++) {
-        textures[i] = cog_gfx_texture_get(ids[i]);
+        textures[i] = gfx_api->texture_get(ids[i]);
         CHECK(textures[i].id != 0);
-        CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(textures[i]));
+        CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(textures[i]));
     }
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
     for (int i = 0; i < 5; i++) {
         // Stepped until the id settles, which its texture has by then: the id is READY only once its loader's work
         // has ended too, on a worker, which may be after its texture is.
-        while (cog_get_resource_state(ids[i]) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-        CHECK_EQ_INT(i < 2 ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, cog_gfx_texture_get_state(textures[i]));
-        CHECK_EQ_INT(i < 2 ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, cog_get_resource_state(ids[i]));
+        while (core_api->get_resource_state(ids[i]) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
+        CHECK_EQ_INT(i < 2 ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, gfx_api->texture_get_state(textures[i]));
+        CHECK_EQ_INT(i < 2 ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, core_api->get_resource_state(ids[i]));
     }
-    CHECK_EQ_INT(1, cog_gfx_texture_get_size(textures[0]).w);
-    CHECK_EQ_INT(1, cog_gfx_texture_get_size(textures[1]).h);
+    CHECK_EQ_INT(1, gfx_api->texture_get_size(textures[0]).w);
+    CHECK_EQ_INT(1, gfx_api->texture_get_size(textures[1]).h);
     // Found later: no call failed.
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
 }
 
 BODY(check_loaded)
 
 TEST_CHILD(image_loads_files) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_undrawn(body_check_loaded);
 }
 
@@ -304,8 +308,8 @@ TEST(png_and_jpeg_ids_load_ready_while_a_webp_and_text_fail_as_no_png_or_jpeg_an
 // ---- sRGB and linear
 
 static void check_linear(void) {
-    cog_gfx_texture srgb = cog_gfx_texture_create_image(cog_new_resource_id(), COG_BYTES(grey_128_png), false);
-    cog_gfx_texture linear = cog_gfx_texture_create_image(cog_new_resource_id(), COG_BYTES(grey_128_png), true);
+    cog_gfx_texture srgb = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(grey_128_png), false);
+    cog_gfx_texture linear = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(grey_128_png), true);
     CHECK(step_until_settled(srgb) && step_until_settled(linear));
     // 128 sampled from RGBA8_SRGB is 0.216, which the sRGB target encodes back to 128; from RGBA8 it is 0.502, encoded
     // to 188.
@@ -318,6 +322,8 @@ static void check_linear(void) {
 BODY(check_linear)
 
 TEST_CHILD(decodes_srgb_and_linear) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_shown(body_check_linear);
 }
 
@@ -331,8 +337,8 @@ TEST(a_png_of_grey_128_samples_as_about_0_22_in_srgb_and_about_0_5_linear) {
 
 // Draws the image in file, sRGB, once decoded: false if it never is.
 static bool show_image(const uint8_t *file, size_t size) {
-    cog_gfx_texture texture = cog_gfx_texture_create_image(cog_new_resource_id(), (cog_bytes){file, size}, false);
-    return step_until_settled(texture) && cog_gfx_texture_get_state(texture) == COG_RESOURCE_READY &&
+    cog_gfx_texture texture = gfx_api->texture_create_image(core_api->new_resource_id(), (cog_bytes){file, size}, false);
+    return step_until_settled(texture) && gfx_api->texture_get_state(texture) == COG_RESOURCE_READY &&
            show(texture, 0, 0, false);
 }
 
@@ -362,6 +368,8 @@ static void check_kinds(void) {
 BODY(check_kinds)
 
 TEST_CHILD(decodes_each_kind) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_shown(body_check_kinds);
 }
 
@@ -374,8 +382,8 @@ TEST(greyscale_palette_and_16_bit_pngs_and_a_progressive_jpeg_decode_to_rgba_wit
 // ---- A full chain of mips, filtered in linear space
 
 static void check_chain(void) {
-    cog_gfx_texture checker = cog_gfx_texture_create_image(cog_new_resource_id(), COG_BYTES(checker_png), false);
-    cog_gfx_texture jpeg = cog_gfx_texture_create_image(cog_new_resource_id(), COG_BYTES(quadrants_jpg), false);
+    cog_gfx_texture checker = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(checker_png), false);
+    cog_gfx_texture jpeg = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(quadrants_jpg), false);
     CHECK(step_until_settled(checker) && step_until_settled(jpeg));
     // Black and white average to 0.5, which the target encodes to 188: averaged as sRGB bytes they would give 128.
     CHECK(show(checker, 1, 0, false));
@@ -390,6 +398,8 @@ static void check_chain(void) {
 BODY(check_chain)
 
 TEST_CHILD(decodes_a_chain) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_shown(body_check_chain);
 }
 
@@ -414,15 +424,15 @@ static void check_generated(void) {
     paint(green, 0, 255, 0);
     paint(blue, 0, 0, 255);
     // 2D: mip 0 white, its mips generated, then mip 0 red, which the mips never see.
-    cog_gfx_texture flat = cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){
-                                                                             .format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                             .size = {4, 4},
-                                                                             .mips = COG_GFX_ALL_MIPS,
-                                                                             .data = COG_BYTES(black),
-                                                                         });
-    cog_gfx_texture_update(flat, nullptr, COG_BYTES(white));
-    cog_gfx_texture_generate_mips(flat);
-    cog_gfx_texture_update(flat, nullptr, COG_BYTES(red));
+    cog_gfx_texture flat = gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
+                                                                              .format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                              .size = {4, 4},
+                                                                              .mips = COG_GFX_ALL_MIPS,
+                                                                              .data = COG_BYTES(black),
+                                                                          });
+    gfx_api->texture_update(flat, nullptr, COG_BYTES(white));
+    gfx_api->texture_generate_mips(flat);
+    gfx_api->texture_update(flat, nullptr, COG_BYTES(red));
     CHECK(show(flat, 0, 0, false));
     PROBE({0, 0, BGRA(255, 0, 0, 255)}, {3, 3, BGRA(255, 0, 0, 255)});
     CHECK(show(flat, 1, 0, false));
@@ -434,17 +444,17 @@ static void check_generated(void) {
     memcpy(layers, black, sizeof black);
     memcpy(layers + sizeof black, black, sizeof black);
     memcpy(layers + 2 * sizeof black, black, sizeof black);
-    cog_gfx_texture array = cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){
-                                                                              .type = COG_GFX_TEXTURE_2D_ARRAY,
-                                                                              .format = COG_GFX_FORMAT_RGBA8,
-                                                                              .size = {4, 4},
-                                                                              .layers = 3,
-                                                                              .mips = COG_GFX_ALL_MIPS,
-                                                                              .data = COG_BYTES(layers),
-                                                                          });
-    cog_gfx_texture_update(array, &(cog_gfx_texture_region){.layer = 1}, COG_BYTES(green));
-    cog_gfx_texture_update(array, &(cog_gfx_texture_region){.layer = 2}, COG_BYTES(blue));
-    cog_gfx_texture_generate_mips(array);
+    cog_gfx_texture array = gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){
+                                                                               .type = COG_GFX_TEXTURE_2D_ARRAY,
+                                                                               .format = COG_GFX_FORMAT_RGBA8,
+                                                                               .size = {4, 4},
+                                                                               .layers = 3,
+                                                                               .mips = COG_GFX_ALL_MIPS,
+                                                                               .data = COG_BYTES(layers),
+                                                                           });
+    gfx_api->texture_update(array, &(cog_gfx_texture_region){.layer = 1}, COG_BYTES(green));
+    gfx_api->texture_update(array, &(cog_gfx_texture_region){.layer = 2}, COG_BYTES(blue));
+    gfx_api->texture_generate_mips(array);
     CHECK(show(array, 2, 0, true));
     PROBE({0, 0, BGRA(0, 0, 0, 255)});
     CHECK(show(array, 2, 1, true));
@@ -453,20 +463,22 @@ static void check_generated(void) {
     PROBE({0, 0, BGRA(0, 0, 255, 255)});
     // An image still decoding holds its update and its mips until its own are made, then takes them in order.
     __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
-    cog_gfx_texture image = cog_gfx_texture_create_image(cog_new_resource_id(), COG_BYTES(checker_png), false);
-    cog_gfx_texture_update(image, nullptr, COG_BYTES(red));
-    cog_gfx_texture_generate_mips(image);
-    CHECK(cog_test_step());
+    cog_gfx_texture image = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(checker_png), false);
+    gfx_api->texture_update(image, nullptr, COG_BYTES(red));
+    gfx_api->texture_generate_mips(image);
+    CHECK(platform_api->test_step());
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
     CHECK(step_until_settled(image));
     CHECK(show(image, 2, 0, false));
     PROBE({0, 0, BGRA(255, 0, 0, 255)});
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
 }
 
 BODY(check_generated)
 
 TEST_CHILD(generates_mips) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_shown(body_check_generated);
 }
 
@@ -485,35 +497,37 @@ static void load_failing(void *, cog_resource res, const char *id, cog_bytes, bo
     cog_bytes file = strstr(id, "not")         ? (cog_bytes){not_an_image, sizeof not_an_image}
                      : strstr(id, "truncated") ? (cog_bytes){rgba_png, sizeof rgba_png / 2}
                                                : COG_BYTES(wide_png);
-    cog_gfx_texture_create_image(res, file, false);
+    gfx_api->texture_create_image(res, file, false);
 }
 
 static const char *const failing[] = {"gen/not.png", "gen/truncated.png", "gen/wide.png"};
 
 static void check_failing(void) {
     for (int i = 0; i < 3; i++) {
-        cog_gfx_texture texture = cog_gfx_texture_get(failing[i]);
+        cog_gfx_texture texture = gfx_api->texture_get(failing[i]);
         CHECK(texture.id != 0);
         CHECK(step_until_settled(texture));
 #if defined(__wasm__)
         // The web's device refuses the wide one some frames after it reads READY (architecture.md, Graphics).
-        while (cog_gfx_texture_get_state(texture) == COG_RESOURCE_READY && cog_test_step()) {}
+        while (gfx_api->texture_get_state(texture) == COG_RESOURCE_READY && platform_api->test_step()) {}
 #endif
-        CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_texture_get_state(texture));
-        CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(failing[i]));
+        CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->texture_get_state(texture));
+        CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state(failing[i]));
     }
-    cog_gfx_texture unmanaged = cog_gfx_texture_create_image(cog_new_resource_id(), COG_BYTES(not_an_image), true);
+    cog_gfx_texture unmanaged = gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(not_an_image), true);
     CHECK(step_until_settled(unmanaged));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_texture_get_state(unmanaged));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->texture_get_state(unmanaged));
     // Found later: no call failed.
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
     printf("handle 0x%016llx\n", (unsigned long long)unmanaged.id);
 }
 
 BODY(check_failing)
 
 TEST_CHILD(fails_images) {
-    cog_on_resource_request("gen/*.png", false, load_failing, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    cog_plugin_register_loader("gen/*.png", false, load_failing, nullptr);
     run_shown(body_check_failing);
 }
 

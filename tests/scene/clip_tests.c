@@ -5,11 +5,9 @@
 // clip, or of an empty one, left out of the draws by the inspection hook, with a still clipped entity uploading
 // nothing after its first frame and a change of its clip only its chunk's row of the mirror's one entity column.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "entities.h"
 #include "probe.h"
 #include "run.h"
@@ -22,19 +20,19 @@
 
 // A 4 by 4 white sprite in an atlas of its own sampled with nearest filtering.
 static cog_gfx_sprite white_sprite(void) {
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
-                                                                          .format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                          .filter = COG_GFX_FILTER_NEAREST,
-                                                                          .page_size = 64,
-                                                                      });
+    cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
+                                                                           .format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                           .filter = COG_GFX_FILTER_NEAREST,
+                                                                           .page_size = 64,
+                                                                       });
     uint8_t pixels[4 * 4][4];
     memset(pixels, 255, sizeof pixels);
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
 }
 
 // Gives entity cog_clip of rect, or takes it away for NULL, drained at once.
 static void clip_to(cog_entity entity, const cog_rect *rect) {
-    put(scene_world, entity, cog_clip_component(), rect ? &(cog_clip){*rect} : nullptr);
+    put(scene_world, entity, scene_api->clip_component(), rect ? &(cog_clip){*rect} : nullptr);
 }
 
 // ---- a sprite clipped to its left half draws that half alone, in one batch with an unclipped one
@@ -60,7 +58,9 @@ static void clipping_a_sprite(void) {
 BODY(clipping_a_sprite)
 
 TEST_CHILD(clips_a_sprite) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_clipping_a_sprite);
 }
 
@@ -104,7 +104,9 @@ static void clipping_a_turned_sprite(void) {
 BODY(clipping_a_turned_sprite)
 
 TEST_CHILD(clips_a_turned_sprite) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_clipping_a_turned_sprite);
 }
 
@@ -143,19 +145,19 @@ static bool inked(int32_t left, int32_t right, int32_t top, int32_t bottom) {
 
 static void clipping_alike(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
-    cog_gfx_font font = cog_gfx_font_get("cog:fonts/default");
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), font, "HHHHHH", &(cog_gfx_text_style){.size = 32});
+    cog_gfx_font font = gfx_api->font_get("cog:fonts/default");
+    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), font, "HHHHHH", &(cog_gfx_text_style){.size = 32});
     cog_entity label = text_entity(scene_world, text, (cog_color){255, 255, 255, 255}, 0, 50);
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), clipped_wgsl, nullptr, 0);
-    cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = shader});
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), clipped_wgsl, nullptr, 0);
+    cog_material material = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
     cog_entity panel = square((cog_entity){}, 0, -50, material);
     // Both cut where their own X passes 0: the text's in its units, the quad's 1 by 1 under its scale.
     clip_to(label, &(cog_rect){-1000, -1000, 1000, 2000});
     clip_to(panel, &(cog_rect){-1, -1, 1, 2});
     CHECK(settle_shader(shader));
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/text")));
-    while (!mesh_of(scene_world, label).id) CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/text")));
+    while (!mesh_of(scene_world, label).id) CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
     CHECK(read_whole_target(drawn));
     // The text, in the target's top half: ink left of the cut, none right of it.
     CHECK(inked(0, target_width / 2, 0, target_height / 2));
@@ -167,7 +169,9 @@ static void clipping_alike(void) {
 BODY(clipping_alike)
 
 TEST_CHILD(clips_alike) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_clipping_alike);
 }
 
@@ -217,11 +221,11 @@ static void culling_by_clip(void) {
     CHECK(was_drawn(sprite));
     // Still: nothing uploaded, its row in no column.
     reset_uploads();
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     CHECK(uploaded_nothing());
 
     // Moved wholly outside: its row alone uploaded, once, and it is not drawn.
-    ((cog_clip *)cog_entity_write(scene_world, sprite, cog_clip_component()))->rect = (cog_rect){50, -40, 40, 80};
+    ((cog_clip *)ecs_api->entity_write(scene_world, sprite, scene_api->clip_component()))->rect = (cog_rect){50, -40, 40, 80};
     reset_uploads();
     PROBE({AT(-20, 0), BLACK}, {AT(20, 0), BLACK});
     CHECK(!was_drawn(sprite));
@@ -231,13 +235,13 @@ static void culling_by_clip(void) {
     CHECK_EQ_UINT(0, summed[SCENE_COLUMN_WORLD].chunks);
     CHECK_EQ_UINT(0, summed[SCENE_COLUMN_SPRITE_OR_TEXT].chunks);
     reset_uploads();
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     CHECK(uploaded_nothing());
     CHECK(!was_drawn(sprite));
 
     // Empty, over its centre: not drawn either.
-    ((cog_clip *)cog_entity_write(scene_world, sprite, cog_clip_component()))->rect = (cog_rect){0, -40, 0, 80};
-    CHECK(cog_test_step());
+    ((cog_clip *)ecs_api->entity_write(scene_world, sprite, scene_api->clip_component()))->rect = (cog_rect){0, -40, 0, 80};
+    CHECK(platform_api->test_step());
     CHECK(!was_drawn(sprite));
 
     // Its clip taken away: drawn whole.
@@ -249,7 +253,9 @@ static void culling_by_clip(void) {
 BODY(culling_by_clip)
 
 TEST_CHILD(culls_by_clip) {
-    cog_on_render(render_counting, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_counting, nullptr);
     run_offscreen(body_culling_by_clip);
 }
 

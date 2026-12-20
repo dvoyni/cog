@@ -3,17 +3,21 @@
 // their names and sizes, and the game's next one comes after scene's components, its own private ones included, which
 // it does not count. It prints what differs and exits with 1.
 
-#include "cog_test.h"
+#include "cog.h"
 
 #include <stdio.h>
 #include <string.h>
+
+static const cog_core_api *core_api; // got right after the composition
+static const cog_ecs_api *ecs_api;   // got right after the composition
+static const cog_scene_api *scene_api; // got right after the composition
 
 static int failures;
 
 static void expect(cog_component component, const char *name, uint32_t size) {
     const char *given = NULL;
     uint32_t given_size = 0;
-    if (!cog_component_info(component, &given, &given_size) || strcmp(given, name) != 0 || given_size != size) {
+    if (!ecs_api->component_info(component, &given, &given_size) || strcmp(given, name) != 0 || given_size != size) {
         printf("component %u is %s of %u bytes, not %s of %u\n", component, given ? given : "none", given_size, name,
                size);
         failures++;
@@ -33,35 +37,39 @@ static int body(void *payload) {
 }
 
 int main(void) {
-    expect_id(0, cog_transform_component(), "cog_transform before the first scene");
-    expect_id(1, cog_component_register("velocity", 8), "velocity");
-    expect_id(2, cog_component_register("frozen", 0), "frozen");
-    cog_world world = cog_world_create();
-    cog_scene scene = cog_scene_create(world);
-    expect_id(3, cog_transform_component(), "cog_transform");
-    expect(cog_transform_component(), "cog_transform", sizeof(cog_transform));
-    expect(cog_node_component(), "cog_node", sizeof(cog_node));
-    expect(cog_sprite_component(), "cog_sprite", sizeof(cog_sprite));
-    expect(cog_text_data_component(), "cog_text_data", sizeof(cog_text_data));
-    expect(cog_clip_component(), "cog_clip", sizeof(cog_clip));
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
+    ecs_api = cog_ecs_api_get();
+    scene_api = cog_scene_api_get();
+    expect_id(0, scene_api->transform_component(), "cog_transform before the first scene");
+    expect_id(1, ecs_api->component_register("velocity", 8), "velocity");
+    expect_id(2, ecs_api->component_register("frozen", 0), "frozen");
+    cog_world world = ecs_api->world_create();
+    cog_scene scene = scene_api->create(world);
+    expect_id(3, scene_api->transform_component(), "cog_transform");
+    expect(scene_api->transform_component(), "cog_transform", sizeof(cog_transform));
+    expect(scene_api->node_component(), "cog_node", sizeof(cog_node));
+    expect(scene_api->sprite_component(), "cog_sprite", sizeof(cog_sprite));
+    expect(scene_api->text_data_component(), "cog_text_data", sizeof(cog_text_data));
+    expect(scene_api->clip_component(), "cog_clip", sizeof(cog_clip));
     // Every id between scene's last public component and the game's next is one of scene's own.
-    cog_component later = cog_component_register("later", 4);
-    if (later <= cog_clip_component()) expect_id(cog_clip_component() + 1, later, "later");
-    for (cog_component id = cog_clip_component() + 1; id < later; id++) {
+    cog_component later = ecs_api->component_register("later", 4);
+    if (later <= scene_api->clip_component()) expect_id(scene_api->clip_component() + 1, later, "later");
+    for (cog_component id = scene_api->clip_component() + 1; id < later; id++) {
         const char *name = NULL;
         uint32_t size = 0;
-        if (!cog_component_info(id, &name, &size) || strncmp(name, "cog_", 4) != 0) {
+        if (!ecs_api->component_info(id, &name, &size) || strncmp(name, "cog_", 4) != 0) {
             printf("component %u, before later, is %s, not scene's\n", id, name ? name : "none");
             failures++;
         }
     }
-    cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    scene_api->destroy(scene);
+    ecs_api->world_destroy(world);
     if (failures) return 1;
 
     // Run as a game runs, offscreen and quiet, so the check opens no window and prints nothing.
     cog_test_desc desc = {0};
     desc.offscreen = true;
-    cog_set_log_level(COG_LOG_WARN);
+    core_api->set_log_level(COG_LOG_WARN);
     return cog_test_run(&desc, body, NULL);
 }

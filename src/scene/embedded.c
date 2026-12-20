@@ -1,5 +1,6 @@
 // Scene's embedded resources (api.md, Resources): the WGSL sources "cog:wgsl/scene", "cog:wgsl/lighting",
-// "cog:wgsl/sprite" and "cog:wgsl/text", registered before main(), so any shader can include them; and the shaders
+// "cog:wgsl/sprite" and "cog:wgsl/text", embedded through gfx_api->embed_wgsl by scene's first call, so any shader
+// created after it can include them; and the shaders
 // "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear" and
 // "cog:shaders/debug", the material "cog:materials/default", and the meshes "cog:meshes/quad", "cog:meshes/plane",
 // "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids
@@ -8,10 +9,10 @@
 // have, and debug text draws through debug's variant made with TEXT. The variants are scene's own shaders, which no
 // id's reload makes again: the first prepare after a device loss makes them again, into handles of their own.
 
-#include "core/core.h"
-#include "gfx/gfx.h"
+#include "gfx/api.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 
@@ -91,7 +92,7 @@ static void load_face(void *normal, cog_resource res, const char *, cog_bytes, b
     vertex vertices[4];
     uint32_t indices[6];
     face((cog_vec3){0, 0, 0}, *(const cog_vec3 *)normal, (cog_vec3){1, 0, 0}, vertices, 0, indices);
-    cog_mesh_create(res, built_in_layout, COG_BYTES(vertices), COG_BYTES(indices));
+    scene_mesh_create(res, built_in_layout, COG_BYTES(vertices), COG_BYTES(indices));
 }
 
 // The cube: 1 by 1 by 1, centred, each face its own four corners, facing out; the side faces' tops toward +Y, the top
@@ -105,7 +106,7 @@ static void load_cube(void *, cog_resource res, const char *, cog_bytes, bool) {
     uint32_t indices[36];
     for (uint32_t i = 0; i < 6; i++)
         face(cog_vec3_scale(faces[i][0], 0.5f), faces[i][0], faces[i][1], vertices, i * 4, indices + i * 6);
-    cog_mesh_create(res, built_in_layout, COG_BYTES(vertices), COG_BYTES(indices));
+    scene_mesh_create(res, built_in_layout, COG_BYTES(vertices), COG_BYTES(indices));
 }
 
 // The sphere's segments around Y and rings from pole to pole.
@@ -117,8 +118,8 @@ constexpr float pi = 3.14159265358979323846f;
 // poles only where they have area.
 static void load_sphere(void *, cog_resource res, const char *, cog_bytes, bool) {
     constexpr uint32_t vertex_count = (rings + 1) * (segments + 1), index_count = segments * (rings - 1) * 6;
-    vertex *vertices = cog_alloc(vertex_count * sizeof *vertices);
-    uint32_t *indices = cog_alloc(index_count * sizeof *indices), n = 0;
+    vertex *vertices = core_api->alloc(vertex_count * sizeof *vertices);
+    uint32_t *indices = core_api->alloc(index_count * sizeof *indices), n = 0;
     for (uint32_t ring = 0; ring <= rings; ring++) {
         float theta = pi * (float)ring / rings, y = cosf(theta), r = sinf(theta);
         for (uint32_t segment = 0; segment <= segments; segment++) {
@@ -147,15 +148,15 @@ static void load_sphere(void *, cog_resource res, const char *, cog_bytes, bool)
             }
         }
     }
-    cog_mesh_create(res, built_in_layout, (cog_bytes){vertices, vertex_count * sizeof *vertices},
+    scene_mesh_create(res, built_in_layout, (cog_bytes){vertices, vertex_count * sizeof *vertices},
                     (cog_bytes){indices, n * sizeof *indices});
-    cog_free(vertices);
-    cog_free(indices);
+    core_api->free(vertices);
+    core_api->free(indices);
 }
 
 // A built-in shader, its source the payload.
 static void load_shader(void *source, cog_resource res, const char *, cog_bytes, bool) {
-    cog_gfx_shader_create(res, source, nullptr, 0);
+    gfx_api->shader_create(res, source, nullptr, 0);
 }
 
 // What the built-in material shaders' group 1 defaults to (api.md, Resources).
@@ -207,7 +208,7 @@ static const struct built_in *built_in_of(cog_gfx_shader shader) {
     static cog_gfx_shader handles[built_in_count];
     if (!handles[0].id) {
         scene_embed();
-        for (size_t i = 0; i < built_in_count; i++) handles[i] = cog_gfx_shader_get(built_in_shaders[i].id);
+        for (size_t i = 0; i < built_in_count; i++) handles[i] = gfx_api->shader_get(built_in_shaders[i].id);
     }
     for (size_t i = 0; shader.id && i < built_in_count; i++)
         if (handles[i].id == shader.id) return &built_in_shaders[i];
@@ -237,7 +238,7 @@ static cog_gfx_shader make_variant(const struct built_in *b, uint16_t has) {
     uint32_t count = 0;
     for (int location = 1; location < 16; location++)
         if (has >> location & 1) defines[count++] = attribute_defines[location];
-    return cog_gfx_shader_create(cog_new_resource_id(), b->source, defines, count);
+    return gfx_api->shader_create(core_api->new_resource_id(), b->source, defines, count);
 }
 
 cog_gfx_shader scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout *layout) {
@@ -253,7 +254,7 @@ cog_gfx_shader scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout
         if (variants.items[i].of == b && variants.items[i].has == has) return variants.items[i].shader;
     if (variants.count == variants.capacity) {
         variants.capacity = variants.capacity ? variants.capacity * 2 : 4;
-        variants.items = cog_realloc(variants.items, variants.capacity * sizeof *variants.items);
+        variants.items = core_api->realloc(variants.items, variants.capacity * sizeof *variants.items);
     }
     cog_gfx_shader made = make_variant(b, has);
     variants.items[variants.count++] = (struct variant){b, has, made};
@@ -265,58 +266,57 @@ static cog_gfx_shader debug_text;
 
 cog_gfx_shader scene_debug_text_shader(void) {
     if (!debug_text.id)
-        debug_text = cog_gfx_shader_create(cog_new_resource_id(), debug_wgsl, (const char *[]){"TEXT"}, 1);
+        debug_text = gfx_api->shader_create(core_api->new_resource_id(), debug_wgsl, (const char *[]){"TEXT"}, 1);
     return debug_text;
 }
 
 void scene_shader_variants_renew(void) {
     static uint64_t losses;
-    if (!cog_gfx_lost_since(&losses)) return;
+    if (!gfx_api->lost_since(&losses)) return;
     // A variant still preprocessing at the loss is not lost, and could take no create into its handle: each is made
     // anew instead.
     for (uint32_t i = 0; i < variants.count; i++) {
         struct variant *v = &variants.items[i];
-        cog_gfx_shader_destroy(v->shader);
+        gfx_api->shader_destroy(v->shader);
         v->shader = make_variant(v->of, v->has);
     }
     // Made again as it is next asked for, by debug drawing in the same frame.
-    cog_gfx_shader_destroy(debug_text);
+    gfx_api->shader_destroy(debug_text);
     debug_text = (cog_gfx_shader){};
 }
 
 bool scene_shader_variants_pending(void) {
     for (uint32_t i = 0; i < variants.count; i++)
-        if (cog_gfx_shader_get_state(variants.items[i].shader) == COG_RESOURCE_PENDING) return true;
+        if (gfx_api->shader_get_state(variants.items[i].shader) == COG_RESOURCE_PENDING) return true;
     return false;
 }
 
 // "cog:materials/default": "cog:shaders/lit", opaque.
 static void load_default_material(void *, cog_resource res, const char *, cog_bytes, bool) {
-    scene_material_create(res, &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/lit")},
+    scene_material_make(res, &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/lit")},
                           "cog:materials/default");
-}
-
-[[gnu::constructor]] static void embed_wgsl(void) {
-    cog_gfx_embed_wgsl("cog:wgsl/scene", scene_wgsl);
-    cog_gfx_embed_wgsl("cog:wgsl/lighting", lighting_wgsl);
-    cog_gfx_embed_wgsl("cog:wgsl/sprite", sprite_wgsl);
-    cog_gfx_embed_wgsl("cog:wgsl/text", text_wgsl);
 }
 
 void scene_embed(void) {
     static uint32_t embedded;
     static cog_mutex embedding;
     if (__atomic_load_n(&embedded, __ATOMIC_ACQUIRE)) return;
-    cog_mutex_lock(&embedding);
+    core_api->mutex_lock(&embedding);
     if (!embedded) {
+        // Its WGSL sources first, through the registry's gfx, ahead of every shader including them: a game's own
+        // shader including them is created after scene's first call.
+        gfx_api->embed_wgsl("cog:wgsl/scene", scene_wgsl);
+        gfx_api->embed_wgsl("cog:wgsl/lighting", lighting_wgsl);
+        gfx_api->embed_wgsl("cog:wgsl/sprite", sprite_wgsl);
+        gfx_api->embed_wgsl("cog:wgsl/text", text_wgsl);
         for (size_t i = 0; i < built_in_count; i++)
-            cog_resource_embed(built_in_shaders[i].id, load_shader, (void *)built_in_shaders[i].source);
-        cog_resource_embed("cog:meshes/quad", load_face, (void *)&quad_normal);
-        cog_resource_embed("cog:meshes/plane", load_face, (void *)&plane_normal);
-        cog_resource_embed("cog:meshes/cube", load_cube, nullptr);
-        cog_resource_embed("cog:meshes/sphere", load_sphere, nullptr);
-        cog_resource_embed("cog:materials/default", load_default_material, nullptr);
+            core_api->resource_embed(built_in_shaders[i].id, load_shader, (void *)built_in_shaders[i].source);
+        core_api->resource_embed("cog:meshes/quad", load_face, (void *)&quad_normal);
+        core_api->resource_embed("cog:meshes/plane", load_face, (void *)&plane_normal);
+        core_api->resource_embed("cog:meshes/cube", load_cube, nullptr);
+        core_api->resource_embed("cog:meshes/sphere", load_sphere, nullptr);
+        core_api->resource_embed("cog:materials/default", load_default_material, nullptr);
         __atomic_store_n(&embedded, 1, __ATOMIC_RELEASE);
     }
-    cog_mutex_unlock(&embedding);
+    core_api->mutex_unlock(&embedding);
 }

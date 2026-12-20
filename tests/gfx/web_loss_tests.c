@@ -1,15 +1,13 @@
 // Device loss on the web, in Chromium (architecture.md, Resources, Device loss; Window events and lifecycle; api.md,
-// Tests): cog_test_lose_device destroying the device at the next step, and the page's own script destroying it as the
+// Tests): platform_api->test_lose_device destroying the device at the next step, and the page's own script destroying it as the
 // browser drops one, each recovered through a new adapter and a new device while updates run, the lost event once, at
 // the start of an update; a managed texture made again in its handle by its id's reload, and an unmanaged buffer lost
 // until the lost event creates it again into its handle. What the GPU draws or reads back waits for the web's passes
 // and readbacks; the shared loss tests check it there. cog_test_run runs once per page, so each test runs its body in
 // a child.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "gfx/resources.h"
 #include "run.h"
 #include "test.h"
@@ -84,11 +82,11 @@ static struct {
 static void load_web_picture(void *, cog_resource res, const char *, cog_bytes, bool reload) {
     web_picture.loads++;
     web_picture.reload = reload;
-    cog_gfx_texture_create(res, &(cog_gfx_texture_desc){
-                                    .format = COG_GFX_FORMAT_RGBA8,
-                                    .size = {2, 2},
-                                    .data = COG_BYTES(web_loss_texels),
-                                });
+    gfx_api->texture_create(res, &(cog_gfx_texture_desc){
+                                     .format = COG_GFX_FORMAT_RGBA8,
+                                     .size = {2, 2},
+                                     .data = COG_BYTES(web_loss_texels),
+                                 });
 }
 
 // The unmanaged buffer, and its data.
@@ -96,28 +94,28 @@ static const uint32_t web_loss_numbers[4] = {1, 2, 3, 4};
 static cog_resource web_numbers;
 
 static void make_web_numbers(void) {
-    cog_gfx_buffer_create(web_numbers, COG_GFX_BUFFER_VERTEX, COG_BYTES(web_loss_numbers));
+    gfx_api->buffer_create(web_numbers, COG_GFX_BUFFER_VERTEX, COG_BYTES(web_loss_numbers));
 }
 
 // The GPU object handle holds now, a webgpu.h handle that is never reused, NULL while it holds none.
 static void *gpu_of(uint64_t handle, const cog_resource_type *type) {
-    cog_gfx_object *object = cog_resource_object(handle, type, "test", nullptr, nullptr);
+    cog_gfx_object *object = core_api->resource_object(handle, type, "test", nullptr, nullptr);
     return object ? object->gpu : nullptr;
 }
 
 // Steps while handle reads PENDING.
 static void settle_handle(uint64_t handle, const cog_resource_type *type) {
-    while (state_of(handle, type) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    while (state_of(handle, type) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
 }
 
 // Loads the picture and makes the numbers, each settled READY, and gives the picture's GPU texture in texture.
 static void load_and_make(void **texture) {
-    cog_on_resource_request("web_loss/picture", false, load_web_picture, nullptr);
-    web_picture.texture = cog_gfx_texture_get("web_loss/picture");
+    cog_plugin_register_loader("web_loss/picture", false, load_web_picture, nullptr);
+    web_picture.texture = gfx_api->texture_get("web_loss/picture");
     settle_handle(web_picture.texture.id, &cog_gfx_texture_resource);
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(web_picture.texture));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(web_picture.texture));
     CHECK_EQ_UINT(1, web_picture.loads);
-    web_numbers = cog_new_resource_id();
+    web_numbers = core_api->new_resource_id();
     make_web_numbers();
     settle_handle(web_numbers.id, &cog_gfx_buffer_resource);
     CHECK_EQ_INT(COG_RESOURCE_READY, state_of(web_numbers.id, &cog_gfx_buffer_resource));
@@ -129,7 +127,7 @@ static void load_and_make(void **texture) {
 // update, with updates run while the new device was made.
 static void step_until_lost(uint32_t count) {
     memset(web_loss_calls, 0, sizeof web_loss_calls);
-    while (web_losses < count) CHECK(cog_test_step());
+    while (web_losses < count) CHECK(platform_api->test_step());
     CHECK_EQ_UINT(1, times_heard('L'));
     const char *lost = strchr(web_loss_calls, 'L');
     CHECK(lost > web_loss_calls && lost[-1] == 'U');
@@ -138,23 +136,23 @@ static void step_until_lost(uint32_t count) {
 
 // Steps until the picture's reload has made it again in its handle, READY, on a GPU texture other than before.
 static void check_the_picture_made_again(void *before) {
-    while (web_picture.loads < 2 || cog_gfx_texture_get_state(web_picture.texture) == COG_RESOURCE_PENDING)
-        CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(web_picture.texture));
+    while (web_picture.loads < 2 || gfx_api->texture_get_state(web_picture.texture) == COG_RESOURCE_PENDING)
+        CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(web_picture.texture));
     CHECK(web_picture.reload);
-    CHECK_EQ_UINT(cog_gfx_texture_get("web_loss/picture").id, web_picture.texture.id);
+    CHECK_EQ_UINT(gfx_api->texture_get("web_loss/picture").id, web_picture.texture.id);
     void *after = gpu_of(web_picture.texture.id, &cog_gfx_texture_resource);
     CHECK(after && after != before);
 }
 
 static void run_web_loss(cog_test_fn body) {
     watch_the_adapters_and_devices();
-    cog_on_update(web_loss_update, nullptr);
-    cog_on_gfx_lost(web_loss_lost, nullptr);
+    platform_api->on_update(web_loss_update, nullptr);
+    gfx_api->on_lost(web_loss_lost, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {20, 20}}, body, nullptr));
 }
 
-// cog_test_lose_device destroys the device at the next step, which then has none; a new adapter and device come some
+// platform_api->test_lose_device destroys the device at the next step, which then has none; a new adapter and device come some
 // steps later, and the lost event once. The unmanaged buffer stays lost, an update to it doing nothing, until the
 // second loss's event creates it again into its handle.
 
@@ -162,8 +160,8 @@ static void losing_as_asked(void) {
     void *texture = nullptr;
     load_and_make(&texture);
     CHECK(test_web_run_script("return adapterRequests === 1 && devices.length === 1 && destroys === 0;"));
-    cog_test_lose_device();
-    CHECK(cog_test_step());
+    platform_api->test_lose_device();
+    CHECK(platform_api->test_step());
     CHECK(test_web_run_script("return destroys === 1;"));
     CHECK(!cog_gfx_has_device());
     step_until_lost(1);
@@ -173,14 +171,14 @@ static void losing_as_asked(void) {
 
     // Not made again, the buffer stays lost; updated, it does nothing, silently.
     CHECK_EQ_INT(COG_RESOURCE_PENDING, state_of(web_numbers.id, &cog_gfx_buffer_resource));
-    cog_gfx_buffer_update((cog_gfx_buffer){web_numbers.id}, 0, COG_BYTES(web_loss_numbers));
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    gfx_api->buffer_update((cog_gfx_buffer){web_numbers.id}, 0, COG_BYTES(web_loss_numbers));
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, state_of(web_numbers.id, &cog_gfx_buffer_resource));
     CHECK(!gpu_of(web_numbers.id, &cog_gfx_buffer_resource));
 
     // Made again by the lost event, into the same handle, it is live again.
     web_on_lost = make_web_numbers;
-    cog_test_lose_device();
+    platform_api->test_lose_device();
     step_until_lost(2);
     settle_handle(web_numbers.id, &cog_gfx_buffer_resource);
     CHECK_EQ_INT(COG_RESOURCE_READY, state_of(web_numbers.id, &cog_gfx_buffer_resource));
@@ -194,6 +192,8 @@ static int body_losing_as_asked(void *) {
 }
 
 TEST_CHILD(web_loss_as_asked) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_web_loss(body_losing_as_asked);
 }
 
@@ -222,6 +222,8 @@ static int body_losing_to_the_page(void *) {
 }
 
 TEST_CHILD(web_loss_to_the_page) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_web_loss(body_losing_to_the_page);
 }
 

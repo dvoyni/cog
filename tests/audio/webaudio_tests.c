@@ -8,7 +8,6 @@
 
 #include "audio/audio.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "mix.h"
 #include "run.h"
 #include "test.h"
@@ -36,17 +35,17 @@ static cog_sound create_waveform_sound(double seconds) {
 
 // Opens the AudioContext with a voice of sound, stopped at once, so that its time runs from then on.
 static void open_audio(cog_sound sound) {
-    cog_voice_stop(cog_sound_play(sound, nullptr), 0);
-    cog_test_step();
+    audio_api->voice_stop(audio_api->sound_play(sound, nullptr), 0);
+    platform_api->test_step();
 }
 
 // Steps until the context's time reaches time.
 static void step_until(double time) {
-    while (cog_audio_web_time() < time) cog_test_step();
+    while (cog_audio_web_time() < time) platform_api->test_step();
 }
 
 static void step_until_ended(cog_voice voice) {
-    while (cog_voice_is_playing(voice)) cog_test_step();
+    while (audio_api->voice_is_playing(voice)) platform_api->test_step();
 }
 
 // Runs check as the body of an offscreen run, with the audio of a page whose autoplay rule is relaxed.
@@ -61,17 +60,19 @@ static void check_playing_to_the_end(void) {
     cog_sound sound = create_waveform_sound(1);
     open_audio(sound);
     double before = cog_audio_web_time();
-    cog_voice voice = cog_sound_play(sound, nullptr);
-    CHECK(cog_test_step());
-    CHECK(cog_voice_is_playing(voice));
+    cog_voice voice = audio_api->sound_play(sound, nullptr);
+    CHECK(platform_api->test_step());
+    CHECK(audio_api->voice_is_playing(voice));
     step_until_ended(voice);
     CHECK(cog_audio_web_time() - before >= 1 - render_quantum);
-    cog_voice_set_volume(voice, 0.5f, 0);
-    cog_voice_stop(voice, 0);
-    CHECK(cog_test_step());
+    audio_api->voice_set_volume(voice, 0.5f, 0);
+    audio_api->voice_stop(voice, 0);
+    CHECK(platform_api->test_step());
 }
 
 TEST_CHILD(webaudio_plays_to_the_end) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_checking(check_playing_to_the_end);
 }
 
@@ -87,16 +88,18 @@ static void check_looping_until_stopped(void) {
     cog_sound sound = create_waveform_sound(0.1);
     open_audio(sound);
     double before = cog_audio_web_time();
-    cog_voice voice = cog_sound_play(sound, &(cog_voice_desc){.loop = true});
+    cog_voice voice = audio_api->sound_play(sound, &(cog_voice_desc){.loop = true});
     step_until(before + 0.5);
-    CHECK(cog_voice_is_playing(voice));
+    CHECK(audio_api->voice_is_playing(voice));
     double stopped = cog_audio_web_time();
-    cog_voice_stop(voice, 0.25f);
+    audio_api->voice_stop(voice, 0.25f);
     step_until_ended(voice);
     CHECK(cog_audio_web_time() - stopped >= 0.25 - render_quantum);
 }
 
 TEST_CHILD(webaudio_loops_until_stopped) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_checking(check_looping_until_stopped);
 }
 
@@ -112,19 +115,21 @@ static void check_pausing(void) {
     cog_sound sound = create_waveform_sound(1);
     open_audio(sound);
     double before = cog_audio_web_time();
-    cog_voice voice = cog_sound_play(sound, nullptr);
+    cog_voice voice = audio_api->sound_play(sound, nullptr);
     step_until(before + 0.25);
-    cog_voice_set_paused(voice, true);
-    CHECK(cog_test_step());
+    audio_api->voice_set_paused(voice, true);
+    CHECK(platform_api->test_step());
     double paused = cog_audio_web_time();
     step_until(paused + 0.5);
-    CHECK(cog_voice_is_playing(voice));
-    cog_voice_set_paused(voice, false);
+    CHECK(audio_api->voice_is_playing(voice));
+    audio_api->voice_set_paused(voice, false);
     step_until_ended(voice);
     CHECK(cog_audio_web_time() - before >= 1.5 - render_quantum);
 }
 
 TEST_CHILD(webaudio_pauses) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_checking(check_pausing);
 }
 
@@ -139,20 +144,22 @@ TEST(a_voice_paused_for_half_a_second_ends_half_a_second_later) {
 static void check_pausing_a_bus(void) {
     cog_sound sound = create_waveform_sound(0.1);
     open_audio(sound);
-    cog_bus bus = cog_bus_create((cog_bus){}), child = cog_bus_create(bus);
-    cog_voice on_bus = cog_sound_play(sound, &(cog_voice_desc){.bus = bus});
-    cog_voice on_child = cog_sound_play(sound, &(cog_voice_desc){.bus = child});
-    cog_bus_set_paused(bus, true);
+    cog_bus bus = audio_api->bus_create((cog_bus){}), child = audio_api->bus_create(bus);
+    cog_voice on_bus = audio_api->sound_play(sound, &(cog_voice_desc){.bus = bus});
+    cog_voice on_child = audio_api->sound_play(sound, &(cog_voice_desc){.bus = child});
+    audio_api->bus_set_paused(bus, true);
     double before = cog_audio_web_time();
     step_until(before + 0.5);
-    CHECK(cog_voice_is_playing(on_bus));
-    CHECK(cog_voice_is_playing(on_child));
-    cog_bus_set_paused(bus, false);
+    CHECK(audio_api->voice_is_playing(on_bus));
+    CHECK(audio_api->voice_is_playing(on_child));
+    audio_api->bus_set_paused(bus, false);
     step_until_ended(on_bus);
     step_until_ended(on_child);
 }
 
 TEST_CHILD(webaudio_pauses_a_bus) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_checking(check_pausing_a_bus);
 }
 
@@ -167,26 +174,28 @@ TEST(a_paused_bus_holds_every_voice_under_it_and_unpausing_lets_them_finish) {
 
 static void check_destroying(void) {
     cog_sound sound = create_waveform_sound(0.1), other = create_waveform_sound(0.1);
-    cog_bus bus = cog_bus_create((cog_bus){}), child = cog_bus_create(bus);
-    cog_voice on_bus = cog_sound_play(sound, &(cog_voice_desc){.bus = bus, .loop = true});
-    cog_voice on_child = cog_sound_play(sound, &(cog_voice_desc){.bus = child, .loop = true});
-    cog_voice of_other = cog_sound_play(other, &(cog_voice_desc){.loop = true});
-    CHECK(cog_test_step());
-    cog_bus_destroy(bus);
-    CHECK(cog_test_step());
-    CHECK(!cog_voice_is_playing(on_bus));
-    CHECK(cog_voice_is_playing(on_child));
-    CHECK(cog_voice_is_playing(of_other));
-    cog_sound_destroy(other);
-    CHECK(cog_test_step());
-    CHECK(!cog_voice_is_playing(of_other));
-    CHECK(cog_voice_is_playing(on_child));
-    cog_voice_stop(on_child, 0);
-    CHECK(cog_test_step());
-    CHECK(!cog_voice_is_playing(on_child));
+    cog_bus bus = audio_api->bus_create((cog_bus){}), child = audio_api->bus_create(bus);
+    cog_voice on_bus = audio_api->sound_play(sound, &(cog_voice_desc){.bus = bus, .loop = true});
+    cog_voice on_child = audio_api->sound_play(sound, &(cog_voice_desc){.bus = child, .loop = true});
+    cog_voice of_other = audio_api->sound_play(other, &(cog_voice_desc){.loop = true});
+    CHECK(platform_api->test_step());
+    audio_api->bus_destroy(bus);
+    CHECK(platform_api->test_step());
+    CHECK(!audio_api->voice_is_playing(on_bus));
+    CHECK(audio_api->voice_is_playing(on_child));
+    CHECK(audio_api->voice_is_playing(of_other));
+    audio_api->sound_destroy(other);
+    CHECK(platform_api->test_step());
+    CHECK(!audio_api->voice_is_playing(of_other));
+    CHECK(audio_api->voice_is_playing(on_child));
+    audio_api->voice_stop(on_child, 0);
+    CHECK(platform_api->test_step());
+    CHECK(!audio_api->voice_is_playing(on_child));
 }
 
 TEST_CHILD(webaudio_destroys) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_checking(check_destroying);
 }
 
@@ -202,16 +211,19 @@ static const char not_a_wav[] = "certainly not a RIFF WAVE file";
 static char play_error[160];
 
 static void check_playing_a_failed_sound(void) {
-    cog_sound sound = cog_sound_create(cog_new_resource_id(), (cog_bytes){not_a_wav, sizeof not_a_wav}, false);
+    cog_sound sound =
+        audio_api->sound_create(core_api->new_resource_id(), (cog_bytes){not_a_wav, sizeof not_a_wav}, false);
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(sound));
-    CHECK_EQ_UINT(0, cog_sound_play(sound, nullptr).id);
-    snprintf(play_error, sizeof play_error, "%s", cog_get_last_error());
+    CHECK_EQ_UINT(0, audio_api->sound_play(sound, nullptr).id);
+    snprintf(play_error, sizeof play_error, "%s", core_api->get_last_error());
     char expected[160];
-    snprintf(expected, sizeof expected, "cog_sound_play: sound 0x%016" PRIx64 " failed", sound.id);
+    snprintf(expected, sizeof expected, "audio_api->sound_play: sound 0x%016" PRIx64 " failed", sound.id);
     CHECK_EQ_STR(expected, play_error);
 }
 
 TEST_CHILD(webaudio_plays_a_failed_sound) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_checking(check_playing_a_failed_sound);
 }
 
@@ -219,7 +231,7 @@ TEST(playing_a_failed_sound_on_the_web_returns_0_and_sets_the_last_error) {
     struct test_child child;
     SPAWN(webaudio_plays_a_failed_sound, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(after_version(&child), ": not Ogg Vorbis, MP3 or WAV\nERROR: cog_sound_play: sound 0x"));
+    CHECK(strstr(after_version(&child), ": not Ogg Vorbis, MP3 or WAV\nERROR: audio_api->sound_play: sound 0x"));
 }
 
 // ---- Streamed voices, each an AudioWorkletNode fed half a second ahead: the same checks, its queue refilled as the
@@ -231,6 +243,8 @@ static void run_streaming(void (*check)(void)) {
 }
 
 TEST_CHILD(webaudio_streams_to_the_end) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_streaming(check_playing_to_the_end);
 }
 
@@ -241,6 +255,8 @@ TEST(a_one_second_streamed_voice_plays_for_a_second_then_ends_its_handle_going_s
 }
 
 TEST_CHILD(webaudio_streams_a_loop_until_stopped) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_streaming(check_looping_until_stopped);
 }
 
@@ -251,6 +267,8 @@ TEST(a_looping_streamed_voice_plays_until_stopped_and_ends_once_the_stops_fade_h
 }
 
 TEST_CHILD(webaudio_pauses_a_stream) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_streaming(check_pausing);
 }
 
@@ -267,14 +285,16 @@ static void check_pitching_a_stream(void) {
     cog_sound sound = create_waveform_sound(1);
     open_audio(sound);
     double before = cog_audio_web_time();
-    cog_voice voice = cog_sound_play(sound, nullptr);
+    cog_voice voice = audio_api->sound_play(sound, nullptr);
     step_until(before + 0.25);
-    cog_voice_set_pitch(voice, 2);
+    audio_api->voice_set_pitch(voice, 2);
     step_until_ended(voice);
     CHECK(cog_audio_web_time() - before >= 0.625 - render_quantum);
 }
 
 TEST_CHILD(webaudio_pitches_a_stream) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_streaming(check_pitching_a_stream);
 }
 

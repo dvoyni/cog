@@ -20,9 +20,9 @@
 // Every local reference a JNI call makes is freed with its local frame, since cog's thread, attached for good, never
 // returns to Java to free them.
 
-#include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <android/input.h>
 #include <android/keycodes.h>
@@ -109,7 +109,7 @@ static JNIEnv *java_env(void) {
     if (!java.looked_up) {
         java.looked_up = true;
         java.usable = look_up_java(env);
-        if (!java.usable) cog_log(COG_LOG_WARN, "Android: InputDevice cannot be reached through JNI, so no gamepad "
+        if (!java.usable) core_api->log(COG_LOG_WARN, "Android: InputDevice cannot be reached through JNI, so no gamepad "
                                                 "connects");
     }
     return java.usable ? env : nullptr;
@@ -221,10 +221,10 @@ static void report_vibration_exception(JNIEnv *env) {
     jthrowable thrown = (*env)->ExceptionOccurred(env);
     (*env)->ExceptionClear(env);
     if (!(*env)->IsInstanceOf(env, thrown, java.security_exception)) {
-        cog_fail_later("cog_gamepad_rumble: Android could not vibrate the pad");
+        core_api->fail_later("platform_api->gamepad_rumble: Android could not vibrate the pad");
     } else if (!rumble_refused) {
         rumble_refused = true;
-        cog_fail_later("cog_gamepad_rumble: Android refuses to vibrate the pad, since the app's manifest asks no "
+        core_api->fail_later("platform_api->gamepad_rumble: Android refuses to vibrate the pad, since the app's manifest asks no "
                        "android.permission.VIBRATE");
     }
 }

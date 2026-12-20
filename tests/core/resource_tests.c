@@ -23,7 +23,7 @@ static _Atomic int made, destroyed;
 
 static void destroy_test(void *object) {
     destroyed++;
-    cog_free(object);
+    core_api->free(object);
 }
 
 static const cog_resource_type test_type = {.name = "test", .destroy = destroy_test};
@@ -34,10 +34,10 @@ static const cog_resource_type widget_type = {.name = "widget", .destroy = destr
 static _Atomic(void *) last_made;
 
 static uint64_t create_as(cog_resource res, const cog_resource_type *type, cog_resource_state state) {
-    int *object = cog_alloc(sizeof *object);
+    int *object = core_api->alloc(sizeof *object);
     *object = ++made;
     last_made = object;
-    return cog_resource_put(res, type, object, state, "test_create");
+    return core_api->resource_put(res, type, object, state, "test_create");
 }
 
 static uint64_t test_create(cog_resource res) {
@@ -45,17 +45,17 @@ static uint64_t test_create(cog_resource res) {
 }
 
 static cog_resource test_get(const char *id) {
-    return cog_resource_get(id, &test_type, "test_get", nullptr);
+    return core_api->resource_get(id, &test_type, "test_get", nullptr);
 }
 
 // What a module's call does with a handle: its object, NULL when it cannot be used.
 static int *test_use(uint64_t handle) {
-    return cog_resource_object(handle, &test_type, "test_use", nullptr, nullptr);
+    return core_api->resource_object(handle, &test_type, "test_use", nullptr, nullptr);
 }
 
 static cog_resource_state test_state(uint64_t handle) {
     cog_resource_state state;
-    cog_resource_object(handle, &test_type, "test_state", &state, nullptr);
+    core_api->resource_object(handle, &test_type, "test_state", &state, nullptr);
     return state;
 }
 
@@ -74,31 +74,31 @@ static struct {
 } noted;
 
 static void forget_calls(void) {
-    cog_mutex_lock(&noted.lock);
+    core_api->mutex_lock(&noted.lock);
     memset(noted.calls, 0, sizeof noted.calls);
     memset(noted.id, 0, sizeof noted.id);
     noted.had_file = noted.reload = false;
-    cog_mutex_unlock(&noted.lock);
+    core_api->mutex_unlock(&noted.lock);
 }
 
 static int calls_of(int loader) {
-    cog_mutex_lock(&noted.lock);
+    core_api->mutex_lock(&noted.lock);
     int calls = noted.calls[loader];
-    cog_mutex_unlock(&noted.lock);
+    core_api->mutex_unlock(&noted.lock);
     return calls;
 }
 
 // Notes the call under its payload's index, then creates the id's resource.
 static void note(void *payload, cog_resource res, const char *id, cog_bytes file, bool reload) {
     int i = (int)(intptr_t)payload;
-    cog_mutex_lock(&noted.lock);
+    core_api->mutex_lock(&noted.lock);
     noted.calls[i]++;
     snprintf(noted.id[i], sizeof noted.id[i], "%s", id);
     noted.res[i] = res.id;
-    noted.thread[i] = cog_job_get_thread_index();
+    noted.thread[i] = core_api->job_get_thread_index();
     noted.had_file |= file.ptr || file.size;
     noted.reload |= reload;
-    cog_mutex_unlock(&noted.lock);
+    core_api->mutex_unlock(&noted.lock);
     test_create(res);
 }
 
@@ -111,7 +111,7 @@ static bool is_set(const void *flag) {
 static cog_resource_state load_hearing(const char *pattern, cog_resource_loader_fn fn, void *payload, const char *id) {
     static char quoted[64];
     snprintf(quoted, sizeof quoted, "\"%s\"", id);
-    cog_on_resource_request(pattern, false, fn, payload);
+    cog_plugin_register_loader(pattern, false, fn, payload);
     hear(quoted);
     load(id);
     cog_resource_state state = settle(id);
@@ -128,7 +128,7 @@ static const char *const table[] = {"*.png", "levels/*.json", "*.json", "ui/logo
 enum { table_rows = sizeof table / sizeof table[0] };
 
 static void register_table(cog_resource_loader_fn fn) {
-    for (int i = 0; i < table_rows; i++) cog_on_resource_request(table[i], false, fn, (void *)(intptr_t)i);
+    for (int i = 0; i < table_rows; i++) cog_plugin_register_loader(table[i], false, fn, (void *)(intptr_t)i);
 }
 
 TEST(with_architectures_table_registered_each_id_reaches_the_loader_the_table_names) {
@@ -161,12 +161,12 @@ TEST(with_architectures_table_registered_each_id_reaches_the_loader_the_table_na
 
 TEST(two_equally_specific_patterns_log_one_error_naming_the_id_and_the_later_ones_loader_runs) {
     forget_calls();
-    cog_on_resource_request("tie/*", false, note, (void *)0);
-    cog_on_resource_request("*.tie", false, note, (void *)1);
+    cog_plugin_register_loader("tie/*", false, note, (void *)0);
+    cog_plugin_register_loader("*.tie", false, note, (void *)1);
     hear("\"tie/a.tie\"");
     load("tie/a.tie");
     cog_resource_state state = settle("tie/a.tie");
-    cog_on_log(nullptr, nullptr);
+    core_api->on_log(nullptr, nullptr);
     unload("tie/a.tie");
     forget_loader("tie/*");
     forget_loader("*.tie");
@@ -181,9 +181,9 @@ TEST(two_equally_specific_patterns_log_one_error_naming_the_id_and_the_later_one
 
 TEST(registering_a_pattern_again_replaces_its_loader_and_makes_it_the_later_registration) {
     forget_calls();
-    cog_on_resource_request("again/*", false, note, (void *)0);
-    cog_on_resource_request("*.again", false, note, (void *)1);
-    cog_on_resource_request("again/*", false, note, (void *)2);
+    cog_plugin_register_loader("again/*", false, note, (void *)0);
+    cog_plugin_register_loader("*.again", false, note, (void *)1);
+    cog_plugin_register_loader("again/*", false, note, (void *)2);
     EXPECT_ERROR("\"again/a.again\": loader patterns \"*.again\" and \"again/*\"");
     load("again/a.again");
     cog_resource_state state = settle("again/a.again");
@@ -198,9 +198,9 @@ TEST(registering_a_pattern_again_replaces_its_loader_and_makes_it_the_later_regi
 
 TEST(a_better_pattern_registered_mid_request_does_not_move_it_and_a_null_fn_removes_a_loader) {
     forget_calls();
-    cog_on_resource_request("mid/*", false, note, (void *)0);
+    cog_plugin_register_loader("mid/*", false, note, (void *)0);
     load("mid/x.dat");
-    cog_on_resource_request("mid/x.*", false, note, (void *)1);
+    cog_plugin_register_loader("mid/x.*", false, note, (void *)1);
     cog_resource_state moved = settle("mid/x.dat");
     forget_loader("mid/x.*");
     forget_loader("mid/*");
@@ -213,15 +213,15 @@ TEST(a_better_pattern_registered_mid_request_does_not_move_it_and_a_null_fn_remo
     forget_loader("*");
     load("mid/y.dat");
     restore_builtin_loader();
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("mid/y.dat"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("mid/y.dat"));
     CHECK_EQ_INT(1, calls_of(0));
     unload("mid/y.dat");
 }
 
 TEST(a_null_pattern_does_nothing_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_on_resource_request: pattern is NULL");
-    cog_on_resource_request(nullptr, false, note, nullptr);
-    CHECK(strstr(cog_get_last_error(), "cog_on_resource_request: pattern is NULL") != nullptr);
+    EXPECT_ERROR("cog_plugin_register_loader: pattern is NULL");
+    cog_plugin_register_loader(nullptr, false, note, nullptr);
+    CHECK(strstr(core_api->get_last_error(), "cog_plugin_register_loader: pattern is NULL") != nullptr);
 }
 
 // ---- requests
@@ -241,7 +241,7 @@ static void create_and_hold(void *, cog_resource res, const char *, cog_bytes, b
 static void load_holding(const char *pattern, const char *id) {
     held.work = nullptr;
     held.returned = false;
-    cog_on_resource_request(pattern, false, create_and_hold, nullptr);
+    cog_plugin_register_loader(pattern, false, create_and_hold, nullptr);
     load(id);
     run_until(is_set, &held.returned);
     forget_loader(pattern);
@@ -249,10 +249,10 @@ static void load_holding(const char *pattern, const char *id) {
 
 TEST(a_loader_runs_once_as_a_background_item_with_the_ids_handle_and_the_id) {
     forget_calls();
-    cog_on_resource_request("once/*", false, note, (void *)0);
+    cog_plugin_register_loader("once/*", false, note, (void *)0);
     load("once/a");
     // Without workers, only a frame's background step runs it.
-    if (cog_job_get_worker_count() == 0) CHECK_EQ_INT(0, calls_of(0));
+    if (core_api->job_get_worker_count() == 0) CHECK_EQ_INT(0, calls_of(0));
     cog_resource_state state = settle("once/a");
     forget_loader("once/*");
     CHECK_EQ_INT(COG_RESOURCE_READY, state);
@@ -263,7 +263,7 @@ TEST(a_loader_runs_once_as_a_background_item_with_the_ids_handle_and_the_id) {
     CHECK(!noted.had_file);
     CHECK(!noted.reload);
     // On a worker where there are some, else on the main thread's background step.
-    if (cog_job_get_worker_count() != 0) CHECK(noted.thread[0] != 0);
+    if (core_api->job_get_worker_count() != 0) CHECK(noted.thread[0] != 0);
     cog_job_run_background(nullptr);
     CHECK_EQ_INT(1, calls_of(0));
     unload("once/a");
@@ -274,7 +274,7 @@ TEST(an_id_reads_pending_until_its_loader_and_the_work_held_open_have_returned_t
     CHECK(held.returned);
     CHECK(held.work != nullptr);
     cog_job_run_background(nullptr);
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("held/a"));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("held/a"));
     cog_resource_work_done(held.work);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("held/a"));
     unload("held/a");
@@ -288,8 +288,8 @@ TEST(outside_any_requests_work_nothing_is_held) {
 // ---- failing an id
 
 static void fail_twice(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_resource_fail(res, "bad data at byte %d", 12);
-    cog_resource_fail(res, "bad data again");
+    core_api->resource_fail(res, "bad data at byte %d", 12);
+    core_api->resource_fail(res, "bad data again");
 }
 
 static void create_nothing(void *, cog_resource, const char *, cog_bytes, bool) {}
@@ -307,28 +307,28 @@ TEST(a_loader_returning_having_created_nothing_fails_the_id_logged_once_starting
 }
 
 TEST(failing_handle_0_is_silent_and_a_stale_handle_sets_the_last_error) {
-    cog_resource_fail((cog_resource){}, "nothing");
-    EXPECT_ERROR("cog_resource_fail: resource 0x00000000000000ff is stale");
-    cog_resource_fail((cog_resource){0xff}, "nothing");
-    CHECK(strstr(cog_get_last_error(), "cog_resource_fail: resource 0x00000000000000ff is stale") != nullptr);
+    core_api->resource_fail((cog_resource){}, "nothing");
+    EXPECT_ERROR("core_api->resource_fail: resource 0x00000000000000ff is stale");
+    core_api->resource_fail((cog_resource){0xff}, "nothing");
+    CHECK(strstr(core_api->get_last_error(), "core_api->resource_fail: resource 0x00000000000000ff is stale") != nullptr);
 }
 
 TEST(failing_an_id_not_loaded_does_nothing_silently) {
-    cog_on_resource_request("failnot/*", false, note, (void *)0);
+    cog_plugin_register_loader("failnot/*", false, note, (void *)0);
     cog_resource res = test_get("failnot/a");
     cog_resource_state state = settle("failnot/a");
     forget_loader("failnot/*");
     CHECK_EQ_INT(COG_RESOURCE_READY, state);
     unload("failnot/a");
-    cog_resource_fail(res, "too late");
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("failnot/a"));
+    core_api->resource_fail(res, "too late");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("failnot/a"));
 }
 
 // ---- gets
 
 TEST(a_get_of_an_id_not_loaded_gives_its_handle_at_once_the_same_every_time_and_starts_one_request) {
     forget_calls();
-    cog_on_resource_request("get/*", false, note, (void *)0);
+    cog_plugin_register_loader("get/*", false, note, (void *)0);
     cog_resource first = test_get("get/a");
     CHECK(first.id != 0);
     CHECK_EQ_UINT(first.id, test_get("get/a").id);
@@ -347,43 +347,43 @@ TEST(a_get_of_an_id_not_loaded_gives_its_handle_at_once_the_same_every_time_and_
 TEST(a_get_of_a_null_id_gives_0_and_sets_the_last_error_naming_the_call) {
     EXPECT_ERROR("test_get: id is NULL");
     CHECK_EQ_UINT(0, test_get(nullptr).id);
-    CHECK(strstr(cog_get_last_error(), "test_get: id is NULL") != nullptr);
+    CHECK(strstr(core_api->get_last_error(), "test_get: id is NULL") != nullptr);
 }
 
 // ---- counts
 
 TEST(an_id_loaded_twice_runs_its_loader_once_and_stays_loaded_until_unloaded_twice) {
     forget_calls();
-    cog_on_resource_request("twice/*", false, note, (void *)0);
+    cog_plugin_register_loader("twice/*", false, note, (void *)0);
     const char *ids[] = {"twice/a", "twice/a"};
-    cog_resources_load(ids, 2);
+    core_api->resources_load(ids, 2);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("twice/a"));
     unload("twice/a");
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("twice/a"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("twice/a"));
     unload("twice/a");
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("twice/a"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("twice/a"));
     forget_loader("twice/*");
     CHECK_EQ_INT(1, calls_of(0));
 }
 
 TEST(a_get_that_started_the_load_counts_as_one_and_later_gets_add_nothing) {
     forget_calls();
-    cog_on_resource_request("got/*", false, note, (void *)0);
+    cog_plugin_register_loader("got/*", false, note, (void *)0);
     test_get("got/a");
     load("got/a");
     test_get("got/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("got/a"));
     unload("got/a");
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("got/a"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("got/a"));
     unload("got/a");
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("got/a"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("got/a"));
 
     // Loaded first, a get adds nothing.
     load("got/b");
     test_get("got/b");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("got/b"));
     unload("got/b");
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("got/b"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("got/b"));
     forget_loader("got/*");
     CHECK_EQ_INT(2, calls_of(0));
 }
@@ -405,15 +405,15 @@ static void with_workers_held(void (*body)(void)) {
 #if defined(__wasm__)
     body();
 #else
-    uint32_t workers = cog_job_get_worker_count();
+    uint32_t workers = core_api->job_get_worker_count();
     gate_open = 0;
     at_gate = 0;
-    cog_job gate = cog_job_run(held_at_gate, nullptr, workers, COG_JOB_HIGH);
+    cog_job gate = core_api->job_run(held_at_gate, nullptr, workers, COG_JOB_HIGH);
     while (at_gate < workers) sleep_ms(1);
     body();
     __atomic_store_n(&gate_open, 1, __ATOMIC_SEQ_CST);
-    cog_job_wait(gate);
-    cog_job_release(gate);
+    core_api->job_wait(gate);
+    core_api->job_release(gate);
     CHECK_EQ_UINT(workers, at_gate);
 #endif
 }
@@ -425,11 +425,11 @@ static void load_then_unload_early(void) {
 
 TEST(an_id_unloaded_to_0_before_its_loader_starts_is_never_called_and_loads_again_later) {
     forget_calls();
-    cog_on_resource_request("early/*", false, note, (void *)0);
+    cog_plugin_register_loader("early/*", false, note, (void *)0);
     with_workers_held(load_then_unload_early);
     cog_job_run_background(nullptr);
     CHECK_EQ_INT(0, calls_of(0));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("early/a"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("early/a"));
 
     // Loading it again starts a request of its own; the dropped one never calls the loader.
     load("early/a");
@@ -443,9 +443,9 @@ static _Atomic bool unloaded_first;
 
 static void unload_then_create(void *, cog_resource res, const char *id, cog_bytes, bool) {
     unload(id);
-    unloaded_first = cog_get_resource_state(id) == COG_RESOURCE_FAILED;
+    unloaded_first = core_api->get_resource_state(id) == COG_RESOURCE_FAILED;
     test_create(res);
-    cog_resource_fail(res, "dropped, so never logged");
+    core_api->resource_fail(res, "dropped, so never logged");
 }
 
 static bool some_destroyed(const void *) {
@@ -455,37 +455,37 @@ static bool some_destroyed(const void *) {
 TEST(a_resource_a_running_loader_creates_after_its_id_is_unloaded_to_0_is_dropped_silently) {
     made = destroyed = 0;
     unloaded_first = false;
-    cog_on_resource_request("drop/*", false, unload_then_create, nullptr);
+    cog_plugin_register_loader("drop/*", false, unload_then_create, nullptr);
     load("drop/a");
     run_until(some_destroyed, nullptr);
     forget_loader("drop/*");
     CHECK(unloaded_first);
     CHECK_EQ_INT(1, made);
     CHECK_EQ_INT(1, destroyed);
-    CHECK(test_use(cog_resource_id("drop/a").id) == nullptr);
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("drop/a"));
+    CHECK(test_use(core_api->resource_id("drop/a").id) == nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("drop/a"));
 }
 
 TEST(unloading_an_id_not_loaded_does_nothing_sets_the_last_error_and_logs) {
-    EXPECT_ERROR("cog_resources_unload: \"never/a\" is not loaded");
+    EXPECT_ERROR("core_api->resources_unload: \"never/a\" is not loaded");
     unload("never/a");
-    CHECK(strstr(cog_get_last_error(), "cog_resources_unload: \"never/a\" is not loaded") != nullptr);
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("never/a"));
+    CHECK(strstr(core_api->get_last_error(), "core_api->resources_unload: \"never/a\" is not loaded") != nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("never/a"));
 }
 
 TEST(null_ids_with_a_count_do_nothing_set_the_last_error_and_log) {
-    EXPECT_ERROR("cog_resources_load: ids is NULL with a count of 2");
-    EXPECT_ERROR("cog_resources_unload: ids is NULL with a count of 3");
-    cog_resources_load(nullptr, 2);
-    CHECK(strstr(cog_get_last_error(), "cog_resources_load: ids is NULL") != nullptr);
-    cog_resources_unload(nullptr, 3);
-    CHECK(strstr(cog_get_last_error(), "cog_resources_unload: ids is NULL") != nullptr);
-    cog_resources_load(nullptr, 0);
-    cog_resources_unload(nullptr, 0);
+    EXPECT_ERROR("core_api->resources_load: ids is NULL with a count of 2");
+    EXPECT_ERROR("core_api->resources_unload: ids is NULL with a count of 3");
+    core_api->resources_load(nullptr, 2);
+    CHECK(strstr(core_api->get_last_error(), "core_api->resources_load: ids is NULL") != nullptr);
+    core_api->resources_unload(nullptr, 3);
+    CHECK(strstr(core_api->get_last_error(), "core_api->resources_unload: ids is NULL") != nullptr);
+    core_api->resources_load(nullptr, 0);
+    core_api->resources_unload(nullptr, 0);
 }
 
 TEST(an_id_never_loaded_reads_failed_unlogged) {
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("never/b"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("never/b"));
 }
 
 TEST(with_the_built_in_loader_removed_an_id_no_loader_matches_reads_failed_and_is_logged) {
@@ -493,20 +493,20 @@ TEST(with_the_built_in_loader_removed_an_id_no_loader_matches_reads_failed_and_i
     forget_loader("*");
     CHECK(test_get("nomatch/a").id != 0);
     restore_builtin_loader();
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("nomatch/a"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("nomatch/a"));
     unload("nomatch/a");
 }
 
 TEST(cog_ids_are_always_loaded_and_ready_and_never_requested) {
     forget_calls();
-    cog_on_resource_request("cog:*", false, note, (void *)0);
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("cog:textures/white"));
+    cog_plugin_register_loader("cog:*", false, note, (void *)0);
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("cog:textures/white"));
     CHECK(test_get("cog:textures/white").id != 0);
     load("cog:textures/white");
     unload("cog:textures/white");
     unload("cog:textures/white");
     cog_job_run_background(nullptr);
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("cog:textures/white"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("cog:textures/white"));
     forget_loader("cog:*");
     CHECK_EQ_INT(0, calls_of(0));
 }
@@ -515,39 +515,39 @@ TEST(cog_ids_are_always_loaded_and_ready_and_never_requested) {
 
 TEST(cog_resource_id_gives_one_handle_per_id_the_same_through_a_load_and_an_unload_and_loads_nothing) {
     forget_calls();
-    cog_on_resource_request("rid/*", false, note, (void *)0);
-    cog_resource first = cog_resource_id("rid/a");
+    cog_plugin_register_loader("rid/*", false, note, (void *)0);
+    cog_resource first = core_api->resource_id("rid/a");
     CHECK(first.id != 0);
-    CHECK_EQ_UINT(first.id, cog_resource_id("rid/a").id);
+    CHECK_EQ_UINT(first.id, core_api->resource_id("rid/a").id);
     CHECK_EQ_INT(0, calls_of(0));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("rid/a"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("rid/a"));
 
     load("rid/a");
-    CHECK_EQ_UINT(first.id, cog_resource_id("rid/a").id);
+    CHECK_EQ_UINT(first.id, core_api->resource_id("rid/a").id);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("rid/a"));
     CHECK_EQ_UINT(first.id, noted.res[0]);
-    CHECK_EQ_UINT(first.id, cog_resource_id("rid/a").id);
+    CHECK_EQ_UINT(first.id, core_api->resource_id("rid/a").id);
     unload("rid/a");
-    CHECK_EQ_UINT(first.id, cog_resource_id("rid/a").id);
+    CHECK_EQ_UINT(first.id, core_api->resource_id("rid/a").id);
     CHECK_EQ_UINT(first.id, test_get("rid/a").id);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("rid/a"));
     forget_loader("rid/*");
     unload("rid/a");
-    CHECK(cog_resource_id("rid/b").id != first.id);
+    CHECK(core_api->resource_id("rid/b").id != first.id);
 }
 
 TEST(cog_new_resource_id_gives_a_new_handle_on_each_call) {
-    cog_resource a = cog_new_resource_id(), b = cog_new_resource_id();
+    cog_resource a = core_api->new_resource_id(), b = core_api->new_resource_id();
     CHECK(a.id != 0);
     CHECK(b.id != 0);
     CHECK(a.id != b.id);
-    CHECK(a.id != cog_resource_id("new/a").id);
+    CHECK(a.id != core_api->resource_id("new/a").id);
 }
 
 TEST(cog_resource_id_of_a_null_id_gives_0_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_resource_id: id is NULL");
-    CHECK_EQ_UINT(0, cog_resource_id(nullptr).id);
-    CHECK(strstr(cog_get_last_error(), "cog_resource_id: id is NULL") != nullptr);
+    EXPECT_ERROR("core_api->resource_id: id is NULL");
+    CHECK_EQ_UINT(0, core_api->resource_id(nullptr).id);
+    CHECK(strstr(core_api->get_last_error(), "core_api->resource_id: id is NULL") != nullptr);
 }
 
 // ---- creates into handles
@@ -563,7 +563,7 @@ static void forget_saw(void) {
 }
 
 static void note_error(void) {
-    snprintf(saw.error, sizeof saw.error, "%s", cog_get_last_error());
+    snprintf(saw.error, sizeof saw.error, "%s", core_api->get_last_error());
 }
 
 static void create_and_note(void *, cog_resource res, const char *, cog_bytes, bool) {
@@ -572,7 +572,7 @@ static void create_and_note(void *, cog_resource res, const char *, cog_bytes, b
 
 TEST(a_loaders_create_into_its_ids_handle_returns_that_handle_which_the_types_get_gives) {
     forget_saw();
-    cog_on_resource_request("kind/*", false, create_and_note, nullptr);
+    cog_plugin_register_loader("kind/*", false, create_and_note, nullptr);
     cog_resource res = test_get("kind/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("kind/a"));
     forget_loader("kind/*");
@@ -582,8 +582,8 @@ TEST(a_loaders_create_into_its_ids_handle_returns_that_handle_which_the_types_ge
     CHECK_EQ_INT(COG_RESOURCE_READY, test_state(res.id));
 
     EXPECT_ERROR("widget_get: \"kind/a\" holds a test, not a widget");
-    CHECK_EQ_UINT(0, cog_resource_get("kind/a", &widget_type, "widget_get", nullptr).id);
-    CHECK(strstr(cog_get_last_error(), "widget_get: \"kind/a\" holds a test, not a widget") != nullptr);
+    CHECK_EQ_UINT(0, core_api->resource_get("kind/a", &widget_type, "widget_get", nullptr).id);
+    CHECK(strstr(core_api->get_last_error(), "widget_get: \"kind/a\" holds a test, not a widget") != nullptr);
     unload("kind/a");
 }
 
@@ -595,19 +595,19 @@ static void create_twice(void *, cog_resource res, const char *, cog_bytes, bool
 
 static void create_into_another_id(void *, cog_resource res, const char *, cog_bytes, bool) {
     test_create(res);
-    saw.returned[0] = test_create(cog_resource_id("refuse/other"));
+    saw.returned[0] = test_create(core_api->resource_id("refuse/other"));
     note_error();
 }
 
 static void create_into_unmanaged(void *, cog_resource res, const char *, cog_bytes, bool) {
     test_create(res);
-    saw.returned[0] = test_create(cog_new_resource_id());
+    saw.returned[0] = test_create(core_api->new_resource_id());
     note_error();
 }
 
 // Loads id with fn as its loader, and gives the state it settled in.
 static cog_resource_state load_with(const char *pattern, cog_resource_loader_fn fn, const char *id) {
-    cog_on_resource_request(pattern, false, fn, nullptr);
+    cog_plugin_register_loader(pattern, false, fn, nullptr);
     load(id);
     cog_resource_state state = settle(id);
     forget_loader(pattern);
@@ -619,7 +619,7 @@ TEST(a_create_into_a_handle_holding_a_resource_returns_0_sets_the_last_error_and
     destroyed = 0;
     EXPECT_ERROR("test_create: \"refuse/twice\" holds a test already");
     CHECK_EQ_INT(COG_RESOURCE_READY, load_with("refuse/twice", create_twice, "refuse/twice"));
-    CHECK_EQ_UINT(cog_resource_id("refuse/twice").id, saw.returned[0]);
+    CHECK_EQ_UINT(core_api->resource_id("refuse/twice").id, saw.returned[0]);
     CHECK_EQ_UINT(0, saw.returned[1]);
     CHECK_EQ_STR("test_create: \"refuse/twice\" holds a test already", saw.error);
     CHECK_EQ_INT(1, destroyed);
@@ -633,7 +633,7 @@ TEST(a_loaders_create_into_another_ids_handle_returns_0_and_sets_the_last_error)
     CHECK_EQ_INT(COG_RESOURCE_READY, load_with("refuse/a", create_into_another_id, "refuse/a"));
     CHECK_EQ_UINT(0, saw.returned[0]);
     CHECK(strstr(saw.error, "\"refuse/other\" is not \"refuse/a\"") != nullptr);
-    CHECK(test_use(cog_resource_id("refuse/other").id) == nullptr);
+    CHECK(test_use(core_api->resource_id("refuse/other").id) == nullptr);
     unload("refuse/a");
 }
 
@@ -646,13 +646,13 @@ TEST(a_loaders_create_into_an_unmanaged_handle_returns_0_and_sets_the_last_error
     unload("refuse/b");
 }
 
-// A loader's create, and a part of it, as an atlas's texture is, put into a handle from cog_new_resource_id.
+// A loader's create, and a part of it, as an atlas's texture is, put into a handle from core_api->new_resource_id.
 static void create_with_a_part(void *, cog_resource res, const char *, cog_bytes, bool) {
     test_create(res);
-    cog_resource part = cog_new_resource_id();
-    int *object = cog_alloc(sizeof *object);
+    cog_resource part = core_api->new_resource_id();
+    int *object = core_api->alloc(sizeof *object);
     *object = ++made;
-    saw.returned[0] = cog_resource_put_part(part, &test_type, object, COG_RESOURCE_READY, "test_create_part");
+    saw.returned[0] = core_api->resource_put_part(part, &test_type, object, COG_RESOURCE_READY, "test_create_part");
     saw.returned[1] = part.id;
 }
 
@@ -661,46 +661,46 @@ TEST(a_loaders_part_goes_into_an_unmanaged_handle_and_stays_until_its_owner_dest
     CHECK_EQ_INT(COG_RESOURCE_READY, load_with("part/a", create_with_a_part, "part/a"));
     CHECK(saw.returned[0] != 0);
     CHECK_EQ_UINT(saw.returned[1], saw.returned[0]);
-    CHECK(cog_resource_managed(cog_resource_id("part/a").id));
-    CHECK(!cog_resource_managed(saw.returned[0]));
+    CHECK(core_api->resource_managed(core_api->resource_id("part/a").id));
+    CHECK(!core_api->resource_managed(saw.returned[0]));
     unload("part/a");
     CHECK(test_use(saw.returned[0]) != nullptr);
-    cog_resource_destroy(saw.returned[0], &test_type, "test_destroy");
-    CHECK(!cog_resource_managed(saw.returned[0]));
-    CHECK(!cog_resource_managed(0));
+    core_api->resource_destroy(saw.returned[0], &test_type, "test_destroy");
+    CHECK(!core_api->resource_managed(saw.returned[0]));
+    CHECK(!core_api->resource_managed(0));
 }
 
 TEST(a_create_from_outside_any_ids_work_into_an_ids_handle_returns_0_and_sets_the_last_error) {
     destroyed = 0;
-    cog_resource res = cog_resource_id("refuse/c");
+    cog_resource res = core_api->resource_id("refuse/c");
     EXPECT_ERROR("test_create: \"refuse/c\" is an id's handle, which only its loader creates into");
     CHECK_EQ_UINT(0, test_create(res));
-    CHECK(strstr(cog_get_last_error(), "test_create: \"refuse/c\" is an id's handle") != nullptr);
+    CHECK(strstr(core_api->get_last_error(), "test_create: \"refuse/c\" is an id's handle") != nullptr);
     CHECK_EQ_INT(1, destroyed);
     CHECK(test_use(res.id) == nullptr);
 }
 
 TEST(a_refused_cog_data_create_does_nothing) {
-    cog_resource res = cog_new_resource_id();
+    cog_resource res = core_api->new_resource_id();
     CHECK_EQ_UINT(res.id, test_create(res));
     int *object = test_use(res.id);
     int value = 7;
-    EXPECT_ERROR("cog_data_create: resource 0x");
-    EXPECT_ERROR("cog_data_create: \"refuse/data\" is an id's handle");
-    cog_data_create(res, COG_BYTES(value));
-    CHECK(strstr(cog_get_last_error(), "holds a test already") != nullptr);
+    EXPECT_ERROR("core_api->data_create: resource 0x");
+    EXPECT_ERROR("core_api->data_create: \"refuse/data\" is an id's handle");
+    core_api->data_create(res, COG_BYTES(value));
+    CHECK(strstr(core_api->get_last_error(), "holds a test already") != nullptr);
     CHECK_EQ_PTR(object, test_use(res.id));
-    cog_data_create(cog_resource_id("refuse/data"), COG_BYTES(value));
-    CHECK(test_use(cog_resource_id("refuse/data").id) == nullptr);
-    cog_resource_destroy(res.id, &test_type, "test_destroy");
+    core_api->data_create(core_api->resource_id("refuse/data"), COG_BYTES(value));
+    CHECK(test_use(core_api->resource_id("refuse/data").id) == nullptr);
+    core_api->resource_destroy(res.id, &test_type, "test_destroy");
 }
 
 TEST(a_create_into_a_stale_handle_returns_0_and_into_handle_0_silently) {
-    cog_resource res = cog_new_resource_id();
-    cog_resource_destroy(res.id, &test_type, "test_destroy");
+    cog_resource res = core_api->new_resource_id();
+    core_api->resource_destroy(res.id, &test_type, "test_destroy");
     EXPECT_ERROR("test_create: resource 0x");
     CHECK_EQ_UINT(0, test_create(res));
-    CHECK(strstr(cog_get_last_error(), "is stale") != nullptr);
+    CHECK(strstr(core_api->get_last_error(), "is stale") != nullptr);
     CHECK_EQ_UINT(0, test_create((cog_resource){}));
 }
 
@@ -717,7 +717,7 @@ static cog_resource container_handle(const char *id, int i) {
     static const char *const labels[3] = {"", "#a", "#b"};
     char sub[64];
     snprintf(sub, sizeof sub, "%s%s", id, labels[i]);
-    return cog_resource_id(sub);
+    return core_api->resource_id(sub);
 }
 
 static void create_three(cog_resource res, const char *id, cog_resource_state state) {
@@ -734,7 +734,7 @@ static void create_container(void *, cog_resource res, const char *id, cog_bytes
 
 TEST(a_loaders_creates_into_sub_ids_are_their_gets_and_a_sub_ids_state_is_its_ids) {
     container_calls = 0;
-    cog_on_resource_request("box/*", false, create_container, nullptr);
+    cog_plugin_register_loader("box/*", false, create_container, nullptr);
     load("box/1");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("box/1"));
     CHECK_EQ_UINT(test_get("box/1").id, container_handles[0]);
@@ -742,10 +742,10 @@ TEST(a_loaders_creates_into_sub_ids_are_their_gets_and_a_sub_ids_state_is_its_id
     CHECK_EQ_UINT(test_get("box/1#b").id, container_handles[2]);
     CHECK(container_handles[1] != container_handles[2]);
     CHECK(test_use(container_handles[1]) != nullptr);
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("box/1#a"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("box/1#never"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("box/1#a"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("box/1#never"));
     unload("box/1");
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("box/1#a"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("box/1#a"));
     forget_loader("box/*");
     CHECK_EQ_INT(1, container_calls);
 }
@@ -753,15 +753,15 @@ TEST(a_loaders_creates_into_sub_ids_are_their_gets_and_a_sub_ids_state_is_its_id
 TEST(getting_a_sub_id_loads_its_id_and_unloading_it_unloads_its_id) {
     container_calls = 0;
     forget_calls();
-    cog_on_resource_request("box/*", false, create_container, nullptr);
+    cog_plugin_register_loader("box/*", false, create_container, nullptr);
     cog_resource sub = test_get("box/2#a");
     CHECK(sub.id != 0);
-    CHECK(sub.id != cog_resource_id("box/2").id);
+    CHECK(sub.id != core_api->resource_id("box/2").id);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("box/2#a"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("box/2"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("box/2"));
     CHECK_EQ_UINT(sub.id, container_handles[1]);
     unload("box/2#b");
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("box/2"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("box/2"));
     forget_loader("box/*");
     CHECK_EQ_INT(1, container_calls);
 }
@@ -769,7 +769,7 @@ TEST(getting_a_sub_id_loads_its_id_and_unloading_it_unloads_its_id) {
 static void create_sub_only(void *, cog_resource, const char *id, cog_bytes, bool) {
     char sub[64];
     snprintf(sub, sizeof sub, "%s#only", id);
-    test_create(cog_resource_id(sub));
+    test_create(core_api->resource_id(sub));
 }
 
 TEST(an_ids_sub_id_counts_as_created_under_it) {
@@ -789,7 +789,7 @@ static void create_pending(void *, cog_resource res, const char *id, cog_bytes, 
 // Loads id with create_pending as its loader, until its loader has returned.
 static void load_pending(const char *pattern, const char *id) {
     pending_created = false;
-    cog_on_resource_request(pattern, false, create_pending, nullptr);
+    cog_plugin_register_loader(pattern, false, create_pending, nullptr);
     load(id);
     run_until(is_set, &pending_created);
     forget_loader(pattern);
@@ -799,36 +799,36 @@ TEST(an_id_stays_pending_while_a_resource_is_pending_and_turns_ready_once_the_la
     load_pending("pend/*", "pend/a");
     CHECK(pending_created);
     uint64_t handles[3] = {container_handles[0], container_handles[1], container_handles[2]};
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("pend/a"));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("pend/a"));
     CHECK_EQ_INT(COG_RESOURCE_PENDING, test_state(handles[1]));
-    cog_resource_ready(handles[0], container_objects[0]);
-    cog_resource_ready(handles[2], container_objects[2]);
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("pend/a"));
+    core_api->resource_ready(handles[0], container_objects[0]);
+    core_api->resource_ready(handles[2], container_objects[2]);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("pend/a"));
     CHECK_EQ_INT(COG_RESOURCE_READY, test_state(handles[2]));
     // A report for an object the handle does not hold changes nothing.
-    cog_resource_ready(handles[1], container_objects[0]);
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("pend/a"));
-    cog_resource_ready(handles[1], container_objects[1]);
+    core_api->resource_ready(handles[1], container_objects[0]);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("pend/a"));
+    core_api->resource_ready(handles[1], container_objects[1]);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("pend/a"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("pend/a#a"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("pend/a#a"));
     unload("pend/a");
 }
 
 TEST(a_resource_failing_after_its_id_is_ready_fails_the_id_logged_once_and_destroys_all_it_created) {
     load_pending("late/*", "late/a");
     uint64_t handles[3] = {container_handles[0], container_handles[1], container_handles[2]};
-    for (int i = 0; i < 3; i++) cog_resource_ready(handles[i], container_objects[i]);
+    for (int i = 0; i < 3; i++) core_api->resource_ready(handles[i], container_objects[i]);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("late/a"));
     destroyed = 0;
     hear("\"late/a");
-    cog_resource_failed(handles[1], container_objects[1], "bad data at %d", 3);
-    cog_resource_failed(handles[2], container_objects[2], "bad again");
-    cog_resource_fail((cog_resource){handles[0]}, "and again");
-    cog_on_log(nullptr, nullptr);
+    core_api->resource_failed(handles[1], container_objects[1], "bad data at %d", 3);
+    core_api->resource_failed(handles[2], container_objects[2], "bad again");
+    core_api->resource_fail((cog_resource){handles[0]}, "and again");
+    core_api->on_log(nullptr, nullptr);
     CHECK_EQ_INT(1, heard.count);
     CHECK_EQ_STR("\"late/a#a\": test: bad data at 3", heard.last);
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("late/a"));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("late/a#b"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("late/a"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("late/a#b"));
     CHECK_EQ_INT(3, destroyed);
     for (int i = 0; i < 3; i++) {
         CHECK(test_use(handles[i]) == nullptr);
@@ -842,8 +842,8 @@ static _Atomic bool failed_returned;
 static void create_then_fail(void *, cog_resource res, const char *id, cog_bytes, bool) {
     char sub[64];
     snprintf(sub, sizeof sub, "%s#a", id);
-    test_create(cog_resource_id(sub));
-    cog_resource_fail(res, "wrong");
+    test_create(core_api->resource_id(sub));
+    core_api->resource_fail(res, "wrong");
     // Created after the id failed, so dropped.
     saw.returned[0] = test_create(res);
     failed_returned = true;
@@ -860,21 +860,21 @@ TEST(an_id_its_loader_fails_has_everything_it_created_destroyed_and_later_create
     CHECK_EQ_INT(1, heard.count);
     CHECK_EQ_STR("\"failall/a\": wrong", heard.last);
     CHECK_EQ_INT(2, destroyed);
-    CHECK_EQ_UINT(cog_resource_id("failall/a").id, saw.returned[0]);
-    CHECK(test_use(cog_resource_id("failall/a#a").id) == nullptr);
+    CHECK_EQ_UINT(core_api->resource_id("failall/a").id, saw.returned[0]);
+    CHECK(test_use(core_api->resource_id("failall/a#a").id) == nullptr);
 }
 
 TEST(failing_an_unmanaged_handle_does_nothing_and_sets_the_last_error) {
-    cog_resource res = cog_new_resource_id();
-    EXPECT_ERROR("cog_resource_fail: resource 0x");
-    cog_resource_fail(res, "no id");
-    CHECK(strstr(cog_get_last_error(), "is unmanaged: only an id fails") != nullptr);
+    cog_resource res = core_api->new_resource_id();
+    EXPECT_ERROR("core_api->resource_fail: resource 0x");
+    core_api->resource_fail(res, "no id");
+    CHECK(strstr(core_api->get_last_error(), "is unmanaged: only an id fails") != nullptr);
 }
 
 // ---- unloading
 
 TEST(unloading_destroys_an_ids_resources_and_its_sub_ids_whose_handles_then_do_nothing_and_loading_again_fills_them) {
-    cog_on_resource_request("box/*", false, create_container, nullptr);
+    cog_plugin_register_loader("box/*", false, create_container, nullptr);
     load("box/3");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("box/3"));
     uint64_t first[3] = {container_handles[0], container_handles[1], container_handles[2]};
@@ -885,7 +885,7 @@ TEST(unloading_destroys_an_ids_resources_and_its_sub_ids_whose_handles_then_do_n
     for (int i = 0; i < 3; i++) {
         CHECK(test_use(first[i]) == nullptr);
         CHECK_EQ_INT(COG_RESOURCE_FAILED, test_state(first[i]));
-        cog_resource_destroy(first[i], &test_type, "test_destroy");
+        core_api->resource_destroy(first[i], &test_type, "test_destroy");
     }
     load("box/3");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("box/3"));
@@ -899,21 +899,21 @@ TEST(unloading_destroys_an_ids_resources_and_its_sub_ids_whose_handles_then_do_n
 
 TEST(an_empty_handle_of_a_loading_id_reads_pending) {
     load_holding("hold2/*", "hold2/a");
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, test_state(cog_resource_id("hold2/a#later").id));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, test_state(core_api->resource_id("hold2/a#later").id));
     cog_resource_work_done(held.work);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("hold2/a"));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, test_state(cog_resource_id("hold2/a#later").id));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, test_state(core_api->resource_id("hold2/a#later").id));
     unload("hold2/a");
 }
 
 // ---- managed and unmanaged resources
 
 TEST(an_unmanaged_resource_survives_unloads_and_once_destroyed_its_handle_is_stale) {
-    cog_resource res = cog_new_resource_id();
+    cog_resource res = core_api->new_resource_id();
     CHECK_EQ_INT(COG_RESOURCE_FAILED, test_state(res.id));
     CHECK_EQ_UINT(res.id, test_create(res));
     CHECK_EQ_INT(COG_RESOURCE_READY, test_state(res.id));
-    cog_on_resource_request("box/*", false, create_container, nullptr);
+    cog_plugin_register_loader("box/*", false, create_container, nullptr);
     load("box/4");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("box/4"));
     unload("box/4");
@@ -921,133 +921,133 @@ TEST(an_unmanaged_resource_survives_unloads_and_once_destroyed_its_handle_is_sta
     CHECK(test_use(res.id) != nullptr);
 
     destroyed = 0;
-    cog_resource_destroy(res.id, &test_type, "test_destroy");
+    core_api->resource_destroy(res.id, &test_type, "test_destroy");
     CHECK_EQ_INT(1, destroyed);
     EXPECT_ERROR("test_use: resource 0x");
     EXPECT_ERROR("test_destroy: resource 0x");
     EXPECT_ERROR("test_state: resource 0x");
     CHECK(test_use(res.id) == nullptr);
-    CHECK(strstr(cog_get_last_error(), "is stale") != nullptr);
-    cog_resource_destroy(res.id, &test_type, "test_destroy");
+    CHECK(strstr(core_api->get_last_error(), "is stale") != nullptr);
+    core_api->resource_destroy(res.id, &test_type, "test_destroy");
     CHECK_EQ_INT(COG_RESOURCE_FAILED, test_state(res.id));
     CHECK_EQ_INT(1, destroyed);
-    cog_resource_destroy(0, &test_type, "test_destroy");
+    core_api->resource_destroy(0, &test_type, "test_destroy");
     CHECK(test_use(0) == nullptr);
 }
 
 TEST(destroying_an_ids_resource_does_nothing_and_sets_the_last_error) {
-    cog_on_resource_request("keep/*", false, note, (void *)0);
+    cog_plugin_register_loader("keep/*", false, note, (void *)0);
     cog_resource res = test_get("keep/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("keep/a"));
     forget_loader("keep/*");
     EXPECT_ERROR("test_destroy: \"keep/a\" is an id's resource, destroyed only when its id is unloaded");
-    cog_resource_destroy(res.id, &test_type, "test_destroy");
+    core_api->resource_destroy(res.id, &test_type, "test_destroy");
     CHECK(test_use(res.id) != nullptr);
     unload("keep/a");
 }
 
 TEST(a_use_of_a_handle_holding_another_type_gives_null_and_sets_the_last_error) {
-    cog_resource res = cog_new_resource_id();
+    cog_resource res = core_api->new_resource_id();
     create_as(res, &widget_type, COG_RESOURCE_READY);
     EXPECT_ERROR("test_use: resource 0x");
     EXPECT_ERROR("test_destroy: resource 0x");
     CHECK(test_use(res.id) == nullptr);
-    CHECK(strstr(cog_get_last_error(), "holds a widget, not a test") != nullptr);
-    cog_resource_destroy(res.id, &test_type, "test_destroy");
-    CHECK(cog_resource_object(res.id, &widget_type, "widget_use", nullptr, nullptr) != nullptr);
-    cog_resource_destroy(res.id, &widget_type, "widget_destroy");
+    CHECK(strstr(core_api->get_last_error(), "holds a widget, not a test") != nullptr);
+    core_api->resource_destroy(res.id, &test_type, "test_destroy");
+    CHECK(core_api->resource_object(res.id, &widget_type, "widget_use", nullptr, nullptr) != nullptr);
+    core_api->resource_destroy(res.id, &widget_type, "widget_destroy");
 }
 
 // A read with a NULL call, as a background item makes, reads a stale handle and one holding another type as FAILED and
 // fails nothing; with a call, the same reads fail it.
 TEST(a_read_with_a_null_call_of_a_stale_handle_or_one_holding_another_type_reads_failed_and_logs_nothing) {
-    cog_resource stale = cog_new_resource_id(), widget = cog_new_resource_id();
+    cog_resource stale = core_api->new_resource_id(), widget = core_api->new_resource_id();
     create_as(stale, &test_type, COG_RESOURCE_READY);
-    cog_resource_destroy(stale.id, &test_type, "test_destroy");
+    core_api->resource_destroy(stale.id, &test_type, "test_destroy");
     create_as(widget, &widget_type, COG_RESOURCE_READY);
     char before[256];
-    snprintf(before, sizeof before, "%s", cog_get_last_error());
+    snprintf(before, sizeof before, "%s", core_api->get_last_error());
     cog_resource_state state = COG_RESOURCE_READY;
-    CHECK(cog_resource_object(stale.id, &test_type, nullptr, &state, nullptr) == nullptr);
+    CHECK(core_api->resource_object(stale.id, &test_type, nullptr, &state, nullptr) == nullptr);
     CHECK_EQ_INT(COG_RESOURCE_FAILED, state);
     state = COG_RESOURCE_READY;
-    CHECK(cog_resource_object(widget.id, &test_type, nullptr, &state, nullptr) == nullptr);
+    CHECK(core_api->resource_object(widget.id, &test_type, nullptr, &state, nullptr) == nullptr);
     CHECK_EQ_INT(COG_RESOURCE_FAILED, state);
-    CHECK_EQ_STR(before, cog_get_last_error());
+    CHECK_EQ_STR(before, core_api->get_last_error());
 
     EXPECT_ERROR("test_state: resource 0x");
     CHECK_EQ_INT(COG_RESOURCE_FAILED, test_state(stale.id));
-    CHECK(strstr(cog_get_last_error(), "test_state: resource 0x") != nullptr);
-    CHECK(strstr(cog_get_last_error(), "is stale") != nullptr);
+    CHECK(strstr(core_api->get_last_error(), "test_state: resource 0x") != nullptr);
+    CHECK(strstr(core_api->get_last_error(), "is stale") != nullptr);
     EXPECT_ERROR("test_state: resource 0x");
     CHECK_EQ_INT(COG_RESOURCE_FAILED, test_state(widget.id));
-    CHECK(strstr(cog_get_last_error(), "holds a widget, not a test") != nullptr);
-    cog_resource_destroy(widget.id, &widget_type, "widget_destroy");
+    CHECK(strstr(core_api->get_last_error(), "holds a widget, not a test") != nullptr);
+    core_api->resource_destroy(widget.id, &widget_type, "widget_destroy");
 }
 
 // Why a module's call refuses handle, as a play of a failed sound is refused: "" where the read logged why itself, and
 // "not FAILED" for a handle that does not read FAILED.
-static char refused[cog_resource_why_size];
+static char refused[COG_RESOURCE_WHY_SIZE];
 
 static const char *why_refused(uint64_t handle) {
     cog_resource_state state;
-    cog_resource_object_why(handle, &test_type, "test_use", &state, refused);
+    core_api->resource_object_why(handle, &test_type, "test_use", &state, refused);
     return state == COG_RESOURCE_FAILED ? refused : "not FAILED";
 }
 
 TEST(a_read_refused_for_an_ids_handle_reading_failed_gives_why_not_loaded_failed_or_holding_nothing) {
-    cog_on_resource_request("refuse/bad", false, fail_twice, nullptr);
+    cog_plugin_register_loader("refuse/bad", false, fail_twice, nullptr);
     hear("\"refuse/bad\"");
     load("refuse/bad");
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle("refuse/bad"));
     CHECK_EQ_INT(1, errors_heard(1));
     forget_loader("refuse/bad");
-    cog_on_resource_request("refuse/good", false, note, (void *)0);
+    cog_plugin_register_loader("refuse/good", false, note, (void *)0);
     load("refuse/good");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("refuse/good"));
     forget_loader("refuse/good");
-    CHECK_EQ_STR("\"refuse/never\" is not loaded", why_refused(cog_resource_id("refuse/never").id));
-    CHECK_EQ_STR("\"refuse/bad\" failed", why_refused(cog_resource_id("refuse/bad").id));
-    CHECK_EQ_STR("\"refuse/good#never\" holds no test", why_refused(cog_resource_id("refuse/good#never").id));
+    CHECK_EQ_STR("\"refuse/never\" is not loaded", why_refused(core_api->resource_id("refuse/never").id));
+    CHECK_EQ_STR("\"refuse/bad\" failed", why_refused(core_api->resource_id("refuse/bad").id));
+    CHECK_EQ_STR("\"refuse/good#never\" holds no test", why_refused(core_api->resource_id("refuse/good#never").id));
     unload("refuse/bad");
     unload("refuse/good");
 }
 
 TEST(a_read_refused_for_an_unmanaged_handle_reading_failed_gives_why_and_for_0_stale_or_another_type_nothing) {
-    cog_resource res = cog_new_resource_id(), widget = cog_new_resource_id();
+    cog_resource res = core_api->new_resource_id(), widget = core_api->new_resource_id();
     char holds_no[64], failed[64];
     snprintf(holds_no, sizeof holds_no, "resource 0x%016llx holds no test", (unsigned long long)res.id);
     snprintf(failed, sizeof failed, "test 0x%016llx failed", (unsigned long long)res.id);
     CHECK_EQ_STR(holds_no, why_refused(res.id));
     create_as(res, &test_type, COG_RESOURCE_PENDING);
     EXPECT_ERROR(": no pixels");
-    cog_resource_failed(res.id, last_made, "no pixels");
+    core_api->resource_failed(res.id, last_made, "no pixels");
     CHECK_EQ_STR(failed, why_refused(res.id));
     CHECK_EQ_STR("", why_refused(0));
     create_as(widget, &widget_type, COG_RESOURCE_READY);
     EXPECT_ERROR("holds a widget, not a test");
     CHECK_EQ_STR("", why_refused(widget.id));
-    cog_resource_destroy(res.id, &test_type, "test_destroy");
+    core_api->resource_destroy(res.id, &test_type, "test_destroy");
     EXPECT_ERROR("is stale");
     CHECK_EQ_STR("", why_refused(res.id));
-    cog_resource_destroy(widget.id, &widget_type, "widget_destroy");
+    core_api->resource_destroy(widget.id, &widget_type, "widget_destroy");
 }
 
 TEST(an_unmanaged_resource_failing_is_logged_with_its_handle_and_kept_reading_failed) {
-    cog_resource res = cog_new_resource_id();
+    cog_resource res = core_api->new_resource_id();
     create_as(res, &test_type, COG_RESOURCE_PENDING);
     void *object = last_made;
     char expected[64];
     snprintf(expected, sizeof expected, "test 0x%016llx: no pixels", (unsigned long long)res.id);
     hear("test 0x");
-    cog_resource_failed(res.id, object, "no pixels");
-    cog_resource_failed(res.id, object, "no pixels again");
-    cog_on_log(nullptr, nullptr);
+    core_api->resource_failed(res.id, object, "no pixels");
+    core_api->resource_failed(res.id, object, "no pixels again");
+    core_api->on_log(nullptr, nullptr);
     CHECK_EQ_INT(1, heard.count);
     CHECK_EQ_STR(expected, heard.last);
     CHECK_EQ_PTR(object, test_use(res.id));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, test_state(res.id));
-    cog_resource_destroy(res.id, &test_type, "test_destroy");
+    core_api->resource_destroy(res.id, &test_type, "test_destroy");
 }
 
 // ---- CPU data
@@ -1055,7 +1055,7 @@ TEST(an_unmanaged_resource_failing_is_logged_with_its_handle_and_kept_reading_fa
 static const char hello[] = "hello, data";
 
 static void create_data_and_hold(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_data_create(res, (cog_bytes){hello, sizeof hello});
+    core_api->data_create(res, (cog_bytes){hello, sizeof hello});
     held.work = cog_resource_work_hold();
     held.returned = true;
 }
@@ -1063,15 +1063,15 @@ static void create_data_and_hold(void *, cog_resource res, const char *, cog_byt
 TEST(cog_data_get_gives_empty_bytes_at_once_the_copied_bytes_once_ready_and_empty_again_after_an_unload) {
     held.work = nullptr;
     held.returned = false;
-    cog_on_resource_request("data/*", false, create_data_and_hold, nullptr);
-    cog_bytes bytes = cog_data_get("data/a");
+    cog_plugin_register_loader("data/*", false, create_data_and_hold, nullptr);
+    cog_bytes bytes = core_api->data_get("data/a");
     CHECK(bytes.ptr == nullptr);
     CHECK_EQ_UINT(0, bytes.size);
     run_until(is_set, &held.returned);
-    CHECK_EQ_UINT(0, cog_data_get("data/a").size);
+    CHECK_EQ_UINT(0, core_api->data_get("data/a").size);
     cog_resource_work_done(held.work);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("data/a"));
-    bytes = cog_data_get("data/a");
+    bytes = core_api->data_get("data/a");
     CHECK_EQ_UINT(sizeof hello, bytes.size);
     CHECK(bytes.ptr != hello);
     CHECK(memcmp(bytes.ptr, hello, sizeof hello) == 0);
@@ -1081,7 +1081,7 @@ TEST(cog_data_get_gives_empty_bytes_at_once_the_copied_bytes_once_ready_and_empt
 
     unload("data/a");
     held.returned = false;
-    bytes = cog_data_get("data/a");
+    bytes = core_api->data_get("data/a");
     CHECK(bytes.ptr == nullptr);
     CHECK_EQ_UINT(0, bytes.size);
     run_until(is_set, &held.returned);
@@ -1092,15 +1092,15 @@ TEST(cog_data_get_gives_empty_bytes_at_once_the_copied_bytes_once_ready_and_empt
 }
 
 TEST(cog_data_create_copies_empty_bytes_and_refuses_a_null_pointer_with_a_size) {
-    cog_resource res = cog_new_resource_id();
-    cog_data_create(res, (cog_bytes){});
-    EXPECT_ERROR("cog_data_create: data.ptr is NULL with a size of 4");
-    cog_resource other = cog_new_resource_id();
-    cog_data_create(other, (cog_bytes){nullptr, 4});
-    CHECK(strstr(cog_get_last_error(), "data.ptr is NULL") != nullptr);
-    EXPECT_ERROR("cog_data_create: resource 0x");
-    cog_data_create(res, (cog_bytes){hello, 1});
-    CHECK(strstr(cog_get_last_error(), "holds a data already") != nullptr);
+    cog_resource res = core_api->new_resource_id();
+    core_api->data_create(res, (cog_bytes){});
+    EXPECT_ERROR("core_api->data_create: data.ptr is NULL with a size of 4");
+    cog_resource other = core_api->new_resource_id();
+    core_api->data_create(other, (cog_bytes){nullptr, 4});
+    CHECK(strstr(core_api->get_last_error(), "data.ptr is NULL") != nullptr);
+    EXPECT_ERROR("core_api->data_create: resource 0x");
+    core_api->data_create(res, (cog_bytes){hello, 1});
+    CHECK(strstr(core_api->get_last_error(), "holds a data already") != nullptr);
 }
 
 // ---- dependencies
@@ -1133,9 +1133,9 @@ static struct {
 
 static void create_gated(void *payload, cog_resource res, const char *, cog_bytes, bool) {
     int i = (int)(intptr_t)payload;
-    int *object = cog_alloc(sizeof *object);
+    int *object = core_api->alloc(sizeof *object);
     gated[i].object = object;
-    gated[i].handle = cog_resource_put(res, &test_type, object, COG_RESOURCE_PENDING, "test_create");
+    gated[i].handle = core_api->resource_put(res, &test_type, object, COG_RESOURCE_PENDING, "test_create");
 }
 
 static bool both_gated(const void *) {
@@ -1147,7 +1147,7 @@ static bool first_gated(const void *) {
 }
 
 static void open_gate(int i) {
-    cog_resource_ready(gated[i].handle, gated[i].object);
+    core_api->resource_ready(gated[i].handle, gated[i].object);
 }
 
 // A test resource made from two others, as a module's create taking them: pending until both are, then ready, or
@@ -1163,10 +1163,10 @@ static bool wait_for_parts(void *payload, uint32_t) {
     cog_resource_state states[2] = {test_state(m->parts[0]), test_state(m->parts[1])};
     if (states[0] == COG_RESOURCE_PENDING || states[1] == COG_RESOURCE_PENDING) return false;
     if (states[0] == COG_RESOURCE_READY && states[1] == COG_RESOURCE_READY)
-        cog_resource_ready(m->handle, m->object);
+        core_api->resource_ready(m->handle, m->object);
     else
-        cog_resource_failed(m->handle, m->object, "a part failed");
-    cog_free(m);
+        core_api->resource_failed(m->handle, m->object, "a part failed");
+    core_api->free(m);
     return true;
 }
 
@@ -1175,29 +1175,29 @@ static _Atomic uint64_t pair_got[2];
 static _Atomic bool pair_returned;
 
 static void create_from_pair(void *, cog_resource res, const char *, cog_bytes, bool) {
-    made_from *m = cog_alloc(sizeof *m);
+    made_from *m = core_api->alloc(sizeof *m);
     for (int i = 0; i < 2; i++) pair_got[i] = m->parts[i] = test_get(pair_parts[i]).id;
-    m->object = cog_alloc(sizeof(int));
-    m->handle = cog_resource_put(res, &test_type, m->object, COG_RESOURCE_PENDING, "test_create");
-    cog_job_release(cog_job_run(wait_for_parts, m, 1, COG_JOB_BACKGROUND));
+    m->object = core_api->alloc(sizeof(int));
+    m->handle = core_api->resource_put(res, &test_type, m->object, COG_RESOURCE_PENDING, "test_create");
+    core_api->job_release(core_api->job_run(wait_for_parts, m, 1, COG_JOB_BACKGROUND));
     pair_returned = true;
 }
 
 TEST(a_loader_getting_two_ids_has_their_handles_at_once_and_a_resource_made_from_them_is_ready_once_both_are) {
     memset(gated, 0, sizeof gated);
     pair_returned = false;
-    cog_on_resource_request("pair/a", false, create_from_pair, nullptr);
-    cog_on_resource_request("pair/b", false, create_gated, (void *)0);
-    cog_on_resource_request("pair/c", false, create_gated, (void *)1);
+    cog_plugin_register_loader("pair/a", false, create_from_pair, nullptr);
+    cog_plugin_register_loader("pair/b", false, create_gated, (void *)0);
+    cog_plugin_register_loader("pair/c", false, create_gated, (void *)1);
     load("pair/a");
     run_until(is_set, &pair_returned);
-    CHECK_EQ_UINT(cog_resource_id("pair/b").id, pair_got[0]);
-    CHECK_EQ_UINT(cog_resource_id("pair/c").id, pair_got[1]);
+    CHECK_EQ_UINT(core_api->resource_id("pair/b").id, pair_got[0]);
+    CHECK_EQ_UINT(core_api->resource_id("pair/c").id, pair_got[1]);
     run_until(both_gated, nullptr);
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("pair/a"));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("pair/a"));
     open_gate(0);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("pair/b"));
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("pair/a"));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("pair/a"));
     open_gate(1);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("pair/a"));
     forget_loader("pair/a");
@@ -1213,9 +1213,9 @@ static void share(const char *prefix, bool a_unloaded_first) {
     static const char *gets[2] = {ids[2], nullptr};
     for (int i = 0; i < 3; i++) snprintf(ids[i], sizeof ids[i], "%s/%c", prefix, 'a' + i);
     forget_calls();
-    cog_on_resource_request(ids[0], false, get_then_create, gets);
-    cog_on_resource_request(ids[1], false, get_then_create, gets);
-    cog_on_resource_request(ids[2], false, note, (void *)0);
+    cog_plugin_register_loader(ids[0], false, get_then_create, gets);
+    cog_plugin_register_loader(ids[1], false, get_then_create, gets);
+    cog_plugin_register_loader(ids[2], false, note, (void *)0);
     load(ids[0]);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(ids[0]));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(ids[2]));
@@ -1223,13 +1223,13 @@ static void share(const char *prefix, bool a_unloaded_first) {
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(ids[1]));
     CHECK_EQ_INT(1, calls_of(0));
     const char *first = ids[a_unloaded_first ? 0 : 1], *second = ids[a_unloaded_first ? 1 : 0];
-    int *c = test_use(cog_resource_id(ids[2]).id);
+    int *c = test_use(core_api->resource_id(ids[2]).id);
     unload(first);
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(ids[2]));
-    CHECK_EQ_PTR(c, test_use(cog_resource_id(ids[2]).id));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(ids[2]));
+    CHECK_EQ_PTR(c, test_use(core_api->resource_id(ids[2]).id));
     unload(second);
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(ids[2]));
-    CHECK(test_use(cog_resource_id(ids[2]).id) == nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state(ids[2]));
+    CHECK(test_use(core_api->resource_id(ids[2]).id) == nullptr);
     CHECK_EQ_INT(1, calls_of(0));
     for (int i = 0; i < 3; i++) forget_loader(ids[i]);
 }
@@ -1245,8 +1245,8 @@ TEST(two_ids_depending_on_a_third_share_it_loaded_once_until_both_are_unloaded_t
 static const char *const rel_gets[] = {"rel/b", "rel/c", nullptr};
 
 TEST(unloading_a_dependent_unloads_a_dependency_held_by_nothing_else_with_its_resources_and_keeps_one_the_game_holds) {
-    cog_on_resource_request("rel/a", false, get_then_create, (void *)rel_gets);
-    cog_on_resource_request("rel/*", false, note, (void *)0);
+    cog_plugin_register_loader("rel/a", false, get_then_create, (void *)rel_gets);
+    cog_plugin_register_loader("rel/*", false, note, (void *)0);
     load("rel/c");
     load("rel/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("rel/a"));
@@ -1255,9 +1255,9 @@ TEST(unloading_a_dependent_unloads_a_dependency_held_by_nothing_else_with_its_re
     destroyed = 0;
     unload("rel/a");
     CHECK_EQ_INT(2, destroyed);
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("rel/b"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("rel/c"));
-    CHECK(test_use(cog_resource_id("rel/c").id) != nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("rel/b"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("rel/c"));
+    CHECK(test_use(core_api->resource_id("rel/c").id) != nullptr);
     unload("rel/c");
     forget_loader("rel/a");
     forget_loader("rel/*");
@@ -1268,18 +1268,18 @@ static void depend_repeatedly(void *, cog_resource res, const char *, cog_bytes,
     static const char *const ids[] = {"twice/b", "twice/b#x"};
     test_get("twice/b");
     test_get("twice/b");
-    cog_resources_load(ids, 2);
+    core_api->resources_load(ids, 2);
     test_create(res);
 }
 
 TEST(a_dependency_got_and_loaded_many_times_is_held_once_and_released_with_its_dependent) {
-    cog_on_resource_request("twice/a", false, depend_repeatedly, nullptr);
-    cog_on_resource_request("twice/b", false, note, (void *)0);
+    cog_plugin_register_loader("twice/a", false, depend_repeatedly, nullptr);
+    cog_plugin_register_loader("twice/b", false, note, (void *)0);
     load("twice/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("twice/a"));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("twice/b"));
     unload("twice/a");
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("twice/b"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("twice/b"));
     forget_loader("twice/a");
     forget_loader("twice/b");
 }
@@ -1292,17 +1292,17 @@ static void load_then_unload(void *, cog_resource res, const char *, cog_bytes, 
 }
 
 TEST(a_loader_unloading_its_dependency_releases_it_and_its_dependent_holds_it_no_more) {
-    cog_on_resource_request("drop/a", false, load_then_unload, nullptr);
-    cog_on_resource_request("drop/b", false, note, (void *)0);
+    cog_plugin_register_loader("drop/a", false, load_then_unload, nullptr);
+    cog_plugin_register_loader("drop/b", false, note, (void *)0);
     load("drop/b");
     load("drop/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("drop/a"));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("drop/b"));
     unload("drop/a");
     // The game's reference is the one left.
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("drop/b"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("drop/b"));
     unload("drop/b");
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("drop/b"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("drop/b"));
     forget_loader("drop/a");
     forget_loader("drop/b");
 }
@@ -1311,8 +1311,8 @@ static const char *const cycle_a_gets[] = {"cycle/b", nullptr};
 static const char *const cycle_b_gets[] = {"cycle/a", nullptr};
 
 TEST(when_as_loader_gets_b_and_bs_gets_a_b_fails_with_one_error_naming_the_cycle_and_a_is_ready) {
-    cog_on_resource_request("cycle/a", false, get_then_create, (void *)cycle_a_gets);
-    cog_on_resource_request("cycle/b", false, get_then_create, (void *)cycle_b_gets);
+    cog_plugin_register_loader("cycle/a", false, get_then_create, (void *)cycle_a_gets);
+    cog_plugin_register_loader("cycle/b", false, get_then_create, (void *)cycle_b_gets);
     gets_returned = 0;
     hear("\"cycle/");
     load("cycle/a");
@@ -1323,9 +1323,9 @@ TEST(when_as_loader_gets_b_and_bs_gets_a_b_fails_with_one_error_naming_the_cycle
     CHECK_EQ_STR("\"cycle/b\": depending on \"cycle/a\" would close a cycle: \"cycle/b\" -> \"cycle/a\" -> \"cycle/b\"",
                  heard.last);
     // b's failure destroyed what it created; a still holds it, until a goes.
-    CHECK(test_use(cog_resource_id("cycle/b").id) == nullptr);
+    CHECK(test_use(core_api->resource_id("cycle/b").id) == nullptr);
     unload("cycle/a");
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("cycle/a"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("cycle/a"));
     forget_loader("cycle/a");
     forget_loader("cycle/b");
 }
@@ -1350,20 +1350,20 @@ static void get_own_sub_ids(void *, cog_resource res, const char *id, cog_bytes,
     create_three(res, id, COG_RESOURCE_READY);
     own_got[1] = test_get(sub).id;
     const char *subs[] = {sub};
-    cog_resources_load(subs, 1);
-    cog_resources_unload(subs, 1);
+    core_api->resources_load(subs, 1);
+    core_api->resources_unload(subs, 1);
 }
 
 TEST(a_loader_getting_loading_or_unloading_its_own_sub_ids_gets_their_handles_and_holds_nothing_unlogged) {
-    cog_on_resource_request("own/*", false, get_own_sub_ids, nullptr);
+    cog_plugin_register_loader("own/*", false, get_own_sub_ids, nullptr);
     load("own/a");
     // The harness fails the test on any error logged.
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("own/a"));
-    CHECK_EQ_UINT(cog_resource_id("own/a#a").id, own_got[0]);
+    CHECK_EQ_UINT(core_api->resource_id("own/a#a").id, own_got[0]);
     CHECK_EQ_UINT(container_handles[1], own_got[1]);
     unload("own/a");
     // Nothing else held it.
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("own/a"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("own/a"));
     forget_loader("own/*");
 }
 
@@ -1372,9 +1372,9 @@ static const char *const long_b_gets[] = {"long/c", nullptr};
 static const char *const long_c_gets[] = {"long/a", nullptr};
 
 TEST(a_longer_cycle_fails_the_id_closing_it_naming_every_id_in_it) {
-    cog_on_resource_request("long/a", false, get_then_create, (void *)long_a_gets);
-    cog_on_resource_request("long/b", false, get_then_create, (void *)long_b_gets);
-    cog_on_resource_request("long/c", false, get_then_create, (void *)long_c_gets);
+    cog_plugin_register_loader("long/a", false, get_then_create, (void *)long_a_gets);
+    cog_plugin_register_loader("long/b", false, get_then_create, (void *)long_b_gets);
+    cog_plugin_register_loader("long/c", false, get_then_create, (void *)long_c_gets);
     gets_returned = 0;
     hear("\"long/");
     load("long/a");
@@ -1388,8 +1388,8 @@ TEST(a_longer_cycle_fails_the_id_closing_it_naming_every_id_in_it) {
                  heard.last);
     until_gets_returned(3);
     unload("long/a");
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("long/b"));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("long/c"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("long/b"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("long/c"));
     forget_loader("long/a");
     forget_loader("long/b");
     forget_loader("long/c");
@@ -1422,11 +1422,11 @@ static int deliver(void) {
 
 // Records the events from here on, with no gate open. What earlier tests left in flight is delivered to no one first.
 static void record_events(void) {
-    cog_on_resource_progress(nullptr, nullptr);
+    core_api->on_resource_progress(nullptr, nullptr);
     cog_resource_deliver_progress();
     memset(&events, 0, sizeof events);
     memset(gated, 0, sizeof gated);
-    cog_on_resource_progress(record_progress, &events);
+    core_api->on_resource_progress(record_progress, &events);
 }
 
 static const char *const progress_gets[] = {"prog/dep", nullptr};
@@ -1434,8 +1434,8 @@ static const char *const progress_gets[] = {"prog/dep", nullptr};
 TEST(while_ids_load_each_update_delivers_one_value_from_0_to_1_then_one_with_loading_false_then_nothing) {
     record_events();
     CHECK_EQ_INT(0, deliver());
-    cog_on_resource_request("prog/a", false, get_then_create, (void *)progress_gets);
-    cog_on_resource_request("prog/dep", false, create_gated, (void *)0);
+    cog_plugin_register_loader("prog/a", false, get_then_create, (void *)progress_gets);
+    cog_plugin_register_loader("prog/dep", false, create_gated, (void *)0);
     load("prog/a");
     CHECK_EQ_INT(1, deliver());
     CHECK(events.loading[0]);
@@ -1457,14 +1457,14 @@ TEST(while_ids_load_each_update_delivers_one_value_from_0_to_1_then_one_with_loa
     CHECK_EQ_INT(0, deliver());
     unload("prog/a");
     CHECK_EQ_INT(0, deliver());
-    cog_on_resource_progress(nullptr, nullptr);
+    core_api->on_resource_progress(nullptr, nullptr);
     forget_loader("prog/a");
     forget_loader("prog/dep");
 }
 
 TEST(a_load_started_and_finished_between_two_updates_delivers_only_loading_false) {
     record_events();
-    cog_on_resource_request("quick/*", false, note, (void *)0);
+    cog_plugin_register_loader("quick/*", false, note, (void *)0);
     load("quick/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("quick/a"));
     CHECK_EQ_INT(1, deliver());
@@ -1472,13 +1472,13 @@ TEST(a_load_started_and_finished_between_two_updates_delivers_only_loading_false
     CHECK_EQ_FLOAT(1, events.progress[0], 0);
     CHECK_EQ_INT(0, deliver());
     unload("quick/a");
-    cog_on_resource_progress(nullptr, nullptr);
+    core_api->on_resource_progress(nullptr, nullptr);
     forget_loader("quick/*");
 }
 
 TEST(an_id_unloaded_or_failing_while_loading_counts_as_done) {
     record_events();
-    cog_on_resource_request("gone/a", false, create_gated, (void *)0);
+    cog_plugin_register_loader("gone/a", false, create_gated, (void *)0);
     EXPECT_ERROR("\"gone/none\": no loader's pattern matches it");
     forget_loader("*");
     load("gone/a");
@@ -1492,14 +1492,14 @@ TEST(an_id_unloaded_or_failing_while_loading_counts_as_done) {
     CHECK_EQ_INT(1, deliver());
     CHECK(!events.loading[1]);
     unload("gone/none");
-    cog_on_resource_progress(nullptr, nullptr);
+    core_api->on_resource_progress(nullptr, nullptr);
     forget_loader("gone/a");
 }
 
 TEST(after_the_callback_is_removed_no_event_is_delivered) {
     record_events();
-    cog_on_resource_progress(nullptr, nullptr);
-    cog_on_resource_request("silent/*", false, note, (void *)0);
+    core_api->on_resource_progress(nullptr, nullptr);
+    cog_plugin_register_loader("silent/*", false, note, (void *)0);
     load("silent/a");
     CHECK_EQ_INT(0, deliver());
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("silent/a"));
@@ -1513,7 +1513,7 @@ TEST(after_the_callback_is_removed_no_event_is_delivered) {
 
 // Marks handle's test resource lost, as a module does with what a lost device held.
 static void test_lose(uint64_t handle) {
-    cog_resource_lost(handle, test_use(handle));
+    core_api->resource_lost(handle, test_use(handle));
 }
 
 // The objects in the handles of id and its sub-ids #a and #b.
@@ -1561,23 +1561,23 @@ static bool loader_called_twice(const void *) {
 
 // Reloads id and runs frames until its loader has been called again and the id has settled, giving its state.
 static cog_resource_state reload_and_settle(const char *id) {
-    cog_resource_reload(id);
+    core_api->resource_reload(id);
     run_until(loader_called_twice, nullptr);
     return settle(id);
 }
 
 TEST(reloading_a_loaded_id_calls_its_loader_with_the_same_handle_and_reload_true_and_gets_keep_their_handles) {
     forget_reloads();
-    cog_on_resource_request("rl/*", false, reload_container, nullptr);
+    cog_plugin_register_loader("rl/*", false, reload_container, nullptr);
     load("rl/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("rl/a"));
     uint64_t before[3];
     for (int i = 0; i < 3; i++) before[i] = container_handle("rl/a", i).id;
     void *objects[3];
     objects_of("rl/a", objects);
-    cog_resource_reload("rl/a");
+    core_api->resource_reload("rl/a");
     // Without workers, only a frame's background step runs the reload.
-    if (cog_job_get_worker_count() == 0) CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("rl/a"));
+    if (core_api->job_get_worker_count() == 0) CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("rl/a"));
     CHECK_EQ_UINT(before[1], test_get("rl/a#a").id);
     run_until(loader_called_twice, nullptr);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("rl/a"));
@@ -1594,19 +1594,19 @@ TEST(reloading_a_loaded_id_calls_its_loader_with_the_same_handle_and_reload_true
     objects_of("rl/a", after);
     for (int i = 0; i < 3; i++) CHECK_EQ_PTR(objects[i], after[i]);
     unload("rl/a");
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("rl/a"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("rl/a"));
     forget_loader("rl/*");
 }
 
 TEST(a_reload_makes_lost_resources_again_in_their_handles_and_keeps_live_ones_dropping_their_creates_data) {
     forget_reloads();
-    cog_on_resource_request("lost/*", false, reload_container, nullptr);
+    cog_plugin_register_loader("lost/*", false, reload_container, nullptr);
     load("lost/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("lost/a"));
     void *objects[3];
     objects_of("lost/a", objects);
-    test_lose(cog_resource_id("lost/a#a").id);
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, test_state(cog_resource_id("lost/a#a").id));
+    test_lose(core_api->resource_id("lost/a#a").id);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, test_state(core_api->resource_id("lost/a#a").id));
     made = destroyed = 0;
     CHECK_EQ_INT(COG_RESOURCE_READY, reload_and_settle("lost/a"));
     void *after[3];
@@ -1614,7 +1614,7 @@ TEST(a_reload_makes_lost_resources_again_in_their_handles_and_keeps_live_ones_dr
     CHECK_EQ_PTR(objects[0], after[0]);
     CHECK_EQ_PTR(objects[2], after[2]);
     CHECK(after[1] != nullptr && after[1] != objects[1]);
-    CHECK_EQ_INT(COG_RESOURCE_READY, test_state(cog_resource_id("lost/a#a").id));
+    CHECK_EQ_INT(COG_RESOURCE_READY, test_state(core_api->resource_id("lost/a#a").id));
     // Three made; the lost one and the two live ones' new data destroyed.
     CHECK_EQ_INT(3, made);
     CHECK_EQ_INT(3, destroyed);
@@ -1625,21 +1625,21 @@ TEST(a_reload_makes_lost_resources_again_in_their_handles_and_keeps_live_ones_dr
 TEST(reloading_the_lost_requests_again_only_the_ids_holding_a_lost_resource) {
     forget_reloads();
     forget_calls();
-    cog_on_resource_request("lostall/a", false, reload_container, nullptr);
-    cog_on_resource_request("lostall/b", false, note, (void *)0);
+    cog_plugin_register_loader("lostall/a", false, reload_container, nullptr);
+    cog_plugin_register_loader("lostall/b", false, note, (void *)0);
     load("lostall/a");
     load("lostall/b");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("lostall/a"));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("lostall/b"));
     void *objects[3];
     objects_of("lostall/a", objects);
-    test_lose(cog_resource_id("lostall/a#b").id);
-    cog_resource_reload_lost();
+    test_lose(core_api->resource_id("lostall/a#b").id);
+    core_api->resource_reload_lost();
     run_until(loader_called_twice, nullptr);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("lostall/a"));
     CHECK_EQ_INT(2, reloads.calls);
     CHECK_EQ_INT(1, calls_of(0));
-    CHECK(test_use(cog_resource_id("lostall/a#b").id) != objects[2]);
+    CHECK(test_use(core_api->resource_id("lostall/a#b").id) != objects[2]);
     unload("lostall/a");
     unload("lostall/b");
     forget_loader("lostall/a");
@@ -1654,29 +1654,29 @@ TEST(an_embedded_id_is_made_at_once_by_its_own_loader_kept_for_good_and_made_aga
     forget_calls();
     static const char id[] = "cog:test/embedded";
     // A pattern matching it is never asked.
-    cog_on_resource_request("cog:*", false, note, (void *)1);
-    cog_resource_embed(id, note, (void *)0);
+    cog_plugin_register_loader("cog:*", false, note, (void *)1);
+    core_api->resource_embed(id, note, (void *)0);
     CHECK_EQ_INT(1, calls_of(0));
-    CHECK_EQ_UINT(cog_resource_id(id).id, noted.res[0]);
+    CHECK_EQ_UINT(core_api->resource_id(id).id, noted.res[0]);
     CHECK(!noted.reload);
-    void *object = test_use(cog_resource_id(id).id);
+    void *object = test_use(core_api->resource_id(id).id);
     CHECK(object != nullptr);
-    CHECK_EQ_INT(COG_RESOURCE_READY, test_state(cog_resource_id(id).id));
+    CHECK_EQ_INT(COG_RESOURCE_READY, test_state(core_api->resource_id(id).id));
     // Embedding it again, getting, loading and unloading it change nothing.
-    cog_resource_embed(id, note, (void *)2);
-    CHECK_EQ_UINT(cog_resource_id(id).id, test_get(id).id);
+    core_api->resource_embed(id, note, (void *)2);
+    CHECK_EQ_UINT(core_api->resource_id(id).id, test_get(id).id);
     load(id);
     unload(id);
     unload(id);
     cog_job_run_background(nullptr);
-    CHECK(test_use(cog_resource_id(id).id) == object);
+    CHECK(test_use(core_api->resource_id(id).id) == object);
     // Lost, it is reloaded by its own loader into the same handle.
-    test_lose(cog_resource_id(id).id);
-    cog_resource_reload_lost();
+    test_lose(core_api->resource_id(id).id);
+    core_api->resource_reload_lost();
     run_until(loader_called_again, nullptr);
-    while (test_state(cog_resource_id(id).id) == COG_RESOURCE_PENDING) cog_job_run_background(nullptr);
-    CHECK_EQ_INT(COG_RESOURCE_READY, test_state(cog_resource_id(id).id));
-    CHECK(test_use(cog_resource_id(id).id) != object);
+    while (test_state(core_api->resource_id(id).id) == COG_RESOURCE_PENDING) cog_job_run_background(nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_READY, test_state(core_api->resource_id(id).id));
+    CHECK(test_use(core_api->resource_id(id).id) != object);
     CHECK(noted.reload);
     CHECK_EQ_INT(0, calls_of(1));
     CHECK_EQ_INT(0, calls_of(2));
@@ -1685,7 +1685,7 @@ TEST(an_embedded_id_is_made_at_once_by_its_own_loader_kept_for_good_and_made_aga
 
 TEST(a_reload_creating_its_sub_ids_in_another_order_keeps_every_handle_and_resource) {
     forget_reloads();
-    cog_on_resource_request("order/*", false, reload_container, (void *)1);
+    cog_plugin_register_loader("order/*", false, reload_container, (void *)1);
     load("order/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("order/a"));
     uint64_t handles_before[3];
@@ -1724,7 +1724,7 @@ static void reload_failing(const char *id, void *payload) {
     char sub[64];
     snprintf(sub, sizeof sub, "%s#b", id);
     forget_reloads();
-    cog_on_resource_request(id, false, reload_missing, payload);
+    cog_plugin_register_loader(id, false, reload_missing, payload);
     load(id);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(id));
     static char quoted[64];
@@ -1732,9 +1732,9 @@ static void reload_failing(const char *id, void *payload) {
     hear(quoted);
     CHECK_EQ_INT(COG_RESOURCE_FAILED, reload_and_settle(id));
     CHECK_EQ_INT(1, errors_heard(1));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, test_state(cog_resource_id(sub).id));
-    CHECK(test_use(cog_resource_id(sub).id) == nullptr);
-    CHECK(test_use(cog_resource_id(id).id) == nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, test_state(core_api->resource_id(sub).id));
+    CHECK(test_use(core_api->resource_id(sub).id) == nullptr);
+    CHECK(test_use(core_api->resource_id(id).id) == nullptr);
     unload(id);
     forget_loader(id);
 }
@@ -1762,8 +1762,8 @@ static void depend_each_way(void *, cog_resource res, const char *, cog_bytes, b
 TEST(dependency_gets_loads_and_unloads_during_a_reload_leave_every_reference_count_unchanged) {
     forget_reloads();
     forget_calls();
-    cog_on_resource_request("deps/a", false, depend_each_way, nullptr);
-    cog_on_resource_request("deps/*", false, note, (void *)0);
+    cog_plugin_register_loader("deps/a", false, depend_each_way, nullptr);
+    cog_plugin_register_loader("deps/*", false, note, (void *)0);
     load("deps/d");
     load("deps/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("deps/a"));
@@ -1776,19 +1776,19 @@ TEST(dependency_gets_loads_and_unloads_during_a_reload_leave_every_reference_cou
     CHECK_EQ_INT(3, calls_of(0));
     // One unload each ends what one load each began.
     unload("deps/a");
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("deps/a"));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("deps/b"));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("deps/c"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("deps/d"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("deps/a"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("deps/b"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("deps/c"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("deps/d"));
     unload("deps/d");
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("deps/d"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("deps/d"));
     forget_loader("deps/a");
     forget_loader("deps/*");
 }
 
 TEST(a_reload_shows_in_the_progress_event_from_loading_to_loading_false) {
     record_events();
-    cog_on_resource_request("rprog/a", false, create_gated, (void *)0);
+    cog_plugin_register_loader("rprog/a", false, create_gated, (void *)0);
     load("rprog/a");
     run_until(first_gated, nullptr);
     open_gate(0);
@@ -1798,12 +1798,12 @@ TEST(a_reload_shows_in_the_progress_event_from_loading_to_loading_false) {
     // Lost, so the reload makes it again, pending until the gate opens.
     test_lose(gated[0].handle);
     gated[0].handle = 0;
-    cog_resource_reload("rprog/a");
+    core_api->resource_reload("rprog/a");
     CHECK_EQ_INT(1, deliver());
     CHECK(events.loading[1]);
     CHECK_EQ_FLOAT(0, events.progress[1], 0);
     run_until(first_gated, nullptr);
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("rprog/a"));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("rprog/a"));
     CHECK_EQ_INT(1, deliver());
     CHECK(events.loading[2]);
     open_gate(0);
@@ -1813,39 +1813,39 @@ TEST(a_reload_shows_in_the_progress_event_from_loading_to_loading_false) {
     CHECK_EQ_FLOAT(1, events.progress[3], 0);
     CHECK_EQ_INT(0, deliver());
     unload("rprog/a");
-    cog_on_resource_progress(nullptr, nullptr);
+    core_api->on_resource_progress(nullptr, nullptr);
     forget_loader("rprog/a");
 }
 
 static void fail_counted(void *, cog_resource res, const char *, cog_bytes, bool) {
     reloads.calls++;
-    cog_resource_fail(res, "no data");
+    core_api->resource_fail(res, "no data");
 }
 
 TEST(requesting_a_reload_of_an_id_not_loaded_or_failed_does_nothing) {
     forget_calls();
-    cog_on_resource_request("idle/*", false, note, (void *)0);
-    cog_resource_reload("idle/never");
+    cog_plugin_register_loader("idle/*", false, note, (void *)0);
+    core_api->resource_reload("idle/never");
     load("idle/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("idle/a"));
     unload("idle/a");
-    cog_resource_reload("idle/a");
-    cog_resource_reload("idle/a#sub");
-    cog_resource_reload("cog:textures/white");
-    cog_resource_reload(nullptr);
+    core_api->resource_reload("idle/a");
+    core_api->resource_reload("idle/a#sub");
+    core_api->resource_reload("cog:textures/white");
+    core_api->resource_reload(nullptr);
     CHECK_EQ_INT(1, calls_of(0));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("idle/a"));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("idle/never"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("idle/a"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("idle/never"));
     forget_loader("idle/*");
     // A failed id holds nothing to make again.
     forget_reloads();
-    cog_on_resource_request("idle/f", false, fail_counted, nullptr);
+    cog_plugin_register_loader("idle/f", false, fail_counted, nullptr);
     hear("\"idle/f\"");
     load("idle/f");
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle("idle/f"));
     CHECK_EQ_INT(1, errors_heard(1));
     CHECK_EQ_STR("\"idle/f\": no data", heard.last);
-    cog_resource_reload("idle/f");
+    core_api->resource_reload("idle/f");
     CHECK_EQ_INT(1, reloads.calls);
     unload("idle/f");
     forget_loader("idle/f");
@@ -1857,8 +1857,8 @@ static void reload_itself(void *, cog_resource res, const char *id, cog_bytes, b
     if (!reload) {
         char sub[64];
         snprintf(sub, sizeof sub, "%s#x", id);
-        cog_resource_reload(sub);
-        cog_resource_reload(id);
+        core_api->resource_reload(sub);
+        core_api->resource_reload(id);
     }
     test_create(res);
     reloads.calls++;
@@ -1866,7 +1866,7 @@ static void reload_itself(void *, cog_resource res, const char *id, cog_bytes, b
 
 TEST(a_reload_requested_while_the_ids_loader_runs_runs_once_after_its_work) {
     forget_reloads();
-    cog_on_resource_request("mid/*", false, reload_itself, nullptr);
+    cog_plugin_register_loader("mid/*", false, reload_itself, nullptr);
     load("mid/a");
     run_until(loader_called_twice, nullptr);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("mid/a"));
@@ -1877,12 +1877,12 @@ TEST(a_reload_requested_while_the_ids_loader_runs_runs_once_after_its_work) {
 
 static void load_then_reload_soon(void) {
     load("soon/a");
-    cog_resource_reload("soon/a");
+    core_api->resource_reload("soon/a");
 }
 
 TEST(a_reload_requested_before_the_ids_loader_starts_adds_nothing) {
     forget_calls();
-    cog_on_resource_request("soon/*", false, note, (void *)0);
+    cog_plugin_register_loader("soon/*", false, note, (void *)0);
     with_workers_held(load_then_reload_soon);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("soon/a"));
     CHECK_EQ_INT(1, calls_of(0));
@@ -1914,11 +1914,11 @@ static void apply_update(void *object, int value) {
 
 // What a module's update does with a handle: its object, and whether to hold the update for it.
 static int *test_use_for_update(uint64_t handle, bool *reloading) {
-    return cog_resource_object(handle, &test_type, "test_update", nullptr, reloading);
+    return core_api->resource_object(handle, &test_type, "test_update", nullptr, reloading);
 }
 
 static void test_update(uint64_t handle, int value) {
-    cog_mutex_lock(&updates.lock);
+    core_api->mutex_lock(&updates.lock);
     bool reloading;
     int *object = test_use_for_update(handle, &reloading);
     if (reloading) {
@@ -1926,7 +1926,7 @@ static void test_update(uint64_t handle, int value) {
     } else {
         apply_update(object, value);
     }
-    cog_mutex_unlock(&updates.lock);
+    core_api->mutex_unlock(&updates.lock);
 }
 
 static bool test_reloading(uint64_t handle) {
@@ -1937,7 +1937,7 @@ static bool test_reloading(uint64_t handle) {
 
 // The test type's create, applying the updates held for its handle once it has landed, in order.
 static uint64_t test_create_applying(cog_resource res) {
-    cog_mutex_lock(&updates.lock);
+    core_api->mutex_lock(&updates.lock);
     uint64_t got = test_create(res);
     int kept = 0;
     for (int i = 0; i < updates.held_count; i++) {
@@ -1947,7 +1947,7 @@ static uint64_t test_create_applying(cog_resource res) {
             updates.held[kept++] = updates.held[i];
     }
     updates.held_count = kept;
-    cog_mutex_unlock(&updates.lock);
+    core_api->mutex_unlock(&updates.lock);
     return got;
 }
 
@@ -1957,7 +1957,7 @@ static _Atomic bool held_while_reloading;
 static void reload_updated(void *, cog_resource res, const char *id, cog_bytes, bool reload) {
     char sub[64];
     snprintf(sub, sizeof sub, "%s#a", id);
-    cog_resource a = cog_resource_id(sub);
+    cog_resource a = core_api->resource_id(sub);
     if (reload) {
         test_update(res.id, 2);
         test_update(a.id, 3);
@@ -1974,10 +1974,10 @@ TEST(while_an_id_reloads_an_update_to_its_resource_is_held_and_applied_after_the
     forget_reloads();
     memset(&updates, 0, sizeof updates);
     held_while_reloading = false;
-    cog_on_resource_request("upd/*", false, reload_updated, nullptr);
+    cog_plugin_register_loader("upd/*", false, reload_updated, nullptr);
     load("upd/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("upd/a"));
-    uint64_t root = cog_resource_id("upd/a").id, sub = cog_resource_id("upd/a#a").id;
+    uint64_t root = core_api->resource_id("upd/a").id, sub = core_api->resource_id("upd/a#a").id;
     void *first_root = test_use(root), *first_sub = test_use(sub);
     test_update(root, 1);
     // The id's resource is lost and made again; its sub-id's stays.
@@ -2005,7 +2005,7 @@ TEST(while_an_id_reloads_an_update_to_its_resource_is_held_and_applied_after_the
 }
 
 TEST(a_create_into_an_unmanaged_handle_marked_lost_puts_its_resource_in_place_and_a_second_is_refused) {
-    cog_resource res = cog_new_resource_id();
+    cog_resource res = core_api->new_resource_id();
     CHECK_EQ_UINT(res.id, test_create(res));
     void *first = test_use(res.id);
     test_lose(res.id);
@@ -2017,28 +2017,28 @@ TEST(a_create_into_an_unmanaged_handle_marked_lost_puts_its_resource_in_place_an
     CHECK_EQ_INT(COG_RESOURCE_READY, test_state(res.id));
     EXPECT_ERROR("holds a test already");
     CHECK_EQ_UINT(0, test_create(res));
-    cog_resource_destroy(res.id, &test_type, "test_destroy");
+    core_api->resource_destroy(res.id, &test_type, "test_destroy");
 }
 
 TEST(cog_data_get_gives_the_kept_data_while_its_id_reloads) {
     held.work = nullptr;
     held.returned = false;
-    cog_on_resource_request("kept/*", false, create_data_and_hold, nullptr);
+    cog_plugin_register_loader("kept/*", false, create_data_and_hold, nullptr);
     load("kept/a");
     run_until(is_set, &held.returned);
     cog_resource_work_done(held.work);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("kept/a"));
-    cog_bytes before = cog_data_get("kept/a");
+    cog_bytes before = core_api->data_get("kept/a");
     CHECK_EQ_UINT(sizeof hello, before.size);
     // The reload's work stays open until the test ends it.
     held.returned = false;
-    cog_resource_reload("kept/a");
+    core_api->resource_reload("kept/a");
     run_until(is_set, &held.returned);
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("kept/a"));
-    CHECK_EQ_PTR(before.ptr, cog_data_get("kept/a").ptr);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state("kept/a"));
+    CHECK_EQ_PTR(before.ptr, core_api->data_get("kept/a").ptr);
     cog_resource_work_done(held.work);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("kept/a"));
-    CHECK_EQ_PTR(before.ptr, cog_data_get("kept/a").ptr);
+    CHECK_EQ_PTR(before.ptr, core_api->data_get("kept/a").ptr);
     unload("kept/a");
     forget_loader("kept/*");
 }

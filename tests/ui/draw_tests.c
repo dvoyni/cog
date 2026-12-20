@@ -1,4 +1,4 @@
-// What cog_ui_update derives for drawing (api.md, ui; architecture.md, UI, Drawing), each in a child stepping an
+// What ui_api->update derives for drawing (api.md, ui; architecture.md, UI, Drawing), each in a child stepping an
 // offscreen cog_test_run of a 640 by 200 target under an orthographic camera of one unit a pixel, so a root's space is
 // the target's pixels, read back at probe pixels: a button's sprite and its label drawn at their boxes, a colour panel
 // over its box giving no size, a sprite stretched, contained and covered, cut to its box, and placed by its pivot, a
@@ -6,10 +6,8 @@
 // a sprite and a text on one element, logged. Each ported from the Go engine's plugins/ui tests at 6986f91c, named
 // where it is, with where cog's rules changed.
 
-#include "ecs/ecs.h"
 #include "ui/ui.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "test.h"
 
 #include "scene/offscreen.h"
@@ -19,13 +17,13 @@
 static cog_ui ui;
 
 static void update_ui(void *) {
-    cog_ui_update(ui);
+    ui_api->update(ui);
 }
 
 // A node of scene_world under parent with count more components of values, drained at once.
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_component all[4] = {cog_node_component()};
+    cog_component all[4] = {scene_api->node_component()};
     const cog_node node = {.parent = parent};
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
@@ -35,20 +33,20 @@ static cog_entity node_with(cog_entity parent, const cog_component *components, 
 // The scene and its ui, which each update lays out before render_scene updates and draws the scene, under an
 // orthographic camera at the origin of one unit a pixel, clearing to black, a node: a root's space is the target's.
 static void make_ui(void) {
-    scene_world = cog_world_create();
-    scene = cog_scene_create(scene_world);
-    ui = cog_ui_create(scene);
-    cog_on_update(update_ui, nullptr);
-    cog_on_render(render_scene, nullptr);
+    scene_world = ecs_api->world_create();
+    scene = scene_api->create(scene_world);
+    ui = ui_api->create(scene);
+    platform_api->on_update(update_ui, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
-    scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                              (const void *const[]){&transform, &camera}, 2);
 }
 
 // An element under parent, without a transform.
 static cog_entity element(cog_entity parent, cog_ui_element e) {
-    return node_with(parent, (const cog_component[]){cog_ui_element_component()}, (const void *const[]){&e}, 1);
+    return node_with(parent, (const cog_component[]){ui_api->element_component()}, (const void *const[]){&e}, 1);
 }
 
 // The root every test's elements are under: the whole target, an overlay.
@@ -58,7 +56,7 @@ static cog_entity make_root(void) {
 
 // entity's element, to write in place.
 static cog_ui_element *element_of(cog_entity entity) {
-    return cog_entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, ui_api->element_component());
 }
 
 // An element placed by its left and top edges at x, y, of width by height.
@@ -69,22 +67,22 @@ static cog_ui_element placed(float x, float y, float width, float height) {
 // A sprite of width by height pixels, at most 16 by 16, in an atlas of its own, sampled nearest, pivoted as pivot says:
 // red, or with halves set, its left half red and its right half blue.
 static cog_gfx_sprite test_sprite(uint32_t width, uint32_t height, bool halves, cog_vec2 pivot) {
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
-                                                                          .format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                          .filter = COG_GFX_FILTER_NEAREST,
-                                                                          .page_size = 64,
-                                                                      });
+    cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
+                                                                           .format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                           .filter = COG_GFX_FILTER_NEAREST,
+                                                                           .page_size = 64,
+                                                                       });
     uint8_t pixels[16 * 16][4];
     for (uint32_t i = 0; i < width * height; i++) {
         bool left = !halves || i % width < width / 2;
         memcpy(pixels[i], (uint8_t[4]){left ? 255 : 0, 0, left ? 0 : 255, 255}, 4);
     }
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, (cog_bytes){pixels, width * height * 4},
-                                (cog_size){width, height}, &(cog_gfx_sprite_desc){.pivot = pivot});
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, (cog_bytes){pixels, width * height * 4},
+                                 (cog_size){width, height}, &(cog_gfx_sprite_desc){.pivot = pivot});
 }
 
 static cog_ui_box box_of(cog_entity entity) {
-    const cog_ui_box *box = cog_entity_read(scene_world, entity, cog_ui_box_component());
+    const cog_ui_box *box = ecs_api->entity_read(scene_world, entity, ui_api->box_component());
     return box ? *box : (cog_ui_box){{-1, -1, -1, -1}, {-1, -1, -1, -1}};
 }
 
@@ -104,7 +102,7 @@ static void check_color(cog_color expected, cog_color actual) {
 
 // entity's derived cog_sprite, which it must have: its sprite, its size and its colour.
 static void check_sprite(cog_gfx_sprite sprite, cog_vec2 size, cog_color color, cog_entity entity) {
-    const cog_sprite *derived = cog_entity_read(scene_world, entity, cog_sprite_component());
+    const cog_sprite *derived = ecs_api->entity_read(scene_world, entity, scene_api->sprite_component());
     CHECK(derived);
     CHECK_EQ_UINT(sprite.id, derived->sprite.id);
     CHECK_EQ_FLOAT(size.x, derived->size.x, 0);
@@ -115,17 +113,15 @@ static void check_sprite(cog_gfx_sprite sprite, cog_vec2 size, cog_color color, 
 // Where entity lies in the world once the scene has updated, turned into the target's pixels, +Y down from its top
 // left: where its sprite's or text's pivot is.
 static void check_at(cog_vec2 pixel, cog_entity entity) {
-    cog_mat4 m = cog_entity_world_transform(scene_world, entity);
+    cog_mat4 m = scene_api->entity_world_transform(scene_world, entity);
     CHECK_EQ_FLOAT(pixel.x, m.m[12] + target_width / 2.0f, 0);
     CHECK_EQ_FLOAT(pixel.y, target_height / 2.0f - m.m[13], 0);
 }
 
-// The version of component in entity's chunk, read through ecs's private header, which lands nothing.
+// The version of component in entity's chunk, read through ecs's readers, the world's pending stamps landed.
 static uint64_t version_of(cog_entity entity, cog_component component) {
-    const ecs_record *record = ecs_entity_record(ecs_world_get(scene_world, "test"), entity);
-    for (uint32_t i = 0; i < record->table->component_count; i++)
-        if (record->table->components[i] == component) return record->chunk->versions[i];
-    return UINT64_MAX;
+    const cog_record *record = cog_world_record(ecs_api->world_head(scene_world, "test"), entity);
+    return cog_table_find(record->table, component) == UINT32_MAX ? UINT64_MAX : cog_record_version(record, component);
 }
 
 static const cog_color red = {255, 0, 0, 255}, green = {0, 255, 0, 255};
@@ -146,18 +142,18 @@ static void drawing_a_button(void) {
     shape.sprite = sprite;
     shape.align_x = shape.align_y = COG_UI_CENTER;
     cog_entity button = element(root, shape);
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "Play",
-                                            &(cog_gfx_text_style){.size = 40});
+    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "Play",
+                                             &(cog_gfx_text_style){.size = 40});
     cog_entity label = element(button, (cog_ui_element){.text = text, .color = green, .flags = COG_UI_AUTO_SIZE});
     CHECK(settle_sprite(sprite));
-    while (cog_gfx_text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/text")));
-    CHECK(settle_id("cog:fonts/default"));
+    while (gfx_api->text_get_info(text).unwrapped_size.x == 0) CHECK(platform_api->test_step());
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/text")));
+    CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     cog_rect button_box = box_of(button).rect, label_box = box_of(label).rect;
     check_rect((cog_rect){40, 50, 240, 100}, button_box);
     CHECK(label_box.w > 0 && label_box.h > 0);
     check_sprite(sprite, (cog_vec2){240, 100}, (cog_color){255, 255, 255, 255}, button);
-    const cog_text *derived = cog_entity_read(scene_world, label, cog_text_component());
+    const cog_text *derived = ecs_api->entity_read(scene_world, label, scene_api->text_component());
     CHECK(derived);
     CHECK_EQ_UINT(text.id, derived->text.id);
     check_color(green, derived->color);
@@ -189,16 +185,18 @@ static void drawing_a_button(void) {
         }
     // A still screen writes neither again.
     const cog_entity entities[] = {button, label};
-    const cog_component components[] = {cog_sprite_component(), cog_text_component()};
+    const cog_component components[] = {scene_api->sprite_component(), scene_api->text_component()};
     uint64_t versions[2] = {version_of(button, components[0]), version_of(label, components[1])};
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     for (int i = 0; i < 2; i++) CHECK_EQ_UINT(versions[i], version_of(entities[i], components[i]));
-    cog_gfx_text_destroy(text);
+    gfx_api->text_destroy(text);
 }
 
 BODY(drawing_a_button)
 
 TEST_CHILD(ui_draws_a_button) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_drawing_a_button);
 }
 
@@ -223,7 +221,7 @@ static void drawing_a_panel(void) {
     cog_entity panel = element(root, shape);
     element(panel, (cog_ui_element){.width = 20, .height = 10});
     cog_entity empty = element(root, (cog_ui_element){.color = red, .flags = COG_UI_AUTO_SIZE});
-    cog_gfx_sprite white_sprite = cog_gfx_sprite_get("cog:sprites/white");
+    cog_gfx_sprite white_sprite = gfx_api->sprite_get("cog:sprites/white");
     CHECK(settle_sprite(white_sprite));
     check_rect((cog_rect){100, 50, 30, 20}, box_of(panel).rect);
     check_rect((cog_rect){0, 0, 0, 0}, box_of(empty).rect);
@@ -238,6 +236,8 @@ static void drawing_a_panel(void) {
 BODY(drawing_a_panel)
 
 TEST_CHILD(ui_draws_a_panel) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_drawing_a_panel);
 }
 
@@ -283,10 +283,10 @@ static void fitting_a_sprite(void) {
         e->fit = c->fit;
         e->width = c->width;
         e->height = c->height;
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         check_sprite(sprite, c->size, (cog_color){255, 255, 255, 255}, image);
         check_at(c->centre, image);
-        const cog_clip *clip = cog_entity_read(scene_world, image, cog_clip_component());
+        const cog_clip *clip = ecs_api->entity_read(scene_world, image, scene_api->clip_component());
         CHECK_EQ_INT(c->clipped, clip != nullptr);
         if (clip) check_rect((cog_rect){-c->width / 2, -c->height / 2, c->width, c->height}, clip->rect);
     }
@@ -304,6 +304,8 @@ static void fitting_a_sprite(void) {
 BODY(fitting_a_sprite)
 
 TEST_CHILD(ui_fits_a_sprite) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_fitting_a_sprite);
 }
 
@@ -341,6 +343,8 @@ static void pivoting_a_sprite(void) {
 BODY(pivoting_a_sprite)
 
 TEST_CHILD(ui_pivots_a_sprite) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_pivoting_a_sprite);
 }
 
@@ -369,13 +373,13 @@ static void tinting_a_subtree(void) {
     shape = placed(300, 10, 50, 50);
     shape.color = red;
     cog_entity untinted = element(root, shape);
-    CHECK(settle_sprite(cog_gfx_sprite_get("cog:sprites/white")));
-    cog_gfx_sprite white_sprite = cog_gfx_sprite_get("cog:sprites/white");
+    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
+    cog_gfx_sprite white_sprite = gfx_api->sprite_get("cog:sprites/white");
     check_sprite(white_sprite, (cog_vec2){50, 50}, (cog_color){255, 0, 0, 128}, child);
     check_sprite(white_sprite, (cog_vec2){50, 50}, (cog_color){255, 0, 0, 64}, twice);
     check_sprite(white_sprite, (cog_vec2){50, 50}, red, untinted);
     // The parent shows nothing, so it has no sprite of ui's.
-    CHECK(!cog_entity_read(scene_world, parent, cog_sprite_component()));
+    CHECK(!ecs_api->entity_read(scene_world, parent, scene_api->sprite_component()));
     // Half of red over black: half of its linear value, sRGB-encoded.
     uint8_t half = srgb_byte(128 / 255.0), quarter = srgb_byte(64 / 255.0);
     PROBE({30, 30, {0, 0, half, 255}, 2}, {130, 30, {0, 0, quarter, 255}, 2}, {320, 30, RED}, {5, 5, BLACK});
@@ -384,6 +388,8 @@ static void tinting_a_subtree(void) {
 BODY(tinting_a_subtree)
 
 TEST_CHILD(ui_tints_a_subtree) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_tinting_a_subtree);
 }
 
@@ -409,19 +415,19 @@ static void showing_nothing(void) {
     // The game's own sprite, on an element that shows nothing.
     const cog_ui_element bare = placed(200, 10, 40, 40);
     const cog_sprite own = {sprite, {20, 20}, {255, 255, 255, 255}};
-    cog_entity game = node_with(root, (const cog_component[]){cog_ui_element_component(), cog_sprite_component()},
+    cog_entity game = node_with(root, (const cog_component[]){ui_api->element_component(), scene_api->sprite_component()},
                                 (const void *const[]){&bare, &own}, 2);
     CHECK(settle_sprite(sprite));
-    CHECK(cog_entity_read(scene_world, cleared, cog_clip_component()));
+    CHECK(ecs_api->entity_read(scene_world, cleared, scene_api->clip_component()));
     // The game's own sprite is centred on its element's top left, which shows nothing.
     PROBE({30, 30, RED}, {130, 30, RED}, {205, 15, RED});
     element_of(cleared)->sprite = (cog_gfx_sprite){};
-    put(scene_world, removed, cog_ui_element_component(), nullptr);
-    CHECK(cog_test_step());
-    CHECK(!cog_entity_read(scene_world, cleared, cog_sprite_component()));
-    CHECK(!cog_entity_read(scene_world, cleared, cog_clip_component()));
-    CHECK(!cog_entity_read(scene_world, removed, cog_sprite_component()));
-    CHECK(!cog_entity_read(scene_world, removed, cog_clip_component()));
+    put(scene_world, removed, ui_api->element_component(), nullptr);
+    CHECK(platform_api->test_step());
+    CHECK(!ecs_api->entity_read(scene_world, cleared, scene_api->sprite_component()));
+    CHECK(!ecs_api->entity_read(scene_world, cleared, scene_api->clip_component()));
+    CHECK(!ecs_api->entity_read(scene_world, removed, scene_api->sprite_component()));
+    CHECK(!ecs_api->entity_read(scene_world, removed, scene_api->clip_component()));
     check_sprite(sprite, own.size, own.color, game);
     PROBE({30, 30, BLACK}, {130, 30, BLACK}, {205, 15, RED});
 }
@@ -429,6 +435,8 @@ static void showing_nothing(void) {
 BODY(showing_nothing)
 
 TEST_CHILD(ui_shows_nothing) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_showing_nothing);
 }
 
@@ -453,26 +461,28 @@ static void showing_both(void) {
     make_ui();
     cog_entity root = make_root();
     cog_gfx_sprite sprite = test_sprite(4, 4, false, (cog_vec2){0, 0});
-    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "Both",
-                                            &(cog_gfx_text_style){.size = 20});
+    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "Both",
+                                             &(cog_gfx_text_style){.size = 20});
     cog_ui_element shape = placed(10, 10, 40, 40);
     shape.sprite = sprite;
     shape.text = text;
     cog_entity both = element(root, shape);
-    cog_on_log(hear, nullptr);
+    core_api->on_log(hear, nullptr);
     CHECK(settle_sprite(sprite));
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
-    cog_on_log(nullptr, nullptr);
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
+    core_api->on_log(nullptr, nullptr);
     CHECK_EQ_UINT(1, errors_heard);
     CHECK(strstr(error_heard, "shows a sprite and a text: the sprite draws"));
     check_sprite(sprite, (cog_vec2){40, 40}, (cog_color){255, 255, 255, 255}, both);
-    CHECK(!cog_entity_read(scene_world, both, cog_text_component()));
-    cog_gfx_text_destroy(text);
+    CHECK(!ecs_api->entity_read(scene_world, both, scene_api->text_component()));
+    gfx_api->text_destroy(text);
 }
 
 BODY(showing_both)
 
 TEST_CHILD(ui_shows_both) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_showing_both);
 }
 

@@ -4,11 +4,9 @@
 // device was destroyed, the loss delivered or not. The web's browser finishes the work itself, and its page never exits
 // under it.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 
@@ -37,9 +35,9 @@ static struct {
 static void render_busy(void *, cog_gfx_texture) {
     if (!busy.dispatch) return;
     busy.dispatch = false;
-    cog_gfx_set_pipeline(busy.pipeline);
+    gfx_api->set_pipeline(busy.pipeline);
     COG_GFX_SET_GROUP(0, {.buffer = busy.out});
-    cog_gfx_dispatch(1, 1, 1);
+    gfx_api->dispatch(1, 1, 1);
 }
 
 // Whether the GPU has told it has finished the work submitted before the body returned. Only a poll that waits for the
@@ -52,15 +50,15 @@ static void submitted_work_done(WGPUQueueWorkDoneStatus status, WGPUStringView, 
 
 // Makes the pipeline, steps the frame that dispatches it, and returns at once, asking to be told when the GPU is done.
 static int body_dispatching(void *) {
-    busy.out = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE, (cog_bytes){nullptr, 64 * 4});
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), busy_wgsl, nullptr, 0);
-    busy.pipeline = cog_gfx_pipeline_create(cog_new_resource_id(),
-                                            &(cog_gfx_pipeline_desc){.shader = shader, .compute = "busy"});
-    while (cog_gfx_pipeline_get_state(busy.pipeline) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return 1;
-    if (cog_gfx_pipeline_get_state(busy.pipeline) != COG_RESOURCE_READY) return 1;
+    busy.out = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE, (cog_bytes){nullptr, 64 * 4});
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), busy_wgsl, nullptr, 0);
+    busy.pipeline = gfx_api->pipeline_create(core_api->new_resource_id(),
+                                             &(cog_gfx_pipeline_desc){.shader = shader, .compute = "busy"});
+    while (gfx_api->pipeline_get_state(busy.pipeline) == COG_RESOURCE_PENDING)
+        if (!platform_api->test_step()) return 1;
+    if (gfx_api->pipeline_get_state(busy.pipeline) != COG_RESOURCE_READY) return 1;
     busy.dispatch = true;
-    if (!cog_test_step()) return 1;
+    if (!platform_api->test_step()) return 1;
     wgpuQueueOnSubmittedWorkDone(cog_gfx_queue(), (WGPUQueueWorkDoneCallbackInfo){
                                                       .mode = WGPUCallbackMode_AllowSpontaneous,
                                                       .callback = submitted_work_done,
@@ -69,7 +67,9 @@ static int body_dispatching(void *) {
 }
 
 TEST_CHILD(quits_as_the_gpu_works) {
-    cog_on_render(render_busy, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_busy, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {20, 20}}, body_dispatching, nullptr));
     CHECK(work_done);
 }
@@ -84,7 +84,7 @@ TEST(cog_test_run_returns_once_the_gpu_has_finished_the_work_its_last_frame_subm
 
 // Destroys the device from the body, which returns: the loss delivered first if delivered.
 static int body_destroying(void *delivered) {
-    if (!cog_test_step()) return 1;
+    if (!platform_api->test_step()) return 1;
     WGPUDevice device = cog_gfx_device();
     wgpuDeviceDestroy(device);
     if (*(bool *)delivered) wgpuDevicePoll(device, true, nullptr);
@@ -96,10 +96,14 @@ static void run_destroying(bool delivered) {
 }
 
 TEST_CHILD(quits_with_the_device_destroyed) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_destroying(false);
 }
 
 TEST_CHILD(quits_with_the_device_lost) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_destroying(true);
 }
 

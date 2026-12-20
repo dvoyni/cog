@@ -8,8 +8,8 @@
 // ring's size. The decode never runs twice at once: the render starts a job item only once the last has finished.
 
 #include "audio/audio.h"
-#include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <string.h>
@@ -42,7 +42,7 @@ static uint64_t capacity_for(uint32_t sample_rate) {
 }
 
 cog_audio_stream *cog_audio_stream_create(cog_audio_sound *sound, bool loop, bool on_render) {
-    cog_audio_stream *stream = cog_alloc(sizeof *stream);
+    cog_audio_stream *stream = core_api->alloc(sizeof *stream);
     __atomic_add_fetch(&sound->refs, 1, __ATOMIC_RELAXED);
     *stream = (cog_audio_stream){
         .refs = 1,
@@ -57,9 +57,9 @@ cog_audio_stream *cog_audio_stream_create(cog_audio_sound *sound, bool loop, boo
 static void drop(cog_audio_stream *stream) {
     if (__atomic_sub_fetch(&stream->refs, 1, __ATOMIC_ACQ_REL)) return;
     if (stream->reader) cog_audio_reader_close(stream->reader);
-    cog_free(stream->ring);
+    core_api->free(stream->ring);
     cog_audio_sound_drop(stream->sound);
-    cog_free(stream);
+    core_api->free(stream);
 }
 
 void cog_audio_stream_drop(cog_audio_stream *stream) {
@@ -81,7 +81,7 @@ static void decode(cog_audio_stream *stream, float *at, uint64_t frames) {
         char why[cog_audio_why_size];
         if (!cog_audio_reader_read(stream->reader, at, frames, &read, why)) {
             stream->silent = true;
-            cog_fail_later("sound 0x%016" PRIx64 ": %s", stream->sound->handle, why);
+            core_api->fail_later("sound 0x%016" PRIx64 ": %s", stream->sound->handle, why);
         } else if (read < frames) {
             // Fewer frames than its format gave: silence pads it to that length.
             stream->silent = true;
@@ -101,7 +101,7 @@ static void fill(cog_audio_stream *stream, uint64_t until) {
         char why[cog_audio_why_size];
         stream->reader = cog_audio_reader_open(stream->sound->file, stream->sound->file_size, nullptr, why);
         stream->silent = !stream->reader;
-        __atomic_store_n(&stream->ring, cog_alloc(stream->capacity * channels * sizeof(float)), __ATOMIC_RELEASE);
+        __atomic_store_n(&stream->ring, core_api->alloc(stream->capacity * channels * sizeof(float)), __ATOMIC_RELEASE);
     }
     uint64_t written = __atomic_load_n(&stream->written, __ATOMIC_RELAXED);
     while (!done(stream, written) && !(stream->on_render && written >= until) &&
@@ -140,7 +140,7 @@ static void fill_later(cog_audio_stream *stream) {
         __atomic_exchange_n(&stream->filling, true, __ATOMIC_ACQ_REL))
         return;
     __atomic_add_fetch(&stream->refs, 1, __ATOMIC_RELAXED);
-    cog_job_release(cog_job_run(fill_item, stream, 1, COG_JOB_BACKGROUND));
+    core_api->job_release(core_api->job_run(fill_item, stream, 1, COG_JOB_BACKGROUND));
 }
 
 bool cog_audio_stream_frames(cog_audio_stream *stream, bool last, const float **at, const float **next) {

@@ -14,10 +14,8 @@
 // Go's could pass none, so Go's drags of 10 ms are steps here, and a coast set off by a pointer moving d pixels a step
 // goes 8 d in its default 0.5 s, where Go's moving d in 10 ms went 25 d.
 
-#include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "test.h"
 
 #include "scene/offscreen.h"
@@ -28,21 +26,21 @@
 
 static cog_ui ui;
 
-// The interactions the last update's cog_ui_input found.
+// The interactions the last update's ui_api->input found.
 static cog_ui_interaction told[64];
 static uint32_t told_count;
 
-// The game's turn in each update, between cog_ui_input and cog_ui_update; none where NULL.
+// The game's turn in each update, between ui_api->input and ui_api->update; none where NULL.
 static void (*game)(void);
 
 static void update_ui(void *) {
-    cog_ui_input(ui);
+    ui_api->input(ui);
     uint32_t count;
-    const cog_ui_interaction *interactions = cog_ui_get_interactions(ui, &count);
+    const cog_ui_interaction *interactions = ui_api->get_interactions(ui, &count);
     told_count = count < 64 ? count : 64;
     if (told_count) memcpy(told, interactions, told_count * sizeof *told);
     if (game) game();
-    cog_ui_update(ui);
+    ui_api->update(ui);
 }
 
 static const float step_time = 1.0f / 32, glide_time = 0.125f;
@@ -56,7 +54,7 @@ static void run_ui(cog_test_fn body) {
 
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_component all[4] = {cog_node_component()};
+    cog_component all[4] = {scene_api->node_component()};
     const cog_node node = {.parent = parent};
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
@@ -64,39 +62,39 @@ static cog_entity node_with(cog_entity parent, const cog_component *components, 
 }
 
 static cog_entity element(cog_entity parent, cog_ui_element e) {
-    return node_with(parent, (const cog_component[]){cog_ui_element_component()}, (const void *const[]){&e}, 1);
+    return node_with(parent, (const cog_component[]){ui_api->element_component()}, (const void *const[]){&e}, 1);
 }
 
 // Sets the settings, but for scroll_glide, which is glide_time but where settings says otherwise.
 static void set_settings(cog_ui_settings settings) {
     if (!settings.scroll_glide) settings.scroll_glide = glide_time;
-    cog_ui_set_settings(ui, &settings);
+    ui_api->set_settings(ui, &settings);
 }
 
 // The scene and its ui, glides of glide_time, under an orthographic camera at the origin of one unit a pixel, with a
 // root as large as the target, which shows nothing.
 static cog_entity make_ui(void) {
-    scene_world = cog_world_create();
-    scene = cog_scene_create(scene_world);
-    ui = cog_ui_create(scene);
+    scene_world = ecs_api->world_create();
+    scene = scene_api->create(scene_world);
+    ui = ui_api->create(scene);
     game = nullptr;
     set_settings((cog_ui_settings){});
-    cog_set_update_rate(1 / step_time, 0);
-    cog_on_update(update_ui, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->set_update_rate(1 / step_time, 0);
+    platform_api->on_update(update_ui, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
-    scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                              (const void *const[]){&transform, &camera}, 2);
     return element(scene_camera, (cog_ui_element){.width = target_width, .height = target_height});
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return cog_entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, ui_api->element_component());
 }
 
 static void step(void) {
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
 }
 
 // Steps until whatever glides or coasts is where it is headed, and more.
@@ -169,17 +167,17 @@ static cog_entity barred_list(cog_entity parent, uint32_t count, uint32_t flags,
 // ---- the player and the game
 
 static void point_to(float x, float y) {
-    cog_test_mouse_move((cog_vec2){x, y});
+    platform_api->test_mouse_move((cog_vec2){x, y});
 }
 
 static void press(cog_mouse_button button, float x, float y) {
     point_to(x, y);
-    cog_test_mouse_button_down(button);
+    platform_api->test_mouse_button_down(button);
 }
 
 static void release(cog_mouse_button button, float x, float y) {
     point_to(x, y);
-    cog_test_mouse_button_up(button);
+    platform_api->test_mouse_button_up(button);
 }
 
 static void click(float x, float y) {
@@ -190,10 +188,10 @@ static void click(float x, float y) {
 // Lets go of both buttons where nothing is, and destroys the ui, its scene and its world, for the next make_ui.
 static void end_ui(void) {
     release(COG_MOUSE_LEFT, 500, 150);
-    cog_test_mouse_button_up(COG_MOUSE_RIGHT);
-    cog_ui_destroy(ui);
-    cog_scene_destroy(scene);
-    cog_world_destroy(scene_world);
+    platform_api->test_mouse_button_up(COG_MOUSE_RIGHT);
+    ui_api->destroy(ui);
+    scene_api->destroy(scene);
+    ecs_api->world_destroy(scene_world);
 }
 
 // Go's drag: the left button pressed at x, y, and a step later the pointer moved by dx, dy, and a step more.
@@ -216,17 +214,17 @@ static void flick(float x, float y, float dx, float dy) {
 // Go's swipe: points of a touchpad, as cog's fractions of a notch of 60, which none here is whole.
 static void swipe(float x, float y, float points_y) {
     point_to(x, y);
-    cog_test_mouse_wheel((cog_vec2){0, -points_y / 60});
+    platform_api->test_mouse_wheel((cog_vec2){0, -points_y / 60});
 }
 
 // A text of string in the default font at 20 units an em, the game's own.
 static cog_gfx_text text_of(const char *string) {
-    return cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
-                               &(cog_gfx_text_style){.size = 20});
+    return gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), string,
+                                &(cog_gfx_text_style){.size = 20});
 }
 
 static cog_ui_scroll scroll_of(cog_entity area) {
-    const cog_ui_scroll *scroll = cog_entity_read(scene_world, area, cog_ui_scroll_component());
+    const cog_ui_scroll *scroll = ecs_api->entity_read(scene_world, area, ui_api->scroll_component());
     test_check(scroll, __FILE__, __LINE__, "the area has a cog_ui_scroll");
     return scroll ? *scroll : (cog_ui_scroll){{NAN, NAN}, {NAN, NAN}};
 }
@@ -239,7 +237,7 @@ static float y_of(cog_entity area) {
 static void scroll_to(cog_entity area, float x, float y) {
     cog_ui_scroll scroll = scroll_of(area);
     scroll.position = (cog_vec2){x, y};
-    put(scene_world, area, cog_ui_scroll_component(), &scroll);
+    put(scene_world, area, ui_api->scroll_component(), &scroll);
 }
 
 static bool check_at(cog_entity area, float x, float y, const char *file, int line) {
@@ -256,13 +254,13 @@ static bool check_at(cog_entity area, float x, float y, const char *file, int li
     } while (0)
 
 static cog_rect rect_of(cog_entity entity) {
-    const cog_ui_box *box = cog_entity_read(scene_world, entity, cog_ui_box_component());
+    const cog_ui_box *box = ecs_api->entity_read(scene_world, entity, ui_api->box_component());
     test_check(box, __FILE__, __LINE__, "the element has a box");
     return box ? box->rect : (cog_rect){};
 }
 
 static uint32_t ui_states_of(cog_entity entity) {
-    const cog_ui_state *state = cog_entity_read(scene_world, entity, cog_ui_state_component());
+    const cog_ui_state *state = ecs_api->entity_read(scene_world, entity, ui_api->state_component());
     return state ? state->states : 0;
 }
 
@@ -333,6 +331,8 @@ static bool told_of(const want *wants, uint32_t count, const char *file, int lin
 #define DRAG_TEST(name, fn)                                                                                            \
     BODY(fn)                                                                                                           \
     TEST_CHILD(name##_child) {                                                                                         \
+        cog_plugin_register_builtins();                                                                                \
+        test_get_apis();                                                                                               \
         run_ui(body_##fn);                                                                                             \
     }                                                                                                                  \
     TEST(name) {                                                                                                       \
@@ -363,7 +363,7 @@ static void dragging_past_the_threshold(void) {
     CHECK_EQ_FLOAT(5, told[0].position.x, 0);
     CHECK_EQ_FLOAT(80, told[0].position.y, 0);
     CHECK_AT(list, 0, 5);
-    CHECK(cog_ui_is_pointer_taken(ui));
+    CHECK(ui_api->is_pointer_taken(ui));
     CHECK_EQ_UINT(0, ui_states_of(rows[4]) & COG_UI_PRESSED);
     // Moves are taken together, and past the window's edge too.
     point_to(5, 70);
@@ -387,7 +387,7 @@ static void dragging_past_the_threshold(void) {
     point_to(300, 150);
     step();
     CHECK_AT(list, 0, 0);
-    CHECK(!cog_ui_is_pointer_taken(ui));
+    CHECK(!ui_api->is_pointer_taken(ui));
 }
 
 DRAG_TEST(ui_drags_content_once_the_pointer_is_past_the_threshold_cancelling_what_held_it, dragging_past_the_threshold)
@@ -501,7 +501,7 @@ static void dragged_from(void) {
         default: { // a text field, which selects what it is dragged over
             const cog_ui_element e = {.width = 50, .height = 300, .text = text_of("a field")};
             const cog_ui_field field = {0};
-            held = node_with(area, (const cog_component[]){cog_ui_element_component(), cog_ui_field_component()},
+            held = node_with(area, (const cog_component[]){ui_api->element_component(), ui_api->field_component()},
                              (const void *const[]){&e, &field}, 2);
             wants[count++] = of_left(held, COG_UI_DOWN), wants[count++] = of_left(held, COG_UI_EDIT_START);
             wants[count++] = of_left(held, COG_UI_UP), wants[count++] = of_left(held, COG_UI_CLICK);
@@ -632,7 +632,7 @@ DRAG_TEST(ui_drags_content_along_both_axes_whichever_it_began_along, both_axes)
 
 // ---- content gliding is dragged from where it is, which ends the glide
 // Go's TestContentHeadedForItsEndIsDraggedThere and TestADragEndsTheGlidesOfItsArea: a step passes as the drag begins,
-// which Go's update did not, so it begins where the glide has got to; and the game's cog_ui_scroll_into_view and a
+// which Go's update did not, so it begins where the glide has got to; and the game's ui_api->scroll_into_view and a
 // notch glide nothing while it is dragged, though the game's write moves it.
 
 static void ending_glides(void) {
@@ -642,7 +642,7 @@ static void ending_glides(void) {
     element_of(inside)->edges = (cog_insets){300, 300, 0, 0};
     step();
     point_to(5, 5);
-    cog_test_mouse_wheel((cog_vec2){1, -1});
+    platform_api->test_mouse_wheel((cog_vec2){1, -1});
     step();
     // The press alone ends none.
     press(COG_MOUSE_LEFT, 50, 50);
@@ -655,8 +655,8 @@ static void ending_glides(void) {
     CHECK_AT(canvas, at, at + 10);
     finish();
     CHECK_AT(canvas, at, at + 10);
-    cog_test_mouse_wheel((cog_vec2){0, -1});
-    cog_ui_scroll_into_view(ui, inside);
+    platform_api->test_mouse_wheel((cog_vec2){0, -1});
+    ui_api->scroll_into_view(ui, inside);
     finish();
     CHECK_AT(canvas, at, at + 10);
     scroll_to(canvas, 200, 200);
@@ -681,10 +681,10 @@ static void taking_the_pointer(void) {
     press(COG_MOUSE_LEFT, 5, 5);
     point_to(500, 5);
     step();
-    CHECK(cog_ui_is_pointer_taken(ui));
+    CHECK(ui_api->is_pointer_taken(ui));
     release(COG_MOUSE_LEFT, 500, 5);
     step();
-    CHECK(!cog_ui_is_pointer_taken(ui));
+    CHECK(!ui_api->is_pointer_taken(ui));
 }
 
 DRAG_TEST(ui_takes_the_pointer_from_a_press_on_content_until_its_release, taking_the_pointer)
@@ -694,7 +694,7 @@ DRAG_TEST(ui_takes_the_pointer_from_a_press_on_content_until_its_release, taking
 // and the area disabled; cog has no lock, and its platform presses no button held.
 
 static void lose(uint32_t how, cog_entity list) {
-    if (how == 0) cog_test_window_focus(false);
+    if (how == 0) platform_api->test_window_focus(false);
     else element_of(list)->states = COG_UI_DISABLED;
 }
 
@@ -711,14 +711,14 @@ static void losing_the_drag(void) {
             }
             lose(how, list);
             step();
-            if (how == 0) cog_test_window_focus(true);
+            if (how == 0) platform_api->test_window_focus(true);
             point_to(500, 150);
             step();
             // A press of an area that is then disabled goes on until its release.
             if (dragged || how != 1) {
                 char taken[80];
                 snprintf(taken, sizeof taken, "lost by %u, dragged %u: the pointer is taken", how, dragged);
-                test_check(!cog_ui_is_pointer_taken(ui), __FILE__, __LINE__, taken);
+                test_check(!ui_api->is_pointer_taken(ui), __FILE__, __LINE__, taken);
             }
             point_to(5, 40);
             step();
@@ -844,8 +844,8 @@ static void hear(void *, cog_log_level, const char *message) {
 }
 
 static void setting_the_coast(void) {
-    heard.text = "cog_ui_set_settings: a setting of";
-    cog_on_log(hear, nullptr);
+    heard.text = "ui_api->set_settings: a setting of";
+    core_api->on_log(hear, nullptr);
     cog_entity list = list_of(make_ui(), 100, 100, COG_UI_DRAG_SCROLL, nullptr);
     step();
     set_settings((cog_ui_settings){.scroll_coast = 0.25f});
@@ -865,10 +865,10 @@ static void setting_the_coast(void) {
     for (int k = 0; k < 8; k++) step();
     CHECK_AT(list, 0, 70 + 80 * 0.75f);
 
-    cog_ui_set_settings(ui, &(cog_ui_settings){.scroll_coast = -1});
-    cog_ui_set_settings(ui, &(cog_ui_settings){.scroll_coast = NAN});
+    ui_api->set_settings(ui, &(cog_ui_settings){.scroll_coast = -1});
+    ui_api->set_settings(ui, &(cog_ui_settings){.scroll_coast = NAN});
     CHECK_EQ_UINT(2, heard.count);
-    CHECK_EQ_FLOAT(glide_time, cog_ui_get_settings(ui).scroll_glide, 0);
+    CHECK_EQ_FLOAT(glide_time, ui_api->get_settings(ui).scroll_glide, 0);
 }
 
 DRAG_TEST(ui_coasts_for_its_setting_and_not_at_all_with_instant, setting_the_coast)
@@ -1034,7 +1034,7 @@ static void pressing_a_glide(void) {
     cog_entity list = list_of(make_ui(), 10, 100, COG_UI_DRAG_SCROLL, rows);
     step();
     point_to(5, 5);
-    cog_test_mouse_wheel((cog_vec2){0, -1});
+    platform_api->test_mouse_wheel((cog_vec2){0, -1});
     step();
     click(5, 5);
     STEP_CLICKED(rows[0]);
@@ -1054,9 +1054,9 @@ static void wheel_stopping(void) {
         flick(80, 80, -10, -10);
         for (int k = 0; k < 8; k++) step();
         point_to(5, 5);
-        if (c == 0) cog_test_mouse_wheel((cog_vec2){0, -1});
-        else if (c == 1) cog_test_mouse_wheel((cog_vec2){-1, 0});
-        else cog_test_mouse_wheel((cog_vec2){0, 5.0f / 60});
+        if (c == 0) platform_api->test_mouse_wheel((cog_vec2){0, -1});
+        else if (c == 1) platform_api->test_mouse_wheel((cog_vec2){-1, 0});
+        else platform_api->test_mouse_wheel((cog_vec2){0, 5.0f / 60});
         step();
         // The step passed before the wheel came.
         float k9 = 1 - 9.0f / 16, now = 10 + 80 - 80 * k9 * k9;
@@ -1071,7 +1071,7 @@ static void wheel_stopping(void) {
 DRAG_TEST(ui_stops_a_coast_at_the_wheel_along_its_axis, wheel_stopping)
 
 // ---- the game stops a coast
-// Go's TestTheGameStopsACoast: a write of the position ends it, and cog_ui_scroll_into_view takes it to be where it
+// Go's TestTheGameStopsACoast: a write of the position ends it, and ui_api->scroll_into_view takes it to be where it
 // would stop, leaving it where that shows the element and gliding in its place where it does not.
 
 static cog_entity asked_list, asked_row;
@@ -1079,7 +1079,7 @@ static uint32_t asking; // 1 to jump to 7, 2 to bring asked_row into view
 
 static void ask(void) {
     if (asking == 1) scroll_to(asked_list, 0, 7);
-    if (asking == 2) cog_ui_scroll_into_view(ui, asked_row);
+    if (asking == 2) ui_api->scroll_into_view(ui, asked_row);
     asking = 0;
 }
 
@@ -1174,14 +1174,14 @@ static void action_held(void) {
     cog_entity row = box(area, 20, 300, COG_UI_FOCUSABLE);
     set_settings((cog_ui_settings){.always_show_focus = true});
     step();
-    cog_ui_focus(ui, row);
-    cog_test_key_down(COG_KEY_ENTER);
+    ui_api->focus(ui, row);
+    platform_api->test_key_down(COG_KEY_ENTER);
     step();
     press(COG_MOUSE_LEFT, 5, 85);
     step();
     point_to(5, 45);
     STEP_TOLD(of_left(row, COG_UI_CANCEL));
-    cog_test_key_up(COG_KEY_ENTER);
+    platform_api->test_key_up(COG_KEY_ENTER);
     STEP_TOLD(of_left(row, COG_UI_UP), of_left(row, COG_UI_CLICK));
 }
 
@@ -1206,10 +1206,10 @@ static void thumb_in_proportion(void) {
         step();
         CHECK_AT(list, 0, moves[i][2]);
     }
-    CHECK(cog_ui_is_pointer_taken(ui));
+    CHECK(ui_api->is_pointer_taken(ui));
     release(COG_MOUSE_LEFT, 500, 0);
     STEP_TOLD(of_left(thumb, COG_UI_UP));
-    CHECK(!cog_ui_is_pointer_taken(ui));
+    CHECK(!ui_api->is_pointer_taken(ui));
 }
 
 DRAG_TEST(ui_drags_a_thumb_in_proportion_with_no_threshold, thumb_in_proportion)
@@ -1307,8 +1307,8 @@ static void telling_of_parts(void) {
           same_entity(told[1].entity, track) && told[1].kind == COG_UI_IN);
     // A click is on the part that was pressed.
     click(45, 12);
-    cog_test_mouse_button_down(COG_MOUSE_RIGHT);
-    cog_test_mouse_button_up(COG_MOUSE_RIGHT);
+    platform_api->test_mouse_button_down(COG_MOUSE_RIGHT);
+    platform_api->test_mouse_button_up(COG_MOUSE_RIGHT);
     STEP_TOLD(of_left(thumb, COG_UI_DOWN), of_left(thumb, COG_UI_UP), of_left(thumb, COG_UI_CLICK),
               of_right(thumb, COG_UI_DOWN), of_right(thumb, COG_UI_UP), of_right(thumb, COG_UI_CLICK));
     press(COG_MOUSE_RIGHT, 45, 12);
@@ -1366,16 +1366,16 @@ static void part_states(void) {
         cog_entity track, thumb;
         cog_entity list = barred_list(make_ui(), 10, COG_UI_TARGET, &track, &thumb);
         element_of(list)->states = COG_UI_ACTIVE;
-        put(scene_world, track, cog_ui_looks_component(), &looks);
-        put(scene_world, thumb, cog_ui_looks_component(), &looks);
-        CHECK(settle_sprite(cog_gfx_sprite_get("cog:sprites/white")));
+        put(scene_world, track, ui_api->looks_component(), &looks);
+        put(scene_world, thumb, ui_api->looks_component(), &looks);
+        CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
         if (cases[c].held) press(cases[c].button, cases[c].x, cases[c].y);
         else point_to(cases[c].x, cases[c].y);
         if (cases[c].moved_off) point_to(500, 10);
         step();
         uint32_t area = ui_states_of(list), on_track = ui_states_of(track), on_thumb = ui_states_of(thumb);
-        const cog_sprite *track_sprite = cog_entity_read(scene_world, track, cog_sprite_component());
-        const cog_sprite *thumb_sprite = cog_entity_read(scene_world, thumb, cog_sprite_component());
+        const cog_sprite *track_sprite = ecs_api->entity_read(scene_world, track, scene_api->sprite_component());
+        const cog_sprite *thumb_sprite = ecs_api->entity_read(scene_world, thumb, scene_api->sprite_component());
         uint32_t track_look = cases[c].track | COG_UI_ACTIVE, thumb_look = track_look | cases[c].thumb;
         char message[200];
         snprintf(message, sizeof message, "%s: area %x, track %x, thumb %x, the track looks %u, the thumb %u",
@@ -1406,7 +1406,7 @@ static void disabled_bar(void) {
         step();
         drag(45, 10, 0, 20);
         CHECK_AT(list, 0, 0);
-        CHECK(cog_ui_is_pointer_taken(ui));
+        CHECK(ui_api->is_pointer_taken(ui));
         release(COG_MOUSE_LEFT, 45, 30);
         step();
         end_ui();
@@ -1434,7 +1434,7 @@ static void losing_a_thumb(void) {
         step();
         drag(45, 10, 0, 10);
         CHECK_AT(list, 0, 20);
-        if (how == 0) cog_test_window_focus(false);
+        if (how == 0) platform_api->test_window_focus(false);
         else if (how == 1) element_of(list)->states = COG_UI_DISABLED;
         else element_of(track)->states = COG_UI_DISABLED;
         step();
@@ -1446,7 +1446,7 @@ static void losing_a_thumb(void) {
         char message[80];
         snprintf(message, sizeof message, "lost by %u: %u cancels", how, cancels);
         test_check(cancels == 1, __FILE__, __LINE__, message);
-        if (how == 0) cog_test_window_focus(true);
+        if (how == 0) platform_api->test_window_focus(true);
         element_of(list)->states = element_of(track)->states = 0;
         point_to(45, 50);
         step();
@@ -1493,7 +1493,7 @@ static void stopping_glides(void) {
         set_settings((cog_ui_settings){.scroll_step = 30});
         step();
         point_to(5, 5);
-        cog_test_mouse_wheel((cog_vec2){0, -1});
+        platform_api->test_mouse_wheel((cog_vec2){0, -1});
         step();
         step();
         float glidden = y_of(list);
@@ -1506,7 +1506,7 @@ static void stopping_glides(void) {
         finish();
         CHECK_AT(list, 0, want);
         point_to(45, ys[c]);
-        cog_test_mouse_wheel((cog_vec2){0, 1});
+        platform_api->test_mouse_wheel((cog_vec2){0, 1});
         finish();
         CHECK_AT(list, 0, want);
         release(COG_MOUSE_LEFT, 45, ys[c]);
@@ -1520,7 +1520,7 @@ static void stopping_glides(void) {
     cog_entity list = barred_list(make_ui(), 10, 0, &track, &thumb);
     step();
     point_to(5, 5);
-    cog_test_mouse_wheel((cog_vec2){0, -1});
+    platform_api->test_mouse_wheel((cog_vec2){0, -1});
     step();
     step();
     click(45, 10);
@@ -1547,9 +1547,9 @@ static void stopping_glides(void) {
     press(COG_MOUSE_LEFT, 95, 5);
     step();
     point_to(5, 5);
-    cog_test_mouse_wheel((cog_vec2){1, -1});
+    platform_api->test_mouse_wheel((cog_vec2){1, -1});
     point_to(205, 5);
-    cog_test_mouse_wheel((cog_vec2){0, -1});
+    platform_api->test_mouse_wheel((cog_vec2){0, -1});
     finish();
     CHECK_AT(canvas, 60, 0);
     CHECK_AT(page, 0, 60);
@@ -1638,17 +1638,17 @@ static void focus_and_cursor(void) {
     element_of(track)->flags |= COG_UI_OWN_CURSOR;
     element_of(track)->cursor = COG_CURSOR_MOVE;
     step();
-    cog_ui_focus(ui, other);
+    ui_api->focus(ui, other);
     click(45, 10);
     step();
-    CHECK(same_entity(other, cog_ui_get_focus(ui)));
+    CHECK(same_entity(other, ui_api->get_focus(ui)));
     click(45, 99);
     step();
-    CHECK(same_entity(other, cog_ui_get_focus(ui)));
+    CHECK(same_entity(other, ui_api->get_focus(ui)));
     press(COG_MOUSE_LEFT, 45, 10);
     point_to(500, 150);
     step();
-    CHECK_EQ_INT(COG_CURSOR_MOVE, cog_get_cursor());
+    CHECK_EQ_INT(COG_CURSOR_MOVE, platform_api->get_cursor());
     release(COG_MOUSE_LEFT, 500, 150);
     step();
 }
@@ -1670,13 +1670,13 @@ static void into_view(void) {
     box(page, 20, 300, 0);
     step();
     cog_entity rows_end = {0};
-    const cog_node *node = cog_entity_read(scene_world, list, cog_node_component());
+    const cog_node *node = ecs_api->entity_read(scene_world, list, scene_api->node_component());
     for (cog_entity child = node->first_child; child.index;) {
-        const cog_node *child_node = cog_entity_read(scene_world, child, cog_node_component());
+        const cog_node *child_node = ecs_api->entity_read(scene_world, child, scene_api->node_component());
         if (!same_entity(child, track)) rows_end = child;
         child = child_node->next_sibling;
     }
-    cog_ui_scroll_into_view(ui, rows_end);
+    ui_api->scroll_into_view(ui, rows_end);
     step();
     // The page shows the list's end, 20 down.
     CHECK_AT(list, 0, 100);
@@ -1689,7 +1689,7 @@ static void into_view(void) {
     scroll_to(list, 0, 30);
     scroll_to(page, 0, 0);
     step();
-    cog_ui_scroll_into_view(ui, in_thumb);
+    ui_api->scroll_into_view(ui, in_thumb);
     step();
     CHECK_AT(list, 0, 30);
 }

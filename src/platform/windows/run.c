@@ -11,8 +11,7 @@
 // cog_test_run opens a windowed test's window before the body, shown without being activated, so the keyboard stays
 // with the window in front. An offscreen test's target makes no window.
 
-#include "core/core.h"
-#include "gfx/gfx.h"
+#include "core/api.h"
 #include "platform/platform.h"
 #include "platform/windows/win32.h"
 #include "cog.h"
@@ -36,9 +35,8 @@ static cog_size reported_pixels(void) {
 static const char *open_window_for(const cog_window_changes *changes, bool for_test) {
     const char *reason = cog_windows_open_window(changes, for_test);
     if (reason) return reason;
-    if (cog_hooks.acquire == cog_gfx_acquire_window)
-        cog_gfx_open_window(&(cog_gfx_window){
-            .hwnd = cog_windows_window(), .hinstance = GetModuleHandleW(nullptr), .pixels = reported_pixels});
+    cog_loop_open_window(&(cog_gfx_window){
+        .hwnd = cog_windows_window(), .hinstance = GetModuleHandleW(nullptr), .pixels = reported_pixels});
     return nullptr;
 }
 
@@ -62,8 +60,8 @@ static void begin_frame(void) {
 static void use_window_hooks(void) {
     cog_windows_read_labels();
     cog_hooks.begin_frame = begin_frame;
-    if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_window;
-    surface_present = cog_hooks.present ? cog_hooks.present : cog_gfx_present_window;
+    if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_window;
+    surface_present = cog_hooks.present ? cog_hooks.present : cog_loop_present_window;
     cog_hooks.present = present;
 }
 
@@ -76,6 +74,7 @@ static void end_loop(void) {
 }
 
 void cog_run(void) {
+    cog_loop_require("cog_run");
     use_window_hooks();
     cog_windows_report_display();
     cog_loop_start();
@@ -95,14 +94,14 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
         // The offscreen target, unless a test put its own in place; a begin_frame that reads the gamepads a test
         // started, and opens no window.
         if (!cog_hooks.begin_frame) cog_hooks.begin_frame = cog_windows_read_gamepads;
-        if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_offscreen;
-        if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_offscreen;
+        if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_offscreen;
+        if (!cog_hooks.present) cog_hooks.present = cog_loop_present_offscreen;
         cog_loop_start();
-        if (cog_hooks.acquire == cog_gfx_acquire_offscreen) cog_gfx_open_offscreen(reported_pixels);
+        cog_loop_open_offscreen(reported_pixels);
     } else {
         use_window_hooks();
         cog_loop_start();
-        cog_set_window_size(desc.size);
+        platform_set_window_size(desc.size);
         cog_window_begin_frame(open_test_window, cog_windows_apply_window_changes);
     }
     int code = cog_test_body(body, payload);

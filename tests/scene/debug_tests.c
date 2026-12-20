@@ -1,16 +1,14 @@
-// Debug shapes (api.md, scene; architecture.md, Scene, Debug drawing): cog_scene_draw_debug refused outside the render
+// Debug shapes (api.md, scene; architecture.md, Scene, Debug drawing): scene_api->draw_debug refused outside the render
 // callback, scene 0 ignored, stale scenes logged, from a job too, and seconds and radii out of range refused, in this
 // process; then, each in a child stepping an offscreen cog_test_run, a line, a box and a sphere drawn in their colours
 // over the entities, the renders between updates showing the same shapes and several updates the last one's, seconds
 // keeping a shape, hidden parts drawn faint, shapes from job items and another thread, the debug layers, and a game's
-// own pipeline drawing them through cog_scene_draw_debug, with nothing among the inspected draws.
+// own pipeline drawing them through scene_api->draw_debug, with nothing among the inspected draws.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "scene/scene.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "probe.h"
 #include "run.h"
 #include "test.h"
@@ -21,64 +19,64 @@
 static const cog_color white = {255, 255, 255, 255};
 
 TEST(drawing_debug_shapes_outside_the_render_callback_does_nothing_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_scene_draw_debug: valid only inside the render callback");
-    cog_scene scene = cog_scene_create(cog_world_create());
-    cog_scene_debug_line(scene, (cog_vec3){0, 0, 0}, (cog_vec3){1, 0, 0}, white, 0);
+    EXPECT_ERROR("scene_api->draw_debug: valid only inside the render callback");
+    cog_scene scene = scene_api->create(ecs_api->world_create());
+    scene_api->debug_line(scene, (cog_vec3){0, 0, 0}, (cog_vec3){1, 0, 0}, white, 0);
     uint64_t draws = scene_debug_draws();
-    cog_scene_draw_debug(scene, &(cog_scene_pass){.name = "color"});
-    CHECK_EQ_STR("cog_scene_draw_debug: valid only inside the render callback", cog_get_last_error());
+    scene_api->draw_debug(scene, &(cog_scene_pass){.name = "color"});
+    CHECK_EQ_STR("scene_api->draw_debug: valid only inside the render callback", core_api->get_last_error());
     CHECK_EQ_UINT(draws, scene_debug_draws());
-    cog_scene_destroy(scene);
+    scene_api->destroy(scene);
 }
 
 TEST(debug_calls_on_scene_0_log_nothing_and_keep_the_last_error) {
     char before[256];
-    snprintf(before, sizeof before, "%s", cog_get_last_error());
-    cog_scene_debug_line((cog_scene){}, (cog_vec3){0, 0, 0}, (cog_vec3){1, 0, 0}, white, 0);
-    cog_scene_debug_box((cog_scene){}, (cog_box){{0, 0, 0}, {1, 1, 1}}, cog_mat4_identity(), white, 0);
-    cog_scene_debug_sphere((cog_scene){}, (cog_vec3){0, 0, 0}, 1, white, 0);
-    cog_scene_set_debug_layers((cog_scene){}, 2);
-    cog_scene_draw_debug((cog_scene){}, &(cog_scene_pass){.name = "color"});
-    CHECK_EQ_STR(before, cog_get_last_error());
+    snprintf(before, sizeof before, "%s", core_api->get_last_error());
+    scene_api->debug_line((cog_scene){}, (cog_vec3){0, 0, 0}, (cog_vec3){1, 0, 0}, white, 0);
+    scene_api->debug_box((cog_scene){}, (cog_box){{0, 0, 0}, {1, 1, 1}}, cog_mat4_identity(), white, 0);
+    scene_api->debug_sphere((cog_scene){}, (cog_vec3){0, 0, 0}, 1, white, 0);
+    scene_api->set_debug_layers((cog_scene){}, 2);
+    scene_api->draw_debug((cog_scene){}, &(cog_scene_pass){.name = "color"});
+    CHECK_EQ_STR(before, core_api->get_last_error());
 }
 
 static cog_scene stale;
 
 // Adds each shape to the stale scene, from a job.
 static bool add_to_stale(void *, uint32_t) {
-    cog_scene_debug_line(stale, (cog_vec3){0, 0, 0}, (cog_vec3){1, 0, 0}, white, 0);
-    cog_scene_debug_box(stale, (cog_box){{0, 0, 0}, {1, 1, 1}}, cog_mat4_identity(), white, 0);
-    cog_scene_debug_sphere(stale, (cog_vec3){0, 0, 0}, 1, white, 0);
+    scene_api->debug_line(stale, (cog_vec3){0, 0, 0}, (cog_vec3){1, 0, 0}, white, 0);
+    scene_api->debug_box(stale, (cog_box){{0, 0, 0}, {1, 1, 1}}, cog_mat4_identity(), white, 0);
+    scene_api->debug_sphere(stale, (cog_vec3){0, 0, 0}, 1, white, 0);
     return true;
 }
 
 TEST(debug_shapes_on_a_stale_scene_are_logged_from_the_main_thread_and_from_jobs) {
-    EXPECT_ERROR("cog_scene_debug_line: scene 0x");
-    EXPECT_ERROR("cog_scene_debug_box: scene 0x");
-    EXPECT_ERROR("cog_scene_debug_sphere: scene 0x");
-    EXPECT_ERROR("cog_scene_set_debug_layers: scene 0x");
-    stale = cog_scene_create(cog_world_create());
-    cog_scene_destroy(stale);
-    cog_scene_set_debug_layers(stale, 2);
-    CHECK(strstr(cog_get_last_error(), " is stale"));
+    EXPECT_ERROR("scene_api->debug_line: scene 0x");
+    EXPECT_ERROR("scene_api->debug_box: scene 0x");
+    EXPECT_ERROR("scene_api->debug_sphere: scene 0x");
+    EXPECT_ERROR("scene_api->set_debug_layers: scene 0x");
+    stale = scene_api->create(ecs_api->world_create());
+    scene_api->destroy(stale);
+    scene_api->set_debug_layers(stale, 2);
+    CHECK(strstr(core_api->get_last_error(), " is stale"));
     add_to_stale(nullptr, 0);
-    CHECK(strstr(cog_get_last_error(), "cog_scene_debug_sphere: scene 0x"));
+    CHECK(strstr(core_api->get_last_error(), "scene_api->debug_sphere: scene 0x"));
     // From a background item and a high-priority one, whose thread's last error is its own.
     for (int priority = 0; priority < 2; priority++) {
-        cog_job job = cog_job_run(add_to_stale, nullptr, 1, priority ? COG_JOB_BACKGROUND : COG_JOB_HIGH);
-        cog_job_wait(job);
-        cog_job_release(job);
+        cog_job job = core_api->job_run(add_to_stale, nullptr, 1, priority ? COG_JOB_BACKGROUND : COG_JOB_HIGH);
+        core_api->job_wait(job);
+        core_api->job_release(job);
     }
 }
 
 TEST(debug_shapes_with_seconds_or_a_radius_not_a_finite_number_at_least_0_are_refused) {
-    EXPECT_ERROR("cog_scene_debug_line: seconds is -1, not a finite number at least 0");
-    EXPECT_ERROR("cog_scene_debug_sphere: radius is nan, not a finite number at least 0");
-    cog_scene scene = cog_scene_create(cog_world_create());
-    cog_scene_debug_line(scene, (cog_vec3){0, 0, 0}, (cog_vec3){1, 0, 0}, white, -1);
-    cog_scene_debug_sphere(scene, (cog_vec3){0, 0, 0}, __builtin_nanf(""), white, 0);
-    CHECK_EQ_STR("cog_scene_debug_sphere: radius is nan, not a finite number at least 0", cog_get_last_error());
-    cog_scene_destroy(scene);
+    EXPECT_ERROR("scene_api->debug_line: seconds is -1, not a finite number at least 0");
+    EXPECT_ERROR("scene_api->debug_sphere: radius is nan, not a finite number at least 0");
+    cog_scene scene = scene_api->create(ecs_api->world_create());
+    scene_api->debug_line(scene, (cog_vec3){0, 0, 0}, (cog_vec3){1, 0, 0}, white, -1);
+    scene_api->debug_sphere(scene, (cog_vec3){0, 0, 0}, __builtin_nanf(""), white, 0);
+    CHECK_EQ_STR("scene_api->debug_sphere: radius is nan, not a finite number at least 0", core_api->get_last_error());
+    scene_api->destroy(scene);
 }
 
 #include "offscreen.h"
@@ -89,15 +87,17 @@ TEST(debug_shapes_with_seconds_or_a_radius_not_a_finite_number_at_least_0_are_re
 static cog_gfx_shader colored_shader;
 static cog_material colored_material;
 
+// The shader including cog:wgsl/scene is created after scene's first call, the quad's get, which embeds it.
 static void make_colored(void) {
-    colored_shader = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
+    scene_api->mesh_get("cog:meshes/quad");
+    colored_shader = gfx_api->shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
     colored_material =
-        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = colored_shader,
+        scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = colored_shader,
                                                                         .instance_component = sized_component(16)});
 }
 
 static void set_camera_layers(uint32_t layers) {
-    put(scene_world, scene_camera, cog_camera_component(),
+    put(scene_world, scene_camera, scene_api->camera_component(),
         &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .layers = layers, .clear_color = {0, 0, 0, 255}});
 }
 
@@ -110,16 +110,16 @@ static void make_debug_scene(uint32_t layers) {
 // An entity of the scene drawing mesh in color, a colour of whole channels, scaled by size, at position.
 static cog_entity colored(const char *mesh, cog_vec3 position, cog_vec3 size, cog_color color) {
     const cog_transform transform = {position, cog_quat_identity(), size};
-    const cog_mesh drawn = cog_mesh_get(mesh);
+    const cog_mesh drawn = scene_api->mesh_get(mesh);
     const float linear[4] = {color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, 1};
-    return make_entity((const cog_component[]){cog_transform_component(), cog_mesh_component(),
-                                               cog_material_component(), sized_component(16)},
+    return make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_component(),
+                                               scene_api->material_component(), sized_component(16)},
                        (const void *const[]){&transform, &drawn, &colored_material, linear}, 4);
 }
 
 // Steps until the colored shader and "cog:shaders/debug" are ready, so the next render draws through both.
 static bool settle_debug(void) {
-    return settle_shader(colored_shader) && settle_shader(cog_gfx_shader_get("cog:shaders/debug"));
+    return settle_shader(colored_shader) && settle_shader(gfx_api->shader_get("cog:shaders/debug"));
 }
 
 static const cog_color red = {255, 0, 0, 255}, green = {0, 255, 0, 255}, blue = {0, 0, 255, 255},
@@ -128,7 +128,7 @@ static const cog_color red = {255, 0, 0, 255}, green = {0, 255, 0, 255}, blue = 
 // A horizontal line through the target's row AT(_, y), from x -300 to 300, in front of every entity: pixel centres sit
 // half a unit off whole ones.
 static void row_line(float y, cog_color color, float seconds) {
-    cog_scene_debug_line(scene, (cog_vec3){-300, y - 0.5f, 0}, (cog_vec3){300, y - 0.5f, 0}, color, seconds);
+    scene_api->debug_line(scene, (cog_vec3){-300, y - 0.5f, 0}, (cog_vec3){300, y - 0.5f, 0}, color, seconds);
 }
 
 // The updates run so far, and what the next ones add: the update callbacks are the children's own.
@@ -141,12 +141,12 @@ static void add_shapes(void *) {
     // Over the red quad and the black clear.
     row_line(61, green, 0);
     // 100 by 60, its edges on columns AT(150, _) and AT(250, _).
-    cog_scene_debug_box(scene, (cog_box){{-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}},
+    scene_api->debug_box(scene, (cog_box){{-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}},
                         cog_mat4_trs((cog_vec3){200.5f, 0.5f, 0}, cog_quat_identity(), (cog_vec3){100, 60, 2}), magenta,
                         0);
     // Seen down -Z, its circle in the XZ plane is a line on row AT(_, 1), and its circle in the YZ plane one on column
     // AT(-201, _).
-    cog_scene_debug_sphere(scene, (cog_vec3){-200.5f, 0.5f, 0}, 40, yellow, 0);
+    scene_api->debug_sphere(scene, (cog_vec3){-200.5f, 0.5f, 0}, 40, yellow, 0);
 }
 
 static void drawing_shapes(void) {
@@ -161,9 +161,11 @@ static void drawing_shapes(void) {
 BODY(drawing_shapes)
 
 TEST_CHILD(draws_shapes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     make_colored();
-    cog_on_update(add_shapes, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_update(add_shapes, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_shapes);
 }
 
@@ -191,7 +193,7 @@ static void add_once(void *) {
 static bool align_to_updates(void) {
     uint32_t before = updates_seen;
     while (updates_seen == before)
-        if (!cog_test_step()) return false;
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
@@ -208,7 +210,7 @@ static void keeping_between_updates(void) {
     CHECK(align_to_updates());
     CHECK(settle_answers());
     CHECK(align_to_updates());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     uint32_t first = updates_seen;
     // At 30 updates on 60 steps a second, an update runs every other step: both renders after it show its shapes, and
     // the next clears them. A shape given 0.1 seconds stays through the next two updates, until the third.
@@ -231,10 +233,12 @@ static void keeping_between_updates(void) {
 BODY(keeping_between_updates)
 
 TEST_CHILD(keeps_between_updates) {
-    cog_set_update_rate(30, 0);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->set_update_rate(30, 0);
     make_colored();
-    cog_on_update(add_once, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_update(add_once, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_keeping_between_updates);
 }
 
@@ -274,10 +278,12 @@ static void showing_the_last_update(void) {
 BODY(showing_the_last_update)
 
 TEST_CHILD(shows_the_last_update) {
-    cog_set_update_rate(120, 0);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->set_update_rate(120, 0);
     make_colored();
-    cog_on_update(add_by_parity, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_update(add_by_parity, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_showing_the_last_update);
 }
 
@@ -291,7 +297,7 @@ TEST(at_120_updates_on_60_steps_a_render_shows_only_the_last_updates_shapes) {
 
 static void add_line_behind(void *) {
     // Behind the cube, whose faces span z -55 to -45.
-    cog_scene_debug_line(scene, (cog_vec3){-300, 0.5f, -80}, (cog_vec3){300, 0.5f, -80}, white, 0);
+    scene_api->debug_line(scene, (cog_vec3){-300, 0.5f, -80}, (cog_vec3){300, 0.5f, -80}, white, 0);
 }
 
 static void drawing_hidden_parts(void) {
@@ -306,9 +312,11 @@ static void drawing_hidden_parts(void) {
 BODY(drawing_hidden_parts)
 
 TEST_CHILD(draws_hidden_parts) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     make_colored();
-    cog_on_update(add_line_behind, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_update(add_line_behind, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_hidden_parts);
 }
 
@@ -336,13 +344,13 @@ static void *add_from_thread(void *) {
 #endif
 
 static void add_from_elsewhere(void *) {
-    cog_job job = cog_job_run(add_from_item, nullptr, 2, COG_JOB_HIGH);
+    cog_job job = core_api->job_run(add_from_item, nullptr, 2, COG_JOB_HIGH);
 #ifndef COG_SINGLE_THREAD
     pthread_t thread;
     pthread_create(&thread, nullptr, add_from_thread, nullptr);
 #endif
-    cog_job_wait(job);
-    cog_job_release(job);
+    core_api->job_wait(job);
+    core_api->job_release(job);
 #ifndef COG_SINGLE_THREAD
     pthread_join(thread, nullptr);
 #endif
@@ -361,9 +369,11 @@ static void drawing_from_elsewhere(void) {
 BODY(drawing_from_elsewhere)
 
 TEST_CHILD(draws_from_elsewhere) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     make_colored();
-    cog_on_update(add_from_elsewhere, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_update(add_from_elsewhere, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_from_elsewhere);
 }
 
@@ -383,14 +393,14 @@ static void keeping_to_layers(void) {
     make_debug_scene(4);
     CHECK(settle_debug());
     PROBE(GREEN_SHOWN);
-    cog_scene_set_debug_layers(scene, 2);
+    scene_api->set_debug_layers(scene, 2);
     uint64_t draws = scene_debug_draws();
     PROBE(GREEN_GONE);
     CHECK_EQ_UINT(draws, scene_debug_draws());
     set_camera_layers(2 | 4);
     PROBE(GREEN_SHOWN);
     // A camera of layers 0 sees layer 1.
-    cog_scene_set_debug_layers(scene, 1);
+    scene_api->set_debug_layers(scene, 1);
     set_camera_layers(0);
     PROBE(GREEN_SHOWN);
 }
@@ -398,9 +408,11 @@ static void keeping_to_layers(void) {
 BODY(keeping_to_layers)
 
 TEST_CHILD(keeps_to_layers) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     make_colored();
-    cog_on_update(add_green_line, nullptr);
-    cog_on_render(render_scene, nullptr);
+    platform_api->on_update(add_green_line, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_keeping_to_layers);
 }
 
@@ -410,7 +422,7 @@ TEST(a_camera_whose_layers_share_no_bit_with_the_debug_layers_draws_no_shapes_an
     check_child(&child);
 }
 
-// ---- a game's own pipeline: cog_scene_draw_debug after its color pass, the shapes among no inspected draws
+// ---- a game's own pipeline: scene_api->draw_debug after its color pass, the shapes among no inspected draws
 
 static cog_gfx_texture own_depth;
 static bool with_shapes;
@@ -419,29 +431,29 @@ static void add_when_asked(void *) {
     if (!with_shapes) return;
     row_line(20, green, 0);
     // Outside the camera's view, where an entity would be culled.
-    cog_scene_debug_sphere(scene, (cog_vec3){5000, 0, 0}, 10, green, 0);
+    scene_api->debug_sphere(scene, (cog_vec3){5000, 0, 0}, 10, green, 0);
 }
 
 static void render_own_with_debug(void *, cog_gfx_texture target) {
-    cog_scene_update(scene);
+    scene_api->update(scene);
     cog_scene_pass pass = {
         .name = "color",
         .camera = scene_camera,
         .targets.color[0] = {.texture = target, .clear = {0, 0, 0, 1}},
         .targets.depth = {.texture = own_depth, .clear = {1}},
     };
-    cog_scene_draw(scene, &pass);
-    cog_scene_draw_debug(scene, &pass);
+    scene_api->draw(scene, &pass);
+    scene_api->draw_debug(scene, &pass);
     probe_read(target);
 }
 
 static void drawing_own_pipeline(void) {
     make_debug_scene(0);
     colored("cog:meshes/quad", (cog_vec3){0, 0, -10}, (cog_vec3){200, 100, 1}, red);
-    own_depth = cog_gfx_texture_create(cog_new_resource_id(),
-                                       &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F,
-                                                               .size = {target_width, target_height},
-                                                               .render_target = true});
+    own_depth = gfx_api->texture_create(core_api->new_resource_id(),
+                                        &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F,
+                                                                .size = {target_width, target_height},
+                                                                .render_target = true});
     scene_inspect(true);
     CHECK(settle_debug());
     // Without shapes, no draw.
@@ -462,9 +474,11 @@ static void drawing_own_pipeline(void) {
 BODY(drawing_own_pipeline)
 
 TEST_CHILD(debug_draws_own_pipeline) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     make_colored();
-    cog_on_update(add_when_asked, nullptr);
-    cog_on_render(render_own_with_debug, nullptr);
+    platform_api->on_update(add_when_asked, nullptr);
+    platform_api->on_render(render_own_with_debug, nullptr);
     run_offscreen(body_drawing_own_pipeline);
 }
 
@@ -477,17 +491,19 @@ TEST(cog_scene_draw_debug_in_a_games_own_color_pass_draws_the_shapes_among_no_in
 // ---- a stale scene in the render callback is logged
 
 static void render_stale(void *, cog_gfx_texture) {
-    cog_scene_draw_debug(stale, &(cog_scene_pass){.name = "color"});
+    scene_api->draw_debug(stale, &(cog_scene_pass){.name = "color"});
 }
 
 static int drawing_stale(void *) {
-    stale = cog_scene_create(cog_world_create());
-    cog_scene_destroy(stale);
-    return cog_test_step() ? 0 : 1;
+    stale = scene_api->create(ecs_api->world_create());
+    scene_api->destroy(stale);
+    return platform_api->test_step() ? 0 : 1;
 }
 
 TEST_CHILD(draws_stale) {
-    cog_on_render(render_stale, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_stale, nullptr);
     run_offscreen(drawing_stale);
 }
 
@@ -496,6 +512,6 @@ TEST(a_stale_scene_given_to_cog_scene_draw_debug_in_the_render_callback_is_logge
     SPAWN(draws_stale, &child);
     CHECK_EQ_INT(0, child.exit_code);
     const char *output = after_version(&child);
-    const char *logged = strstr(output, "ERROR: cog_scene_draw_debug: scene 0x");
+    const char *logged = strstr(output, "ERROR: scene_api->draw_debug: scene 0x");
     CHECK(logged && strstr(logged, " is stale\n"));
 }

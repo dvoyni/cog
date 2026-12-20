@@ -8,7 +8,6 @@
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "probe.h"
 #include "run.h"
 #include "test.h"
@@ -66,10 +65,10 @@ static uint64_t updates_run, renders;
 
 static void update_reading(void *) {
     updates_run++;
-    read_in_update.size = cog_get_window_size();
-    read_in_update.minimized = cog_is_window_minimized();
-    read_in_update.focused = cog_has_window_focus();
-    read_in_update.scale = cog_get_window_scale();
+    read_in_update.size = platform_api->get_window_size();
+    read_in_update.minimized = platform_api->is_window_minimized();
+    read_in_update.focused = platform_api->has_window_focus();
+    read_in_update.scale = platform_api->get_window_scale();
 }
 
 static cog_gfx_texture acquire_fake(void) {
@@ -86,11 +85,11 @@ static void count_render(void *, cog_gfx_texture) {
 static void use_fake_surface_hearing_all(void) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_render(count_render, nullptr);
-    cog_on_update(update_reading, nullptr);
-    cog_on_window_close(hear_close, nullptr);
-    cog_on_window_resize(hear_resize, nullptr);
-    cog_on_window_focus(hear_focus, nullptr);
+    platform_api->on_render(count_render, nullptr);
+    platform_api->on_update(update_reading, nullptr);
+    platform_api->on_window_close(hear_close, nullptr);
+    platform_api->on_window_resize(hear_resize, nullptr);
+    platform_api->on_window_focus(hear_focus, nullptr);
 }
 
 static HWND cog_window(void) {
@@ -123,12 +122,14 @@ static cog_size client_area(HWND window) {
 
 static void update_windowless(void *) {
     updates++;
-    if (cog_is_window_created() || cog_windows_window()) hear("window");
-    if (updates == 15) cog_quit();
+    if (platform_api->is_window_created() || cog_windows_window()) hear("window");
+    if (updates == 15) platform_api->quit();
 }
 
 TEST_CHILD(win32_runs_windowless) {
-    cog_on_update(update_windowless, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(update_windowless, nullptr);
     cog_run();
     CHECK_EQ_STR("", heard);
 }
@@ -145,20 +146,22 @@ static uint64_t renders_counted; // an atomic
 static bool render_errors;
 
 static void render_clearing_and_counting(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
-    cog_gfx_pass_end();
-    render_errors |= *cog_get_last_error() != 0;
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
+    gfx_api->pass_end();
+    render_errors |= *core_api->get_last_error() != 0;
     __atomic_fetch_add(&renders_counted, 1, __ATOMIC_RELEASE);
 }
 
 static void update_until_rendered(void *) {
-    if (updates++ == 0) cog_set_window_title("cog");
-    if (__atomic_load_n(&renders_counted, __ATOMIC_ACQUIRE) >= renders_wanted) cog_quit();
+    if (updates++ == 0) platform_api->set_window_title("cog");
+    if (__atomic_load_n(&renders_counted, __ATOMIC_ACQUIRE) >= renders_wanted) platform_api->quit();
 }
 
 TEST_CHILD(win32_renders_through_the_surface) {
-    cog_on_update(update_until_rendered, nullptr);
-    cog_on_render(render_clearing_and_counting, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(update_until_rendered, nullptr);
+    platform_api->on_render(render_clearing_and_counting, nullptr);
     cog_run();
     CHECK(__atomic_load_n(&renders_counted, __ATOMIC_ACQUIRE) >= renders_wanted);
     CHECK(!render_errors);
@@ -176,9 +179,9 @@ static const char title[] = "cog — café ✓ 日本";
 static const wchar_t title_wide[] = L"cog — café ✓ 日本";
 
 static void render_clearing_and_reading(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
-    cog_gfx_pass_end();
-    render_errors |= *cog_get_last_error() != 0;
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
+    gfx_api->pass_end();
+    render_errors |= *core_api->get_last_error() != 0;
     probe_read(target);
 }
 
@@ -188,7 +191,7 @@ static cog_platform_info info_with_window;
 
 static void probe_the_clear(void) {
     uint8_t b = srgb_byte(0.75), g = srgb_byte(0.5), r = srgb_byte(0.25);
-    bool bgra = cog_gfx_get_screen_format() == COG_GFX_FORMAT_BGRA8_SRGB;
+    bool bgra = gfx_api->get_screen_format() == COG_GFX_FORMAT_BGRA8_SRGB;
     uint8_t first = bgra ? b : r, third = bgra ? r : b;
     PROBE({0, 0, {first, g, third, 255}, 1}, {639, 0, {first, g, third, 255}, 1}, {320, 240, {first, g, third, 255}, 1},
           {0, 479, {first, g, third, 255}, 1}, {639, 479, {first, g, third, 255}, 1});
@@ -196,19 +199,21 @@ static void probe_the_clear(void) {
 
 static int body_titling_sizing_and_clearing(void *) {
     client_shown = client_area(cog_window());
-    cog_set_window_title(title);
-    cog_set_window_size((cog_size){640, 480});
-    cog_test_step();
+    platform_api->set_window_title(title);
+    platform_api->set_window_size((cog_size){640, 480});
+    platform_api->test_step();
     GetWindowTextW(cog_window(), title_shown, sizeof title_shown / sizeof *title_shown);
     client_set = client_area(cog_window());
-    info_with_window = cog_get_platform_info();
+    info_with_window = platform_api->get_platform_info();
     probe_the_clear();
     return 0;
 }
 
 TEST_CHILD(win32_titles_sizes_and_clears) {
-    cog_on_update(update_reading, nullptr);
-    cog_on_render(render_clearing_and_reading, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(update_reading, nullptr);
+    platform_api->on_render(render_clearing_and_reading, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_titling_sizing_and_clearing, nullptr));
     CHECK_SIZE(320, 240, client_shown);
     CHECK_SIZE(640, 480, client_set);
@@ -234,16 +239,18 @@ TEST(a_windowed_tests_client_area_has_the_size_set_in_pixels_its_title_reads_bac
 static bool steps_after_close[2];
 
 static int body_closing(void *) {
-    cog_test_step();
+    platform_api->test_step();
     SendMessageW(cog_window(), WM_SYSCOMMAND, SC_CLOSE, 0);
-    steps_after_close[0] = cog_test_step();
-    cog_on_window_close(nullptr, nullptr);
+    steps_after_close[0] = platform_api->test_step();
+    platform_api->on_window_close(nullptr, nullptr);
     SendMessageW(cog_window(), WM_SYSCOMMAND, SC_CLOSE, 0);
-    steps_after_close[1] = cog_test_step();
+    steps_after_close[1] = platform_api->test_step();
     return 0;
 }
 
 TEST_CHILD(win32_closes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fake_surface_hearing_all();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_closing, nullptr));
     CHECK(steps_after_close[0]);
@@ -265,22 +272,22 @@ static bool minimized_read, restored_read;
 static uint64_t updates_minimised, renders_minimised, renders_restored;
 
 static int body_resizing_and_minimising(void *) {
-    cog_test_step();
+    platform_api->test_step();
     resize_client_area(cog_window(), 400, 300);
-    cog_test_step();
+    platform_api->test_step();
     snprintf(resizes_after_resize, sizeof resizes_after_resize, "%s", resizes_heard);
     resized_read = read_in_update.size;
 
     ShowWindow(cog_window(), SW_SHOWMINNOACTIVE);
     uint64_t updates_at = updates_run, renders_at = renders;
-    for (int i = 0; i < 3; i++) cog_test_step();
+    for (int i = 0; i < 3; i++) platform_api->test_step();
     minimized_read = read_in_update.minimized;
     updates_minimised = updates_run - updates_at;
     renders_minimised = renders - renders_at;
 
     ShowWindow(cog_window(), SW_SHOWNOACTIVATE);
     renders_at = renders;
-    for (int i = 0; i < 3; i++) cog_test_step();
+    for (int i = 0; i < 3; i++) platform_api->test_step();
     restored_read = !read_in_update.minimized;
     renders_restored = renders - renders_at;
     snprintf(resizes_after_restore, sizeof resizes_after_restore, "%s", resizes_heard);
@@ -288,6 +295,8 @@ static int body_resizing_and_minimising(void *) {
 }
 
 TEST_CHILD(win32_resizes_and_minimises) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fake_surface_hearing_all();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_resizing_and_minimising, nullptr));
     CHECK_EQ_STR("resize 400x300 ", resizes_after_resize);
@@ -313,7 +322,7 @@ static UINT dpi_at_open;
 static cog_size size_after_change;
 
 static int body_changing_dpi(void *) {
-    cog_test_step();
+    platform_api->test_step();
     dpi_at_open = GetDpiForWindow(cog_window());
     scale_at_open = read_in_update.scale;
     RECT suggested = {0, 0, 500, 350};
@@ -324,13 +333,15 @@ static int body_changing_dpi(void *) {
     OffsetRect(&suggested, frame.left - suggested.left, frame.top - suggested.top);
     UINT doubled = dpi_at_open * 2;
     SendMessageW(cog_window(), WM_DPICHANGED, MAKEWPARAM(doubled, doubled), (LPARAM)&suggested);
-    cog_test_step();
+    platform_api->test_step();
     scale_after_change = read_in_update.scale;
     size_after_change = read_in_update.size;
     return 0;
 }
 
 TEST_CHILD(win32_changes_dpi) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fake_surface_hearing_all();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_changing_dpi, nullptr));
     CHECK(dpi_at_open >= USER_DEFAULT_SCREEN_DPI);
@@ -350,15 +361,17 @@ TEST(the_scale_is_the_dpi_over_96_and_wm_dpichanged_gives_its_scale_and_its_rect
 // the activation of a window of the test's own and of cog's again.
 
 static int body_sending_activation(void *) {
-    cog_test_step();
+    platform_api->test_step();
     SendMessageW(cog_window(), WM_ACTIVATE, WA_ACTIVE, 0);
-    cog_test_step();
+    platform_api->test_step();
     SendMessageW(cog_window(), WM_ACTIVATE, WA_INACTIVE, 0);
-    cog_test_step();
+    platform_api->test_step();
     return 0;
 }
 
 TEST_CHILD(win32_hears_activation) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fake_surface_hearing_all();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_sending_activation, nullptr));
     CHECK_EQ_STR("focus blur ", heard);
@@ -371,15 +384,19 @@ TEST(wm_activate_gives_a_focus_gain_and_wa_inactive_a_loss) {
 }
 
 static const char *foreground_refused; // why the test could not take the foreground, if it could not
+static bool foreground_lost;           // whether another window took it mid-test
 static char heard_activating_cog[64], heard_activating_own[64], heard_activating_cog_again[64];
 
 // Steps with no limit until the update reads focus as wanted, which the activation brings in its own time, for as long
-// as activated_window keeps the foreground. Where another window takes it first, prints which.
+// as activated_window keeps the foreground. Where another window takes it first, prints foreground_stolen and which,
+// so the test skips; where the engine quits first, prints which window has it.
 static void step_until_focus(bool focused, HWND activated_window) {
-    while (read_in_update.focused != focused && GetForegroundWindow() == activated_window && cog_test_step()) {}
+    while (read_in_update.focused != focused && GetForegroundWindow() == activated_window && platform_api->test_step()) {}
     if (read_in_update.focused == focused) return;
-    print_window(focused ? "the focus never came; the foreground window"
-                         : "the focus never left; the foreground window",
+    foreground_lost = GetForegroundWindow() != activated_window;
+    print_window(foreground_lost ? foreground_stolen
+                 : focused       ? "the focus never came; the foreground window"
+                                 : "the focus never left; the foreground window",
                  GetForegroundWindow());
 }
 
@@ -391,7 +408,7 @@ static int body_activating_windows(void *) {
                                instance, nullptr);
     ShowWindow(own, SW_SHOWNOACTIVATE);
     ask_foreground(cog_window());
-    cog_test_step();
+    platform_api->test_step();
     if (GetForegroundWindow() != cog_window()) {
         foreground_refused = "Windows refuses the foreground to this process, so its windows cannot be activated";
         DestroyWindow(own);
@@ -412,12 +429,15 @@ static int body_activating_windows(void *) {
 }
 
 TEST_CHILD(win32_activates_windows) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     use_fake_surface_hearing_all();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_activating_windows, nullptr));
     if (foreground_refused) {
         printf("%s\n", foreground_refused);
         return;
     }
+    if (foreground_lost) return;
     CHECK_EQ_STR("focus ", heard_activating_cog);
     CHECK_EQ_STR("blur ", heard_activating_own);
     CHECK_EQ_STR("focus ", heard_activating_cog_again);
@@ -430,14 +450,17 @@ TEST(activating_a_window_of_the_tests_own_gives_a_focus_loss_and_activating_cogs
     CHECK_EQ_INT(0, child.exit_code);
     const char *refused = strstr(child.output, "Windows refuses the foreground");
     if (refused) SKIP("%s", "Windows refuses the foreground to this process, so its windows cannot be activated");
+    SKIP_WHERE_STOLEN(&child);
     check_child(&child);
 }
 
 // What cannot be made ends the process.
 
 TEST_CHILD(win32_fails_to_register_the_class) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_windows_class_refused = true;
-    cog_set_window_title("cog");
+    platform_api->set_window_title("cog");
     cog_run();
 }
 
@@ -449,8 +472,10 @@ TEST(a_window_class_that_fails_to_register_logs_why_and_exits_with_1) {
 }
 
 TEST_CHILD(win32_fails_to_make_the_surface) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_gfx_surface_failure = "forced by a test";
-    cog_set_window_title("cog");
+    platform_api->set_window_title("cog");
     cog_run();
 }
 

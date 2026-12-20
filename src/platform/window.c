@@ -5,9 +5,9 @@
 // focus releasing the input still down and asking the cursor's lock off (api.md, Window, Window events and lifecycle;
 // architecture.md, Window, Window events and lifecycle, Input; platform.h).
 
-#include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -18,7 +18,7 @@ constexpr cog_size open_size = {1280, 720};
 static struct {
     cog_mutex lock;             // guards the changes and the snapshot
     bool wanted;                // an atomic: a setter was called
-    cog_window_changes changes; // under the lock; its title from cog_alloc, owned here
+    cog_window_changes changes; // under the lock; its title from core_api->alloc, owned here
     cog_cursor cursor;          // under the lock: the shape last set, which the take leaves
     cog_rect text_input_area;   // under the lock: the candidates' place last set, which the take leaves
     float text_input_caret_x;
@@ -49,88 +49,88 @@ const char *cog_window_failure;
 // Records a change without asking for the window, as the cursor's setters and text input's do.
 #define RECORD(apply)                                                                                                  \
     do {                                                                                                               \
-        cog_mutex_lock(&window.lock);                                                                                  \
+        core_api->mutex_lock(&window.lock);                                                                                  \
         apply;                                                                                                         \
-        cog_mutex_unlock(&window.lock);                                                                                \
+        core_api->mutex_unlock(&window.lock);                                                                                \
     } while (0)
 
-void cog_set_window_title(const char *title) {
+void platform_set_window_title(const char *title) {
     if (!title) {
-        cog_fail_at_call(__func__, "title is NULL");
+        core_api->fail_at_call("platform_api->set_window_title", "title is NULL");
         return;
     }
     size_t size = strlen(title) + 1;
-    char *copy = cog_alloc(size);
+    char *copy = core_api->alloc(size);
     memcpy(copy, title, size);
     char *replaced;
     CHANGE((replaced = (char *)window.changes.title, window.changes.title = copy));
-    cog_free(replaced);
+    core_api->free(replaced);
 }
 
-bool cog_size_ok(const char *call, cog_size size) {
+bool platform_size_ok(const char *call, cog_size size) {
     if (size.w > 0 && size.h > 0) return true;
-    cog_fail_at_call(call, "{%" PRId32 ", %" PRId32 "}: a side is 0 or less", size.w, size.h);
+    core_api->fail_at_call(call, "{%" PRId32 ", %" PRId32 "}: a side is 0 or less", size.w, size.h);
     return false;
 }
 
-void cog_set_window_size(cog_size size) {
-    if (cog_size_ok(__func__, size)) CHANGE(window.changes.size = size);
+void platform_set_window_size(cog_size size) {
+    if (platform_size_ok("platform_api->set_window_size", size)) CHANGE(window.changes.size = size);
 }
 
-void cog_set_window_min_size(cog_size size) {
-    if (cog_size_ok(__func__, size)) CHANGE(window.changes.min_size = size);
+void platform_set_window_min_size(cog_size size) {
+    if (platform_size_ok("platform_api->set_window_min_size", size)) CHANGE(window.changes.min_size = size);
 }
 
-void cog_set_window_resizable(bool resizable) {
+void platform_set_window_resizable(bool resizable) {
     CHANGE((window.changes.resizable_set = true, window.changes.resizable = resizable));
 }
 
-void cog_set_window_fullscreen(bool fullscreen) {
+void platform_set_window_fullscreen(bool fullscreen) {
     CHANGE((window.changes.fullscreen_set = true, window.changes.fullscreen = fullscreen));
 }
 
 // Ignored on desktop and the web, where it still asks for the window.
-void cog_set_window_orientation(cog_orientation orientation) {
+void platform_set_window_orientation(cog_orientation orientation) {
     if ((unsigned)orientation > COG_ORIENTATION_PORTRAIT) {
-        cog_fail_at_call(__func__, "orientation %d is not a cog_orientation", (int)orientation);
+        core_api->fail_at_call("platform_api->set_window_orientation", "orientation %d is not a cog_orientation", (int)orientation);
         return;
     }
     CHANGE((window.changes.orientation_set = true, window.changes.orientation = orientation));
 }
 
-void cog_set_cursor(cog_cursor cursor) {
+void platform_set_cursor(cog_cursor cursor) {
     if ((unsigned)cursor > COG_CURSOR_MOVE) {
-        cog_fail_at_call(__func__, "cursor %d is not a cog_cursor", (int)cursor);
+        core_api->fail_at_call("platform_api->set_cursor", "cursor %d is not a cog_cursor", (int)cursor);
         return;
     }
     RECORD((window.changes.cursor_set = true, window.changes.cursor = window.cursor = cursor));
 }
 
-cog_cursor cog_get_cursor(void) {
-    cog_mutex_lock(&window.lock);
+cog_cursor platform_get_cursor(void) {
+    core_api->mutex_lock(&window.lock);
     cog_cursor cursor = window.cursor;
-    cog_mutex_unlock(&window.lock);
+    core_api->mutex_unlock(&window.lock);
     return cursor;
 }
 
-void cog_set_cursor_visible(bool visible) {
+void platform_set_cursor_visible(bool visible) {
     RECORD((window.changes.cursor_visible_set = true, window.changes.cursor_visible = visible));
 }
 
-void cog_set_cursor_locked(bool locked) {
+void platform_set_cursor_locked(bool locked) {
     RECORD((window.changes.cursor_locked_set = true, window.changes.cursor_locked = locked));
 }
 
-void cog_set_text_input(cog_text_input kind) {
+void platform_set_text_input(cog_text_input kind) {
     if ((unsigned)kind > COG_TEXT_INPUT_PASSWORD) {
-        cog_fail_at_call(__func__, "kind %d is not a cog_text_input", (int)kind);
+        core_api->fail_at_call("platform_api->set_text_input", "kind %d is not a cog_text_input", (int)kind);
         return;
     }
     RECORD((window.changes.text_input_set = true, window.changes.text_input = kind));
 }
 
-void cog_set_text_input_area(cog_rect area, float caret_x) {
-    cog_mutex_lock(&window.lock);
+void platform_set_text_input_area(cog_rect area, float caret_x) {
+    core_api->mutex_lock(&window.lock);
     cog_rect last = window.text_input_area;
     if (area.x != last.x || area.y != last.y || area.w != last.w || area.h != last.h ||
         caret_x != window.text_input_caret_x) {
@@ -138,30 +138,30 @@ void cog_set_text_input_area(cog_rect area, float caret_x) {
         window.text_input_caret_x = window.changes.text_input_caret_x = caret_x;
         window.changes.text_input_area_set = true;
     }
-    cog_mutex_unlock(&window.lock);
+    core_api->mutex_unlock(&window.lock);
 }
 
 // The snapshot, read whole under the lock.
 static typeof(window.snapshot) snapshot(void) {
-    cog_mutex_lock(&window.lock);
+    core_api->mutex_lock(&window.lock);
     typeof(window.snapshot) taken = window.snapshot;
-    cog_mutex_unlock(&window.lock);
+    core_api->mutex_unlock(&window.lock);
     return taken;
 }
 
-bool cog_is_window_created(void) {
+bool platform_is_window_created(void) {
     return snapshot().created;
 }
 
-cog_size cog_get_window_size(void) {
+cog_size platform_get_window_size(void) {
     return snapshot().state.size;
 }
 
-bool cog_is_window_fullscreen(void) {
+bool platform_is_window_fullscreen(void) {
     return snapshot().state.fullscreen;
 }
 
-cog_rect cog_get_window_safe_area(void) {
+cog_rect platform_get_window_safe_area(void) {
     return snapshot().state.safe_area;
 }
 
@@ -174,41 +174,41 @@ cog_rect cog_window_cut_rect(cog_size size, cog_rect rect) {
     return (cog_rect){left, top, right - left, bottom - top};
 }
 
-cog_rect cog_get_window_keyboard_area(void) {
+cog_rect platform_get_window_keyboard_area(void) {
     return snapshot().state.keyboard_area;
 }
 
-bool cog_has_window_focus(void) {
+bool platform_has_window_focus(void) {
     return snapshot().state.focused;
 }
 
-bool cog_is_window_minimized(void) {
+bool platform_is_window_minimized(void) {
     return snapshot().state.minimized;
 }
 
-float cog_get_window_scale(void) {
+float platform_get_window_scale(void) {
     return snapshot().state.scale;
 }
 
-cog_size cog_get_display_size(void) {
+cog_size platform_get_display_size(void) {
     return snapshot().display.size;
 }
 
-float cog_get_display_refresh_rate(void) {
+float platform_get_display_refresh_rate(void) {
     return snapshot().display.refresh_rate;
 }
 
-bool cog_is_cursor_locked(void) {
+bool platform_is_cursor_locked(void) {
     return snapshot().cursor_locked;
 }
 
 // Takes the changes asked since the last take into *changes, leaving none: false when there are none.
 static bool take_changes(cog_window_changes *changes) {
-    cog_free(window.taken_title);
-    cog_mutex_lock(&window.lock);
+    core_api->free(window.taken_title);
+    core_api->mutex_lock(&window.lock);
     *changes = window.changes;
     window.changes = (cog_window_changes){};
-    cog_mutex_unlock(&window.lock);
+    core_api->mutex_unlock(&window.lock);
     window.taken_title = (char *)changes->title;
     return changes->title || changes->size.w || changes->min_size.w || changes->resizable_set ||
            changes->fullscreen_set || changes->orientation_set || changes->cursor_set || changes->cursor_visible_set ||
@@ -222,12 +222,13 @@ void cog_window_begin_frame(const char *(*open)(const cog_window_changes *),
         if (take_changes(&changes)) apply(&changes);
         return;
     }
-    if (!__atomic_load_n(&window.wanted, __ATOMIC_ACQUIRE)) return;
+    // Without gfx, cog_run runs headless: nothing could draw into a window, so none opens.
+    if (!__atomic_load_n(&window.wanted, __ATOMIC_ACQUIRE) || !cog_loop_gfx()) return;
     take_changes(&changes);
     if (!changes.size.w) changes.size = open_size;
     if (!changes.resizable_set) changes.resizable_set = changes.resizable = true;
     const char *reason = cog_window_failure ? cog_window_failure : open(&changes);
-    if (reason) cog_fail_engine("cog_run: the window cannot be made: %s", reason);
+    if (reason) core_api->fail_engine("cog_run: the window cannot be made: %s", reason);
     window.open = true;
 }
 
@@ -248,7 +249,7 @@ void cog_window_report(const cog_window_state *state) {
     cog_event_record((cog_event){COG_EVENT_FOCUS, .focused = state->focused});
     if (!state->focused) {
         cog_input_release_all();
-        cog_set_cursor_locked(false);
+        platform_set_cursor_locked(false);
     }
 }
 
@@ -265,10 +266,10 @@ const cog_window_state *cog_window_reported(void) {
 }
 
 void cog_window_snapshot(void) {
-    cog_mutex_lock(&window.lock);
+    core_api->mutex_lock(&window.lock);
     window.snapshot.created = window.open;
     window.snapshot.state = window.state;
     window.snapshot.display = window.display;
     window.snapshot.cursor_locked = window.cursor_locked;
-    cog_mutex_unlock(&window.lock);
+    core_api->mutex_unlock(&window.lock);
 }

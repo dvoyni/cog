@@ -17,10 +17,10 @@
 // either changes, and its whole layout; what the work takes and lays out is the main thread's. A text lives while its
 // handle or its queued work holds it.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -96,14 +96,14 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
     *measured = (measures){};
     if (!font.id) return 0;
     if (!text || !style) {
-        cog_fail_at_call(call, "%s is NULL", !text ? "text" : "style");
+        core_api->fail_at_call(call, "%s is NULL", !text ? "text" : "style");
         return 0;
     }
     cog_resource_state state;
-    if (!cog_resource_object(font.id, &cog_gfx_font_resource, call, &state, nullptr) || state != COG_RESOURCE_READY)
+    if (!core_api->resource_object(font.id, &cog_gfx_font_resource, call, &state, nullptr) || state != COG_RESOURCE_READY)
         return 0;
     cog_gfx_font_face how = cog_gfx_font_get_face(font);
-    cog_gfx_font_metrics metrics = cog_gfx_font_get_metrics(font);
+    cog_gfx_font_metrics metrics = gfx_font_get_metrics(font);
     layout l = {.glyphs = glyphs,
                 .places = places,
                 .pixels = how.rendering == COG_GFX_FONT_PIXEL ? how.raster_size : 0,
@@ -213,14 +213,14 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
     return l.written;
 }
 
-uint32_t cog_gfx_font_layout_text(cog_gfx_font font, const char *text, const cog_gfx_text_style *style,
-                                  cog_gfx_text_glyph *glyphs, uint32_t max_glyphs) {
+uint32_t gfx_font_layout_text(cog_gfx_font font, const char *text, const cog_gfx_text_style *style,
+                              cog_gfx_text_glyph *glyphs, uint32_t max_glyphs) {
     if (max_glyphs && !glyphs) {
-        cog_fail_at_call(__func__, "glyphs is NULL");
+        core_api->fail_at_call("gfx_api->font_layout_text", "glyphs is NULL");
         return 0;
     }
     measures measured;
-    return lay_out(font, text, style, glyphs, max_glyphs, nullptr, &measured, __func__);
+    return lay_out(font, text, style, glyphs, max_glyphs, nullptr, &measured, "gfx_api->font_layout_text");
 }
 
 // ---- texts as resources
@@ -253,14 +253,14 @@ static cog_mutex lock;
 
 void cog_gfx_text_layout_drop(const cog_gfx_text_layout *layout) {
     if (layout && !__atomic_sub_fetch(&((cog_gfx_text_layout *)layout)->refs, 1, __ATOMIC_ACQ_REL))
-        cog_free((void *)layout);
+        core_api->free((void *)layout);
 }
 
 bool cog_gfx_text_layout_pending(const cog_gfx_text_layout *layout, uint32_t *from) {
     // A glyph that failed is drawn as none.
     for (cog_resource_state state; *from < layout->count; ++*from) {
         cog_gfx_sprite sprite = layout->glyphs[*from].sprite;
-        if (sprite.id && cog_resource_object(sprite.id, &cog_gfx_sprite_resource, nullptr, &state, nullptr) &&
+        if (sprite.id && core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, nullptr, &state, nullptr) &&
             state == COG_RESOURCE_PENDING)
             return true;
     }
@@ -269,12 +269,12 @@ bool cog_gfx_text_layout_pending(const cog_gfx_text_layout *layout, uint32_t *fr
 
 static void unref(text *t) {
     if (__atomic_sub_fetch(&t->refs, 1, __ATOMIC_ACQ_REL)) return;
-    cog_free(t->string);
-    cog_free(t->composition);
-    cog_free(t->taken);
+    core_api->free(t->string);
+    core_api->free(t->composition);
+    core_api->free(t->taken);
     cog_gfx_text_layout_drop(t->whole);
     cog_gfx_text_layout_drop(t->waiting);
-    cog_free(t);
+    core_api->free(t);
 }
 
 static void destroy_text(void *object) {
@@ -285,13 +285,13 @@ static void destroy_text(void *object) {
 
 const cog_resource_type cog_gfx_text_resource = {.name = "text", .destroy = destroy_text};
 
-// A copy of string, from cog_alloc.
+// A copy of string, from core_api->alloc.
 static char *copy(const char *string) {
     size_t size = strlen(string) + 1;
-    return memcpy(cog_alloc(size), string, size);
+    return memcpy(core_api->alloc(size), string, size);
 }
 
-// t's string as shown, from cog_alloc: its composition inserted, if it has one, at its offset, moved back to the
+// t's string as shown, from core_api->alloc: its composition inserted, if it has one, at its offset, moved back to the
 // start of the character it falls inside and to the string's end past it.
 static char *shown(const text *t) {
     if (!t->composition) return copy(t->string);
@@ -301,25 +301,29 @@ static char *shown(const text *t) {
             at = (size_t)(next - t->string);
             cog_gfx_next_character(&next);
         }
-    char *string = cog_alloc(length + inserted + 1);
+    char *string = core_api->alloc(length + inserted + 1);
     memcpy(string, t->string, at);
     memcpy(string + at, t->composition, inserted);
     memcpy(string + at + inserted, t->string + at, length - at + 1);
     return string;
 }
 
-// t's taken string laid out by its font, ready, as cog_gfx_font_layout_text lays it out, with its caret places: every
+// t's taken string laid out by its font, ready, as gfx_api->font_layout_text lays it out, with its caret places: every
 // glyph it asks for starts rasterizing.
 static cog_gfx_text_layout *lay_out_taken(const text *t) {
     uint32_t max = (uint32_t)strlen(t->taken);
-    cog_gfx_text_layout *layout = cog_alloc_zero(sizeof *layout + max * sizeof *layout->glyphs +
+    cog_gfx_text_layout *layout = core_api->alloc_zero(sizeof *layout + max * sizeof *layout->glyphs +
                                                  (2 * max + 1) * sizeof *layout->places);
     layout->refs = 1;
     layout->font = t->font;
-    layout->places = (cog_gfx_caret_place *)&layout->glyphs[max];
+    // Its glyphs, then its places, follow it in the same allocation.
+    cog_gfx_text_glyph *glyphs = (cog_gfx_text_glyph *)(layout + 1);
+    cog_gfx_caret_place *places = (cog_gfx_caret_place *)&glyphs[max];
+    layout->glyphs = glyphs;
+    layout->places = places;
     measures measured;
-    layout->count = lay_out(t->font, t->taken, &t->taken_style, layout->glyphs, max, layout->places, &measured,
-                            "cog_gfx_font_layout_text");
+    layout->count = lay_out(t->font, t->taken, &t->taken_style, glyphs, max, places, &measured,
+                            "gfx_api->font_layout_text");
     layout->place_count = measured.placed;
     layout->top = measured.top;
     layout->line_height = measured.line_height;
@@ -337,30 +341,30 @@ uint64_t cog_gfx_text_layouts_made(void) {
 static bool advance(text *t) {
     if (t->taken) {
         cog_resource_state state;
-        cog_resource_object(t->font.id, &cog_gfx_font_resource, nullptr, &state, nullptr);
+        core_api->resource_object(t->font.id, &cog_gfx_font_resource, nullptr, &state, nullptr);
         if (state == COG_RESOURCE_FAILED) {
-            cog_free(t->taken);
+            core_api->free(t->taken);
             t->taken = nullptr;
-            cog_resource_failed(t->handle, t, "its font 0x%016" PRIx64 " failed or is gone", t->font.id);
+            core_api->resource_failed(t->handle, t, "its font 0x%016" PRIx64 " failed or is gone", t->font.id);
             return false;
         }
         if (state == COG_RESOURCE_PENDING) return true;
         t->waiting = lay_out_taken(t);
         t->checked = 0;
-        cog_free(t->taken);
+        core_api->free(t->taken);
         t->taken = nullptr;
     }
     cog_gfx_text_layout *layout = t->waiting;
     if (cog_gfx_text_layout_pending(layout, &t->checked)) return true;
     t->waiting = nullptr;
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     cog_gfx_text_layout *before = t->whole;
     t->whole = layout;
     layout->generation = before ? before->generation + 1 : 1;
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     __atomic_add_fetch(&layouts_made, 1, __ATOMIC_RELEASE);
     cog_gfx_text_layout_drop(before);
-    if (!before) cog_resource_ready(t->handle, t);
+    if (!before) core_api->resource_ready(t->handle, t);
     return false;
 }
 
@@ -369,24 +373,24 @@ static bool advance(text *t) {
 static void work(void *data) {
     text *t = *(text **)data;
     bool destroyed = __atomic_load_n(&t->destroyed, __ATOMIC_ACQUIRE);
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     if (!destroyed && t->changed) {
         t->changed = false;
         t->busy = true;
-        cog_free(t->taken);
+        core_api->free(t->taken);
         t->taken = shown(t);
         t->taken_style = t->style;
         cog_gfx_text_layout_drop(t->waiting);
         t->waiting = nullptr;
     }
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     bool busy = !destroyed && advance(t);
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     t->busy = busy;
     bool again = t->queued = !destroyed && (busy || t->changed);
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     if (again)
-        cog_loop_queue(work, &t, sizeof t);
+        platform_api->loop_queue(work, &t, sizeof t);
     else
         unref(t);
 }
@@ -397,25 +401,25 @@ static void start_work(text *t) {
     if (cog_gfx_rendering())
         work(&t);
     else
-        cog_loop_queue(work, &t, sizeof t);
+        platform_api->loop_queue(work, &t, sizeof t);
 }
 
-cog_gfx_text cog_gfx_text_create(cog_resource res, cog_gfx_font font, const char *string,
-                                 const cog_gfx_text_style *style) {
-    static const char call[] = "cog_gfx_text_create";
+cog_gfx_text gfx_text_create(cog_resource res, cog_gfx_font font, const char *string,
+                             const cog_gfx_text_style *style) {
+    static const char call[] = "gfx_api->text_create";
     if (!res.id || !font.id) return (cog_gfx_text){};
     if (!string || !style) {
-        cog_fail_at_call(call, "%s is NULL", !string ? "string" : "style");
+        core_api->fail_at_call(call, "%s is NULL", !string ? "string" : "style");
         return (cog_gfx_text){};
     }
     // A stale font, or a handle holding another type, is refused, logged as it is read; one that failed, or an id's
     // not loaded, fails the text once its work reads it.
     cog_resource_state state;
-    char why[cog_resource_why_size];
-    if (!cog_resource_object_why(font.id, &cog_gfx_font_resource, call, &state, why) && state == COG_RESOURCE_FAILED &&
+    char why[COG_RESOURCE_WHY_SIZE];
+    if (!core_api->resource_object_why(font.id, &cog_gfx_font_resource, call, &state, why) && state == COG_RESOURCE_FAILED &&
         !*why)
         return (cog_gfx_text){};
-    text *t = cog_alloc_zero(sizeof *t);
+    text *t = core_api->alloc_zero(sizeof *t);
     // Its handle's hold and its work's, which outlives a put refused or dropped.
     t->refs = 2;
     t->font = font;
@@ -423,7 +427,7 @@ cog_gfx_text cog_gfx_text_create(cog_resource res, cog_gfx_font font, const char
     t->style = *style;
     t->revision = 1;
     t->changed = t->queued = true;
-    uint64_t handle = t->handle = cog_resource_put(res, &cog_gfx_text_resource, t, COG_RESOURCE_PENDING, call);
+    uint64_t handle = t->handle = core_api->resource_put(res, &cog_gfx_text_resource, t, COG_RESOURCE_PENDING, call);
     if (handle)
         start_work(t);
     else
@@ -440,17 +444,17 @@ static bool ask(text *t) {
     return true;
 }
 
-void cog_gfx_text_update(cog_gfx_text text, const char *string, const cog_gfx_text_style *style) {
-    struct text *t = cog_resource_object(text.id, &cog_gfx_text_resource, __func__, nullptr, nullptr);
+void gfx_text_update(cog_gfx_text text, const char *string, const cog_gfx_text_style *style) {
+    struct text *t = core_api->resource_object(text.id, &cog_gfx_text_resource, "gfx_api->text_update", nullptr, nullptr);
     if (!t) return;
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     // A NULL string or style keeps the text's own, and the same as last asked for changes nothing. The string is
     // copied before the one it replaces goes, which it may point into.
     bool new_string = string && strcmp(t->string, string), new_style = style && memcmp(&t->style, style, sizeof *style);
     if (new_string) {
         char *kept = t->string;
         t->string = copy(string);
-        cog_free(kept);
+        core_api->free(kept);
     }
     if (new_style) t->style = *style;
     bool changed = new_string || new_style;
@@ -459,79 +463,79 @@ void cog_gfx_text_update(cog_gfx_text text, const char *string, const cog_gfx_te
         t->measured = false;
     }
     bool start = changed && ask(t);
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     if (start) start_work(t);
 }
 
-void cog_gfx_text_set_composition(cog_gfx_text text, uint32_t byte_offset, const char *utf8) {
-    struct text *t = cog_resource_object(text.id, &cog_gfx_text_resource, __func__, nullptr, nullptr);
+void gfx_text_set_composition(cog_gfx_text text, uint32_t byte_offset, const char *utf8) {
+    struct text *t = core_api->resource_object(text.id, &cog_gfx_text_resource, "gfx_api->text_set_composition", nullptr, nullptr);
     if (!t) return;
     if (utf8 && !*utf8) utf8 = nullptr;
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     // The same as shown already changes nothing; the string and its measures stay as they are.
     bool changed = utf8 ? !t->composition || t->composition_offset != byte_offset || strcmp(t->composition, utf8)
-                        : t->composition != nullptr;
+                    : t->composition != nullptr;
     if (changed) {
-        cog_free(t->composition);
+        core_api->free(t->composition);
         t->composition = utf8 ? copy(utf8) : nullptr;
         t->composition_offset = byte_offset;
     }
     bool start = changed && ask(t);
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     if (start) start_work(t);
 }
 
-void cog_gfx_text_destroy(cog_gfx_text text) {
-    cog_resource_destroy(text.id, &cog_gfx_text_resource, __func__);
+void gfx_text_destroy(cog_gfx_text text) {
+    core_api->resource_destroy(text.id, &cog_gfx_text_resource, "gfx_api->text_destroy");
 }
 
-cog_gfx_text_info cog_gfx_text_get_info(cog_gfx_text text) {
-    struct text *t = cog_resource_object(text.id, &cog_gfx_text_resource, __func__, nullptr, nullptr);
+cog_gfx_text_info gfx_text_get_info(cog_gfx_text text) {
+    struct text *t = core_api->resource_object(text.id, &cog_gfx_text_resource, "gfx_api->text_get_info", nullptr, nullptr);
     if (!t) return (cog_gfx_text_info){};
     cog_resource_state font_state;
-    cog_resource_object(t->font.id, &cog_gfx_font_resource, nullptr, &font_state, nullptr);
-    cog_mutex_lock(&lock);
+    core_api->resource_object(t->font.id, &cog_gfx_font_resource, nullptr, &font_state, nullptr);
+    core_api->mutex_lock(&lock);
     // Measured once its font is READY, and kept until the string or style changes: the widest word and the first
     // baseline are the same wrapped or not.
     if (!t->measured && font_state == COG_RESOURCE_READY) {
         cog_gfx_text_style unwrapped = t->style;
         unwrapped.max_width = 0;
         measures whole, wrapped;
-        lay_out(t->font, t->string, &unwrapped, nullptr, 0, nullptr, &whole, __func__);
+        lay_out(t->font, t->string, &unwrapped, nullptr, 0, nullptr, &whole, "gfx_api->text_get_info");
         wrapped = whole;
         if (t->style.max_width > 0)
-            lay_out(t->font, t->string, &t->style, nullptr, 0, nullptr, &wrapped, __func__);
+            lay_out(t->font, t->string, &t->style, nullptr, 0, nullptr, &wrapped, "gfx_api->text_get_info");
         t->measured = whole.ready && wrapped.ready;
         t->measurement = (cog_gfx_text_info){.size = wrapped.size,
-                                          .unwrapped_size = whole.size,
-                                          .word_width = whole.word_width,
-                                          .baseline = whole.baseline};
+                                      .unwrapped_size = whole.size,
+                                      .word_width = whole.word_width,
+                                      .baseline = whole.baseline};
     }
     cog_gfx_text_info info = t->measured ? t->measurement : (cog_gfx_text_info){};
     info.font = t->font;
     info.style = t->style;
     info.revision = t->revision;
     info.string = t->string;
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     return info;
 }
 
-cog_resource_state cog_gfx_text_get_state(cog_gfx_text text) {
+cog_resource_state gfx_text_get_state(cog_gfx_text text) {
     cog_resource_state state;
-    cog_resource_object(text.id, &cog_gfx_text_resource, __func__, &state, nullptr);
+    core_api->resource_object(text.id, &cog_gfx_text_resource, "gfx_api->text_get_state", &state, nullptr);
     return state;
 }
 
 const cog_gfx_text_layout *cog_gfx_text_hold_layout(cog_gfx_text text, const char *call, bool *settled) {
     cog_resource_state state;
-    struct text *t = cog_resource_object(text.id, &cog_gfx_text_resource, call, &state, nullptr);
+    struct text *t = core_api->resource_object(text.id, &cog_gfx_text_resource, call, &state, nullptr);
     *settled = !t || state == COG_RESOURCE_FAILED;
     if (*settled) return nullptr;
-    cog_mutex_lock(&lock);
+    core_api->mutex_lock(&lock);
     cog_gfx_text_layout *layout = t->whole;
     if (layout) __atomic_add_fetch(&layout->refs, 1, __ATOMIC_ACQ_REL);
     *settled = !t->changed && !t->busy;
-    cog_mutex_unlock(&lock);
+    core_api->mutex_unlock(&lock);
     return layout;
 }
 
@@ -576,8 +580,8 @@ static const cog_gfx_text_layout *hold_places(cog_gfx_text text, const char *cal
     return layout;
 }
 
-cog_rect cog_gfx_text_get_caret(cog_gfx_text text, uint32_t byte_offset) {
-    const cog_gfx_text_layout *layout = hold_places(text, __func__);
+cog_rect gfx_text_get_caret(cog_gfx_text text, uint32_t byte_offset) {
+    const cog_gfx_text_layout *layout = hold_places(text, "gfx_api->text_get_caret");
     if (!layout) return (cog_rect){};
     const cog_gfx_caret_place *at = place_of(layout, byte_offset);
     cog_rect caret = {at->x, layout->top - (float)(at->line + 1) * layout->line_height, 0, layout->line_height};
@@ -585,8 +589,8 @@ cog_rect cog_gfx_text_get_caret(cog_gfx_text text, uint32_t byte_offset) {
     return caret;
 }
 
-uint32_t cog_gfx_text_get_offset_at(cog_gfx_text text, cog_vec2 point) {
-    const cog_gfx_text_layout *layout = hold_places(text, __func__);
+uint32_t gfx_text_get_offset_at(cog_gfx_text text, cog_vec2 point) {
+    const cog_gfx_text_layout *layout = hold_places(text, "gfx_api->text_get_offset_at");
     if (!layout) return 0;
     // The line point is on, or the nearest, and its place nearest across, the first of two as near.
     float row = layout->line_height > 0 ? (layout->top - point.y) / layout->line_height : 0;
@@ -600,12 +604,12 @@ uint32_t cog_gfx_text_get_offset_at(cog_gfx_text text, cog_vec2 point) {
     return offset;
 }
 
-cog_gfx_text_line cog_gfx_text_get_line(cog_gfx_text text, uint32_t byte_offset) {
-    const cog_gfx_text_layout *layout = hold_places(text, __func__);
+cog_gfx_text_line gfx_text_get_line(cog_gfx_text text, uint32_t byte_offset) {
+    const cog_gfx_text_layout *layout = hold_places(text, "gfx_api->text_get_line");
     if (!layout) return (cog_gfx_text_line){};
     uint32_t line = place_of(layout, byte_offset)->line;
     cog_gfx_text_line found = {layout->places[first_of_line(layout, line)].offset,
-                               layout->places[first_of_line(layout, line + 1) - 1].offset, line};
+                           layout->places[first_of_line(layout, line + 1) - 1].offset, line};
     cog_gfx_text_layout_drop(layout);
     return found;
 }

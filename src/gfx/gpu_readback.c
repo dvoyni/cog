@@ -3,10 +3,10 @@
 // submitted, its rows packed as it lands in its readback. Natively the map's answer comes as the device is polled, and
 // on the web from wgpuInstanceProcessEvents, at a later frame's acquire. All of it is the main thread's.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <string.h>
@@ -51,18 +51,18 @@ static void mapped(WGPUMapAsyncStatus status, WGPUStringView message, void *to, 
         status == WGPUMapAsyncStatus_Success ? wgpuBufferGetConstMappedRange(c->buffer, 0, c->bytes) : nullptr;
     if (rows) {
         size_t size = c->row_bytes * c->rows;
-        uint8_t *packed = cog_alloc(size);
+        uint8_t *packed = core_api->alloc(size);
         for (size_t y = 0; y < c->rows; y++)
             memcpy(packed + y * c->row_bytes, rows + c->first + y * c->padded_row_bytes, c->row_bytes);
         data = (cog_bytes){packed, size};
         wgpuBufferUnmap(c->buffer);
     } else if (c->device == cog_gfx_device() && !cog_gfx_device_lost()) {
-        cog_fail_later("%s: the copy could not be read: %.*s", c->call, length(message), message.data);
+        core_api->fail_later("%s: the copy could not be read: %.*s", c->call, length(message), message.data);
     }
     wgpuBufferRelease(c->buffer);
     staging_buffers--;
     cog_gfx_readback_land(c->readback, data);
-    cog_free(c);
+    core_api->free(c);
 }
 
 bool cog_gfx_readbacks_map(void) {
@@ -82,14 +82,14 @@ bool cog_gfx_readbacks_map(void) {
 static bool may_read(const char *call) {
     if (!cog_gfx_may_draw(call)) return false;
     if (!cog_gfx_in_pass()) return true;
-    cog_fail_at_call(call, "valid only outside passes: end the pass first");
+    core_api->fail_at_call(call, "valid only outside passes: end the pass first");
     return false;
 }
 
 // A copy of the frame's, as planned, into a new staging buffer of its bytes, which the frame's commands are to fill,
 // and its readback, in a new handle given in readback.
 static copy *start_copy(const copy *planned, cog_gfx_readback *readback) {
-    copy *c = cog_alloc(sizeof *c);
+    copy *c = core_api->alloc(sizeof *c);
     *c = *planned;
     c->next = copies;
     c->device = cog_gfx_device();
@@ -101,17 +101,17 @@ static copy *start_copy(const copy *planned, cog_gfx_readback *readback) {
     return c;
 }
 
-cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture handle, const cog_gfx_texture_region *region) {
-    static const char call[] = "cog_gfx_read_texture";
+cog_gfx_readback gfx_read_texture(cog_gfx_texture handle, const cog_gfx_texture_region *region) {
+    static const char call[] = "gfx_api->read_texture";
     if (!handle.id || !may_read(call)) return (cog_gfx_readback){};
     cog_resource_state state;
-    const cog_gfx_object *texture = cog_resource_object(handle.id, &cog_gfx_texture_resource, call, &state, nullptr);
+    const cog_gfx_object *texture = core_api->resource_object(handle.id, &cog_gfx_texture_resource, call, &state, nullptr);
     if (!texture) return (cog_gfx_readback){};
     // Refused by its shape, known from its create, whether it is ready yet or not.
     cog_gfx_read_plan plan;
     char why[256];
     if (!cog_gfx_read_resolve(&texture->texture, region, &plan, why, sizeof why)) {
-        cog_fail_at_call(call, "%s", why);
+        core_api->fail_at_call(call, "%s", why);
         return (cog_gfx_readback){};
     }
     if (state != COG_RESOURCE_READY || !texture->gpu) return (cog_gfx_readback){};
@@ -132,31 +132,31 @@ cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture handle, const cog_gfx_text
     wgpuCommandEncoderCopyTextureToBuffer(
         cog_gfx_frame_encoder(),
         &(WGPUTexelCopyTextureInfo){.texture = texture->gpu,
-                                    .mipLevel = copied.mip,
-                                    .origin = {(uint32_t)copied.x, (uint32_t)copied.y, copied.layer},
-                                    .aspect = WGPUTextureAspect_All},
+                                .mipLevel = copied.mip,
+                                .origin = {(uint32_t)copied.x, (uint32_t)copied.y, copied.layer},
+                                .aspect = WGPUTextureAspect_All},
         &(WGPUTexelCopyBufferInfo){.layout = {.bytesPerRow = (uint32_t)padded_row_bytes,
-                                              .rowsPerImage = (uint32_t)copied.size.h},
-                                   .buffer = c->buffer},
+                                          .rowsPerImage = (uint32_t)copied.size.h},
+                               .buffer = c->buffer},
         &(WGPUExtent3D){(uint32_t)copied.size.w, (uint32_t)copied.size.h, 1});
     return readback;
 }
 
-cog_gfx_readback cog_gfx_read_buffer(cog_gfx_buffer handle, uint64_t offset, uint64_t size) {
-    static const char call[] = "cog_gfx_read_buffer";
+cog_gfx_readback gfx_read_buffer(cog_gfx_buffer handle, uint64_t offset, uint64_t size) {
+    static const char call[] = "gfx_api->read_buffer";
     if (!handle.id || !may_read(call)) return (cog_gfx_readback){};
     if (offset % 4 || size % 4 || !size) {
-        cog_fail_at_call(call,
-                         "a range of %" PRIu64 " bytes at %" PRIu64 ": both must be multiples of 4, the size above 0",
-                         size, offset);
+        core_api->fail_at_call(call,
+                     "a range of %" PRIu64 " bytes at %" PRIu64 ": both must be multiples of 4, the size above 0",
+                     size, offset);
         return (cog_gfx_readback){};
     }
     cog_resource_state state;
-    const cog_gfx_object *buffer = cog_resource_object(handle.id, &cog_gfx_buffer_resource, call, &state, nullptr);
+    const cog_gfx_object *buffer = core_api->resource_object(handle.id, &cog_gfx_buffer_resource, call, &state, nullptr);
     if (!buffer) return (cog_gfx_readback){};
     if (offset > buffer->size || size > buffer->size - offset) {
-        cog_fail_at_call(call, "a range of %" PRIu64 " bytes at %" PRIu64 " runs past the buffer's %zu", size, offset,
-                         buffer->size);
+        core_api->fail_at_call(call, "a range of %" PRIu64 " bytes at %" PRIu64 " runs past the buffer's %zu", size, offset,
+                     buffer->size);
         return (cog_gfx_readback){};
     }
     if (state != COG_RESOURCE_READY || !buffer->gpu) return (cog_gfx_readback){};
@@ -174,7 +174,7 @@ void cog_gfx_readbacks_abandon(void) {
         wgpuBufferRelease(c->buffer);
         staging_buffers--;
         cog_gfx_readback_land(c->readback, (cog_bytes){});
-        cog_free(c);
+        core_api->free(c);
     }
     copies = nullptr;
 }

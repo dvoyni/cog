@@ -5,9 +5,9 @@
 // open through ShellExecuteW with COM initialised, keep-awake is the main thread's execution state, and low memory is
 // a LowMemoryResourceNotification polled as each frame begins. A PC does not vibrate.
 
-#include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <objbase.h>
 #include <windows.h>
@@ -52,10 +52,10 @@ static void read_language(char *to, size_t size) {
     to[0] = '\0';
     ULONG count = 0, length = 0;
     if (!GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, nullptr, &length) || !length) return;
-    wchar_t *languages = cog_alloc(length * sizeof *languages);
+    wchar_t *languages = core_api->alloc(length * sizeof *languages);
     if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, languages, &length) && count)
         copy_as_utf8(languages, to, size);
-    cog_free(languages);
+    core_api->free(languages);
 }
 
 void cog_system_read_info(cog_system_info *info) {
@@ -89,15 +89,15 @@ bool (*cog_windows_launch_url)(const wchar_t *url) = open_with_shell_execute;
 void cog_system_open_url(const char *url) {
     int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, url, -1, nullptr, 0);
     if (!length) {
-        cog_fail_later("%s: not UTF-8", url);
+        core_api->fail_later("%s: not UTF-8", url);
         return;
     }
-    wchar_t *wide = cog_alloc((size_t)length * sizeof *wide);
+    wchar_t *wide = core_api->alloc((size_t)length * sizeof *wide);
     MultiByteToWideChar(CP_UTF8, 0, url, -1, wide, length);
     HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    if (!cog_windows_launch_url(wide)) cog_fail_later("%s: the system browser does not open it", url);
+    if (!cog_windows_launch_url(wide)) core_api->fail_later("%s: the system browser does not open it", url);
     if (SUCCEEDED(com)) CoUninitialize();
-    cog_free(wide);
+    core_api->free(wide);
 }
 
 // Whether the main thread requires the display, which keeps it on and the screensaver off, window or not.
@@ -107,7 +107,7 @@ void cog_system_keep_awake(bool awake) {
     if (awake == display_required) return;
     display_required = awake;
     if (!SetThreadExecutionState(ES_CONTINUOUS | (awake ? ES_DISPLAY_REQUIRED : 0)))
-        cog_log(COG_LOG_WARN, "keep-awake: SetThreadExecutionState failed, so the screen may sleep");
+        core_api->log(COG_LOG_WARN, "keep-awake: SetThreadExecutionState failed, so the screen may sleep");
 }
 
 void cog_system_vibrate(float, float) {}
@@ -123,7 +123,7 @@ void cog_system_poll_low_memory(void) {
         if (!cog_windows_low_memory_notification)
             cog_windows_low_memory_notification = CreateMemoryResourceNotification(LowMemoryResourceNotification);
         if (!cog_windows_low_memory_notification)
-            cog_log(COG_LOG_WARN, "low memory: Windows gives no LowMemoryResourceNotification, so none is warned of");
+            core_api->log(COG_LOG_WARN, "low memory: Windows gives no LowMemoryResourceNotification, so none is warned of");
     }
     if (!cog_windows_low_memory_notification) return;
     bool low = WaitForSingleObject(cog_windows_low_memory_notification, 0) == WAIT_OBJECT_0;

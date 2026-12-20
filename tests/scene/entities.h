@@ -4,45 +4,47 @@
 
 #pragma once
 
+#include "test.h"
+
 #include "cog.h"
 
 #include <stdio.h>
 
 // Applies buffer to world at once.
 static inline void drain(cog_world world, cog_command_buffer buffer) {
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
 }
 
 // An entity of world made with count components of values, through a buffer drained at once.
 static inline cog_entity entity_in(cog_world world, const cog_component *components, const void *const *values,
                                    uint32_t count) {
     cog_entity entity;
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_create_entities(buffer, 1, components, values, count, &entity);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_create_entities(buffer, 1, components, values, count, &entity);
     drain(world, buffer);
     return entity;
 }
 
 // Sets entity's component to value, adding it where entity lacks it, or removes it for NULL, drained at once.
 static inline void put(cog_world world, cog_entity entity, cog_component component, const void *value) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    if (value) cog_command_buffer_set_or_add(buffer, &entity, 1, component, value);
-    else cog_command_buffer_remove(buffer, &entity, 1, component);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    if (value) ecs_api->command_buffer_set_or_add(buffer, &entity, 1, component, value);
+    else ecs_api->command_buffer_remove(buffer, &entity, 1, component);
     drain(world, buffer);
 }
 
-// Registers scene's components, as the first cog_scene_create in the process does, for a test that makes them on
+// Registers scene's components, as the first scene_api->create in the process does, for a test that makes them on
 // entities of a world with no scene over it.
 static inline void register_scene_components(void) {
-    cog_world world = cog_world_create();
-    cog_scene_destroy(cog_scene_create(world));
-    cog_world_destroy(world);
+    cog_world world = ecs_api->world_create();
+    scene_api->destroy(scene_api->create(world));
+    ecs_api->world_destroy(world);
 }
 
 // entity's local transform in world, written in place.
 static inline cog_transform *transform_of(cog_world world, cog_entity entity) {
-    return cog_entity_write(world, entity, cog_transform_component());
+    return ecs_api->entity_write(world, entity, scene_api->transform_component());
 }
 
 static inline bool same_entity(cog_entity a, cog_entity b) {
@@ -51,12 +53,12 @@ static inline bool same_entity(cog_entity a, cog_entity b) {
 
 // What entity of world carries: its mesh and its material, {0} for none.
 static inline cog_mesh mesh_of(cog_world world, cog_entity entity) {
-    const cog_mesh *mesh = cog_entity_read(world, entity, cog_mesh_component());
+    const cog_mesh *mesh = ecs_api->entity_read(world, entity, scene_api->mesh_component());
     return mesh ? *mesh : (cog_mesh){};
 }
 
 static inline cog_material material_of(cog_world world, cog_entity entity) {
-    const cog_material *material = cog_entity_read(world, entity, cog_material_component());
+    const cog_material *material = ecs_api->entity_read(world, entity, scene_api->material_component());
     return material ? *material : (cog_material){};
 }
 
@@ -78,6 +80,6 @@ static inline cog_component sized_component(uint32_t size) {
     char name[32];
     snprintf(name, sizeof name, "test:instance_%u", size);
     made[count].size = size;
-    made[count].component = cog_component_register(name, size);
+    made[count].component = ecs_api->component_register(name, size);
     return made[count++].component;
 }

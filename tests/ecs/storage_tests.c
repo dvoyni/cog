@@ -4,7 +4,6 @@
 #include "test.h"
 
 #include "cog.h"
-#include "core/core.h"
 #include "ecs/ecs.h"
 
 #include <stdint.h>
@@ -25,31 +24,31 @@ static cog_component position_component, health_component, tag_component, larges
 
 static void register_components(void) {
     if (position_component) return;
-    position_component = cog_component_register("storage_position", sizeof(position));
-    health_component = cog_component_register("storage_health", sizeof(health));
-    tag_component = cog_component_register("storage_tag", 0);
-    largest_component = cog_component_register("storage_largest", ECS_COMPONENT_MAX_SIZE);
+    position_component = ecs_api->component_register("storage_position", sizeof(position));
+    health_component = ecs_api->component_register("storage_health", sizeof(health));
+    tag_component = ecs_api->component_register("storage_tag", 0);
+    largest_component = ecs_api->component_register("storage_largest", ECS_COMPONENT_MAX_SIZE);
 }
 
 // Creates count entities of components with values, drained at once.
 static void create(cog_world world, uint32_t count, const cog_component *components, const void *const *values,
                    uint32_t component_count, cog_entity *entities) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_create_entities(buffer, count, components, values, component_count, entities);
-    cog_world_submit(world, buffer);
-    CHECK_EQ_UINT(0, cog_world_drain_buffers(world));
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_create_entities(buffer, count, components, values, component_count, entities);
+    ecs_api->world_submit(world, buffer);
+    CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(world));
 }
 
 static uint32_t column_index(const ecs_table *table, cog_component component) {
-    for (uint32_t i = 0; i < table->component_count; i++) {
-        if (table->components[i] == component) return i;
+    for (uint32_t i = 0; i < table->layout.component_count; i++) {
+        if (table->layout.components[i] == component) return i;
     }
     return UINT32_MAX;
 }
 
 TEST(a_thousand_entities_fill_chunks_to_their_capacity) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     constexpr uint32_t count = 1000;
     position *positions = malloc(count * sizeof *positions);
     health *healths = malloc(count * sizeof *healths);
@@ -65,18 +64,18 @@ TEST(a_thousand_entities_fill_chunks_to_their_capacity) {
     CHECK_EQ_UINT(1, stored->table_count);
     ecs_table *table = stored->tables[0];
     // 22 bytes a row: 741 rows by bytes alone, 736 once each column is padded to 64 bytes.
-    CHECK_EQ_UINT(736, table->capacity);
+    CHECK_EQ_UINT(736, table->layout.capacity);
     CHECK_EQ_UINT(2, table->chunk_count);
-    CHECK_EQ_UINT(table->capacity, table->chunks[0]->count);
-    CHECK_EQ_UINT(count - table->capacity, table->chunks[1]->count);
+    CHECK_EQ_UINT(table->layout.capacity, table->chunks[0]->count);
+    CHECK_EQ_UINT(count - table->layout.capacity, table->chunks[1]->count);
 
     uint32_t at_position = column_index(table, position_component);
     uint32_t at_health = column_index(table, health_component);
-    uint32_t position_offset = table->offsets[at_position], health_offset = table->offsets[at_health];
+    uint32_t position_offset = table->layout.offsets[at_position], health_offset = table->layout.offsets[at_health];
     CHECK_EQ_UINT(0, position_offset % ECS_COLUMN_ALIGN);
     CHECK_EQ_UINT(0, health_offset % ECS_COLUMN_ALIGN);
-    CHECK(position_offset >= ECS_CHUNK_HEADER_SIZE + table->capacity * sizeof(cog_entity));
-    CHECK(health_offset >= ECS_CHUNK_HEADER_SIZE + table->capacity * sizeof(cog_entity));
+    CHECK(position_offset >= ECS_CHUNK_HEADER_SIZE + table->layout.capacity * sizeof(cog_entity));
+    CHECK(health_offset >= ECS_CHUNK_HEADER_SIZE + table->layout.capacity * sizeof(cog_entity));
 
     // Each chunk is a 64-byte-aligned block, its values at the table's offsets.
     bool all_found = true;
@@ -86,7 +85,7 @@ TEST(a_thousand_entities_fill_chunks_to_their_capacity) {
         const position *chunk_positions = (const position *)((const char *)chunk + position_offset);
         const health *chunk_healths = (const health *)((const char *)chunk + health_offset);
         for (uint32_t row = 0; row < chunk->count; row++) {
-            uint32_t i = index * table->capacity + row;
+            uint32_t i = index * table->layout.capacity + row;
             ecs_record *record = ecs_entity_record(stored, entities[i]);
             all_found = all_found && record && record->chunk == chunk && record->row == row &&
                         memcmp(&ecs_chunk_ids(chunk)[row], &entities[i], sizeof *entities) == 0 &&
@@ -98,12 +97,12 @@ TEST(a_thousand_entities_fill_chunks_to_their_capacity) {
     free(entities);
     free(healths);
     free(positions);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(two_sets_land_in_two_tables) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_entity first, second, third;
     create(world, 1, (cog_component[]){position_component}, nullptr, 1, &first);
     create(world, 1, (cog_component[]){position_component, health_component}, nullptr, 2, &second);
@@ -111,60 +110,60 @@ TEST(two_sets_land_in_two_tables) {
 
     ecs_world *stored = ecs_world_get(world, "test");
     CHECK_EQ_UINT(2, stored->table_count);
-    ecs_table *alone = ecs_entity_record(stored, first)->table;
-    ecs_table *both = ecs_entity_record(stored, second)->table;
+    ecs_table *alone = ecs_table_of(ecs_entity_record(stored, first));
+    ecs_table *both = ecs_table_of(ecs_entity_record(stored, second));
     CHECK(alone != both);
-    CHECK_EQ_PTR(both, ecs_entity_record(stored, third)->table);
-    CHECK_EQ_UINT(1, alone->component_count);
-    CHECK_EQ_UINT(2, both->component_count);
-    CHECK(both->components[0] < both->components[1]);
+    CHECK_EQ_PTR(both, ecs_table_of(ecs_entity_record(stored, third)));
+    CHECK_EQ_UINT(1, alone->layout.component_count);
+    CHECK_EQ_UINT(2, both->layout.component_count);
+    CHECK(both->layout.components[0] < both->layout.components[1]);
     CHECK_EQ_UINT(2, both->chunks[0]->count);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }
 
 TEST(a_tag_adds_no_column) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_entity untagged, tagged;
     create(world, 1, (cog_component[]){position_component}, nullptr, 1, &untagged);
     create(world, 1, (cog_component[]){position_component, tag_component}, nullptr, 2, &tagged);
 
     ecs_world *stored = ecs_world_get(world, "test");
-    ecs_table *without = ecs_entity_record(stored, untagged)->table;
-    ecs_table *with = ecs_entity_record(stored, tagged)->table;
+    ecs_table *without = ecs_table_of(ecs_entity_record(stored, untagged));
+    ecs_table *with = ecs_table_of(ecs_entity_record(stored, tagged));
     CHECK(without != with);
-    CHECK_EQ_UINT(without->capacity, with->capacity);
-    CHECK_EQ_UINT(0, with->offsets[column_index(with, tag_component)]);
-    CHECK_EQ_UINT(without->offsets[0], with->offsets[column_index(with, position_component)]);
-    cog_world_destroy(world);
+    CHECK_EQ_UINT(without->layout.capacity, with->layout.capacity);
+    CHECK_EQ_UINT(0, with->layout.offsets[column_index(with, tag_component)]);
+    CHECK_EQ_UINT(without->layout.offsets[0], with->layout.offsets[column_index(with, position_component)]);
+    ecs_api->world_destroy(world);
 }
 
 TEST(an_entity_of_no_components_has_a_table) {
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_entity entity;
     create(world, 1, nullptr, nullptr, 0, &entity);
-    CHECK(cog_entity_is_alive(world, entity));
-    ecs_table *table = ecs_entity_record(ecs_world_get(world, "test"), entity)->table;
-    CHECK_EQ_UINT(0, table->component_count);
-    CHECK_EQ_UINT((ECS_CHUNK_SIZE - ECS_CHUNK_HEADER_SIZE) / sizeof(cog_entity), table->capacity);
-    cog_world_destroy(world);
+    CHECK(ecs_api->entity_is_alive(world, entity));
+    ecs_table *table = ecs_table_of(ecs_entity_record(ecs_world_get(world, "test"), entity));
+    CHECK_EQ_UINT(0, table->layout.component_count);
+    CHECK_EQ_UINT((ECS_CHUNK_SIZE - ECS_CHUNK_HEADER_SIZE) / sizeof(cog_entity), table->layout.capacity);
+    ecs_api->world_destroy(world);
 }
 
 TEST(the_largest_component_fits_one_row_beside_its_id) {
     register_components();
     CHECK(largest_component != 0);
     CHECK(ecs_row_fits(&largest_component, 1));
-    EXPECT_ERROR("cog_component_register: \"storage_too_large\"'s size 16257 is more than a chunk holds, 16256");
-    CHECK_EQ_UINT(0, cog_component_register("storage_too_large", ECS_COMPONENT_MAX_SIZE + 1));
+    EXPECT_ERROR("ecs_api->component_register: \"storage_too_large\"'s size 16257 is more than a chunk holds, 16256");
+    CHECK_EQ_UINT(0, ecs_api->component_register("storage_too_large", ECS_COMPONENT_MAX_SIZE + 1));
 
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_entity entities[3];
     create(world, 3, &largest_component, nullptr, 1, entities);
-    ecs_table *table = ecs_entity_record(ecs_world_get(world, "test"), entities[2])->table;
-    CHECK_EQ_UINT(1, table->capacity);
+    ecs_table *table = ecs_table_of(ecs_entity_record(ecs_world_get(world, "test"), entities[2]));
+    CHECK_EQ_UINT(1, table->layout.capacity);
     CHECK_EQ_UINT(3, table->chunk_count);
-    CHECK_EQ_UINT(ECS_CHUNK_HEADER_SIZE + ECS_COLUMN_ALIGN, table->offsets[0]);
-    cog_world_destroy(world);
+    CHECK_EQ_UINT(ECS_CHUNK_HEADER_SIZE + ECS_COLUMN_ALIGN, table->layout.offsets[0]);
+    ecs_api->world_destroy(world);
 }
 
 TEST(tables_are_found_through_the_hash_as_they_grow) {
@@ -174,9 +173,9 @@ TEST(tables_are_found_through_the_hash_as_they_grow) {
     for (uint32_t i = 0; i < tag_count && !tags[i]; i++) {
         char name[32];
         snprintf(name, sizeof name, "storage_hashed_%u", i);
-        tags[i] = cog_component_register(name, 0);
+        tags[i] = ecs_api->component_register(name, 0);
     }
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     ecs_world *stored = ecs_world_get(world, "test");
     for (uint32_t first = 0; first < tag_count; first++) {
         for (uint32_t second = first + 1; second < tag_count; second++) {
@@ -189,9 +188,9 @@ TEST(tables_are_found_through_the_hash_as_they_grow) {
     bool all_found = true;
     for (uint32_t i = 0; i < pairs; i++) {
         ecs_table *table = stored->tables[i];
-        all_found = all_found && ecs_table_get(stored, table->components, 2) == table;
+        all_found = all_found && ecs_table_get(stored, table->layout.components, 2) == table;
     }
     CHECK(all_found);
     CHECK_EQ_UINT(pairs, stored->table_count);
-    cog_world_destroy(world);
+    ecs_api->world_destroy(world);
 }

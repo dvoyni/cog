@@ -10,10 +10,8 @@
 // wholly clipped away culled with an empty clip, a still screen writing no clip, an element brought back inside
 // losing its own, and one whose look replaces its sprite still cut.
 
-#include "ecs/ecs.h"
 #include "ui/ui.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "test.h"
 
 #include "scene/offscreen.h"
@@ -299,13 +297,13 @@ TEST(ui_clip_empties_what_is_wholly_clipped_away) {
 static cog_ui ui;
 
 static void update_ui(void *) {
-    cog_ui_update(ui);
+    ui_api->update(ui);
 }
 
 // A node of scene_world under parent with count more components of values, drained at once.
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_component all[4] = {cog_node_component()};
+    cog_component all[4] = {scene_api->node_component()};
     const cog_node node = {.parent = parent};
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
@@ -314,38 +312,36 @@ static cog_entity node_with(cog_entity parent, const cog_component *components, 
 
 // An element under parent.
 static cog_entity element(cog_entity parent, cog_ui_element e) {
-    return node_with(parent, (const cog_component[]){cog_ui_element_component()}, (const void *const[]){&e}, 1);
+    return node_with(parent, (const cog_component[]){ui_api->element_component()}, (const void *const[]){&e}, 1);
 }
 
 // The scene and its ui, under an orthographic camera at the origin of one unit a pixel, clearing to black, with a root
 // over the whole target, given: a root's space is the target's.
 static cog_entity make_ui(void) {
-    scene_world = cog_world_create();
-    scene = cog_scene_create(scene_world);
-    ui = cog_ui_create(scene);
-    cog_on_update(update_ui, nullptr);
-    cog_on_render(render_scene, nullptr);
+    scene_world = ecs_api->world_create();
+    scene = scene_api->create(scene_world);
+    ui = ui_api->create(scene);
+    platform_api->on_update(update_ui, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
-    scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                              (const void *const[]){&transform, &camera}, 2);
     return element(scene_camera, (cog_ui_element){.width = target_width, .height = target_height});
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return cog_entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, ui_api->element_component());
 }
 
 static const cog_clip *clip_of(cog_entity entity) {
-    return cog_entity_read(scene_world, entity, cog_clip_component());
+    return ecs_api->entity_read(scene_world, entity, scene_api->clip_component());
 }
 
-// The version of component in entity's chunk, read through ecs's private header, which lands nothing.
+// The version of component in entity's chunk, read through ecs's readers, the world's pending stamps landed.
 static uint64_t version_of(cog_entity entity, cog_component component) {
-    const ecs_record *record = ecs_entity_record(ecs_world_get(scene_world, "test"), entity);
-    for (uint32_t i = 0; i < record->table->component_count; i++)
-        if (record->table->components[i] == component) return record->chunk->versions[i];
-    return UINT64_MAX;
+    const cog_record *record = cog_world_record(ecs_api->world_head(scene_world, "test"), entity);
+    return cog_table_find(record->table, component) == UINT32_MAX ? UINT64_MAX : cog_record_version(record, component);
 }
 
 static const cog_color red = {255, 0, 0, 255}, green = {0, 255, 0, 255};
@@ -357,16 +353,16 @@ static void cutting_a_label(void) {
     cog_ui_element shape = {.flags = COG_UI_LEFT | COG_UI_TOP, .edges = {40, 50, 0, 0}, .width = 60, .height = 60};
     cog_entity box = element(root, shape);
     cog_gfx_text text =
-        cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "WWWWWWWWWWWWWWWW",
-                            &(cog_gfx_text_style){.size = 40});
+        gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "WWWWWWWWWWWWWWWW",
+                             &(cog_gfx_text_style){.size = 40});
     cog_entity label = element(box, (cog_ui_element){.text = text, .color = green, .flags = COG_UI_AUTO_SIZE});
-    while (cog_gfx_text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/text")));
-    CHECK(settle_id("cog:fonts/default"));
-    const cog_ui_box *label_box = cog_entity_read(scene_world, label, cog_ui_box_component());
+    while (gfx_api->text_get_info(text).unwrapped_size.x == 0) CHECK(platform_api->test_step());
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/text")));
+    CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
+    const cog_ui_box *label_box = ecs_api->entity_read(scene_world, label, ui_api->box_component());
     CHECK(label_box && label_box->rect.w > 100);
     // Cut to the box, in the label's own space around its text's pivot, +Y up.
-    const cog_transform *at = cog_entity_read(scene_world, label, cog_transform_component());
+    const cog_transform *at = ecs_api->entity_read(scene_world, label, scene_api->transform_component());
     const cog_clip *clip = clip_of(label);
     CHECK(clip);
     cog_vec2 anchor = {40 + at->position.x, 50 - at->position.y};
@@ -384,12 +380,14 @@ static void cutting_a_label(void) {
                 greens = true;
             }
     }
-    cog_gfx_text_destroy(text);
+    gfx_api->text_destroy(text);
 }
 
 BODY(cutting_a_label)
 
 TEST_CHILD(ui_cuts_a_label) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_cutting_a_label);
 }
 
@@ -415,7 +413,7 @@ static void floating_past(void) {
     shape.edges.top = 20;
     shape.color = red;
     cog_entity cut = element(parent, shape);
-    CHECK(settle_sprite(cog_gfx_sprite_get("cog:sprites/white")));
+    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
     CHECK(!clip_of(floating));
     CHECK(clip_of(cut));
     // The floating one in the parent's whole box, from (70, 40), and the other in its content box, from (75, 65), cut
@@ -427,6 +425,8 @@ static void floating_past(void) {
 BODY(floating_past)
 
 TEST_CHILD(ui_floats_past) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_floating_past);
 }
 
@@ -447,7 +447,7 @@ static void clipping_away(void) {
                                                        .height = 40});
     cog_ui_element shape = {.flags = COG_UI_LEFT, .edges = {.left = 50}, .width = 20, .height = 20, .color = red};
     cog_entity away = element(parent, shape);
-    CHECK(settle_sprite(cog_gfx_sprite_get("cog:sprites/white")));
+    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
     const cog_clip *clip = clip_of(away);
     CHECK(clip);
     check_rect((cog_rect){0, 0, 0, 0}, clip->rect);
@@ -462,6 +462,8 @@ static void clipping_away(void) {
 BODY(clipping_away)
 
 TEST_CHILD(ui_clips_away) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_clipping_away);
 }
 
@@ -481,19 +483,19 @@ static void bringing_back(void) {
                                                        .height = 40});
     cog_ui_element shape = {.flags = COG_UI_LEFT, .edges = {.left = 30}, .width = 20, .height = 20, .color = red};
     cog_entity past = element(parent, shape);
-    CHECK(settle_sprite(cog_gfx_sprite_get("cog:sprites/white")));
+    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
     // Cut to its parent, in its own space around its centre, where the white sprite's pivot puts it: (80, 50).
     const cog_clip *clip = clip_of(past);
     CHECK(clip);
     check_rect((cog_rect){-40, -30, 40, 40}, clip->rect);
     PROBE({75, 45, RED}, {85, 45, BLACK});
     // A still screen writes no clip.
-    uint64_t version = version_of(past, cog_clip_component());
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
-    CHECK_EQ_UINT(version, version_of(past, cog_clip_component()));
+    uint64_t version = version_of(past, scene_api->clip_component());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
+    CHECK_EQ_UINT(version, version_of(past, scene_api->clip_component()));
     // Brought back inside, it loses its clip.
     element_of(past)->edges.left = 10;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!clip_of(past));
     PROBE({55, 45, RED}, {75, 45, BLACK});
 }
@@ -501,6 +503,8 @@ static void bringing_back(void) {
 BODY(bringing_back)
 
 TEST_CHILD(ui_brings_back) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_bringing_back);
 }
 
@@ -519,15 +523,15 @@ static void looking_past(void) {
                                                        .width = 40,
                                                        .height = 40});
     // A blue sprite of 4 by 4 pixels, in an atlas of its own.
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
-                                                                          .format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                          .filter = COG_GFX_FILTER_NEAREST,
-                                                                          .page_size = 64,
-                                                                      });
+    cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
+                                                                           .format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                           .filter = COG_GFX_FILTER_NEAREST,
+                                                                           .page_size = 64,
+                                                                       });
     uint8_t pixels[16][4];
     for (int i = 0; i < 16; i++) memcpy(pixels[i], (uint8_t[4]){0, 0, 255, 255}, 4);
-    cog_gfx_sprite blue = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, (cog_bytes){pixels, sizeof pixels},
-                                               (cog_size){4, 4}, &(cog_gfx_sprite_desc){});
+    cog_gfx_sprite blue = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, (cog_bytes){pixels, sizeof pixels},
+                                                (cog_size){4, 4}, &(cog_gfx_sprite_desc){});
     const cog_ui_element shape = {.flags = COG_UI_LEFT,
                                   .edges = {.left = 30},
                                   .width = 20,
@@ -535,10 +539,10 @@ static void looking_past(void) {
                                   .color = red,
                                   .states = COG_UI_ACTIVE};
     const cog_ui_looks looks = {{{.states = COG_UI_ACTIVE, .color = {255, 255, 255, 255}, .sprite = blue}}};
-    cog_entity past = node_with(parent, (const cog_component[]){cog_ui_element_component(), cog_ui_looks_component()},
+    cog_entity past = node_with(parent, (const cog_component[]){ui_api->element_component(), ui_api->looks_component()},
                                 (const void *const[]){&shape, &looks}, 2);
     CHECK(settle_sprite(blue));
-    const cog_sprite *derived = cog_entity_read(scene_world, past, cog_sprite_component());
+    const cog_sprite *derived = ecs_api->entity_read(scene_world, past, scene_api->sprite_component());
     CHECK(derived && derived->sprite.id == blue.id);
     const cog_clip *clip = clip_of(past);
     CHECK(clip);
@@ -549,6 +553,8 @@ static void looking_past(void) {
 BODY(looking_past)
 
 TEST_CHILD(ui_looks_past) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_offscreen(body_looking_past);
 }
 

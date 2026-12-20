@@ -6,8 +6,8 @@
 #define _DEFAULT_SOURCE
 
 #include "platform/platform.h"
-#include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -39,7 +39,7 @@ char *cog_disk_home_folder(const char *call, const char *under) {
         if (!found || !found->pw_dir || !*found->pw_dir) {
             char reason[cog_disk_reason_size] = "it has no entry for the user";
             if (error) describe(error, reason);
-            cog_fail_at_call(call, "HOME is not set, and the user database gives no home folder: %s", reason);
+            core_api->fail_at_call(call, "HOME is not set, and the user database gives no home folder: %s", reason);
             return nullptr;
         }
         home = found->pw_dir;
@@ -47,7 +47,7 @@ char *cog_disk_home_folder(const char *call, const char *under) {
     size_t length = strlen(home);
     while (length > 0 && home[length - 1] == '/') length--;
     size_t size = length + 1 + strlen(under) + 1;
-    char *folder = cog_alloc(size);
+    char *folder = core_api->alloc(size);
     snprintf(folder, size, "%.*s/%s", (int)length, home, under);
     return folder;
 }
@@ -57,7 +57,7 @@ cog_fs_result cog_disk_read_file(const char *full, void **bytes, size_t *size, c
     struct stat info;
     int error = fd < 0 || fstat(fd, &info) != 0 ? errno : S_ISDIR(info.st_mode) ? EISDIR : 0;
     size_t wanted = error ? 0 : (size_t)info.st_size, got = 0;
-    char *read_bytes = wanted > 0 ? cog_alloc(wanted) : nullptr;
+    char *read_bytes = wanted > 0 ? core_api->alloc(wanted) : nullptr;
     while (got < wanted) {
         ssize_t n = read(fd, read_bytes + got, wanted - got);
         if (n > 0) got += (size_t)n;
@@ -69,7 +69,7 @@ cog_fs_result cog_disk_read_file(const char *full, void **bytes, size_t *size, c
     }
     if (fd >= 0) close(fd);
     if (error) {
-        cog_free(read_bytes);
+        core_api->free(read_bytes);
         return result_of_error(error, reason);
     }
     *bytes = read_bytes;
@@ -90,7 +90,7 @@ cog_fs_result cog_disk_list_folder(const char *full, cog_fs_entry **entries, uin
     DIR *folder = opendir(full);
     if (!folder) return result_of_error(errno, reason);
     uint32_t capacity = 0;
-    cog_arena *names = cog_get_thread_arena();
+    cog_arena *names = core_api->get_thread_arena();
     // readdir ends with NULL, setting errno only where it fails.
     for (struct dirent *e; errno = 0, (e = readdir(folder));) {
         if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
@@ -99,10 +99,10 @@ cog_fs_result cog_disk_list_folder(const char *full, cog_fs_entry **entries, uin
         if (fstatat(dirfd(folder), e->d_name, &info, 0) != 0) continue;
         if (*count == capacity) {
             capacity = capacity ? capacity * 2 : 32;
-            *entries = cog_realloc(*entries, capacity * sizeof **entries);
+            *entries = core_api->realloc(*entries, capacity * sizeof **entries);
         }
         size_t length = strlen(e->d_name);
-        char *name = cog_arena_alloc(names, length + 1, 1);
+        char *name = core_api->arena_alloc(names, length + 1, 1);
         memcpy(name, e->d_name, length + 1);
         bool directory = S_ISDIR(info.st_mode);
         (*entries)[(*count)++] = (cog_fs_entry){name, directory, directory ? 0 : (uint64_t)info.st_size};

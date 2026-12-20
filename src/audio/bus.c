@@ -8,8 +8,8 @@
 // then ends, and one on a bus still live is ended by the destroy.
 
 #include "audio/audio.h"
-#include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 // A bus is destroyed only by the game, so a stale one is a mistake.
 static cog_handles buses = {.name = "bus"};
@@ -41,18 +41,18 @@ static void push(change c) {
     change_list *list = &changes.queued;
     if (list->count == list->capacity) {
         list->capacity = list->capacity ? list->capacity * 2 : 16;
-        list->items = cog_realloc(list->items, list->capacity * sizeof *list->items);
+        list->items = core_api->realloc(list->items, list->capacity * sizeof *list->items);
     }
     list->items[list->count++] = c;
 }
 
 // Queues c for the bus id names, unless it is stale, which fails call once the lock is let go.
 static void queue(uint64_t id, change c, const char *call) {
-    cog_mutex_lock(&changes.lock);
+    core_api->mutex_lock(&changes.lock);
     c.bus = cog_audio_bus_of(id);
     if (c.bus) push(c);
-    cog_mutex_unlock(&changes.lock);
-    if (!c.bus) cog_handle_fail_stale(&buses, id, call);
+    core_api->mutex_unlock(&changes.lock);
+    if (!c.bus) core_api->handle_fail_stale(&buses, id, call);
 }
 
 // ---- The calls.
@@ -61,37 +61,38 @@ bool cog_audio_bus_check(uint64_t handle, const char *call) {
     return !handle || cog_handle_get(&buses, handle, call, nullptr);
 }
 
-cog_bus cog_bus_create(cog_bus parent) {
-    cog_mutex_lock(&changes.lock);
+cog_bus audio_bus_create(cog_bus parent) {
+    core_api->mutex_lock(&changes.lock);
     cog_audio_bus *above = cog_audio_bus_of(parent.id), *bus = nullptr;
     if (above) {
-        bus = cog_alloc(sizeof *bus);
+        bus = core_api->alloc(sizeof *bus);
         *bus = (cog_audio_bus){.parent = above, .fade = {.volume = 1, .gain = 1}};
-        bus->handle = cog_handle_make(&buses, bus);
+        bus->handle = core_api->handle_make(&buses, bus);
         push((change){.bus = bus, .kind = CREATE});
     }
-    cog_mutex_unlock(&changes.lock);
-    if (!above) cog_handle_fail_stale(&buses, parent.id, __func__);
+    core_api->mutex_unlock(&changes.lock);
+    if (!above) core_api->handle_fail_stale(&buses, parent.id, "audio_api->bus_create");
     return (cog_bus){bus ? bus->handle : 0};
 }
 
-void cog_bus_destroy(cog_bus bus) {
+void audio_bus_destroy(cog_bus bus) {
     if (!bus.id) return;
-    cog_mutex_lock(&changes.lock);
-    cog_audio_bus *destroyed = cog_handle_retire(&buses, bus.id, nullptr);
+    core_api->mutex_lock(&changes.lock);
+    cog_audio_bus *destroyed = core_api->handle_retire(&buses, bus.id, nullptr);
     if (destroyed) push((change){.bus = destroyed, .kind = DESTROY});
-    cog_mutex_unlock(&changes.lock);
-    if (!destroyed) cog_handle_fail_stale(&buses, bus.id, __func__);
+    core_api->mutex_unlock(&changes.lock);
+    if (!destroyed) core_api->handle_fail_stale(&buses, bus.id, "audio_api->bus_destroy");
 }
 
-void cog_bus_set_volume(cog_bus bus, float volume, float fade_seconds) {
-    if (cog_audio_at_least_0(volume, "volume", __func__) &&
-        cog_audio_at_least_0(fade_seconds, "fade_seconds", __func__))
-        queue(bus.id, (change){.kind = VOLUME, .value = volume, .fade_seconds = fade_seconds}, __func__);
+void audio_bus_set_volume(cog_bus bus, float volume, float fade_seconds) {
+    if (cog_audio_at_least_0(volume, "volume", "audio_api->bus_set_volume") &&
+        cog_audio_at_least_0(fade_seconds, "fade_seconds", "audio_api->bus_set_volume"))
+        queue(bus.id, (change){.kind = VOLUME, .value = volume, .fade_seconds = fade_seconds},
+              "audio_api->bus_set_volume");
 }
 
-void cog_bus_set_paused(cog_bus bus, bool paused) {
-    queue(bus.id, (change){.kind = PAUSE, .value = paused}, __func__);
+void audio_bus_set_paused(cog_bus bus, bool paused) {
+    queue(bus.id, (change){.kind = PAUSE, .value = paused}, "audio_api->bus_set_paused");
 }
 
 cog_audio_bus *cog_audio_bus_of(uint64_t handle) {
@@ -131,17 +132,17 @@ static void destroy(cog_audio_bus *bus) {
         at = &other->next;
     }
     cog_audio_mix_bus_unmake(bus);
-    cog_free(bus);
+    core_api->free(bus);
 }
 
 void cog_audio_buses_apply(uint32_t rate) {
     if (!master.node) make(&master);
-    cog_mutex_lock(&changes.lock);
+    core_api->mutex_lock(&changes.lock);
     change_list applying = changes.queued;
     changes.queued = changes.applying;
     changes.queued.count = 0;
     changes.applying = applying;
-    cog_mutex_unlock(&changes.lock);
+    core_api->mutex_unlock(&changes.lock);
     for (uint32_t i = 0; i < applying.count; i++) {
         const change *c = &applying.items[i];
         switch (c->kind) {

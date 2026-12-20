@@ -17,7 +17,6 @@
 
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 
@@ -142,7 +141,7 @@ static void tap(uint32_t code) {
 // What was typed since the last call, as the next update reads it.
 static void read_typed(char *typed, size_t size) {
     cog_input_snapshot();
-    snprintf(typed, size, "%s", cog_get_text_input());
+    snprintf(typed, size, "%s", platform_api->get_text_input());
 }
 
 // A child that exited with 0 having written nothing: no failed check and no log, error or other.
@@ -204,13 +203,15 @@ static void use_fake_text_input(void) {
 static char label_in_french[16], label_in_us[16];
 
 TEST_CHILD(wayland_keys_labels) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(false);
     CHECK(deliver_keymap("fr", nullptr));
     cog_input_snapshot();
-    snprintf(label_in_french, sizeof label_in_french, "%s", cog_key_get_label(COG_KEY_Q));
+    snprintf(label_in_french, sizeof label_in_french, "%s", platform_api->key_get_label(COG_KEY_Q));
     CHECK(deliver_keymap("us", nullptr));
     cog_input_snapshot();
-    snprintf(label_in_us, sizeof label_in_us, "%s", cog_key_get_label(COG_KEY_Q));
+    snprintf(label_in_us, sizeof label_in_us, "%s", platform_api->key_get_label(COG_KEY_Q));
     CHECK_EQ_STR("A", label_in_french);
     CHECK_EQ_STR("Q", label_in_us);
 }
@@ -230,25 +231,27 @@ static struct {
 } keys_read;
 
 TEST_CHILD(wayland_keys_presses_and_leaves) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(false);
     CHECK(deliver_keymap("us", nullptr));
     cog_wayland_hear_keyboard_enter();
     tap(KEY_Q);
     tap(KEY_KPEQUAL);
     cog_input_snapshot();
-    keys_read.q_pressed = cog_is_key_pressed(COG_KEY_Q);
-    keys_read.q_released = cog_is_key_released(COG_KEY_Q);
-    keys_read.q_down = cog_is_key_down(COG_KEY_Q);
+    keys_read.q_pressed = platform_api->is_key_pressed(COG_KEY_Q);
+    keys_read.q_released = platform_api->is_key_released(COG_KEY_Q);
+    keys_read.q_down = platform_api->is_key_down(COG_KEY_Q);
     press(KEY_W);
     press(KEY_LEFTSHIFT);
     cog_input_snapshot();
-    keys_read.w_down = cog_is_key_down(COG_KEY_W);
-    keys_read.shift_down = cog_is_key_down(COG_KEY_LEFT_SHIFT);
+    keys_read.w_down = platform_api->is_key_down(COG_KEY_W);
+    keys_read.shift_down = platform_api->is_key_down(COG_KEY_LEFT_SHIFT);
     cog_wayland_hear_keyboard_leave();
     cog_input_snapshot();
-    keys_read.w_down_after_leave = cog_is_key_down(COG_KEY_W);
-    keys_read.w_released_after_leave = cog_is_key_released(COG_KEY_W);
-    keys_read.shift_down_after_leave = cog_is_key_down(COG_KEY_LEFT_SHIFT);
+    keys_read.w_down_after_leave = platform_api->is_key_down(COG_KEY_W);
+    keys_read.w_released_after_leave = platform_api->is_key_released(COG_KEY_W);
+    keys_read.shift_down_after_leave = platform_api->is_key_down(COG_KEY_LEFT_SHIFT);
     CHECK(keys_read.q_pressed);
     CHECK(keys_read.q_released);
     CHECK(!keys_read.q_down);
@@ -281,13 +284,15 @@ static void repeat_until(double at, int index) {
     now = at;
     cog_wayland_repeat_keys();
     read_typed(repeats_read.typed[index], sizeof repeats_read.typed[index]);
-    repeats_read.pressed[index] = cog_is_key_pressed(COG_KEY_A);
-    repeats_read.repeated[index] = cog_is_key_repeated(COG_KEY_A);
-    repeats_read.down[index] = cog_is_key_down(COG_KEY_A);
+    repeats_read.pressed[index] = platform_api->is_key_pressed(COG_KEY_A);
+    repeats_read.repeated[index] = platform_api->is_key_repeated(COG_KEY_A);
+    repeats_read.down[index] = platform_api->is_key_down(COG_KEY_A);
     describe_input_events(repeats_read.events[index], sizeof repeats_read.events[index]);
 }
 
 TEST_CHILD(wayland_keys_repeats) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(false);
     CHECK(deliver_keymap("us", nullptr));
     cog_wayland_hear_repeat_info(25, 600);
@@ -334,6 +339,8 @@ static struct {
 } text_input_read;
 
 TEST_CHILD(wayland_keys_text_input_v3) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(false);
     use_fake_text_input();
     CHECK(deliver_keymap("us", nullptr));
@@ -371,6 +378,8 @@ TEST(with_wayland_text_input_on_and_no_ibus_text_input_v3s_commit_gives_its_text
 static char content_types_heard[256];
 
 TEST_CHILD(wayland_keys_text_input_v3_content_types) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(false);
     use_fake_text_input();
     CHECK(deliver_keymap("us", nullptr));
@@ -404,6 +413,8 @@ TEST(with_wayland_text_input_v3_enabled_the_kinds_content_type_follows_it_after_
 static char preedit_events[512], preedit_events_off[256], heard_preedit_off[64];
 
 TEST_CHILD(wayland_keys_text_input_v3_preedit) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(false);
     use_fake_text_input();
     CHECK(deliver_keymap("us", nullptr));
@@ -447,6 +458,8 @@ TEST(wayland_text_input_v3s_preedit_is_the_composition_at_done_and_typed_out_as_
 static char rectangles_heard[512];
 
 TEST_CHILD(wayland_keys_text_input_v3_cursor_rectangle) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(false);
     use_fake_text_input();
     CHECK(deliver_keymap("us", nullptr));
@@ -478,6 +491,8 @@ TEST(wayland_text_input_v3_gets_the_candidate_areas_caret_as_its_cursor_rectangl
 static char composed[32];
 
 TEST_CHILD(wayland_keys_compose) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(false);
     CHECK(deliver_keymap("us", "intl"));
     cog_wayland_hear_keyboard_enter();
@@ -511,6 +526,8 @@ static struct {
 } ibus_read;
 
 TEST_CHILD(wayland_keys_ibus_answers) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(true);
     bool started = standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES);
     CHECK(started);
@@ -550,6 +567,8 @@ TEST(with_ibuss_stand_in_wayland_keys_go_to_ibus_with_the_candidate_areas_caret_
 static char heard_while_looking[64], heard_once_gone[64];
 
 TEST_CHILD(wayland_keys_ibus_not_found) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     start_typing(true);
     use_fake_text_input();
     CHECK(deliver_keymap("us", nullptr));
@@ -612,25 +631,27 @@ static struct {
 } toggles_read = {.round_trip = -2};
 
 static int body_toggling_text_input(void *) {
-    cog_test_step();
+    platform_api->test_step();
     toggles_read.on_wayland = cog_wayland_toplevel();
     toggles_read.text_input_offered = cog_wayland_text_input;
     cog_wayland_hear_keyboard_enter();
     cog_wayland_hear_text_input_enter();
     static const cog_text_input kinds[] = {COG_TEXT_INPUT_TEXT, COG_TEXT_INPUT_NUMBER, COG_TEXT_INPUT_URL};
     for (int i = 0; i < 3; i++) {
-        cog_set_text_input(kinds[i]);
-        cog_test_step();
-        cog_set_text_input(COG_TEXT_INPUT_PASSWORD);
-        cog_test_step();
-        cog_set_text_input(COG_TEXT_INPUT_OFF);
-        cog_test_step();
+        platform_api->set_text_input(kinds[i]);
+        platform_api->test_step();
+        platform_api->set_text_input(COG_TEXT_INPUT_PASSWORD);
+        platform_api->test_step();
+        platform_api->set_text_input(COG_TEXT_INPUT_OFF);
+        platform_api->test_step();
     }
     toggles_read.round_trip = cog_wayland.wl_display_roundtrip(cog_wayland_connection());
     return 0;
 }
 
 TEST_CHILD(wayland_keys_toggles_text_input) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     // Wayland's window, its display named by its path, so that the runtime folder can go: with it, and with the
     // session bus, IBus is looked up nowhere, so it counts as gone as text input turns on.
     const char *name = getenv("WAYLAND_DISPLAY"), *runtime = getenv("XDG_RUNTIME_DIR");

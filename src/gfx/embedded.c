@@ -3,9 +3,9 @@
 // handle, so a reload makes it again in the same handle. The white sprite is one white pixel in an atlas of its own,
 // made once before it and held for good, so a reload's insert keeps the sprite in its place.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
+#include "core/api.h"
 
 // A 1×1 RGBA8 texture's texel, unencoded.
 typedef struct texel {
@@ -35,11 +35,11 @@ static const sampler samplers[] = {
 
 static void load_texture(void *payload, cog_resource res, const char *, cog_bytes, bool) {
     const texel *t = payload;
-    cog_gfx_texture_create(res, &(cog_gfx_texture_desc){
-                                    .format = COG_GFX_FORMAT_RGBA8,
-                                    .size = {1, 1},
-                                    .data = {t->rgba, sizeof t->rgba},
-                                });
+    gfx_texture_create(res, &(cog_gfx_texture_desc){
+                                .format = COG_GFX_FORMAT_RGBA8,
+                                .size = {1, 1},
+                                .data = {t->rgba, sizeof t->rgba},
+                            });
 }
 
 // The white sprite's atlas: a single small page, the pixel's padding filled from it, so every filter reads white.
@@ -47,28 +47,28 @@ static cog_gfx_atlas white_atlas;
 
 static void load_white_sprite(void *, cog_resource res, const char *, cog_bytes, bool) {
     static const uint8_t white[4] = {255, 255, 255, 255};
-    cog_gfx_atlas_insert(res, white_atlas, COG_BYTES(white), (cog_size){1, 1}, nullptr);
+    gfx_atlas_insert(res, white_atlas, COG_BYTES(white), (cog_size){1, 1}, nullptr);
 }
 
 static void load_sampler(void *payload, cog_resource res, const char *, cog_bytes, bool) {
-    cog_gfx_sampler_create(res, &((const sampler *)payload)->desc);
+    gfx_sampler_create(res, &((const sampler *)payload)->desc);
 }
 
 void cog_gfx_embed_defaults(void) {
     static uint32_t embedded;
     static cog_mutex embedding;
     if (__atomic_load_n(&embedded, __ATOMIC_ACQUIRE)) return;
-    cog_mutex_lock(&embedding);
+    core_api->mutex_lock(&embedding);
     if (!embedded) {
         for (size_t i = 0; i < sizeof textures / sizeof *textures; i++)
-            cog_resource_embed(textures[i].id, load_texture, (void *)&textures[i]);
+            core_api->resource_embed(textures[i].id, load_texture, (void *)&textures[i]);
         for (size_t i = 0; i < sizeof samplers / sizeof *samplers; i++)
-            cog_resource_embed(samplers[i].id, load_sampler, (void *)&samplers[i]);
+            core_api->resource_embed(samplers[i].id, load_sampler, (void *)&samplers[i]);
         const cog_gfx_atlas_desc white_desc = {
             .format = COG_GFX_FORMAT_RGBA8, .filter = COG_GFX_FILTER_NEAREST, .page_size = 16};
-        white_atlas = cog_gfx_atlas_create(cog_new_resource_id(), &white_desc);
-        cog_resource_embed("cog:sprites/white", load_white_sprite, nullptr);
+        white_atlas = gfx_atlas_create(core_api->new_resource_id(), &white_desc);
+        core_api->resource_embed("cog:sprites/white", load_white_sprite, nullptr);
         __atomic_store_n(&embedded, 1, __ATOMIC_RELEASE);
     }
-    cog_mutex_unlock(&embedding);
+    core_api->mutex_unlock(&embedding);
 }

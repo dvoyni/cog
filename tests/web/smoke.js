@@ -3,8 +3,9 @@
 // Chromium, headless and muted. Time is Playwright's clock, paused before each page loads and run forward by the test,
 // so performance.now() repeats exactly, and the frames from requestAnimationFrame come every 16 ms on it. Where they
 // fall in its grid of 16 ms depends on the real time between the clock's install and its pause, which it replays into
-// the page, so a check that counts updates runs the clock to a time whose last 16 ms holds no update's slot: the last
-// frame, somewhere in those 16 ms, then sees the same updates due wherever the grid falls. A game that needs a GPU
+// the page in whole milliseconds, so a check that counts updates runs the clock to a time whose last 16 ms holds no
+// update's slot: the last frame, somewhere in those 16 ms, then sees the same updates due wherever the grid falls. It
+// is a whole millisecond, since Playwright runs its clock to the next whole one. A game that needs a GPU
 // device runs in a second Chromium, launched as runner.js launches it for the test programs, where it has one. Then the
 // test programs in programs/, built into program-<name> folders with the harness's page, run through runner.js, as
 // `zig build test` runs each module's on the web, to check what the runner makes of their outcomes. Last, the bundles
@@ -55,10 +56,11 @@ function serve(folder) {
 }
 
 // The times a check runs the clock to, from the loop's start, as the page loads: each one's last 16 ms holds no slot of
-// its rate, 1/60 s or 1/30 s, so the updates due by its last frame are those due by it. 1016.25 ms at 60 a second
-// takes slots 0 to 60, past 1000 ms and short of 1016.67; 2016.25 ms slots 0 to 120; and 2025 ms at 30 a second slots 0
-// to 60, past 2000 ms and short of 2033.33.
-const past1sAt60 = 1016.25, past2sAt60 = 2016.25, past2sAt30 = 2025;
+// its rate, 1/60 s or 1/30 s, so the updates due by its last frame are those due by it. Each is a whole millisecond,
+// since Playwright runs its clock to the next whole one, which past 1016 would reach the slot at 1016.67. 1016 ms at
+// 60 a second takes slots 0 to 60, past 1000 ms and short of 1016.67; 2016 ms slots 0 to 120; and 2025 ms at 30 a
+// second slots 0 to 60, past 2000 ms and short of 2033.33.
+const past1sAt60 = 1016, past2sAt60 = 2016, past2sAt30 = 2025;
 
 // The seconds of real time a scenario may take before it fails as hanging, as runner.js's test timeout.
 const scenarioTimeout = 120;
@@ -174,7 +176,7 @@ async function runExample(browser, origin, failures, name) {
 const exampleEnds = {
   files: {
     last: (text) => text.startsWith("INFO: ../outside.txt is refused: "),
-    errors: ['ERROR: cog_file_read: "../outside.txt": paths may not contain ".."'],
+    errors: ['ERROR: platform_api->file_read: "../outside.txt": paths may not contain ".."'],
   },
 };
 
@@ -207,7 +209,7 @@ function runTests(folder, program, { runnerOptions = [], args = [] } = {}) {
 }
 
 const scenarios = {
-  // main once, the version logged, and the default rate's 60 updates a second, cog_get_time never decreasing.
+  // main once, the version logged, and the default rate's 60 updates a second, core_api->get_time never decreasing.
   async "updates at 60 a second"(browser, origin, failures) {
     const { context, page, messages } = await load(browser, origin, "updates");
     check(failures, texts(messages).filter((t) => t === "INFO: main").length === 1, "main logged once");
@@ -220,13 +222,13 @@ const scenarios = {
     check(failures, first === 61, `61 updates by ${past1sAt60} ms, not ${first}`);
     check(failures, updates.length === 121, `121 updates by ${past2sAt60} ms, not ${updates.length}`);
     const times = updates.map((line) => Number(line.split(" ")[3]));
-    check(failures, times.every((time, i) => i === 0 || time >= times[i - 1]), "cog_get_time never decreases");
-    check(failures, times.at(-1) - times[0] > 1.9, `cog_get_time advances with the clock: ${times[0]} to ${times.at(-1)}`);
+    check(failures, times.every((time, i) => i === 0 || time >= times[i - 1]), "core_api->get_time never decreases");
+    check(failures, times.at(-1) - times[0] > 1.9, `core_api->get_time advances with the clock: ${times[0]} to ${times.at(-1)}`);
     checkNoErrors(failures, messages);
     await context.close();
   },
 
-  async "updates at 30 a second after cog_set_update_rate(30)"(browser, origin, failures) {
+  async "updates at 30 a second after platform_api->set_update_rate(30)"(browser, origin, failures) {
     const { context, page, messages } = await load(browser, origin, "rate");
     check(failures, texts(messages).includes("INFO: main 0 argv ended"), "main(int, char **) run with no arguments");
     await page.clock.runFor(past2sAt30);
@@ -238,7 +240,7 @@ const scenarios = {
 
   // TRACE and DEBUG through console.debug, INFO console.info, WARN console.warn, ERROR console.error; below the
   // minimum, nothing. The second pass reads memory through a view taken again after it grew.
-  async "cog_log reaches the console at every level"(browser, origin, failures) {
+  async "core_api->log reaches the console at every level"(browser, origin, failures) {
     const { context, messages } = await load(browser, origin, "logs");
     const got = messages.map((m) => `${m.type} ${m.text}`);
     const expected = [
@@ -262,7 +264,7 @@ const scenarios = {
     await context.close();
   },
 
-  async "no update after cog_quit"(browser, origin, failures) {
+  async "no update after platform_api->quit"(browser, origin, failures) {
     const { context, page, messages } = await load(browser, origin, "quit");
     await page.clock.runFor(1000);
     check(failures, updateLines(messages).length === 3, `3 updates, not ${updateLines(messages).length}`);
@@ -294,7 +296,7 @@ const scenarios = {
 
   // Hidden, the page's animation frames stop, so the last update runs inside the visibility change; none runs while
   // hidden; shown again, resume comes first, updates go on, and the time hidden is not caught up: each frame, 16 ms
-  // apart, owes at most one slot of 1/60 s, so no two updates share a frame's cog_get_time, where catching up would run
+  // apart, owes at most one slot of 1/60 s, so no two updates share a frame's core_api->get_time, where catching up would run
   // max_lag's worth, 15, in the first frame. The page is hidden for the game only, its visibilityState replaced, so the
   // frames go on and show that no update runs.
   async "a hidden page suspends inside its visibility change and resumes shown with nothing caught up"(browser, origin, failures) {
@@ -377,7 +379,7 @@ const scenarios = {
   // frame destroys it and renders nothing, and none renders until a new adapter, then a new device, have come some
   // frames later while updates run; the lost event comes once, at the start of an update, and the screen renders again,
   // cleared green on the new device where the first render cleared it red, as a pixel read back from it says.
-  async "cog_test_lose_device loses the device at the next frame and the screen renders again on a new device"(_, origin, failures, _folder, gpuBrowser) {
+  async "platform_api->test_lose_device loses the device at the next frame and the screen renders again on a new device"(_, origin, failures, _folder, gpuBrowser) {
     const { context, page, messages } = await load(gpuBrowser, origin, "lose", { watchDevices: true });
     // Until the engine renders again, or fails, logging why.
     const failed = () => messages.some((m) => m.type === "error" || m.type === "pageerror");

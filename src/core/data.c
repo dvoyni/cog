@@ -3,6 +3,7 @@
 
 #include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <string.h>
 
@@ -11,26 +12,30 @@ typedef struct data {
     unsigned char bytes[];
 } data;
 
-static const cog_resource_type data_type = {.name = "data", .destroy = cog_free};
-
-void cog_data_create(cog_resource res, cog_bytes bytes) {
-    if (!bytes.ptr && bytes.size) {
-        cog_fail_at_call(__func__, "data.ptr is NULL with a size of %zu", bytes.size);
-        return;
-    }
-    data *d = cog_alloc(sizeof *d + bytes.size);
-    d->size = bytes.size;
-    if (bytes.size) memcpy(d->bytes, bytes.ptr, bytes.size);
-    cog_resource_put(res, &data_type, d, COG_RESOURCE_READY, __func__);
+static void destroy(void *object) {
+    core_api->free(object);
 }
 
-cog_bytes cog_data_get(const char *id) {
+static const cog_resource_type data_type = {.name = "data", .destroy = destroy};
+
+void core_data_create(cog_resource res, cog_bytes bytes) {
+    if (!bytes.ptr && bytes.size) {
+        core_fail_at_call("core_api->data_create", "data.ptr is NULL with a size of %zu", bytes.size);
+        return;
+    }
+    data *d = core_api->alloc(sizeof *d + bytes.size);
+    d->size = bytes.size;
+    if (bytes.size) memcpy(d->bytes, bytes.ptr, bytes.size);
+    core_resource_put(res, &data_type, d, COG_RESOURCE_READY, "core_api->data_create");
+}
+
+cog_bytes core_data_get(const char *id) {
     void *object;
-    cog_resource_get(id, &data_type, __func__, &object);
+    core_resource_get(id, &data_type, "core_api->data_get", &object);
     const data *d = object;
     return d ? (cog_bytes){d->bytes, d->size} : (cog_bytes){};
 }
 
 void cog_data_load(void *, cog_resource res, const char *, cog_bytes file, bool) {
-    cog_data_create(res, file);
+    core_data_create(res, file);
 }

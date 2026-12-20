@@ -9,7 +9,6 @@
 
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "input_events.h"
 #include "run.h"
 #include "test.h"
@@ -34,22 +33,22 @@ static struct {
 } read_in_update;
 
 static void copy_label(char out[16], cog_key key) {
-    snprintf(out, 16, "%s", cog_key_get_label(key));
+    snprintf(out, 16, "%s", platform_api->key_get_label(key));
 }
 
 static void update_reading(void *) {
-    read_in_update.down = cog_is_key_down(watched_key);
-    read_in_update.pressed = cog_is_key_pressed(watched_key);
-    read_in_update.released = cog_is_key_released(watched_key);
-    read_in_update.repeated = cog_is_key_repeated(watched_key);
+    read_in_update.down = platform_api->is_key_down(watched_key);
+    read_in_update.pressed = platform_api->is_key_pressed(watched_key);
+    read_in_update.released = platform_api->is_key_released(watched_key);
+    read_in_update.repeated = platform_api->is_key_repeated(watched_key);
     read_in_update.pressed_count = 0;
     read_in_update.first_pressed = COG_KEY_UNKNOWN;
     for (cog_key key = COG_KEY_UNKNOWN; key < COG_KEY_COUNT; key++) {
-        if (!cog_is_key_pressed(key)) continue;
+        if (!platform_api->is_key_pressed(key)) continue;
         if (!read_in_update.pressed_count++) read_in_update.first_pressed = key;
     }
-    snprintf(read_in_update.text, sizeof read_in_update.text, "%s", cog_get_text_input());
-    cog_text_composition composition = cog_get_text_composition();
+    snprintf(read_in_update.text, sizeof read_in_update.text, "%s", platform_api->get_text_input());
+    cog_text_composition composition = platform_api->get_text_composition();
     snprintf(read_in_update.composition, sizeof read_in_update.composition, "\"%s\" %u-%u", composition.text,
              composition.selection_start, composition.selection_end);
     describe_input_events(read_in_update.events, sizeof read_in_update.events);
@@ -76,7 +75,7 @@ static int body_checking(void *payload) {
 static int run_windowed(void (*checks)(void)) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(update_reading, nullptr);
+    platform_api->on_update(update_reading, nullptr);
     return cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_checking, (void *)checks);
 }
 
@@ -100,19 +99,21 @@ static void dispatch_key(const char *type, const char *code, const char *key, bo
 // keydown and keyup of KeyW typing z, as on AZERTY: COG_KEY_W goes down, then up.
 
 static void check_reading_the_code(void) {
-    cog_test_step();
+    platform_api->test_step();
     dispatch_key("keydown", "KeyW", "z", false);
-    cog_test_step();
+    platform_api->test_step();
     CHECK(read_in_update.down);
     CHECK(read_in_update.pressed);
     CHECK_EQ_INT(1, read_in_update.pressed_count);
     dispatch_key("keyup", "KeyW", "z", false);
-    cog_test_step();
+    platform_api->test_step();
     CHECK(!read_in_update.down);
     CHECK(read_in_update.released);
 }
 
 TEST_CHILD(web_keyboard_reads_the_code) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_reading_the_code));
 }
 
@@ -163,11 +164,11 @@ static const struct {
 
 static void check_every_code(void) {
     bool reached[COG_KEY_COUNT] = {};
-    cog_test_step();
+    platform_api->test_step();
     for (size_t i = 0; i < sizeof codes / sizeof *codes; i++) {
         dispatch_key("keydown", codes[i].code, "", false);
         dispatch_key("keyup", codes[i].code, "", false);
-        cog_test_step();
+        platform_api->test_step();
         CHECK_EQ_INT(1, read_in_update.pressed_count);
         CHECK_EQ_INT(codes[i].key, read_in_update.first_pressed);
         reached[codes[i].key] = true;
@@ -178,11 +179,13 @@ static void check_every_code(void) {
         dispatch_key("keydown", *code, "", false);
         dispatch_key("keyup", *code, "", false);
     }
-    cog_test_step();
+    platform_api->test_step();
     CHECK_EQ_INT(0, read_in_update.pressed_count);
 }
 
 TEST_CHILD(web_keyboard_reads_every_code) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_every_code));
 }
 
@@ -197,37 +200,39 @@ TEST(on_the_web_every_cog_key_is_reached_from_its_code_and_a_code_with_none_is_i
 // release between two updates read pressed and released, not down.
 
 static void check_repeating_and_tapping(void) {
-    cog_test_step();
+    platform_api->test_step();
     dispatch_key("keydown", "KeyW", "w", false);
-    cog_test_step();
+    platform_api->test_step();
     CHECK(read_in_update.pressed);
     CHECK(!read_in_update.repeated);
     dispatch_key("keydown", "KeyW", "w", true);
     dispatch_key("keydown", "KeyW", "w", true);
-    cog_test_step();
+    platform_api->test_step();
     CHECK(read_in_update.down);
     CHECK(!read_in_update.pressed);
     CHECK(read_in_update.repeated);
     dispatch_key("keyup", "KeyW", "w", false);
-    cog_test_step();
+    platform_api->test_step();
     CHECK(!read_in_update.down);
     CHECK(read_in_update.released);
     CHECK(!read_in_update.repeated);
     dispatch_key("keydown", "KeyW", "w", false);
     dispatch_key("keyup", "KeyW", "w", false);
-    cog_test_step();
+    platform_api->test_step();
     CHECK(read_in_update.pressed);
     CHECK(read_in_update.released);
     CHECK(!read_in_update.down);
     // A repeat of a key whose press the page never heard, as one held while the page gained focus, is no press.
     dispatch_key("keydown", "KeyW", "w", true);
-    cog_test_step();
+    platform_api->test_step();
     CHECK(!read_in_update.pressed);
     CHECK(!read_in_update.down);
     CHECK(read_in_update.repeated);
 }
 
 TEST_CHILD(web_keyboard_repeats_and_taps) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_repeating_and_tapping));
 }
 
@@ -244,7 +249,7 @@ TEST(on_the_web_a_repeat_is_no_press_and_a_tap_between_two_updates_reads_pressed
 
 // Steps until the layout map has been given, and no further.
 static void step_until_the_layout_is_read(void) {
-    do cog_test_step();
+    do platform_api->test_step();
     while (!test_web_run_script("return window.cogLayoutRead === true;"));
 }
 
@@ -282,6 +287,8 @@ static void check_the_browsers_layout(void) {
 }
 
 TEST_CHILD(web_keyboard_labels_from_the_browsers_layout) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     if (!test_web_run_script("return navigator.keyboard?.getLayoutMap !== undefined;")) return;
     test_web_run_script("const keyboard = navigator.keyboard, getLayoutMap = keyboard.getLayoutMap.bind(keyboard);"
                         "keyboard.getLayoutMap = () => getLayoutMap().then("
@@ -322,6 +329,8 @@ static void check_a_stubbed_layout(void) {
 }
 
 TEST_CHILD(web_keyboard_labels_from_a_stubbed_layout) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     stub_layout_map("[['KeyQ', 'a'], ['KeyA', 'q'], ['KeyW', 'z'], ['KeyZ', 'w'], ['Digit1', '&'], ['F1', 'x']]");
     CHECK_EQ_INT(0, run_windowed(check_a_stubbed_layout));
 }
@@ -336,12 +345,14 @@ TEST(on_the_web_labels_follow_a_layout_map_stubbed_as_azerty_and_are_read_again_
 // No layout map: every key keeps its US label.
 
 static void check_no_layout(void) {
-    for (int i = 0; i < 3; i++) cog_test_step();
+    for (int i = 0; i < 3; i++) platform_api->test_step();
     CHECK_EQ_STR("Q", read_in_update.label_q);
     CHECK_EQ_STR("1", read_in_update.label_1);
 }
 
 TEST_CHILD(web_keyboard_labels_without_a_layout_map) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     test_web_run_script("Object.defineProperty(navigator, 'keyboard', {configurable: true, value: undefined});");
     CHECK_EQ_INT(0, run_windowed(check_no_layout));
 }
@@ -373,29 +384,31 @@ static void dispatch_at_the_input(const char *constructor, const char *type, con
 // nothing until compositionend commits it.
 
 static void check_typing(void) {
-    cog_test_step();
+    platform_api->test_step();
     CHECK(!hidden_input_focused());
-    cog_set_text_input(COG_TEXT_INPUT_TEXT);
-    cog_test_step();
+    platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
+    platform_api->test_step();
     CHECK(hidden_input_focused());
     dispatch_at_the_input("InputEvent", "input", "{data: 'é', inputType: 'insertText'}");
-    cog_test_step();
+    platform_api->test_step();
     CHECK_EQ_STR("é", read_in_update.text);
     dispatch_at_the_input("CompositionEvent", "compositionstart", "{data: ''}");
     dispatch_at_the_input("InputEvent", "input", "{data: 'に', inputType: 'insertCompositionText', isComposing: true}");
-    cog_test_step();
+    platform_api->test_step();
     CHECK_EQ_STR("", read_in_update.text);
     dispatch_at_the_input("InputEvent", "input", "{data: '日本', inputType: 'insertCompositionText', isComposing: true}");
-    cog_test_step();
+    platform_api->test_step();
     CHECK_EQ_STR("", read_in_update.text);
     dispatch_at_the_input("CompositionEvent", "compositionend", "{data: '日本'}");
-    cog_test_step();
+    platform_api->test_step();
     CHECK_EQ_STR("日本", read_in_update.text);
-    cog_test_step();
+    platform_api->test_step();
     CHECK_EQ_STR("", read_in_update.text);
 }
 
 TEST_CHILD(web_keyboard_types_text) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_typing));
 }
 
@@ -410,19 +423,21 @@ TEST(on_the_web_text_input_types_the_hidden_inputs_text_and_a_composition_only_a
 
 static void check_enter(void) {
     watched_key = COG_KEY_ENTER;
-    cog_set_text_input(COG_TEXT_INPUT_TEXT);
-    cog_test_step();
+    platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
+    platform_api->test_step();
     CHECK(hidden_input_focused());
     dispatch_key("keydown", "Enter", "Enter", false);
     dispatch_at_the_input("InputEvent", "input", "{data: '\\n', inputType: 'insertLineBreak'}");
     dispatch_key("keyup", "Enter", "Enter", false);
-    cog_test_step();
+    platform_api->test_step();
     CHECK(read_in_update.pressed);
     CHECK(read_in_update.released);
     CHECK_EQ_STR("", read_in_update.text);
 }
 
 TEST_CHILD(web_keyboard_reads_enter_as_a_key) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_enter));
 }
 
@@ -455,14 +470,16 @@ static void check_kinds(void) {
         {COG_TEXT_INPUT_URL, "url", "text"},         {COG_TEXT_INPUT_PASSWORD, "text", "password"},
     };
     for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
-        cog_set_text_input(kinds[i].kind);
-        cog_test_step();
+        platform_api->set_text_input(kinds[i].kind);
+        platform_api->test_step();
         CHECK(hidden_input_focused());
         CHECK(hidden_input_is(kinds[i].input_mode, kinds[i].type));
     }
 }
 
 TEST_CHILD(web_keyboard_follows_the_kind) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_kinds));
 }
 
@@ -477,22 +494,24 @@ TEST(on_the_web_the_hidden_inputs_inputmode_and_type_follow_the_kind_changed_whi
 // text, nor does a composition ending there.
 
 static void check_turning_off(void) {
-    cog_set_text_input(COG_TEXT_INPUT_TEXT);
-    cog_test_step();
-    cog_set_text_input(COG_TEXT_INPUT_OFF);
+    platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
+    platform_api->test_step();
+    platform_api->set_text_input(COG_TEXT_INPUT_OFF);
     CHECK(hidden_input_focused());
-    cog_test_step();
+    platform_api->test_step();
     CHECK(!hidden_input_focused());
     CHECK(test_web_run_script("return document.activeElement === document.querySelector('canvas');"));
     dispatch_at_the_input("CompositionEvent", "compositionend", "{data: 'に'}");
     dispatch_key("keydown", "KeyW", "w", false);
     dispatch_at_the_input("InputEvent", "input", "{data: 'w', inputType: 'insertText'}");
-    cog_test_step();
+    platform_api->test_step();
     CHECK(read_in_update.pressed);
     CHECK_EQ_STR("", read_in_update.text);
 }
 
 TEST_CHILD(web_keyboard_stops_typing_once_off) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_turning_off));
 }
 
@@ -524,21 +543,21 @@ static void devtools_enter(const char *type) {
 
 static void check_composing(void) {
     watched_key = COG_KEY_ENTER;
-    cog_set_text_input(COG_TEXT_INPUT_TEXT);
-    cog_test_step();
+    platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
+    platform_api->test_step();
     set_composition("にほん", 1, 1);
-    cog_test_step();
+    platform_api->test_step();
     CHECK_EQ_STR("\"にほん\" 3-3", read_in_update.composition);
     CHECK_EQ_STR("composition \"にほん\" 3-3", read_in_update.events);
     CHECK_EQ_STR("", read_in_update.text);
     set_composition("日本", 0, 2);
-    cog_test_step();
+    platform_api->test_step();
     CHECK_EQ_STR("\"日本\" 0-6", read_in_update.composition);
     CHECK_EQ_STR("composition \"日本\" 0-6", read_in_update.events);
     devtools_enter("rawKeyDown");
     test_web_devtools("Input.insertText", "{\"text\": \"日本\"}");
     devtools_enter("keyUp");
-    cog_test_step();
+    platform_api->test_step();
     CHECK(!read_in_update.pressed);
     CHECK(!read_in_update.released);
     CHECK_EQ_STR("日本", read_in_update.text);
@@ -547,6 +566,8 @@ static void check_composing(void) {
 }
 
 TEST_CHILD(web_keyboard_composes) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_composing));
 }
 
@@ -560,13 +581,13 @@ TEST(on_the_web_chromiums_composition_is_read_with_its_caret_and_its_enter_commi
 // Text input turned off mid-composition types the composition, and ends it, in the update after.
 
 static void check_turning_off_mid_composition(void) {
-    cog_set_text_input(COG_TEXT_INPUT_TEXT);
-    cog_test_step();
+    platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
+    platform_api->test_step();
     set_composition("한", 1, 1);
-    cog_test_step();
+    platform_api->test_step();
     CHECK_EQ_STR("\"한\" 3-3", read_in_update.composition);
-    cog_set_text_input(COG_TEXT_INPUT_OFF);
-    cog_test_step();
+    platform_api->set_text_input(COG_TEXT_INPUT_OFF);
+    platform_api->test_step();
     CHECK(!hidden_input_focused());
     CHECK_EQ_STR("한", read_in_update.text);
     CHECK_EQ_STR("\"\" 0-0", read_in_update.composition);
@@ -574,6 +595,8 @@ static void check_turning_off_mid_composition(void) {
 }
 
 TEST_CHILD(web_keyboard_commits_as_it_goes_off) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_turning_off_mid_composition));
 }
 
@@ -601,16 +624,18 @@ static bool hidden_input_at(float x, float y, float h) {
 }
 
 static void check_the_area(void) {
-    cog_set_text_input_area((cog_rect){40, 60, 200, 30}, 50);
-    cog_set_text_input(COG_TEXT_INPUT_TEXT);
-    cog_test_step();
+    platform_api->set_text_input_area((cog_rect){40, 60, 200, 30}, 50);
+    platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
+    platform_api->test_step();
     CHECK(hidden_input_at(90, 60, 30));
-    cog_set_text_input_area((cog_rect){10, 100, 200, 20}, 5);
-    cog_test_step();
+    platform_api->set_text_input_area((cog_rect){10, 100, 200, 20}, 5);
+    platform_api->test_step();
     CHECK(hidden_input_at(15, 100, 20));
 }
 
 TEST_CHILD(web_keyboard_places_the_input) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(check_the_area));
 }
 

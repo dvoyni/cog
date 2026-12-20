@@ -9,9 +9,47 @@ package main
 #cgo LDFLAGS: ${SRCDIR}/lib/libcog.a -lm
 #cgo linux LDFLAGS: -lgcc_s -lpthread -ldl
 #cgo darwin LDFLAGS: -framework Metal -framework QuartzCore -framework Foundation -framework CoreAudio -framework AudioToolbox -framework AppKit -framework CoreVideo -framework IOKit -framework CoreGraphics -framework Carbon -framework GameController -framework CoreHaptics
+#include <cog.h>
+#if __has_include(<cog_test.h>)
 #include <cog_test.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
+#if defined(COG_CORE_API)
+// This tree's core, platform and gfx are apis, got right after the composition, whose functions cgo cannot call
+// through their pointers, so each goes through a trampoline; v0.1.0's names them flat.
+static const cog_core_api *core_api;
+static const cog_platform_api *platform_api;
+static const cog_gfx_api *gfx_api;
+static void benchCompose(void) {
+	cog_plugin_register_builtins();
+	core_api = cog_core_api_get();
+	platform_api = cog_platform_api_get();
+	gfx_api = cog_gfx_api_get();
+}
+static cog_resource benchNewResourceId(void) { return core_api->new_resource_id(); }
+static void benchOnUpdate(cog_update_fn fn) { platform_api->on_update(fn, NULL); }
+static void benchSetUpdateRate(float rate) { platform_api->set_update_rate(rate, 0); }
+static bool benchStep(void) { return platform_api->test_step(); }
+static cog_gfx_atlas benchAtlasCreate(cog_resource res, const cog_gfx_atlas_desc *desc) {
+	return gfx_api->atlas_create(res, desc);
+}
+static cog_gfx_sprite benchAtlasInsert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size) {
+	return gfx_api->atlas_insert(res, atlas, pixels, size, NULL);
+}
+#else
+static void benchCompose(void) {}
+static cog_resource benchNewResourceId(void) { return cog_new_resource_id(); }
+static void benchOnUpdate(cog_update_fn fn) { cog_on_update(fn, NULL); }
+static void benchSetUpdateRate(float rate) { cog_set_update_rate(rate, 0); }
+static bool benchStep(void) { return cog_test_step(); }
+static cog_gfx_atlas benchAtlasCreate(cog_resource res, const cog_gfx_atlas_desc *desc) {
+	return cog_gfx_atlas_create(res, desc);
+}
+static cog_gfx_sprite benchAtlasInsert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size) {
+	return cog_gfx_atlas_insert(res, atlas, pixels, size, NULL);
+}
+#endif
 extern int benchBody(void *payload);
 extern void benchUpdate(void *payload);
 */
@@ -74,25 +112,25 @@ func benchUpdate(unsafe.Pointer) {
 func benchBody(unsafe.Pointer) C.int {
 	pixels := C.malloc(16 * 4)
 	C.memset(pixels, 255, 16*4)
-	atlas := C.cog_gfx_atlas_create(C.cog_new_resource_id(), &C.cog_gfx_atlas_desc{
+	atlas := C.benchAtlasCreate(C.benchNewResourceId(), &C.cog_gfx_atlas_desc{
 		format: C.COG_GFX_FORMAT_RGBA8_SRGB, filter: C.COG_GFX_FILTER_NEAREST})
-	spark = C.cog_gfx_atlas_insert(C.cog_new_resource_id(), atlas, C.cog_bytes{ptr: pixels, size: 16 * 4}, C.cog_size{w: 4, h: 4}, nil)
+	spark = C.benchAtlasInsert(C.benchNewResourceId(), atlas, C.cog_bytes{ptr: pixels, size: 16 * 4}, C.cog_size{w: 4, h: 4})
 	C.free(pixels)
 
 	fmt.Printf("%-12s %8s %14s %6s %10s %10s\n", "side", "sprites", "calls a frame", "most", "update ms", "frame ms")
 	for _, count := range []uint32{100, 1000, 10000} {
 		scenarioStart(count / waves)
-		C.cog_on_update(C.cog_update_fn(C.benchUpdate), nil)
+		C.benchOnUpdate(C.cog_update_fn(C.benchUpdate))
 		for range waves*waveUpdates + 1 {
-			C.cog_test_step()
+			C.benchStep()
 		}
 		measured.calls, measured.most, measured.seconds = 0, 0, 0
 		start := time.Now()
 		for range frames {
-			C.cog_test_step()
+			C.benchStep()
 		}
 		elapsed := time.Since(start).Seconds()
-		C.cog_on_update(nil, nil)
+		C.benchOnUpdate(nil)
 		scenarioEnd()
 		fmt.Printf("%-12s %8d %14.1f %6d %10.3f %10.3f\n", sideName, count, float64(measured.calls)/frames,
 			measured.most, 1e3*measured.seconds/frames, 1e3*elapsed/frames)
@@ -103,7 +141,8 @@ func benchBody(unsafe.Pointer) C.int {
 func main() {
 	// cog runs its frames on the thread that started it, main's.
 	runtime.LockOSThread()
-	C.cog_set_update_rate(rate, 0)
+	C.benchCompose()
+	C.benchSetUpdateRate(rate)
 	desc := C.cog_test_desc{offscreen: true, no_audio: true}
 	os.Exit(int(C.cog_test_run(&desc, C.cog_test_fn(C.benchBody), nil)))
 }

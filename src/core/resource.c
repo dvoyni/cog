@@ -1,31 +1,32 @@
-// Resources: handles reserved by id for life, sub-ids, loaders registered by pattern, requests run as background job
-// items, gets that load on first use, creates into handles, an id's readiness and failure, reference counts,
-// dependencies between ids, the progress event, reloads, and the reads of loaders' files (api.md, Resources and Files;
-// architecture.md, Resources).
+// Resources: handles reserved by id for life, sub-ids, loaders matched by pattern in the registry, requests run as
+// background job items, gets that load on first use, creates into handles, an id's readiness and failure, reference
+// counts, dependencies between ids, the progress event, reloads, and the reads of loaders' files (api.md, Resources and
+// Files; architecture.md, Resources).
 //
-// One lock guards the patterns, the ids, their requests and what every handle holds. Each handle of the table holds
-// a holder: the resource put into it, and the id whose handle it is, or none for an unmanaged one. An id's entry,
-// made with its handle on its first use, is found by name; a sub-id's entry links to its id's, its root, which
-// keeps the count, the state and the request of both. A request lives from its load until its work ends: it starts
-// with one piece of work open, the loader's, and each hold opens one more. Unloading the id to 0 drops its request,
-// which is then no longer the id's active one: it only waits for its work to end, changing nothing of the id. The
-// ids a request's work gets or loads are its id's dependencies, each holding one reference for it until it is
-// unloaded; they form no cycle. An embedded "cog:" id is loaded once, for good, its request run at once by the loader
-// it was embedded with, which its reloads run too; gets, loads and unloads of it do nothing. A reload is a request
-// too, flagged so its work holds nothing; it marks each handle of its id holding a resource as awaiting its create,
-// and the work's end fails the id if one still awaits. An id is in flight, for progress, while it is loaded and
+// One lock guards the ids, their requests and what every handle holds; the loaders are the registry's, under its own.
+// Each handle of the table holds a holder: the resource put into it, and the id whose handle it is, or none for an
+// unmanaged one. An id's entry, made with its handle on its first use, is found by name; a sub-id's entry links to its
+// id's, its root, which keeps the count, the state and the request of both. A request lives from its load until its
+// work ends: it starts with one piece of work open, the loader's, and each hold opens one more. Unloading the id to 0
+// drops its request, which is then no longer the id's active one: it only waits for its work to end, changing nothing
+// of the id. The ids a request's work gets or loads are its id's dependencies, each holding one reference for it until
+// it is unloaded; they form no cycle. An embedded "cog:" id is loaded once, for good, its request run at once by the
+// loader it was embedded with, which its reloads run too; gets, loads and unloads of it do nothing. A reload is a
+// request too, flagged so its work holds nothing; it marks each handle of its id holding a resource as awaiting its
+// create, and the work's end fails the id if one still awaits. An id is in flight, for progress, while it is loaded and
 // PENDING; unloaded, it reads FAILED. Messages are logged, and resources destroyed, once the lock is given up, since
 // the game's log callback and a module's destroy may call back in.
 //
-// A read, of a loader's own file or one cog_resource_read asked for, starts its file through the file space and a
-// background job item of its own holding one piece of its request's work open, which returns false while the file is
-// pending, so it blocks no thread. Once its file settles it calls the loader or the read's callback
-// as the request's work, unless the request was dropped, and closes the file; a dropped request's read closes its file
-// at its next call, pending or not.
+// A read, of a loader's own file or one platform_api->resource_read asked for, starts its file through the file space
+// and a background job item of its own holding one piece of its request's work open, which returns false while the file
+// is pending, so it blocks no thread. Once its file settles it calls the loader or the read's callback as the request's
+// work, unless the request was dropped, and closes the file; a dropped request's read closes its file at its next call,
+// pending or not.
 
 #include "core/core.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <stdarg.h>
@@ -34,15 +35,6 @@
 
 // The longest message logged, terminator included; a longer one is cut to fit.
 constexpr size_t message_size = 1024;
-
-typedef struct pattern {
-    char *text;
-    uint32_t literals; // its characters but the stars, how specific it is
-    uint64_t order;    // when it was last registered; the later of two equally specific ones wins
-    bool read_file;    // the id's file is read for its loader
-    cog_resource_loader_fn fn;
-    void *payload;
-} pattern;
 
 typedef struct entry entry;
 
@@ -111,9 +103,6 @@ typedef struct after {
 
 static struct {
     cog_mutex lock;
-    pattern *patterns;
-    uint32_t pattern_count, pattern_capacity;
-    uint64_t registrations;
     entry **by_name; // open addressing, a power of 2 long
     uint32_t name_count, name_capacity;
     uint32_t searches; // cycle searches made, each marking the entries it passes
@@ -133,151 +122,19 @@ static bool dropped(const cog_resource_request *r) {
     return r->entry->active != r;
 }
 
-// ---- patterns
-
-static uint32_t literals_of(const char *text) {
-    uint32_t n = 0;
-    for (const char *c = text; *c; c++) n += *c != '*';
-    return n;
-}
-
-// Whether id matches text, where * matches any characters, '/' included: on a mismatch, the last star takes one
-// more character.
-static bool matches(const char *text, const char *id) {
-    const char *star = nullptr, *resume = nullptr;
-    while (*id) {
-        if (*text == '*') {
-            star = text++;
-            resume = id;
-        } else if (*text == *id) {
-            text++;
-            id++;
-        } else if (star) {
-            text = star + 1;
-            id = ++resume;
-        } else {
-            return false;
-        }
-    }
-    while (*text == '*') text++;
-    return !*text;
-}
-
-static pattern *find_pattern(const char *text) {
-    for (uint32_t i = 0; i < registry.pattern_count; i++)
-        if (strcmp(registry.patterns[i].text, text) == 0) return &registry.patterns[i];
-    return nullptr;
-}
-
-// Whether a loads ids before b: more literal characters, then registered later.
-static bool beats(const pattern *a, const pattern *b) {
-    return a->literals != b->literals ? a->literals > b->literals : a->order > b->order;
-}
-
-// The pattern that loads id, or NULL, writing into tie what to log when two match it equally well. Under the lock.
-static pattern *match(const char *id, char *tie) {
-    pattern *best = nullptr, *tied = nullptr; // tied: the best of those as specific as best, best aside
-    for (uint32_t i = 0; i < registry.pattern_count; i++) {
-        pattern *p = &registry.patterns[i];
-        if (!matches(p->text, id)) continue;
-        if (!best || beats(p, best)) {
-            tied = best && best->literals == p->literals ? best : nullptr;
-            best = p;
-        } else if (p->literals == best->literals && (!tied || p->order > tied->order)) {
-            tied = p;
-        }
-    }
-    if (tied)
-        snprintf(tie, message_size,
-                 "\"%s\": loader patterns \"%s\" and \"%s\" match it equally well; \"%s\", registered later, loads it",
-                 id, tied->text, best->text, best->text);
-    return best;
-}
-
 // A copy of text's first length characters, terminated.
 static char *copy_string(const char *text, size_t length) {
-    char *copy = memcpy(cog_alloc(length + 1), text, length);
+    char *copy = memcpy(core_api->alloc(length + 1), text, length);
     copy[length] = '\0';
     return copy;
 }
 
-// Registers fn for pattern_text, as cog_on_resource_request does. Under the lock.
-static void put_pattern(const char *pattern_text, bool read_file, cog_resource_loader_fn fn, void *payload) {
-    pattern *p = find_pattern(pattern_text);
-    if (!fn && p) {
-        cog_free(p->text);
-        *p = registry.patterns[--registry.pattern_count];
-    } else if (fn) {
-        if (!p) {
-            if (registry.pattern_count == registry.pattern_capacity) {
-                registry.pattern_capacity = registry.pattern_capacity ? registry.pattern_capacity * 2 : 16;
-                registry.patterns =
-                    cog_realloc(registry.patterns, registry.pattern_capacity * sizeof *registry.patterns);
-            }
-            p = &registry.patterns[registry.pattern_count++];
-            *p = (pattern){.text = copy_string(pattern_text, strlen(pattern_text)),
-                           .literals = literals_of(pattern_text)};
-        }
-        p->order = ++registry.registrations;
-        p->read_file = read_file;
-        p->fn = fn;
-        p->payload = payload;
-    }
-}
+// ---- built-in loaders, which the registry registers until each module's plugin constructor registers its own
 
-// The built-in sound loader: a sound, streamed when its file is larger than COG_SOUND_STREAM_SIZE.
-static void load_sound(void *, cog_resource res, const char *, cog_bytes file, bool) {
-    cog_sound_create(res, file, file.size > COG_SOUND_STREAM_SIZE);
-}
-
-// The built-in image loader: a texture, sRGB, with its full mip chain.
-static void load_image(void *, cog_resource res, const char *, cog_bytes file, bool) {
-    cog_gfx_texture_create_image(res, file, false);
-}
-
-// The built-in shader loader: a shader of the file's text, terminated, its relative includes resolved beside the file.
-static void load_shader(void *, cog_resource res, const char *, cog_bytes file, bool) {
-    char *wgsl = copy_string(file.ptr, file.size);
-    cog_gfx_shader_create(res, wgsl, nullptr, 0);
-    cog_free(wgsl);
-}
-
-// The built-in font loader: an SDF font, of the defaults.
-static void load_font(void *, cog_resource res, const char *, cog_bytes file, bool) {
-    cog_gfx_font_create(res, file, nullptr);
-}
-
-// The built-in buffer loader: a GPU buffer of every usage, holding the file's bytes.
-static void load_buffer(void *, cog_resource res, const char *, cog_bytes file, bool) {
-    cog_gfx_buffer_create(res, COG_GFX_BUFFER_ALL, file);
-}
-
-// Registers the built-in loaders, ordinary registrations made before the game's first: the "*" loader making CPU data,
-// sounds', and gfx's images, shaders, fonts and buffers. Under the lock.
-static void register_builtins(void) {
-    if (registry.registrations) return;
-    put_pattern("*", true, cog_data_load, nullptr);
-    put_pattern("*.ogg", true, load_sound, nullptr);
-    put_pattern("*.mp3", true, load_sound, nullptr);
-    put_pattern("*.wav", true, load_sound, nullptr);
-    put_pattern("*.png", true, load_image, nullptr);
-    put_pattern("*.jpg", true, load_image, nullptr);
-    put_pattern("*.wgsl", true, load_shader, nullptr);
-    put_pattern("*.ttf", true, load_font, nullptr);
-    put_pattern("*.otf", true, load_font, nullptr);
-    put_pattern("*.bin", true, load_buffer, nullptr);
-}
-
-void cog_on_resource_request(const char *pattern_text, bool read_file, cog_resource_loader_fn fn, void *payload) {
-    if (!pattern_text) {
-        cog_fail_at_call(__func__, "pattern is NULL");
-        return;
-    }
-    cog_mutex_lock(&registry.lock);
-    register_builtins();
-    put_pattern(pattern_text, read_file, fn, payload);
-    cog_mutex_unlock(&registry.lock);
-}
+const cog_builtin_loader cog_builtin_loaders[] = {
+    {"*", cog_data_load},
+};
+const uint32_t cog_builtin_loader_count = sizeof cog_builtin_loaders / sizeof *cog_builtin_loaders;
 
 // ---- ids
 
@@ -319,11 +176,11 @@ static void grow_names(void) {
     entry **old = registry.by_name;
     uint32_t old_capacity = registry.name_capacity;
     registry.name_capacity = old_capacity ? old_capacity * 2 : 64;
-    registry.by_name = cog_alloc(registry.name_capacity * sizeof *registry.by_name);
+    registry.by_name = core_api->alloc(registry.name_capacity * sizeof *registry.by_name);
     memset(registry.by_name, 0, registry.name_capacity * sizeof *registry.by_name);
     for (uint32_t i = 0; i < old_capacity; i++)
         if (old[i]) *name_slot(old[i]->id, old[i]->length, old[i]->hash) = old[i];
-    cog_free(old);
+    core_api->free(old);
 }
 
 // The entry of the id made of id's first length characters, made with its handle on its first use, as its own root.
@@ -335,11 +192,11 @@ static entry *reserve_one(const char *id, size_t length) {
         if (e) return e;
     }
     grow_names();
-    entry *e = cog_alloc(sizeof *e);
+    entry *e = core_api->alloc(sizeof *e);
     *e = (entry){.id = copy_string(id, length), .length = length, .hash = hash};
     e->root = e;
     e->holder.entry = e;
-    e->handle = cog_handle_make(&handles, &e->holder);
+    e->handle = core_handle_make(&handles, &e->holder);
     *name_slot(e->id, length, hash) = e;
     registry.name_count++;
     return e;
@@ -375,7 +232,7 @@ static void fail_holds_another(const char *call, const char *id, uint64_t handle
     if (!call) return;
     char name[message_size];
     name_of(id, handle, name, sizeof name);
-    cog_fail_at_call(call, "%s holds a %s, not a %s", name, held->name, type->name);
+    core_fail_at_call(call, "%s holds a %s, not a %s", name, held->name, type->name);
 }
 
 // The holder of the live handle, or NULL for 0, silently, and for a stale handle, noting it in a for call. Under the
@@ -407,7 +264,7 @@ static void empty(holder *h, after *a) {
     if (!h->type) return;
     if (a->doomed_count == a->doomed_capacity) {
         a->doomed_capacity = a->doomed_capacity ? a->doomed_capacity * 2 : 8;
-        a->doomed = cog_realloc(a->doomed, a->doomed_capacity * sizeof *a->doomed);
+        a->doomed = core_api->realloc(a->doomed, a->doomed_capacity * sizeof *a->doomed);
     }
     a->doomed[a->doomed_count++] = (doomed){h->type, h->object};
     *h = (holder){.entry = h->entry};
@@ -426,12 +283,12 @@ static void empty_all(entry *root, after *a) {
 
 // Logs, fails calls and destroys what a holds, once the lock is given up.
 static void finish(after *a) {
-    if (*a->tie) cog_fail_later("%s", a->tie);
-    if (*a->failure) cog_fail_later("%s", a->failure);
-    if (a->stale) cog_handle_fail_stale(&handles, a->stale, a->call);
-    if (*a->refusal) cog_fail_at_call(a->call, "%s", a->refusal);
+    if (*a->tie) core_fail_later("%s", a->tie);
+    if (*a->failure) core_fail_later("%s", a->failure);
+    if (a->stale) core_handle_fail_stale(&handles, a->stale, a->call);
+    if (*a->refusal) core_fail_at_call(a->call, "%s", a->refusal);
     for (uint32_t i = 0; i < a->doomed_count; i++) a->doomed[i].type->destroy(a->doomed[i].object);
-    cog_free(a->doomed);
+    core_api->free(a->doomed);
 }
 
 // Counts root as no longer in flight if it was, before it leaves PENDING: ready, failed or unloaded, its reload with
@@ -462,19 +319,19 @@ static void maybe_ready(entry *root) {
     }
 }
 
-cog_resource cog_resource_id(const char *id) {
+cog_resource core_resource_id(const char *id) {
     if (!id) {
-        cog_fail_at_call(__func__, "id is NULL");
+        core_fail_at_call("core_api->resource_id", "id is NULL");
         return (cog_resource){};
     }
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     cog_resource res = {reserve(id)->handle};
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     return res;
 }
 
-cog_resource cog_new_resource_id(void) {
-    return (cog_resource){cog_handle_make(&handles, cog_alloc_zero(sizeof(holder)))};
+cog_resource core_new_resource_id(void) {
+    return (cog_resource){core_handle_make(&handles, core_api->alloc_zero(sizeof(holder)))};
 }
 
 // ---- requests
@@ -483,21 +340,17 @@ cog_resource cog_new_resource_id(void) {
 // the lock is given up; with no loader matching, or one reading its file for an id that is no path, fails root
 // instead. Under the lock.
 static cog_resource_request *start_request(entry *root, bool reload, after *a) {
-    pattern embedded = {.fn = root->embed, .payload = root->embed_payload}, *p = &embedded;
-    if (!p->fn) {
-        register_builtins();
-        p = match(root->id, a->tie);
-    }
-    if (!p) {
+    cog_plugin_loader loader = {.fn = root->embed, .payload = root->embed_payload}, *p = &loader;
+    if (!p->fn && !cog_plugin_match_loader(root->id, p, a->tie, sizeof a->tie)) {
         fail_root(root, a, "\"%s\": no loader's pattern matches it", root->id);
         return nullptr;
     }
-    const char *problem = p->read_file ? cog_file_path_problem(root->id) : nullptr;
+    const char *problem = p->read_file ? platform_api->file_path_problem(root->id) : nullptr;
     if (problem) {
         fail_root(root, a, "\"%s\": not a path to read: %s", root->id, problem);
         return nullptr;
     }
-    cog_resource_request *r = root->active = cog_alloc(sizeof *r);
+    cog_resource_request *r = root->active = core_api->alloc(sizeof *r);
     *r = (cog_resource_request){
         .entry = root, .fn = p->fn, .payload = p->payload, .open = 1, .reload = reload, .read_file = p->read_file};
     return r;
@@ -549,7 +402,7 @@ static cog_resource_request *work_done(cog_resource_request *r, after *a) {
             owed = reload_root(root, a);
         }
     }
-    cog_free(r);
+    core_api->free(r);
     return owed;
 }
 
@@ -557,20 +410,20 @@ static void run_request(cog_resource_request *r);
 
 static void end_work(cog_resource_request *r) {
     after a = {};
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     cog_resource_request *owed = work_done(r, &a);
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
     run_request(owed);
 }
 
 // Calls r's loader with file, as r's work, unless the id was unloaded first.
 static void call_loader(cog_resource_request *r, cog_bytes file) {
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     bool run = !dropped(r);
     // A loader starting now makes what a reload asked for before it would.
     if (run) r->entry->owed = false;
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     if (!run) return;
     cog_resource_request *outer = current;
     current = r;
@@ -587,7 +440,8 @@ static bool run_loader(void *payload, uint32_t) {
     return true;
 }
 
-// A read holding a piece of its request's work open: the loader's own file's, or one cog_resource_read asked for.
+// A read holding a piece of its request's work open: the loader's own file's, or one platform_api->resource_read asked
+// for.
 typedef struct resource_read {
     cog_resource_request *request;
     uint64_t res; // the handle fn is given
@@ -605,11 +459,11 @@ static void read_loader_file(void *, cog_resource, cog_file_state state, cog_byt
         return;
     }
     after a = {};
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     if (!dropped(r))
         fail_root(r->entry, &a, "\"%s\": %s", r->entry->id,
                   state == COG_FILE_NOT_FOUND ? "file not found" : "file could not be read");
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
 }
 
@@ -619,20 +473,20 @@ static void read_loader_file(void *, cog_resource, cog_file_state state, cog_byt
 static bool run_read(void *payload, uint32_t) {
     resource_read *read = payload;
     cog_resource_request *r = read->request;
-    cog_file_state state = cog_file_poll(read->file);
-    cog_mutex_lock(&registry.lock);
+    cog_file_state state = platform_api->file_poll(read->file);
+    core_mutex_lock(&registry.lock);
     bool gone = dropped(r);
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     if (state == COG_FILE_PENDING && !gone) return false;
     if (!gone) {
         cog_resource_request *outer = current;
         current = r;
-        cog_bytes data = state == COG_FILE_READY ? cog_file_get_data(read->file) : (cog_bytes){};
+        cog_bytes data = state == COG_FILE_READY ? platform_api->file_get_data(read->file) : (cog_bytes){};
         read->fn(read->payload, (cog_resource){read->res}, state, data);
         current = outer;
     }
-    cog_file_close(read->file);
-    cog_free(read);
+    platform_api->file_close(read->file);
+    core_api->free(read);
     end_work(r);
     return true;
 }
@@ -641,9 +495,10 @@ static bool run_read(void *payload, uint32_t) {
 // Its piece of r's work is open already.
 static void start_read(cog_resource_request *r, uint64_t res, const char *path, cog_resource_read_fn fn,
                        void *payload) {
-    resource_read *read = cog_alloc(sizeof *read);
-    *read = (resource_read){.request = r, .res = res, .fn = fn, .payload = payload, .file = cog_file_read(path)};
-    cog_job_release(cog_job_run(run_read, read, 1, COG_JOB_BACKGROUND));
+    resource_read *read = core_api->alloc(sizeof *read);
+    *read = (resource_read){
+        .request = r, .res = res, .fn = fn, .payload = payload, .file = platform_api->file_read(path)};
+    core_job_release(core_job_run(run_read, read, 1, COG_JOB_BACKGROUND));
 }
 
 // Runs r's loader as a background job item, after reading its id's file when its pattern asked for it; nothing for
@@ -653,7 +508,7 @@ static void run_request(cog_resource_request *r) {
     if (r->read_file)
         start_read(r, r->entry->handle, r->entry->id, read_loader_file, nullptr);
     else
-        cog_job_release(cog_job_run(run_loader, r, 1, COG_JOB_BACKGROUND));
+        core_job_release(core_job_run(run_loader, r, 1, COG_JOB_BACKGROUND));
 }
 
 // Adds a reference to root, starting its request on its load from 0 references, which it gives to be run once the lock
@@ -676,7 +531,7 @@ static void release(entry *root, after *a) {
     empty_all(root, a);
     // No cycle leads back here.
     for (uint32_t i = 0; i < root->dep_count; i++) release(root->deps[i], a);
-    cog_free(root->deps);
+    core_api->free(root->deps);
     root->deps = nullptr;
     root->dep_count = root->dep_capacity = 0;
 }
@@ -715,7 +570,7 @@ static cog_resource_request *depend(cog_resource_request *r, entry *root, after 
     }
     if (dependent->dep_count == dependent->dep_capacity) {
         dependent->dep_capacity = dependent->dep_capacity ? dependent->dep_capacity * 2 : 4;
-        dependent->deps = cog_realloc(dependent->deps, dependent->dep_capacity * sizeof *dependent->deps);
+        dependent->deps = core_api->realloc(dependent->deps, dependent->dep_capacity * sizeof *dependent->deps);
     }
     dependent->deps[dependent->dep_count++] = root;
     return add_ref(root, a);
@@ -738,22 +593,22 @@ static void hold_and_unlock(entry *root) {
         r = add_ref(root, &a);
     else if (!current->reload && !dropped(current) && current->entry->state != COG_RESOURCE_FAILED)
         r = depend(current, root, &a);
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
     run_request(r);
 }
 
-cog_resource cog_resource_get(const char *id, const cog_resource_type *type, const char *call, void **ready) {
+cog_resource core_resource_get(const char *id, const cog_resource_type *type, const char *call, void **ready) {
     if (ready) *ready = nullptr;
     if (!id) {
-        cog_fail_at_call(call, "id is NULL");
+        core_fail_at_call(call, "id is NULL");
         return (cog_resource){};
     }
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     entry *e = reserve(id);
     const cog_resource_type *held = e->holder.type;
     if (type && held && held != type) {
-        cog_mutex_unlock(&registry.lock);
+        core_mutex_unlock(&registry.lock);
         fail_holds_another(call, id, e->handle, held, type);
         return (cog_resource){};
     }
@@ -765,7 +620,7 @@ cog_resource cog_resource_get(const char *id, const cog_resource_type *type, con
     // Gets come every frame, so the game's get of an id loaded already, or always, goes no further. A loader's get is a
     // dependency, whether the id is loaded or not, unless it is a sub-id of its own.
     if (reserved(id) || (!current && e->root->refs) || own_sub_id(id, e->root))
-        cog_mutex_unlock(&registry.lock);
+        core_mutex_unlock(&registry.lock);
     else
         hold_and_unlock(e->root);
     return res;
@@ -773,10 +628,10 @@ cog_resource cog_resource_get(const char *id, const cog_resource_type *type, con
 
 static void load_one(const char *id) {
     if (reserved(id)) return;
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     entry *root = reserve(id)->root;
     if (own_sub_id(id, root))
-        cog_mutex_unlock(&registry.lock);
+        core_mutex_unlock(&registry.lock);
     else
         hold_and_unlock(root);
 }
@@ -795,71 +650,71 @@ static void undepend(entry *dependent, const entry *root) {
 static void unload_one(const char *id) {
     if (reserved(id) || (current && current->reload)) return;
     after a = {};
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     entry *root = find_root(id);
     bool loaded = root && root->refs;
     if (loaded && !own_sub_id(id, root)) {
         if (current && !dropped(current)) undepend(current->entry, root);
         release(root, &a);
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
-    if (!loaded) cog_fail_at_call("cog_resources_unload", "\"%s\" is not loaded", id);
+    if (!loaded) core_fail_at_call("core_api->resources_unload", "\"%s\" is not loaded", id);
 }
 
 // Calls one with each of ids, failing call for NULL ones.
 static void each_id(const char *const *ids, uint32_t count, const char *call, void (*one)(const char *id)) {
     if (!ids && count) {
-        cog_fail_at_call(call, "ids is NULL with a count of %" PRIu32, count);
+        core_fail_at_call(call, "ids is NULL with a count of %" PRIu32, count);
         return;
     }
     for (uint32_t i = 0; i < count; i++) {
         if (ids[i])
             one(ids[i]);
         else
-            cog_fail_at_call(call, "ids[%" PRIu32 "] is NULL", i);
+            core_fail_at_call(call, "ids[%" PRIu32 "] is NULL", i);
     }
 }
 
-void cog_resources_load(const char *const *ids, uint32_t count) {
-    each_id(ids, count, __func__, load_one);
+void core_resources_load(const char *const *ids, uint32_t count) {
+    each_id(ids, count, "core_api->resources_load", load_one);
 }
 
-void cog_resources_unload(const char *const *ids, uint32_t count) {
-    each_id(ids, count, __func__, unload_one);
+void core_resources_unload(const char *const *ids, uint32_t count) {
+    each_id(ids, count, "core_api->resources_unload", unload_one);
 }
 
-void cog_resource_embed(const char *id, cog_resource_loader_fn fn, void *payload) {
+void core_resource_embed(const char *id, cog_resource_loader_fn fn, void *payload) {
     after a = {};
     cog_resource_request *r = nullptr;
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     entry *root = reserve(id)->root;
     if (!root->embed) {
         root->embed = fn;
         root->embed_payload = payload;
         r = add_ref(root, &a);
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
     if (!r) return;
     call_loader(r, (cog_bytes){});
     end_work(r);
 }
 
-cog_resource_state cog_get_resource_state(const char *id) {
+cog_resource_state core_get_resource_state(const char *id) {
     if (!id) {
-        cog_fail_at_call(__func__, "id is NULL");
+        core_fail_at_call("core_api->get_resource_state", "id is NULL");
         return COG_RESOURCE_FAILED;
     }
     if (reserved(id)) return COG_RESOURCE_READY;
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     entry *root = find_root(id);
     cog_resource_state state = root && root->refs ? root->state : COG_RESOURCE_FAILED;
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     return state;
 }
 
-void cog_resource_fail(cog_resource res, const char *fmt, ...) {
+void core_resource_fail(cog_resource res, const char *fmt, ...) {
     char reason[message_size] = "";
     if (fmt) {
         va_list args;
@@ -868,42 +723,42 @@ void cog_resource_fail(cog_resource res, const char *fmt, ...) {
         va_end(args);
     }
     after a = {};
-    cog_mutex_lock(&registry.lock);
-    holder *h = holder_of(res.id, &a, __func__);
+    core_mutex_lock(&registry.lock);
+    holder *h = holder_of(res.id, &a, "core_api->resource_fail");
     if (h && !h->entry) {
-        refuse(&a, __func__, h, res.id, " is unmanaged: only an id fails");
+        refuse(&a, "core_api->resource_fail", h, res.id, " is unmanaged: only an id fails");
     } else if (h) {
         // A dropped request's work and an id not loaded change nothing.
         entry *root = h->entry->root;
         if (root->refs && !(current && dropped(current))) fail_root(root, &a, "\"%s\": %s", root->id, reason);
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
 }
 
-void cog_on_resource_progress(cog_resource_progress_fn fn, void *payload) {
-    cog_mutex_lock(&registry.lock);
+void core_on_resource_progress(cog_resource_progress_fn fn, void *payload) {
+    core_mutex_lock(&registry.lock);
     registry.progress = fn;
     registry.progress_payload = payload;
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
 }
 
 void cog_resource_deliver_progress(void) {
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     uint32_t started = registry.started, finished = registry.finished;
     bool loading = finished < started;
     if (!loading) registry.started = registry.finished = 0;
     cog_resource_progress_fn fn = registry.progress;
     void *payload = registry.progress_payload;
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     if (fn && started) fn(payload, loading, loading ? (float)finished / (float)started : 1.0f);
 }
 
 cog_resource_request *cog_resource_work_hold(void) {
     if (!current) return nullptr;
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     current->open++;
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     return current;
 }
 
@@ -911,18 +766,19 @@ void cog_resource_work_done(cog_resource_request *request) {
     if (request) end_work(request);
 }
 
-void cog_resource_read(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload) {
-    if (!res.id || !cog_file_path_ok(__func__, path)) return;
+void core_resource_read(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload) {
+    if (!res.id || !platform_api->file_path_ok("platform_api->resource_read", path)) return;
     if (!fn) {
-        cog_fail_at_call(__func__, "\"%s\": fn is NULL", path);
+        core_fail_at_call("platform_api->resource_read", "\"%s\": fn is NULL", path);
         return;
     }
     after a = {};
-    cog_mutex_lock(&registry.lock);
-    holder *h = holder_of(res.id, &a, __func__);
+    core_mutex_lock(&registry.lock);
+    holder *h = holder_of(res.id, &a, "platform_api->resource_read");
     bool own = h && current && h->entry && h->entry->root == current->entry;
-    if (h && !own) refuse(&a, __func__, h, res.id, " reads files only from its id's loader or read callbacks");
-    cog_mutex_unlock(&registry.lock);
+    if (h && !own)
+        refuse(&a, "platform_api->resource_read", h, res.id, " reads files only from its id's loader or read callbacks");
+    core_mutex_unlock(&registry.lock);
     finish(&a);
     // The caller's own piece of the work keeps its request until it returns.
     if (own) start_read(cog_resource_work_hold(), res.id, path, fn, payload);
@@ -967,11 +823,11 @@ static outcome may_put(const holder *h, uint64_t res, const cog_resource_type *t
     return PUT;
 }
 
-uint64_t cog_resource_put(cog_resource res, const cog_resource_type *type, void *object, cog_resource_state state,
+uint64_t core_resource_put(cog_resource res, const cog_resource_type *type, void *object, cog_resource_state state,
                           const char *call) {
     after a = {};
     outcome done = REFUSED;
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     holder *h = holder_of(res.id, &a, call);
     if (h) done = may_put(h, res.id, type, call, &a);
     if (done == KEPT) {
@@ -987,34 +843,34 @@ uint64_t cog_resource_put(cog_resource res, const cog_resource_type *type, void 
             if (state == COG_RESOURCE_PENDING) h->entry->root->pending++;
         }
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
     if (done != PUT) type->destroy(object);
     return done != REFUSED ? res.id : 0;
 }
 
-uint64_t cog_resource_put_part(cog_resource res, const cog_resource_type *type, void *object, cog_resource_state state,
+uint64_t core_resource_put_part(cog_resource res, const cog_resource_type *type, void *object, cog_resource_state state,
                                const char *call) {
     cog_resource_request *work = current;
     current = nullptr;
-    uint64_t handle = cog_resource_put(res, type, object, state, call);
+    uint64_t handle = core_resource_put(res, type, object, state, call);
     current = work;
     return handle;
 }
 
-bool cog_resource_managed(uint64_t handle) {
-    cog_mutex_lock(&registry.lock);
+bool core_resource_managed(uint64_t handle) {
+    core_mutex_lock(&registry.lock);
     const holder *h = cog_handle_get(&handles, handle, nullptr, nullptr);
     bool managed = h && h->entry;
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     return managed;
 }
 
-const char *cog_resource_id_of(uint64_t handle) {
-    cog_mutex_lock(&registry.lock);
+const char *core_resource_id_of(uint64_t handle) {
+    core_mutex_lock(&registry.lock);
     const holder *h = cog_handle_get(&handles, handle, nullptr, nullptr);
     const char *id = h && h->entry ? h->entry->id : nullptr;
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     return id;
 }
 
@@ -1024,8 +880,8 @@ static holder *holding(uint64_t handle, const void *object) {
     return h && h->type && h->object == object && h->state != COG_RESOURCE_FAILED && !h->lost ? h : nullptr;
 }
 
-void cog_resource_ready(uint64_t handle, const void *object) {
-    cog_mutex_lock(&registry.lock);
+void core_resource_ready(uint64_t handle, const void *object) {
+    core_mutex_lock(&registry.lock);
     holder *h = holding(handle, object);
     if (h && h->state == COG_RESOURCE_PENDING) {
         h->state = COG_RESOURCE_READY;
@@ -1034,17 +890,17 @@ void cog_resource_ready(uint64_t handle, const void *object) {
             maybe_ready(h->entry->root);
         }
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
 }
 
-void cog_resource_failed(uint64_t handle, const void *object, const char *fmt, ...) {
+void core_resource_failed(uint64_t handle, const void *object, const char *fmt, ...) {
     char reason[message_size / 2];
     va_list args;
     va_start(args, fmt);
     vsnprintf(reason, sizeof reason, fmt, args);
     va_end(args);
     after a = {};
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     holder *h = holding(handle, object);
     if (h && h->entry) {
         fail_root(h->entry->root, &a, "\"%s\": %s: %s", h->entry->id, h->type->name, reason);
@@ -1052,25 +908,25 @@ void cog_resource_failed(uint64_t handle, const void *object, const char *fmt, .
         h->state = COG_RESOURCE_FAILED;
         snprintf(a.failure, message_size, "%s 0x%016" PRIx64 ": %s", h->type->name, handle, reason);
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
 }
 
 // Why h, the holder of handle, reads FAILED for type with no message logged: failed, or holding nothing while its id
 // is not PENDING. Under the lock.
 static void why_failed(const holder *h, uint64_t handle, const cog_resource_type *type,
-                       char why[cog_resource_why_size]) {
+                       char why[COG_RESOURCE_WHY_SIZE]) {
     const entry *e = h->entry;
     if (!e && h->type) {
-        snprintf(why, cog_resource_why_size, "%s 0x%016" PRIx64 " failed", type->name, handle);
+        snprintf(why, COG_RESOURCE_WHY_SIZE, "%s 0x%016" PRIx64 " failed", type->name, handle);
         return;
     }
-    int n = name_of(e ? e->id : nullptr, handle, why, cog_resource_why_size);
-    if (n < 0 || (size_t)n >= cog_resource_why_size) return;
-    if (e && !e->root->refs) snprintf(why + n, cog_resource_why_size - (size_t)n, " is not loaded");
+    int n = name_of(e ? e->id : nullptr, handle, why, COG_RESOURCE_WHY_SIZE);
+    if (n < 0 || (size_t)n >= COG_RESOURCE_WHY_SIZE) return;
+    if (e && !e->root->refs) snprintf(why + n, COG_RESOURCE_WHY_SIZE - (size_t)n, " is not loaded");
     else if (!h->type && (!e || e->root->state == COG_RESOURCE_READY))
-        snprintf(why + n, cog_resource_why_size - (size_t)n, " holds no %s", type->name);
-    else snprintf(why + n, cog_resource_why_size - (size_t)n, " failed");
+        snprintf(why + n, COG_RESOURCE_WHY_SIZE - (size_t)n, " holds no %s", type->name);
+    else snprintf(why + n, COG_RESOURCE_WHY_SIZE - (size_t)n, " failed");
 }
 
 static void *read_object(uint64_t handle, const cog_resource_type *type, const char *call, cog_resource_state *state,
@@ -1081,7 +937,7 @@ static void *read_object(uint64_t handle, const cog_resource_type *type, const c
     const cog_resource_type *held = nullptr;
     const char *id = nullptr;
     if (why) *why = '\0';
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     holder *h = cog_handle_get(&handles, handle, nullptr, &stale);
     if (h && h->type == type) {
         object = h->object;
@@ -1094,30 +950,30 @@ static void *read_object(uint64_t handle, const cog_resource_type *type, const c
         got = COG_RESOURCE_PENDING;
     }
     if (why && h && !held && got == COG_RESOURCE_FAILED) why_failed(h, handle, type, why);
-    cog_mutex_unlock(&registry.lock);
-    if (stale && handle) cog_handle_fail_stale(&handles, handle, call);
+    core_mutex_unlock(&registry.lock);
+    if (stale && handle) core_handle_fail_stale(&handles, handle, call);
     if (held) fail_holds_another(call, id, handle, held, type);
     if (state) *state = got;
     if (reloading) *reloading = awaiting;
     return object;
 }
 
-void *cog_resource_object(uint64_t handle, const cog_resource_type *type, const char *call, cog_resource_state *state,
+void *core_resource_object(uint64_t handle, const cog_resource_type *type, const char *call, cog_resource_state *state,
                           bool *reloading) {
     return read_object(handle, type, call, state, reloading, nullptr);
 }
 
-void *cog_resource_object_why(uint64_t handle, const cog_resource_type *type, const char *call,
-                              cog_resource_state *state, char why[cog_resource_why_size]) {
+void *core_resource_object_why(uint64_t handle, const cog_resource_type *type, const char *call,
+                              cog_resource_state *state, char why[COG_RESOURCE_WHY_SIZE]) {
     return read_object(handle, type, call, state, nullptr, why);
 }
 
-void cog_resource_destroy(uint64_t handle, const cog_resource_type *type, const char *call) {
+void core_resource_destroy(uint64_t handle, const cog_resource_type *type, const char *call) {
     after a = {};
     holder *retired = nullptr;
     const cog_resource_type *held = nullptr;
     const char *id = nullptr;
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     holder *h = holder_of(handle, &a, call);
     if (h && h->type && h->type != type) {
         held = h->type;
@@ -1126,19 +982,19 @@ void cog_resource_destroy(uint64_t handle, const cog_resource_type *type, const 
         refuse(&a, call, h, handle, " is an id's resource, destroyed only when its id is unloaded");
     } else if (h && !h->entry) {
         empty(h, &a);
-        cog_handle_retire(&handles, handle, nullptr);
+        core_handle_retire(&handles, handle, nullptr);
         retired = h;
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
     if (held) fail_holds_another(call, id, handle, held, type);
-    cog_free(retired);
+    core_api->free(retired);
 }
 
 // ---- reloads
 
-void cog_resource_lost(uint64_t handle, const void *object) {
-    cog_mutex_lock(&registry.lock);
+void core_resource_lost(uint64_t handle, const void *object) {
+    core_mutex_lock(&registry.lock);
     holder *h = holding(handle, object);
     if (h) {
         // Pending until a create puts another in its place.
@@ -1146,23 +1002,23 @@ void cog_resource_lost(uint64_t handle, const void *object) {
         h->state = COG_RESOURCE_PENDING;
         h->lost = true;
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
 }
 
-void *cog_resource_awaited(uint64_t handle, const cog_resource_type *type, bool *lost) {
+void *core_resource_awaited(uint64_t handle, const cog_resource_type *type, bool *lost) {
     *lost = false;
     // Only a reload's work finds one, so any other thread is answered without the lock.
     if (!current || !current->reload) return nullptr;
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     const holder *h = cog_handle_get(&handles, handle, nullptr, nullptr);
     void *object = h && h->type == type && h->awaiting ? h->object : nullptr;
     *lost = object && h->lost;
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     return object;
 }
 
-bool cog_resource_keep(uint64_t handle, const void *object) {
-    cog_mutex_lock(&registry.lock);
+bool core_resource_keep(uint64_t handle, const void *object) {
+    core_mutex_lock(&registry.lock);
     holder *h = cog_handle_get(&handles, handle, nullptr, nullptr);
     const entry *root = h && h->entry ? h->entry->root : nullptr;
     bool kept = root && h->type && h->object == object && h->awaiting && current && current->entry == root &&
@@ -1173,32 +1029,32 @@ bool cog_resource_keep(uint64_t handle, const void *object) {
         // Still counted as pending, as it was while lost.
         h->lost = false;
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     return kept;
 }
 
-void cog_resource_pending(uint64_t handle, const void *object) {
-    cog_mutex_lock(&registry.lock);
+void core_resource_pending(uint64_t handle, const void *object) {
+    core_mutex_lock(&registry.lock);
     holder *h = holding(handle, object);
     if (h && !h->entry) h->state = COG_RESOURCE_PENDING;
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
 }
 
-// Reloads root, as cog_resource_reload does.
+// Reloads root, as core_resource_reload does.
 static void reload_one(entry *root) {
     after a = {};
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     cog_resource_request *r = reload_root(root, &a);
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     finish(&a);
     run_request(r);
 }
 
-void cog_resource_reload(const char *id) {
+void core_resource_reload(const char *id) {
     if (!id || reserved(id)) return;
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     entry *root = find_root(id);
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     // An entry stays for the life of the process.
     if (root) reload_one(root);
 }
@@ -1210,21 +1066,21 @@ static bool holds_lost(const entry *root) {
     return false;
 }
 
-void cog_resource_reload_lost(void) {
+void core_resource_reload_lost(void) {
     entry **roots = nullptr;
     uint32_t count = 0, capacity = 0;
-    cog_mutex_lock(&registry.lock);
+    core_mutex_lock(&registry.lock);
     for (uint32_t i = 0; i < registry.name_capacity; i++) {
         entry *root = registry.by_name[i];
         if (!root || root->root != root || !root->refs || !holds_lost(root)) continue;
         if (count == capacity) {
             capacity = capacity ? capacity * 2 : 16;
-            roots = cog_realloc(roots, capacity * sizeof *roots);
+            roots = core_api->realloc(roots, capacity * sizeof *roots);
         }
         roots[count++] = root;
     }
-    cog_mutex_unlock(&registry.lock);
+    core_mutex_unlock(&registry.lock);
     // One at a time, so each failure is logged.
     for (uint32_t i = 0; i < count; i++) reload_one(roots[i]);
-    cog_free(roots);
+    core_api->free(roots);
 }

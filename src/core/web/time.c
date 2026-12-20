@@ -7,6 +7,6 @@
 // cog.js's: the seconds since it loaded, from performance.now(), which never decreases.
 [[clang::import_module("cog"), clang::import_name("time")]] double cog_web_time(void);
 
-double cog_get_time(void) {
+double core_get_time(void) {
     return cog_web_time();
 }

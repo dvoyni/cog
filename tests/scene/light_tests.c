@@ -6,10 +6,8 @@
 // off, a light's layers leaving entities outside them unlit, and cast_shadows changing nothing the forward pipeline
 // draws.
 
-#include "core/core.h"
 #include "scene/scene.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "entities.h"
 #include "test.h"
 
@@ -29,7 +27,7 @@ typedef struct made {
 } made;
 
 static cog_entity make(cog_world world, made m) {
-    cog_component components[4] = {cog_transform_component()};
+    cog_component components[4] = {scene_api->transform_component()};
     // A transform's zero rotation and scale read as none.
     cog_quat rotation = m.transform.rotation;
     if (!rotation.x && !rotation.y && !rotation.z && !rotation.w) m.transform.rotation = cog_quat_identity();
@@ -38,12 +36,12 @@ static cog_entity make(cog_world world, made m) {
     const void *values[4] = {&m.transform};
     uint32_t count = 1;
     cog_node links = {.parent = m.parent};
-    if (m.node) components[count] = cog_node_component(), values[count++] = &links;
-    if (m.light) components[count] = cog_light_component(), values[count++] = m.light;
-    if (m.camera) components[count] = cog_camera_component(), values[count++] = m.camera;
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    if (m.node) components[count] = scene_api->node_component(), values[count++] = &links;
+    if (m.light) components[count] = scene_api->light_component(), values[count++] = m.light;
+    if (m.camera) components[count] = scene_api->camera_component(), values[count++] = m.camera;
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     cog_entity entity;
-    cog_command_buffer_create_entities(buffer, 1, components, values, count, &entity);
+    ecs_api->command_buffer_create_entities(buffer, 1, components, values, count, &entity);
     drain(world, buffer);
     return entity;
 }
@@ -52,16 +50,16 @@ static cog_entity make(cog_world world, made m) {
 
 // Sets the last error to another call's, so a check sees the next one set it again.
 static void other_error(cog_scene scene) {
-    CHECK(!cog_scene_raycast(scene, (cog_ray){}, 1, nullptr));
+    CHECK(!scene_api->raycast(scene, (cog_ray){}, 1, nullptr));
 }
 
 TEST(a_light_on_an_entity_reads_back_as_set_its_zero_fields_as_given) {
     register_scene_components();
-    cog_world world = cog_world_create();
+    cog_world world = ecs_api->world_create();
     cog_light light = {.type = COG_LIGHT_SPOT, .color = {1, 0.5f, 0}, .range = 4, .layers = 6, .cast_shadows = true};
     cog_entity entity = make(world, (made){.light = &light});
     light.range = 8;
-    const cog_light *got = cog_entity_read(world, entity, cog_light_component());
+    const cog_light *got = ecs_api->entity_read(world, entity, scene_api->light_component());
     CHECK(got && got != &light);
     CHECK_EQ_INT(COG_LIGHT_SPOT, got->type);
     CHECK_EQ_FLOAT(0.5, got->color.y, 0);
@@ -70,78 +68,78 @@ TEST(a_light_on_an_entity_reads_back_as_set_its_zero_fields_as_given) {
     CHECK_EQ_FLOAT(0, got->intensity, 0);
     CHECK_EQ_UINT(6, got->layers);
     CHECK(got->cast_shadows);
-    put(world, entity, cog_light_component(), nullptr);
-    CHECK(!cog_entity_read(world, entity, cog_light_component()));
-    cog_world_destroy(world);
+    put(world, entity, scene_api->light_component(), nullptr);
+    CHECK(!ecs_api->entity_read(world, entity, scene_api->light_component()));
+    ecs_api->world_destroy(world);
 }
 
 TEST(visible_lights_of_an_entity_without_a_camera_stale_or_not_are_null_and_0_and_set_the_last_error) {
-    EXPECT_ERROR("cog_scene_get_visible_lights: camera has no camera");
-    EXPECT_ERROR("cog_scene_raycast: hit is NULL");
-    cog_world world = cog_world_create();
-    cog_scene scene = cog_scene_create(world);
+    EXPECT_ERROR("scene_api->get_visible_lights: camera has no camera");
+    EXPECT_ERROR("scene_api->raycast: hit is NULL");
+    cog_world world = ecs_api->world_create();
+    cog_scene scene = scene_api->create(world);
     cog_entity entity = make(world, (made){.light = &(cog_light){}});
-    cog_scene_update(scene);
+    scene_api->update(scene);
     uint32_t count = 7;
-    CHECK(!cog_scene_get_visible_lights(scene, entity, &count));
+    CHECK(!scene_api->get_visible_lights(scene, entity, &count));
     CHECK_EQ_UINT(0, count);
-    CHECK_EQ_STR("cog_scene_get_visible_lights: camera has no camera", cog_get_last_error());
+    CHECK_EQ_STR("scene_api->get_visible_lights: camera has no camera", core_api->get_last_error());
     // A camera destroyed is none.
     cog_entity stale = make(world, (made){.camera = &(cog_camera){}});
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_destroy_entities(buffer, &stale, 1);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    ecs_api->command_buffer_destroy_entities(buffer, &stale, 1);
     drain(world, buffer);
     other_error(scene);
     count = 7;
-    CHECK(!cog_scene_get_visible_lights(scene, stale, &count));
+    CHECK(!scene_api->get_visible_lights(scene, stale, &count));
     CHECK_EQ_UINT(0, count);
-    CHECK_EQ_STR("cog_scene_get_visible_lights: camera has no camera", cog_get_last_error());
+    CHECK_EQ_STR("scene_api->get_visible_lights: camera has no camera", core_api->get_last_error());
     // Camera {0} is none, silently.
     other_error(scene);
     count = 7;
-    CHECK(!cog_scene_get_visible_lights(scene, (cog_entity){}, &count));
+    CHECK(!scene_api->get_visible_lights(scene, (cog_entity){}, &count));
     CHECK_EQ_UINT(0, count);
-    CHECK_EQ_STR("cog_scene_raycast: hit is NULL", cog_get_last_error());
-    cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    CHECK_EQ_STR("scene_api->raycast: hit is NULL", core_api->get_last_error());
+    scene_api->destroy(scene);
+    ecs_api->world_destroy(world);
 }
 
 TEST(visible_lights_of_a_camera_of_another_world_are_null_and_0_and_set_the_last_error) {
-    EXPECT_ERROR("cog_scene_get_visible_lights: camera has no camera");
-    cog_world world = cog_world_create(), other_world = cog_world_create();
-    cog_scene scene = cog_scene_create(world), other_scene = cog_scene_create(other_world);
+    EXPECT_ERROR("scene_api->get_visible_lights: camera has no camera");
+    cog_world world = ecs_api->world_create(), other_world = ecs_api->world_create();
+    cog_scene scene = scene_api->create(world), other_scene = scene_api->create(other_world);
     // Past every entity of the scene's world, so no entity of its own has the index.
     make(other_world, (made){});
     cog_entity camera = make(other_world, (made){.camera = &(cog_camera){}});
-    cog_scene_update(scene);
+    scene_api->update(scene);
     uint32_t count = 7;
-    CHECK(!cog_scene_get_visible_lights(scene, camera, &count));
+    CHECK(!scene_api->get_visible_lights(scene, camera, &count));
     CHECK_EQ_UINT(0, count);
-    CHECK_EQ_STR("cog_scene_get_visible_lights: camera has no camera", cog_get_last_error());
-    cog_scene_destroy(scene);
-    cog_scene_destroy(other_scene);
-    cog_world_destroy(world);
-    cog_world_destroy(other_world);
+    CHECK_EQ_STR("scene_api->get_visible_lights: camera has no camera", core_api->get_last_error());
+    scene_api->destroy(scene);
+    scene_api->destroy(other_scene);
+    ecs_api->world_destroy(world);
+    ecs_api->world_destroy(other_world);
 }
 
 TEST(a_camera_never_updated_has_no_visible_lights_yet) {
-    cog_world world = cog_world_create();
-    cog_scene scene = cog_scene_create(world);
+    cog_world world = ecs_api->world_create();
+    cog_scene scene = scene_api->create(world);
     cog_entity camera = make(world, (made){.camera = &(cog_camera){}});
     make(world, (made){.light = &(cog_light){}});
     uint32_t count = 7;
-    CHECK(!cog_scene_get_visible_lights(scene, camera, &count));
+    CHECK(!scene_api->get_visible_lights(scene, camera, &count));
     CHECK_EQ_UINT(0, count);
-    cog_scene_destroy(scene);
-    cog_world_destroy(world);
+    scene_api->destroy(scene);
+    ecs_api->world_destroy(world);
 }
 
 #include "offscreen.h"
 
 // A material of a shader made from wgsl, with an instance component of size bytes, none for 0, settled.
 static cog_material settled_material(const char *wgsl, uint32_t size) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), wgsl, nullptr, 0);
-    cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
+    cog_material material = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){
                                                                            .shader = shader,
                                                                            .instance_component = size ? sized_component(size) : 0,
                                                                        });
@@ -245,7 +243,9 @@ static void reading_fields(void) {
 BODY(reading_fields)
 
 TEST_CHILD(reads_fields) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_reading_fields);
 }
 
@@ -289,7 +289,7 @@ static bool listed(cog_entity entity, const cog_entity *list, uint32_t count) {
     do {                                                                                                               \
         const cog_entity expected_[] = {__VA_ARGS__};                                                                  \
         uint32_t count_ = 99;                                                                                          \
-        const cog_entity *visible_ = cog_scene_get_visible_lights(scene, camera, &count_);                             \
+        const cog_entity *visible_ = scene_api->get_visible_lights(scene, camera, &count_);                             \
         CHECK_EQ_UINT(sizeof expected_ / sizeof expected_[0], count_);                                                 \
         for (uint32_t i_ = 0; i_ < count_; i_++) CHECK(listed(expected_[i_], visible_, count_));                      \
     } while (0)
@@ -302,13 +302,13 @@ static cog_entity light_at(cog_light_type type, float intensity, cog_vec3 positi
 
 // Moves entity to position.
 static void move(cog_entity entity, cog_vec3 position) {
-    ((cog_transform *)cog_entity_write(scene_world, entity, cog_transform_component()))->position = position;
+    ((cog_transform *)ecs_api->entity_write(scene_world, entity, scene_api->transform_component()))->position = position;
 }
 
 // The scene over a world of its own.
 static void make_bare_scene(void) {
-    scene_world = cog_world_create();
-    scene = cog_scene_create(scene_world);
+    scene_world = ecs_api->world_create();
+    scene = scene_api->create(scene_world);
 }
 
 static void culling(void) {
@@ -326,7 +326,7 @@ static void culling(void) {
     *transform_of(scene_world, seen_ahead) = (cog_transform){{-80, 0, -100}, cog_quat_identity(), {40, 40, 1}};
     cog_entity seen_behind = square((cog_entity){}, -80, 0, material);
     *transform_of(scene_world, seen_behind) = (cog_transform){{-80, 0, 100}, cog_quat_identity(), {40, 40, 1}};
-    put(scene_world, seen_behind, cog_visibility_component(), &(cog_visibility){true, 2});
+    put(scene_world, seen_behind, scene_api->visibility_component(), &(cog_visibility){true, 2});
     // A point light ahead, one behind, a directional light, and a spot light far to the side, its range of 10 short
     // of either view.
     cog_entity point_ahead = light_at(COG_LIGHT_POINT, 1, (cog_vec3){0, 0, -50});
@@ -352,12 +352,12 @@ static void culling(void) {
     // Every light asking for shadows: the forward pipeline draws and lists the same.
     for (const cog_entity *light = (const cog_entity[]){point_ahead, point_behind, directional, spot, {}}; light->index;
          light++)
-        ((cog_light *)cog_entity_write(scene_world, *light, cog_light_component()))->cast_shadows = true;
+        ((cog_light *)ecs_api->entity_write(scene_world, *light, scene_api->light_component()))->cast_shadows = true;
     PROBE({182, 100, SUM(1 + 4 + 8)}, {458, 100, SUM(2 + 4)});
     LISTS(ahead, point_ahead, directional, spot);
     LISTS(behind, point_behind, directional);
     // A light removed is listed by no camera from the next frame.
-    put(scene_world, point_ahead, cog_light_component(), nullptr);
+    put(scene_world, point_ahead, scene_api->light_component(), nullptr);
     PROBE({182, 100, SUM(4 + 8)}, {458, 100, SUM(2 + 4)});
     LISTS(ahead, directional, spot);
 }
@@ -365,7 +365,9 @@ static void culling(void) {
 BODY(culling)
 
 TEST_CHILD(light_culls) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_culling);
 }
 
@@ -379,7 +381,7 @@ TEST(each_camera_sees_the_lights_whose_range_reaches_its_view_and_every_directio
 
 // Shows or hides entity.
 static void show(cog_entity entity, bool visible) {
-    put(scene_world, entity, cog_visibility_component(), &(cog_visibility){.visible = visible, .layers = 1});
+    put(scene_world, entity, scene_api->visibility_component(), &(cog_visibility){.visible = visible, .layers = 1});
 }
 
 static void hiding(void) {
@@ -404,7 +406,7 @@ static void hiding(void) {
     show(parent, false);
     PROBE({AT(0, 0), SUM(0)});
     uint32_t count = 99;
-    CHECK(!cog_scene_get_visible_lights(scene, camera, &count));
+    CHECK(!scene_api->get_visible_lights(scene, camera, &count));
     CHECK_EQ_UINT(0, count);
     // Shown again, both are back the next frame.
     show(point, true);
@@ -416,7 +418,9 @@ static void hiding(void) {
 BODY(hiding)
 
 TEST_CHILD(hides) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_hiding);
 }
 
@@ -439,7 +443,7 @@ static void layering(void) {
     make(scene_world, (made){.light = &(cog_light){.type = COG_LIGHT_POINT, .range = 1000}});
     make(scene_world, (made){.light = &(cog_light){.type = COG_LIGHT_DIRECTIONAL, .intensity = 2, .layers = 2}});
     for (uint32_t layers = 1; layers <= 4; layers++)
-        put(scene_world, square((cog_entity){}, -240 + 120 * (float)layers, 0, material), cog_visibility_component(),
+        put(scene_world, square((cog_entity){}, -240 + 120 * (float)layers, 0, material), scene_api->visibility_component(),
             &(cog_visibility){true, layers});
     PROBE({AT(-120, 0), SUM(1)}, {AT(0, 0), SUM(2)}, {AT(120, 0), SUM(3)}, {AT(240, 0), SUM(0)});
 }
@@ -447,7 +451,9 @@ static void layering(void) {
 BODY(layering)
 
 TEST_CHILD(light_layers) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_layering);
 }
 

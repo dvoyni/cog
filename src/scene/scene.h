@@ -3,21 +3,96 @@
 #ifndef COG_SCENE_H
 #define COG_SCENE_H
 
-#include "ecs/ecs.h"
-#include "gfx/gfx.h"
+#include "ecs/api.h"
+#include "gfx/api.h"
 #include "cog.h"
 
 #include <stddef.h>
 #include <stdint.h>
 
-// Scene's components' ids (architecture.md, ECS, Components), registered at the first cog_scene_create in the process,
+// scene's api's functions, which api.c puts in its struct (api.md, scene), named scene_<field>. scene's own files call
+// them directly; every other module reaches them through the registry.
+cog_scene scene_create(cog_world world);
+void scene_destroy(cog_scene scene);
+void scene_update(cog_scene scene);
+cog_mat4 scene_entity_world_transform(cog_world world, cog_entity entity);
+void scene_set_time_scale(cog_scene scene, float scale);
+double scene_get_time(cog_scene scene);
+void scene_set_ambient_light(cog_scene scene, cog_vec3 color);
+void scene_set_listener(cog_scene scene, cog_entity entity);
+COG_THREADSAFE cog_mesh scene_mesh_create(cog_resource res, cog_mesh_layout layout, cog_bytes vertices,
+                                         cog_bytes indices);
+COG_THREADSAFE void scene_mesh_update(cog_mesh mesh, cog_bytes vertices, cog_bytes indices);
+COG_THREADSAFE cog_box scene_mesh_get_bounds(cog_mesh mesh);
+COG_THREADSAFE cog_mesh scene_mesh_get(const char *id);
+COG_THREADSAFE void scene_mesh_destroy(cog_mesh mesh);
+COG_THREADSAFE cog_material scene_material_create(cog_resource res, const cog_material_desc *desc);
+COG_THREADSAFE void scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind);
+COG_THREADSAFE cog_material scene_material_get(const char *id);
+COG_THREADSAFE void scene_material_destroy(cog_material material);
+bool scene_camera_get_ray(cog_scene scene, cog_entity camera, cog_vec2 target_pixel, cog_ray *ray);
+bool scene_camera_get_target_pixel(cog_scene scene, cog_entity camera, cog_vec3 world_position, cog_vec2 *pixel);
+COG_THREADSAFE cog_animation scene_animation_create(cog_resource res, cog_bytes data, float duration);
+COG_THREADSAFE cog_animation scene_animation_create_flipbook(cog_resource res, const cog_gfx_sprite *frames,
+                                                             uint32_t count, const float *durations, float fps);
+COG_THREADSAFE uint32_t scene_animation_get_flipbook_frame(cog_animation animation, float time);
+COG_THREADSAFE cog_animation scene_animation_get(const char *id);
+COG_THREADSAFE void scene_animation_destroy(cog_animation animation);
+cog_component scene_transform_component(void);
+cog_component scene_node_component(void);
+cog_component scene_visibility_component(void);
+cog_component scene_draw_order_component(void);
+cog_component scene_mesh_component(void);
+cog_component scene_material_component(void);
+cog_component scene_camera_component(void);
+cog_component scene_light_component(void);
+cog_component scene_sprite_component(void);
+cog_component scene_text_component(void);
+cog_component scene_sound_emitter_component(void);
+cog_component scene_animation_state_component(void);
+cog_component scene_world_transform_component(void);
+cog_component scene_bounds_component(void);
+cog_component scene_sprite_data_component(void);
+cog_component scene_text_data_component(void);
+cog_component scene_clip_component(void);
+void scene_node_set_parent(cog_world world, cog_entity node, cog_entity parent);
+void scene_node_set_parent_after(cog_world world, cog_entity node, cog_entity parent, cog_entity after);
+void scene_node_destroy_subtree(cog_world world, cog_command_buffer buffer, cog_entity node);
+cog_entity scene_node_get_parent(cog_world world, cog_entity node);
+cog_entity scene_node_get_first_child(cog_world world, cog_entity node);
+cog_entity scene_node_get_last_child(cog_world world, cog_entity node);
+cog_entity scene_node_get_next_sibling(cog_world world, cog_entity node);
+cog_entity scene_node_get_prev_sibling(cog_world world, cog_entity node);
+cog_entity scene_world_first_root(cog_world world);
+cog_entity scene_world_last_root(cog_world world);
+void scene_animation_play(cog_scene scene, cog_entity entity, cog_animation animation, bool loop, float fade_seconds);
+void scene_animation_set_speed(cog_scene scene, cog_entity entity, float speed);
+void scene_animation_stop(cog_scene scene, cog_entity entity);
+float scene_animation_get_time(cog_scene scene, cog_entity entity);
+void scene_render_forward(cog_scene scene, cog_gfx_texture target);
+void scene_draw(cog_scene scene, const cog_scene_pass *pass);
+const cog_entity      *scene_get_cameras(cog_scene scene, uint32_t *count);
+const cog_entity      *scene_get_visible_lights(cog_scene scene, cog_entity camera, uint32_t *count);
+void scene_draw_debug(cog_scene scene, const cog_scene_pass *pass);
+bool scene_raycast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hit);
+uint32_t scene_raycast_all(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hits, uint32_t max);
+COG_THREADSAFE void scene_debug_line(cog_scene scene, cog_vec3 from, cog_vec3 to, cog_color color, float seconds);
+COG_THREADSAFE void scene_debug_box(cog_scene scene, cog_box box, cog_mat4 transform, cog_color color, float seconds);
+COG_THREADSAFE void scene_debug_sphere(cog_scene scene, cog_vec3 center, float radius, cog_color color, float seconds);
+COG_THREADSAFE void scene_debug_text(cog_scene scene, cog_vec3 position, const char *text, cog_color color,
+                                    float seconds);
+COG_THREADSAFE void scene_debug_text_2d(cog_scene scene, cog_vec2 target_pixel, const char *text, cog_color color,
+                                       float seconds);
+void scene_set_debug_layers(cog_scene scene, uint32_t layers);
+
+// Scene's components' ids (architecture.md, ECS, Components), registered at the first scene_create in the process,
 // in this order, its public ones, which cog.h's id functions give, then entity and atlas, its own: 0 before.
 typedef struct scene_component_ids {
     cog_component transform, node, visibility, draw_order, mesh, material, camera, light, sprite, text, sound_emitter,
         animation_state, world_transform, bounds, sprite_data, text_data, clip;
     // Scene's own, which cog.h leaves out: on each entity carrying cog_transform and cog_mesh, so cog_world_transform
-    // once derived, its scene_gpu_entity, which cog_scene_update derives after packing its animations; and on each
-    // entity drawing a sprite or a text, its scene_atlas, which cog_scene_update derives with its cog_sprite_data or
+    // once derived, its scene_gpu_entity, which scene_update derives after packing its animations; and on each
+    // entity drawing a sprite or a text, its scene_atlas, which scene_update derives with its cog_sprite_data or
     // cog_text_data.
     cog_component entity, atlas;
 } scene_component_ids;
@@ -30,14 +105,30 @@ typedef struct scene_atlas {
     cog_gfx_sampler sampler;
 } scene_atlas;
 
-// atlas's scene_atlas. The update's.
-scene_atlas scene_atlas_of(cog_gfx_atlas atlas);
+// atlas's scene_atlas, read inline from its object: all 0 for 0, and for a stale atlas, failing call. The update's.
+scene_atlas scene_atlas_of(cog_gfx_atlas atlas, const char *call);
+
+// Whether targets have a colour target.
+static inline bool scene_targets_have_color(const cog_gfx_targets *targets) {
+    for (int i = 0; i < 4; i++)
+        if (targets->color[i] != COG_GFX_FORMAT_NONE) return true;
+    return false;
+}
+
+// The placement of sprite, as cog_gfx_sprite_placement reads it, and its state in *state, as core_api->resource_object
+// gives it: false for 0 silently, for a stale sprite failing call, and, silently, for a sprite not placed yet, its id,
+// or its atlas's, still loading, and for one that failed.
+static inline bool scene_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_sprite_info *info,
+                                       cog_resource_state *state) {
+    const void *object = core_api->resource_object(sprite.id, gfx_type(COG_GFX_RESOURCE_SPRITE), call, state, nullptr);
+    return object && *state != COG_RESOURCE_FAILED && cog_gfx_sprite_placement(object, info);
+}
 
 extern scene_component_ids scene_components;
 
 // Whether entity is alive in scene's world, with its component in *value, a pointer into its chunk valid as
-// cog_entity_read's, NULL where it lacks it: false for scene 0 or an entity not alive, silently, and for a stale scene
-// or a call from a background job's item, failing call. The calls on entities' first step.
+// ecs_api->entity_read's, NULL where it lacks it: false for scene 0 or an entity not alive, silently, and for a stale
+// scene or a call from a background job's item, failing call. The calls on entities' first step.
 bool scene_entity_get(cog_scene scene, cog_entity entity, cog_component component, const void **value,
                       const char *call);
 
@@ -48,10 +139,11 @@ void scene_entity_put(cog_scene scene, cog_entity entity, cog_component componen
 // The tree (tree.c; architecture.md, Scene, The tree): the roots of scene's world's nodes, in order, and the queries
 // of a REMOVED and a CHANGED term on cog_node its settle reads, made with the scene, so no node's arrival or departure
 // after it is missed, and freed with it.
-typedef struct scene_tree {
+struct cog_scene_tree {
     cog_entity first_root, last_root; // {0} for none
     cog_query removals, arrivals;
-} scene_tree;
+};
+typedef struct cog_scene_tree scene_tree;
 
 void scene_tree_make(scene_tree *tree, cog_world world);
 void scene_tree_free(scene_tree *tree, cog_world world);
@@ -61,7 +153,7 @@ void scene_tree_free(scene_tree *tree, cog_world world);
 // node not yet linked, in the chunks stamped since, where a drain's arrivals are, is linked last under the parent its
 // value names, in the order of the generations of their ids. It stamps cog_node where links change, and links nothing
 // where no node arrived or left. The node functions settle first; so does the scene update, its first step.
-void scene_tree_settle(scene_tree *tree, ecs_world *world);
+void scene_tree_settle(scene_tree *tree, const cog_world_head *world);
 
 // The tree of the scene over world, NULL where world has none, failing call.
 scene_tree *scene_tree_of(cog_world world, const char *call);
@@ -89,10 +181,6 @@ cog_world scene_get_world(cog_scene scene, const char *call);
 
 // scene's query of which, {0} if scene cannot be used.
 cog_query scene_get_query(cog_scene scene, scene_query which, const char *call);
-
-static inline bool scene_same_entity(cog_entity a, cog_entity b) {
-    return a.index == b.index && a.generation == b.generation;
-}
 
 // Derivation (transform.c; architecture.md, Scene, Transforms and visibility): the queries a scene keeps to derive
 // cog_world_transform, with shown, and cog_bounds below what changed, made with the scene and freed with it.
@@ -164,7 +252,7 @@ scene_render *scene_get_render(cog_scene scene, const char *call);
 uint64_t scene_frames_prepared(void);
 uint64_t scene_group_0_uploads(void);
 
-// The inspection hook (spec-v0.1.0.md, Testing Decisions): what each cog_scene_draw of the last frame that drew
+// The inspection hook (spec-v0.1.0.md, Testing Decisions): what each scene_draw of the last frame that drew
 // anything gave gfx. Kept only while scene_inspect is on, so it costs nothing unread. For tests; the main thread's,
 // read between renders.
 typedef struct scene_inspected_draw {
@@ -189,7 +277,7 @@ typedef struct scene_inspected_pass {
     uint32_t culled_count;
 } scene_inspected_pass;
 
-// Starts keeping what draws give gfx, from the next cog_scene_draw, or stops and lets it go.
+// Starts keeping what draws give gfx, from the next scene_draw, or stops and lets it go.
 void scene_inspect(bool on);
 
 // The last frame's draws, in the order made, and their count in *count; valid until the next frame draws.
@@ -221,7 +309,7 @@ void scene_sounds_follow(cog_scene scene, const char *call);
 // for all zero. Its width or height may be 0.
 cog_rect scene_camera_viewport(const cog_camera *camera, cog_size size);
 
-// A scene's camera entities sorted by order, as cog_scene_get_cameras lists them, and the size of the target each
+// A scene's camera entities sorted by order, as scene_get_cameras lists them, and the size of the target each
 // last rendered into, which its rays and target pixels read between renders, kept with its rendering state: each list
 // made since its last update stays valid until the next.
 typedef struct scene_cameras {
@@ -297,7 +385,7 @@ void scene_lights_collect(scene_lights *lights, cog_query query);
 // count: every directional light, and each point and spot light whose range reaches the view's frustum.
 uint32_t scene_lights_cull(const scene_lights *lights, cog_mat4 view_projection, uint32_t *indices);
 
-// Keeps the lights camera's view of view_projection sees, for cog_scene_get_visible_lights: once per camera after a
+// Keeps the lights camera's view of view_projection sees, for scene_get_visible_lights: once per camera after a
 // collect.
 void scene_lights_keep_visible(scene_lights *lights, cog_entity camera, cog_mat4 view_projection);
 
@@ -307,8 +395,8 @@ scene_lights *scene_get_lights(cog_scene scene, const char *call);
 // Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite",
 // "cog:shaders/text", "cog:shaders/clear", "cog:shaders/debug", "cog:materials/default" and the meshes
 // "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call
-// that may need them: a scene's create, a mesh's get, or a material's create or get. "cog:wgsl/scene",
-// "cog:wgsl/lighting", "cog:wgsl/sprite" and "cog:wgsl/text" are registered before main().
+// that may need them: a scene's create, a mesh's get, or a material's create or get, which first embeds
+// "cog:wgsl/scene", "cog:wgsl/lighting", "cog:wgsl/sprite" and "cog:wgsl/text" through gfx_api->embed_wgsl.
 COG_THREADSAFE void scene_embed(void);
 
 // The built-in shaders (api.md, scene: the locations they read). "cog:shaders/unlit" and "cog:shaders/lit" draw a mesh
@@ -374,9 +462,9 @@ bool scene_mesh_lost(cog_mesh mesh);
 // group 1 bindings by name; it turns READY with its shader, and FAILED with it. A node with a mesh and no material
 // draws "cog:materials/default".
 
-// cog_material_create without embedding scene's resources, failing call: for the loader of "cog:materials/default",
+// scene_material_create without embedding scene's resources, failing call: for the loader of "cog:materials/default",
 // which runs inside scene_embed, under the lock a create's embedding would take again.
-COG_THREADSAFE cog_material scene_material_create(cog_resource res, const cog_material_desc *desc,
+COG_THREADSAFE cog_material scene_material_make(cog_resource res, const cog_material_desc *desc,
                                                   const char *call);
 
 // material's desc as its create kept it, the render state with it, its depth_compare DEFAULT read as LESS: false for 0
@@ -407,13 +495,13 @@ bool scene_material_ready(cog_material material, cog_component *instance_compone
 COG_THREADSAFE uint32_t scene_instance_components(cog_component *components, uint32_t capacity);
 
 // Sets the binding named name in material's group 1 to bind, which sets one of its four members, replacing one of that
-// name: what cog_material_set_binding does once it has checked its arguments. name and bind's data are
+// name: what scene_material_set_binding does once it has checked its arguments. name and bind's data are
 // copied. From any thread, applied on the main thread at step 2 of the next frame, or at once inside the render
 // callback, as material changes are; a material destroyed first keeps nothing. Nothing for 0 silently, and for a stale
 // handle, failing call. On a material whose id still loads, it is held until the id's create puts the material, then
 // applied after it, in order. The name is resolved in group 1 of the shader once the shader is ready, a name it does
 // not declare there logged then, once.
-COG_THREADSAFE void scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind,
+COG_THREADSAFE void scene_material_bind(cog_material material, const char *name, cog_gfx_bind bind,
                                                const char *call);
 
 // For tests: the bind set as material's binding named name, applied so far; {} for none, for 0 silently, and for a
@@ -494,13 +582,6 @@ typedef struct scene_gpu_entity {
 
 // The clip of an entity without cog_clip, which no position lies outside.
 #define scene_unclipped {-3.4e38f, -3.4e38f, 3.4e38f, 3.4e38f}
-
-// The version table's chunk last stamped component with, 0 where table lacks it.
-static inline uint64_t scene_stamped(const ecs_table *table, const ecs_chunk *chunk, cog_component component) {
-    for (uint32_t i = 0; i < table->component_count; i++)
-        if (table->components[i] == component) return chunk->versions[i];
-    return 0;
-}
 
 // The entity rows a scene derives (entity.c; architecture.md, Scene, Instancing and Clips): its queries, made with the
 // scene and freed with it.

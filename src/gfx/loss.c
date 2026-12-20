@@ -1,25 +1,47 @@
 // Device loss, shared by every system (api.md, Handles and formats, Tests; architecture.md, Resources, Device loss):
-// the resources holding GPU objects of the device, listed while they do, a loss asked for by cog_test_lose_device, and
+// the resources holding GPU objects of the device, listed while they do, a loss asked for by gfx_api->lose_device, and
 // what a loss does once the device has been made again: every listed resource lost, or made again by its release as
 // an atlas's pages are, the atlases' sprites to refill marked, the ids holding them requested again, and the lost
 // event recorded. Each system's device notices the loss and makes the new device.
 //
 // The list is the main thread's: resources are made, released and lost there.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "cog.h"
-#include "cog_test.h"
 
 // The listed entries, a ring through this head.
 static cog_gfx_made listed = {.prev = &listed, .next = &listed};
 
-// Whether cog_test_lose_device asked for a loss not yet taken, atomically.
+// Whether gfx_api->lose_device asked for a loss not yet taken, atomically.
 static bool loss_asked;
 
 // The losses taken so far.
 static uint64_t losses;
+
+// The lost event's callback, set from any thread under the lock.
+static struct {
+    cog_mutex lock;
+    cog_event_fn fn;
+    void *payload;
+} lost_event;
+
+void gfx_on_lost(cog_event_fn fn, void *payload) {
+    core_api->mutex_lock(&lost_event.lock);
+    lost_event.fn = fn;
+    lost_event.payload = payload;
+    core_api->mutex_unlock(&lost_event.lock);
+}
+
+// The lost event, delivered with platform's events to the callback set as it is delivered.
+static void deliver_lost(void *) {
+    core_api->mutex_lock(&lost_event.lock);
+    cog_event_fn fn = lost_event.fn;
+    void *payload = lost_event.payload;
+    core_api->mutex_unlock(&lost_event.lock);
+    if (fn) fn(payload);
+}
 
 void cog_gfx_made_add(cog_gfx_made *made, uint64_t handle, void *object, bool (*release)(void *object)) {
     *made = (cog_gfx_made){
@@ -35,7 +57,7 @@ void cog_gfx_made_remove(cog_gfx_made *made) {
     made->prev = made->next = nullptr;
 }
 
-void cog_test_lose_device(void) {
+void cog_gfx_lose_device(void) {
     __atomic_store_n(&loss_asked, true, __ATOMIC_RELEASE);
 }
 
@@ -61,9 +83,9 @@ void cog_gfx_lose_made(void) {
     while (losing.next != &losing) {
         cog_gfx_made *made = losing.next;
         cog_gfx_made_remove(made);
-        if (made->release(made->object)) cog_resource_lost(made->handle, made->object);
+        if (made->release(made->object)) core_api->resource_lost(made->handle, made->object);
     }
     cog_gfx_atlases_lose();
-    cog_resource_reload_lost();
-    cog_event_record((cog_event){.kind = COG_EVENT_GFX_LOST});
+    core_api->resource_reload_lost();
+    platform_api->event_record(deliver_lost, nullptr);
 }

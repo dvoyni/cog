@@ -5,12 +5,9 @@
 // transforms, every chunk uploaded again after a device loss with the frame drawn as before, and entities outside the
 // tree drawn after the forest, by entity index.
 
-#include "core/core.h"
-#include "ecs/ecs.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 
@@ -52,32 +49,32 @@ constexpr int every_chunks_columns = SCENE_COLUMN_SPRITE_OR_TEXT;
 
 // An unlit material, opaque, or blending with blend: white.
 static cog_material unlit(cog_gfx_blend blend) {
-    return cog_material_create(cog_new_resource_id(),
-                               &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit"), .blend = blend});
+    return scene_api->material_create(core_api->new_resource_id(),
+                               &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit"), .blend = blend});
 }
 
 // count entities outside the tree, each drawing the quad with material at its transform, carrying cog_visibility,
 // visible on layer 1, where visible is set; their ids into entities. Drained at once.
 static void create_quads(const cog_transform *transforms, uint32_t count, cog_material material, bool visible,
                          cog_entity *entities) {
-    cog_mesh *meshes = cog_alloc(count * sizeof *meshes);
-    cog_material *materials = cog_alloc(count * sizeof *materials);
-    cog_visibility *visibilities = cog_alloc(count * sizeof *visibilities);
+    cog_mesh *meshes = core_api->alloc(count * sizeof *meshes);
+    cog_material *materials = core_api->alloc(count * sizeof *materials);
+    cog_visibility *visibilities = core_api->alloc(count * sizeof *visibilities);
     for (uint32_t i = 0; i < count; i++) {
-        meshes[i] = cog_mesh_get("cog:meshes/quad");
+        meshes[i] = scene_api->mesh_get("cog:meshes/quad");
         materials[i] = material;
         visibilities[i] = (cog_visibility){.visible = true, .layers = 1};
     }
-    const cog_component components[] = {cog_transform_component(), cog_mesh_component(), cog_material_component(),
-                                        cog_visibility_component()};
+    const cog_component components[] = {scene_api->transform_component(), scene_api->mesh_component(), scene_api->material_component(),
+                                        scene_api->visibility_component()};
     const void *values[] = {transforms, meshes, materials, visibilities};
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_create_entities(buffer, count, components, values, visible ? 4 : 3, entities);
-    cog_world_submit(scene_world, buffer);
-    CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
-    cog_free(meshes);
-    cog_free(materials);
-    cog_free(visibilities);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_create_entities(buffer, count, components, values, visible ? 4 : 3, entities);
+    ecs_api->world_submit(scene_world, buffer);
+    CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(scene_world));
+    core_api->free(meshes);
+    core_api->free(materials);
+    core_api->free(visibilities);
 }
 
 // A transform at x, y, scaled to width by height.
@@ -86,8 +83,20 @@ static cog_transform placed(float x, float y, float width, float height) {
 }
 
 // The record of entity in the scene's world.
-static const ecs_record *record_of(cog_entity entity) {
-    return ecs_entity_record(ecs_world_get(scene_world, "test"), entity);
+static const cog_record *record_of(cog_entity entity) {
+    return cog_world_record(ecs_api->world_head(scene_world, "test"), entity);
+}
+
+// The chunks of entity's table, which a query of cog_transform, read-only, hands out with others'.
+static uint32_t chunks_of(cog_entity entity) {
+    const cog_table *table = record_of(entity)->table;
+    const cog_world_head *head = ecs_api->world_head(scene_world, "test");
+    cog_query query = ecs_api->query_create(scene_world, &(cog_term){scene_api->transform_component(), COG_TERM_READONLY}, 1);
+    uint32_t count, found = 0;
+    const cog_chunk *chunks = ecs_api->query_chunks(query, &count);
+    for (uint32_t i = 0; i < count; i++) found += cog_world_record(head, cog_chunk_ids(&chunks[i])[0])->table == table;
+    ecs_api->query_destroy(query);
+    return found;
 }
 
 // ---- a still entity uploads nothing after its first frame
@@ -98,7 +107,7 @@ static void staying_still(void) {
     // Without cog_visibility: its layers are 1.
     create_quads((cog_transform[]){placed(0, 0, 100, 100)}, 1, unlit(COG_GFX_BLEND_NONE), false, &entity);
     reset_uploads();
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")));
     PROBE({AT(0, 0), WHITE}, {AT(-100, 0), BLACK});
     // Every frame since drew it, and only the first uploaded it, each column once, but the sprites', none.
     check_none(SCENE_COLUMN_SPRITE_OR_TEXT);
@@ -108,7 +117,7 @@ static void staying_still(void) {
         CHECK_EQ_UINT(slot_sizes[i], summed[i].bytes);
     }
     reset_uploads();
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
     PROBE({AT(0, 0), WHITE});
 }
@@ -116,7 +125,9 @@ static void staying_still(void) {
 BODY(staying_still)
 
 TEST_CHILD(mirror_stays_still) {
-    cog_on_render(render_counting, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_counting, nullptr);
     run_offscreen(body_staying_still);
 }
 
@@ -130,14 +141,14 @@ TEST(a_still_entity_uploads_nothing_to_the_mirror_after_its_first_frame) {
 
 // A 4 by 4 white sprite, as the atlas's RGBA pixels take it, in an atlas of its own sampled with nearest filtering.
 static cog_gfx_sprite white_sprite(void) {
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
-                                                                          .format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                          .filter = COG_GFX_FILTER_NEAREST,
-                                                                          .page_size = 64,
-                                                                      });
+    cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
+                                                                           .format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                           .filter = COG_GFX_FILTER_NEAREST,
+                                                                           .page_size = 64,
+                                                                       });
     uint8_t pixels[4 * 4][4];
     memset(pixels, 255, sizeof pixels);
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
 }
 
 static void sprite_staying_still(void) {
@@ -146,7 +157,7 @@ static void sprite_staying_still(void) {
     cog_entity still = sprite_entity(scene_world, white, (cog_vec2){40, 40}, -100, 0),
                tinted = sprite_entity(scene_world, white, (cog_vec2){40, 40}, 100, 0);
     // Apart from the still one, in a table of its own.
-    change_component(scene_world, tinted, cog_visibility_component(), &(cog_visibility){true, 1}, true);
+    change_component(scene_world, tinted, scene_api->visibility_component(), &(cog_visibility){true, 1}, true);
     reset_uploads();
     CHECK(settle_sprite(white));
     PROBE({AT(-100, 0), WHITE}, {AT(100, 0), WHITE});
@@ -155,7 +166,7 @@ static void sprite_staying_still(void) {
     CHECK_EQ_UINT(2, summed[SCENE_COLUMN_SPRITE_OR_TEXT].entities);
     CHECK_EQ_UINT(2 * slot_sizes[SCENE_COLUMN_SPRITE_OR_TEXT], summed[SCENE_COLUMN_SPRITE_OR_TEXT].bytes);
     reset_uploads();
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
     // A colour written uploads its chunk's sprites alone.
     write_sprite_color(scene_world, tinted, (cog_color){255, 0, 0, 255});
@@ -169,7 +180,9 @@ static void sprite_staying_still(void) {
 BODY(sprite_staying_still)
 
 TEST_CHILD(mirror_sprite_stays_still) {
-    cog_on_render(render_counting, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_counting, nullptr);
     run_offscreen(body_sprite_staying_still);
 }
 
@@ -189,6 +202,9 @@ constexpr int columns = 40, rows = 25;
 
 static cog_entity cells[columns * rows];
 
+// The grid's material.
+static cog_material grid_material;
+
 // Makes the grid, and steps until it is drawn.
 static bool make_grid(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
@@ -196,24 +212,25 @@ static bool make_grid(void) {
     for (int row = 0; row < rows; row++)
         for (int column = 0; column < columns; column++)
             transforms[row * columns + column] = placed(CELL_X(column), CELL_Y(row), 14, 6);
-    create_quads(transforms, columns * rows, unlit(COG_GFX_BLEND_NONE), true, cells);
+    grid_material = unlit(COG_GFX_BLEND_NONE);
+    create_quads(transforms, columns * rows, grid_material, true, cells);
     scene_inspect(true);
-    return settle_shader(cog_gfx_shader_get("cog:shaders/unlit"));
+    return settle_shader(gfx_api->shader_get("cog:shaders/unlit"));
 }
 
 static void moving_one_of_a_thousand(void) {
     CHECK(make_grid());
     PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(39), CELL_Y(24)), WHITE});
-    const ecs_record *record = record_of(cells[0]);
+    const cog_record *record = record_of(cells[0]);
     // More than one chunk, or moving one could not leave the others out.
-    CHECK(record->table->chunk_count > 1);
+    CHECK(chunks_of(cells[0]) > 1);
     uint32_t count = record->chunk->count;
     reset_uploads();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
 
     // Out of the frustum: culled, by the bounds its update derived.
-    cog_transform *moved = cog_entity_write(scene_world, cells[0], cog_transform_component());
+    cog_transform *moved = ecs_api->entity_write(scene_world, cells[0], scene_api->transform_component());
     moved->position.x = -1000;
     reset_uploads();
     PROBE({AT(CELL_X(0), CELL_Y(0)), BLACK}, {AT(CELL_X(1), CELL_Y(0)), WHITE});
@@ -232,7 +249,9 @@ static void moving_one_of_a_thousand(void) {
 BODY(moving_one_of_a_thousand)
 
 TEST_CHILD(mirror_moves_one) {
-    cog_on_render(render_counting, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_counting, nullptr);
     run_offscreen(body_moving_one_of_a_thousand);
 }
 
@@ -242,16 +261,40 @@ TEST(moving_one_of_a_thousand_entities_uploads_only_its_chunks_world_transforms)
     check_child(&child);
 }
 
+// The embedded ids the grid's pixels read, each with its type: the quad, the unlit shader, and the texture and sampler
+// its material binds by default.
+static const struct {
+    const char *id;
+    const cog_resource_type *type;
+} grid_ids[] = {
+    {"cog:meshes/quad", &scene_mesh_resource},
+    {"cog:shaders/unlit", &cog_gfx_shader_resource},
+    {"cog:textures/white", &cog_gfx_texture_resource},
+    {"cog:samplers/linear_repeat", &cog_gfx_sampler_resource},
+};
+
+// Whether anything the grid's pixels read is still pending: an embedded id's resource, read through its handle as its
+// reload after a loss leaves it, or the material.
+static bool grid_pending(void) {
+    for (size_t i = 0; i < sizeof grid_ids / sizeof *grid_ids; i++)
+        if (embedded_state(grid_ids[i].id, grid_ids[i].type) == COG_RESOURCE_PENDING) return true;
+    cog_component instance;
+    return !scene_material_ready(grid_material, &instance, "test");
+}
+
 static void losing_the_device(void) {
     CHECK(make_grid());
     PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(17), CELL_Y(9)), WHITE},
           {AT(CELL_X(17) + 7, CELL_Y(9)), BLACK});
-    uint32_t chunks = record_of(cells[0])->table->chunk_count;
+    uint32_t chunks = chunks_of(cells[0]);
     reset_uploads();
-    cog_gfx_shader shader = cog_gfx_shader_get("cog:shaders/unlit");
-    cog_test_lose_device();
-    while (cog_gfx_shader_get_state(shader) == COG_RESOURCE_READY) CHECK(cog_test_step());
-    CHECK(settle_shader(shader));
+    cog_gfx_shader shader = gfx_api->shader_get("cog:shaders/unlit");
+    platform_api->test_lose_device();
+    while (gfx_api->shader_get_state(shader) == COG_RESOURCE_READY) CHECK(platform_api->test_step());
+    // Then until everything the pixels read is back, then once more, so a render asks for the variants the grid draws
+    // through, then until those are ready.
+    while (grid_pending()) CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step() && settle_variants());
     PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(17), CELL_Y(9)), WHITE},
           {AT(CELL_X(17) + 7, CELL_Y(9)), BLACK});
     // Every chunk again, each column: at least once, as the web's device may come back over several frames.
@@ -266,14 +309,16 @@ static void losing_the_device(void) {
     CHECK_EQ_UINT(0, pass->culled_count);
     // Then still again.
     reset_uploads();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
 }
 
 BODY(losing_the_device)
 
 TEST_CHILD(mirror_loses_the_device) {
-    cog_on_render(render_counting, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_counting, nullptr);
     run_offscreen(body_losing_the_device);
 }
 
@@ -294,7 +339,7 @@ static void ordering_outside_the_tree(void) {
     create_quads((cog_transform[]){placed(0, 0, 100, 100)}, 1, material, true, &second);
     CHECK(first.index < second.index);
     scene_inspect(true);
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")));
     PROBE({AT(0, 0), WHITE});
     const scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);
@@ -308,7 +353,9 @@ static void ordering_outside_the_tree(void) {
 BODY(ordering_outside_the_tree)
 
 TEST_CHILD(mirror_orders_outside_the_tree) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_ordering_outside_the_tree);
 }
 
@@ -323,7 +370,7 @@ TEST(blended_entities_outside_the_tree_draw_after_the_forest_by_entity_index) {
 // The game's component, a linear colour, which colored_wgsl reads as its instance data: registered once per process.
 static cog_component tint(void) {
     static cog_component component;
-    if (!component) component = cog_component_register("mirror_tests:tint", sizeof(cog_vec4));
+    if (!component) component = ecs_api->component_register("mirror_tests:tint", sizeof(cog_vec4));
     return component;
 }
 
@@ -332,17 +379,17 @@ static cog_gfx_shader colored;
 
 // A material of colored_wgsl, opaque, naming tint as its instance component.
 static cog_material tinted(void) {
-    colored = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
-    return cog_material_create(cog_new_resource_id(),
+    colored = gfx_api->shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
+    return scene_api->material_create(core_api->new_resource_id(),
                                &(cog_material_desc){.shader = colored, .instance_component = tint()});
 }
 
 // Adds tint to the count entities, each its own of values. Drained at once.
 static void add_tints(const cog_entity *entities, uint32_t count, const cog_vec4 *values) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_add(buffer, entities, count, tint(), values);
-    cog_world_submit(scene_world, buffer);
-    CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_add(buffer, entities, count, tint(), values);
+    ecs_api->world_submit(scene_world, buffer);
+    CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(scene_world));
 }
 
 static void tinting_each(void) {
@@ -367,7 +414,9 @@ static void tinting_each(void) {
 BODY(tinting_each)
 
 TEST_CHILD(mirror_tints_each) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_tinting_each);
 }
 
@@ -404,16 +453,16 @@ static void changing_one_tint(void) {
     scene_inspect(true);
     CHECK(settle_shader(colored));
     PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(39), CELL_Y(24)), WHITE});
-    const ecs_record *record = record_of(cells[0]);
-    CHECK(record->table->chunk_count > 1);
+    const cog_record *record = record_of(cells[0]);
+    CHECK(chunks_of(cells[0]) > 1);
     uint32_t count = record->chunk->count;
     reset_uploads();
     tints_summed = (scene_upload){};
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
     CHECK_EQ_UINT(0, tints_summed.chunks);
 
-    cog_vec4 *changed = cog_entity_write(scene_world, cells[0], tint());
+    cog_vec4 *changed = ecs_api->entity_write(scene_world, cells[0], tint());
     *changed = (cog_vec4){1, 0, 0, 1};
     reset_uploads();
     tints_summed = (scene_upload){};
@@ -431,7 +480,9 @@ static void changing_one_tint(void) {
 BODY(changing_one_tint)
 
 TEST_CHILD(mirror_changes_one_tint) {
-    cog_on_render(render_counting_tints, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_counting_tints, nullptr);
     run_offscreen(body_changing_one_tint);
 }
 

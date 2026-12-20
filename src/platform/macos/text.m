@@ -27,9 +27,9 @@
 
 #import <AppKit/AppKit.h>
 
-#include "core/core.h"
 #include "platform/macos/macos.h"
 #include "platform/platform.h"
+#include "core/api.h"
 
 static bool on;
 
@@ -62,13 +62,13 @@ static NSString *plain(id string) {
 static void commit(NSString *string) {
     NSUInteger length = string.length;
     if (!length) return;
-    unichar *units = cog_alloc(length * sizeof *units);
+    unichar *units = core_api->alloc(length * sizeof *units);
     [string getCharacters:units range:NSMakeRange(0, length)];
     NSUInteger kept = 0;
     for (NSUInteger i = 0; i < length; i++)
         if (!is_function_key(units[i])) units[kept++] = units[i];
     const char *utf8 = [NSString stringWithCharacters:units length:kept].UTF8String;
-    cog_free(units);
+    core_api->free(units);
     if (utf8) cog_input_text(utf8);
 }
 

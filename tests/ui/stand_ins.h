@@ -1,0 +1,51 @@
+// Stand-ins a ui test puts in place of gfx's text calls and platform's text input and platform info, by wrapping
+// cog_gfx_api and cog_platform_api in a child, as a game's plugin wraps an api (architecture.md, Plugins): ui reaches
+// gfx and platform through the registry, so it calls each stand-in set here, and the builtin's own call for each left
+// NULL.
+
+#pragma once
+
+#include "test.h"
+
+#include "cog.h"
+
+// The stand-ins, set before the child composes: each takes its call's place in the wrappers, NULL keeping the
+// builtin's.
+static struct test_stand_ins {
+    cog_gfx_text_info (*text_get_info)(cog_gfx_text text);
+    void (*text_update)(cog_gfx_text text, const char *string, const cog_gfx_text_style *style);
+    void (*set_text_input)(cog_text_input kind);
+    void (*set_text_input_area)(cog_rect area, float caret_x);
+    cog_platform_info (*get_platform_info)(void);
+} test_stand_ins;
+
+static cog_gfx_api test_stand_ins_gfx_api;
+static cog_platform_api test_stand_ins_platform_api;
+
+// The plugin constructors: current with the stand-ins set in their calls' places, at current's version.
+static void *test_stand_ins_gfx(const void *current, uint32_t *out_version) {
+    (void)out_version; // current's, which the wrapper reports as it is
+    test_stand_ins_gfx_api = *(const cog_gfx_api *)current;
+    if (test_stand_ins.text_get_info) test_stand_ins_gfx_api.text_get_info = test_stand_ins.text_get_info;
+    if (test_stand_ins.text_update) test_stand_ins_gfx_api.text_update = test_stand_ins.text_update;
+    return &test_stand_ins_gfx_api;
+}
+
+static void *test_stand_ins_platform(const void *current, uint32_t *out_version) {
+    (void)out_version; // current's, which the wrapper reports as it is
+    test_stand_ins_platform_api = *(const cog_platform_api *)current;
+    if (test_stand_ins.set_text_input) test_stand_ins_platform_api.set_text_input = test_stand_ins.set_text_input;
+    if (test_stand_ins.set_text_input_area)
+        test_stand_ins_platform_api.set_text_input_area = test_stand_ins.set_text_input_area;
+    if (test_stand_ins.get_platform_info)
+        test_stand_ins_platform_api.get_platform_info = test_stand_ins.get_platform_info;
+    return &test_stand_ins_platform_api;
+}
+
+// A child's composition after what it registered already, the builtins at least: the stand-ins' gfx and platform
+// over what is there, and the apis filled.
+static inline void test_compose_stand_ins(void) {
+    cog_plugin_register(COG_GFX_API, test_stand_ins_gfx);
+    cog_plugin_register(COG_PLATFORM_API, test_stand_ins_platform);
+    test_get_apis();
+}

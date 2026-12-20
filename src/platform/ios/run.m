@@ -10,10 +10,10 @@
 // at each of its ticks.
 //
 // UIKit's lifecycle drives the loop's (architecture.md, Window events and lifecycle). The scene's resigning active, as
-// for a call's banner, Control Center or the app switcher, is a focus loss, and its becoming active the gain; frames
-// go on meanwhile. Its trip to the background suspends the loop, and the first frame after its return resumes it. The
-// app delegate hears the memory warning, which the loop delivers at the next update. cog_quit does nothing on iOS,
-// whose apps never quit themselves, so the frames run as long as the app does.
+// for a call's banner, Control Center or the app switcher, is a focus loss, and its becoming active the gain; frames go
+// on meanwhile. Its trip to the background suspends the loop, and the first frame after its return resumes it. The app
+// delegate hears the memory warning, which the loop delivers at the next update. platform_api->quit does nothing on
+// iOS, whose apps never quit themselves, so the frames run as long as the app does.
 //
 // cog_run follows the GameController framework's gamepads from the loop's start, windowless or not, for the app's
 // life: their changes come on the main queue, which UIKit's run loop serves. A test follows none, so a pad connected to
@@ -28,8 +28,7 @@
 #import <QuartzCore/CADisplayLink.h>
 #import <UIKit/UIKit.h>
 
-#include "core/core.h"
-#include "gfx/gfx.h"
+#include "core/api.h"
 #include "platform/ios/ios.h"
 #include "platform/platform.h"
 #include "cog.h"
@@ -127,8 +126,7 @@ static const char *open_test_window(const cog_window_changes *changes) {
     if (reason) return reason;
     // Off until asked, so the window's view takes the keys from the start.
     cog_ios_apply_text_input(&(cog_window_changes){.text_input_set = true, .text_input = changes->text_input});
-    if (cog_hooks.acquire == cog_gfx_acquire_window)
-        cog_gfx_open_window(&(cog_gfx_window){.metal_layer = cog_ios_metal_layer(), .pixels = reported_pixels});
+    cog_loop_open_window(&(cog_gfx_window){.metal_layer = cog_ios_metal_layer(), .pixels = reported_pixels});
     return nullptr;
 }
 
@@ -163,8 +161,8 @@ static void begin_test_frame(void) {
 // The hooks of the window and its surface, but those a test put in place, with begin as the frames' step 1.
 static void use_window_hooks(void (*begin)(void)) {
     cog_hooks.begin_frame = begin;
-    if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_window;
-    if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_window;
+    if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_window;
+    if (!cog_hooks.present) cog_hooks.present = cog_loop_present_window;
 }
 
 // Whether UIKit shows the scene: in the foreground, active or not.
@@ -319,6 +317,7 @@ void cog_ios_enter_foreground(void) {
 }
 
 void cog_run(void) {
+    cog_loop_require("cog_run");
     use_window_hooks(begin_frame);
     launch_uikit();
 }
@@ -328,22 +327,22 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     if (!cog_test_begin(given, body, &desc)) return 1;
     if (desc.offscreen) {
         // The offscreen target, unless a test put its own in place; no begin_frame, so no window opens.
-        if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_offscreen;
-        if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_offscreen;
+        if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_offscreen;
+        if (!cog_hooks.present) cog_hooks.present = cog_loop_present_offscreen;
         cog_loop_start();
-        if (cog_hooks.acquire == cog_gfx_acquire_offscreen) cog_gfx_open_offscreen(reported_pixels);
+        cog_loop_open_offscreen(reported_pixels);
         return run_body(body, payload);
     }
     // UIKit runs an app alone: the main bundle of a plain executable has no identifier.
     if (!NSBundle.mainBundle.bundleIdentifier) {
-        cog_fail_at_call("cog_test_run", "a window needs an app: a plain executable, as xcrun simctl spawn runs, runs "
+        core_api->fail_at_call("cog_test_run", "a window needs an app: a plain executable, as xcrun simctl spawn runs, runs "
                                          "offscreen tests only");
         return 1;
     }
     windowed_test.body = body;
     windowed_test.payload = payload;
     // The window, asked for as a game's setter in main() asks, opens once the scene has connected.
-    cog_set_window_size(desc.size);
+    platform_set_window_size(desc.size);
     use_window_hooks(begin_test_frame);
     launch_uikit();
 }

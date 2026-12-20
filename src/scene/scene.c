@@ -9,14 +9,14 @@
 // reads the world, never at once. So nothing here locks, and a call from a background job's item does nothing.
 
 #include "core/core.h"
-#include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <inttypes.h>
 #include <string.h>
 
-// Scene's components (architecture.md, ECS, Components), registered at the first cog_scene_create in the process, in
+// Scene's components (architecture.md, ECS, Components), registered at the first scene_create in the process, in
 // this order, its own last: 0 before.
 scene_component_ids scene_components;
 
@@ -46,71 +46,71 @@ static const struct {
     {&scene_components.atlas, "cog_scene_atlas", sizeof(scene_atlas)},
 };
 
-cog_component cog_transform_component(void) {
+cog_component scene_transform_component(void) {
     return scene_components.transform;
 }
 
-cog_component cog_node_component(void) {
+cog_component scene_node_component(void) {
     return scene_components.node;
 }
 
-cog_component cog_visibility_component(void) {
+cog_component scene_visibility_component(void) {
     return scene_components.visibility;
 }
 
-cog_component cog_draw_order_component(void) {
+cog_component scene_draw_order_component(void) {
     return scene_components.draw_order;
 }
 
-cog_component cog_mesh_component(void) {
+cog_component scene_mesh_component(void) {
     return scene_components.mesh;
 }
 
-cog_component cog_material_component(void) {
+cog_component scene_material_component(void) {
     return scene_components.material;
 }
 
-cog_component cog_camera_component(void) {
+cog_component scene_camera_component(void) {
     return scene_components.camera;
 }
 
-cog_component cog_light_component(void) {
+cog_component scene_light_component(void) {
     return scene_components.light;
 }
 
-cog_component cog_sprite_component(void) {
+cog_component scene_sprite_component(void) {
     return scene_components.sprite;
 }
 
-cog_component cog_text_component(void) {
+cog_component scene_text_component(void) {
     return scene_components.text;
 }
 
-cog_component cog_sound_emitter_component(void) {
+cog_component scene_sound_emitter_component(void) {
     return scene_components.sound_emitter;
 }
 
-cog_component cog_animation_state_component(void) {
+cog_component scene_animation_state_component(void) {
     return scene_components.animation_state;
 }
 
-cog_component cog_world_transform_component(void) {
+cog_component scene_world_transform_component(void) {
     return scene_components.world_transform;
 }
 
-cog_component cog_bounds_component(void) {
+cog_component scene_bounds_component(void) {
     return scene_components.bounds;
 }
 
-cog_component cog_sprite_data_component(void) {
+cog_component scene_sprite_data_component(void) {
     return scene_components.sprite_data;
 }
 
-cog_component cog_text_data_component(void) {
+cog_component scene_text_data_component(void) {
     return scene_components.text_data;
 }
 
-cog_component cog_clip_component(void) {
+cog_component scene_clip_component(void) {
     return scene_components.clip;
 }
 
@@ -118,10 +118,10 @@ cog_component cog_clip_component(void) {
 static bool register_components(const char *call) {
     bool registered = true;
     for (size_t i = 0; i < sizeof components / sizeof *components; i++) {
-        if (!*components[i].id) *components[i].id = cog_component_register(components[i].name, components[i].size);
+        if (!*components[i].id) *components[i].id = ecs_api->component_register(components[i].name, components[i].size);
         registered &= *components[i].id != 0;
     }
-    if (!registered) cog_fail_at_call(call, "a name of scene's components is a component's name already");
+    if (!registered) core_api->fail_at_call(call, "a name of scene's components is a component's name already");
     return registered;
 }
 
@@ -152,15 +152,15 @@ static struct {
 // False, failing call, on a background job's item.
 static bool usable(const char *call) {
     if (!cog_job_in_background_item()) return true;
-    cog_fail_at_call(call, "scene calls do nothing in a background job");
+    core_api->fail_at_call(call, "scene calls do nothing in a background job");
     return false;
 }
 
 // s's world, NULL where it is gone, failing call, where given.
-static ecs_world *world_of(const scene *s, const char *call) {
-    ecs_world *world = ecs_world_get(s->world, nullptr);
+static const cog_world_head *world_of(const scene *s, const char *call) {
+    const cog_world_head *world = ecs_api->world_head(s->world, nullptr);
     if (!world && call)
-        cog_fail_at_call(call, "the world 0x%016" PRIx64 " of scene 0x%016" PRIx64 " is destroyed", s->world.id,
+        core_api->fail_at_call(call, "the world 0x%016" PRIx64 " of scene 0x%016" PRIx64 " is destroyed", s->world.id,
                          s->handle.id);
     return world;
 }
@@ -185,33 +185,33 @@ static scene *scene_over(cog_world world) {
 
 // Applies what s's buffer holds, at once.
 static void apply(scene *s) {
-    ecs_command_buffer_apply(s->buffer, "cog_scene_update");
+    ecs_api->command_buffer_apply(s->buffer, "scene_api->update");
 }
 
 // Sets entity's component to value, adding it where it lacks it, or removes it for a NULL value, at once.
 static void put(scene *s, cog_entity entity, cog_component component, const void *value) {
-    if (value) cog_command_buffer_set_or_add(s->buffer, &entity, 1, component, value);
-    else cog_command_buffer_remove(s->buffer, &entity, 1, component);
+    if (value) ecs_api->command_buffer_set_or_add(s->buffer, &entity, 1, component, value);
+    else ecs_api->command_buffer_remove(s->buffer, &entity, 1, component);
     apply(s);
 }
 
 // Scenes.
 
-cog_scene cog_scene_create(cog_world world) {
-    if (!world.id || !usable(__func__)) return (cog_scene){};
-    if (!ecs_world_use(world, __func__)) return (cog_scene){};
+cog_scene scene_create(cog_world world) {
+    if (!world.id || !usable("scene_api->create")) return (cog_scene){};
+    if (!ecs_api->world_head(world, "scene_api->create")) return (cog_scene){};
     const scene *over = scene_over(world);
     if (over) {
-        cog_fail_at_call(__func__, "world 0x%016" PRIx64 " has a scene already, scene 0x%016" PRIx64, world.id,
+        core_api->fail_at_call("scene_api->create", "world 0x%016" PRIx64 " has a scene already, scene 0x%016" PRIx64, world.id,
                          over->handle.id);
         return (cog_scene){};
     }
-    if (!register_components(__func__)) return (cog_scene){};
+    if (!register_components("scene_api->create")) return (cog_scene){};
     scene_embed();
-    scene *s = cog_alloc_zero(sizeof *s);
-    s->handle = (cog_scene){cog_handle_make(&scenes, s)};
+    scene *s = core_api->alloc_zero(sizeof *s);
+    s->handle = (cog_scene){core_api->handle_make(&scenes, s)};
     s->world = world;
-    s->buffer = cog_world_get_command_buffer(world);
+    s->buffer = ecs_api->world_get_command_buffer(world);
     scene_tree_make(&s->tree, world);
     s->derived = scene_derived_make(world);
     s->entities = scene_entities_make(world);
@@ -233,26 +233,26 @@ cog_scene cog_scene_create(cog_world world) {
                                3},
     };
     for (scene_query which = 0; which < SCENE_QUERY_COUNT; which++)
-        s->queries[which] = cog_query_create(world, query_terms[which].terms, query_terms[which].count);
+        s->queries[which] = ecs_api->query_create(world, query_terms[which].terms, query_terms[which].count);
     s->render = scene_render_make(world);
     s->debug.layers = UINT32_MAX;
     if (created.count == created.capacity) {
         created.capacity = created.capacity ? created.capacity * 2 : 4;
-        created.scenes = cog_realloc(created.scenes, created.capacity * sizeof *created.scenes);
+        created.scenes = core_api->realloc(created.scenes, created.capacity * sizeof *created.scenes);
     }
     created.scenes[created.count++] = s;
     return s->handle;
 }
 
-void cog_scene_destroy(cog_scene id) {
-    if (!id.id || !usable(__func__)) return;
-    scene *s = cog_handle_retire(&scenes, id.id, __func__);
+void scene_destroy(cog_scene id) {
+    if (!id.id || !usable("scene_api->destroy")) return;
+    scene *s = core_api->handle_retire(&scenes, id.id, "scene_api->destroy");
     if (!s) return;
     uint32_t i = 0;
     while (created.scenes[i] != s) i++;
     memmove(&created.scenes[i], &created.scenes[i + 1], (--created.count - i) * sizeof *created.scenes);
     // A world destroyed took the buffer and the queries with it.
-    if (world_of(s, nullptr)) cog_command_buffer_discard(s->buffer);
+    if (world_of(s, nullptr)) ecs_api->command_buffer_discard(s->buffer);
     scene_tree_free(&s->tree, s->world);
     scene_derived_free(s->derived);
     scene_entities_free(s->entities);
@@ -262,13 +262,13 @@ void cog_scene_destroy(cog_scene id) {
     for (scene_query which = 0; which < SCENE_QUERY_COUNT; which++) scene_query_destroy(s->world, s->queries[which]);
     scene_render_free(s->render);
     scene_debug_free(&s->debug);
-    cog_free(s);
+    core_api->free(s);
 }
 
 scene_tree *scene_tree_of(cog_world world, const char *call) {
     scene *s = scene_over(world);
     if (s) return &s->tree;
-    cog_fail_at_call(call, "world 0x%016" PRIx64 " has no scene", world.id);
+    core_api->fail_at_call(call, "world 0x%016" PRIx64 " has no scene", world.id);
     return nullptr;
 }
 
@@ -278,7 +278,7 @@ scene_tree *scene_get_tree(cog_scene id, const char *call) {
 }
 
 void scene_query_destroy(cog_world world, cog_query query) {
-    if (ecs_world_get(world, nullptr)) cog_query_destroy(query);
+    if (ecs_api->world_head(world, nullptr)) ecs_api->query_destroy(query);
 }
 
 void scene_sprites_derive(cog_scene id, const char *call) {
@@ -314,10 +314,10 @@ void scene_sounds_follow(cog_scene id, const char *call) {
 bool scene_entity_get(cog_scene id, cog_entity entity, cog_component component, const void **value,
                       const char *call) {
     scene *s = find_scene(id, call);
-    ecs_record *record = s ? ecs_entity_record(world_of(s, call), entity) : nullptr;
+    const cog_world_head *world = s ? world_of(s, call) : nullptr;
+    const cog_record *record = world ? cog_world_record(world, entity) : nullptr;
     if (!record || !record->table) return false;
-    char *column = ecs_chunk_column(record->table, record->chunk, component);
-    *value = column ? column + (size_t)record->row * ecs_component_size(component) : nullptr;
+    *value = cog_record_value(record, component);
     return true;
 }
 
@@ -328,7 +328,7 @@ void scene_entity_put(cog_scene id, cog_entity entity, cog_component component, 
 
 void scene_render_default(cog_gfx_texture target) {
     for (uint32_t i = 0; i < created.count; i++)
-        if (world_of(created.scenes[i], nullptr)) cog_scene_render_forward(created.scenes[i]->handle, target);
+        if (world_of(created.scenes[i], nullptr)) scene_render_forward(created.scenes[i]->handle, target);
 }
 
 cog_world scene_get_world(cog_scene id, const char *call) {
@@ -361,7 +361,7 @@ void scene_waiting_add(scene_waiting *waiting, uint32_t index_count, cog_entity 
     if (index_count > waiting->listed_capacity) {
         uint32_t capacity = waiting->listed_capacity ? waiting->listed_capacity : 64;
         while (capacity < index_count) capacity *= 2;
-        waiting->listed = cog_realloc(waiting->listed, capacity * sizeof *waiting->listed);
+        waiting->listed = core_api->realloc(waiting->listed, capacity * sizeof *waiting->listed);
         memset(waiting->listed + waiting->listed_capacity, 0,
                (capacity - waiting->listed_capacity) * sizeof *waiting->listed);
         waiting->listed_capacity = capacity;
@@ -370,7 +370,7 @@ void scene_waiting_add(scene_waiting *waiting, uint32_t index_count, cog_entity 
     waiting->listed[entity.index] = entity.generation;
     if (waiting->count == waiting->capacity) {
         waiting->capacity = waiting->capacity ? waiting->capacity * 2 : 16;
-        waiting->entities = cog_realloc(waiting->entities, waiting->capacity * sizeof *waiting->entities);
+        waiting->entities = core_api->realloc(waiting->entities, waiting->capacity * sizeof *waiting->entities);
     }
     waiting->entities[waiting->count++] = entity;
 }
@@ -383,7 +383,7 @@ uint32_t scene_waiting_take(scene_waiting *waiting) {
 }
 
 void scene_waiting_free(scene_waiting *waiting) {
-    cog_free(waiting->entities);
-    cog_free(waiting->listed);
+    core_api->free(waiting->entities);
+    core_api->free(waiting->listed);
     *waiting = (scene_waiting){};
 }

@@ -5,10 +5,8 @@
 // to a texture still loading or reloading held until its loader's data (api.md, Textures, Handles and formats;
 // architecture.md, Graphics, Resources and Errors). Engine tests run in a child each.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "gfx/lacks.h"
 #include "gfx/resources.h"
 #include "probe.h"
@@ -140,7 +138,7 @@ TEST(each_format_maps_to_its_upload_layout_compressed_blocks_included) {
 
 TEST(no_format_is_supported_before_the_device_exists) {
     for (cog_gfx_format format = COG_GFX_FORMAT_NONE; format <= COG_GFX_FORMAT_ASTC_4X4; format++)
-        CHECK(!cog_gfx_is_format_supported(format));
+        CHECK(!gfx_api->is_format_supported(format));
 }
 
 // ---- Descs WebGPU forbids
@@ -205,10 +203,10 @@ static const refused refusals[] = {
 static void check_refusals(size_t first) {
     char error[160];
     for (size_t i = first; i < first + 8 && i < sizeof refusals / sizeof *refusals; i++) {
-        snprintf(error, sizeof error, "cog_gfx_texture_create: %s", refusals[i].error);
+        snprintf(error, sizeof error, "gfx_api->texture_create: %s", refusals[i].error);
         EXPECT_ERROR(strdup(error));
-        CHECK_EQ_UINT(0, cog_gfx_texture_create(cog_new_resource_id(), &refusals[i].desc).id);
-        CHECK_EQ_STR(error, cog_get_last_error());
+        CHECK_EQ_UINT(0, gfx_api->texture_create(core_api->new_resource_id(), &refusals[i].desc).id);
+        CHECK_EQ_STR(error, core_api->get_last_error());
     }
 }
 
@@ -275,13 +273,13 @@ static void check_update_refusals(size_t first) {
     char error[160];
     for (size_t i = first; i < first + 7 && i < sizeof update_refusals / sizeof *update_refusals; i++) {
         const update_refused *u = &update_refusals[i];
-        cog_gfx_texture texture = cog_gfx_texture_create(cog_new_resource_id(), &u->desc);
+        cog_gfx_texture texture = gfx_api->texture_create(core_api->new_resource_id(), &u->desc);
         CHECK(texture.id != 0);
-        snprintf(error, sizeof error, "cog_gfx_texture_update: %s", u->error);
+        snprintf(error, sizeof error, "gfx_api->texture_update: %s", u->error);
         EXPECT_ERROR(strdup(error));
-        cog_gfx_texture_update(texture, &u->region, (cog_bytes){bytes, u->size});
-        CHECK_EQ_STR(error, cog_get_last_error());
-        cog_gfx_texture_destroy(texture);
+        gfx_api->texture_update(texture, &u->region, (cog_bytes){bytes, u->size});
+        CHECK_EQ_STR(error, core_api->get_last_error());
+        gfx_api->texture_destroy(texture);
     }
 }
 
@@ -295,11 +293,11 @@ TEST(an_update_of_the_wrong_size_off_whole_blocks_or_into_depth32f_d24s8_or_msaa
 }
 
 TEST(an_update_with_no_data_is_refused_and_one_to_handle_0_ignored) {
-    EXPECT_ERROR("cog_gfx_texture_update: data.ptr is NULL");
-    cog_gfx_texture_update((cog_gfx_texture){1}, nullptr, (cog_bytes){});
-    CHECK_EQ_STR("cog_gfx_texture_update: data.ptr is NULL", cog_get_last_error());
+    EXPECT_ERROR("gfx_api->texture_update: data.ptr is NULL");
+    gfx_api->texture_update((cog_gfx_texture){1}, nullptr, (cog_bytes){});
+    CHECK_EQ_STR("gfx_api->texture_update: data.ptr is NULL", core_api->get_last_error());
     // Handle 0, silently.
-    cog_gfx_texture_update((cog_gfx_texture){}, nullptr, COG_BYTES(bytes));
+    gfx_api->texture_update((cog_gfx_texture){}, nullptr, COG_BYTES(bytes));
 }
 
 // A cog_test_run body running checks, whose CHECKs return from it.
@@ -330,19 +328,19 @@ static void make_and_update(cog_gfx_texture_type type, cog_gfx_format format) {
                                  .mips = COG_GFX_ALL_MIPS,
                                  .render_target = !layout.writable,
                                  .data = layout.writable ? (cog_bytes){bytes, size} : (cog_bytes){}};
-    cog_gfx_texture texture = cog_gfx_texture_create(cog_new_resource_id(), &desc);
+    cog_gfx_texture texture = gfx_api->texture_create(core_api->new_resource_id(), &desc);
     CHECK(texture.id != 0);
     made[made_count++] = texture;
     if (!layout.writable) return;
-    cog_gfx_texture_update(texture, &(cog_gfx_texture_region){.mip = 1},
-                           (cog_bytes){bytes, 4 * 4 * layout.block_bytes});
+    gfx_api->texture_update(texture, &(cog_gfx_texture_region){.mip = 1},
+                            (cog_bytes){bytes, 4 * 4 * layout.block_bytes});
     // A depth texture is written a whole mip at a time.
     cog_gfx_texture_region layer = {.layer = layers > 1 ? 3 % layers : 0, .x = 2, .y = 2, .size = {4, 4}};
     if (layout.depth) layer = (cog_gfx_texture_region){.layer = layer.layer, .size = {8, 8}};
-    cog_gfx_texture_update(texture, &layer,
-                           (cog_bytes){bytes, (size_t)layer.size.w * (size_t)layer.size.h * layout.block_bytes});
+    gfx_api->texture_update(texture, &layer,
+                            (cog_bytes){bytes, (size_t)layer.size.w * (size_t)layer.size.h * layout.block_bytes});
     // The last mip, of a 3D texture its last slice.
-    cog_gfx_texture_update(texture, &(cog_gfx_texture_region){.mip = 3}, (cog_bytes){bytes, layout.block_bytes});
+    gfx_api->texture_update(texture, &(cog_gfx_texture_region){.mip = 3}, (cog_bytes){bytes, layout.block_bytes});
 }
 
 static void check_every_type_and_format(void) {
@@ -361,19 +359,21 @@ static void check_every_type_and_format(void) {
         {.type = COG_GFX_TEXTURE_2D_ARRAY, .format = COG_GFX_FORMAT_R32U, .size = {8, 8}, .layers = 2, .storage = true},
     };
     for (size_t i = 0; i < sizeof more / sizeof *more; i++) {
-        made[made_count] = cog_gfx_texture_create(cog_new_resource_id(), &more[i]);
+        made[made_count] = gfx_api->texture_create(core_api->new_resource_id(), &more[i]);
         CHECK(made[made_count++].id != 0);
     }
-    CHECK(cog_test_step());
-    for (uint32_t i = 0; i < made_count; i++) CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(made[i]));
+    CHECK(platform_api->test_step());
+    for (uint32_t i = 0; i < made_count; i++) CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(made[i]));
     // Every update has run: a device error would be logged by now.
-    CHECK(cog_test_step());
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK(platform_api->test_step());
+    CHECK_EQ_STR("", core_api->get_last_error());
 }
 
 BODY(check_every_type_and_format)
 
 TEST_CHILD(makes_every_type_and_format) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_check_every_type_and_format, nullptr));
 }
 
@@ -387,22 +387,24 @@ TEST(every_type_and_uncompressed_format_is_created_with_data_and_updated_at_a_mi
 
 static void check_supported_formats(void) {
     for (cog_gfx_format format = COG_GFX_FORMAT_R8; format <= COG_GFX_FORMAT_DEPTH24_STENCIL8; format++)
-        CHECK(cog_gfx_is_format_supported(format));
-    CHECK(!cog_gfx_is_format_supported(COG_GFX_FORMAT_NONE));
+        CHECK(gfx_api->is_format_supported(format));
+    CHECK(!gfx_api->is_format_supported(COG_GFX_FORMAT_NONE));
     WGPUDevice device = cog_gfx_device();
     bool bc = wgpuDeviceHasFeature(device, WGPUFeatureName_TextureCompressionBC);
     bool etc2 = wgpuDeviceHasFeature(device, WGPUFeatureName_TextureCompressionETC2);
     bool astc = wgpuDeviceHasFeature(device, WGPUFeatureName_TextureCompressionASTC);
     for (cog_gfx_format format = COG_GFX_FORMAT_BC1; format <= COG_GFX_FORMAT_BC7; format++)
-        CHECK_EQ_INT(bc, cog_gfx_is_format_supported(format));
-    CHECK_EQ_INT(etc2, cog_gfx_is_format_supported(COG_GFX_FORMAT_ETC2_RGB8));
-    CHECK_EQ_INT(etc2, cog_gfx_is_format_supported(COG_GFX_FORMAT_ETC2_RGBA8));
-    CHECK_EQ_INT(astc, cog_gfx_is_format_supported(COG_GFX_FORMAT_ASTC_4X4));
+        CHECK_EQ_INT(bc, gfx_api->is_format_supported(format));
+    CHECK_EQ_INT(etc2, gfx_api->is_format_supported(COG_GFX_FORMAT_ETC2_RGB8));
+    CHECK_EQ_INT(etc2, gfx_api->is_format_supported(COG_GFX_FORMAT_ETC2_RGBA8));
+    CHECK_EQ_INT(astc, gfx_api->is_format_supported(COG_GFX_FORMAT_ASTC_4X4));
 }
 
 BODY(check_supported_formats)
 
 TEST_CHILD(reads_the_formats_supported) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_check_supported_formats, nullptr));
 }
 
@@ -424,7 +426,7 @@ static void check_compressed(const cog_gfx_format *formats, uint32_t count, WGPU
     cog_gfx_texture textures[3 * 4];
     uint32_t n = 0;
     for (uint32_t i = 0; i < count; i++) {
-        CHECK(cog_gfx_is_format_supported(formats[i]));
+        CHECK(gfx_api->is_format_supported(formats[i]));
         uint32_t block = cog_gfx_format_layout_of(formats[i]).block_bytes;
         for (size_t t = 0; t < 3; t++) {
             uint32_t layers = t == 0 ? 1 : t == 1 ? 2 : 6;
@@ -434,20 +436,20 @@ static void check_compressed(const cog_gfx_format *formats, uint32_t count, WGPU
                                          .layers = t == 1 ? 2 : 0,
                                          .mips = COG_GFX_ALL_MIPS,
                                          .data = {bytes, 4 * block * layers}};
-            cog_gfx_texture texture = cog_gfx_texture_create(cog_new_resource_id(), &desc);
+            cog_gfx_texture texture = gfx_api->texture_create(core_api->new_resource_id(), &desc);
             CHECK(texture.id != 0);
             textures[n++] = texture;
-            cog_gfx_texture_update(texture,
-                                   &(cog_gfx_texture_region){.layer = layers - 1, .x = 4, .y = 4, .size = {4, 4}},
-                                   (cog_bytes){bytes, block});
-            cog_gfx_texture_update(texture, &(cog_gfx_texture_region){.mip = 1}, (cog_bytes){bytes, block});
-            cog_gfx_texture_update(texture, &(cog_gfx_texture_region){.mip = 3, .size = {4, 4}}, (cog_bytes){bytes, block});
+            gfx_api->texture_update(texture,
+                                    &(cog_gfx_texture_region){.layer = layers - 1, .x = 4, .y = 4, .size = {4, 4}},
+                                    (cog_bytes){bytes, block});
+            gfx_api->texture_update(texture, &(cog_gfx_texture_region){.mip = 1}, (cog_bytes){bytes, block});
+            gfx_api->texture_update(texture, &(cog_gfx_texture_region){.mip = 3, .size = {4, 4}}, (cog_bytes){bytes, block});
         }
     }
-    CHECK(cog_test_step());
-    for (uint32_t i = 0; i < n; i++) CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(textures[i]));
-    CHECK(cog_test_step());
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK(platform_api->test_step());
+    for (uint32_t i = 0; i < n; i++) CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(textures[i]));
+    CHECK(platform_api->test_step());
+    CHECK_EQ_STR("", core_api->get_last_error());
 }
 
 static void check_bc(void) {
@@ -470,14 +472,20 @@ BODY(check_etc2)
 BODY(check_astc)
 
 TEST_CHILD(makes_bc_textures) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_check_bc, nullptr));
 }
 
 TEST_CHILD(makes_etc2_textures) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_check_etc2, nullptr));
 }
 
 TEST_CHILD(makes_astc_textures) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_check_astc, nullptr));
 }
 
@@ -502,22 +510,24 @@ TEST(astc_textures_are_created_with_data_and_updated_in_whole_blocks_where_the_d
 // A device made without compression.
 
 static void check_lacking(void) {
-    CHECK(!cog_gfx_is_format_supported(COG_GFX_FORMAT_BC1));
-    CHECK(!cog_gfx_is_format_supported(COG_GFX_FORMAT_ASTC_4X4));
-    CHECK(cog_gfx_is_format_supported(COG_GFX_FORMAT_RGBA8));
-    cog_gfx_texture texture = cog_gfx_texture_create(
-        cog_new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_BC1, .size = {4, 4}});
+    CHECK(!gfx_api->is_format_supported(COG_GFX_FORMAT_BC1));
+    CHECK(!gfx_api->is_format_supported(COG_GFX_FORMAT_ASTC_4X4));
+    CHECK(gfx_api->is_format_supported(COG_GFX_FORMAT_RGBA8));
+    cog_gfx_texture texture = gfx_api->texture_create(
+        core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_BC1, .size = {4, 4}});
     CHECK(texture.id != 0);
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_texture_get_state(texture));
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->texture_get_state(texture));
     // Found later: no call failed.
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("", core_api->get_last_error());
     printf("handle 0x%016llx\n", (unsigned long long)texture.id);
 }
 
 BODY(check_lacking)
 
 TEST_CHILD(makes_a_texture_the_device_lacks) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     cog_gfx_without_compression = true;
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_check_lacking, nullptr));
 }
@@ -555,15 +565,15 @@ static void fill(uint8_t pixels[4 * 4 * 4], const uint8_t colour[4], int count) 
 static void check_read_back(void) {
     uint8_t pixels[4 * 4 * 4];
     for (int i = 0; i < 4 * 4 * 4; i++) pixels[i] = (uint8_t)(i * 3 + 1);
-    probed = cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
-                                                                                   .size = {4, 4},
-                                                                                   .mips = COG_GFX_ALL_MIPS,
-                                                                                   .data = COG_BYTES(pixels)});
+    probed = gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
+                                                                                    .size = {4, 4},
+                                                                                    .mips = COG_GFX_ALL_MIPS,
+                                                                                    .data = COG_BYTES(pixels)});
     PROBE({0, 0, {1, 4, 7, 10}}, {3, 0, {37, 40, 43, 46}}, {1, 2, {109, 112, 115, 118}},
           {3, 3, {181, 184, 187, 190}});
     uint8_t blues[2 * 2 * 4];
     fill(blues, blue, 4);
-    cog_gfx_texture_update(probed, &(cog_gfx_texture_region){.x = 1, .y = 2, .size = {2, 2}}, COG_BYTES(blues));
+    gfx_api->texture_update(probed, &(cog_gfx_texture_region){.x = 1, .y = 2, .size = {2, 2}}, COG_BYTES(blues));
     PROBE({0, 0, {1, 4, 7, 10}}, {1, 2, {0, 0, 255, 255}}, {2, 3, {0, 0, 255, 255}}, {3, 3, {181, 184, 187, 190}},
           {0, 2, {97, 100, 103, 106}});
 }
@@ -571,7 +581,9 @@ static void check_read_back(void) {
 BODY(check_read_back)
 
 TEST_CHILD(reads_a_texture_back) {
-    cog_on_render(render_reading, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_reading, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {4, 4}}, body_check_read_back, nullptr));
 }
 
@@ -587,12 +599,12 @@ static cog_resource_state target_state;
 static cog_size target_size;
 
 static void render_reading_the_target(void *, cog_gfx_texture target) {
-    target_state = cog_gfx_texture_get_state(target);
-    target_size = cog_gfx_texture_get_size(target);
+    target_state = gfx_api->texture_get_state(target);
+    target_size = gfx_api->texture_get_size(target);
 }
 
 static void check_target(void) {
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, target_state);
     CHECK_EQ_INT(70, target_size.w);
     CHECK_EQ_INT(33, target_size.h);
@@ -601,7 +613,9 @@ static void check_target(void) {
 BODY(check_target)
 
 TEST_CHILD(reads_the_target_as_a_texture) {
-    cog_on_render(render_reading_the_target, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_reading_the_target, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {70, 33}}, body_check_target, nullptr));
 }
 
@@ -621,41 +635,41 @@ static const char held_id[] = "gen/held.tex";
 static void load_held(void *, cog_resource res, const char *, cog_bytes, bool) {
     uint8_t pixels[4 * 4 * 4];
     fill(pixels, black, 16);
-    cog_gfx_texture_create(res, &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
-                                                         .size = {4, 4},
-                                                         .data = COG_BYTES(pixels)});
+    gfx_api->texture_create(res, &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
+                                                          .size = {4, 4},
+                                                          .data = COG_BYTES(pixels)});
 }
 
 // Steps until the file system holds a read of the texture's file.
 static void step_until_read(void) {
-    while (!held_count()) CHECK(cog_test_step());
+    while (!held_count()) CHECK(platform_api->test_step());
 }
 
 static void step_until_ready(cog_gfx_texture texture) {
-    while (cog_gfx_texture_get_state(texture) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(texture));
+    while (gfx_api->texture_get_state(texture) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(texture));
 }
 
 static void check_held(void) {
     serve(FILES({held_id, "texture"}), true);
-    probed = cog_gfx_texture_get(held_id);
+    probed = gfx_api->texture_get(held_id);
     step_until_read();
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(probed));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(probed));
     // Into a handle holding nothing yet: red, then blue over it, in order.
     uint8_t reds[2 * 2 * 4], blues[2 * 2 * 4], greens[2 * 2 * 4];
     fill(reds, red, 4);
     fill(blues, blue, 4);
     fill(greens, green, 4);
-    cog_gfx_texture_update(probed, &(cog_gfx_texture_region){.size = {2, 2}}, COG_BYTES(reds));
-    cog_gfx_texture_update(probed, &(cog_gfx_texture_region){.x = 1, .y = 1, .size = {2, 2}}, COG_BYTES(blues));
+    gfx_api->texture_update(probed, &(cog_gfx_texture_region){.size = {2, 2}}, COG_BYTES(reds));
+    gfx_api->texture_update(probed, &(cog_gfx_texture_region){.x = 1, .y = 1, .size = {2, 2}}, COG_BYTES(blues));
     answer_held();
     step_until_ready(probed);
     PROBE({0, 0, {255, 0, 0, 255}}, {1, 0, {255, 0, 0, 255}}, {1, 1, {0, 0, 255, 255}}, {2, 2, {0, 0, 255, 255}},
           {3, 3, {0, 0, 0, 255}});
     // Lost, as with the device, and reloading: green waits for the reload's black.
-    cog_resource_lost(probed.id, cog_resource_object(probed.id, &cog_gfx_texture_resource, "test", nullptr, nullptr));
-    cog_resource_reload(held_id);
-    cog_gfx_texture_update(probed, &(cog_gfx_texture_region){.x = 2, .y = 2, .size = {2, 2}}, COG_BYTES(greens));
+    core_api->resource_lost(probed.id, core_api->resource_object(probed.id, &cog_gfx_texture_resource, "test", nullptr, nullptr));
+    core_api->resource_reload(held_id);
+    gfx_api->texture_update(probed, &(cog_gfx_texture_region){.x = 2, .y = 2, .size = {2, 2}}, COG_BYTES(greens));
     step_until_read();
     answer_held();
     step_until_ready(probed);
@@ -665,8 +679,10 @@ static void check_held(void) {
 BODY(check_held)
 
 TEST_CHILD(updates_a_loading_texture) {
-    cog_on_resource_request(held_id, true, load_held, nullptr);
-    cog_on_render(render_reading, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    cog_plugin_register_loader(held_id, true, load_held, nullptr);
+    platform_api->on_render(render_reading, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {4, 4}}, body_check_held, nullptr));
 }
 

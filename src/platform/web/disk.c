@@ -9,8 +9,8 @@
 // them.
 
 #include "platform/platform.h"
-#include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <string.h>
 
@@ -61,11 +61,11 @@ uint32_t cog_web_disk_writes_in_browser(void) {
     return writes_in_browser;
 }
 
-// root and path joined by a slash, or either alone where the other is empty, without a trailing slash, from cog_alloc.
+// root and path joined by a slash, or either alone where the other is empty, without a trailing slash, from core_api->alloc.
 static char *join(const char *root, const char *path) {
     size_t root_length = strlen(root), path_length = strlen(path);
     while (path_length > 0 && path[path_length - 1] == '/') path_length--;
-    char *joined = cog_alloc(root_length + 1 + path_length + 1);
+    char *joined = core_api->alloc(root_length + 1 + path_length + 1);
     memcpy(joined, root, root_length);
     if (root_length > 0 && path_length > 0) joined[root_length++] = '/';
     memcpy(joined + root_length, path, path_length);
@@ -74,19 +74,19 @@ static char *join(const char *root, const char *path) {
 }
 
 static void free_task(disk_task *task) {
-    cog_free(task->location);
-    cog_free(task);
+    core_api->free(task->location);
+    core_api->free(task);
 }
 
 // Ends task: its request completed with result and nothing more, and task freed.
 static void end_task(disk_task *task, cog_fs_result result) {
     if (is_write_or_remove(task->operation)) writes_in_browser--;
     switch (task->operation) {
-    case operation_read: cog_fs_complete_read(task->request, result, (cog_bytes){}); break;
-    case operation_stat: cog_fs_complete_stat(task->request, result, (cog_fs_entry){}); break;
-    case operation_list: cog_fs_complete_list(task->request, result, nullptr, 0); break;
+    case operation_read: platform_fs_complete_read(task->request, result, (cog_bytes){}); break;
+    case operation_stat: platform_fs_complete_stat(task->request, result, (cog_fs_entry){}); break;
+    case operation_list: platform_fs_complete_list(task->request, result, nullptr, 0); break;
     case operation_write:
-    case operation_remove: cog_fs_complete(task->request, result); break;
+    case operation_remove: platform_fs_complete(task->request, result); break;
     }
     free_task(task);
 }
@@ -95,34 +95,34 @@ static void end_task(disk_task *task, cog_fs_result result) {
 
 // Memory for what cog.js hands over: a read's bytes, a list's entries or why an operation failed.
 [[clang::export_name("cog_web_disk_alloc")]] void *cog_web_disk_alloc(size_t size) {
-    return cog_alloc(size);
+    return core_api->alloc(size);
 }
 
 // A read done: its bytes, from cog_web_disk_alloc, held until released; NULL when empty.
 [[clang::export_name("cog_web_disk_read")]] void cog_web_disk_read(disk_task *task, void *bytes, size_t size) {
     web_disk *disk = task->disk;
-    cog_mutex_lock(&disk->lock);
+    core_api->mutex_lock(&disk->lock);
     if (disk->held_count == disk->held_capacity) {
         disk->held_capacity = disk->held_capacity ? disk->held_capacity * 2 : 16;
-        disk->held_reads = cog_realloc(disk->held_reads, disk->held_capacity * sizeof *disk->held_reads);
+        disk->held_reads = core_api->realloc(disk->held_reads, disk->held_capacity * sizeof *disk->held_reads);
     }
     disk->held_reads[disk->held_count++] = (held_read){task->request.id, bytes};
-    cog_mutex_unlock(&disk->lock);
-    cog_fs_complete_read(task->request, COG_FS_OK, (cog_bytes){bytes, size});
+    core_api->mutex_unlock(&disk->lock);
+    platform_fs_complete_read(task->request, COG_FS_OK, (cog_bytes){bytes, size});
     free_task(task);
 }
 
 // A stat done. The size is a double, since a file's may pass 32 bits.
 [[clang::export_name("cog_web_disk_stat")]] void cog_web_disk_stat(disk_task *task, bool is_directory, double size) {
     cog_fs_entry info = {.is_directory = is_directory, .size = (uint64_t)size};
-    cog_fs_complete_stat(task->request, COG_FS_OK, info);
+    platform_fs_complete_stat(task->request, COG_FS_OK, info);
     free_task(task);
 }
 
 // A list done: count entries at entries, from cog_web_disk_alloc, one after another, each a byte that is 1 for a
 // directory, its size as 8 bytes little-endian, then its name in UTF-8 and a zero byte.
 [[clang::export_name("cog_web_disk_list")]] void cog_web_disk_list(disk_task *task, uint8_t *entries, uint32_t count) {
-    cog_fs_entry *listed = cog_alloc(count * sizeof *listed);
+    cog_fs_entry *listed = core_api->alloc(count * sizeof *listed);
     const uint8_t *at = entries;
     for (uint32_t i = 0; i < count; i++) {
         uint64_t size;
@@ -130,9 +130,9 @@ static void end_task(disk_task *task, cog_fs_result result) {
         listed[i] = (cog_fs_entry){(const char *)at + 9, at[0] == 1, size};
         at += 9 + strlen((const char *)at + 9) + 1;
     }
-    cog_fs_complete_list(task->request, COG_FS_OK, listed, count);
-    cog_free(listed);
-    cog_free(entries);
+    platform_fs_complete_list(task->request, COG_FS_OK, listed, count);
+    core_api->free(listed);
+    core_api->free(entries);
     free_task(task);
 }
 
@@ -144,9 +144,9 @@ static void end_task(disk_task *task, cog_fs_result result) {
 // Any operation failed, logged with the path and the reason, length bytes of UTF-8 from cog_web_disk_alloc.
 [[clang::export_name("cog_web_disk_fail")]] void cog_web_disk_fail(disk_task *task, char *reason, size_t length) {
     const char *database = task->disk->database;
-    cog_fail_later("\"%s%s%s\": could not %s it: %.*s", database ? database : "", database ? "/" : "", task->location,
+    core_api->fail_later("\"%s%s%s\": could not %s it: %.*s", database ? database : "", database ? "/" : "", task->location,
                    operation_names[task->operation], (int)length, reason);
-    cog_free(reason);
+    core_api->free(reason);
     end_task(task, COG_FS_ERROR);
 }
 
@@ -155,7 +155,7 @@ static void end_task(disk_task *task, cog_fs_result result) {
 static void start_operation(void *payload, cog_fs_request request, operation operation, const char *path,
                             cog_bytes data) {
     web_disk *disk = payload;
-    disk_task *task = cog_alloc(sizeof *task);
+    disk_task *task = core_api->alloc(sizeof *task);
     *task = (disk_task){disk, request, operation, join(disk->root, path)};
     if (is_write_or_remove(operation)) writes_in_browser++;
     size_t database_length = disk->database ? strlen(disk->database) : 0;
@@ -173,7 +173,7 @@ static void disk_stat(void *payload, cog_fs_request request, const char *path) {
 
 static void disk_list(void *payload, cog_fs_request request, const char *path) {
     web_disk *disk = payload;
-    if (!disk->database) cog_fs_complete_list(request, COG_FS_ERROR, nullptr, 0);
+    if (!disk->database) platform_fs_complete_list(request, COG_FS_ERROR, nullptr, 0);
     else start_operation(payload, request, operation_list, path, (cog_bytes){});
 }
 
@@ -188,24 +188,24 @@ static void disk_remove(void *payload, cog_fs_request request, const char *path)
 static void disk_release(void *payload, cog_fs_request request) {
     web_disk *disk = payload;
     void *bytes = nullptr;
-    cog_mutex_lock(&disk->lock);
+    core_api->mutex_lock(&disk->lock);
     for (uint32_t i = 0; i < disk->held_count; i++) {
         if (disk->held_reads[i].request != request.id) continue;
         bytes = disk->held_reads[i].bytes;
         disk->held_reads[i] = disk->held_reads[--disk->held_count];
         break;
     }
-    cog_mutex_unlock(&disk->lock);
-    cog_free(bytes);
+    core_api->mutex_unlock(&disk->lock);
+    core_api->free(bytes);
 }
 
 // The file space calls it once every read's bytes are released, so none is held.
 static void disk_destroy(void *payload) {
     web_disk *disk = payload;
-    cog_free(disk->held_reads);
-    cog_free(disk->database);
-    cog_free(disk->root);
-    cog_free(disk);
+    core_api->free(disk->held_reads);
+    core_api->free(disk->database);
+    core_api->free(disk->root);
+    core_api->free(disk);
 }
 
 static const cog_fs_writer disk_writer = {
@@ -218,7 +218,7 @@ static const cog_fs_writer disk_writer = {
 
 // A disk over root, in the IndexedDB database named database, or over HTTP for NULL.
 static web_disk *make_disk(const char *database, const char *root) {
-    web_disk *disk = cog_alloc_zero(sizeof *disk);
+    web_disk *disk = core_api->alloc_zero(sizeof *disk);
     disk->database = database ? join("", database) : nullptr;
     disk->root = join("", root);
     return disk;
@@ -234,19 +234,20 @@ static bool check_name(const char *call, const char *what, const char *name, boo
                         : app && strchr(name, '/') ? "may not contain \"/\""
                                                    : nullptr;
     if (!wrong) return true;
-    if (name) cog_fail_at_call(call, "\"%s\": the %s %s", name, what, wrong);
-    else cog_fail_at_call(call, "the %s %s", what, wrong);
+    if (name) core_api->fail_at_call(call, "\"%s\": the %s %s", name, what, wrong);
+    else core_api->fail_at_call(call, "the %s %s", what, wrong);
     return false;
 }
 
-cog_fs cog_fs_create_disk(const char *root) {
-    if (!check_name(__func__, "root", root, false)) return (cog_fs){};
-    return cog_fs_create(&disk_writer.reader, make_disk(nullptr, root));
+cog_fs platform_fs_create_disk(const char *root) {
+    if (!check_name("platform_api->fs_create_disk", "root", root, false)) return (cog_fs){};
+    return platform_fs_create(&disk_writer.reader, make_disk(nullptr, root));
 }
 
-cog_fs_rw cog_fs_rw_create_disk(const char *app_name, const char *root) {
+cog_fs_rw platform_fs_rw_create_disk(const char *app_name, const char *root) {
     if (!app_name) app_name = "cog-engine";
-    if (!check_name(__func__, "app name", app_name, true) || !check_name(__func__, "root", root, false))
+    if (!check_name("platform_api->fs_rw_create_disk", "app name", app_name, true) ||
+        !check_name("platform_api->fs_rw_create_disk", "root", root, false))
         return (cog_fs_rw){};
-    return cog_fs_rw_create(&disk_writer, make_disk(app_name, root));
+    return platform_fs_rw_create(&disk_writer, make_disk(app_name, root));
 }

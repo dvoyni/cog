@@ -12,6 +12,20 @@
 #endif
 
 #include "cog.h"
+#include "core/api.h"
+
+// The libraries' allocations, through the registered core, so a wrapper of its alloc, realloc and free sees them.
+static void *library_alloc(size_t size) {
+    return core_api->alloc(size);
+}
+
+static void *library_realloc(void *ptr, size_t size) {
+    return core_api->realloc(ptr, size);
+}
+
+static void library_free(void *ptr) {
+    core_api->free(ptr);
+}
 
 // stb_vorbis has no switch for internal linkage. Its header part declares the
 // API extern, so it is read with extern meaning static, and the definitions
@@ -70,18 +84,18 @@ static FILE *open_no_file(const char *, const char *) {
 #define MA_NO_DEVICE_IO
 #define MA_NO_THREADING
 #endif
-#define MA_MALLOC(size) cog_alloc(size)
-#define MA_REALLOC(ptr, size) cog_realloc((ptr), (size))
-#define MA_FREE(ptr) cog_free(ptr)
-#define MA_DR_WAV_MALLOC(size) cog_alloc(size)
-#define MA_DR_WAV_REALLOC(ptr, size) cog_realloc((ptr), (size))
-#define MA_DR_WAV_FREE(ptr) cog_free(ptr)
-#define MA_DR_FLAC_MALLOC(size) cog_alloc(size)
-#define MA_DR_FLAC_REALLOC(ptr, size) cog_realloc((ptr), (size))
-#define MA_DR_FLAC_FREE(ptr) cog_free(ptr)
-#define MA_DR_MP3_MALLOC(size) cog_alloc(size)
-#define MA_DR_MP3_REALLOC(ptr, size) cog_realloc((ptr), (size))
-#define MA_DR_MP3_FREE(ptr) cog_free(ptr)
+#define MA_MALLOC(size) library_alloc(size)
+#define MA_REALLOC(ptr, size) library_realloc((ptr), (size))
+#define MA_FREE(ptr) library_free(ptr)
+#define MA_DR_WAV_MALLOC(size) library_alloc(size)
+#define MA_DR_WAV_REALLOC(ptr, size) library_realloc((ptr), (size))
+#define MA_DR_WAV_FREE(ptr) library_free(ptr)
+#define MA_DR_FLAC_MALLOC(size) library_alloc(size)
+#define MA_DR_FLAC_REALLOC(ptr, size) library_realloc((ptr), (size))
+#define MA_DR_FLAC_FREE(ptr) library_free(ptr)
+#define MA_DR_MP3_MALLOC(size) library_alloc(size)
+#define MA_DR_MP3_REALLOC(ptr, size) library_realloc((ptr), (size))
+#define MA_DR_MP3_FREE(ptr) library_free(ptr)
 #if defined(__linux__) && !defined(__ANDROID__)
 // miniaudio's ALSA backend frees by name what ALSA allocated, which goes back
 // to libc, not to cog's allocator: through a function of another file, so
@@ -96,9 +110,9 @@ static FILE *open_no_file(const char *, const char *) {
 // stb_vorbis calls malloc's family by name, with no switch to replace them.
 // The standard headers that declare them were included above, so these
 // macros reach only its calls.
-#define malloc(size) cog_alloc(size)
-#define realloc(ptr, size) cog_realloc((ptr), (size))
-#define free(ptr) cog_free(ptr)
+#define malloc(size) library_alloc(size)
+#define realloc(ptr, size) library_realloc((ptr), (size))
+#define free(ptr) library_free(ptr)
 #include "stb_vorbis.c"
 #undef malloc
 #undef realloc
@@ -107,8 +121,7 @@ static FILE *open_no_file(const char *, const char *) {
 // ---- cog's code calling them.
 
 #include "audio/audio.h"
-#include "core/core.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 
 #include <inttypes.h>
 #include <string.h>
@@ -154,13 +167,13 @@ static bool open_decoder(cog_audio_reader *reader, const void *file, size_t size
 
 cog_audio_reader *cog_audio_reader_open(const void *file, size_t size, cog_audio_format *format,
                                         char why[cog_audio_why_size]) {
-    cog_audio_reader *reader = cog_alloc(sizeof *reader);
+    cog_audio_reader *reader = core_api->alloc(sizeof *reader);
     bool ogg = size >= 4 && memcmp(file, "OggS", 4) == 0;
     if (ogg ? open_decoder(reader, file, size, ma_encoding_format_vorbis, format)
             : open_decoder(reader, file, size, ma_encoding_format_wav, format) ||
                   open_decoder(reader, file, size, ma_encoding_format_mp3, format))
         return reader;
-    cog_free(reader);
+    core_api->free(reader);
     snprintf(why, cog_audio_why_size, "not Ogg Vorbis, MP3 or WAV");
     return nullptr;
 }
@@ -189,7 +202,7 @@ bool cog_audio_reader_rewind(cog_audio_reader *reader) {
 
 void cog_audio_reader_close(cog_audio_reader *reader) {
     ma_decoder_uninit(&reader->decoder);
-    cog_free(reader);
+    core_api->free(reader);
 }
 
 // On the web the mix is WebAudio's (web/mix.c), and only the readers above run here.
@@ -256,10 +269,10 @@ static struct {
 // Moves the voices queued to the mix's, in the order they were queued, each finding its bus: one destroyed by then
 // ends it.
 static void take_queued(void) {
-    cog_mutex_lock(&mix.lock);
+    core_api->mutex_lock(&mix.lock);
     cog_audio_voice *queued = mix.queued;
     mix.queued = nullptr;
-    cog_mutex_unlock(&mix.lock);
+    core_api->mutex_unlock(&mix.lock);
     while (queued) {
         cog_audio_voice *next = queued->next;
         queued->bus = cog_audio_bus_of(queued->bus_handle);
@@ -300,15 +313,15 @@ static ma_result make_node(ma_node_base *base, const ma_node_config *config, ma_
 // Starts voice in the engine, its node mixed into its bus's, with a stream of its sound where it is streamed: false if
 // miniaudio could not, logged.
 static bool start(cog_audio_voice *voice) {
-    playing *p = cog_alloc(sizeof *p);
+    playing *p = core_api->alloc(sizeof *p);
     p->voice = voice;
     ma_node_config config = ma_node_config_init();
     config.vtable = &voice_node;
     config.pOutputChannels = &mix_channels;
     ma_result result = make_node(&p->node, &config, voice->bus->node);
     if (result != MA_SUCCESS) {
-        cog_free(p);
-        cog_fail_later("sound 0x%016" PRIx64 ": its voice does not start: %s", voice->sound_handle,
+        core_api->free(p);
+        core_api->fail_later("sound 0x%016" PRIx64 ": its voice does not start: %s", voice->sound_handle,
                        ma_result_description(result));
         return false;
     }
@@ -320,7 +333,7 @@ static bool start(cog_audio_voice *voice) {
 static void release(cog_audio_voice *voice) {
     playing *p = voice->playing;
     ma_node_uninit(&p->node, nullptr);
-    cog_free(p);
+    core_api->free(p);
 }
 
 static const cog_audio_runs runs = {start, release};
@@ -343,7 +356,7 @@ void cog_audio_mix_end_voices_on(const cog_audio_bus *bus) {
 }
 
 void cog_audio_mix_bus_make(cog_audio_bus *bus) {
-    mixing *m = cog_alloc(sizeof *m);
+    mixing *m = core_api->alloc(sizeof *m);
     m->bus = bus;
     ma_node_config config = ma_node_config_init();
     config.vtable = &bus_node;
@@ -351,8 +364,8 @@ void cog_audio_mix_bus_make(cog_audio_bus *bus) {
     config.pOutputChannels = &mix_channels;
     ma_result result = make_node(&m->node, &config, mixed_into(bus));
     if (result != MA_SUCCESS) {
-        cog_free(m);
-        cog_fail_later("bus 0x%016" PRIx64 ": its node is not made: %s", bus->handle, ma_result_description(result));
+        core_api->free(m);
+        core_api->fail_later("bus 0x%016" PRIx64 ": its node is not made: %s", bus->handle, ma_result_description(result));
         return;
     }
     bus->node = m;
@@ -371,7 +384,7 @@ void cog_audio_mix_bus_unmake(cog_audio_bus *bus) {
     mixing *m = bus->node;
     if (!m) return;
     ma_node_uninit(&m->node, nullptr);
-    cog_free(m);
+    core_api->free(m);
     bus->node = nullptr;
 }
 
@@ -512,7 +525,7 @@ cog_audio_outputs cog_audio_output = {};
 // Opens the default output, or the stand-in, warning once that there is none. The main thread's.
 static void open_output(void) {
     if (!cog_audio_output.open) {
-        if (!mix.warned) cog_log(COG_LOG_WARN, "audio: single-thread mode plays no sound");
+        if (!mix.warned) core_api->log(COG_LOG_WARN, "audio: single-thread mode plays no sound");
         mix.warned = true;
         return;
     }
@@ -522,10 +535,10 @@ static void open_output(void) {
         mix.warned = false;
         return;
     }
-    if (!mix.warned) cog_log(COG_LOG_WARN, "audio: no output, so no sound until one appears: %s", why);
+    if (!mix.warned) core_api->log(COG_LOG_WARN, "audio: no output, so no sound until one appears: %s", why);
     mix.warned = true;
     mix.output_open = cog_audio_output.open(true, why);
-    if (!mix.output_open) cog_log(COG_LOG_WARN, "audio: no silent output either, so voices hold: %s", why);
+    if (!mix.output_open) core_api->log(COG_LOG_WARN, "audio: no silent output either, so voices hold: %s", why);
 }
 
 static void close_output(void) {
@@ -540,9 +553,9 @@ static void close_output(void) {
 // the app not suspended. The main thread's.
 static void reopen_output(void) {
     close_output();
-    cog_mutex_lock(&mix.lock);
+    core_api->mutex_lock(&mix.lock);
     bool wanted = mix.mode == ON_DEVICE && mix.output_asked;
-    cog_mutex_unlock(&mix.lock);
+    core_api->mutex_unlock(&mix.lock);
     if (wanted && !__atomic_load_n(&mix.suspended, __ATOMIC_RELAXED)) open_output();
 }
 
@@ -559,7 +572,7 @@ static void follow_output(void *) {
 
 void cog_audio_output_changed(void) {
     if (__atomic_load_n(&mix.closing, __ATOMIC_SEQ_CST)) return;
-    if (!__atomic_exchange_n(&mix.following, true, __ATOMIC_SEQ_CST)) cog_loop_queue(follow_output, nullptr, 0);
+    if (!__atomic_exchange_n(&mix.following, true, __ATOMIC_SEQ_CST)) platform_api->loop_queue(follow_output, nullptr, 0);
 }
 
 void cog_audio_start(bool device) {
@@ -568,26 +581,33 @@ void cog_audio_start(bool device) {
     config.sampleRate = mix_rate;
     config.noDevice = MA_TRUE;
     ma_result result = ma_engine_init(&config, &mix.engine);
-    if (result != MA_SUCCESS) cog_log(COG_LOG_FATAL, "audio: the mix does not start: %s", ma_result_description(result));
+    if (result != MA_SUCCESS) core_api->log(COG_LOG_FATAL, "audio: the mix does not start: %s", ma_result_description(result));
     mix.open = true;
     mix.on_render = !device;
-    cog_mutex_lock(&mix.lock);
+    core_api->mutex_lock(&mix.lock);
     mix.mode = device ? ON_DEVICE : WITHOUT_DEVICE;
     bool open_now = device && mix.queued;
     mix.output_asked = open_now;
-    cog_mutex_unlock(&mix.lock);
+    core_api->mutex_unlock(&mix.lock);
     if (device && cog_audio_output.watch) cog_audio_output.watch(true);
     if (open_now) open_output();
 }
 
 void cog_audio_mix_add(cog_audio_voice *voice) {
-    cog_mutex_lock(&mix.lock);
+    core_api->mutex_lock(&mix.lock);
     voice->next = mix.queued;
     mix.queued = voice;
     bool ask = mix.mode == ON_DEVICE && !mix.output_asked;
     mix.output_asked |= ask;
-    cog_mutex_unlock(&mix.lock);
-    if (ask) cog_loop_queue(open_asked, nullptr, 0);
+    core_api->mutex_unlock(&mix.lock);
+    if (ask) platform_api->loop_queue(open_asked, nullptr, 0);
+}
+
+bool cog_audio_without_device(void) {
+    core_api->mutex_lock(&mix.lock);
+    bool without = mix.mode == WITHOUT_DEVICE;
+    core_api->mutex_unlock(&mix.lock);
+    return without;
 }
 
 uint32_t cog_audio_render(float *samples, uint32_t frames) {
@@ -606,11 +626,11 @@ void cog_audio_resume(void) {
 }
 
 void cog_audio_stop(void) {
-    cog_mutex_lock(&mix.lock);
+    core_api->mutex_lock(&mix.lock);
     bool on_device = mix.mode == ON_DEVICE;
     mix.mode = STOPPED;
     mix.output_asked = false;
-    cog_mutex_unlock(&mix.lock);
+    core_api->mutex_unlock(&mix.lock);
     if (on_device && cog_audio_output.watch) cog_audio_output.watch(false);
     close_output();
     mix.warned = false;

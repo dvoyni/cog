@@ -11,8 +11,8 @@
 // target, renamed over it once written, so a save is never left half written.
 
 #include "platform/platform.h"
-#include "core/core.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -49,11 +49,11 @@ typedef struct task {
 
 // ---- paths
 
-// folder and name joined by a slash, or folder alone for an empty name, from cog_alloc.
+// folder and name joined by a slash, or folder alone for an empty name, from core_api->alloc.
 static char *join(const char *folder, const char *name) {
     size_t f = strlen(folder), n = strlen(name);
     while (n > 0 && name[n - 1] == '/') n--;
-    char *joined = cog_alloc(f + 1 + n + 1);
+    char *joined = core_api->alloc(f + 1 + n + 1);
     memcpy(joined, folder, f);
     if (n > 0) joined[f++] = '/';
     memcpy(joined + f, name, n);
@@ -66,11 +66,11 @@ static char *join(const char *folder, const char *name) {
 // Completes request, operation's, with result and nothing more.
 static void complete(cog_fs_request request, operation operation, cog_fs_result result) {
     switch (operation) {
-    case operation_read: cog_fs_complete_read(request, result, (cog_bytes){}); break;
-    case operation_stat: cog_fs_complete_stat(request, result, (cog_fs_entry){}); break;
-    case operation_list: cog_fs_complete_list(request, result, nullptr, 0); break;
+    case operation_read: platform_fs_complete_read(request, result, (cog_bytes){}); break;
+    case operation_stat: platform_fs_complete_stat(request, result, (cog_fs_entry){}); break;
+    case operation_list: platform_fs_complete_list(request, result, nullptr, 0); break;
     case operation_write:
-    case operation_remove: cog_fs_complete(request, result); break;
+    case operation_remove: platform_fs_complete(request, result); break;
     }
 }
 
@@ -82,7 +82,7 @@ static void fail(cog_fs_request request, operation operation, const char *full, 
         complete(request, operation, COG_FS_NOT_FOUND);
         return;
     }
-    cog_fail_later("\"%s\": could not %s it: %s", full, operation_names[operation], reason);
+    core_api->fail_later("\"%s\": could not %s it: %s", full, operation_names[operation], reason);
     complete(request, operation, COG_FS_ERROR);
 }
 
@@ -95,21 +95,21 @@ static void read_file(disk *d, cog_fs_request request, const char *full) {
         fail(request, operation_read, full, result, reason);
         return;
     }
-    cog_mutex_lock(&d->lock);
+    core_api->mutex_lock(&d->lock);
     if (d->held_count == d->held_capacity) {
         d->held_capacity = d->held_capacity ? d->held_capacity * 2 : 16;
-        d->held = cog_realloc(d->held, d->held_capacity * sizeof *d->held);
+        d->held = core_api->realloc(d->held, d->held_capacity * sizeof *d->held);
     }
     d->held[d->held_count++] = (held_read){request.id, bytes};
-    cog_mutex_unlock(&d->lock);
-    cog_fs_complete_read(request, COG_FS_OK, (cog_bytes){bytes, size});
+    core_api->mutex_unlock(&d->lock);
+    platform_fs_complete_read(request, COG_FS_OK, (cog_bytes){bytes, size});
 }
 
 static void stat_file(cog_fs_request request, const char *full) {
     cog_fs_entry info = {};
     char reason[cog_disk_reason_size];
     cog_fs_result result = cog_disk_stat_file(full, &info, reason);
-    if (result == COG_FS_OK) cog_fs_complete_stat(request, COG_FS_OK, info);
+    if (result == COG_FS_OK) platform_fs_complete_stat(request, COG_FS_OK, info);
     else fail(request, operation_stat, full, result, reason);
 }
 
@@ -118,9 +118,9 @@ static void list_folder(cog_fs_request request, const char *full) {
     uint32_t count = 0;
     char reason[cog_disk_reason_size];
     cog_fs_result result = cog_disk_list_folder(full, &entries, &count, reason);
-    if (result == COG_FS_OK) cog_fs_complete_list(request, COG_FS_OK, entries, count);
+    if (result == COG_FS_OK) platform_fs_complete_list(request, COG_FS_OK, entries, count);
     else fail(request, operation_list, full, result, reason);
-    cog_free(entries);
+    core_api->free(entries);
 }
 
 // Makes the folders full lies in, those missing. What fails to be made, the write that follows reports.
@@ -139,7 +139,7 @@ static void write_file(cog_fs_request request, char *full, cog_bytes data) {
     char *slash = strrchr(full, '/');
     size_t folder = slash ? (size_t)(slash - full) + 1 : 0;
     size_t size = strlen(full) + 64;
-    char *hidden = cog_alloc(size);
+    char *hidden = core_api->alloc(size);
     snprintf(hidden, size, "%.*s.%s.cog-%lu-%u", (int)folder, full, full + folder, cog_disk_process_id(), n);
     char reason[cog_disk_reason_size];
     cog_fs_result result = cog_disk_write_new_file(hidden, data, reason);
@@ -153,31 +153,31 @@ static void write_file(cog_fs_request request, char *full, cog_bytes data) {
         char ignored[cog_disk_reason_size];
         if (result != COG_FS_OK) cog_disk_remove_file(hidden, ignored);
     }
-    cog_free(hidden);
+    core_api->free(hidden);
     if (result != COG_FS_OK) fail(request, operation_write, full, result, reason);
-    else cog_fs_complete(request, COG_FS_OK);
+    else platform_fs_complete(request, COG_FS_OK);
 }
 
 static void remove_file(cog_fs_request request, const char *full) {
     char reason[cog_disk_reason_size];
     cog_fs_result result = cog_disk_remove_file(full, reason);
-    if (result == COG_FS_OK) cog_fs_complete(request, COG_FS_OK);
+    if (result == COG_FS_OK) platform_fs_complete(request, COG_FS_OK);
     else fail(request, operation_remove, full, result, reason);
 }
 
 static bool run(void *payload, uint32_t) {
     task t = *(task *)payload;
-    cog_free(payload);
+    core_api->free(payload);
     char *full = join(t.disk->folder, t.path);
     // A name the system would read as a separator or a drive could lead out of the folder, so nothing is looked up.
     const char *problem = cog_disk_path_problem(t.path);
     if (problem) {
-        cog_fail_later("\"%s\": could not %s it: the path %s", full, operation_names[t.operation], problem);
+        core_api->fail_later("\"%s\": could not %s it: the path %s", full, operation_names[t.operation], problem);
         complete(t.request, t.operation, COG_FS_ERROR);
     } else if (!cog_disk_same_case(full, t.disk->checked)) {
         // A write would land on the name that differs, so it fails instead.
         bool write = t.operation == operation_write;
-        if (write) cog_fail_later("\"%s\": could not write it: a name in it differs in case from the disk's", full);
+        if (write) core_api->fail_later("\"%s\": could not write it: a name in it differs in case from the disk's", full);
         complete(t.request, t.operation, write ? COG_FS_ERROR : COG_FS_NOT_FOUND);
     } else {
         switch (t.operation) {
@@ -188,7 +188,7 @@ static bool run(void *payload, uint32_t) {
         case operation_remove: remove_file(t.request, full); break;
         }
     }
-    cog_free(full);
+    core_api->free(full);
     return true;
 }
 
@@ -196,9 +196,9 @@ static bool run(void *payload, uint32_t) {
 
 // Starts operation as a background job, released at once: nothing asks about it.
 static void start(void *payload, cog_fs_request request, operation operation, const char *path, cog_bytes data) {
-    task *t = cog_alloc(sizeof *t);
+    task *t = core_api->alloc(sizeof *t);
     *t = (task){payload, request, operation, path, data};
-    cog_job_release(cog_job_run(run, t, 1, COG_JOB_BACKGROUND));
+    core_api->job_release(core_api->job_run(run, t, 1, COG_JOB_BACKGROUND));
 }
 
 static void disk_read(void *payload, cog_fs_request request, const char *path) {
@@ -224,23 +224,23 @@ static void disk_remove(void *payload, cog_fs_request request, const char *path)
 static void disk_release(void *payload, cog_fs_request request) {
     disk *d = payload;
     void *bytes = nullptr;
-    cog_mutex_lock(&d->lock);
+    core_api->mutex_lock(&d->lock);
     for (uint32_t i = 0; i < d->held_count; i++) {
         if (d->held[i].request != request.id) continue;
         bytes = d->held[i].bytes;
         d->held[i] = d->held[--d->held_count];
         break;
     }
-    cog_mutex_unlock(&d->lock);
-    cog_free(bytes);
+    core_api->mutex_unlock(&d->lock);
+    core_api->free(bytes);
 }
 
 // The file space calls it once every read's bytes are released, so none is held.
 static void disk_destroy(void *payload) {
     disk *d = payload;
-    cog_free(d->held);
-    cog_free(d->folder);
-    cog_free(d);
+    core_api->free(d->held);
+    core_api->free(d->folder);
+    core_api->free(d);
 }
 
 static const cog_fs_writer disk_writer = {
@@ -261,41 +261,43 @@ static bool name_ok(const char *call, const char *what, const char *name, bool a
                         : app && strchr(name, '/') ? "may not contain \"/\""
                                                    : cog_disk_path_problem(name);
     if (!wrong) return true;
-    if (name) cog_fail_at_call(call, "\"%s\": the %s %s", name, what, wrong);
-    else cog_fail_at_call(call, "the %s %s", what, wrong);
+    if (name) core_api->fail_at_call(call, "\"%s\": the %s %s", name, what, wrong);
+    else core_api->fail_at_call(call, "the %s %s", what, wrong);
     return false;
 }
 
-// A disk over base, a system's folder from cog_alloc, which it takes, then app's folder unless NULL, then root.
+// A disk over base, a system's folder from core_api->alloc, which it takes, then app's folder unless NULL, then root.
 static disk *new_disk(char *base, const char *app, const char *root) {
-    disk *d = cog_alloc_zero(sizeof *d);
+    disk *d = core_api->alloc_zero(sizeof *d);
     d->checked = strlen(base);
     if (app) {
         char *in_app = join(base, app);
-        cog_free(base);
+        core_api->free(base);
         base = in_app;
     }
     d->folder = join(base, root);
-    cog_free(base);
+    core_api->free(base);
     return d;
 }
 
-cog_fs cog_fs_create_disk(const char *root) {
-    if (!name_ok(__func__, "root", root, false)) return (cog_fs){};
+cog_fs platform_fs_create_disk(const char *root) {
+    if (!name_ok("platform_api->fs_create_disk", "root", root, false)) return (cog_fs){};
 #if defined(__ANDROID__)
     if (cog_android_is_app()) return cog_android_assets_create(root);
 #endif
-    char *base = cog_disk_files_folder(__func__);
+    char *base = cog_disk_files_folder("platform_api->fs_create_disk");
     if (!base) return (cog_fs){};
     disk *d = new_disk(base, nullptr, root);
-    return cog_fs_create(&disk_writer.reader, d);
+    return platform_fs_create(&disk_writer.reader, d);
 }
 
-cog_fs_rw cog_fs_rw_create_disk(const char *app_name, const char *root) {
+cog_fs_rw platform_fs_rw_create_disk(const char *app_name, const char *root) {
     if (!app_name) app_name = "cog-engine";
-    if (!name_ok(__func__, "app name", app_name, true) || !name_ok(__func__, "root", root, false)) return (cog_fs_rw){};
-    char *base = cog_disk_user_folder(__func__);
+    if (!name_ok("platform_api->fs_rw_create_disk", "app name", app_name, true) ||
+        !name_ok("platform_api->fs_rw_create_disk", "root", root, false))
+        return (cog_fs_rw){};
+    char *base = cog_disk_user_folder("platform_api->fs_rw_create_disk");
     if (!base) return (cog_fs_rw){};
     disk *d = new_disk(base, app_name, root);
-    return cog_fs_rw_create(&disk_writer, d);
+    return platform_fs_rw_create(&disk_writer, d);
 }

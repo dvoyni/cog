@@ -10,7 +10,7 @@
 // formats, Passes, Readback; architecture.md, Graphics, Window and Errors; gfx.h).
 //
 // Device loss (architecture.md, Resources, Device loss): the browser tells of a lost device through its lost callback,
-// as it drops a background tab's GPU process or the page's own script destroys it, and cog_test_lose_device destroys it
+// as it drops a background tab's GPU process or the page's own script destroys it, and gfx_api->lose_device destroys it
 // at the next acquire. Either way the device, its queue and its adapter are let go at once, so the browser's report of
 // a device cog destroyed itself is never delivered, and from then until the new device comes there is no device: frames
 // render nothing and uploads wait, as before the first. A browser's adapter gives one device only, so a new adapter is
@@ -22,10 +22,10 @@
 //
 // All of it is the main thread's, but the formats and the adapter's info, which any thread reads.
 
-#include "core/core.h"
 #include "gfx/gpu.h"
 #include "gfx/web/web.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -67,7 +67,7 @@ static int length(WGPUStringView text) {
 }
 
 [[noreturn]] static void cannot_go_on(const char *what, WGPUStringView why) {
-    cog_fail_engine("cog_run: %s: %.*s", what, length(why), why.data);
+    core_api->fail_engine("cog_run: %s: %.*s", what, length(why), why.data);
 }
 
 static WGPUStringView string_view(const char *text) {
@@ -75,7 +75,7 @@ static WGPUStringView string_view(const char *text) {
 }
 
 static void uncaptured_error(WGPUDevice const *, WGPUErrorType type, WGPUStringView message, void *, void *) {
-    cog_fail_later("the GPU device: %s error: %.*s", cog_gfx_error_name(type), length(message), message.data);
+    core_api->fail_later("the GPU device: %s error: %.*s", cog_gfx_error_name(type), length(message), message.data);
 }
 
 // ---- The canvas's surface
@@ -130,10 +130,10 @@ static void make_screen(void) {
     gpu.screen->screen = true;
     gpu.screen->texture = (cog_gfx_texture_shape){
         .format = screen, .layers = 1, .mips = 1, .samples = 1, .render_target = true};
-    cog_resource res = cog_new_resource_id();
+    cog_resource res = core_api->new_resource_id();
     gpu.screen->handle = res.id;
     gpu.screen_handle.id =
-        cog_resource_put_part(res, &cog_gfx_texture_resource, gpu.screen, COG_RESOURCE_READY, "cog_run");
+        core_api->resource_put_part(res, &cog_gfx_texture_resource, gpu.screen, COG_RESOURCE_READY, "cog_run");
     __atomic_store_n(&screen_format, screen, __ATOMIC_RELEASE);
 }
 
@@ -169,9 +169,9 @@ static void keep_supported_formats(WGPUDevice device) {
     __atomic_store_n(&supported_formats, formats, __ATOMIC_RELEASE);
 }
 
-bool cog_gfx_is_format_supported(cog_gfx_format format) {
+bool gfx_is_format_supported(cog_gfx_format format) {
     return format <= COG_GFX_FORMAT_ASTC_4X4 &&
-           __atomic_load_n(&supported_formats, __ATOMIC_ACQUIRE) & ((uint64_t)1 << format);
+       __atomic_load_n(&supported_formats, __ATOMIC_ACQUIRE) & ((uint64_t)1 << format);
 }
 
 // Keeps the adapter's vendor and name.
@@ -297,6 +297,9 @@ void cog_gfx_open_window(const cog_gfx_window *) {
     request_adapter();
 }
 
+// The canvas's surface is never taken back, so there is none to let go of.
+void cog_gfx_drop_surface(void) {}
+
 // The device, with no surface, and the offscreen target in the screen format desktops have, BGRA8_SRGB, made once the
 // device comes, of the test's size.
 void cog_gfx_open_offscreen(cog_size (*pixels)(void)) {
@@ -317,7 +320,7 @@ bool cog_gfx_makes_indirect_buffers(void) {
 
 // ---- Frames
 
-// Destroys the device for a loss cog_test_lose_device asked for, if there is one, then delivers the answers that came
+// Destroys the device for a loss gfx_api->lose_device asked for, if there is one, then delivers the answers that came
 // since the last frame, the device's and its loss among them. Whether the frame renders: there is a device, and it is
 // no new one replacing a lost device, which, as natively, renders from the next frame, once the lost event has come.
 static bool take_answers(void) {
@@ -384,7 +387,7 @@ void cog_gfx_web_poll(void) {
     wgpuInstanceProcessEvents(gpu.instance);
 }
 
-cog_gfx_format cog_gfx_get_screen_format(void) {
+cog_gfx_format gfx_get_screen_format(void) {
     return (cog_gfx_format)__atomic_load_n(&screen_format, __ATOMIC_ACQUIRE);
 }
 
@@ -428,9 +431,9 @@ static void scope_answered(WGPUPopErrorScopeStatus status, WGPUErrorType type, W
             c->refused(c->object, c->why);
         cog_gfx_object_drop(c->object);
     } else if (c->failed) {
-        cog_fail_later("the GPU device: %s", c->why);
+        core_api->fail_later("the GPU device: %s", c->why);
     }
-    cog_free(c);
+    core_api->free(c);
 }
 
 void cog_gfx_catch_errors(void) {
@@ -447,14 +450,14 @@ static void pop_scopes(caught *c) {
 }
 
 bool cog_gfx_caught(char *) {
-    pop_scopes(cog_alloc_zero(sizeof(caught)));
+    pop_scopes(core_api->alloc_zero(sizeof(caught)));
     return true;
 }
 
 bool cog_gfx_object_caught(cog_gfx_object *object, void (*fill)(cog_gfx_object *object),
                            void (*refused)(cog_gfx_object *object, const char *why), char *) {
     if (fill && object->gpu) fill(object);
-    caught *c = cog_alloc(sizeof *c);
+    caught *c = core_api->alloc(sizeof *c);
     *c = (caught){.object = object->gpu ? object : nullptr, .gpu = object->gpu, .refused = refused};
     if (c->object) cog_gfx_object_hold(object);
     pop_scopes(c);

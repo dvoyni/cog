@@ -10,12 +10,13 @@
 //
 // A lock is held while it is asked, the window has focus as last reported and the compositor offers
 // pointer-constraints: a persistent lock of the pointer over the whole surface, whose locked and unlocked events give
-// cog_is_cursor_locked, the compositor free to activate it again after an unlocked. Losing focus lets it go, and the
-// shared code's focus loss forgets the ask. Without pointer-constraints the lock reads false.
+// platform_api->is_cursor_locked, the compositor free to activate it again after an unlocked. Losing focus lets it go,
+// and the shared code's focus loss forgets the ask. Without pointer-constraints the lock reads false.
 
 #include "platform/linux/wayland.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -87,7 +88,7 @@ static struct wl_cursor_theme *load_theme(int32_t scale, struct wl_cursor_theme 
     }
     if (!theme) {
         if (!cursor.theme_failure_logged)
-            cog_log(COG_LOG_WARN, "cog_set_cursor: the Wayland window shows no cursor shape, since %s", why_not);
+            core_api->log(COG_LOG_WARN, "platform_api->set_cursor: the Wayland window shows no cursor shape, since %s", why_not);
         cursor.theme_failure_logged = true;
         return nullptr;
     }

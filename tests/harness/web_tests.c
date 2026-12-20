@@ -2,11 +2,14 @@
 // while the runner's trusted click and key give it activation (test.h). Each runs in a child, a page of its own, whose
 // activation starts unset.
 
+#include "cog.h"
 #include "test.h"
 
 #if defined(__wasm__)
 
 TEST_CHILD(web_dispatches_a_key_event) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(1, test_web_run_script("let heard = 0;"
                                         "document.addEventListener('keydown', (event) => {"
                                         "  if (event.code === 'KeyA' && !event.isTrusted) heard++;"
@@ -24,6 +27,8 @@ TEST(a_dispatched_dom_event_reaches_the_page_untrusted_without_user_activation) 
 }
 
 TEST_CHILD(web_takes_trusted_input) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     test_web_run_script("window.trustedClicks = 0; window.trustedKeys = 0;"
                         "document.addEventListener('click', (event) => { if (event.isTrusted) trustedClicks++; });"
                         "document.addEventListener('keydown', (event) => {"

@@ -11,7 +11,6 @@
 
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "input_events.h"
 #include "run.h"
 #include "test.h"
@@ -21,7 +20,7 @@
 
 // Every test here reads AppKit's NSTextInputClient or posts AppKit's key events: macOS's own translation, which
 // Windows' tests check in win32_keys_tests.c and Linux's in compose_tests.c, ibus_tests.c and x11_keys_tests.c;
-// input_tests.c injects text through cog_test.h on every system.
+// input_tests.c injects text through cog/test.h on every system.
 
 #if TARGET_OS_OSX
 
@@ -40,28 +39,28 @@ static uint32_t asked_on_thread;
 
 static void update(void *) {
     if (ask < 0) return;
-    cog_set_text_input(ask ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
-    asked_on_thread = cog_job_get_thread_index();
+    platform_api->set_text_input(ask ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
+    asked_on_thread = core_api->job_get_thread_index();
     ask = -1;
 }
 
 static int run_windowed(cog_test_fn body) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(update, nullptr);
+    platform_api->on_update(update, nullptr);
     return cog_test_run(&(cog_test_desc){.size = {320, 240}}, body, nullptr);
 }
 
 // Text input asked through the update, then the step that applies it.
 static void turn(bool enabled) {
     ask = enabled;
-    cog_test_step();
-    cog_test_step();
+    platform_api->test_step();
+    platform_api->test_step();
 }
 
 // The text the last update read.
 static void copy_text(char out[64]) {
-    snprintf(out, 64, "%s", cog_get_text_input());
+    snprintf(out, 64, "%s", platform_api->get_text_input());
 }
 
 // Asked from the update, applied at the next frame.
@@ -69,28 +68,30 @@ static void copy_text(char out[64]) {
 static bool responds[6];
 
 static int body_asking_from_the_update(void *) {
-    cog_test_step();
+    platform_api->test_step();
     responds[0] = cog_macos_text_view_responds();
     ask = true;
-    cog_test_step();
+    platform_api->test_step();
     responds[1] = cog_macos_text_view_responds();
-    cog_test_step();
+    platform_api->test_step();
     responds[2] = cog_macos_text_view_responds();
     ask = false;
-    cog_test_step();
+    platform_api->test_step();
     responds[3] = cog_macos_text_view_responds();
-    cog_test_step();
+    platform_api->test_step();
     responds[4] = cog_macos_text_view_responds();
-    cog_set_text_input(COG_TEXT_INPUT_TEXT);
-    cog_set_text_input(COG_TEXT_INPUT_OFF);
-    cog_test_step();
+    platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
+    platform_api->set_text_input(COG_TEXT_INPUT_OFF);
+    platform_api->test_step();
     responds[5] = cog_macos_text_view_responds();
     return 0;
 }
 
 TEST_CHILD(asks_from_the_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_asking_from_the_update));
-    if (cog_job_get_worker_count()) CHECK(asked_on_thread != 0);
+    if (core_api->job_get_worker_count()) CHECK(asked_on_thread != 0);
     CHECK(!responds[0]);
     CHECK(!responds[1]);
     CHECK(responds[2]);
@@ -118,30 +119,32 @@ static int body_calling_the_client(void *) {
     cog_macos_insert_text("é", true);
     cog_macos_insert_text("\x01\t\r\x1b\x7f\xc2\x85\xef\x9c\x84\xef\x9f\xbf", false); // controls, U+F704, U+F7FF
     cog_macos_insert_text("漢😀\xef\xa3\xbf", false); // U+F8FF, the Apple logo
-    cog_test_step();
+    platform_api->test_step();
     copy_text(committed[0]);
     cog_macos_mark_text("かん", 2, 0);
     marked[0] = cog_macos_has_marked_text();
-    cog_test_step();
+    platform_api->test_step();
     copy_text(committed[1]);
     cog_macos_unmark_text();
     marked[1] = cog_macos_has_marked_text();
-    cog_test_step();
+    platform_api->test_step();
     copy_text(committed[2]);
     cog_macos_mark_text("x", 1, 0);
     cog_macos_insert_text("y", false);
     marked[2] = cog_macos_has_marked_text();
-    cog_test_step();
+    platform_api->test_step();
     copy_text(committed[3]);
     turn(false);
     cog_macos_insert_text("z", false);
     cog_macos_mark_text("z", 1, 0);
-    cog_test_step();
+    platform_api->test_step();
     copy_text(committed[4]);
     return 0;
 }
 
 TEST_CHILD(calls_the_client) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_calling_the_client));
     CHECK_EQ_STR("aé漢😀\xef\xa3\xbf", committed[0]);
     CHECK(marked[0]);
@@ -178,11 +181,13 @@ static int body_turning_off(void *) {
     marked_after = cog_macos_has_marked_text();
     responds_after = cog_macos_text_view_responds();
     copy_text(committed_off);
-    snprintf(composition_off, sizeof composition_off, "%s", cog_get_text_composition().text);
+    snprintf(composition_off, sizeof composition_off, "%s", platform_api->get_text_composition().text);
     return 0;
 }
 
 TEST_CHILD(turns_off) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_turning_off));
     CHECK_EQ_UINT(0, discards[0]);
     CHECK_EQ_UINT(1, discards[1]);
@@ -208,28 +213,30 @@ static char composition_texts[4][64];
 
 static void read_composition(int at) {
     describe_input_events(composition_events[at], sizeof composition_events[at]);
-    compositions[at] = cog_get_text_composition();
+    compositions[at] = platform_api->get_text_composition();
     snprintf(composition_texts[at], sizeof composition_texts[at], "%s", compositions[at].text);
 }
 
 static int body_composing(void *) {
     turn(true);
     cog_macos_mark_text("かん", 1, 1);
-    cog_test_step();
+    platform_api->test_step();
     read_composition(0);
     cog_macos_mark_text("漢😀", 1, 1); // its range ends inside 😀's surrogate pair
-    cog_test_step();
+    platform_api->test_step();
     read_composition(1);
     cog_macos_mark_text("ab", 10, 0);
-    cog_test_step();
+    platform_api->test_step();
     read_composition(2);
     cog_macos_insert_text("漢", true);
-    cog_test_step();
+    platform_api->test_step();
     read_composition(3);
     return 0;
 }
 
 TEST_CHILD(marks_text) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_composing));
     CHECK_EQ_STR("composition \"かん\" 3-6", composition_events[0]);
     CHECK_EQ_STR("かん", composition_texts[0]);
@@ -258,10 +265,10 @@ static int body_replacing(void *) {
     turn(true);
     cog_macos_insert_text("e", false);
     cog_macos_replace_text("é", false, 0, 1);
-    cog_test_step();
+    platform_api->test_step();
     describe_input_events(replaced_events, sizeof replaced_events);
     uint32_t count = 0;
-    const cog_input_event *events = cog_get_input_events(&count);
+    const cog_input_event *events = platform_api->get_input_events(&count);
     size_t length = 0;
     for (uint32_t i = 0; i < count; i++) {
         if (events[i].kind == COG_INPUT_TEXT) {
@@ -276,6 +283,8 @@ static int body_replacing(void *) {
 }
 
 TEST_CHILD(replaces_a_letter) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_replacing));
     CHECK_EQ_STR("text \"e\" | key-press Backspace | key-release Backspace | text \"é\"", replaced_events);
     CHECK_EQ_STR("é", replaced_field);
@@ -295,15 +304,17 @@ static float scale;
 
 static int body_placing(void *) {
     turn(true);
-    cog_set_text_input_area((cog_rect){40, 60, 100, 20}, 12);
-    cog_test_step();
+    platform_api->set_text_input_area((cog_rect){40, 60, 100, 20}, 12);
+    platform_api->test_step();
     cog_macos_first_rect(first_rect);
     cog_macos_content_on_screen(content);
-    scale = cog_get_window_scale();
+    scale = platform_api->get_window_scale();
     return 0;
 }
 
 TEST_CHILD(places_candidates) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_placing));
     CHECK_EQ_FLOAT(content[0] + 52 / scale, first_rect[0], 1e-6);
     CHECK_EQ_FLOAT(content[1] + content[3] - 80 / scale, first_rect[1], 1e-6);
@@ -331,20 +342,22 @@ static int body_withholding(void *) {
     cog_macos_read_made_key(COG_MACOS_KEY_UP, kVK_Return, "\r");
     cog_macos_mark_text("か", 1, 0);
     cog_macos_read_made_key(COG_MACOS_KEY_DOWN, kVK_ANSI_A, "a");
-    cog_test_step();
+    platform_api->test_step();
     describe_input_events(withheld_events[0], sizeof withheld_events[0]);
-    enter_pressed = cog_is_key_pressed(COG_KEY_ENTER);
-    letter_pressed = cog_is_key_pressed(COG_KEY_A);
+    enter_pressed = platform_api->is_key_pressed(COG_KEY_ENTER);
+    letter_pressed = platform_api->is_key_pressed(COG_KEY_A);
     cog_macos_read_made_key(COG_MACOS_KEY_UP, kVK_ANSI_A, "a");
     cog_macos_unmark_text();
     cog_macos_read_made_key(COG_MACOS_KEY_DOWN, kVK_LeftArrow, "\xef\x9c\x82"); // NSLeftArrowFunctionKey
-    cog_test_step();
+    platform_api->test_step();
     describe_input_events(withheld_events[1], sizeof withheld_events[1]);
-    left_pressed = cog_is_key_pressed(COG_KEY_LEFT);
+    left_pressed = platform_api->is_key_pressed(COG_KEY_LEFT);
     return 0;
 }
 
 TEST_CHILD(withholds_keys) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_withholding));
     CHECK(!enter_pressed);
     CHECK(!letter_pressed);
@@ -370,8 +383,8 @@ TEST(a_key_read_while_text_is_marked_is_withheld_and_one_that_types_nothing_is_r
 
 // What a key read, as words.
 static void describe(char out[48], cog_key key) {
-    snprintf(out, 48, "%s%s%s", cog_is_key_down(key) ? "down " : "", cog_is_key_pressed(key) ? "pressed " : "",
-             cog_is_key_released(key) ? "released " : "");
+    snprintf(out, 48, "%s%s%s", platform_api->is_key_down(key) ? "down " : "", platform_api->is_key_pressed(key) ? "pressed " : "",
+             platform_api->is_key_released(key) ? "released " : "");
     size_t length = strlen(out);
     if (length) out[length - 1] = 0;
 }
@@ -420,17 +433,17 @@ static reading on_reading, off_reading;
 
 static void post_and_read(reading *read) {
     post(typing, typing_count);
-    cog_test_step();
+    platform_api->test_step();
     copy_text(read->typed);
     for (size_t i = 0; i < typing_count; i++) describe(read->typing[i], typing[i].key);
     post(controls, control_count);
-    cog_test_step();
+    platform_api->test_step();
     copy_text(read->typed_by_controls);
     for (size_t i = 0; i < control_count; i++) describe(read->controls[i], controls[i].key);
 }
 
 static int body_posting(void *) {
-    cog_test_step();
+    platform_api->test_step();
     post_and_read(&off_reading);
     turn(true);
     post_and_read(&on_reading);
@@ -438,6 +451,8 @@ static int body_posting(void *) {
 }
 
 TEST_CHILD(posts_keys) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_posting));
     CHECK_EQ_STR("aé漢", on_reading.typed);
     CHECK_EQ_STR("", on_reading.typed_by_controls);

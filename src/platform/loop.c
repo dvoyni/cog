@@ -8,11 +8,10 @@
 // the rate moves the origin to the next slot under the old rate and counts again from there, and resuming moves it on
 // by the time suspended.
 
-#include "audio/audio.h"
 #include "core/core.h"
 #include "platform/platform.h"
-#include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -24,9 +23,86 @@ constexpr double default_rate = 60, default_max_lag = 0.25;
 // exactly despite rounding.
 constexpr double slot_tolerance = 1e-6;
 
-cog_loop_hooks cog_hooks = {.clock = cog_get_time};
+// core's clock, the loop's unless a test replaces it.
+static double core_clock(void) {
+    return core_api->get_time();
+}
+
+cog_loop_hooks cog_hooks = {.clock = core_clock};
 
 volatile uint32_t cog_loop_signal;
+
+// ---- the modules reached
+
+void cog_loop_require(const char *call) {
+    (void)core_api; // without core, its reach ends the process, saying why on the console
+    if (!cog_platform_api_get())
+        core_api->log(COG_LOG_FATAL,
+                      "%s requires " COG_PLATFORM_API ", which is not registered: compose first, with "
+                      "cog_plugin_register_builtins()",
+                      call);
+}
+
+// gfx, audio and scene, each got from the registry at its first ask and kept once found, as src/*/api.h keep theirs;
+// where the game composed none, each ask finds none again, since the registry never changes once cog_run or
+// cog_test_run has started.
+const cog_gfx_api *cog_loop_gfx(void) {
+    static const cog_gfx_api *kept;
+    const cog_gfx_api *api = __atomic_load_n(&kept, __ATOMIC_RELAXED);
+    if (!api) __atomic_store_n(&kept, api = cog_gfx_api_get(), __ATOMIC_RELAXED);
+    return api;
+}
+
+static const cog_audio_api *loop_audio(void) {
+    static const cog_audio_api *kept;
+    const cog_audio_api *api = __atomic_load_n(&kept, __ATOMIC_RELAXED);
+    if (!api) __atomic_store_n(&kept, api = cog_audio_api_get(), __ATOMIC_RELAXED);
+    return api;
+}
+
+static const cog_scene_api *loop_scene(void) {
+    static const cog_scene_api *kept;
+    const cog_scene_api *api = __atomic_load_n(&kept, __ATOMIC_RELAXED);
+    if (!api) __atomic_store_n(&kept, api = cog_scene_api_get(), __ATOMIC_RELAXED);
+    return api;
+}
+
+cog_gfx_texture cog_loop_acquire_window(void) {
+    const cog_gfx_api *gfx = cog_loop_gfx();
+    return gfx ? gfx->acquire_window() : (cog_gfx_texture){};
+}
+
+void cog_loop_present_window(void) {
+    const cog_gfx_api *gfx = cog_loop_gfx();
+    if (gfx) gfx->present_window();
+}
+
+cog_gfx_texture cog_loop_acquire_offscreen(void) {
+    const cog_gfx_api *gfx = cog_loop_gfx();
+    return gfx ? gfx->acquire_offscreen() : (cog_gfx_texture){};
+}
+
+void cog_loop_present_offscreen(void) {
+    const cog_gfx_api *gfx = cog_loop_gfx();
+    if (gfx) gfx->present_offscreen();
+}
+
+void cog_loop_open_window(const cog_gfx_window *window) {
+    const cog_gfx_api *gfx = cog_loop_gfx();
+    if (gfx && cog_hooks.acquire == cog_loop_acquire_window) gfx->open_window(window);
+}
+
+void cog_loop_drop_surface(void) {
+    const cog_gfx_api *gfx = cog_loop_gfx();
+    if (gfx) gfx->drop_surface();
+}
+
+bool cog_loop_open_offscreen(cog_size (*pixels)(void)) {
+    const cog_gfx_api *gfx = cog_loop_gfx();
+    if (!gfx || cog_hooks.acquire != cog_loop_acquire_offscreen) return false;
+    gfx->open_offscreen(pixels);
+    return true;
+}
 
 static struct {
     cog_mutex lock; // guards the callbacks and the rate set
@@ -78,8 +154,8 @@ static void bump_signal(void) {
 #endif
 }
 
-// iOS apps never quit themselves, so there it does nothing: the loop runs on, and cog_test_step never returns false.
-void cog_quit(void) {
+// iOS apps never quit themselves, so there it does nothing: the loop runs on, and platform_api->test_step never returns false.
+void platform_quit(void) {
 #if !TARGET_OS_IOS
     __atomic_store_n(&loop.quit, true, __ATOMIC_SEQ_CST);
     bump_signal();
@@ -94,58 +170,58 @@ static bool updating(void) {
     return __atomic_load_n(&loop.updating, __ATOMIC_ACQUIRE);
 }
 
-void cog_on_update(cog_update_fn fn, void *payload) {
-    cog_mutex_lock(&loop.lock);
+void platform_on_update(cog_update_fn fn, void *payload) {
+    core_api->mutex_lock(&loop.lock);
     loop.update = fn;
     loop.update_payload = payload;
-    cog_mutex_unlock(&loop.lock);
+    core_api->mutex_unlock(&loop.lock);
 }
 
-void cog_on_render(cog_render_fn fn, void *payload) {
-    cog_mutex_lock(&loop.lock);
+void platform_on_render(cog_render_fn fn, void *payload) {
+    core_api->mutex_lock(&loop.lock);
     loop.render = fn;
     loop.render_payload = payload;
-    cog_mutex_unlock(&loop.lock);
+    core_api->mutex_unlock(&loop.lock);
 }
 
-void cog_set_update_rate(float rate, float max_lag) {
+void platform_set_update_rate(float rate, float max_lag) {
     if (!(rate >= 0 && isfinite(rate))) {
-        cog_fail_at_call(__func__, "rate is %g, not 0 or more", (double)rate);
+        core_api->fail_at_call("platform_api->set_update_rate", "rate is %g, not 0 or more", (double)rate);
         return;
     }
     if (!(max_lag >= 0 && isfinite(max_lag))) {
-        cog_fail_at_call(__func__, "max_lag is %g, not 0 or more", (double)max_lag);
+        core_api->fail_at_call("platform_api->set_update_rate", "max_lag is %g, not 0 or more", (double)max_lag);
         return;
     }
-    cog_mutex_lock(&loop.lock);
+    core_api->mutex_lock(&loop.lock);
     loop.rate = rate;
     loop.max_lag = max_lag;
-    cog_mutex_unlock(&loop.lock);
+    core_api->mutex_unlock(&loop.lock);
 }
 
-void cog_loop_queue(void (*fn)(void *data), const void *data, size_t size) {
+void platform_loop_queue(void (*fn)(void *data), const void *data, size_t size) {
     size_t entry = aligned(sizeof(queued)) + aligned(size);
-    cog_mutex_lock(&queue.lock);
+    core_api->mutex_lock(&queue.lock);
     if (queue.length + entry > queue.capacity) {
         queue.capacity = queue.capacity * 2 > queue.length + entry ? queue.capacity * 2 : queue.length + entry;
-        queue.bytes = cog_realloc(queue.bytes, queue.capacity);
+        queue.bytes = core_api->realloc(queue.bytes, queue.capacity);
     }
     unsigned char *at = queue.bytes + queue.length;
     *(queued *)at = (queued){fn, entry};
     if (size) memcpy(at + aligned(sizeof(queued)), data, size);
     queue.length += entry;
-    cog_mutex_unlock(&queue.lock);
+    core_api->mutex_unlock(&queue.lock);
 }
 
 // Step 2's first half: the work queued before it, in order. What it queues in turn waits for the next frame.
 static void apply_queue(void) {
-    cog_mutex_lock(&queue.lock);
+    core_api->mutex_lock(&queue.lock);
     unsigned char *bytes = queue.bytes;
     size_t length = queue.length, capacity = queue.capacity;
     queue.bytes = queue.spare;
     queue.capacity = queue.spare_capacity;
     queue.length = 0;
-    cog_mutex_unlock(&queue.lock);
+    core_api->mutex_unlock(&queue.lock);
     for (size_t at = 0; at < length; at += ((queued *)(bytes + at))->size)
         ((queued *)(bytes + at))->fn(bytes + at + aligned(sizeof(queued)));
     queue.spare = bytes;
@@ -158,13 +234,14 @@ static void apply_queue(void) {
 static bool run_updates(void *, uint32_t) {
     cog_events_deliver();
     for (uint32_t i = 0; i < loop.due && !quitting(); i++) {
-        cog_mutex_lock(&loop.lock);
+        core_api->mutex_lock(&loop.lock);
         cog_update_fn fn = loop.update;
         void *payload = loop.update_payload;
-        cog_mutex_unlock(&loop.lock);
+        core_api->mutex_unlock(&loop.lock);
         if (!fn) break;
         cog_input_snapshot();
-        scene_debug_update(1 / loop.rate_used);
+        const cog_scene_api *scene = loop_scene();
+        if (scene) scene->debug_update(1 / loop.rate_used);
         cog_resource_deliver_progress();
         fn(payload);
         cog_job_run_high_items();
@@ -176,10 +253,10 @@ static bool run_updates(void *, uint32_t) {
 
 // The update rate and lag limit in use: the defaults for 0.
 static void get_rate(double *rate, double *max_lag) {
-    cog_mutex_lock(&loop.lock);
+    core_api->mutex_lock(&loop.lock);
     *rate = loop.rate > 0 ? loop.rate : default_rate;
     *max_lag = loop.max_lag > 0 ? loop.max_lag : default_max_lag;
-    cog_mutex_unlock(&loop.lock);
+    core_api->mutex_unlock(&loop.lock);
 }
 
 // How many updates are due at now, counting them as run, with those beyond max_lag's worth dropped. With before, only
@@ -205,9 +282,9 @@ static uint32_t count_due(double now, bool before) {
 }
 
 static bool has_update(void) {
-    cog_mutex_lock(&loop.lock);
+    core_api->mutex_lock(&loop.lock);
     bool has = loop.update;
-    cog_mutex_unlock(&loop.lock);
+    core_api->mutex_unlock(&loop.lock);
     return has;
 }
 
@@ -217,12 +294,12 @@ static void start_job(void) {
     cog_window_snapshot();
     cog_events_take();
     __atomic_store_n(&loop.updating, true, __ATOMIC_RELAXED);
-    if (cog_job_get_worker_count() == 0) {
+    if (core_api->job_get_worker_count() == 0) {
         run_updates(nullptr, 0);
         return;
     }
     // Asked nothing of: the updating flag tells when it ends.
-    cog_job_release(cog_job_run(run_updates, nullptr, 1, COG_JOB_HIGH));
+    core_api->job_release(core_api->job_run(run_updates, nullptr, 1, COG_JOB_HIGH));
 }
 
 // Step 4: starts the updates due. Without a callback, slots pass with nothing run, but a job still starts to deliver
@@ -234,7 +311,7 @@ static void start_updates(bool before) {
 
 void cog_loop_wait_for_update(void) {
 #ifndef COG_SINGLE_THREAD
-    // Not cog_job_wait, which would run the update on this thread if no worker had taken it yet.
+    // Not core_api->job_wait, which would run the update on this thread if no worker had taken it yet.
     for (;;) {
         uint32_t signal = __atomic_load_n(&cog_loop_signal, __ATOMIC_SEQ_CST);
         if (!updating()) return;
@@ -244,26 +321,29 @@ void cog_loop_wait_for_update(void) {
 }
 
 void cog_loop_start(void) {
-    int version = cog_get_version();
-    cog_log(COG_LOG_INFO, "cog %d.%d.%d", version / 1000000, version / 1000 % 1000, version % 1000);
+    int version = core_api->get_version();
+    core_api->log(COG_LOG_INFO, "cog %d.%d.%d", version / 1000000, version / 1000 % 1000, version % 1000);
     double rate, max_lag;
     get_rate(&rate, &max_lag);
     loop.origin = cog_hooks.clock();
     loop.rate_used = rate;
     cog_device_start();
-    cog_audio_start(!cog_test_no_audio());
+    const cog_audio_api *audio = loop_audio();
+    if (audio) audio->start(!cog_test_no_audio());
 }
 
 void cog_loop_stop(void) {
     cog_loop_wait_for_update();
     cog_file_wait_for_writes();
     cog_device_stop();
-    cog_audio_stop();
-    cog_gfx_wait_for_gpu();
+    const cog_audio_api *audio = loop_audio();
+    if (audio) audio->stop();
+    const cog_gfx_api *gfx = cog_loop_gfx();
+    if (gfx) gfx->wait_for_gpu();
 }
 
 void cog_loop_suspend(void) {
-    // Atomic, as an update reads it through cog_loop_time.
+    // Atomic, as an update reads it through platform_loop_time.
     if (loop.lifecycle == awake) __atomic_store_n(&loop.lifecycle, suspend_asked, __ATOMIC_RELAXED);
 }
 
@@ -279,7 +359,8 @@ static void suspend(bool before) {
     cog_file_wait_for_writes();
     loop.lifecycle = suspended;
     loop.suspended_at = cog_hooks.clock();
-    cog_audio_suspend();
+    const cog_audio_api *audio = loop_audio();
+    if (audio) audio->suspend();
 }
 
 void cog_loop_resume(void) {
@@ -288,7 +369,8 @@ void cog_loop_resume(void) {
     loop.origin += away;
     loop.suspended_for += away;
     loop.lifecycle = awake;
-    cog_audio_resume();
+    const cog_audio_api *audio = loop_audio();
+    if (audio) audio->resume();
     cog_event_record_first((cog_event){COG_EVENT_RESUME});
 }
 
@@ -297,19 +379,20 @@ static void record_low_memory(void *) {
 }
 
 void cog_loop_low_memory(void) {
-    cog_loop_queue(record_low_memory, nullptr, 0);
+    platform_loop_queue(record_low_memory, nullptr, 0);
     bump_signal();
 }
 
-double cog_loop_time(void) {
+double platform_loop_time(void) {
     // An update runs only while awake or asked to suspend, so it reads suspended_for while nothing writes it.
     if (__atomic_load_n(&loop.lifecycle, __ATOMIC_RELAXED) == suspended) return loop.suspended_at - loop.suspended_for;
     return cog_hooks.clock() - loop.suspended_for;
 }
 
-// The render callback where the game sets none.
+// The render callback where the game sets none: scene's default render, or nothing without scene.
 static void render_default(void *, cog_gfx_texture target) {
-    scene_render_default(target);
+    const cog_scene_api *scene = loop_scene();
+    if (scene) scene->render_default(target);
 }
 
 // Step 3: the render callback given the frame's target, if there is one and the window is not minimised, then
@@ -318,15 +401,15 @@ static void render(void) {
     if (cog_window_reported()->minimized) return;
     cog_gfx_texture target = cog_hooks.acquire ? cog_hooks.acquire() : (cog_gfx_texture){};
     if (!target.id) return;
-    cog_mutex_lock(&loop.lock);
+    core_api->mutex_lock(&loop.lock);
     cog_render_fn fn = loop.render ? loop.render : render_default;
     void *payload = loop.render_payload;
-    cog_mutex_unlock(&loop.lock);
+    core_api->mutex_unlock(&loop.lock);
     fn(payload, target);
     if (cog_hooks.present) cog_hooks.present();
 }
 
-uint64_t cog_loop_frames(void) {
+uint64_t platform_loop_frames(void) {
     return loop.frames;
 }
 

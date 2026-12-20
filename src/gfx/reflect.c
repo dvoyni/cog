@@ -3,8 +3,8 @@
 // is skipped to its ';', and a function's body to its closing brace, so nothing inside one is read. A vertex entry
 // point's struct parameters are resolved once the whole module is read, since WGSL declares in any order.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
+#include "core/api.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -69,7 +69,7 @@ typedef struct parsed_entry {
 } parsed_entry;
 
 static void append(reader *r, list *l, void *item) {
-    node *n = cog_arena_alloc_zero(r->arena, sizeof *n, alignof(node));
+    node *n = core_api->arena_alloc_zero(r->arena, sizeof *n, alignof(node));
     n->item = item;
     if (l->last) l->last->next = n;
     else l->first = n;
@@ -85,7 +85,7 @@ static void append(reader *r, list *l, void *item) {
     vsnprintf(message, sizeof message, fmt, args);
     va_end(args);
     size_t size = strlen(message) + 1;
-    r->out->error = memcpy(cog_arena_alloc(r->arena, size, 1), message, size);
+    r->out->error = memcpy(core_api->arena_alloc(r->arena, size, 1), message, size);
     r->out->error_line = line;
 }
 
@@ -165,7 +165,7 @@ static bool take(reader *r, const char *text) {
 }
 
 static const char *copy_token(reader *r, const token *t) {
-    char *text = cog_arena_alloc(r->arena, t->len + 1, 1);
+    char *text = core_api->arena_alloc(r->arena, t->len + 1, 1);
     memcpy(text, t->ptr, t->len);
     text[t->len] = '\0';
     return text;
@@ -214,7 +214,7 @@ static size_t pass_type(reader *r, const char *stops, char *text) {
 // Takes a type, its tokens joined without spaces.
 static const char *take_type(reader *r, const char *stops) {
     reader start = *r;
-    char *text = cog_arena_alloc(r->arena, pass_type(r, stops, nullptr) + 1, 1);
+    char *text = core_api->arena_alloc(r->arena, pass_type(r, stops, nullptr) + 1, 1);
     *r = start;
     text[pass_type(r, stops, text)] = '\0';
     return text;
@@ -423,7 +423,7 @@ static void read_var(reader *r, const attributes *a, uint32_t line) {
     const char *type = name && take(r, ":") ? take_type(r, ";=") : "";
     skip_declaration(r);
     if (failed(r) || !a->group || !a->binding) return;
-    cog_wgsl_binding *b = cog_arena_alloc_zero(r->arena, sizeof *b, alignof(cog_wgsl_binding));
+    cog_wgsl_binding *b = core_api->arena_alloc_zero(r->arena, sizeof *b, alignof(cog_wgsl_binding));
     *b = (cog_wgsl_binding){.group = a->group_value, .binding = a->binding_value, .name = name, .type = type};
     if (!classify(space, access, type, b)) {
         fail(r, line, "%s: var%s%s%s%s%s: %s is not a binding gfx reflects", name, *space ? "<" : "", space,
@@ -441,7 +441,7 @@ static field *read_fields(reader *r, const char *close, const char *what) {
             fail(r, r->tok.line, "expected '%s' to end %s", close, what);
             break;
         }
-        field *f = cog_arena_alloc_zero(r->arena, sizeof *f, alignof(field));
+        field *f = core_api->arena_alloc_zero(r->arena, sizeof *f, alignof(field));
         read_attributes(r, &f->at);
         f->name = failed(r) ? nullptr : take_name(r, what);
         if (failed(r)) break;
@@ -458,7 +458,7 @@ static field *read_fields(reader *r, const char *close, const char *what) {
 }
 
 static void read_struct(reader *r) {
-    structure *s = cog_arena_alloc_zero(r->arena, sizeof *s, alignof(structure));
+    structure *s = core_api->arena_alloc_zero(r->arena, sizeof *s, alignof(structure));
     s->name = take_name(r, "struct");
     if (failed(r)) return;
     if (!take(r, "{")) {
@@ -485,7 +485,7 @@ static void read_fn(reader *r, const attributes *a) {
     }
     if (is(r, "{")) skip_group(r);
     if (failed(r) || !(a->vertex || a->fragment || a->compute)) return;
-    parsed_entry *e = cog_arena_alloc_zero(r->arena, sizeof *e, alignof(parsed_entry));
+    parsed_entry *e = core_api->arena_alloc_zero(r->arena, sizeof *e, alignof(parsed_entry));
     cog_wgsl_stage stage = a->vertex ? COG_WGSL_VERTEX : a->fragment ? COG_WGSL_FRAGMENT : COG_WGSL_COMPUTE;
     e->entry = (cog_wgsl_entry){.stage = stage, .name = name};
     if (a->vertex) e->params = params;
@@ -521,7 +521,7 @@ static uint32_t collect_inputs(const reader *r, const field *params, cog_wgsl_in
 static void finish(reader *r) {
     cog_wgsl_reflection *out = r->out;
     cog_wgsl_binding *bindings =
-        cog_arena_alloc_zero(r->arena, (r->bindings.count + 1) * sizeof *bindings, alignof(cog_wgsl_binding));
+        core_api->arena_alloc_zero(r->arena, (r->bindings.count + 1) * sizeof *bindings, alignof(cog_wgsl_binding));
     uint32_t i = 0;
     for (node *n = r->bindings.first; n; n = n->next, i++) {
         bindings[i] = *(cog_wgsl_binding *)n->item;
@@ -531,13 +531,13 @@ static void finish(reader *r) {
     out->binding_count = r->bindings.count;
 
     cog_wgsl_entry *entries =
-        cog_arena_alloc_zero(r->arena, (r->entries.count + 1) * sizeof *entries, alignof(cog_wgsl_entry));
+        core_api->arena_alloc_zero(r->arena, (r->entries.count + 1) * sizeof *entries, alignof(cog_wgsl_entry));
     i = 0;
     for (node *n = r->entries.first; n; n = n->next, i++) {
         parsed_entry *e = n->item;
         entries[i] = e->entry;
         uint32_t count = collect_inputs(r, e->params, nullptr);
-        cog_wgsl_input *inputs = cog_arena_alloc_zero(r->arena, (count + 1) * sizeof *inputs, alignof(cog_wgsl_input));
+        cog_wgsl_input *inputs = core_api->arena_alloc_zero(r->arena, (count + 1) * sizeof *inputs, alignof(cog_wgsl_input));
         collect_inputs(r, e->params, inputs);
         entries[i].inputs = inputs;
         entries[i].input_count = count;
@@ -547,8 +547,8 @@ static void finish(reader *r) {
 }
 
 cog_wgsl_reflection *cog_wgsl_reflect(cog_bytes text) {
-    cog_arena *arena = cog_arena_create(block_size);
-    cog_wgsl_reflection *out = cog_arena_alloc_zero(arena, sizeof *out, alignof(cog_wgsl_reflection));
+    cog_arena *arena = core_api->arena_create(block_size);
+    cog_wgsl_reflection *out = core_api->arena_alloc_zero(arena, sizeof *out, alignof(cog_wgsl_reflection));
     out->arena = arena;
     const char *p = text.size ? text.ptr : "";
     reader r = {.p = p, .end = p + text.size, .line = 1, .out = out, .arena = arena};
@@ -568,7 +568,7 @@ cog_wgsl_reflection *cog_wgsl_reflect(cog_bytes text) {
 }
 
 void cog_wgsl_reflection_destroy(cog_wgsl_reflection *reflection) {
-    if (reflection) cog_arena_destroy(reflection->arena);
+    if (reflection) core_api->arena_destroy(reflection->arena);
 }
 
 const cog_wgsl_binding *cog_wgsl_find_binding(const cog_wgsl_reflection *reflection, const char *name) {

@@ -7,7 +7,6 @@
 
 #include "audio/audio.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "gfx/served.h"
 #include "mix.h"
 #include "run.h"
@@ -51,12 +50,12 @@ static int last_decode_rate(void) {
 // Renders a second of a voice of sound, which plays the sine at its frequency on both channels, from 0.1 s to 0.9 s,
 // past any encoder's delay.
 static void check_playing_the_sine(cog_sound sound) {
-    cog_voice voice = cog_sound_play(sound, nullptr);
+    cog_voice voice = audio_api->sound_play(sound, nullptr);
     CHECK(voice.id);
     render(rate);
     CHECK_EQ_FLOAT(sine_hz, frequency_of(0, rate / 10, rate * 9 / 10), 0.01);
     CHECK_EQ_FLOAT(sine_hz, frequency_of(1, rate / 10, rate * 9 / 10), 0.01);
-    cog_voice_stop(voice, 0);
+    audio_api->voice_stop(voice, 0);
 }
 
 // ---- A second of a 44.1 kHz sine in WAV, Ogg Vorbis and MP3: each reads PENDING, then READY, decoded by the browser
@@ -65,15 +64,15 @@ static void check_playing_the_sine(cog_sound sound) {
 
 static void check_decoding(cog_bytes data, double duration) {
     const int decode_count_before = browser_decode_count();
-    cog_sound sound = cog_sound_create(cog_new_resource_id(), data, false);
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_sound_get_state(sound));
-    CHECK_EQ_FLOAT(0, cog_sound_get_duration(sound), 0);
+    cog_sound sound = audio_api->sound_create(core_api->new_resource_id(), data, false);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, audio_api->sound_get_state(sound));
+    CHECK_EQ_FLOAT(0, audio_api->sound_get_duration(sound), 0);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(sound));
     CHECK_EQ_INT(decode_count_before + 1, browser_decode_count());
     CHECK_EQ_INT(rate, last_decode_rate());
-    CHECK_EQ_FLOAT(duration, cog_sound_get_duration(sound), 1e-6);
+    CHECK_EQ_FLOAT(duration, audio_api->sound_get_duration(sound), 1e-6);
     check_playing_the_sine(sound);
-    cog_sound_destroy(sound);
+    audio_api->sound_destroy(sound);
 }
 
 static void check_decoding_each_format(void) {
@@ -84,6 +83,8 @@ static void check_decoding_each_format(void) {
 }
 
 TEST_CHILD(decode_each_format) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_decoding_each_format);
 }
 
@@ -106,18 +107,20 @@ static void check_refused(void) {
                         "  return Promise.reject(new DOMException('refused by the test', 'EncodingError'));"
                         "};");
     for (uint32_t i = 0; i < sound_frames * 2; i++) waveform[i] = waveform_at(i);
-    cog_sound sound = cog_sound_create(cog_new_resource_id(), wav_of(waveform, sound_frames, 2), false);
+    cog_sound sound = audio_api->sound_create(core_api->new_resource_id(), wav_of(waveform, sound_frames, 2), false);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(sound));
     CHECK_EQ_INT(1, test_web_run_script("return decodesRefused;"));
-    CHECK_EQ_FLOAT((double)sound_frames / rate, cog_sound_get_duration(sound), 1e-6);
-    cog_voice voice = cog_sound_play(sound, nullptr);
+    CHECK_EQ_FLOAT((double)sound_frames / rate, audio_api->sound_get_duration(sound), 1e-6);
+    cog_voice voice = audio_api->sound_play(sound, nullptr);
     render(sound_frames + 24);
     CHECK(memcmp(waveform, rendered, sizeof waveform) == 0);
     CHECK_EQ_UINT(48, first_sound(sound_frames * 2, 48));
-    CHECK(!cog_voice_is_playing(voice));
+    CHECK(!audio_api->voice_is_playing(voice));
 }
 
 TEST_CHILD(decode_refused) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_refused);
 }
 
@@ -127,25 +130,27 @@ TEST(with_the_browsers_decoder_refusing_a_48_khz_wav_reads_ready_through_cogs_de
     check_child(&child);
 }
 
-// ---- cog_sound_get of a small Ogg Vorbis id: its built-in loader decodes it, through the browser, and the handle it
+// ---- audio_api->sound_get of a small Ogg Vorbis id: audio's loader decodes it, through the browser, and the handle it
 // gave reads READY after steps and plays.
 
 static void check_loading(void) {
     count_the_browsers_decodes();
-    cog_sound sound = cog_sound_get("music/small.ogg");
+    cog_sound sound = audio_api->sound_get("music/small.ogg");
     CHECK(sound.id);
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_sound_get_state(sound));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, audio_api->sound_get_state(sound));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(sound));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle_id("music/small.ogg"));
     CHECK(!sound_of(sound)->streamed);
     CHECK_EQ_INT(1, browser_decode_count());
     CHECK_EQ_INT(rate, last_decode_rate());
-    CHECK_EQ_FLOAT(1, cog_sound_get_duration(sound), 1e-6);
+    CHECK_EQ_FLOAT(1, audio_api->sound_get_duration(sound), 1e-6);
     check_playing_the_sine(sound);
 }
 
 TEST_CHILD(decode_loads) {
-    cog_fs_unmount(cog_fs_get_default());
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->fs_unmount(platform_api->fs_get_default());
     serve(FILES(BINARY("music/small.ogg", sine_ogg)), false);
     run_without_device(nullptr, check_loading);
 }
@@ -160,20 +165,24 @@ TEST(cog_sound_get_of_a_small_ogg_id_decodes_it_and_its_handle_reads_ready_after
 // is logged, before or after the decode would have settled, which a sound decoded after it waits past.
 
 static void check_destroying_while_decoding(void) {
-    cog_sound sound = cog_sound_create(cog_new_resource_id(), (cog_bytes){sine_ogg, sizeof sine_ogg}, false);
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_sound_get_state(sound));
+    cog_sound sound =
+        audio_api->sound_create(core_api->new_resource_id(), (cog_bytes){sine_ogg, sizeof sine_ogg}, false);
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, audio_api->sound_get_state(sound));
     CHECK_EQ_UINT(1, cog_audio_web_sound_buffer_count());
-    cog_sound_destroy(sound);
-    while (cog_audio_web_sound_buffer_count()) cog_test_step();
-    cog_sound after = cog_sound_create(cog_new_resource_id(), (cog_bytes){sine_ogg, sizeof sine_ogg}, false);
+    audio_api->sound_destroy(sound);
+    while (cog_audio_web_sound_buffer_count()) platform_api->test_step();
+    cog_sound after =
+        audio_api->sound_create(core_api->new_resource_id(), (cog_bytes){sine_ogg, sizeof sine_ogg}, false);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(after));
     CHECK_EQ_UINT(1, cog_audio_web_sound_buffer_count());
-    cog_sound_destroy(after);
+    audio_api->sound_destroy(after);
     CHECK_EQ_UINT(0, cog_audio_web_sound_buffer_count());
 }
 
 TEST_CHILD(decode_destroyed) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     run_without_device(nullptr, check_destroying_while_decoding);
 }
 

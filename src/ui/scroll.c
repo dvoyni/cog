@@ -1,17 +1,18 @@
 // Scroll areas (api.md, ui; architecture.md, UI, Scroll areas): where each area is, which is its cog_ui_scroll's, the
-// moves ui holds of it until a cog_ui_update writes them, glides, coasts and jumps, the wheel that sets them off, and
+// moves ui holds of it until a ui_api->update writes them, glides, coasts and jumps, the wheel that sets them off, and
 // bringing an element into view. A coast is a glide past an end, which ends there. As the Go engine's ui at 6986f91c
 // (libs/ui/interface.go, scrollstate.go and scrollglide.go), with the entity for an area's ID and its cog_ui_scroll for
 // the positions Go kept.
 //
-// A glide steps at each cog_ui_input by the time passed since the last, so it has no part in the update that sets it
+// A glide steps at each ui_api->input by the time passed since the last, so it has no part in the update that sets it
 // off: what is left of its way goes by the square of what is left of its time. ui writes where it has an area at each
-// cog_ui_update, which holds it within the area's range, and keeps what it wrote, so a position the game writes in
+// ui_api->update, which holds it within the area's range, and keeps what it wrote, so a position the game writes in
 // between is told by its differing, and ends ui's move along that axis.
 
-#include "scene/scene.h"
+#include "ecs/api.h"
 #include "ui/ui.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 #include <string.h>
@@ -24,7 +25,7 @@ static const uint32_t scrolls_along[2] = {COG_UI_SCROLL_X, COG_UI_SCROLL_Y};
 // The index of the move ui holds of entity along axis, u->glide_count for none.
 static uint32_t find_glide(const ui_object *u, cog_entity entity, uint8_t axis) {
     uint32_t i = 0;
-    while (i < u->glide_count && !(u->glides[i].axis == axis && scene_same_entity(u->glides[i].entity, entity)))
+    while (i < u->glide_count && !(u->glides[i].axis == axis && cog_entity_equal(u->glides[i].entity, entity)))
         i++;
     return i;
 }
@@ -40,13 +41,13 @@ static bool disabled(const ui_object *u, uint32_t i) {
 
 // Whether the pointer drags the scroll area entity along axis: its content, or a thumb of its bar along axis.
 static bool dragged(const ui_object *u, cog_entity entity, uint8_t axis) {
-    if (u->drag.dragged.index && scene_same_entity(u->drag.dragged, entity)) return true;
+    if (u->drag.dragged.index && cog_entity_equal(u->drag.dragged, entity)) return true;
     for (uint32_t i = 0; i < u->pointer.hold_count; i++) {
         const ui_hold *hold = &u->pointer.holds[i];
         uint8_t bar_axis;
         uint32_t part = hold->thumb ? ui_find_item(u, hold->entity, hold->item) : UINT32_MAX;
         uint32_t track = part == UINT32_MAX ? UINT32_MAX : ui_track_of(u, part, &bar_axis);
-        if (track != UINT32_MAX && bar_axis == axis && scene_same_entity(u->items[u->parents[track]].entity, entity))
+        if (track != UINT32_MAX && bar_axis == axis && cog_entity_equal(u->items[u->parents[track]].entity, entity))
             return true;
     }
     return false;
@@ -58,7 +59,7 @@ void ui_step_glides(ui_object *u, double now) {
     u->timed = true;
     for (uint32_t i = u->glide_count; i-- > 0;) {
         ui_glide *glide = &u->glides[i];
-        const cog_ui_scroll *at = cog_entity_read(u->world, glide->entity, cog_ui_scroll_component());
+        const cog_ui_scroll *at = ecs_api->entity_read(u->world, glide->entity, ui_scroll_component());
         cog_vec2 position = at ? at->position : (cog_vec2){};
         if (!at || *ui_along(&position, glide->axis) != glide->written) {
             drop_glide(u, i);
@@ -83,7 +84,7 @@ static ui_glide *glide_of(ui_object *u, uint32_t i, uint8_t axis) {
     uint32_t index = find_glide(u, item->entity, axis);
     if (index < u->glide_count) return &u->glides[index];
     u->glides = ui_grow(u->glides, &u->glide_capacity, u->glide_count + 1, sizeof *u->glides);
-    const cog_ui_scroll *at = ui_read(u, item->entity, cog_ui_scroll_component());
+    const cog_ui_scroll *at = ui_read(u, item->entity, ui_scroll_component());
     cog_vec2 written = at ? at->position : item->scroll;
     float position = *ui_along(&item->scroll, axis);
     u->glides[u->glide_count] = (ui_glide){.entity = item->entity,
@@ -196,7 +197,7 @@ void ui_wheel(ui_object *u, const cog_input_event *event) {
 void ui_read_scroll(ui_object *u, ui_item *item) {
     item->scroll = (cog_vec2){};
     if (!(ui_layout_flags(item) & UI_SCROLLS)) return;
-    const cog_ui_scroll *at = ui_read(u, item->entity, cog_ui_scroll_component());
+    const cog_ui_scroll *at = ui_read(u, item->entity, ui_scroll_component());
     cog_vec2 position = at ? at->position : (cog_vec2){};
     for (uint8_t axis = 0; axis < 2; axis++) {
         uint32_t index = find_glide(u, item->entity, axis);
@@ -206,7 +207,7 @@ void ui_read_scroll(ui_object *u, ui_item *item) {
     }
     if (!isfinite(position.x) || !isfinite(position.y)) {
         if (!u->logged) {
-            cog_log(COG_LOG_ERROR, "cog_ui_update: entity %u: a scroll position that is not finite counts as 0",
+            core_api->log(COG_LOG_ERROR, "ui_api->update: entity %u: a scroll position that is not finite counts as 0",
                     item->entity.index);
             u->logged = true;
         }
@@ -284,9 +285,9 @@ bool ui_write_scroll(ui_object *u, uint32_t i) {
         if (glide->time_left <= 0 || ended) drop_glide(u, index);
     }
     const cog_ui_scroll scroll = {item->scroll, item->range};
-    const cog_ui_scroll *at = ui_read(u, item->entity, cog_ui_scroll_component());
+    const cog_ui_scroll *at = ui_read(u, item->entity, ui_scroll_component());
     if (at && !memcmp(at, &scroll, sizeof scroll)) return false;
-    cog_command_buffer_set_or_add(u->buffer, &item->entity, 1, cog_ui_scroll_component(), &scroll);
+    ecs_api->command_buffer_set_or_add(u->buffer, &item->entity, 1, ui_scroll_component(), &scroll);
     return true;
 }
 
@@ -320,8 +321,8 @@ bool ui_stop_coasts(ui_object *u, uint32_t topmost) {
     return stopped;
 }
 
-void cog_ui_scroll_into_view(cog_ui id, cog_entity entity) {
-    ui_object *u = ui_usable(id, __func__);
+void ui_scroll_into_view(cog_ui id, cog_entity entity) {
+    ui_object *u = ui_usable(id, "ui_api->scroll_into_view");
     if (!u) return;
     u->into_view = ui_grow(u->into_view, &u->into_view_capacity, u->into_view_count + 1, sizeof *u->into_view);
     u->into_view[u->into_view_count++] = entity;

@@ -1,19 +1,19 @@
 // The pointer (api.md, ui; architecture.md, UI, Pointer and touch): hit tests against the last layout, through the
 // cameras drawing into the window, topmost first, a free root by the camera's ray onto its plane, the interactions
-// cog_ui_input finds in platform's ordered events, drags among them, the states hovered and pressed and the cursor's
-// shape cog_ui_update gives, the settings, and cog_test_ui_click.
+// ui_api->input finds in platform's ordered events, drags among them, the states hovered and pressed and the cursor's
+// shape ui_api->update gives, the settings, and ui_api->test_click.
 //
 // ui follows the mouse alone, which the first finger drives. Each press and release is tested where it happened, as
 // Go's ApplyInput at 6986f91c tests them, and what is hovered, whether a hold has become a long press or a drag, and
-// the dwell once the update's events are taken. Times are the loop's clock, cog_get_time() under cog_run and the steps'
-// under cog_test_run, read once at each cog_ui_input, so every event of an update happens at one time.
+// the dwell once the update's events are taken. Times are the loop's clock, core_api->get_time() under cog_run and the steps'
+// under cog_test_run, read once at each ui_api->input, so every event of an update happens at one time.
 
-#include "core/core.h"
-#include "platform/platform.h"
-#include "scene/scene.h"
+#include "ecs/api.h"
+#include "platform/api.h"
+#include "scene/api.h"
 #include "ui/ui.h"
 #include "cog.h"
-#include "cog_test.h"
+#include "core/api.h"
 
 #include <math.h>
 
@@ -55,8 +55,8 @@ static bool locate(const ui_object *u, const ui_sight *sight, cog_vec2 point, co
         return true;
     }
     cog_ray ray;
-    if (!cog_entity_read(u->world, sight->camera, cog_camera_component())) return false;
-    cog_camera_get_ray(u->scene, sight->camera, point, &ray);
+    if (!ecs_api->entity_read(u->world, sight->camera, ui_scene.camera)) return false;
+    scene_api->camera_get_ray(u->scene, sight->camera, point, &ray);
     // An affine map keeps how far along the ray a point is, so the distance found in the root's space is the world's.
     cog_vec3 origin = cog_mat4_transform_point(sight->to_root, ray.origin);
     cog_vec3 direction = cog_mat4_transform_direction(sight->to_root, ray.direction);
@@ -79,15 +79,15 @@ static cog_vec2 position_in(const ui_object *u, const ui_sight *sight, cog_vec2 
 // root's own, or does not show it on its layers.
 static bool sight_of(const ui_object *u, uint32_t root, cog_entity camera, ui_sight *sight) {
     const ui_root *r = &u->roots[root];
-    if (r->camera.index && !scene_same_entity(r->camera, camera)) return false;
+    if (r->camera.index && !cog_entity_equal(r->camera, camera)) return false;
     const ui_camera *seen = nullptr;
     for (uint32_t i = 0; i < u->window_camera_count && !seen; i++)
-        if (scene_same_entity(u->window_cameras[i].entity, camera)) seen = &u->window_cameras[i];
+        if (cog_entity_equal(u->window_cameras[i].entity, camera)) seen = &u->window_cameras[i];
     if (!seen || !(seen->layers & r->layers)) return false;
     *sight = (ui_sight){.camera = camera, .view = r->view};
     if (r->camera.index) return true;
     sight->plane = true;
-    sight->to_root = cog_mat4_invert(cog_entity_world_transform(u->world, u->items[r->start].entity));
+    sight->to_root = cog_mat4_invert(scene_api->entity_world_transform(u->world, u->items[r->start].entity));
     sight->anchor = u->items[r->start].anchor;
     return true;
 }
@@ -185,15 +185,15 @@ uint32_t ui_wheel_hit(ui_object *u, cog_vec2 point) {
 
 // entity's item in the last layout, at hint where it still is there, UINT32_MAX where it is gone.
 static uint32_t find_item(const ui_object *u, cog_entity entity, uint32_t hint) {
-    if (hint < u->count && scene_same_entity(u->items[hint].entity, entity)) return hint;
+    if (hint < u->count && cog_entity_equal(u->items[hint].entity, entity)) return hint;
     for (uint32_t i = 0; i < u->count; i++)
-        if (scene_same_entity(u->items[i].entity, entity)) return i;
+        if (cog_entity_equal(u->items[i].entity, entity)) return i;
     return UINT32_MAX;
 }
 
 // The drag threshold in window pixels.
 static float threshold_of(const ui_object *u) {
-    return (u->settings.drag_threshold ? u->settings.drag_threshold : default_threshold) * cog_get_window_scale();
+    return (u->settings.drag_threshold ? u->settings.drag_threshold : default_threshold) * platform_api->get_window_scale();
 }
 
 // Whether seconds have passed from then to now, compared as the setting is, so a time a whole number of steps long is
@@ -325,7 +325,7 @@ static void press(ui_object *u, uint8_t button, uint8_t modifiers, double now) {
     if (button == COG_MOUSE_LEFT && on_part) ui_grab_thumb(u, &hold);
     const ui_hold *earlier = &pointer->last_click;
     float double_click_time = u->settings.double_click_time ? u->settings.double_click_time : default_double_click_time;
-    if (clicked && scene_same_entity(earlier->entity, hold.entity) && earlier->button == button &&
+    if (clicked && cog_entity_equal(earlier->entity, hold.entity) && earlier->button == button &&
         (float)(now - earlier->time) <= double_click_time &&
         hypotf(hold.point.x - earlier->point.x, hold.point.y - earlier->point.y) <= threshold_of(u))
         hold.clicks = earlier->clicks + 1;
@@ -334,7 +334,7 @@ static void press(ui_object *u, uint8_t button, uint8_t modifiers, double now) {
     ui_field_pressed(u, target, button, hold.clicks, modifiers, now);
 }
 
-// The release of button where the pointer is, now, passed seconds after the last cog_ui_input: what held it selects up
+// The release of button where the pointer is, now, passed seconds after the last ui_api->input: what held it selects up
 // to there in a field, and is told of its release, after its long press where the hold became one by now, or the end
 // of its drag where it dragged, and clicked where it is the target there and the
 // hold neither, a double click the second of two.
@@ -351,7 +351,7 @@ static void release(ui_object *u, uint8_t button, float passed, double now) {
     ui_sight sight;
     uint32_t target = ui_hit(u, pointer->position, nullptr, nullptr, &sight);
     if (dragged || hold.long_press || target == UINT32_MAX || u->items[target].disabled ||
-        !scene_same_entity(u->items[target].entity, hold.entity))
+        !cog_entity_equal(u->items[target].entity, hold.entity))
         return;
     cog_vec2 position = position_in(u, &sight, pointer->position);
     tell(u, hold.entity, COG_UI_CLICK, button, position);
@@ -371,7 +371,7 @@ static void hover(ui_object *u, double now) {
     if (!pointer->known) pointer->over = false;
     if (target != UINT32_MAX && u->items[target].disabled) target = UINT32_MAX;
     cog_entity entity = target == UINT32_MAX ? (cog_entity){} : u->items[target].entity;
-    if (pointer->hovered.index && !scene_same_entity(pointer->hovered, entity)) {
+    if (pointer->hovered.index && !cog_entity_equal(pointer->hovered, entity)) {
         // Told where it is now, or where it last was.
         uint32_t item = find_item(u, pointer->hovered, pointer->hovered_item);
         if (item != UINT32_MAX)
@@ -396,12 +396,12 @@ static void hover(ui_object *u, double now) {
     }
 }
 
-void cog_ui_input(cog_ui id) {
-    ui_object *u = ui_usable(id, __func__);
+void ui_input(cog_ui id) {
+    ui_object *u = ui_usable(id, "ui_api->input");
     if (!u) return;
     u->interaction_count = 0;
     ui_pointer *pointer = &u->pointer;
-    double now = cog_hooks.clock();
+    double now = platform_api->clock();
     float passed = u->timed ? (float)(now - u->time) : 0;
     ui_field_begin(u);
     ui_focus_begin(u, now);
@@ -411,7 +411,7 @@ void cog_ui_input(cog_ui id) {
         if (follow(u, &pointer->holds[i])) i++;
         else cancel(u, i);
     uint32_t count;
-    const cog_input_event *events = cog_get_input_events(&count);
+    const cog_input_event *events = platform_api->get_input_events(&count);
     for (uint32_t i = 0; i < count; i++) {
         const cog_input_event *event = &events[i];
         if (event->kind >= COG_INPUT_KEY_PRESS && event->kind <= COG_INPUT_KEY_CANCEL && !ui_field_key(u, event, now))
@@ -466,34 +466,34 @@ void cog_ui_input(cog_ui id) {
     }
 }
 
-const cog_ui_interaction *cog_ui_get_interactions(cog_ui id, uint32_t *count) {
-    ui_object *u = ui_usable(id, __func__);
+const cog_ui_interaction *ui_get_interactions(cog_ui id, uint32_t *count) {
+    ui_object *u = ui_usable(id, "ui_api->get_interactions");
     if (count) *count = u ? u->interaction_count : 0;
     return u ? u->interactions : nullptr;
 }
 
-bool cog_ui_is_pointer_taken(cog_ui id) {
-    ui_object *u = ui_usable(id, __func__);
+bool ui_is_pointer_taken(cog_ui id) {
+    ui_object *u = ui_usable(id, "ui_api->is_pointer_taken");
     return u && (u->pointer.over || u->pointer.hold_count || u->drag.area_count);
 }
 
 // Gives entity, an element, at hint in the flat array where it still is there, ui's own states, beside the others it
 // is in: recorded into u's buffer where they change. Whether it recorded any.
 static bool mark(ui_object *u, cog_entity entity, uint32_t hint, uint32_t states) {
-    const cog_ui_state *state = cog_entity_read(u->world, entity, cog_ui_state_component());
+    const cog_ui_state *state = ecs_api->entity_read(u->world, entity, ui_state_component());
     uint32_t before = state ? state->states : 0;
     uint32_t after = (before & ~(uint32_t)(COG_UI_HOVERED | COG_UI_PRESSED | COG_UI_FOCUSED | COG_UI_EDITING)) | states;
     uint32_t item = find_item(u, entity, hint);
     if (item != UINT32_MAX) u->items[item].ui_states = after;
-    if (after == before || !cog_entity_read(u->world, entity, cog_ui_element_component())) return false;
-    cog_command_buffer_set_or_add(u->buffer, &entity, 1, cog_ui_state_component(), &(cog_ui_state){after});
+    if (after == before || !ecs_api->entity_read(u->world, entity, ui_element_component())) return false;
+    ecs_api->command_buffer_set_or_add(u->buffer, &entity, 1, ui_state_component(), &(cog_ui_state){after});
     return true;
 }
 
 // Adds states to entity's among marked, count of them.
 static void add_mark(ui_marked *marked, uint32_t *count, cog_entity entity, uint32_t item, uint32_t states) {
     for (uint32_t i = 0; i < *count; i++) {
-        if (!scene_same_entity(marked[i].entity, entity)) continue;
+        if (!cog_entity_equal(marked[i].entity, entity)) continue;
         marked[i].states |= states;
         return;
     }
@@ -512,7 +512,7 @@ bool ui_settle_states(ui_object *u) {
         if (item != UINT32_MAX && !u->items[item].disabled)
             add_mark(marked, &count, pointer->holds[i].entity, item, COG_UI_PRESSED);
     }
-    const ui_focus *focus = &u->focus;
+    const ui_focus_state *focus = &u->focus;
     if (focus->press.entity.index) {
         uint32_t item = find_item(u, focus->press.entity, focus->press.item);
         if (item != UINT32_MAX && !u->items[item].disabled)
@@ -532,7 +532,7 @@ bool ui_settle_states(ui_object *u) {
     // Those that are neither any longer.
     for (uint32_t i = 0; i < u->marked_count; i++) {
         bool kept = false;
-        for (uint32_t j = 0; j < count && !kept; j++) kept = scene_same_entity(marked[j].entity, u->marked[i].entity);
+        for (uint32_t j = 0; j < count && !kept; j++) kept = cog_entity_equal(marked[j].entity, u->marked[i].entity);
         if (!kept) written |= mark(u, u->marked[i].entity, u->marked[i].item, 0);
     }
     for (uint32_t i = 0; i < count; i++) {
@@ -547,7 +547,7 @@ void ui_give_cursor_back(ui_object *u) {
     if (!u->showing_cursor) return;
     u->showing_cursor = false;
     // A shape the game set meanwhile stays.
-    if (cog_get_cursor() == u->shown_cursor) cog_set_cursor(u->game_cursor);
+    if (platform_api->get_cursor() == u->shown_cursor) platform_api->set_cursor(u->game_cursor);
 }
 
 void ui_settle_cursor(ui_object *u) {
@@ -568,9 +568,9 @@ void ui_settle_cursor(ui_object *u) {
         return;
     }
     // The game's is the shape set before ui's, or one the game set since, which differs from ui's.
-    cog_cursor now = cog_get_cursor();
+    cog_cursor now = platform_api->get_cursor();
     if (!u->showing_cursor || now != u->shown_cursor) u->game_cursor = now;
-    if (now != (cog_cursor)shape) cog_set_cursor((cog_cursor)shape);
+    if (now != (cog_cursor)shape) platform_api->set_cursor((cog_cursor)shape);
     u->showing_cursor = true;
     u->shown_cursor = (cog_cursor)shape;
 }
@@ -595,13 +595,13 @@ bool ui_window_rect_of(const ui_object *u, uint32_t root, cog_rect rect, cog_rec
         return true;
     }
     // The bounding rectangle of its corners as the camera shows them.
-    cog_mat4 to_world = cog_entity_world_transform(u->world, u->items[u->roots[root].start].entity);
+    cog_mat4 to_world = scene_api->entity_world_transform(u->world, u->items[u->roots[root].start].entity);
     float left = INFINITY, top = INFINITY, right = -INFINITY, bottom = -INFINITY;
     for (uint32_t corner = 0; corner < 4; corner++) {
         float x = rect.x + (corner & 1 ? rect.w : 0), y = rect.y + (corner & 2 ? rect.h : 0);
         cog_vec3 local = {x - sight.anchor.x, sight.anchor.y - y, 0};
         cog_vec2 pixel;
-        cog_camera_get_target_pixel(u->scene, sight.camera, cog_mat4_transform_point(to_world, local), &pixel);
+        scene_api->camera_get_target_pixel(u->scene, sight.camera, cog_mat4_transform_point(to_world, local), &pixel);
         left = fminf(left, pixel.x), top = fminf(top, pixel.y);
         right = fmaxf(right, pixel.x), bottom = fmaxf(bottom, pixel.y);
     }
@@ -609,8 +609,8 @@ bool ui_window_rect_of(const ui_object *u, uint32_t root, cog_rect rect, cog_rec
     return true;
 }
 
-cog_rect cog_ui_get_window_rect(cog_ui id, cog_entity entity) {
-    ui_object *u = ui_usable(id, __func__);
+cog_rect ui_get_window_rect(cog_ui id, cog_entity entity) {
+    ui_object *u = ui_usable(id, "ui_api->get_window_rect");
     uint32_t item = u ? find_item(u, entity, UINT32_MAX) : UINT32_MAX;
     if (item == UINT32_MAX) return (cog_rect){};
     // Through the topmost camera that shows its root, cut to that camera's viewport.
@@ -622,22 +622,22 @@ cog_rect cog_ui_get_window_rect(cog_ui id, cog_entity entity) {
     return window.w > 0 && window.h > 0 ? window : (cog_rect){};
 }
 
-cog_entity cog_ui_get_target_at(cog_ui id, cog_vec2 window_point) {
-    ui_object *u = ui_usable(id, __func__);
+cog_entity ui_get_target_at(cog_ui id, cog_vec2 window_point) {
+    ui_object *u = ui_usable(id, "ui_api->get_target_at");
     uint32_t target = u ? ui_hit(u, window_point, nullptr, nullptr, nullptr) : UINT32_MAX;
     return target == UINT32_MAX ? (cog_entity){} : u->items[target].entity;
 }
 
-cog_ui_settings cog_ui_get_settings(cog_ui id) {
-    ui_object *u = ui_usable(id, __func__);
+cog_ui_settings ui_get_settings(cog_ui id) {
+    ui_object *u = ui_usable(id, "ui_api->get_settings");
     return u ? u->settings : (cog_ui_settings){};
 }
 
-void cog_ui_set_settings(cog_ui id, const cog_ui_settings *settings) {
-    ui_object *u = ui_usable(id, __func__);
+void ui_set_settings(cog_ui id, const cog_ui_settings *settings) {
+    ui_object *u = ui_usable(id, "ui_api->set_settings");
     if (!u) return;
     if (!settings) {
-        cog_fail_at_call(__func__, "settings is NULL");
+        core_api->fail_at_call("ui_api->set_settings", "settings is NULL");
         return;
     }
     const float values[] = {settings->drag_threshold,     settings->double_click_time,
@@ -649,30 +649,31 @@ void cog_ui_set_settings(cog_ui id, const cog_ui_settings *settings) {
                             settings->scroll_coast,       settings->text_drag_scroll_time};
     for (uint32_t i = 0; i < sizeof values / sizeof values[0]; i++) {
         if (isfinite(values[i]) && values[i] >= 0) continue;
-        cog_fail_at_call(__func__, "a setting of %g: each is 0 or more, and finite", (double)values[i]);
+        core_api->fail_at_call("ui_api->set_settings", "a setting of %g: each is 0 or more, and finite", (double)values[i]);
         return;
     }
     u->settings = *settings;
 }
 
-bool cog_test_ui_click(cog_ui id, cog_entity entity) {
-    ui_object *u = ui_usable(id, __func__);
+bool ui_test_click(cog_ui id, cog_entity entity) {
+    static const char call[] = "ui_api->test_click";
+    ui_object *u = ui_usable(id, call);
     if (!u) return false;
-    cog_rect rect = cog_ui_get_window_rect(id, entity);
+    cog_rect rect = ui_get_window_rect(id, entity);
     if (rect.w <= 0 || rect.h <= 0) {
-        cog_fail_at_call(__func__, "entity %u is out of sight", entity.index);
+        core_api->fail_at_call(call, "entity %u is out of sight", entity.index);
         return false;
     }
     cog_vec2 centre = {rect.x + rect.w / 2, rect.y + rect.h / 2};
     uint32_t target = ui_hit(u, centre, nullptr, nullptr, nullptr);
-    if (target == UINT32_MAX || !scene_same_entity(u->items[target].entity, entity)) {
-        cog_fail_at_call(__func__, "entity %u: at its centre the pointer would hit %s", entity.index,
+    if (target == UINT32_MAX || !cog_entity_equal(u->items[target].entity, entity)) {
+        core_api->fail_at_call(call, "entity %u: at its centre the pointer would hit %s", entity.index,
                          target == UINT32_MAX ? "no target" : "another target");
         return false;
     }
-    cog_test_mouse_move(centre);
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    platform_api->test_mouse_move(centre);
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
     return true;
 }
 

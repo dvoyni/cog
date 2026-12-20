@@ -5,7 +5,6 @@
 
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 
@@ -36,7 +35,7 @@ static int android_closes;
 
 static void android_hear_close(void *) {
     android_hear("close");
-    if (++android_closes == 2) cog_quit();
+    if (++android_closes == 2) platform_api->quit();
 }
 
 // What each step heard, and whether it went on.
@@ -56,14 +55,16 @@ static void android_take_heard(int step, bool went_on) {
 
 static int android_body_warning_of_low_memory(void *) {
     cog_android_record_low_memory(nullptr);
-    android_take_heard(0, cog_test_step());
-    android_take_heard(1, cog_test_step());
+    android_take_heard(0, platform_api->test_step());
+    android_take_heard(1, platform_api->test_step());
     return 0;
 }
 
 TEST_CHILD(android_hears_low_memory_once) {
-    cog_on_update(android_hear_update, nullptr);
-    cog_on_app_low_memory(android_hear_low_memory, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(android_hear_update, nullptr);
+    platform_api->on_app_low_memory(android_hear_low_memory, nullptr);
     ANDROID_RUN_OFFSCREEN(android_body_warning_of_low_memory);
     CHECK_EQ_STR("low-memory update ", android_heard_at[0]);
     CHECK_EQ_STR("update ", android_heard_at[1]);
@@ -79,14 +80,16 @@ TEST(on_android_low_memory_from_on_low_memory_calls_its_callback_once_at_the_nex
 
 static int android_body_pressing_back(void *) {
     cog_android_back(true);
-    android_take_heard(0, cog_test_step());
+    android_take_heard(0, platform_api->test_step());
     cog_android_back(false);
-    android_take_heard(1, cog_test_step());
+    android_take_heard(1, platform_api->test_step());
     return 0;
 }
 
 TEST_CHILD(android_quits_at_back) {
-    cog_on_update(android_hear_update, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(android_hear_update, nullptr);
     ANDROID_RUN_OFFSCREEN(android_body_pressing_back);
     CHECK_EQ_STR("update ", android_heard_at[0]);
     CHECK(android_went_on[0]);
@@ -104,17 +107,19 @@ TEST(on_android_back_let_go_with_no_close_callback_quits) {
 static int android_body_pressing_back_twice(void *) {
     cog_android_back(true);
     cog_android_back(false);
-    android_take_heard(0, cog_test_step());
-    android_take_heard(1, cog_test_step());
+    android_take_heard(0, platform_api->test_step());
+    android_take_heard(1, platform_api->test_step());
     cog_android_back(true);
     cog_android_back(false);
-    android_take_heard(2, cog_test_step());
+    android_take_heard(2, platform_api->test_step());
     return 0;
 }
 
 TEST_CHILD(android_asks_the_close_callback_at_back) {
-    cog_on_update(android_hear_update, nullptr);
-    cog_on_window_close(android_hear_close, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(android_hear_update, nullptr);
+    platform_api->on_window_close(android_hear_close, nullptr);
     ANDROID_RUN_OFFSCREEN(android_body_pressing_back_twice);
     CHECK_EQ_STR("close update ", android_heard_at[0]);
     CHECK(android_went_on[0]);

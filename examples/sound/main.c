@@ -16,6 +16,13 @@
 
 #include <math.h>
 
+static const cog_core_api *core_api; // got right after the composition
+static const cog_platform_api *platform_api; // got right after the composition
+static const cog_gfx_api *gfx_api;           // got right after the composition
+static const cog_audio_api *audio_api;       // got right after the composition
+static const cog_ecs_api *ecs_api;           // got right after the composition
+static const cog_scene_api *scene_api;       // got right after the composition
+
 enum {
     RATE = 48000,                       // the sounds' sample rate, the mix's
     UPDATES = 60,                       // updates per second, set in main
@@ -52,12 +59,12 @@ static cog_sound make_sound(uint32_t frames, bool stream, float (*sample)(uint32
         char data[4]; uint32_t data_size; int16_t samples[];
     } *wav;
     uint32_t size = sizeof *wav + frames * 2;
-    wav = cog_alloc(size);
+    wav = core_api->alloc(size);
     *wav = (struct wav){{'R', 'I', 'F', 'F'}, size - 8, {'W', 'A', 'V', 'E', 'f', 'm', 't', ' '}, 16,
                         1, 1, RATE, RATE * 2, 2, 16, {'d', 'a', 't', 'a'}, frames * 2};   // PCM, mono
     for (uint32_t i = 0; i < frames; i++) wav->samples[i] = (int16_t)lrintf(32767 * sample(i));
-    cog_sound sound = cog_sound_create(cog_new_resource_id(), (cog_bytes){wav, size}, stream);
-    cog_free(wav);   // copied
+    cog_sound sound = audio_api->sound_create(core_api->new_resource_id(), (cog_bytes){wav, size}, stream);
+    core_api->free(wav);   // copied
     return sound;
 }
 
@@ -100,7 +107,7 @@ static cog_gfx_sprite make_disc(cog_gfx_atlas atlas, cog_color color) {
             float coverage = cog_clamp(SIZE / 2.0f - d, 0, 1);
             pixels[y][x] = (cog_color){color.r, color.g, color.b, (uint8_t)(color.a * coverage)};
         }
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){SIZE, SIZE}, nullptr);
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){SIZE, SIZE}, nullptr);
 }
 
 // Where the hum is, turns of the orbit from its start beside the listener's right.
@@ -118,14 +125,14 @@ static cog_entity disc_at(cog_command_buffer buffer, cog_gfx_sprite sprite, floa
     cog_transform transform = placed(position);
     cog_sprite shown = {sprite, {size, size}, {255, 255, 255, 255}};
     cog_entity entity;
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_sprite_component()},
-                                       (const void *const[]){&transform, &shown}, 2, &entity);
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){scene_api->transform_component(), scene_api->sprite_component()},
+                                            (const void *const[]){&transform, &shown}, 2, &entity);
     return entity;
 }
 
 static void say(const char *text) {
-    cog_gfx_text_update(caption, text, &caption_style);
+    gfx_api->text_update(caption, text, &caption_style);
 }
 
 // One step of the script, at a fixed sixtieth of a second, so it keeps time however fast the frames come.
@@ -133,68 +140,75 @@ static void update(void *) {
     uint32_t at = step++ % SCRIPT;
     switch (at) {
     case 0 * UPDATES: say("music, blips and the circling hum"); break;
-    case 2 * UPDATES: cog_bus_set_volume(music, 0.5f, 1); say("music fading to half"); break;
-    case PAUSE_AT: cog_bus_set_paused(effects, true); say("effects paused"); break;
-    case RESUME_AT: cog_bus_set_paused(effects, false); say("effects resumed"); break;
-    case 6 * UPDATES: cog_bus_set_volume(music, 1, 1); say("music fading back to full"); break;
+    case 2 * UPDATES: audio_api->bus_set_volume(music, 0.5f, 1); say("music fading to half"); break;
+    case PAUSE_AT: audio_api->bus_set_paused(effects, true); say("effects paused"); break;
+    case RESUME_AT: audio_api->bus_set_paused(effects, false); say("effects resumed"); break;
+    case 6 * UPDATES: audio_api->bus_set_volume(music, 1, 1); say("music fading back to full"); break;
     }
     // Blips fired while their bus is paused wait at their first sample until it resumes.
     if (at % BLIP_EVERY == 0) {
         static const float pitches[] = {1, 9 / 8.0f, 5 / 4.0f, 3 / 2.0f, 5 / 3.0f, 2};   // a major pentatonic scale
         int32_t last = (int32_t)(sizeof pitches / sizeof *pitches) - 1;
-        cog_sound_play(blip, &(cog_voice_desc){
-            .bus = effects, .volume = 0.5f, .pitch = pitches[cog_rng_range(&rng, 0, last)],
-            .pan = cog_lerp(-0.8f, 0.8f, cog_rng_float(&rng))});
+        audio_api->sound_play(blip, &(cog_voice_desc){
+            .bus = effects, .volume = 0.5f, .pitch = pitches[core_api->rng_range(&rng, 0, last)],
+            .pan = cog_lerp(-0.8f, 0.8f, core_api->rng_float(&rng))});
     }
-    cog_transform *transform = cog_entity_write(world, orbiter, cog_transform_component());
+    cog_transform *transform = ecs_api->entity_write(world, orbiter, scene_api->transform_component());
     transform->position = orbit_position((float)(at % ORBIT) / ORBIT);
-    cog_scene_update(scene);   // moves the hum after its entity, and the listener after the camera's
+    scene_api->update(scene);   // moves the hum after its entity, and the listener after the camera's
 }
 
 int main(void) {
-    cog_set_window_title("cog: sound");
-    cog_set_update_rate(UPDATES, 0);
-    rng = cog_rng_seed(1580);
-    music = cog_bus_create((cog_bus){0});
-    effects = cog_bus_create((cog_bus){0});
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
+    platform_api = cog_platform_api_get();
+    gfx_api = cog_gfx_api_get();
+    audio_api = cog_audio_api_get();
+    ecs_api = cog_ecs_api_get();
+    scene_api = cog_scene_api_get();
+    platform_api->set_window_title("cog: sound");
+    platform_api->set_update_rate(UPDATES, 0);
+    rng = core_api->rng_seed(1580);
+    music = audio_api->bus_create((cog_bus){0});
+    effects = audio_api->bus_create((cog_bus){0});
     blip = make_sound(BLIP_FRAMES, false, blip_sample);
 
     // The loops start at once: each voice starts once its sound is ready. Falloff is clamped from 60 pixels out.
-    cog_sound_play(make_sound(4 * CHORD_FRAMES, true, music_sample),
+    audio_api->sound_play(make_sound(4 * CHORD_FRAMES, true, music_sample),
                    &(cog_voice_desc){.bus = music, .volume = 0.5f, .loop = true});
-    cog_voice hum = cog_sound_play(make_sound(RATE / 2, false, hum_sample), &(cog_voice_desc){
+    cog_voice hum = audio_api->sound_play(make_sound(RATE / 2, false, hum_sample), &(cog_voice_desc){
         .loop = true, .spatial = true, .position = orbit_position(0), .min_distance = 60, .max_distance = 2000});
 
     // One unit is one pixel, the origin at the window's centre, +Y up. Every entity is made through one command
     // buffer, alive once it is drained. The camera is the listener, and the orange disc the hum's emitter.
-    world = cog_world_create();
-    scene = cog_scene_create(world);
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    world = ecs_api->world_create();
+    scene = scene_api->create(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     cog_transform origin = placed((cog_vec3){0, 0, 0});
     cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}};
     cog_entity listener;
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_camera_component()},
-                                       (const void *const[]){&origin, &camera}, 2, &listener);
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
+                                            (const void *const[]){&origin, &camera}, 2, &listener);
 
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+    cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_LINEAR});
     cog_gfx_sprite dot = make_disc(atlas, (cog_color){90, 90, 120, 255});
     for (uint32_t i = 0; i < PATH_DOTS; i++) disc_at(buffer, dot, 8, orbit_position((float)i / PATH_DOTS));
     disc_at(buffer, make_disc(atlas, (cog_color){80, 160, 255, 255}), 40, origin.position);
     orbiter = disc_at(buffer, make_disc(atlas, (cog_color){255, 150, 40, 255}), 32, orbit_position(0));
-    cog_command_buffer_add(buffer, &orbiter, 1, cog_sound_emitter_component(), &(cog_sound_emitter){hum});
-    caption = cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), "", &caption_style);
+    ecs_api->command_buffer_add(buffer, &orbiter, 1, scene_api->sound_emitter_component(), &(cog_sound_emitter){hum});
+    caption = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "", &caption_style);
     cog_transform bottom = placed((cog_vec3){0, -330, 0});
     cog_text text = {.text = caption, .color = {255, 255, 255, 255}};
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_text_component()},
-                                       (const void *const[]){&bottom, &text}, 2, nullptr);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
-    cog_scene_set_listener(scene, listener);
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){scene_api->transform_component(), scene_api->text_component()},
+                                            (const void *const[]){&bottom, &text}, 2, nullptr);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
+    scene_api->set_listener(scene, listener);
 
-    cog_on_update(update, nullptr);
+    platform_api->on_update(update, nullptr);
     cog_run();
     return 0;
 }

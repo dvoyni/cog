@@ -8,7 +8,6 @@
 
 #include "scene/scene.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "probe.h"
 #include "run.h"
 #include "test.h"
@@ -27,10 +26,10 @@ static const cog_color navy = {0, 0, 96, 255};
 
 // An atlas of RGBA8_SRGB pages of 64 pixels, sampled with filter, with mips levels.
 static cog_gfx_atlas make_atlas(cog_gfx_filter filter, uint32_t mips) {
-    return cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                             .filter = filter,
-                                                                             .page_size = 64,
-                                                                             .mips = mips});
+    return gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                              .filter = filter,
+                                                                              .page_size = 64,
+                                                                              .mips = mips});
 }
 
 // A 12 by 12 frame of nine 4 by 4 slices, inserted into atlas with flags and borders of 4: red, green and blue along
@@ -46,8 +45,8 @@ static cog_gfx_sprite frame(cog_gfx_atlas atlas, uint32_t flags) {
     for (int y = 0; y < 12; y++)
         for (int x = 0; x < 12; x++)
             memcpy(pixels[y][x], y / 4 == 1 && x / 4 == 1 ? (x < 6 ? white : magenta) : slices[y / 4][x / 4], 4);
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){12, 12},
-                                &(cog_gfx_sprite_desc){.flags = flags, .nine_slice = {4, 4, 4, 4}});
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){12, 12},
+                                 &(cog_gfx_sprite_desc){.flags = flags, .nine_slice = {4, 4, 4, 4}});
 }
 
 // An 8 by 8 sprite of four 4 by 4 quadrants, red at its top left, green at its top right, blue at its bottom left and
@@ -57,8 +56,8 @@ static cog_gfx_sprite quadrants(cog_gfx_atlas atlas, uint32_t flags) {
     uint8_t pixels[8][8][4];
     for (int y = 0; y < 8; y++)
         for (int x = 0; x < 8; x++) memcpy(pixels[y][x], colors[(y >= 4) * 2 + (x >= 4)], 4);
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 8},
-                                &(cog_gfx_sprite_desc){.flags = flags});
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 8},
+                                 &(cog_gfx_sprite_desc){.flags = flags});
 }
 
 // ---- 9-slice: corners at their pixel size, shrunk below the borders, and a middle that repeats when it wraps
@@ -96,7 +95,9 @@ static void slicing(void) {
 BODY(slicing)
 
 TEST_CHILD(slices) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_slicing);
 }
 
@@ -146,7 +147,9 @@ static void wrapping(void) {
 BODY(wrapping)
 
 TEST_CHILD(wraps) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_wrapping);
 }
 
@@ -162,7 +165,7 @@ TEST(a_wrapped_sprite_at_three_times_its_size_repeats_three_times_its_seams_read
 static cog_gfx_sprite white(cog_gfx_atlas atlas, cog_gfx_sprite_desc desc) {
     uint8_t pixels[12 * 12][4];
     memset(pixels, 255, sizeof pixels);
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){12, 12}, &desc);
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){12, 12}, &desc);
 }
 
 static void batching(void) {
@@ -188,14 +191,16 @@ static void batching(void) {
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(4, pass->draws[0].instance_count);
-    CHECK_EQ_UINT(((const cog_material *)cog_entity_read(scene_world, plain, cog_material_component()))->id,
+    CHECK_EQ_UINT(((const cog_material *)ecs_api->entity_read(scene_world, plain, scene_api->material_component()))->id,
                   pass->draws[0].material.id);
 }
 
 BODY(batching)
 
 TEST_CHILD(batches) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_batching);
 }
 
@@ -229,7 +234,7 @@ static const char dissolve_wgsl[] =
 // The dissolve's own component: how far across its sprite, 0..1, it is gone.
 static cog_component threshold_component(void) {
     static cog_component component;
-    if (!component) component = cog_component_register("sprite_slice_tests:threshold", sizeof(float));
+    if (!component) component = ecs_api->component_register("sprite_slice_tests:threshold", sizeof(float));
     return component;
 }
 
@@ -239,14 +244,14 @@ static cog_material dissolve_material(cog_gfx_shader shader) {
                               .blend = COG_GFX_BLEND_ALPHA,
                               .no_depth_write = true,
                               .instance_component = threshold_component()};
-    return cog_material_create(cog_new_resource_id(), &desc);
+    return scene_api->material_create(core_api->new_resource_id(), &desc);
 }
 
 static void dissolving(void) {
     make_scene_clearing_to(navy);
     cog_gfx_atlas atlas = make_atlas(COG_GFX_FILTER_NEAREST, 0);
     cog_gfx_sprite sliced = frame(atlas, 0), wrapped = quadrants(atlas, COG_GFX_SPRITE_WRAP);
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), dissolve_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), dissolve_wgsl, nullptr, 0);
     cog_material dissolve = dissolve_material(shader);
     // The frame 48 by 48 from -124 to -76, its left quarter dissolved; the quadrants 24 by 24 from 88 to 112, top at
     // 13, the left half dissolved.
@@ -255,11 +260,11 @@ static void dissolving(void) {
                              sprite_entity(scene_world, wrapped, (cog_vec2){24, 24}, 100, 1)};
     const cog_material materials[] = {dissolve, dissolve};
     const float thresholds[] = {0.25f, 0.5f};
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_add(buffer, entities, 2, cog_material_component(), materials);
-    cog_command_buffer_add(buffer, entities, 2, threshold_component(), thresholds);
-    cog_world_submit(scene_world, buffer);
-    CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_add(buffer, entities, 2, scene_api->material_component(), materials);
+    ecs_api->command_buffer_add(buffer, entities, 2, threshold_component(), thresholds);
+    ecs_api->world_submit(scene_world, buffer);
+    CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(scene_world));
     scene_inspect(true);
     CHECK(settle_sprite(wrapped) && settle_shader(shader));
     // The frame: gone up to 12 pixels in, its corners, edges and stretched centre past it.
@@ -279,7 +284,9 @@ static void dissolving(void) {
 BODY(dissolving)
 
 TEST_CHILD(dissolves) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_dissolving);
 }
 
@@ -295,7 +302,7 @@ static void two_atlases(void) {
     make_scene_clearing_to(navy);
     cog_gfx_atlas first = make_atlas(COG_GFX_FILTER_NEAREST, 0), second = make_atlas(COG_GFX_FILTER_NEAREST, 0);
     cog_gfx_sprite sliced = frame(first, 0), quarters = quadrants(second, 0);
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), dissolve_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), dissolve_wgsl, nullptr, 0);
     cog_material dissolve = dissolve_material(shader);
     // Outside the tree, so drawn in the order made: the first atlas's two frames, 48 by 48 about -150 and -50, then
     // the second's two quadrants, 24 by 24 about 50 and 150; none has a threshold, so nothing dissolves.
@@ -304,10 +311,10 @@ static void two_atlases(void) {
                              sprite_entity(scene_world, quarters, (cog_vec2){24, 24}, 50, 0),
                              sprite_entity(scene_world, quarters, (cog_vec2){24, 24}, 150, 0)};
     const cog_material materials[] = {dissolve, dissolve, dissolve, dissolve};
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_add(buffer, entities, 4, cog_material_component(), materials);
-    cog_world_submit(scene_world, buffer);
-    CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_add(buffer, entities, 4, scene_api->material_component(), materials);
+    ecs_api->world_submit(scene_world, buffer);
+    CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(scene_world));
     scene_inspect(true);
     CHECK(settle_sprite(sliced) && settle_sprite(quarters) && settle_shader(shader));
     PROBE({AT(-174, 24), RED}, {AT(-170, 21), GREEN}, {AT(-130, 20), CYAN}, {AT(-170, 20), WHITE},
@@ -326,7 +333,9 @@ static void two_atlases(void) {
 BODY(two_atlases)
 
 TEST_CHILD(draws_two_atlases) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_two_atlases);
 }
 

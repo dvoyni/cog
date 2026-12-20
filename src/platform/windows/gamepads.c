@@ -15,7 +15,7 @@
 // Rumble is XInputSetState's, the left motor the low-frequency one and the right the high. XInput has no duration, so
 // both are set back to 0 once it has passed in the engine's time, and as the pad is disconnected.
 
-#include "core/core.h"
+#include "core/api.h"
 #include "platform/platform.h"
 #include "platform/windows/win32.h"
 #include "cog.h"
@@ -96,7 +96,7 @@ typedef struct xinput_pad {
     cog_xinput_gamepad state;    // as read last
     cog_xinput_gamepad recorded; // as handed to its slot last
     bool rumbling;               // its motors set to more than 0, until rumble_ends
-    double rumble_ends;          // by cog_loop_time
+    double rumble_ends;          // by platform_loop_time
 } xinput_pad;
 
 static struct {
@@ -217,7 +217,7 @@ static void rumble(void *device, float low, float high, float seconds) {
     xinput_pad *pad = device;
     if (seconds <= 0) low = high = 0;
     set_motors(pad, (uint16_t)(low * 65535), (uint16_t)(high * 65535));
-    pad->rumble_ends = cog_loop_time() + seconds;
+    pad->rumble_ends = platform_loop_time() + seconds;
 }
 
 // Frees the pad's slot, if it has one, its motors stopped; the pad is gone.
@@ -254,7 +254,7 @@ void cog_windows_read_gamepads(void) {
         record_changes(pad);
     }
     cog_windows_dinput_connect_left_out();
-    double now = cog_loop_time();
+    double now = platform_loop_time();
     for (uint32_t index = 0; index < XUSER_MAX_COUNT; index++) {
         xinput_pad *pad = &gamepads.pads[index];
         if (pad->rumbling && now >= pad->rumble_ends) set_motors(pad, 0, 0);
@@ -277,7 +277,7 @@ void cog_windows_gamepads_start(void) {
     gamepads.window = CreateWindowExW(0, window_class_name, L"", WS_OVERLAPPED, 0, 0, 0, 0, nullptr, nullptr, instance,
                                       nullptr);
     if (!gamepads.window) {
-        cog_fail_later("gamepads: their hidden window could not be made, error %lu, so no pad connects",
+        core_api->fail_later("gamepads: their hidden window could not be made, error %lu, so no pad connects",
                        GetLastError());
         UnregisterClassW(window_class_name, instance);
         free_xinput_dll();

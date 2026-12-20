@@ -53,10 +53,9 @@
 // time limit, before the body; its steps follow the native window as cog_run's frames do.
 
 #include "core/core.h"
-#include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
+#include "core/api.h"
 
 #include <android/choreographer.h>
 #include <android/looper.h>
@@ -160,16 +159,16 @@ static bool main_has_returned(void) {
 // The UI thread's: waits until done holds, or answer_timeout has passed, when it logs that what it waited for, named by
 // what, had not come.
 static void wait_for_cog_thread(bool (*done)(void), const char *what) {
-    double until = cog_get_time() + answer_timeout;
+    double until = core_api->get_time() + answer_timeout;
     while (true) {
         pthread_mutex_lock(&app.lock);
         bool settled = done();
         uint32_t answers = app.answers;
         pthread_mutex_unlock(&app.lock);
         if (settled) return;
-        double left = until - cog_get_time();
+        double left = until - core_api->get_time();
         if (left <= 0) {
-            cog_log(COG_LOG_ERROR, "Android: %s had not come after waiting %g s for cog's thread", what,
+            core_api->log(COG_LOG_ERROR, "Android: %s had not come after waiting %g s for cog's thread", what,
                     answer_timeout);
             return;
         }
@@ -219,7 +218,7 @@ static void report_window(bool always) {
 
 // cog's thread's: drops the surface and lets go of the native window it is on, waking onNativeWindowDestroyed.
 static void drop_native_window(void) {
-    cog_gfx_drop_surface();
+    cog_loop_drop_surface();
     pthread_mutex_lock(&native_window.lock);
     ANativeWindow *dropped = native_window.held;
     native_window.held = nullptr;
@@ -256,8 +255,7 @@ static void follow_native_window(void) {
         return;
     }
     report_window(true);
-    if (cog_hooks.acquire == cog_gfx_acquire_window)
-        cog_gfx_open_window(&(cog_gfx_window){.android_window = taken, .pixels = reported_pixels});
+    cog_loop_open_window(&(cog_gfx_window){.android_window = taken, .pixels = reported_pixels});
 }
 
 // The UI thread's onNativeWindowCreated.
@@ -279,11 +277,11 @@ static void give_back_native_window(ANativeActivity *, ANativeWindow *window) {
     uint32_t drops = native_window.drops;
     if (held) ALooper_wake(cog_looper);
     pthread_mutex_unlock(&native_window.lock);
-    double until = cog_get_time() + release_timeout;
+    double until = core_api->get_time() + release_timeout;
     while (held) {
-        double left = until - cog_get_time();
+        double left = until - core_api->get_time();
         if (left <= 0) {
-            cog_log(COG_LOG_ERROR, "Android: the native window was taken back while the surface still held it, after "
+            core_api->log(COG_LOG_ERROR, "Android: the native window was taken back while the surface still held it, after "
                                    "waiting %g s for cog's thread",
                     release_timeout);
             break;
@@ -412,8 +410,8 @@ static void begin_frame(void) {
 // The hooks of the window and its surface, but those a test put in place.
 static void use_window_hooks(void) {
     cog_hooks.begin_frame = begin_frame;
-    if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_window;
-    if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_window;
+    if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_window;
+    if (!cog_hooks.present) cog_hooks.present = cog_loop_present_window;
 }
 
 // Ends the loop: the last update waited for, what the engine held let go, and the surface dropped, so a native window
@@ -438,15 +436,16 @@ static void wait_for_tick(void) {
         AChoreographer_postFrameCallback64(AChoreographer_getInstance(), clear_tick_posted, nullptr);
         tick_posted = true;
     }
-    double until = cog_get_time() + tick_timeout;
+    double until = core_api->get_time() + tick_timeout;
     while (tick_posted && !native_window_changed()) {
-        double left = until - cog_get_time();
+        double left = until - core_api->get_time();
         if (left <= 0) return;
         ALooper_pollOnce((int)ceil(left * 1000), nullptr, nullptr, nullptr);
     }
 }
 
 void cog_run(void) {
+    cog_loop_require("cog_run");
     use_window_hooks();
     // onStop waits only for a running loop to suspend.
     answer_ui_thread(&app.looping, true);
@@ -492,21 +491,21 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     cog_test_desc desc;
     if (!cog_test_begin(given, body, &desc)) return 1;
     if (!desc.offscreen && !main_started) {
-        cog_fail_at_call("cog_test_run", "a window needs an app: a plain executable, as run through adb shell, runs "
+        core_api->fail_at_call("cog_test_run", "a window needs an app: a plain executable, as run through adb shell, runs "
                                          "offscreen tests only");
         return 1;
     }
     if (desc.offscreen) {
         // The offscreen target, unless a test put its own in place; no begin_frame, so no window opens.
-        if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_offscreen;
-        if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_offscreen;
+        if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_offscreen;
+        if (!cog_hooks.present) cog_hooks.present = cog_loop_present_offscreen;
         cog_loop_start();
-        if (cog_hooks.acquire == cog_gfx_acquire_offscreen) cog_gfx_open_offscreen(reported_pixels);
+        cog_loop_open_offscreen(reported_pixels);
     } else {
         use_window_hooks();
         answer_ui_thread(&app.looping, true);
         cog_loop_start();
-        cog_set_window_size(desc.size);
+        platform_set_window_size(desc.size);
         cog_window_begin_frame(open_window, apply_window_changes);
         wait_for_native_window();
     }
@@ -525,7 +524,7 @@ static void *run_main(void *) {
     // The threads it starts, such as the job workers, take its name too.
     JavaVMAttachArgs attach = {.version = JNI_VERSION_1_6, .name = "cog"};
     if ((*java_vm)->AttachCurrentThread(java_vm, &env, &attach) != JNI_OK)
-        cog_log(COG_LOG_FATAL, "Android: the main thread cannot attach to the Java VM");
+        core_api->log(COG_LOG_FATAL, "Android: the main thread cannot attach to the Java VM");
     cog_looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
     ALooper_acquire(cog_looper);
     game_main(1, main_arguments);
@@ -559,7 +558,7 @@ static void end_activity(ANativeActivity *activity) {
     bool main_returned = read_app_field(&app.main_returned);
     if (!alive_finished && !main_returned) return;
     if (!main_returned) {
-        cog_quit();
+        platform_quit();
         wake_cog_thread();
         wait_for_cog_thread(main_has_returned, "main()'s return at a finish the game did not ask for");
     }
@@ -589,7 +588,7 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity *activity, void *, size_
     }
     game_main = find_main();
     if (!game_main)
-        cog_log(COG_LOG_FATAL, "Android: the game's library exports no main, which libcog.so calls: link it without "
+        core_api->log(COG_LOG_FATAL, "Android: the game's library exports no main, which libcog.so calls: link it without "
                                "hiding main");
     Dl_info info;
     main_arguments[0] = (char *)(dladdr((void *)game_main, &info) && info.dli_fname ? info.dli_fname : "game");
@@ -600,6 +599,6 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity *activity, void *, size_
     pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
     pthread_t thread;
     if (pthread_create(&thread, &attributes, run_main, nullptr) != 0)
-        cog_log(COG_LOG_FATAL, "Android: the main thread cannot start");
+        core_api->log(COG_LOG_FATAL, "Android: the main thread cannot start");
     pthread_attr_destroy(&attributes);
 }

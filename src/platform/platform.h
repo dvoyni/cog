@@ -4,7 +4,6 @@
 #define COG_PLATFORM_H
 
 #include "cog.h"
-#include "cog_test.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -15,7 +14,7 @@
 //
 // 1. The system's low-memory warning asked for, where it has to be (cog_system_poll_low_memory); then
 //    cog_hooks.begin_frame: pending window changes, the window made if needed, events processed and input recorded.
-// 2. The work queued with cog_loop_queue, in order; then, where there are no workers, background items within the
+// 2. The work queued with platform_loop_queue, in order; then, where there are no workers, background items within the
 //    budget, by cog_hooks.clock.
 // 3. Unless an update is running or the window is minimised: the target from cog_hooks.acquire, the render callback
 //    given it, then cog_hooks.present. With no target, as when windowless, nothing renders.
@@ -30,17 +29,45 @@
 // Update k falls due at k steps of 1/rate seconds after the loop started, counted from there rather than from summed
 // sleeps, so late frames and slow updates are caught up; beyond max_lag's worth of updates, those owed are dropped.
 
-// The hooks a frame calls. The system's window, events, input and surface code fills them before the loop starts,
-// and tests put a fake clock and surface in their place: with a fake acquire, the window opens without gfx's device and
-// surface. NULL does nothing, and acquire's NULL renders nothing.
+// The hooks a frame calls. The system's window, events, input and surface code fills them before the loop starts, its
+// acquire and present the loop's below, and tests put a fake clock and surface in their place: with a fake acquire, the
+// window opens without gfx's device and surface. NULL does nothing, and acquire's NULL renders nothing.
 typedef struct cog_loop_hooks {
-    double (*clock)(void);              // the loop's time, in seconds: cog_get_time unless replaced
+    double (*clock)(void);              // the loop's time, in seconds: core_api->get_time unless replaced
     void (*begin_frame)(void);          // step 1
     cog_gfx_texture (*acquire)(void);   // step 3: this frame's target, or 0 to render nothing this frame
     void (*present)(void);              // step 3, after the render callback: submits and presents
 } cog_loop_hooks;
 
 extern cog_loop_hooks cog_hooks;
+
+// The modules cog_run and cog_test_run reach, through the registry alone (architecture.md, Plugins).
+//
+// cog_loop_require, called first by each system's cog_run and by cog_test_begin, named by call: ends the process where
+// core or platform is not registered, core's reach writing why on the console, and a fatal log naming platform.
+void cog_loop_require(const char *call);
+
+// The registered gfx, got from the registry and kept once found, from any thread: NULL where the game composed none,
+// when cog_run and cog_test_run run headless, no window opening (cog_window_begin_frame) and nothing rendering. audio
+// and scene are the loop's own: without audio, there is no audio device; without scene, the default render draws
+// nothing and there are no debug shapes.
+const cog_gfx_api *cog_loop_gfx(void);
+
+// cog_hooks' acquire and present where no test put its own in place: the window's or the offscreen target's frames,
+// through cog_loop_gfx's. Without gfx, acquiring gives 0 and presenting does nothing.
+cog_gfx_texture cog_loop_acquire_window(void);
+void cog_loop_present_window(void);
+cog_gfx_texture cog_loop_acquire_offscreen(void);
+void cog_loop_present_offscreen(void);
+
+// For the system's window code once its window has opened: gfx's device and surface on window, unless a test put its
+// own acquire in place or there is no gfx; and its surface let go, keeping the device, where there is one.
+void cog_loop_open_window(const cog_gfx_window *window);
+void cog_loop_drop_surface(void);
+
+// For an offscreen cog_test_run: gfx's device and the target of pixels' size, unless a test put its own acquire in
+// place or there is no gfx. True when it asked gfx for them, so a system whose device comes later waits for it.
+bool cog_loop_open_offscreen(cog_size (*pixels)(void));
 
 // Starts the loop: logs cog's version, counts updates from cog_hooks.clock's time, and starts audio's mix. Called
 // once, before the first frame, by cog_run.
@@ -52,7 +79,7 @@ bool cog_loop_frame(void);
 // Waits for the running update job, if any, to finish: for tests' steps, and for cog_run as it ends.
 void cog_loop_wait_for_update(void);
 
-// cog_test_step's frame, its steps in the order a test reads them: step 1 and the queued work; the updates due before
+// platform_api->test_step's frame, its steps in the order a test reads them: step 1 and the queued work; the updates due before
 // cog_hooks.clock's time, not one falling at it, started and waited for, so a step advancing over n slots runs n; the
 // work they queued; the background items within the budget; then, unless the engine has quit, render and present,
 // drawing what the updates left. False once the engine has quit, returned once the writes in flight have completed;
@@ -72,11 +99,11 @@ void cog_loop_sleep(void);
 // size bytes from data, aligned for any C type; the copy lives until fn returns. From any thread: resource uploads
 // and their updates, and whatever else belongs on the main thread. Work queued before cog_run is applied in its first
 // frame, before the first update and render.
-void cog_loop_queue(void (*fn)(void *data), const void *data, size_t size);
+void platform_loop_queue(void (*fn)(void *data), const void *data, size_t size);
 
 // Ends the loop as cog_run and cog_test_run end, on the main thread: waits for the running update and the writes in
 // flight, then lets go of what the engine held while it ran, as keep-awake and audio's mix, and waits for the GPU's
-// submitted work, as cog_gfx_wait_for_gpu does.
+// submitted work, as gfx_api->wait_for_gpu does.
 void cog_loop_stop(void);
 
 // The app's lifecycle (architecture.md, Window events and lifecycle), as each system reports it.
@@ -89,7 +116,7 @@ void cog_loop_stop(void);
 void cog_loop_suspend(void);
 
 // The main thread's: once suspended, records resume ahead of the events waiting, and counts the updates due from now
-// on, so the time suspended is neither caught up nor counted in cog_loop_time. Otherwise, it does nothing.
+// on, so the time suspended is neither caught up nor counted in platform_loop_time. Otherwise, it does nothing.
 void cog_loop_resume(void);
 
 // From any thread, as the system warns that memory is low: the next frame records the low-memory event, as queued work.
@@ -97,10 +124,10 @@ void cog_loop_low_memory(void);
 
 // The main thread's, or an update's: cog_hooks.clock's time less the time spent suspended, which the scene clocks
 // advance by from update to update.
-double cog_loop_time(void);
+double platform_loop_time(void);
 
 // The main thread's: the frames and steps begun so far, each counted as it begins.
-uint64_t cog_loop_frames(void);
+uint64_t platform_loop_frames(void);
 
 // ---- Platform info and device (architecture.md, Platform info and device). device.c holds what every system
 // shares: the strings' storage, the GPU fields, the locale tag's form, the arguments' checks, and the device calls
@@ -118,7 +145,7 @@ typedef struct cog_system_info {
     uint64_t ram_total;
 } cog_system_info;
 
-// Each system's, from any thread: fills *info, all zero when given, as the first cog_get_platform_info asks.
+// Each system's, from any thread: fills *info, all zero when given, as the first platform_api->get_platform_info asks.
 void cog_system_read_info(cog_system_info *info);
 
 // The locale tag's form, every system's, made in place: the system's name up to any encoding or modifier, "_" made
@@ -142,7 +169,7 @@ void cog_system_vibrate(float strength, float seconds);
 // asked for, asks it, calling cog_loop_low_memory as memory turns low; nothing where the warning comes unasked.
 void cog_system_poll_low_memory(void);
 
-// Where cog_open_url's URL goes, on the main thread: cog_system_open_url unless a test puts its own in place.
+// Where platform_api->open_url's URL goes, on the main thread: cog_system_open_url unless a test puts its own in place.
 extern void (*cog_url_opener)(const char *url);
 
 // The main thread's, as the engine starts and stops, from cog_loop_start and cog_loop_stop: keep-awake taken, as the
@@ -152,9 +179,10 @@ void cog_device_stop(void);
 
 // ---- Tests (architecture.md, Testing). The thread's that cog_test_run was called on.
 
-// Each system's cog_test_run, given its arguments: false, failing cog_test_run with why, when it has run before or its
-// arguments are wrong. Otherwise fills *desc from given, with the default size for {0, 0}, and puts the steps' clock in
-// cog_hooks, which reads the frame time times the steps begun. The system then starts its engine as desc says, with
+// Each system's cog_test_run, given its arguments, first checks the composition with cog_loop_require: false, failing
+// cog_test_run with why, when it has run before or its arguments are wrong. Otherwise fills *desc from given, with the
+// default size for {0, 0} and offscreen where there is no gfx, so a test without gfx runs headless, and puts the steps'
+// clock in cog_hooks, which reads the frame time times the steps begun. The system then starts its engine as desc says, with
 // cog_loop_start, and calls the body through cog_test_body.
 bool cog_test_begin(const cog_test_desc *given, cog_test_fn body, cog_test_desc *desc);
 
@@ -164,6 +192,39 @@ int cog_test_body(cog_test_fn body, void *payload);
 // Whether cog_test_run's desc asked for no_audio, so that cog_loop_start starts the mix without a device: false under
 // cog_run.
 bool cog_test_no_audio(void);
+
+// platform_api's test calls: the step, the device loss asked of the registry's gfx, from any thread and under cog_run
+// too, the injected events, and the check of the body, each failing its field's call, as platform_api->test_step,
+// outside the body.
+bool platform_test_body_ok(const char *call);
+bool platform_test_step(void);
+void platform_test_lose_device(void);
+void platform_test_window_resize(cog_size size);
+void platform_test_window_focus(bool focused);
+void platform_test_window_minimize(bool minimized);
+void platform_test_window_scale(float scale);
+void platform_test_window_safe_area(cog_rect area);
+void platform_test_window_keyboard_area(cog_rect area);
+void platform_test_window_close(void);
+void platform_test_key_down(cog_key key);
+void platform_test_key_up(cog_key key);
+void platform_test_text(const char *utf8);
+void platform_test_composition(const char *utf8, uint32_t start, uint32_t end);
+void platform_test_mouse_move(cog_vec2 position);
+void platform_test_mouse_button_down(cog_mouse_button button);
+void platform_test_mouse_button_up(cog_mouse_button button);
+void platform_test_mouse_wheel(cog_vec2 notches);
+void platform_test_touch_down(uint64_t id, cog_vec2 position);
+void platform_test_touch_move(uint64_t id, cog_vec2 position);
+void platform_test_touch_up(uint64_t id);
+void platform_test_gamepad_connect(uint32_t slot);
+void platform_test_gamepad_disconnect(uint32_t slot);
+void platform_test_gamepad_button_down(uint32_t slot, cog_gamepad_button button);
+void platform_test_gamepad_button_up(uint32_t slot, cog_gamepad_button button);
+void platform_test_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value);
+void platform_test_app_suspend(void);
+void platform_test_app_resume(void);
+void platform_test_app_low_memory(void);
 
 // ---- Events (architecture.md, Window events and lifecycle)
 
@@ -179,7 +240,7 @@ typedef enum cog_event_kind {
     COG_EVENT_SUSPEND,
     COG_EVENT_RESUME,
     COG_EVENT_LOW_MEMORY,
-    COG_EVENT_GFX_LOST, // the device was lost and made again: gfx's
+    COG_EVENT_CALL, // another plugin's, recorded with platform_api->event_record: its fn called with its payload
 } cog_event_kind;
 
 typedef struct cog_event {
@@ -191,6 +252,10 @@ typedef struct cog_event {
             uint32_t slot;
             bool connected;
         } gamepad; // a gamepad's connection or disconnection
+        struct {
+            cog_event_fn fn;
+            void *payload;
+        } call; // a call's
     };
 } cog_event;
 
@@ -252,7 +317,8 @@ bool cog_mouse_button_ok(const char *call, cog_mouse_button button);
 // Gamepads. Each system's backend tells the shared slots of its pads on the main thread: a pad connected takes the
 // lowest free slot, its buttons are recorded as keys are and its axes as they are given, and its disconnection frees
 // the slot, releasing every button it held and zeroing its axes. A connection and a disconnection each record an event
-// delivered at the next update. cog_gamepad_rumble hands a slot's pad its rumble on the main thread at the next frame.
+// delivered at the next update. platform_api->gamepad_rumble hands a slot's pad its rumble on the main thread at the
+// next frame.
 
 // A pad's motors: low- and high-frequency strengths from 0 to 1, for seconds, 0 or more; device is the backend's own,
 // as given at the pad's connection.
@@ -400,29 +466,31 @@ uint32_t cog_file_writes_in_flight(void);
 void cog_file_wait_for_writes(void);
 
 // Whether both of size's sides are more than 0; if not, fails call: for the window's sizes and a test's.
-bool cog_size_ok(const char *call, cog_size size);
+bool platform_size_ok(const char *call, cog_size size);
 
 // Whether path may name a file or a mount: not NULL, not absolute, without "..". If not, it fails call with the reason.
-bool cog_file_path_ok(const char *call, const char *path);
+bool platform_file_path_ok(const char *call, const char *path);
 
 // Why the path, not NULL, may not name a file or a mount, such as "paths may not contain \"..\"", or NULL when it may:
 // for a failure found later, which starts with the path or id.
-const char *cog_file_path_problem(const char *path);
+const char *platform_file_path_problem(const char *path);
 
-// A file system of reader's callbacks, as cog_fs_create makes, that is a pack file system: packs' own reads skip it.
+// A file system of reader's callbacks, as platform_api->fs_create makes, that is a pack file system: packs' own reads
+// skip it.
 cog_fs cog_fs_create_pack_reader(const cog_fs_reader *reader, void *payload);
 
-// A pack file system's own read of its pack: cog_file_read past every pack file system, so packs never wait on each
-// other, that calls settled once it is ready, not found or failed. settled runs without the file space's lock, on the
-// thread that settled it, which may be inside this call; it may close the file. 0 for a path cog_file_read refuses.
+// A pack file system's own read of its pack: platform_api->file_read past every pack file system, so packs never wait
+// on each other, that calls settled once it is ready, not found or failed. settled runs without the file space's lock,
+// on the thread that settled it, which may be inside this call; it may close the file. 0 for a path
+// platform_api->file_read refuses.
 cog_file cog_file_read_pack(const char *path, void (*settled)(void *payload, cog_file file), void *payload);
 
-// The window (architecture.md, Window). The setters record the changes asked, from any thread, and the window's
-// setters ask for the window, the cursor's and text input's do not. The system's begin_frame opens it on the main
-// thread at the start of the next frame and applies the changes asked later, through cog_window_begin_frame, and
-// reports the window's state whenever that changes with cog_window_report. As updates start, the main thread takes the
-// snapshot they read, so cog_is_window_created reads true from the first update after the window opened, and the
-// getters give the state the system reported last.
+// The window (architecture.md, Window). The setters record the changes asked, from any thread, and the window's setters
+// ask for the window, the cursor's and text input's do not. The system's begin_frame opens it on the main thread at the
+// start of the next frame and applies the changes asked later, through cog_window_begin_frame, and reports the window's
+// state whenever that changes with cog_window_report. As updates start, the main thread takes the snapshot they read,
+// so platform_api->is_window_created reads true from the first update after the window opened, and the getters give the
+// state the system reported last.
 
 // The changes asked since the last take, each the last value set.
 typedef struct cog_window_changes {
@@ -463,8 +531,8 @@ typedef struct cog_window_state {
 
 // The main thread's, at step 1. Once a setter has been called and while the window is not open, calls the system's
 // open with the changes asked so far, the size and resizability always set, to the defaults where the game set none;
-// open makes the window and gives NULL, or why it could not; then the engine cannot go on, so this fails it with the
-// reason (cog_fail_engine). Once the window is open, calls apply with the changes asked since, if any.
+// Without gfx, none opens. open makes the window and gives NULL, or why it could not; then the engine cannot go on, so this fails it with the
+// reason (core_api->fail_engine). Once the window is open, calls apply with the changes asked since, if any.
 void cog_window_begin_frame(const char *(*open)(const cog_window_changes *), void (*apply)(const cog_window_changes *));
 bool cog_window_is_open(void);  // the main thread's
 void cog_window_snapshot(void); // the main thread's, while no update runs: takes the state updates read
@@ -493,8 +561,8 @@ void cog_display_report(const cog_display_state *display);
 // while minimised.
 const cog_window_state *cog_window_reported(void);
 
-// The main thread's: whether the system holds the cursor's lock, as cog_is_cursor_locked reads it from the next
-// snapshot.
+// The main thread's: whether the system holds the cursor's lock, as platform_api->is_cursor_locked reads it from the
+// next snapshot.
 void cog_window_report_cursor_locked(bool locked);
 
 // For tests: while set, opening the window fails, giving this reason, without calling the system's open.
@@ -713,8 +781,8 @@ void cog_macos_content_on_screen(double out[4]);
 
 #if TARGET_OS_IOS
 // ---- iOS's log (api.md, Logging): platform/ios/log.c's
-// Writes cog_log's line, "LEVEL: message", to the unified log under the subsystem com.dvoyni.cog, at level's type:
-// cog_log's default output, beside stderr.
+// Writes core_api->log's line, "LEVEL: message", to the unified log under the subsystem com.dvoyni.cog, at level's type:
+// core_api->log's default output, beside stderr.
 void cog_ios_log_write(cog_log_level level, const char *line);
 
 // ---- iOS's touches (architecture.md, Input): platform/ios/touches.c's
@@ -1033,7 +1101,7 @@ typedef struct cog_pack_file {
 
 // A pack's table of contents, sorted by path bytes.
 typedef struct cog_pack_toc {
-    cog_pack_file *files; // from cog_alloc; cog_free frees it
+    cog_pack_file *files; // from core_api->alloc; core_api->free frees it
     uint32_t count;
 } cog_pack_toc;
 
@@ -1047,7 +1115,7 @@ bool cog_pack_read(cog_bytes pack, cog_pack_toc *toc, char reason[cog_pack_reaso
 
 // ---- Disks (architecture.md, Files: Disk roots)
 
-// The disk file systems' folders (architecture.md, Files: Disk roots), each system's own, from cog_alloc, in UTF-8 with
+// The disk file systems' folders (architecture.md, Files: Disk roots), each system's own, from core_api->alloc, in UTF-8 with
 // "/" between names and without a trailing slash: the folder the game's files ship in, and the OS's per-user data
 // folder, which the apps' folders sit in. NULL when the system cannot tell, failing call with why.
 char *cog_disk_files_folder(const char *call);
@@ -1059,12 +1127,12 @@ char *cog_disk_user_folder(const char *call);
 
 constexpr size_t cog_disk_reason_size = 256;
 
-// The file's bytes into *bytes, from cog_alloc and NULL when empty, and their count into *size. A folder fails.
+// The file's bytes into *bytes, from core_api->alloc and NULL when empty, and their count into *size. A folder fails.
 cog_fs_result cog_disk_read_file(const char *full, void **bytes, size_t *size, char reason[cog_disk_reason_size]);
 
 cog_fs_result cog_disk_stat_file(const char *full, cog_fs_entry *info, char reason[cog_disk_reason_size]);
 
-// The folder's entries into *entries, from cog_alloc, their names in the calling thread's arena, and their count into
+// The folder's entries into *entries, from core_api->alloc, their names in the calling thread's arena, and their count into
 // *count. A name gone while it is listed, or a link to nothing, is left out.
 cog_fs_result cog_disk_list_folder(const char *full, cog_fs_entry **entries, uint32_t *count,
                                    char reason[cog_disk_reason_size]);
@@ -1090,7 +1158,7 @@ unsigned long cog_disk_process_id(void);
 const char *cog_disk_path_problem(const char *name);
 
 // POSIX's: the folder under, such as "Library/Application Support", in the user's home, HOME or else the user
-// database's, from cog_alloc and without a trailing slash; NULL when neither gives a home, failing call.
+// database's, from core_api->alloc and without a trailing slash; NULL when neither gives a home, failing call.
 char *cog_disk_home_folder(const char *call, const char *under);
 
 // Whether every name of full past its first from bytes, those the game gave, matches the one on disk exactly. A name
@@ -1098,7 +1166,7 @@ char *cog_disk_home_folder(const char *call, const char *under);
 // Windows' disks ignore case.
 bool cog_disk_same_case(char *full, size_t from);
 
-// Apple's: the folder an executable at path ships its files in, from cog_alloc. A macOS bundle's Contents/Resources
+// Apple's: the folder an executable at path ships its files in, from core_api->alloc. A macOS bundle's Contents/Resources
 // when path lies in its Contents/MacOS, else path's folder, as an iOS bundle has it.
 char *cog_disk_files_folder_of(const char *executable);
 
@@ -1113,7 +1181,7 @@ constexpr size_t cog_android_log_piece_limit = 4000;
 size_t cog_android_log_piece_length(const char *text, size_t length);
 
 // Writes length bytes of UTF-8 text to logcat under cog's tag, at level's priority, in the pieces
-// cog_android_log_piece_length cuts: cog_log's default output in an app, platform/android/log.c's.
+// cog_android_log_piece_length cuts: core_api->log's default output in an app, platform/android/log.c's.
 void cog_android_log_write(cog_log_level level, const char *text, size_t length);
 
 // Whether this process is an app, whose main() ANativeActivity_onCreate started, rather than a plain executable, as
@@ -1252,8 +1320,8 @@ JNIEnv *cog_android_main_thread_env(void);
 void cog_android_set_key_typing(bool enabled);
 
 // Back going down, but for its repeats, or up, which cog_android_read_input finishes as handled, so the activity never
-// finishes by itself: cog's thread's, run.c's. Let go, it is a close request, which cog_on_window_close's callback
-// gets, or which quits with none.
+// finishes by itself: cog's thread's, run.c's. Let go, it is a close request, which platform_api->on_window_close's
+// callback gets, or which quits with none.
 void cog_android_back(bool down);
 
 // The most pointers one motion event carries, Android's MAX_POINTERS.
@@ -1363,7 +1431,7 @@ void cog_android_disks_record(struct ANativeActivity *activity);
 struct AAssetManager *cog_android_asset_manager(void);
 const char *cog_android_apk_path(void);
 
-// The read-only disk over the APK's assets at root, a path under assets/ that cog_fs_create_disk has checked:
+// The read-only disk over the APK's assets at root, a path under assets/ that platform_api->fs_create_disk has checked:
 // platform/android/assets.c's, as is the index below.
 cog_fs cog_android_assets_create(const char *root);
 
@@ -1372,7 +1440,7 @@ cog_fs cog_android_assets_create(const char *root);
 // an empty name, a folder's own entry, and a second entry for one path are left out.
 typedef struct cog_android_asset_index cog_android_asset_index;
 
-// The index of the zip whose size bytes are at zip, from cog_alloc; NULL when they hold no zip directory, with why in
+// The index of the zip whose size bytes are at zip, from core_api->alloc; NULL when they hold no zip directory, with why in
 // reason.
 cog_android_asset_index *cog_android_asset_index_make(const void *zip, size_t size,
                                                       char reason[cog_disk_reason_size]);
@@ -1381,7 +1449,7 @@ void cog_android_asset_index_free(cog_android_asset_index *index);
 // What is at path, "" being assets/ itself, a folder: COG_FS_OK, or COG_FS_NOT_FOUND.
 cog_fs_result cog_android_asset_index_stat(const cog_android_asset_index *index, const char *path, cog_fs_entry *info);
 
-// The folder path's entries, sorted by name, into *entries, from cog_alloc, their names inside the index, and their
+// The folder path's entries, sorted by name, into *entries, from core_api->alloc, their names inside the index, and their
 // count into *count: COG_FS_OK, or COG_FS_NOT_FOUND where path is no folder.
 cog_fs_result cog_android_asset_index_list(const cog_android_asset_index *index, const char *path,
                                            cog_fs_entry **entries, uint32_t *count);
@@ -1449,5 +1517,102 @@ void cog_android_native_text_edited(JNIEnv *env, jclass cog_activity, jint delet
                                     jbyteArray composition, jint selection_start, jint selection_end);
 void cog_android_native_action_key_pressed(JNIEnv *env, jclass cog_activity);
 #endif
+
+// ---- The api (architecture.md, Plugins): the functions cog_platform_plugin puts in platform's api, api.c's, each
+// named platform_ and its field, in the struct's order, but for those above, the queue, the loop's time and frames,
+// the size check and path validation, and resource_read, core's core_resource_read. Platform's own code calls them
+// directly; every other module through platform_api, src/platform/api.h's.
+void platform_quit(void);
+void platform_on_update(cog_update_fn fn, void *payload);
+void platform_on_render(cog_render_fn fn, void *payload);
+void platform_set_update_rate(float rate, float max_lag);
+void platform_set_window_title(const char *title);
+void platform_set_window_size(cog_size size);
+void platform_set_window_min_size(cog_size size);
+void platform_set_window_resizable(bool resizable);
+void platform_set_window_fullscreen(bool fullscreen);
+void platform_set_window_orientation(cog_orientation orientation);
+bool platform_is_window_created(void);
+cog_size platform_get_window_size(void);
+bool platform_is_window_fullscreen(void);
+cog_rect platform_get_window_safe_area(void);
+cog_rect platform_get_window_keyboard_area(void);
+void platform_set_cursor(cog_cursor cursor);
+cog_cursor platform_get_cursor(void);
+void platform_set_cursor_visible(bool visible);
+void platform_set_cursor_locked(bool locked);
+bool platform_is_cursor_locked(void);
+cog_size platform_get_display_size(void);
+float platform_get_display_refresh_rate(void);
+void platform_on_window_close(cog_event_fn fn, void *payload);
+void platform_on_window_resize(cog_window_resize_fn fn, void *payload);
+void platform_on_window_focus(cog_window_focus_fn fn, void *payload);
+void platform_on_app_suspend(cog_event_fn fn, void *payload);
+void platform_on_app_resume(cog_event_fn fn, void *payload);
+void platform_on_app_low_memory(cog_event_fn fn, void *payload);
+bool platform_has_window_focus(void);
+bool platform_is_window_minimized(void);
+float platform_get_window_scale(void);
+bool platform_is_key_down(cog_key key);
+bool platform_is_key_pressed(cog_key key);
+bool platform_is_key_released(cog_key key);
+bool platform_is_key_repeated(cog_key key);
+const char *platform_key_get_label(cog_key key);
+void platform_set_text_input(cog_text_input kind);
+const char *platform_get_text_input(void);
+cog_text_composition platform_get_text_composition(void);
+void platform_set_text_input_area(cog_rect area, float caret_x);
+bool platform_is_mouse_button_down(cog_mouse_button button);
+bool platform_is_mouse_button_pressed(cog_mouse_button button);
+bool platform_is_mouse_button_released(cog_mouse_button button);
+cog_vec2 platform_get_mouse_position(void);
+cog_vec2 platform_get_mouse_delta(void);
+cog_vec2 platform_get_mouse_wheel(void);
+const cog_touch *platform_get_touches(uint32_t *count);
+void platform_set_touch_drives_mouse(bool enabled);
+const cog_input_event *platform_get_input_events(uint32_t *count);
+bool platform_is_gamepad_connected(uint32_t slot);
+const char *platform_gamepad_get_name(uint32_t slot);
+bool platform_is_gamepad_button_down(uint32_t slot, cog_gamepad_button button);
+bool platform_is_gamepad_button_pressed(uint32_t slot, cog_gamepad_button button);
+bool platform_is_gamepad_button_released(uint32_t slot, cog_gamepad_button button);
+float platform_gamepad_get_axis(uint32_t slot, cog_gamepad_axis axis);
+void platform_gamepad_rumble(uint32_t slot, float low, float high, float seconds);
+void platform_on_gamepad_connect(cog_gamepad_fn fn, void *payload);
+cog_platform_info platform_get_platform_info(void);
+void platform_open_url(const char *url);
+void platform_set_keep_awake(bool awake);
+void platform_vibrate(float strength, float seconds);
+void platform_fs_complete_read(cog_fs_request request, cog_fs_result result, cog_bytes data);
+void platform_fs_complete_stat(cog_fs_request request, cog_fs_result result, cog_fs_entry info);
+void platform_fs_complete_list(cog_fs_request request, cog_fs_result result, const cog_fs_entry *entries, uint32_t count);
+void platform_fs_complete(cog_fs_request request, cog_fs_result result);
+cog_fs platform_fs_create_disk(const char *root);
+cog_fs platform_fs_create_memory(cog_bytes pack);
+cog_fs platform_fs_create_pack(const char *path);
+cog_fs platform_fs_create(const cog_fs_reader *reader, void *payload);
+void platform_fs_destroy(cog_fs fs);
+cog_fs_rw platform_fs_rw_create_disk(const char *app_name, const char *root);
+cog_fs_rw platform_fs_rw_create(const cog_fs_writer *writer, void *payload);
+void platform_fs_rw_destroy(cog_fs_rw fs);
+void platform_fs_mount_read_only(cog_fs fs, const char *mount_path, int32_t priority);
+cog_fs platform_fs_get_default(void);
+void platform_fs_mount_read_write(cog_fs_rw fs, const char *mount_path, int32_t priority);
+void platform_fs_unmount(cog_fs fs);
+void platform_fs_rw_unmount(cog_fs_rw fs);
+cog_file platform_file_read(const char *path);
+cog_file platform_file_stat(const char *path);
+cog_file platform_file_list(const char *path);
+cog_file platform_file_write(const char *path, cog_bytes data);
+cog_file platform_file_remove(const char *path);
+cog_file_state platform_file_poll(cog_file file);
+cog_bytes platform_file_get_data(cog_file file);
+cog_fs_entry platform_file_get_info(cog_file file);
+const cog_fs_entry *platform_file_get_entries(cog_file file, uint32_t *count);
+void platform_file_close(cog_file file);
+double platform_clock(void);
+cog_size platform_window_reported_size(void);
+void platform_event_record(cog_event_fn fn, void *payload);
+bool platform_log_write(cog_log_level level, const char *line);
 
 #endif // COG_PLATFORM_H

@@ -1,11 +1,12 @@
 // Paths (architecture.md, Tween, Paths, holes and addresses): a path's string hashed, by 64-bit FNV-1a, into a number
 // the same in every run and on every platform, its bytes read as unsigned whatever char is.
 
-#include "core/core.h"
+#include "core/api.h"
+#include "tween/tween.h"
 
-uint64_t cog_tween_path(const char *path) {
+uint64_t tween_path(const char *path) {
     if (!path) {
-        cog_fail_at_call("cog_tween_path", "path is NULL");
+        core_api->fail_at_call("tween_api->path", "path is NULL");
         return 0;
     }
     uint64_t hash = 0xcbf29ce484222325;

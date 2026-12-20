@@ -15,8 +15,8 @@
 
 #include "ui/ui.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "test.h"
+#include "ui/stand_ins.h"
 
 #include "scene/offscreen.h"
 
@@ -25,17 +25,17 @@
 
 static cog_ui ui;
 
-// The interactions the last update's cog_ui_input found.
+// The interactions the last update's ui_api->input found.
 static cog_ui_interaction told[64];
 static uint32_t told_count;
 
 static void update_ui(void *) {
-    cog_ui_input(ui);
+    ui_api->input(ui);
     uint32_t count;
-    const cog_ui_interaction *interactions = cog_ui_get_interactions(ui, &count);
+    const cog_ui_interaction *interactions = ui_api->get_interactions(ui, &count);
     told_count = count < 64 ? count : 64;
     if (told_count) memcpy(told, interactions, told_count * sizeof *told);
-    cog_ui_update(ui);
+    ui_api->update(ui);
 }
 
 static const float step_time = 0.125f;
@@ -52,7 +52,7 @@ static void record_text_input(cog_text_input kind) {
 // A node of scene_world under parent with count more components of values, drained at once.
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_component all[4] = {cog_node_component()};
+    cog_component all[4] = {scene_api->node_component()};
     const cog_node node = {.parent = parent};
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
@@ -60,7 +60,7 @@ static cog_entity node_with(cog_entity parent, const cog_component *components, 
 }
 
 static cog_entity element(cog_entity parent, cog_ui_element e) {
-    return node_with(parent, (const cog_component[]){cog_ui_element_component()}, (const void *const[]){&e}, 1);
+    return node_with(parent, (const cog_component[]){ui_api->element_component()}, (const void *const[]){&e}, 1);
 }
 
 static const cog_transform at_origin = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
@@ -68,31 +68,30 @@ static const cog_transform at_origin = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
 // The scene and its ui under an orthographic camera of one unit a pixel, with a root as large as the target, which
 // shows nothing: a root's space is the window's. ui's text input goes to the recorder.
 static cog_entity make_ui(void) {
-    scene_world = cog_world_create();
-    scene = cog_scene_create(scene_world);
-    ui = cog_ui_create(scene);
-    ui_set_text_input = record_text_input;
-    cog_set_update_rate(1 / step_time, 0);
-    cog_on_update(update_ui, nullptr);
-    cog_on_render(render_scene, nullptr);
+    scene_world = ecs_api->world_create();
+    scene = scene_api->create(scene_world);
+    ui = ui_api->create(scene);
+    platform_api->set_update_rate(1 / step_time, 0);
+    platform_api->on_update(update_ui, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
-    scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                              (const void *const[]){&at_origin, &camera}, 2);
     return element(scene_camera, (cog_ui_element){.width = target_width, .height = target_height});
 }
 
 static cog_ui_element *element_of(cog_entity entity) {
-    return cog_entity_write(scene_world, entity, cog_ui_element_component());
+    return ecs_api->entity_write(scene_world, entity, ui_api->element_component());
 }
 
 // A text of string in the default font at 20 units an em, the game's own.
 static cog_gfx_text text_of(const char *string) {
-    return cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
-                               &(cog_gfx_text_style){.size = 20});
+    return gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), string,
+                                &(cog_gfx_text_style){.size = 20});
 }
 
 static const char *string_in(cog_entity field) {
-    return cog_gfx_text_get_info(element_of(field)->text).string;
+    return gfx_api->text_get_info(element_of(field)->text).string;
 }
 
 // A field of field's showing a text of string, placed by its left and top edges at x, y, 200 by 30, higher than a
@@ -103,7 +102,7 @@ static cog_entity field_at(cog_entity parent, float x, float y, const char *stri
                               .width = 200,
                               .height = 30,
                               .text = text_of(string)};
-    return node_with(parent, (const cog_component[]){cog_ui_element_component(), cog_ui_field_component()},
+    return node_with(parent, (const cog_component[]){ui_api->element_component(), ui_api->field_component()},
                      (const void *const[]){&e, &field}, 2);
 }
 
@@ -125,28 +124,28 @@ static void make_screen(const char *string, cog_ui_field limits) {
     fields[0] = field_at(root, 0, 0, string, limits);
     button = button_at(root, 0, 40);
     fields[1] = field_at(root, 0, 80, "", (cog_ui_field){});
-    CHECK(settle_id("cog:fonts/default"));
+    CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     // Carets answer once the texts are READY.
-    while (cog_gfx_text_get_state(element_of(fields[0])->text) != COG_RESOURCE_READY ||
-           cog_gfx_text_get_state(element_of(fields[1])->text) != COG_RESOURCE_READY)
-        CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    while (gfx_api->text_get_state(element_of(fields[0])->text) != COG_RESOURCE_READY ||
+           gfx_api->text_get_state(element_of(fields[1])->text) != COG_RESOURCE_READY)
+        CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
 }
 
 // ---- injected input, as Go's player gives it
 
 static void point_to(float x, float y) {
-    cog_test_mouse_move((cog_vec2){x, y});
+    platform_api->test_mouse_move((cog_vec2){x, y});
 }
 
 static void press_at(float x, float y) {
     point_to(x, y);
-    cog_test_mouse_button_down(COG_MOUSE_LEFT);
+    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
 }
 
 static void click_at(float x, float y) {
     press_at(x, y);
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
 }
 
 // Go's pressAndGoToTextEnd: a press on the first field past its text's end, which places the caret there.
@@ -157,12 +156,12 @@ static void press_at_end(void) {
 // Releases the left button away from every element.
 static void release_elsewhere(void) {
     point_to(500, 150);
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
 }
 
 static void tap(cog_key key) {
-    cog_test_key_down(key);
-    cog_test_key_up(key);
+    platform_api->test_key_down(key);
+    platform_api->test_key_up(key);
 }
 
 // ---- what was told, as Go's typist lists it
@@ -208,29 +207,29 @@ static bool told_list(const char *want, const char *file, int line) {
 // Steps once, then checks the update told of want.
 #define STEP_TOLD(want)                                                                                                \
     do {                                                                                                               \
-        CHECK(cog_test_step());                                                                                        \
+        CHECK(platform_api->test_step());                                                                              \
         if (!told_list((want), __FILE__, __LINE__)) return;                                                           \
     } while (0)
 
-#define CHECK_EDITING(entity) CHECK(same_entity((entity), cog_ui_get_editing(ui)))
-#define CHECK_FOCUS(entity) CHECK(same_entity((entity), cog_ui_get_focus(ui)))
+#define CHECK_EDITING(entity) CHECK(same_entity((entity), ui_api->get_editing(ui)))
+#define CHECK_FOCUS(entity) CHECK(same_entity((entity), ui_api->get_focus(ui)))
 
 static cog_ui_selection selection_of(cog_entity field) {
-    const cog_ui_selection *selection = cog_entity_read(scene_world, field, cog_ui_selection_component());
+    const cog_ui_selection *selection = ecs_api->entity_read(scene_world, field, ui_api->selection_component());
     return selection ? *selection : (cog_ui_selection){UINT32_MAX, UINT32_MAX};
 }
 
 // Writes field's selection, as the game sets it, drained at once.
 static void select_in(cog_entity field, uint32_t anchor, uint32_t caret) {
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_set_or_add(buffer, &field, 1, cog_ui_selection_component(),
-                                  &(cog_ui_selection){anchor, caret});
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_set_or_add(buffer, &field, 1, ui_api->selection_component(),
+                                       &(cog_ui_selection){anchor, caret});
     drain(scene_world, buffer);
 }
 
 // Sets field's string, as the game may at any time.
 static void set_string(cog_entity field, const char *string) {
-    cog_gfx_text_update(element_of(field)->text, string, nullptr);
+    gfx_api->text_update(element_of(field)->text, string, nullptr);
 }
 
 // What the children's log sink heard: the messages holding heard.text.
@@ -244,13 +243,16 @@ static void hear(void *, cog_log_level, const char *message) {
 }
 
 static uint32_t ui_states_of(cog_entity entity) {
-    const cog_ui_state *state = cog_entity_read(scene_world, entity, cog_ui_state_component());
+    const cog_ui_state *state = ecs_api->entity_read(scene_world, entity, ui_api->state_component());
     return state ? state->states : 0;
 }
 
 #define FIELD_TEST(name, fn)                                                                                           \
     BODY(fn)                                                                                                           \
     TEST_CHILD(name##_child) {                                                                                         \
+        cog_plugin_register_builtins();                                                                                \
+        test_stand_ins.set_text_input = record_text_input;                                                             \
+        test_compose_stand_ins();                                                                                      \
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true,                                               \
                                                       .size = {target_width, target_height},                           \
                                                       .frame_time = step_time},                                        \
@@ -275,37 +277,37 @@ static uint32_t ui_states_of(cog_entity entity) {
 static void typing(void) {
     make_screen("ab", (cog_ui_field){.kind = COG_TEXT_INPUT_EMAIL});
     CHECK_EDITING((cog_entity){});
-    cog_test_text("x");
+    platform_api->test_text("x");
     STEP_TOLD("");
     CHECK_EQ_STR("ab", string_in(fields[0]));
     CHECK_EQ_UINT(0, text_input_count);
 
     press_at_end();
-    cog_test_text("c");
+    platform_api->test_text("c");
     STEP_TOLD("start 1, edit 1");
     CHECK_EQ_STR("abc", string_in(fields[0]));
     CHECK_EDITING(fields[0]);
-    CHECK(!cog_ui_get_focus(ui).index);
+    CHECK(!ui_api->get_focus(ui).index);
     CHECK_EQ_INT(COG_TEXT_INPUT_EMAIL, text_input);
     CHECK_EQ_UINT(3, selection_of(fields[0]).caret);
     CHECK_EQ_UINT(3, selection_of(fields[0]).anchor);
-    CHECK(cog_ui_is_navigation_taken(ui));
+    CHECK(ui_api->is_navigation_taken(ui));
     CHECK(ui_states_of(fields[0]) & COG_UI_EDITING);
-    cog_test_text("\xC3\xA9");
+    platform_api->test_text("\xC3\xA9");
     STEP_TOLD("edit 1");
     CHECK_EQ_STR("abc\xC3\xA9", string_in(fields[0]));
     CHECK_EQ_UINT(5, selection_of(fields[0]).caret);
 
     // In their order, each edit told, of the field and no button.
-    cog_test_text("he");
+    platform_api->test_text("he");
     tap(COG_KEY_BACKSPACE);
-    cog_test_text("y");
+    platform_api->test_text("y");
     STEP_TOLD("edit 1, edit 1, edit 1");
     CHECK_EQ_STR("abc\xC3\xA9hy", string_in(fields[0]));
     for (uint32_t i = 0; i < told_count; i++)
         if (told[i].kind == COG_UI_EDIT) CHECK_EQ_UINT(0, told[i].button);
     // What is typed just before another field starts keeps its selection, kept once editing ends.
-    cog_test_text("z");
+    platform_api->test_text("z");
     release_elsewhere();
     press_at(5, 85);
     STEP_TOLD("edit 1, end 1, start 3");
@@ -331,10 +333,10 @@ static void deleting(void) {
     STEP_TOLD("edit 1");
     CHECK_EQ_STR("a", string_in(fields[0]));
     CHECK_EQ_UINT(1, selection_of(fields[0]).caret);
-    cog_test_key_down(COG_KEY_BACKSPACE);
-    cog_test_key_down(COG_KEY_BACKSPACE);
+    platform_api->test_key_down(COG_KEY_BACKSPACE);
+    platform_api->test_key_down(COG_KEY_BACKSPACE);
     STEP_TOLD("edit 1");
-    cog_test_key_up(COG_KEY_BACKSPACE);
+    platform_api->test_key_up(COG_KEY_BACKSPACE);
     CHECK_EQ_STR("", string_in(fields[0]));
     CHECK_EQ_UINT(0, selection_of(fields[0]).caret);
 
@@ -342,7 +344,7 @@ static void deleting(void) {
     set_string(fields[0], "abc");
     select_in(fields[0], 1, 1);
     tap(COG_KEY_DELETE);
-    cog_test_text("x");
+    platform_api->test_text("x");
     STEP_TOLD("edit 1, edit 1");
     CHECK_EQ_STR("axc", string_in(fields[0]));
     CHECK_EQ_UINT(2, selection_of(fields[0]).caret);
@@ -356,21 +358,21 @@ FIELD_TEST(ui_backspace_and_delete_remove_a_character_as_the_player_sees_one, de
 static void keeping_the_caret(void) {
     make_screen("ab", (cog_ui_field){});
     press_at_end();
-    cog_test_text("c");
+    platform_api->test_text("c");
     STEP_TOLD("start 1, edit 1");
     set_string(fields[0], "a");
     // What changes nothing moves nothing.
     tap(COG_KEY_DELETE);
     STEP_TOLD("");
     CHECK_EQ_UINT(3, selection_of(fields[0]).caret);
-    cog_test_text("x");
+    platform_api->test_text("x");
     STEP_TOLD("edit 1");
     CHECK_EQ_STR("ax", string_in(fields[0]));
     CHECK_EQ_UINT(2, selection_of(fields[0]).caret);
 
     set_string(fields[0], "\xC3\xA9");
     select_in(fields[0], 1, 1);
-    cog_test_text("x");
+    platform_api->test_text("x");
     STEP_TOLD("edit 1");
     CHECK_EQ_STR("x\xC3\xA9", string_in(fields[0]));
 }
@@ -384,11 +386,11 @@ FIELD_TEST(ui_keeps_the_carets_place_until_the_text_reaches_it_and_edits_before_
 static void typing_no_controls(void) {
     make_screen("", (cog_ui_field){});
     press_at(2, 10);
-    cog_test_text("\xE2\x80\xA8\xE2\x80\xA9\x7F\xC2\x85");
+    platform_api->test_text("\xE2\x80\xA8\xE2\x80\xA9\x7F\xC2\x85");
     STEP_TOLD("start 1");
     CHECK_EQ_STR("", string_in(fields[0]));
     // A joiner is none of them.
-    cog_test_text("\xE2\x80\x8D");
+    platform_api->test_text("\xE2\x80\x8D");
     STEP_TOLD("edit 1");
     CHECK_EQ_STR("\xE2\x80\x8D", string_in(fields[0]));
 }
@@ -403,34 +405,34 @@ FIELD_TEST(ui_types_no_control_characters_and_no_line_or_paragraph_separators, t
 static void limiting_the_length(void) {
     make_screen("a", (cog_ui_field){.max_length = 3});
     press_at_end();
-    cog_test_text("bcd");
+    platform_api->test_text("bcd");
     STEP_TOLD("start 1, edit 1");
     CHECK_EQ_STR("abc", string_in(fields[0]));
     // An accent is of the character before it.
-    cog_test_text(ACCENT "x");
+    platform_api->test_text(ACCENT "x");
     STEP_TOLD("edit 1");
     CHECK_EQ_STR("abc" ACCENT, string_in(fields[0]));
     tap(COG_KEY_BACKSPACE);
-    cog_test_text("\xC3\xA9");
+    platform_api->test_text("\xC3\xA9");
     STEP_TOLD("edit 1, edit 1");
     CHECK_EQ_STR("ab\xC3\xA9", string_in(fields[0]));
 
     // What is selected makes room for what takes its place.
     set_string(fields[0], "abc");
     select_in(fields[0], 3, 1);
-    cog_test_text("xyz");
+    platform_api->test_text("xyz");
     STEP_TOLD("edit 1");
     CHECK_EQ_STR("axy", string_in(fields[0]));
 
     // A text the game made longer takes nothing, and the selection stays.
     set_string(fields[0], "abcde");
     select_in(fields[0], 5, 4);
-    cog_test_text("x");
+    platform_api->test_text("x");
     STEP_TOLD("");
     CHECK_EQ_UINT(5, selection_of(fields[0]).anchor);
     CHECK_EQ_UINT(4, selection_of(fields[0]).caret);
     select_in(fields[0], 5, 2);
-    cog_test_text("x");
+    platform_api->test_text("x");
     STEP_TOLD("edit 1");
     CHECK_EQ_STR("abx", string_in(fields[0]));
 }
@@ -448,12 +450,12 @@ static uint32_t asked;
 static void allowing(void) {
     make_screen("1", (cog_ui_field){.allow = digits, .allow_payload = &asked});
     press_at_end();
-    cog_test_text("a2-3");
+    platform_api->test_text("a2-3");
     STEP_TOLD("start 1, edit 1");
     CHECK_EQ_STR("123", string_in(fields[0]));
     CHECK_EQ_UINT(4, asked);
     select_in(fields[0], 2, 3);
-    cog_test_text("x");
+    platform_api->test_text("x");
     STEP_TOLD("");
     CHECK_EQ_UINT(2, selection_of(fields[0]).anchor);
     CHECK_EQ_UINT(3, selection_of(fields[0]).caret);
@@ -475,13 +477,13 @@ static void entering(void) {
     make_screen("a", (cog_ui_field){});
     click_at(190, 10);
     STEP_TOLD("start 1, click 1, in 1");
-    cog_test_text("b");
-    cog_test_key_down(COG_KEY_ENTER);
+    platform_api->test_text("b");
+    platform_api->test_key_down(COG_KEY_ENTER);
     STEP_TOLD("edit 1, submit 1, end 1, out 1");
     CHECK_EDITING((cog_entity){});
-    cog_test_key_down(COG_KEY_ENTER);
-    cog_test_key_up(COG_KEY_ENTER);
-    cog_test_text("c");
+    platform_api->test_key_down(COG_KEY_ENTER);
+    platform_api->test_key_up(COG_KEY_ENTER);
+    platform_api->test_text("c");
     STEP_TOLD("");
     CHECK_EQ_STR("ab", string_in(fields[0]));
 }
@@ -495,15 +497,15 @@ static void dismissing(void) {
     make_screen("a", (cog_ui_field){});
     press_at_end();
     STEP_TOLD("start 1");
-    CHECK(!cog_ui_get_focus(ui).index);
-    cog_test_key_down(COG_KEY_ESCAPE);
+    CHECK(!ui_api->get_focus(ui).index);
+    platform_api->test_key_down(COG_KEY_ESCAPE);
     release_elsewhere();
     STEP_TOLD("end 1");
     // Its repeat and its release reach nothing.
     press_at_end();
     STEP_TOLD("start 1");
-    cog_test_key_down(COG_KEY_ESCAPE);
-    cog_test_key_up(COG_KEY_ESCAPE);
+    platform_api->test_key_down(COG_KEY_ESCAPE);
+    platform_api->test_key_up(COG_KEY_ESCAPE);
     STEP_TOLD("");
     CHECK_EDITING(fields[0]);
     tap(COG_KEY_ESCAPE);
@@ -527,11 +529,11 @@ static void make_kept_screen(void) {
     fields[0] = field_at(keeper, 0, 0, "a", (cog_ui_field){});
     fields[1] = field_at(root, 0, 80, "", (cog_ui_field){});
     button = (cog_entity){};
-    CHECK(settle_id("cog:fonts/default"));
-    while (cog_gfx_text_get_state(element_of(fields[0])->text) != COG_RESOURCE_READY ||
-           cog_gfx_text_get_state(element_of(fields[1])->text) != COG_RESOURCE_READY)
-        CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
+    while (gfx_api->text_get_state(element_of(fields[0])->text) != COG_RESOURCE_READY ||
+           gfx_api->text_get_state(element_of(fields[1])->text) != COG_RESOURCE_READY)
+        CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
 }
 
 static void dismissing_in_a_keeper(void) {
@@ -541,7 +543,7 @@ static void dismissing_in_a_keeper(void) {
     STEP_TOLD("start 1, click 1");
     tap(COG_KEY_ESCAPE);
     STEP_TOLD("end 1");
-    CHECK(!cog_ui_get_editing(ui).index);
+    CHECK(!ui_api->get_editing(ui).index);
     tap(COG_KEY_ESCAPE);
     STEP_TOLD("dismiss 0");
     CHECK_FOCUS(fields[0]);
@@ -554,7 +556,7 @@ static void outside_a_keeper(void) {
     // The pointer still clicks it.
     click_at(100, 90);
     STEP_TOLD("click 3");
-    CHECK(!cog_ui_get_editing(ui).index);
+    CHECK(!ui_api->get_editing(ui).index);
     CHECK_FOCUS(fields[0]);
 }
 
@@ -574,23 +576,23 @@ static void pressing_elsewhere(void) {
         {COG_MOUSE_LEFT, 85, "end 1, start 3"}, {COG_MOUSE_LEFT, 5, ""}, {COG_MOUSE_MIDDLE, 5, ""},
     };
     for (uint32_t i = 0; i < sizeof presses / sizeof presses[0]; i++) {
-        cog_ui_stop_editing(ui);
+        ui_api->stop_editing(ui);
         press_at(5, 5);
         point_to(500, 150);
-        cog_test_mouse_button_up(COG_MOUSE_LEFT);
-        CHECK(cog_test_step());
+        platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
+        CHECK(platform_api->test_step());
         CHECK_EDITING(fields[0]);
         point_to(5, presses[i].y);
-        cog_test_mouse_button_down(presses[i].button);
+        platform_api->test_mouse_button_down(presses[i].button);
         STEP_TOLD(presses[i].want);
         point_to(500, 150);
-        cog_test_mouse_button_up(presses[i].button);
-        CHECK(cog_test_step());
+        platform_api->test_mouse_button_up(presses[i].button);
+        CHECK(platform_api->test_step());
     }
-    cog_ui_stop_editing(ui);
+    ui_api->stop_editing(ui);
     point_to(5, 5);
-    cog_test_mouse_button_down(COG_MOUSE_RIGHT);
-    cog_test_mouse_button_up(COG_MOUSE_RIGHT);
+    platform_api->test_mouse_button_down(COG_MOUSE_RIGHT);
+    platform_api->test_mouse_button_up(COG_MOUSE_RIGHT);
     STEP_TOLD("end 1, click 1, in 1");
     CHECK_EDITING((cog_entity){});
 }
@@ -604,42 +606,42 @@ FIELD_TEST(ui_ends_editing_by_a_press_elsewhere_and_starts_it_by_the_left_button
 static void disabling(void) {
     make_screen("a", (cog_ui_field){});
     element_of(fields[0])->states = COG_UI_DISABLED;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     click_at(5, 5);
     STEP_TOLD("");
-    cog_ui_set_settings(ui, &(cog_ui_settings){.always_show_focus = true});
-    cog_ui_focus(ui, fields[0]);
+    ui_api->set_settings(ui, &(cog_ui_settings){.always_show_focus = true});
+    ui_api->focus(ui, fields[0]);
     tap(COG_KEY_ENTER);
     STEP_TOLD("in 1");
     CHECK_EDITING((cog_entity){});
-    cog_ui_focus(ui, (cog_entity){});
-    cog_ui_set_settings(ui, &(cog_ui_settings){});
+    ui_api->focus(ui, (cog_entity){});
+    ui_api->set_settings(ui, &(cog_ui_settings){});
     STEP_TOLD("out 1");
 
     element_of(fields[0])->states = 0;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     click_at(190, 10);
     STEP_TOLD("start 1, click 1, in 1");
     element_of(fields[0])->states = COG_UI_DISABLED;
-    cog_test_text("b");
+    platform_api->test_text("b");
     STEP_TOLD("edit 1");
     CHECK(!(ui_states_of(fields[0]) & COG_UI_EDITING));
     // Focus goes back to nothing, as it was.
-    cog_test_text("c");
+    platform_api->test_text("c");
     STEP_TOLD("end 1, out 1");
-    CHECK(!cog_ui_get_focus(ui).index);
+    CHECK(!ui_api->get_focus(ui).index);
     CHECK_EQ_STR("ab", string_in(fields[0]));
 
     element_of(fields[0])->states = 0;
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     click_at(5, 5);
     STEP_TOLD("start 1, click 1, in 1");
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_destroy_entities(buffer, &fields[0], 1);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    ecs_api->command_buffer_destroy_entities(buffer, &fields[0], 1);
     drain(scene_world, buffer);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     STEP_TOLD("end 1, out 1");
-    CHECK(!cog_ui_get_focus(ui).index);
+    CHECK(!ui_api->get_focus(ui).index);
     CHECK_EQ_INT(COG_TEXT_INPUT_OFF, text_input);
 }
 
@@ -651,21 +653,21 @@ FIELD_TEST(ui_edits_no_disabled_field_and_ends_editing_with_its_field_disabled_o
 
 static void pressing_by_the_action(void) {
     make_screen("a", (cog_ui_field){});
-    cog_ui_set_settings(ui, &(cog_ui_settings){.always_show_focus = true});
-    cog_ui_focus(ui, fields[0]);
+    ui_api->set_settings(ui, &(cog_ui_settings){.always_show_focus = true});
+    ui_api->focus(ui, fields[0]);
     STEP_TOLD("in 1");
-    cog_test_key_down(COG_KEY_ENTER);
+    platform_api->test_key_down(COG_KEY_ENTER);
     STEP_TOLD("");
     CHECK_EDITING((cog_entity){});
-    cog_test_key_up(COG_KEY_ENTER);
+    platform_api->test_key_up(COG_KEY_ENTER);
     STEP_TOLD("click 1, start 1");
     CHECK_EQ_UINT(1, selection_of(fields[0]).caret);
-    cog_test_text("b");
+    platform_api->test_text("b");
     STEP_TOLD("edit 1");
     // The press that ends it is used up.
-    cog_test_key_down(COG_KEY_ENTER);
+    platform_api->test_key_down(COG_KEY_ENTER);
     STEP_TOLD("submit 1, end 1");
-    cog_test_key_up(COG_KEY_ENTER);
+    platform_api->test_key_up(COG_KEY_ENTER);
     STEP_TOLD("");
     CHECK_FOCUS(fields[0]);
     tap(COG_KEY_ENTER);
@@ -674,18 +676,18 @@ static void pressing_by_the_action(void) {
     // By a gamepad's, while another field is edited, what has focus is pressed.
     press_at(5, 85);
     point_to(500, 150);
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
     STEP_TOLD("end 1, start 3");
     CHECK_FOCUS(fields[0]);
-    cog_test_gamepad_connect(0);
-    cog_test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
-    CHECK(cog_test_step());
-    cog_test_gamepad_button_up(0, COG_GAMEPAD_SOUTH);
+    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
+    CHECK(platform_api->test_step());
+    platform_api->test_gamepad_button_up(0, COG_GAMEPAD_SOUTH);
     STEP_TOLD("click 1, end 3, start 1");
     // And on the field edited, submits.
-    cog_test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
+    platform_api->test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
     STEP_TOLD("submit 1, end 1");
-    cog_test_gamepad_button_up(0, COG_GAMEPAD_SOUTH);
+    platform_api->test_gamepad_button_up(0, COG_GAMEPAD_SOUTH);
     STEP_TOLD("");
 }
 
@@ -697,25 +699,25 @@ FIELD_TEST(ui_edits_the_focused_field_by_the_press_action_at_its_release_and_end
 
 static void moving_focus(void) {
     make_screen("a", (cog_ui_field){});
-    cog_ui_set_settings(ui, &(cog_ui_settings){.always_show_focus = true});
-    cog_ui_focus(ui, fields[0]);
+    ui_api->set_settings(ui, &(cog_ui_settings){.always_show_focus = true});
+    ui_api->focus(ui, fields[0]);
     tap(COG_KEY_ENTER);
     STEP_TOLD("in 1, click 1, start 1");
     tap(COG_KEY_TAB);
     STEP_TOLD("end 1, out 1, in 2");
-    cog_ui_focus(ui, fields[0]);
+    ui_api->focus(ui, fields[0]);
     tap(COG_KEY_ENTER);
     STEP_TOLD("out 2, in 1, click 1, start 1");
-    cog_ui_focus(ui, button);
+    ui_api->focus(ui, button);
     STEP_TOLD("end 1, out 1, in 2");
 
     // While the focused look is hidden, next acts at once on the field edited.
-    cog_ui_set_settings(ui, &(cog_ui_settings){});
-    cog_ui_focus(ui, (cog_entity){});
+    ui_api->set_settings(ui, &(cog_ui_settings){});
+    ui_api->focus(ui, (cog_entity){});
     STEP_TOLD("out 2");
     click_at(5, 5);
     STEP_TOLD("start 1, click 1, in 1");
-    CHECK(!cog_ui_is_focus_shown(ui));
+    CHECK(!ui_api->is_focus_shown(ui));
     tap(COG_KEY_TAB);
     STEP_TOLD("end 1, out 1, in 2");
 }
@@ -727,31 +729,31 @@ static void end_by(uint32_t way) {
     switch (way) {
     case 0: tap(COG_KEY_ENTER); break;
     case 1:
-        cog_test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
-        CHECK(cog_test_step());
-        cog_test_gamepad_button_up(0, COG_GAMEPAD_SOUTH);
+        platform_api->test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
+        CHECK(platform_api->test_step());
+        platform_api->test_gamepad_button_up(0, COG_GAMEPAD_SOUTH);
         break;
     case 2: tap(COG_KEY_ESCAPE); break;
     default: click_at(5, 150); break;
     }
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
 }
 
 static void giving_focus_back(void) {
     make_screen("a", (cog_ui_field){});
-    cog_test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0);
     for (uint32_t way = 0; way < 4; way++) {
-        cog_ui_focus(ui, (cog_entity){});
-        CHECK(cog_test_step());
+        ui_api->focus(ui, (cog_entity){});
+        CHECK(platform_api->test_step());
         click_at(5, 5);
         STEP_TOLD("start 1, click 1, in 1");
         CHECK_FOCUS(fields[0]);
         end_by(way);
-        CHECK(!cog_ui_get_focus(ui).index);
+        CHECK(!ui_api->get_focus(ui).index);
         CHECK_EDITING((cog_entity){});
 
-        cog_ui_focus(ui, button);
-        CHECK(cog_test_step());
+        ui_api->focus(ui, button);
+        CHECK(platform_api->test_step());
         click_at(5, 5);
         STEP_TOLD("start 1, click 1, out 2, in 1");
         end_by(way);
@@ -775,41 +777,41 @@ FIELD_TEST(ui_gives_focus_back_where_a_click_on_a_field_took_it_from_once_editin
 
 static void holding_keys(void) {
     make_screen("", (cog_ui_field){});
-    cog_test_key_down(COG_KEY_W);
-    cog_test_text("w");
-    cog_test_key_down(COG_KEY_BACKSPACE);
+    platform_api->test_key_down(COG_KEY_W);
+    platform_api->test_text("w");
+    platform_api->test_key_down(COG_KEY_BACKSPACE);
     press_at(5, 5);
     STEP_TOLD("start 1");
-    cog_test_key_down(COG_KEY_W);
-    cog_test_text("w");
+    platform_api->test_key_down(COG_KEY_W);
+    platform_api->test_text("w");
     STEP_TOLD("");
     // Another key types all the same, and what is typed with no key.
-    cog_test_key_down(COG_KEY_S);
-    cog_test_text("s");
-    cog_test_key_up(COG_KEY_S);
-    cog_test_text("\xC3\xA9");
+    platform_api->test_key_down(COG_KEY_S);
+    platform_api->test_text("s");
+    platform_api->test_key_up(COG_KEY_S);
+    platform_api->test_text("\xC3\xA9");
     STEP_TOLD("edit 1, edit 1");
-    cog_test_key_down(COG_KEY_BACKSPACE);
+    platform_api->test_key_down(COG_KEY_BACKSPACE);
     STEP_TOLD("");
-    cog_test_key_up(COG_KEY_W);
-    cog_test_key_down(COG_KEY_W);
-    cog_test_text("w");
-    cog_test_key_down(COG_KEY_W);
-    cog_test_text("w");
+    platform_api->test_key_up(COG_KEY_W);
+    platform_api->test_key_down(COG_KEY_W);
+    platform_api->test_text("w");
+    platform_api->test_key_down(COG_KEY_W);
+    platform_api->test_text("w");
     STEP_TOLD("edit 1, edit 1");
     CHECK_EQ_STR("s\xC3\xA9ww", string_in(fields[0]));
     // Released, it is pressed anew.
-    cog_test_key_up(COG_KEY_BACKSPACE);
-    cog_test_key_down(COG_KEY_BACKSPACE);
+    platform_api->test_key_up(COG_KEY_BACKSPACE);
+    platform_api->test_key_down(COG_KEY_BACKSPACE);
     STEP_TOLD("edit 1");
     CHECK_EQ_STR("s\xC3\xA9w", string_in(fields[0]));
 
     // A key released before editing starts is not used up.
-    cog_ui_stop_editing(ui);
+    ui_api->stop_editing(ui);
     tap(COG_KEY_X);
     release_elsewhere();
     press_at(5, 85);
-    cog_test_text("x");
+    platform_api->test_text("x");
     STEP_TOLD("end 1, start 3, edit 3");
 }
 
@@ -817,51 +819,51 @@ FIELD_TEST(ui_types_nothing_by_a_key_held_as_editing_starts_until_it_is_released
 
 // ---- the game starts and stops editing
 // Go's TestTheGameStartsEditingAField, TestTheGameStopsEditing, TestFocusGoesBackAsTheGameStopsEditing and
-// TestTheGameStartsEditingNoFieldThatCannotBe. Changed: cog_ui_start_editing acts at once, and is told at the next
-// cog_ui_input, and fails for what is no field.
+// TestTheGameStartsEditingNoFieldThatCannotBe. Changed: ui_api->start_editing acts at once, and is told at the next
+// ui_api->input, and fails for what is no field.
 
 static void starting_by_the_game(void) {
     make_screen("ab", (cog_ui_field){});
-    cog_ui_start_editing(ui, fields[0]);
+    ui_api->start_editing(ui, fields[0]);
     CHECK_EDITING(fields[0]);
-    cog_test_text("c");
+    platform_api->test_text("c");
     STEP_TOLD("start 1, edit 1");
     CHECK_EQ_STR("abc", string_in(fields[0]));
-    CHECK(!cog_ui_get_focus(ui).index);
-    cog_ui_start_editing(ui, fields[0]);
+    CHECK(!ui_api->get_focus(ui).index);
+    ui_api->start_editing(ui, fields[0]);
     STEP_TOLD("");
     // Another field ends this one.
-    cog_ui_start_editing(ui, fields[1]);
+    ui_api->start_editing(ui, fields[1]);
     STEP_TOLD("end 1, start 3");
-    cog_ui_stop_editing(ui);
+    ui_api->stop_editing(ui);
     CHECK_EDITING((cog_entity){});
-    cog_test_text("c");
+    platform_api->test_text("c");
     STEP_TOLD("end 3");
-    cog_ui_stop_editing(ui);
+    ui_api->stop_editing(ui);
     STEP_TOLD("");
     // Editing resumes where it was.
     select_in(fields[0], 1, 1);
-    cog_ui_start_editing(ui, fields[0]);
-    cog_test_text("x");
+    ui_api->start_editing(ui, fields[0]);
+    platform_api->test_text("x");
     STEP_TOLD("start 1, edit 1");
     CHECK_EQ_STR("axbc", string_in(fields[0]));
 
     // Focus a click gave goes back as the game stops editing.
-    cog_ui_focus(ui, button);
+    ui_api->focus(ui, button);
     STEP_TOLD("end 1, in 2");
     click_at(5, 5);
     STEP_TOLD("start 1, click 1, out 2, in 1");
-    cog_ui_stop_editing(ui);
+    ui_api->stop_editing(ui);
     STEP_TOLD("end 1, out 1, in 2");
 
     // What is no field fails, and a disabled field is not edited.
-    heard.text = "cog_ui_start_editing: ";
-    cog_on_log(hear, nullptr);
-    cog_ui_start_editing(ui, button);
+    heard.text = "ui_api->start_editing: ";
+    core_api->on_log(hear, nullptr);
+    ui_api->start_editing(ui, button);
     CHECK_EQ_UINT(1, heard.count);
     element_of(fields[0])->states = COG_UI_DISABLED;
-    CHECK(cog_test_step());
-    cog_ui_start_editing(ui, fields[0]);
+    CHECK(platform_api->test_step());
+    ui_api->start_editing(ui, fields[0]);
     STEP_TOLD("");
     CHECK_EDITING((cog_entity){});
 }
@@ -874,8 +876,8 @@ FIELD_TEST(ui_starts_and_stops_editing_as_the_game_asks, starting_by_the_game)
 static void masking(void) {
     make_screen("ab", (cog_ui_field){});
     cog_gfx_text text = element_of(fields[1])->text;
-    cog_gfx_text_update(text, nullptr, &(cog_gfx_text_style){.size = 20, .mask = '*'});
-    CHECK(cog_test_step());
+    gfx_api->text_update(text, nullptr, &(cog_gfx_text_style){.size = 20, .mask = '*'});
+    CHECK(platform_api->test_step());
     press_at(5, 85);
     STEP_TOLD("start 3");
     CHECK_EQ_INT(COG_TEXT_INPUT_PASSWORD, text_input);
@@ -896,15 +898,15 @@ static cog_entity caret;
 
 // Whether the caret shows: cut by no clip.
 static bool caret_shows(void) {
-    return !cog_entity_read(scene_world, caret, cog_clip_component());
+    return !ecs_api->entity_read(scene_world, caret, scene_api->clip_component());
 }
 
 // Whether the caret stands at field's caret, as gfx gives it from where the field's text is drawn, its transform, under
 // the root's top left, +Y up, two wide as the game set it and a line high.
 static bool caret_placed(cog_entity field) {
-    const cog_ui_box *box = cog_entity_read(scene_world, caret, cog_ui_box_component());
-    cog_rect at = cog_gfx_text_get_caret(element_of(field)->text, selection_of(field).caret);
-    const cog_transform *drawn = cog_entity_read(scene_world, field, cog_transform_component());
+    const cog_ui_box *box = ecs_api->entity_read(scene_world, caret, ui_api->box_component());
+    cog_rect at = gfx_api->text_get_caret(element_of(field)->text, selection_of(field).caret);
+    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, scene_api->transform_component());
     cog_rect want = {drawn->position.x + at.x, -drawn->position.y - at.y - at.h, 2, at.h};
     return !memcmp(&box->rect, &want, sizeof want);
 }
@@ -912,46 +914,46 @@ static bool caret_placed(cog_entity field) {
 static void placing_the_caret(void) {
     make_screen("abc", (cog_ui_field){});
     caret = element(fields[0], (cog_ui_element){.flags = COG_UI_CARET, .width = 2, .color = {255, 255, 255, 255}});
-    cog_ui_set_settings(ui, &(cog_ui_settings){.caret_blink_time = 0.5f});
-    CHECK(cog_test_step());
-    CHECK(cog_entity_read(scene_world, caret, cog_clip_component()));
+    ui_api->set_settings(ui, &(cog_ui_settings){.caret_blink_time = 0.5f});
+    CHECK(platform_api->test_step());
+    CHECK(ecs_api->entity_read(scene_world, caret, scene_api->clip_component()));
     press_at_end();
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(caret_shows());
     CHECK(caret_placed(fields[0]));
-    CHECK(cog_gfx_text_get_caret(element_of(fields[0])->text, 2).x > 0);
+    CHECK(gfx_api->text_get_caret(element_of(fields[0])->text, 2).x > 0);
     for (int i = 0; i < 3; i++) {
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK(caret_shows());
     }
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!caret_shows());
-    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     CHECK(!caret_shows());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(caret_shows());
     // Solid while typing, and from then on, at the caret moved once the text's new layout is drawn, the next frame,
     // since what is typed is of a glyph it has already.
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
-    cog_test_text("c");
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
+    platform_api->test_text("c");
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(4, selection_of(fields[0]).caret);
     CHECK(caret_shows());
     for (int i = 0; i < 3; i++) {
-        CHECK(cog_test_step());
+        CHECK(platform_api->test_step());
         CHECK(caret_shows());
     }
     CHECK(caret_placed(fields[0]));
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK(!caret_shows());
-    cog_ui_set_settings(ui, &(cog_ui_settings){.steady_caret = true});
-    CHECK(cog_test_step());
+    ui_api->set_settings(ui, &(cog_ui_settings){.steady_caret = true});
+    CHECK(platform_api->test_step());
     CHECK(caret_shows());
     // Hidden once editing ends.
     tap(COG_KEY_ESCAPE);
-    CHECK(cog_test_step());
-    CHECK(cog_entity_read(scene_world, caret, cog_clip_component()));
+    CHECK(platform_api->test_step());
+    CHECK(ecs_api->entity_read(scene_world, caret, scene_api->clip_component()));
 }
 
 FIELD_TEST(ui_places_the_caret_child_at_gfxs_caret_and_blinks_it_while_the_field_is_edited, placing_the_caret)
@@ -961,12 +963,12 @@ FIELD_TEST(ui_places_the_caret_child_at_gfxs_caret_and_blinks_it_while_the_field
 
 static void refusing_blink_times(void) {
     make_ui();
-    heard.text = "cog_ui_set_settings: a setting of";
-    cog_on_log(hear, nullptr);
-    cog_ui_set_settings(ui, &(cog_ui_settings){.caret_blink_time = -1});
-    cog_ui_set_settings(ui, &(cog_ui_settings){.caret_blink_time = NAN});
+    heard.text = "ui_api->set_settings: a setting of";
+    core_api->on_log(hear, nullptr);
+    ui_api->set_settings(ui, &(cog_ui_settings){.caret_blink_time = -1});
+    ui_api->set_settings(ui, &(cog_ui_settings){.caret_blink_time = NAN});
     CHECK_EQ_UINT(2, heard.count);
-    CHECK_EQ_FLOAT(0, cog_ui_get_settings(ui).caret_blink_time, 0);
+    CHECK_EQ_FLOAT(0, ui_api->get_settings(ui).caret_blink_time, 0);
 }
 
 FIELD_TEST(ui_refuses_a_caret_blink_time_below_zero_or_not_finite, refusing_blink_times)
@@ -979,29 +981,29 @@ FIELD_TEST(ui_refuses_a_caret_blink_time_below_zero_or_not_finite, refusing_blin
 static void showing_the_text_shape(void) {
     make_screen("ab", (cog_ui_field){});
     caret = element(fields[0], (cog_ui_element){.flags = COG_UI_CARET, .width = 2, .color = {255, 255, 255, 255}});
-    cog_ui_set_settings(ui, &(cog_ui_settings){.steady_caret = true});
-    cog_set_cursor(COG_CURSOR_CROSSHAIR);
+    ui_api->set_settings(ui, &(cog_ui_settings){.steady_caret = true});
+    platform_api->set_cursor(COG_CURSOR_CROSSHAIR);
     point_to(150, 10);
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, platform_api->get_cursor());
     // Its caret, under the pointer, gives it the field's.
     click_at(190, 10);
-    CHECK(cog_test_step());
-    const cog_ui_box *box = cog_entity_read(scene_world, caret, cog_ui_box_component());
+    CHECK(platform_api->test_step());
+    const cog_ui_box *box = ecs_api->entity_read(scene_world, caret, ui_api->box_component());
     point_to(box->rect.x + 1, box->rect.y + 1);
-    CHECK(cog_test_step());
-    CHECK(same_entity(fields[0], cog_ui_get_target_at(ui, (cog_vec2){box->rect.x + 1, box->rect.y + 1})));
-    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+    CHECK(platform_api->test_step());
+    CHECK(same_entity(fields[0], ui_api->get_target_at(ui, (cog_vec2){box->rect.x + 1, box->rect.y + 1})));
+    CHECK_EQ_INT(COG_CURSOR_TEXT, platform_api->get_cursor());
     point_to(150, 45);
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, cog_get_cursor());
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, platform_api->get_cursor());
     // One of its own shows that.
     element_of(fields[1])->flags |= COG_UI_OWN_CURSOR;
     element_of(fields[1])->cursor = COG_CURSOR_HAND;
     point_to(150, 90);
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_CURSOR_HAND, cog_get_cursor());
+    CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_CURSOR_HAND, platform_api->get_cursor());
 }
 
 FIELD_TEST(ui_shows_the_text_shape_over_a_field_without_its_own_cursor, showing_the_text_shape)
@@ -1018,25 +1020,25 @@ FIELD_TEST(ui_shows_the_text_shape_over_a_field_without_its_own_cursor, showing_
 static void hearing_no_password(void) {
     make_screen("", (cog_ui_field){});
     heard.text = SECRET;
-    cog_on_log(hear, nullptr);
-    cog_set_log_level(COG_LOG_TRACE);
+    core_api->on_log(hear, nullptr);
+    core_api->set_log_level(COG_LOG_TRACE);
     cog_gfx_text text = element_of(fields[0])->text;
-    cog_gfx_text_update(text, SECRET, &(cog_gfx_text_style){.size = 20, .mask = '*'});
-    CHECK(cog_test_step());
+    gfx_api->text_update(text, SECRET, &(cog_gfx_text_style){.size = 20, .mask = '*'});
+    CHECK(platform_api->test_step());
     press_at_end();
-    cog_test_text(SECRET);
+    platform_api->test_text(SECRET);
     STEP_TOLD("start 1, edit 1");
     CHECK_EQ_INT(COG_TEXT_INPUT_PASSWORD, text_input);
     CHECK_EQ_STR(SECRET SECRET, string_in(fields[0]));
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
-    for (int i = 0; i < 6; i++) CHECK(cog_test_step());
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
+    for (int i = 0; i < 6; i++) CHECK(platform_api->test_step());
     click_at(20, 10);
     press_at(20, 10);
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(0, selection_of(fields[0]).anchor);
     CHECK_EQ_UINT(12, selection_of(fields[0]).caret);
-    cog_test_mouse_button_up(COG_MOUSE_LEFT);
-    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
+    for (int i = 0; i < 4; i++) CHECK(platform_api->test_step());
     CHECK_EQ_UINT(0, heard.count);
 }
 
@@ -1052,33 +1054,33 @@ FIELD_TEST(ui_logs_nothing_of_a_password_and_selects_all_of_it_by_two_clicks, he
 static void driving_by_the_game(void) {
     make_screen("ab", (cog_ui_field){.max_length = 8});
     // At the end of a field never edited, which keeps no selection.
-    cog_ui_insert_text(ui, fields[0], "c");
-    cog_ui_insert_text(ui, fields[0], "d");
-    cog_ui_delete_backward(ui, fields[0]);
+    ui_api->insert_text(ui, fields[0], "c");
+    ui_api->insert_text(ui, fields[0], "d");
+    ui_api->delete_backward(ui, fields[0]);
     STEP_TOLD("edit 1, edit 1, edit 1");
     CHECK_EQ_STR("abc", string_in(fields[0]));
     CHECK_EQ_UINT(UINT32_MAX, selection_of(fields[0]).caret);
     CHECK_EDITING((cog_entity){});
     // The press finds its place once gfx has laid the text out anew.
     cog_gfx_text text = element_of(fields[0])->text;
-    while (cog_gfx_text_get_line(text, 3).last != 3) CHECK(cog_test_step());
+    while (gfx_api->text_get_line(text, 3).last != 3) CHECK(platform_api->test_step());
 
     // At the caret of the field edited, before what the player types in the same update.
     press_at_end();
     STEP_TOLD("start 1");
     release_elsewhere();
     STEP_TOLD("");
-    cog_test_text("e");
-    cog_ui_insert_text(ui, fields[0], "d");
+    platform_api->test_text("e");
+    ui_api->insert_text(ui, fields[0], "d");
     STEP_TOLD("edit 1, edit 1");
     CHECK_EQ_STR("abcde", string_in(fields[0]));
 
     // Limits applied, in the order asked.
     select_in(fields[0], 1, 1);
-    CHECK(cog_test_step());
-    cog_ui_insert_text(ui, fields[0], "xy");
-    cog_ui_delete_backward(ui, fields[0]);
-    cog_ui_insert_text(ui, fields[0], "z\x01w\nvu");
+    CHECK(platform_api->test_step());
+    ui_api->insert_text(ui, fields[0], "xy");
+    ui_api->delete_backward(ui, fields[0]);
+    ui_api->insert_text(ui, fields[0], "z\x01w\nvu");
     STEP_TOLD("edit 1, edit 1, edit 1");
     CHECK_EQ_STR("axzwbcde", string_in(fields[0]));
     CHECK_EQ_UINT(4, selection_of(fields[0]).caret);
@@ -1089,8 +1091,8 @@ static void driving_by_the_game(void) {
     }
     // Over the selection.
     select_in(fields[0], 1, 4);
-    CHECK(cog_test_step());
-    cog_ui_delete_backward(ui, fields[0]);
+    CHECK(platform_api->test_step());
+    ui_api->delete_backward(ui, fields[0]);
     STEP_TOLD("edit 1");
     CHECK_EQ_STR("abcde", string_in(fields[0]));
     CHECK_EQ_UINT(1, selection_of(fields[0]).caret);
@@ -1098,41 +1100,41 @@ static void driving_by_the_game(void) {
     // At the caret of a field edited before, which it moves.
     tap(COG_KEY_ENTER);
     STEP_TOLD("submit 1, end 1");
-    cog_ui_insert_text(ui, fields[0], "xy");
+    ui_api->insert_text(ui, fields[0], "xy");
     STEP_TOLD("edit 1");
     CHECK_EQ_STR("axybcde", string_in(fields[0]));
     CHECK_EQ_UINT(3, selection_of(fields[0]).caret);
-    cog_ui_delete_backward(ui, fields[0]);
-    cog_ui_delete_backward(ui, fields[0]);
+    ui_api->delete_backward(ui, fields[0]);
+    ui_api->delete_backward(ui, fields[0]);
     STEP_TOLD("edit 1, edit 1");
     CHECK_EQ_STR("abcde", string_in(fields[0]));
     // Its place is kept while the game's text is shorter.
     set_string(fields[0], "");
-    cog_ui_delete_backward(ui, fields[0]);
+    ui_api->delete_backward(ui, fields[0]);
     STEP_TOLD("");
     set_string(fields[0], "pq");
-    cog_ui_insert_text(ui, fields[0], "r");
+    ui_api->insert_text(ui, fields[0], "r");
     STEP_TOLD("edit 1");
     CHECK_EQ_STR("prq", string_in(fields[0]));
 
     // A disabled field takes none, and keeps its caret.
     element_of(fields[0])->states = COG_UI_DISABLED;
-    CHECK(cog_test_step());
-    cog_ui_insert_text(ui, fields[0], "x");
-    cog_ui_delete_backward(ui, fields[0]);
+    CHECK(platform_api->test_step());
+    ui_api->insert_text(ui, fields[0], "x");
+    ui_api->delete_backward(ui, fields[0]);
     STEP_TOLD("");
     CHECK_EQ_STR("prq", string_in(fields[0]));
     element_of(fields[0])->states = 0;
-    CHECK(cog_test_step());
-    cog_ui_insert_text(ui, fields[0], "y");
+    CHECK(platform_api->test_step());
+    ui_api->insert_text(ui, fields[0], "y");
     STEP_TOLD("edit 1");
     CHECK_EQ_STR("pryq", string_in(fields[0]));
 
     // What is no field fails the call.
     heard.text = "is no element with cog_ui_field";
-    cog_on_log(hear, nullptr);
-    cog_ui_insert_text(ui, button, "x");
-    cog_ui_delete_backward(ui, button);
+    core_api->on_log(hear, nullptr);
+    ui_api->insert_text(ui, button, "x");
+    ui_api->delete_backward(ui, button);
     CHECK_EQ_UINT(2, heard.count);
     STEP_TOLD("");
 }

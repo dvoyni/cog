@@ -9,7 +9,6 @@
 
 #include "platform/platform.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "run.h"
 #include "test.h"
 
@@ -17,27 +16,27 @@
 #include <string.h>
 
 TEST(a_label_of_a_key_out_of_range_is_empty_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_key_get_label: key 106 is not a cog_key");
-    CHECK_EQ_STR("", cog_key_get_label(COG_KEY_COUNT));
-    CHECK_EQ_STR("cog_key_get_label: key 106 is not a cog_key", cog_get_last_error());
+    EXPECT_ERROR("platform_api->key_get_label: key 106 is not a cog_key");
+    CHECK_EQ_STR("", platform_api->key_get_label(COG_KEY_COUNT));
+    CHECK_EQ_STR("platform_api->key_get_label: key 106 is not a cog_key", core_api->get_last_error());
 }
 
 TEST(before_any_layout_every_key_but_unknown_has_its_us_name) {
-    CHECK_EQ_STR("", cog_key_get_label(COG_KEY_UNKNOWN));
-    for (int key = COG_KEY_A; key < COG_KEY_COUNT; key++) CHECK(cog_key_get_label((cog_key)key)[0]);
-    CHECK_EQ_STR("Q", cog_key_get_label(COG_KEY_Q));
-    CHECK_EQ_STR("1", cog_key_get_label(COG_KEY_1));
-    CHECK_EQ_STR("F1", cog_key_get_label(COG_KEY_F1));
-    CHECK_EQ_STR("Enter", cog_key_get_label(COG_KEY_ENTER));
-    CHECK_EQ_STR("Space", cog_key_get_label(COG_KEY_SPACE));
-    CHECK_EQ_STR("\\", cog_key_get_label(COG_KEY_BACKSLASH));
-    CHECK_EQ_STR("Keypad Enter", cog_key_get_label(COG_KEY_KP_ENTER));
+    CHECK_EQ_STR("", platform_api->key_get_label(COG_KEY_UNKNOWN));
+    for (int key = COG_KEY_A; key < COG_KEY_COUNT; key++) CHECK(platform_api->key_get_label((cog_key)key)[0]);
+    CHECK_EQ_STR("Q", platform_api->key_get_label(COG_KEY_Q));
+    CHECK_EQ_STR("1", platform_api->key_get_label(COG_KEY_1));
+    CHECK_EQ_STR("F1", platform_api->key_get_label(COG_KEY_F1));
+    CHECK_EQ_STR("Enter", platform_api->key_get_label(COG_KEY_ENTER));
+    CHECK_EQ_STR("Space", platform_api->key_get_label(COG_KEY_SPACE));
+    CHECK_EQ_STR("\\", platform_api->key_get_label(COG_KEY_BACKSLASH));
+    CHECK_EQ_STR("Keypad Enter", platform_api->key_get_label(COG_KEY_KP_ENTER));
 }
 
 // What a key read, as words.
 static void describe(char *words, size_t size, cog_key key) {
-    snprintf(words, size, "%s%s%s%s", cog_is_key_down(key) ? "down " : "", cog_is_key_pressed(key) ? "pressed " : "",
-             cog_is_key_released(key) ? "released " : "", cog_is_key_repeated(key) ? "repeated " : "");
+    snprintf(words, size, "%s%s%s%s", platform_api->is_key_down(key) ? "down " : "", platform_api->is_key_pressed(key) ? "pressed " : "",
+             platform_api->is_key_released(key) ? "released " : "", platform_api->is_key_repeated(key) ? "repeated " : "");
     size_t length = strlen(words);
     if (length) words[length - 1] = 0;
 }
@@ -55,7 +54,7 @@ static void update_nothing(void *) {}
 static int run_with(cog_test_desc desc, cog_test_fn body) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(update_nothing, nullptr);
+    platform_api->on_update(update_nothing, nullptr);
     return cog_test_run(&desc, body, nullptr);
 }
 
@@ -69,7 +68,7 @@ static int run_windowed(cog_test_fn body) {
 
 // A key's label now, kept.
 static void copy_label(char out[16], cog_key key) {
-    snprintf(out, 16, "%s", cog_key_get_label(key));
+    snprintf(out, 16, "%s", platform_api->key_get_label(key));
 }
 
 // The layout's labels, recorded between updates: the snapshot keeps the labels it has until the next update, and a
@@ -78,8 +77,8 @@ static void copy_label(char out[16], cog_key key) {
 static char before[3][16], after[7][16];
 
 static int body_recording_labels(void *) {
-    cog_test_step();
-    const char *q = cog_key_get_label(COG_KEY_Q);
+    platform_api->test_step();
+    const char *q = platform_api->key_get_label(COG_KEY_Q);
     cog_key_label labels[COG_KEY_COUNT] = {};
     strcpy(labels[COG_KEY_Q], "A");
     strcpy(labels[COG_KEY_2], "É");
@@ -91,7 +90,7 @@ static int body_recording_labels(void *) {
     copy_label(before[0], COG_KEY_Q);
     copy_label(before[1], COG_KEY_2);
     snprintf(before[2], sizeof before[2], "%s", q);
-    cog_test_step();
+    platform_api->test_step();
     copy_label(after[0], COG_KEY_Q);
     copy_label(after[1], COG_KEY_2);
     copy_label(after[2], COG_KEY_W);
@@ -103,6 +102,8 @@ static int body_recording_labels(void *) {
 }
 
 TEST_CHILD(records_labels) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_offscreen(body_recording_labels));
     CHECK_EQ_STR("Q", before[0]);
     CHECK_EQ_STR("2", before[1]);
@@ -128,14 +129,16 @@ static char repeated[2][48];
 
 static int body_repeating_unheld(void *) {
     cog_input_key_repeat(COG_KEY_W);
-    cog_test_step();
+    platform_api->test_step();
     describe(repeated[0], sizeof repeated[0], COG_KEY_W);
-    cog_test_step();
+    platform_api->test_step();
     describe(repeated[1], sizeof repeated[1], COG_KEY_W);
     return 0;
 }
 
 TEST_CHILD(repeats_unheld) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_offscreen(body_repeating_unheld));
     CHECK_EQ_STR("repeated", repeated[0]);
     CHECK_EQ_STR("", repeated[1]);
@@ -152,13 +155,15 @@ TEST(a_repeat_the_system_marks_reads_repeated_and_neither_pressed_nor_down) {
 static char current[COG_KEY_COUNT][16];
 
 static int body_reading_labels(void *) {
-    cog_test_step();
+    platform_api->test_step();
     for (int key = 0; key < COG_KEY_COUNT; key++)
         copy_label(current[key], (cog_key)key);
     return 0;
 }
 
 TEST_CHILD(reads_the_current_layout) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_reading_labels));
     for (int key = COG_KEY_A; key <= COG_KEY_9; key++) CHECK(current[key][0]);
     CHECK_EQ_STR("F1", current[COG_KEY_F1]);
@@ -254,7 +259,7 @@ static bool is_modifier(cog_key key) {
 }
 
 static int body_posting_each_key(void *) {
-    cog_test_step();
+    platform_api->test_step();
     bool iso = cog_macos_iso_keyboard();
     for (uint16_t code = 0; code < 128; code++) {
         cog_key key = cog_macos_key_of_code(code, iso);
@@ -263,19 +268,21 @@ static int body_posting_each_key(void *) {
         cog_macos_post_key(COG_MACOS_KEY_DOWN, code, 0, false, nullptr);
         cog_macos_post_key(COG_MACOS_KEY_UP, code, 0, false, nullptr);
     }
-    cog_test_step();
+    platform_api->test_step();
     for (int key = 0; key < COG_KEY_COUNT; key++) describe(each_key[key], sizeof each_key[key], key);
     cog_macos_post_key(COG_MACOS_KEY_DOWN, kVK_JIS_Eisu, 0, false, nullptr);
-    cog_test_step();
+    platform_api->test_step();
     for (int key = 0; key < COG_KEY_COUNT; key++) describe(after_unknown[key], sizeof after_unknown[key], key);
     return 0;
 }
 
 TEST_CHILD(posts_each_key) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_posting_each_key));
     for (int key = COG_KEY_A; key < COG_KEY_COUNT; key++) {
         if (!posted_key[key]) continue;
-        if (strcmp("pressed released", each_key[key]) != 0) printf("%s: %s\n", cog_key_get_label(key), each_key[key]);
+        if (strcmp("pressed released", each_key[key]) != 0) printf("%s: %s\n", platform_api->key_get_label(key), each_key[key]);
         CHECK_EQ_STR("pressed released", each_key[key]);
     }
     CHECK(posted_key[COG_KEY_A] && posted_key[COG_KEY_KP_ENTER] && posted_key[COG_KEY_INTL_BACKSLASH]);
@@ -313,26 +320,28 @@ constexpr size_t side_count = sizeof sides / sizeof *sides;
 static char side_down[side_count][48], other_down[side_count][48], side_up[side_count][48], caps[2][48];
 
 static int body_posting_modifiers(void *) {
-    cog_test_step();
+    platform_api->test_step();
     for (size_t i = 0; i < side_count; i++) {
         cog_macos_post_key(COG_MACOS_FLAGS_CHANGED, sides[i].code, sides[i].flags, false, nullptr);
-        cog_test_step();
+        platform_api->test_step();
         describe(side_down[i], sizeof side_down[i], sides[i].key);
         describe(other_down[i], sizeof other_down[i], sides[i].other);
         cog_macos_post_key(COG_MACOS_FLAGS_CHANGED, sides[i].code, 0, false, nullptr);
-        cog_test_step();
+        platform_api->test_step();
         describe(side_up[i], sizeof side_up[i], sides[i].key);
     }
     cog_macos_post_key(COG_MACOS_FLAGS_CHANGED, kVK_CapsLock, NX_ALPHASHIFTMASK, false, nullptr);
-    cog_test_step();
+    platform_api->test_step();
     describe(caps[0], sizeof caps[0], COG_KEY_CAPS_LOCK);
     cog_macos_post_key(COG_MACOS_FLAGS_CHANGED, kVK_CapsLock, 0, false, nullptr);
-    cog_test_step();
+    platform_api->test_step();
     describe(caps[1], sizeof caps[1], COG_KEY_CAPS_LOCK);
     return 0;
 }
 
 TEST_CHILD(posts_modifiers) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_posting_modifiers));
     for (size_t i = 0; i < side_count; i++) {
         CHECK_EQ_STR("down pressed", side_down[i]);
@@ -355,23 +364,25 @@ TEST(posted_changes_of_the_modifiers_read_each_side_on_its_own_and_a_caps_lock_t
 static char repeat_read[2][48], iso_read[48];
 
 static int body_posting_a_repeat(void *) {
-    cog_test_step();
+    platform_api->test_step();
     cog_macos_post_key(COG_MACOS_KEY_DOWN, kVK_ANSI_W, 0, true, "w");
-    cog_test_step();
+    platform_api->test_step();
     describe(repeat_read[0], sizeof repeat_read[0], COG_KEY_W);
     cog_macos_post_key(COG_MACOS_KEY_DOWN, kVK_ANSI_W, 0, false, "w");
     cog_macos_post_key(COG_MACOS_KEY_DOWN, kVK_ANSI_W, 0, true, "w");
-    cog_test_step();
+    platform_api->test_step();
     describe(repeat_read[1], sizeof repeat_read[1], COG_KEY_W);
     cog_macos_post_key(COG_MACOS_KEY_UP, kVK_ANSI_W, 0, false, "w");
     uint16_t iso_key = cog_macos_iso_keyboard() ? kVK_ANSI_Grave : kVK_ISO_Section;
     cog_macos_post_key(COG_MACOS_KEY_DOWN, iso_key, 0, false, nullptr);
-    cog_test_step();
+    platform_api->test_step();
     describe(iso_read, sizeof iso_read, COG_KEY_INTL_BACKSLASH);
     return 0;
 }
 
 TEST_CHILD(posts_a_repeat) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_posting_a_repeat));
     CHECK_EQ_STR("repeated", repeat_read[0]);
     CHECK_EQ_STR("down pressed repeated", repeat_read[1]);
@@ -396,22 +407,24 @@ static void count_close(void *) {
 }
 
 static int body_posting_command_keys(void *) {
-    cog_test_step();
+    platform_api->test_step();
     uint64_t command = NX_COMMANDMASK | NX_DEVICELCMDKEYMASK;
     cog_macos_post_key(COG_MACOS_KEY_DOWN, kVK_ANSI_Q, command, false, "q");
-    cog_test_step();
+    platform_api->test_step();
     describe(q_read, sizeof q_read, COG_KEY_Q);
     cog_macos_post_key(COG_MACOS_KEY_UP, kVK_ANSI_Q, command, false, "q");
     cog_macos_post_key(COG_MACOS_KEY_DOWN, kVK_ANSI_H, command, false, "h");
     cog_macos_post_key(COG_MACOS_KEY_UP, kVK_ANSI_H, command, false, "h");
-    while (!cog_macos_application_hidden()) cog_test_step();
+    while (!cog_macos_application_hidden()) platform_api->test_step();
     hidden = true;
     cog_macos_unhide();
     return 0;
 }
 
 TEST_CHILD(posts_command_keys) {
-    cog_on_window_close(count_close, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_window_close(count_close, nullptr);
     CHECK_EQ_INT(0, run_windowed(body_posting_command_keys));
     CHECK_EQ_STR("down pressed", q_read);
     CHECK_EQ_UINT(1, closes);
@@ -525,25 +538,27 @@ static char us_q[16], kept_q[16], french[4][16], restored_q[16], french_w[48];
 static bool switched;
 
 static int body_switching_to_french(void *) {
-    cog_test_step();
+    platform_api->test_step();
     copy_label(us_q, COG_KEY_Q);
     switched = select_layout(CFSTR("com.apple.keylayout.French"));
     if (!switched) return 0;
     copy_label(kept_q, COG_KEY_Q);
     cog_macos_post_key(COG_MACOS_KEY_DOWN, kVK_ANSI_W, 0, false, "z");
-    cog_test_step();
+    platform_api->test_step();
     copy_label(french[0], COG_KEY_Q);
     copy_label(french[1], COG_KEY_W);
     copy_label(french[2], COG_KEY_F1);
     copy_label(french[3], COG_KEY_ENTER);
     describe(french_w, sizeof french_w, COG_KEY_W);
     restore_layout();
-    cog_test_step();
+    platform_api->test_step();
     copy_label(restored_q, COG_KEY_Q);
     return 0;
 }
 
 TEST_CHILD(switches_to_french) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, run_windowed(body_switching_to_french));
     CHECK(switched);
     CHECK_EQ_STR("Q", us_q);

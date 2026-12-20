@@ -5,12 +5,10 @@
 // placed in the target's pixels under a camera's viewport and kept to the debug layers, and text from a job item whose
 // buffer was freed at once.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "scene/scene.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "probe.h"
 #include "run.h"
 #include "test.h"
@@ -23,56 +21,56 @@
 static const cog_color white = {255, 255, 255, 255};
 
 TEST(debug_text_given_a_null_text_does_nothing_sets_the_last_error_and_logs_it) {
-    EXPECT_ERROR("cog_scene_debug_text: text is NULL");
-    EXPECT_ERROR("cog_scene_debug_text_2d: text is NULL");
-    cog_scene scene = cog_scene_create(cog_world_create());
-    cog_scene_debug_text(scene, (cog_vec3){0, 0, 0}, nullptr, white, 0);
-    CHECK_EQ_STR("cog_scene_debug_text: text is NULL", cog_get_last_error());
-    cog_scene_debug_text_2d(scene, (cog_vec2){0, 0}, nullptr, white, 0);
-    CHECK_EQ_STR("cog_scene_debug_text_2d: text is NULL", cog_get_last_error());
-    cog_scene_destroy(scene);
+    EXPECT_ERROR("scene_api->debug_text: text is NULL");
+    EXPECT_ERROR("scene_api->debug_text_2d: text is NULL");
+    cog_scene scene = scene_api->create(ecs_api->world_create());
+    scene_api->debug_text(scene, (cog_vec3){0, 0, 0}, nullptr, white, 0);
+    CHECK_EQ_STR("scene_api->debug_text: text is NULL", core_api->get_last_error());
+    scene_api->debug_text_2d(scene, (cog_vec2){0, 0}, nullptr, white, 0);
+    CHECK_EQ_STR("scene_api->debug_text_2d: text is NULL", core_api->get_last_error());
+    scene_api->destroy(scene);
 }
 
 TEST(debug_text_on_scene_0_logs_nothing_and_keeps_the_last_error_even_with_a_null_text) {
     char before[256];
-    snprintf(before, sizeof before, "%s", cog_get_last_error());
-    cog_scene_debug_text((cog_scene){}, (cog_vec3){0, 0, 0}, "text", white, 0);
-    cog_scene_debug_text_2d((cog_scene){}, (cog_vec2){0, 0}, "text", white, 0);
-    cog_scene_debug_text((cog_scene){}, (cog_vec3){0, 0, 0}, nullptr, white, 0);
-    cog_scene_debug_text_2d((cog_scene){}, (cog_vec2){0, 0}, nullptr, white, 0);
-    CHECK_EQ_STR(before, cog_get_last_error());
+    snprintf(before, sizeof before, "%s", core_api->get_last_error());
+    scene_api->debug_text((cog_scene){}, (cog_vec3){0, 0, 0}, "text", white, 0);
+    scene_api->debug_text_2d((cog_scene){}, (cog_vec2){0, 0}, "text", white, 0);
+    scene_api->debug_text((cog_scene){}, (cog_vec3){0, 0, 0}, nullptr, white, 0);
+    scene_api->debug_text_2d((cog_scene){}, (cog_vec2){0, 0}, nullptr, white, 0);
+    CHECK_EQ_STR(before, core_api->get_last_error());
 }
 
 static cog_scene stale;
 
 // Writes both texts on the stale scene, from a job.
 static bool write_on_stale(void *, uint32_t) {
-    cog_scene_debug_text(stale, (cog_vec3){0, 0, 0}, "text", white, 0);
-    cog_scene_debug_text_2d(stale, (cog_vec2){0, 0}, "text", white, 0);
+    scene_api->debug_text(stale, (cog_vec3){0, 0, 0}, "text", white, 0);
+    scene_api->debug_text_2d(stale, (cog_vec2){0, 0}, "text", white, 0);
     return true;
 }
 
 TEST(debug_text_on_a_stale_scene_is_logged_from_the_main_thread_and_from_jobs) {
-    EXPECT_ERROR("cog_scene_debug_text: scene 0x");
-    EXPECT_ERROR("cog_scene_debug_text_2d: scene 0x");
-    stale = cog_scene_create(cog_world_create());
-    cog_scene_destroy(stale);
+    EXPECT_ERROR("scene_api->debug_text: scene 0x");
+    EXPECT_ERROR("scene_api->debug_text_2d: scene 0x");
+    stale = scene_api->create(ecs_api->world_create());
+    scene_api->destroy(stale);
     write_on_stale(nullptr, 0);
-    CHECK(strstr(cog_get_last_error(), "cog_scene_debug_text_2d: scene 0x"));
-    CHECK(strstr(cog_get_last_error(), " is stale"));
+    CHECK(strstr(core_api->get_last_error(), "scene_api->debug_text_2d: scene 0x"));
+    CHECK(strstr(core_api->get_last_error(), " is stale"));
     for (int priority = 0; priority < 2; priority++) {
-        cog_job job = cog_job_run(write_on_stale, nullptr, 1, priority ? COG_JOB_BACKGROUND : COG_JOB_HIGH);
-        cog_job_wait(job);
-        cog_job_release(job);
+        cog_job job = core_api->job_run(write_on_stale, nullptr, 1, priority ? COG_JOB_BACKGROUND : COG_JOB_HIGH);
+        core_api->job_wait(job);
+        core_api->job_release(job);
     }
 }
 
 TEST(debug_text_with_seconds_not_a_finite_number_at_least_0_is_refused) {
-    EXPECT_ERROR("cog_scene_debug_text_2d: seconds is -1, not a finite number at least 0");
-    cog_scene scene = cog_scene_create(cog_world_create());
-    cog_scene_debug_text_2d(scene, (cog_vec2){0, 0}, "text", white, -1);
-    CHECK_EQ_STR("cog_scene_debug_text_2d: seconds is -1, not a finite number at least 0", cog_get_last_error());
-    cog_scene_destroy(scene);
+    EXPECT_ERROR("scene_api->debug_text_2d: seconds is -1, not a finite number at least 0");
+    cog_scene scene = scene_api->create(ecs_api->world_create());
+    scene_api->debug_text_2d(scene, (cog_vec2){0, 0}, "text", white, -1);
+    CHECK_EQ_STR("scene_api->debug_text_2d: seconds is -1, not a finite number at least 0", core_api->get_last_error());
+    scene_api->destroy(scene);
 }
 
 #include "offscreen.h"
@@ -82,7 +80,7 @@ TEST(debug_text_with_seconds_not_a_finite_number_at_least_0_is_refused) {
 
 static void set_camera(cog_camera camera) {
     camera.clear_color = (cog_color){0, 0, 0, 255};
-    put(scene_world, scene_camera, cog_camera_component(), &camera);
+    put(scene_world, scene_camera, scene_api->camera_component(), &camera);
 }
 
 static void make_debug_scene(cog_camera camera) {
@@ -98,10 +96,10 @@ static uint8_t drawn[target_width * target_height * 4];
 // Steps until the next render's read of the target has landed, and keeps it in drawn.
 static bool read_target(void) {
     if (!probe_step_until_read(__FILE__, __LINE__)) return false;
-    cog_bytes data = cog_gfx_readback_get_data(probe.readback);
+    cog_bytes data = gfx_api->readback_get_data(probe.readback);
     bool whole = data.size == sizeof drawn;
     if (whole) memcpy(drawn, data.ptr, sizeof drawn);
-    cog_gfx_readback_close(probe.readback);
+    gfx_api->readback_close(probe.readback);
     probe = (typeof(probe)){};
     return test_check(whole, __FILE__, __LINE__, "the whole target was read");
 }
@@ -140,7 +138,7 @@ constexpr float em = 16;
 // The default font's layout of text at size, its block's top left at the origin.
 static uint32_t lay_out(const char *text, float size, cog_gfx_text_glyph *glyphs, uint32_t max) {
     cog_gfx_text_style style = {.size = size, .pivot = {-0.5f, 0.5f}};
-    return cog_gfx_font_layout_text(cog_gfx_font_get("cog:fonts/default"), text, &style, glyphs, max);
+    return gfx_api->font_layout_text(gfx_api->font_get("cog:fonts/default"), text, &style, glyphs, max);
 }
 
 // The target pixels the glyph quads of text at size cover with its top left at anchor, a target pixel: the box ink
@@ -161,7 +159,7 @@ static box quads_of(const char *text, float size, cog_vec2 anchor) {
 // The coverage of the default font's glyph for codepoint at its raster size, 32, padded as SDF pads it, its rows from
 // its top: drawn at 32 pixels to the em it lies pixel for pixel on its rect.
 static cog_gfx_glyph_raster coverage_of(uint32_t codepoint) {
-    cog_gfx_font_face how = cog_gfx_font_get_face(cog_gfx_font_get("cog:fonts/default"));
+    cog_gfx_font_face how = cog_gfx_font_get_face(gfx_api->font_get("cog:fonts/default"));
     return cog_gfx_face_coverage(how.face, cog_gfx_face_glyph_index(how.face, codepoint), how.raster_size,
                                  cog_gfx_sdf_padding(how.spread));
 }
@@ -185,8 +183,8 @@ static h_points h_points_of(const char *text, uint32_t index, float size, cog_ve
     while (first < raster.size.w && line[first] < 128) first++;
     for (last = first; last + 1 < raster.size.w && line[last + 1] >= 128;) last++;
     for (second = last + 1; second < raster.size.w && line[second] < 128;) second++;
-    cog_free(raster.pixels);
-    float scale = size / cog_gfx_font_get_face(cog_gfx_font_get("cog:fonts/default")).raster_size;
+    core_api->free(raster.pixels);
+    float scale = size / cog_gfx_font_get_face(gfx_api->font_get("cog:fonts/default")).raster_size;
     float x = anchor.x + rect.x, y = floorf(anchor.y - (rect.y + rect.h) + scale * ((float)row + 0.5f));
     return (h_points){{(int32_t)floorf(x + scale * (float)(first + last + 1) / 2), (int32_t)y},
                       {(int32_t)floorf(x + scale * (float)(last + second + 1) / 2), (int32_t)y}};
@@ -196,21 +194,21 @@ static h_points h_points_of(const char *text, uint32_t index, float size, cog_ve
 
 // Steps until "cog:shaders/debug", its text variant and the glyphs of text are ready, so the next render draws it.
 static bool settle_text(const char *text) {
-    if (!settle_shader(cog_gfx_shader_get("cog:shaders/debug")) || !settle_shader(scene_debug_text_shader()))
+    if (!settle_shader(gfx_api->shader_get("cog:shaders/debug")) || !settle_shader(scene_debug_text_shader()))
         return false;
     cog_gfx_text_glyph glyphs[16];
     uint32_t count = lay_out(text, em, glyphs, 16);
     for (uint32_t i = 0; i < count; i++)
-        while (glyphs[i].sprite.id && cog_gfx_sprite_get_state(glyphs[i].sprite) == COG_RESOURCE_PENDING)
-            if (!cog_test_step()) return false;
+        while (glyphs[i].sprite.id && gfx_api->sprite_get_state(glyphs[i].sprite) == COG_RESOURCE_PENDING)
+            if (!platform_api->test_step()) return false;
     return true;
 }
 
 // Injects the window's scale and steps until an update has taken it, so the renders from then on draw at it.
 static bool scale_window(float scale) {
-    cog_test_window_scale(scale);
-    while (cog_get_window_scale() != scale)
-        if (!cog_test_step()) return false;
+    platform_api->test_window_scale(scale);
+    while (platform_api->get_window_scale() != scale)
+        if (!platform_api->test_step()) return false;
     return true;
 }
 
@@ -224,7 +222,7 @@ static uint32_t updates_seen;
 static const cog_vec2 overlay_at = {100, 60};
 
 static void write_overlay(void *) {
-    cog_scene_debug_text_2d(scene, overlay_at, "HH", green, 0);
+    scene_api->debug_text_2d(scene, overlay_at, "HH", green, 0);
 }
 
 static void drawing_overlays(void) {
@@ -259,8 +257,10 @@ static void drawing_overlays(void) {
 BODY(drawing_overlays)
 
 TEST_CHILD(draws_overlays) {
-    cog_on_update(write_overlay, nullptr);
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(write_overlay, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_overlays);
 }
 
@@ -276,7 +276,7 @@ TEST(an_overlay_draws_in_its_colour_from_its_target_pixel_at_16_pixels_per_em_an
 static cog_vec3 world_at;
 
 static void write_in_world(void *) {
-    cog_scene_debug_text(scene, world_at, "H", green, 0);
+    scene_api->debug_text(scene, world_at, "H", green, 0);
 }
 
 // The target pixel of position as pass draws it.
@@ -317,8 +317,10 @@ static void drawing_in_the_world(void) {
 BODY(drawing_in_the_world)
 
 TEST_CHILD(draws_in_the_world) {
-    cog_on_update(write_in_world, nullptr);
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(write_in_world, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_in_the_world);
 }
 
@@ -332,19 +334,19 @@ TEST(world_text_draws_at_its_positions_target_pixel_and_the_same_size_near_and_f
 
 static void write_behind(void *) {
     // Behind the cube, whose faces span z -55 to -45 and x -50 to 50: its first H over the cube, its third past it.
-    cog_scene_debug_text(scene, (cog_vec3){30, 40, -80}, "HHH", white, 0);
+    scene_api->debug_text(scene, (cog_vec3){30, 40, -80}, "HHH", white, 0);
 }
 
 static void drawing_hidden_text(void) {
     make_debug_scene(orthographic);
     // Drawn opaque black, by a shader of its instance data's colour.
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
     const cog_transform transform = {{0, 0, -50}, cog_quat_identity(), {100, 100, 10}};
-    const cog_mesh cube = cog_mesh_get("cog:meshes/cube");
-    const cog_material material = cog_material_create(
-        cog_new_resource_id(), &(cog_material_desc){.shader = shader, .instance_component = sized_component(16)});
+    const cog_mesh cube = scene_api->mesh_get("cog:meshes/cube");
+    const cog_material material = scene_api->material_create(
+        core_api->new_resource_id(), &(cog_material_desc){.shader = shader, .instance_component = sized_component(16)});
     const float black[4] = {0, 0, 0, 1};
-    make_entity((const cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component(),
+    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_component(), scene_api->material_component(),
                                         sized_component(16)},
                 (const void *const[]){&transform, &cube, &material, black}, 4);
     CHECK(settle_text("HHH"));
@@ -361,8 +363,10 @@ static void drawing_hidden_text(void) {
 BODY(drawing_hidden_text)
 
 TEST_CHILD(draws_hidden_text) {
-    cog_on_update(write_behind, nullptr);
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(write_behind, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_hidden_text);
 }
 
@@ -384,8 +388,8 @@ static const box right_half = {target_width / 2, 0, target_width, target_height}
 
 static void write_once(void *) {
     updates_seen++;
-    if (write_green) cog_scene_debug_text_2d(scene, (cog_vec2){100, 60}, "H", green, 0);
-    if (blue_seconds >= 0) cog_scene_debug_text_2d(scene, (cog_vec2){420, 60}, "H", blue, blue_seconds);
+    if (write_green) scene_api->debug_text_2d(scene, (cog_vec2){100, 60}, "H", green, 0);
+    if (blue_seconds >= 0) scene_api->debug_text_2d(scene, (cog_vec2){420, 60}, "H", blue, blue_seconds);
     write_green = false;
     blue_seconds = -1;
 }
@@ -405,12 +409,12 @@ static void keeping_between_updates(void) {
     // A text written first makes the pipeline the overlays draw with, which the web's device answers some frames later.
     write_green = true;
     for (uint32_t before = updates_seen; updates_seen == before;)
-        if (!cog_test_step()) return;
+        if (!platform_api->test_step()) return;
     CHECK(settle_answers());
     // Steps until a step runs an update, so the steps from then on run one every other step, from the second.
     for (uint32_t before = updates_seen; updates_seen == before;)
-        if (!cog_test_step()) return;
-    CHECK(cog_test_step());
+        if (!platform_api->test_step()) return;
+    CHECK(platform_api->test_step());
     uint32_t first = updates_seen;
     // At 30 updates on 60 steps a second, an update runs every other step: both renders after it show its text, and
     // the next clears it. A text given 0.1 seconds stays through the next two updates, until the third.
@@ -431,9 +435,11 @@ static void keeping_between_updates(void) {
 BODY(keeping_between_updates)
 
 TEST_CHILD(text_keeps_between_updates) {
-    cog_set_update_rate(30, 0);
-    cog_on_update(write_once, nullptr);
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->set_update_rate(30, 0);
+    platform_api->on_update(write_once, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_keeping_between_updates);
 }
 
@@ -446,7 +452,7 @@ TEST(debug_text_shows_in_both_renders_of_its_update_is_cleared_by_the_next_and_s
 // ---- overlays in the target's pixels under a camera's viewport, and kept to the debug layers
 
 static void write_in_viewport(void *) {
-    cog_scene_debug_text_2d(scene, (cog_vec2){400, 60}, "H", green, 0);
+    scene_api->debug_text_2d(scene, (cog_vec2){400, 60}, "H", green, 0);
 }
 
 static void placing_in_the_target(void) {
@@ -459,7 +465,7 @@ static void placing_in_the_target(void) {
     CHECK(ink.x1 > ink.x0);
     CHECK(inside(ink, quads_of("H", em, (cog_vec2){400, 60})));
     // A camera sharing no bit with the debug layers draws none.
-    cog_scene_set_debug_layers(scene, 2);
+    scene_api->set_debug_layers(scene, 2);
     uint64_t draws = scene_debug_draws();
     CHECK(read_target());
     CHECK_EQ_INT(0, ink_in(whole_target).x1);
@@ -473,8 +479,10 @@ static void placing_in_the_target(void) {
 BODY(placing_in_the_target)
 
 TEST_CHILD(places_in_the_target) {
-    cog_on_update(write_in_viewport, nullptr);
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(write_in_viewport, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_placing_in_the_target);
 }
 
@@ -487,18 +495,18 @@ TEST(overlays_are_placed_in_the_targets_pixels_under_a_viewport_and_drawn_only_b
 // ---- text from a job item, its buffer freed right after the call
 
 static bool write_from_item(void *, uint32_t) {
-    char *text = cog_alloc(2);
+    char *text = core_api->alloc(2);
     memcpy(text, "H", 2);
-    cog_scene_debug_text_2d(scene, (cog_vec2){100, 60}, text, green, 0);
+    scene_api->debug_text_2d(scene, (cog_vec2){100, 60}, text, green, 0);
     memset(text, 0, 2);
-    cog_free(text);
+    core_api->free(text);
     return true;
 }
 
 static void write_from_job(void *) {
-    cog_job job = cog_job_run(write_from_item, nullptr, 1, COG_JOB_HIGH);
-    cog_job_wait(job);
-    cog_job_release(job);
+    cog_job job = core_api->job_run(write_from_item, nullptr, 1, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    core_api->job_release(job);
 }
 
 static void drawing_from_a_job(void) {
@@ -513,8 +521,10 @@ static void drawing_from_a_job(void) {
 BODY(drawing_from_a_job)
 
 TEST_CHILD(draws_from_a_job) {
-    cog_on_update(write_from_job, nullptr);
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_update(write_from_job, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_from_a_job);
 }
 

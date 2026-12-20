@@ -2,7 +2,7 @@
 // written against cog.h alone, its square pixels made in code, so it reads no files. What to try:
 //
 // - Keys: hold the keys at W, A, S and D on a US keyboard to move the marker, an entity the update finds through a
-//   query. The prompt names them with cog_key_get_label, so it reads Z Q S D on AZERTY, and those same keys move it.
+//   query. The prompt names them with platform_api->key_get_label, so it reads Z Q S D on AZERTY, and those same keys move it.
 //   Tap a key quickly: its press and its release both count, even for a tap shorter than an update. Every key held
 //   is listed by its label.
 // - Text: press Enter, or tap the text lines on a touch screen, to turn text input on, type, and press Enter or tap
@@ -28,6 +28,12 @@
 #include <stdio.h>
 #include <string.h>
 
+static const cog_core_api *core_api; // got right after the composition
+static const cog_platform_api *platform_api; // got right after the composition
+static const cog_gfx_api *gfx_api;           // got right after the composition
+static const cog_ecs_api *ecs_api;           // got right after the composition
+static const cog_scene_api *scene_api;       // got right after the composition
+
 enum { RATE = 60 };   // updates per second
 
 static const cog_color background = {24, 24, 40, 255}, heading_color = {255, 200, 60, 255},
@@ -47,10 +53,10 @@ static const float left_column_x = -620;
 // A line of text, shown by an entity in color, its top left at x, y; the entity is alive once buffer is drained.
 static cog_gfx_text line_at(cog_command_buffer buffer, float x, float y, cog_color color) {
     cog_transform transform = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
-    cog_text text = {.text = cog_gfx_text_create(cog_new_resource_id(), font, "", &line_style), .color = color};
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_text_component()},
-                                       (const void *const[]){&transform, &text}, 2, nullptr);
+    cog_text text = {.text = gfx_api->text_create(core_api->new_resource_id(), font, "", &line_style), .color = color};
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){scene_api->transform_component(), scene_api->text_component()},
+                                            (const void *const[]){&transform, &text}, 2, nullptr);
     return text.text;
 }
 
@@ -61,7 +67,7 @@ static cog_gfx_text line_at(cog_command_buffer buffer, float x, float y, cog_col
     va_start(args, fmt);
     vsnprintf(text, sizeof text, fmt, args);
     va_end(args);
-    cog_gfx_text_update(line, text, &line_style);
+    gfx_api->text_update(line, text, &line_style);
 }
 
 // Appends ", " and item to list, a buffer of size bytes, unless it would overflow.
@@ -82,15 +88,15 @@ static void square_at(cog_command_buffer buffer, cog_gfx_sprite sprite, cog_vec2
                       float y, float z, cog_component tag) {
     cog_transform transform = {{x, y, z}, cog_quat_identity(), {1, 1, 1}};
     cog_sprite shown = {sprite, size, color};
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_sprite_component(), tag},
-                                       (const void *const[]){&transform, &shown, nullptr}, tag ? 3 : 2, nullptr);
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){scene_api->transform_component(), scene_api->sprite_component(), tag},
+                                            (const void *const[]){&transform, &shown, nullptr}, tag ? 3 : 2, nullptr);
 }
 
 // The local transforms of every entity query finds, its first term cog_transform, through visit.
 static void each_transform(cog_query query, void (*visit)(cog_transform *transform, void *payload), void *payload) {
     uint32_t count;
-    cog_chunk *chunks = cog_query_chunks(query, &count);
+    cog_chunk *chunks = ecs_api->query_chunks(query, &count);
     for (uint32_t chunk = 0; chunk < count; chunk++) {
         cog_transform *transforms = cog_chunk_column(&chunks[chunk], 0);
         for (uint32_t row = 0; row < chunks[chunk].count; row++) visit(&transforms[row], payload);
@@ -99,8 +105,8 @@ static void each_transform(cog_query query, void (*visit)(cog_transform *transfo
 
 // Unmanaged sprites lose their pixels with the GPU device: they are filled again.
 static void on_gfx_lost(void *) {
-    cog_gfx_sprite_update(centred, COG_BYTES(square_pixels));   // copied
-    cog_gfx_sprite_update(from_left, COG_BYTES(square_pixels));
+    gfx_api->sprite_update(centred, COG_BYTES(square_pixels));   // copied
+    gfx_api->sprite_update(from_left, COG_BYTES(square_pixels));
 }
 
 // ---- keys: the marker
@@ -122,22 +128,22 @@ static void move_marker(cog_transform *transform, void *payload) {
 }
 
 static void read_keys(void) {
-    show(keys_prompt, "move the marker with %s %s %s %s, the keys at W A S D", cog_key_get_label(COG_KEY_W),
-         cog_key_get_label(COG_KEY_A), cog_key_get_label(COG_KEY_S), cog_key_get_label(COG_KEY_D));
+    show(keys_prompt, "move the marker with %s %s %s %s, the keys at W A S D", platform_api->key_get_label(COG_KEY_W),
+         platform_api->key_get_label(COG_KEY_A), platform_api->key_get_label(COG_KEY_S), platform_api->key_get_label(COG_KEY_D));
 
     char down[200] = "";
     for (cog_key key = COG_KEY_UNKNOWN + 1; key < COG_KEY_COUNT; key++) {
-        presses += cog_is_key_pressed(key);
-        releases += cog_is_key_released(key);
-        if (cog_is_key_down(key)) list_add(down, sizeof down, cog_key_get_label(key));
+        presses += platform_api->is_key_pressed(key);
+        releases += platform_api->is_key_released(key);
+        if (platform_api->is_key_down(key)) list_add(down, sizeof down, platform_api->key_get_label(key));
     }
     show(keys_counts, "presses %u, releases %u", presses, releases);
     show(keys_down, "down: %s", *down ? down : "none");
 
     if (typing) return;
     const float speed = 240.0f / RATE;   // pixels per update
-    cog_vec2 step = {(float)(cog_is_key_down(COG_KEY_D) - cog_is_key_down(COG_KEY_A)) * speed,
-                     (float)(cog_is_key_down(COG_KEY_W) - cog_is_key_down(COG_KEY_S)) * speed};
+    cog_vec2 step = {(float)(platform_api->is_key_down(COG_KEY_D) - platform_api->is_key_down(COG_KEY_A)) * speed,
+                     (float)(platform_api->is_key_down(COG_KEY_W) - platform_api->is_key_down(COG_KEY_S)) * speed};
     each_transform(markers, move_marker, &step);
 }
 
@@ -168,9 +174,9 @@ static void delete_typed(void) {
 // Whether a finger went down on the text lines: the prompt and the typed line, across the left column. Touches are
 // in window pixels from the top left, +Y down; the world's origin is the window's centre, +Y up.
 static bool text_lines_tapped(void) {
-    cog_size window = cog_get_window_size();
+    cog_size window = platform_api->get_window_size();
     uint32_t count;
-    const cog_touch *touches = cog_get_touches(&count);
+    const cog_touch *touches = platform_api->get_touches(&count);
     for (uint32_t i = 0; i < count; i++) {
         if (!touches[i].pressed) continue;
         float x = touches[i].position.x - window.w / 2.0f, y = window.h / 2.0f - touches[i].position.y;
@@ -180,14 +186,14 @@ static bool text_lines_tapped(void) {
 }
 
 static void read_text(void) {
-    if (cog_is_key_pressed(COG_KEY_ENTER) || cog_is_key_pressed(COG_KEY_KP_ENTER) || text_lines_tapped()) {
+    if (platform_api->is_key_pressed(COG_KEY_ENTER) || platform_api->is_key_pressed(COG_KEY_KP_ENTER) || text_lines_tapped()) {
         typing = !typing;
-        cog_set_text_input(typing ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
-        cog_log(COG_LOG_INFO, "text input %s", typing ? "on" : "off");
+        platform_api->set_text_input(typing ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
+        core_api->log(COG_LOG_INFO, "text input %s", typing ? "on" : "off");
     }
     if (typing) {
-        append_typed(cog_get_text_input());
-        if (cog_is_key_pressed(COG_KEY_BACKSPACE) || cog_is_key_repeated(COG_KEY_BACKSPACE)) delete_typed();
+        append_typed(platform_api->get_text_input());
+        if (platform_api->is_key_pressed(COG_KEY_BACKSPACE) || platform_api->is_key_repeated(COG_KEY_BACKSPACE)) delete_typed();
     }
     show(text_prompt, typing ? "text input on: type, Backspace deletes, Enter or a tap here stops"
                              : "text input off: Enter or a tap here turns it on");
@@ -212,17 +218,17 @@ static void turn_pointer(cog_transform *transform, void *) {
 static void read_mouse(void) {
     char down[64] = "", counts[128] = "";
     for (cog_mouse_button button = 0; button < COG_MOUSE_BUTTON_COUNT; button++) {
-        button_presses[button] += cog_is_mouse_button_pressed(button);
-        if (cog_is_mouse_button_down(button)) list_add(down, sizeof down, button_names[button]);
+        button_presses[button] += platform_api->is_mouse_button_pressed(button);
+        if (platform_api->is_mouse_button_down(button)) list_add(down, sizeof down, button_names[button]);
         char count[32];
         snprintf(count, sizeof count, "%s %u", button_names[button], button_presses[button]);
         list_add(counts, sizeof counts, count);
     }
-    cog_vec2 position = cog_get_mouse_position();
+    cog_vec2 position = platform_api->get_mouse_position();
     show(mouse_position, "at (%.0f, %.0f), down: %s", position.x, position.y, *down ? down : "none");
     show(mouse_presses, "presses: %s", counts);
 
-    cog_vec2 wheel = cog_get_mouse_wheel();
+    cog_vec2 wheel = platform_api->get_mouse_wheel();
     if (wheel.x != 0 || wheel.y != 0) {
         wheel_last = wheel;
         wheel_total = cog_vec2_add(wheel_total, wheel);
@@ -231,11 +237,11 @@ static void read_mouse(void) {
          wheel_total.x, wheel_total.y);
 
     // The lock is asked for here and holds from a later frame, while the window has focus.
-    bool locked = cog_is_cursor_locked();
-    if (!locked && cog_is_mouse_button_pressed(COG_MOUSE_LEFT)) cog_set_cursor_locked(true);
-    if (cog_is_key_pressed(COG_KEY_ESCAPE)) cog_set_cursor_locked(false);
+    bool locked = platform_api->is_cursor_locked();
+    if (!locked && platform_api->is_mouse_button_pressed(COG_MOUSE_LEFT)) platform_api->set_cursor_locked(true);
+    if (platform_api->is_key_pressed(COG_KEY_ESCAPE)) platform_api->set_cursor_locked(false);
     if (locked) {
-        cog_vec2 delta = cog_get_mouse_delta();
+        cog_vec2 delta = platform_api->get_mouse_delta();
         pointer_angle -= (delta.x + delta.y) * 0.01f;   // right or down turns it clockwise
         each_transform(pointers, turn_pointer, nullptr);
     }
@@ -249,7 +255,7 @@ static cog_gfx_text touch_line;
 
 static void read_touches(void) {
     uint32_t count;
-    const cog_touch *touches = cog_get_touches(&count);
+    const cog_touch *touches = platform_api->get_touches(&count);
     char list[200] = "";
     for (uint32_t i = 0; i < count; i++) {
         const cog_touch *touch = &touches[i];
@@ -266,26 +272,26 @@ static void read_touches(void) {
 static cog_gfx_text pad_lines[COG_GAMEPAD_COUNT], pad_event;
 
 static const char *pad_name(uint32_t slot) {
-    const char *name = cog_gamepad_get_name(slot);
+    const char *name = platform_api->gamepad_get_name(slot);
     return *name ? name : "(unnamed)";
 }
 
 static void read_gamepads(void) {
     static const char *const faces[] = {"south", "east", "west", "north"};
     for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) {
-        if (!cog_is_gamepad_connected(slot)) {
+        if (!platform_api->is_gamepad_connected(slot)) {
             show(pad_lines[slot], "%u  empty", slot);
             continue;
         }
         char down[40] = "";
         for (cog_gamepad_button face = COG_GAMEPAD_SOUTH; face <= COG_GAMEPAD_NORTH; face++)
-            if (cog_is_gamepad_button_down(slot, face)) list_add(down, sizeof down, faces[face]);
-        if (cog_is_gamepad_button_pressed(slot, COG_GAMEPAD_SOUTH)) cog_gamepad_rumble(slot, 0.5f, 0.5f, 0.25f);
+            if (platform_api->is_gamepad_button_down(slot, face)) list_add(down, sizeof down, faces[face]);
+        if (platform_api->is_gamepad_button_pressed(slot, COG_GAMEPAD_SOUTH)) platform_api->gamepad_rumble(slot, 0.5f, 0.5f, 0.25f);
         show(pad_lines[slot], "%u  %-24.24s  L %+.2f %+.2f  R %+.2f %+.2f  LT %.2f  RT %.2f  %s", slot,
              pad_name(slot),
-             cog_gamepad_get_axis(slot, COG_GAMEPAD_LEFT_X), cog_gamepad_get_axis(slot, COG_GAMEPAD_LEFT_Y),
-             cog_gamepad_get_axis(slot, COG_GAMEPAD_RIGHT_X), cog_gamepad_get_axis(slot, COG_GAMEPAD_RIGHT_Y),
-             cog_gamepad_get_axis(slot, COG_GAMEPAD_LEFT_TRIGGER), cog_gamepad_get_axis(slot, COG_GAMEPAD_RIGHT_TRIGGER),
+             platform_api->gamepad_get_axis(slot, COG_GAMEPAD_LEFT_X), platform_api->gamepad_get_axis(slot, COG_GAMEPAD_LEFT_Y),
+             platform_api->gamepad_get_axis(slot, COG_GAMEPAD_RIGHT_X), platform_api->gamepad_get_axis(slot, COG_GAMEPAD_RIGHT_Y),
+             platform_api->gamepad_get_axis(slot, COG_GAMEPAD_LEFT_TRIGGER), platform_api->gamepad_get_axis(slot, COG_GAMEPAD_RIGHT_TRIGGER),
              down);
     }
 }
@@ -297,7 +303,7 @@ static void on_gamepad_connect(void *, uint32_t slot, bool connected) {
         snprintf(event, sizeof event, "%u connected: %s", slot, pad_name(slot));
     else
         snprintf(event, sizeof event, "%u disconnected", slot);
-    cog_log(COG_LOG_INFO, "gamepad %s", event);
+    core_api->log(COG_LOG_INFO, "gamepad %s", event);
     show(pad_event, "last event: %s", event);
 }
 
@@ -306,7 +312,7 @@ static void on_gamepad_connect(void *, uint32_t slot, bool connected) {
 static cog_gfx_text focus_line;
 
 static void on_focus(void *, bool focused) {
-    cog_log(COG_LOG_INFO, focused ? "focus gained" : "focus lost: everything held is released");
+    core_api->log(COG_LOG_INFO, focused ? "focus gained" : "focus lost: everything held is released");
     show(focus_line, focused ? "focus gained" : "focus lost: every key, button and finger held was released");
 }
 
@@ -318,7 +324,7 @@ static void update(void *) {
     read_mouse();
     read_touches();
     read_gamepads();
-    cog_scene_update(scene);
+    scene_api->update(scene);
 }
 
 // A heading at x, y.
@@ -327,29 +333,35 @@ static void heading(cog_command_buffer buffer, float x, float y, const char *tex
 }
 
 int main(void) {
-    cog_set_window_title("cog: input");
-    cog_set_window_size((cog_size){1280, 720});
-    cog_set_update_rate(RATE, 0);
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
+    platform_api = cog_platform_api_get();
+    gfx_api = cog_gfx_api_get();
+    ecs_api = cog_ecs_api_get();
+    scene_api = cog_scene_api_get();
+    platform_api->set_window_title("cog: input");
+    platform_api->set_window_size((cog_size){1280, 720});
+    platform_api->set_update_rate(RATE, 0);
 
     // One unit is one pixel, the origin at the window's centre, +Y up. The camera, the lines and the squares are
     // entities, made through one command buffer and alive once it is drained.
-    cog_world world = cog_world_create();
-    scene = cog_scene_create(world);
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_world world = ecs_api->world_create();
+    scene = scene_api->create(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     cog_transform origin = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = background};
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_camera_component()},
-                                       (const void *const[]){&origin, &camera}, 2, nullptr);
-    font = cog_gfx_font_get("cog:fonts/default");
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
+                                            (const void *const[]){&origin, &camera}, 2, nullptr);
+    font = gfx_api->font_get("cog:fonts/default");
 
     memset(square_pixels, 255, sizeof square_pixels);
-    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+    cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
-    centred = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(square_pixels), (cog_size){SQUARE, SQUARE},
-                                   nullptr);   // copied
-    from_left = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(square_pixels),
-                                     (cog_size){SQUARE, SQUARE}, &(cog_gfx_sprite_desc){.pivot = {-0.5f, 0}});
+    centred = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(square_pixels), (cog_size){SQUARE, SQUARE},
+                                    nullptr);   // copied
+    from_left = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(square_pixels),
+                                      (cog_size){SQUARE, SQUARE}, &(cog_gfx_sprite_desc){.pivot = {-0.5f, 0}});
 
     // The left column, a heading and the lines under it for each device.
     const float x = left_column_x, indent = x + 20, gap = LINE + 12;
@@ -382,22 +394,22 @@ int main(void) {
 
     // The marker's field and the pointer's dial on the right, the marker and the pointer each tagged with what moves
     // it, and found by a query of the tag.
-    steered = cog_component_register("input.steered", 0);
-    turned = cog_component_register("input.turned", 0);
-    markers = cog_query_create(world, (const cog_term[]){{cog_transform_component(), 0}, {steered, 0}}, 2);
-    pointers = cog_query_create(world, (const cog_term[]){{cog_transform_component(), 0}, {turned, 0}}, 2);
+    steered = ecs_api->component_register("input.steered", 0);
+    turned = ecs_api->component_register("input.turned", 0);
+    markers = ecs_api->query_create(world, (const cog_term[]){{scene_api->transform_component(), 0}, {steered, 0}}, 2);
+    pointers = ecs_api->query_create(world, (const cog_term[]){{scene_api->transform_component(), 0}, {turned, 0}}, 2);
     square_at(buffer, centred, field_size, dim, field_centre.x, field_centre.y, 0, 0);
     square_at(buffer, centred, (cog_vec2){MARKER, MARKER}, heading_color, field_centre.x, field_centre.y, 1, steered);
     square_at(buffer, centred, (cog_vec2){180, 180}, dim, dial_centre.x, dial_centre.y, 0, 0);
     square_at(buffer, from_left, (cog_vec2){80, 6}, field_color, dial_centre.x, dial_centre.y, 1, turned);
     square_at(buffer, centred, (cog_vec2){14, 14}, white, dial_centre.x, dial_centre.y, 2, 0);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
 
-    cog_on_gamepad_connect(on_gamepad_connect, nullptr);
-    cog_on_window_focus(on_focus, nullptr);
-    cog_on_gfx_lost(on_gfx_lost, nullptr);
-    cog_on_update(update, nullptr);
+    platform_api->on_gamepad_connect(on_gamepad_connect, nullptr);
+    platform_api->on_window_focus(on_focus, nullptr);
+    gfx_api->on_lost(on_gfx_lost, nullptr);
+    platform_api->on_update(update, nullptr);
     cog_run();
     return 0;
 }

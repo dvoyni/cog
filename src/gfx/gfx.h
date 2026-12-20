@@ -3,7 +3,7 @@
 #ifndef COG_GFX_H
 #define COG_GFX_H
 
-#include "core/core.h"
+#include "core/api.h"
 #include "cog.h"
 
 // The WGSL preprocessor (api.md, Shaders): a root source, the sources it includes and a list of defines become one
@@ -61,10 +61,10 @@ typedef void (*cog_wgsl_found_fn)(void *payload, const char *path);
 COG_THREADSAFE void cog_wgsl_scan_includes(const char *name, bool root, cog_bytes text, cog_wgsl_found_fn found,
                                            void *payload);
 
-// Shader includes read through the file space (architecture.md, Graphics, Shaders and pipelines). Preprocessing runs
-// as a background job item that never waits on a read: it scans each source as it arrives for its #include lines,
-// reads each path not yet asked for once, with cog_file_read, and preprocesses in memory once every source is in, so
-// it finishes in single-thread mode too, as frames are stepped. cog: sources need no reads: embedded finds them.
+// Shader includes read through the file space (architecture.md, Graphics, Shaders and pipelines). Preprocessing runs as
+// a background job item that never waits on a read: it scans each source as it arrives for its #include lines, reads
+// each path not yet asked for once, with platform_api->file_read, and preprocesses in memory once every source is in,
+// so it finishes in single-thread mode too, as frames are stepped. cog: sources need no reads: embedded finds them.
 typedef struct cog_wgsl_reading cog_wgsl_reading;
 
 // Starts preprocessing root_text, the source of the shader created into id's handle, NULL for an unmanaged shader's:
@@ -85,106 +85,14 @@ COG_THREADSAFE void cog_wgsl_reading_close(cog_wgsl_reading *reading);
 // body change nothing; validating stays the device's.
 //
 // Its bindings are the module-scope variables with @group and @binding: buffers, textures and samplers of the kinds
-// below, of the dimensions cog's textures have. Any other, such as a texture_1d or a texture_cube_array, fails the
-// reflection. Its entry points are the @vertex, @fragment and @compute functions. A vertex entry point's inputs are its
-// @location parameters and the @location members of its struct parameters, in the order they are declared.
-
-typedef enum cog_wgsl_kind {
-    COG_WGSL_UNIFORM,            // var<uniform>
-    COG_WGSL_STORAGE_READ,       // var<storage> or var<storage, read>
-    COG_WGSL_STORAGE_READ_WRITE, // var<storage, read_write>
-    COG_WGSL_TEXTURE,            // sampled: texture_2d<f32>, texture_depth_cube, texture_multisampled_2d<u32>...
-    COG_WGSL_STORAGE_TEXTURE,    // texture_storage_2d<rgba8unorm, write>, its _2d_array and _3d
-    COG_WGSL_SAMPLER,            // sampler, filtering: declarations don't show how a texture is sampled
-    COG_WGSL_SAMPLER_COMPARISON, // sampler_comparison
-} cog_wgsl_kind;
-
-// A texture's or storage texture's view dimension.
-typedef enum cog_wgsl_dimension {
-    COG_WGSL_NO_DIMENSION,
-    COG_WGSL_2D,
-    COG_WGSL_2D_ARRAY,
-    COG_WGSL_CUBE,
-    COG_WGSL_3D,
-} cog_wgsl_dimension;
-
-// A sampled texture's sample type. An f32 one is filterable, since declarations don't show how it is sampled, but a
-// multisampled one, which WebGPU never filters.
-typedef enum cog_wgsl_sample {
-    COG_WGSL_NO_SAMPLE,
-    COG_WGSL_F32,
-    COG_WGSL_I32,
-    COG_WGSL_U32,
-    COG_WGSL_DEPTH, // texture_depth_*
-} cog_wgsl_sample;
-
-// A storage texture's texel format: WGSL's own, which every device takes.
-typedef enum cog_wgsl_texel {
-    COG_WGSL_NO_TEXEL,
-    COG_WGSL_RGBA8UNORM,
-    COG_WGSL_RGBA8SNORM,
-    COG_WGSL_RGBA8UINT,
-    COG_WGSL_RGBA8SINT,
-    COG_WGSL_RGBA16UINT,
-    COG_WGSL_RGBA16SINT,
-    COG_WGSL_RGBA16FLOAT,
-    COG_WGSL_R32UINT,
-    COG_WGSL_R32SINT,
-    COG_WGSL_R32FLOAT,
-    COG_WGSL_RG32UINT,
-    COG_WGSL_RG32SINT,
-    COG_WGSL_RG32FLOAT,
-    COG_WGSL_RGBA32UINT,
-    COG_WGSL_RGBA32SINT,
-    COG_WGSL_RGBA32FLOAT,
-    COG_WGSL_BGRA8UNORM,
-} cog_wgsl_texel;
-
-// A storage texture's access.
-typedef enum cog_wgsl_access { COG_WGSL_NO_ACCESS, COG_WGSL_READ, COG_WGSL_WRITE, COG_WGSL_READ_WRITE } cog_wgsl_access;
-
-typedef struct cog_wgsl_binding {
-    uint32_t group, binding;
-    const char *name;
-    cog_wgsl_kind kind;
-    const char *type;             // as declared, without spaces: "Camera", "array<vec4f>", "texture_2d<f32>", "sampler"
-    cog_wgsl_dimension dimension; // a texture's or storage texture's, NO_DIMENSION for the other kinds
-    cog_wgsl_sample sample;       // a texture's, NO_SAMPLE for the other kinds
-    bool multisampled;            // a texture's
-    cog_wgsl_texel format;        // a storage texture's, NO_TEXEL for the other kinds
-    cog_wgsl_access access;       // a storage texture's, NO_ACCESS for the other kinds
-} cog_wgsl_binding;
+// cog_wgsl_kind names, of the dimensions cog's textures have. Any other, such as a texture_1d or a texture_cube_array,
+// fails the reflection. Its entry points are the @vertex, @fragment and @compute functions. A vertex entry point's
+// inputs are its @location parameters and the @location members of its struct parameters, in the order they are
+// declared. Its types, cog_wgsl_reflection and the rest, are public (api.md, gfx).
 
 // Whether binding is written: a read-write storage buffer, or a storage texture with write or read_write access. A
 // written binding is visible to the fragment and compute stages, every other binding to every stage.
 COG_THREADSAFE bool cog_wgsl_writable(const cog_wgsl_binding *binding);
-
-typedef enum cog_wgsl_stage { COG_WGSL_VERTEX, COG_WGSL_FRAGMENT, COG_WGSL_COMPUTE } cog_wgsl_stage;
-
-typedef struct cog_wgsl_input {
-    uint32_t location;
-    const char *name; // the parameter's, or the struct member's
-    const char *type; // as declared, without spaces
-} cog_wgsl_input;
-
-typedef struct cog_wgsl_entry {
-    cog_wgsl_stage stage;
-    const char *name;
-    const cog_wgsl_input *inputs; // a vertex entry point's; none for the other stages
-    uint32_t input_count;
-} cog_wgsl_entry;
-
-// What reflecting gave: everything it points to is its own.
-typedef struct cog_wgsl_reflection {
-    const cog_wgsl_binding *bindings; // in the order the module declares them
-    uint32_t binding_count;
-    const cog_wgsl_entry *entries; // in the order the module declares them
-    uint32_t entry_count;
-    uint32_t group_count; // groups 0 to the last a binding is in, a bind group layout each; 0 for none
-    const char *error;    // NULL, or the declaration it cannot read, and why
-    uint32_t error_line;  // the module's line of it, from 1
-    cog_arena *arena;     // holds all of it
-} cog_wgsl_reflection;
 
 // Reflects the module text. Never NULL; free it with cog_wgsl_reflection_destroy, which ignores NULL.
 COG_THREADSAFE cog_wgsl_reflection *cog_wgsl_reflect(cog_bytes text);
@@ -201,8 +109,8 @@ COG_THREADSAFE const cog_wgsl_binding *cog_wgsl_find_binding(const cog_wgsl_refl
 // here, which need no file system.
 
 // Registers text as the embedded WGSL source at path, a "cog:" name, for shaders to include; registering a path again
-// replaces its text. Both stay valid for good. The first 16 paths allocate nothing, so a module's constructor can
-// register its sources before main(), ahead of any shader including them, without fixing the game's allocator.
+// replaces its text. Both stay valid for good. The first 16 paths allocate nothing and call no core. Other plugins
+// embed theirs through gfx_api->embed_wgsl when their functions first run, as scene does at its first call.
 COG_THREADSAFE void cog_gfx_embed_wgsl(const char *path, const char *text);
 
 // The shader resource type, which scene's materials check a shader handle against.
@@ -245,7 +153,7 @@ cog_gfx_compiled cog_gfx_shader_compile(cog_bytes text, const cog_wgsl_reflectio
                                         cog_gfx_refusal *refusal);
 void cog_gfx_shader_release(cog_gfx_shader_gpu *gpu);
 
-// What a pipeline is made from, on the main thread: the shader's state, as cog_gfx_shader_get_state reads it but
+// What a pipeline is made from, on the main thread: the shader's state, as gfx_api->shader_get_state reads it but
 // failing call for a stale handle, and once it is READY, its reflection and GPU objects, which stay valid until the
 // main thread lets the shader go; NULL before.
 cog_resource_state cog_gfx_shader_use(cog_gfx_shader shader, const char *call, const cog_wgsl_reflection **reflection,
@@ -285,13 +193,8 @@ void cog_gfx_pipeline_release(cog_gfx_pipeline_gpu *gpu);
 // for a stale one, failing call. It stays valid until the end of the frame.
 const cog_gfx_pipeline_object *cog_gfx_pipeline_ready(cog_gfx_pipeline pipeline, const char *call);
 
-// What a pass draws into, which the pipelines set in it must match: each colour attachment's format, NONE for none,
-// the depth attachment's, NONE for none, and their samples.
-typedef struct cog_gfx_targets {
-    cog_gfx_format color[4];
-    cog_gfx_format depth;
-    uint32_t samples;
-} cog_gfx_targets;
+// The pipeline resource type, which gfx_api->resource_type gives.
+extern const cog_resource_type cog_gfx_pipeline_resource;
 
 // Whether targets have a colour target.
 static inline bool cog_gfx_targets_have_color(const cog_gfx_targets *targets) {
@@ -315,17 +218,7 @@ cog_gfx_targets cog_gfx_pass_targets(void);
 // target at the canvas's size then, and the offscreen target is a BGRA8_SRGB texture of the test's size, as on
 // desktops. All of it is the main thread's.
 
-// What the system's window gives gfx to draw into: its native surface, and its size now.
-typedef struct cog_gfx_window {
-    void *metal_layer;        // macOS and iOS: the CAMetalLayer the window's view hosts
-    void *xlib_display;       // Linux on X11: the window's Display, opened after XInitThreads
-    uint64_t xlib_window;     // and its Window
-    void *wayland_display;    // Linux on Wayland: the window's wl_display
-    void *wayland_surface;    // and its wl_surface
-    void *hwnd, *hinstance;   // Windows: the window's HWND, and the HINSTANCE of the module that registered its class
-    void *android_window;     // Android: the activity's ANativeWindow
-    cog_size (*pixels)(void); // the window's drawable size in pixels now
-} cog_gfx_window;
+// cog_gfx_window, what the system's window gives gfx, is cog/gfx.h's, for gfx_api->open_window.
 
 // Called by the system's window code once the window has opened: makes the GPU instance, adapter and device, and the
 // window's surface, configured opaque where it offers that, else in the first alpha mode it offers, as a copy source,
@@ -337,7 +230,7 @@ typedef struct cog_gfx_window {
 void cog_gfx_open_window(const cog_gfx_window *window);
 
 // Lets go of the window's surface, its swapchain ended, keeping the device, as Android takes the native window back:
-// acquiring renders nothing until cog_gfx_open_window gives a new one. Nothing without a surface.
+// acquiring renders nothing until cog_gfx_open_window gives a new one. Nothing without a surface, and on the web.
 void cog_gfx_drop_surface(void);
 
 // Waits for the GPU to finish the work submitted to it, as cog_run and cog_test_run end, so the process can exit with
@@ -345,8 +238,8 @@ void cog_gfx_drop_surface(void);
 // device or once it is lost, whose work may never finish; nothing on the web, whose browser finishes it.
 void cog_gfx_wait_for_gpu(void);
 
-// cog_hooks' acquire and present for the window. Acquiring gives the frame's target, the window's texture, or 0 to
-// render nothing: before the window opens, while it has no area, and when its texture cannot be acquired. A surface
+// gfx_api's acquire_window and present_window, which cog_run's frames call. Acquiring gives the frame's target, the
+// window's texture, or 0 to render nothing: before the window opens, while it has no area, and when its texture cannot be acquired. A surface
 // outdated, or no longer the window's size, is configured again at the window's size, and the textures following the
 // screen are made again at it, as cog_gfx_follow_screen makes them. Presenting ends a pass the render left open,
 // submits the frame's commands and presents the target.
@@ -359,9 +252,9 @@ void cog_gfx_present_window(void);
 // cog_gfx_open_window does.
 void cog_gfx_open_offscreen(cog_size (*pixels)(void));
 
-// cog_hooks' acquire and present offscreen. Acquiring gives the offscreen target, or 0 before it is made, made again
-// under the same handle once pixels gives another size, as the textures following the screen are; presenting ends a
-// pass the render left open and submits the frame's commands, and where the frame started readbacks, waits for the GPU
+// gfx_api's acquire_offscreen and present_offscreen, which an offscreen cog_test_run's steps call. Acquiring gives
+// the offscreen target, or 0 before it is made, made again under the same handle once pixels gives another size, as
+// the textures following the screen are; presenting ends a pass the render left open and submits the frame's commands, and where the frame started readbacks, waits for the GPU
 // to finish them, so they have landed once it returns.
 cog_gfx_texture cog_gfx_acquire_offscreen(void);
 void cog_gfx_present_offscreen(void);
@@ -370,8 +263,8 @@ void cog_gfx_present_offscreen(void);
 // and for tests; {0, 0} outside the render callback.
 cog_size cog_gfx_target_size(void);
 
-// The GPU adapter's vendor and name, for cog_get_platform_info: "" until the device exists, then fixed. From any
-// thread.
+// The GPU adapter's vendor and name, for platform_api->get_platform_info: "" until the device exists, then fixed. From
+// any thread.
 const char *cog_gfx_adapter_vendor(void);
 const char *cog_gfx_adapter_name(void);
 
@@ -384,7 +277,7 @@ extern const char *cog_gfx_surface_failure;
 extern bool cog_gfx_window_occluded;
 
 // For tests: while set, the device is made without the texture compression features the adapter has, so
-// cog_gfx_is_format_supported is false for every compressed format, and a compressed texture fails.
+// gfx_api->is_format_supported is false for every compressed format, and a compressed texture fails.
 extern bool cog_gfx_without_compression;
 
 // For tests: while set, the frames' readbacks' copies are not mapped, so their readbacks stay pending, as a window's do
@@ -393,18 +286,11 @@ extern bool cog_gfx_readbacks_held;
 
 // Device loss (architecture.md, Resources, Device loss), loss.c's. Every resource holding GPU objects of the device is
 // listed while it does, with how it releases them: a loss releases them and marks the resource lost with
-// cog_resource_lost, so its id's reload, or the game's create into an unmanaged one's handle, puts a new one in its
+// core_api->resource_lost, so its id's reload, or the game's create into an unmanaged one's handle, puts a new one in its
 // place, made on the new device; a release may instead make them again on the new device itself, as an atlas's pages
 // are made again empty, and the resource is kept. Each system's device notices a loss, asked for or real, at the next
 // acquire, which then renders nothing: it makes the new device, then calls cog_gfx_lose_made. All of it is the main
 // thread's.
-
-typedef struct cog_gfx_made {
-    struct cog_gfx_made *prev, *next; // NULL while not listed
-    uint64_t handle;
-    void *object;
-    bool (*release)(void *object); // whether the resource is lost: false where it made its objects again
-} cog_gfx_made;
 
 // Lists made, the entry of object, the resource in handle, which holds GPU objects of the device now, released by
 // release; taken off the list as it is lost, or with cog_gfx_made_remove as the resource releases them, and listed
@@ -412,12 +298,15 @@ typedef struct cog_gfx_made {
 void cog_gfx_made_add(cog_gfx_made *made, uint64_t handle, void *object, bool (*release)(void *object));
 void cog_gfx_made_remove(cog_gfx_made *made);
 
-// Whether cog_test_lose_device asked for a loss since the last call, from any thread: the device's, at each acquire.
+// gfx_api->lose_device, from any thread: asks for a loss, which the device takes at its next acquire.
+void cog_gfx_lose_device(void);
+
+// Whether gfx_api->lose_device asked for a loss since the last call, from any thread: the device's, at each acquire.
 bool cog_gfx_loss_asked(void);
 
 // Once a lost device has been made again: releases what every listed resource holds, each taken off the list first,
 // and marks it lost unless its release made it again; marks the atlases' sprites to refill with cog_gfx_atlases_lose;
-// then requests again every id holding a lost resource with cog_resource_reload_lost, and records the lost event,
+// then requests again every id holding a lost resource with core_api->resource_reload_lost, and records the lost event,
 // delivered at the start of the next update.
 void cog_gfx_lose_made(void);
 
@@ -523,13 +412,13 @@ cog_gfx_object *cog_gfx_texture_ready(cog_gfx_texture handle, const char *call);
 // colour target cannot have yet.
 uint32_t cog_gfx_pixel_bytes(cog_gfx_format format);
 
-// A new object of kind, from cog_alloc, with a copy of size bytes from data unless data is NULL.
+// A new object of kind, from core_api->alloc, with a copy of size bytes from data unless data is NULL.
 cog_gfx_object *cog_gfx_object_new(cog_gfx_kind kind, const void *data, size_t size);
 
-// Puts object into res as cog_resource_put does, PENDING, and queues its upload: res's handle, or 0, failing call.
+// Puts object into res as core_api->resource_put does, PENDING, and queues its upload: res's handle, or 0, failing call.
 uint64_t cog_gfx_put(cog_resource res, const cog_resource_type *type, cog_gfx_object *object, const char *call);
 
-// cog_gfx_put for a part of another resource, put as cog_resource_put_part puts it.
+// cog_gfx_put for a part of another resource, put as core_api->resource_put_part puts it.
 uint64_t cog_gfx_put_part(cog_resource res, const cog_resource_type *type, cog_gfx_object *object, const char *call);
 
 // Another reference to object, given up with cog_gfx_object_drop; the last one given up frees it.
@@ -610,11 +499,11 @@ void cog_gfx_queue_buffer_update(uint64_t handle, uint64_t offset, cog_bytes dat
 // callback, waiting for the device as uploads do.
 void cog_gfx_queue_write(const cog_gfx_write *write);
 
-// cog_gfx_queue_write taking write's data, from cog_alloc, rather than copying it.
+// cog_gfx_queue_write taking write's data, from core_api->alloc, rather than copying it.
 void cog_gfx_queue_write_taking(const cog_gfx_write *write);
 
 // Embeds "cog:textures/white", "cog:textures/black", "cog:textures/normal", the four "cog:samplers/*" and
-// "cog:sprites/white" once, with cog_resource_embed, each a 1×1 RGBA8 texture, a sampler or a white pixel's sprite in
+// "cog:sprites/white" once, with core_api->resource_embed, each a 1×1 RGBA8 texture, a sampler or a white pixel's sprite in
 // an atlas of its own as api.md's Resources table gives it, created by a loader of its own into its id's handle:
 // embedded.c's, called by the texture, sampler and sprite gets, before they read an id.
 COG_THREADSAFE void cog_gfx_embed_defaults(void);
@@ -675,7 +564,7 @@ bool cog_gfx_rect_inside(cog_rect rect, cog_size size, const char *call);
 // copies into its place on the GPU (cog_gfx_write's bitmap), so its pixels never reach the game's memory.
 typedef struct cog_gfx_image {
     cog_size size;
-    uint8_t *pixels; // natively: RGBA8, rows from the top, tightly packed, from cog_alloc; NULL on the web
+    uint8_t *pixels; // natively: RGBA8, rows from the top, tightly packed, from core_api->alloc; NULL on the web
     // On the web, in pixels' place: cog.js's image, the browser's decode under way until it is DECODED, then what it
     // decoded; 0 before the decode starts, and natively.
     uint32_t browser_image;
@@ -704,11 +593,11 @@ void cog_gfx_image_release(cog_gfx_image *image);
 // Whether file may be given to a create from an image, failing call if not: one empty, or NULL with a size.
 bool cog_gfx_image_file_ok(cog_bytes file, const char *call);
 
-// A texture from cog_gfx_texture_create_image, image.c's, is put into its handle PENDING and decoding, with no upload
+// A texture from gfx_api->texture_create_image, image.c's, is put into its handle PENDING and decoding, with no upload
 // queued, and its file decoded by a background job item, which then calls one of these, under the background budget.
-// Decoded, it takes its image's size, RGBA8 or RGBA8_SRGB as it was made, and a full chain of mips, and its upload
-// with the pixels, or with a write of its browser image after it, which it takes, and the generation of its mips,
-// where it has more than one, are queued, then the updates held for it. Failed, it fails with why, logged with its id, and the
+// Decoded, it takes its image's size, RGBA8 or RGBA8_SRGB as it was made, and a full chain of mips, and its upload with
+// the pixels, or with a write of its browser image after it, which it takes, and the generation of its mips, where it
+// has more than one, are queued, then the updates held for it. Failed, it fails with why, logged with its id, and the
 // updates held for it are dropped. Each gives up the upload's reference.
 void cog_gfx_image_decoded(cog_gfx_object *texture, cog_gfx_image image);
 void cog_gfx_image_failed(cog_gfx_object *texture, const char *why);
@@ -801,7 +690,7 @@ bool cog_gfx_pages_place(cog_gfx_pages *pages, cog_size size, uint32_t *page, in
 void cog_gfx_pages_free(cog_gfx_pages *pages, uint32_t page, int32_t x, int32_t y);
 
 // Atlases (api.md, Atlases; architecture.md, Graphics, Atlases): pages, the layers of a 2D array texture whose handle,
-// from cog_new_resource_id, is put as the atlas's part, and never changes. A sprite inserted is placed at once, or,
+// from core_api->new_resource_id, is put as the atlas's part, and never changes. A sprite inserted is placed at once, or,
 // into an atlas whose id still loads, by a background job item once the atlas exists; its pixels are written after.
 // A sprite from an image is placed by a background job item once the atlas exists and its file has decoded, through
 // cog_gfx_image_decode, with cog_gfx_image_decodes_held holding it as it holds image textures. A sprite's updates are
@@ -820,31 +709,23 @@ extern const cog_resource_type cog_gfx_atlas_resource, cog_gfx_sprite_resource;
 // again. An unmanaged one stays as it is, empty, for the game to update. The main thread's.
 void cog_gfx_atlases_lose(void);
 
-// cog_gfx_atlas_create for an atlas that is part of another resource, such as a font's, put as cog_resource_put_part
-// puts it into res, a handle from cog_new_resource_id, which its owner destroys with itself. Refusals fail call.
+// gfx_api->atlas_create for an atlas that is part of another resource, such as a font's, put as
+// core_api->resource_put_part puts it into res, a handle from core_api->new_resource_id, which its owner destroys with
+// itself. Refusals fail call.
 cog_gfx_atlas cog_gfx_atlas_create_part(cog_resource res, const cog_gfx_atlas_desc *desc, const char *call);
-
-// How atlas's sprites are sampled, as its desc gave it: LINEAR for 0, and for a stale atlas, failing the call.
-cog_gfx_filter cog_gfx_atlas_get_filter(cog_gfx_atlas atlas);
 
 // Makes a sprite's pixels, size's in its atlas's format, into pixels; NULL pixels once it never will again, so it can
 // let go of payload.
 typedef void (*cog_gfx_sprite_make_fn)(void *payload, void *pixels);
 
-// cog_gfx_atlas_insert for a sprite that is part of its atlas's owner, such as a font's glyph, put as
-// cog_resource_put_part puts it into res, a handle from cog_new_resource_id, whose pixels a background job item makes
-// with make: placed at once, reading PENDING until they are written, and made again into its place after each device
-// loss, reading PENDING again until then. make is called with NULL exactly once, as the sprite goes or when the insert
-// is refused. Refusals fail call.
+// gfx_api->atlas_insert for a sprite that is part of its atlas's owner, such as a font's glyph, put as
+// core_api->resource_put_part puts it into res, a handle from core_api->new_resource_id, whose pixels a background job
+// item makes with make: placed at once, reading PENDING until they are written, and made again into its place after
+// each device loss, reading PENDING again until then. make is called with NULL exactly once, as the sprite goes or when
+// the insert is refused. Refusals fail call.
 cog_gfx_sprite cog_gfx_atlas_insert_part(cog_resource res, cog_gfx_atlas atlas, cog_size size,
                                          const cog_gfx_sprite_desc *desc, cog_gfx_sprite_make_fn make, void *payload,
                                          const char *call);
-
-// What scene draws a sprite node with: the sprite's info, and its state in *state, as cog_resource_object gives it. False
-// for 0 silently, for a stale sprite failing call, and, silently, for a sprite not placed yet, its id, or its atlas's,
-// still loading, and for one that failed.
-bool cog_gfx_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_sprite_info *info,
-                           cog_resource_state *state);
 
 // Fonts (api.md, Fonts; architecture.md, Graphics, Fonts). A face is a font file as stb_truetype reads it, in
 // stb_truetype.c, whose internal linkage keeps every call to it there; one face serves any number of threads at once.
@@ -852,10 +733,9 @@ bool cog_gfx_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_spri
 // without mips, filtered NEAREST for a pixel font and LINEAR otherwise, and the fallback its chain goes on to. A
 // glyph, by its font and glyph index, its own or a fallback's, is rasterized in the font's rendering at its raster
 // size the first time it is asked for, by a background job item, into a sprite inserted into the font's atlas.
-// "cog:fonts/default", JetBrains Mono's Latin-1 subset embedded from vendor/, is embedded with cog_resource_embed by
+// "cog:fonts/default", JetBrains Mono's Latin-1 subset embedded from vendor/, is embedded with core_api->resource_embed by
 // the first font call.
 
-typedef struct cog_gfx_face cog_gfx_face;
 
 // Reads file as a font, which must outlive the face: NULL with why, a phrase, when stb_truetype cannot read it. The
 // table directory is checked to lie inside the file; the tables themselves are trusted (architecture.md, Errors, Data).
@@ -884,7 +764,7 @@ float cog_gfx_face_kern(const cog_gfx_face *face, uint32_t left, uint32_t right)
 typedef struct cog_gfx_glyph_raster {
     cog_size size;   // {0, 0} for a glyph that draws nothing, such as a space, and for a glyph index the face lacks
     int32_t x, y;    // its top left pixel from the pen on the baseline, +Y down
-    uint8_t *pixels; // size.w × size.h bytes, row by row, from cog_alloc, the caller's to free; NULL for none
+    uint8_t *pixels; // size.w × size.h bytes, row by row, from core_api->alloc, the caller's to free; NULL for none
 } cog_gfx_glyph_raster;
 
 // glyph's box alone, padded by padding, its pixels NULL: what layout needs, at once.
@@ -915,15 +795,9 @@ void cog_gfx_sdf_from_coverage(const uint8_t *coverage, cog_size size, float spr
 
 extern const cog_resource_type cog_gfx_font_resource;
 
-// What rasterizes a font's glyphs: its face, NULL for 0 and a font that failed, which stays valid until the font is
-// destroyed; its rendering; the pixels to its em, 48 by default for SDF and 16 otherwise; and the spread of its SDF,
-// in pixels.
-typedef struct cog_gfx_font_face {
-    const cog_gfx_face *face;
-    cog_gfx_font_rendering rendering;
-    float raster_size;
-    float spread;
-} cog_gfx_font_face;
+// What rasterizes a font's glyphs, cog_gfx_font_face, which a font's object begins with: its face, NULL for 0 and a
+// font that failed, which stays valid until the font is destroyed; its rendering; the pixels to its em, 48 by default
+// for SDF and 16 otherwise; and the spread of its SDF, in pixels.
 cog_gfx_font_face cog_gfx_font_get_face(cog_gfx_font font);
 
 // glyph of how.face as a font rasterizes it, at how.raster_size in how.rendering: its SDF of how.spread; its coverage
@@ -964,48 +838,20 @@ cog_gfx_font_char cog_gfx_font_place_char(cog_gfx_font font, uint32_t codepoint,
 // thread; a stale font fails call.
 float cog_gfx_font_kern(cog_gfx_font font, cog_gfx_font_char left, cog_gfx_font_char right, const char *call);
 
-// The code point UTF-8 text starts with, moving text past it: U+FFFD for a byte that starts none, which it moves past.
-uint32_t cog_gfx_next_codepoint(const char **text);
-
-// The character UTF-8 text starts with, moving text past it, and its first code point (architecture.md, Graphics,
-// Fonts): a code point with the combining marks, Mn, after it, which a control character, a line break included,
-// keeps none of. A mark with no code point before it to keep it, at the text's start or after a control character,
-// is a character of its own.
-uint32_t cog_gfx_next_character(const char **text);
 
 // For tests: how many glyphs have been rasterized for fonts' atlases, atomically.
 extern uint32_t cog_gfx_glyphs_rasterized;
 
 // Texts (api.md, Fonts; architecture.md, Graphics, Fonts), text.c's: a font, a string and a style, laid out by
-// cog_gfx_font_layout_text on the main thread, at step 2 of the next frame after its create or update, or at once
+// gfx_api->font_layout_text on the main thread, at step 2 of the next frame after its create or update, or at once
 // inside the render callback, or at step 2 of the first frame after its font's id has loaded. Its layout waits there
 // until none of its glyphs is pending, and then becomes whole: the layout the text draws, which its first turns READY.
 // One whole layout replaces the one before, so an update keeps the layout before until the new one is whole. A font
 // that failed, or went, fails the text, logged.
 extern const cog_resource_type cog_gfx_text_resource;
 
-// A place a caret stands in a text's layout: before a character, at the text's end, or at the end of a line broken
-// inside a word, after its last character.
-typedef struct cog_gfx_caret_place {
-    uint32_t offset; // the character's byte offset, the string's length at its end, or the next line's first
-    uint32_t line;   // the line it is on, from 0 at the top
-    float x;         // its pen, the place's own character's kerning taken, in the block placed, in the text's units
-} cog_gfx_caret_place;
-
-// A text's whole layout, which never changes once whole: its glyphs, and its caret places, every character's start
-// and the text's end, by offset and so line by line, every line holding one at least, the last line's last. A line
-// broken inside a word ends with a place at the offset the next line starts at, which stands for that next line's
-// start: the last place at or before an offset is the one it stands for.
-typedef struct cog_gfx_text_layout {
-    cog_gfx_font font;            // the text's font, which laid it out
-    uint64_t generation;          // 1 for the text's first whole layout, and one more for each after
-    uint32_t refs;                // its text's and each cog_gfx_text_hold_layout's, atomically
-    float top, line_height;       // its block's top, +Y up, and each line's height, in the text's units
-    uint32_t place_count;         // 0 only where its font failed or went before it was laid out
-    cog_gfx_caret_place *places;  // after its glyphs, in the same allocation
-    uint32_t count;
-    cog_gfx_text_glyph glyphs[];  // as cog_gfx_font_layout_text gives them
-} cog_gfx_text_layout;
+// A text's whole layout, cog_gfx_text_layout, is public (api.md, gfx): its places and glyphs follow it in the same
+// allocation. The last place at or before an offset is the one it stands for.
 
 // The whole layout text draws, held until cog_gfx_text_layout_drop: NULL before its first, and for 0, a failed text
 // silently and a stale one, failing call. *settled says whether no other is to come for what it was last asked for:
@@ -1086,7 +932,92 @@ typedef struct cog_gfx_readback_object cog_gfx_readback_object;
 // A new pending readback, in a new handle given in handle.
 cog_gfx_readback_object *cog_gfx_readback_start(cog_gfx_readback *handle);
 
-// Lands readback with data, from cog_alloc, which it takes; with no data, FAILED. Gives up the copy's reference.
+// Lands readback with data, from core_api->alloc, which it takes; with no data, FAILED. Gives up the copy's reference.
 void cog_gfx_readback_land(cog_gfx_readback_object *readback, cog_bytes data);
+
+// ---- The api (architecture.md, Plugins): the functions cog_gfx_plugin puts in gfx's api, api.c's, each named gfx_ and
+// its field, in the struct's order. gfx's own code calls them directly; every other module through gfx_api,
+// src/gfx/api.h's.
+bool gfx_is_format_supported(cog_gfx_format format);
+cog_gfx_format gfx_get_screen_format(void);
+void gfx_on_lost(cog_event_fn fn, void *payload);
+cog_gfx_buffer gfx_buffer_create(cog_resource res, uint32_t usage, cog_bytes data);
+cog_gfx_buffer gfx_buffer_create_part(cog_resource res, uint32_t usage, cog_bytes data);
+void gfx_buffer_update(cog_gfx_buffer buffer, uint64_t offset, cog_bytes data);
+cog_gfx_buffer gfx_buffer_get(const char *id);
+void gfx_buffer_destroy(cog_gfx_buffer buffer);
+cog_gfx_texture gfx_texture_create(cog_resource res, const cog_gfx_texture_desc *desc);
+cog_gfx_texture gfx_texture_create_image(cog_resource res, cog_bytes file, bool linear);
+void gfx_texture_update(cog_gfx_texture texture, const cog_gfx_texture_region *region, cog_bytes data);
+void gfx_texture_generate_mips(cog_gfx_texture texture);
+cog_size gfx_texture_get_size(cog_gfx_texture texture);
+bool gfx_texture_ready(cog_gfx_texture texture, uint32_t mip, const char *call, cog_size *size, uint32_t *samples);
+cog_resource_state gfx_texture_get_state(cog_gfx_texture texture);
+cog_gfx_texture gfx_texture_get(const char *id);
+void gfx_texture_destroy(cog_gfx_texture texture);
+cog_gfx_sampler gfx_sampler_create(cog_resource res, const cog_gfx_sampler_desc *desc);
+cog_gfx_sampler gfx_sampler_get(const char *id);
+void gfx_sampler_destroy(cog_gfx_sampler sampler);
+cog_gfx_atlas gfx_atlas_create(cog_resource res, const cog_gfx_atlas_desc *desc);
+cog_gfx_texture gfx_atlas_get_texture(cog_gfx_atlas atlas);
+cog_gfx_atlas gfx_atlas_get(const char *id);
+void gfx_atlas_destroy(cog_gfx_atlas atlas);
+cog_gfx_sprite gfx_atlas_insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
+                                const cog_gfx_sprite_desc *desc);
+cog_gfx_sprite gfx_atlas_insert_image(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
+                                      const cog_gfx_sprite_desc *desc);
+cog_gfx_sprite gfx_sprite_get(const char *id);
+void gfx_sprite_update(cog_gfx_sprite sprite, cog_bytes pixels);
+void gfx_sprite_destroy(cog_gfx_sprite sprite);
+cog_gfx_sprite_info gfx_sprite_get_info(cog_gfx_sprite sprite);
+cog_resource_state gfx_sprite_get_state(cog_gfx_sprite sprite);
+cog_gfx_font gfx_font_create(cog_resource res, cog_bytes file, const cog_gfx_font_desc *desc);
+cog_gfx_font gfx_font_get(const char *id);
+void gfx_font_destroy(cog_gfx_font font);
+void gfx_font_set_fallback(cog_gfx_font font, cog_gfx_font fallback);
+cog_gfx_atlas gfx_font_get_atlas(cog_gfx_font font);
+cog_resource_state gfx_font_get_state(cog_gfx_font font);
+void gfx_font_preload(cog_gfx_font font, const char *text);
+cog_gfx_font_metrics gfx_font_get_metrics(cog_gfx_font font);
+uint32_t gfx_font_layout_text(cog_gfx_font font, const char *text, const cog_gfx_text_style *style,
+                              cog_gfx_text_glyph *glyphs, uint32_t max_glyphs);
+cog_gfx_text gfx_text_create(cog_resource res, cog_gfx_font font, const char *string, const cog_gfx_text_style *style);
+void gfx_text_update(cog_gfx_text text, const char *string, const cog_gfx_text_style *style);
+void gfx_text_destroy(cog_gfx_text text);
+cog_resource_state gfx_text_get_state(cog_gfx_text text);
+cog_gfx_text_info gfx_text_get_info(cog_gfx_text text);
+cog_rect gfx_text_get_caret(cog_gfx_text text, uint32_t byte_offset);
+uint32_t gfx_text_get_offset_at(cog_gfx_text text, cog_vec2 point);
+cog_gfx_text_line gfx_text_get_line(cog_gfx_text text, uint32_t byte_offset);
+void gfx_text_set_composition(cog_gfx_text text, uint32_t byte_offset, const char *utf8);
+cog_gfx_shader gfx_shader_create(cog_resource res, const char *wgsl, const char *const *defines, uint32_t define_count);
+cog_gfx_shader gfx_shader_get(const char *id);
+cog_resource_state gfx_shader_get_state(cog_gfx_shader shader);
+void gfx_shader_destroy(cog_gfx_shader shader);
+cog_gfx_pipeline gfx_pipeline_create(cog_resource res, const cog_gfx_pipeline_desc *desc);
+cog_gfx_pipeline gfx_pipeline_get(const char *id);
+cog_resource_state gfx_pipeline_get_state(cog_gfx_pipeline pipeline);
+void gfx_pipeline_destroy(cog_gfx_pipeline pipeline);
+void gfx_pass_begin(const cog_gfx_pass *pass);
+void gfx_pass_end(void);
+void gfx_set_pipeline(cog_gfx_pipeline pipeline);
+void gfx_set_vertex_buffers(const cog_gfx_buffer *buffers, uint32_t count);
+void gfx_set_index_buffer(cog_gfx_buffer buffer, cog_gfx_index_format format);
+void gfx_set_binding(cog_gfx_slot slot, cog_gfx_bind bind);
+void gfx_set_group(uint32_t group, const cog_gfx_bind *binds, uint32_t count);
+void gfx_set_viewport(cog_rect rect);
+void gfx_set_scissor(cog_rect rect);
+void gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t instance_count);
+void gfx_draw_indexed(uint32_t first_index, uint32_t index_count, uint32_t instance_count);
+void gfx_draw_indirect(cog_gfx_buffer buffer, uint64_t offset);
+void gfx_draw_indexed_indirect(cog_gfx_buffer buffer, uint64_t offset);
+void gfx_dispatch(uint32_t x, uint32_t y, uint32_t z);
+void gfx_dispatch_indirect(cog_gfx_buffer buffer, uint64_t offset);
+cog_gfx_readback gfx_read_texture(cog_gfx_texture texture, const cog_gfx_texture_region *region);
+cog_gfx_readback gfx_read_buffer(cog_gfx_buffer buffer, uint64_t offset, uint64_t size);
+cog_gfx_readback_state gfx_readback_poll(cog_gfx_readback readback);
+cog_bytes gfx_readback_get_data(cog_gfx_readback readback);
+void gfx_readback_close(cog_gfx_readback readback);
+const cog_resource_type *gfx_resource_type(cog_gfx_resource resource);
 
 #endif // COG_GFX_H

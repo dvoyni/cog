@@ -19,10 +19,10 @@
 // libXi.so.6 is loaded as the window opens; without it, or the server's XI2, the window reads no mouse, which is
 // logged. A focus loss releases the buttons through the shared code, which hears it from the window's report.
 
-#include "core/core.h"
 #include "platform/linux/x11.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "core/api.h"
 
 // The XI2 version asked: 2.1 has scroll valuators, and raw motion while a grab, as the lock's, is held.
 constexpr int xi_major = 2, xi_minor = 1;
@@ -76,7 +76,7 @@ void cog_x11_open_mouse(void) {
         why_not = "the X server has no XInput 2";
     if (why_not) {
         mouse.xi_opcode = -1;
-        cog_log(COG_LOG_WARN, "mouse: the X11 window reads no mouse, since %s", why_not);
+        core_api->log(COG_LOG_WARN, "mouse: the X11 window reads no mouse, since %s", why_not);
         return;
     }
     select_xi2_events(cog_x11_window(), XIAllMasterDevices,

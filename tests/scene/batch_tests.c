@@ -5,11 +5,9 @@
 // blend and depth, draws per mesh and material, stale and loading meshes and materials, blended sprites in tree
 // order, and blended sprites by cog_draw_order before depth and the tree.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "probe.h"
 #include "run.h"
 #include "test.h"
@@ -99,13 +97,13 @@ static void check_draws(const expected_draw *expected, uint32_t count) {
 
 // An unlit material, opaque, or blending with blend.
 static cog_material unlit(cog_gfx_blend blend) {
-    return cog_material_create(cog_new_resource_id(),
-                               &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit"), .blend = blend});
+    return scene_api->material_create(core_api->new_resource_id(),
+                               &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit"), .blend = blend});
 }
 
 // Steps until the unlit shader is ready, then once more, so its materials are too.
 static bool settle_unlit(void) {
-    return settle_shader(cog_gfx_shader_get("cog:shaders/unlit"));
+    return settle_shader(gfx_api->shader_get("cog:shaders/unlit"));
 }
 
 // ---- a thousand entities sharing a mesh and a material: one draw, each instance at its place with its own colour
@@ -133,11 +131,11 @@ static void cell_color(int column, int row, float color[4]) {
 
 static void drawing_a_thousand(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
     cog_material material =
-        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = shader,
+        scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader,
                                                                         .instance_component = sized_component(16)});
-    cog_mesh quad = cog_mesh_get("cog:meshes/quad");
+    cog_mesh quad = scene_api->mesh_get("cog:meshes/quad");
     // Made through one buffer, in order.
     static cog_entity entities[columns * rows];
     static cog_transform transforms[columns * rows];
@@ -155,11 +153,11 @@ static void drawing_a_thousand(void) {
         meshes[i] = quad;
         materials[i] = material;
     }
-    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    const cog_component components[] = {cog_transform_component(), cog_mesh_component(), cog_material_component(),
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
+    const cog_component components[] = {scene_api->transform_component(), scene_api->mesh_component(), scene_api->material_component(),
                                         sized_component(16)};
     const void *values[] = {transforms, meshes, materials, colors};
-    cog_command_buffer_create_entities(buffer, columns * rows, components, values, 4, entities);
+    ecs_api->command_buffer_create_entities(buffer, columns * rows, components, values, 4, entities);
     drain(scene_world, buffer);
     scene_inspect(true);
     CHECK(settle_shader(shader));
@@ -169,7 +167,7 @@ static void drawing_a_thousand(void) {
     CHECK_EQ_STR("color", pass->name);
     CHECK_EQ_UINT(scene.id, pass->scene.id);
     uint32_t count;
-    CHECK_EQ_UINT(cog_scene_get_cameras(scene, &count)[0].index, pass->camera.index);
+    CHECK_EQ_UINT(scene_api->get_cameras(scene, &count)[0].index, pass->camera.index);
     CHECK_EQ_UINT(1, pass->layers);
     CHECK_EQ_UINT(0, pass->binding_count);
     CHECK_EQ_UINT(1, pass->draw_count);
@@ -185,7 +183,9 @@ static void drawing_a_thousand(void) {
 BODY(drawing_a_thousand)
 
 TEST_CHILD(batch_draws_a_thousand) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_a_thousand);
 }
 
@@ -227,7 +227,7 @@ static void culling(void) {
     // Moved in and out in an update: so drawn and culled the next frame.
     move_to(scene_world, outside, (cog_vec3){0, 0, 0});
     move_to(scene_world, inside, (cog_vec3){-1000, 0, 0});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     pass = only_pass();
     CHECK(pass);
     CHECK_EQ_UINT(2, pass->culled_count);
@@ -240,14 +240,14 @@ static void culling(void) {
     // A perspective camera 500 above the plane sees 923 to each side at its distance: one node crosses that edge,
     // one lies past it, and one is behind the camera.
     uint32_t count;
-    cog_entity camera = cog_scene_get_cameras(scene, &count)[0];
-    put(scene_world, camera, cog_camera_component(), &(cog_camera){.projection = COG_CAMERA_PERSPECTIVE});
+    cog_entity camera = scene_api->get_cameras(scene, &count)[0];
+    put(scene_world, camera, scene_api->camera_component(), &(cog_camera){.projection = COG_CAMERA_PERSPECTIVE});
     move_to(scene_world, camera, (cog_vec3){0, 0, 500});
     move_to(scene_world, inside, (cog_vec3){900, 0, 0});
     move_to(scene_world, outside, (cog_vec3){1100, 0, 0});
     move_to(scene_world, crossing, (cog_vec3){0, 0, 600});
     move_to(scene_world, deep, (cog_vec3){0, 0, 0});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     pass = only_pass();
     CHECK(pass);
     CHECK_EQ_UINT(2, pass->culled_count);
@@ -262,7 +262,9 @@ static void culling(void) {
 BODY(culling)
 
 TEST_CHILD(batch_culls) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_culling);
 }
 
@@ -279,11 +281,11 @@ static void leaving_out(void) {
     cog_material material = unlit(COG_GFX_BLEND_NONE);
     cog_entity drawn = square((cog_entity){}, -200, 0, material);
     cog_entity hidden = square((cog_entity){}, -100, 0, material);
-    put(scene_world, hidden, cog_visibility_component(), &(cog_visibility){false, 1});
+    put(scene_world, hidden, scene_api->visibility_component(), &(cog_visibility){false, 1});
     square(hidden, 1, 0, material);
-    put(scene_world, square((cog_entity){}, 100, 0, material), cog_visibility_component(), &(cog_visibility){true, 2});
+    put(scene_world, square((cog_entity){}, 100, 0, material), scene_api->visibility_component(), &(cog_visibility){true, 2});
     cog_entity bare = square((cog_entity){}, 0, 0, material);
-    put(scene_world, bare, cog_mesh_component(), nullptr);
+    put(scene_world, bare, scene_api->mesh_component(), nullptr);
     scene_inspect(true);
     CHECK(settle_unlit());
     PROBE({AT(-200, 0), WHITE}, {AT(-100, 0), BLUE}, {AT(0, 0), BLUE}, {AT(100, 0), BLUE});
@@ -293,7 +295,9 @@ static void leaving_out(void) {
 BODY(leaving_out)
 
 TEST_CHILD(leaves_out) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_leaving_out);
 }
 
@@ -323,19 +327,19 @@ static void sorting(void) {
     cog_entity a_near = at_depth(a, -1);
     scene_inspect(true);
     CHECK(settle_unlit());
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_DRAWS({a, 2, {a_near, a_far}}, {b, 1, {b_mid}}, {c, 1, {c_mid}}, {e, 1, {e_far}}, {f, 2, {f_far, f_mid}},
                 {d, 1, {d_mid}}, {f, 1, {f_near}});
     // Moving a's near entity back puts a's draw after c's.
     move_to(scene_world, a_near, (cog_vec3){0, 0, -40});
-    CHECK(cog_test_step());
+    CHECK(platform_api->test_step());
     CHECK_DRAWS({b, 1, {b_mid}}, {c, 1, {c_mid}}, {a, 2, {a_far, a_near}}, {e, 1, {e_far}}, {f, 2, {f_far, f_mid}},
                 {d, 1, {d_mid}}, {f, 1, {f_near}});
     // cog_draw_order on the opaque ones changes none of their draws.
-    put(scene_world, a_far, cog_draw_order_component(), &(cog_draw_order){-5});
-    put(scene_world, b_mid, cog_draw_order_component(), &(cog_draw_order){9});
-    put(scene_world, c_mid, cog_draw_order_component(), &(cog_draw_order){3});
-    CHECK(cog_test_step());
+    put(scene_world, a_far, scene_api->draw_order_component(), &(cog_draw_order){-5});
+    put(scene_world, b_mid, scene_api->draw_order_component(), &(cog_draw_order){9});
+    put(scene_world, c_mid, scene_api->draw_order_component(), &(cog_draw_order){3});
+    CHECK(platform_api->test_step());
     CHECK_DRAWS({b, 1, {b_mid}}, {c, 1, {c_mid}}, {a, 2, {a_far, a_near}}, {e, 1, {e_far}}, {f, 2, {f_far, f_mid}},
                 {d, 1, {d_mid}}, {f, 1, {f_near}});
 }
@@ -343,7 +347,9 @@ static void sorting(void) {
 BODY(sorting)
 
 TEST_CHILD(sorts) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_sorting);
 }
 
@@ -362,17 +368,17 @@ static const float square_positions[] = {
 
 // A mesh of the square, into res.
 static cog_mesh square_mesh(cog_resource res) {
-    return cog_mesh_create(res, (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}, COG_BYTES(square_positions),
+    return scene_api->mesh_create(res, (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}, COG_BYTES(square_positions),
                            (cog_bytes){});
 }
 
 static void separating(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_material first = unlit(COG_GFX_BLEND_NONE), second = unlit(COG_GFX_BLEND_NONE);
-    cog_mesh own = square_mesh(cog_new_resource_id());
+    cog_mesh own = square_mesh(core_api->new_resource_id());
     cog_entity a = square((cog_entity){}, -240, 0, first), b = square((cog_entity){}, -80, 0, first),
              c = square((cog_entity){}, 80, 0, second), d = square((cog_entity){}, 240, 0, first);
-    put(scene_world, d, cog_mesh_component(), &own);
+    put(scene_world, d, scene_api->mesh_component(), &own);
     scene_inspect(true);
     CHECK(settle_unlit());
     PROBE({AT(-240, 0), WHITE}, {AT(-80, 0), WHITE}, {AT(80, 0), WHITE}, {AT(240, 0), WHITE});
@@ -380,10 +386,10 @@ static void separating(void) {
     CHECK_DRAWS({first, 2, {a, b}}, {second, 1, {c}}, {first, 1, {d}});
     const scene_inspected_pass *pass = only_pass();
     CHECK(pass);
-    CHECK_EQ_UINT(cog_mesh_get("cog:meshes/quad").id, pass->draws[0].mesh.id);
+    CHECK_EQ_UINT(scene_api->mesh_get("cog:meshes/quad").id, pass->draws[0].mesh.id);
     CHECK_EQ_UINT(own.id, pass->draws[2].mesh.id);
-    put(scene_world, b, cog_material_component(), &second);
-    CHECK(cog_test_step());
+    put(scene_world, b, scene_api->material_component(), &second);
+    CHECK(platform_api->test_step());
     CHECK_DRAWS({first, 1, {a}}, {second, 2, {b, c}}, {first, 1, {d}});
     PROBE({AT(-240, 0), WHITE}, {AT(-80, 0), WHITE}, {AT(80, 0), WHITE}, {AT(240, 0), WHITE});
 }
@@ -391,7 +397,9 @@ static void separating(void) {
 BODY(separating)
 
 TEST_CHILD(separates) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_separating);
 }
 
@@ -410,13 +418,13 @@ static void drawing_a_destroyed_mesh(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_material material = unlit(COG_GFX_BLEND_NONE);
     good = square((cog_entity){}, -150, 0, material);
-    cog_mesh mesh = square_mesh(cog_new_resource_id());
+    cog_mesh mesh = square_mesh(core_api->new_resource_id());
     stale_entity = square((cog_entity){}, 150, 0, material);
-    put(scene_world, stale_entity, cog_mesh_component(), &mesh);
+    put(scene_world, stale_entity, scene_api->mesh_component(), &mesh);
     scene_inspect(true);
     CHECK(settle_unlit());
     PROBE({AT(-150, 0), WHITE}, {AT(150, 0), WHITE});
-    cog_mesh_destroy(mesh);
+    scene_api->mesh_destroy(mesh);
     stale_handle = mesh.id;
     PROBE({AT(-150, 0), WHITE}, {AT(150, 0), BLUE});
     CHECK_DRAWS({material, 1, {good}});
@@ -425,7 +433,9 @@ static void drawing_a_destroyed_mesh(void) {
 BODY(drawing_a_destroyed_mesh)
 
 TEST_CHILD(draws_a_destroyed_mesh) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_a_destroyed_mesh);
     printf("stale 0x%016llx\n", (unsigned long long)stale_handle);
 }
@@ -438,7 +448,7 @@ static void drawing_a_destroyed_material(void) {
     scene_inspect(true);
     CHECK(settle_unlit());
     PROBE({AT(-150, 0), WHITE}, {AT(150, 0), WHITE});
-    cog_material_destroy(doomed);
+    scene_api->material_destroy(doomed);
     stale_handle = doomed.id;
     PROBE({AT(-150, 0), WHITE}, {AT(150, 0), BLUE});
     CHECK_DRAWS({material, 1, {good}});
@@ -447,7 +457,9 @@ static void drawing_a_destroyed_material(void) {
 BODY(drawing_a_destroyed_material)
 
 TEST_CHILD(draws_a_destroyed_material) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_a_destroyed_material);
     printf("stale 0x%016llx\n", (unsigned long long)stale_handle);
 }
@@ -481,7 +493,7 @@ static void load_mesh(void *, cog_resource res, const char *, cog_bytes, bool) {
 }
 
 static void load_material(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_material_create(res, &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
+    scene_api->material_create(res, &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit")});
 }
 
 static void drawing_what_loads(void) {
@@ -490,16 +502,16 @@ static void drawing_what_loads(void) {
     cog_material material = unlit(COG_GFX_BLEND_NONE);
     cog_entity drawn = square((cog_entity){}, -200, 0, material);
     cog_entity loading = square((cog_entity){}, 0, 0, material);
-    put(scene_world, loading, cog_mesh_component(), &(cog_mesh){cog_mesh_get("held/square.mesh").id});
+    put(scene_world, loading, scene_api->mesh_component(), &(cog_mesh){scene_api->mesh_get("held/square.mesh").id});
     static const char *const managed = "materials/white.mat";
-    cog_material white = cog_material_get(managed);
+    cog_material white = scene_api->material_get(managed);
     cog_entity unloaded = square((cog_entity){}, 200, 0, white);
     scene_inspect(true);
     CHECK(settle_unlit());
     CHECK(settle_id(managed));
     PROBE({AT(-200, 0), WHITE}, {AT(0, 0), BLUE}, {AT(200, 0), WHITE});
     CHECK_DRAWS({material, 1, {drawn}}, {white, 1, {unloaded}});
-    cog_resources_unload(&managed, 1);
+    core_api->resources_unload(&managed, 1);
     PROBE({AT(-200, 0), WHITE}, {AT(0, 0), BLUE}, {AT(200, 0), BLUE});
     CHECK_DRAWS({material, 1, {drawn}});
     // Loaded at last, the mesh draws with no call from the game.
@@ -512,9 +524,11 @@ static void drawing_what_loads(void) {
 BODY(drawing_what_loads)
 
 TEST_CHILD(draws_what_loads) {
-    cog_on_resource_request("held/*.mesh", true, load_mesh, nullptr);
-    cog_on_resource_request("materials/*.mat", false, load_material, nullptr);
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    cog_plugin_register_loader("held/*.mesh", true, load_mesh, nullptr);
+    cog_plugin_register_loader("materials/*.mat", false, load_material, nullptr);
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_what_loads);
 }
 
@@ -530,13 +544,13 @@ TEST(an_entity_whose_mesh_still_loads_or_whose_material_was_unloaded_with_its_id
 static cog_gfx_sprite solid(cog_gfx_atlas atlas, uint8_t r, uint8_t g, uint8_t b) {
     uint8_t pixels[4 * 4][4];
     for (int i = 0; i < 16; i++) memcpy(pixels[i], (uint8_t[]){r, g, b, 255}, 4);
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
 }
 
 static cog_gfx_atlas make_atlas(void) {
-    return cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
-                                                                             .filter = COG_GFX_FILTER_NEAREST,
-                                                                             .page_size = 64});
+    return gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                              .filter = COG_GFX_FILTER_NEAREST,
+                                                                              .page_size = 64});
 }
 
 // A sprite node under parent, a root for {0}, last among its children, drawing sprite 40 by 40, at x.
@@ -544,7 +558,7 @@ static cog_entity sprite_at(cog_entity parent, cog_gfx_sprite sprite, float x) {
     const cog_node node = {.parent = parent};
     const cog_transform transform = {{x, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_sprite value = {sprite, {40, 40}, {255, 255, 255, 255}};
-    return make_entity((const cog_component[]){cog_node_component(), cog_transform_component(), cog_sprite_component()},
+    return make_entity((const cog_component[]){scene_api->node_component(), scene_api->transform_component(), scene_api->sprite_component()},
                        (const void *const[]){&node, &transform, &value}, 3);
 }
 
@@ -562,8 +576,8 @@ static void drawing_sprites_in_order(void) {
     cog_entity s5 = sprite_at((cog_entity){}, green, 40);
     cog_entity child = sprite_at(s1, yellow, 10);
     scene_inspect(true);
-    while (state_of(yellow.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/sprite")));
+    while (state_of(yellow.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/sprite")));
     // Each later one covers the earlier where they overlap.
     PROBE({AT(-55, 0), RED}, {AT(-45, 0), YELLOW}, {AT(-35, 0), GREEN}, {AT(-15, 0), BLUE}, {AT(5, 0), RED},
           {AT(25, 0), GREEN}, {AT(55, 0), GREEN});
@@ -576,7 +590,9 @@ static void drawing_sprites_in_order(void) {
 BODY(drawing_sprites_in_order)
 
 TEST_CHILD(draws_sprites_in_order) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_drawing_sprites_in_order);
 }
 
@@ -596,13 +612,13 @@ static void reordering_sprites(void) {
     cog_entity a = sprite_at((cog_entity){}, red, -10);
     cog_entity b = sprite_at((cog_entity){}, green, 10);
     scene_inspect(true);
-    while (state_of(green.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/sprite")));
+    while (state_of(green.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/sprite")));
     PROBE({AT(-25, 0), RED}, {AT(0, 0), GREEN}, {AT(25, 0), GREEN});
     cog_material material = material_of(scene_world, a);
     CHECK_DRAWS({material, 2, {a, b}});
     // b the first root, so before a in tree order.
-    cog_node_set_parent_after(scene_world, b, (cog_entity){}, (cog_entity){});
+    scene_api->node_set_parent_after(scene_world, b, (cog_entity){}, (cog_entity){});
     PROBE({AT(-25, 0), RED}, {AT(0, 0), RED}, {AT(25, 0), GREEN});
     CHECK_DRAWS({material, 2, {b, a}});
 }
@@ -610,7 +626,9 @@ static void reordering_sprites(void) {
 BODY(reordering_sprites)
 
 TEST_CHILD(reorders_sprites) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_reordering_sprites);
 }
 
@@ -624,7 +642,7 @@ TEST(two_sprites_at_one_z_draw_in_tree_order_and_reordering_their_nodes_swaps_th
 
 // Gives entity a cog_draw_order of order.
 static void draw_order(cog_entity entity, int32_t order) {
-    put(scene_world, entity, cog_draw_order_component(), &(cog_draw_order){order});
+    put(scene_world, entity, scene_api->draw_order_component(), &(cog_draw_order){order});
 }
 
 static void ordering_sprites(void) {
@@ -635,8 +653,8 @@ static void ordering_sprites(void) {
     cog_entity a = sprite_at((cog_entity){}, red, -10);
     cog_entity b = sprite_at((cog_entity){}, green, 10);
     scene_inspect(true);
-    while (state_of(green.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/sprite")));
+    while (state_of(green.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/sprite")));
     PROBE({AT(0, 0), GREEN});
     cog_material material = material_of(scene_world, a);
     CHECK_DRAWS({material, 2, {a, b}});
@@ -661,7 +679,9 @@ static void ordering_sprites(void) {
 BODY(ordering_sprites)
 
 TEST_CHILD(orders_sprites) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_ordering_sprites);
 }
 
@@ -690,8 +710,8 @@ static void sorting_tiles(void) {
     place_tile(mid, 10, 0);
     place_tile(high, 20, 20);
     scene_inspect(true);
-    while (state_of(blue.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/sprite")));
+    while (state_of(blue.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/sprite")));
     // The lower on screen covers the higher where they overlap.
     PROBE({AT(5, -5), RED}, {AT(15, 15), GREEN}, {AT(25, 35), BLUE});
     cog_material material = material_of(scene_world, low);
@@ -705,7 +725,9 @@ static void sorting_tiles(void) {
 BODY(sorting_tiles)
 
 TEST_CHILD(sorts_tiles) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_sorting_tiles);
 }
 
@@ -721,30 +743,32 @@ static void hiding_a_parent(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_material material = unlit(COG_GFX_BLEND_NONE);
     cog_entity parent = square((cog_entity){}, -150, 0, material);
-    put(scene_world, parent, cog_visibility_component(), &(cog_visibility){true, 1});
+    put(scene_world, parent, scene_api->visibility_component(), &(cog_visibility){true, 1});
     // Its child is 100 to the right of it in its parent's units, whose scale is 100.
     cog_entity child = square(parent, 3, 0, material);
     transform_of(scene_world, child)->scale = (cog_vec3){1, 1, 1};
-    put(scene_world, child, cog_visibility_component(), &(cog_visibility){true, 1});
+    put(scene_world, child, scene_api->visibility_component(), &(cog_visibility){true, 1});
     scene_inspect(true);
     CHECK(settle_unlit());
     PROBE({AT(-150, 0), WHITE}, {AT(150, 0), WHITE});
     CHECK_DRAWS({material, 2, {parent, child}});
 
-    ((cog_visibility *)cog_entity_write(scene_world, parent, cog_visibility_component()))->visible = false;
+    ((cog_visibility *)ecs_api->entity_write(scene_world, parent, scene_api->visibility_component()))->visible = false;
     PROBE({AT(-150, 0), BLUE}, {AT(150, 0), BLUE});
     const scene_inspected_pass *pass = only_pass();
     CHECK(pass);
     CHECK_EQ_UINT(0, pass->draw_count);
-    const cog_world_transform *derived = cog_entity_read(scene_world, child, cog_world_transform_component());
+    const cog_world_transform *derived = ecs_api->entity_read(scene_world, child, scene_api->world_transform_component());
     CHECK(!derived->shown);
-    CHECK(((const cog_visibility *)cog_entity_read(scene_world, child, cog_visibility_component()))->visible);
+    CHECK(((const cog_visibility *)ecs_api->entity_read(scene_world, child, scene_api->visibility_component()))->visible);
 }
 
 BODY(hiding_a_parent)
 
 TEST_CHILD(hides_a_parent) {
-    cog_on_render(render_scene, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_hiding_a_parent);
 }
 

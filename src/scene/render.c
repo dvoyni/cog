@@ -1,14 +1,14 @@
 // Drawing a scene (api.md, scene; architecture.md, Scene, Render pipelines, Time and animation, Materials, Instancing
 // and Cameras): a scene's update, the frame's CPU work, the work all pipelines share, done at the frame's first draw of
-// the scene, and the forward pipeline, a "color" pass per camera in order, each drawn by cog_scene_draw in one gfx
+// the scene, and the forward pipeline, a "color" pass per camera in order, each drawn by scene_draw in one gfx
 // pass, in the render callback.
 //
 // A scene's update settles its world's tree, advances its clock by the time since its last update, or since it was
-// made, by cog_loop_time, times its time scale, derives what its sprite and text entities need (sprite.c, text.c),
-// derives world transforms, shown and bounds below what changed (transform.c), packs the data of each animation its
-// entities play once (animation.c), derives the entity rows of what draws from them (entity.c), sorts its cameras,
-// collects its lights in world space, and moves its sound emitters and the listener to their entities. The frame's
-// first draw uploads the animation data the last update packed, once for every view, syncs the scene's mirror
+// made, by platform_api->loop_time, times its time scale, derives what its sprite and text entities need (sprite.c,
+// text.c), derives world transforms, shown and bounds below what changed (transform.c), packs the data of each
+// animation its entities play once (animation.c), derives the entity rows of what draws from them (entity.c), sorts its
+// cameras, collects its lights in world space, and moves its sound emitters and the listener to their entities. The
+// frame's first draw uploads the animation data the last update packed, once for every view, syncs the scene's mirror
 // (mirror.c), and keeps each entity of the mirror's chunks that is shown, in some layer, with a mesh and a material
 // both ready, and not wholly outside its clip: its slot in the mirror, its world bounds, its cog_bounds or, before its
 // update gave it one, its mesh's under its world transform, and its material's instance component. They are kept in
@@ -36,7 +36,7 @@
 // keeps them, but for the first camera drawing into a target in a frame, which always clears all of its depth, since
 // what it holds is the last frame's. A pass's load clears the whole target, so a camera whose viewport leaves part of
 // it out clears its viewport by drawing "cog:shaders/clear" over it instead, keeping the rest. Each of its passes draws
-// the scene's debug shapes last (debug.c); cog_scene_draw_debug draws them for a game's own pass in a gfx pass of its
+// the scene's debug shapes last (debug.c); scene_draw_debug draws them for a game's own pass in a gfx pass of its
 // own, over what the pass's targets hold.
 //
 // A device loss takes scene's own GPU objects with it, which no id's reload makes again. The first prepare after it
@@ -46,12 +46,11 @@
 // pipelines and the viewport clears' are made again as they are first drawn with, and debug's buffers and pipelines as
 // they are first drawn.
 
-#include "core/core.h"
-#include "ecs/ecs.h"
-#include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "gfx/api.h"
+#include "platform/api.h"
 #include "scene/scene.h"
 #include "cog.h"
+#include "core/api.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -147,7 +146,7 @@ struct scene_render {
     double time; // on the scene clock
     float time_scale;
     cog_vec3 ambient_light;
-    double updated_at; // by cog_loop_time, when it was last updated, or made before its first update
+    double updated_at; // by platform_api->loop_time, when it was last updated, or made before its first update
     uint64_t frame;   // the loop's frame it was last prepared in, 0 for none
     // What that prepare kept, in tree order, and the views laid out since, their arrays kept for the next frame's.
     prepared *nodes;
@@ -169,39 +168,39 @@ struct scene_render {
 static uint64_t frames_prepared, group_0_uploads;
 
 scene_render *scene_render_make(cog_world world) {
-    scene_render *r = cog_alloc_zero(sizeof *r);
+    scene_render *r = core_api->alloc_zero(sizeof *r);
     r->world = world;
     r->mirror = scene_mirror_make(world);
     // Those that draw, as the mirror's.
     const cog_term animated[] = {{scene_components.animation_state, COG_TERM_READONLY},
                                         {scene_components.world_transform, COG_TERM_READONLY},
                                         {scene_components.mesh, COG_TERM_READONLY}};
-    r->animated = cog_query_create(world, animated, 3);
+    r->animated = ecs_api->query_create(world, animated, 3);
     r->time_scale = 1;
-    r->updated_at = cog_loop_time();
+    r->updated_at = platform_api->loop_time();
     return r;
 }
 
 void scene_render_free(scene_render *r) {
     for (uint32_t i = 0; i < r->layout_capacity; i++) {
         layout *l = &r->layouts[i];
-        cog_gfx_buffer_destroy(l->buffer);
-        cog_free(l->order);
-        cog_free(l->culled);
-        cog_free(l->batches);
+        gfx_api->buffer_destroy(l->buffer);
+        core_api->free(l->order);
+        core_api->free(l->culled);
+        core_api->free(l->batches);
     }
-    cog_free(r->layouts);
-    for (uint32_t i = 0; i < r->depth_count; i++) cog_gfx_texture_destroy(r->depths[i].texture);
-    cog_free(r->depths);
-    cog_free(r->nodes);
-    cog_free(r->tree);
+    core_api->free(r->layouts);
+    for (uint32_t i = 0; i < r->depth_count; i++) gfx_api->texture_destroy(r->depths[i].texture);
+    core_api->free(r->depths);
+    core_api->free(r->nodes);
+    core_api->free(r->tree);
     scene_mirror_free(r->mirror);
     scene_query_destroy(r->world, r->animated);
     scene_animation_data_free(&r->animation_data);
-    cog_gfx_buffer_destroy(r->animation_buffer);
+    gfx_api->buffer_destroy(r->animation_buffer);
     scene_lights_free(&r->lights);
     scene_cameras_free(&r->cameras);
-    cog_free(r);
+    core_api->free(r);
 }
 
 uint64_t scene_frames_prepared(void) {
@@ -234,23 +233,23 @@ scene_cameras *scene_get_camera_list(cog_scene scene, const char *call) {
 
 // The clock and the ambient light.
 
-void cog_scene_set_time_scale(cog_scene scene, float scale) {
-    scene_render *r = scene_get_render(scene, __func__);
+void scene_set_time_scale(cog_scene scene, float scale) {
+    scene_render *r = scene_get_render(scene, "scene_api->set_time_scale");
     if (!r) return;
     if (!isfinite(scale)) {
-        cog_fail_at_call(__func__, "scale is %g, not a finite number", (double)scale);
+        core_api->fail_at_call("scene_api->set_time_scale", "scale is %g, not a finite number", (double)scale);
         return;
     }
     r->time_scale = scale;
 }
 
-double cog_scene_get_time(cog_scene scene) {
-    scene_render *r = scene_get_render(scene, __func__);
+double scene_get_time(cog_scene scene) {
+    scene_render *r = scene_get_render(scene, "scene_api->get_time");
     return r ? r->time : 0;
 }
 
-void cog_scene_set_ambient_light(cog_scene scene, cog_vec3 color) {
-    scene_render *r = scene_get_render(scene, __func__);
+void scene_set_ambient_light(cog_scene scene, cog_vec3 color) {
+    scene_render *r = scene_get_render(scene, "scene_api->set_ambient_light");
     if (r) r->ambient_light = color;
 }
 
@@ -264,7 +263,7 @@ static uint32_t room_for(uint32_t size) {
 // "cog:materials/default", which a node with a mesh and no material draws: an embedded id, whose handle never changes.
 static cog_material default_material(void) {
     static cog_material material; // the main thread's
-    if (!material.id) material = cog_material_get("cog:materials/default");
+    if (!material.id) material = scene_material_get("cog:materials/default");
     return material;
 }
 
@@ -295,15 +294,15 @@ static void keep(scene_render *r, const cog_chunk *chunk, uint32_t row, uint32_t
     cog_box placed = {};
     bool clipped = memcmp(own->clip, (float[])scene_unclipped, sizeof own->clip);
     if (!bounds || clipped) {
-        placed = cog_mesh_get_bounds(mesh);
+        placed = scene_mesh_get_bounds(mesh);
         if (sprites) placed = scene_sprite_bounds(&sprites[row], playing ? &playing[row] : nullptr, placed, call);
     }
     if (clipped && scene_clipped_away(own, placed)) return;
     if (r->count == r->capacity) {
         r->capacity = r->capacity ? r->capacity * 2 : 64;
-        r->nodes = cog_realloc(r->nodes, r->capacity * sizeof *r->nodes);
+        r->nodes = core_api->realloc(r->nodes, r->capacity * sizeof *r->nodes);
     }
-    cog_entity entity = ecs_chunk_ids(chunk->base)[row];
+    cog_entity entity = cog_chunk_ids(chunk)[row];
     // Bounds its update derived, or those under its world transform.
     cog_box box = bounds ? bounds[row].box : scene_box_transform(placed, world->matrix);
     const cog_draw_order *draw_orders = cog_chunk_column(chunk, SCENE_MIRROR_DRAW_ORDER);
@@ -326,18 +325,15 @@ static void keep(scene_render *r, const cog_chunk *chunk, uint32_t row, uint32_t
 }
 
 // The links of an alive entity of world, NULL for one outside the tree.
-static const cog_node *links_of(ecs_world *world, cog_entity entity) {
-    const ecs_record *record = ecs_entity_record(world, entity);
-    const char *column =
-        record && record->table ? ecs_chunk_column(record->table, record->chunk, scene_components.node) : nullptr;
-    return column ? (const cog_node *)(column + (size_t)record->row * sizeof(cog_node)) : nullptr;
+static const cog_node *links_of(const cog_world_head *world, cog_entity entity) {
+    return cog_record_value(cog_world_record(world, entity), scene_components.node);
 }
 
 // Numbers tree's nodes, of world, in r's tree by entity index, depth first over the forest with its roots in order.
-static void number_tree(scene_render *r, ecs_world *world, const scene_tree *tree) {
+static void number_tree(scene_render *r, const cog_world_head *world, const scene_tree *tree) {
     if (world->next_index > r->tree_capacity) {
         r->tree_capacity = world->next_index;
-        r->tree = cog_realloc(r->tree, r->tree_capacity * sizeof *r->tree);
+        r->tree = core_api->realloc(r->tree, r->tree_capacity * sizeof *r->tree);
     }
     memset(r->tree, 0xff, r->tree_capacity * sizeof *r->tree);
     uint32_t number = 0;
@@ -361,7 +357,7 @@ static int by_tree_order(const void *a_, const void *b_) {
 
 // Keeps the entities of the chunks r's mirror holds in r, in tree order, then those outside the tree by entity index.
 static void gather(scene_render *r, const scene_tree *tree, const char *call) {
-    ecs_world *world = ecs_world_get(r->world, call);
+    const cog_world_head *world = ecs_api->world_head(r->world, call);
     if (!world) return;
     number_tree(r, world, tree);
     const uint32_t *starts;
@@ -374,14 +370,15 @@ static void gather(scene_render *r, const scene_tree *tree, const char *call) {
 
 // The size of texture at mip, {0, 0} while it is not ready, and for 0 silently and a stale one, failing call.
 static cog_size texture_size(cog_gfx_texture texture, uint32_t mip, const char *call) {
-    const cog_gfx_object *drawn = cog_gfx_texture_ready(texture, call);
-    return drawn ? cog_gfx_mip_size(&drawn->texture, mip) : (cog_size){};
+    cog_size size = {};
+    gfx_api->texture_ready(texture, mip, call, &size, nullptr);
+    return size;
 }
 
 // The view of camera on its entity of world through viewport, in pixels: false while the viewport has no size.
 static bool camera_view(cog_world world, cog_entity entity, const cog_camera *camera, cog_rect viewport, view *v) {
     if (viewport.w <= 0 || viewport.h <= 0) return false;
-    cog_mat4 placed = cog_entity_world_transform(world, entity);
+    cog_mat4 placed = scene_entity_world_transform(world, entity);
     *v = (view){
         .view = cog_mat4_invert(placed),
         .projection = scene_camera_projection(camera, viewport.w, viewport.h),
@@ -397,9 +394,9 @@ static void keep_visible_lights(cog_world world, scene_render *r) {
     r->lights.camera_count = 0;
     for (uint32_t i = 0; i < r->cameras.count; i++) {
         cog_entity entity = r->cameras.entities[i];
-        const cog_camera *camera = cog_entity_read(world, entity, scene_components.camera);
+        const cog_camera *camera = ecs_api->entity_read(world, entity, scene_components.camera);
         if (!camera) continue;
-        cog_size size = camera->target.id ? texture_size(camera->target, 0, nullptr) : cog_gfx_target_size();
+        cog_size size = camera->target.id ? texture_size(camera->target, 0, nullptr) : gfx_api->target_size();
         view v;
         if (camera_view(world, entity, camera, scene_camera_viewport(camera, size), &v))
             scene_lights_keep_visible(&r->lights, entity, cog_mat4_mul(v.projection, v.view));
@@ -413,17 +410,17 @@ static void drop_depths(scene_render *r, uint64_t frame) {
         if (r->depths[i].frame == frame)
             r->depths[kept++] = r->depths[i];
         else
-            cog_gfx_texture_destroy(r->depths[i].texture);
+            gfx_api->texture_destroy(r->depths[i].texture);
     }
     r->depth_count = kept;
 }
 
-void cog_scene_update(cog_scene scene) {
-    static const char call[] = "cog_scene_update";
+void scene_update(cog_scene scene) {
+    static const char call[] = "scene_api->update";
     scene_render *r = scene_get_render(scene, call);
     if (!r) return;
-    scene_tree_settle(scene_get_tree(scene, call), ecs_world_get(r->world, call));
-    double now = cog_loop_time();
+    scene_tree_settle(scene_get_tree(scene, call), ecs_api->world_head(r->world, call));
+    double now = platform_api->loop_time();
     r->time += (now - r->updated_at) * r->time_scale;
     r->updated_at = now;
     scene_sprites_derive(scene, call);
@@ -439,9 +436,9 @@ void cog_scene_update(cog_scene scene) {
 
 // data, as group 0's animation_data binds it, zero-filled to room_for its size: 0 if the device refused it.
 static cog_gfx_buffer upload_animation_data(const scene_animation_data *data) {
-    cog_gfx_buffer buffer = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE,
-                                                  (cog_bytes){nullptr, room_for(data->size)});
-    if (data->size) cog_gfx_buffer_update(buffer, 0, (cog_bytes){data->bytes, data->size});
+    cog_gfx_buffer buffer = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_STORAGE,
+                                                   (cog_bytes){nullptr, room_for(data->size)});
+    if (data->size) gfx_api->buffer_update(buffer, 0, (cog_bytes){data->bytes, data->size});
     return buffer;
 }
 
@@ -449,9 +446,9 @@ static cog_gfx_buffer upload_animation_data(const scene_animation_data *data) {
 // depth buffers no camera drew into, and its cameras' visible lights kept. After a device loss, scene's own objects are
 // made again first.
 static void prepare(cog_scene scene, scene_render *r, const char *call) {
-    uint64_t frame = cog_loop_frames();
+    uint64_t frame = platform_api->loop_frames();
     if (r->frame == frame) return;
-    if (cog_gfx_lost_since(&r->losses)) {
+    if (gfx_api->lost_since(&r->losses)) {
         scene_shader_variants_renew();
         // None drew into in this frame, so all go.
         drop_depths(r, frame);
@@ -460,13 +457,13 @@ static void prepare(cog_scene scene, scene_render *r, const char *call) {
     r->frame = frame;
     frames_prepared++;
     for (uint32_t i = 0; i < r->layout_count; i++) {
-        cog_gfx_buffer_destroy(r->layouts[i].buffer);
+        gfx_api->buffer_destroy(r->layouts[i].buffer);
         r->layouts[i].buffer = (cog_gfx_buffer){};
     }
     r->layout_count = 0;
     r->count = 0;
     // Uploaded once for every view the frame draws, kept until the next prepare, as the layouts are.
-    cog_gfx_buffer_destroy(r->animation_buffer);
+    gfx_api->buffer_destroy(r->animation_buffer);
     r->animation_buffer = upload_animation_data(&r->animation_data);
     scene_mirror_sync(r->mirror, call);
     gather(r, scene_get_tree(scene, call), call);
@@ -572,9 +569,9 @@ static void batch_entries(layout *l, entry *entries, uint32_t count) {
 static void lay_out(const scene_render *r, const view *v, layout *l, cog_arena *arena) {
     if (r->count > l->capacity) {
         l->capacity = r->count;
-        l->order = cog_realloc(l->order, l->capacity * sizeof *l->order);
-        l->culled = cog_realloc(l->culled, l->capacity * sizeof *l->culled);
-        l->batches = cog_realloc(l->batches, l->capacity * sizeof *l->batches);
+        l->order = core_api->realloc(l->order, l->capacity * sizeof *l->order);
+        l->culled = core_api->realloc(l->culled, l->capacity * sizeof *l->culled);
+        l->batches = core_api->realloc(l->batches, l->capacity * sizeof *l->batches);
     }
     l->v = *v;
     l->culled_count = l->batch_count = 0;
@@ -619,7 +616,7 @@ static cog_gfx_buffer upload(const scene_render *r, layout *l, cog_arena *arena)
     uint32_t *lights = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, r->lights.count);
     l->lights = scene_lights_cull(&r->lights, cog_mat4_mul(l->v.projection, l->v.view), lights);
     uint32_t size = place(r, l);
-    unsigned char *data = memset(cog_arena_alloc(arena, size, 16), 0, size);
+    unsigned char *data = memset(core_api->arena_alloc(arena, size, 16), 0, size);
     gpu_scene scene = {
         .view = l->v.view,
         .projection = l->v.projection,
@@ -639,8 +636,8 @@ static cog_gfx_buffer upload(const scene_render *r, layout *l, cog_arena *arena)
         }
     }
     group_0_uploads++;
-    return cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_UNIFORM | COG_GFX_BUFFER_STORAGE,
-                                 (cog_bytes){data, size});
+    return gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_UNIFORM | COG_GFX_BUFFER_STORAGE,
+                                  (cog_bytes){data, size});
 }
 
 // v's layout in r for the frame, laid out and uploaded by its first draw.
@@ -649,7 +646,7 @@ static const layout *layout_of(scene_render *r, const view *v, cog_arena *arena)
         if (!memcmp(&r->layouts[i].v, v, sizeof *v)) return &r->layouts[i];
     if (r->layout_count == r->layout_capacity) {
         uint32_t capacity = r->layout_capacity ? r->layout_capacity * 2 : 4;
-        r->layouts = cog_realloc(r->layouts, capacity * sizeof *r->layouts);
+        r->layouts = core_api->realloc(r->layouts, capacity * sizeof *r->layouts);
         memset(r->layouts + r->layout_capacity, 0, (capacity - r->layout_capacity) * sizeof *r->layouts);
         r->layout_capacity = capacity;
     }
@@ -704,40 +701,40 @@ static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *cal
 // pipeline, a material's group 1, an atlas's group 3 or a mesh is set only where it changes.
 static void draw_all(const scene_render *r, const layout *l, const cog_scene_pass *pass,
                      const cog_gfx_pipeline *pipelines, const char *call) {
-    if (pass->binding_count) cog_gfx_set_group(2, pass->bindings, pass->binding_count);
-    cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = l->buffer, .size = sizeof(gpu_scene)});
-    cog_gfx_set_binding((cog_gfx_slot){0, 3},
-                        (cog_gfx_bind){.buffer = l->buffer, .offset = lights_at, .size = lights_size(l->lights)});
-    cog_gfx_set_binding((cog_gfx_slot){0, 4},
-                        (cog_gfx_bind){.buffer = r->animation_buffer, .size = room_for(r->animation_data.size)});
+    if (pass->binding_count) gfx_api->set_group(2, pass->bindings, pass->binding_count);
+    gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = l->buffer, .size = sizeof(gpu_scene)});
+    gfx_api->set_binding((cog_gfx_slot){0, 3},
+                         (cog_gfx_bind){.buffer = l->buffer, .offset = lights_at, .size = lights_size(l->lights)});
+    gfx_api->set_binding((cog_gfx_slot){0, 4},
+                         (cog_gfx_bind){.buffer = r->animation_buffer, .size = room_for(r->animation_data.size)});
     for (scene_column column = 0; column < SCENE_COLUMN_COUNT; column++)
-        cog_gfx_set_binding((cog_gfx_slot){0, 5 + column}, scene_mirror_binding(r->mirror, column));
+        gfx_api->set_binding((cog_gfx_slot){0, 5 + column}, scene_mirror_binding(r->mirror, column));
     cog_gfx_pipeline pipeline = {};
     const prepared *previous = nullptr;
     for (uint32_t i = 0; i < l->batch_count; i++) {
         if (!pipelines[i].id) continue;
         const batch *b = &l->batches[i];
         const prepared *p = &r->nodes[l->order[b->first]];
-        if (pipelines[i].id != pipeline.id) cog_gfx_set_pipeline(pipeline = pipelines[i]);
+        if (pipelines[i].id != pipeline.id) gfx_api->set_pipeline(pipeline = pipelines[i]);
         if (!previous || p->material.id != previous->material.id) scene_material_set_group_1(p->material, call);
         if (p->atlas.texture.id && (!previous || memcmp(&p->atlas, &previous->atlas, sizeof p->atlas))) {
-            cog_gfx_set_binding((cog_gfx_slot){3, 0}, (cog_gfx_bind){.texture = p->atlas.texture});
-            cog_gfx_set_binding((cog_gfx_slot){3, 1}, (cog_gfx_bind){.sampler = p->atlas.sampler});
+            gfx_api->set_binding((cog_gfx_slot){3, 0}, (cog_gfx_bind){.texture = p->atlas.texture});
+            gfx_api->set_binding((cog_gfx_slot){3, 1}, (cog_gfx_bind){.sampler = p->atlas.sampler});
         }
         if (!previous || p->drawn != previous->drawn) {
             // Slot 1 for the pipelines reading more attributes than one vertex layout holds.
             cog_gfx_buffer vertices[2] = {p->drawn->vertices, p->drawn->vertices};
-            cog_gfx_set_vertex_buffers(vertices, p->drawn->slots);
-            if (p->drawn->index_count) cog_gfx_set_index_buffer(p->drawn->indices, p->drawn->index_format);
+            gfx_api->set_vertex_buffers(vertices, p->drawn->slots);
+            if (p->drawn->index_count) gfx_api->set_index_buffer(p->drawn->indices, p->drawn->index_format);
         }
-        cog_gfx_set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.buffer = l->buffer,
-                                                                 .offset = b->indices_at,
-                                                                 .size = b->count * sizeof(uint32_t)});
-        cog_gfx_set_binding((cog_gfx_slot){0, 2}, scene_mirror_instance_binding(r->mirror, p->instance));
+        gfx_api->set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.buffer = l->buffer,
+                                                                  .offset = b->indices_at,
+                                                                  .size = b->count * sizeof(uint32_t)});
+        gfx_api->set_binding((cog_gfx_slot){0, 2}, scene_mirror_instance_binding(r->mirror, p->instance));
         if (p->drawn->index_count)
-            cog_gfx_draw_indexed(0, p->drawn->index_count, b->count);
+            gfx_api->draw_indexed(0, p->drawn->index_count, b->count);
         else
-            cog_gfx_draw(0, p->drawn->vertex_count, b->count);
+            gfx_api->draw(0, p->drawn->vertex_count, b->count);
         previous = p;
     }
 }
@@ -753,8 +750,8 @@ static struct inspection {
 } inspection;
 
 void scene_inspect(bool on) {
-    if (inspection.arena) cog_arena_destroy(inspection.arena);
-    cog_free(inspection.passes);
+    if (inspection.arena) core_api->arena_destroy(inspection.arena);
+    core_api->free(inspection.passes);
     inspection = (struct inspection){.on = on};
 }
 
@@ -766,22 +763,22 @@ const scene_inspected_pass *scene_inspection(uint32_t *count) {
 // Keeps what a draw of pass gave gfx from l, drawn with pipelines, a frame's first draw letting the last frame's go.
 static void inspect(cog_scene scene, const cog_scene_pass *pass, const scene_render *r, const layout *l,
                     const cog_gfx_pipeline *pipelines) {
-    uint64_t frame = cog_loop_frames();
-    if (!inspection.arena) inspection.arena = cog_arena_create(64 * 1024);
+    uint64_t frame = platform_api->loop_frames();
+    if (!inspection.arena) inspection.arena = core_api->arena_create(64 * 1024);
     if (inspection.frame != frame) {
         inspection.frame = frame;
         inspection.count = 0;
-        cog_arena_reset(inspection.arena);
+        core_api->arena_reset(inspection.arena);
     }
     if (inspection.count == inspection.capacity) {
         inspection.capacity = inspection.capacity ? inspection.capacity * 2 : 8;
-        inspection.passes = cog_realloc(inspection.passes, inspection.capacity * sizeof *inspection.passes);
+        inspection.passes = core_api->realloc(inspection.passes, inspection.capacity * sizeof *inspection.passes);
     }
     cog_arena *arena = inspection.arena;
     size_t name_size = strlen(pass->name) + 1;
     scene_inspected_pass *in = &inspection.passes[inspection.count++];
     *in = (scene_inspected_pass){
-        .name = memcpy(cog_arena_alloc(arena, name_size, 1), pass->name, name_size),
+        .name = memcpy(core_api->arena_alloc(arena, name_size, 1), pass->name, name_size),
         .scene = scene,
         .camera = pass->camera,
         .view = l->v.view,
@@ -810,8 +807,8 @@ static void inspect(cog_scene scene, const cog_scene_pass *pass, const scene_ren
 
 // Whether the render callback runs, failing call if not.
 static bool rendering(const char *call) {
-    if (cog_gfx_rendering()) return true;
-    cog_fail_at_call(call, "valid only inside the render callback");
+    if (gfx_api->rendering()) return true;
+    core_api->fail_at_call(call, "valid only inside the render callback");
     return false;
 }
 
@@ -822,9 +819,9 @@ static bool pass_valid(const cog_scene_pass *pass, const char *call) {
                         : !pass->name[0] ? "pass->name is empty"
                                          : nullptr;
     if (wrong)
-        cog_fail_at_call(call, "%s", wrong);
+        core_api->fail_at_call(call, "%s", wrong);
     else if (pass->binding_count > 8)
-        cog_fail_at_call(call, "pass->binding_count is %u, more than its 8 bindings", pass->binding_count);
+        core_api->fail_at_call(call, "pass->binding_count is %u, more than its 8 bindings", pass->binding_count);
     return !wrong && pass->binding_count <= 8;
 }
 
@@ -856,8 +853,8 @@ enum { clears_color = 1, clears_depth = 2 };
 // depth attachment where depth is. Draws nothing until "cog:shaders/clear" is ready.
 static void clear_viewport(const cog_gfx_targets *targets, bool color, bool depth, gpu_clear clear) {
     // Those made before a device loss went with it.
-    if (cog_gfx_lost_since(&clears.losses)) {
-        for (uint32_t i = 0; i < clears.count; i++) cog_gfx_pipeline_destroy(clears.pipelines[i].pipeline);
+    if (gfx_api->lost_since(&clears.losses)) {
+        for (uint32_t i = 0; i < clears.count; i++) gfx_api->pipeline_destroy(clears.pipelines[i].pipeline);
         clears.count = 0;
     }
     uint32_t i = 0;
@@ -867,12 +864,12 @@ static void clear_viewport(const cog_gfx_targets *targets, bool color, bool dept
     if (i == clears.count) {
         if (clears.count == clears.capacity) {
             clears.capacity = clears.capacity ? clears.capacity * 2 : 4;
-            clears.pipelines = cog_realloc(clears.pipelines, clears.capacity * sizeof *clears.pipelines);
+            clears.pipelines = core_api->realloc(clears.pipelines, clears.capacity * sizeof *clears.pipelines);
         }
         // Every attachment's format, as a pipeline must match them; without a fragment stage, depth only, the colour
         // targets left as they are. The depth test passes everywhere, writing depth only where it clears.
         cog_gfx_pipeline_desc desc = {
-            .shader = cog_gfx_shader_get("cog:shaders/clear"),
+            .shader = gfx_api->shader_get("cog:shaders/clear"),
             .vertex = "vs_clear",
             .fragment = color ? "fs_clear" : nullptr,
             .depth = targets->depth,
@@ -882,17 +879,17 @@ static void clear_viewport(const cog_gfx_targets *targets, bool color, bool dept
         };
         memcpy(desc.color, targets->color, sizeof desc.color);
         clears.pipelines[clears.count++] = (clear_pipeline){
-            *targets, color, depth, cog_gfx_pipeline_create(cog_new_resource_id(), &desc)};
+            *targets, color, depth, gfx_api->pipeline_create(core_api->new_resource_id(), &desc)};
     }
-    cog_gfx_set_pipeline(clears.pipelines[i].pipeline);
-    cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = COG_BYTES(clear)});
-    cog_gfx_draw(0, 3, 1);
+    gfx_api->set_pipeline(clears.pipelines[i].pipeline);
+    gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = COG_BYTES(clear)});
+    gfx_api->draw(0, 3, 1);
 }
 
-// Draws pass, as cog_scene_draw does, and with debug, the scene's debug shapes last. Where its camera's viewport leaves
+// Draws pass, as scene_draw does, and with debug, the scene's debug shapes last. Where its camera's viewport leaves
 // part of its targets out, the attachments of viewport_clears, cleared, clear only the viewport.
 static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_clears, bool debug) {
-    static const char call[] = "cog_scene_draw";
+    static const char call[] = "scene_api->draw";
     if (!rendering(call) || !pass_valid(pass, call)) return;
     scene_render *r = scene_get_render(scene, call);
     view v;
@@ -901,8 +898,8 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     bool partial = viewport.w > 0;
     // The frame's first draw of the scene does its GPU work.
     prepare(scene, r, call);
-    cog_arena *arena = cog_get_thread_arena();
-    size_t start = cog_arena_mark(arena);
+    cog_arena *arena = core_api->get_thread_arena();
+    size_t start = core_api->arena_mark(arena);
     const layout *l = layout_of(r, &v, arena);
     // The load would clear the whole of an attachment, so those the viewport clears load what they hold.
     const cog_gfx_attachment *color = &pass->targets.color[0], *depth = &pass->targets.depth;
@@ -911,12 +908,12 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     cog_gfx_pass begun = pass->targets;
     begun.color[0].keep |= clear_color;
     begun.depth.keep |= clear_depth;
-    cog_gfx_pass_begin(&begun);
+    gfx_api->pass_begin(&begun);
     // Each draw's pipeline for the formats the pass draws into: none while it draws nothing, refused or waiting for a
     // texture, when they all read NONE.
-    cog_gfx_targets targets = cog_gfx_pass_targets();
-    bool drawn = targets.depth != COG_GFX_FORMAT_NONE || cog_gfx_targets_have_color(&targets);
-    if (drawn && partial) cog_gfx_set_viewport(viewport);
+    cog_gfx_targets targets = gfx_api->pass_targets();
+    bool drawn = targets.depth != COG_GFX_FORMAT_NONE || scene_targets_have_color(&targets);
+    if (drawn && partial) gfx_api->set_viewport(viewport);
     if (drawn && (clear_color || clear_depth))
         clear_viewport(&targets, clear_color, clear_depth, (gpu_clear){.color = color->clear, .depth = depth->clear.x});
     cog_gfx_pipeline *pipelines = COG_ARENA_ALLOC_ARRAY(arena, cog_gfx_pipeline, l->batch_count);
@@ -928,20 +925,20 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     if (l->buffer.id && drawn) draw_all(r, l, pass, pipelines, call);
     const scene_debug *shapes = debug && drawn ? scene_debug_shown(scene, v.layers, call) : nullptr;
     if (shapes) scene_debug_draw(shapes, cog_mat4_mul(v.projection, v.view), drawn_area(pass, viewport, call));
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
     if (inspection.on) inspect(scene, pass, r, l, pipelines);
-    cog_arena_reset_to(arena, start);
+    core_api->arena_reset_to(arena, start);
 }
 
-void cog_scene_draw(cog_scene scene, const cog_scene_pass *pass) {
+void scene_draw(cog_scene scene, const cog_scene_pass *pass) {
     draw(scene, pass, 0, false);
 }
 
-void cog_scene_draw_debug(cog_scene scene, const cog_scene_pass *pass) {
-    static const char call[] = "cog_scene_draw_debug";
+void scene_draw_debug(cog_scene scene, const cog_scene_pass *pass) {
+    static const char call[] = "scene_api->draw_debug";
     if (!scene.id || !rendering(call)) return;
     if (!pass) {
-        cog_fail_at_call(call, "pass is NULL");
+        core_api->fail_at_call(call, "pass is NULL");
         return;
     }
     view v;
@@ -953,10 +950,10 @@ void cog_scene_draw_debug(cog_scene scene, const cog_scene_pass *pass) {
     cog_gfx_pass kept = pass->targets;
     for (int i = 0; i < 4; i++) kept.color[i].keep = true;
     kept.depth.keep = true;
-    cog_gfx_pass_begin(&kept);
-    if (viewport.w > 0) cog_gfx_set_viewport(viewport);
+    gfx_api->pass_begin(&kept);
+    if (viewport.w > 0) gfx_api->set_viewport(viewport);
     scene_debug_draw(shapes, cog_mat4_mul(v.projection, v.view), drawn_area(pass, viewport, call));
-    cog_gfx_pass_end();
+    gfx_api->pass_end();
 }
 
 // target's depth buffer in r, kept for the frame, and in *first whether no camera drew into target before in the frame:
@@ -965,35 +962,34 @@ void cog_scene_draw_debug(cog_scene scene, const cog_scene_pass *pass) {
 static cog_gfx_texture depth_buffer_of(scene_render *r, cog_gfx_texture target, bool *first) {
     *first = true;
     // A stale target is logged by the pass.
-    const cog_gfx_object *drawn = cog_gfx_texture_ready(target, nullptr);
-    if (!drawn) return (cog_gfx_texture){};
+    cog_size size;
+    uint32_t samples;
+    if (!gfx_api->texture_ready(target, 0, nullptr, &size, &samples)) return (cog_gfx_texture){};
     uint32_t i = 0;
     while (i < r->depth_count && r->depths[i].target.id != target.id) i++;
     if (i == r->depth_count) {
         if (r->depth_count == r->depth_capacity) {
             r->depth_capacity = r->depth_capacity ? r->depth_capacity * 2 : 4;
-            r->depths = cog_realloc(r->depths, r->depth_capacity * sizeof *r->depths);
+            r->depths = core_api->realloc(r->depths, r->depth_capacity * sizeof *r->depths);
         }
         r->depths[r->depth_count++] = (depth_buffer){.target = target};
     }
     depth_buffer *d = &r->depths[i];
     *first = d->frame != r->frame;
     d->frame = r->frame;
-    cog_size size = drawn->texture.size;
-    uint32_t samples = drawn->texture.samples;
     if (d->texture.id && d->size.w == size.w && d->size.h == size.h && d->samples == samples) return d->texture;
     // Made at once, inside the render callback; the one it replaces goes once the GPU is done with it.
-    cog_gfx_texture_destroy(d->texture);
+    gfx_api->texture_destroy(d->texture);
     d->size = size;
     d->samples = samples;
-    d->texture = cog_gfx_texture_create(
-        cog_new_resource_id(),
+    d->texture = gfx_api->texture_create(
+        core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = depth_format, .size = size, .samples = samples, .render_target = true});
     return d->texture;
 }
 
-void cog_scene_render_forward(cog_scene scene, cog_gfx_texture target) {
-    static const char call[] = "cog_scene_render_forward";
+void scene_render_forward(cog_scene scene, cog_gfx_texture target) {
+    static const char call[] = "scene_api->render_forward";
     if (!scene.id || !rendering(call)) return;
     scene_render *r = scene_get_render(scene, call);
     if (!r) return;
@@ -1003,7 +999,7 @@ void cog_scene_render_forward(cog_scene scene, cog_gfx_texture target) {
     cog_world world = scene_get_world(scene, call);
     for (uint32_t i = 0; i < cameras->count; i++) {
         cog_entity entity = cameras->entities[i];
-        const cog_camera *camera = cog_entity_read(world, entity, scene_components.camera);
+        const cog_camera *camera = ecs_api->entity_read(world, entity, scene_components.camera);
         if (!camera) continue;
         cog_gfx_texture drawn = camera->target.id ? camera->target : target;
         cog_color clear = camera->clear_color;

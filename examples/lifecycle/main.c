@@ -1,5 +1,5 @@
 // The lifecycle and device loss example: a window that shows and logs each event of the app's life, and loses its GPU
-// device every five seconds through cog_test_lose_device, which a game would rather bind to a debug key. Its pixels
+// device every five seconds through platform_api->test_lose_device, which a game would rather bind to a debug key. Its pixels
 // are all made in code, so it reads no files, and it is drawn by the default render, since it sets no render callback
 // of its own. What to try:
 //
@@ -10,7 +10,7 @@
 //     overwritten by the reload;
 //   - an unmanaged texture, which the example creates again into its handle after each loss;
 //   - two managed sprites in the example's atlas, which come back through their ids;
-//   - an unmanaged sprite in the same atlas, which the example refills with cog_gfx_sprite_update;
+//   - an unmanaged sprite in the same atlas, which the example refills with gfx_api->sprite_update;
 //   - every line of text, which its font rasterizes again.
 // - Close the window: the request is logged and shown, and the example keeps running. Close it again: it saves and
 //   quits.
@@ -23,11 +23,16 @@
 // them from there to lifecycle.txt in its save folder: the count of losses and of seconds run.
 
 #include <cog.h>
-#include <cog_test.h>
 
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+
+static const cog_core_api *core_api; // got right after the composition
+static const cog_platform_api *platform_api; // got right after the composition
+static const cog_gfx_api *gfx_api;           // got right after the composition
+static const cog_ecs_api *ecs_api;           // got right after the composition
+static const cog_scene_api *scene_api;       // got right after the composition
 
 // Names the save folder, so a shipped game never changes it.
 #define APP_NAME "cog-example-lifecycle"
@@ -58,11 +63,11 @@ static bool minimized;
 
 // The run's counts; writing stamps them, as any write does.
 static const run_counts *read_counts(void) {
-    return cog_entity_read(world, run_entity, run);
+    return ecs_api->entity_read(world, run_entity, run);
 }
 
 static run_counts *write_counts(void) {
-    return cog_entity_write(world, run_entity, run);
+    return ecs_api->entity_write(world, run_entity, run);
 }
 
 // ---- pixels drawn in code
@@ -92,7 +97,7 @@ static void disc(image pixels, cog_color color, float inner) {
 static cog_gfx_texture create_checker(cog_resource res, cog_color a, cog_color b) {
     image pixels;
     checker(pixels, a, b);
-    return cog_gfx_texture_create(res, &(cog_gfx_texture_desc){
+    return gfx_api->texture_create(res, &(cog_gfx_texture_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {SIZE, SIZE}, .data = COG_BYTES(pixels)});   // copied
 }
 
@@ -113,7 +118,7 @@ static void load_checker(void *, cog_resource res, const char *, cog_bytes, bool
 static void load_gem(void *, cog_resource res, const char *id, cog_bytes, bool) {
     image pixels;
     disc(pixels, strcmp(id, "gen/gems/ruby") == 0 ? (cog_color){220, 40, 60, 255} : (cog_color){40, 200, 110, 255}, 0);
-    cog_gfx_atlas_insert(res, atlas, COG_BYTES(pixels), (cog_size){SIZE, SIZE}, nullptr);   // copied
+    gfx_api->atlas_insert(res, atlas, COG_BYTES(pixels), (cog_size){SIZE, SIZE}, nullptr);   // copied
 }
 
 // ---- what the example makes again after a loss
@@ -128,8 +133,8 @@ static void write_band(void) {
     cog_color band[8][SIZE];
     for (int y = 0; y < 8; y++)
         for (int x = 0; x < SIZE; x++) band[y][x] = yellow;
-    cog_gfx_texture_update(managed_texture, &(cog_gfx_texture_region){.y = 12, .size = {SIZE, 8}},
-                           COG_BYTES(band));   // copied
+    gfx_api->texture_update(managed_texture, &(cog_gfx_texture_region){.y = 12, .size = {SIZE, 8}},
+                            COG_BYTES(band));   // copied
 }
 
 // The unmanaged texture: an orange checkerboard.
@@ -146,14 +151,14 @@ static cog_gfx_texture create_unmanaged_texture(void) {
     va_start(args, fmt);
     vsnprintf(text, sizeof text, fmt, args);
     va_end(args);
-    cog_log(COG_LOG_INFO, "%s", text);
-    cog_gfx_text_update(last_event, text, &status_style);
+    core_api->log(COG_LOG_INFO, "%s", text);
+    gfx_api->text_update(last_event, text, &status_style);
 }
 
 static void show_status(void) {
     char text[64];
     snprintf(text, sizeof text, "devices lost: %u", read_counts()->losses);
-    cog_gfx_text_update(status, text, &status_style);
+    gfx_api->text_update(status, text, &status_style);
 }
 
 // The save: the count of losses and of seconds run, read from the world. The write copies its data, and goes on after
@@ -162,7 +167,7 @@ static void save(void) {
     const run_counts *saved = read_counts();
     char text[64];
     int length = snprintf(text, sizeof text, "losses %u\nseconds %u\n", saved->losses, saved->updates / RATE);
-    cog_file_close(cog_file_write("saves/lifecycle.txt", (cog_bytes){text, (size_t)length}));
+    platform_api->file_close(platform_api->file_write("saves/lifecycle.txt", (cog_bytes){text, (size_t)length}));
 }
 
 static void on_close(void *) {
@@ -172,7 +177,7 @@ static void on_close(void *) {
     }
     save();
     note("closed again: saved, quitting");
-    cog_quit();
+    platform_api->quit();
 }
 
 static void on_resize(void *, cog_size size) {
@@ -202,19 +207,19 @@ static void on_gfx_lost(void *) {
     write_counts()->losses++;
     create_unmanaged_texture();
     write_band();
-    cog_gfx_sprite_update(unmanaged_sprite, COG_BYTES(ring));   // copied
+    gfx_api->sprite_update(unmanaged_sprite, COG_BYTES(ring));   // copied
     show_status();
     note("device lost and made again: loss %u", read_counts()->losses);
 }
 
 static void update(void *) {
     // Minimizing is state, not an event: its change is seen here.
-    if (cog_is_window_minimized() != minimized) {
+    if (platform_api->is_window_minimized() != minimized) {
         minimized = !minimized;
         note(minimized ? "minimized" : "restored");
     }
-    if (++write_counts()->updates % LOSS_EVERY == 0) cog_test_lose_device();
-    cog_scene_update(scene);
+    if (++write_counts()->updates % LOSS_EVERY == 0) platform_api->test_lose_device();
+    scene_api->update(scene);
 }
 
 // ---- the scene
@@ -224,10 +229,10 @@ static cog_gfx_text text_at(cog_command_buffer buffer, float x, float y, const c
                             cog_color color) {
     cog_transform transform = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_gfx_text_style style = {.size = size};
-    cog_text text = {.text = cog_gfx_text_create(cog_new_resource_id(), font, string, &style), .color = color};
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_text_component()},
-                                       (const void *const[]){&transform, &text}, 2, nullptr);
+    cog_text text = {.text = gfx_api->text_create(core_api->new_resource_id(), font, string, &style), .color = color};
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){scene_api->transform_component(), scene_api->text_component()},
+                                            (const void *const[]){&transform, &text}, 2, nullptr);
     return text.text;
 }
 
@@ -239,15 +244,15 @@ static cog_transform item(cog_command_buffer buffer, float x, float scale, const
 
 // An entity at x showing texture on a quad SHOWN pixels wide, unlit and sampled nearest; alive once buffer is drained.
 static void texture_item(cog_command_buffer buffer, float x, const char *label, cog_gfx_texture texture) {
-    cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
-        .shader = cog_gfx_shader_get("cog:shaders/unlit")});
-    cog_material_set_binding(material, "base_color_texture", (cog_gfx_bind){.texture = texture});
-    cog_material_set_binding(material, "material_sampler",
-                             (cog_gfx_bind){.sampler = cog_gfx_sampler_get("cog:samplers/nearest_clamp")});
+    cog_material material = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){
+        .shader = gfx_api->shader_get("cog:shaders/unlit")});
+    scene_api->material_set_binding(material, "base_color_texture", (cog_gfx_bind){.texture = texture});
+    scene_api->material_set_binding(material, "material_sampler",
+                             (cog_gfx_bind){.sampler = gfx_api->sampler_get("cog:samplers/nearest_clamp")});
     cog_transform transform = item(buffer, x, SHOWN, label);
-    cog_mesh quad = cog_mesh_get("cog:meshes/quad");
-    cog_command_buffer_create_entities(
-        buffer, 1, (const cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component()},
+    cog_mesh quad = scene_api->mesh_get("cog:meshes/quad");
+    ecs_api->command_buffer_create_entities(
+        buffer, 1, (const cog_component[]){scene_api->transform_component(), scene_api->mesh_component(), scene_api->material_component()},
         (const void *const[]){&transform, &quad, &material}, 3, nullptr);
 }
 
@@ -255,68 +260,74 @@ static void texture_item(cog_command_buffer buffer, float x, const char *label, 
 static void sprite_item(cog_command_buffer buffer, float x, const char *label, cog_gfx_sprite sprite) {
     cog_transform transform = item(buffer, x, 1, label);
     cog_sprite shown = {sprite, {SHOWN, SHOWN}, {255, 255, 255, 255}};
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_sprite_component()},
-                                       (const void *const[]){&transform, &shown}, 2, nullptr);
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){scene_api->transform_component(), scene_api->sprite_component()},
+                                            (const void *const[]){&transform, &shown}, 2, nullptr);
 }
 
 int main(void) {
-    cog_set_window_title("cog: the lifecycle and device loss");
-    cog_set_update_rate(RATE, 0);
-    cog_fs_mount_read_write(cog_fs_rw_create_disk(APP_NAME, ""), "saves/", 0);
-    font = cog_gfx_font_get("cog:fonts/default");
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
+    platform_api = cog_platform_api_get();
+    gfx_api = cog_gfx_api_get();
+    ecs_api = cog_ecs_api_get();
+    scene_api = cog_scene_api_get();
+    platform_api->set_window_title("cog: the lifecycle and device loss");
+    platform_api->set_update_rate(RATE, 0);
+    platform_api->fs_mount_read_write(platform_api->fs_rw_create_disk(APP_NAME, ""), "saves/", 0);
+    font = gfx_api->font_get("cog:fonts/default");
 
     // One unit is one pixel, the origin at the window's centre, +Y up. The camera, the items, the texts and the run's
     // counts are entities, made through one command buffer and alive once it is drained.
-    world = cog_world_create();
-    scene = cog_scene_create(world);
-    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    world = ecs_api->world_create();
+    scene = scene_api->create(world);
+    cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     cog_transform origin = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = background};
-    cog_command_buffer_create_entities(buffer, 1,
-                                       (const cog_component[]){cog_transform_component(), cog_camera_component()},
-                                       (const void *const[]){&origin, &camera}, 2, nullptr);
-    run = cog_component_register("lifecycle.run", sizeof(run_counts));
-    cog_command_buffer_create_entities(buffer, 1, &run, nullptr, 1, &run_entity);   // zeroed
+    ecs_api->command_buffer_create_entities(buffer, 1,
+                                            (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
+                                            (const void *const[]){&origin, &camera}, 2, nullptr);
+    run = ecs_api->component_register("lifecycle.run", sizeof(run_counts));
+    ecs_api->command_buffer_create_entities(buffer, 1, &run, nullptr, 1, &run_entity);   // zeroed
 
-    atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+    atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
-    cog_on_resource_request("gen/checker", false, load_checker, nullptr);
-    cog_on_resource_request("gen/gems/*", false, load_gem, nullptr);
+    cog_plugin_register_loader("gen/checker", false, load_checker, nullptr);
+    cog_plugin_register_loader("gen/gems/*", false, load_gem, nullptr);
 
     // The managed texture, and the band written over it: cog holds the write until the texture has loaded, and
     // applies it after the loader's data.
-    managed_texture = cog_gfx_texture_get("gen/checker");
+    managed_texture = gfx_api->texture_get("gen/checker");
     write_band();
     texture_item(buffer, -480, "managed texture", managed_texture);
 
-    unmanaged_res = cog_new_resource_id();
+    unmanaged_res = core_api->new_resource_id();
     texture_item(buffer, -240, "unmanaged texture", create_unmanaged_texture());
 
-    sprite_item(buffer, 0, "managed sprite", cog_gfx_sprite_get("gen/gems/ruby"));
-    sprite_item(buffer, 240, "managed sprite", cog_gfx_sprite_get("gen/gems/emerald"));
+    sprite_item(buffer, 0, "managed sprite", gfx_api->sprite_get("gen/gems/ruby"));
+    sprite_item(buffer, 240, "managed sprite", gfx_api->sprite_get("gen/gems/emerald"));
 
     disc(ring, (cog_color){235, 235, 245, 255}, SIZE / 4.0f);
-    unmanaged_sprite = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(ring), (cog_size){SIZE, SIZE},
-                                            nullptr);   // copied
+    unmanaged_sprite = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(ring), (cog_size){SIZE, SIZE},
+                                             nullptr);   // copied
     sprite_item(buffer, 480, "unmanaged sprite", unmanaged_sprite);
 
     text_at(buffer, 0, 260, "the device is lost every 5 seconds; close the window twice to quit", 24, white);
     status = text_at(buffer, 0, -180, "", status_style.size, yellow);
     last_event = text_at(buffer, 0, -240, "", status_style.size, white);
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
     show_status();
     note("started");
 
-    cog_on_window_close(on_close, nullptr);
-    cog_on_window_resize(on_resize, nullptr);
-    cog_on_window_focus(on_focus, nullptr);
-    cog_on_app_suspend(on_suspend, nullptr);
-    cog_on_app_resume(on_resume, nullptr);
-    cog_on_app_low_memory(on_low_memory, nullptr);
-    cog_on_gfx_lost(on_gfx_lost, nullptr);
-    cog_on_update(update, nullptr);
+    platform_api->on_window_close(on_close, nullptr);
+    platform_api->on_window_resize(on_resize, nullptr);
+    platform_api->on_window_focus(on_focus, nullptr);
+    platform_api->on_app_suspend(on_suspend, nullptr);
+    platform_api->on_app_resume(on_resume, nullptr);
+    platform_api->on_app_low_memory(on_low_memory, nullptr);
+    gfx_api->on_lost(on_gfx_lost, nullptr);
+    platform_api->on_update(update, nullptr);
     cog_run();
     return 0;
 }

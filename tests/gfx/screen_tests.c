@@ -4,10 +4,8 @@
 // handles, cleared and drawn into in that step's render, sampled by the same handle before and after it, made again
 // by no resize to the same size, and not once destroyed.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
-#include "cog_test.h"
 #include "probe.h"
 #include "run.h"
 #include "test.h"
@@ -43,22 +41,22 @@ static const struct {
 TEST(size_0_0_without_render_target_a_cube_mips_data_or_a_negative_scale_return_0_set_the_last_error_and_log_it) {
     char error[160];
     for (size_t i = 0; i < sizeof refusals / sizeof *refusals; i++) {
-        snprintf(error, sizeof error, "cog_gfx_texture_create: %s", refusals[i].error);
+        snprintf(error, sizeof error, "gfx_api->texture_create: %s", refusals[i].error);
         EXPECT_ERROR(strdup(error));
-        CHECK_EQ_UINT(0, cog_gfx_texture_create(cog_new_resource_id(), &refusals[i].desc).id);
-        CHECK_EQ_STR(error, cog_get_last_error());
+        CHECK_EQ_UINT(0, gfx_api->texture_create(core_api->new_resource_id(), &refusals[i].desc).id);
+        CHECK_EQ_STR(error, core_api->get_last_error());
     }
 }
 
 TEST(with_no_window_nor_offscreen_target_a_screen_sized_target_reads_pending_and_size_0_0) {
-    cog_gfx_texture target = cog_gfx_texture_create(
-        cog_new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .render_target = true});
+    cog_gfx_texture target = gfx_api->texture_create(
+        core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .render_target = true});
     CHECK(target.id != 0);
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(target));
-    cog_size size = cog_gfx_texture_get_size(target);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(target));
+    cog_size size = gfx_api->texture_get_size(target);
     CHECK_EQ_INT(0, size.w);
     CHECK_EQ_INT(0, size.h);
-    cog_gfx_texture_destroy(target);
+    gfx_api->texture_destroy(target);
 }
 
 // A cog_test_run body running checks, whose CHECKs return from it.
@@ -70,26 +68,26 @@ TEST(with_no_window_nor_offscreen_target_a_screen_sized_target_reads_pending_and
 
 // A screen-sized RGBA8 render target at scale.
 static cog_gfx_texture make_target(float scale) {
-    return cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
-                                                                               .screen_scale = scale,
-                                                                               .render_target = true});
+    return gfx_api->texture_create(core_api->new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
+                                                                                .screen_scale = scale,
+                                                                                .render_target = true});
 }
 
 static void step_until_ready(cog_gfx_texture texture) {
-    while (cog_gfx_texture_get_state(texture) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(texture));
+    while (gfx_api->texture_get_state(texture) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(texture));
 }
 
 // The GPU texture handle holds now.
 static void *gpu_of(cog_gfx_texture texture) {
     const cog_gfx_object *object =
-        cog_resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);
+        core_api->resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);
     return object ? object->gpu : nullptr;
 }
 
 #define CHECK_SIZE(w_, h_, texture)                                                                                    \
     do {                                                                                                               \
-        cog_size size_ = cog_gfx_texture_get_size(texture);                                                            \
+        cog_size size_ = gfx_api->texture_get_size(texture);                                                           \
         CHECK_EQ_INT(w_, size_.w);                                                                                     \
         CHECK_EQ_INT(h_, size_.h);                                                                                     \
     } while (0)
@@ -104,9 +102,9 @@ static struct {
 // Clears the full-sized target green and reads it.
 static void render_clearing(void *, cog_gfx_texture) {
     resized.renders++;
-    if (cog_gfx_texture_get_state(resized.full) != COG_RESOURCE_READY) return;
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = resized.full, .clear = {0, 1, 0, 1}}});
-    cog_gfx_pass_end();
+    if (gfx_api->texture_get_state(resized.full) != COG_RESOURCE_READY) return;
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = resized.full, .clear = {0, 1, 0, 1}}});
+    gfx_api->pass_end();
     probe_read(resized.full);
 }
 
@@ -120,19 +118,19 @@ static void resizing(void) {
     // A resize to the same size makes nothing again.
     uint32_t remakes = cog_gfx_screen_remakes;
     void *full_gpu = gpu_of(resized.full), *half_gpu = gpu_of(resized.half);
-    cog_test_window_resize((cog_size){320, 200});
-    CHECK(cog_test_step());
+    platform_api->test_window_resize((cog_size){320, 200});
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(remakes, cog_gfx_screen_remakes);
     CHECK_EQ_PTR(full_gpu, gpu_of(resized.full));
     CHECK_EQ_PTR(half_gpu, gpu_of(resized.half));
     // A resize makes both again before the next step's render, which clears the full one and reads it back.
-    cog_test_window_resize((cog_size){640, 400});
+    platform_api->test_window_resize((cog_size){640, 400});
     uint64_t renders = resized.renders;
     PROBE({639, 399, {0, 255, 0, 255}}, {0, 0, {0, 255, 0, 255}});
     CHECK_EQ_UINT(renders + 1, resized.renders);
     CHECK_EQ_UINT(remakes + 2, cog_gfx_screen_remakes);
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(resized.full));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(resized.half));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(resized.full));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(resized.half));
     CHECK_SIZE(640, 400, resized.full);
     CHECK_SIZE(320, 200, resized.half);
 }
@@ -140,7 +138,9 @@ static void resizing(void) {
 BODY(resizing)
 
 TEST_CHILD(resizes_targets) {
-    cog_on_render(render_clearing, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_clearing, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {320, 200}}, body_resizing, nullptr));
 }
 
@@ -156,24 +156,26 @@ static void destroying(void) {
     cog_gfx_texture kept = make_target(0), destroyed = make_target(0);
     step_until_ready(kept);
     step_until_ready(destroyed);
-    cog_gfx_texture_destroy(destroyed);
+    gfx_api->texture_destroy(destroyed);
     uint32_t remakes = cog_gfx_screen_remakes;
-    cog_test_window_resize((cog_size){30, 20});
-    CHECK(cog_test_step());
+    platform_api->test_window_resize((cog_size){30, 20});
+    CHECK(platform_api->test_step());
     CHECK_EQ_UINT(remakes + 1, cog_gfx_screen_remakes);
     CHECK_SIZE(30, 20, kept);
     // Stale, which this call logs.
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_texture_get_state(destroyed));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->texture_get_state(destroyed));
     char expected[96];
-    snprintf(expected, sizeof expected, "cog_gfx_texture_get_state: resource 0x%016llx is stale",
+    snprintf(expected, sizeof expected, "gfx_api->texture_get_state: resource 0x%016llx is stale",
              (unsigned long long)destroyed.id);
-    CHECK_EQ_STR(expected, cog_get_last_error());
+    CHECK_EQ_STR(expected, core_api->get_last_error());
     printf("stale 0x%016llx\n", (unsigned long long)destroyed.id);
 }
 
 BODY(destroying)
 
 TEST_CHILD(destroys_a_target) {
+    cog_plugin_register_builtins();
+    test_get_apis();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {10, 10}}, body_destroying, nullptr));
 }
 
@@ -186,7 +188,7 @@ TEST(a_screen_sized_target_destroyed_before_a_resize_is_not_made_again_and_its_h
     CHECK(at && sscanf(at, "stale 0x%llx", &stale) == 1);
     char expected[160];
     snprintf(expected, sizeof expected,
-             "ERROR: cog_gfx_texture_get_state: resource 0x%016llx is stale\nstale 0x%016llx\n", stale, stale);
+             "ERROR: gfx_api->texture_get_state: resource 0x%016llx is stale\nstale 0x%016llx\n", stale, stale);
     CHECK_EQ_STR(expected, after_version(&child));
 }
 
@@ -212,35 +214,35 @@ static struct {
 
 // Clears the sampled target, then draws it over the whole screen, sampled, and reads the screen.
 static void render_sampling(void *, cog_gfx_texture target) {
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = drawn.sampled, .clear = drawn.colour}});
-    cog_gfx_pass_end();
-    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target}});
-    cog_gfx_set_pipeline(drawn.pipeline);
-    cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = drawn.sampled});
-    cog_gfx_set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.sampler = drawn.sampler});
-    cog_gfx_draw(0, 3, 1);
-    cog_gfx_pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = drawn.sampled, .clear = drawn.colour}});
+    gfx_api->pass_end();
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target}});
+    gfx_api->set_pipeline(drawn.pipeline);
+    gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = drawn.sampled});
+    gfx_api->set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.sampler = drawn.sampler});
+    gfx_api->draw(0, 3, 1);
+    gfx_api->pass_end();
     probe_read(target);
 }
 
 static void sampling(void) {
     drawn.sampled = make_target(0);
-    drawn.sampler = cog_gfx_sampler_create(cog_new_resource_id(), &(cog_gfx_sampler_desc){
-                                                                      .filter = COG_GFX_FILTER_NEAREST,
-                                                                      .mip_filter = COG_GFX_FILTER_NEAREST,
-                                                                      .address = COG_GFX_ADDRESS_CLAMP,
-                                                                  });
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), sampling_wgsl, nullptr, 0);
-    drawn.pipeline = cog_gfx_pipeline_create(
-        cog_new_resource_id(),
+    drawn.sampler = gfx_api->sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){
+                                                                       .filter = COG_GFX_FILTER_NEAREST,
+                                                                       .mip_filter = COG_GFX_FILTER_NEAREST,
+                                                                       .address = COG_GFX_ADDRESS_CLAMP,
+                                                                   });
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), sampling_wgsl, nullptr, 0);
+    drawn.pipeline = gfx_api->pipeline_create(
+        core_api->new_resource_id(),
         &(cog_gfx_pipeline_desc){.shader = shader, .vertex = "vs", .fragment = "fs", .color[0] = COG_GFX_FORMAT_BGRA8_SRGB});
     drawn.colour = (cog_vec4){1, 0, 0, 1};
-    while (cog_gfx_pipeline_get_state(drawn.pipeline) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(drawn.pipeline));
+    while (gfx_api->pipeline_get_state(drawn.pipeline) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(drawn.pipeline));
     // Red in BGRA order, then green from the texture made again at the resize.
     PROBE({0, 0, {0, 0, 255, 255}}, {19, 19, {0, 0, 255, 255}});
     drawn.colour = (cog_vec4){0, 1, 0, 1};
-    cog_test_window_resize((cog_size){40, 30});
+    platform_api->test_window_resize((cog_size){40, 30});
     PROBE({0, 0, {0, 255, 0, 255}}, {20, 15, {0, 255, 0, 255}}, {39, 29, {0, 255, 0, 255}});
     CHECK_SIZE(40, 30, drawn.sampled);
 }
@@ -248,7 +250,9 @@ static void sampling(void) {
 BODY(sampling)
 
 TEST_CHILD(samples_a_target_across_a_resize) {
-    cog_on_render(render_sampling, nullptr);
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_sampling, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {20, 20}}, body_sampling, nullptr));
 }
 

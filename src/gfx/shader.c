@@ -11,11 +11,12 @@
 // failed or been destroyed, closing the reads still pending. A compiled shader is listed for a device loss, which
 // releases its GPU objects and marks it lost: its id's reload, or the game's create, puts a new shader in its place.
 
-#include "core/core.h"
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/api.h"
 #include "cog.h"
+#include "core/api.h"
 
+#include <stdatomic.h>
 #include <string.h>
 
 typedef struct shader {
@@ -34,46 +35,54 @@ typedef struct embedded_source {
     const char *path, *text;
 } embedded_source;
 
-// The first sources stay in place, so registering them allocates nothing, as before main() runs, before a game sets
-// its allocator.
+// The first sources stay in place, so registering them allocates nothing; their lock is gfx's own, so registering them
+// calls no core.
 constexpr uint32_t first_sources = 16;
 static embedded_source first[first_sources];
 
 static struct {
-    cog_mutex lock;
+    atomic_flag lock;
     embedded_source *sources;
     uint32_t count, capacity;
-} embedded = {.sources = first, .capacity = first_sources};
+} embedded = {.lock = ATOMIC_FLAG_INIT, .sources = first, .capacity = first_sources};
+
+static void lock_embedded(void) {
+    while (atomic_flag_test_and_set_explicit(&embedded.lock, memory_order_acquire)) {}
+}
+
+static void unlock_embedded(void) {
+    atomic_flag_clear_explicit(&embedded.lock, memory_order_release);
+}
 
 void cog_gfx_embed_wgsl(const char *path, const char *text) {
-    cog_mutex_lock(&embedded.lock);
+    lock_embedded();
     uint32_t i = 0;
     while (i < embedded.count && strcmp(embedded.sources[i].path, path) != 0) i++;
     if (i == embedded.count) {
         if (embedded.count == embedded.capacity) {
             embedded.capacity *= 2;
-            embedded_source *more = cog_alloc(embedded.capacity * sizeof *more);
+            embedded_source *more = core_api->alloc(embedded.capacity * sizeof *more);
             memcpy(more, embedded.sources, embedded.count * sizeof *more);
-            if (embedded.sources != first) cog_free(embedded.sources);
+            if (embedded.sources != first) core_api->free(embedded.sources);
             embedded.sources = more;
         }
         embedded.count++;
     }
     embedded.sources[i] = (embedded_source){path, text};
-    cog_mutex_unlock(&embedded.lock);
+    unlock_embedded();
 }
 
 // cog_wgsl_read's lookup of cog: paths: the sources registered.
 static cog_file_state find_embedded(void *, const char *path, cog_bytes *text) {
     cog_file_state state = COG_FILE_NOT_FOUND;
-    cog_mutex_lock(&embedded.lock);
+    lock_embedded();
     for (uint32_t i = 0; i < embedded.count; i++)
         if (strcmp(embedded.sources[i].path, path) == 0) {
             *text = (cog_bytes){embedded.sources[i].text, strlen(embedded.sources[i].text)};
             state = COG_FILE_READY;
             break;
         }
-    cog_mutex_unlock(&embedded.lock);
+    unlock_embedded();
     return state;
 }
 
@@ -84,7 +93,7 @@ static void let_go(shader *s) {
     cog_gfx_made_remove(&s->made);
     cog_gfx_shader_release(s->gpu);
     cog_wgsl_reflection_destroy(s->reflection);
-    cog_free(s);
+    core_api->free(s);
 }
 
 static void let_go_queued(void *data) {
@@ -94,7 +103,7 @@ static void let_go_queued(void *data) {
 static void destroy(void *object) {
     shader *s = object;
     __atomic_store_n(&s->destroyed, true, __ATOMIC_RELEASE);
-    cog_loop_queue(let_go_queued, &s, sizeof s);
+    platform_api->loop_queue(let_go_queued, &s, sizeof s);
 }
 
 const cog_resource_type cog_gfx_shader_resource = {.name = "shader", .destroy = destroy};
@@ -103,12 +112,12 @@ const cog_resource_type cog_gfx_shader_resource = {.name = "shader", .destroy = 
 // "<place>: why", or with no place for line 0.
 static void fail_at(shader *s, const cog_wgsl *w, uint32_t line, uint32_t column, const char *why) {
     if (line == 0 || line > w->line_count) {
-        cog_resource_failed(s->handle, s, "%s", why);
+        core_api->resource_failed(s->handle, s, "%s", why);
         return;
     }
     char place[512];
     cog_wgsl_place(w->lines[line - 1], column, place, sizeof place);
-    cog_resource_failed(s->handle, s, "%s: %s", place, why);
+    core_api->resource_failed(s->handle, s, "%s: %s", place, why);
 }
 
 // A device loss's release: s's GPU objects, its reflection kept, and it lost.
@@ -122,7 +131,7 @@ static bool release_gpu(void *object) {
 // Reflects s's preprocessed module w, false once s has failed in preprocessing or reflecting.
 static bool prepare(shader *s, const cog_wgsl *w) {
     if (w->error) {
-        cog_resource_failed(s->handle, s, "%s", w->error);
+        core_api->resource_failed(s->handle, s, "%s", w->error);
         return false;
     }
     if (!s->reflection) s->reflection = cog_wgsl_reflect((cog_bytes){w->text, w->size});
@@ -138,17 +147,17 @@ static void compile(void *data) {
     if (!__atomic_load_n(&s->destroyed, __ATOMIC_ACQUIRE) && s->reading) {
         const cog_wgsl *w = cog_wgsl_reading_poll(s->reading);
         if (!w) {
-            cog_loop_queue(compile, &s, sizeof s);
+            platform_api->loop_queue(compile, &s, sizeof s);
             return;
         }
         if (prepare(s, w)) {
             cog_gfx_refusal refusal;
             switch (cog_gfx_shader_compile((cog_bytes){w->text, w->size}, s->reflection, &s->gpu, &refusal)) {
             case COG_GFX_NO_DEVICE:
-            case COG_GFX_ANSWER_AWAITED: cog_loop_queue(compile, &s, sizeof s); return;
+            case COG_GFX_ANSWER_AWAITED: platform_api->loop_queue(compile, &s, sizeof s); return;
             case COG_GFX_COMPILED:
                 cog_gfx_made_add(&s->made, s->handle, s, release_gpu);
-                cog_resource_ready(s->handle, s);
+                core_api->resource_ready(s->handle, s);
                 break;
             case COG_GFX_COMPILE_FAILED: fail_at(s, w, refusal.line, refusal.column, refusal.why); break;
             }
@@ -163,68 +172,68 @@ static void compile(void *data) {
 static bool check_define(const char *call, uint32_t i, const char *define) {
     const char *equals = strchr(define, '=');
     if (define[0] == '=' || !define[0]) {
-        cog_fail_at_call(call, "defines[%u] \"%s\" has an empty name", i, define);
+        core_api->fail_at_call(call, "defines[%u] \"%s\" has an empty name", i, define);
         return false;
     }
     if (strpbrk(define, "\r\n")) {
-        cog_fail_at_call(call, "defines[%u] contains a newline", i);
+        core_api->fail_at_call(call, "defines[%u] contains a newline", i);
         return false;
     }
     if (equals && !equals[1]) {
-        cog_fail_at_call(call, "defines[%u] \"%s\" has an empty value", i, define);
+        core_api->fail_at_call(call, "defines[%u] \"%s\" has an empty value", i, define);
         return false;
     }
     return true;
 }
 
-cog_gfx_shader cog_gfx_shader_create(cog_resource res, const char *wgsl, const char *const *defines,
-                                     uint32_t define_count) {
-    static const char call[] = "cog_gfx_shader_create";
+cog_gfx_shader gfx_shader_create(cog_resource res, const char *wgsl, const char *const *defines,
+                                 uint32_t define_count) {
+    static const char call[] = "gfx_api->shader_create";
     if (!wgsl) {
-        cog_fail_at_call(call, "wgsl is NULL");
+        core_api->fail_at_call(call, "wgsl is NULL");
         return (cog_gfx_shader){};
     }
     if (define_count && !defines) {
-        cog_fail_at_call(call, "defines is NULL with a count of %u", define_count);
+        core_api->fail_at_call(call, "defines is NULL with a count of %u", define_count);
         return (cog_gfx_shader){};
     }
     for (uint32_t i = 0; i < define_count; i++) {
         if (!defines[i]) {
-            cog_fail_at_call(call, "defines[%u] is NULL", i);
+            core_api->fail_at_call(call, "defines[%u] is NULL", i);
             return (cog_gfx_shader){};
         }
         if (!check_define(call, i, defines[i])) return (cog_gfx_shader){};
     }
-    shader *s = cog_alloc_zero(sizeof *s);
+    shader *s = core_api->alloc_zero(sizeof *s);
     s->holds = 2;
     // Refused or dropped, s was destroyed, and the work only lets go of it. Destroyed after, the work closes the
     // reading.
-    uint64_t handle = cog_resource_put(res, &cog_gfx_shader_resource, s, COG_RESOURCE_PENDING, call);
+    uint64_t handle = core_api->resource_put(res, &cog_gfx_shader_resource, s, COG_RESOURCE_PENDING, call);
     s->handle = handle;
     if (handle && !__atomic_load_n(&s->destroyed, __ATOMIC_ACQUIRE))
-        s->reading = cog_wgsl_read(cog_resource_id_of(handle), (cog_bytes){wgsl, strlen(wgsl)}, defines, define_count,
-                                   find_embedded, nullptr);
-    cog_loop_queue(compile, &s, sizeof s);
+        s->reading = cog_wgsl_read(core_api->resource_id_of(handle), (cog_bytes){wgsl, strlen(wgsl)}, defines, define_count,
+                               find_embedded, nullptr);
+    platform_api->loop_queue(compile, &s, sizeof s);
     return (cog_gfx_shader){handle};
 }
 
-cog_gfx_shader cog_gfx_shader_get(const char *id) {
-    return (cog_gfx_shader){cog_resource_get(id, &cog_gfx_shader_resource, __func__, nullptr).id};
+cog_gfx_shader gfx_shader_get(const char *id) {
+    return (cog_gfx_shader){core_api->resource_get(id, &cog_gfx_shader_resource, "gfx_api->shader_get", nullptr).id};
 }
 
-cog_resource_state cog_gfx_shader_get_state(cog_gfx_shader shader) {
+cog_resource_state gfx_shader_get_state(cog_gfx_shader shader) {
     cog_resource_state state;
-    cog_resource_object(shader.id, &cog_gfx_shader_resource, "cog_gfx_shader_get_state", &state, nullptr);
+    core_api->resource_object(shader.id, &cog_gfx_shader_resource, "gfx_api->shader_get_state", &state, nullptr);
     return state;
 }
 
-void cog_gfx_shader_destroy(cog_gfx_shader shader) {
-    cog_resource_destroy(shader.id, &cog_gfx_shader_resource, "cog_gfx_shader_destroy");
+void gfx_shader_destroy(cog_gfx_shader shader) {
+    core_api->resource_destroy(shader.id, &cog_gfx_shader_resource, "gfx_api->shader_destroy");
 }
 
 // The shader handle holds once it is ready, NULL before, with its state in *state.
 static struct shader *ready(cog_gfx_shader shader, const char *call, cog_resource_state *state) {
-    struct shader *s = cog_resource_object(shader.id, &cog_gfx_shader_resource, call, state, nullptr);
+    struct shader *s = core_api->resource_object(shader.id, &cog_gfx_shader_resource, call, state, nullptr);
     return *state == COG_RESOURCE_READY ? s : nullptr;
 }
 

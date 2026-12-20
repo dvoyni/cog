@@ -7,19 +7,25 @@
 // - one paragraph three times, wrapped at 360 pixels and aligned left, centre and right, its lines 1.4 font line
 //   heights apart and its characters 0.05 em further apart than the font sets them;
 // - a counter whose text is updated every second, which never shows half drawn;
-// - the same line in a bitmap font and in a pixel font, both made with cog_gfx_font_create from the default font's
+// - the same line in a bitmap font and in a pixel font, both made with gfx_api->font_create from the default font's
 //   TTF, embedded in this file;
 // - a custom text material, a wave, drawing its CogText with fields of its own, its entity's instance component;
 // - a caret, itself a text entity, stepping through a line twice a second, its transform written to place it after
-//   the byte offset of each of the line's characters in turn as cog_gfx_font_layout_text gives them, with that offset
+//   the byte offset of each of the line's characters in turn as gfx_api->font_layout_text gives them, with that offset
 //   written beside it.
 // Every entity is made through one command buffer, drained once; an update writes the caret's transform, updates two
-// texts and calls cog_scene_update. Closing the window, or Cmd-Q, ends it.
+// texts and calls scene_api->update. Closing the window, or Cmd-Q, ends it.
 
 #include <cog.h>
 
 #include <stdio.h>
 #include <string.h>
+
+static const cog_core_api *core_api; // got right after the composition
+static const cog_platform_api *platform_api; // got right after the composition
+static const cog_gfx_api *gfx_api;           // got right after the composition
+static const cog_ecs_api *ecs_api;           // got right after the composition
+static const cog_scene_api *scene_api;       // got right after the composition
 
 // JetBrains Mono, subset to Latin-1: the TTF cog:fonts/default is made from.
 static const unsigned char default_ttf[] = {
@@ -42,15 +48,15 @@ static constexpr cog_vec2 top_left = {-0.5f, 0.5f};
 // A text of string laid out by in, in style, its block placed by its top left.
 static cog_gfx_text text_of(cog_gfx_font in, const char *string, cog_gfx_text_style style) {
     style.pivot = top_left;
-    return cog_gfx_text_create(cog_new_resource_id(), in, string, &style);   // copied
+    return gfx_api->text_create(core_api->new_resource_id(), in, string, &style);   // copied
 }
 
 // An entity showing shown, its text's top left at x, y, recorded into buffer.
 static cog_entity show(float x, float y, cog_text shown) {
     cog_transform at = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_entity entity;
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){cog_transform_component(), cog_text_component()},
-                                       (const void *[]){&at, &shown}, 2, &entity);
+    ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){scene_api->transform_component(), scene_api->text_component()},
+                                            (const void *[]){&at, &shown}, 2, &entity);
     return entity;
 }
 
@@ -103,10 +109,10 @@ static void add_paragraphs(void) {
 
 // The same line in a bitmap font, drawn at its raster size, and in a pixel font, drawn at twice its raster size.
 static void add_bitmap_and_pixel_fonts(void) {
-    cog_gfx_font bitmap = cog_gfx_font_create(cog_new_resource_id(), COG_BYTES(default_ttf),
-                                              &(cog_gfx_font_desc){.rendering = COG_GFX_FONT_BITMAP, .raster_size = 24});
-    cog_gfx_font pixel = cog_gfx_font_create(cog_new_resource_id(), COG_BYTES(default_ttf),
-                                             &(cog_gfx_font_desc){.rendering = COG_GFX_FONT_PIXEL, .raster_size = 16});
+    cog_gfx_font bitmap = gfx_api->font_create(core_api->new_resource_id(), COG_BYTES(default_ttf),
+                                               &(cog_gfx_font_desc){.rendering = COG_GFX_FONT_BITMAP, .raster_size = 24});
+    cog_gfx_font pixel = gfx_api->font_create(core_api->new_resource_id(), COG_BYTES(default_ttf),
+                                              &(cog_gfx_font_desc){.rendering = COG_GFX_FONT_PIXEL, .raster_size = 16});
     text_at(-100, 205, bitmap, "Bitmap font, raster 24, at 24", (cog_gfx_text_style){.size = 24});
     text_at(-100, 170, pixel, "Pixel font, raster 16, at 32", (cog_gfx_text_style){.size = 32});
 }
@@ -142,9 +148,9 @@ typedef struct wave_fields {
 } wave_fields;
 
 static void add_wave(void) {
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), wave_wgsl, nullptr, 0);
-    cog_component waving = cog_component_register("wave", sizeof(wave_fields));
-    cog_material wave = cog_material_create(cog_new_resource_id(),
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), wave_wgsl, nullptr, 0);
+    cog_component waving = ecs_api->component_register("wave", sizeof(wave_fields));
+    cog_material wave = scene_api->material_create(core_api->new_resource_id(),
                                             &(cog_material_desc){.shader = shader,
                                                                  .blend = COG_GFX_BLEND_ALPHA,
                                                                  .no_depth_write = true,
@@ -154,8 +160,8 @@ static void add_wave(void) {
     cog_text shown = {.text = text_of(font, "A custom wave material", (cog_gfx_text_style){.size = 40}),
                       .color = {120, 220, 255, 255}};
     wave_fields fields = {.amplitude = 6, .wavelength = 240, .speed = 0.5f};
-    cog_command_buffer_create_entities(
-        buffer, 1, (cog_component[]){cog_transform_component(), cog_text_component(), cog_material_component(), waving},
+    ecs_api->command_buffer_create_entities(
+        buffer, 1, (cog_component[]){scene_api->transform_component(), scene_api->text_component(), scene_api->material_component(), waving},
         (const void *[]){&at, &shown, &wave, &fields}, 4, nullptr);
 }
 
@@ -167,7 +173,7 @@ static uint64_t updates;
 static void count(void) {
     char text[48];
     snprintf(text, sizeof text, "Updated every second: %llu", (unsigned long long)(updates / RATE));
-    cog_gfx_text_update(counter, text, &counter_style);
+    gfx_api->text_update(counter, text, &counter_style);
 }
 
 // The caret: a text entity of its own, a "|", moved along the line after each character's byte offset in turn, and
@@ -188,8 +194,8 @@ static float right_of(cog_gfx_text_glyph glyph) {
 // is not ready to lay text out.
 static bool place_caret(void) {
     cog_gfx_text_glyph glyphs[sizeof caret_line], bar;
-    uint32_t n = cog_gfx_font_layout_text(font, caret_line, &caret_style, glyphs, sizeof caret_line);
-    if (!n || !cog_gfx_font_layout_text(font, "|", &caret_style, &bar, 1)) return false;
+    uint32_t n = gfx_api->font_layout_text(font, caret_line, &caret_style, glyphs, sizeof caret_line);
+    if (!n || !gfx_api->font_layout_text(font, "|", &caret_style, &bar, 1)) return false;
     uint32_t at = caret_step % (n + 1);
     uint32_t byte = at < n ? glyphs[at].byte_offset : (uint32_t)strlen(caret_line);
     float x = at == 0   ? glyphs[0].rect.x
@@ -197,11 +203,11 @@ static bool place_caret(void) {
                         : (right_of(glyphs[at - 1]) + glyphs[at].rect.x) / 2;
     // Both blocks are one line of the same font, size and pivot, so they share a baseline; the bar's centre goes at x.
     float bar_centre = bar.rect.x + bar.rect.w / 2;
-    cog_transform *placed = cog_entity_write(world, caret, cog_transform_component());
+    cog_transform *placed = ecs_api->entity_write(world, caret, scene_api->transform_component());
     placed->position = (cog_vec3){caret_line_at.x + x - bar_centre, caret_line_at.y, 0};
     char label[48];
     snprintf(label, sizeof label, "caret after byte %u of %u", byte, (unsigned)strlen(caret_line));
-    cog_gfx_text_update(caret_label, label, &caret_label_style);
+    gfx_api->text_update(caret_label, label, &caret_label_style);
     return true;
 }
 
@@ -209,27 +215,33 @@ static void update(void *) {
     if (updates % RATE == 0) count();
     if (updates % (RATE / 2) == 0 && place_caret()) caret_step++;
     updates++;
-    cog_scene_update(scene);
+    scene_api->update(scene);
 }
 
 static void render(void *, cog_gfx_texture target) {
-    cog_scene_render_forward(scene, target);
+    scene_api->render_forward(scene, target);
 }
 
 int main(void) {
-    cog_set_window_title("cog: text");
-    cog_set_window_size((cog_size){1280, 720});
-    cog_set_update_rate(RATE, 0);
+    cog_plugin_register_builtins();
+    core_api = cog_core_api_get();
+    platform_api = cog_platform_api_get();
+    gfx_api = cog_gfx_api_get();
+    ecs_api = cog_ecs_api_get();
+    scene_api = cog_scene_api_get();
+    platform_api->set_window_title("cog: text");
+    platform_api->set_window_size((cog_size){1280, 720});
+    platform_api->set_update_rate(RATE, 0);
 
-    world = cog_world_create();
-    scene = cog_scene_create(world);
-    font = cog_gfx_font_get("cog:fonts/default");
-    buffer = cog_world_get_command_buffer(world);
+    world = ecs_api->world_create();
+    scene = scene_api->create(world);
+    font = gfx_api->font_get("cog:fonts/default");
+    buffer = ecs_api->world_get_command_buffer(world);
 
     // One unit is one pixel, the origin at the window's centre, +Y up.
     cog_camera view = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}};
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){cog_camera_component()}, (const void *[]){&view}, 1,
-                                       nullptr);
+    ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){scene_api->camera_component()}, (const void *[]){&view}, 1,
+                                            nullptr);
 
     add_sizes_colours_and_outlines();
     add_paragraphs();
@@ -244,11 +256,11 @@ int main(void) {
     caret_label = text_of(font, "", caret_label_style);
     show(-150, -298, (cog_text){.text = caret_label, .color = {170, 170, 190, 255}});
 
-    cog_world_submit(world, buffer);
-    cog_world_drain_buffers(world);
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
 
-    cog_on_update(update, nullptr);
-    cog_on_render(render, nullptr);
+    platform_api->on_update(update, nullptr);
+    platform_api->on_render(render, nullptr);
     cog_run();
     return 0;
 }

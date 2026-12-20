@@ -35,7 +35,7 @@ static bool name_holds(const char *name, const char *word) {
 
 // The button names of the gamepad last used, by its device's name: Xbox's for one the name does not place.
 static const button_names *gamepad_names(void) {
-    const char *name = cog_gamepad_get_name((uint32_t)game.gamepad);
+    const char *name = platform_api->gamepad_get_name((uint32_t)game.gamepad);
     static const char *const playstation[] = {"PlayStation", "DualShock", "DualSense", "Sony", "PS3", "PS4", "PS5"};
     static const char *const nintendo[] = {"Nintendo", "Switch", "Joy-Con", "Pro Controller"};
     for (size_t i = 0; i < sizeof playstation / sizeof playstation[0]; i++)
@@ -102,12 +102,12 @@ const char *controls_close_message(void) {
 // draws after every node.
 static cog_entity control_entity(cog_command_buffer buffer, const char *sprite, bool shown) {
     cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
-    cog_sprite drawn = {cog_gfx_sprite_get(sprite), {0, 0}, {255, 255, 255, 255}};
+    cog_sprite drawn = {gfx_api->sprite_get(sprite), {0, 0}, {255, 255, 255, 255}};
     cog_visibility visibility = {shown, LAYER_SPRITES};
     cog_entity entity;
-    cog_command_buffer_create_entities(
+    ecs_api->command_buffer_create_entities(
         buffer, 1,
-        (const cog_component[]){cog_transform_component(), cog_sprite_component(), cog_visibility_component()},
+        (const cog_component[]){scene_api->transform_component(), scene_api->sprite_component(), scene_api->visibility_component()},
         (const void *const[]){&transform, &drawn, &visibility}, 3, &entity);
     return entity;
 }
@@ -116,13 +116,13 @@ void controls_show_touch(bool shown) {
     game.touch.shown = shown;
     const cog_entity controls[] = {game.touch.stick, game.touch.knob, game.touch.button};
     for (size_t i = 0; i < sizeof controls / sizeof controls[0]; i++) {
-        cog_visibility *visibility = cog_entity_write(game.world, controls[i], cog_visibility_component());
+        cog_visibility *visibility = ecs_api->entity_write(game.world, controls[i], scene_api->visibility_component());
         visibility->visible = shown;
     }
 }
 
 void controls_create(cog_command_buffer buffer) {
-    cog_platform platform = cog_get_platform_info().platform;
+    cog_platform platform = platform_api->get_platform_info().platform;
     game.touch.shown = platform == COG_PLATFORM_IOS || platform == COG_PLATFORM_ANDROID;
     game.touch.stick = control_entity(buffer, "art/stick", game.touch.shown);
     game.touch.knob = control_entity(buffer, "art/knob", game.touch.shown);
@@ -131,14 +131,14 @@ void controls_create(cog_command_buffer buffer) {
 
 // Draws a control's sprite at scale window pixels an art pixel, its art art_pixels square.
 static void size_control(cog_entity control, float art_pixels, float scale) {
-    cog_sprite *sprite = cog_entity_write(game.world, control, cog_sprite_component());
+    cog_sprite *sprite = ecs_api->entity_write(game.world, control, scene_api->sprite_component());
     sprite->size = (cog_vec2){art_pixels * scale, art_pixels * scale};
 }
 
 // Places a control's middle at a window pixel, rounded to a whole one so its art pixels stay crisp.
 static void place_control(cog_entity control, cog_vec2 pixel) {
-    cog_size window = cog_get_window_size();
-    cog_transform *transform = cog_entity_write(game.world, control, cog_transform_component());
+    cog_size window = platform_api->get_window_size();
+    cog_transform *transform = ecs_api->entity_write(game.world, control, scene_api->transform_component());
     transform->position = (cog_vec3){roundf(pixel.x) - (float)window.w / 2, (float)window.h / 2 - roundf(pixel.y), 0};
 }
 
@@ -153,8 +153,8 @@ static void place_knob(cog_vec2 way) {
 // Places the controls in the lower corners of the safe area, again whenever it, the window's size or the zoom changes.
 static void fit_touch_controls(void) {
     touch_controls *on_screen = &game.touch;
-    cog_rect area = cog_get_window_safe_area();
-    cog_size window = cog_get_window_size();
+    cog_rect area = platform_api->get_window_safe_area();
+    cog_size window = platform_api->get_window_size();
     if (!memcmp(&area, &on_screen->fitted_area, sizeof area) && window.w == on_screen->fitted_size.w &&
         window.h == on_screen->fitted_size.h && game.zoom == on_screen->fitted_zoom)
         return;
@@ -191,7 +191,7 @@ static cog_vec2 stick_way(cog_vec2 pixel) {
 static void read_touches(controls *c) {
     touch_controls *on_screen = &game.touch;
     uint32_t count;
-    const cog_touch *touches = cog_get_touches(&count);
+    const cog_touch *touches = platform_api->get_touches(&count);
     uint32_t fingers = 0;
     bool pressed = false;
     for (uint32_t i = 0; i < count; i++) {
@@ -211,7 +211,7 @@ static void read_touches(controls *c) {
         const cog_touch *touch = &touches[i];
         if (touch->pressed) {
             if (game.closing) {
-                bool left = touch->position.x < (float)cog_get_window_size().w / 2;
+                bool left = touch->position.x < (float)platform_api->get_window_size().w / 2;
                 c->save |= left;
                 c->back |= !left;
             } else if (game.menu != MENU_NONE) {
@@ -241,22 +241,22 @@ static void read_touches(controls *c) {
 // Reads every gamepad: the left stick past its dead zone or the D-pad walks, and the buttons by their use.
 static void read_gamepads(controls *c) {
     for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) {
-        if (!cog_is_gamepad_connected(slot)) continue;
-        cog_vec2 stick = {cog_gamepad_get_axis(slot, COG_GAMEPAD_LEFT_X),
-                          -cog_gamepad_get_axis(slot, COG_GAMEPAD_LEFT_Y)};
+        if (!platform_api->is_gamepad_connected(slot)) continue;
+        cog_vec2 stick = {platform_api->gamepad_get_axis(slot, COG_GAMEPAD_LEFT_X),
+                          -platform_api->gamepad_get_axis(slot, COG_GAMEPAD_LEFT_Y)};
         bool tilted = cog_vec2_length(stick) >= STICK_DEAD_ZONE;
         cog_vec2 dpad = {
-            (float)cog_is_gamepad_button_down(slot, COG_GAMEPAD_DPAD_RIGHT) -
-                (float)cog_is_gamepad_button_down(slot, COG_GAMEPAD_DPAD_LEFT),
-            (float)cog_is_gamepad_button_down(slot, COG_GAMEPAD_DPAD_UP) -
-                (float)cog_is_gamepad_button_down(slot, COG_GAMEPAD_DPAD_DOWN),
+            (float)platform_api->is_gamepad_button_down(slot, COG_GAMEPAD_DPAD_RIGHT) -
+                (float)platform_api->is_gamepad_button_down(slot, COG_GAMEPAD_DPAD_LEFT),
+            (float)platform_api->is_gamepad_button_down(slot, COG_GAMEPAD_DPAD_UP) -
+                (float)platform_api->is_gamepad_button_down(slot, COG_GAMEPAD_DPAD_DOWN),
         };
         if (tilted) c->way = cog_vec2_add(c->way, stick);
         c->way = cog_vec2_add(c->way, dpad);
-        bool south = cog_is_gamepad_button_pressed(slot, COG_GAMEPAD_SOUTH),
-             east = cog_is_gamepad_button_pressed(slot, COG_GAMEPAD_EAST),
-             west = cog_is_gamepad_button_pressed(slot, COG_GAMEPAD_WEST),
-             start = cog_is_gamepad_button_pressed(slot, COG_GAMEPAD_START);
+        bool south = platform_api->is_gamepad_button_pressed(slot, COG_GAMEPAD_SOUTH),
+             east = platform_api->is_gamepad_button_pressed(slot, COG_GAMEPAD_EAST),
+             west = platform_api->is_gamepad_button_pressed(slot, COG_GAMEPAD_WEST),
+             start = platform_api->is_gamepad_button_pressed(slot, COG_GAMEPAD_START);
         if (game.closing) {
             c->save |= south;
             c->quit |= west;
@@ -273,7 +273,7 @@ static void read_gamepads(controls *c) {
 }
 
 static bool held(cog_key key) {
-    return cog_is_key_down(key);
+    return platform_api->is_key_down(key);
 }
 
 static void read_keys(controls *c) {
@@ -281,23 +281,23 @@ static void read_keys(controls *c) {
         (float)(held(COG_KEY_D) || held(COG_KEY_RIGHT)) - (float)(held(COG_KEY_A) || held(COG_KEY_LEFT)),
         (float)(held(COG_KEY_W) || held(COG_KEY_UP)) - (float)(held(COG_KEY_S) || held(COG_KEY_DOWN)),
     };
-    bool click = cog_is_mouse_button_pressed(COG_MOUSE_LEFT);
-    bool escape = cog_is_key_pressed(COG_KEY_ESCAPE) || cog_is_key_pressed(COG_KEY_P);
+    bool click = platform_api->is_mouse_button_pressed(COG_MOUSE_LEFT);
+    bool escape = platform_api->is_key_pressed(COG_KEY_ESCAPE) || platform_api->is_key_pressed(COG_KEY_P);
     c->way = cog_vec2_add(c->way, way);
     if (game.closing) {
         // Alt+Enter toggles fullscreen, and answers nothing.
         bool alt = held(COG_KEY_LEFT_ALT) || held(COG_KEY_RIGHT_ALT);
-        c->save |= cog_is_key_pressed(COG_KEY_Y) || (cog_is_key_pressed(COG_KEY_ENTER) && !alt);
-        c->quit |= cog_is_key_pressed(COG_KEY_N);
+        c->save |= platform_api->is_key_pressed(COG_KEY_Y) || (platform_api->is_key_pressed(COG_KEY_ENTER) && !alt);
+        c->quit |= platform_api->is_key_pressed(COG_KEY_N);
         c->back |= escape;
     } else {
         c->pause |= escape;
-        if (click && !cog_ui_is_pointer_taken(game.ui)) {
+        if (click && !ui_api->is_pointer_taken(game.ui)) {
             c->act = c->aimed = true;
-            c->target = cog_get_mouse_position();
+            c->target = platform_api->get_mouse_position();
         }
     }
-    c->lose_device |= cog_is_key_pressed(LOSS_KEY);
+    c->lose_device |= platform_api->is_key_pressed(LOSS_KEY);
     if (way.x || way.y || click || escape || c->save || c->quit) game.input = INPUT_KEYS;
 }
 
@@ -307,7 +307,7 @@ controls controls_read(void) {
     read_keys(&c);
     read_gamepads(&c);
     // What ui read this update is the menus', though it still says which input was used last.
-    if (cog_ui_is_navigation_taken(game.ui)) c = (controls){.lose_device = c.lose_device};
+    if (ui_api->is_navigation_taken(game.ui)) c = (controls){.lose_device = c.lose_device};
     read_touches(&c);
     if (c.way.x || c.way.y) c.way = cog_vec2_normalize(c.way);
     return c;
@@ -315,6 +315,6 @@ controls controls_read(void) {
 
 void controls_feel_hit(void) {
     for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++)
-        if (cog_is_gamepad_connected(slot)) cog_gamepad_rumble(slot, 0.8f, 0.4f, 0.25f);
-    cog_vibrate(0.6f, 0.15f);
+        if (platform_api->is_gamepad_connected(slot)) platform_api->gamepad_rumble(slot, 0.8f, 0.4f, 0.25f);
+    platform_api->vibrate(0.6f, 0.15f);
 }

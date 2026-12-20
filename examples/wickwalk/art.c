@@ -23,8 +23,8 @@ static cog_gfx_sprite insert_art(cog_resource res, const char *const *rows, int 
             const char *key = strchr(keys, rows[y][x]);
             if (key) pixels[y * w + x] = palette[key - keys];
         }
-    return cog_gfx_atlas_insert(res, atlas, (cog_bytes){pixels, (size_t)(w * h) * sizeof(cog_color)}, (cog_size){w, h},
-                                desc);   // copied
+    return gfx_api->atlas_insert(res, atlas, (cog_bytes){pixels, (size_t)(w * h) * sizeof(cog_color)}, (cog_size){w, h},
+                                 desc);   // copied
 }
 
 #define ROWS(rows) rows, (int)(sizeof rows / sizeof rows[0])
@@ -80,9 +80,9 @@ static void load_walk(void *, cog_resource res, const char *, cog_bytes, bool) {
     for (int i = 0; i < WALK_FRAMES; i++) {
         char sub_id[64];
         snprintf(sub_id, sizeof sub_id, WALK_SHEET "#walk/%d", i);
-        frames[i] = insert_walk_frame(cog_resource_id(sub_id), i);
+        frames[i] = insert_walk_frame(core_api->resource_id(sub_id), i);
     }
-    cog_animation_create_flipbook(res, frames, WALK_FRAMES, walk_durations, 0);
+    scene_api->animation_create_flipbook(res, frames, WALK_FRAMES, walk_durations, 0);
 }
 
 // ---- everything else, one sprite an id
@@ -134,8 +134,8 @@ static void draw_floor(cog_resource res) {
             bool joint = y % 8 == 7 || sx % 8 == 7;
             pixels[y * 16 + x] = joint ? mortar : stones[(sx / 8 + row) % 2];
         }
-    cog_gfx_atlas_insert(res, atlas, COG_BYTES(pixels), (cog_size){16, 16},
-                         &(cog_gfx_sprite_desc){.flags = COG_GFX_SPRITE_WRAP});
+    gfx_api->atlas_insert(res, atlas, COG_BYTES(pixels), (cog_size){16, 16},
+                          &(cog_gfx_sprite_desc){.flags = COG_GFX_SPRITE_WRAP});
 }
 
 // The yard's wall, a 24 by 24 9-slice whose WALL-pixel border keeps its size: an outline, stone with a mortar line,
@@ -154,8 +154,8 @@ static void draw_wall(cog_resource res) {
                                    : edge == WALL / 2  ? mortar
                                                        : stone;
         }
-    cog_gfx_atlas_insert(res, atlas, COG_BYTES(pixels), (cog_size){SIZE, SIZE},
-                         &(cog_gfx_sprite_desc){.nine_slice = {WALL, WALL, WALL, WALL}});
+    gfx_api->atlas_insert(res, atlas, COG_BYTES(pixels), (cog_size){SIZE, SIZE},
+                          &(cog_gfx_sprite_desc){.nine_slice = {WALL, WALL, WALL, WALL}});
 }
 
 // A disc size pixels across, its middle on a pixel's corner: its outer ring_width pixels in ring, the rest in fill,
@@ -171,8 +171,8 @@ static void draw_disc(cog_resource res, int size, int ring_width, cog_color ring
                                    : from_middle > radius - (float)ring_width ? ring
                                                                        : fill;
         }
-    cog_gfx_atlas_insert(res, atlas, (cog_bytes){pixels, (size_t)(size * size) * sizeof(cog_color)},
-                         (cog_size){size, size}, nullptr);   // copied
+    gfx_api->atlas_insert(res, atlas, (cog_bytes){pixels, (size_t)(size * size) * sizeof(cog_color)},
+                          (cog_size){size, size}, nullptr);   // copied
 }
 
 // The touch controls: the stick, a ring the knob moves in; the knob; and the button, a spark's colours.
@@ -194,11 +194,11 @@ static void load_art(void *, cog_resource res, const char *id, cog_bytes, bool) 
         draw_disc(res, CONTROL_PIXELS / 2, 1, control_ring, (cog_color){206, 198, 228, 160}, 0);
     else if (!strcmp(name, "button")) draw_disc(res, CONTROL_PIXELS, 2, (cog_color){255, 140, 40, 220},
                                                 (cog_color){255, 140, 40, 120}, 4);
-    else cog_resource_fail(res, "no sprite is drawn for %s", id);
+    else core_api->resource_fail(res, "no sprite is drawn for %s", id);
 }
 
 void art_register(cog_gfx_atlas into) {
     atlas = into;
-    cog_on_resource_request("art/*", false, load_art, nullptr);
-    cog_on_resource_request(WALK_SHEET, false, load_walk, nullptr);
+    cog_plugin_register_loader("art/*", false, load_art, nullptr);
+    cog_plugin_register_loader(WALK_SHEET, false, load_walk, nullptr);
 }
