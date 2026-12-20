@@ -1,6 +1,6 @@
 // The proof on the world: the sprites are entities carrying cog_transform, cog_sprite and the game's velocity, moved by
 // one query walk, a wave spawned and the oldest destroyed through one command buffer, then one drain and one
-// cog_scene_update, whatever their number.
+// scene_api->update, whatever their number.
 
 #include "bench.h"
 
@@ -10,6 +10,7 @@
 const char side[] = "C, world";
 
 static const cog_ecs_api *ecs_api; // got as the first scenario starts, after bench.c's composition
+static const cog_scene_api *scene_api; // got as the first scenario starts, after bench.c's composition
 static cog_world world;
 static cog_scene scene;
 static cog_query walkers;
@@ -22,6 +23,7 @@ static cog_vec2 *velocities;
 
 void scenario_start(uint32_t size) {
     ecs_api = cog_ecs_api_get();
+    scene_api = cog_scene_api_get();
     wave_size = size;
     updates = 0;
     waves = calloc((size_t)WAVES * size, sizeof *waves);
@@ -29,19 +31,19 @@ void scenario_start(uint32_t size) {
     sprites = malloc(size * sizeof *sprites);
     velocities = malloc(size * sizeof *velocities);
     world = ecs_api->world_create();
-    scene = cog_scene_create(world);
+    scene = scene_api->create(world);
     if (!velocity_component) velocity_component = ecs_api->component_register("velocity", sizeof(cog_vec2));
-    walkers = ecs_api->query_create(world, (cog_term[]){{cog_transform_component(), 0}, {velocity_component, 0}}, 2);
+    walkers = ecs_api->query_create(world, (cog_term[]){{scene_api->transform_component(), 0}, {velocity_component, 0}}, 2);
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     cog_camera view = {.projection = COG_CAMERA_ORTHOGRAPHIC, .height = VIEW_HEIGHT};
-    ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){cog_camera_component()}, (const void *[]){&view}, 1,
+    ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){scene_api->camera_component()}, (const void *[]){&view}, 1,
                                             NULL);
     ecs_api->world_submit(world, buffer);
     ecs_api->world_drain_buffers(world);
 }
 
 void scenario_end(void) {
-    cog_scene_destroy(scene);
+    scene_api->destroy(scene);
     ecs_api->world_destroy(world);
     free(waves);
     free(transforms);
@@ -61,7 +63,7 @@ static void record_wave(cog_command_buffer buffer) {
     uint32_t wave = updates / WAVE_UPDATES;
     cog_entity *slot = waves + (size_t)(wave % WAVES) * wave_size;
     if (wave >= WAVES) CALL(ecs_api->command_buffer_destroy_entities(buffer, slot, wave_size));
-    const cog_component components[] = {cog_transform_component(), cog_sprite_component(), velocity_component};
+    const cog_component components[] = {scene_api->transform_component(), scene_api->sprite_component(), velocity_component};
     const void *const values[] = {transforms, sprites, velocities};
     CALL(ecs_api->command_buffer_create_entities(buffer, wave_size, components, values, 3, slot));
 }
@@ -91,6 +93,6 @@ void scenario_update(void *payload) {
         CALL(ecs_api->world_submit(world, buffer));
     }
     CALL(ecs_api->world_drain_buffers(world));
-    CALL(cog_scene_update(scene));
+    CALL(scene_api->update(scene));
     updates++;
 }

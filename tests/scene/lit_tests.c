@@ -167,18 +167,18 @@ static d3 pixel_centre(int32_t x, int32_t y) {
 
 // A lit material of base colour, emissive, metallic and roughness, opaque.
 static cog_material lit(cog_vec3 base_color, cog_vec3 emissive, float metallic, float roughness) {
-    cog_material material = cog_material_create(
+    cog_material material = scene_api->material_create(
         core_api->new_resource_id(), &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/lit")});
     const float data[12] = {base_color.x, base_color.y, base_color.z, 1, emissive.x, emissive.y, emissive.z,
                             metallic,     roughness};
-    cog_material_set_binding(material, "material", (cog_gfx_bind){.data = COG_BYTES(data)});
+    scene_api->material_set_binding(material, "material", (cog_gfx_bind){.data = COG_BYTES(data)});
     return material;
 }
 
 // An entity carrying light l, at position, turned by rotation; and l as the shader reads it.
 static light add_light(cog_vec3 position, cog_quat rotation, const cog_light *l) {
     const cog_transform transform = {position, rotation, {1, 1, 1}};
-    make_entity((const cog_component[]){cog_transform_component(), cog_light_component()},
+    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->light_component()},
                 (const void *const[]){&transform, l}, 2);
     return (light){
         .type = l->type,
@@ -196,15 +196,15 @@ static light add_light(cog_vec3 position, cog_quat rotation, const cog_light *l)
 // The scene, with an orthographic camera of layers at the origin clearing to blue, and ambient light.
 static void make_scene(uint32_t layers, cog_vec3 ambient) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, cog_camera_component()))->layers = layers;
-    cog_scene_set_ambient_light(scene, ambient);
+    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()))->layers = layers;
+    scene_api->set_ambient_light(scene, ambient);
 }
 
 // A square of the built-in quad, size across, at x, y, in layers, with material.
 static cog_entity square_of(float x, float y, float size, uint32_t layers, cog_material material) {
     cog_entity entity = square((cog_entity){}, x, y, material);
     transform_of(scene_world, entity)->scale = (cog_vec3){size, size, 1};
-    put(scene_world, entity, cog_visibility_component(), &(cog_visibility){true, layers});
+    put(scene_world, entity, scene_api->visibility_component(), &(cog_visibility){true, layers});
     return entity;
 }
 
@@ -331,7 +331,7 @@ static void in_ambient_light(void) {
     // Black by default; emission shows on its own.
     PROBE({AT(-100, 0), BLACK}, expect(100, 0, of(glow)), {AT(0, 0), BLUE});
     // The ambient light times the base colour, plus emission.
-    cog_scene_set_ambient_light(scene, (cog_vec3){0.2f, 0.4f, 0.6f});
+    scene_api->set_ambient_light(scene, (cog_vec3){0.2f, 0.4f, 0.6f});
     PROBE(expect(-100, 0, (d3){0.1, 0.4, 0.6}), expect(100, 0, (d3){0.1 + 0.25, 0.4 + 0.125, 0.6}));
 }
 
@@ -435,11 +435,11 @@ static cog_entity square_mesh(float x, cog_mesh_layout layout, cog_material mate
             vertices[size++] = (1 - corner_y[i]) / 2;
         }
     }
-    cog_mesh mesh = cog_mesh_create(core_api->new_resource_id(), layout, (cog_bytes){vertices, size * sizeof(float)},
+    cog_mesh mesh = scene_api->mesh_create(core_api->new_resource_id(), layout, (cog_bytes){vertices, size * sizeof(float)},
                                     COG_BYTES(indices));
     const cog_transform transform = {{x, 0, 0}, cog_quat_identity(), {40, 40, 1}};
     return make_entity(
-        (const cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component()},
+        (const cog_component[]){scene_api->transform_component(), scene_api->mesh_component(), scene_api->material_component()},
         (const void *const[]){&transform, &mesh, &material}, 3);
 }
 
@@ -452,26 +452,26 @@ static void texturing(void) {
     // A base colour texture: red and green on top, blue and grey below.
     static const uint8_t quadrants[] = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 128, 128, 128, 255};
     cog_material based = lit(white, (cog_vec3){}, 0, 1);
-    cog_material_set_binding(based, "base_color_texture", (cog_gfx_bind){.texture = texture_of(2, quadrants)});
-    cog_material_set_binding(based, "material_sampler", (cog_gfx_bind){.sampler = nearest});
+    scene_api->material_set_binding(based, "base_color_texture", (cog_gfx_bind){.texture = texture_of(2, quadrants)});
+    scene_api->material_set_binding(based, "material_sampler", (cog_gfx_bind){.sampler = nearest});
     square_of(-250, 0, 80, 1, based);
     // A metallic-roughness texture: roughness 0.2 in G and metallic 1 in B, times the material's 1 and 1.
     static const uint8_t metal_smooth[4] = {0, 51, 255, 255};
     cog_material metal = lit((cog_vec3){0.8f, 0.6f, 0.4f}, (cog_vec3){}, 1, 1);
-    cog_material_set_binding(metal, "metallic_roughness_texture",
+    scene_api->material_set_binding(metal, "metallic_roughness_texture",
                              (cog_gfx_bind){.texture = texture_of(1, metal_smooth)});
     square_of(-150, 0, 80, 1, metal);
     // A normal texture tilting the normal toward +X, the quad's tangent.
     static const uint8_t tilted[4] = {204, 128, 230, 255};
     cog_material bumped = lit(white, (cog_vec3){}, 0, 1);
-    cog_material_set_binding(bumped, "normal_texture", (cog_gfx_bind){.texture = texture_of(1, tilted)});
+    scene_api->material_set_binding(bumped, "normal_texture", (cog_gfx_bind){.texture = texture_of(1, tilted)});
     square_of(-50, 0, 80, 1, bumped);
     // Without UV, a black base colour texture is left out; without tangents, or without normals, so is the normal
     // texture, the last shaded flat.
     static const uint8_t black[4] = {0, 0, 0, 255};
     cog_material unsampled = lit(white, (cog_vec3){}, 0, 1);
-    cog_material_set_binding(unsampled, "base_color_texture", (cog_gfx_bind){.texture = texture_of(1, black)});
-    cog_material_set_binding(unsampled, "normal_texture", (cog_gfx_bind){.texture = texture_of(1, tilted)});
+    scene_api->material_set_binding(unsampled, "base_color_texture", (cog_gfx_bind){.texture = texture_of(1, black)});
+    scene_api->material_set_binding(unsampled, "normal_texture", (cog_gfx_bind){.texture = texture_of(1, tilted)});
     square_mesh(50, (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3}}, unsampled);
     square_mesh(150, (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X2}},
                 bumped);
@@ -517,7 +517,7 @@ static void by_default(void) {
     make_scene(1, (cog_vec3){});
     const light sun = directional((cog_vec3){1, 0, 0}, -30, 2, 1);
     cog_entity entity = square_of(0, 0, 100, 1, (cog_material){});
-    CHECK(!ecs_api->entity_read(scene_world, entity, cog_material_component()));
+    CHECK(!ecs_api->entity_read(scene_world, entity, scene_api->material_component()));
     CHECK(settle_lit());
     PROBE(expect(0, 0, sunlit(&sun, mapped_normal(flat_texel), (d3){1, 1, 1}, 0, 1)),
           {AT(60, 0), BLUE});
@@ -573,9 +573,9 @@ static void customizing(void) {
     const cog_mesh_layout layout = {{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3}};
     cog_material lit_material = lit((cog_vec3){0.7f, 0.5f, 0.3f}, (cog_vec3){}, 0.5f, 0.5f);
     cog_gfx_shader custom = gfx_api->shader_create(core_api->new_resource_id(), custom_wgsl, nullptr, 0);
-    cog_material custom_material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = custom});
+    cog_material custom_material = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = custom});
     square_mesh(-100, layout, lit_material);
-    put(scene_world, square_mesh(100, layout, custom_material), cog_visibility_component(), &(cog_visibility){true, 2});
+    put(scene_world, square_mesh(100, layout, custom_material), scene_api->visibility_component(), &(cog_visibility){true, 2});
     probe_point points[10];
     int n = 0;
     for (int32_t dx = -30; dx <= 30; dx += 15) {

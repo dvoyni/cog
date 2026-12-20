@@ -92,7 +92,7 @@ static void load_face(void *normal, cog_resource res, const char *, cog_bytes, b
     vertex vertices[4];
     uint32_t indices[6];
     face((cog_vec3){0, 0, 0}, *(const cog_vec3 *)normal, (cog_vec3){1, 0, 0}, vertices, 0, indices);
-    cog_mesh_create(res, built_in_layout, COG_BYTES(vertices), COG_BYTES(indices));
+    scene_mesh_create(res, built_in_layout, COG_BYTES(vertices), COG_BYTES(indices));
 }
 
 // The cube: 1 by 1 by 1, centred, each face its own four corners, facing out; the side faces' tops toward +Y, the top
@@ -106,7 +106,7 @@ static void load_cube(void *, cog_resource res, const char *, cog_bytes, bool) {
     uint32_t indices[36];
     for (uint32_t i = 0; i < 6; i++)
         face(cog_vec3_scale(faces[i][0], 0.5f), faces[i][0], faces[i][1], vertices, i * 4, indices + i * 6);
-    cog_mesh_create(res, built_in_layout, COG_BYTES(vertices), COG_BYTES(indices));
+    scene_mesh_create(res, built_in_layout, COG_BYTES(vertices), COG_BYTES(indices));
 }
 
 // The sphere's segments around Y and rings from pole to pole.
@@ -148,7 +148,7 @@ static void load_sphere(void *, cog_resource res, const char *, cog_bytes, bool)
             }
         }
     }
-    cog_mesh_create(res, built_in_layout, (cog_bytes){vertices, vertex_count * sizeof *vertices},
+    scene_mesh_create(res, built_in_layout, (cog_bytes){vertices, vertex_count * sizeof *vertices},
                     (cog_bytes){indices, n * sizeof *indices});
     core_api->free(vertices);
     core_api->free(indices);
@@ -293,7 +293,7 @@ bool scene_shader_variants_pending(void) {
 
 // "cog:materials/default": "cog:shaders/lit", opaque.
 static void load_default_material(void *, cog_resource res, const char *, cog_bytes, bool) {
-    scene_material_create(res, &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/lit")},
+    scene_material_make(res, &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/lit")},
                           "cog:materials/default");
 }
 

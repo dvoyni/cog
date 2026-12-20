@@ -12,8 +12,8 @@
 constexpr float default_intensity = 1, default_range = 10;
 constexpr float default_inner_degrees = 30, default_outer_degrees = 45;
 
-const cog_entity *cog_scene_get_visible_lights(cog_scene scene, cog_entity camera, uint32_t *count) {
-    static const char call[] = "cog_scene_get_visible_lights";
+const cog_entity *scene_get_visible_lights(cog_scene scene, cog_entity camera, uint32_t *count) {
+    static const char call[] = "scene_api->get_visible_lights";
     if (count) *count = 0;
     cog_world world;
     scene_lights *lights = scene_get_lights(scene, call);

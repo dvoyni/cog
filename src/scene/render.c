@@ -1,6 +1,6 @@
 // Drawing a scene (api.md, scene; architecture.md, Scene, Render pipelines, Time and animation, Materials, Instancing
 // and Cameras): a scene's update, the frame's CPU work, the work all pipelines share, done at the frame's first draw of
-// the scene, and the forward pipeline, a "color" pass per camera in order, each drawn by cog_scene_draw in one gfx
+// the scene, and the forward pipeline, a "color" pass per camera in order, each drawn by scene_draw in one gfx
 // pass, in the render callback.
 //
 // A scene's update settles its world's tree, advances its clock by the time since its last update, or since it was
@@ -36,7 +36,7 @@
 // keeps them, but for the first camera drawing into a target in a frame, which always clears all of its depth, since
 // what it holds is the last frame's. A pass's load clears the whole target, so a camera whose viewport leaves part of
 // it out clears its viewport by drawing "cog:shaders/clear" over it instead, keeping the rest. Each of its passes draws
-// the scene's debug shapes last (debug.c); cog_scene_draw_debug draws them for a game's own pass in a gfx pass of its
+// the scene's debug shapes last (debug.c); scene_draw_debug draws them for a game's own pass in a gfx pass of its
 // own, over what the pass's targets hold.
 //
 // A device loss takes scene's own GPU objects with it, which no id's reload makes again. The first prepare after it
@@ -233,23 +233,23 @@ scene_cameras *scene_get_camera_list(cog_scene scene, const char *call) {
 
 // The clock and the ambient light.
 
-void cog_scene_set_time_scale(cog_scene scene, float scale) {
-    scene_render *r = scene_get_render(scene, __func__);
+void scene_set_time_scale(cog_scene scene, float scale) {
+    scene_render *r = scene_get_render(scene, "scene_api->set_time_scale");
     if (!r) return;
     if (!isfinite(scale)) {
-        core_api->fail_at_call(__func__, "scale is %g, not a finite number", (double)scale);
+        core_api->fail_at_call("scene_api->set_time_scale", "scale is %g, not a finite number", (double)scale);
         return;
     }
     r->time_scale = scale;
 }
 
-double cog_scene_get_time(cog_scene scene) {
-    scene_render *r = scene_get_render(scene, __func__);
+double scene_get_time(cog_scene scene) {
+    scene_render *r = scene_get_render(scene, "scene_api->get_time");
     return r ? r->time : 0;
 }
 
-void cog_scene_set_ambient_light(cog_scene scene, cog_vec3 color) {
-    scene_render *r = scene_get_render(scene, __func__);
+void scene_set_ambient_light(cog_scene scene, cog_vec3 color) {
+    scene_render *r = scene_get_render(scene, "scene_api->set_ambient_light");
     if (r) r->ambient_light = color;
 }
 
@@ -263,7 +263,7 @@ static uint32_t room_for(uint32_t size) {
 // "cog:materials/default", which a node with a mesh and no material draws: an embedded id, whose handle never changes.
 static cog_material default_material(void) {
     static cog_material material; // the main thread's
-    if (!material.id) material = cog_material_get("cog:materials/default");
+    if (!material.id) material = scene_material_get("cog:materials/default");
     return material;
 }
 
@@ -294,7 +294,7 @@ static void keep(scene_render *r, const cog_chunk *chunk, uint32_t row, uint32_t
     cog_box placed = {};
     bool clipped = memcmp(own->clip, (float[])scene_unclipped, sizeof own->clip);
     if (!bounds || clipped) {
-        placed = cog_mesh_get_bounds(mesh);
+        placed = scene_mesh_get_bounds(mesh);
         if (sprites) placed = scene_sprite_bounds(&sprites[row], playing ? &playing[row] : nullptr, placed, call);
     }
     if (clipped && scene_clipped_away(own, placed)) return;
@@ -378,7 +378,7 @@ static cog_size texture_size(cog_gfx_texture texture, uint32_t mip, const char *
 // The view of camera on its entity of world through viewport, in pixels: false while the viewport has no size.
 static bool camera_view(cog_world world, cog_entity entity, const cog_camera *camera, cog_rect viewport, view *v) {
     if (viewport.w <= 0 || viewport.h <= 0) return false;
-    cog_mat4 placed = cog_entity_world_transform(world, entity);
+    cog_mat4 placed = scene_entity_world_transform(world, entity);
     *v = (view){
         .view = cog_mat4_invert(placed),
         .projection = scene_camera_projection(camera, viewport.w, viewport.h),
@@ -415,8 +415,8 @@ static void drop_depths(scene_render *r, uint64_t frame) {
     r->depth_count = kept;
 }
 
-void cog_scene_update(cog_scene scene) {
-    static const char call[] = "cog_scene_update";
+void scene_update(cog_scene scene) {
+    static const char call[] = "scene_api->update";
     scene_render *r = scene_get_render(scene, call);
     if (!r) return;
     scene_tree_settle(scene_get_tree(scene, call), ecs_api->world_head(r->world, call));
@@ -886,10 +886,10 @@ static void clear_viewport(const cog_gfx_targets *targets, bool color, bool dept
     gfx_api->draw(0, 3, 1);
 }
 
-// Draws pass, as cog_scene_draw does, and with debug, the scene's debug shapes last. Where its camera's viewport leaves
+// Draws pass, as scene_draw does, and with debug, the scene's debug shapes last. Where its camera's viewport leaves
 // part of its targets out, the attachments of viewport_clears, cleared, clear only the viewport.
 static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_clears, bool debug) {
-    static const char call[] = "cog_scene_draw";
+    static const char call[] = "scene_api->draw";
     if (!rendering(call) || !pass_valid(pass, call)) return;
     scene_render *r = scene_get_render(scene, call);
     view v;
@@ -930,12 +930,12 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     core_api->arena_reset_to(arena, start);
 }
 
-void cog_scene_draw(cog_scene scene, const cog_scene_pass *pass) {
+void scene_draw(cog_scene scene, const cog_scene_pass *pass) {
     draw(scene, pass, 0, false);
 }
 
-void cog_scene_draw_debug(cog_scene scene, const cog_scene_pass *pass) {
-    static const char call[] = "cog_scene_draw_debug";
+void scene_draw_debug(cog_scene scene, const cog_scene_pass *pass) {
+    static const char call[] = "scene_api->draw_debug";
     if (!scene.id || !rendering(call)) return;
     if (!pass) {
         core_api->fail_at_call(call, "pass is NULL");
@@ -988,8 +988,8 @@ static cog_gfx_texture depth_buffer_of(scene_render *r, cog_gfx_texture target, 
     return d->texture;
 }
 
-void cog_scene_render_forward(cog_scene scene, cog_gfx_texture target) {
-    static const char call[] = "cog_scene_render_forward";
+void scene_render_forward(cog_scene scene, cog_gfx_texture target) {
+    static const char call[] = "scene_api->render_forward";
     if (!scene.id || !rendering(call)) return;
     scene_render *r = scene_get_render(scene, call);
     if (!r) return;

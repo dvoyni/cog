@@ -1,5 +1,5 @@
 // The forward pipeline and the default render (api.md, scene and Main loop; architecture.md, Main loop and Scene's
-// Render pipelines): cog_scene_render_forward refused outside the render callback and scene 0 ignored, in this
+// Render pipelines): scene_api->render_forward refused outside the render callback and scene 0 ignored, in this
 // process; then, each in a child stepping an offscreen cog_test_run, a stale scene logged inside it, every scene drawn
 // in creation order with no render callback from the first frame, a callback replacing that until it is set to NULL,
 // a destroyed scene dropping out, one color pass per camera in order with no group 2, a game's own pipeline giving the
@@ -16,19 +16,19 @@
 #include <string.h>
 
 TEST(rendering_forward_outside_the_render_callback_does_nothing_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_scene_render_forward: valid only inside the render callback");
-    cog_scene scene = cog_scene_create(ecs_api->world_create());
+    EXPECT_ERROR("scene_api->render_forward: valid only inside the render callback");
+    cog_scene scene = scene_api->create(ecs_api->world_create());
     uint64_t prepared = scene_frames_prepared();
-    cog_scene_render_forward(scene, (cog_gfx_texture){});
-    CHECK_EQ_STR("cog_scene_render_forward: valid only inside the render callback", core_api->get_last_error());
+    scene_api->render_forward(scene, (cog_gfx_texture){});
+    CHECK_EQ_STR("scene_api->render_forward: valid only inside the render callback", core_api->get_last_error());
     CHECK_EQ_UINT(prepared, scene_frames_prepared());
-    cog_scene_destroy(scene);
+    scene_api->destroy(scene);
 }
 
 TEST(rendering_scene_0_forward_logs_nothing_and_keeps_the_last_error) {
     char before[256];
     snprintf(before, sizeof before, "%s", core_api->get_last_error());
-    cog_scene_render_forward((cog_scene){}, (cog_gfx_texture){});
+    scene_api->render_forward((cog_scene){}, (cog_gfx_texture){});
     CHECK_EQ_STR(before, core_api->get_last_error());
 }
 
@@ -42,9 +42,9 @@ static cog_material colored_material;
 // The shader and the material drawing each entity in its instance component's linear colour, settling once there is
 // a device: the shader, including cog:wgsl/scene, created after scene's first call, the quad's get, which embeds it.
 static void make_colored(void) {
-    cog_mesh_get("cog:meshes/quad");
+    scene_api->mesh_get("cog:meshes/quad");
     colored_shader = gfx_api->shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
-    colored_material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
+    colored_material = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){
                                                                       .shader = colored_shader,
                                                                       .instance_component = sized_component(16),
                                                                   });
@@ -62,19 +62,19 @@ static cog_entity entity_of(cog_world in, const cog_component *components, const
 // An entity of in drawing the quad in color, a colour of whole channels, w by h, at x, y, z, in layers.
 static cog_entity quad(cog_world in, float x, float y, float z, float w, float h, cog_color color, uint32_t layers) {
     const cog_transform transform = {{x, y, z}, cog_quat_identity(), {w, h, 1}};
-    const cog_mesh mesh = cog_mesh_get("cog:meshes/quad");
+    const cog_mesh mesh = scene_api->mesh_get("cog:meshes/quad");
     const float linear[4] = {color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, 1};
     const cog_visibility visibility = {true, layers};
     return entity_of(in,
-                     (const cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component(),
-                                             sized_component(16), cog_visibility_component()},
+                     (const cog_component[]){scene_api->transform_component(), scene_api->mesh_component(), scene_api->material_component(),
+                                             sized_component(16), scene_api->visibility_component()},
                      (const void *const[]){&transform, &mesh, &colored_material, linear, &visibility}, 5);
 }
 
 // A camera entity of in at the origin, looking down -Z, with camera.
 static cog_entity camera_of(cog_world in, cog_camera camera) {
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
-    return entity_of(in, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    return entity_of(in, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                      (const void *const[]){&transform, &camera}, 2);
 }
 
@@ -104,17 +104,17 @@ static cog_world world_world, ui_world;
 
 static void make_world_then_ui(void) {
     world_world = ecs_api->world_create();
-    world = cog_scene_create(world_world);
+    world = scene_api->create(world_world);
     make_world(world_world);
     ui_world = ecs_api->world_create();
-    ui = cog_scene_create(ui_world);
+    ui = scene_api->create(ui_world);
     make_ui(ui_world, 1, 0, false);
 }
 
 // The update callback: both scenes' updates, as a game's ends with; the UI's while it lives.
 static void update_both(void *) {
-    cog_scene_update(world);
-    cog_scene_update(ui);
+    scene_api->update(world);
+    scene_api->update(ui);
 }
 
 // The UI over the world: its depth cleared, its entity behind the world's shows over it.
@@ -139,7 +139,7 @@ static void present_read(void) {
 static void render_ui_over_yellow(void *, cog_gfx_texture target) {
     gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 1, 0, 1}}});
     gfx_api->pass_end();
-    cog_scene_render_forward(ui, target);
+    scene_api->render_forward(ui, target);
 }
 
 static void rendering_by_default(void) {
@@ -162,7 +162,7 @@ static void rendering_by_default(void) {
     platform_api->on_render(nullptr, nullptr);
     PROBE(UI_OVER_WORLD);
     // A destroyed scene drops out.
-    cog_scene_destroy(ui);
+    scene_api->destroy(ui);
     ui = (cog_scene){};
     PROBE({AT(0, 0), RED}, {AT(200, 0), BLUE}, {AT(-70, 0), RED}, {AT(-300, 0), BLUE});
 }
@@ -190,17 +190,17 @@ TEST(with_no_render_callback_scenes_made_before_the_loop_draw_in_creation_order_
 static cog_scene cameraless;
 
 static void render_with_cameraless(void *, cog_gfx_texture target) {
-    cog_scene_update(cameraless);
-    cog_scene_update(scene);
-    cog_scene_render_forward(cameraless, target);
-    cog_scene_render_forward(scene, target);
+    scene_api->update(cameraless);
+    scene_api->update(scene);
+    scene_api->render_forward(cameraless, target);
+    scene_api->render_forward(scene, target);
 }
 
 static void passing_per_camera(void) {
     scene_world = ecs_api->world_create();
-    scene = cog_scene_create(scene_world);
+    scene = scene_api->create(scene_world);
     cog_world cameraless_world = ecs_api->world_create();
-    cameraless = cog_scene_create(cameraless_world);
+    cameraless = scene_api->create(cameraless_world);
     quad(cameraless_world, 0, 0, -10, 100, 100, red, 1);
     // Made in another order than they draw in.
     cog_entity third = camera_of(scene_world, (cog_camera){PIXELS, .order = 2, .keep_color = true});
@@ -244,9 +244,9 @@ static cog_gfx_texture own_depth;
 // camera's own target or the one given, through own_depth.
 static void render_own_pipeline(cog_scene drawn, cog_world in, cog_gfx_texture target) {
     uint32_t count;
-    const cog_entity *cameras = cog_scene_get_cameras(drawn, &count);
+    const cog_entity *cameras = scene_api->get_cameras(drawn, &count);
     for (uint32_t i = 0; i < count; i++) {
-        const cog_camera *camera = ecs_api->entity_read(in, cameras[i], cog_camera_component());
+        const cog_camera *camera = ecs_api->entity_read(in, cameras[i], scene_api->camera_component());
         cog_color clear = camera->clear_color;
         cog_scene_pass pass = {
             .name = "color",
@@ -257,18 +257,18 @@ static void render_own_pipeline(cog_scene drawn, cog_world in, cog_gfx_texture t
                                            scene_linear(clear.b), clear.a / 255.0f}},
             .targets.depth = {.texture = own_depth, .keep = camera->keep_depth, .clear = {1}},
         };
-        cog_scene_draw(drawn, &pass);
+        scene_api->draw(drawn, &pass);
     }
 }
 
 static bool own_pipeline;
 
 static void render_forward_or_own(void *, cog_gfx_texture target) {
-    cog_scene_update(scene);
+    scene_api->update(scene);
     if (own_pipeline)
         render_own_pipeline(scene, scene_world, target);
     else
-        cog_scene_render_forward(scene, target);
+        scene_api->render_forward(scene, target);
     probe_read(target);
 }
 
@@ -285,7 +285,7 @@ static void make_own_depth(void) {
 
 static void drawing_own_pipeline(void) {
     scene_world = ecs_api->world_create();
-    scene = cog_scene_create(scene_world);
+    scene = scene_api->create(scene_world);
     make_world(scene_world);
     make_ui(scene_world, 2, 1, true);
     make_own_depth();
@@ -314,10 +314,10 @@ TEST(a_games_own_pipeline_of_get_cameras_its_cameras_and_draw_with_its_own_depth
 // ---- one frame: a scene drawn by a game's own pipeline and another by the forward one, each's GPU work done once
 
 static void render_own_then_forward(void *, cog_gfx_texture target) {
-    cog_scene_update(world);
-    cog_scene_update(ui);
+    scene_api->update(world);
+    scene_api->update(ui);
     render_own_pipeline(world, world_world, target);
-    cog_scene_render_forward(ui, target);
+    scene_api->render_forward(ui, target);
     probe_read(target);
 }
 
@@ -354,13 +354,13 @@ TEST(in_one_frame_a_scene_drawn_by_a_games_own_pipeline_and_another_by_the_forwa
 static cog_scene stale;
 
 static void render_stale_and_0(void *, cog_gfx_texture target) {
-    cog_scene_render_forward(stale, target);
-    cog_scene_render_forward((cog_scene){}, target);
+    scene_api->render_forward(stale, target);
+    scene_api->render_forward((cog_scene){}, target);
 }
 
 static int rendering_stale(void *) {
-    stale = cog_scene_create(ecs_api->world_create());
-    cog_scene_destroy(stale);
+    stale = scene_api->create(ecs_api->world_create());
+    scene_api->destroy(stale);
     return cog_test_step() ? 0 : 1;
 }
 
@@ -376,7 +376,7 @@ TEST(a_stale_scene_rendered_forward_in_the_render_callback_is_logged_once_and_sc
     SPAWN(renders_stale, &child);
     CHECK_EQ_INT(0, child.exit_code);
     const char *output = after_version(&child);
-    const char *logged = strstr(output, "ERROR: cog_scene_render_forward: scene 0x");
+    const char *logged = strstr(output, "ERROR: scene_api->render_forward: scene 0x");
     CHECK(logged && strstr(logged, " is stale\n"));
     // Nothing else: the stale scene's line alone.
     CHECK(logged == output && !strchr(logged, '\n')[1]);

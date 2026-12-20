@@ -54,7 +54,7 @@ static void run_ui(cog_test_fn body) {
 
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_component all[4] = {cog_node_component()};
+    cog_component all[4] = {scene_api->node_component()};
     const cog_node node = {.parent = parent};
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
@@ -69,7 +69,7 @@ static const cog_transform at_origin = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
 
 static cog_entity camera_of(cog_camera camera) {
     camera.projection = COG_CAMERA_ORTHOGRAPHIC;
-    return node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    return node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                      (const void *const[]){&at_origin, &camera}, 2);
 }
 
@@ -81,7 +81,7 @@ static cog_entity root_under(cog_entity camera) {
 // target, which shows nothing: a root's space is the window's.
 static cog_entity make_ui(void) {
     scene_world = ecs_api->world_create();
-    scene = cog_scene_create(scene_world);
+    scene = scene_api->create(scene_world);
     ui = cog_ui_create(scene);
     react = nullptr;
     platform_api->set_update_rate(1 / step_time, 0);
@@ -175,7 +175,7 @@ static cog_entity empty_dialog(cog_entity parent, float y) {
 // Destroys entity and all inside it, drained at once.
 static void destroy(cog_entity entity) {
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
-    cog_node_destroy_subtree(scene_world, buffer, entity);
+    scene_api->node_destroy_subtree(scene_world, buffer, entity);
     drain(scene_world, buffer);
 }
 
@@ -433,7 +433,7 @@ static void staying_inside(void) {
     focusable_at(root, 0, 0, 10, 10);
     cog_entity dialog = row_at(root, 20, 0, COG_UI_KEEP_FOCUS_INSIDE);
     cog_entity eleven = focusable_box(dialog), twelve = focusable_box(dialog);
-    cog_entity one = cog_node_get_first_child(scene_world, root);
+    cog_entity one = scene_api->node_get_first_child(scene_world, root);
     const cog_ui_neighbours named = {.up = one, .down = twelve};
     put(scene_world, eleven, cog_ui_neighbours_component(), &named);
     focusable_at(root, 50, 0, 10, 10);
@@ -647,7 +647,7 @@ static void appearing_last(void) {
     dialog two = second_dialog(m.root);
     CHECK(cog_test_step());
     dialog one = first_dialog(m.root);
-    cog_node_set_parent_after(scene_world, one.entity, m.root, cog_node_get_first_child(scene_world, m.root));
+    scene_api->node_set_parent_after(scene_world, one.entity, m.root, scene_api->node_get_first_child(scene_world, m.root));
     CHECK(cog_test_step());
     CHECK_FOCUS(one.boxes[0]);
     CHECK_DISMISSED(one.entity);
@@ -910,7 +910,7 @@ static void asking_for_the_keeper(void) {
 KEEPER_TEST(ui_leaves_focus_inside_a_keeper_asked_for_itself, asking_for_the_keeper)
 
 // ---- an element that leaves a dialog leaves focus inside
-// Go's TestAnElementThatLeavesADialogLeavesFocusInside, its elements moved by cog_node_set_parent.
+// Go's TestAnElementThatLeavesADialogLeavesFocusInside, its elements moved by scene_api->node_set_parent.
 
 static void leaving_the_keeper(void) {
     menu m = make_menu();
@@ -920,10 +920,10 @@ static void leaving_the_keeper(void) {
     CHECK(cog_test_step());
     CHECK_FOCUS(one.boxes[0]);
     dialog two = second_dialog(m.root);
-    cog_node_set_parent(scene_world, one.boxes[0], row_at(m.root, 0, 60, 0));
+    scene_api->node_set_parent(scene_world, one.boxes[0], row_at(m.root, 0, 60, 0));
     CHECK(cog_test_step());
     CHECK_FOCUS(two.boxes[0]);
-    cog_node_set_parent(scene_world, two.boxes[0], row_at(m.root, 0, 80, 0));
+    scene_api->node_set_parent(scene_world, two.boxes[0], row_at(m.root, 0, 80, 0));
     CHECK(cog_test_step());
     CHECK_FOCUS(two.boxes[1]);
 }
@@ -996,9 +996,9 @@ static void not_being_there(void) {
     dialog shown = first_dialog(root_under(window_camera));
     CHECK(cog_test_step());
     CHECK_FOCUS(shown.boxes[0]);
-    cog_camera turned = *(const cog_camera *)ecs_api->entity_read(scene_world, window_camera, cog_camera_component());
+    cog_camera turned = *(const cog_camera *)ecs_api->entity_read(scene_world, window_camera, scene_api->camera_component());
     turned.target = texture;
-    put(scene_world, window_camera, cog_camera_component(), &turned);
+    put(scene_world, window_camera, scene_api->camera_component(), &turned);
     CHECK(cog_test_step());
     CHECK_FOCUS(m.boxes[1]);
     destroy(window_camera);
@@ -1015,7 +1015,7 @@ KEEPER_TEST(ui_has_no_keeper_out_of_sight, not_being_there)
 
 // Shows or hides entity through its cog_visibility, on layer 1.
 static void show(cog_entity entity, bool visible) {
-    put(scene_world, entity, cog_visibility_component(), &(cog_visibility){.visible = visible, .layers = 1});
+    put(scene_world, entity, scene_api->visibility_component(), &(cog_visibility){.visible = visible, .layers = 1});
 }
 
 static void hiding(void) {

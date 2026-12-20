@@ -32,7 +32,7 @@ static cog_gfx_sprite white_sprite(void) {
 
 // Gives entity cog_clip of rect, or takes it away for NULL, drained at once.
 static void clip_to(cog_entity entity, const cog_rect *rect) {
-    put(scene_world, entity, cog_clip_component(), rect ? &(cog_clip){*rect} : nullptr);
+    put(scene_world, entity, scene_api->clip_component(), rect ? &(cog_clip){*rect} : nullptr);
 }
 
 // ---- a sprite clipped to its left half draws that half alone, in one batch with an unclipped one
@@ -149,7 +149,7 @@ static void clipping_alike(void) {
     cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), font, "HHHHHH", &(cog_gfx_text_style){.size = 32});
     cog_entity label = text_entity(scene_world, text, (cog_color){255, 255, 255, 255}, 0, 50);
     cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), clipped_wgsl, nullptr, 0);
-    cog_material material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
+    cog_material material = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
     cog_entity panel = square((cog_entity){}, 0, -50, material);
     // Both cut where their own X passes 0: the text's in its units, the quad's 1 by 1 under its scale.
     clip_to(label, &(cog_rect){-1000, -1000, 1000, 2000});
@@ -225,7 +225,7 @@ static void culling_by_clip(void) {
     CHECK(uploaded_nothing());
 
     // Moved wholly outside: its row alone uploaded, once, and it is not drawn.
-    ((cog_clip *)ecs_api->entity_write(scene_world, sprite, cog_clip_component()))->rect = (cog_rect){50, -40, 40, 80};
+    ((cog_clip *)ecs_api->entity_write(scene_world, sprite, scene_api->clip_component()))->rect = (cog_rect){50, -40, 40, 80};
     reset_uploads();
     PROBE({AT(-20, 0), BLACK}, {AT(20, 0), BLACK});
     CHECK(!was_drawn(sprite));
@@ -240,7 +240,7 @@ static void culling_by_clip(void) {
     CHECK(!was_drawn(sprite));
 
     // Empty, over its centre: not drawn either.
-    ((cog_clip *)ecs_api->entity_write(scene_world, sprite, cog_clip_component()))->rect = (cog_rect){0, -40, 0, 80};
+    ((cog_clip *)ecs_api->entity_write(scene_world, sprite, scene_api->clip_component()))->rect = (cog_rect){0, -40, 0, 80};
     CHECK(cog_test_step());
     CHECK(!was_drawn(sprite));
 

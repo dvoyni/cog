@@ -49,7 +49,7 @@ static void run_ui(cog_test_fn body) {
 
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_component all[4] = {cog_node_component()};
+    cog_component all[4] = {scene_api->node_component()};
     const cog_node node = {.parent = parent};
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
@@ -71,7 +71,7 @@ static void set_settings(cog_ui_settings settings) {
 // a root as large as the target, which shows nothing.
 static cog_entity make_ui(void) {
     scene_world = ecs_api->world_create();
-    scene = cog_scene_create(scene_world);
+    scene = scene_api->create(scene_world);
     ui = cog_ui_create(scene);
     game = nullptr;
     set_settings((cog_ui_settings){});
@@ -80,7 +80,7 @@ static cog_entity make_ui(void) {
     platform_api->on_render(render_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
-    scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                              (const void *const[]){&transform, &camera}, 2);
     return element(scene_camera, (cog_ui_element){.width = target_width, .height = target_height});
 }
@@ -547,7 +547,7 @@ static void turning_sideways(void) {
         for (int i = 0; i < 2; i++)
             if (areas[i].generation) CHECK_AT(areas[i], test->expected[i].x, test->expected[i].y);
         cog_ui_destroy(ui);
-        cog_scene_destroy(scene);
+        scene_api->destroy(scene);
         ecs_api->world_destroy(scene_world);
     }
 }
@@ -949,8 +949,8 @@ static void never_past_an_end(void) {
     random_shown[count++] = root;
     const cog_entity parents[] = {list, strip, page};
     for (int p = 0; p < 3; p++) {
-        for (cog_entity child = cog_node_get_first_child(scene_world, parents[p]); child.generation && count < 23;
-             child = cog_node_get_next_sibling(scene_world, child))
+        for (cog_entity child = scene_api->node_get_first_child(scene_world, parents[p]); child.generation && count < 23;
+             child = scene_api->node_get_next_sibling(scene_world, child))
             random_shown[count++] = child;
     }
     while (count < 23) random_shown[count++] = page;
@@ -1144,7 +1144,7 @@ static void every_area_around(void) {
             step();
             check_rect(rect, rect_of(target));
             cog_ui_destroy(ui);
-            cog_scene_destroy(scene);
+            scene_api->destroy(scene);
             ecs_api->world_destroy(scene_world);
         }
     }
@@ -1218,8 +1218,8 @@ WHEEL_TEST(ui_brings_into_view_what_the_game_added_in_the_same_update, showing_w
 static uint64_t uploaded_world;
 
 static void render_counting(void *, cog_gfx_texture target) {
-    cog_scene_update(scene);
-    cog_scene_render_forward(scene, target);
+    scene_api->update(scene);
+    scene_api->render_forward(scene, target);
     const scene_upload *uploads = scene_uploads(scene);
     uploaded_world += uploads[SCENE_COLUMN_WORLD].entities;
 }
@@ -1244,14 +1244,14 @@ static void costing(void) {
     for (int i = 0; i < 100; i++) rows[i] = box(list, 20, 20, 0);
     platform_api->on_render(render_counting, nullptr);
     for (int i = 0; i < 3; i++) step();
-    const cog_transform far = *(const cog_transform *)ecs_api->entity_read(scene_world, rows[99], cog_transform_component());
+    const cog_transform far = *(const cog_transform *)ecs_api->entity_read(scene_world, rows[99], scene_api->transform_component());
     uploaded_world = 0;
     // Row 0 goes out of sight, row 1 is cut at the top, row 6 comes to touch the bottom.
     scroll_to(list, 0, 20);
     step();
     CHECK_EQ_FLOAT(-20, rect_of(rows[0]).y, 0);
     CHECK_EQ_FLOAT(1960, rect_of(rows[99]).y, 0);
-    CHECK(!memcmp(&far, ecs_api->entity_read(scene_world, rows[99], cog_transform_component()), sizeof far));
+    CHECK(!memcmp(&far, ecs_api->entity_read(scene_world, rows[99], scene_api->transform_component()), sizeof far));
     uint32_t moved = chunk_rows(rows, 0, 6);
     CHECK(moved < 100);
     CHECK(uploaded_world <= moved);
@@ -1281,14 +1281,14 @@ static void costing_rows_that_draw_nothing(void) {
     for (int i = 0; i < 3; i++) step();
     const cog_world_head *head = ecs_api->world_head(scene_world, "test");
     CHECK(cog_world_record(head, header)->chunk == cog_world_record(head, rows[0])->chunk);
-    const cog_transform far = *(const cog_transform *)ecs_api->entity_read(scene_world, rows[99], cog_transform_component());
+    const cog_transform far = *(const cog_transform *)ecs_api->entity_read(scene_world, rows[99], scene_api->transform_component());
     uploaded_world = 0;
     // Row 0 goes out of sight, row 1 is cut at the top, row 6 comes to touch the bottom.
     scroll_to(list, 0, 20);
     step();
     CHECK_EQ_FLOAT(0, rect_of(rows[0]).y, 0);
     CHECK_EQ_FLOAT(1980, rect_of(rows[99]).y, 0);
-    CHECK(!memcmp(&far, ecs_api->entity_read(scene_world, rows[99], cog_transform_component()), sizeof far));
+    CHECK(!memcmp(&far, ecs_api->entity_read(scene_world, rows[99], scene_api->transform_component()), sizeof far));
     uint32_t moved = chunk_rows(shown, 0, 3 * 6 + 2);
     CHECK(moved < 300);
     CHECK(uploaded_world <= moved);

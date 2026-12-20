@@ -15,9 +15,9 @@
 // what the game's calls and a layout do between inputs is told at the next, as the difference between what the game
 // was last told is edited and what is.
 
+#include "ecs/api.h"
 #include "gfx/api.h"
 #include "platform/api.h"
-#include "scene/scene.h"
 #include "ui/ui.h"
 #include "cog.h"
 #include "core/api.h"

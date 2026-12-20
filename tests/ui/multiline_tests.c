@@ -49,7 +49,7 @@ static cog_platform_info on_linux(void) {
 // A node of scene_world under parent with count more components of values, drained at once.
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_component all[4] = {cog_node_component()};
+    cog_component all[4] = {scene_api->node_component()};
     const cog_node node = {.parent = parent};
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
@@ -66,7 +66,7 @@ static const cog_transform at_origin = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
 // large as the target, which shows nothing: a root's space is the window's. Nothing glides.
 static cog_entity make_ui(void) {
     scene_world = ecs_api->world_create();
-    scene = cog_scene_create(scene_world);
+    scene = scene_api->create(scene_world);
     ui_platform_info = on_linux;
     ui = cog_ui_create(scene);
     ui_set_text_input = ignore_text_input;
@@ -75,7 +75,7 @@ static cog_entity make_ui(void) {
     platform_api->on_update(update_ui, nullptr);
     platform_api->on_render(render_scene, nullptr);
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
-    scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                              (const void *const[]){&at_origin, &camera}, 2);
     return element(scene_camera, (cog_ui_element){.width = target_width, .height = target_height});
 }
@@ -257,7 +257,7 @@ static bool told_of(cog_ui_interaction_kind kind) {
 // Where offset of field's text stands in the window, dx across from it, halfway up its line.
 static cog_vec2 point_of(uint32_t offset, float dx) {
     cog_rect at = gfx_api->text_get_caret(text_in(field), offset);
-    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, cog_transform_component());
+    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, scene_api->transform_component());
     return (cog_vec2){drawn->position.x + at.x + dx, -drawn->position.y - at.y - at.h / 2};
 }
 
@@ -760,7 +760,7 @@ static float slid_to_caret(void) {
 }
 
 static bool cut(cog_entity entity) {
-    return ecs_api->entity_read(scene_world, entity, cog_clip_component());
+    return ecs_api->entity_read(scene_world, entity, scene_api->clip_component());
 }
 
 static void one_line(void) {

@@ -188,8 +188,8 @@
 +#endif // COG_PUBLIC_ECS_H
 === cog/scene.h
 @@
-+// cog/scene.h: scene's part of the Cog API: scenes over a world, their components, resources and drawing. Transcribed
-+// from docs/api.md, scene; a change here changes api.md in the same commit.
++// cog/scene.h: scene's api: scenes over a world, their components, resources and drawing. Transcribed from
++// docs/api.md, scene; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_SCENE_H
 +#define COG_PUBLIC_SCENE_H
 +#include "core.h"

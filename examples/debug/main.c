@@ -7,7 +7,7 @@
 //   labels both come from one walk of one query over the derived bounds and the names. The scene time is overlay text
 //   at the target's top left, with a legend of the colours below it.
 // - A yellow ray swept back and forth across the meshes each update from a marked origin at the left. Its
-//   cog_scene_raycast_all hits are marked by small spheres kept for two seconds, so they trail the ray: the nearest
+//   scene_api->raycast_all hits are marked by small spheres kept for two seconds, so they trail the ray: the nearest
 //   red, the others orange. Each hit is an entity: the overlay names the nearest one's, read from its name component,
 //   and its box is drawn yellow. The ground is in a layer the ray leaves out, so it is never hit.
 // - A ring of twelve posts, vertical lines rising and falling in turn, each with a sphere on top, drawn from the
@@ -25,6 +25,7 @@ static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
 static const cog_gfx_api *gfx_api;           // got right after the composition
 static const cog_ecs_api *ecs_api;           // got right after the composition
+static const cog_scene_api *scene_api;       // got right after the composition
 
 // Updates per second; each moves the example on by one step of 1/RATE seconds.
 enum { RATE = 60 };
@@ -72,10 +73,10 @@ typedef struct lit_material {
 
 // A matte cog:shaders/lit material of base colour, opaque.
 static cog_material lit(cog_vec3 base_color) {
-    cog_material material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
+    cog_material material = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){
         .shader = gfx_api->shader_get("cog:shaders/lit")});
     lit_material data = {{base_color.x, base_color.y, base_color.z, 1}, {0}, 0, 0.6f, {0}};
-    cog_material_set_binding(material, "material", (cog_gfx_bind){.data = COG_BYTES(data)});   // copied
+    scene_api->material_set_binding(material, "material", (cog_gfx_bind){.data = COG_BYTES(data)});   // copied
     return material;
 }
 
@@ -83,11 +84,11 @@ static cog_material lit(cog_vec3 base_color) {
 static cog_entity mesh_entity(cog_command_buffer buffer, const char *mesh, cog_vec3 color, cog_vec3 position,
                               cog_vec3 scale) {
     cog_transform transform = {position, cog_quat_identity(), scale};
-    cog_mesh shape = cog_mesh_get(mesh);
+    cog_mesh shape = scene_api->mesh_get(mesh);
     cog_material material = lit(color);
     cog_entity entity;
     ecs_api->command_buffer_create_entities(
-        buffer, 1, (cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component()},
+        buffer, 1, (cog_component[]){scene_api->transform_component(), scene_api->mesh_component(), scene_api->material_component()},
         (const void *[]){&transform, &shape, &material}, 3, &entity);
     return entity;
 }
@@ -102,8 +103,8 @@ static bool draw_post(void *payload, uint32_t index) {
     cog_vec3 foot = {5.5f * cosf(angle), 0, -2 + 3.5f * sinf(angle)};
     cog_vec3 top = {foot.x, 0.8f + 0.6f * sinf(3 * t - angle), foot.z};
     cog_color color = {(uint8_t)(140 + 100 * cosf(angle)), 200, (uint8_t)(140 + 100 * sinf(angle)), 255};
-    cog_scene_debug_line(scene, foot, top, color, 0);
-    cog_scene_debug_sphere(scene, top, 0.12f, color, 0);
+    scene_api->debug_line(scene, foot, top, color, 0);
+    scene_api->debug_sphere(scene, top, 0.12f, color, 0);
     return true;
 }
 
@@ -116,9 +117,9 @@ static void update(void *payload) {
 
     // Axes at the origin, 1.5 long.
     cog_vec3 origin = {0, 0, 0};
-    cog_scene_debug_line(scene, origin, (cog_vec3){1.5f, 0, 0}, (cog_color){255, 60, 60, 255}, 0);
-    cog_scene_debug_line(scene, origin, (cog_vec3){0, 1.5f, 0}, (cog_color){60, 255, 60, 255}, 0);
-    cog_scene_debug_line(scene, origin, (cog_vec3){0, 0, 1.5f}, (cog_color){80, 120, 255, 255}, 0);
+    scene_api->debug_line(scene, origin, (cog_vec3){1.5f, 0, 0}, (cog_color){255, 60, 60, 255}, 0);
+    scene_api->debug_line(scene, origin, (cog_vec3){0, 1.5f, 0}, (cog_color){60, 255, 60, 255}, 0);
+    scene_api->debug_line(scene, origin, (cog_vec3){0, 0, 1.5f}, (cog_color){80, 120, 255, 255}, 0);
 
     // Each named mesh's bounds, as the last update derived them in world space, and its label above them, its top
     // left at the box's top left front corner raised a little. A mesh not ready has no bounds yet, so neither.
@@ -129,38 +130,38 @@ static void update(void *payload) {
         const name *names = cog_chunk_column(chunk, 1);
         for (uint32_t row = 0; row < chunk->count; row++) {
             cog_box box = bounds[row].box;
-            cog_scene_debug_box(scene, box, cog_mat4_identity(), WHITE, 0);
+            scene_api->debug_box(scene, box, cog_mat4_identity(), WHITE, 0);
             cog_vec3 corner = {box.min.x, box.max.y + 0.6f, box.max.z};
-            cog_scene_debug_text(scene, corner, names[row].text, WHITE, 0);
+            scene_api->debug_text(scene, corner, names[row].text, WHITE, 0);
         }
     }
 
     // A sphere circling the meshes once in 6 seconds.
     float circle = TURN * seconds / 6;
-    cog_scene_debug_sphere(scene, (cog_vec3){3.5f * cosf(circle), 2.5f, -2 + 2.5f * sinf(circle)}, 0.4f,
+    scene_api->debug_sphere(scene, (cog_vec3){3.5f * cosf(circle), 2.5f, -2 + 2.5f * sinf(circle)}, 0.4f,
                            (cog_color){60, 220, 255, 255}, 0);
 
     // The swept ray: its direction turns about Y, 25 degrees either side of +X, there and back in 8 seconds. Each
     // hit is marked for two seconds, so the marks trail the ray.
     float sweep = cog_deg_to_rad(25) * sinf(TURN * seconds / 8);
     cog_ray ray = {ray_origin, {cosf(sweep), 0, sinf(sweep)}};
-    cog_scene_debug_sphere(scene, ray.origin, 0.15f, YELLOW, 0);
-    cog_scene_debug_line(scene, ray.origin, cog_vec3_add(ray.origin, cog_vec3_scale(ray.direction, 14)), YELLOW, 0);
+    scene_api->debug_sphere(scene, ray.origin, 0.15f, YELLOW, 0);
+    scene_api->debug_line(scene, ray.origin, cog_vec3_add(ray.origin, cog_vec3_scale(ray.direction, 14)), YELLOW, 0);
     cog_scene_hit hits[4];
-    uint32_t count = cog_scene_raycast_all(scene, ray, PICKED, hits, sizeof hits / sizeof hits[0]);
+    uint32_t count = scene_api->raycast_all(scene, ray, PICKED, hits, sizeof hits / sizeof hits[0]);
     for (uint32_t i = 0; i < count; i++)
-        cog_scene_debug_sphere(scene, hits[i].position, 0.06f,
+        scene_api->debug_sphere(scene, hits[i].position, 0.06f,
                                i == 0 ? (cog_color){255, 40, 40, 255} : (cog_color){255, 160, 30, 255}, 2);
     // The nearest hit's entity: its name, and its box in yellow over the white.
     const char *nearest = "nothing";
     if (count) {
         nearest = ((const name *)ecs_api->entity_read(world, hits[0].entity, name_component))->text;
-        const cog_bounds *hit_bounds = ecs_api->entity_read(world, hits[0].entity, cog_bounds_component());
-        cog_scene_debug_box(scene, hit_bounds->box, cog_mat4_identity(), YELLOW, 0);
+        const cog_bounds *hit_bounds = ecs_api->entity_read(world, hits[0].entity, scene_api->bounds_component());
+        scene_api->debug_box(scene, hit_bounds->box, cog_mat4_identity(), YELLOW, 0);
     }
 
     // A line behind the meshes, as the camera sees them: its parts they hide are drawn faint.
-    cog_scene_debug_line(scene, (cog_vec3){-5, 0.6f, -2.5f}, (cog_vec3){5, 0.6f, -2.5f}, (cog_color){255, 60, 220, 255},
+    scene_api->debug_line(scene, (cog_vec3){-5, 0.6f, -2.5f}, (cog_vec3){5, 0.6f, -2.5f}, (cog_color){255, 60, 220, 255},
                          0);
 
     // The ring of posts, from a high-priority job's items. Its items all finish at once, so waiting for it is safe;
@@ -176,10 +177,10 @@ static void update(void *payload) {
              "yellow: the swept ray and its nearest hit's box\n"
              "red: its nearest hits; orange: the others\n"
              "white: bounds; magenta: faint where hidden",
-             cog_scene_get_time(scene), nearest);
-    cog_scene_debug_text_2d(scene, (cog_vec2){16, 16}, text, WHITE, 0);
+             scene_api->get_time(scene), nearest);
+    scene_api->debug_text_2d(scene, (cog_vec2){16, 16}, text, WHITE, 0);
 
-    cog_scene_update(scene);
+    scene_api->update(scene);
 }
 
 int main(void) {
@@ -188,14 +189,15 @@ int main(void) {
     platform_api = cog_platform_api_get();
     gfx_api = cog_gfx_api_get();
     ecs_api = cog_ecs_api_get();
+    scene_api = cog_scene_api_get();
     platform_api->set_window_title("cog: debug shapes");
     platform_api->set_update_rate(RATE, 0);
 
     world = ecs_api->world_create();
-    scene = cog_scene_create(world);
-    cog_scene_set_ambient_light(scene, (cog_vec3){0.08f, 0.09f, 0.11f});
+    scene = scene_api->create(world);
+    scene_api->set_ambient_light(scene, (cog_vec3){0.08f, 0.09f, 0.11f});
     name_component = ecs_api->component_register("name", sizeof(name));
-    labelled = ecs_api->query_create(world, (cog_term[]){{cog_bounds_component(), COG_TERM_READONLY},
+    labelled = ecs_api->query_create(world, (cog_term[]){{scene_api->bounds_component(), COG_TERM_READONLY},
                                                          {name_component, COG_TERM_READONLY}}, 2);
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     const cog_vec3 one = {1, 1, 1};
@@ -204,20 +206,20 @@ int main(void) {
     cog_transform eye = {{0, 4, 9}, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, cog_deg_to_rad(-22)), one};
     cog_camera view = {.projection = COG_CAMERA_PERSPECTIVE, .fov_y = cog_deg_to_rad(50), .layers = PICKED | GROUND,
                        .clear_color = {14, 16, 24, 255}};
-    ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){cog_transform_component(), cog_camera_component()},
+    ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                                             (const void *[]){&eye, &view}, 2, NULL);
 
     // A directional light slanting from the front left, lighting both layers.
     cog_transform sun_transform = {{0}, cog_quat_from_euler(cog_deg_to_rad(-50), cog_deg_to_rad(-35), 0), one};
     cog_light sun = {.type = COG_LIGHT_DIRECTIONAL, .intensity = 2, .layers = PICKED | GROUND};
-    ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){cog_transform_component(), cog_light_component()},
+    ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){scene_api->transform_component(), scene_api->light_component()},
                                             (const void *[]){&sun_transform, &sun}, 2, NULL);
 
     // The ground: the plane stretched to 40 by 30, in the layer the ray leaves out, a little below the axes, so they
     // are not lost in it. It has no name, so no label or box.
     cog_entity ground = mesh_entity(buffer, "cog:meshes/plane", (cog_vec3){0.3f, 0.3f, 0.33f},
                                     (cog_vec3){0, -0.02f, -5}, (cog_vec3){40, 1, 30});
-    ecs_api->command_buffer_add(buffer, &ground, 1, cog_visibility_component(),
+    ecs_api->command_buffer_add(buffer, &ground, 1, scene_api->visibility_component(),
                                 &(cog_visibility){.visible = true, .layers = GROUND});
 
     // The meshes, each named, on layer 1, the one the ray picks, as an entity without cog_visibility is.

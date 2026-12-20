@@ -13,6 +13,7 @@ extern const cog_platform_api *platform_api;
 extern const cog_gfx_api *gfx_api;
 extern const cog_audio_api *audio_api;
 extern const cog_ecs_api *ecs_api;
+extern const cog_scene_api *scene_api;
 
 // Updates per second; each moves the game on by one step of 1/RATE seconds.
 enum { RATE = 60 };

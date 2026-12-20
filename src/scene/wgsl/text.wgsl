@@ -1,4 +1,4 @@
-// cog:wgsl/text: CogText, an entity's cog_text_data, which cog_scene_update derives from its cog_text (api.md, scene;
+// cog:wgsl/text: CogText, an entity's cog_text_data, which scene_api->update derives from its cog_text (api.md, scene;
 // architecture.md, Scene, Text), its binding in group 0, the mirror by slot, shared with cog:wgsl/sprite's sprites,
 // read after cog:wgsl/scene, and the colour of a glyph's sample in a font's SDF, bitmap or pixel rendering. A custom text material's shader reads
 // the draw's instance's text with cog_text and its glyphs' colour with cog_text_color; its own fields are its instance

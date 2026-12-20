@@ -23,72 +23,72 @@ static const float triangle[] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
 // ---- creates refused, with no device
 
 TEST(a_mesh_with_no_vertices_or_no_position_at_location_0_is_0_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_mesh_create: vertices is empty");
-    EXPECT_ERROR("cog_mesh_create: layout has no position at location 0");
-    CHECK_EQ_UINT(0, cog_mesh_create(core_api->new_resource_id(), position_only, (cog_bytes){}, (cog_bytes){}).id);
-    CHECK_EQ_STR("cog_mesh_create: vertices is empty", core_api->get_last_error());
+    EXPECT_ERROR("scene_api->mesh_create: vertices is empty");
+    EXPECT_ERROR("scene_api->mesh_create: layout has no position at location 0");
+    CHECK_EQ_UINT(0, scene_api->mesh_create(core_api->new_resource_id(), position_only, (cog_bytes){}, (cog_bytes){}).id);
+    CHECK_EQ_STR("scene_api->mesh_create: vertices is empty", core_api->get_last_error());
     cog_mesh_layout no_position = {{COG_GFX_VERTEX_NONE, COG_GFX_VERTEX_FLOAT32X3}};
-    CHECK_EQ_UINT(0, cog_mesh_create(core_api->new_resource_id(), no_position, COG_BYTES(triangle), (cog_bytes){}).id);
-    CHECK_EQ_STR("cog_mesh_create: layout has no position at location 0", core_api->get_last_error());
+    CHECK_EQ_UINT(0, scene_api->mesh_create(core_api->new_resource_id(), no_position, COG_BYTES(triangle), (cog_bytes){}).id);
+    CHECK_EQ_STR("scene_api->mesh_create: layout has no position at location 0", core_api->get_last_error());
 }
 
 TEST(a_mesh_with_indices_past_its_vertices_or_no_whole_triangles_is_0_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_mesh_create: indices[2] is 3, past the 3 vertices");
-    EXPECT_ERROR("cog_mesh_create: indices are no whole number of triangles");
+    EXPECT_ERROR("scene_api->mesh_create: indices[2] is 3, past the 3 vertices");
+    EXPECT_ERROR("scene_api->mesh_create: indices are no whole number of triangles");
     const uint32_t past[] = {0, 1, 3}, two[] = {0, 1};
-    CHECK_EQ_UINT(0, cog_mesh_create(core_api->new_resource_id(), position_only, COG_BYTES(triangle), COG_BYTES(past)).id);
-    CHECK_EQ_STR("cog_mesh_create: indices[2] is 3, past the 3 vertices", core_api->get_last_error());
-    CHECK_EQ_UINT(0, cog_mesh_create(core_api->new_resource_id(), position_only, COG_BYTES(triangle), COG_BYTES(two)).id);
-    CHECK_EQ_STR("cog_mesh_create: indices are no whole number of triangles", core_api->get_last_error());
+    CHECK_EQ_UINT(0, scene_api->mesh_create(core_api->new_resource_id(), position_only, COG_BYTES(triangle), COG_BYTES(past)).id);
+    CHECK_EQ_STR("scene_api->mesh_create: indices[2] is 3, past the 3 vertices", core_api->get_last_error());
+    CHECK_EQ_UINT(0, scene_api->mesh_create(core_api->new_resource_id(), position_only, COG_BYTES(triangle), COG_BYTES(two)).id);
+    CHECK_EQ_STR("scene_api->mesh_create: indices are no whole number of triangles", core_api->get_last_error());
 }
 
 TEST(a_mesh_into_a_handle_neither_a_loading_ids_nor_from_new_resource_id_is_0) {
     EXPECT_ERROR("which only its loader creates into");
     cog_resource id = core_api->resource_id("meshes/not_loading.mesh");
-    CHECK_EQ_UINT(0, cog_mesh_create(id, position_only, COG_BYTES(triangle), (cog_bytes){}).id);
+    CHECK_EQ_UINT(0, scene_api->mesh_create(id, position_only, COG_BYTES(triangle), (cog_bytes){}).id);
     CHECK(strstr(core_api->get_last_error(), "which only its loader creates into"));
 }
 
 TEST(a_mesh_and_a_material_are_created_into_new_resource_ids_and_destroyed) {
     cog_resource res = core_api->new_resource_id();
     const uint32_t indices[] = {0, 1, 2};
-    cog_mesh mesh = cog_mesh_create(res, position_only, COG_BYTES(triangle), COG_BYTES(indices));
+    cog_mesh mesh = scene_api->mesh_create(res, position_only, COG_BYTES(triangle), COG_BYTES(indices));
     CHECK_EQ_UINT(res.id, mesh.id);
-    cog_mesh_destroy(mesh);
+    scene_api->mesh_destroy(mesh);
     res = core_api->new_resource_id();
     cog_material_desc desc = {.shader = gfx_api->shader_get("cog:shaders/unlit")};
-    cog_material material = cog_material_create(res, &desc);
+    cog_material material = scene_api->material_create(res, &desc);
     CHECK_EQ_UINT(res.id, material.id);
-    cog_material_destroy(material);
+    scene_api->material_destroy(material);
 }
 
 TEST(a_material_without_a_shader_or_desc_is_0_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_material_create: desc->shader is 0");
-    EXPECT_ERROR("cog_material_create: desc is NULL");
-    CHECK_EQ_UINT(0, cog_material_create(core_api->new_resource_id(), &(cog_material_desc){}).id);
-    CHECK_EQ_STR("cog_material_create: desc->shader is 0", core_api->get_last_error());
-    CHECK_EQ_UINT(0, cog_material_create(core_api->new_resource_id(), nullptr).id);
-    CHECK_EQ_STR("cog_material_create: desc is NULL", core_api->get_last_error());
+    EXPECT_ERROR("scene_api->material_create: desc->shader is 0");
+    EXPECT_ERROR("scene_api->material_create: desc is NULL");
+    CHECK_EQ_UINT(0, scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){}).id);
+    CHECK_EQ_STR("scene_api->material_create: desc->shader is 0", core_api->get_last_error());
+    CHECK_EQ_UINT(0, scene_api->material_create(core_api->new_resource_id(), nullptr).id);
+    CHECK_EQ_STR("scene_api->material_create: desc is NULL", core_api->get_last_error());
 }
 
 // Each is read through its handle, since a cog: id reads READY by its id alone: held, and pending, as this process has
 // no device to make them on.
 TEST(the_embedded_quad_and_unlit_shader_are_there_with_nothing_loaded) {
-    CHECK(cog_mesh_get("cog:meshes/quad").id != 0);
+    CHECK(scene_api->mesh_get("cog:meshes/quad").id != 0);
     CHECK(gfx_api->shader_get("cog:shaders/unlit").id != 0);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, state_of(core_api->resource_id("cog:meshes/quad").id, &scene_mesh_resource));
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->shader_get_state(gfx_api->shader_get("cog:shaders/unlit")));
 }
 
 TEST(rendering_or_drawing_a_scene_outside_the_render_callback_does_nothing_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_scene_render_forward: valid only inside the render callback");
-    EXPECT_ERROR("cog_scene_draw: valid only inside the render callback");
-    cog_scene scene = cog_scene_create(ecs_api->world_create());
-    cog_scene_render_forward(scene, (cog_gfx_texture){});
-    CHECK_EQ_STR("cog_scene_render_forward: valid only inside the render callback", core_api->get_last_error());
-    cog_scene_draw(scene, &(cog_scene_pass){.name = "color"});
-    CHECK_EQ_STR("cog_scene_draw: valid only inside the render callback", core_api->get_last_error());
-    cog_scene_destroy(scene);
+    EXPECT_ERROR("scene_api->render_forward: valid only inside the render callback");
+    EXPECT_ERROR("scene_api->draw: valid only inside the render callback");
+    cog_scene scene = scene_api->create(ecs_api->world_create());
+    scene_api->render_forward(scene, (cog_gfx_texture){});
+    CHECK_EQ_STR("scene_api->render_forward: valid only inside the render callback", core_api->get_last_error());
+    scene_api->draw(scene, &(cog_scene_pass){.name = "color"});
+    CHECK_EQ_STR("scene_api->draw: valid only inside the render callback", core_api->get_last_error());
+    scene_api->destroy(scene);
 }
 
 // ---- drawn offscreen, read back at probe pixels
@@ -98,7 +98,7 @@ TEST(rendering_or_drawing_a_scene_outside_the_render_callback_does_nothing_and_s
 // The scene, with a camera clearing to blue, and the unlit material: the material.
 static cog_material make_scene(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    return cog_material_create(core_api->new_resource_id(),
+    return scene_api->material_create(core_api->new_resource_id(),
                                &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit")});
 }
 
@@ -124,7 +124,7 @@ static const char tinted_wgsl[] = "#include cog:wgsl/scene\n"
 static void sharing_group_0(void) {
     // The first scene call, the material's, embeds unlit and scene's WGSL sources, which the game's shader includes.
     cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");
-    CHECK(cog_material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = unlit}).id != 0);
+    CHECK(scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = unlit}).id != 0);
     cog_gfx_shader tinted = gfx_api->shader_create(core_api->new_resource_id(), tinted_wgsl, nullptr, 0);
     while (gfx_api->shader_get_state(tinted) == COG_RESOURCE_PENDING ||
            gfx_api->shader_get_state(unlit) == COG_RESOURCE_PENDING)
@@ -219,13 +219,13 @@ static const float square_positions[] = {
 };
 
 static void load_mesh(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_mesh_create(res, position_only, COG_BYTES(square_positions), (cog_bytes){});
+    scene_api->mesh_create(res, position_only, COG_BYTES(square_positions), (cog_bytes){});
 }
 
 // An entity outside the tree drawing mesh, 100 by 100, at x, with material.
 static void place(cog_mesh mesh, float x, cog_material material) {
     const cog_transform transform = {{x, 0, 0}, cog_quat_identity(), {100, 100, 1}};
-    make_entity((const cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component()},
+    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_component(), scene_api->material_component()},
                 (const void *const[]){&transform, &mesh, &material}, 3);
 }
 
@@ -233,9 +233,9 @@ static void skipping_what_is_not_there(void) {
     mount_held();
     cog_material unlit = make_scene();
     // A material and no mesh.
-    put(scene_world, square((cog_entity){}, 0, 0, unlit), cog_mesh_component(), nullptr);
+    put(scene_world, square((cog_entity){}, 0, 0, unlit), scene_api->mesh_component(), nullptr);
     // A mesh whose id still loads, at the right.
-    place(cog_mesh_get(held_mesh), 150, unlit);
+    place(scene_api->mesh_get(held_mesh), 150, unlit);
     // A quad at the left shows the material draws.
     square((cog_entity){}, -150, 0, unlit);
     CHECK(settle());
@@ -271,9 +271,9 @@ static const uint32_t square_indices[] = {0, 1, 2, 0, 2, 3};
 
 static void drawing_indexed(void) {
     cog_material unlit = make_scene();
-    place(cog_mesh_create(core_api->new_resource_id(), position_only, COG_BYTES(square_corners), COG_BYTES(square_indices)),
+    place(scene_api->mesh_create(core_api->new_resource_id(), position_only, COG_BYTES(square_corners), COG_BYTES(square_indices)),
           -150, unlit);
-    place(cog_mesh_create(core_api->new_resource_id(), position_only, COG_BYTES(square_positions), (cog_bytes){}), 150,
+    place(scene_api->mesh_create(core_api->new_resource_id(), position_only, COG_BYTES(square_positions), (cog_bytes){}), 150,
           unlit);
     CHECK(settle());
     // Each square's centre, and a corner in each of its triangles.
@@ -300,11 +300,11 @@ TEST(a_games_mesh_of_four_corners_indexed_as_two_triangles_draws_whole_beside_an
 
 // Sets entity's cog_visibility's visible flag, on layer 1.
 static void set_visible(cog_entity entity, bool visible) {
-    put(scene_world, entity, cog_visibility_component(), &(cog_visibility){visible, 1});
+    put(scene_world, entity, scene_api->visibility_component(), &(cog_visibility){visible, 1});
 }
 
 static bool is_visible(cog_entity entity) {
-    return ((const cog_visibility *)ecs_api->entity_read(scene_world, entity, cog_visibility_component()))->visible;
+    return ((const cog_visibility *)ecs_api->entity_read(scene_world, entity, scene_api->visibility_component()))->visible;
 }
 
 static void hiding_a_subtree(void) {
@@ -351,12 +351,12 @@ static void leaving_out_layers(void) {
     // The first without cog_visibility: on layer 1.
     square((cog_entity){}, -150, 0, unlit);
     cog_entity second = square((cog_entity){}, 0, 0, unlit), both = square((cog_entity){}, 150, 0, unlit);
-    put(scene_world, second, cog_visibility_component(), &(cog_visibility){true, 2});
-    put(scene_world, both, cog_visibility_component(), &(cog_visibility){true, 3});
+    put(scene_world, second, scene_api->visibility_component(), &(cog_visibility){true, 2});
+    put(scene_world, both, scene_api->visibility_component(), &(cog_visibility){true, 3});
     CHECK(settle());
     // The camera's layers 0 mean 1.
     PROBE({AT(-150, 0), WHITE}, {AT(0, 0), BLUE}, {AT(150, 0), WHITE});
-    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, cog_camera_component()))->layers = 2;
+    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()))->layers = 2;
     PROBE({AT(-150, 0), BLUE}, {AT(0, 0), WHITE}, {AT(150, 0), WHITE});
 }
 
