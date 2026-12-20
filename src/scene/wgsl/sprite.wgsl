@@ -1,4 +1,4 @@
-// cog:wgsl/sprite: CogSprite, an entity's cog_sprite_data, which cog_scene_update derives from its cog_sprite (api.md,
+// cog:wgsl/sprite: CogSprite, an entity's cog_sprite_data, which scene_api->update derives from its cog_sprite (api.md,
 // scene; architecture.md, Scene, Sprites), its binding in group 0, the mirror by slot, and its place, colour, UV,
 // 9-slice and wrapping (architecture.md, Graphics (gfx), Atlases), and the batch's atlas in group 3. A custom sprite
 // material's shader draws the sprite as the built-in one does, through cog_sprite_position, cog_sprite_sample and

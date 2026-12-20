@@ -26,7 +26,7 @@ cog_entity add_element(screen_builder *builder, cog_entity parent, cog_ui_elemen
     const cog_visibility visibility = {.visible = true, .layers = builder->layers};
     ecs_api->command_buffer_create_entities(
         builder->buffer, 1,
-        (const cog_component[]){cog_node_component(), cog_ui_element_component(), cog_visibility_component()},
+        (const cog_component[]){scene_api->node_component(), cog_ui_element_component(), scene_api->visibility_component()},
         (const void *const[]){&node, &element, &visibility}, 3, &entity);
     return entity;
 }
@@ -69,27 +69,27 @@ void set_label(cog_world world, cog_entity element, const char *format, ...) {
 static void destroy_texts(cog_world world, cog_entity entity) {
     cog_gfx_text text = text_of(world, entity);
     if (text.id) gfx_api->text_destroy(text);
-    for (cog_entity child = cog_node_get_first_child(world, entity); child.index;
-         child = cog_node_get_next_sibling(world, child))
+    for (cog_entity child = scene_api->node_get_first_child(world, entity); child.index;
+         child = scene_api->node_get_next_sibling(world, child))
         destroy_texts(world, child);
 }
 
 void destroy_tree(screen_builder *builder, cog_entity entity) {
     destroy_texts(builder->world, entity);
-    cog_node_destroy_subtree(builder->world, builder->buffer, entity);
+    scene_api->node_destroy_subtree(builder->world, builder->buffer, entity);
 }
 
 void order_children(cog_world world, cog_entity parent, const cog_entity *children, uint32_t count) {
     cog_entity after = {};
     for (uint32_t i = 0; i < count; after = children[i++])
-        if (!same_entity(cog_node_get_prev_sibling(world, children[i]), after))
-            cog_node_set_parent_after(world, children[i], parent, after);
+        if (!same_entity(scene_api->node_get_prev_sibling(world, children[i]), after))
+            scene_api->node_set_parent_after(world, children[i], parent, after);
 }
 
 void show(cog_world world, cog_entity entity, bool shown) {
-    const cog_visibility *visibility = ecs_api->entity_read(world, entity, cog_visibility_component());
+    const cog_visibility *visibility = ecs_api->entity_read(world, entity, scene_api->visibility_component());
     if (visibility && visibility->visible != shown)
-        ((cog_visibility *)ecs_api->entity_write(world, entity, cog_visibility_component()))->visible = shown;
+        ((cog_visibility *)ecs_api->entity_write(world, entity, scene_api->visibility_component()))->visible = shown;
 }
 
 void add_field_parts(screen_builder *builder, cog_entity field, float width, cog_color caret_color,

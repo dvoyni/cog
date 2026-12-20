@@ -70,15 +70,15 @@ static const char *string_of(cog_entity element) {
 }
 
 static bool shown(cog_entity entity) {
-    const cog_visibility *visibility = ecs_api->entity_read(example.world, entity, cog_visibility_component());
+    const cog_visibility *visibility = ecs_api->entity_read(example.world, entity, scene_api->visibility_component());
     return visibility && visibility->visible;
 }
 
 // Whether the list's rows are its children in the items' order, each tied to its item.
 static bool rows_follow_items(void) {
     if (example.row_count != example.item_count) return false;
-    cog_entity child = cog_node_get_first_child(example.world, example.list);
-    for (uint32_t i = 0; i < example.row_count; i++, child = cog_node_get_next_sibling(example.world, child))
+    cog_entity child = scene_api->node_get_first_child(example.world, example.list);
+    for (uint32_t i = 0; i < example.row_count; i++, child = scene_api->node_get_next_sibling(example.world, child))
         if (example.rows[i].item != example.items[i].id || !same_entity(example.rows[i].entity, child)) return false;
     return !child.index;
 }
@@ -146,7 +146,7 @@ static void clicked(void) {
     // The screen in a viewport and the panel in 3D take clicks.
     click(example.viewport_button);
     CHECK_EQ_INT(1, example.presses);
-    CHECK_EQ_STR("Pressed 1 time", string_of(cog_node_get_first_child(example.world, example.viewport_button)));
+    CHECK_EQ_STR("Pressed 1 time", string_of(scene_api->node_get_first_child(example.world, example.viewport_button)));
     float turn = example.panel_turn;
     click(example.panel_button);
     CHECK_EQ_FLOAT(-turn, example.panel_turn, 0);
@@ -289,7 +289,7 @@ static void over_the_bin(void) {
     cog_rect ghost = cog_ui_get_window_rect(example.ui, example.ghost);
     CHECK_EQ_FLOAT(pointer.x - example.grab.x, ghost.x, 0);
     CHECK_EQ_FLOAT(pointer.y - example.grab.y, ghost.y, 0);
-    CHECK_EQ_STR(dragged_name, string_of(cog_node_get_first_child(example.world, example.ghost)));
+    CHECK_EQ_STR(dragged_name, string_of(scene_api->node_get_first_child(example.world, example.ghost)));
     const cog_ui_element *bin = ecs_api->entity_read(example.world, example.bin, cog_ui_element_component());
     CHECK_EQ_INT(COG_UI_ACTIVE, bin->states);
 }

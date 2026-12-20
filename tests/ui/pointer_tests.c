@@ -49,7 +49,7 @@ static void run_ui(cog_test_fn body) {
 // A node of scene_world under parent with count more components of values, drained at once.
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_component all[4] = {cog_node_component()};
+    cog_component all[4] = {scene_api->node_component()};
     const cog_node node = {.parent = parent};
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
@@ -64,14 +64,14 @@ static cog_entity element(cog_entity parent, cog_ui_element e) {
 // as large as the target, which shows nothing and so takes no pointer: a root's space is the window's.
 static cog_entity make_ui(void) {
     scene_world = ecs_api->world_create();
-    scene = cog_scene_create(scene_world);
+    scene = scene_api->create(scene_world);
     ui = cog_ui_create(scene);
     platform_api->set_update_rate(1 / step_time, 0);
     platform_api->on_update(update_ui, nullptr);
     platform_api->on_render(render_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
-    scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                              (const void *const[]){&transform, &camera}, 2);
     return element(scene_camera, (cog_ui_element){.width = target_width, .height = target_height});
 }
@@ -357,12 +357,12 @@ static void finding_targets(void) {
     cases[count++].want = lower;
     CASE("an earlier one drawn later by its order", 5);
     lower = element(cases[count].root, button(0, 0, 10, 10));
-    put(scene_world, lower, cog_draw_order_component(), &(cog_draw_order){1});
+    put(scene_world, lower, scene_api->draw_order_component(), &(cog_draw_order){1});
     element(cases[count].root, button(0, 0, 10, 10));
     cases[count++].want = lower;
     CASE("the order before the nesting", 5);
     outer = element(cases[count].root, button(0, 0, 10, 10));
-    put(scene_world, element(outer, button(0, 0, 10, 10)), cog_draw_order_component(), &(cog_draw_order){-1});
+    put(scene_world, element(outer, button(0, 0, 10, 10)), scene_api->draw_order_component(), &(cog_draw_order){-1});
     cases[count++].want = outer;
     CASE("a disabled one", 5);
     element(cases[count].root, button(0, 0, 10, 10));
@@ -565,7 +565,7 @@ static void taking_the_pointer(void) {
         CHECK(cog_ui_is_pointer_taken(ui) == steps[i].taken);
     }
     // The tree gone, nothing takes it.
-    put(scene_world, scene_camera, cog_camera_component(), nullptr);
+    put(scene_world, scene_camera, scene_api->camera_component(), nullptr);
     CHECK(cog_test_step());
     CHECK(cog_test_step());
     CHECK(!cog_ui_is_pointer_taken(ui));
@@ -639,14 +639,14 @@ static void leaving_however(void) {
     cog_gfx_texture texture = gfx_api->texture_create(
         core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 64}, .render_target = true});
-    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, cog_camera_component()))->target = texture;
+    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()))->target = texture;
     CHECK(cog_test_step());
     STEP_TOLD_ALL(hovering(box, COG_UI_OUT, 5, 5));
-    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, cog_camera_component()))->target = (cog_gfx_texture){};
+    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()))->target = (cog_gfx_texture){};
     CHECK(cog_test_step());
     STEP_TOLD_ALL(hovering(box, COG_UI_IN, 5, 5));
     // Moved, it is told of where it is now, in its root's units.
-    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, cog_camera_component()))->height = 400;
+    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()))->height = 400;
     cog_ui_element *shape = element_of(box);
     shape->edges.left = 100;
     shape->width = shape->height = 20;
@@ -676,7 +676,7 @@ static const cog_color hovered_color = {0, 0, 40, 255}, pressed_color = {0, 0, 5
 
 // The colour of entity's derived cog_sprite.
 static cog_color shown_color(cog_entity entity) {
-    const cog_sprite *derived = ecs_api->entity_read(scene_world, entity, cog_sprite_component());
+    const cog_sprite *derived = ecs_api->entity_read(scene_world, entity, scene_api->sprite_component());
     return derived ? derived->color : (cog_color){1, 2, 3, 4};
 }
 
@@ -1073,7 +1073,7 @@ static void clicking_in_tests(void) {
 
     // Nothing is laid out under a camera of height 400 but where the target's root is: the side root covers the
     // window too, in its own units.
-    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, cog_camera_component()))->height = 400;
+    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()))->height = 400;
     CHECK(cog_test_step());
     rect = cog_ui_get_window_rect(ui, cut);
     // At (450, 120) to (500, 160) in units, cut at its parent's right: (225, 60) to (250, 80) in pixels.
@@ -1170,11 +1170,11 @@ static void sliding(void) {
     CHECK_EQ_FLOAT(130.5f, box_of(inside).rect.x, 0);
     CHECK_EQ_FLOAT(60, box_of(inside).rect.y, 0);
     // Its transform at its sprite's centre, (150.5, 80), from its root's top left, +Y up.
-    const cog_transform *transform = ecs_api->entity_read(scene_world, slid, cog_transform_component());
+    const cog_transform *transform = ecs_api->entity_read(scene_world, slid, scene_api->transform_component());
     CHECK_EQ_FLOAT(150.5f, transform->position.x, 0);
     CHECK_EQ_FLOAT(-80, transform->position.y, 0);
     CHECK_EQ_FLOAT(330, box_of(past).rect.x, 0);
-    CHECK(ecs_api->entity_read(scene_world, past, cog_clip_component()));
+    CHECK(ecs_api->entity_read(scene_world, past, scene_api->clip_component()));
     PROBE({155, 85, GREEN}, {133, 63, RED}, {105, 55, BLACK}, {335, 60, GREEN}, {345, 60, BLACK});
     CHECK(same_entity(slid, cog_ui_get_target_at(ui, (cog_vec2){155, 85})));
     CHECK(same_entity(inside, cog_ui_get_target_at(ui, (cog_vec2){133, 63})));
@@ -1344,7 +1344,7 @@ POINTER_TEST(ui_drags_each_button_on_its_own, dragging_each_button)
 static void dragging_in_units(void) {
     cog_entity boxes[1];
     place_draggables(make_ui(), 1, boxes);
-    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, cog_camera_component()))->height = 100;
+    ((cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()))->height = 100;
     CHECK(cog_test_step());
     press(COG_MOUSE_LEFT, 4, 4);
     STEP_TOLD(of_left(boxes[0], COG_UI_DOWN, 2, 2));
@@ -1353,7 +1353,7 @@ static void dragging_in_units(void) {
     point_to(14, 4);
     STEP_TOLD(dragging(boxes[0], COG_UI_DRAG_START, 7, 2, 0, 0, boxes[0]),
               dragging(boxes[0], COG_UI_DRAG, 7, 2, 5, 0, boxes[0]));
-    ((cog_transform *)ecs_api->entity_write(scene_world, scene_camera, cog_transform_component()))->position.x = 100;
+    ((cog_transform *)ecs_api->entity_write(scene_world, scene_camera, scene_api->transform_component()))->position.x = 100;
     point_to(16, 4);
     STEP_TOLD(dragging(boxes[0], COG_UI_DRAG, 8, 2, 1, 0, boxes[0]));
 }
@@ -1546,7 +1546,7 @@ static cog_entity perspective_camera(int32_t order, uint32_t layers) {
     const cog_transform transform = {{0, 0, 10}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {
         .projection = COG_CAMERA_PERSPECTIVE, .order = order, .layers = layers, .keep_color = true};
-    return node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    return node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                      (const void *const[]){&transform, &camera}, 2);
 }
 
@@ -1558,8 +1558,8 @@ static cog_entity panel_in_3d(cog_vec3 position, float turn, uint32_t layers) {
                                      {0.01f, 0.01f, 0.01f}};
     const cog_visibility visibility = {.visible = true, .layers = layers};
     return node_with((cog_entity){},
-                     (const cog_component[]){cog_ui_element_component(), cog_transform_component(),
-                                             cog_visibility_component()},
+                     (const cog_component[]){cog_ui_element_component(), scene_api->transform_component(),
+                                             scene_api->visibility_component()},
                      (const void *const[]){&shape, &transform, &visibility}, 3);
 }
 
@@ -1588,16 +1588,16 @@ static void clicking_in_3d(void) {
     CHECK(cog_test_step());
     // At its centre's projected position, the click is at its centre.
     cog_vec2 centre;
-    CHECK(cog_camera_get_target_pixel(scene, camera, (cog_vec3){0, 0, 0}, &centre));
+    CHECK(scene_api->camera_get_target_pixel(scene, camera, (cog_vec3){0, 0, 0}, &centre));
     CHECK(same_entity(panel, cog_ui_get_target_at(ui, centre)));
     click(centre.x, centre.y);
     CHECK(cog_test_step());
     CHECK(clicked_near(panel, 100, 50));
     // At its top left corner's, a hair inside, the click is there.
     cog_vec2 corner;
-    cog_vec3 top_left = cog_mat4_transform_point(cog_entity_world_transform(scene_world, panel),
+    cog_vec3 top_left = cog_mat4_transform_point(scene_api->entity_world_transform(scene_world, panel),
                                                  (cog_vec3){-99.9f, 49.9f, 0});
-    CHECK(cog_camera_get_target_pixel(scene, camera, top_left, &corner));
+    CHECK(scene_api->camera_get_target_pixel(scene, camera, top_left, &corner));
     for (int i = 0; i < 5; i++) CHECK(cog_test_step());
     click(corner.x, corner.y);
     CHECK(cog_test_step());
@@ -1616,7 +1616,7 @@ static void clicking_in_3d(void) {
     cog_entity farther = panel_in_3d((cog_vec3){0, 0, -1}, 0, 2);
     CHECK(cog_test_step());
     CHECK(same_entity(nearer, cog_ui_get_target_at(ui, centre)));
-    ((cog_transform *)ecs_api->entity_write(scene_world, farther, cog_transform_component()))->position.z = 1;
+    ((cog_transform *)ecs_api->entity_write(scene_world, farther, scene_api->transform_component()))->position.z = 1;
     CHECK(same_entity(farther, cog_ui_get_target_at(ui, centre)));
     destroy(farther);
     CHECK(cog_test_step());
@@ -1626,7 +1626,7 @@ static void clicking_in_3d(void) {
     cog_entity beneath = element(root, button(0, 0, target_width, target_height));
     CHECK(cog_test_step());
     CHECK(same_entity(panel, cog_ui_get_target_at(ui, centre)));
-    ((cog_camera *)ecs_api->entity_write(scene_world, camera, cog_camera_component()))->order = -1;
+    ((cog_camera *)ecs_api->entity_write(scene_world, camera, scene_api->camera_component()))->order = -1;
     CHECK(cog_test_step());
     CHECK(same_entity(beneath, cog_ui_get_target_at(ui, centre)));
     destroy(beneath);
@@ -1638,7 +1638,7 @@ static void clicking_in_3d(void) {
     CHECK(same_entity(panel, cog_ui_get_focus(ui)));
     // A camera whose layers do not show the panel gives it no pointer and no focus, nor does one drawing into a
     // texture.
-    ((cog_camera *)ecs_api->entity_write(scene_world, camera, cog_camera_component()))->layers = 4;
+    ((cog_camera *)ecs_api->entity_write(scene_world, camera, scene_api->camera_component()))->layers = 4;
     CHECK(cog_test_step());
     CHECK(!cog_ui_get_target_at(ui, centre).index);
     CHECK(!cog_ui_get_window_rect(ui, panel).w);
@@ -1646,12 +1646,12 @@ static void clicking_in_3d(void) {
     cog_gfx_texture texture = gfx_api->texture_create(
         core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 64}, .render_target = true});
-    cog_camera *drawn = ecs_api->entity_write(scene_world, camera, cog_camera_component());
+    cog_camera *drawn = ecs_api->entity_write(scene_world, camera, scene_api->camera_component());
     drawn->layers = 2;
     drawn->target = texture;
     CHECK(cog_test_step());
     CHECK(!cog_ui_get_target_at(ui, centre).index);
-    ((cog_camera *)ecs_api->entity_write(scene_world, camera, cog_camera_component()))->target = (cog_gfx_texture){};
+    ((cog_camera *)ecs_api->entity_write(scene_world, camera, scene_api->camera_component()))->target = (cog_gfx_texture){};
     gfx_api->texture_destroy(texture);
 }
 

@@ -57,7 +57,7 @@ static void record_text_input_area(cog_rect area, float caret_x) {
 // A node of scene_world under parent with count more components of values, drained at once.
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_component all[4] = {cog_node_component()};
+    cog_component all[4] = {scene_api->node_component()};
     const cog_node node = {.parent = parent};
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
@@ -75,7 +75,7 @@ static const cog_transform at_origin = {{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
 // candidates' place go to the recorders.
 static cog_entity make_ui(uint32_t flags) {
     scene_world = ecs_api->world_create();
-    scene = cog_scene_create(scene_world);
+    scene = scene_api->create(scene_world);
     ui = cog_ui_create(scene);
     cog_ui_set_settings(ui, &(cog_ui_settings){.instant = true, .steady_caret = true});
     ui_set_text_input = record_text_input;
@@ -84,7 +84,7 @@ static cog_entity make_ui(uint32_t flags) {
     platform_api->on_update(update_ui, nullptr);
     platform_api->on_render(render_scene, nullptr);
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
-    scene_camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+    scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                              (const void *const[]){&at_origin, &camera}, 2);
     return element(scene_camera, (cog_ui_element){.flags = flags, .width = target_width, .height = target_height});
 }
@@ -142,13 +142,13 @@ static cog_rect box_of(cog_entity entity) {
 
 // Whether entity, a child ui places, shows: cut by no clip, or by one that leaves some of it.
 static bool shows(cog_entity entity) {
-    const cog_clip *clip = ecs_api->entity_read(scene_world, entity, cog_clip_component());
+    const cog_clip *clip = ecs_api->entity_read(scene_world, entity, scene_api->clip_component());
     return !clip || (clip->rect.w > 0 && clip->rect.h > 0);
 }
 
 // rect, in the units of the text field shows, +Y up from its origin, in the root's, +Y down.
 static cog_rect in_root(cog_entity field, cog_rect rect) {
-    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, cog_transform_component());
+    const cog_transform *drawn = ecs_api->entity_read(scene_world, field, scene_api->transform_component());
     return (cog_rect){drawn->position.x + rect.x, -drawn->position.y - rect.y - rect.h, rect.w, rect.h};
 }
 

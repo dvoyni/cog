@@ -65,6 +65,7 @@ static const cog_core_api *core_api;     // got right after the composition
 static const cog_platform_api *platform_api;     // got right after the composition
 static const cog_gfx_api *gfx_api;               // got right after the composition
 static const cog_ecs_api *ecs_api;               // got right after the composition
+static const cog_scene_api *scene_api;           // got right after the composition
 static const cog_tween_api *tween_api;   // got right after the composition
 static cog_timeline timeline;
 static uint64_t position_path;   // "units[].position": a cog_vec2, the unit's tile as its column and row
@@ -305,7 +306,7 @@ static cog_vec2 tile_position(cog_vec2 tile) {
 // The tile under a pixel of the window, false when there is none.
 static bool tile_under(cog_vec2 pixel, int *column, int *row) {
     cog_ray ray;
-    if (!cog_camera_get_ray(scene, camera, pixel, &ray)) return false;
+    if (!scene_api->camera_get_ray(scene, camera, pixel, &ray)) return false;
     *column = (int)floorf(ray.origin.x / TILE + COLUMNS / 2.0f);
     *row = (int)floorf(ROWS / 2.0f - ray.origin.y / TILE);
     return *column >= 0 && *column < COLUMNS && *row >= 0 && *row < ROWS;
@@ -337,7 +338,7 @@ static void read_click(void) {
 // Shows each unit of the model through a sprite of the pool, every value as the timeline shows it, and hides the rest.
 static void show_units(void) {
     for (int i = 0; i < MOST_UNITS; i++) {
-        cog_sprite *sprite = ecs_api->entity_write(world, pool[i], cog_sprite_component());
+        cog_sprite *sprite = ecs_api->entity_write(world, pool[i], scene_api->sprite_component());
         if (i >= unit_count) {
             sprite->color = (cog_color){};
             continue;
@@ -348,7 +349,7 @@ static void show_units(void) {
         float scale = tween_api->get_float(timeline, scale_path, &id, 1, 1);
         sprite->color = tween_api->get_color(timeline, color_path, &id, 1, color_of(id));
         cog_vec2 at = tile_position(tile);
-        cog_transform *transform = ecs_api->entity_write(world, pool[i], cog_transform_component());
+        cog_transform *transform = ecs_api->entity_write(world, pool[i], scene_api->transform_component());
         // Lower on the screen is nearer, so a unit in front of another covers it.
         *transform = (cog_transform){{at.x, at.y + 4 * sinf(PI * hop), tile.y * 0.01f}, cog_quat_identity(),
                                      {scale, scale, 1}};
@@ -361,7 +362,7 @@ static void update(void *) {
     if (window.w != framed.w || window.h != framed.h) {
         framed = window;
         int zoom = (int)fminf((float)window.w / VIEW_WIDTH, (float)window.h / VIEW_HEIGHT);
-        cog_camera *shown = ecs_api->entity_write(world, camera, cog_camera_component());
+        cog_camera *shown = ecs_api->entity_write(world, camera, scene_api->camera_component());
         shown->height = (float)window.h / (float)(zoom < 1 ? 1 : zoom);
     }
 
@@ -369,13 +370,13 @@ static void update(void *) {
     drain_markers();
     read_click();
     show_units();
-    cog_scene_update(scene);
+    scene_api->update(scene);
 
     int dead = unit_count - living_count();
     char text[96];
     snprintf(text, sizeof text, "%d units in the model, %d of them dead, fading", unit_count, dead);
-    cog_scene_debug_text_2d(scene, (cog_vec2){8, 8}, text, WHITE, 0);
-    cog_scene_debug_text_2d(scene, (cog_vec2){8, 24},
+    scene_api->debug_text_2d(scene, (cog_vec2){8, 8}, text, WHITE, 0);
+    scene_api->debug_text_2d(scene, (cog_vec2){8, 24},
                             "click a free tile: the nearest unit walks there; click a unit: it dies", WHITE, 0);
 }
 
@@ -429,6 +430,7 @@ int main(void) {
     platform_api = cog_platform_api_get();
     gfx_api = cog_gfx_api_get();
     ecs_api = cog_ecs_api_get();
+    scene_api = cog_scene_api_get();
     tween_api = cog_tween_api_get();
 
     platform_api->set_window_title("cog: tweens");
@@ -445,10 +447,10 @@ int main(void) {
     scale_path = tween_api->path("units[].scale");
 
     world = ecs_api->world_create();
-    scene = cog_scene_create(world);
+    scene = scene_api->create(world);
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     cog_camera view = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {30, 34, 52, 255}};
-    ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){cog_camera_component()}, (const void *[]){&view}, 1,
+    ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){scene_api->camera_component()}, (const void *[]){&view}, 1,
                                             &camera);
 
     // The grid, behind the units.
@@ -461,7 +463,7 @@ int main(void) {
             tile_sprites[row * COLUMNS + column] = (cog_sprite){tile, {0, 0}, WHITE};
         }
     ecs_api->command_buffer_create_entities(buffer, COLUMNS * ROWS,
-                                            (cog_component[]){cog_transform_component(), cog_sprite_component()},
+                                            (cog_component[]){scene_api->transform_component(), scene_api->sprite_component()},
                                             (const void *[]){tile_transforms, tile_sprites}, 2, nullptr);
 
     // The pool of unit sprites, hidden until the view shows a unit through one.
@@ -472,7 +474,7 @@ int main(void) {
         pool_sprites[i] = (cog_sprite){body, {0, 0}, {}};
     }
     ecs_api->command_buffer_create_entities(buffer, MOST_UNITS,
-                                            (cog_component[]){cog_transform_component(), cog_sprite_component()},
+                                            (cog_component[]){scene_api->transform_component(), scene_api->sprite_component()},
                                             (const void *[]){pool_transforms, pool_sprites}, 2, pool);
     ecs_api->world_submit(world, buffer);
     ecs_api->world_drain_buffers(world);

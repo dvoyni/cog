@@ -8,8 +8,9 @@
 // the dwell once the update's events are taken. Times are the loop's clock, core_api->get_time() under cog_run and the steps'
 // under cog_test_run, read once at each cog_ui_input, so every event of an update happens at one time.
 
+#include "ecs/api.h"
 #include "platform/api.h"
-#include "scene/scene.h"
+#include "scene/api.h"
 #include "ui/ui.h"
 #include "cog.h"
 #include "core/api.h"
@@ -54,8 +55,8 @@ static bool locate(const ui_object *u, const ui_sight *sight, cog_vec2 point, co
         return true;
     }
     cog_ray ray;
-    if (!ecs_api->entity_read(u->world, sight->camera, cog_camera_component())) return false;
-    cog_camera_get_ray(u->scene, sight->camera, point, &ray);
+    if (!ecs_api->entity_read(u->world, sight->camera, ui_scene.camera)) return false;
+    scene_api->camera_get_ray(u->scene, sight->camera, point, &ray);
     // An affine map keeps how far along the ray a point is, so the distance found in the root's space is the world's.
     cog_vec3 origin = cog_mat4_transform_point(sight->to_root, ray.origin);
     cog_vec3 direction = cog_mat4_transform_direction(sight->to_root, ray.direction);
@@ -86,7 +87,7 @@ static bool sight_of(const ui_object *u, uint32_t root, cog_entity camera, ui_si
     *sight = (ui_sight){.camera = camera, .view = r->view};
     if (r->camera.index) return true;
     sight->plane = true;
-    sight->to_root = cog_mat4_invert(cog_entity_world_transform(u->world, u->items[r->start].entity));
+    sight->to_root = cog_mat4_invert(scene_api->entity_world_transform(u->world, u->items[r->start].entity));
     sight->anchor = u->items[r->start].anchor;
     return true;
 }
@@ -594,13 +595,13 @@ bool ui_window_rect_of(const ui_object *u, uint32_t root, cog_rect rect, cog_rec
         return true;
     }
     // The bounding rectangle of its corners as the camera shows them.
-    cog_mat4 to_world = cog_entity_world_transform(u->world, u->items[u->roots[root].start].entity);
+    cog_mat4 to_world = scene_api->entity_world_transform(u->world, u->items[u->roots[root].start].entity);
     float left = INFINITY, top = INFINITY, right = -INFINITY, bottom = -INFINITY;
     for (uint32_t corner = 0; corner < 4; corner++) {
         float x = rect.x + (corner & 1 ? rect.w : 0), y = rect.y + (corner & 2 ? rect.h : 0);
         cog_vec3 local = {x - sight.anchor.x, sight.anchor.y - y, 0};
         cog_vec2 pixel;
-        cog_camera_get_target_pixel(u->scene, sight.camera, cog_mat4_transform_point(to_world, local), &pixel);
+        scene_api->camera_get_target_pixel(u->scene, sight.camera, cog_mat4_transform_point(to_world, local), &pixel);
         left = fminf(left, pixel.x), top = fminf(top, pixel.y);
         right = fmaxf(right, pixel.x), bottom = fmaxf(bottom, pixel.y);
     }

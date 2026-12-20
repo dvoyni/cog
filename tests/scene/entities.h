@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "test.h"
+
 #include "cog.h"
 
 #include <stdio.h>
@@ -32,17 +34,17 @@ static inline void put(cog_world world, cog_entity entity, cog_component compone
     drain(world, buffer);
 }
 
-// Registers scene's components, as the first cog_scene_create in the process does, for a test that makes them on
+// Registers scene's components, as the first scene_api->create in the process does, for a test that makes them on
 // entities of a world with no scene over it.
 static inline void register_scene_components(void) {
     cog_world world = ecs_api->world_create();
-    cog_scene_destroy(cog_scene_create(world));
+    scene_api->destroy(scene_api->create(world));
     ecs_api->world_destroy(world);
 }
 
 // entity's local transform in world, written in place.
 static inline cog_transform *transform_of(cog_world world, cog_entity entity) {
-    return ecs_api->entity_write(world, entity, cog_transform_component());
+    return ecs_api->entity_write(world, entity, scene_api->transform_component());
 }
 
 static inline bool same_entity(cog_entity a, cog_entity b) {
@@ -51,12 +53,12 @@ static inline bool same_entity(cog_entity a, cog_entity b) {
 
 // What entity of world carries: its mesh and its material, {0} for none.
 static inline cog_mesh mesh_of(cog_world world, cog_entity entity) {
-    const cog_mesh *mesh = ecs_api->entity_read(world, entity, cog_mesh_component());
+    const cog_mesh *mesh = ecs_api->entity_read(world, entity, scene_api->mesh_component());
     return mesh ? *mesh : (cog_mesh){};
 }
 
 static inline cog_material material_of(cog_world world, cog_entity entity) {
-    const cog_material *material = ecs_api->entity_read(world, entity, cog_material_component());
+    const cog_material *material = ecs_api->entity_read(world, entity, scene_api->material_component());
     return material ? *material : (cog_material){};
 }
 

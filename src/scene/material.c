@@ -296,7 +296,7 @@ static void hold(binding_set *b) {
     holding.items[holding.count++] = *b;
 }
 
-void scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind, const char *call) {
+void scene_material_bind(cog_material material, const char *name, cog_gfx_bind bind, const char *call) {
     if (!material.id) return;
     binding_set b = {.handle = material.id, .set = copy_named(name, bind)};
     cog_resource_state state;
@@ -325,13 +325,13 @@ static bool bind_valid(const char *call, cog_gfx_bind bind) {
     return !wrong;
 }
 
-void cog_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind) {
-    static const char call[] = "cog_material_set_binding";
+void scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind) {
+    static const char call[] = "scene_api->material_set_binding";
     if (!name) {
         core_api->fail_at_call(call, "name is NULL");
         return;
     }
-    if (bind_valid(call, bind)) scene_material_set_binding(material, name, bind, call);
+    if (bind_valid(call, bind)) scene_material_bind(material, name, bind, call);
 }
 
 cog_gfx_bind scene_material_binding(cog_material material, const char *name, const char *call) {
@@ -374,7 +374,7 @@ uint32_t scene_instance_components(cog_component *components, uint32_t capacity)
     return count;
 }
 
-cog_material scene_material_create(cog_resource res, const cog_material_desc *desc, const char *call) {
+cog_material scene_material_make(cog_resource res, const cog_material_desc *desc, const char *call) {
     if (!res.id || !valid(call, desc)) return (cog_material){};
     name_component(desc->instance_component);
     material *m = core_api->alloc_zero(sizeof *m);
@@ -394,18 +394,18 @@ cog_material scene_material_create(cog_resource res, const cog_material_desc *de
     return (cog_material){handle};
 }
 
-cog_material cog_material_create(cog_resource res, const cog_material_desc *desc) {
+cog_material scene_material_create(cog_resource res, const cog_material_desc *desc) {
     scene_embed();
-    return scene_material_create(res, desc, "cog_material_create");
+    return scene_material_make(res, desc, "scene_api->material_create");
 }
 
-cog_material cog_material_get(const char *id) {
+cog_material scene_material_get(const char *id) {
     scene_embed();
-    return (cog_material){core_api->resource_get(id, &material_type, __func__, nullptr).id};
+    return (cog_material){core_api->resource_get(id, &material_type, "scene_api->material_get", nullptr).id};
 }
 
-void cog_material_destroy(cog_material material) {
-    core_api->resource_destroy(material.id, &material_type, __func__);
+void scene_material_destroy(cog_material material) {
+    core_api->resource_destroy(material.id, &material_type, "scene_api->material_destroy");
 }
 
 // The entry point of stage named name in reflection, NULL for none.
@@ -515,7 +515,7 @@ cog_material scene_kept_material(cog_gfx_shader shader) {
     for (uint32_t i = 0; i < kept.count; i++)
         if (kept.entries[i].shader.id == shader.id) return kept.entries[i].material;
     // Writing no depth, so sprites at one z draw over each other in tree order.
-    cog_material material = cog_material_create(core_api->new_resource_id(), &(cog_material_desc){
+    cog_material material = scene_material_create(core_api->new_resource_id(), &(cog_material_desc){
                                                                             .shader = shader,
                                                                             .blend = COG_GFX_BLEND_ALPHA,
                                                                             .no_depth_write = true,

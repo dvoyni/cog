@@ -208,7 +208,7 @@ typedef struct cog_platform_api {
     // Main loop.
     COG_THREADSAFE void (*quit)(void);   // cog_run returns once the running update ends and the writes in flight complete
     COG_THREADSAFE void (*on_update)(cog_update_fn fn, void *payload);   // NULL stops updates
-    COG_THREADSAFE void (*on_render)(cog_render_fn fn, void *payload);   // NULL = default: every scene with cog_scene_render_forward
+    COG_THREADSAFE void (*on_render)(cog_render_fn fn, void *payload);   // NULL = default: every scene with scene_api->render_forward
     // Updates per second, each one fixed step of 1/rate seconds. Behind schedule, the updates due run back to back;
     // lag beyond max_lag seconds is dropped, so the game slows down rather than spiralling. rate 0 = 60; max_lag 0 = 0.25.
     COG_THREADSAFE void (*set_update_rate)(float rate, float max_lag);

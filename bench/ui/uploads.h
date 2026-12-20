@@ -13,7 +13,7 @@ typedef struct uploads {
     uint64_t entities, bytes;
 } uploads;
 
-// Renders scene alone, through cog_scene_render_forward, adding what each frame's first draw uploaded to its mirror;
+// Renders scene alone, through scene_api->render_forward, adding what each frame's first draw uploaded to its mirror;
 // {0} puts the default render back.
 void uploads_count(cog_scene scene);
 

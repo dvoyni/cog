@@ -191,7 +191,7 @@ static void batching(void) {
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(4, pass->draws[0].instance_count);
-    CHECK_EQ_UINT(((const cog_material *)ecs_api->entity_read(scene_world, plain, cog_material_component()))->id,
+    CHECK_EQ_UINT(((const cog_material *)ecs_api->entity_read(scene_world, plain, scene_api->material_component()))->id,
                   pass->draws[0].material.id);
 }
 
@@ -244,7 +244,7 @@ static cog_material dissolve_material(cog_gfx_shader shader) {
                               .blend = COG_GFX_BLEND_ALPHA,
                               .no_depth_write = true,
                               .instance_component = threshold_component()};
-    return cog_material_create(core_api->new_resource_id(), &desc);
+    return scene_api->material_create(core_api->new_resource_id(), &desc);
 }
 
 static void dissolving(void) {
@@ -261,7 +261,7 @@ static void dissolving(void) {
     const cog_material materials[] = {dissolve, dissolve};
     const float thresholds[] = {0.25f, 0.5f};
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
-    ecs_api->command_buffer_add(buffer, entities, 2, cog_material_component(), materials);
+    ecs_api->command_buffer_add(buffer, entities, 2, scene_api->material_component(), materials);
     ecs_api->command_buffer_add(buffer, entities, 2, threshold_component(), thresholds);
     ecs_api->world_submit(scene_world, buffer);
     CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(scene_world));
@@ -312,7 +312,7 @@ static void two_atlases(void) {
                              sprite_entity(scene_world, quarters, (cog_vec2){24, 24}, 150, 0)};
     const cog_material materials[] = {dissolve, dissolve, dissolve, dissolve};
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
-    ecs_api->command_buffer_add(buffer, entities, 4, cog_material_component(), materials);
+    ecs_api->command_buffer_add(buffer, entities, 4, scene_api->material_component(), materials);
     ecs_api->world_submit(scene_world, buffer);
     CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(scene_world));
     scene_inspect(true);

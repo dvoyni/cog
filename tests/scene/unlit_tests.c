@@ -66,13 +66,13 @@ static const float corner_x[4] = {-1, 1, 1, -1}, corner_y[4] = {-1, -1, 1, 1};
 static const uint32_t square_indices[6] = {0, 1, 2, 0, 2, 3};
 
 static cog_material unlit(void) {
-    return cog_material_create(core_api->new_resource_id(),
+    return scene_api->material_create(core_api->new_resource_id(),
                                &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit")});
 }
 
 // An entity drawing mesh at x, y, turned by rotation and scaled by scale, with material.
 static void draw_turned(cog_mesh mesh, float x, float y, cog_quat rotation, float scale, cog_material material) {
-    make_entity((const cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component()},
+    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_component(), scene_api->material_component()},
                 (const void *const[]){&(cog_transform){{x, y, 0}, rotation, {scale, scale, scale}}, &mesh, &material},
                 3);
 }
@@ -106,7 +106,7 @@ static void drawing_meshes(void) {
         positions[i * 3 + 1] = corner_y[i];
         positions[i * 3 + 2] = 0;
     }
-    cog_mesh plain = cog_mesh_create(core_api->new_resource_id(), (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}},
+    cog_mesh plain = scene_api->mesh_create(core_api->new_resource_id(), (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}},
                                      COG_BYTES(positions), COG_BYTES(square_indices));
     // A position and a red colour.
     struct {
@@ -115,7 +115,7 @@ static void drawing_meshes(void) {
     } red_vertices[4];
     for (int i = 0; i < 4; i++)
         red_vertices[i] = (typeof(red_vertices[0])){{corner_x[i], corner_y[i], 0}, {255, 0, 0, 255}};
-    cog_mesh red = cog_mesh_create(core_api->new_resource_id(), colored, COG_BYTES(red_vertices), COG_BYTES(square_indices));
+    cog_mesh red = scene_api->mesh_create(core_api->new_resource_id(), colored, COG_BYTES(red_vertices), COG_BYTES(square_indices));
     // A position and UV from the top left, over a 2 by 2 texture: red and green on top, yellow and magenta below.
     struct {
         float position[3], uv[2];
@@ -123,12 +123,12 @@ static void drawing_meshes(void) {
     for (int i = 0; i < 4; i++)
         uv_vertices[i] = (typeof(uv_vertices[0])){{corner_x[i], corner_y[i], 0}, {(corner_x[i] + 1) / 2,
                                                                                   (1 - corner_y[i]) / 2}};
-    cog_mesh uv = cog_mesh_create(core_api->new_resource_id(), textured, COG_BYTES(uv_vertices), COG_BYTES(square_indices));
+    cog_mesh uv = scene_api->mesh_create(core_api->new_resource_id(), textured, COG_BYTES(uv_vertices), COG_BYTES(square_indices));
     static const uint8_t quadrants[] = {255, 0, 0, 255, 0, 255, 0, 255, 255, 255, 0, 255, 255, 0, 255, 255};
     cog_material plain_material = unlit(), texture_material = unlit();
-    cog_material_set_binding(texture_material, "base_color_texture",
+    scene_api->material_set_binding(texture_material, "base_color_texture",
                              (cog_gfx_bind){.texture = texture_of(2, quadrants)});
-    cog_material_set_binding(texture_material, "material_sampler", (cog_gfx_bind){.sampler = nearest()});
+    scene_api->material_set_binding(texture_material, "material_sampler", (cog_gfx_bind){.sampler = nearest()});
     draw_at(plain, -240, 0, plain_material);
     draw_at(red, -120, 0, plain_material);
     draw_at(uv, 0, 0, texture_material);
@@ -137,14 +137,14 @@ static void drawing_meshes(void) {
           {AT(-25, -25), YELLOW}, {AT(25, -25), MAGENTA}, {AT(60, 0), BLUE});
     // The built-in meshes, through a green material: the quad, the plane turned to face the camera, the cube and the
     // sphere, each 100 across.
-    cog_scene_destroy(scene);
+    scene_api->destroy(scene);
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_material green_material = unlit();
-    cog_material_set_binding(green_material, "material", (cog_gfx_bind){.data = COG_BYTES(green)});
+    scene_api->material_set_binding(green_material, "material", (cog_gfx_bind){.data = COG_BYTES(green)});
     const char *const built_in[] = {"cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube", "cog:meshes/sphere"};
     for (int i = 0; i < 4; i++) {
         cog_quat facing = i == 1 ? cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, cog_deg_to_rad(90)) : cog_quat_identity();
-        draw_turned(cog_mesh_get(built_in[i]), -180.0f + i * 120, 0, facing, 100, green_material);
+        draw_turned(scene_api->mesh_get(built_in[i]), -180.0f + i * 120, 0, facing, 100, green_material);
     }
     CHECK(cog_test_step() && settle_variants());
     PROBE({AT(-180, 0), GREEN}, {AT(-180, 45), GREEN}, {AT(-120, 0), BLUE}, {AT(-60, 0), GREEN}, {AT(-60, -45), GREEN},
@@ -200,7 +200,7 @@ static void drawing_formats(void) {
     };
     cog_material material = unlit();
     for (int i = 0; i < 5; i++) {
-        cog_mesh mesh = cog_mesh_create(core_api->new_resource_id(), (cog_mesh_layout){{(uint8_t)formats[i].format}},
+        cog_mesh mesh = scene_api->mesh_create(core_api->new_resource_id(), (cog_mesh_layout){{(uint8_t)formats[i].format}},
                                         formats[i].vertices, COG_BYTES(square_indices));
         draw_at(mesh, -240 + i * 120, 0, material);
     }
@@ -250,12 +250,12 @@ static void multiplying(void) {
     cog_mesh_layout layout = {
         {[0] = COG_GFX_VERTEX_FLOAT32X3, [2] = COG_GFX_VERTEX_FLOAT32X2, [4] = COG_GFX_VERTEX_UNORM8X4}};
     cog_mesh colored_mesh =
-        cog_mesh_create(core_api->new_resource_id(), layout, COG_BYTES(with_color), COG_BYTES(square_indices));
+        scene_api->mesh_create(core_api->new_resource_id(), layout, COG_BYTES(with_color), COG_BYTES(square_indices));
     cog_mesh uncolored_mesh =
-        cog_mesh_create(core_api->new_resource_id(), textured, COG_BYTES(without_color), COG_BYTES(square_indices));
+        scene_api->mesh_create(core_api->new_resource_id(), textured, COG_BYTES(without_color), COG_BYTES(square_indices));
     cog_material material = unlit();
-    cog_material_set_binding(material, "material", (cog_gfx_bind){.data = COG_BYTES(base_color)});
-    cog_material_set_binding(material, "base_color_texture", (cog_gfx_bind){.texture = texture_of(1, texel)});
+    scene_api->material_set_binding(material, "material", (cog_gfx_bind){.data = COG_BYTES(base_color)});
+    scene_api->material_set_binding(material, "base_color_texture", (cog_gfx_bind){.texture = texture_of(1, texel)});
     draw_at(colored_mesh, -100, 0, material);
     draw_at(uncolored_mesh, 100, 0, material);
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")));
@@ -302,12 +302,12 @@ static void leaving_out(void) {
             {8, 9}};
         some[i] = (typeof(some[0])){{corner_x[i], corner_y[i], 0}, {0, 255, 0, 255}};
     }
-    cog_mesh all_mesh = cog_mesh_create(core_api->new_resource_id(), everything, COG_BYTES(all), COG_BYTES(square_indices));
-    cog_mesh some_mesh = cog_mesh_create(core_api->new_resource_id(), colored, COG_BYTES(some), COG_BYTES(square_indices));
+    cog_mesh all_mesh = scene_api->mesh_create(core_api->new_resource_id(), everything, COG_BYTES(all), COG_BYTES(square_indices));
+    cog_mesh some_mesh = scene_api->mesh_create(core_api->new_resource_id(), colored, COG_BYTES(some), COG_BYTES(square_indices));
     // A black texture, which a mesh without UV leaves out.
     static const uint8_t black[4] = {0, 0, 0, 255};
     cog_material material = unlit();
-    cog_material_set_binding(material, "base_color_texture", (cog_gfx_bind){.texture = texture_of(1, black)});
+    scene_api->material_set_binding(material, "base_color_texture", (cog_gfx_bind){.texture = texture_of(1, black)});
     draw_at(all_mesh, -100, 0, material);
     draw_at(some_mesh, 100, 0, material);
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")));

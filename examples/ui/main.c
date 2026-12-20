@@ -7,6 +7,7 @@ const cog_core_api *core_api;
 const cog_platform_api *platform_api;
 const cog_gfx_api *gfx_api;
 const cog_ecs_api *ecs_api;
+const cog_scene_api *scene_api;
 
 int main(void) {
     cog_plugin_register_builtins();
@@ -14,6 +15,7 @@ int main(void) {
     platform_api = cog_platform_api_get();
     gfx_api = cog_gfx_api_get();
     ecs_api = cog_ecs_api_get();
+    scene_api = cog_scene_api_get();
     example_start();
     cog_run();
     return 0;

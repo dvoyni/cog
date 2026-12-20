@@ -10,6 +10,7 @@
 
 static const cog_core_api *core_api; // got right after the composition
 static const cog_ecs_api *ecs_api;   // got right after the composition
+static const cog_scene_api *scene_api; // got right after the composition
 
 static int failures;
 
@@ -39,21 +40,22 @@ int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
     ecs_api = cog_ecs_api_get();
-    expect_id(0, cog_transform_component(), "cog_transform before the first scene");
+    scene_api = cog_scene_api_get();
+    expect_id(0, scene_api->transform_component(), "cog_transform before the first scene");
     expect_id(1, ecs_api->component_register("velocity", 8), "velocity");
     expect_id(2, ecs_api->component_register("frozen", 0), "frozen");
     cog_world world = ecs_api->world_create();
-    cog_scene scene = cog_scene_create(world);
-    expect_id(3, cog_transform_component(), "cog_transform");
-    expect(cog_transform_component(), "cog_transform", sizeof(cog_transform));
-    expect(cog_node_component(), "cog_node", sizeof(cog_node));
-    expect(cog_sprite_component(), "cog_sprite", sizeof(cog_sprite));
-    expect(cog_text_data_component(), "cog_text_data", sizeof(cog_text_data));
-    expect(cog_clip_component(), "cog_clip", sizeof(cog_clip));
+    cog_scene scene = scene_api->create(world);
+    expect_id(3, scene_api->transform_component(), "cog_transform");
+    expect(scene_api->transform_component(), "cog_transform", sizeof(cog_transform));
+    expect(scene_api->node_component(), "cog_node", sizeof(cog_node));
+    expect(scene_api->sprite_component(), "cog_sprite", sizeof(cog_sprite));
+    expect(scene_api->text_data_component(), "cog_text_data", sizeof(cog_text_data));
+    expect(scene_api->clip_component(), "cog_clip", sizeof(cog_clip));
     // Every id between scene's last public component and the game's next is one of scene's own.
     cog_component later = ecs_api->component_register("later", 4);
-    if (later <= cog_clip_component()) expect_id(cog_clip_component() + 1, later, "later");
-    for (cog_component id = cog_clip_component() + 1; id < later; id++) {
+    if (later <= scene_api->clip_component()) expect_id(scene_api->clip_component() + 1, later, "later");
+    for (cog_component id = scene_api->clip_component() + 1; id < later; id++) {
         const char *name = NULL;
         uint32_t size = 0;
         if (!ecs_api->component_info(id, &name, &size) || strncmp(name, "cog_", 4) != 0) {
@@ -61,7 +63,7 @@ int main(void) {
             failures++;
         }
     }
-    cog_scene_destroy(scene);
+    scene_api->destroy(scene);
     ecs_api->world_destroy(world);
     if (failures) return 1;
 

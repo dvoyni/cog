@@ -49,7 +49,7 @@ constexpr int every_chunks_columns = SCENE_COLUMN_SPRITE_OR_TEXT;
 
 // An unlit material, opaque, or blending with blend: white.
 static cog_material unlit(cog_gfx_blend blend) {
-    return cog_material_create(core_api->new_resource_id(),
+    return scene_api->material_create(core_api->new_resource_id(),
                                &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit"), .blend = blend});
 }
 
@@ -61,12 +61,12 @@ static void create_quads(const cog_transform *transforms, uint32_t count, cog_ma
     cog_material *materials = core_api->alloc(count * sizeof *materials);
     cog_visibility *visibilities = core_api->alloc(count * sizeof *visibilities);
     for (uint32_t i = 0; i < count; i++) {
-        meshes[i] = cog_mesh_get("cog:meshes/quad");
+        meshes[i] = scene_api->mesh_get("cog:meshes/quad");
         materials[i] = material;
         visibilities[i] = (cog_visibility){.visible = true, .layers = 1};
     }
-    const cog_component components[] = {cog_transform_component(), cog_mesh_component(), cog_material_component(),
-                                        cog_visibility_component()};
+    const cog_component components[] = {scene_api->transform_component(), scene_api->mesh_component(), scene_api->material_component(),
+                                        scene_api->visibility_component()};
     const void *values[] = {transforms, meshes, materials, visibilities};
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(scene_world);
     ecs_api->command_buffer_create_entities(buffer, count, components, values, visible ? 4 : 3, entities);
@@ -91,7 +91,7 @@ static const cog_record *record_of(cog_entity entity) {
 static uint32_t chunks_of(cog_entity entity) {
     const cog_table *table = record_of(entity)->table;
     const cog_world_head *head = ecs_api->world_head(scene_world, "test");
-    cog_query query = ecs_api->query_create(scene_world, &(cog_term){cog_transform_component(), COG_TERM_READONLY}, 1);
+    cog_query query = ecs_api->query_create(scene_world, &(cog_term){scene_api->transform_component(), COG_TERM_READONLY}, 1);
     uint32_t count, found = 0;
     const cog_chunk *chunks = ecs_api->query_chunks(query, &count);
     for (uint32_t i = 0; i < count; i++) found += cog_world_record(head, cog_chunk_ids(&chunks[i])[0])->table == table;
@@ -157,7 +157,7 @@ static void sprite_staying_still(void) {
     cog_entity still = sprite_entity(scene_world, white, (cog_vec2){40, 40}, -100, 0),
                tinted = sprite_entity(scene_world, white, (cog_vec2){40, 40}, 100, 0);
     // Apart from the still one, in a table of its own.
-    change_component(scene_world, tinted, cog_visibility_component(), &(cog_visibility){true, 1}, true);
+    change_component(scene_world, tinted, scene_api->visibility_component(), &(cog_visibility){true, 1}, true);
     reset_uploads();
     CHECK(settle_sprite(white));
     PROBE({AT(-100, 0), WHITE}, {AT(100, 0), WHITE});
@@ -230,7 +230,7 @@ static void moving_one_of_a_thousand(void) {
     for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
 
     // Out of the frustum: culled, by the bounds its update derived.
-    cog_transform *moved = ecs_api->entity_write(scene_world, cells[0], cog_transform_component());
+    cog_transform *moved = ecs_api->entity_write(scene_world, cells[0], scene_api->transform_component());
     moved->position.x = -1000;
     reset_uploads();
     PROBE({AT(CELL_X(0), CELL_Y(0)), BLACK}, {AT(CELL_X(1), CELL_Y(0)), WHITE});
@@ -380,7 +380,7 @@ static cog_gfx_shader colored;
 // A material of colored_wgsl, opaque, naming tint as its instance component.
 static cog_material tinted(void) {
     colored = gfx_api->shader_create(core_api->new_resource_id(), colored_wgsl, nullptr, 0);
-    return cog_material_create(core_api->new_resource_id(),
+    return scene_api->material_create(core_api->new_resource_id(),
                                &(cog_material_desc){.shader = colored, .instance_component = tint()});
 }
 

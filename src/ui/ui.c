@@ -16,9 +16,10 @@
 //
 // ui's calls are not thread-safe, as scene's are not: the game calls them from its update.
 
+#include "ecs/api.h"
 #include "gfx/api.h"
 #include "platform/api.h"
-#include "scene/scene.h"
+#include "scene/api.h"
 #include "ui/ui.h"
 #include "cog.h"
 #include "core/api.h"
@@ -67,7 +68,19 @@ cog_component cog_ui_scroll_component(void) {
 }
 
 // Registers ui's components, once: false, failing call, where a name is taken.
+ui_scene_components ui_scene;
+
 static bool register_components(const char *call) {
+    if (!ui_scene.node)
+        ui_scene = (ui_scene_components){.transform = scene_api->transform_component(),
+                                         .node = scene_api->node_component(),
+                                         .visibility = scene_api->visibility_component(),
+                                         .draw_order = scene_api->draw_order_component(),
+                                         .material = scene_api->material_component(),
+                                         .camera = scene_api->camera_component(),
+                                         .sprite = scene_api->sprite_component(),
+                                         .text = scene_api->text_component(),
+                                         .clip = scene_api->clip_component()};
     if (!element_component) element_component = ecs_api->component_register("cog_ui_element", sizeof(cog_ui_element));
     if (!box_component) box_component = ecs_api->component_register("cog_ui_box", sizeof(cog_ui_box));
     if (!state_component) state_component = ecs_api->component_register("cog_ui_state", sizeof(cog_ui_state));
@@ -114,7 +127,7 @@ static ui_object *find_ui(cog_ui id, const char *call) {
 }
 
 cog_ui cog_ui_create(cog_scene scene) {
-    cog_world world = scene_get_world(scene, __func__);
+    cog_world world = scene_api->get_world(scene, __func__);
     if (!world.id || !register_components(__func__)) return (cog_ui){};
     for (uint32_t i = 0; i < created.count; i++) {
         if (created.objects[i]->scene.id == scene.id) {
@@ -134,10 +147,10 @@ cog_ui cog_ui_create(cog_scene scene) {
     u->habits = ui_read_habits();
     u->cameras = ecs_api->query_create(
         world,
-        (const cog_term[]){{cog_camera_component(), COG_TERM_READONLY}, {cog_node_component(), COG_TERM_READONLY}}, 2);
+        (const cog_term[]){{ui_scene.camera, COG_TERM_READONLY}, {ui_scene.node, COG_TERM_READONLY}}, 2);
     u->removed = ecs_api->query_create(world, (const cog_term[]){{element_component, COG_TERM_REMOVED}}, 1);
     u->elements = ecs_api->query_create(
-        world, (const cog_term[]){{element_component, COG_TERM_READONLY}, {cog_node_component(), COG_TERM_READONLY}},
+        world, (const cog_term[]){{element_component, COG_TERM_READONLY}, {ui_scene.node, COG_TERM_READONLY}},
         2);
     created.objects = ui_grow(created.objects, &created.capacity, created.count + 1, sizeof *created.objects);
     created.objects[created.count++] = u;
@@ -180,7 +193,7 @@ const void *ui_read(const ui_object *u, cog_entity entity, cog_component compone
 // The object id names, with its scene usable: NULL otherwise, failing call.
 ui_object *ui_usable(cog_ui id, const char *call) {
     ui_object *u = find_ui(id, call);
-    return u && scene_get_world(u->scene, call).id ? u : nullptr;
+    return u && scene_api->get_world(u->scene, call).id ? u : nullptr;
 }
 
 // item's component, through its record: NULL where it lacks it.
@@ -202,11 +215,11 @@ static bool remove_present(ui_object *u, cog_entity entity, const cog_record *re
 static bool take_away(ui_object *u, cog_entity entity, const cog_record *record) {
     const ui_shown *shown = cog_record_value(record, shown_component);
     if (!shown) return false;
-    if (shown->clipped) remove_present(u, entity, record, cog_clip_component());
-    if (shown->material) remove_present(u, entity, record, cog_material_component());
+    if (shown->clipped) remove_present(u, entity, record, ui_scene.clip);
+    if (shown->material) remove_present(u, entity, record, ui_scene.material);
     if (shown->copied) remove_present(u, entity, record, shown->copied);
-    remove_present(u, entity, record, cog_sprite_component());
-    remove_present(u, entity, record, cog_text_component());
+    remove_present(u, entity, record, ui_scene.sprite);
+    remove_present(u, entity, record, ui_scene.text);
     ecs_api->command_buffer_remove(u->buffer, &entity, 1, shown_component);
     return true;
 }
@@ -232,12 +245,12 @@ static bool forget_removed(ui_object *u) {
 
 // entity's cog_node, which every entity of the tree has.
 static const cog_node *node_of(const ui_object *u, cog_entity entity) {
-    return ui_read(u, entity, cog_node_component());
+    return ui_read(u, entity, ui_scene.node);
 }
 
 // Whether the entity whose record this is is hidden through its own cog_visibility.
 static bool hidden(const cog_record *record) {
-    const cog_visibility *visibility = cog_record_value(record, cog_visibility_component());
+    const cog_visibility *visibility = cog_record_value(record, ui_scene.visibility);
     return visibility && !visibility->visible;
 }
 
@@ -248,7 +261,7 @@ static cog_entity element_from(const ui_object *u, cog_entity link, const cog_ui
         const cog_record *record = cog_world_record(u->ecs, link);
         *element = cog_record_value(record, element_component);
         if (*element && !hidden(record)) break;
-        link = ((const cog_node *)cog_record_value(record, cog_node_component()))->next_sibling;
+        link = ((const cog_node *)cog_record_value(record, ui_scene.node))->next_sibling;
     }
     return link;
 }
@@ -266,7 +279,7 @@ static uint32_t append(ui_object *u, cog_entity entity, const cog_ui_element *el
                          ? before->ratio
                          : (ui_ratio){};
     const cog_record *record = cog_world_record(u->ecs, entity);
-    *node = cog_record_value(record, cog_node_component());
+    *node = cog_record_value(record, ui_scene.node);
     u->items[u->count] = (ui_item){.entity = entity,
                                    .element = element,
                                    .next_sibling = (*node)->next_sibling,
@@ -318,7 +331,7 @@ static void gather(ui_object *u, cog_entity root, const cog_ui_element *element)
 // near plane is scene's default, -1000, where 0.
 static ui_view view_of(const cog_camera *camera) {
     cog_size size = camera->target.id ? gfx_api->texture_get_size(camera->target) : platform_api->get_window_size();
-    cog_rect viewport = scene_camera_viewport(camera, size);
+    cog_rect viewport = scene_api->camera_viewport(camera, size);
     float unit = camera->height && viewport.h ? camera->height / viewport.h : 1;
     ui_view view = {.whole = {0, 0, viewport.w * unit, viewport.h * unit},
                     .half = {viewport.w * unit / 2, viewport.h * unit / 2},
@@ -389,11 +402,11 @@ static bool derive_sprite(ui_object *u, ui_item *item, cog_gfx_sprite sprite, co
     item->anchor = ui_pivot_in(rect, pivot);
     // A sprite of no area shows nothing, where a size of 0 would draw it at its pixels'.
     const cog_sprite derived = {sprite, {rect.w, rect.h}, rect.w > 0 && rect.h > 0 ? color : (cog_color){}};
-    bool written = remove_present(u, item->entity, item->record, cog_text_component());
-    const cog_sprite *sprite_now = item_read(item, cog_sprite_component());
+    bool written = remove_present(u, item->entity, item->record, ui_scene.text);
+    const cog_sprite *sprite_now = item_read(item, ui_scene.sprite);
     if (restamp || !sprite_now || sprite_now->sprite.id != derived.sprite.id || sprite_now->size.x != derived.size.x ||
         sprite_now->size.y != derived.size.y || memcmp(&sprite_now->color, &derived.color, sizeof derived.color)) {
-        ecs_api->command_buffer_set_or_add(u->buffer, &item->entity, 1, cog_sprite_component(), &derived);
+        ecs_api->command_buffer_set_or_add(u->buffer, &item->entity, 1, ui_scene.sprite, &derived);
         written = true;
     }
     return written;
@@ -404,12 +417,12 @@ static bool derive_sprite(ui_object *u, ui_item *item, cog_gfx_sprite sprite, co
 static bool derive_text(ui_object *u, ui_item *item, cog_gfx_text text, cog_color color, bool restamp) {
     item->anchor = ui_pivot_in(item->text, ui_text_get_info(text).style.pivot);
     const cog_text derived = {.text = text, .color = color};
-    bool written = remove_present(u, item->entity, item->record, cog_sprite_component());
-    const cog_text *text_now = item_read(item, cog_text_component());
+    bool written = remove_present(u, item->entity, item->record, ui_scene.sprite);
+    const cog_text *text_now = item_read(item, ui_scene.text);
     if (restamp || !text_now || text_now->text.id != derived.text.id ||
         memcmp(&text_now->color, &derived.color, sizeof color) ||
         memcmp(&text_now->outline_color, &derived.outline_color, sizeof color) || text_now->outline_width != 0) {
-        ecs_api->command_buffer_set_or_add(u->buffer, &item->entity, 1, cog_text_component(), &derived);
+        ecs_api->command_buffer_set_or_add(u->buffer, &item->entity, 1, ui_scene.text, &derived);
         written = true;
     }
     return written;
@@ -444,20 +457,20 @@ static bool derive_material(ui_object *u, const ui_item *item, uint32_t from, bo
     if (from != UINT32_MAX) {
         const ui_item *setter = &u->items[from];
         cog_material material = text ? setter->element->text_material : setter->element->material;
-        const cog_material *now = item_read(item, cog_material_component());
+        const cog_material *now = item_read(item, ui_scene.material);
         if (!now || now->id != material.id) {
-            ecs_api->command_buffer_set_or_add(u->buffer, &item->entity, 1, cog_material_component(), &material);
+            ecs_api->command_buffer_set_or_add(u->buffer, &item->entity, 1, ui_scene.material, &material);
             written = true;
         }
         shown->material = true;
         cog_material_desc desc;
         // The setter's own is the game's; a desc not loaded yet names none until it is.
-        if (setter != item && scene_material_desc(material, &desc, "cog_ui_update") && desc.instance_component) {
+        if (setter != item && scene_api->material_desc(material, &desc, "cog_ui_update") && desc.instance_component) {
             copy = desc.instance_component;
             source = item_read(setter, copy);
         }
     } else if (shown->material) {
-        written |= remove_present(u, item->entity, item->record, cog_material_component());
+        written |= remove_present(u, item->entity, item->record, ui_scene.material);
         shown->material = false;
     }
     if (shown->copied && (shown->copied != copy || !source))
@@ -485,7 +498,7 @@ static bool derive_clip(ui_object *u, ui_item *item, bool cover, ui_shown *shown
     bool before = shown->clipped,
          scrolled = item->range.x > 0 || item->range.y > 0 || (item->field && ui_field_cuts_text(item));
     shown->clipped = item->clipped || cover || scrolled || item->in_scroll;
-    if (!shown->clipped) return before && remove_present(u, item->entity, item->record, cog_clip_component());
+    if (!shown->clipped) return before && remove_present(u, item->entity, item->record, ui_scene.clip);
     bool to_own = cover || scrolled;
     cog_rect own = cover ? item->box.content : item->box.rect;
     cog_rect cut = item->clipped ? (to_own ? ui_intersection(own, item->clip) : item->clip) : own;
@@ -493,9 +506,9 @@ static bool derive_clip(ui_object *u, ui_item *item, bool cover, ui_shown *shown
                            : cut.w > 0 && cut.h > 0
                                ? (cog_rect){cut.x - item->anchor.x, item->anchor.y - cut.y - cut.h, cut.w, cut.h}
                                : (cog_rect){0}};
-    const cog_clip *clip_now = item_read(item, cog_clip_component());
+    const cog_clip *clip_now = item_read(item, ui_scene.clip);
     if (clip_now && !memcmp(clip_now, &clip, sizeof clip)) return false;
-    ecs_api->command_buffer_set_or_add(u->buffer, &item->entity, 1, cog_clip_component(), &clip);
+    ecs_api->command_buffer_set_or_add(u->buffer, &item->entity, 1, ui_scene.clip, &clip);
     return true;
 }
 
@@ -568,11 +581,11 @@ static bool write_back(ui_object *u, uint32_t i, ui_view view, bool free_root) {
     if (item->flags & UI_SCROLLS) written |= ui_write_scroll(u, i);
     cog_vec2 origin = parent == UINT32_MAX ? view.half : u->items[parent].anchor;
     cog_vec3 position = {item->anchor.x - origin.x, origin.y - item->anchor.y, 0};
-    const cog_transform *transform = item_read(item, cog_transform_component());
+    const cog_transform *transform = item_read(item, ui_scene.transform);
     if (!transform) {
         const cog_transform added = {placed_by_the_game ? (cog_vec3){0, 0, 0} : position, cog_quat_identity(),
                                      {1, 1, 1}};
-        ecs_api->command_buffer_add(u->buffer, &item->entity, 1, cog_transform_component(), &added);
+        ecs_api->command_buffer_add(u->buffer, &item->entity, 1, ui_scene.transform, &added);
         written = true;
     } else if (!placed_by_the_game && !item->out_of_sight &&
                (transform->position.x != position.x || transform->position.y != position.y ||
@@ -580,7 +593,7 @@ static bool write_back(ui_object *u, uint32_t i, ui_view view, bool free_root) {
         // What is out of sight keeps its transform until it shows again, so a scroll stamps none of it.
         cog_transform moved = *transform;
         moved.position = position;
-        ecs_api->command_buffer_set(u->buffer, &item->entity, 1, cog_transform_component(), &moved);
+        ecs_api->command_buffer_set(u->buffer, &item->entity, 1, ui_scene.transform, &moved);
         written = true;
     }
     const cog_ui_box *box = item_read(item, box_component);
@@ -613,7 +626,7 @@ static void check_widths(ui_object *u) {
 
 // Whether parent, an element's, is an orthographic camera, which makes the element a root laid out in its viewport.
 static bool is_camera_root_parent(const ui_object *u, cog_entity parent) {
-    const cog_camera *camera = parent.index ? ui_read(u, parent, cog_camera_component()) : nullptr;
+    const cog_camera *camera = parent.index ? ui_read(u, parent, ui_scene.camera) : nullptr;
     return camera && camera->projection == COG_CAMERA_ORTHOGRAPHIC;
 }
 
@@ -666,7 +679,7 @@ static void prepare(ui_object *u, uint32_t start, uint32_t root) {
         item->shows = element->sprite.id || element->text.id || !is_zero(element->color);
         item->disabled = (element->states & COG_UI_DISABLED) ||
                          (parent != UINT32_MAX && !(element->flags & COG_UI_FLOATING) && u->items[parent].disabled);
-        const cog_draw_order *order = item_read(item, cog_draw_order_component());
+        const cog_draw_order *order = item_read(item, ui_scene.draw_order);
         item->draw_order = order ? order->order : 0;
         const cog_ui_state *state = item_read(item, state_component);
         item->ui_states = state ? state->states : 0;
@@ -720,7 +733,7 @@ void ui_find_out_of_sight(ui_object *u, uint32_t start) {
 // Lays out the root gathered at start in view, slides and cuts each item, and records the root, under camera, an
 // orthographic one's entity, {0} for a free root's.
 static void lay_out(ui_object *u, uint32_t start, ui_view view, cog_entity camera) {
-    const cog_visibility *visibility = item_read(&u->items[start], cog_visibility_component());
+    const cog_visibility *visibility = item_read(&u->items[start], ui_scene.visibility);
     u->roots = ui_grow(u->roots, &u->root_capacity, u->root_count + 1, sizeof *u->roots);
     u->roots[u->root_count] = (ui_root){
         .start = start, .view = view, .camera = camera, .layers = visibility ? visibility->layers : 1};
@@ -773,10 +786,10 @@ static void keep_window_camera(ui_object *u, ui_camera camera) {
 void cog_ui_update(cog_ui id) {
     ui_object *u = ui_usable(id, __func__);
     if (!u) return;
-    scene_tree *tree = scene_get_tree(u->scene, __func__);
+    cog_scene_tree *tree = scene_api->get_tree(u->scene, __func__);
     // Its pending stamps landed, as ecs_api->entity_read lands them, for the reads through ui_read.
     if (!ecs_api->world_head(u->world, __func__)) return;
-    scene_tree_settle(tree, u->ecs);
+    scene_api->tree_settle(tree, u->ecs);
     bool written = forget_removed(u);
     u->count = 0;
     u->root_count = 0;
@@ -793,7 +806,7 @@ void cog_ui_update(cog_ui id) {
                 keep_window_camera(u, (ui_camera){.entity = ids[row],
                                                   .order = camera->order,
                                                   .layers = camera->layers ? camera->layers : 1,
-                                                  .viewport = scene_camera_viewport(camera, platform_api->get_window_size())});
+                                                  .viewport = scene_api->camera_viewport(camera, platform_api->get_window_size())});
             if (camera->projection != COG_CAMERA_ORTHOGRAPHIC || hidden_above(u, ids[row])) continue;
             ui_view view = view_of(camera);
             const cog_ui_element *element;

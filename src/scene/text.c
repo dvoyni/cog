@@ -31,7 +31,7 @@
 #include <math.h>
 #include <string.h>
 
-static const char call[] = "cog_scene_update";
+static const char call[] = "scene_api->update";
 
 // A corner of a glyph's quad: its position in the entity, its UV on its atlas's page, and the page, at the locations
 // cog:shaders/text reads.
@@ -104,7 +104,7 @@ scene_texts *scene_texts_make(cog_world world) {
 void scene_texts_free(scene_texts *system) {
     scene_query_destroy(system->world, system->changed);
     scene_query_destroy(system->world, system->removed);
-    for (uint32_t i = 0; i < system->mesh_count; i++) cog_mesh_destroy(system->meshes[i].mesh);
+    for (uint32_t i = 0; i < system->mesh_count; i++) scene_mesh_destroy(system->meshes[i].mesh);
     core_api->free(system->meshes);
     core_api->free(system->held);
     scene_waiting_free(&system->waiting);
@@ -159,10 +159,10 @@ static void build(glyph_mesh *glyphs, const cog_gfx_text_layout *layout) {
     }
     cog_bytes bytes = {vertices, (size_t)vertex_count * sizeof *vertices};
     if (glyphs->mesh.id && !scene_mesh_lost(glyphs->mesh)) {
-        cog_mesh_update(glyphs->mesh, bytes, (cog_bytes){});
+        scene_mesh_update(glyphs->mesh, bytes, (cog_bytes){});
     } else {
         cog_resource res = glyphs->mesh.id ? (cog_resource){glyphs->mesh.id} : core_api->new_resource_id();
-        glyphs->mesh = cog_mesh_create(res, glyph_layout, bytes, (cog_bytes){});
+        glyphs->mesh = scene_mesh_create(res, glyph_layout, bytes, (cog_bytes){});
     }
     core_api->arena_reset_to(arena, start);
     meshes_built++;
@@ -206,7 +206,7 @@ static void sweep(scene_texts *system) {
     uint32_t kept = 0;
     for (uint32_t i = 0; i < system->mesh_count; i++) {
         if (system->meshes[i].holders) system->meshes[kept++] = system->meshes[i];
-        else cog_mesh_destroy(system->meshes[i].mesh);
+        else scene_mesh_destroy(system->meshes[i].mesh);
     }
     system->mesh_count = kept;
 }
