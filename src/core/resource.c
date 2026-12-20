@@ -131,16 +131,8 @@ static char *copy_string(const char *text, size_t length) {
 
 // ---- built-in loaders, which the registry registers until each module's plugin constructor registers its own
 
-// The built-in sound loader: a sound, streamed when its file is larger than COG_SOUND_STREAM_SIZE.
-static void load_sound(void *, cog_resource res, const char *, cog_bytes file, bool) {
-    cog_sound_create(res, file, file.size > COG_SOUND_STREAM_SIZE);
-}
-
 const cog_builtin_loader cog_builtin_loaders[] = {
     {"*", cog_data_load},
-    {"*.ogg", load_sound},
-    {"*.mp3", load_sound},
-    {"*.wav", load_sound},
 };
 const uint32_t cog_builtin_loader_count = sizeof cog_builtin_loaders / sizeof *cog_builtin_loaders;
 

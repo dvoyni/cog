@@ -4,10 +4,13 @@
 // through the mix as each update moves it and the listener entity: on the right, lowered by the falloff as the entity
 // or its parent moves away, on the left once the listener entity turns half round, held while the scene is not
 // updated, followed while hidden, held once the emitter or the listener is removed or the listener taken by another
-// entity or another scene's; and an emitter whose voice has ended left on its entity without a word, its created voice
-// moved while silent and heard from its entity's place when played again, playing on once its entity is destroyed.
+// entity or another scene's; an emitter whose voice has ended left on its entity without a word, its created voice
+// moved while silent and heard from its entity's place when played again, playing on once its entity is destroyed; and
+// scene reaching audio through the registry, so an audio wrapped after the builtins sees its emitters move their voices
+// and its listener entity set the listener.
 
 #include "scene/scene.h"
+#include "audio_calls.h"
 #include "cog.h"
 #include "run.h"
 #include "test.h"
@@ -177,7 +180,7 @@ static void make_scene(void) {
     cog_scene_set_listener(scene, listener);
     parent = make((cog_entity){}, 5, 0, 5);
     emitter = make(parent, 2, 0, 0);
-    cog_voice voice = cog_sound_play(constant(), &(cog_voice_desc){.spatial = true, .loop = true});
+    cog_voice voice = audio_api->sound_play(constant(), &(cog_voice_desc){.spatial = true, .loop = true});
     put(emitter, cog_sound_emitter_component(), &(cog_sound_emitter){voice});
 }
 
@@ -191,7 +194,7 @@ static void following(void) {
     HEAR(0, level / 4);
     place(parent, 11, 0, 5);
     HEAR(0, level / 10);
-    // The listener entity turned half round, with no cog_set_listener, hears it on the left.
+    // The listener entity turned half round, with no audio_api->set_listener, hears it on the left.
     turn_half_round(listener);
     HEAR(level / 10, 0);
     // Not rendered, the scene leaves the sound where it was, until it renders again.
@@ -316,13 +319,13 @@ static void ending(void) {
     scene = cog_scene_create(world);
     // The listener stays at the origin, facing -Z: an entity at 2, 0, 0 is heard on the right at half its level.
     cog_entity entity = make((cog_entity){}, 2, 0, 0);
-    cog_voice voice = cog_voice_create(constant(), &(cog_voice_desc){.spatial = true});
+    cog_voice voice = audio_api->voice_create(constant(), &(cog_voice_desc){.spatial = true});
     put(entity, cog_sound_emitter_component(), &(cog_sound_emitter){voice});
     HEAR(0, 0);
-    cog_voice_play(voice);
+    audio_api->voice_play(voice);
     HEAR(0, level / 2);
     render(sound_frames);
-    CHECK(!cog_voice_is_playing(voice));
+    CHECK(!audio_api->voice_is_playing(voice));
     // The harness fails any error logged.
     CHECK(cog_test_step());
     CHECK(cog_entity_is_alive(world, entity));
@@ -330,15 +333,15 @@ static void ending(void) {
     // Moved while it is silent, it is heard from its entity's new place when played again.
     place(entity, 4, 0, 0);
     CHECK(cog_test_step());
-    cog_voice_play(voice);
+    audio_api->voice_play(voice);
     HEAR(0, level / 4);
     // Its entity destroyed, it plays on where it was, for the game to stop.
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
     cog_command_buffer_destroy_entities(buffer, &entity, 1);
     drain(world, buffer);
     HEAR(0, level / 4);
-    CHECK(cog_voice_is_playing(voice));
-    cog_voice_destroy(voice);
+    CHECK(audio_api->voice_is_playing(voice));
+    audio_api->voice_destroy(voice);
     HEAR(0, 0);
 }
 
@@ -353,5 +356,42 @@ TEST_CHILD(ends) {
 TEST(an_emitter_whose_voice_has_ended_stays_on_its_entity_and_its_created_voice_played_again_is_heard_from_there) {
     struct test_child child;
     SPAWN(ends, &child);
+    check_child(&child);
+}
+
+// ---- through the registry: an audio wrapped after the builtins sees the emitters move their voices
+
+static void moving_through_a_counting_audio(void) {
+    make_scene();
+    // The first update moves the emitter's voice to its entity's world position, 7, 0, 5, and sets the listener.
+    HEAR(0, level / 2);
+    CHECK_EQ_INT(1, TEST_AUDIO_CALLS(voice_set_position));
+    CHECK_EQ_UINT(voice_of(emitter), test_audio_calls.moved.id);
+    CHECK_EQ_FLOAT(7, test_audio_calls.moved_to.x, 1e-6);
+    CHECK_EQ_FLOAT(0, test_audio_calls.moved_to.y, 1e-6);
+    CHECK_EQ_FLOAT(5, test_audio_calls.moved_to.z, 1e-6);
+    int64_t listened = TEST_AUDIO_CALLS(set_listener);
+    CHECK(listened >= 1);
+    // Still, the emitter sends its voice nothing, while the listener entity sets the listener at each update.
+    HEAR(0, level / 2);
+    CHECK_EQ_INT(1, TEST_AUDIO_CALLS(voice_set_position));
+    CHECK_EQ_INT(listened + 1, TEST_AUDIO_CALLS(set_listener));
+    // Moved, its voice follows it, through the wrapper.
+    place(emitter, 4, 0, 0);
+    HEAR(0, level / 4);
+    CHECK_EQ_INT(2, TEST_AUDIO_CALLS(voice_set_position));
+    CHECK_EQ_FLOAT(9, test_audio_calls.moved_to.x, 1e-6);
+}
+
+BODY(moving_through_a_counting_audio)
+
+TEST_CHILD(moves_through_a_counting_audio) {
+    test_compose_counting_audio();
+    run_updating(body_moving_through_a_counting_audio);
+}
+
+TEST(an_audio_wrapped_after_the_builtins_sees_the_scenes_emitters_move_their_voices_and_its_listener_entity_set_it) {
+    struct test_child child;
+    SPAWN(moves_through_a_counting_audio, &child);
     check_child(&child);
 }
