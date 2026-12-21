@@ -541,7 +541,7 @@ COG_THREADSAFE cog_vec3 cog_mat4_transform_direction(cog_mat4 m, cog_vec3 direct
 
 The api's header, in `cog/plugins/platform.h`, which includes `cog/plugins/core.h` and `cog/math.h`.
 
-Main loop, window, events and lifecycle, input, platform info, device features, file systems and files, and what other plugins reach of platform. platform is an api, `cog_platform_api`, got as `platform_api` from the registry by `cog_platform_api_get()`, its fields named in this section by that pointer, `platform_api->set_window_size`. A call's log lines name it by its field, as `platform_api->file_read: ...`. `cog_run`, which the game calls once from `main()`, stays a plain export. Every other module reaches platform through the registry, so a wrapper of platform sees what gfx, audio, scene and ui ask of it, and a game's plugin in their place gets from it what they get. See architecture.md, Plugins.
+Main loop, window, events and lifecycle, input, platform info, device features, file systems and files, and what other plugins reach of platform. platform is an api, `cog_platform_api`, got as `platform_api` from the registry by `cog_platform_api_get()`, its fields named in this section by that pointer, `platform_api->set_window_size`. A call's log lines name it by its field, as `platform_api->file_read: ...`. `cog_run`, which the game calls once from `main()`, stays a plain export, calling the registered platform's `run`, as `cog_test_run` calls its `test_run` (see The loop's run). Every other module reaches platform through the registry, so a wrapper of platform sees what gfx, audio, scene and ui ask of it, and a game's plugin in their place gets from it what they get. See architecture.md, Plugins.
 
 ### Its types and constants
 
@@ -1016,6 +1016,17 @@ What cog's gfx, audio, scene, ui and core take of platform, public so that a gam
     // Whether call runs where the tests' calls may, in cog_test_run's body, outside callbacks and jobs; if not, fails
     // call. Checked by what a plugin gives tests, as audio's test_render.
     bool (*test_body_ok)(const char *call);
+```
+
+### The loop's run
+
+The loop itself, appended at the struct's end in 1.1.0. `cog_run` and `cog_test_run` stay plain exports, in this header and `cog/test.h`: each gets core and platform from the registry, ending the process where either is missing, the console saying why, and calls the registered platform's `run`, or `test_run` with its own arguments. So the loop is whichever platform the game composed, and a game's plugin wrapping platform sees `cog_run` or `cog_test_run` arrive and passes it on to the one it wraps, as with any other field. The types they take are `cog/test.h`'s, which this header declares too.
+
+```c
+    // The loop: cog_run calls run, and cog_test_run test_run with its arguments, so the loop is the registered
+    // platform's, and a plugin wrapping them sees each arrive. cog_run and cog_test_run call these; a game does not.
+    void (*run)(void);
+    int (*test_run)(const cog_test_desc *desc, cog_test_fn body, void *payload);
 } cog_platform_api;
 ```
 
@@ -1025,11 +1036,12 @@ Its name, version and getter, `cog_run`, and its plugin constructor, which `cog_
 
 ```c
 #define COG_PLATFORM_API         "cog.platform"
-#define COG_PLATFORM_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_PLATFORM_API_VERSION COG_VERSION_NUM(1, 1, 0)
 
 const cog_platform_api *cog_platform_api_get(void);   // the registered platform at this header's version, or NULL
 
-// If the engine cannot start or go on (no GPU device, no window), it logs the error and exits the process with code 1.
+// Calls the registered platform's run; without core or platform registered, ends the process saying why. If the engine
+// cannot start or go on (no GPU device, no window), it logs the error and exits the process with code 1.
 void cog_run(void);   // called once from the game's main(), after the composition; see architecture.md
 
 // platform's plugin constructor, which cog_plugin_register_builtins registers under COG_PLATFORM_API, after core's: it
@@ -1037,7 +1049,7 @@ void cog_run(void);   // called once from the game's main(), after the compositi
 void *cog_platform_builtin_plugin(const void *current, uint32_t *out_version);
 ```
 
-**Requires:** core. **Uses if present:** gfx, audio and scene, which `cog_run` and `cog_test_run` reach through the registry, each by what its section's What `cog_run` calls gives: without gfx they run headless, no window opening and nothing rendered, and a windowed `cog_test_run` runs offscreen; without audio there is no audio device; without scene the default render draws nothing and there are no debug shapes. `cog_run` and `cog_test_run` require core and platform, and stop at once where either is missing, with a fatal log naming it.
+**Requires:** core. **Uses if present:** gfx, audio and scene, which `cog_run` and `cog_test_run` reach through the registry, each by what its section's What `cog_run` calls gives: without gfx they run headless, no window opening and nothing rendered, and a windowed `cog_test_run` runs offscreen; without audio there is no audio device; without scene the default render draws nothing and there are no debug shapes. `cog_run` and `cog_test_run` require core and platform, and stop at once where either is missing: without core, a line on the console names it; without platform, a fatal log.
 
 ## gfx
 
@@ -3332,7 +3344,7 @@ void *cog_tween_builtin_plugin(const void *current, uint32_t *out_version);
 
 ## Tests
 
-Declared in `cog/test.h`, which includes `cog/plugins/core.h` and `cog/math.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md): `cog_test_run`, a plain export, starts the engine and calls the test's body, which steps it with `platform_api->test_step`, injects events with platform's other test fields, renders the mix with `audio_api->test_render` and clicks elements with `ui_api->test_click` (platform, audio and ui, Tests). Composed without gfx, a test runs headless: offscreen whatever its desc says, with no target, so nothing renders. Every build of the libraries has it, so games may test their own code with it. On Android, a plain executable run through `adb shell` runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs on cog's thread. Some Android GPU drivers, Mali's among them, crash in their static destructors when a process exits normally with its device alive, so a test program run there ends with `_Exit` once its output is flushed, as cog's harness does. On iOS, a plain executable, as `xcrun simctl spawn` runs one in the Simulator, runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs inside UIKit's launch, each step pumping the main run loop. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137, so its steps and renders can wait for the browser.
+Declared in `cog/test.h`, which includes `cog/plugins/core.h` and `cog/math.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md): `cog_test_run`, a plain export, calls the registered platform's `test_run` (platform, The loop's run), which starts the engine and calls the test's body, which steps it with `platform_api->test_step`, injects events with platform's other test fields, renders the mix with `audio_api->test_render` and clicks elements with `ui_api->test_click` (platform, audio and ui, Tests). Composed without gfx, a test runs headless: offscreen whatever its desc says, with no target, so nothing renders. Every build of the libraries has it, so games may test their own code with it. On Android, a plain executable run through `adb shell` runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs on cog's thread. Some Android GPU drivers, Mali's among them, crash in their static destructors when a process exits normally with its device alive, so a test program run there ends with `_Exit` once its output is flushed, as cog's harness does. On iOS, a plain executable, as `xcrun simctl spawn` runs one in the Simulator, runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs inside UIKit's launch, each step pumping the main run loop. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137, so its steps and renders can wait for the browser.
 
 ```c
 typedef struct cog_test_desc {
@@ -3344,10 +3356,10 @@ typedef struct cog_test_desc {
 
 typedef int (*cog_test_fn)(void *payload);   // the test's body; returns the program's exit code
 
-// Called once, from main(), in place of cog_run. Starts the engine and calls body, where a loop of
-// platform_api->test_step steps it. Windowed, the window is shown before body runs: on a locked screen or a sleeping
-// display, it waits for them. Returns body's result; on iOS, where UIKit never gives control back, exits the process
-// with it.
+// Called once, from main(), in place of cog_run. Calls the registered platform's test_run, which starts the engine and
+// calls body, where a loop of platform_api->test_step steps it; without core or platform registered, ends the process
+// saying why. Windowed, the window is shown before body runs: on a locked screen or a sleeping display, it waits for
+// them. Returns body's result; on iOS, where UIKit never gives control back, exits the process with it.
 int  cog_test_run(const cog_test_desc *desc, cog_test_fn body, void *payload);
 ```
 

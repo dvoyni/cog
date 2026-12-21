@@ -13,8 +13,8 @@
 // alive for calls into it from any thread.
 //
 // With libcog.a inside the game's library, cog links the game's main; with libcog.so beside it, it cannot, and finds
-// main at run time in the library NativeActivity loaded, which must export it. These sit in cog_run's object file, so
-// a static link brings them along.
+// main at run time in the library NativeActivity loaded, which must export it. These sit beside builtin platform's run,
+// which its struct names, so a static link brings them along with cog_platform_builtin_plugin.
 //
 // The window is the activity's, so the first window setter asks nothing of Android but the orientation and fullscreen
 // asked, which window.c makes on the UI thread: from that frame on, the surface follows the activity's native window,
@@ -444,8 +444,7 @@ static void wait_for_tick(void) {
     }
 }
 
-void cog_run(void) {
-    cog_loop_require_platform("cog_run");
+void platform_run(void) {
     use_window_hooks();
     // onStop waits only for a running loop to suspend.
     answer_ui_thread(&app.looping, true);
@@ -487,7 +486,7 @@ bool cog_android_is_app(void) {
     return main_started;
 }
 
-int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
+int platform_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     cog_test_desc desc;
     if (!cog_test_begin(given, body, &desc)) return 1;
     if (!desc.offscreen && !main_started) {

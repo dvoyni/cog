@@ -1,7 +1,7 @@
-// cog_run on the web, which returns at once: the browser drives the frames from then on, through cog.js's
-// requestAnimationFrame. Beside it, the entry points cog.js calls, so a static link brings them along with cog_run, and
-// cog_test_run, whose steps wait for the browser's frames through JSPI (architecture.md, Main loop, Entry points and
-// Testing).
+// cog_run on the web, builtin platform's run, which returns at once: the browser drives the frames from then on,
+// through cog.js's requestAnimationFrame. Beside it, the entry points cog.js calls, so a static link brings them along
+// with builtin platform's struct, which names run, and cog_test_run, builtin platform's test_run, whose steps wait for
+// the browser's frames through JSPI (architecture.md, Main loop, Entry points and Testing).
 
 #include "core/api.h"
 #include "platform/builtin/platform.h"
@@ -35,8 +35,7 @@ static void begin_frame(void) {
     cog_web_window_begin_frame();
 }
 
-void cog_run(void) {
-    cog_loop_require_platform("cog_run");
+void platform_run(void) {
     use_window_hooks();
     cog_hooks.begin_frame = begin_frame;
     start_loop();
@@ -66,7 +65,7 @@ static cog_size reported_pixels(void) {
     return cog_window_reported()->size;
 }
 
-int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
+int platform_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     cog_test_desc desc;
     if (!cog_test_begin(given, body, &desc)) return 1;
     test_begin_frame = cog_hooks.begin_frame;

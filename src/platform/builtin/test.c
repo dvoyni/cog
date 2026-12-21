@@ -53,7 +53,6 @@ static cog_rect whole(cog_size size) {
 
 bool cog_test_begin(const cog_test_desc *given, cog_test_fn body, cog_test_desc *desc) {
     static const char call[] = "cog_test_run";
-    cog_loop_require_platform(call);
     if (test.started) {
         core_api->fail_at_call(call, "runs once per process");
         return false;

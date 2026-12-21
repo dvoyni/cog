@@ -1,6 +1,7 @@
-// cog_run on iOS, which hands the process to UIKit and never returns, the app and scene delegates UIKit looks up by
-// name, beside it so a static link brings them along, and cog_test_run (api.md, Main loop, Tests; architecture.md, Main
-// loop, Window, Platform code, Entry points and Testing).
+// cog_run on iOS, builtin platform's run, which hands the process to UIKit and never returns, the app and scene
+// delegates UIKit looks up by name, beside it so a static link brings them along with builtin platform's struct, which
+// names run, and cog_test_run, its test_run (api.md, Main loop, Tests; architecture.md, Main loop, Window, Platform
+// code, Entry points and Testing).
 //
 // cog_run calls UIApplicationMain with cog's app delegate and the process's own arguments. UIKit then connects the
 // scene the bundle's scene manifest describes, whose delegate, cog's, keeps it and starts the loop in UIKit's run loop,
@@ -316,13 +317,12 @@ void cog_ios_enter_foreground(void) {
     abort();
 }
 
-void cog_run(void) {
-    cog_loop_require_platform("cog_run");
+void platform_run(void) {
     use_window_hooks(begin_frame);
     launch_uikit();
 }
 
-int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
+int platform_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     cog_test_desc desc;
     if (!cog_test_begin(given, body, &desc)) return 1;
     if (desc.offscreen) {

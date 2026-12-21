@@ -1,6 +1,7 @@
-// cog_run and cog_test_run reaching the modules through the registry alone: core and platform required, gfx, audio and
-// scene each used where the game composed it, and each call they make of them seen by a wrapper (api.md, platform;
-// architecture.md, Plugins). Each test composes its child as a game would, so each runs its body in a child.
+// cog_run and cog_test_run reaching the modules through the registry alone: core and platform required, the registered
+// platform's test_run called, gfx, audio and scene each used where the game composed it, and each call they make of
+// them seen by a wrapper (api.md, platform; architecture.md, Plugins). Each test composes its child as a game would, so
+// each runs its body in a child.
 
 #include "cog.h"
 #include "audio_calls.h"
@@ -97,6 +98,56 @@ TEST(cog_run_without_platform_stops_at_once_with_a_fatal_log_naming_platform) {
     CHECK_EQ_STR("FATAL: cog_run requires " COG_PLATFORM_API ", which is not registered: compose first, with "
                  "cog_plugin_register_builtins()\n",
                  child.output);
+}
+
+// ---- platform's test_run, which cog_test_run calls
+
+// A platform wrapper seeing cog_test_run arrive: its test_run keeps what it was given and passes it on to the platform
+// it wraps, the builtin's.
+static const cog_platform_api *wrapped_platform;
+static cog_platform_api test_run_wrapper;
+static int test_runs_seen;
+static const cog_test_desc *desc_seen;
+static cog_test_fn body_seen;
+static void *payload_seen;
+
+static int see_test_run(const cog_test_desc *desc, cog_test_fn body, void *payload) {
+    test_runs_seen++;
+    desc_seen = desc;
+    body_seen = body;
+    payload_seen = payload;
+    return wrapped_platform->test_run(desc, body, payload);
+}
+
+static void *wrap_test_run(const void *current, uint32_t *out_version) {
+    (void)out_version; // current's, which the wrapper reports as it is
+    wrapped_platform = (const cog_platform_api *)current;
+    test_run_wrapper = *wrapped_platform;
+    test_run_wrapper.test_run = see_test_run;
+    return &test_run_wrapper;
+}
+
+TEST_CHILD(runs_a_test_through_a_wrapped_test_run) {
+    cog_plugin_register(COG_CORE_API, cog_core_builtin_plugin);
+    cog_plugin_register(COG_PLATFORM_API, cog_platform_builtin_plugin);
+    cog_plugin_register(COG_PLATFORM_API, wrap_test_run);
+    test_get_apis();
+    platform_api->on_update(finish_update, nullptr);
+    static int payload;
+    cog_test_desc desc = {.offscreen = true};
+    CHECK_EQ_INT(0, cog_test_run(&desc, step_three_times, &payload));
+    CHECK_EQ_INT(1, test_runs_seen);
+    CHECK(desc_seen == &desc);
+    CHECK(body_seen == step_three_times);
+    CHECK(payload_seen == &payload);
+    // The builtin's test_run ran the body, whose steps ran the updates.
+    CHECK_EQ_UINT(3, finished_updates);
+}
+
+TEST(cog_test_run_calls_the_registered_platform_s_test_run_which_a_wrapper_sees_and_passes_on) {
+    struct test_child child;
+    SPAWN(runs_a_test_through_a_wrapped_test_run, &child);
+    check_child(&child);
 }
 
 // ---- without gfx, headless

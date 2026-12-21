@@ -25,6 +25,8 @@ const sources = [_]Sources{
     .{ .dir = "core/builtin/apple", .files = &.{"wait.c"} },
     .{ .dir = "core/builtin/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/builtin/web", .files = &.{ "time.c", "wait.c" } },
+    // cog_run and cog_test_run, outside every implementation.
+    .{ .dir = "platform", .files = &.{"run.c"} },
     .{ .dir = "platform/builtin", .files = &.{ "api.c", "device.c", "events.c", "files.c", "input.c", "loop.c", "pack.c", "test.c", "window.c" } },
     // The disk file systems: native/disk.c's backend over each system's calls, folders and names' case, and on
     // Android the APK's assets too.

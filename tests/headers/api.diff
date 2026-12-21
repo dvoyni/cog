@@ -107,6 +107,8 @@
 +extern "C" {
 +#endif
 +typedef struct cog_gfx_texture cog_gfx_texture; // declared under gfx
++typedef struct cog_test_desc cog_test_desc; // declared in cog/test.h
++typedef int (*cog_test_fn)(void *payload); // declared in cog/test.h
 @@
 -COG_KEY_A, /* ... */ COG_KEY_Z,
 -COG_KEY_0, /* ... */ COG_KEY_9,

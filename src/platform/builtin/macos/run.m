@@ -257,8 +257,7 @@ static void wait_for_tick(void) {
     }
 }
 
-void cog_run(void) {
-    cog_loop_require_platform("cog_run");
+void platform_run(void) {
     use_window_hooks();
     cog_macos_report_display();
     start_memory_warnings();
@@ -294,7 +293,7 @@ static void wait_until_shown(void) {
     [NSNotificationCenter.defaultCenter removeObserver:observer];
 }
 
-int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
+int platform_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     cog_test_desc desc;
     if (!cog_test_begin(given, body, &desc)) return 1;
     if (desc.offscreen) {

@@ -164,6 +164,8 @@ static const cog_platform_api api = {
     .file_path_ok = platform_file_path_ok,
     .log_write = platform_log_write,
     .test_body_ok = platform_test_body_ok,
+    .run = platform_run,
+    .test_run = platform_test_run,
 };
 
 void *cog_platform_builtin_plugin(const void *current, uint32_t *out_version) {
