@@ -2,7 +2,7 @@
 // the same in every run and on every platform, its bytes read as unsigned whatever char is.
 
 #include "core/api.h"
-#include "tween/tween.h"
+#include "tween/builtin/tween.h"
 
 uint64_t tween_path(const char *path) {
     if (!path) {

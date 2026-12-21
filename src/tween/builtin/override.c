@@ -3,7 +3,7 @@
 // a free list, so once both have grown nothing allocates. A read blends the address's overrides at now, by Go's rule;
 // a cancel lets go of them all. An address's overrides are of one value type, which its reads must ask for.
 
-#include "tween/tween.h"
+#include "tween/builtin/tween.h"
 #include "core/api.h"
 
 #include <math.h>

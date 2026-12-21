@@ -6,7 +6,7 @@
 #include "test.h"
 
 #include "cog.h"
-#include "tween/tween.h"
+#include "tween/builtin/tween.h"
 
 #include <stdio.h>
 

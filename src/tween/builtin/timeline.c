@@ -2,7 +2,7 @@
 // each of which first lets go of the overrides that have ended and then, unless paused, brings due the markers it
 // reaches, and by a skip to its last end.
 
-#include "tween/tween.h"
+#include "tween/builtin/tween.h"
 #include "core/api.h"
 
 static cog_handles timelines = {.name = "timeline"};

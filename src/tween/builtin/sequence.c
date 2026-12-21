@@ -3,7 +3,7 @@
 // where it was.
 
 #include "core/api.h"
-#include "tween/tween.h"
+#include "tween/builtin/tween.h"
 
 #include <math.h>
 
