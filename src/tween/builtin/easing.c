@@ -1,7 +1,7 @@
 // Easings (architecture.md, Tween, Easings): Penner's 31 curves under cog's numbers, 0 to 30, as Go's mux built them,
 // and the game's own curves from 256, kept in one table for every timeline, indexed by number.
 
-#include "tween/tween.h"
+#include "tween/builtin/tween.h"
 #include "core/api.h"
 
 #include <math.h>

@@ -1,6 +1,6 @@
 // tween's plugin constructor and the api it registers (architecture.md, Plugins).
 
-#include "tween/tween.h"
+#include "tween/builtin/tween.h"
 
 static const cog_tween_api api = {
     .timeline_create = tween_timeline_create,
