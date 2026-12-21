@@ -13,7 +13,7 @@
 // keyboard covering what lies below 140, where Go's covered below 400 of 600 and below 140 of 240, so the places are
 // moved to fit, and its fields are 30 high, higher than a line, where Go's stand-ins were 20.
 
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 #include "test.h"
 #include "ui/stand_ins.h"

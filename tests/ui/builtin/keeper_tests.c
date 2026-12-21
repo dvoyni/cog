@@ -15,7 +15,7 @@
 // a row of two at the root's top left, and its dialogs 10 and 20 are rows at 20 and 40 down, of boxes 11 and 12, and 21
 // and 22.
 
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 #include "test.h"
 

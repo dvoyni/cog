@@ -6,7 +6,7 @@
 // a sprite and a text on one element, logged. Each ported from the Go engine's plugins/ui tests at 6986f91c, named
 // where it is, with where cog's rules changed.
 
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 #include "test.h"
 

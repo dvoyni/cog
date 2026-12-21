@@ -9,7 +9,7 @@
 // platform, ecs and scene through the registry.
 
 #include "scene/builtin/scene.h"
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 #include "ecs_calls.h"
 #include "platform_calls.h"

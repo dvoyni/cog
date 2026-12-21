@@ -7,7 +7,7 @@
 // nothing. Each Go test ported from the Go engine's libs/ui/visualstate_test.go at 6986f91c is named where it is, with
 // where cog changed. Nothing in cog sets ui's own states yet, so the tests write cog_ui_state as the pointer would.
 
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 #include "test.h"
 

@@ -12,7 +12,7 @@
 // leaving it and no lock; Go's Hover kind is cog_ui_state's hovered; and Go's updates of 100 ms are 125 ms here, exact
 // in a float, its 400 ms long press 500 ms.
 
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 #include "platform_calls.h"
 #include "test.h"

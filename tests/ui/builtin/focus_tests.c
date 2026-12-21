@@ -13,7 +13,7 @@
 // pressed by its default keys, the ordered events keeping their order, or by a gamepad, read once an update; and Go's
 // updates of 100 ms are 125 ms here, exact in a float.
 
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 #include "test.h"
 

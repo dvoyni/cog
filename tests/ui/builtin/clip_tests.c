@@ -10,7 +10,7 @@
 // wholly clipped away culled with an empty clip, a still screen writing no clip, an element brought back inside
 // losing its own, and one whose look replaces its sprite still cut.
 
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 #include "test.h"
 

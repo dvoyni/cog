@@ -28,7 +28,7 @@
 // layout, along X, unless layout wraps a text anew.
 
 #include "gfx/api.h"
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 #include "core/api.h"
 

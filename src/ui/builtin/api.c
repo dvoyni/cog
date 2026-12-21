@@ -1,6 +1,6 @@
 // ui's plugin constructor and the api it registers (architecture.md, Plugins; api.md, ui).
 
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 
 static const cog_ui_api api = {

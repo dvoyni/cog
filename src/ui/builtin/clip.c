@@ -3,7 +3,7 @@
 // intersection of their boxes, and a floating one escapes them all. As the Go engine's settleClip at 6986f91c, but
 // that the screen cuts nothing: the camera's viewport shows nothing past itself anyway.
 
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 
 #include <math.h>
 

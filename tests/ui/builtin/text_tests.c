@@ -8,7 +8,7 @@
 // changed, which each says: Go's labels were centred down their box where cog's sit at its top, and its elements were
 // sized by their content where cog's need AUTO.
 
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 #include "test.h"
 #include "run.h"
