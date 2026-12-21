@@ -14,7 +14,7 @@
 // at its end moves 16 units a step and Go's pushes of so many points are axes pushed to match; Go's glides of 100 ms in
 // updates of 50 ms are glides of 0.125 s in steps of 1/32 s, a glide's half time two steps, both exact in a float.
 
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 #include "test.h"
 

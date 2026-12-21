@@ -13,7 +13,7 @@
 // and clicks, and its other kinds left out; and the caret is placed through the press's place or the game's
 // cog_ui_selection, where Go's moving keys placed it, which caret_tests.c ports.
 
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 #include "test.h"
 #include "ui/stand_ins.h"

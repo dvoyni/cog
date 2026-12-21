@@ -1,9 +1,10 @@
-// Layout's time alone, from ui's private header (ui/ui.h): ui_layout over the items the last ui_api->update gathered.
+// Layout's time alone, from ui's private header (ui/builtin/ui.h): ui_layout over the items the last ui_api->update
+// gathered.
 
 #include "layout.h"
 
 #include "ecs/api.h"
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 
 #include <time.h>
 

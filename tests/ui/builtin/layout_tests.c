@@ -10,7 +10,7 @@
 // aspect_test.go), with their numbers, but where cog's rules changed, which each says. Those of text are
 // text_tests.c's.
 
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 #include "test.h"
 

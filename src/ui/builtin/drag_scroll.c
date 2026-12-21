@@ -10,7 +10,7 @@
 // release, which sets off a coast at the pointer's speed, measured as Go's: each update's movement counting the less
 // the longer ago.
 
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 
 #include <math.h>

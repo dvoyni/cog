@@ -9,7 +9,7 @@
 // AUTO, and a Go element with no size set was sized by its content, which in cog is an AUTO one; and a Go picture is a
 // stand-in sprite of that size. What the pointer does to bars is drag_scroll_tests.c's.
 
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 #include "test.h"
 

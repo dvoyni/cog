@@ -10,7 +10,7 @@
 // ContentClip whether it can scroll at all, which derives its cog_clip. Texts are measured with Go's stand-in font,
 // each character 10 wide and a line 20 high, its baseline 15 below the line's top, as text_tests.c's.
 
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 #include "test.h"
 #include "run.h"

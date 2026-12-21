@@ -14,7 +14,7 @@
 // where Go's set them on the object; and places are where gfx's carets stand in the default font, where Go's
 // stand-in made each character 10 wide.
 
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 #include "gfx_calls.h"
 #include "test.h"

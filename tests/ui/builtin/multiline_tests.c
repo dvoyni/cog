@@ -13,7 +13,7 @@
 // and the keys are Linux's habits on every system, ui made on a stand-in Linux, since caret_tests.c checks each
 // system's own.
 
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 #include "test.h"
 #include "ui/stand_ins.h"

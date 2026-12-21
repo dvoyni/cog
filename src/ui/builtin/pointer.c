@@ -11,7 +11,7 @@
 #include "ecs/api.h"
 #include "platform/api.h"
 #include "scene/api.h"
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 #include "core/api.h"
 

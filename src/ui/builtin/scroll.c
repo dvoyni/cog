@@ -10,7 +10,7 @@
 // between is told by its differing, and ends ui's move along that axis.
 
 #include "ecs/api.h"
-#include "ui/ui.h"
+#include "ui/builtin/ui.h"
 #include "cog.h"
 #include "core/api.h"
 
