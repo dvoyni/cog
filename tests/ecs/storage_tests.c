@@ -110,10 +110,10 @@ TEST(two_sets_land_in_two_tables) {
 
     ecs_world *stored = ecs_world_get(world, "test");
     CHECK_EQ_UINT(2, stored->table_count);
-    ecs_table *alone = ecs_table_of(ecs_entity_record(stored, first));
-    ecs_table *both = ecs_table_of(ecs_entity_record(stored, second));
+    ecs_table *alone = ecs_record_get_table(ecs_entity_record(stored, first));
+    ecs_table *both = ecs_record_get_table(ecs_entity_record(stored, second));
     CHECK(alone != both);
-    CHECK_EQ_PTR(both, ecs_table_of(ecs_entity_record(stored, third)));
+    CHECK_EQ_PTR(both, ecs_record_get_table(ecs_entity_record(stored, third)));
     CHECK_EQ_UINT(1, alone->layout.component_count);
     CHECK_EQ_UINT(2, both->layout.component_count);
     CHECK(both->layout.components[0] < both->layout.components[1]);
@@ -129,8 +129,8 @@ TEST(a_tag_adds_no_column) {
     create(world, 1, (cog_component[]){position_component, tag_component}, nullptr, 2, &tagged);
 
     ecs_world *stored = ecs_world_get(world, "test");
-    ecs_table *without = ecs_table_of(ecs_entity_record(stored, untagged));
-    ecs_table *with = ecs_table_of(ecs_entity_record(stored, tagged));
+    ecs_table *without = ecs_record_get_table(ecs_entity_record(stored, untagged));
+    ecs_table *with = ecs_record_get_table(ecs_entity_record(stored, tagged));
     CHECK(without != with);
     CHECK_EQ_UINT(without->layout.capacity, with->layout.capacity);
     CHECK_EQ_UINT(0, with->layout.offsets[column_index(with, tag_component)]);
@@ -143,7 +143,7 @@ TEST(an_entity_of_no_components_has_a_table) {
     cog_entity entity;
     create(world, 1, nullptr, nullptr, 0, &entity);
     CHECK(ecs_api->entity_is_alive(world, entity));
-    ecs_table *table = ecs_table_of(ecs_entity_record(ecs_world_get(world, "test"), entity));
+    ecs_table *table = ecs_record_get_table(ecs_entity_record(ecs_world_get(world, "test"), entity));
     CHECK_EQ_UINT(0, table->layout.component_count);
     CHECK_EQ_UINT((ECS_CHUNK_SIZE - ECS_CHUNK_HEADER_SIZE) / sizeof(cog_entity), table->layout.capacity);
     ecs_api->world_destroy(world);
@@ -159,7 +159,7 @@ TEST(the_largest_component_fits_one_row_beside_its_id) {
     cog_world world = ecs_api->world_create();
     cog_entity entities[3];
     create(world, 3, &largest_component, nullptr, 1, entities);
-    ecs_table *table = ecs_table_of(ecs_entity_record(ecs_world_get(world, "test"), entities[2]));
+    ecs_table *table = ecs_record_get_table(ecs_entity_record(ecs_world_get(world, "test"), entities[2]));
     CHECK_EQ_UINT(1, table->layout.capacity);
     CHECK_EQ_UINT(3, table->chunk_count);
     CHECK_EQ_UINT(ECS_CHUNK_HEADER_SIZE + ECS_COLUMN_ALIGN, table->layout.offsets[0]);

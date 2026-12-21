@@ -317,7 +317,7 @@ void cog_ios_enter_foreground(void) {
 }
 
 void cog_run(void) {
-    cog_loop_require("cog_run");
+    cog_loop_require_platform("cog_run");
     use_window_hooks(begin_frame);
     launch_uikit();
 }

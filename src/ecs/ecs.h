@@ -185,7 +185,7 @@ constexpr uint32_t ECS_PAGE_RECORDS = COG_WORLD_PAGE_RECORDS;
 typedef cog_record ecs_record;
 
 // The table a record's points at, NULL until placed.
-static inline ecs_table *ecs_table_of(const ecs_record *record) {
+static inline ecs_table *ecs_record_get_table(const ecs_record *record) {
     return (ecs_table *)record->table;
 }
 

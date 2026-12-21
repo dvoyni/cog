@@ -17,7 +17,7 @@ static const cog_scene_api *scene_api_kept;
 
 // The scene this file keeps, got from the registry on its first call. Two threads getting it at once get the same
 // pointer, so either keeping it is the same.
-[[gnu::unused]] static inline const cog_scene_api *scene_api_reach(void) {
+[[gnu::unused]] static inline const cog_scene_api *scene_api_get(void) {
     const cog_scene_api *api = __atomic_load_n(&scene_api_kept, __ATOMIC_RELAXED);
     if (api) return api;
     api = cog_scene_api_get();
@@ -28,6 +28,6 @@ static const cog_scene_api *scene_api_kept;
     return api;
 }
 
-#define scene_api (scene_api_reach())
+#define scene_api (scene_api_get())
 
 #endif

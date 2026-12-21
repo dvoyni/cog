@@ -57,8 +57,10 @@ typedef struct mesh {
 static cog_mutex lock;
 
 static void destroy_parts(const scene_mesh *drawn) {
-    core_api->resource_destroy(drawn->vertices.id, gfx_type(COG_GFX_RESOURCE_BUFFER), "scene_api->mesh_destroy");
-    core_api->resource_destroy(drawn->indices.id, gfx_type(COG_GFX_RESOURCE_BUFFER), "scene_api->mesh_destroy");
+    core_api->resource_destroy(drawn->vertices.id, gfx_resource_type_get(COG_GFX_RESOURCE_BUFFER),
+                               "scene_api->mesh_destroy");
+    core_api->resource_destroy(drawn->indices.id, gfx_resource_type_get(COG_GFX_RESOURCE_BUFFER),
+                               "scene_api->mesh_destroy");
 }
 
 static void destroy_parts_queued(void *data) {
@@ -108,7 +110,8 @@ static bool lose(void *object) {
 static cog_resource_state part_state(cog_gfx_buffer part) {
     if (!part.id) return COG_RESOURCE_READY;
     cog_resource_state state;
-    core_api->resource_object(part.id, gfx_type(COG_GFX_RESOURCE_BUFFER), "scene_api->mesh_create", &state, nullptr);
+    core_api->resource_object(part.id, gfx_resource_type_get(COG_GFX_RESOURCE_BUFFER), "scene_api->mesh_create", &state,
+                              nullptr);
     return state;
 }
 
@@ -164,13 +167,13 @@ static void settle_queued(void *data) {
 }
 
 // Lists m for a device loss, unless it went first. The main thread's.
-static void list(mesh *m) {
+static void list_for_loss(mesh *m) {
     if (!__atomic_load_n(&m->destroyed, __ATOMIC_ACQUIRE)) gfx_api->made_add(&m->made, m->handle, m, lose);
 }
 
 // The queued listing, which the settling queued after it holds m for.
 static void list_queued(void *data) {
-    list(*(mesh **)data);
+    list_for_loss(*(mesh **)data);
 }
 
 // Settles m on the main thread: at once inside the render callback, else at step 2 of the next frame.
@@ -500,7 +503,7 @@ cog_mesh scene_mesh_create(cog_resource res, cog_mesh_layout layout, cog_bytes v
     m->settling = true;
     // Listed before its parts are made, at once inside the render callback, else queued ahead of their building.
     if (gfx_api->rendering())
-        list(m);
+        list_for_loss(m);
     else
         platform_api->loop_queue(list_queued, &m, sizeof m);
     add_version(m, drawn, vertices, indices);

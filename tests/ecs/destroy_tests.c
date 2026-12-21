@@ -75,9 +75,9 @@ static bool intact(ecs_world *world, cog_entity entity, uint32_t i) {
     position expected_position = position_of_index(i);
     health expected_health = health_of_index(i);
     return memcmp(&ecs_chunk_ids(record->chunk)[record->row], &entity, sizeof entity) == 0 &&
-           memcmp(column(ecs_table_of(record), record->chunk, position_component, record->row), &expected_position,
-                  sizeof expected_position) == 0 &&
-           memcmp(column(ecs_table_of(record), record->chunk, health_component, record->row), &expected_health,
+           memcmp(column(ecs_record_get_table(record), record->chunk, position_component, record->row),
+                  &expected_position, sizeof expected_position) == 0 &&
+           memcmp(column(ecs_record_get_table(record), record->chunk, health_component, record->row), &expected_health,
                   sizeof expected_health) == 0;
 }
 
@@ -87,7 +87,7 @@ TEST(destroying_a_middle_entity_moves_the_last_row_into_its_place) {
     ecs_world *stored = ecs_world_get(world, "test");
     cog_entity entities[5];
     create(world, 5, entities);
-    ecs_table *table = ecs_table_of(ecs_entity_record(stored, entities[0]));
+    ecs_table *table = ecs_record_get_table(ecs_entity_record(stored, entities[0]));
 
     destroy(world, &entities[2], 1);
     CHECK(!ecs_api->entity_is_alive(world, entities[2]));
@@ -108,7 +108,7 @@ TEST(destroying_across_chunks_keeps_every_survivor_intact) {
     constexpr uint32_t count = 2000;
     cog_entity *entities = malloc(count * sizeof *entities);
     create(world, count, entities);
-    ecs_table *table = ecs_table_of(ecs_entity_record(stored, entities[0]));
+    ecs_table *table = ecs_record_get_table(ecs_entity_record(stored, entities[0]));
     CHECK_EQ_UINT(3, table->chunk_count);
 
     // Every third, the first chunk's rows filled from the last chunk's.
@@ -139,7 +139,7 @@ TEST(destroying_a_table_s_entities_and_creating_as_many_again_allocates_no_new_c
     constexpr uint32_t count = 1000;
     cog_entity *entities = malloc(count * sizeof *entities);
     create(world, count, entities);
-    ecs_table *table = ecs_table_of(ecs_entity_record(stored, entities[0]));
+    ecs_table *table = ecs_record_get_table(ecs_entity_record(stored, entities[0]));
     CHECK_EQ_UINT(2, table->chunk_count);
     ecs_chunk *chunks[] = {table->chunks[0], table->chunks[1]};
 
@@ -150,7 +150,7 @@ TEST(destroying_a_table_s_entities_and_creating_as_many_again_allocates_no_new_c
 
     create(world, count, entities);
     CHECK_EQ_UINT(0, stored->pooled_count);
-    CHECK_EQ_PTR(table, ecs_table_of(ecs_entity_record(stored, entities[0])));
+    CHECK_EQ_PTR(table, ecs_record_get_table(ecs_entity_record(stored, entities[0])));
     CHECK_EQ_UINT(2, table->chunk_count);
     // The pooled chunks, taken back in either order.
     CHECK((table->chunks[0] == chunks[0] && table->chunks[1] == chunks[1]) ||
@@ -176,7 +176,7 @@ TEST(shrinking_frees_the_pool_and_empty_tables_moving_nothing_live) {
     ecs_api->world_submit(world, buffer);
     ecs_api->world_drain_buffers(world);
     destroy(world, alone, 3);
-    ecs_table *table = ecs_table_of(ecs_entity_record(stored, entities[0]));
+    ecs_table *table = ecs_record_get_table(ecs_entity_record(stored, entities[0]));
     uint32_t second_chunk = table->layout.capacity;
     destroy(world, &entities[second_chunk], count - second_chunk);
     CHECK_EQ_UINT(2, stored->pooled_count);

@@ -207,7 +207,7 @@ static bool valid(const char *call, const cog_material_desc *desc) {
     // why is empty for a handle reading FAILED only where the read failed call itself: a stale one or another type's.
     cog_resource_state state;
     char why[COG_RESOURCE_WHY_SIZE];
-    core_api->resource_object_why(desc->shader.id, gfx_type(COG_GFX_RESOURCE_SHADER), call, &state, why);
+    core_api->resource_object_why(desc->shader.id, gfx_resource_type_get(COG_GFX_RESOURCE_SHADER), call, &state, why);
     return state != COG_RESOURCE_FAILED || why[0];
 }
 
@@ -529,7 +529,8 @@ scene_atlas scene_atlas_of(cog_gfx_atlas atlas, const char *call) {
     static cog_gfx_sampler nearest, linear;
     if (!nearest.id) nearest = gfx_api->sampler_get("cog:samplers/nearest_clamp");
     if (!linear.id) linear = gfx_api->sampler_get("cog:samplers/linear_clamp");
-    const void *object = core_api->resource_object(atlas.id, gfx_type(COG_GFX_RESOURCE_ATLAS), call, nullptr, nullptr);
+    const void *object =
+        core_api->resource_object(atlas.id, gfx_resource_type_get(COG_GFX_RESOURCE_ATLAS), call, nullptr, nullptr);
     bool pixels = cog_gfx_atlas_filter(object) == COG_GFX_FILTER_NEAREST;
     return (scene_atlas){cog_gfx_atlas_texture(object), pixels ? nearest : linear};
 }

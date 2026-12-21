@@ -258,7 +258,7 @@ static void wait_for_tick(void) {
 }
 
 void cog_run(void) {
-    cog_loop_require("cog_run");
+    cog_loop_require_platform("cog_run");
     use_window_hooks();
     cog_macos_report_display();
     start_memory_warnings();

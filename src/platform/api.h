@@ -17,7 +17,7 @@ static const cog_platform_api *platform_api_kept;
 
 // The platform this file keeps, got from the registry on its first call. Two threads getting it at once get the same
 // pointer, so either keeping it is the same.
-[[gnu::unused]] static inline const cog_platform_api *platform_api_reach(void) {
+[[gnu::unused]] static inline const cog_platform_api *platform_api_get(void) {
     const cog_platform_api *api = __atomic_load_n(&platform_api_kept, __ATOMIC_RELAXED);
     if (api) return api;
     api = cog_platform_api_get();
@@ -28,6 +28,6 @@ static const cog_platform_api *platform_api_kept;
     return api;
 }
 
-#define platform_api (platform_api_reach())
+#define platform_api (platform_api_get())
 
 #endif

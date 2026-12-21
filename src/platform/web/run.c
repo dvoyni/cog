@@ -36,7 +36,7 @@ static void begin_frame(void) {
 }
 
 void cog_run(void) {
-    cog_loop_require("cog_run");
+    cog_loop_require_platform("cog_run");
     use_window_hooks();
     cog_hooks.begin_frame = begin_frame;
     start_loop();
@@ -79,7 +79,7 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
         if (!cog_hooks.present) cog_hooks.present = cog_loop_present_offscreen;
         // The frame whose acquire delivers it, rendering nothing, is presented at once.
         if (cog_loop_open_offscreen(reported_pixels))
-            while (!cog_loop_gfx()->has_device()) {
+            while (!cog_loop_gfx_get()->has_device()) {
                 cog_web_wait_for_frame();
                 cog_loop_acquire_offscreen();
                 cog_loop_present_offscreen();

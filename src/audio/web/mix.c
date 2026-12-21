@@ -382,7 +382,7 @@ static bool ended_by_now(cog_audio_voice *voice) {
     return voice->ended || (mixed && (mixed->fed_all || cog_web_audio_voice_ended(mixed->node)));
 }
 
-bool cog_audio_without_device(void) {
+bool cog_audio_is_without_device(void) {
     return mix.offline;
 }
 

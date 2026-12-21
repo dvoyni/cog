@@ -58,6 +58,6 @@ static inline void test_compose_counting_core(void) {
 }
 
 // The live blocks now.
-static inline int64_t test_allocations_live(void) {
+static inline int64_t test_allocations_count_live(void) {
     return __atomic_load_n(&test_allocations.live, __ATOMIC_RELAXED);
 }

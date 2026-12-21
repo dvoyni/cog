@@ -43,18 +43,19 @@ extern cog_loop_hooks cog_hooks;
 
 // The modules cog_run and cog_test_run reach, through the registry alone (architecture.md, Plugins).
 //
-// cog_loop_require, called first by each system's cog_run and by cog_test_begin, named by call: ends the process where
-// core or platform is not registered, core's reach writing why on the console, and a fatal log naming platform.
-void cog_loop_require(const char *call);
+// cog_loop_require_platform, called first by each system's cog_run and by cog_test_begin, named by call: ends the
+// process where core or platform is not registered, core_api_get writing why on the console, and a fatal log naming
+// platform.
+void cog_loop_require_platform(const char *call);
 
 // The registered gfx, got from the registry and kept once found, from any thread: NULL where the game composed none,
 // when cog_run and cog_test_run run headless, no window opening (cog_window_begin_frame) and nothing rendering. audio
 // and scene are the loop's own: without audio, there is no audio device; without scene, the default render draws
 // nothing and there are no debug shapes.
-const cog_gfx_api *cog_loop_gfx(void);
+const cog_gfx_api *cog_loop_gfx_get(void);
 
 // cog_hooks' acquire and present where no test put its own in place: the window's or the offscreen target's frames,
-// through cog_loop_gfx's. Without gfx, acquiring gives 0 and presenting does nothing.
+// through cog_loop_gfx_get's. Without gfx, acquiring gives 0 and presenting does nothing.
 cog_gfx_texture cog_loop_acquire_window(void);
 void cog_loop_present_window(void);
 cog_gfx_texture cog_loop_acquire_offscreen(void);
@@ -179,11 +180,11 @@ void cog_device_stop(void);
 
 // ---- Tests (architecture.md, Testing). The thread's that cog_test_run was called on.
 
-// Each system's cog_test_run, given its arguments, first checks the composition with cog_loop_require: false, failing
-// cog_test_run with why, when it has run before or its arguments are wrong. Otherwise fills *desc from given, with the
-// default size for {0, 0} and offscreen where there is no gfx, so a test without gfx runs headless, and puts the steps'
-// clock in cog_hooks, which reads the frame time times the steps begun. The system then starts its engine as desc says, with
-// cog_loop_start, and calls the body through cog_test_body.
+// Each system's cog_test_run, given its arguments, first checks the composition with cog_loop_require_platform: false,
+// failing cog_test_run with why, when it has run before or its arguments are wrong. Otherwise fills *desc from given,
+// with the default size for {0, 0} and offscreen where there is no gfx, so a test without gfx runs headless, and puts
+// the steps' clock in cog_hooks, which reads the frame time times the steps begun. The system then starts its engine as
+// desc says, with cog_loop_start, and calls the body through cog_test_body.
 bool cog_test_begin(const cog_test_desc *given, cog_test_fn body, cog_test_desc *desc);
 
 // Calls body with payload, letting it step; its exit code.

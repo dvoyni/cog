@@ -293,7 +293,7 @@ static cog_resource_state settle(const char *id) {
 }
 
 // Loads id and gives the loader's payload it reached once it settled ready, or -1.
-static int loaded_by(const char *id) {
+static int load_payload(const char *id) {
     reached[id[strlen(id) - 1] - 'a'] = -1;
     core_api->resources_load(&id, 1);
     int by = settle(id) == COG_RESOURCE_READY ? reached[id[strlen(id) - 1] - 'a'] : -1;
@@ -302,8 +302,8 @@ static int loaded_by(const char *id) {
 }
 
 static void check_loading_early(void) {
-    CHECK_EQ_INT(1, loaded_by("early/a"));
-    CHECK_EQ_INT(2, loaded_by("early/x.dat/b"));
+    CHECK_EQ_INT(1, load_payload("early/a"));
+    CHECK_EQ_INT(2, load_payload("early/x.dat/b"));
 }
 
 static int body_loading_early(void *) {
@@ -360,12 +360,12 @@ static void check_registering_from_jobs(void) {
     char id[16];
     for (int i = 0; i < 26; i++) {
         snprintf(id, sizeof id, "jobs/%c/%c", 'a' + i, 'a' + i);
-        CHECK_EQ_INT(i + 1, loaded_by(id));
+        CHECK_EQ_INT(i + 1, load_payload(id));
     }
     run_items(remove_in_item);
     for (int i = 0; i < 26; i++) {
         snprintf(id, sizeof id, "jobs/%c/again/%c", 'a' + i, 'a' + i);
-        CHECK_EQ_INT(100, loaded_by(id));
+        CHECK_EQ_INT(100, load_payload(id));
     }
 }
 

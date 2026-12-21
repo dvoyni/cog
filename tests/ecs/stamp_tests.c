@@ -189,7 +189,7 @@ TEST(creating_moving_in_setting_and_destroying_a_row_stamps_its_chunk) {
     constexpr uint32_t count = 3000;
     cog_entity *entities = malloc(count * sizeof *entities);
     create(world, count, &position_component, 1, entities);
-    ecs_table *table = ecs_table_of(record_of(world, entities[0]));
+    ecs_table *table = ecs_record_get_table(record_of(world, entities[0]));
     CHECK_EQ_UINT(3, table->chunk_count);
     cog_entity first = ecs_chunk_ids(table->chunks[0])[0];
     cog_entity middle = ecs_chunk_ids(table->chunks[1])[0];
@@ -223,7 +223,7 @@ TEST(creating_moving_in_setting_and_destroying_a_row_stamps_its_chunk) {
     ecs_api->command_buffer_add(buffer, &middle, 1, marked_component, nullptr);
     ecs_api->world_submit(world, buffer);
     CHECK_EQ_UINT(0, ecs_api->world_drain_buffers(world));
-    CHECK(ecs_table_of(record_of(world, middle)) != table);
+    CHECK(ecs_record_get_table(record_of(world, middle)) != table);
     cog_entity in_middle = ecs_chunk_ids(table->chunks[1])[0];
     in_last = ecs_chunk_ids(table->chunks[2])[0];
     CHECK(hands_out(observer, (cog_entity[]){middle, in_middle, in_last}, 3, world));

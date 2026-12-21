@@ -21,7 +21,7 @@ static const cog_core_api *core_api_kept;
 
 // The core this file keeps, got from the registry on its first call. Two threads getting it at once get the same
 // pointer, so either keeping it is the same.
-[[gnu::unused]] static inline const cog_core_api *core_api_reach(void) {
+[[gnu::unused]] static inline const cog_core_api *core_api_get(void) {
     const cog_core_api *api = __atomic_load_n(&core_api_kept, __ATOMIC_RELAXED);
     if (api) return api;
     api = cog_core_api_get();
@@ -38,6 +38,6 @@ static const cog_core_api *core_api_kept;
     return api;
 }
 
-#define core_api (core_api_reach())
+#define core_api (core_api_get())
 
 #endif

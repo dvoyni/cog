@@ -67,7 +67,7 @@ TEST_CHILD(allocates_through_a_counting_wrapper) {
     core_api->free(r);
     core_api->free(nullptr);
     CHECK_EQ_INT(3, test_allocations.frees);
-    CHECK_EQ_INT(0, test_allocations_live());
+    CHECK_EQ_INT(0, test_allocations_count_live());
 
     // An arena's blocks, an oversized one among them, and the arena itself.
     cog_arena *arena = core_api->arena_create(256);
@@ -75,9 +75,9 @@ TEST_CHILD(allocates_through_a_counting_wrapper) {
     core_api->arena_alloc(arena, 10000, 16);
     core_api->arena_reset(arena);
     core_api->arena_alloc(arena, 5000, 16);
-    CHECK(test_allocations_live() > 1);
+    CHECK(test_allocations_count_live() > 1);
     core_api->arena_destroy(arena);
-    CHECK_EQ_INT(0, test_allocations_live());
+    CHECK_EQ_INT(0, test_allocations_count_live());
 }
 
 TEST(a_wrapper_of_alloc_realloc_and_free_composed_first_sees_every_allocation_and_free) {

@@ -49,7 +49,7 @@ TEST(an_entity_is_alive_once_placed) {
     CHECK(ecs_api->entity_is_alive(world, entity));
     ecs_record *record = ecs_entity_record(stored, entity);
     CHECK(record != nullptr);
-    CHECK_EQ_PTR(STAND_IN, ecs_table_of(record));
+    CHECK_EQ_PTR(STAND_IN, ecs_record_get_table(record));
     CHECK_EQ_UINT(3, record->row);
     ecs_api->world_destroy(world);
 }
@@ -140,7 +140,7 @@ TEST_CHILD(destroys_a_full_world) {
     ecs_api->world_get_command_buffer(first_world);
     ecs_api->query_create(first_world, nullptr, 0);
     ecs_api->world_destroy(first_world);
-    int64_t before = test_allocations_live();
+    int64_t before = test_allocations_count_live();
 
     cog_world world = ecs_api->world_create();
     ecs_world *stored = ecs_world_get(world, "test");
@@ -172,9 +172,9 @@ TEST_CHILD(destroys_a_full_world) {
     ecs_api->command_buffer_create_entities(buffer, 1, &other, nullptr, 1, nullptr);
     ecs_api->world_submit(world, buffer);
     ecs_api->world_drain_buffers(world);
-    CHECK(test_allocations_live() > before + 3);
+    CHECK(test_allocations_count_live() > before + 3);
     ecs_api->world_destroy(world);
-    CHECK_EQ_INT(before, test_allocations_live());
+    CHECK_EQ_INT(before, test_allocations_count_live());
 }
 
 TEST_CHILD(shrinks_a_world) {
@@ -190,11 +190,11 @@ TEST_CHILD(shrinks_a_world) {
     ecs_api->world_submit(world, buffer);
     ecs_api->world_drain_buffers(world);
     CHECK_EQ_UINT(3, ecs_world_get(world, "test")->pooled_count);
-    int64_t before = test_allocations_live();
+    int64_t before = test_allocations_count_live();
     ecs_api->world_shrink(world);
     // The three chunks and their versions, the pool's array, and the table: itself, its components, its columns by
     // component, offsets, sizes and chunk array.
-    CHECK_EQ_INT(before - 13, test_allocations_live());
+    CHECK_EQ_INT(before - 13, test_allocations_count_live());
     ecs_api->world_destroy(world);
 }
 

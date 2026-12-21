@@ -63,7 +63,7 @@ TEST_CHILD(rasterizes_through_a_counting_core) {
     CHECK(test_allocations.allocs - opened > 1);
     core_api->free(raster.pixels);
     cog_gfx_face_close(face);
-    CHECK_EQ_INT(0, test_allocations_live());
+    CHECK_EQ_INT(0, test_allocations_count_live());
 }
 
 #if !defined(__wasm__)
@@ -74,9 +74,9 @@ TEST_CHILD(decodes_through_a_counting_core) {
     char why[128];
     CHECK_EQ_INT(COG_GFX_IMAGE_DECODED, cog_gfx_image_decode((cog_bytes){rgba_png, sizeof rgba_png}, &image, why, sizeof why));
     CHECK(test_allocations.allocs > 1);
-    CHECK(test_allocations_live() > 0);
+    CHECK(test_allocations_count_live() > 0);
     cog_gfx_image_release(&image);
-    CHECK_EQ_INT(0, test_allocations_live());
+    CHECK_EQ_INT(0, test_allocations_count_live());
 }
 #endif
 

@@ -209,13 +209,13 @@ static inline bool settle_id(const char *id) {
 
 // The state of what embedded id, a cog: id, holds, read through its handle as type: the id alone reads READY, always
 // loaded, while what it holds may be pending, as until there is a device, or as a device loss's reload leaves it.
-static inline cog_resource_state embedded_state(const char *id, const cog_resource_type *type) {
+static inline cog_resource_state embedded_get_state(const char *id, const cog_resource_type *type) {
     return state_of(core_api->resource_id(id).id, type);
 }
 
 // Steps while what embedded id holds reads PENDING through its handle as type.
 static inline bool settle_embedded(const char *id, const cog_resource_type *type) {
-    while (embedded_state(id, type) == COG_RESOURCE_PENDING)
+    while (embedded_get_state(id, type) == COG_RESOURCE_PENDING)
         if (!platform_api->test_step()) return false;
     return true;
 }

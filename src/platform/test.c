@@ -53,7 +53,7 @@ static cog_rect whole(cog_size size) {
 
 bool cog_test_begin(const cog_test_desc *given, cog_test_fn body, cog_test_desc *desc) {
     static const char call[] = "cog_test_run";
-    cog_loop_require(call);
+    cog_loop_require_platform(call);
     if (test.started) {
         core_api->fail_at_call(call, "runs once per process");
         return false;
@@ -68,7 +68,7 @@ bool cog_test_begin(const cog_test_desc *given, cog_test_fn body, cog_test_desc 
     }
     *desc = *given;
     if (!desc->size.w && !desc->size.h) desc->size = default_size;
-    if (!cog_loop_gfx()) desc->offscreen = true; // headless: no window, and no target to draw into
+    if (!cog_loop_gfx_get()) desc->offscreen = true; // headless: no window, and no target to draw into
     if (!platform_size_ok(call, desc->size)) return false;
     if (!(desc->frame_time >= 0 && isfinite(desc->frame_time))) {
         core_api->fail_at_call(call, "frame_time is %g, not 0 or more", (double)desc->frame_time);
@@ -117,7 +117,7 @@ bool platform_test_step(void) {
 
 // Asks the registry's gfx for a loss, from any thread, under cog_run too; nothing without gfx, which has no device.
 void platform_test_lose_device(void) {
-    const cog_gfx_api *gfx = cog_loop_gfx();
+    const cog_gfx_api *gfx = cog_loop_gfx_get();
     if (gfx) gfx->lose_device();
 }
 

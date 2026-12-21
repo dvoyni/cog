@@ -310,7 +310,7 @@ static void lay_out(const text *t, cog_gfx_font font, const cog_gfx_text_style *
         if (!glyphs[i].sprite.id) continue;
         cog_gfx_sprite_info info;
         cog_resource_state state = COG_RESOURCE_FAILED;
-        bool placed = scene_sprite_placed(glyphs[i].sprite, nullptr, &info, &state);
+        bool placed = scene_sprite_get_placement(glyphs[i].sprite, nullptr, &info, &state);
         *waiting |= state == COG_RESOURCE_PENDING;
         if (!placed || state != COG_RESOURCE_READY) continue;
         // The rect's +Y is up, the offsets' and the UV's down.

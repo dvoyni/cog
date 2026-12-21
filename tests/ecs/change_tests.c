@@ -35,7 +35,7 @@ static float speed_of(cog_world world, cog_entity entity) {
 }
 
 static ecs_table *table_of(cog_world world, cog_entity entity) {
-    return ecs_table_of(ecs_entity_record(ecs_world_get(world, "test"), entity));
+    return ecs_record_get_table(ecs_entity_record(ecs_world_get(world, "test"), entity));
 }
 
 // Submits buffer and drains it; the number of commands dropped.
@@ -65,7 +65,7 @@ static void check_rows(cog_world world, ecs_table *table, uint32_t expected) {
         for (uint32_t row = 0; row < chunk->count; row++) {
             ecs_record *record = ecs_entity_record(stored, ecs_chunk_ids(chunk)[row]);
             CHECK(record != nullptr);
-            CHECK(ecs_table_of(record) == table);
+            CHECK(ecs_record_get_table(record) == table);
             CHECK(record->chunk == chunk);
             CHECK_EQ_UINT(row, record->row);
         }

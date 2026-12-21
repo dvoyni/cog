@@ -450,7 +450,7 @@ static void read_through_the_counting_core(cog_bytes file) {
     CHECK(read > 0);
     cog_audio_reader_close(reader);
     CHECK(test_allocations.allocs > before);
-    CHECK_EQ_INT(0, test_allocations_live());
+    CHECK_EQ_INT(0, test_allocations_count_live());
 }
 
 TEST_CHILD(decodes_through_a_counting_core) {

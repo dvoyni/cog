@@ -279,7 +279,7 @@ static bool strip(scene_texts *system, cog_command_buffer buffer, cog_entity ent
 // only an SDF font has.
 static cog_text_data data_of(const cog_text *text, cog_gfx_font font) {
     cog_gfx_font_face how = cog_gfx_font_raster(
-        core_api->resource_object(font.id, gfx_type(COG_GFX_RESOURCE_FONT), call, nullptr, nullptr));
+        core_api->resource_object(font.id, gfx_resource_type_get(COG_GFX_RESOURCE_FONT), call, nullptr, nullptr));
     float max_outline = how.rendering == COG_GFX_FONT_SDF && how.raster_size ? how.spread / how.raster_size : 0;
     cog_color c = text->color, o = text->outline_color;
     return (cog_text_data){

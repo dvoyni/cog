@@ -129,7 +129,7 @@ static bool derive(cog_world world, cog_command_buffer buffer, cog_entity entity
     cog_resource_state state;
     cog_gfx_sprite_info info;
     // A stale sprite fails the update; one that failed was logged where it failed.
-    if (!scene_sprite_placed(sprite->sprite, call, &info, &state)) {
+    if (!scene_sprite_get_placement(sprite->sprite, call, &info, &state)) {
         if (!sprite->sprite.id || state == COG_RESOURCE_FAILED) return strip(buffer, entity, has);
         *result = WAITS;
         if (!has.mesh) return false;

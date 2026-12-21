@@ -23,7 +23,7 @@ static const char *const sound_patterns[] = {"*.ogg", "*.mp3", "*.wav"};
 static uint32_t test_render(float *samples, uint32_t frames) {
     static const char call[] = "audio_api->test_render";
     if (!platform_api->test_body_ok(call)) return 0;
-    if (!cog_audio_without_device()) {
+    if (!cog_audio_is_without_device()) {
         core_api->fail_at_call(call, "valid only with cog_test_desc's no_audio");
         return 0;
     }

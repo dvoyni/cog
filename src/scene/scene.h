@@ -118,9 +118,10 @@ static inline bool scene_targets_have_color(const cog_gfx_targets *targets) {
 // The placement of sprite, as cog_gfx_sprite_placement reads it, and its state in *state, as core_api->resource_object
 // gives it: false for 0 silently, for a stale sprite failing call, and, silently, for a sprite not placed yet, its id,
 // or its atlas's, still loading, and for one that failed.
-static inline bool scene_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_sprite_info *info,
-                                       cog_resource_state *state) {
-    const void *object = core_api->resource_object(sprite.id, gfx_type(COG_GFX_RESOURCE_SPRITE), call, state, nullptr);
+static inline bool scene_sprite_get_placement(cog_gfx_sprite sprite, const char *call, cog_gfx_sprite_info *info,
+                                              cog_resource_state *state) {
+    const void *object =
+        core_api->resource_object(sprite.id, gfx_resource_type_get(COG_GFX_RESOURCE_SPRITE), call, state, nullptr);
     return object && *state != COG_RESOURCE_FAILED && cog_gfx_sprite_placement(object, info);
 }
 

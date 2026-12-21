@@ -31,7 +31,7 @@ static const char foreground_stolen[] =
     "another window took the foreground mid-test, so the input sent may have gone to it";
 
 // The line of output starting with lead, its length without the line's end in *length; NULL where there is none.
-static inline const char *line_starting(const char *output, const char *lead, int *length) {
+static inline const char *find_line_starting(const char *output, const char *lead, int *length) {
     const char *line = strstr(output, lead);
     if (!line) return nullptr;
     const char *end = strchr(line, '\n');
@@ -43,7 +43,7 @@ static inline const char *line_starting(const char *output, const char *lead, in
 #define SKIP_WHERE_STOLEN(child)                                                                                       \
     do {                                                                                                               \
         int stolen_length_;                                                                                            \
-        const char *stolen_ = line_starting((child)->output, foreground_stolen, &stolen_length_);                      \
+        const char *stolen_ = find_line_starting((child)->output, foreground_stolen, &stolen_length_);                 \
         if ((child)->exit_code == 0 && stolen_) SKIP("%.*s", stolen_length_, stolen_);                                 \
     } while (0)
 

@@ -74,7 +74,7 @@ static void end_loop(void) {
 }
 
 void cog_run(void) {
-    cog_loop_require("cog_run");
+    cog_loop_require_platform("cog_run");
     use_window_hooks();
     cog_windows_report_display();
     cog_loop_start();

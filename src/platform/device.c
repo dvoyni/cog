@@ -57,7 +57,7 @@ static const cog_system_info *system_info(void) {
 
 cog_platform_info platform_get_platform_info(void) {
     const cog_system_info *system = system_info();
-    const cog_gfx_api *gfx = cog_loop_gfx(); // "" for the GPU without gfx
+    const cog_gfx_api *gfx = cog_loop_gfx_get(); // "" for the GPU without gfx
     return (cog_platform_info){
         .platform = platform,
         .os_name = system->os_name,

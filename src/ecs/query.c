@@ -116,7 +116,7 @@ static void removals_free(ecs_removals *removals) {
 }
 
 // Empties removals' groups, keeping their blocks.
-static void removals_empty(ecs_removals *removals) {
+static void removals_clear(ecs_removals *removals) {
     removals->handed_out = false;
     for (uint32_t group = 0; group < removals->group_count; group++) {
         ecs_removal_group *emptied = &removals->groups[group];
@@ -152,7 +152,7 @@ void ecs_removals_buffer(ecs_table *table, ecs_chunk *chunk, uint32_t row, const
         ecs_query *query = table->watchers[i].query;
         if (!loses_removed(query, target)) continue;
         ecs_removals *removals = query->removals;
-        if (removals->handed_out) removals_empty(removals);
+        if (removals->handed_out) removals_clear(removals);
         ecs_removal_group *group = &removals->groups[table->watchers[i].group];
         ecs_chunk *buffered = group_room(group, removals->capacity);
         uint32_t to = buffered->count++;
@@ -171,7 +171,7 @@ void ecs_removals_buffer(ecs_table *table, ecs_chunk *chunk, uint32_t row, const
 // Hands out every row query's buffer holds, as ecs_api->query_chunks does, and marks them to be emptied.
 static cog_chunk *removals_hand_out(ecs_query *query, uint32_t *count) {
     ecs_removals *removals = query->removals;
-    if (removals->handed_out) removals_empty(removals);
+    if (removals->handed_out) removals_clear(removals);
     uint32_t total = 0;
     for (uint32_t group = 0; group < removals->group_count; group++) total += removals->groups[group].used;
     if (total > query->chunk_capacity) {
@@ -403,7 +403,7 @@ cog_chunk *ecs_query_chunks(cog_query handle, uint32_t *count) {
 static ecs_record *record_with(ecs_world *world, cog_entity entity, cog_component component, uint32_t *column) {
     ecs_record *record = ecs_entity_record(world, entity);
     if (!record || !record->table) return nullptr;
-    *column = ecs_column_of(ecs_table_of(record), component);
+    *column = ecs_column_of(ecs_record_get_table(record), component);
     return *column == UINT32_MAX ? nullptr : record;
 }
 

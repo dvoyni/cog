@@ -88,7 +88,7 @@ static const cog_record *record_of(cog_entity entity) {
 }
 
 // The chunks of entity's table, which a query of cog_transform, read-only, hands out with others'.
-static uint32_t chunks_of(cog_entity entity) {
+static uint32_t count_chunks(cog_entity entity) {
     const cog_table *table = record_of(entity)->table;
     const cog_world_head *head = ecs_api->world_head(scene_world, "test");
     cog_query query = ecs_api->query_create(scene_world, &(cog_term){scene_api->transform_component(), COG_TERM_READONLY}, 1);
@@ -223,7 +223,7 @@ static void moving_one_of_a_thousand(void) {
     PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(39), CELL_Y(24)), WHITE});
     const cog_record *record = record_of(cells[0]);
     // More than one chunk, or moving one could not leave the others out.
-    CHECK(chunks_of(cells[0]) > 1);
+    CHECK(count_chunks(cells[0]) > 1);
     uint32_t count = record->chunk->count;
     reset_uploads();
     CHECK(platform_api->test_step());
@@ -275,9 +275,9 @@ static const struct {
 
 // Whether anything the grid's pixels read is still pending: an embedded id's resource, read through its handle as its
 // reload after a loss leaves it, or the material.
-static bool grid_pending(void) {
+static bool is_grid_pending(void) {
     for (size_t i = 0; i < sizeof grid_ids / sizeof *grid_ids; i++)
-        if (embedded_state(grid_ids[i].id, grid_ids[i].type) == COG_RESOURCE_PENDING) return true;
+        if (embedded_get_state(grid_ids[i].id, grid_ids[i].type) == COG_RESOURCE_PENDING) return true;
     cog_component instance;
     return !scene_material_ready(grid_material, &instance, "test");
 }
@@ -286,14 +286,14 @@ static void losing_the_device(void) {
     CHECK(make_grid());
     PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(17), CELL_Y(9)), WHITE},
           {AT(CELL_X(17) + 7, CELL_Y(9)), BLACK});
-    uint32_t chunks = chunks_of(cells[0]);
+    uint32_t chunks = count_chunks(cells[0]);
     reset_uploads();
     cog_gfx_shader shader = gfx_api->shader_get("cog:shaders/unlit");
     platform_api->test_lose_device();
     while (gfx_api->shader_get_state(shader) == COG_RESOURCE_READY) CHECK(platform_api->test_step());
     // Then until everything the pixels read is back, then once more, so a render asks for the variants the grid draws
     // through, then until those are ready.
-    while (grid_pending()) CHECK(platform_api->test_step());
+    while (is_grid_pending()) CHECK(platform_api->test_step());
     CHECK(platform_api->test_step() && settle_variants());
     PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(17), CELL_Y(9)), WHITE},
           {AT(CELL_X(17) + 7, CELL_Y(9)), BLACK});
@@ -454,7 +454,7 @@ static void changing_one_tint(void) {
     CHECK(settle_shader(colored));
     PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(39), CELL_Y(24)), WHITE});
     const cog_record *record = record_of(cells[0]);
-    CHECK(chunks_of(cells[0]) > 1);
+    CHECK(count_chunks(cells[0]) > 1);
     uint32_t count = record->chunk->count;
     reset_uploads();
     tints_summed = (scene_upload){};

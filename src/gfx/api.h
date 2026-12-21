@@ -17,7 +17,7 @@ static const cog_gfx_api *gfx_api_kept;
 
 // The gfx this file keeps, got from the registry on its first call. Two threads getting it at once get the same
 // pointer, so either keeping it is the same.
-[[gnu::unused]] static inline const cog_gfx_api *gfx_api_reach(void) {
+[[gnu::unused]] static inline const cog_gfx_api *gfx_api_get(void) {
     const cog_gfx_api *api = __atomic_load_n(&gfx_api_kept, __ATOMIC_RELAXED);
     if (api) return api;
     api = cog_gfx_api_get();
@@ -28,13 +28,13 @@ static const cog_gfx_api *gfx_api_kept;
     return api;
 }
 
-#define gfx_api (gfx_api_reach())
+#define gfx_api (gfx_api_get())
 
 static const cog_resource_type *gfx_types_kept[COG_GFX_RESOURCE_PIPELINE + 1];
 
 // gfx's resource type, got from this file's gfx on its first ask and kept, for core_api->resource_object and the
 // inline readers of cog/gfx.h, so a handle's per-entity read crosses no gfx call.
-[[gnu::unused]] static inline const cog_resource_type *gfx_type(cog_gfx_resource resource) {
+[[gnu::unused]] static inline const cog_resource_type *gfx_resource_type_get(cog_gfx_resource resource) {
     const cog_resource_type *type = __atomic_load_n(&gfx_types_kept[resource], __ATOMIC_RELAXED);
     if (type) return type;
     type = gfx_api->resource_type(resource);

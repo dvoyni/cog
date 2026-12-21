@@ -603,7 +603,7 @@ void cog_audio_mix_add(cog_audio_voice *voice) {
     if (ask) platform_api->loop_queue(open_asked, nullptr, 0);
 }
 
-bool cog_audio_without_device(void) {
+bool cog_audio_is_without_device(void) {
     core_api->mutex_lock(&mix.lock);
     bool without = mix.mode == WITHOUT_DEVICE;
     core_api->mutex_unlock(&mix.lock);

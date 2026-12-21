@@ -33,7 +33,7 @@ static const char *symbol_of(char *line) {
 }
 
 // The name C gives symbol, without the '_' Mach-O puts before it.
-static const char *c_name(const char *symbol) {
+static const char *get_c_name(const char *symbol) {
     return symbol + (symbol[0] == '_');
 }
 
@@ -44,14 +44,14 @@ static int compare(const void *left, const void *right) {
 // Whether symbol is one the toolchain makes, which any object may define under the same name: one no C identifier
 // makes, such as MinGW's .refptr.__stack_chk_guard, or a block's descriptor or helper, which clang names by the block's
 // signature, so that platform's and audio's alike share one, such as ___block_descriptor_32_e24_v16@?0@"NSNotification"8l.
-static bool toolchains(const char *symbol) {
+static bool is_toolchain_symbol(const char *symbol) {
     static const char *const made[] = {"__block_descriptor_", "__copy_helper_block_", "__destroy_helper_block_"};
     for (const char *at = symbol; *at; at++)
         if (!(*at == '_' || *at == '$' || (*at >= '0' && *at <= '9') || (*at >= 'a' && *at <= 'z') ||
               (*at >= 'A' && *at <= 'Z')))
             return true;
     for (size_t i = 0; i < sizeof made / sizeof *made; i++)
-        if (!strncmp(c_name(symbol), made[i], strlen(made[i]))) return true;
+        if (!strncmp(get_c_name(symbol), made[i], strlen(made[i]))) return true;
     return false;
 }
 
@@ -65,7 +65,7 @@ static bool read_names(const char *path, names *out) {
     char line[4096];
     while (fgets(line, sizeof line, file)) {
         const char *symbol = symbol_of(line);
-        if (!symbol || !*symbol || toolchains(symbol)) continue;
+        if (!symbol || !*symbol || is_toolchain_symbol(symbol)) continue;
         if (out->count == out->capacity) {
             out->capacity = out->capacity ? out->capacity * 2 : 1024;
             out->items = realloc(out->items, out->capacity * sizeof *out->items);
@@ -83,7 +83,7 @@ static bool read_names(const char *path, names *out) {
 
 static bool holds(const names *list, const char *name) {
     for (size_t i = 0; i < list->count; i++)
-        if (!strcmp(c_name(list->items[i]), name)) return true;
+        if (!strcmp(get_c_name(list->items[i]), name)) return true;
     return false;
 }
 

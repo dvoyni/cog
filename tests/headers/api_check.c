@@ -146,7 +146,7 @@ static bool ends_with(const char *s, const char *suffix) {
 // ---- headers
 
 // The headers cog.h includes, as "cog/<name>.h"; cog.h holds nothing but them, its include guard and comments.
-static list cog_headers(const char *include_dir) {
+static list read_cog_headers(const char *include_dir) {
     list headers = {}, lines = lines_of(read_file(path_join(include_dir, "cog.h")));
     for (size_t i = 0; i < lines.count; i++) {
         char *c = collapse(lines.items[i]);
@@ -180,7 +180,7 @@ typedef struct {
 } sections;
 
 // The header a line of prose names first, as `cog/<name>.h`, or NULL.
-static char *named_header(const char *l) {
+static char *find_named_header(const char *l) {
     for (const char *s = strstr(l, "`cog/"); s; s = strstr(s + 1, "`cog/")) {
         const char *end = strchr(s + 1, '`');
         if (end && end - s > 3 && strncmp(end - 2, ".h", 2) == 0) return dup_range(s + 1, (size_t)(end - s - 1));
@@ -188,7 +188,7 @@ static char *named_header(const char *l) {
     return nullptr;
 }
 
-static sections api_sections(const char *api_path) {
+static sections read_api_sections(const char *api_path) {
     sections out = {};
     list lines = lines_of(read_file(api_path));
     bool in_block = false;
@@ -214,7 +214,7 @@ static sections api_sections(const char *api_path) {
             }
             in_block = true;
         } else if (current && !current->header) {
-            current->header = named_header(l);
+            current->header = find_named_header(l);
         }
     }
     return out;
@@ -267,8 +267,8 @@ static char *diff(const list *a, const list *b) {
 
 static int run_diff(int argc, char **argv) {
     if (argc < 5) return 2;
-    sections api = api_sections(argv[2]);
-    list headers = cog_headers(argv[3]), mapped = {};
+    sections api = read_api_sections(argv[2]);
+    list headers = read_cog_headers(argv[3]), mapped = {};
     buffer all = {};
     append(&all, "");
     for (size_t i = 0; i < api.count; i++) {
@@ -430,7 +430,7 @@ static bool parse_api(const char *path, char *statement, functions *fs) {
 }
 
 // The modules whose COG_<MODULE>_API_VERSION the header's text defines, lowercase.
-static void api_versions(const char *text, list *versions) {
+static void read_api_versions(const char *text, list *versions) {
     list lines = lines_of(strdup(text));
     for (size_t i = 0; i < lines.count; i++) {
         char *line = collapse(lines.items[i]);
@@ -449,7 +449,7 @@ static void api_versions(const char *text, list *versions) {
 // apis.
 static void parse_functions(const char *path, functions *fs) {
     char *text = read_file(path);
-    api_versions(text, &fs->versions);
+    read_api_versions(text, &fs->versions);
     strip_comments(text);
     int depth = 0;
     char *start = text;   // of the current file-scope statement
@@ -484,7 +484,7 @@ static void parse_functions(const char *path, functions *fs) {
 
 static functions api_functions(const char *include_dir) {
     functions fs = {};
-    list headers = cog_headers(include_dir);
+    list headers = read_cog_headers(include_dir);
     for (size_t i = 0; i < headers.count; i++) parse_functions(path_join(include_dir, headers.items[i]), &fs);
     for (size_t i = 0; i < fs.versions.count; i++) {
         size_t a = 0;
@@ -532,7 +532,7 @@ static void write_call(FILE *out, const char *callee, const function *f) {
 }
 
 // The field of module_api whose name ends the stub's name after a '_', or is it, the longest such; NULL for none.
-static const function *stubbed_field(const api *module_api, const char *stub) {
+static const function *find_stubbed_field(const api *module_api, const char *stub) {
     const function *found = nullptr;
     size_t stub_length = strlen(stub);
     for (size_t i = 0; i < module_api->field_count; i++) {
@@ -631,7 +631,7 @@ static int run_calls(int argc, char **argv) {
                     module_api->fields[i].name);
         for (size_t i = 0; i < stubs.count; i++) {
             if (strcmp(stub_modules.items[i], module) != 0 || contains(&fs.names, stubs.items[i])) continue;
-            const function *field = stubbed_field(module_api, stubs.items[i]);
+            const function *field = find_stubbed_field(module_api, stubs.items[i]);
             if (!field) continue;
             buffer callee = {};
             append(&callee, "%s_api->%s", module, field->name);
@@ -650,7 +650,7 @@ static int run_calls(int argc, char **argv) {
         const api *module_api = nullptr;
         for (size_t a = 0; a < fs.api_count; a++)
             if (strcmp(fs.apis[a].module, stub_modules.items[i]) == 0) module_api = &fs.apis[a];
-        if (!module_api || !stubbed_field(module_api, stubs.items[i])) {
+        if (!module_api || !find_stubbed_field(module_api, stubs.items[i])) {
             fprintf(stderr, "%s is stubbed but no header declares it, nor a field of %s's api\n", stubs.items[i],
                     stub_modules.items[i]);
             return 1;

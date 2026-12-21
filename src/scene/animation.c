@@ -134,7 +134,7 @@ static filling fill_table(animation *a, const cog_gfx_sprite *frames, uint32_t *
         cog_resource_state state;
         cog_gfx_sprite_info info;
         *frame = i;
-        if (!scene_sprite_placed(frames[i], call, &info, &state)) {
+        if (!scene_sprite_get_placement(frames[i], call, &info, &state)) {
             if (state == COG_RESOURCE_FAILED) return FAILED;
             how = WAITING;
             continue;
@@ -217,7 +217,7 @@ static bool flipbook_valid(const char *call, const cog_gfx_sprite *frames, uint3
         }
         cog_resource_state state;
         char why[COG_RESOURCE_WHY_SIZE];
-        core_api->resource_object_why(frames[i].id, gfx_type(COG_GFX_RESOURCE_SPRITE), call, &state, why);
+        core_api->resource_object_why(frames[i].id, gfx_resource_type_get(COG_GFX_RESOURCE_SPRITE), call, &state, why);
         if (state == COG_RESOURCE_FAILED && !why[0]) return false;
     }
     return true;

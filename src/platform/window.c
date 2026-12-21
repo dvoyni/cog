@@ -223,7 +223,7 @@ void cog_window_begin_frame(const char *(*open)(const cog_window_changes *),
         return;
     }
     // Without gfx, cog_run runs headless: nothing could draw into a window, so none opens.
-    if (!__atomic_load_n(&window.wanted, __ATOMIC_ACQUIRE) || !cog_loop_gfx()) return;
+    if (!__atomic_load_n(&window.wanted, __ATOMIC_ACQUIRE) || !cog_loop_gfx_get()) return;
     take_changes(&changes);
     if (!changes.size.w) changes.size = open_size;
     if (!changes.resizable_set) changes.resizable_set = changes.resizable = true;

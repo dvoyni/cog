@@ -258,7 +258,7 @@ void *ecs_chunk_column(ecs_table *table, ecs_chunk *chunk, cog_component compone
 
 void ecs_entity_move(ecs_world *world, cog_entity entity, ecs_table *target, const void *value) {
     ecs_record *record = ecs_entity_record(world, entity);
-    ecs_table *source = ecs_table_of(record);
+    ecs_table *source = ecs_record_get_table(record);
     ecs_chunk *from = record->chunk;
     uint32_t from_row = record->row;
     ecs_removals_buffer(source, from, from_row, target);
