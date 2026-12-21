@@ -5,15 +5,15 @@
 #define COG_H
 
 #include "cog/plugin.h"
-#include "cog/core.h"
+#include "cog/plugins/core.h"
 #include "cog/math.h"
-#include "cog/platform.h"
-#include "cog/gfx.h"
-#include "cog/audio.h"
-#include "cog/ecs.h"
-#include "cog/scene.h"
-#include "cog/ui.h"
-#include "cog/tween.h"
+#include "cog/plugins/platform.h"
+#include "cog/plugins/gfx.h"
+#include "cog/plugins/audio.h"
+#include "cog/plugins/ecs.h"
+#include "cog/plugins/scene.h"
+#include "cog/plugins/ui.h"
+#include "cog/plugins/tween.h"
 #include "cog/test.h"
 
 #endif // COG_H

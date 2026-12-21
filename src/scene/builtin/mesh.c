@@ -1,0 +1,591 @@
+// Meshes (api.md, scene; architecture.md, Scene, Meshes and Resources): a resource whose layout and data are checked
+// at its create and at each update, from any thread. Each makes a version of it: a vertex buffer and, when indexed, an
+// index buffer, 16-bit where every index fits and 32-bit otherwise, gfx buffers made as the mesh's parts and uploaded
+// on the main thread, with the bounds of its positions. Versions are drawn in the order they were made, each once its
+// parts are uploaded, at step 2 of a frame or at once inside the render callback: the create's turns the mesh READY,
+// or FAILED with a part that failed; an update's replaces what was drawn, whose parts go once the frame ends, or is
+// dropped and logged where a part failed.
+//
+// An update into a handle holding no mesh while its id loads, or holding one whose id reloads and has not created into
+// it yet, is held, its data copied, until a create puts into that handle. Creates, updates and the settling take one
+// lock, so a held update is made after the create's version, and an update made at once after the one before it.
+//
+// A mesh is listed for a device loss from its create, on the main thread ahead of its parts' building, so a loss that
+// takes the parts of its create's version, not drawn yet, finds it too, and that version is not left to wait for them
+// for good. A loss takes its parts: it is lost, its versions not drawn yet dropped, so its id's reload, or a create
+// into its handle, puts a new mesh in its place. An update to a lost mesh is held, as for any mesh, while its id
+// reloads, and otherwise does nothing: changes made before the loss go with it.
+//
+// A mesh has holds, each let go on the main thread under the lock: its resource's, which its type's destroy lets go
+// by queueing the release, and its settling's while one is queued. So the settling never runs on a freed mesh, a mesh
+// drawn stays until the frame ends, and its parts go with it once both have let go. An update finds the mesh under the
+// lock, so it never finds one freed.
+
+#include "gfx/api.h"
+#include "platform/api.h"
+#include "scene/builtin/scene.h"
+#include "cog.h"
+#include "core/api.h"
+
+#include <inttypes.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+// A version of a mesh: its parts as drawing reads them, and the bounds of its positions.
+typedef struct version {
+    scene_mesh drawn;
+    cog_box bounds;
+} version;
+
+typedef struct mesh {
+    uint64_t handle;
+    scene_mesh shape; // its layout, offsets and stride, as its create laid them out
+    // Under the lock.
+    version *versions; // made and not drawn yet, in the order they were made
+    uint32_t count, capacity;
+    cog_box bounds; // what is drawn's
+    bool settling;  // a settling is queued, holding the mesh
+    uint32_t holds;
+    bool destroyed; // set by its type's destroy, from any thread
+    bool lost;      // its parts went with the device
+    // Written under the lock on the main thread, and read there.
+    scene_mesh drawn;     // what is drawn: no vertices until the create's version is
+    cog_gfx_made made;    // listed from its create, on the main thread, until it is lost or freed
+} mesh;
+
+static cog_mutex lock;
+
+static void destroy_parts(const scene_mesh *drawn) {
+    core_api->resource_destroy(drawn->vertices.id, gfx_resource_type_get(COG_GFX_RESOURCE_BUFFER),
+                               "scene_api->mesh_destroy");
+    core_api->resource_destroy(drawn->indices.id, gfx_resource_type_get(COG_GFX_RESOURCE_BUFFER),
+                               "scene_api->mesh_destroy");
+}
+
+static void destroy_parts_queued(void *data) {
+    destroy_parts(data);
+}
+
+// Lets go of one of m's holds, freeing it with its parts after the last. The main thread's.
+static void let_go(mesh *m) {
+    core_api->mutex_lock(&lock);
+    bool last = !--m->holds;
+    core_api->mutex_unlock(&lock);
+    if (!last) return;
+    gfx_api->made_remove(&m->made);
+    destroy_parts(&m->drawn);
+    for (uint32_t i = 0; i < m->count; i++) destroy_parts(&m->versions[i].drawn);
+    core_api->free(m->versions);
+    core_api->free(m);
+}
+
+static void let_go_queued(void *data) {
+    let_go(*(mesh **)data);
+}
+
+static void destroy(void *object) {
+    mesh *m = object;
+    __atomic_store_n(&m->destroyed, true, __ATOMIC_RELEASE);
+    scene_bounds_changed();
+    platform_api->loop_queue(let_go_queued, &m, sizeof m);
+}
+
+const cog_resource_type scene_mesh_resource = {.name = "mesh", .destroy = destroy};
+
+// A device loss's release: m's parts went with the device, so m is lost, and the versions not drawn yet go.
+static bool lose(void *object) {
+    mesh *m = object;
+    core_api->mutex_lock(&lock);
+    m->lost = true;
+    for (uint32_t i = 0; i < m->count; i++) destroy_parts(&m->versions[i].drawn);
+    m->count = 0;
+    core_api->mutex_unlock(&lock);
+    return true;
+}
+
+// ---- settling
+
+// The state of a part, 0 for none, READY.
+static cog_resource_state part_state(cog_gfx_buffer part) {
+    if (!part.id) return COG_RESOURCE_READY;
+    cog_resource_state state;
+    core_api->resource_object(part.id, gfx_resource_type_get(COG_GFX_RESOURCE_BUFFER), "scene_api->mesh_create", &state,
+                              nullptr);
+    return state;
+}
+
+// Draws m's versions whose parts have settled, in order, the first turning m READY, or FAILED with a part that
+// failed: true once none is left, false while the next one's parts are pending. Under the lock, on the main thread.
+static bool settle(mesh *m) {
+    while (m->count) {
+        version v = m->versions[0];
+        cog_resource_state vertices = part_state(v.drawn.vertices), indices = part_state(v.drawn.indices);
+        if (vertices == COG_RESOURCE_PENDING || indices == COG_RESOURCE_PENDING) return false;
+        memmove(m->versions, m->versions + 1, --m->count * sizeof *m->versions);
+        const char *failed = vertices == COG_RESOURCE_FAILED ? "vertex"
+                             : indices == COG_RESOURCE_FAILED ? "index"
+                                                              : nullptr;
+        if (failed) {
+            destroy_parts(&v.drawn);
+            if (m->drawn.vertices.id) {
+                const char *id = core_api->resource_id_of(m->handle);
+                if (id)
+                    core_api->fail_later("\"%s\": mesh: an update's %s buffer failed", id, failed);
+                else
+                    core_api->fail_later("mesh 0x%016" PRIx64 ": an update's %s buffer failed", m->handle, failed);
+                continue;
+            }
+            for (uint32_t i = 0; i < m->count; i++) destroy_parts(&m->versions[i].drawn);
+            m->count = 0;
+            core_api->resource_failed(m->handle, m, "its %s buffer failed", failed);
+            return true;
+        }
+        // What was drawn may be in a pass encoded this frame.
+        bool first = !m->drawn.vertices.id;
+        if (!first) platform_api->loop_queue(destroy_parts_queued, &m->drawn, sizeof m->drawn);
+        m->drawn = v.drawn;
+        m->bounds = v.bounds;
+        scene_bounds_changed();
+        if (first) core_api->resource_ready(m->handle, m);
+    }
+    return true;
+}
+
+// The queued settling: tries again at the next frame while a version's parts are pending, then lets go of its hold.
+static void settle_queued(void *data) {
+    mesh *m = *(mesh **)data;
+    core_api->mutex_lock(&lock);
+    bool done = __atomic_load_n(&m->destroyed, __ATOMIC_ACQUIRE) || settle(m);
+    if (done) m->settling = false;
+    core_api->mutex_unlock(&lock);
+    if (!done) {
+        platform_api->loop_queue(settle_queued, &m, sizeof m);
+        return;
+    }
+    let_go(m);
+}
+
+// Lists m for a device loss, unless it went first. The main thread's.
+static void list_for_loss(mesh *m) {
+    if (!__atomic_load_n(&m->destroyed, __ATOMIC_ACQUIRE)) gfx_api->made_add(&m->made, m->handle, m, lose);
+}
+
+// The queued listing, which the settling queued after it holds m for.
+static void list_queued(void *data) {
+    list_for_loss(*(mesh **)data);
+}
+
+// Settles m on the main thread: at once inside the render callback, else at step 2 of the next frame.
+static void queue_settling(mesh *m) {
+    if (gfx_api->rendering())
+        settle_queued(&m);
+    else
+        platform_api->loop_queue(settle_queued, &m, sizeof m);
+}
+
+// Whether m needs a settling queued for a version added: true, holding it, unless one is queued already. Under the
+// lock.
+static bool start_settling(mesh *m) {
+    if (m->settling) return false;
+    m->settling = true;
+    m->holds++;
+    return true;
+}
+
+// ---- layouts and data
+
+// How a vertex format's components are stored.
+typedef enum component_kind { FLOAT, HALF, UNORM, SNORM, UINT, SINT, PACKED } component_kind;
+
+typedef struct format_info {
+    uint8_t count, kind, bytes; // components, their component_kind, and each one's bytes
+} format_info;
+
+static const format_info formats[] = {
+    [COG_GFX_VERTEX_FLOAT32] = {1, FLOAT, 4},   [COG_GFX_VERTEX_FLOAT32X2] = {2, FLOAT, 4},
+    [COG_GFX_VERTEX_FLOAT32X3] = {3, FLOAT, 4}, [COG_GFX_VERTEX_FLOAT32X4] = {4, FLOAT, 4},
+    [COG_GFX_VERTEX_FLOAT16X2] = {2, HALF, 2},  [COG_GFX_VERTEX_FLOAT16X4] = {4, HALF, 2},
+    [COG_GFX_VERTEX_UNORM8X2] = {2, UNORM, 1},  [COG_GFX_VERTEX_UNORM8X4] = {4, UNORM, 1},
+    [COG_GFX_VERTEX_SNORM8X2] = {2, SNORM, 1},  [COG_GFX_VERTEX_SNORM8X4] = {4, SNORM, 1},
+    [COG_GFX_VERTEX_UNORM16X2] = {2, UNORM, 2}, [COG_GFX_VERTEX_UNORM16X4] = {4, UNORM, 2},
+    [COG_GFX_VERTEX_SNORM16X2] = {2, SNORM, 2}, [COG_GFX_VERTEX_SNORM16X4] = {4, SNORM, 2},
+    [COG_GFX_VERTEX_UINT8X2] = {2, UINT, 1},    [COG_GFX_VERTEX_UINT8X4] = {4, UINT, 1},
+    [COG_GFX_VERTEX_SINT8X2] = {2, SINT, 1},    [COG_GFX_VERTEX_SINT8X4] = {4, SINT, 1},
+    [COG_GFX_VERTEX_UINT16X2] = {2, UINT, 2},   [COG_GFX_VERTEX_UINT16X4] = {4, UINT, 2},
+    [COG_GFX_VERTEX_SINT16X2] = {2, SINT, 2},   [COG_GFX_VERTEX_SINT16X4] = {4, SINT, 2},
+    [COG_GFX_VERTEX_UINT32] = {1, UINT, 4},     [COG_GFX_VERTEX_UINT32X2] = {2, UINT, 4},
+    [COG_GFX_VERTEX_UINT32X3] = {3, UINT, 4},   [COG_GFX_VERTEX_UINT32X4] = {4, UINT, 4},
+    [COG_GFX_VERTEX_SINT32] = {1, SINT, 4},     [COG_GFX_VERTEX_SINT32X2] = {2, SINT, 4},
+    [COG_GFX_VERTEX_SINT32X3] = {3, SINT, 4},   [COG_GFX_VERTEX_SINT32X4] = {4, SINT, 4},
+    [COG_GFX_VERTEX_UNORM10_10_10_2] = {4, PACKED, 1},
+};
+
+// A format's bytes, 0 for NONE and for a value no cog_gfx_vertex_format names.
+static uint32_t format_size(uint8_t format) {
+    if (format >= sizeof formats / sizeof *formats) return 0;
+    return formats[format].kind == PACKED ? 4 : (uint32_t)formats[format].count * formats[format].bytes;
+}
+
+bool scene_format_reads_as_float(uint8_t format) {
+    return format < sizeof formats / sizeof *formats && formats[format].count && formats[format].kind != UINT &&
+           formats[format].kind != SINT;
+}
+
+constexpr size_t wrong_size = 160;
+
+// Fills shape's offsets and stride from its layout: attributes in location order, each aligned to its size up to 4
+// bytes, the stride rounded up to 4. False, with why in wrong, for no position or a format no cog_gfx_vertex_format
+// names.
+static bool lay_out(scene_mesh *shape, char wrong[wrong_size]) {
+    if (shape->layout.formats[0] == COG_GFX_VERTEX_NONE) {
+        snprintf(wrong, wrong_size, "layout has no position at location 0");
+        return false;
+    }
+    uint32_t offset = 0, used = 0;
+    for (uint32_t location = 0; location < 16; location++) {
+        uint8_t format = shape->layout.formats[location];
+        if (format == COG_GFX_VERTEX_NONE) continue;
+        used++;
+        uint32_t size = format_size(format);
+        if (!size) {
+            snprintf(wrong, wrong_size, "layout.formats[%u] is %u, no cog_gfx_vertex_format", location, format);
+            return false;
+        }
+        uint32_t align = size < 4 ? size : 4;
+        offset = (offset + align - 1) / align * align;
+        shape->offsets[location] = offset;
+        offset += size;
+    }
+    shape->stride = (offset + 3) / 4 * 4;
+    shape->slots = used > 8 ? 2 : 1;
+    return true;
+}
+
+// Whether vertices and indices are data of any mesh: false, with why in wrong, if not.
+static bool data_valid(cog_bytes vertices, cog_bytes indices, char wrong[wrong_size]) {
+    const char *why = !vertices.size                 ? "vertices is empty"
+                      : !vertices.ptr                ? "vertices.ptr is NULL"
+                      : indices.size && !indices.ptr ? "indices.ptr is NULL"
+                      : indices.size % 4             ? "indices.size is no whole number of 32-bit indices"
+                      : indices.size / 4 % 3         ? "indices are no whole number of triangles"
+                                                     : nullptr;
+    if (why) snprintf(wrong, wrong_size, "%s", why);
+    return !why;
+}
+
+// Index i of indices.
+static uint32_t index_at(cog_bytes indices, uint32_t i) {
+    uint32_t index;
+    memcpy(&index, (const char *)indices.ptr + (size_t)i * 4, 4);
+    return index;
+}
+
+// Whether vertices and indices, data_valid, make a mesh of drawn's layout: its counts and index format set, U16 where
+// every index fits, or false, with why in wrong, if not.
+static bool fits(scene_mesh *drawn, cog_bytes vertices, cog_bytes indices, char wrong[wrong_size]) {
+    if (vertices.size % drawn->stride) {
+        snprintf(wrong, wrong_size, "vertices.size is no whole number of vertices");
+        return false;
+    }
+    drawn->vertex_count = (uint32_t)(vertices.size / drawn->stride);
+    drawn->index_count = (uint32_t)(indices.size / 4);
+    uint32_t largest = 0;
+    for (uint32_t i = 0; i < drawn->index_count; i++) {
+        uint32_t index = index_at(indices, i);
+        if (index > largest) largest = index;
+        if (index < drawn->vertex_count) continue;
+        snprintf(wrong, wrong_size, "indices[%u] is %" PRIu32 ", past the %u vertices", i, index, drawn->vertex_count);
+        return false;
+    }
+    drawn->index_format = largest <= UINT16_MAX ? COG_GFX_INDEX_U16 : COG_GFX_INDEX_U32;
+    return true;
+}
+
+// ---- bounds
+
+// A half float's value.
+static float half_value(uint16_t h) {
+    uint32_t exponent = (h >> 10) & 0x1f, mantissa = h & 0x3ff;
+    float value = exponent == 0    ? ldexpf((float)mantissa, -24)
+                  : exponent == 31 ? (mantissa ? NAN : INFINITY)
+                                   : ldexpf((float)(mantissa | 0x400), (int)exponent - 25);
+    return h & 0x8000 ? -value : value;
+}
+
+// The unsigned and signed integers of bytes 1, 2 or 4 at p.
+static uint32_t unsigned_at(const unsigned char *p, uint32_t bytes) {
+    uint32_t value = 0;
+    memcpy(&value, p, bytes);
+    return value;
+}
+
+static int32_t signed_at(const unsigned char *p, uint32_t bytes) {
+    uint32_t shift = 32 - 8 * bytes;
+    return (int32_t)(unsigned_at(p, bytes) << shift) >> shift;
+}
+
+// Component c of an attribute of format f at p, as a shader reads it, integers as their values; 0 past its components.
+static float component(const format_info *f, const unsigned char *p, uint32_t c) {
+    if (c >= f->count) return 0;
+    if (f->kind == PACKED) {
+        uint32_t packed = unsigned_at(p, 4);
+        return c < 3 ? (float)((packed >> (10 * c)) & 0x3ff) / 1023.0f : (float)(packed >> 30) / 3.0f;
+    }
+    p += c * f->bytes;
+    float value;
+    uint32_t bits = 8 * f->bytes;
+    switch (f->kind) {
+    case FLOAT: memcpy(&value, p, 4); return value;
+    case HALF: return half_value((uint16_t)unsigned_at(p, 2));
+    case UNORM: return (float)unsigned_at(p, f->bytes) / (float)((1u << bits) - 1);
+    case SNORM: return fmaxf((float)signed_at(p, f->bytes) / (float)((1u << (bits - 1)) - 1), -1.0f);
+    case UINT: return (float)unsigned_at(p, f->bytes);
+    case SINT: return (float)signed_at(p, f->bytes);
+    }
+    return 0;
+}
+
+// The box around the positions of vertices, laid out as drawn's, its components past the format's 0; empty for none
+// but NaNs.
+static cog_box bounds_of(const scene_mesh *drawn, cog_bytes vertices) {
+    const format_info *f = &formats[drawn->layout.formats[0]];
+    cog_box box = {{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
+    for (uint32_t i = 0; i < drawn->vertex_count; i++) {
+        const unsigned char *p = (const unsigned char *)vertices.ptr + (size_t)i * drawn->stride + drawn->offsets[0];
+        cog_vec3 v = {component(f, p, 0), component(f, p, 1), component(f, p, 2)};
+        box.min = (cog_vec3){fminf(box.min.x, v.x), fminf(box.min.y, v.y), fminf(box.min.z, v.z)};
+        box.max = (cog_vec3){fmaxf(box.max.x, v.x), fmaxf(box.max.y, v.y), fmaxf(box.max.z, v.z)};
+    }
+    if (!(box.min.x <= box.max.x && box.min.y <= box.max.y && box.min.z <= box.max.z)) return (cog_box){};
+    return box;
+}
+
+// ---- versions
+
+// A new buffer of usage holding data, part of a mesh.
+static cog_gfx_buffer make_part(uint32_t usage, cog_bytes data) {
+    return gfx_api->buffer_create_part(core_api->new_resource_id(), usage, data);
+}
+
+// Adds to m the version of vertices and indices, which fit drawn, its parts made: the indices in drawn's format.
+static void add_version(mesh *m, scene_mesh drawn, cog_bytes vertices, cog_bytes indices) {
+    version v = {.drawn = drawn, .bounds = bounds_of(&drawn, vertices)};
+    v.drawn.vertices = make_part(COG_GFX_BUFFER_VERTEX, vertices);
+    if (drawn.index_count && drawn.index_format == COG_GFX_INDEX_U16) {
+        cog_arena *arena = core_api->get_thread_arena();
+        size_t start = core_api->arena_mark(arena);
+        uint16_t *narrow = COG_ARENA_ALLOC_ARRAY(arena, uint16_t, drawn.index_count);
+        for (uint32_t i = 0; i < drawn.index_count; i++) narrow[i] = (uint16_t)index_at(indices, i);
+        v.drawn.indices =
+            make_part(COG_GFX_BUFFER_INDEX, (cog_bytes){narrow, (size_t)drawn.index_count * sizeof *narrow});
+        core_api->arena_reset_to(arena, start);
+    } else if (drawn.index_count) {
+        v.drawn.indices = make_part(COG_GFX_BUFFER_INDEX, indices);
+    }
+    if (m->count == m->capacity) {
+        m->capacity = m->capacity ? m->capacity * 2 : 2;
+        m->versions = core_api->realloc(m->versions, m->capacity * sizeof *m->versions);
+    }
+    m->versions[m->count++] = v;
+}
+
+// ---- updates held for a create
+
+// An update held: the handle it was given and its data, copied.
+typedef struct held {
+    uint64_t handle;
+    void *vertices, *indices;
+    size_t vertices_size, indices_size;
+} held;
+
+// The updates held, in the order they were given. Under the lock.
+static struct {
+    held *items;
+    uint32_t count, capacity;
+} holding;
+
+static void free_held(held *h) {
+    core_api->free(h->vertices);
+    core_api->free(h->indices);
+}
+
+// Whether the update of a handle in state, holding m, reloading or not, waits for a create.
+static bool waits(const mesh *m, cog_resource_state state, bool reloading) {
+    return m ? reloading : state == COG_RESOURCE_PENDING;
+}
+
+// Drops the updates held for handles that will take none: no longer loading nor reloading, their ids unloaded or
+// failed. Under the lock.
+static void drop_abandoned(void) {
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < holding.count; i++) {
+        held *h = &holding.items[i];
+        cog_resource_state state;
+        bool reloading;
+        mesh *m = core_api->resource_object(h->handle, &scene_mesh_resource, nullptr, &state, &reloading);
+        if (waits(m, state, reloading))
+            holding.items[kept++] = *h;
+        else
+            free_held(h);
+    }
+    holding.count = kept;
+}
+
+// Holds an update of vertices and indices, copied, for handle; the abandoned ones are dropped only when the list is
+// full. Under the lock.
+static void hold(uint64_t handle, cog_bytes vertices, cog_bytes indices) {
+    if (holding.count == holding.capacity) drop_abandoned();
+    if (holding.count == holding.capacity) {
+        holding.capacity = holding.capacity ? holding.capacity * 2 : 16;
+        holding.items = core_api->realloc(holding.items, holding.capacity * sizeof *holding.items);
+    }
+    holding.items[holding.count++] = (held){
+        .handle = handle,
+        .vertices = memcpy(core_api->alloc(vertices.size), vertices.ptr, vertices.size),
+        .indices = indices.size ? memcpy(core_api->alloc(indices.size), indices.ptr, indices.size) : nullptr,
+        .vertices_size = vertices.size,
+        .indices_size = indices.size,
+    };
+}
+
+// Makes the updates held for handle, which a create has just put into, after its version: into the mesh it holds now,
+// logging those that do not fit it; the rest wait on, or are dropped where it will take none. The mesh to queue a
+// settling for, held, or NULL for none. Under the lock.
+static mesh *take_held(uint64_t handle) {
+    if (!holding.count) return nullptr;
+    cog_resource_state state;
+    bool reloading;
+    mesh *m = core_api->resource_object(handle, &scene_mesh_resource, nullptr, &state, &reloading);
+    if (waits(m, state, reloading)) return nullptr;
+    bool settling = false;
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < holding.count; i++) {
+        held *h = &holding.items[i];
+        if (h->handle != handle) {
+            holding.items[kept++] = *h;
+            continue;
+        }
+        cog_bytes vertices = {h->vertices, h->vertices_size}, indices = {h->indices, h->indices_size};
+        if (m && state != COG_RESOURCE_FAILED) {
+            scene_mesh drawn = m->shape;
+            char wrong[wrong_size];
+            if (fits(&drawn, vertices, indices, wrong)) {
+                add_version(m, drawn, vertices, indices);
+                settling = start_settling(m) || settling;
+            } else {
+                core_api->fail_later("scene_api->mesh_update: mesh 0x%016" PRIx64 ": %s", handle, wrong);
+            }
+        }
+        free_held(h);
+    }
+    holding.count = kept;
+    return settling ? m : nullptr;
+}
+
+// ---- the calls
+
+cog_mesh scene_mesh_create(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices) {
+    static const char call[] = "scene_api->mesh_create";
+    if (!res.id) return (cog_mesh){};
+    scene_mesh shape = {.layout = layout};
+    char wrong[wrong_size];
+    bool valid = lay_out(&shape, wrong) && data_valid(vertices, indices, wrong);
+    scene_mesh drawn = shape;
+    if (!valid || !fits(&drawn, vertices, indices, wrong)) {
+        core_api->fail_at_call(call, "%s", wrong);
+        return (cog_mesh){};
+    }
+    mesh *m = core_api->alloc_zero(sizeof *m);
+    m->handle = res.id;
+    m->shape = shape;
+    m->holds = 2;
+    m->settling = true;
+    // Listed before its parts are made, at once inside the render callback, else queued ahead of their building.
+    if (gfx_api->rendering())
+        list_for_loss(m);
+    else
+        platform_api->loop_queue(list_queued, &m, sizeof m);
+    add_version(m, drawn, vertices, indices);
+    // Refused or dropped, m was destroyed, and the settling only lets go of it. Once queued, m may be gone.
+    core_api->mutex_lock(&lock);
+    uint64_t handle = core_api->resource_put(res, &scene_mesh_resource, m, COG_RESOURCE_PENDING, call);
+    mesh *kept = take_held(res.id);
+    core_api->mutex_unlock(&lock);
+    queue_settling(m);
+    // A reload's create into a live mesh keeps it, and the updates held for it go to it.
+    if (kept) queue_settling(kept);
+    return (cog_mesh){handle};
+}
+
+void scene_mesh_update(cog_mesh mesh, cog_bytes vertices, cog_bytes indices) {
+    static const char call[] = "scene_api->mesh_update";
+    char wrong[wrong_size];
+    if (!mesh.id) return;
+    if (!data_valid(vertices, indices, wrong)) {
+        core_api->fail_at_call(call, "%s", wrong);
+        return;
+    }
+    bool settling = false;
+    core_api->mutex_lock(&lock);
+    cog_resource_state state;
+    bool reloading;
+    struct mesh *m = core_api->resource_object(mesh.id, &scene_mesh_resource, call, &state, &reloading);
+    scene_mesh drawn = m ? m->shape : (scene_mesh){};
+    // A failed mesh takes no update. One reloading is checked against what it was: its reload is expected to make it
+    // again alike.
+    bool failed = m && state == COG_RESOURCE_FAILED, misfit = m && !failed && !fits(&drawn, vertices, indices, wrong);
+    if (!failed && !misfit && waits(m, state, reloading)) {
+        hold(mesh.id, vertices, indices);
+    } else if (!failed && !misfit && m && !m->lost) {
+        add_version(m, drawn, vertices, indices);
+        settling = start_settling(m);
+    }
+    core_api->mutex_unlock(&lock);
+    if (misfit) core_api->fail_at_call(call, "%s", wrong);
+    if (settling) queue_settling(m);
+}
+
+cog_box scene_mesh_get_bounds(cog_mesh mesh) {
+    cog_box bounds = {};
+    core_api->mutex_lock(&lock);
+    struct mesh *m = core_api->resource_object(mesh.id, &scene_mesh_resource, "scene_api->mesh_get_bounds", nullptr, nullptr);
+    if (m && m->drawn.vertices.id) bounds = m->bounds;
+    core_api->mutex_unlock(&lock);
+    return bounds;
+}
+
+cog_mesh scene_mesh_get(const char *id) {
+    scene_embed();
+    return (cog_mesh){core_api->resource_get(id, &scene_mesh_resource, "scene_api->mesh_get", nullptr).id};
+}
+
+void scene_mesh_destroy(cog_mesh mesh) {
+    core_api->resource_destroy(mesh.id, &scene_mesh_resource, "scene_api->mesh_destroy");
+}
+
+bool scene_mesh_lost(cog_mesh mesh) {
+    core_api->mutex_lock(&lock);
+    struct mesh *m = core_api->resource_object(mesh.id, &scene_mesh_resource, nullptr, nullptr, nullptr);
+    bool lost = m && m->lost;
+    core_api->mutex_unlock(&lock);
+    return lost;
+}
+
+bool scene_mesh_bounds(cog_mesh mesh, cog_box *bounds) {
+    cog_resource_state state;
+    core_api->mutex_lock(&lock);
+    struct mesh *m = core_api->resource_object(mesh.id, &scene_mesh_resource, nullptr, &state, nullptr);
+    bool ready = m && state == COG_RESOURCE_READY;
+    if (ready) *bounds = m->bounds;
+    core_api->mutex_unlock(&lock);
+    return ready;
+}
+
+const scene_mesh *scene_mesh_ready(cog_mesh mesh, const char *call) {
+    cog_resource_state state;
+    struct mesh *m = core_api->resource_object(mesh.id, &scene_mesh_resource, call, &state, nullptr);
+    return m && state == COG_RESOURCE_READY ? &m->drawn : nullptr;
+}
+
+// ---- the attachment

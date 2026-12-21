@@ -1,8 +1,8 @@
-// What a scene's frames upload to its GPU mirror, from scene's inspection hook (scene/scene.h).
+// What a scene's frames upload to its GPU mirror, from scene's inspection hook (scene/builtin/scene.h).
 
 #include "uploads.h"
 
-#include "scene/scene.h"
+#include "scene/builtin/scene.h"
 
 static const cog_scene_api *scene_api; // got as counting starts
 static cog_scene counted;

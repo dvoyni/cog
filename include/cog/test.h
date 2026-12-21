@@ -4,7 +4,7 @@
 #ifndef COG_PUBLIC_TEST_H
 #define COG_PUBLIC_TEST_H
 
-#include "core.h"
+#include "plugins/core.h"
 #include "math.h"
 
 #ifdef __cplusplus
@@ -20,10 +20,10 @@ typedef struct cog_test_desc {
 
 typedef int (*cog_test_fn)(void *payload);   // the test's body; returns the program's exit code
 
-// Called once, from main(), in place of cog_run. Starts the engine and calls body, where a loop of
-// platform_api->test_step steps it. Windowed, the window is shown before body runs: on a locked screen or a sleeping
-// display, it waits for them. Returns body's result; on iOS, where UIKit never gives control back, exits the process
-// with it.
+// Called once, from main(), in place of cog_run. Calls the registered platform's test_run, which starts the engine and
+// calls body, where a loop of platform_api->test_step steps it; without core or platform registered, ends the process
+// saying why. Windowed, the window is shown before body runs: on a locked screen or a sleeping display, it waits for
+// them. Returns body's result; on iOS, where UIKit never gives control back, exits the process with it.
 COG_API int  cog_test_run(const cog_test_desc *desc, cog_test_fn body, void *payload);
 
 #ifdef __cplusplus

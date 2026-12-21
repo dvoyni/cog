@@ -5,7 +5,7 @@
 //       The program's symbols are nm --defined-only's output for it, or on Windows llvm-pdbutil dump -publics's for
 //       its PDB, since Zig's linker writes no symbol table into a Windows program. Fails where the program holds any symbol audio's library defines globally, its vendored miniaudio's included:
 //       audio's own sources, compiled alone as libcog.a's are. Linking makes those symbols local, which nm still reads.
-//       It fails too where audio's list lacks cog_audio_plugin or the program's lacks cog_plugin_register, since then
+//       It fails too where audio's list lacks cog_audio_builtin_plugin or the program's lacks cog_plugin_register, since then
 //       nm read neither as it should and the check would see nothing.
 
 #include <stdio.h>
@@ -94,8 +94,8 @@ int main(int argc, char **argv) {
     }
     names audio = {0}, program = {0};
     if (!read_names(argv[1], &audio) || !read_names(argv[2], &program)) return 2;
-    if (!holds(&audio, "cog_audio_plugin")) {
-        fprintf(stderr, "%s: audio's symbols lack cog_audio_plugin\n", argv[1]);
+    if (!holds(&audio, "cog_audio_builtin_plugin")) {
+        fprintf(stderr, "%s: audio's symbols lack cog_audio_builtin_plugin\n", argv[1]);
         return 2;
     }
     if (!holds(&program, "cog_plugin_register")) {

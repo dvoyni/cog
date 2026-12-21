@@ -5,7 +5,7 @@
 // hold. They are made by the first register and last the process. Registering happens on main()'s thread alone,
 // before cog_run starts any other, so a get reads them with no lock.
 
-#include "core/core.h"
+#include "core/builtin/core.h"
 #include "cog.h"
 #include "core/api.h"
 

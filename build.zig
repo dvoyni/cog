@@ -13,44 +13,50 @@ comptime {
         ));
 }
 
-/// cog's C sources, by directory under `src/`. A directory named after an
-/// `OsDir` compiles only for that OS or group; any other, for every target.
+/// cog's C sources, by directory under `src/`, grouped by module, then by
+/// implementation: `<module>/<implementation>/` and the OS directories under
+/// it, builtin's first (architecture.md, Repository). A directory named after
+/// an `OsDir` compiles only for that OS or group; any other, for every target.
 const sources = [_]Sources{
-    .{ .dir = "core", .files = &.{ "api.c", "arena.c", "builtins.c", "data.c", "error.c", "handle.c", "job.c", "log.c", "memory.c", "plugin.c", "random.c", "resource.c", "sync.c" } },
-    .{ .dir = "core/posix", .files = &.{ "thread.c", "time.c", "wait.c" } },
-    .{ .dir = "core/apple", .files = &.{"wait.c"} },
-    .{ .dir = "core/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },
-    .{ .dir = "core/web", .files = &.{ "time.c", "wait.c" } },
-    .{ .dir = "platform", .files = &.{ "api.c", "device.c", "events.c", "files.c", "input.c", "loop.c", "pack.c", "test.c", "window.c" } },
+    // The registry, outside every implementation.
+    .{ .dir = "core", .files = &.{ "builtins.c", "plugin.c" } },
+    .{ .dir = "core/builtin", .files = &.{ "api.c", "arena.c", "data.c", "error.c", "handle.c", "job.c", "log.c", "memory.c", "random.c", "resource.c", "sync.c" } },
+    .{ .dir = "core/builtin/posix", .files = &.{ "thread.c", "time.c", "wait.c" } },
+    .{ .dir = "core/builtin/apple", .files = &.{"wait.c"} },
+    .{ .dir = "core/builtin/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },
+    .{ .dir = "core/builtin/web", .files = &.{ "time.c", "wait.c" } },
+    // cog_run and cog_test_run, outside every implementation.
+    .{ .dir = "platform", .files = &.{"run.c"} },
+    .{ .dir = "platform/builtin", .files = &.{ "api.c", "device.c", "events.c", "files.c", "input.c", "loop.c", "pack.c", "test.c", "window.c" } },
     // The disk file systems: native/disk.c's backend over each system's calls, folders and names' case, and on
     // Android the APK's assets too.
-    .{ .dir = "platform/native", .files = &.{"disk.c"} },
-    .{ .dir = "platform/posix", .files = &.{"disk.c"} },
+    .{ .dir = "platform/builtin/native", .files = &.{"disk.c"} },
+    .{ .dir = "platform/builtin/posix", .files = &.{"disk.c"} },
     // The keys of evdev codes, which Linux's keys and Android's scan codes are, and /proc's fields.
-    .{ .dir = "platform/posix", .files = &.{ "evdev_keys.c", "proc.c" }, .only = &.{ .linux, .android } },
-    .{ .dir = "platform/apple", .files = &.{ "device.c", "disk.c", "gamepads.m", "keys.c" } },
-    .{ .dir = "platform/linux", .files = &.{ "dbus.c", "device.c", "disk.c", "gamepads.c", "ibus.c", "keyboard.c", "run.c", "wayland.c", "wayland_cursor.c", "wayland_keys.c", "wayland_mouse.c", "wayland_window.c", "x11.c", "x11_cursor.c", "x11_display.c", "x11_keys.c", "x11_mouse.c", "x11_window.c" } },
-    .{ .dir = "platform/macos", .files = &.{ "cursor.m", "device.c", "keys.m", "mouse.m", "nswindow.m", "run.m", "text.m", "url.m" } },
-    .{ .dir = "platform/ios", .files = &.{ "device.m", "keyboard.m", "keys.c", "log.c", "run.m", "touches.c", "window.m" } },
-    .{ .dir = "platform/native", .files = &.{"sleep.c"} },
+    .{ .dir = "platform/builtin/posix", .files = &.{ "evdev_keys.c", "proc.c" }, .only = &.{ .linux, .android } },
+    .{ .dir = "platform/builtin/apple", .files = &.{ "device.c", "disk.c", "gamepads.m", "keys.c" } },
+    .{ .dir = "platform/builtin/linux", .files = &.{ "dbus.c", "device.c", "disk.c", "gamepads.c", "ibus.c", "keyboard.c", "run.c", "wayland.c", "wayland_cursor.c", "wayland_keys.c", "wayland_mouse.c", "wayland_window.c", "x11.c", "x11_cursor.c", "x11_display.c", "x11_keys.c", "x11_mouse.c", "x11_window.c" } },
+    .{ .dir = "platform/builtin/macos", .files = &.{ "cursor.m", "device.c", "keys.m", "mouse.m", "nswindow.m", "run.m", "text.m", "url.m" } },
+    .{ .dir = "platform/builtin/ios", .files = &.{ "device.m", "keyboard.m", "keys.c", "log.c", "run.m", "touches.c", "window.m" } },
+    .{ .dir = "platform/builtin/native", .files = &.{"sleep.c"} },
     // SDL_GameControllerDB's mappings, embedded where gamepads are mapped through it.
-    .{ .dir = "platform/native", .files = &.{"gamepad_mappings.c"}, .only = &gamepad_database_systems },
-    .{ .dir = "platform/web", .files = &.{ "cursor.c", "device.c", "disk.c", "display.c", "gamepads.c", "keyboard.c", "pointer.c", "run.c", "window.c" } },
-    .{ .dir = "platform/windows", .files = &.{ "cursor.c", "device.c", "dinput.c", "disk.c", "gamepads.c", "hwnd.c", "input_pane.c", "keys.c", "mouse.c", "run.c", "text.c" } },
-    .{ .dir = "platform/android", .files = &.{ "activity.c", "assets.c", "device.c", "disk.c", "gamepads.c", "input.c", "insets.c", "log.c", "run.c", "text.c", "window.c" } },
-    .{ .dir = "gfx", .files = &.{ "api.c", "atlas.c", "buffer.c", "embedded.c", "error_scopes.c", "font.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
-    .{ .dir = "gfx/native", .files = &.{"device.c"} },
-    .{ .dir = "gfx/web", .files = &.{ "device.c", "image.c", "webgpu.c" } },
-    .{ .dir = "audio", .files = &.{ "api.c", "bus.c", "sound.c", "spatial.c", "stream.c", "voice.c" } },
-    .{ .dir = "audio/android", .files = &.{"outputs.c"} },
-    .{ .dir = "audio/ios", .files = &.{"session.m"} },
-    .{ .dir = "audio/linux", .files = &.{"system.c"} },
-    .{ .dir = "audio/macos", .files = &.{"outputs.c"} },
-    .{ .dir = "audio/web", .files = &.{ "mix.c", "sound.c" } },
-    .{ .dir = "ecs", .files = &.{ "api.c", "command.c", "component.c", "query.c", "storage.c", "world.c" } },
-    .{ .dir = "scene", .files = &.{ "animation.c", "api.c", "camera.c", "debug.c", "embedded.c", "entity.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
-    .{ .dir = "ui", .files = &.{ "api.c", "clip.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
-    .{ .dir = "tween", .files = &.{ "easing.c", "marker.c", "override.c", "path.c", "plugin.c", "sequence.c", "timeline.c" } },
+    .{ .dir = "platform/builtin/native", .files = &.{"gamepad_mappings.c"}, .only = &gamepad_database_systems },
+    .{ .dir = "platform/builtin/web", .files = &.{ "cursor.c", "device.c", "disk.c", "display.c", "gamepads.c", "keyboard.c", "pointer.c", "run.c", "window.c" } },
+    .{ .dir = "platform/builtin/windows", .files = &.{ "cursor.c", "device.c", "dinput.c", "disk.c", "gamepads.c", "hwnd.c", "input_pane.c", "keys.c", "mouse.c", "run.c", "text.c" } },
+    .{ .dir = "platform/builtin/android", .files = &.{ "activity.c", "assets.c", "device.c", "disk.c", "gamepads.c", "input.c", "insets.c", "log.c", "run.c", "text.c", "window.c" } },
+    .{ .dir = "gfx/builtin", .files = &.{ "api.c", "atlas.c", "buffer.c", "embedded.c", "error_scopes.c", "font.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
+    .{ .dir = "gfx/builtin/native", .files = &.{"device.c"} },
+    .{ .dir = "gfx/builtin/web", .files = &.{ "device.c", "image.c", "webgpu.c" } },
+    .{ .dir = "audio/builtin", .files = &.{ "api.c", "bus.c", "sound.c", "spatial.c", "stream.c", "voice.c" } },
+    .{ .dir = "audio/builtin/android", .files = &.{"outputs.c"} },
+    .{ .dir = "audio/builtin/ios", .files = &.{"session.m"} },
+    .{ .dir = "audio/builtin/linux", .files = &.{"system.c"} },
+    .{ .dir = "audio/builtin/macos", .files = &.{"outputs.c"} },
+    .{ .dir = "audio/builtin/web", .files = &.{ "mix.c", "sound.c" } },
+    .{ .dir = "ecs/builtin", .files = &.{ "api.c", "command.c", "component.c", "query.c", "storage.c", "world.c" } },
+    .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "debug.c", "embedded.c", "entity.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
+    .{ .dir = "ui/builtin", .files = &.{ "api.c", "clip.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
+    .{ .dir = "tween/builtin", .files = &.{ "api.c", "easing.c", "marker.c", "override.c", "path.c", "sequence.c", "timeline.c" } },
 };
 
 /// The systems whose libraries embed SDL_GameControllerDB (architecture.md, Input).
@@ -63,14 +69,14 @@ const include_dirs = [_][]const u8{ "include", "src" };
 /// internal linkage (architecture.md, Libraries), and the vendor/ folders
 /// they include.
 const vendor_sources = [_]Sources{
-    .{ .dir = "audio", .files = &.{"miniaudio.c"}, .except = &.{.ios} },
+    .{ .dir = "audio/builtin", .files = &.{"miniaudio.c"}, .except = &.{.ios} },
     // miniaudio's iOS build must compile as Objective-C (architecture.md, Platform code).
-    .{ .dir = "audio/ios", .files = &.{"miniaudio.m"} },
-    .{ .dir = "gfx", .files = &.{"stb_truetype.c"} },
-    .{ .dir = "gfx/native", .files = &.{"stb_image.c"} },
+    .{ .dir = "audio/builtin/ios", .files = &.{"miniaudio.m"} },
+    .{ .dir = "gfx/builtin", .files = &.{"stb_truetype.c"} },
+    .{ .dir = "gfx/builtin/native", .files = &.{"stb_image.c"} },
     // The Wayland protocols' code, under names of cog's own rather than internal, since the window's several files
     // call it (wayland.h).
-    .{ .dir = "platform/linux", .files = &.{"wayland_protocols.c"} },
+    .{ .dir = "platform/builtin/linux", .files = &.{"wayland_protocols.c"} },
 };
 const vendor_include_dirs = [_][]const u8{ "vendor/miniaudio", "vendor/stb", "vendor/webgpu" };
 
@@ -98,24 +104,25 @@ const linux_include_dirs = [_][]const u8{ "vendor/x11/include", "vendor/xkbcommo
 /// Objective-C files compile with ARC; C ignores the flag.
 const c_flags = [_][]const u8{ "-std=c23", "-fvisibility=hidden", "-fobjc-arc" };
 
-/// Each module's test program, by directory under `tests/`, and the release
+/// Each module's test program, by directory under `tests/`, its files those
+/// of `tests/<module>/` and of `tests/<module>/builtin/`, and the release
 /// game's, built with its files under `examples/`, as ui's is with the ui
 /// example's. Every program is built
 /// with the harness's `tests/test.c`, which holds its main (architecture.md,
 /// Testing).
 const test_programs = [_]Sources{
     .{ .dir = "harness", .files = &.{ "harness_tests.c", "web_tests.c" } },
-    .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "plugin_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
+    .{ .dir = "core", .files = &.{ "arena_tests.c", "handle_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "time_tests.c", "builtin/error_tests.c", "builtin/job_tests.c", "builtin/plugin_tests.c", "builtin/read_tests.c", "builtin/resource_tests.c", "builtin/sync_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     // On the web, its disks read what is served beside its page.
-    .{ .dir = "platform", .web_files = "platform/served", .files = &.{ "android_activity_tests.c", "android_assets_tests.c", "android_gamepad_tests.c", "android_input_tests.c", "android_insets_tests.c", "android_lifecycle_tests.c", "android_log_tests.c", "android_text_tests.c", "android_window_tests.c", "cog_test_tests.c", "compose_tests.c", "cursor_tests.c", "device_tests.c", "dinput_tests.c", "disk_tests.c", "display_tests.c", "evdev_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "ibus_tests.c", "input_tests.c", "ios_keys_tests.c", "ios_touch_tests.c", "ios_window_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "registry_tests.c", "text_tests.c", "wayland_keys_tests.c", "wayland_mouse_tests.c", "wayland_tests.c", "web_audio_tests.c", "web_device_tests.c", "web_disk_tests.c", "web_gamepad_tests.c", "web_keyboard_tests.c", "web_pointer_tests.c", "web_window_tests.c", "win32_keys_tests.c", "win32_mouse_tests.c", "win32_tests.c", "win32_window_tests.c", "window_tests.c", "x11_keys_tests.c", "x11_mouse_tests.c", "x11_tests.c", "xinput_tests.c" } },
-    .{ .dir = "gfx", .files = &.{ "atlas_loss_tests.c", "atlas_tests.c", "bindings_tests.c", "buffer_tests.c", "caret_tests.c", "compute_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "glyph_tests.c", "image_tests.c", "includes_tests.c", "indexed_tests.c", "loaders_tests.c", "loss_tests.c", "pass_tests.c", "pipeline_tests.c", "preprocessor_tests.c", "quit_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "sampler_tests.c", "screen_tests.c", "shader_tests.c", "sprite_tests.c", "text_tests.c", "texture_tests.c", "web_device_tests.c", "web_loss_tests.c" } },
-    .{ .dir = "ecs", .files = &.{ "change_tests.c", "command_tests.c", "command_thread_tests.c", "component_tests.c", "destroy_tests.c", "layout_tests.c", "query_tests.c", "removal_tests.c", "stamp_tests.c", "storage_tests.c", "world_tests.c" } },
-    .{ .dir = "scene", .files = &.{ "animation_tests.c", "batch_tests.c", "camera_tests.c", "clip_tests.c", "clock_tests.c", "component_tests.c", "debug_tests.c", "debug_text_tests.c", "draw_tests.c", "flipbook_tests.c", "forward_tests.c", "light_tests.c", "lit_tests.c", "loss_tests.c", "material_tests.c", "mesh_tests.c", "mirror_tests.c", "pass_tests.c", "pick_tests.c", "sound_tests.c", "sprite_slice_tests.c", "sprite_tests.c", "text_tests.c", "tree_tests.c", "unlit_tests.c", "update_tests.c", "world_tests.c" } },
-    .{ .dir = "ui", .files = &.{ "adjust_tests.c", "caret_tests.c", "clip_tests.c", "composition_tests.c", "drag_scroll_tests.c", "draw_tests.c", "field_tests.c", "focus_tests.c", "keeper_tests.c", "layout_tests.c", "multiline_tests.c", "pointer_tests.c", "scroll_tests.c", "scrollbar_tests.c", "state_tests.c", "text_tests.c", "update_tests.c", "wheel_tests.c", "example_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
-    .{ .dir = "tween", .files = &.{ "address_tests.c", "easing_tests.c", "marker_tests.c", "override_tests.c", "path_tests.c", "sequence_tests.c", "timeline_tests.c", "value_tests.c" } },
+    .{ .dir = "platform", .web_files = "platform/served", .files = &.{ "registry_tests.c", "web_disk_tests.c", "builtin/android_activity_tests.c", "builtin/android_assets_tests.c", "builtin/android_gamepad_tests.c", "builtin/android_input_tests.c", "builtin/android_insets_tests.c", "builtin/android_lifecycle_tests.c", "builtin/android_log_tests.c", "builtin/android_text_tests.c", "builtin/android_window_tests.c", "builtin/cog_test_tests.c", "builtin/compose_tests.c", "builtin/cursor_tests.c", "builtin/device_tests.c", "builtin/dinput_tests.c", "builtin/disk_tests.c", "builtin/display_tests.c", "builtin/evdev_tests.c", "builtin/event_tests.c", "builtin/files_tests.c", "builtin/gamecontroller_tests.c", "builtin/gamepad_mapping_tests.c", "builtin/gamepad_tests.c", "builtin/ibus_tests.c", "builtin/input_tests.c", "builtin/ios_keys_tests.c", "builtin/ios_touch_tests.c", "builtin/ios_window_tests.c", "builtin/keys_tests.c", "builtin/lifecycle_tests.c", "builtin/loop_tests.c", "builtin/mouse_tests.c", "builtin/pack_tests.c", "builtin/text_tests.c", "builtin/wayland_keys_tests.c", "builtin/wayland_mouse_tests.c", "builtin/wayland_tests.c", "builtin/web_audio_tests.c", "builtin/web_device_tests.c", "builtin/web_gamepad_tests.c", "builtin/web_keyboard_tests.c", "builtin/web_pointer_tests.c", "builtin/web_window_tests.c", "builtin/win32_keys_tests.c", "builtin/win32_mouse_tests.c", "builtin/win32_tests.c", "builtin/win32_window_tests.c", "builtin/window_tests.c", "builtin/x11_keys_tests.c", "builtin/x11_mouse_tests.c", "builtin/x11_tests.c", "builtin/xinput_tests.c" } },
+    .{ .dir = "gfx", .files = &.{ "builtin/atlas_loss_tests.c", "builtin/atlas_tests.c", "builtin/bindings_tests.c", "builtin/buffer_tests.c", "builtin/caret_tests.c", "builtin/compute_tests.c", "builtin/device_tests.c", "builtin/draw_tests.c", "builtin/font_tests.c", "builtin/glyph_tests.c", "builtin/image_tests.c", "builtin/includes_tests.c", "builtin/indexed_tests.c", "builtin/loaders_tests.c", "builtin/loss_tests.c", "builtin/pass_tests.c", "builtin/pipeline_tests.c", "builtin/preprocessor_tests.c", "builtin/quit_tests.c", "builtin/readback_tests.c", "builtin/reflect_tests.c", "builtin/resources_tests.c", "builtin/sampler_tests.c", "builtin/screen_tests.c", "builtin/shader_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/texture_tests.c", "builtin/web_device_tests.c", "builtin/web_loss_tests.c" } },
+    .{ .dir = "ecs", .files = &.{ "layout_tests.c", "builtin/change_tests.c", "builtin/command_tests.c", "builtin/command_thread_tests.c", "builtin/component_tests.c", "builtin/destroy_tests.c", "builtin/query_tests.c", "builtin/removal_tests.c", "builtin/stamp_tests.c", "builtin/storage_tests.c", "builtin/world_tests.c" } },
+    .{ .dir = "scene", .files = &.{ "component_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/draw_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/loss_tests.c", "builtin/material_tests.c", "builtin/mesh_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/world_tests.c" } },
+    .{ .dir = "ui", .files = &.{ "example_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
+    .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
-    .{ .dir = "audio", .files = &.{ "bus_tests.c", "decode_tests.c", "output_tests.c", "render_tests.c", "sound_tests.c", "spatial_tests.c", "stream_tests.c", "voice_tests.c", "webaudio_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
+    .{ .dir = "audio", .files = &.{ "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "menus.c", "sounds.c" } },
 };
 
@@ -648,8 +655,8 @@ const kcov_folders = "src,include,tools/cogtool";
 /// other line of its file holds: cog_run's loop, since it runs once per
 /// process, and the fatal error that aborts a child.
 const child_lines = [_]struct { file: []const u8, text: []const u8 }{
-    .{ .file = "src/platform/linux/run.c", .text = "while (cog_loop_frame()) {" },
-    .{ .file = "src/core/memory.c", .text = "core_log(COG_LOG_FATAL, \"%s: out of memory: %zu bytes\"" },
+    .{ .file = "src/platform/builtin/linux/run.c", .text = "while (cog_loop_frame()) {" },
+    .{ .file = "src/core/builtin/memory.c", .text = "core_log(COG_LOG_FATAL, \"%s: out of memory: %zu bytes\"" },
 };
 
 /// Runs `exe` under kcov on `kcov_folders`, adding its report to `merge`.
@@ -686,7 +693,7 @@ fn cogLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode) *std.Bui
 
 /// What `cogLibrary` builds, of one module's sources alone, its vendored
 /// libraries' included, where `module` names it: `"audio"` holds
-/// `src/audio/` and its OS directories.
+/// `src/audio/` and every folder under it.
 fn cogModuleLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, module: ?[]const u8) *std.Build.Step.Compile {
     const t = o.target.result;
     const debug = o.optimize == .debug;
@@ -968,10 +975,11 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     // The headers compile as a C11 game's, alone for math, and as a C++ game's, math alone with every body called.
     const strict = [_][]const u8{ "-Wall", "-Wextra", "-Wpedantic", "-Werror" };
     // Each header compiles alone, the first one c11.c and cxx.cpp include, as C11 and as C++.
-    for (module_headers) |m| {
-        const alone = b.fmt("-DCOG_ALONE=\"cog/{s}.h\"", .{m});
-        step.dependOn(&headerObject(b, o, b.fmt("c11_{s}", .{m}), b.path("tests/headers/c11.c"), &(.{ "-std=c11", alone } ++ strict)).step);
-        step.dependOn(&headerObject(b, o, b.fmt("cxx_{s}", .{m}), b.path("tests/headers/cxx.cpp"), &(.{ "-std=c++11", alone } ++ strict)).step);
+    for (module_headers) |h| {
+        const alone = b.fmt("-DCOG_ALONE=\"{s}\"", .{h});
+        const name = std.fs.path.stem(h);
+        step.dependOn(&headerObject(b, o, b.fmt("c11_{s}", .{name}), b.path("tests/headers/c11.c"), &(.{ "-std=c11", alone } ++ strict)).step);
+        step.dependOn(&headerObject(b, o, b.fmt("cxx_{s}", .{name}), b.path("tests/headers/cxx.cpp"), &(.{ "-std=c++11", alone } ++ strict)).step);
     }
     step.dependOn(&headerProgram(b, o, "c11", b.path("tests/headers/c11.c"), &(.{"-std=c11"} ++ strict), .{ .static = static }).step);
     step.dependOn(&headerProgram(b, o, "math_alone", b.path("tests/headers/math_alone.c"), &(.{"-std=c11"} ++ strict), .none).step);
@@ -1028,14 +1036,19 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     step.dependOn(&exports.step);
 }
 
-/// The headers under include/cog/, in cog.h's order, each a section of api.md's.
-const module_headers = [_][]const u8{ "plugin", "core", "math", "platform", "gfx", "audio", "ecs", "scene", "ui", "tween", "test" };
+/// The headers under include/cog/, each api's in plugins/, by their paths under include/, in cog.h's order, each a
+/// section of api.md's.
+const module_headers = [_][]const u8{
+    "cog/plugin.h",        "cog/plugins/core.h",  "cog/math.h",        "cog/plugins/platform.h",
+    "cog/plugins/gfx.h",   "cog/plugins/audio.h", "cog/plugins/ecs.h", "cog/plugins/scene.h",
+    "cog/plugins/ui.h",    "cog/plugins/tween.h", "cog/test.h",
+};
 
 /// cog.h and the headers it includes, which the zips carry.
 const public_headers = blk: {
     var paths: [module_headers.len + 1][]const u8 = undefined;
     paths[0] = "include/cog.h";
-    for (module_headers, paths[1..]) |m, *p| p.* = "include/cog/" ++ m ++ ".h";
+    for (module_headers, paths[1..]) |h, *p| p.* = "include/" ++ h;
     break :blk paths;
 };
 
@@ -1566,7 +1579,7 @@ fn readme(b: *std.Build, t: std.Target, version: []const u8, target: []const u8,
     text.print(a,
         \\# cog {s} for {s}, {s} build
         \\
-        \\- `include/`: `cog.h`, which includes `include/cog/`'s headers, one per module, each of which a game may include alone.
+        \\- `include/`: `cog.h`, which includes `include/cog/`'s headers, each api's in `include/cog/plugins/`, each of which a game may include alone.
         \\- `lib/`: the libraries, each holding cog and its vendored libraries{s}.
         \\- `NOTICES.txt`: the licences of everything inside them, which a game ships beside its files.
         \\{s}{s}
@@ -1652,8 +1665,8 @@ const cogtool_flags = [_][]const u8{ "-std=c23", "-Wall", "-Wextra", "-Werror" }
 
 /// Android's Java class and the dex compiled from it, committed beside it
 /// (architecture.md, Platform code).
-const cog_activity_java = "src/platform/android/CogActivity.java";
-const classes_dex = "src/platform/android/classes.dex";
+const cog_activity_java = "src/platform/builtin/android/CogActivity.java";
+const classes_dex = "src/platform/builtin/android/classes.dex";
 
 /// `zig build dex`: rebuilds `classes_dex` from `cog_activity_java` with
 /// `tools/dex/dex.c`, built for the host, which refuses any JDK, `android.jar`
@@ -1762,14 +1775,14 @@ fn releaseMode(t: std.Target) std.builtin.Optimize {
     return if (OsDir.web.builds(t)) .small else .fast;
 }
 
-/// cog's version, as cog/core.h's `COG_VERSION_*` give it.
+/// cog's version, as cog/plugins/core.h's `COG_VERSION_*` give it.
 fn cogVersion(b: *std.Build) []const u8 {
-    const header = readRoot(b, "include/cog/core.h");
+    const header = readRoot(b, "include/cog/plugins/core.h");
     var parts: [3][]const u8 = undefined;
     inline for (.{ "MAJOR", "MINOR", "PATCH" }, &parts) |part, *number| {
         const define = "#define COG_VERSION_" ++ part ++ " ";
         const at = std.mem.indexOf(u8, header, define) orelse
-            std.process.fatal("include/cog/core.h defines no COG_VERSION_{s}", .{part});
+            std.process.fatal("include/cog/plugins/core.h defines no COG_VERSION_{s}", .{part});
         const rest = header[at + define.len ..];
         number.* = std.mem.trim(u8, rest[0 .. std.mem.indexOfScalar(u8, rest, '\n') orelse rest.len], " ");
     }
@@ -1883,15 +1896,15 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
     step.dependOn(&smoke.step);
 }
 
-/// cog.js: each module's scripts, `<root>/<module>/web/*.js`, joined in the
-/// modules' order and by name within one, with no bundler (architecture.md,
+/// cog.js: the scripts of each `sources` folder named `web`, `<root>/<folder>/*.js`,
+/// joined in `sources`' order and by name within one, with no bundler (architecture.md,
 /// Repository), after the layout of the webgpu.h structs and enums they name,
 /// if any (`makeWebgpuLayout`). They are read while configuring, which Zig
 /// repeats when a script is added, removed or changed, so a new script needs
 /// no change here.
 fn cogJs(b: *std.Build, root: []const u8) std.Build.LazyPath {
     var js: std.ArrayList(u8) = .empty;
-    js.appendSlice(b.allocator, "// cog.js, joined by cog's build from each module's src/<module>/web/*.js.\n") catch @panic("OOM");
+    js.appendSlice(b.allocator, "// cog.js, joined by cog's build from the *.js of each src/ folder named web.\n") catch @panic("OOM");
     const scripts = readCogJsScripts(b, root);
     const layout = makeWebgpuLayout(b, scripts);
     if (layout.js.len > 0) js.print(b.allocator, "\n// {s}, generated from it\n{s}", .{ webgpu_header, layout.js }) catch @panic("OOM");
@@ -1903,44 +1916,54 @@ fn cogJs(b: *std.Build, root: []const u8) std.Build.LazyPath {
 /// One of cog.js's scripts: its path from the build root, and its text.
 const CogJsScript = struct { path: []const u8, text: []const u8 };
 
-/// Each module's scripts, `<root>/<module>/web/*.js`, in the modules' order
-/// and by name within one, read while configuring.
+/// The scripts of each `sources` folder named `web`, `<root>/<folder>/*.js`,
+/// in `sources`' order and by name within one, read while configuring.
 fn readCogJsScripts(b: *std.Build, root: []const u8) []const CogJsScript {
     const io = b.graph.io;
     var scripts: std.ArrayList(CogJsScript) = .empty;
-    // Zig tracks only paths that exist, so the nearest one that does notices a
-    // module's directory or its web/ being made.
-    b.dependOnDirectoryContents(b.path(root));
-    // `sources` names each module once at its top level.
-    for (sources) |s| if (std.mem.indexOfScalar(u8, s.dir, '/') == null) {
-        const module = b.fmt("{s}/{s}", .{ root, s.dir });
-        const web = b.fmt("{s}/web", .{module});
-        var dir = b.root.openDir(io, web, .{ .iterate = true }) catch |err| switch (err) {
-            error.FileNotFound => {
-                if (b.root.access(io, module, .{})) b.dependOnDirectoryContents(b.path(module)) else |_| {}
-                continue;
-            },
-            else => std.process.fatal("{s}: {t}", .{ web, err }),
-        };
-        defer dir.close(io);
-        b.dependOnDirectoryContents(b.path(web));
-
-        var names: std.ArrayList([]const u8) = .empty;
-        var it = dir.iterate();
-        while (it.next(io) catch |err| std.process.fatal("{s}: {t}", .{ web, err })) |entry|
-            if (entry.kind == .file and std.mem.endsWith(u8, entry.name, ".js"))
-                names.append(b.allocator, b.dupe(entry.name)) catch @panic("OOM");
-        std.mem.sort([]const u8, names.items, {}, lessThan);
-
-        for (names.items) |name| {
-            const file = b.fmt("{s}/{s}", .{ web, name });
-            b.dependOnFileContents(b.path(file));
-            const text = dir.readFileAlloc(io, name, b.allocator, .unlimited) catch |err|
-                std.process.fatal("{s}: {t}", .{ file, err });
-            scripts.append(b.allocator, .{ .path = file, .text = text }) catch @panic("OOM");
-        }
+    for (sources, 0..) |s, i| if (std.mem.eql(u8, std.fs.path.basename(s.dir), "web")) {
+        // `sources` may name a folder more than once; it is read at its first.
+        for (sources[0..i]) |earlier| {
+            if (std.mem.eql(u8, earlier.dir, s.dir)) break;
+        } else readCogJsFolder(b, io, b.fmt("{s}/{s}", .{ root, s.dir }), &scripts);
     };
     return scripts.items;
+}
+
+/// The scripts of `web`, a folder from the build root, by name, appended to
+/// `scripts`, read while configuring.
+fn readCogJsFolder(b: *std.Build, io: std.Io, web: []const u8, scripts: *std.ArrayList(CogJsScript)) void {
+    var dir = b.root.openDir(io, web, .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound => {
+            // Zig tracks only paths that exist, so the nearest one that does
+            // notices the folder being made.
+            var parent = std.fs.path.dirname(web);
+            while (parent) |p| : (parent = std.fs.path.dirname(p))
+                if (b.root.access(io, p, .{})) {
+                    b.dependOnDirectoryContents(b.path(p));
+                    break;
+                } else |_| {};
+            return;
+        },
+        else => std.process.fatal("{s}: {t}", .{ web, err }),
+    };
+    defer dir.close(io);
+    b.dependOnDirectoryContents(b.path(web));
+
+    var names: std.ArrayList([]const u8) = .empty;
+    var it = dir.iterate();
+    while (it.next(io) catch |err| std.process.fatal("{s}: {t}", .{ web, err })) |entry|
+        if (entry.kind == .file and std.mem.endsWith(u8, entry.name, ".js"))
+            names.append(b.allocator, b.dupe(entry.name)) catch @panic("OOM");
+    std.mem.sort([]const u8, names.items, {}, lessThan);
+
+    for (names.items) |name| {
+        const file = b.fmt("{s}/{s}", .{ web, name });
+        b.dependOnFileContents(b.path(file));
+        const text = dir.readFileAlloc(io, name, b.allocator, .unlimited) catch |err|
+            std.process.fatal("{s}: {t}", .{ file, err });
+        scripts.append(b.allocator, .{ .path = file, .text = text }) catch @panic("OOM");
+    }
 }
 
 /// The header cog.js implements part of on the web, used by every target.
@@ -2291,18 +2314,18 @@ fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
         step.dependOn(&left_out.step);
     }
 
-    // tests/build/cogjs/src: two scripts in core, joined by name; gfx's with no
+    // tests/build/cogjs/src: two scripts in core's builtin, joined by name; gfx's with no
     // final newline and a .txt beside it; platform, audio and scene with none.
     const joined = b.addCheckFile(cogJs(b, "tests/build/cogjs/src"), .{ .expected_exact =
-        \\// cog.js, joined by cog's build from each module's src/<module>/web/*.js.
+        \\// cog.js, joined by cog's build from the *.js of each src/ folder named web.
         \\
-        \\// tests/build/cogjs/src/core/web/a.js
+        \\// tests/build/cogjs/src/core/builtin/web/a.js
         \\const a = 1;
         \\
-        \\// tests/build/cogjs/src/core/web/b.js
+        \\// tests/build/cogjs/src/core/builtin/web/b.js
         \\const b = a + 1;
         \\
-        \\// tests/build/cogjs/src/gfx/web/gfx.js
+        \\// tests/build/cogjs/src/gfx/builtin/web/gfx.js
         \\const gfx = b + 1;
         \\
     });
@@ -2513,7 +2536,7 @@ fn addApkTest(b: *std.Build, t: std.Target, libraries: []const *std.Build.Step.C
     }
     const cog = b.addWriteFiles();
     _ = cog.add("NOTICES.txt", "");
-    _ = cog.addCopyFile(b.path("src/platform/android/classes.dex"), "classes.dex");
+    _ = cog.addCopyFile(b.path("src/platform/builtin/android/classes.dex"), "classes.dex");
     const password_variable = "COG_TEST_APK_KEYSTORE_PASSWORD";
     const password = "test-apk-release";
     const keytool = b.addSystemCommand(&.{ jdkProgram(b, "keytool"), "-genkeypair", "-storetype", "PKCS12", "-storepass:env", password_variable, "-alias", "release", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10950", "-dname", "CN=cog test-apk,O=cog,C=US", "-keystore" });

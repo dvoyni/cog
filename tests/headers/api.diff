@@ -24,9 +24,9 @@
 +}
 +#endif
 +#endif // COG_PUBLIC_PLUGIN_H
-=== cog/core.h
+=== cog/plugins/core.h
 @@
-+// cog/core.h: core's api: basic types, handles, memory, jobs, sync, time, logging, errors, the version
++// cog/plugins/core.h: core's api: basic types, handles, memory, jobs, sync, time, logging, errors, the version
 +// and resources. Transcribed from docs/api.md, core; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_CORE_H
 +#define COG_PUBLIC_CORE_H
@@ -34,7 +34,7 @@
 +#include <stdbool.h>
 +#include <stddef.h>
 +#include <stdint.h>
-+#include "plugin.h"
++#include "../plugin.h"
 +#if defined(_MSC_VER) && !defined(__clang__)
 +#include <intrin.h> // cog_handle_get's lock, under MSVC
 +#endif
@@ -85,7 +85,7 @@
 +#ifdef __cplusplus
 +extern "C" {
 +#endif
-+#ifndef COG_THREADSAFE // as cog/core.h defines it, for when this header is included alone
++#ifndef COG_THREADSAFE // as cog/plugins/core.h defines it, for when this header is included alone
 +#define COG_THREADSAFE
 +#endif
 @@
@@ -94,19 +94,21 @@
 +}
 +#endif
 +#endif // COG_PUBLIC_MATH_H
-=== cog/platform.h
+=== cog/plugins/platform.h
 @@
-+// cog/platform.h: platform's api: the main loop, the window, input, platform info, the device and files, and what
-+// other plugins reach of platform. Transcribed from docs/api.md, platform; a change here changes api.md in the same
-+// commit.
++// cog/plugins/platform.h: platform's api: the main loop, the window, input, platform info, the device and files, and
++// what other plugins reach of platform. Transcribed from docs/api.md, platform; a change here changes api.md in the
++// same commit.
 +#ifndef COG_PUBLIC_PLATFORM_H
 +#define COG_PUBLIC_PLATFORM_H
 +#include "core.h"
-+#include "math.h"
++#include "../math.h"
 +#ifdef __cplusplus
 +extern "C" {
 +#endif
 +typedef struct cog_gfx_texture cog_gfx_texture; // declared under gfx
++typedef struct cog_test_desc cog_test_desc; // declared in cog/test.h
++typedef int (*cog_test_fn)(void *payload); // declared in cog/test.h
 @@
 -COG_KEY_A, /* ... */ COG_KEY_Z,
 -COG_KEY_0, /* ... */ COG_KEY_9,
@@ -126,14 +128,14 @@
 +}
 +#endif
 +#endif // COG_PUBLIC_PLATFORM_H
-=== cog/gfx.h
+=== cog/plugins/gfx.h
 @@
-+// cog/gfx.h: gfx's api: the GPU's buffers, textures, samplers, atlases, fonts, shaders, pipelines, passes, drawing and
-+// readback. Transcribed from docs/api.md, gfx; a change here changes api.md in the same commit.
++// cog/plugins/gfx.h: gfx's api: the GPU's buffers, textures, samplers, atlases, fonts, shaders, pipelines, passes,
++// drawing and readback. Transcribed from docs/api.md, gfx; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_GFX_H
 +#define COG_PUBLIC_GFX_H
 +#include "core.h"
-+#include "math.h"
++#include "../math.h"
 +#include "platform.h"
 +#ifdef __cplusplus
 +extern "C" {
@@ -154,14 +156,14 @@
 +}
 +#endif
 +#endif // COG_PUBLIC_GFX_H
-=== cog/audio.h
+=== cog/plugins/audio.h
 @@
-+// cog/audio.h: audio's api: sounds, voices, buses and the listener. Transcribed from docs/api.md, audio; a change
-+// here changes api.md in the same commit.
++// cog/plugins/audio.h: audio's api: sounds, voices, buses and the listener. Transcribed from docs/api.md, audio; a
++// change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_AUDIO_H
 +#define COG_PUBLIC_AUDIO_H
 +#include "core.h"
-+#include "math.h"
++#include "../math.h"
 +#ifdef __cplusplus
 +extern "C" {
 +#endif
@@ -170,14 +172,14 @@
 +}
 +#endif
 +#endif // COG_PUBLIC_AUDIO_H
-=== cog/ecs.h
+=== cog/plugins/ecs.h
 @@
-+// cog/ecs.h: ecs's api: worlds, entities, components, queries and command buffers. Transcribed from docs/api.md, ecs;
-+// a change here changes api.md in the same commit.
++// cog/plugins/ecs.h: ecs's api: worlds, entities, components, queries and command buffers. Transcribed from
++// docs/api.md, ecs; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_ECS_H
 +#define COG_PUBLIC_ECS_H
 +#include "core.h"
-+#include "math.h"
++#include "../math.h"
 +#ifdef __cplusplus
 +extern "C" {
 +#endif
@@ -186,14 +188,14 @@
 +}
 +#endif
 +#endif // COG_PUBLIC_ECS_H
-=== cog/scene.h
+=== cog/plugins/scene.h
 @@
-+// cog/scene.h: scene's api: scenes over a world, their components, resources and drawing. Transcribed from
++// cog/plugins/scene.h: scene's api: scenes over a world, their components, resources and drawing. Transcribed from
 +// docs/api.md, scene; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_SCENE_H
 +#define COG_PUBLIC_SCENE_H
 +#include "core.h"
-+#include "math.h"
++#include "../math.h"
 +#include "gfx.h"
 +#include "audio.h"
 +#include "ecs.h"
@@ -205,14 +207,14 @@
 +}
 +#endif
 +#endif // COG_PUBLIC_SCENE_H
-=== cog/ui.h
+=== cog/plugins/ui.h
 @@
-+// cog/ui.h: ui's part of the Cog API: elements as scene entities, their layout and interaction. Transcribed from
-+// docs/api.md, ui; a change here changes api.md in the same commit.
++// cog/plugins/ui.h: ui's part of the Cog API: elements as scene entities, their layout and interaction. Transcribed
++// from docs/api.md, ui; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_UI_H
 +#define COG_PUBLIC_UI_H
 +#include "core.h"
-+#include "math.h"
++#include "../math.h"
 +#include "gfx.h"
 +#include "ecs.h"
 +#include "scene.h"
@@ -224,14 +226,14 @@
 +}
 +#endif
 +#endif // COG_PUBLIC_UI_H
-=== cog/tween.h
+=== cog/plugins/tween.h
 @@
-+// cog/tween.h: tween's api: timelines, tweens, markers and sequences. Transcribed from docs/api.md, tween; a change
-+// here changes api.md in the same commit.
++// cog/plugins/tween.h: tween's api: timelines, tweens, markers and sequences. Transcribed from docs/api.md, tween; a
++// change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_TWEEN_H
 +#define COG_PUBLIC_TWEEN_H
 +#include "core.h"
-+#include "math.h"
++#include "../math.h"
 +#ifdef __cplusplus
 +extern "C" {
 +#endif
@@ -246,7 +248,7 @@
 +// a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_TEST_H
 +#define COG_PUBLIC_TEST_H
-+#include "core.h"
++#include "plugins/core.h"
 +#include "math.h"
 +#ifdef __cplusplus
 +extern "C" {
