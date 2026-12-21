@@ -5,7 +5,7 @@
 #pragma once
 
 #include "audio/audio.h"
-#include "platform/platform.h"
+#include "platform/builtin/platform.h"
 #include "cog.h"
 #include "test.h"
 

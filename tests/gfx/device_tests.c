@@ -5,7 +5,7 @@
 
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
-#include "platform/platform.h"
+#include "platform/builtin/platform.h"
 #include "cog.h"
 #include "probe.h"
 #include "run.h"
@@ -18,8 +18,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #elif defined(__linux__) && !defined(__ANDROID__)
-#include "platform/linux/wayland.h"
-#include "platform/linux/x11.h"
+#include "platform/builtin/linux/wayland.h"
+#include "platform/builtin/linux/x11.h"
 #endif
 
 // Passes refused outside the render callback.

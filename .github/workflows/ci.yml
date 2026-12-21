@@ -182,7 +182,7 @@ jobs:
         run: |
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0" "platforms;android-35" >/dev/null
           zig build dex 2>&1 | tee -a zig-build.log
-          git diff --exit-code -- src/platform/android/classes.dex
+          git diff --exit-code -- src/platform/builtin/android/classes.dex
       # The zips link without Zig (architecture.md, Testing): gcc links a
       # program with each Linux zip's README lines and runs it, arm64's
       # through a cross gcc under QEMU, and g++ compiles cog.h as C++.
