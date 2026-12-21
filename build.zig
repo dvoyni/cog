@@ -968,10 +968,11 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     // The headers compile as a C11 game's, alone for math, and as a C++ game's, math alone with every body called.
     const strict = [_][]const u8{ "-Wall", "-Wextra", "-Wpedantic", "-Werror" };
     // Each header compiles alone, the first one c11.c and cxx.cpp include, as C11 and as C++.
-    for (module_headers) |m| {
-        const alone = b.fmt("-DCOG_ALONE=\"cog/{s}.h\"", .{m});
-        step.dependOn(&headerObject(b, o, b.fmt("c11_{s}", .{m}), b.path("tests/headers/c11.c"), &(.{ "-std=c11", alone } ++ strict)).step);
-        step.dependOn(&headerObject(b, o, b.fmt("cxx_{s}", .{m}), b.path("tests/headers/cxx.cpp"), &(.{ "-std=c++11", alone } ++ strict)).step);
+    for (module_headers) |h| {
+        const alone = b.fmt("-DCOG_ALONE=\"{s}\"", .{h});
+        const name = std.fs.path.stem(h);
+        step.dependOn(&headerObject(b, o, b.fmt("c11_{s}", .{name}), b.path("tests/headers/c11.c"), &(.{ "-std=c11", alone } ++ strict)).step);
+        step.dependOn(&headerObject(b, o, b.fmt("cxx_{s}", .{name}), b.path("tests/headers/cxx.cpp"), &(.{ "-std=c++11", alone } ++ strict)).step);
     }
     step.dependOn(&headerProgram(b, o, "c11", b.path("tests/headers/c11.c"), &(.{"-std=c11"} ++ strict), .{ .static = static }).step);
     step.dependOn(&headerProgram(b, o, "math_alone", b.path("tests/headers/math_alone.c"), &(.{"-std=c11"} ++ strict), .none).step);
@@ -1028,14 +1029,19 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     step.dependOn(&exports.step);
 }
 
-/// The headers under include/cog/, in cog.h's order, each a section of api.md's.
-const module_headers = [_][]const u8{ "plugin", "core", "math", "platform", "gfx", "audio", "ecs", "scene", "ui", "tween", "test" };
+/// The headers under include/cog/, each api's in plugins/, by their paths under include/, in cog.h's order, each a
+/// section of api.md's.
+const module_headers = [_][]const u8{
+    "cog/plugin.h",        "cog/plugins/core.h",  "cog/math.h",        "cog/plugins/platform.h",
+    "cog/plugins/gfx.h",   "cog/plugins/audio.h", "cog/plugins/ecs.h", "cog/plugins/scene.h",
+    "cog/plugins/ui.h",    "cog/plugins/tween.h", "cog/test.h",
+};
 
 /// cog.h and the headers it includes, which the zips carry.
 const public_headers = blk: {
     var paths: [module_headers.len + 1][]const u8 = undefined;
     paths[0] = "include/cog.h";
-    for (module_headers, paths[1..]) |m, *p| p.* = "include/cog/" ++ m ++ ".h";
+    for (module_headers, paths[1..]) |h, *p| p.* = "include/" ++ h;
     break :blk paths;
 };
 
@@ -1566,7 +1572,7 @@ fn readme(b: *std.Build, t: std.Target, version: []const u8, target: []const u8,
     text.print(a,
         \\# cog {s} for {s}, {s} build
         \\
-        \\- `include/`: `cog.h`, which includes `include/cog/`'s headers, one per module, each of which a game may include alone.
+        \\- `include/`: `cog.h`, which includes `include/cog/`'s headers, each api's in `include/cog/plugins/`, each of which a game may include alone.
         \\- `lib/`: the libraries, each holding cog and its vendored libraries{s}.
         \\- `NOTICES.txt`: the licences of everything inside them, which a game ships beside its files.
         \\{s}{s}
@@ -1762,14 +1768,14 @@ fn releaseMode(t: std.Target) std.builtin.Optimize {
     return if (OsDir.web.builds(t)) .small else .fast;
 }
 
-/// cog's version, as cog/core.h's `COG_VERSION_*` give it.
+/// cog's version, as cog/plugins/core.h's `COG_VERSION_*` give it.
 fn cogVersion(b: *std.Build) []const u8 {
-    const header = readRoot(b, "include/cog/core.h");
+    const header = readRoot(b, "include/cog/plugins/core.h");
     var parts: [3][]const u8 = undefined;
     inline for (.{ "MAJOR", "MINOR", "PATCH" }, &parts) |part, *number| {
         const define = "#define COG_VERSION_" ++ part ++ " ";
         const at = std.mem.indexOf(u8, header, define) orelse
-            std.process.fatal("include/cog/core.h defines no COG_VERSION_{s}", .{part});
+            std.process.fatal("include/cog/plugins/core.h defines no COG_VERSION_{s}", .{part});
         const rest = header[at + define.len ..];
         number.* = std.mem.trim(u8, rest[0 .. std.mem.indexOfScalar(u8, rest, '\n') orelse rest.len], " ");
     }

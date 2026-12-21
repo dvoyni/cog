@@ -242,7 +242,7 @@ void ecs_entity_free(ecs_world *world, cog_entity entity);
 // The record of a reserved or alive entity; NULL for {0}, a stale id or another world's.
 ecs_record *ecs_entity_record(ecs_world *world, cog_entity entity);
 
-// ---- The api (api.c): the functions cog_ecs_plugin puts in ecs's api, each named ecs_ and its field (api.md, ecs).
+// ---- The api (api.c): the functions cog_ecs_builtin_plugin puts in ecs's api, each named ecs_ and its field (api.md, ecs).
 
 cog_world ecs_world_create(void);
 void ecs_world_destroy(cog_world world);

@@ -65,7 +65,7 @@ static const cog_audio_api api = {
     .test_render = test_render,
 };
 
-void *cog_audio_plugin(const void *current, uint32_t *out_version) {
+void *cog_audio_builtin_plugin(const void *current, uint32_t *out_version) {
     (void)current; // cog's audio replaces whatever is there
     for (size_t i = 0; i < sizeof sound_patterns / sizeof *sound_patterns; i++)
         cog_plugin_register_loader(sound_patterns[i], true, load_sound, nullptr);

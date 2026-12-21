@@ -46,7 +46,7 @@ static void check_core_missing(struct test_child *child) {
 }
 
 TEST_CHILD(runs_a_test_without_core) {
-    cog_plugin_register(COG_PLATFORM_API, cog_platform_plugin);
+    cog_plugin_register(COG_PLATFORM_API, cog_platform_builtin_plugin);
     cog_test_run(&(cog_test_desc){.offscreen = true}, step_three_times, nullptr);
     puts("went on without core");
 }
@@ -58,7 +58,7 @@ TEST(cog_test_run_without_core_stops_at_once_saying_core_is_missing) {
 }
 
 TEST_CHILD(runs_without_core) {
-    cog_plugin_register(COG_PLATFORM_API, cog_platform_plugin);
+    cog_plugin_register(COG_PLATFORM_API, cog_platform_builtin_plugin);
     cog_run();
     puts("went on without core");
 }
@@ -70,7 +70,7 @@ TEST(cog_run_without_core_stops_at_once_saying_core_is_missing) {
 }
 
 TEST_CHILD(runs_a_test_without_platform) {
-    cog_plugin_register(COG_CORE_API, cog_core_plugin);
+    cog_plugin_register(COG_CORE_API, cog_core_builtin_plugin);
     cog_test_run(&(cog_test_desc){.offscreen = true}, step_three_times, nullptr);
     puts("went on without platform");
 }
@@ -85,7 +85,7 @@ TEST(cog_test_run_without_platform_stops_at_once_with_a_fatal_log_naming_platfor
 }
 
 TEST_CHILD(runs_without_platform) {
-    cog_plugin_register(COG_CORE_API, cog_core_plugin);
+    cog_plugin_register(COG_CORE_API, cog_core_builtin_plugin);
     cog_run();
     puts("went on without platform");
 }
@@ -103,8 +103,8 @@ TEST(cog_run_without_platform_stops_at_once_with_a_fatal_log_naming_platform) {
 
 // core and platform alone, as a server composes.
 static void compose_core_and_platform(void) {
-    cog_plugin_register(COG_CORE_API, cog_core_plugin);
-    cog_plugin_register(COG_PLATFORM_API, cog_platform_plugin);
+    cog_plugin_register(COG_CORE_API, cog_core_builtin_plugin);
+    cog_plugin_register(COG_PLATFORM_API, cog_platform_builtin_plugin);
     test_get_apis();
 }
 
@@ -228,9 +228,9 @@ TEST(cog_test_run_starts_suspends_resumes_and_stops_the_mix_through_the_registry
 
 // core, platform and gfx, counted: no audio, and so no audio device, and no scene.
 static void compose_without_audio_and_scene(void) {
-    cog_plugin_register(COG_CORE_API, cog_core_plugin);
-    cog_plugin_register(COG_PLATFORM_API, cog_platform_plugin);
-    cog_plugin_register(COG_GFX_API, cog_gfx_plugin);
+    cog_plugin_register(COG_CORE_API, cog_core_builtin_plugin);
+    cog_plugin_register(COG_PLATFORM_API, cog_platform_builtin_plugin);
+    cog_plugin_register(COG_GFX_API, cog_gfx_builtin_plugin);
     cog_plugin_register(COG_GFX_API, test_gfx_calls_gfx);
     test_get_apis();
 }

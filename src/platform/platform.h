@@ -1519,7 +1519,7 @@ void cog_android_native_text_edited(JNIEnv *env, jclass cog_activity, jint delet
 void cog_android_native_action_key_pressed(JNIEnv *env, jclass cog_activity);
 #endif
 
-// ---- The api (architecture.md, Plugins): the functions cog_platform_plugin puts in platform's api, api.c's, each
+// ---- The api (architecture.md, Plugins): the functions cog_platform_builtin_plugin puts in platform's api, api.c's, each
 // named platform_ and its field, in the struct's order, but for those above, the queue, the loop's time and frames,
 // the size check and path validation, and resource_read, core's core_resource_read. Platform's own code calls them
 // directly; every other module through platform_api, src/platform/api.h's.

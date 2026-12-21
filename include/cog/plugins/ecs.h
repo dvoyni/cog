@@ -1,11 +1,11 @@
-// cog/ecs.h: ecs's api: worlds, entities, components, queries and command buffers. Transcribed from docs/api.md, ecs;
-// a change here changes api.md in the same commit.
+// cog/plugins/ecs.h: ecs's api: worlds, entities, components, queries and command buffers. Transcribed from
+// docs/api.md, ecs; a change here changes api.md in the same commit.
 
 #ifndef COG_PUBLIC_ECS_H
 #define COG_PUBLIC_ECS_H
 
 #include "core.h"
-#include "math.h"
+#include "../math.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -161,7 +161,7 @@ static inline const cog_ecs_api *cog_ecs_api_get(void);   // the registered ecs 
 
 // ecs's plugin constructor, which cog_plugin_register_builtins registers under COG_ECS_API, after audio's: it replaces
 // current with cog's ecs. Requires core.
-COG_API void *cog_ecs_plugin(const void *current, uint32_t *out_version);
+COG_API void *cog_ecs_builtin_plugin(const void *current, uint32_t *out_version);
 
 // ecs's inline readers of its storage, outside the struct, since they run per entity. A record's table and chunk, and
 // a table's columns, are as the world's last call left them: a drain moves rows.

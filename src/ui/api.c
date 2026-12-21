@@ -38,7 +38,7 @@ static const cog_ui_api api = {
     .test_click = ui_test_click,
 };
 
-void *cog_ui_plugin(const void *current, uint32_t *out_version) {
+void *cog_ui_builtin_plugin(const void *current, uint32_t *out_version) {
     (void)current; // cog's ui replaces whatever is there
     *out_version = COG_UI_API_VERSION;
     return (void *)&api;

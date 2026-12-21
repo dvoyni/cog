@@ -1,11 +1,11 @@
-// cog/scene.h: scene's api: scenes over a world, their components, resources and drawing. Transcribed from
+// cog/plugins/scene.h: scene's api: scenes over a world, their components, resources and drawing. Transcribed from
 // docs/api.md, scene; a change here changes api.md in the same commit.
 
 #ifndef COG_PUBLIC_SCENE_H
 #define COG_PUBLIC_SCENE_H
 
 #include "core.h"
-#include "math.h"
+#include "../math.h"
 #include "gfx.h"
 #include "audio.h"
 #include "ecs.h"
@@ -491,7 +491,7 @@ static inline const cog_scene_api *cog_scene_api_get(void);   // the registered 
 
 // scene's plugin constructor, which cog_plugin_register_builtins registers under COG_SCENE_API, after ecs's: it
 // replaces current with cog's scene. Requires core, ecs, gfx, platform and audio.
-COG_API void *cog_scene_plugin(const void *current, uint32_t *out_version);
+COG_API void *cog_scene_builtin_plugin(const void *current, uint32_t *out_version);
 
 static inline const cog_scene_api *cog_scene_api_get(void) {
     return (const cog_scene_api *)cog_plugin_get(COG_SCENE_API, COG_SCENE_API_VERSION);

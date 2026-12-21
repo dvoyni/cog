@@ -81,7 +81,7 @@ static const cog_scene_api api = {
     .debug_update = scene_debug_update,
 };
 
-void *cog_scene_plugin(const void *current, uint32_t *out_version) {
+void *cog_scene_builtin_plugin(const void *current, uint32_t *out_version) {
     (void)current; // cog's scene replaces whatever is there
     *out_version = COG_SCENE_API_VERSION;
     return (void *)&api;

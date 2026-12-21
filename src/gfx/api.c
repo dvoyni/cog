@@ -163,7 +163,7 @@ static const cog_gfx_api api = {
     .lose_device = cog_gfx_lose_device,
 };
 
-void *cog_gfx_plugin(const void *current, uint32_t *out_version) {
+void *cog_gfx_builtin_plugin(const void *current, uint32_t *out_version) {
     (void)current; // cog's gfx replaces whatever is there
     for (size_t i = 0; i < sizeof loaders / sizeof *loaders; i++)
         cog_plugin_register_loader(loaders[i].pattern, true, loaders[i].fn, nullptr);

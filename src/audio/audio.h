@@ -313,7 +313,7 @@ uint32_t cog_audio_render(float *samples, uint32_t frames);
 void cog_audio_suspend(void);
 void cog_audio_resume(void);
 
-// ---- The api (api.c): the functions cog_audio_plugin puts in audio's api, each named audio_ and its field, but for
+// ---- The api (api.c): the functions cog_audio_builtin_plugin puts in audio's api, each named audio_ and its field, but for
 // the mix's start, stop, suspend and resume above (api.md, audio).
 
 cog_sound audio_sound_create(cog_resource res, cog_bytes data, bool stream);

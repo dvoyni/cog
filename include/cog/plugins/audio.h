@@ -1,11 +1,11 @@
-// cog/audio.h: audio's api: sounds, voices, buses and the listener. Transcribed from docs/api.md, audio; a change
-// here changes api.md in the same commit.
+// cog/plugins/audio.h: audio's api: sounds, voices, buses and the listener. Transcribed from docs/api.md, audio; a
+// change here changes api.md in the same commit.
 
 #ifndef COG_PUBLIC_AUDIO_H
 #define COG_PUBLIC_AUDIO_H
 
 #include "core.h"
-#include "math.h"
+#include "../math.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -85,7 +85,7 @@ static inline const cog_audio_api *cog_audio_api_get(void);   // the registered 
 // audio's plugin constructor, which cog_plugin_register_builtins registers under COG_AUDIO_API, after gfx's: it
 // replaces current with cog's audio, and registers audio's loaders for "*.ogg", "*.mp3" and "*.wav". Requires core and
 // platform.
-COG_API void *cog_audio_plugin(const void *current, uint32_t *out_version);
+COG_API void *cog_audio_builtin_plugin(const void *current, uint32_t *out_version);
 
 static inline const cog_audio_api *cog_audio_api_get(void) {
     return (const cog_audio_api *)cog_plugin_get(COG_AUDIO_API, COG_AUDIO_API_VERSION);

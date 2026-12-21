@@ -1,11 +1,11 @@
-// cog/tween.h: tween's api: timelines, tweens, markers and sequences. Transcribed from docs/api.md, tween; a change
-// here changes api.md in the same commit.
+// cog/plugins/tween.h: tween's api: timelines, tweens, markers and sequences. Transcribed from docs/api.md, tween; a
+// change here changes api.md in the same commit.
 
 #ifndef COG_PUBLIC_TWEEN_H
 #define COG_PUBLIC_TWEEN_H
 
 #include "core.h"
-#include "math.h"
+#include "../math.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -125,7 +125,7 @@ static inline const cog_tween_api *cog_tween_api_get(void);   // the registered 
 
 // tween's plugin constructor, which cog_plugin_register_builtins registers under COG_TWEEN_API: it replaces current
 // with cog's tween. Requires core.
-COG_API void *cog_tween_plugin(const void *current, uint32_t *out_version);
+COG_API void *cog_tween_builtin_plugin(const void *current, uint32_t *out_version);
 
 static inline const cog_tween_api *cog_tween_api_get(void) {
     return (const cog_tween_api *)cog_plugin_get(COG_TWEEN_API, COG_TWEEN_API_VERSION);
