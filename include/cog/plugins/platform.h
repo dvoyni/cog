@@ -13,6 +13,8 @@ extern "C" {
 #endif
 
 typedef struct cog_gfx_texture cog_gfx_texture;   // declared under gfx
+typedef struct cog_test_desc cog_test_desc;   // declared in cog/test.h
+typedef int (*cog_test_fn)(void *payload);     // declared in cog/test.h
 
 // Main loop
 typedef void (*cog_update_fn)(void *payload);   // one fixed step of 1/rate seconds; see set_update_rate
@@ -416,14 +418,20 @@ typedef struct cog_platform_api {
     // Whether call runs where the tests' calls may, in cog_test_run's body, outside callbacks and jobs; if not, fails
     // call. Checked by what a plugin gives tests, as audio's test_render.
     bool (*test_body_ok)(const char *call);
+
+    // The loop: cog_run calls run, and cog_test_run test_run with its arguments, so the loop is the registered
+    // platform's, and a plugin wrapping them sees each arrive. cog_run and cog_test_run call these; a game does not.
+    void (*run)(void);
+    int (*test_run)(const cog_test_desc *desc, cog_test_fn body, void *payload);
 } cog_platform_api;
 
 #define COG_PLATFORM_API         "cog.platform"
-#define COG_PLATFORM_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_PLATFORM_API_VERSION COG_VERSION_NUM(1, 1, 0)
 
 static inline const cog_platform_api *cog_platform_api_get(void);   // the registered platform at this header's version, or NULL
 
-// If the engine cannot start or go on (no GPU device, no window), it logs the error and exits the process with code 1.
+// Calls the registered platform's run; without core or platform registered, ends the process saying why. If the engine
+// cannot start or go on (no GPU device, no window), it logs the error and exits the process with code 1.
 COG_API void cog_run(void);   // called once from the game's main(), after the composition; see architecture.md
 
 // platform's plugin constructor, which cog_plugin_register_builtins registers under COG_PLATFORM_API, after core's: it

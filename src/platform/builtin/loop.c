@@ -34,15 +34,6 @@ volatile uint32_t cog_loop_signal;
 
 // ---- the modules reached
 
-void cog_loop_require_platform(const char *call) {
-    (void)core_api; // without core, core_api_get ends the process, saying why on the console
-    if (!cog_platform_api_get())
-        core_api->log(COG_LOG_FATAL,
-                      "%s requires " COG_PLATFORM_API ", which is not registered: compose first, with "
-                      "cog_plugin_register_builtins()",
-                      call);
-}
-
 // gfx, audio and scene, each got from the registry at its first ask and kept once found, as src/*/api.h keep theirs;
 // where the game composed none, each ask finds none again, since the registry never changes once cog_run or
 // cog_test_run has started.

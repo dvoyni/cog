@@ -124,8 +124,7 @@ static void end_loop(void) {
         cog_x11_close_window_now();
 }
 
-void cog_run(void) {
-    cog_loop_require_platform("cog_run");
+void platform_run(void) {
     use_window_hooks();
     cog_linux_gamepads_start("/dev/input");
     cog_x11_report_first_display();
@@ -138,7 +137,7 @@ void cog_run(void) {
     cog_linux_gamepads_stop();
 }
 
-int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
+int platform_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     cog_test_desc desc;
     if (!cog_test_begin(given, body, &desc)) return 1;
     if (desc.offscreen) {
