@@ -5,7 +5,7 @@
 #include "fork.h"
 
 #include "cog.h"
-#include "core/core.h"
+#include "core/builtin/core.h"
 
 #include <errno.h>
 #include <inttypes.h>

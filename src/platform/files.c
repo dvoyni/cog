@@ -17,7 +17,7 @@
 // game's composition must come before cog's first allocation.
 
 #include "platform/platform.h"
-#include "core/core.h"
+#include "core/builtin/core.h"
 #include "cog.h"
 #include "core/api.h"
 

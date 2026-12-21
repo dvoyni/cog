@@ -9,7 +9,7 @@
 // string or style keeping its own, and measuring 0 on any thread while its font id loads. Strings are measured through
 // texts. The test fonts are vendor/test_fonts/'s: Lato kerns.
 
-#include "core/core.h"
+#include "core/builtin/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "gfx/resources.h"

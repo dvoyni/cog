@@ -1,4 +1,4 @@
-// What build.zig promises every cog source, checked where they compile: core/core.h and core/api.h include it, so a
+// What build.zig promises every cog source, checked where they compile: core/builtin/core.h and core/api.h include it, so a
 // source including either checks it.
 
 #ifndef COG_CORE_PROMISES_H

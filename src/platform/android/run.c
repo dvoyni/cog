@@ -52,7 +52,7 @@
 // target and touches no system UI. A windowed one needs an app, and waits for the activity's native window, with no
 // time limit, before the body; its steps follow the native window as cog_run's frames do.
 
-#include "core/core.h"
+#include "core/builtin/core.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "core/api.h"

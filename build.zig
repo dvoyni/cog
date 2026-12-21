@@ -13,14 +13,18 @@ comptime {
         ));
 }
 
-/// cog's C sources, by directory under `src/`. A directory named after an
-/// `OsDir` compiles only for that OS or group; any other, for every target.
+/// cog's C sources, by directory under `src/`, grouped by module, then by
+/// implementation: `<module>/<implementation>/` and the OS directories under
+/// it, builtin's first (architecture.md, Repository). A directory named after
+/// an `OsDir` compiles only for that OS or group; any other, for every target.
 const sources = [_]Sources{
-    .{ .dir = "core", .files = &.{ "api.c", "arena.c", "builtins.c", "data.c", "error.c", "handle.c", "job.c", "log.c", "memory.c", "plugin.c", "random.c", "resource.c", "sync.c" } },
-    .{ .dir = "core/posix", .files = &.{ "thread.c", "time.c", "wait.c" } },
-    .{ .dir = "core/apple", .files = &.{"wait.c"} },
-    .{ .dir = "core/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },
-    .{ .dir = "core/web", .files = &.{ "time.c", "wait.c" } },
+    // The registry, outside every implementation.
+    .{ .dir = "core", .files = &.{ "builtins.c", "plugin.c" } },
+    .{ .dir = "core/builtin", .files = &.{ "api.c", "arena.c", "data.c", "error.c", "handle.c", "job.c", "log.c", "memory.c", "random.c", "resource.c", "sync.c" } },
+    .{ .dir = "core/builtin/posix", .files = &.{ "thread.c", "time.c", "wait.c" } },
+    .{ .dir = "core/builtin/apple", .files = &.{"wait.c"} },
+    .{ .dir = "core/builtin/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },
+    .{ .dir = "core/builtin/web", .files = &.{ "time.c", "wait.c" } },
     .{ .dir = "platform", .files = &.{ "api.c", "device.c", "events.c", "files.c", "input.c", "loop.c", "pack.c", "test.c", "window.c" } },
     // The disk file systems: native/disk.c's backend over each system's calls, folders and names' case, and on
     // Android the APK's assets too.
@@ -98,14 +102,15 @@ const linux_include_dirs = [_][]const u8{ "vendor/x11/include", "vendor/xkbcommo
 /// Objective-C files compile with ARC; C ignores the flag.
 const c_flags = [_][]const u8{ "-std=c23", "-fvisibility=hidden", "-fobjc-arc" };
 
-/// Each module's test program, by directory under `tests/`, and the release
+/// Each module's test program, by directory under `tests/`, its files those
+/// of `tests/<module>/` and of `tests/<module>/builtin/`, and the release
 /// game's, built with its files under `examples/`, as ui's is with the ui
 /// example's. Every program is built
 /// with the harness's `tests/test.c`, which holds its main (architecture.md,
 /// Testing).
 const test_programs = [_]Sources{
     .{ .dir = "harness", .files = &.{ "harness_tests.c", "web_tests.c" } },
-    .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "plugin_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
+    .{ .dir = "core", .files = &.{ "arena_tests.c", "handle_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "time_tests.c", "builtin/error_tests.c", "builtin/job_tests.c", "builtin/plugin_tests.c", "builtin/read_tests.c", "builtin/resource_tests.c", "builtin/sync_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     // On the web, its disks read what is served beside its page.
     .{ .dir = "platform", .web_files = "platform/served", .files = &.{ "android_activity_tests.c", "android_assets_tests.c", "android_gamepad_tests.c", "android_input_tests.c", "android_insets_tests.c", "android_lifecycle_tests.c", "android_log_tests.c", "android_text_tests.c", "android_window_tests.c", "cog_test_tests.c", "compose_tests.c", "cursor_tests.c", "device_tests.c", "dinput_tests.c", "disk_tests.c", "display_tests.c", "evdev_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "ibus_tests.c", "input_tests.c", "ios_keys_tests.c", "ios_touch_tests.c", "ios_window_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "registry_tests.c", "text_tests.c", "wayland_keys_tests.c", "wayland_mouse_tests.c", "wayland_tests.c", "web_audio_tests.c", "web_device_tests.c", "web_disk_tests.c", "web_gamepad_tests.c", "web_keyboard_tests.c", "web_pointer_tests.c", "web_window_tests.c", "win32_keys_tests.c", "win32_mouse_tests.c", "win32_tests.c", "win32_window_tests.c", "window_tests.c", "x11_keys_tests.c", "x11_mouse_tests.c", "x11_tests.c", "xinput_tests.c" } },
@@ -649,7 +654,7 @@ const kcov_folders = "src,include,tools/cogtool";
 /// process, and the fatal error that aborts a child.
 const child_lines = [_]struct { file: []const u8, text: []const u8 }{
     .{ .file = "src/platform/linux/run.c", .text = "while (cog_loop_frame()) {" },
-    .{ .file = "src/core/memory.c", .text = "core_log(COG_LOG_FATAL, \"%s: out of memory: %zu bytes\"" },
+    .{ .file = "src/core/builtin/memory.c", .text = "core_log(COG_LOG_FATAL, \"%s: out of memory: %zu bytes\"" },
 };
 
 /// Runs `exe` under kcov on `kcov_folders`, adding its report to `merge`.
@@ -1889,15 +1894,15 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
     step.dependOn(&smoke.step);
 }
 
-/// cog.js: each module's scripts, `<root>/<module>/web/*.js`, joined in the
-/// modules' order and by name within one, with no bundler (architecture.md,
+/// cog.js: the scripts of each `sources` folder named `web`, `<root>/<folder>/*.js`,
+/// joined in `sources`' order and by name within one, with no bundler (architecture.md,
 /// Repository), after the layout of the webgpu.h structs and enums they name,
 /// if any (`makeWebgpuLayout`). They are read while configuring, which Zig
 /// repeats when a script is added, removed or changed, so a new script needs
 /// no change here.
 fn cogJs(b: *std.Build, root: []const u8) std.Build.LazyPath {
     var js: std.ArrayList(u8) = .empty;
-    js.appendSlice(b.allocator, "// cog.js, joined by cog's build from each module's src/<module>/web/*.js.\n") catch @panic("OOM");
+    js.appendSlice(b.allocator, "// cog.js, joined by cog's build from the *.js of each src/ folder named web.\n") catch @panic("OOM");
     const scripts = readCogJsScripts(b, root);
     const layout = makeWebgpuLayout(b, scripts);
     if (layout.js.len > 0) js.print(b.allocator, "\n// {s}, generated from it\n{s}", .{ webgpu_header, layout.js }) catch @panic("OOM");
@@ -1909,44 +1914,54 @@ fn cogJs(b: *std.Build, root: []const u8) std.Build.LazyPath {
 /// One of cog.js's scripts: its path from the build root, and its text.
 const CogJsScript = struct { path: []const u8, text: []const u8 };
 
-/// Each module's scripts, `<root>/<module>/web/*.js`, in the modules' order
-/// and by name within one, read while configuring.
+/// The scripts of each `sources` folder named `web`, `<root>/<folder>/*.js`,
+/// in `sources`' order and by name within one, read while configuring.
 fn readCogJsScripts(b: *std.Build, root: []const u8) []const CogJsScript {
     const io = b.graph.io;
     var scripts: std.ArrayList(CogJsScript) = .empty;
-    // Zig tracks only paths that exist, so the nearest one that does notices a
-    // module's directory or its web/ being made.
-    b.dependOnDirectoryContents(b.path(root));
-    // `sources` names each module once at its top level.
-    for (sources) |s| if (std.mem.indexOfScalar(u8, s.dir, '/') == null) {
-        const module = b.fmt("{s}/{s}", .{ root, s.dir });
-        const web = b.fmt("{s}/web", .{module});
-        var dir = b.root.openDir(io, web, .{ .iterate = true }) catch |err| switch (err) {
-            error.FileNotFound => {
-                if (b.root.access(io, module, .{})) b.dependOnDirectoryContents(b.path(module)) else |_| {}
-                continue;
-            },
-            else => std.process.fatal("{s}: {t}", .{ web, err }),
-        };
-        defer dir.close(io);
-        b.dependOnDirectoryContents(b.path(web));
-
-        var names: std.ArrayList([]const u8) = .empty;
-        var it = dir.iterate();
-        while (it.next(io) catch |err| std.process.fatal("{s}: {t}", .{ web, err })) |entry|
-            if (entry.kind == .file and std.mem.endsWith(u8, entry.name, ".js"))
-                names.append(b.allocator, b.dupe(entry.name)) catch @panic("OOM");
-        std.mem.sort([]const u8, names.items, {}, lessThan);
-
-        for (names.items) |name| {
-            const file = b.fmt("{s}/{s}", .{ web, name });
-            b.dependOnFileContents(b.path(file));
-            const text = dir.readFileAlloc(io, name, b.allocator, .unlimited) catch |err|
-                std.process.fatal("{s}: {t}", .{ file, err });
-            scripts.append(b.allocator, .{ .path = file, .text = text }) catch @panic("OOM");
-        }
+    for (sources, 0..) |s, i| if (std.mem.eql(u8, std.fs.path.basename(s.dir), "web")) {
+        // `sources` may name a folder more than once; it is read at its first.
+        for (sources[0..i]) |earlier| {
+            if (std.mem.eql(u8, earlier.dir, s.dir)) break;
+        } else readCogJsFolder(b, io, b.fmt("{s}/{s}", .{ root, s.dir }), &scripts);
     };
     return scripts.items;
+}
+
+/// The scripts of `web`, a folder from the build root, by name, appended to
+/// `scripts`, read while configuring.
+fn readCogJsFolder(b: *std.Build, io: std.Io, web: []const u8, scripts: *std.ArrayList(CogJsScript)) void {
+    var dir = b.root.openDir(io, web, .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound => {
+            // Zig tracks only paths that exist, so the nearest one that does
+            // notices the folder being made.
+            var parent = std.fs.path.dirname(web);
+            while (parent) |p| : (parent = std.fs.path.dirname(p))
+                if (b.root.access(io, p, .{})) {
+                    b.dependOnDirectoryContents(b.path(p));
+                    break;
+                } else |_| {};
+            return;
+        },
+        else => std.process.fatal("{s}: {t}", .{ web, err }),
+    };
+    defer dir.close(io);
+    b.dependOnDirectoryContents(b.path(web));
+
+    var names: std.ArrayList([]const u8) = .empty;
+    var it = dir.iterate();
+    while (it.next(io) catch |err| std.process.fatal("{s}: {t}", .{ web, err })) |entry|
+        if (entry.kind == .file and std.mem.endsWith(u8, entry.name, ".js"))
+            names.append(b.allocator, b.dupe(entry.name)) catch @panic("OOM");
+    std.mem.sort([]const u8, names.items, {}, lessThan);
+
+    for (names.items) |name| {
+        const file = b.fmt("{s}/{s}", .{ web, name });
+        b.dependOnFileContents(b.path(file));
+        const text = dir.readFileAlloc(io, name, b.allocator, .unlimited) catch |err|
+            std.process.fatal("{s}: {t}", .{ file, err });
+        scripts.append(b.allocator, .{ .path = file, .text = text }) catch @panic("OOM");
+    }
 }
 
 /// The header cog.js implements part of on the web, used by every target.
@@ -2297,15 +2312,15 @@ fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
         step.dependOn(&left_out.step);
     }
 
-    // tests/build/cogjs/src: two scripts in core, joined by name; gfx's with no
+    // tests/build/cogjs/src: two scripts in core's builtin, joined by name; gfx's with no
     // final newline and a .txt beside it; platform, audio and scene with none.
     const joined = b.addCheckFile(cogJs(b, "tests/build/cogjs/src"), .{ .expected_exact =
-        \\// cog.js, joined by cog's build from each module's src/<module>/web/*.js.
+        \\// cog.js, joined by cog's build from the *.js of each src/ folder named web.
         \\
-        \\// tests/build/cogjs/src/core/web/a.js
+        \\// tests/build/cogjs/src/core/builtin/web/a.js
         \\const a = 1;
         \\
-        \\// tests/build/cogjs/src/core/web/b.js
+        \\// tests/build/cogjs/src/core/builtin/web/b.js
         \\const b = a + 1;
         \\
         \\// tests/build/cogjs/src/gfx/web/gfx.js

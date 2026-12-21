@@ -6,7 +6,7 @@
 // per process, and on a fake surface, making no GPU device.
 
 #include "audio/audio.h"
-#include "core/core.h"
+#include "core/builtin/core.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "allocations.h"

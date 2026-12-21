@@ -11,7 +11,7 @@
 // with its own Vorbis encoder, fixtures/sine.mp3 in mono with LAME at 64 kb/s, which pads it to 46080 frames.
 
 #include "audio/audio.h"
-#include "core/core.h"
+#include "core/builtin/core.h"
 #include "audio_calls.h"
 #include "cog.h"
 #include "mix.h"

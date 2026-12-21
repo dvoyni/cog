@@ -10,7 +10,7 @@
 // device is lost; a render target following the screen, made again at the screen's size; the window's surface
 // configured again; and no device made again ending the process with 1.
 
-#include "core/core.h"
+#include "core/builtin/core.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "cog.h"
