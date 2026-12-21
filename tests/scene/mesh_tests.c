@@ -6,10 +6,10 @@
 // wait for its loader's data while it loads and reloads, and the built-in meshes' bounds, faces and attributes, read
 // back at probe pixels.
 
-#include "gfx/gfx.h"
+#include "gfx/builtin/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
-#include "probe.h"
+#include "gfx/builtin/probe.h"
 #include "run.h"
 #include "test.h"
 

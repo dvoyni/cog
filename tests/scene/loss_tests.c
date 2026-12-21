@@ -8,7 +8,7 @@
 // and text. Its text entity never draws part of its glyphs meanwhile, its glyph mesh made again in its handle once they
 // are back, and nothing is logged.
 
-#include "gfx/gfx.h"
+#include "gfx/builtin/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "run.h"

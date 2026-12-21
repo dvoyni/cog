@@ -2,10 +2,10 @@
 // refused (api.md, Tests; architecture.md, Testing). cog_test_run runs once per process, so each engine test runs its
 // body in a child.
 
-#include "gfx/gfx.h"
+#include "gfx/builtin/gfx.h"
 #include "platform/builtin/platform.h"
 #include "cog.h"
-#include "probe.h"
+#include "gfx/builtin/probe.h"
 #include "run.h"
 #include "test.h"
 

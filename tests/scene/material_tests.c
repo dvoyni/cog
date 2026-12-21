@@ -5,11 +5,11 @@
 // loaded, unloaded and bound while their id loads, a texture still loading, and the default material, all read back
 // at probe pixels.
 
-#include "gfx/gfx.h"
+#include "gfx/builtin/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "entities.h"
-#include "probe.h"
+#include "gfx/builtin/probe.h"
 #include "run.h"
 #include "test.h"
 

@@ -6,10 +6,10 @@
 // a resize, and group 2's data, also beside the atlas scene binds in group 3, read through scene's inspection hook and
 // at probe pixels.
 
-#include "gfx/gfx.h"
+#include "gfx/builtin/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
-#include "probe.h"
+#include "gfx/builtin/probe.h"
 #include "run.h"
 #include "test.h"
 

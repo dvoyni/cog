@@ -5,10 +5,10 @@
 // blend and depth, draws per mesh and material, stale and loading meshes and materials, blended sprites in tree
 // order, and blended sprites by cog_draw_order before depth and the tree.
 
-#include "gfx/gfx.h"
+#include "gfx/builtin/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
-#include "probe.h"
+#include "gfx/builtin/probe.h"
 #include "run.h"
 #include "test.h"
 

@@ -5,11 +5,11 @@
 // a destroyed scene dropping out, one color pass per camera in order with no group 2, a game's own pipeline giving the
 // forward pipeline's pixels, and a custom and a forward pipeline drawing one frame, each scene's GPU work done once.
 
-#include "gfx/gfx.h"
+#include "gfx/builtin/gfx.h"
 #include "platform/builtin/platform.h"
 #include "scene/scene.h"
 #include "cog.h"
-#include "probe.h"
+#include "gfx/builtin/probe.h"
 #include "run.h"
 #include "test.h"
 

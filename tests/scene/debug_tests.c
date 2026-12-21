@@ -5,11 +5,11 @@
 // keeping a shape, hidden parts drawn faint, shapes from job items and another thread, the debug layers, and a game's
 // own pipeline drawing them through scene_api->draw_debug, with nothing among the inspected draws.
 
-#include "gfx/gfx.h"
+#include "gfx/builtin/gfx.h"
 #include "platform/builtin/platform.h"
 #include "scene/scene.h"
 #include "cog.h"
-#include "probe.h"
+#include "gfx/builtin/probe.h"
 #include "run.h"
 #include "test.h"
 
