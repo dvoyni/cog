@@ -7,8 +7,8 @@
 // page's AudioContext is cog.js's own, so the body watches it through a stand-in constructor that keeps the one made;
 // its state changes once the browser's promise settles, so each check waits for it with no time limit.
 
-#include "audio/audio.h"
-#include "audio/mix.h"
+#include "audio/builtin/audio.h"
+#include "audio/builtin/mix.h"
 #include "cog.h"
 #include "run.h"
 #include "test.h"

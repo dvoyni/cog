@@ -2,7 +2,7 @@
 // natively and on the web: inverse clamped falloff, the pan from the voice's direction in the listener's frame, and
 // equal power or balance (architecture.md, Audio; audio.h).
 
-#include "audio/audio.h"
+#include "audio/builtin/audio.h"
 #include "cog.h"
 
 #include <math.h>

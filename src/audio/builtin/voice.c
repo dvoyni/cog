@@ -6,7 +6,7 @@
 // share; and the listener spatial voices are heard by (api.md, audio; architecture.md, Audio, Resources and Errors;
 // audio.h).
 
-#include "audio/audio.h"
+#include "audio/builtin/audio.h"
 #include "cog.h"
 #include "core/api.h"
 

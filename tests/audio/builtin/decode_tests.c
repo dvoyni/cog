@@ -5,7 +5,7 @@
 // architecture.md, Audio and External libraries). Every engine test runs without an audio device, in a child each, a
 // page of its own, and on a fake surface, making no GPU device.
 
-#include "audio/audio.h"
+#include "audio/builtin/audio.h"
 #include "cog.h"
 #include "gfx/served.h"
 #include "mix.h"

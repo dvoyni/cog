@@ -7,7 +7,7 @@
 // which the mix looks up as the voice joins it, before applying the buses' calls: a voice whose bus is destroyed by
 // then ends, and one on a bus still live is ended by the destroy.
 
-#include "audio/audio.h"
+#include "audio/builtin/audio.h"
 #include "cog.h"
 #include "core/api.h"
 

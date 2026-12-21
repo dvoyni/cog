@@ -100,7 +100,7 @@ static FILE *open_no_file(const char *, const char *) {
 // miniaudio's ALSA backend frees by name what ALSA allocated, which goes back
 // to libc, not to cog's allocator: through a function of another file, so
 // that this one calls none of malloc's family itself.
-#include "audio/linux/linux.h"
+#include "audio/builtin/linux/linux.h"
 #define free(ptr) cog_audio_free_from_system(ptr)
 #endif
 #define MINIAUDIO_IMPLEMENTATION
@@ -120,7 +120,7 @@ static FILE *open_no_file(const char *, const char *) {
 
 // ---- cog's code calling them.
 
-#include "audio/audio.h"
+#include "audio/builtin/audio.h"
 #include "platform/api.h"
 
 #include <inttypes.h>

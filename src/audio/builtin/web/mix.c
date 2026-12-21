@@ -24,7 +24,7 @@
 // the new pitch over the one they were resampled at. A held voice is fed nothing, its worklet holding what it was fed,
 // and its node ends once its worklet has played the last frame of a sound that does not loop.
 
-#include "audio/audio.h"
+#include "audio/builtin/audio.h"
 #include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"
