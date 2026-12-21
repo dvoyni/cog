@@ -4,7 +4,7 @@
 #include "test.h"
 
 #include "cog.h"
-#include "core/core.h"
+#include "core/builtin/core.h"
 #include "platform/platform.h"
 
 #include <stdio.h>

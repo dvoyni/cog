@@ -2,7 +2,7 @@
 // surface (api.md, Main loop; architecture.md, Main loop and Threading). The loop runs once per process, so each test
 // runs its body in a child.
 
-#include "core/core.h"
+#include "core/builtin/core.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "test.h"

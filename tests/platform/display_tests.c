@@ -4,7 +4,7 @@
 // architecture.md, Main loop and Window). cog_run runs once per process, so each test of it runs in a child, on a
 // fake surface, so no GPU device is made.
 
-#include "core/core.h"
+#include "core/builtin/core.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "run.h"

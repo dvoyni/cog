@@ -7,7 +7,7 @@
 #include "test.h"
 
 #include "cog.h"
-#include "core/core.h"
+#include "core/builtin/core.h"
 #include "core/threads.h"
 #include "gfx/gfx.h"
 #include "gfx/served.h"

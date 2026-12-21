@@ -9,7 +9,7 @@
 // composition without gfx has none of them, and each reaches gfx through the registry, so a gfx wrapped after the
 // builtins sees each file's create.
 
-#include "core/core.h"
+#include "core/builtin/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "gfx/images.h"

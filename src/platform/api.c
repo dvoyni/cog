@@ -2,7 +2,7 @@
 // (architecture.md, Plugins).
 
 #include "platform/platform.h"
-#include "core/core.h"
+#include "core/builtin/core.h"
 #include "cog.h"
 
 #include <string.h>

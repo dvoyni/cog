@@ -3,7 +3,7 @@
 // font, stb_truetype and stb_image allocating through a core wrapped first, and a glyph asked for from the update, rasterized by a background job item into the font's R8 atlas (api.md,
 // Fonts; architecture.md, Graphics, Fonts). Engine tests run in a child each.
 
-#include "core/core.h"
+#include "core/builtin/core.h"
 #include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "cog.h"

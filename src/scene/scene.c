@@ -8,7 +8,7 @@
 // Scene calls are not thread-safe: the game calls them from its update, or from main() before cog_run, and render
 // reads the world, never at once. So nothing here locks, and a call from a background job's item does nothing.
 
-#include "core/core.h"
+#include "core/builtin/core.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "core/api.h"

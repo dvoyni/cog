@@ -8,7 +8,7 @@
 // the rate moves the origin to the next slot under the old rate and counts again from there, and resuming moves it on
 // by the time suspended.
 
-#include "core/core.h"
+#include "core/builtin/core.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "core/api.h"

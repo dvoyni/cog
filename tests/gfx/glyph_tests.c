@@ -4,7 +4,7 @@
 // cog_gfx_font_place_char, the per-character step of layout, and through gfx_api->font_layout_text. The test fonts are
 // vendor/test_fonts/'s. Engine tests run in a child each.
 
-#include "core/core.h"
+#include "core/builtin/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "gfx/resources.h"
