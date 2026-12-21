@@ -1,7 +1,7 @@
 // macOS's notices that its outputs changed: Core Audio's, as the default output becomes another, as when headphones
 // are plugged in or out, appears where there was none, or goes (audio.h, Outputs).
 
-#include "audio/audio.h"
+#include "audio/builtin/audio.h"
 
 #include <CoreAudio/CoreAudio.h>
 

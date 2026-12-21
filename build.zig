@@ -47,12 +47,12 @@ const sources = [_]Sources{
     .{ .dir = "gfx/builtin", .files = &.{ "api.c", "atlas.c", "buffer.c", "embedded.c", "error_scopes.c", "font.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/builtin/native", .files = &.{"device.c"} },
     .{ .dir = "gfx/builtin/web", .files = &.{ "device.c", "image.c", "webgpu.c" } },
-    .{ .dir = "audio", .files = &.{ "api.c", "bus.c", "sound.c", "spatial.c", "stream.c", "voice.c" } },
-    .{ .dir = "audio/android", .files = &.{"outputs.c"} },
-    .{ .dir = "audio/ios", .files = &.{"session.m"} },
-    .{ .dir = "audio/linux", .files = &.{"system.c"} },
-    .{ .dir = "audio/macos", .files = &.{"outputs.c"} },
-    .{ .dir = "audio/web", .files = &.{ "mix.c", "sound.c" } },
+    .{ .dir = "audio/builtin", .files = &.{ "api.c", "bus.c", "sound.c", "spatial.c", "stream.c", "voice.c" } },
+    .{ .dir = "audio/builtin/android", .files = &.{"outputs.c"} },
+    .{ .dir = "audio/builtin/ios", .files = &.{"session.m"} },
+    .{ .dir = "audio/builtin/linux", .files = &.{"system.c"} },
+    .{ .dir = "audio/builtin/macos", .files = &.{"outputs.c"} },
+    .{ .dir = "audio/builtin/web", .files = &.{ "mix.c", "sound.c" } },
     .{ .dir = "ecs", .files = &.{ "api.c", "command.c", "component.c", "query.c", "storage.c", "world.c" } },
     .{ .dir = "scene", .files = &.{ "animation.c", "api.c", "camera.c", "debug.c", "embedded.c", "entity.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
     .{ .dir = "ui", .files = &.{ "api.c", "clip.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
@@ -69,9 +69,9 @@ const include_dirs = [_][]const u8{ "include", "src" };
 /// internal linkage (architecture.md, Libraries), and the vendor/ folders
 /// they include.
 const vendor_sources = [_]Sources{
-    .{ .dir = "audio", .files = &.{"miniaudio.c"}, .except = &.{.ios} },
+    .{ .dir = "audio/builtin", .files = &.{"miniaudio.c"}, .except = &.{.ios} },
     // miniaudio's iOS build must compile as Objective-C (architecture.md, Platform code).
-    .{ .dir = "audio/ios", .files = &.{"miniaudio.m"} },
+    .{ .dir = "audio/builtin/ios", .files = &.{"miniaudio.m"} },
     .{ .dir = "gfx/builtin", .files = &.{"stb_truetype.c"} },
     .{ .dir = "gfx/builtin/native", .files = &.{"stb_image.c"} },
     // The Wayland protocols' code, under names of cog's own rather than internal, since the window's several files
@@ -122,7 +122,7 @@ const test_programs = [_]Sources{
     .{ .dir = "ui", .files = &.{ "adjust_tests.c", "caret_tests.c", "clip_tests.c", "composition_tests.c", "drag_scroll_tests.c", "draw_tests.c", "field_tests.c", "focus_tests.c", "keeper_tests.c", "layout_tests.c", "multiline_tests.c", "pointer_tests.c", "scroll_tests.c", "scrollbar_tests.c", "state_tests.c", "text_tests.c", "update_tests.c", "wheel_tests.c", "example_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
     .{ .dir = "tween", .files = &.{ "address_tests.c", "easing_tests.c", "marker_tests.c", "override_tests.c", "path_tests.c", "sequence_tests.c", "timeline_tests.c", "value_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
-    .{ .dir = "audio", .files = &.{ "bus_tests.c", "decode_tests.c", "output_tests.c", "render_tests.c", "sound_tests.c", "spatial_tests.c", "stream_tests.c", "voice_tests.c", "webaudio_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
+    .{ .dir = "audio", .files = &.{ "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "menus.c", "sounds.c" } },
 };
 
@@ -693,7 +693,7 @@ fn cogLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode) *std.Bui
 
 /// What `cogLibrary` builds, of one module's sources alone, its vendored
 /// libraries' included, where `module` names it: `"audio"` holds
-/// `src/audio/` and its OS directories.
+/// `src/audio/` and every folder under it.
 fn cogModuleLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, module: ?[]const u8) *std.Build.Step.Compile {
     const t = o.target.result;
     const debug = o.optimize == .debug;

@@ -6,7 +6,7 @@
 // check waits for it with no time limit, and a voice's end is checked against the least time it can take, one render
 // quantum early at most, since that is how far the context's time moves at once.
 
-#include "audio/audio.h"
+#include "audio/builtin/audio.h"
 #include "cog.h"
 #include "mix.h"
 #include "run.h"

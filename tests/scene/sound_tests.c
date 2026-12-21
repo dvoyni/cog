@@ -70,7 +70,7 @@ TEST(cog_scene_set_listener_from_a_background_job_does_nothing_and_logs_it) {
     ecs_api->world_destroy(world);
 }
 
-#include "../audio/mix.h"
+#include "../audio/builtin/mix.h"
 
 constexpr float pi = 3.14159265358979323846f;
 

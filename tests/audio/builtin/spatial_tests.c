@@ -3,7 +3,7 @@
 // architecture.md, Audio and Errors). Every engine test runs without an audio device, in a child each, since
 // cog_test_run runs once per process, and on a fake surface, making no GPU device.
 
-#include "audio/audio.h"
+#include "audio/builtin/audio.h"
 #include "cog.h"
 #include "mix.h"
 #include "run.h"

@@ -10,7 +10,7 @@
 // The fixtures are a second of a 440 Hz sine at 44.1 kHz, made by FFmpeg's sine source: fixtures/sine.ogg in stereo
 // with its own Vorbis encoder, fixtures/sine.mp3 in mono with LAME at 64 kb/s, which pads it to 46080 frames.
 
-#include "audio/audio.h"
+#include "audio/builtin/audio.h"
 #include "core/builtin/core.h"
 #include "audio_calls.h"
 #include "cog.h"

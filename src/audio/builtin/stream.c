@@ -7,7 +7,7 @@
 // frames from the stream's start, a loop's repeats unrolled, so a frame's place in the ring is its count modulo the
 // ring's size. The decode never runs twice at once: the render starts a job item only once the last has finished.
 
-#include "audio/audio.h"
+#include "audio/builtin/audio.h"
 #include "cog.h"
 #include "core/api.h"
 

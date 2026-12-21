@@ -3,7 +3,7 @@
 // a file the browser refuses, or one of more than 2 channels, is decoded by cog's decoders, which mix it down to 2 as
 // natively, and cog.js takes their frames (architecture.md, Audio and External libraries; audio.h).
 
-#include "audio/audio.h"
+#include "audio/builtin/audio.h"
 #include "core/api.h"
 
 // The rate the browser decodes at: the mix's, its AudioContext's or offline.

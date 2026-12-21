@@ -1,7 +1,7 @@
 // audio's plugin constructor, the api it registers and audio's loaders (architecture.md, Plugins; api.md, audio).
 
 #include "audio/api.h"
-#include "audio/audio.h"
+#include "audio/builtin/audio.h"
 #include "cog.h"
 #include "platform/api.h"
 

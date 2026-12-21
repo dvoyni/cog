@@ -6,7 +6,7 @@
 // Taking one by its handle and the handle's destroy giving up its own go under one lock, so a sound looked up is never
 // freed before its reference is taken.
 
-#include "audio/audio.h"
+#include "audio/builtin/audio.h"
 #include "cog.h"
 #include "core/api.h"
 
