@@ -1,11 +1,11 @@
-// cog/gfx.h: gfx's api: the GPU's buffers, textures, samplers, atlases, fonts, shaders, pipelines, passes, drawing and
-// readback. Transcribed from docs/api.md, gfx; a change here changes api.md in the same commit.
+// cog/plugins/gfx.h: gfx's api: the GPU's buffers, textures, samplers, atlases, fonts, shaders, pipelines, passes,
+// drawing and readback. Transcribed from docs/api.md, gfx; a change here changes api.md in the same commit.
 
 #ifndef COG_PUBLIC_GFX_H
 #define COG_PUBLIC_GFX_H
 
 #include "core.h"
-#include "math.h"
+#include "../math.h"
 #include "platform.h"
 
 #ifdef __cplusplus
@@ -702,7 +702,7 @@ static inline uint32_t cog_gfx_next_character(const char **text);
 // gfx's plugin constructor, which cog_plugin_register_builtins registers under COG_GFX_API, after platform's: it
 // replaces current with cog's gfx, and registers gfx's loaders for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and
 // "*.bin". Requires core and platform.
-COG_API void *cog_gfx_plugin(const void *current, uint32_t *out_version);
+COG_API void *cog_gfx_builtin_plugin(const void *current, uint32_t *out_version);
 
 static inline const cog_gfx_api *cog_gfx_api_get(void) {
     return (const cog_gfx_api *)cog_plugin_get(COG_GFX_API, COG_GFX_API_VERSION);

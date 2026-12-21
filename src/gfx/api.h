@@ -33,7 +33,7 @@ static const cog_gfx_api *gfx_api_kept;
 static const cog_resource_type *gfx_types_kept[COG_GFX_RESOURCE_PIPELINE + 1];
 
 // gfx's resource type, got from this file's gfx on its first ask and kept, for core_api->resource_object and the
-// inline readers of cog/gfx.h, so a handle's per-entity read crosses no gfx call.
+// inline readers of cog/plugins/gfx.h, so a handle's per-entity read crosses no gfx call.
 [[gnu::unused]] static inline const cog_resource_type *gfx_resource_type_get(cog_gfx_resource resource) {
     const cog_resource_type *type = __atomic_load_n(&gfx_types_kept[resource], __ATOMIC_RELAXED);
     if (type) return type;

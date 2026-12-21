@@ -4,7 +4,7 @@
 #ifndef COG_PUBLIC_TEST_H
 #define COG_PUBLIC_TEST_H
 
-#include "core.h"
+#include "plugins/core.h"
 #include "math.h"
 
 #ifdef __cplusplus

@@ -491,9 +491,9 @@ TEST(an_ogg_file_over_cog_sound_stream_size_that_does_not_decode_fails_its_id_lo
 static const char *const of_each_pattern[] = {"a.ogg", "a.mp3", "a.wav"};
 
 TEST_CHILD(matches_without_and_with_audio) {
-    cog_plugin_register(COG_CORE_API, cog_core_plugin);
-    cog_plugin_register(COG_PLATFORM_API, cog_platform_plugin);
-    cog_plugin_register(COG_GFX_API, cog_gfx_plugin);
+    cog_plugin_register(COG_CORE_API, cog_core_builtin_plugin);
+    cog_plugin_register(COG_PLATFORM_API, cog_platform_builtin_plugin);
+    cog_plugin_register(COG_GFX_API, cog_gfx_builtin_plugin);
     cog_plugin_loader loader;
     char tie[256] = "";
     // Without audio, core's "*" takes every one of them: no sound loader.
@@ -502,7 +502,7 @@ TEST_CHILD(matches_without_and_with_audio) {
         CHECK(loader.fn == cog_data_load);
     }
     // audio registered: its own loader each, reading its file.
-    cog_plugin_register(COG_AUDIO_API, cog_audio_plugin);
+    cog_plugin_register(COG_AUDIO_API, cog_audio_builtin_plugin);
     for (size_t i = 0; i < sizeof of_each_pattern / sizeof *of_each_pattern; i++) {
         CHECK(cog_plugin_match_loader(of_each_pattern[i], &loader, tie, sizeof tie));
         CHECK(loader.fn != cog_data_load);

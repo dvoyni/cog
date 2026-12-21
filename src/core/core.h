@@ -1,5 +1,5 @@
 // core's private header: core's own, and what the loop takes of it until platform reaches it through the registry.
-// What a game's plugin may take of core too is in its api, cog/core.h, which other modules reach through core/api.h.
+// What a game's plugin may take of core too is in its api, cog/plugins/core.h, which other modules reach through core/api.h.
 
 #ifndef COG_CORE_H
 #define COG_CORE_H
@@ -83,7 +83,7 @@ bool cog_job_in_background_item(void);
 //
 // A table starts zeroed, but for its name and silence; it is never freed.
 
-// The table's layout and its get, cog_handle_get, inline, are cog/core.h's; the rest are core's api's handle_ fields,
+// The table's layout and its get, cog_handle_get, inline, are cog/plugins/core.h's; the rest are core's api's handle_ fields,
 // core's own code calling them directly.
 
 uint64_t core_handle_make(cog_handles *handles, void *object);
@@ -126,7 +126,7 @@ void core_handle_fail_stale(const cog_handles *handles, uint64_t id, const char 
 // "\"<id>\": ..." naming the handle's id. Until a reload's create into a handle has landed, the handle reads
 // reloading, so its module holds its updates to the resource and applies them after the create, in order.
 
-// A module's type of resource is cog/core.h's cog_resource_type, and the calls below core's api's resource_ fields.
+// A module's type of resource is cog/plugins/core.h's cog_resource_type, and the calls below core's api's resource_ fields.
 
 // Core's get, which every module's get wraps: the id's handle at once, starting its id's request and holding it as one
 // core_api->resources_load would when it is not loaded. 0 for a NULL id and, when type is given, for an id whose handle
@@ -260,7 +260,7 @@ typedef struct cog_plugin_loader {
 // loaders' lock, never Resources', so Resources calls it under its own.
 bool cog_plugin_match_loader(const char *id, cog_plugin_loader *out, char *tie, size_t tie_size);
 
-// The functions cog_core_plugin puts in core's api, each named core_ and its field, in the struct's order, but for the
+// The functions cog_core_builtin_plugin puts in core's api, each named core_ and its field, in the struct's order, but for the
 // errors', handles' and resource types' above, with their contracts. Core's own
 // code calls them directly, but for alloc, alloc_zero, realloc, free and log, which it calls through the registered
 // core, core_api's, so a wrapper of them sees core's allocations and lines too.

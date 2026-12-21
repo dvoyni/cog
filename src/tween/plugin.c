@@ -50,7 +50,7 @@ static const cog_tween_api api = {
     .sequence_mark = tween_sequence_mark,
 };
 
-void *cog_tween_plugin(const void *current, uint32_t *out_version) {
+void *cog_tween_builtin_plugin(const void *current, uint32_t *out_version) {
     (void)current; // cog's tween replaces whatever is there
     *out_version = COG_TWEEN_API_VERSION;
     return (void *)&api;

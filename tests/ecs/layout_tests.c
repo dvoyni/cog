@@ -1,4 +1,4 @@
-// ecs's published storage, read as a plugin over a world reads it: through cog/ecs.h's inline readers of a world's
+// ecs's published storage, read as a plugin over a world reads it: through cog/plugins/ecs.h's inline readers of a world's
 // head, its records, tables and chunks, its stamps, and the calls that give the head, take a version and apply a buffer
 // at once. Nothing here includes ecs's private header.
 

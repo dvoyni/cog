@@ -1,12 +1,12 @@
-// cog/platform.h: platform's api: the main loop, the window, input, platform info, the device and files, and what
-// other plugins reach of platform. Transcribed from docs/api.md, platform; a change here changes api.md in the same
-// commit.
+// cog/plugins/platform.h: platform's api: the main loop, the window, input, platform info, the device and files, and
+// what other plugins reach of platform. Transcribed from docs/api.md, platform; a change here changes api.md in the
+// same commit.
 
 #ifndef COG_PUBLIC_PLATFORM_H
 #define COG_PUBLIC_PLATFORM_H
 
 #include "core.h"
-#include "math.h"
+#include "../math.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -428,7 +428,7 @@ COG_API void cog_run(void);   // called once from the game's main(), after the c
 
 // platform's plugin constructor, which cog_plugin_register_builtins registers under COG_PLATFORM_API, after core's: it
 // replaces current with cog's platform. Requires core.
-COG_API void *cog_platform_plugin(const void *current, uint32_t *out_version);
+COG_API void *cog_platform_builtin_plugin(const void *current, uint32_t *out_version);
 
 static inline const cog_platform_api *cog_platform_api_get(void) {
     return (const cog_platform_api *)cog_plugin_get(COG_PLATFORM_API, COG_PLATFORM_API_VERSION);

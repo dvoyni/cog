@@ -78,7 +78,7 @@ static const cog_core_api api = {
     .resource_reload_lost = core_resource_reload_lost,
 };
 
-void *cog_core_plugin(const void *current, uint32_t *out_version) {
+void *cog_core_builtin_plugin(const void *current, uint32_t *out_version) {
     (void)current; // cog's core replaces whatever is there
     *out_version = COG_CORE_API_VERSION;
     return (void *)&api;

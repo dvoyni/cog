@@ -166,7 +166,7 @@ static const cog_platform_api api = {
     .test_body_ok = platform_test_body_ok,
 };
 
-void *cog_platform_plugin(const void *current, uint32_t *out_version) {
+void *cog_platform_builtin_plugin(const void *current, uint32_t *out_version) {
     (void)current; // cog's platform replaces whatever is there
     *out_version = COG_PLATFORM_API_VERSION;
     return (void *)&api;

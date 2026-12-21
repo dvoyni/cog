@@ -1,11 +1,11 @@
-// cog/ui.h: ui's part of the Cog API: elements as scene entities, their layout and interaction. Transcribed from
-// docs/api.md, ui; a change here changes api.md in the same commit.
+// cog/plugins/ui.h: ui's part of the Cog API: elements as scene entities, their layout and interaction. Transcribed
+// from docs/api.md, ui; a change here changes api.md in the same commit.
 
 #ifndef COG_PUBLIC_UI_H
 #define COG_PUBLIC_UI_H
 
 #include "core.h"
-#include "math.h"
+#include "../math.h"
 #include "gfx.h"
 #include "ecs.h"
 #include "scene.h"
@@ -410,7 +410,7 @@ static inline const cog_ui_api *cog_ui_api_get(void);   // the registered ui at 
 
 // ui's plugin constructor, which cog_plugin_register_builtins registers under COG_UI_API, after scene's: it replaces
 // current with cog's ui. Requires core, ecs, scene, gfx and platform.
-COG_API void *cog_ui_plugin(const void *current, uint32_t *out_version);
+COG_API void *cog_ui_builtin_plugin(const void *current, uint32_t *out_version);
 
 static inline const cog_ui_api *cog_ui_api_get(void) {
     return (const cog_ui_api *)cog_plugin_get(COG_UI_API, COG_UI_API_VERSION);

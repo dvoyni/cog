@@ -30,7 +30,7 @@ static const cog_ecs_api api = {
     .command_buffer_apply = ecs_command_buffer_apply,
 };
 
-void *cog_ecs_plugin(const void *current, uint32_t *out_version) {
+void *cog_ecs_builtin_plugin(const void *current, uint32_t *out_version) {
     (void)current; // cog's ecs replaces whatever is there
     *out_version = COG_ECS_API_VERSION;
     return (void *)&api;

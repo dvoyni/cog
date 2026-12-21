@@ -218,7 +218,7 @@ cog_gfx_targets cog_gfx_pass_targets(void);
 // target at the canvas's size then, and the offscreen target is a BGRA8_SRGB texture of the test's size, as on
 // desktops. All of it is the main thread's.
 
-// cog_gfx_window, what the system's window gives gfx, is cog/gfx.h's, for gfx_api->open_window.
+// cog_gfx_window, what the system's window gives gfx, is cog/plugins/gfx.h's, for gfx_api->open_window.
 
 // Called by the system's window code once the window has opened: makes the GPU instance, adapter and device, and the
 // window's surface, configured opaque where it offers that, else in the first alpha mode it offers, as a copy source,
@@ -935,7 +935,7 @@ cog_gfx_readback_object *cog_gfx_readback_start(cog_gfx_readback *handle);
 // Lands readback with data, from core_api->alloc, which it takes; with no data, FAILED. Gives up the copy's reference.
 void cog_gfx_readback_land(cog_gfx_readback_object *readback, cog_bytes data);
 
-// ---- The api (architecture.md, Plugins): the functions cog_gfx_plugin puts in gfx's api, api.c's, each named gfx_ and
+// ---- The api (architecture.md, Plugins): the functions cog_gfx_builtin_plugin puts in gfx's api, api.c's, each named gfx_ and
 // its field, in the struct's order. gfx's own code calls them directly; every other module through gfx_api,
 // src/gfx/api.h's.
 bool gfx_is_format_supported(cog_gfx_format format);
