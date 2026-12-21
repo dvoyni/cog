@@ -19,7 +19,7 @@
 #include "cog.h"
 #include "test.h"
 
-#include "scene/offscreen.h"
+#include "scene/builtin/offscreen.h"
 
 #include <math.h>
 #include <string.h>

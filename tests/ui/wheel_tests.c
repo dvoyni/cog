@@ -13,11 +13,11 @@
 // step set to match, since cog lists a fraction of a notch precise, as points; and its trees, windows and pointer
 // locks, inspections and reports have no counterpart.
 
-#include "scene/scene.h"
+#include "scene/builtin/scene.h"
 #include "cog.h"
 #include "test.h"
 
-#include "scene/offscreen.h"
+#include "scene/builtin/offscreen.h"
 
 #include <float.h>
 #include <stdio.h>

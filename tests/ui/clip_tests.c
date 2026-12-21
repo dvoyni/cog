@@ -14,7 +14,7 @@
 #include "cog.h"
 #include "test.h"
 
-#include "scene/offscreen.h"
+#include "scene/builtin/offscreen.h"
 
 enum { NONE = UINT32_MAX, MOST = 16 };
 
