@@ -2,7 +2,7 @@
 // test program into a folder with cog.js, harness.html and the files its tests read, and runs this on it. It serves the
 // folder from localhost, loads harness.html in Playwright's Chromium, muted, prints what the program writes to the
 // console on stderr, as a native test program reports, and exits with the program's exit code, or 1 if it trapped, hung
-// or could not start. COG_TEST_SHARD, the shard of its tests the build runs, reaches the program's environment.
+// or could not start.
 //
 //   node runner.js [--name=<program>] [--test-timeout=<seconds>] [--chromium-arg=<flag>]... <folder> [<argument>...]
 //
@@ -138,8 +138,7 @@ async function runProgram(options) {
     });
     await page.exposeFunction("harnessResizeViewport", (width, height) => page.setViewportSize({ width, height }));
     watch();
-    const env = process.env.COG_TEST_SHARD ? [`COG_TEST_SHARD=${process.env.COG_TEST_SHARD}`] : [];
-    const query = new URLSearchParams({ args: JSON.stringify(options.programArgs), env: JSON.stringify(env) });
+    const query = new URLSearchParams({ args: JSON.stringify(options.programArgs) });
     page.goto(`http://127.0.0.1:${server.address().port}/harness.html?${query}`).catch((error) => fail(String(error)));
     const exitCode = await code;
     clearTimeout(timer);

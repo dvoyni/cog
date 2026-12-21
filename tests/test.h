@@ -11,9 +11,9 @@
 // written in, so checks sit in the test's body or in void helpers.
 //
 // The program runs the tests whose names contain its first argument, every
-// test without one or with "", those of the shard COG_TEST_SHARD names alone
-// where it is set, and gives the arguments after it to its tests through
-// test_arg. It reports on stderr each failure and skip, then the counts of
+// test without one or with "", and gives the arguments after it to its tests
+// through test_arg. Given "--shard <index>/<count>" before them, it runs that
+// shard of those tests alone. It reports on stderr each failure and skip, then the counts of
 // passed, failed and skipped tests. Any failure makes it exit with 1. On the web it runs in a page of
 // Playwright's Chromium, whose runner, tests/web/runner.js, passes it its
 // arguments, prints its output and exits with its code.
@@ -240,8 +240,8 @@ struct test_shard {
 // The one shard of all the tests.
 static const struct test_shard test_whole = {0, 1};
 
-// Reads `text`, COG_TEST_SHARD's "<index>/<count>", into `*shard`, the whole for
-// NULL or "". False, leaving `*shard` as it was, where it names no shard.
+// Reads `text`, --shard's "<index>/<count>", into `*shard`. False, leaving
+// `*shard` as it was, where it names no shard.
 bool test_shard_parse(const char *text, struct test_shard *shard);
 
 // Runs the tests from `first` on whose names contain `filter`, all of them for

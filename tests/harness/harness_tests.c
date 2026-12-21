@@ -237,11 +237,7 @@ TEST(a_shard_is_read_as_its_index_and_count) {
     CHECK(test_shard_parse("2/3", &shard));
     CHECK_EQ_INT(2, shard.index);
     CHECK_EQ_INT(3, shard.count);
-    CHECK(test_shard_parse(nullptr, &shard));
-    CHECK_EQ_INT(0, shard.index);
-    CHECK_EQ_INT(1, shard.count);
-    CHECK(test_shard_parse("", &shard));
-    CHECK_EQ_INT(1, shard.count);
+    CHECK(!test_shard_parse("", &shard));
     CHECK(!test_shard_parse("3/3", &shard));
     CHECK(!test_shard_parse("0/0", &shard));
     CHECK(!test_shard_parse("-1/2", &shard));

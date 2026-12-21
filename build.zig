@@ -166,8 +166,8 @@ const Sources = struct {
     /// Whether a test program opens windows, as platform's and gfx's do: it
     /// runs while no other windowed program does (`runAlongside`), whole.
     windowed: bool = false,
-    /// The shards a test program's run on the host is split into, run at
-    /// once, each its own process, which `COG_TEST_SHARD` names.
+    /// The shards a test program's run on the host or the web is split
+    /// into, run at once, each its own process, which `--shard` names.
     shards: usize = 1,
 
     /// Whether these files compile for t: any directory but an `OsDir`'s, or
@@ -521,9 +521,11 @@ fn testRuns(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources, w
     const runs = b.allocator.alloc(*std.Build.Step.Run, if (runner == null) p.shards else 1) catch @panic("OOM");
     for (runs, 0..) |*run, i| {
         run.* = if (runner) |r| deviceTestRun(b, exe, r) else if (web) webTestRun(b, exe, p, packer.?) else if (merge) |m| kcovRun(b, exe, m) else b.addRunArtifact(exe);
+        // An argument, not an environment variable, which would keep the
+        // whole environment as it was when the build was configured.
         if (runs.len > 1) {
             run.*.setName(b.fmt("run {s} shard {d}/{d}", .{ exe.name, i, runs.len }));
-            run.*.setEnvironmentVariable("COG_TEST_SHARD", b.fmt("{d}/{d}", .{ i, runs.len }));
+            run.*.addArgs(&.{ "--shard", b.fmt("{d}/{d}", .{ i, runs.len }) });
         }
         // A web program's windows are pages, each in a browser of its own.
         if (runner == null and (web or !p.windowed or !runs_here)) runAlongside(run.*);

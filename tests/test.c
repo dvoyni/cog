@@ -346,10 +346,6 @@ enum test_outcome test_run_one(const struct test *test, char *message, size_t si
 }
 
 bool test_shard_parse(const char *text, struct test_shard *shard) {
-    if (!text || !*text) {
-        *shard = test_whole;
-        return true;
-    }
     int index, count, end = 0;
     if (sscanf(text, "%d/%d%n", &index, &count, &end) != 2 || text[end] != '\0' || index < 0 || index >= count)
         return false;
@@ -734,11 +730,16 @@ int main(int argc, char **argv) {
 #endif
     program = argc > 0 ? argv[0] : "";
     if (argc == 3 && strcmp(argv[1], "--child") == 0) return end_process(run_child(argv[2]));
-    const char *shard_text = getenv("COG_TEST_SHARD");
-    struct test_shard shard;
-    if (!test_shard_parse(shard_text, &shard)) {
-        fprintf(stderr, "%s: COG_TEST_SHARD names no shard, <index>/<count>: %s\n", program_name(program), shard_text);
-        return end_process(2);
+    // "--shard <index>/<count>", first, runs that shard of the tests; it is taken off before the filter is read.
+    struct test_shard shard = test_whole;
+    if (argc > 2 && strcmp(argv[1], "--shard") == 0) {
+        if (!test_shard_parse(argv[2], &shard)) {
+            fprintf(stderr, "%s: --shard names no shard, <index>/<count>: %s\n", program_name(program), argv[2]);
+            return end_process(2);
+        }
+        argv[2] = argv[0];
+        argv += 2;
+        argc -= 2;
     }
     if (!test_fork_start(run_child)) {
         fprintf(stderr, "%s: its children cannot be forked: %s\n", program_name(program), strerror(errno));
