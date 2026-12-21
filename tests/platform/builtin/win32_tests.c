@@ -5,10 +5,10 @@
 // Window events and lifecycle, Platform code). cog_run and cog_test_run run once per process, so each test runs its
 // body in a child. The window is shown without being activated, and only CI's runner takes the foreground.
 
-#include "gfx/gfx.h"
+#include "gfx/builtin/gfx.h"
 #include "platform/builtin/platform.h"
 #include "cog.h"
-#include "probe.h"
+#include "gfx/builtin/probe.h"
 #include "run.h"
 #include "test.h"
 

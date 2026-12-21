@@ -6,13 +6,13 @@
 // font with fallbacks appearing whole, and a font whose id still loads; the SDF, bitmap and pixel renderings; colour
 // and outline; and a custom text material.
 
-#include "gfx/gfx.h"
+#include "gfx/builtin/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "gfx/resources.h"
 #include "entities.h"
 #include "offscreen.h"
-#include "probe.h"
+#include "gfx/builtin/probe.h"
 #include "run.h"
 #include "test.h"
 

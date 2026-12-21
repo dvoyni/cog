@@ -21,9 +21,9 @@
 
 #if defined(__linux__) && !defined(__ANDROID__)
 
-#include "gfx/gfx.h"
+#include "gfx/builtin/gfx.h"
 #include "platform/builtin/linux/x11.h"
-#include "probe.h"
+#include "gfx/builtin/probe.h"
 
 #include <X11/extensions/XTest.h>
 #include <X11/extensions/Xfixes.h>

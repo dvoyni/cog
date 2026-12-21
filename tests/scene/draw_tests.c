@@ -5,12 +5,12 @@
 // a hidden subtree and an entity outside the camera's layers left out, all read back at probe pixels; and the quad's
 // mesh parts, pass, pass targets and draw reaching a gfx wrapped after the builtins, through the registry.
 
-#include "gfx/gfx.h"
+#include "gfx/builtin/gfx.h"
 #include "gfx/resources.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "gfx_calls.h"
-#include "probe.h"
+#include "gfx/builtin/probe.h"
 #include "run.h"
 #include "test.h"
 
@@ -109,7 +109,7 @@ static bool settle(void) {
 
 // ---- a game's own scene shader, created after scene's first call, sharing unlit's group 0 layout
 
-#include "gfx/gpu.h"
+#include "gfx/builtin/gpu.h"
 
 // A scene shader of the game's: cog:wgsl/scene, and its own instance data, read.
 static const char tinted_wgsl[] = "#include cog:wgsl/scene\n"

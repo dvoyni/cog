@@ -5,10 +5,10 @@
 // multiplying the texture and the vertex colour, and attributes unlit does not read, or a texture a mesh without UV
 // cannot sample, left out silently, all read back at probe pixels.
 
-#include "gfx/gfx.h"
+#include "gfx/builtin/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
-#include "probe.h"
+#include "gfx/builtin/probe.h"
 #include "run.h"
 #include "test.h"
 

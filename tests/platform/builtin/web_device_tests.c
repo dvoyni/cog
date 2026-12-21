@@ -9,7 +9,7 @@
 // their calls, since a test's page cannot see Chromium's own: the stand-ins are put in place before the child's engine
 // starts, which takes keep-awake at once.
 
-#include "gfx/gfx.h"
+#include "gfx/builtin/gfx.h"
 #include "platform/builtin/platform.h"
 #include "cog.h"
 #include "run.h"

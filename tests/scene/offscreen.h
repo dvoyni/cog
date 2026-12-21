@@ -7,12 +7,12 @@
 
 #pragma once
 
-#include "gfx/gpu.h"
+#include "gfx/builtin/gpu.h"
 #include "gfx/resources.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "entities.h"
-#include "probe.h"
+#include "gfx/builtin/probe.h"
 #include "test.h"
 
 #include <stdio.h>

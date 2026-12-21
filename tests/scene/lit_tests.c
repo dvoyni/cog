@@ -6,10 +6,10 @@
 // adding up and a light's layers leaving entities outside them unlit by it, the textures, meshes without UV, tangents
 // or normals, the default material, and a custom shader including cog:wgsl/lighting.
 
-#include "gfx/gfx.h"
+#include "gfx/builtin/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
-#include "probe.h"
+#include "gfx/builtin/probe.h"
 #include "run.h"
 #include "test.h"
 

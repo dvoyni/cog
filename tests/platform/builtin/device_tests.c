@@ -14,7 +14,7 @@
 // header.
 #define _DEFAULT_SOURCE
 
-#include "gfx/gfx.h"
+#include "gfx/builtin/gfx.h"
 #include "platform/builtin/platform.h"
 #include "cog.h"
 #include "run.h"

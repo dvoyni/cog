@@ -24,7 +24,7 @@
 #include "scene/scene.h"
 #include "cog.h"
 #include "game.h"
-#include "probe.h"
+#include "gfx/builtin/probe.h"
 #include "run.h"
 #include "test.h"
 
