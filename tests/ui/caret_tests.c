@@ -20,7 +20,7 @@
 #include "test.h"
 #include "ui/stand_ins.h"
 
-#include "scene/offscreen.h"
+#include "scene/builtin/offscreen.h"
 
 #include <string.h>
 

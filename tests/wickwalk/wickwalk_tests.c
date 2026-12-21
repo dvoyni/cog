@@ -21,7 +21,7 @@
 // setenv, unsetenv and mkdtemp, for the saves' home, which glibc declares only when asked.
 #define _DEFAULT_SOURCE
 
-#include "scene/scene.h"
+#include "scene/builtin/scene.h"
 #include "cog.h"
 #include "game.h"
 #include "gfx/builtin/probe.h"

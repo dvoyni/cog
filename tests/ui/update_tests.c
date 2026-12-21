@@ -8,7 +8,7 @@
 // texts in the default font wrapped at their boxes' widths, to a ratio, and at two widths, logged; and ui reaching
 // platform, ecs and scene through the registry.
 
-#include "scene/scene.h"
+#include "scene/builtin/scene.h"
 #include "ui/ui.h"
 #include "cog.h"
 #include "ecs_calls.h"

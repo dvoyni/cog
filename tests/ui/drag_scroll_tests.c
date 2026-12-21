@@ -14,11 +14,11 @@
 // Go's could pass none, so Go's drags of 10 ms are steps here, and a coast set off by a pointer moving d pixels a step
 // goes 8 d in its default 0.5 s, where Go's moving d in 10 ms went 25 d.
 
-#include "scene/scene.h"
+#include "scene/builtin/scene.h"
 #include "cog.h"
 #include "test.h"
 
-#include "scene/offscreen.h"
+#include "scene/builtin/offscreen.h"
 
 #include <math.h>
 #include <stdio.h>
