@@ -6,7 +6,7 @@
 // buffer was freed at once.
 
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/builtin/platform.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "probe.h"

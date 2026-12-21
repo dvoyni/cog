@@ -4,7 +4,7 @@
 // registry, so an ecs wrapped after the builtins sees a scene register its components, make its queries and command
 // buffer, and walk its queries as it updates.
 
-#include "platform/platform.h"
+#include "platform/builtin/platform.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "ecs_calls.h"

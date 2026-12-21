@@ -8,7 +8,7 @@
 #include "scratch.h"
 
 #include "cog.h"
-#include "platform/platform.h"
+#include "platform/builtin/platform.h"
 
 #include <stdlib.h>
 #include <string.h>

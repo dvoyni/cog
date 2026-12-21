@@ -7,7 +7,7 @@
 
 #include "audio/audio.h"
 #include "core/builtin/core.h"
-#include "platform/platform.h"
+#include "platform/builtin/platform.h"
 #include "cog.h"
 #include "allocations.h"
 #include "mix.h"

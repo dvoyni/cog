@@ -6,7 +6,7 @@
 // forward pipeline's pixels, and a custom and a forward pipeline drawing one frame, each scene's GPU work done once.
 
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/builtin/platform.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "probe.h"

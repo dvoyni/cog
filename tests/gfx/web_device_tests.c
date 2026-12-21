@@ -7,7 +7,7 @@
 // test runs its body in a child.
 
 #include "gfx/gfx.h"
-#include "platform/platform.h"
+#include "platform/builtin/platform.h"
 #include "cog.h"
 #include "run.h"
 #include "allocations.h"
@@ -16,7 +16,7 @@
 #if defined(__wasm__)
 
 #include "gfx/web/web.h"
-#include "platform/platform.h"
+#include "platform/builtin/platform.h"
 #include "webgpu.h"
 
 #include <stdio.h>
