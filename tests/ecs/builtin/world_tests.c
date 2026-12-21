@@ -6,7 +6,7 @@
 #include "test.h"
 
 #include "cog.h"
-#include "ecs/ecs.h"
+#include "ecs/builtin/ecs.h"
 
 #include <stdio.h>
 #include <stdlib.h>

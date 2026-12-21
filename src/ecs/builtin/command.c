@@ -2,7 +2,7 @@
 // from its world's pool, queued by submitting, and applied in order by a drain, which returns the buffers to the pool.
 // A buffer's handle is live while it is taken: submitting or discarding retires it.
 
-#include "ecs/ecs.h"
+#include "ecs/builtin/ecs.h"
 #include "core/api.h"
 
 #include <string.h>

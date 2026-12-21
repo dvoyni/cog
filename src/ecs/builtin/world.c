@@ -1,7 +1,7 @@
 // Worlds and their entities (architecture.md, ECS, Worlds and entities): a world handle, and the paged index from an
 // entity's index to its record.
 
-#include "ecs/ecs.h"
+#include "ecs/builtin/ecs.h"
 #include "core/api.h"
 
 #include <stdatomic.h>

@@ -1,7 +1,7 @@
 // The component registry (architecture.md, ECS, Components): once per process, ids dense from 1 in registration
 // order. Registering is not thread-safe, so nothing here locks.
 
-#include "ecs/ecs.h"
+#include "ecs/builtin/ecs.h"
 #include "core/api.h"
 
 #include <string.h>
