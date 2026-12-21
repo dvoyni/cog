@@ -288,12 +288,13 @@ static const float red_color[] = {1, 0, 0, 0}, green[] = {0, 1, 0, 0}, yellow[] 
 // The time, linear, over 4, as the target stores grey, within one step of rounding.
 #define TIME_GREY(time) {srgb_byte((time) / 4.0), srgb_byte((time) / 4.0), srgb_byte((time) / 4.0), 255}, 1
 
-// Makes the scene over black, and its test material in *material: false if the engine quit before its shader settled.
-static bool make_animated_scene(cog_material *material) {
+// Makes the scene over black, and its test material in *material: its shader, which a test settles once it has made
+// the quads drawing with it, so that the pipelines they draw through are made and answered before it probes.
+static cog_gfx_shader make_animated_scene(cog_material *material) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), animated_wgsl, nullptr, 0);
     *material = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
-    return settle_shader(shader);
+    return shader;
 }
 
 // An entity outside the tree drawing the quad, 100 by 100, at x, y, with material.
@@ -320,9 +321,10 @@ static cog_animation animation_of(const float *data, float duration) {
 
 static void reading_the_data(void) {
     cog_material material;
-    CHECK(make_animated_scene(&material));
+    cog_gfx_shader shader = make_animated_scene(&material);
     quad(-200, 0, material);
     cog_entity first = quad(0, 0, material), second = quad(200, 0, material), same = quad(100, 0, material);
+    CHECK(settle_shader(shader));
     cog_animation red_one = animation_of(red_color, 1), green_one = animation_of(green, 1);
     scene_api->animation_play(scene, first, red_one, true, 0);
     scene_api->animation_play(scene, second, green_one, false, 0);
@@ -348,8 +350,9 @@ TEST(a_shader_reads_each_entitys_animation_data_at_its_data_offset_and_sees_none
 
 static void timing(void) {
     cog_material material;
-    CHECK(make_animated_scene(&material));
+    cog_gfx_shader shader = make_animated_scene(&material);
     cog_entity looping = quad(-200, 0, material), held = quad(0, 0, material);
+    CHECK(settle_shader(shader));
     scene_api->animation_play(scene, looping, animation_of(timed, 1), true, 0);
     scene_api->animation_play(scene, held, animation_of(timed, 0.75f), false, 0);
     STEP_TO(looping, 0.25f);
@@ -390,8 +393,9 @@ TEST(an_animation_time_advances_by_the_frame_time_times_the_time_scale_wraps_whe
 
 static void changing_speed(void) {
     cog_material material;
-    CHECK(make_animated_scene(&material));
+    cog_gfx_shader shader = make_animated_scene(&material);
     cog_entity entity = quad(0, 0, material);
+    CHECK(settle_shader(shader));
     scene_api->animation_play(scene, entity, animation_of(timed, 4), true, 0);
     STEP_TO(entity, 0.25f);
     STEP_TO(entity, 0.5f);
@@ -431,8 +435,9 @@ TEST(after_a_speed_change_the_animation_time_continues_from_where_it_was_at_the_
 
 static void fading(void) {
     cog_material material;
-    CHECK(make_animated_scene(&material));
+    cog_gfx_shader shader = make_animated_scene(&material);
     cog_entity faded = quad(-200, 0, material), cut = quad(0, 0, material), stopped = quad(200, 0, material);
+    CHECK(settle_shader(shader));
     cog_animation red_one = animation_of(red_color, 1), green_one = animation_of(green, 1);
     scene_api->animation_play(scene, faded, red_one, true, 0);
     scene_api->animation_play(scene, cut, red_one, true, 0);
@@ -484,8 +489,9 @@ static void load_grey(void *, cog_resource res, const char *, cog_bytes, bool) {
 
 static void creating_elsewhere(void) {
     cog_material material;
-    CHECK(make_animated_scene(&material));
+    cog_gfx_shader shader = make_animated_scene(&material);
     cog_entity from_job = quad(-200, 0, material), managed = quad(200, 0, material);
+    CHECK(settle_shader(shader));
     cog_resource res = core_api->new_resource_id();
     cog_job job = core_api->job_run(create_yellow, &res, 1, COG_JOB_BACKGROUND);
     while (!core_api->job_is_done(job)) CHECK(platform_api->test_step());

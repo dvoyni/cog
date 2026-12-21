@@ -115,11 +115,11 @@ const test_programs = [_]Sources{
     .{ .dir = "core", .files = &.{ "arena_tests.c", "handle_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "time_tests.c", "builtin/error_tests.c", "builtin/job_tests.c", "builtin/plugin_tests.c", "builtin/read_tests.c", "builtin/resource_tests.c", "builtin/sync_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     // On the web, its disks read what is served beside its page.
-    .{ .dir = "platform", .web_files = "platform/served", .files = &.{ "registry_tests.c", "web_disk_tests.c", "builtin/android_activity_tests.c", "builtin/android_assets_tests.c", "builtin/android_gamepad_tests.c", "builtin/android_input_tests.c", "builtin/android_insets_tests.c", "builtin/android_lifecycle_tests.c", "builtin/android_log_tests.c", "builtin/android_text_tests.c", "builtin/android_window_tests.c", "builtin/cog_test_tests.c", "builtin/compose_tests.c", "builtin/cursor_tests.c", "builtin/device_tests.c", "builtin/dinput_tests.c", "builtin/disk_tests.c", "builtin/display_tests.c", "builtin/evdev_tests.c", "builtin/event_tests.c", "builtin/files_tests.c", "builtin/gamecontroller_tests.c", "builtin/gamepad_mapping_tests.c", "builtin/gamepad_tests.c", "builtin/ibus_tests.c", "builtin/input_tests.c", "builtin/ios_keys_tests.c", "builtin/ios_touch_tests.c", "builtin/ios_window_tests.c", "builtin/keys_tests.c", "builtin/lifecycle_tests.c", "builtin/loop_tests.c", "builtin/mouse_tests.c", "builtin/pack_tests.c", "builtin/text_tests.c", "builtin/wayland_keys_tests.c", "builtin/wayland_mouse_tests.c", "builtin/wayland_tests.c", "builtin/web_audio_tests.c", "builtin/web_device_tests.c", "builtin/web_gamepad_tests.c", "builtin/web_keyboard_tests.c", "builtin/web_pointer_tests.c", "builtin/web_window_tests.c", "builtin/win32_keys_tests.c", "builtin/win32_mouse_tests.c", "builtin/win32_tests.c", "builtin/win32_window_tests.c", "builtin/window_tests.c", "builtin/x11_keys_tests.c", "builtin/x11_mouse_tests.c", "builtin/x11_tests.c", "builtin/xinput_tests.c" } },
-    .{ .dir = "gfx", .files = &.{ "builtin/atlas_loss_tests.c", "builtin/atlas_tests.c", "builtin/bindings_tests.c", "builtin/buffer_tests.c", "builtin/caret_tests.c", "builtin/compute_tests.c", "builtin/device_tests.c", "builtin/draw_tests.c", "builtin/font_tests.c", "builtin/glyph_tests.c", "builtin/image_tests.c", "builtin/includes_tests.c", "builtin/indexed_tests.c", "builtin/loaders_tests.c", "builtin/loss_tests.c", "builtin/pass_tests.c", "builtin/pipeline_tests.c", "builtin/preprocessor_tests.c", "builtin/quit_tests.c", "builtin/readback_tests.c", "builtin/reflect_tests.c", "builtin/resources_tests.c", "builtin/sampler_tests.c", "builtin/screen_tests.c", "builtin/shader_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/texture_tests.c", "builtin/web_device_tests.c", "builtin/web_loss_tests.c" } },
+    .{ .dir = "platform", .windowed = true, .web_files = "platform/served", .files = &.{ "registry_tests.c", "web_disk_tests.c", "builtin/android_activity_tests.c", "builtin/android_assets_tests.c", "builtin/android_gamepad_tests.c", "builtin/android_input_tests.c", "builtin/android_insets_tests.c", "builtin/android_lifecycle_tests.c", "builtin/android_log_tests.c", "builtin/android_text_tests.c", "builtin/android_window_tests.c", "builtin/cog_test_tests.c", "builtin/compose_tests.c", "builtin/cursor_tests.c", "builtin/device_tests.c", "builtin/dinput_tests.c", "builtin/disk_tests.c", "builtin/display_tests.c", "builtin/evdev_tests.c", "builtin/event_tests.c", "builtin/files_tests.c", "builtin/gamecontroller_tests.c", "builtin/gamepad_mapping_tests.c", "builtin/gamepad_tests.c", "builtin/ibus_tests.c", "builtin/input_tests.c", "builtin/ios_keys_tests.c", "builtin/ios_touch_tests.c", "builtin/ios_window_tests.c", "builtin/keys_tests.c", "builtin/lifecycle_tests.c", "builtin/loop_tests.c", "builtin/mouse_tests.c", "builtin/pack_tests.c", "builtin/text_tests.c", "builtin/wayland_keys_tests.c", "builtin/wayland_mouse_tests.c", "builtin/wayland_tests.c", "builtin/web_audio_tests.c", "builtin/web_device_tests.c", "builtin/web_gamepad_tests.c", "builtin/web_keyboard_tests.c", "builtin/web_pointer_tests.c", "builtin/web_window_tests.c", "builtin/win32_keys_tests.c", "builtin/win32_mouse_tests.c", "builtin/win32_tests.c", "builtin/win32_window_tests.c", "builtin/window_tests.c", "builtin/x11_keys_tests.c", "builtin/x11_mouse_tests.c", "builtin/x11_tests.c", "builtin/xinput_tests.c" } },
+    .{ .dir = "gfx", .windowed = true, .files = &.{ "builtin/atlas_loss_tests.c", "builtin/atlas_tests.c", "builtin/bindings_tests.c", "builtin/buffer_tests.c", "builtin/caret_tests.c", "builtin/compute_tests.c", "builtin/device_tests.c", "builtin/draw_tests.c", "builtin/font_tests.c", "builtin/glyph_tests.c", "builtin/image_tests.c", "builtin/includes_tests.c", "builtin/indexed_tests.c", "builtin/loaders_tests.c", "builtin/loss_tests.c", "builtin/pass_tests.c", "builtin/pipeline_tests.c", "builtin/preprocessor_tests.c", "builtin/quit_tests.c", "builtin/readback_tests.c", "builtin/reflect_tests.c", "builtin/resources_tests.c", "builtin/sampler_tests.c", "builtin/screen_tests.c", "builtin/shader_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/texture_tests.c", "builtin/web_device_tests.c", "builtin/web_loss_tests.c" } },
     .{ .dir = "ecs", .files = &.{ "layout_tests.c", "builtin/change_tests.c", "builtin/command_tests.c", "builtin/command_thread_tests.c", "builtin/component_tests.c", "builtin/destroy_tests.c", "builtin/query_tests.c", "builtin/removal_tests.c", "builtin/stamp_tests.c", "builtin/storage_tests.c", "builtin/world_tests.c" } },
-    .{ .dir = "scene", .files = &.{ "component_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/draw_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/loss_tests.c", "builtin/material_tests.c", "builtin/mesh_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/world_tests.c" } },
-    .{ .dir = "ui", .files = &.{ "example_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
+    .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/draw_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/loss_tests.c", "builtin/material_tests.c", "builtin/mesh_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/world_tests.c" } },
+    .{ .dir = "ui", .shards = 3, .files = &.{ "example_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
@@ -163,6 +163,12 @@ const Sources = struct {
     /// A folder under `tests/` whose files are served beside a test
     /// program's page on the web, laid out as an example's (`addShipped`).
     web_files: ?[]const u8 = null,
+    /// Whether a test program opens windows, as platform's and gfx's do: it
+    /// runs while no other windowed program does (`runAlongside`), whole.
+    windowed: bool = false,
+    /// The shards a test program's run on the host or the web is split
+    /// into, run at once, each its own process, which `--shard` names.
+    shards: usize = 1,
 
     /// Whether these files compile for t: any directory but an `OsDir`'s, or
     /// that OS's, unless one of `except` takes them or `only` leaves t out.
@@ -408,7 +414,8 @@ const TestOptions = struct {
 };
 
 /// `zig build test`: builds each module's test program against the static
-/// library and runs it, passing `-Dtest-filter` on as its first argument.
+/// library and runs it, passing `-Dtest-filter` on as its first argument;
+/// `zig build test-<module>` one program alone.
 /// cogtool's runs on a desktop host only, given `cogtool` built for it, the
 /// fixture folder and cog's own icon after the filter, then the game its
 /// bundles are made of, linked statically and against `dynamic`, then
@@ -434,26 +441,37 @@ fn addTests(b: *std.Build, o: Options, tests: TestOptions, libcog: std.Build.Laz
     else
         null;
     for (test_programs) |p| {
-        const run = testRun(b, o, libcog, p, false, merge, packer, runner);
-        if (tests.filter) |f| run.addArg(f);
-        step.dependOn(&run.step);
+        const program_step = testProgramStep(b, p);
+        for (testRuns(b, o, libcog, p, false, merge, packer, runner)) |run| {
+            if (tests.filter) |f| run.addArg(f);
+            step.dependOn(&run.step);
+            program_step.dependOn(&run.step);
+        }
     }
     if (cogtool) |exe| {
-        const run = testRun(b, o, libcog, cogtool_tests, true, merge, null, null);
-        run.addArg(tests.filter orelse "");
-        run.addArtifactArg(exe);
-        run.addDirectoryArg(b.path("tests/cogtool/fixture"));
-        run.addFileArg(b.path(cog_icon));
-        // On Windows, the exe links the resources the host's cogtool writes for it.
-        const resources = if (o.target.result.os.tag == .windows)
-            bundledGameResources(b, if (o.target.query.isNative()) exe else cogtoolExe(b, b.graph.host, .fast))
-        else
-            null;
-        run.addArtifactArg(bundledGame(b, o, .{ .static = libcog }, resources));
-        run.addArtifactArg(bundledGame(b, o, .{ .dynamic = dynamic.? }, resources));
-        run.addArtifactArg(dynamic.?);
-        step.dependOn(&run.step);
+        const program_step = testProgramStep(b, cogtool_tests);
+        for (testRuns(b, o, libcog, cogtool_tests, true, merge, null, null)) |run| {
+            run.addArg(tests.filter orelse "");
+            run.addArtifactArg(exe);
+            run.addDirectoryArg(b.path("tests/cogtool/fixture"));
+            run.addFileArg(b.path(cog_icon));
+            // On Windows, the exe links the resources the host's cogtool writes for it.
+            const resources = if (o.target.result.os.tag == .windows)
+                bundledGameResources(b, if (o.target.query.isNative()) exe else cogtoolExe(b, b.graph.host, .fast))
+            else
+                null;
+            run.addArtifactArg(bundledGame(b, o, .{ .static = libcog }, resources));
+            run.addArtifactArg(bundledGame(b, o, .{ .dynamic = dynamic.? }, resources));
+            run.addArtifactArg(dynamic.?);
+            step.dependOn(&run.step);
+            program_step.dependOn(&run.step);
+        }
     }
+}
+
+/// `zig build test-<dir>`: `p`'s test program alone, as `test` runs it.
+fn testProgramStep(b: *std.Build, p: Sources) *std.Build.Step {
+    return b.step(b.fmt("test-{s}", .{p.dir}), b.fmt("Build and run {s}'s test program alone", .{p.dir}));
 }
 
 /// The resources `cogtool bundle windows --resources` writes for the game
@@ -489,16 +507,41 @@ fn bundledGame(b: *std.Build, o: Options, link: GameLink, resources: ?std.Build.
     return targetExe(b, o, b.fmt("bundled-{t}", .{link}), mod);
 }
 
-/// The run of the test program `p`, built against the static library, and
-/// with cogtool's own files where `with_cogtool`, under kcov when `merge` is
-/// given. On the web, `tests/web/runner.js` runs it in Playwright's Chromium,
-/// beside its `web_files`, whose data `packer`, the host's cogtool, packs.
-/// Where the host cannot run it, `runner` does on its device.
-fn testRun(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources, with_cogtool: bool, merge: ?*std.Build.Step.Run, packer: ?*std.Build.Step.Compile, runner: ?DeviceRunner) *std.Build.Step.Run {
+/// The runs of the test program `p`, built against the static library, and
+/// with cogtool's own files where `with_cogtool`, one per shard: on the host,
+/// each under kcov when `merge` is given; on the web, by `tests/web/runner.js`
+/// in Playwright's Chromium, beside its `web_files`, whose data `packer`, the
+/// host's cogtool, packs. Where the host cannot run it, `runner` does on its
+/// device, whole.
+fn testRuns(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources, with_cogtool: bool, merge: ?*std.Build.Step.Run, packer: ?*std.Build.Step.Compile, runner: ?DeviceRunner) []const *std.Build.Step.Run {
     const exe = testExe(b, o, libcog, b.fmt("test-{s}", .{p.dir}), p, with_cogtool);
-    if (OsDir.web.builds(o.target.result)) return webTestRun(b, exe, p, packer.?);
-    if (runner) |r| return deviceTestRun(b, exe, r);
-    return if (merge) |m| kcovRun(b, exe, m) else b.addRunArtifact(exe);
+    const web = OsDir.web.builds(o.target.result);
+    // Built for a target the host cannot run, such as Windows on Linux, a program is built alone, its run skipped.
+    const runs_here = web or runsNatively(b, o.target.result);
+    const runs = b.allocator.alloc(*std.Build.Step.Run, if (runner == null) p.shards else 1) catch @panic("OOM");
+    for (runs, 0..) |*run, i| {
+        run.* = if (runner) |r| deviceTestRun(b, exe, r) else if (web) webTestRun(b, exe, p, packer.?) else if (merge) |m| kcovRun(b, exe, m) else b.addRunArtifact(exe);
+        // An argument, not an environment variable, which would keep the
+        // whole environment as it was when the build was configured.
+        if (runs.len > 1) {
+            run.*.setName(b.fmt("run {s} shard {d}/{d}", .{ exe.name, i, runs.len }));
+            run.*.addArgs(&.{ "--shard", b.fmt("{d}/{d}", .{ i, runs.len }) });
+        }
+        // A web program's windows are pages, each in a browser of its own.
+        if (runner == null and (web or !p.windowed or !runs_here)) runAlongside(run.*);
+        run.*.skip_foreign_checks = true;
+    }
+    return runs;
+}
+
+/// Lets `run`, a test program's, run beside the build's other steps, its
+/// output captured, its stderr, where the harness reports, shown, and its exit
+/// code checked. A run that inherits the terminal holds it, and with it every
+/// other such run, until it ends: a windowed test program keeps it, as the
+/// examples' runs do, so that no window covers another's or takes its input.
+fn runAlongside(run: *std.Build.Step.Run) void {
+    run.expectExitCode(0);
+    run.has_side_effects = true;
 }
 
 /// The host's program that runs a test program built for a device the host

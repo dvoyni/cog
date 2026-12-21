@@ -201,9 +201,13 @@ static struct test fixtures[] = {
     {"gamma_passes", pass, nullptr},
 };
 
-static bool counted(const char *filter, int passed, int failed, int skipped) {
-    struct test_counts counts = test_run(fixtures, filter, nullptr);
+static bool counted_in(const char *filter, struct test_shard shard, int passed, int failed, int skipped) {
+    struct test_counts counts = test_run(fixtures, filter, shard, nullptr);
     return counts.passed == passed && counts.failed == failed && counts.skipped == skipped;
+}
+
+static bool counted(const char *filter, int passed, int failed, int skipped) {
+    return counted_in(filter, test_whole, passed, failed, skipped);
 }
 
 TEST(a_run_counts_passed_failed_and_skipped_apart) {
@@ -217,6 +221,28 @@ TEST(a_filter_runs_the_tests_whose_names_contain_it) {
     CHECK(counted("_passes", 3, 0, 0));
     CHECK(counted("gamma_passes", 1, 0, 0));
     CHECK(counted("delta", 0, 0, 0));
+}
+
+TEST(a_shard_runs_every_nth_test_the_filter_picks_from_its_own_index) {
+    CHECK(counted_in(nullptr, (struct test_shard){0, 2}, 2, 0, 1));
+    CHECK(counted_in(nullptr, (struct test_shard){1, 2}, 1, 1, 0));
+    CHECK(counted_in("_passes", (struct test_shard){1, 2}, 1, 0, 0));
+    CHECK(counted_in("alpha", (struct test_shard){1, 2}, 0, 1, 0));
+    CHECK(counted_in(nullptr, (struct test_shard){4, 5}, 1, 0, 0));
+    CHECK(counted_in(nullptr, (struct test_shard){0, 1}, 3, 1, 1));
+}
+
+TEST(a_shard_is_read_as_its_index_and_count) {
+    struct test_shard shard;
+    CHECK(test_shard_parse("2/3", &shard));
+    CHECK_EQ_INT(2, shard.index);
+    CHECK_EQ_INT(3, shard.count);
+    CHECK(!test_shard_parse("", &shard));
+    CHECK(!test_shard_parse("3/3", &shard));
+    CHECK(!test_shard_parse("0/0", &shard));
+    CHECK(!test_shard_parse("-1/2", &shard));
+    CHECK(!test_shard_parse("1/2x", &shard));
+    CHECK(!test_shard_parse("1", &shard));
 }
 
 static void logs_an_error(void) {
