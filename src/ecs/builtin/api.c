@@ -1,6 +1,6 @@
 // ecs's plugin constructor and the api it registers (architecture.md, Plugins; api.md, ecs).
 
-#include "ecs/ecs.h"
+#include "ecs/builtin/ecs.h"
 #include "cog.h"
 
 static const cog_ecs_api api = {

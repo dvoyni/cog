@@ -3,7 +3,7 @@
 // term handing out only the chunks stamped since their previous call; queries of a REMOVED term buffering the rows
 // that lose its component and handing those out instead; and one entity's component read or written in place.
 
-#include "ecs/ecs.h"
+#include "ecs/builtin/ecs.h"
 #include "core/api.h"
 
 #include <string.h>
