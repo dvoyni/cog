@@ -12,9 +12,17 @@ _Avoid_: interface, socket, service
 Code that implements one or more APIs; each module of cog's is one, and a game may add its own.
 _Avoid_: extension, add-on
 
+**Implementation**:
+One of the plugins that can stand behind an API, any of which may take its place under the API's one name: `builtin`, `headless`, or a store's such as `steam`.
+_Avoid_: backend, driver, variant
+
 **Builtin**:
-One of cog's own plugins, one per module, which a game registers like any other.
+The implementation of each API that `cog_plugin_register_builtins` registers; a game registers any other in its place.
 _Avoid_: default plugin, core plugin
+
+**Headless**:
+An implementation that does its API's work with no device behind it: no window, GPU or sound card, its time and input given to it.
+_Avoid_: null, dummy, stub
 
 **Composition**:
 The plugins a game registers, in the order it registers them, which is the order they wrap each other in.
