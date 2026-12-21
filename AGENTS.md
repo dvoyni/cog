@@ -39,7 +39,7 @@ The build needs exactly Zig 0.17.1. On a fresh checkout nothing else is set up: 
   - `-Dsingle-thread` builds the web's single-thread mode natively; the web always has it.
   - `-Dsdk=<path>` builds the Apple targets against that SDK instead of the one `xcrun` finds, which needs Xcode.
   - `-Dndk=<path to the NDK>` builds the Android targets against that NDK's sysroot; without it, `ANDROID_NDK_HOME`, then `ANDROID_NDK_ROOT`, names it.
-- `zig build test` builds every module's test program and runs it on the host; `-Dtest-filter=<text>` runs only the tests whose names contain it. With a foreign `-Dtarget` the programs build and their runs fail, "unable to execute binaries from the target", but for `wasm32-wasi`: there `node tests/web/runner.js` runs each in Playwright's Chromium, as `test-web` below needs, headed on Linux, so under `xvfb-run` there, and headless elsewhere. CI's Linux job runs it in Debug and ReleaseSmall. For an Android target `tests/android/runner.c` runs each on the device adb sees, through `adb shell`, from a folder of its own under `-Dandroid-test-folder=<path>`, `/data/local/tmp/cog` when left out; adb comes from `PATH`, else the platform-tools of the SDK `ANDROID_HOME` or `ANDROID_SDK_ROOT` names, and `ANDROID_SERIAL` names the device where several are attached. CI's Linux job runs it on an x86_64 emulator in both thread modes. For `aarch64-ios-simulator` `tests/ios/runner.c` runs each in the booted Simulator through `xcrun simctl spawn`, a device booted headless with `xcrun simctl boot`, as the runner says where none is; where a spawned process gets no Metal, or `COG_SIMULATOR_APP` is set, it runs each as an app instead, bundled with the host's `cogtool` and started with `xcrun simctl launch`. CI's macOS job runs it in both thread modes. `-Dkcov` runs them under kcov, their children forked so that it counts them, merges the report into `zig-out/kcov/kcov-merged/cobertura.xml`, as CI's Linux job does for Codecov, and without a filter checks it; it needs kcov, so Linux.
+- `zig build test` builds every module's test program and runs it on the host, and `zig build test-<module>` one alone, such as `zig build test-scene`, or `test-harness`, `test-wickwalk` and `test-cogtool`; `-Dtest-filter=<text>` runs only the tests whose names contain it. On the host and on the web the programs run at once, their reports shown as each ends, but for platform's and gfx's on the host, which open windows, and run while no other windowed program or example does; ui's and scene's run as several shards at once. With a foreign `-Dtarget` the programs build and their runs are skipped, but for `wasm32-wasi`: there `node tests/web/runner.js` runs each in Playwright's Chromium, as `test-web` below needs, headed on Linux, so under `xvfb-run` there, and headless elsewhere. CI's Linux job runs it in Debug and ReleaseSmall. For an Android target `tests/android/runner.c` runs each on the device adb sees, through `adb shell`, from a folder of its own under `-Dandroid-test-folder=<path>`, `/data/local/tmp/cog` when left out; adb comes from `PATH`, else the platform-tools of the SDK `ANDROID_HOME` or `ANDROID_SDK_ROOT` names, and `ANDROID_SERIAL` names the device where several are attached. CI's Linux job runs it on an x86_64 emulator in both thread modes. For `aarch64-ios-simulator` `tests/ios/runner.c` runs each in the booted Simulator through `xcrun simctl spawn`, a device booted headless with `xcrun simctl boot`, as the runner says where none is; where a spawned process gets no Metal, or `COG_SIMULATOR_APP` is set, it runs each as an app instead, bundled with the host's `cogtool` and started with `xcrun simctl launch`. CI's macOS job runs it in both thread modes. `-Dkcov` runs them under kcov, their children forked so that it counts them, merges the report into `zig-out/kcov/kcov-merged/cobertura.xml`, as CI's Linux job does for Codecov, and without a filter checks it; it needs kcov, so Linux.
 - `zig build test-apk -Dtarget=<an Android triple>` bundles every example as an APK with the host's `cogtool bundle android`, which needs the Android SDK's build-tools 35 or later, its platform 35 and a JDK, as Commands' `dex` finds them, with its launcher icons, locked to landscape and signed with a release key the JDK's `keytool` makes in the build's cache; then `tests/android/runner.c` takes each in turn on the device adb sees: installs it, starts it, waits for cog's start line in logcat, and where the runner declares errors for its example for it to end by itself, stops it, fails on any error it logged but those the runner declares for its example, and uninstalls it. CI's Linux job runs it on its x86_64 emulator.
 - `zig build test-web` builds the games in `tests/web/` and the minimal example for `wasm32-wasi` at `-Doptimize`, whatever `-Dtarget` says, into `zig-out/web-tests/<name>/`, checks they import nothing from WASI, and runs them with `node tests/web/smoke.js` in Playwright's Chromium, headless and muted; it also builds the test programs in `tests/web/programs/` and checks `tests/web/runner.js` on them, so on Linux it needs a display too. It needs node, and Playwright and its Chromium installed where `NODE_PATH` and `PLAYWRIGHT_BROWSERS_PATH` point, as CI's Linux job installs them. CI's Linux job runs it in Debug and ReleaseSmall; the suite below leaves it out, since it needs both.
 - `zig build check-headers` checks the headers against `api.md`, C11, C++ and the libraries.
@@ -55,54 +55,11 @@ The build needs exactly Zig 0.17.1. On a fresh checkout nothing else is set up: 
 
 ## The suite
 
-The suite is what CI runs (`.github/workflows/ci.yml`), and it passes before work is handed over. On a Mac, for the host:
+The suite is what CI runs (`.github/workflows/ci.yml`), and `tests/suite.sh` runs all of it this machine can, its independent lines at once, and fails where any fails, printing each line's outcome and time and the end of each failed line's log, all of which it keeps in `zig-out/suite/`. On either system it runs the four host lines, Debug with `install`, every `check-*` step this system runs, `examples`, `run-minimal` and `run-files`, ReleaseFast, single-thread and ReleaseSmall, the tools zips and every target's zip in Debug and its release mode, ReleaseSmall for the web's, each checked and its examples built. On Linux it adds `test-web` and the web's test programs in Debug and ReleaseSmall, and builds Windows' test programs; it needs a display server it starts itself, so `Xvfb`, on `PATH` or named by `XVFB`, node and Playwright as `test-web` needs, and an NDK as Commands says. On a Mac it adds the Apple targets' zips, the Simulator's tests in both thread modes, on a device booted with no window, `xcrun simctl boot <device>`, the minimal example started in a Simulator device of the script's own, the zips linked by Apple clang for the device's SDK and the Simulator's, and `cog.h` compiled as C++. `tests/suite.sh host` runs the host lines alone.
 
-```sh
-zig build install test check-headers check-wgpu check-vendor check-plugins check-web examples run-minimal run-files
-zig build install test check-headers check-wgpu check-vendor check-plugins run-files -Doptimize=ReleaseFast
-zig build test check-headers check-wgpu examples run-files -Dsingle-thread
-zig build test -Doptimize=ReleaseSmall
-```
+When it runs:
 
-Then every zip, as CI's Linux and macOS jobs build them, with an NDK passed or set as Commands says, the tools zips first:
-
-```sh
-zig build tools-zip check-tools-zip
-for target in x86_64-linux-gnu aarch64-linux-gnu x86_64-windows-gnu aarch64-windows-gnu aarch64-linux-android x86_64-linux-android wasm32-wasi; do
-  release=ReleaseFast
-  if [ "$target" = wasm32-wasi ]; then release=ReleaseSmall; fi
-  for optimize in Debug "$release"; do
-    zig build zip check-zip check-headers check-vendor check-plugins examples -Dtarget="$target" -Doptimize="$optimize"
-  done
-done
-for target in aarch64-macos aarch64-ios aarch64-ios-simulator; do
-  for optimize in Debug ReleaseFast; do
-    zig build zip check-zip check-vendor check-plugins examples -Dtarget="$target" -Doptimize="$optimize"
-  done
-done
-```
-
-Then every test program in the Simulator, in both thread modes, on a device booted with no window, `xcrun simctl boot <device>`:
-
-```sh
-zig build test -Dtarget=aarch64-ios-simulator
-zig build test -Dtarget=aarch64-ios-simulator -Dsingle-thread
-```
-
-Then the minimal example, bundled by `cogtool bundle ios --simulator`, starts in a Simulator device of the script's own, booted with no window and deleted after:
-
-```sh
-zig build examples -Dtarget=aarch64-ios-simulator
-tests/build/simulator_app.sh zig-out/bin/cogtool zig-out/examples/minimal zig-out/cog-*-ios-aarch64-simulator-debug.zip
-```
-
-Then Apple clang links a program with the macOS zips' README lines, and with the iOS zips' for the device's SDK and the Simulator's, and compiles `cog.h` as C++:
-
-```sh
-for zip in zig-out/cog-*-macos-aarch64-*.zip; do tests/build/zip_links.sh "$zip" cc clang; done
-for zip in zig-out/cog-*-ios-aarch64-debug.zip zig-out/cog-*-ios-aarch64-release.zip; do RUN=none tests/build/zip_links.sh "$zip" cc "xcrun --sdk iphoneos clang -target arm64-apple-ios15.0"; done
-for zip in zig-out/cog-*-ios-aarch64-simulator-*.zip; do RUN=none tests/build/zip_links.sh "$zip" cc "xcrun --sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator"; done
-clang++ -std=c++11 -Wall -Wextra -Wpedantic -Werror -Iinclude -fsyntax-only tests/headers/cxx.cpp
-```
+- **A sub-ticket under an umbrella** runs only the test programs of the modules it touches and of those built on them, on this machine alone, as `zig build test-<module> ...` does: core, math or the harness's `tests/test.c` all of them; platform its own, gfx's, audio's, scene's, ui's and wickwalk's; gfx its own, scene's, ui's and wickwalk's; audio its own, scene's and wickwalk's; ecs its own, scene's, ui's and wickwalk's; scene its own, ui's and wickwalk's; ui its own and wickwalk's; tween its own; `cogtool` its own. A change to a header or `api.md` adds `zig build check-headers`, and one to `build.zig` the steps it changes.
+- **An umbrella, or a ticket with no parent,** runs the full suite once, before its PR: `tests/suite.sh` on Linux and on a Mac at the same time.
 
 What a Mac cannot run, the Linux and Windows tests on their own machines and the zips' links with gcc, MSVC and `zig cc` on Linux, CI runs on every push.

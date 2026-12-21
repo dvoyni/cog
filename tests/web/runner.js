@@ -1,7 +1,8 @@
 // The runner of a test program on the web (architecture.md, Testing): `zig build test` for wasm32 builds each module's
 // test program into a folder with cog.js, harness.html and the files its tests read, and runs this on it. It serves the
 // folder from localhost, loads harness.html in Playwright's Chromium, muted, prints what the program writes to the
-// console, and exits with the program's exit code, or 1 if it trapped, hung or could not start.
+// console on stderr, as a native test program reports, and exits with the program's exit code, or 1 if it trapped, hung
+// or could not start. COG_TEST_SHARD, the shard of its tests the build runs, reaches the program's environment.
 //
 //   node runner.js [--name=<program>] [--test-timeout=<seconds>] [--chromium-arg=<flag>]... <folder> [<argument>...]
 //
@@ -101,7 +102,7 @@ async function runProgram(options) {
     let test = null, child = null, timer = null;
     const nameRunningTest = () => (test ? `, in ${test}${child ? `, in its child ${child}` : ""}` : "");
     const fail = (why) => {
-      console.log(`${options.name}${nameRunningTest()}: ${why}`);
+      console.error(`${options.name}${nameRunningTest()}: ${why}`);
       resolveCode(1);
     };
     // Each test, and each child, is given the timeout anew; so is the program's start.
@@ -110,7 +111,7 @@ async function runProgram(options) {
       timer = setTimeout(() => fail(`no end after ${options.testTimeout} s: it hangs, or stopped stepping`),
         options.testTimeout * 1000);
     };
-    page.on("console", (message) => console.log(message.text()));
+    page.on("console", (message) => console.error(message.text()));
     page.on("pageerror", (error) => fail(`the page threw: ${error.stack ?? error}`));
     page.on("crash", () => fail("the page crashed"));
     // The reports come through a binding of the DevTools protocol's own, which answers nothing: Playwright's exposed
@@ -137,7 +138,8 @@ async function runProgram(options) {
     });
     await page.exposeFunction("harnessResizeViewport", (width, height) => page.setViewportSize({ width, height }));
     watch();
-    const query = new URLSearchParams({ args: JSON.stringify(options.programArgs) });
+    const env = process.env.COG_TEST_SHARD ? [`COG_TEST_SHARD=${process.env.COG_TEST_SHARD}`] : [];
+    const query = new URLSearchParams({ args: JSON.stringify(options.programArgs), env: JSON.stringify(env) });
     page.goto(`http://127.0.0.1:${server.address().port}/harness.html?${query}`).catch((error) => fail(String(error)));
     const exitCode = await code;
     clearTimeout(timer);

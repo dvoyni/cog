@@ -345,11 +345,24 @@ enum test_outcome test_run_one(const struct test *test, char *message, size_t si
     return run_with(test, message, size, true);
 }
 
-struct test_counts test_run(const struct test *test, const char *filter, FILE *out) {
+bool test_shard_parse(const char *text, struct test_shard *shard) {
+    if (!text || !*text) {
+        *shard = test_whole;
+        return true;
+    }
+    int index, count, end = 0;
+    if (sscanf(text, "%d/%d%n", &index, &count, &end) != 2 || text[end] != '\0' || index < 0 || index >= count)
+        return false;
+    *shard = (struct test_shard){index, count};
+    return true;
+}
+
+struct test_counts test_run(const struct test *test, const char *filter, struct test_shard shard, FILE *out) {
     struct test_counts counts = {};
     char message[4096];
-    for (; test; test = test->next) {
+    for (int picked = 0; test; test = test->next) {
         if (filter && !strstr(test->name, filter)) continue;
+        if (picked++ % shard.count != shard.index) continue;
         switch (test_run_one(test, message, sizeof message)) {
         case TEST_PASSED:
             counts.passed++;
@@ -721,6 +734,12 @@ int main(int argc, char **argv) {
 #endif
     program = argc > 0 ? argv[0] : "";
     if (argc == 3 && strcmp(argv[1], "--child") == 0) return end_process(run_child(argv[2]));
+    const char *shard_text = getenv("COG_TEST_SHARD");
+    struct test_shard shard;
+    if (!test_shard_parse(shard_text, &shard)) {
+        fprintf(stderr, "%s: COG_TEST_SHARD names no shard, <index>/<count>: %s\n", program_name(program), shard_text);
+        return end_process(2);
+    }
     if (!test_fork_start(run_child)) {
         fprintf(stderr, "%s: its children cannot be forked: %s\n", program_name(program), strerror(errno));
         return 1;
@@ -740,12 +759,13 @@ int main(int argc, char **argv) {
     if (trace_folder && *trace_folder)
         snprintf(trace_path, sizeof trace_path, "%s/%s-%lu.txt", trace_folder, program_name(program), process_id);
 #endif
-    struct test_counts counts = test_run(first, filter, stdout);
+    // The report goes to stderr, which the build shows for a run whose output it captures.
+    struct test_counts counts = test_run(first, filter, shard, stderr);
     test_fork_stop();
 #if !defined(__wasm__)
     if (trace_path[0]) remove(trace_path);
 #endif
-    printf("%s: %d passed, %d failed, %d skipped\n", argc > 0 ? program_name(argv[0]) : "tests",
-           counts.passed, counts.failed, counts.skipped);
+    fprintf(stderr, "%s: %d passed, %d failed, %d skipped\n", argc > 0 ? program_name(argv[0]) : "tests",
+            counts.passed, counts.failed, counts.skipped);
     return end_process(counts.failed ? 1 : 0);
 }

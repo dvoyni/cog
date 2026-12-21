@@ -11,9 +11,10 @@
 // written in, so checks sit in the test's body or in void helpers.
 //
 // The program runs the tests whose names contain its first argument, every
-// test without one or with "", and gives the arguments after it to its tests
-// through test_arg. It ends with the counts of passed, failed and skipped
-// tests. Any failure makes it exit with 1. On the web it runs in a page of
+// test without one or with "", those of the shard COG_TEST_SHARD names alone
+// where it is set, and gives the arguments after it to its tests through
+// test_arg. It reports on stderr each failure and skip, then the counts of
+// passed, failed and skipped tests. Any failure makes it exit with 1. On the web it runs in a page of
 // Playwright's Chromium, whose runner, tests/web/runner.js, passes it its
 // arguments, prints its output and exits with its code.
 //
@@ -229,7 +230,21 @@ struct test_counts {
 // message a failure or skip printed: file, line and expression, or the reason.
 enum test_outcome test_run_one(const struct test *test, char *message, size_t size);
 
+// One of `count` shards of the tests a filter picks, so that a program's tests
+// can run as `count` processes at once: the shard at `index`, from 0, runs
+// the filter's index-th test, then every count-th after it.
+struct test_shard {
+    int index, count;
+};
+
+// The one shard of all the tests.
+static const struct test_shard test_whole = {0, 1};
+
+// Reads `text`, COG_TEST_SHARD's "<index>/<count>", into `*shard`, the whole for
+// NULL or "". False, leaving `*shard` as it was, where it names no shard.
+bool test_shard_parse(const char *text, struct test_shard *shard);
+
 // Runs the tests from `first` on whose names contain `filter`, all of them for
-// NULL or "", and counts their outcomes. Each failure and skip is printed to
-// `out` with its message; a NULL `out` prints nothing.
-struct test_counts test_run(const struct test *first, const char *filter, FILE *out);
+// NULL or "", those of `shard` alone, and counts their outcomes. Each failure
+// and skip is printed to `out` with its message; a NULL `out` prints nothing.
+struct test_counts test_run(const struct test *first, const char *filter, struct test_shard shard, FILE *out);
