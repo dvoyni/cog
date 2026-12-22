@@ -259,6 +259,21 @@
 +}
 +#endif
 +#endif // COG_PUBLIC_TWEEN_H
+=== cog/plugins/storefront.h
+@@
++// cog/plugins/storefront.h: storefront's api: what a game tells the store it is sold on and asks of it. Transcribed
++// from docs/api.md, storefront; a change here changes api.md in the same commit.
++#ifndef COG_PUBLIC_STOREFRONT_H
++#define COG_PUBLIC_STOREFRONT_H
++#include "core.h"
++#ifdef __cplusplus
++extern "C" {
++#endif
+@@
++#ifdef __cplusplus
++}
++#endif
++#endif // COG_PUBLIC_STOREFRONT_H
 === cog/test.h
 @@
 +// cog/test.h: drives the engine one frame at a time, in place of cog_run's loop. Transcribed from docs/api.md, Tests;
