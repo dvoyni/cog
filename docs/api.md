@@ -3564,10 +3564,11 @@ void cog_storefront_standalone_register(void);
 // Puts the game on Steam, as the Steam app app_id: Steam opens inside the call, before any window. Called after the
 // builtins, whose core and platform it calls, and after cog_plugin_register_files for the folder that holds Steam's
 // library. Steam's storefront takes the place of whatever is there under COG_STOREFRONT_API, the language picked in
-// Steam under COG_LOCALE_API, and Steam's overlay, for web links while it is on, under COG_BROWSER_API. Where Steam
-// starts the game again through itself, logs so and calls exit(0). Without Steam it logs one warning why, and the game
-// runs on. An app_id of 0 registers nothing and sets the last error. On the web, iOS and Android it does nothing, so
-// standalone stays. Requires core and platform.
+// Steam under COG_LOCALE_API, and Steam's overlay, for web links while it is on, under COG_BROWSER_API; the text input
+// under COG_TEXT_INPUT_API is wrapped, so that Steam's keyboard comes beside a text field. Where Steam starts the game
+// again through itself, logs so and calls exit(0). Without Steam it logs one warning why, and the game runs on. An
+// app_id of 0 registers nothing and sets the last error. On the web, iOS and Android it does nothing, so standalone
+// stays. Requires core and platform.
 void cog_storefront_steam_register(uint32_t app_id);
 ```
 

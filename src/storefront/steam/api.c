@@ -39,6 +39,7 @@ static void run_frame(void *) {
     cog_steam_lock();
     cog_steam.SteamAPI_RunCallbacks();
     cog_steam_unlock();
+    cog_steam_update_keyboard();
     cog_steam_upload_changes(false);
 }
 
@@ -56,6 +57,7 @@ void cog_storefront_steam_register(uint32_t app_id) {
     if (!cog_steam.is_open) return;
     read_player_name();
     cog_steam_register_locale();
+    cog_steam_register_text_input();
     cog_steam_register_browser();
     cog_plugin_register_lifetime(&(cog_plugin_lifetime){.frame = run_frame, .shutdown = shut_down}, nullptr);
 }

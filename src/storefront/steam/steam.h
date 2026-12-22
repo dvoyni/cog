@@ -16,6 +16,9 @@
     X(void, SteamAPI_RunCallbacks, (void))                                                                             \
     X(const char *, SteamAPI_ISteamApps_GetCurrentGameLanguage, (void *apps))                                          \
     X(const char *, SteamAPI_ISteamFriends_GetPersonaName, (void *friends))                                            \
+    X(bool, SteamAPI_ISteamUtils_ShowFloatingGamepadTextInput,                                                         \
+      (void *utils, int mode, int x, int y, int w, int h)) /* the field, in window pixels */                           \
+    X(bool, SteamAPI_ISteamUtils_DismissFloatingGamepadTextInput, (void *utils))                                       \
     X(bool, SteamAPI_ISteamUserStats_GetAchievement, (void *user_stats, const char *name, bool *is_unlocked))          \
     X(bool, SteamAPI_ISteamUserStats_GetStatInt32, (void *user_stats, const char *name, int32_t *value))               \
     X(bool, SteamAPI_ISteamUserStats_SetAchievement, (void *user_stats, const char *name))                             \
@@ -63,6 +66,12 @@ void cog_steam_open(uint32_t app_id);
 
 // Puts the language picked in Steam in the place of the system's, unless cog has no tag for it. Steam is open.
 void cog_steam_register_locale(void);
+
+// Wraps the text input registered, so that each request for it asks for Steam's keyboard too. Steam is open.
+void cog_steam_register_text_input(void);
+
+// Shows or dismisses Steam's keyboard, as the last request since the previous frame asked. Called each frame.
+void cog_steam_update_keyboard(void);
 
 // Uploads the unlocks and stats Steam has not had yet, if it is time to, or whatever the time where is_last. A failure
 // is logged. Steam is open.
