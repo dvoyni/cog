@@ -11,7 +11,8 @@ reexported-libraries:
 exports:
   - targets:         [ arm64-macos ]
     symbols:         [ _NSKeyValueChangeNewKey, _NSZeroPoint ]
-    objc-classes:    [ NSAttributedString, NSNotificationCenter, NSOperationQueue, NSProcessInfo, NSString ]
+    objc-classes:    [ NSAttributedString, NSMutableURLRequest, NSNotificationCenter, NSOperationQueue, NSProcessInfo,
+                       NSString, NSURLSession, NSURLSessionConfiguration ]
 --- !tapi-tbd
 tbd-version:     4
 targets:         [ arm64-macos ]
@@ -27,7 +28,7 @@ exports:
                        _CFURLGetFileSystemRepresentation, _CFURLGetString,
                        _CFRunLoopRunInMode, _NSDefaultRunLoopMode, ___CFConstantStringClassReference, ___NSArray0__,
                        _kCFAbsoluteTimeIntervalSince1970, _kCFRunLoopDefaultMode ]
-    objc-classes:    [ NSArray, NSDate, NSDictionary, NSURL ]
+    objc-classes:    [ NSArray, NSData, NSDate, NSDictionary, NSMutableSet, NSURL ]
 --- !tapi-tbd
 tbd-version:     4
 targets:         [ arm64-macos ]

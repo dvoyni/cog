@@ -159,7 +159,7 @@ const test_programs = [_]Sources{
     .{ .dir = "ui", .shards = 3, .files = &.{ "example_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
-    .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "quit_tests.c", "builtin/curl_tests.c", "builtin/redirect_tests.c", "builtin/request_tests.c", "builtin/websocket_tests.c", "headless/request_tests.c", "headless/websocket_tests.c" } },
+    .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "quit_tests.c", "builtin/curl_tests.c", "builtin/redirect_tests.c", "builtin/request_tests.c", "builtin/session_tests.c", "builtin/websocket_tests.c", "headless/request_tests.c", "headless/websocket_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "menus.c", "sounds.c" } },
@@ -203,8 +203,8 @@ const Sources = struct {
     /// program's page on the web, laid out as an example's (`addShipped`).
     web_files: ?[]const u8 = null,
     /// The server a test program talks to, a file under `tests/` that node
-    /// runs, which runs the program on the host with its port in the
-    /// environment.
+    /// runs, which runs the program, or its device's runner, with its port in
+    /// the environment.
     server: ?[]const u8 = null,
     /// A file under `tests/` that is built into a shared library, whose bytes
     /// a test program embeds as `<carried_library>`, to write out and load;
@@ -621,7 +621,7 @@ fn testRuns(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources, wit
     const runs_here = web or runsNatively(b, o.target.result);
     const runs = b.allocator.alloc(*std.Build.Step.Run, if (runner == null) p.shards else 1) catch @panic("OOM");
     for (runs, 0..) |*run, i| {
-        run.* = if (runner) |r| deviceTestRun(b, exe, r) else if (web) webTestRun(b, exe, p, packer.?) else hostTestRun(b, exe, p, merge);
+        run.* = if (runner) |r| deviceTestRun(b, exe, p, r) else if (web) webTestRun(b, exe, p, packer.?) else hostTestRun(b, exe, p, merge);
         // An argument, not an environment variable, which would keep the
         // whole environment as it was when the build was configured.
         if (runs.len > 1) {
@@ -640,14 +640,21 @@ fn testRuns(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources, wit
 /// cannot run it or has no node: there it runs alone, and its tests of the
 /// server skip and say so.
 fn hostTestRun(b: *std.Build, exe: *std.Build.Step.Compile, p: Sources, merge: ?*std.Build.Step.Run) *std.Build.Step.Run {
-    const node = if (p.server != null and runsNatively(b, exe.rootModuleTarget())) b.findProgram(.{ .names = &.{"node"} }) else null;
-    if (node == null) return if (merge) |m| kcovRun(b, exe, m, null) else b.addRunArtifact(exe);
     const run = std.Build.Step.Run.create(b, b.fmt("run {s} by its server", .{exe.name}));
-    run.addArg(node.?);
-    run.addFileArg(b.path(b.fmt("tests/{s}", .{p.server.?})));
+    if (!runsNatively(b, exe.rootModuleTarget()) or !addServer(b, run, p))
+        return if (merge) |m| kcovRun(b, exe, m, null) else b.addRunArtifact(exe);
     if (merge) |m| return kcovRun(b, exe, m, run);
     run.addArtifactArg(exe);
     return run;
+}
+
+/// Starts `run`'s command with `p`'s server, which runs the rest of it with its
+/// port in the environment; false where it has none, or there is no node.
+fn addServer(b: *std.Build, run: *std.Build.Step.Run, p: Sources) bool {
+    const server = p.server orelse return false;
+    run.addArg(b.findProgram(.{ .names = &.{"node"} }) orelse return false);
+    run.addFileArg(b.path(b.fmt("tests/{s}", .{server})));
+    return true;
 }
 
 /// Lets `run`, a test program's, run beside the build's other steps, its
@@ -686,9 +693,12 @@ fn hostRunnerExe(b: *std.Build, os: []const u8) *std.Build.Step.Compile {
 
 /// The run of a test program, `exe`, by `runner` on its device, which fails
 /// saying what to start, attach or boot where there is none (architecture.md,
-/// Testing). The arguments added after it are the program's.
-fn deviceTestRun(b: *std.Build, exe: *std.Build.Step.Compile, runner: DeviceRunner) *std.Build.Step.Run {
-    const run = b.addRunArtifact(runner.exe);
+/// Testing), and which `p`'s server, where it has one, runs. The arguments
+/// added after it are the program's.
+fn deviceTestRun(b: *std.Build, exe: *std.Build.Step.Compile, p: Sources, runner: DeviceRunner) *std.Build.Step.Run {
+    const run = std.Build.Step.Run.create(b, "");
+    _ = addServer(b, run, p);
+    run.addArtifactArg(runner.exe);
     run.setName(b.fmt("run {s} through {s}", .{ exe.name, runner.through }));
     if (runner.folder) |folder| run.addArg(folder);
     if (runner.cogtool) |cogtool| {

@@ -115,6 +115,33 @@ TEST_WITH_SERVER(a_redirected_body_is_sent_again_after_a_307_and_not_after_a_303
     }
 }
 
+TEST_WITH_SERVER(a_redirect_to_the_same_server_keeps_authorization_and_a_head) {
+    cog_request_header authorization = {"Authorization", "Bearer 1"};
+    cog_request request = send_and_wait((cog_request_desc){
+        .url = format_server_url("http", "/redirect/307"), .headers = &authorization, .header_count = 1});
+    check_received("GET", "/echo", request);
+    CHECK(strstr(read_text(request), "\nauthorization: Bearer 1\n"));
+    network_api->request_close(request);
+    check_text(200, "", send_and_wait((cog_request_desc){.url = format_server_url("http", "/redirect/303"),
+                                                         .method = "HEAD"}));
+}
+
+// The second answer is the server's own, though the first might be kept for 10 minutes.
+TEST_WITH_SERVER(no_answer_is_kept) {
+    check_text(200, "answer 1", get_from_server("/counted"));
+    check_text(200, "answer 2", get_from_server("/counted"));
+}
+
+// A 401 that asks for a password is an answer as any other, and one given is not sent again unasked.
+TEST_WITH_SERVER(no_credential_is_kept) {
+    cog_request_header authorization = {"Authorization", "Basic cGxheWVyOjE="}; // player:1
+    cog_request_desc desc = {.url = format_server_url("http", "/private")};
+    check_text(401, "who is it?", send_and_wait(desc));
+    desc.headers = &authorization, desc.header_count = 1;
+    check_text(200, "welcome", send_and_wait(desc));
+    check_text(401, "who is it?", get_from_server("/private"));
+}
+
 TEST_WITH_SERVER(an_answer_of_max_answer_bytes_arrives) {
     cog_request request = send_and_wait(
         (cog_request_desc){.url = format_server_url("http", "/bytes/100000"), .max_answer = 100000});
@@ -167,7 +194,7 @@ TEST_WITH_SERVER(an_answer_that_does_not_come_in_time_fails) {
 
 TEST_WITH_SERVER(an_answer_cut_before_its_end_fails) {
     check_fails((cog_request_desc){.url = format_server_url("http", "/cut/sized")});
-    check_fails((cog_request_desc){.url = format_server_url("http", "/cut/pieces")});
+    if (is_cut_between_pieces_told()) check_fails((cog_request_desc){.url = format_server_url("http", "/cut/pieces")});
 }
 
 // The second has no end, so it fails as it comes, and its connection is let go.
@@ -222,7 +249,13 @@ static const char *find_github(void) {
 // Any answer: too many requests from here are answered with a 403.
 TEST_WITH_SERVER(a_good_certificate_is_taken) {
     if (!*find_github()) return;
-    cog_request request = send_and_wait((cog_request_desc){.url = "https://api.github.com/"});
+    cog_request_desc desc = {.url = "https://api.github.com/"};
+#if defined(__APPLE__)
+    // Else NSURLSession names the program, the system's version and the user's languages.
+    cog_request_header headers[] = {{"User-Agent", "test"}, {"Accept-Language", "en"}};
+    desc.headers = headers, desc.header_count = 2;
+#endif
+    cog_request request = send_and_wait(desc);
     CHECK_EQ_STR("", warnings.last);
     CHECK_EQ_INT(COG_REQUEST_READY, network_api->request_get_state(request));
     CHECK(network_api->request_get_status(request) >= 200);

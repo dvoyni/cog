@@ -21,6 +21,9 @@ const zlib = require("node:zlib");
 // What happened to a request under a name of its test's: each a promise, kept as it comes, with what resolves it.
 const happenings = new Map();
 
+// How many times /counted was asked for.
+let countedAnswers = 0;
+
 function getHappening(what, name) {
   const key = `${what} ${name}`;
   if (!happenings.has(key)) happenings.set(key, Promise.withResolvers());
@@ -70,6 +73,24 @@ const answers = {
   // To /echo, giving a cookie on the way.
   redirect: (request, response, status) =>
     answer(response, Number(status), "moved", { Location: "/echo", "Set-Cookie": "visited=1; Path=/" }),
+  // Away from this address: to another host's name, to https:// or to no server at all.
+  "redirect-to"(request, response, where) {
+    const port = request.socket.localPort;
+    const locations = {
+      localhost: `http://localhost:${port}/echo`,
+      https: `https://127.0.0.1:${port}/echo`,
+      data: "data:text/plain,none",
+    };
+    answer(response, 307, "moved", { Location: locations[where] });
+  },
+  // An answer a cache may keep, which counts those this server gave.
+  counted: (request, response) =>
+    answer(response, 200, `answer ${++countedAnswers}`, { "Cache-Control": "max-age=600" }),
+  // For those who give their name.
+  private(request, response) {
+    if (request.headers.authorization) answer(response, 200, "welcome");
+    else answer(response, 401, "who is it?", { "WWW-Authenticate": 'Basic realm="players"' });
+  },
   loop: (request, response) => answer(response, 302, "moved", { Location: "/loop" }),
   // Half of an answer, whose length is told or whose last piece is to come, then the connection is cut.
   cut(request, response, how) {

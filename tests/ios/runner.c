@@ -4,8 +4,8 @@
 //     runner <cogtool> <cog> <program> [<argument>...]
 //
 // It checks that a Simulator device is booted, then runs the program in it through `xcrun simctl spawn booted` with the
-// arguments, the filter first, and GITHUB_ACTIONS as the runner has it, and exits with the program's exit code, which
-// simctl returns. A spawned process sees the Mac's files, so the program runs where the build wrote it, by its full
+// arguments, the filter first, and GITHUB_ACTIONS and COG_NETWORK_SERVER as the runner has them, and exits with the
+// program's exit code, which simctl returns. A spawned process sees the Mac's files, so the program runs where the build wrote it, by its full
 // path, which it spawns its children by: nothing is copied. Its output comes through as it writes it.
 //
 // A spawned process may get no Metal, as where the Mac lends the Simulator no GPU, while an app's process gets it. So
@@ -201,6 +201,9 @@ int main(int argc, char **argv) {
     // would natively, through the variable simctl passes on without its prefix, to a spawned process and an app alike.
     const char *actions = getenv("GITHUB_ACTIONS");
     if (actions && *actions) setenv("SIMCTL_CHILD_GITHUB_ACTIONS", actions, 1);
+    // The port of the tests' server on the Mac, whose localhost is the Simulator's too.
+    const char *port = getenv("COG_NETWORK_SERVER");
+    if (port) setenv("SIMCTL_CHILD_COG_NETWORK_SERVER", port, 1);
     const char *asked = getenv("COG_SIMULATOR_APP");
     if (asked && *asked) {
         printf("%s: COG_SIMULATOR_APP is set, so it runs as a Simulator app\n", name);
