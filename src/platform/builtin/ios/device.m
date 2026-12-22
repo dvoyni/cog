@@ -1,7 +1,7 @@
-// iOS's answers to the device calls (api.md, Device; architecture.md, Platform info and device; platform.h). URLs open
-// through UIApplication, keep-awake is its idle timer disabled, and a vibration is one continuous Core Haptics event. A
-// plain executable, as xcrun simctl spawn runs, has no UIApplication: its URLs are logged and opened nowhere, and
-// keep-awake does nothing.
+// iOS's answers to the device calls (api.md, Device and browser; architecture.md, Platform info and device;
+// platform.h). URLs open through UIApplication, keep-awake is its idle timer disabled, and a vibration is one
+// continuous Core Haptics event. A plain executable, as xcrun simctl spawn runs, has no UIApplication: its URLs are
+// logged and opened nowhere, and keep-awake does nothing.
 
 #import <CoreHaptics/CoreHaptics.h>
 #import <UIKit/UIKit.h>

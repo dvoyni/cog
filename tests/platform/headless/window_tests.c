@@ -255,7 +255,7 @@ static void check_requests(void) {
     text_input_api->set_text_input(COG_TEXT_INPUT_EMAIL);
     text_input_api->set_text_input_area((cog_rect){1, 2, 3, 4}, 1);
     // A scheme no program answers, were it asked.
-    platform_api->open_url("cog-test:nothing");
+    browser_api->open_url("cog-test:nothing", 0);
     platform_api->vibrate(1, 1);
     platform_api->set_keep_awake(false);
     platform_api->set_keep_awake(true);

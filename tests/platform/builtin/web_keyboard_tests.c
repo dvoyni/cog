@@ -578,6 +578,36 @@ TEST(on_the_web_chromiums_composition_is_read_with_its_caret_and_its_enter_commi
     check_child(&child);
 }
 
+// Asked on again with the kind it has, mid-composition, the hidden input keeps the focus and the composition goes on.
+
+static void check_asking_again_mid_composition(void) {
+    text_input_api->set_text_input(COG_TEXT_INPUT_TEXT);
+    platform_api->test_step();
+    set_composition("に", 1, 1);
+    platform_api->test_step();
+    text_input_api->set_text_input(COG_TEXT_INPUT_TEXT);
+    platform_api->test_step();
+    CHECK(hidden_input_focused());
+    CHECK_EQ_STR("", read_in_update.events);
+    CHECK_EQ_STR("\"に\" 3-3", read_in_update.composition);
+    set_composition("にほ", 2, 2);
+    platform_api->test_step();
+    CHECK_EQ_STR("composition \"にほ\" 6-6", read_in_update.events);
+}
+
+TEST_CHILD(web_keyboard_composes_on) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    CHECK_EQ_INT(0, run_windowed(check_asking_again_mid_composition));
+}
+
+TEST(on_the_web_text_input_asked_again_with_its_kind_mid_composition_keeps_the_composition) {
+    SKIP_WITHOUT_WEBGPU();
+    struct test_child child;
+    SPAWN(web_keyboard_composes_on, &child);
+    check_child(&child);
+}
+
 // Text input turned off mid-composition types the composition, and ends it, in the update after.
 
 static void check_turning_off_mid_composition(void) {

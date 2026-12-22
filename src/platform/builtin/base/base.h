@@ -162,12 +162,16 @@ typedef struct cog_system_info {
     uint64_t ram_total;
 } cog_system_info;
 
-// Each system's, from any thread: fills *info, all zero when given, as the first platform_api->get_platform_info asks.
+// Each system's, from any thread: fills *info, all zero when given, as the first platform_api->get_platform_info or
+// locale_api->get_language asks.
 void cog_system_read_info(cog_system_info *info);
 
 // The locale tag's form, every system's, made in place: the system's name up to any encoding or modifier, "_" made
 // "-", so "en_US.UTF-8" and "en-US" both give "en-US"; "C" and "POSIX", which name no language, give "".
 void cog_locale_make_tag(char *locale);
+
+// Registers the language's api, which builtin's and headless's register functions both do.
+void cog_platform_register_locale(void);
 
 // Each system's, from any thread: the RAM available now, in bytes; 0 when it cannot tell.
 uint64_t cog_system_ram_available(void);
@@ -182,8 +186,9 @@ void cog_apple_read_info(cog_system_info *info);
 
 // ---- The device calls' arguments (architecture.md, Platform info and device): base/device.c's, from any thread
 
-// Whether platform_api->open_url may be given url: not NULL, not empty, and with a scheme. If not, fails call.
-bool cog_check_url(const char *call, const char *url);
+// Whether browser_api->open_url may be given url and flags: url not NULL, not empty, and with a scheme, and flags of
+// COG_BROWSER_*'s alone. If not, fails call.
+bool cog_check_url(const char *call, const char *url, uint32_t flags);
 
 // Whether platform_api->vibrate may be given strength and seconds: from 0 to 1, and 0 or more. If not, fails call.
 bool cog_check_vibration(const char *call, float strength, float seconds);

@@ -4,8 +4,8 @@
 #include "platform/headless/headless.h"
 #include "cog.h"
 
-void cog_platform_headless_open_url(const char *url) {
-    (void)cog_check_url("platform_api->open_url", url);
+void cog_platform_headless_open_url(const char *url, uint32_t flags) {
+    (void)cog_check_url("browser_api->open_url", url, flags);
 }
 
 void cog_platform_headless_set_keep_awake(bool) {}

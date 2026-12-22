@@ -1,7 +1,7 @@
-// Windows' answers to the device calls (api.md, Device; architecture.md, Platform info and device, Window events and
-// lifecycle; platform.h). URLs open through ShellExecuteW with COM initialised, keep-awake is the main thread's
-// execution state, and low memory is a LowMemoryResourceNotification polled as each frame begins. A PC does not
-// vibrate.
+// Windows' answers to the device calls (api.md, Device and browser; architecture.md, Platform info and device, Window
+// events and lifecycle; platform.h). URLs open through ShellExecuteW with COM initialised, keep-awake is the main
+// thread's execution state, and low memory is a LowMemoryResourceNotification polled as each frame begins. A PC does
+// not vibrate.
 
 #include "platform/builtin/platform.h"
 #include "cog.h"

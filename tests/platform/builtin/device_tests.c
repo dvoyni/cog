@@ -7,8 +7,8 @@
 // inhibitor; on Android the info matching the system properties, getconf and /proc, and, in a plain executable, which
 // has no activity, a URL logged and opened nowhere, and keep-awake and vibrating doing nothing; on iOS the info
 // matching sysconf and, in the Simulator, its environment, and, in a plain executable, which has no app, a URL logged
-// and opened nowhere, keep-awake doing nothing, and in the Simulator vibrating too (api.md, Platform info, Device;
-// architecture.md, Platform info and device). Engine tests run in a child each.
+// and opened nowhere, keep-awake doing nothing, and in the Simulator vibrating too (api.md, Platform info, Device, locale
+// and browser; architecture.md, Platform info and device). Engine tests run in a child each.
 
 // setenv, unsetenv, mkdtemp, mkfifo and readlink, which glibc declares under -std=c23 only when asked, before the first
 // header.
@@ -54,23 +54,29 @@ TEST(cog_vibrate_within_range_sets_no_error_and_a_strength_outside_0_to_1_or_neg
 }
 
 TEST(cog_open_url_given_null_empty_or_text_without_a_scheme_sets_the_last_error_and_logs_it) {
-    EXPECT_ERROR("platform_api->open_url: url is NULL");
-    platform_api->open_url(nullptr);
-    CHECK_EQ_STR("platform_api->open_url: url is NULL", core_api->get_last_error());
-    EXPECT_ERROR("platform_api->open_url: url is empty");
-    platform_api->open_url("");
-    CHECK_EQ_STR("platform_api->open_url: url is empty", core_api->get_last_error());
+    EXPECT_ERROR("browser_api->open_url: url is NULL");
+    browser_api->open_url(nullptr, 0);
+    CHECK_EQ_STR("browser_api->open_url: url is NULL", core_api->get_last_error());
+    EXPECT_ERROR("browser_api->open_url: url is empty");
+    browser_api->open_url("", 0);
+    CHECK_EQ_STR("browser_api->open_url: url is empty", core_api->get_last_error());
     // A bare path, which Windows' ShellExecuteW would run as a program; a drive letter, which is no scheme; a colon
     // after a path's slash; and a colon with nothing before it.
-    EXPECT_ERROR("platform_api->open_url: url \"notepad.exe\" has no scheme, such as https:");
-    platform_api->open_url("notepad.exe");
-    CHECK_EQ_STR("platform_api->open_url: url \"notepad.exe\" has no scheme, such as https:", core_api->get_last_error());
-    EXPECT_ERROR("platform_api->open_url: url \"C:\\Windows\\notepad.exe\" has no scheme, such as https:");
-    platform_api->open_url("C:\\Windows\\notepad.exe");
-    EXPECT_ERROR("platform_api->open_url: url \"example.com/a:b\" has no scheme, such as https:");
-    platform_api->open_url("example.com/a:b");
-    EXPECT_ERROR("platform_api->open_url: url \"://example.com\" has no scheme, such as https:");
-    platform_api->open_url("://example.com");
+    EXPECT_ERROR("browser_api->open_url: url \"notepad.exe\" has no scheme, such as https:");
+    browser_api->open_url("notepad.exe", 0);
+    CHECK_EQ_STR("browser_api->open_url: url \"notepad.exe\" has no scheme, such as https:", core_api->get_last_error());
+    EXPECT_ERROR("browser_api->open_url: url \"C:\\Windows\\notepad.exe\" has no scheme, such as https:");
+    browser_api->open_url("C:\\Windows\\notepad.exe", 0);
+    EXPECT_ERROR("browser_api->open_url: url \"example.com/a:b\" has no scheme, such as https:");
+    browser_api->open_url("example.com/a:b", 0);
+    EXPECT_ERROR("browser_api->open_url: url \"://example.com\" has no scheme, such as https:");
+    browser_api->open_url("://example.com", 0);
+}
+
+TEST(cog_open_url_given_a_flag_no_name_has_sets_the_last_error_and_logs_it) {
+    EXPECT_ERROR("browser_api->open_url: flags 0x2 has flags no COG_BROWSER_* names");
+    browser_api->open_url("https://example.com", 1u << 1);
+    CHECK_EQ_STR("browser_api->open_url: flags 0x2 has flags no COG_BROWSER_* names", core_api->get_last_error());
 }
 
 // The locale tag's form, shared by every system.
@@ -178,10 +184,11 @@ TEST(windowed_the_gpu_fields_are_empty_before_the_device_and_the_adapters_vendor
 constexpr int string_count = 8;
 
 static cog_platform_info first;
+static const char *first_language;
 static char first_copy[string_count][128];
 static uint32_t mismatches;
 
-static void strings_of(const cog_platform_info *info, const char *strings[string_count]) {
+static void strings_of(const cog_platform_info *info, const char *language, const char *strings[string_count]) {
     strings[0] = info->os_name;
     strings[1] = info->os_version;
     strings[2] = info->device_vendor;
@@ -189,15 +196,15 @@ static void strings_of(const cog_platform_info *info, const char *strings[string
     strings[4] = info->cpu_name;
     strings[5] = info->gpu_vendor;
     strings[6] = info->gpu_name;
-    strings[7] = info->locale;
+    strings[7] = language;
 }
 
 // Counts each string that differs from the first call's, or a first call's string changed meanwhile.
 static bool call_again(void *, uint32_t) {
     cog_platform_info info = platform_api->get_platform_info();
     const char *now[string_count], *then[string_count];
-    strings_of(&info, now);
-    strings_of(&first, then);
+    strings_of(&info, locale_api->get_language(), now);
+    strings_of(&first, first_language, then);
     for (int i = 0; i < string_count; i++)
         if (strcmp(now[i], first_copy[i]) || strcmp(then[i], first_copy[i]))
             __atomic_fetch_add(&mismatches, 1, __ATOMIC_SEQ_CST);
@@ -207,8 +214,9 @@ static bool call_again(void *, uint32_t) {
 static int body_calling_from_many_threads(void *) {
     platform_api->test_step();
     first = platform_api->get_platform_info();
+    first_language = locale_api->get_language();
     const char *strings[string_count];
-    strings_of(&first, strings);
+    strings_of(&first, first_language, strings);
     for (int i = 0; i < string_count; i++) snprintf(first_copy[i], sizeof first_copy[i], "%s", strings[i]);
     cog_job job = core_api->job_run(call_again, nullptr, 256, COG_JOB_HIGH);
     core_api->job_wait(job);
@@ -237,9 +245,10 @@ TEST(the_strings_from_one_call_stay_valid_and_unchanged_across_later_calls_from_
     check_child(&child);
 }
 
-// URLs: from a worker to the main thread's opener, opening no browser, and nothing for NULL or "".
+// URLs: from a worker to the main thread's opener, opening no browser, and nothing for NULL or ""; the same with
+// COG_BROWSER_EXTERNAL.
 
-static char opened[128];
+static char opened[2][128];
 static uint32_t opens;
 static bool opened_on_the_main_thread;
 
@@ -248,20 +257,20 @@ static thread_local bool on_the_main_thread;
 static uint32_t url_opened_from_thread;
 
 static void record_url(const char *url) {
+    if (opens < 2) snprintf(opened[opens], sizeof opened[opens], "%s", url);
     opens++;
-    snprintf(opened, sizeof opened, "%s", url);
     opened_on_the_main_thread = on_the_main_thread;
 }
 
 static bool open_url_from_a_worker(void *, uint32_t) {
     url_opened_from_thread = core_api->job_get_thread_index();
-    platform_api->open_url("https://example.com/a?b=c#d");
+    browser_api->open_url("https://example.com/a?b=c#d", 0);
     return true;
 }
 
 static int body_opening_urls(void *) {
-    platform_api->open_url(nullptr);
-    platform_api->open_url("");
+    browser_api->open_url(nullptr, 0);
+    browser_api->open_url("", 0);
     cog_job job = core_api->job_run(open_url_from_a_worker, nullptr, 1, COG_JOB_HIGH);
     // Waited for without running it here, so a worker runs it; with none, core_api->job_wait runs it on this thread.
     if (core_api->job_get_worker_count() > 0)
@@ -269,6 +278,8 @@ static int body_opening_urls(void *) {
     else
         core_api->job_wait(job);
     core_api->job_release(job);
+    platform_api->test_step();
+    browser_api->open_url("https://example.com/external", COG_BROWSER_EXTERNAL);
     platform_api->test_step();
     return 0;
 }
@@ -279,17 +290,18 @@ TEST_CHILD(opens_urls) {
     on_the_main_thread = true;
     cog_url_opener = record_url;
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {64, 64}}, body_opening_urls, nullptr));
-    CHECK_EQ_UINT(1, opens);
-    CHECK_EQ_STR("https://example.com/a?b=c#d", opened);
+    CHECK_EQ_UINT(2, opens);
+    CHECK_EQ_STR("https://example.com/a?b=c#d", opened[0]);
+    CHECK_EQ_STR("https://example.com/external", opened[1]);
     CHECK(opened_on_the_main_thread);
     if (core_api->job_get_worker_count() > 0) CHECK(url_opened_from_thread > 0);
 }
 
-TEST(cog_open_url_from_a_worker_reaches_the_main_threads_opener_and_null_or_empty_does_nothing) {
+TEST(cog_open_url_from_a_worker_reaches_the_main_threads_opener_external_too_and_null_or_empty_does_nothing) {
     struct test_child child;
     SPAWN(opens_urls, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: platform_api->open_url: url is NULL\nERROR: platform_api->open_url: url is empty\n", after_version(&child));
+    CHECK_EQ_STR("ERROR: browser_api->open_url: url is NULL\nERROR: browser_api->open_url: url is empty\n", after_version(&child));
 }
 
 #if TARGET_OS_OSX
@@ -323,9 +335,9 @@ TEST(platform_info_on_macos_matches_sw_vers_sysctl_and_the_preferred_languages) 
     char languages[256] = "";
     first_line("defaults read -g AppleLanguages 2>/dev/null | sed -n '2s/[\" ,]//gp'", languages, sizeof languages);
     if (*languages)
-        CHECK_EQ_STR(languages, info.locale);
+        CHECK_EQ_STR(languages, locale_api->get_language());
     else
-        CHECK(*info.locale); // the system's own language where the user named none
+        CHECK(*locale_api->get_language()); // the system's own language where the user named none
 }
 
 // Keep-awake: IOKit's assertion, held from the start, let go and taken again at the step after each call, and gone
@@ -469,7 +481,7 @@ TEST(platform_info_on_windows_matches_rtlgetversion_the_bios_and_cpu_registry_va
     CHECK(count > 0);
     copy_as_utf8(languages, expected, sizeof expected);
     CHECK(*expected);
-    CHECK_EQ_STR(expected, info.locale);
+    CHECK_EQ_STR(expected, locale_api->get_language());
 }
 
 // URLs: from a worker to the main thread's ShellExecuteW, replaced so that no browser opens, with COM initialised
@@ -493,7 +505,7 @@ static bool record_launch(const wchar_t *url) {
 
 static bool open_from_a_worker(void *, uint32_t) {
     opened_from_thread = core_api->job_get_thread_index();
-    platform_api->open_url("https://example.com/caf\xc3\xa9?b=c#d");
+    browser_api->open_url("https://example.com/caf\xc3\xa9?b=c#d", 0);
     return true;
 }
 
@@ -504,9 +516,9 @@ TEST_CHILD(device_launches_urls_on_windows) {
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     main_thread = GetCurrentThreadId();
     cog_loop_start();
-    platform_api->open_url(nullptr);
-    platform_api->open_url("");
-    platform_api->open_url("C:\\Windows\\System32\\notepad.exe");
+    browser_api->open_url(nullptr, 0);
+    browser_api->open_url("", 0);
+    browser_api->open_url("C:\\Windows\\System32\\notepad.exe", 0);
     cog_job job = core_api->job_run(open_from_a_worker, nullptr, 1, COG_JOB_HIGH);
     // Waited for without running it here, so a worker runs it; with none, core_api->job_wait runs it on this thread.
     if (core_api->job_get_worker_count() > 0)
@@ -528,9 +540,9 @@ TEST(on_windows_cog_open_url_from_a_worker_reaches_shellexecutew_on_the_main_thr
     struct test_child child;
     SPAWN(device_launches_urls_on_windows, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: platform_api->open_url: url is NULL\n"
-                 "ERROR: platform_api->open_url: url is empty\n"
-                 "ERROR: platform_api->open_url: url \"C:\\Windows\\System32\\notepad.exe\" has no scheme, such as https:\n",
+    CHECK_EQ_STR("ERROR: browser_api->open_url: url is NULL\n"
+                 "ERROR: browser_api->open_url: url is empty\n"
+                 "ERROR: browser_api->open_url: url \"C:\\Windows\\System32\\notepad.exe\" has no scheme, such as https:\n",
                  after_version(&child));
 }
 
@@ -607,7 +619,7 @@ TEST(on_windows_keep_awake_turned_off_before_the_engine_starts_never_requires_th
 TEST(platform_info_on_linux_matches_uname_dmi_cpuinfo_the_cores_online_and_meminfo) {
     cog_platform_info info = platform_api->get_platform_info();
     const char *strings[] = {info.os_name,  info.os_version, info.device_vendor, info.device_name,
-                             info.cpu_name, info.gpu_vendor, info.gpu_name,      info.locale};
+                             info.cpu_name, info.gpu_vendor, info.gpu_name,      locale_api->get_language()};
     for (size_t i = 0; i < sizeof strings / sizeof *strings; i++) CHECK(strings[i]);
     char line[256];
     CHECK_EQ_INT(COG_PLATFORM_LINUX, info.platform);
@@ -644,7 +656,7 @@ TEST_CHILD(device_reads_lang_alone) {
     unsetenv("LC_ALL");
     unsetenv("LC_MESSAGES");
     setenv("LANG", "de_DE.UTF-8", 1);
-    CHECK_EQ_STR("de-DE", platform_api->get_platform_info().locale);
+    CHECK_EQ_STR("de-DE", locale_api->get_language());
 }
 
 TEST_CHILD(device_reads_lang_c) {
@@ -653,7 +665,7 @@ TEST_CHILD(device_reads_lang_c) {
     unsetenv("LC_ALL");
     unsetenv("LC_MESSAGES");
     setenv("LANG", "C", 1);
-    CHECK_EQ_STR("", platform_api->get_platform_info().locale);
+    CHECK_EQ_STR("", locale_api->get_language());
 }
 
 TEST_CHILD(device_reads_lc_messages_before_lang) {
@@ -662,7 +674,7 @@ TEST_CHILD(device_reads_lc_messages_before_lang) {
     unsetenv("LC_ALL");
     setenv("LC_MESSAGES", "fr_FR.UTF-8", 1);
     setenv("LANG", "de_DE.UTF-8", 1);
-    CHECK_EQ_STR("fr-FR", platform_api->get_platform_info().locale);
+    CHECK_EQ_STR("fr-FR", locale_api->get_language());
 }
 
 TEST(on_linux_lang_de_de_utf8_gives_the_locale_de_de_lang_c_gives_none_and_lc_messages_comes_before_lang) {
@@ -696,7 +708,7 @@ TEST(in_an_x11_window_the_gpu_fields_are_empty_before_the_device_and_the_adapter
 // the test reads, waiting for it with no time limit; nothing for NULL, "" or a bare path.
 
 static bool open_example_from_a_worker(void *, uint32_t) {
-    platform_api->open_url("https://example.com");
+    browser_api->open_url("https://example.com", 0);
     return true;
 }
 
@@ -722,9 +734,9 @@ TEST_CHILD(device_opens_urls_through_xdg_open_on_linux) {
 
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     cog_loop_start();
-    platform_api->open_url(nullptr);
-    platform_api->open_url("");
-    platform_api->open_url("/usr/bin/xterm");
+    browser_api->open_url(nullptr, 0);
+    browser_api->open_url("", 0);
+    browser_api->open_url("/usr/bin/xterm", 0);
     cog_job job = core_api->job_run(open_example_from_a_worker, nullptr, 1, COG_JOB_HIGH);
     // Waited for without running it here, so a worker runs it; with none, core_api->job_wait runs it on this thread.
     if (core_api->job_get_worker_count() > 0)
@@ -757,9 +769,9 @@ TEST(on_linux_cog_open_url_from_a_worker_runs_xdg_open_with_it_leaving_no_zombie
     struct test_child child;
     SPAWN(device_opens_urls_through_xdg_open_on_linux, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: platform_api->open_url: url is NULL\n"
-                 "ERROR: platform_api->open_url: url is empty\n"
-                 "ERROR: platform_api->open_url: url \"/usr/bin/xterm\" has no scheme, such as https:\n",
+    CHECK_EQ_STR("ERROR: browser_api->open_url: url is NULL\n"
+                 "ERROR: browser_api->open_url: url is empty\n"
+                 "ERROR: browser_api->open_url: url \"/usr/bin/xterm\" has no scheme, such as https:\n",
                  after_version(&child));
 }
 
@@ -1027,7 +1039,7 @@ TEST(platform_info_on_android_matches_the_system_properties_the_cores_configured
     CHECK(info.ram_available < info.ram_total);
     first_line("locale=$(getprop persist.sys.locale); echo ${locale:-$(getprop ro.product.locale)}", line, sizeof line);
     CHECK(*line);
-    CHECK_EQ_STR(line, info.locale);
+    CHECK_EQ_STR(line, locale_api->get_language());
     CHECK_EQ_STR("", info.gpu_vendor);
     CHECK_EQ_STR("", info.gpu_name);
 }
@@ -1041,7 +1053,7 @@ TEST_CHILD(device_has_no_activity_on_android) {
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     cog_loop_start();
     cog_device_start();
-    platform_api->open_url("https://example.com");
+    browser_api->open_url("https://example.com", 0);
     platform_api->vibrate(0.5f, 0.2f);
     platform_api->set_keep_awake(false);
     run_next_frame();
@@ -1092,7 +1104,7 @@ TEST(platform_info_on_ios_gives_its_version_apple_the_model_the_cores_and_ram_an
     CHECK(info.ram_total > 0);
     CHECK_EQ_UINT((uint64_t)sysconf(_SC_PHYS_PAGES) * (uint64_t)sysconf(_SC_PAGESIZE), info.ram_total);
     CHECK(info.ram_available < info.ram_total);
-    CHECK(*info.locale);
+    CHECK(*locale_api->get_language());
     CHECK_EQ_STR("", info.gpu_vendor);
     CHECK_EQ_STR("", info.gpu_name);
 }
@@ -1107,8 +1119,8 @@ TEST_CHILD(device_has_no_application_on_ios) {
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     cog_loop_start();
     cog_device_start();
-    platform_api->open_url("https://example.com");
-    platform_api->open_url("https://exa mple.com");
+    browser_api->open_url("https://example.com", 0);
+    browser_api->open_url("https://exa mple.com", 0);
 #if TARGET_OS_SIMULATOR
     platform_api->vibrate(0.5f, 0.2f);
 #endif

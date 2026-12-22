@@ -39,14 +39,14 @@ void cog_platform_headless_ask_to_close(void);
 void cog_platform_headless_start_hearing_close(void);
 void cog_platform_headless_stop_hearing_close(void);
 
-// ---- The api's own (each named for its field)
+// ---- The apis' own (each named for its field)
 
 // native/run.c's, and the web's web/run.c's.
 void cog_platform_headless_run(void);
 int cog_platform_headless_test_run(const cog_test_desc *given, cog_test_fn body, void *payload);
 
 // device.c's: the arguments are checked as builtin checks them, and nothing is done.
-void cog_platform_headless_open_url(const char *url);
+void cog_platform_headless_open_url(const char *url, uint32_t flags);
 void cog_platform_headless_set_keep_awake(bool awake);
 void cog_platform_headless_vibrate(float strength, float seconds);
 
