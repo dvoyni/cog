@@ -1,7 +1,8 @@
 // Images on the web, decoded by the browser through cog.js (architecture.md, External libraries; gfx.h, Images): a
 // PNG or JPEG file handed to createImageBitmap, which decodes it off the main thread, its pixels as stored, with no
 // premultiplied alpha and no colour space applied; its answer is polled, as the background job item waiting for it
-// runs again. What it decoded stays the browser's, never reaching the game's memory, and a write copies it into its
+// runs again, or waited for in the item under cog_test_run, so that a decode ends in the step it starts in, as
+// natively. What it decoded stays the browser's, never reaching the game's memory, and a write copies it into its
 // texture's place with copyExternalImageToTexture, which webgpu.h has no call for: the image itself, then its edges
 // into the padding around it, as cog_gfx_fill_cell fills a cell, each a copy of a rectangle of the image.
 
@@ -18,6 +19,13 @@ COG_JS("gfx_image_decode") uint32_t cog_js_image_decode(const void *file, size_t
 // naming the image; or FAILED, the browser's reason in why, ended with a NUL.
 COG_JS("gfx_image_poll")
 cog_gfx_image_state cog_js_image_poll(uint32_t decode, int32_t size[2], char *why, size_t why_size);
+
+// platform's: whether a background job's item may suspend the game until the browser answers, as in cog_test_run's
+// steps.
+COG_JS("may_items_wait") bool cog_js_may_items_wait(void);
+
+// Suspends the game, through JSPI, until the decode has its answer.
+COG_JS("gfx_image_wait") void cog_js_image_wait(uint32_t decode);
 
 // Lets go of a decode, or of the image it decoded, which the browser closes, once it has answered.
 COG_JS("gfx_image_release") void cog_js_image_release(uint32_t image);
@@ -39,6 +47,7 @@ cog_gfx_image_state cog_gfx_image_decode(cog_bytes file, cog_gfx_image *image, c
         image->browser_image = cog_js_image_decode(file.ptr, file.size, !strcmp(kind, "JPEG"));
     int32_t size[2];
     char reason[256];
+    if (cog_js_may_items_wait()) cog_js_image_wait(image->browser_image);
     cog_gfx_image_state state = cog_js_image_poll(image->browser_image, size, reason, sizeof reason);
     if (state == COG_GFX_IMAGE_DECODED) image->size = (cog_size){size[0], size[1]};
     if (state == COG_GFX_IMAGE_FAILED) {

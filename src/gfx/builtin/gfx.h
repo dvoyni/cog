@@ -581,10 +581,10 @@ const char *cog_gfx_image_kind(cog_bytes file);
 
 // Decodes file into *image, all zero before the first call: grey in R, G and B, alpha opaque where the file has none,
 // 16-bit channels in 8, and the pixels as stored, with no premultiplied alpha and no colour space applied. DECODING
-// while the browser still decodes it, on the web alone, when it is called again with the same file and image until it
-// is not; FAILED, with why, a phrase, for a file that is no PNG or JPEG, "not a PNG or JPEG", or that does not
-// decode, such as a truncated one. What image holds is the caller's to let go of with cog_gfx_image_release, or to
-// hand on. Any thread's.
+// while the browser still decodes it, on the web alone and not in cog_test_run's steps, which wait for it, when it is
+// called again with the same file and image until it is not; FAILED, with why, a phrase, for a file that is no PNG or
+// JPEG, "not a PNG or JPEG", or that does not decode, such as a truncated one. What image holds is the caller's to let
+// go of with cog_gfx_image_release, or to hand on. Any thread's.
 cog_gfx_image_state cog_gfx_image_decode(cog_bytes file, cog_gfx_image *image, char *why, size_t why_size);
 
 // Lets go of what image holds, its pixels or its browser image, and zeroes it. Any thread's.

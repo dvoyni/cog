@@ -1,7 +1,9 @@
 // The disk file systems on the web (api.md, File systems; architecture.md, Files): the read-only disk over HTTP, its
 // root relative to the page's URL, and the read-write disk in IndexedDB, a database named after the app holding each
 // file as one record keyed by its path under the root. cog.js's disk.js runs each operation, a fetch or a HEAD request,
-// or an IndexedDB request, and answers through the exports below once it is done, so no call blocks.
+// or an IndexedDB request, and answers through the exports below once it is done, so no call blocks. Under cog_run it
+// starts at the call. Under cog_test_run it is a background job's item, as the native disks' operations are, which
+// waits for the answer, so it takes the steps it takes natively.
 //
 // A missing file answers not found; any other failure fails, logged with the path and why, but the HTTP disk's list,
 // which fails at once unlogged, since HTTP cannot list: the file space logs it where no other mount lists the
@@ -41,6 +43,7 @@ typedef struct disk_task {
     cog_fs_request request;
     operation operation;
     char *location; // the root and the path joined by a slash: the file's URL relative to the page's, or its key
+    cog_bytes data; // a write's, valid until completed
 } disk_task;
 
 // cog.js's: runs operation on location, the URL of a file relative to the page's for the HTTP disk, where
@@ -50,11 +53,19 @@ typedef struct disk_task {
     disk_task *task, operation operation, const char *database, size_t database_length, const char *location,
     size_t location_length, const void *data, size_t data_size);
 
-// The writes and removes handed to cog.js and not yet answered, which the browser completes on its own.
-static uint32_t writes_in_browser;
+// cog.js's, through JSPI: suspends the game until the operation started last has answered.
+[[clang::import_module("cog"), clang::import_name("disk_wait")]] void cog_web_disk_wait(void);
+
+// The operations handed to cog.js and not yet answered, and the writes and removes among them, which the browser
+// completes on its own.
+static uint32_t operations_in_browser, writes_in_browser;
 
 static bool is_write_or_remove(operation operation) {
     return operation == operation_write || operation == operation_remove;
+}
+
+uint32_t cog_web_disk_operations_in_browser(void) {
+    return operations_in_browser;
 }
 
 uint32_t cog_web_disk_writes_in_browser(void) {
@@ -73,14 +84,16 @@ static char *join(const char *root, const char *path) {
     return joined;
 }
 
+// Frees task, which cog.js has answered.
 static void free_task(disk_task *task) {
+    operations_in_browser--;
+    if (is_write_or_remove(task->operation)) writes_in_browser--;
     core_api->free(task->location);
     core_api->free(task);
 }
 
 // Ends task: its request completed with result and nothing more, and task freed.
 static void end_task(disk_task *task, cog_fs_result result) {
-    if (is_write_or_remove(task->operation)) writes_in_browser--;
     switch (task->operation) {
     case operation_read: platform_fs_complete_read(task->request, result, (cog_bytes){}); break;
     case operation_stat: platform_fs_complete_stat(task->request, result, (cog_fs_entry){}); break;
@@ -152,15 +165,30 @@ static void end_task(disk_task *task, cog_fs_result result) {
 
 // ---- the callbacks
 
+// Hands task to cog.js.
+static void hand_to_browser(disk_task *task) {
+    const char *database = task->disk->database;
+    operations_in_browser++;
+    if (is_write_or_remove(task->operation)) writes_in_browser++;
+    cog_web_disk_start(task, task->operation, database, database ? strlen(database) : 0, task->location,
+                       strlen(task->location), task->data.ptr, task->data.size);
+}
+
+// A background job's item, a test's: hands the task over and waits for its answer, which frees it, where items may.
+static bool run_operation(void *payload, uint32_t) {
+    disk_task *task = payload;
+    hand_to_browser(task);
+    if (cog_web_may_items_wait()) cog_web_disk_wait();
+    return true;
+}
+
 static void start_operation(void *payload, cog_fs_request request, operation operation, const char *path,
                             cog_bytes data) {
     web_disk *disk = payload;
     disk_task *task = core_api->alloc(sizeof *task);
-    *task = (disk_task){disk, request, operation, join(disk->root, path)};
-    if (is_write_or_remove(operation)) writes_in_browser++;
-    size_t database_length = disk->database ? strlen(disk->database) : 0;
-    cog_web_disk_start(task, operation, disk->database, database_length, task->location, strlen(task->location),
-                       data.ptr, data.size);
+    *task = (disk_task){disk, request, operation, join(disk->root, path), data};
+    if (cog_test_is_running()) core_api->job_release(core_api->job_run(run_operation, task, 1, COG_JOB_BACKGROUND));
+    else hand_to_browser(task);
 }
 
 static void disk_read(void *payload, cog_fs_request request, const char *path) {

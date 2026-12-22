@@ -14,6 +14,9 @@
 // cog.js's, through JSPI: suspends the game until the browser's next animation frame. Without JSPI, it traps.
 [[clang::import_module("cog"), clang::import_name("wait_for_frame")]] void cog_web_wait_for_frame(void);
 
+// cog.js's: sets what cog_web_may_items_wait gives, false at first.
+[[clang::import_module("cog"), clang::import_name("let_items_wait")]] void cog_web_let_items_wait(bool may);
+
 // cog.js's: from the loop's start until the game stops, tells the game of the page's focus and its visibility.
 [[clang::import_module("cog"), clang::import_name("watch_page_focus_and_visibility")]] void
 cog_web_watch_page_focus_and_visibility(void);
@@ -44,12 +47,14 @@ void platform_run(void) {
     cog_web_start_frames();
 }
 
-// A test's step 1: the browser's next animation frame waited for, the gamepads read if the test started them, then
-// the step 1 of the window, or of the test where it put its own in place.
+// A test's step 1: the browser's next animation frame waited for, and further ones until the disks' operations it still
+// has are answered, those begun before cog_test_run or left by the step a visibility change ran; then the gamepads
+// read if the test started them, then the step 1 of the window, or of the test where it put its own in place.
 static void (*test_begin_frame)(void);
 
 static void begin_test_step(void) {
-    cog_web_wait_for_frame();
+    do cog_web_wait_for_frame();
+    while (cog_web_disk_operations_in_browser());
     cog_web_read_gamepads();
     if (test_begin_frame) test_begin_frame();
 }
@@ -92,8 +97,10 @@ int platform_test_run(const cog_test_desc *given, cog_test_fn body, void *payloa
         platform_set_window_size(desc.size);
         cog_web_window_begin_frame();
     }
+    cog_web_let_items_wait(true);
     int code = cog_test_body(body, payload);
     cog_loop_stop();
+    cog_web_let_items_wait(false);
     return code;
 }
 
@@ -134,7 +141,9 @@ int platform_test_run(const cog_test_desc *given, cog_test_fn body, void *payloa
     cog_loop_suspend();
     if (cog_hooks.begin_frame != begin_test_step) return cog_web_frame();
     cog_hooks.begin_frame = test_begin_frame;
+    cog_web_let_items_wait(false);
     cog_loop_step();
+    cog_web_let_items_wait(true);
     cog_hooks.begin_frame = begin_test_step;
     return true;
 }

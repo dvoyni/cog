@@ -93,18 +93,24 @@ cogImports.start_frames = () => {
   framesStarted = true;
 };
 
-// The next animation frame, which suspends the game until it comes. A browser without JSPI cannot suspend it.
+// The next animation frame, which suspends the game until it comes.
 const waitForNextFrame = () =>
   new Promise((resolve) =>
     requestAnimationFrame((timestamp) => {
       noteAnimationFrame(timestamp);
       resolve();
     }));
-cogImports.wait_for_frame = WebAssembly.Suspending
-  ? new WebAssembly.Suspending(waitForNextFrame)
-  : () => {
-      throw new Error("cog.js: cog_test_run's steps need JSPI, which this browser lacks");
-    };
+cogImports.wait_for_frame = makeSuspendingImport(waitForNextFrame);
+
+// Whether a background job's item may suspend the game until the browser answers what it asked for, a file or an
+// image's decode: run.c lets it in cog_test_run, whose loads so take the steps they take natively.
+let itemsMayWait = false;
+
+cogImports.let_items_wait = (may) => {
+  itemsMayWait = may;
+};
+
+cogImports.may_items_wait = () => itemsMayWait;
 
 // core_api->fail_engine's, which traps once this returns.
 cogImports.stop_engine = () => {

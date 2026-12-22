@@ -258,25 +258,38 @@ TEST(once_the_update_calls_cog_quit_the_step_returns_false_and_later_steps_run_n
 // Background work in the steps: a load's jobs run on the main thread, one round a step, the same with worker threads as
 // in single-thread mode, which this test's one count of steps holds in both.
 
-// A file system whose reads background jobs complete, as the disk's.
-static bool complete_level_read(void *payload, uint32_t) {
-    platform_api->fs_complete_read(*(cog_fs_request *)payload, COG_FS_OK, (cog_bytes){"level", 5});
-    core_api->free(payload);
+// A file system whose reads background jobs complete, as the disk's, each file holding its payload, a cog_bytes.
+typedef struct file_read {
+    cog_fs_request request;
+    cog_bytes bytes;
+} file_read;
+
+static bool complete_file_read(void *payload, uint32_t) {
+    file_read *read = payload;
+    platform_api->fs_complete_read(read->request, COG_FS_OK, read->bytes);
+    core_api->free(read);
     return true;
 }
 
-static void read_level(void *, cog_fs_request request, const char *) {
-    cog_fs_request *kept = core_api->alloc(sizeof *kept);
-    *kept = request;
-    core_api->job_release(core_api->job_run(complete_level_read, kept, 1, COG_JOB_BACKGROUND));
+static void read_file(void *payload, cog_fs_request request, const char *) {
+    file_read *read = core_api->alloc(sizeof *read);
+    *read = (file_read){request, *(const cog_bytes *)payload};
+    core_api->job_release(core_api->job_run(complete_file_read, read, 1, COG_JOB_BACKGROUND));
 }
 
-static void stat_level(void *, cog_fs_request request, const char *) {
-    platform_api->fs_complete_stat(request, COG_FS_OK, (cog_fs_entry){.size = 5});
+static void stat_file(void *payload, cog_fs_request request, const char *) {
+    platform_api->fs_complete_stat(request, COG_FS_OK, (cog_fs_entry){.size = ((const cog_bytes *)payload)->size});
 }
 
-static void list_level(void *, cog_fs_request request, const char *) {
+static void list_file(void *, cog_fs_request request, const char *) {
     platform_api->fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
+}
+
+// Mounts such a file system at path, each of its files holding *bytes, which stay.
+static void mount_files(const char *path, cog_bytes *bytes) {
+    cog_fs fs = platform_api->fs_create(
+        &(cog_fs_reader){.read = read_file, .stat = stat_file, .list = list_file}, bytes);
+    platform_api->fs_mount_read_only(fs, path, 0);
 }
 
 static uint32_t level_loads, loads_off_the_main_thread;
@@ -313,9 +326,8 @@ static void check_level_loads(void) {
 }
 
 static void check_loading(void) {
-    cog_fs fs = platform_api->fs_create(
-        &(cog_fs_reader){.read = read_level, .stat = stat_level, .list = list_level}, nullptr);
-    platform_api->fs_mount_read_only(fs, "level", 0);
+    static cog_bytes level = {"level", 5};
+    mount_files("level", &level);
     cog_plugin_register_loader("level/*", true, load_level, nullptr);
     core_api->resources_load(&level_id, 1);
     CHECK_EQ_UINT(0, level_loads);
@@ -342,6 +354,62 @@ TEST_CHILD(loads_in_the_steps) {
 TEST(a_load_finishes_at_the_same_step_with_workers_as_in_single_thread_mode_its_jobs_on_the_main_thread) {
     struct test_child child;
     SPAWN(loads_in_the_steps, &child);
+    check_child(&child);
+}
+
+// A file and an image, read and decoded in the same steps on the web, whose browser fetches the one and decodes the
+// other, as natively, which this test's counts of steps hold in both.
+
+static const uint8_t picture_png[] = {
+#embed "../served/files/pictures/dot.png"
+};
+
+static const char *const picture_id = "pictures/dot.png";
+
+static void check_loading_a_picture(void) {
+#if !defined(__wasm__)
+    // The web reads it over HTTP, beside its page, through the default mount.
+    static cog_bytes picture = {picture_png, sizeof picture_png};
+    mount_files("pictures", &picture);
+#endif
+    // A file is read in the step after its call, and an image decoded in it, its texture made at the next.
+    cog_file file = platform_api->file_read(picture_id);
+    cog_gfx_texture texture =
+        gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(picture_png), false);
+    CHECK_EQ_INT(COG_FILE_PENDING, platform_api->file_poll(file));
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(file));
+    CHECK_EQ_UINT(sizeof picture_png, platform_api->file_get_data(file).size);
+    platform_api->file_close(file);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(texture));
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(texture));
+    gfx_api->texture_destroy(texture);
+    // The same loaded by its id: read in one step, its loader run and its image decoded in the next, its texture made
+    // at the third.
+    core_api->resources_load(&picture_id, 1);
+    for (int i = 0; i < 2; i++) {
+        CHECK(platform_api->test_step());
+        CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state(picture_id));
+    }
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(picture_id));
+}
+
+static int body_loading_a_picture(void *) {
+    check_loading_a_picture();
+    return 0;
+}
+
+TEST_CHILD(loads_a_picture_in_the_steps) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_loading_a_picture, nullptr));
+}
+
+TEST(a_file_and_an_image_load_in_the_same_steps_on_the_web_as_natively) {
+    struct test_child child;
+    SPAWN(loads_a_picture_in_the_steps, &child);
     check_child(&child);
 }
 
@@ -786,6 +854,142 @@ TEST_CHILD(web_waits_a_frame_per_step) {
 TEST(on_the_web_each_step_waits_for_the_next_animation_frame) {
     struct test_child child;
     SPAWN(web_waits_a_frame_per_step, &child);
+    check_child(&child);
+}
+
+// Each step returns with the browser owing it nothing: the page counts the fetches, the IndexedDB requests and the
+// decodes it has yet to answer. The update and the render ask for more in every step.
+
+static const char count_unanswered[] =
+    "window.cogUnansweredRequests = 0;"
+    "window.cogRequestsMade = 0;"
+    "const count = (promise) => {"
+    "  window.cogRequestsMade++;"
+    "  window.cogUnansweredRequests++;"
+    "  const answered = () => { window.cogUnansweredRequests--; };"
+    "  promise.then(answered, answered);"
+    "  return promise;"
+    "};"
+    "const { fetch, createImageBitmap } = window;"
+    "window.fetch = (...given) => count(fetch(...given));"
+    "window.createImageBitmap = (...given) => count(createImageBitmap(...given));"
+    "for (const name of ['get', 'put']) {"
+    "  const ask = IDBObjectStore.prototype[name];"
+    "  IDBObjectStore.prototype[name] = function (...given) {"
+    "    const request = ask.apply(this, given);"
+    "    count(new Promise((resolve) => {"
+    "      request.addEventListener('success', resolve);"
+    "      request.addEventListener('error', resolve);"
+    "    }));"
+    "    return request;"
+    "  };"
+    "}";
+
+constexpr int asking_steps = 5;
+
+static cog_file reads_by_update[asking_steps], writes_by_update[asking_steps], reads_by_render[asking_steps];
+static int updates_asking, renders_asking;
+
+static void ask_from_the_update(void *) {
+    if (updates_asking == asking_steps) return;
+    reads_by_update[updates_asking] = platform_api->file_read(picture_id);
+    writes_by_update[updates_asking] = platform_api->file_write("saves/slot", (cog_bytes){"save", 4});
+    updates_asking++;
+    gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(picture_png), false);
+}
+
+static void ask_from_the_render(void *, cog_gfx_texture) {
+    if (renders_asking < asking_steps) reads_by_render[renders_asking++] = platform_api->file_read("saves/slot");
+}
+
+static void check_nothing_unanswered(void) {
+    cog_fs_rw saves = platform_api->fs_rw_create_disk("cog-test-tests-unanswered", "saves");
+    platform_api->fs_mount_read_write(saves, "saves", 0);
+    test_web_run_script(count_unanswered);
+    platform_api->on_update(ask_from_the_update, nullptr);
+    platform_api->on_render(ask_from_the_render, nullptr);
+    for (int i = 0; i < asking_steps + 1; i++) {
+        CHECK(platform_api->test_step());
+        CHECK_EQ_INT(0, test_web_run_script("return window.cogUnansweredRequests;"));
+        // What the step's update asked for is answered in it, and what its render did, after the background jobs, in
+        // the next.
+        if (i < asking_steps) {
+            CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(reads_by_update[i]));
+            CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(writes_by_update[i]));
+            CHECK_EQ_INT(COG_FILE_PENDING, platform_api->file_poll(reads_by_render[i]));
+        }
+        if (i > 0) CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(reads_by_render[i - 1]));
+    }
+    // A fetch, a write, a decode and a read of the save a step.
+    CHECK_EQ_INT(4 * asking_steps, test_web_run_script("return window.cogRequestsMade;"));
+}
+
+static int body_asking_the_browser(void *) {
+    check_nothing_unanswered();
+    return 0;
+}
+
+TEST_CHILD(web_asks_the_browser_in_every_step) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_asking_the_browser, nullptr));
+}
+
+TEST(on_the_web_a_step_returns_with_no_fetch_indexeddb_request_or_decode_unanswered) {
+    struct test_child child;
+    SPAWN(web_asks_the_browser_in_every_step, &child);
+    check_child(&child);
+}
+
+// The step a visibility change runs cannot wait: what it asks for is answered by the body's next step, before its
+// update.
+
+static cog_file asked_as_it_hides;
+static cog_file_state file_state_as_page_returns;
+
+static void ask_as_it_hides(void *) {
+    asked_as_it_hides = platform_api->file_read(picture_id);
+}
+
+static void poll_in_the_update(void *) {
+    file_state_as_page_returns = platform_api->file_poll(asked_as_it_hides);
+}
+
+static void check_hiding_the_page(void) {
+    platform_api->on_app_suspend(ask_as_it_hides, nullptr);
+    platform_api->test_step();
+    platform_api->on_update(poll_in_the_update, nullptr);
+    // Its fetch takes longer than a step's own animation frame.
+    test_web_run_script("const { fetch } = window;"
+                        "window.fetch = async (...given) => {"
+                        "  for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);"
+                        "  return fetch(...given);"
+                        "};");
+    test_web_run_script("let state = 'hidden';"
+                        "Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });"
+                        "document.dispatchEvent(new Event('visibilitychange'));"
+                        "state = 'visible';"
+                        "document.dispatchEvent(new Event('visibilitychange'));");
+    CHECK(asked_as_it_hides.id != 0);
+    CHECK_EQ_INT(COG_FILE_PENDING, platform_api->file_poll(asked_as_it_hides));
+    platform_api->test_step();
+    CHECK_EQ_INT(COG_FILE_READY, file_state_as_page_returns);
+}
+
+static int body_hiding_the_page(void *) {
+    check_hiding_the_page();
+    return 0;
+}
+
+TEST_CHILD(web_asks_as_the_page_hides) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_hiding_the_page, nullptr));
+}
+
+TEST(on_the_web_a_file_asked_for_as_the_page_hides_is_read_by_the_next_step) {
+    struct test_child child;
+    SPAWN(web_asks_as_the_page_hides, &child);
     check_child(&child);
 }
 

@@ -1,5 +1,6 @@
 // platform's disks in cog.js (architecture.md, Files): disk.c hands each operation of a disk file system to
-// disk_start, which runs it and answers through disk.c's exports once it is done, so nothing blocks.
+// disk_start, which runs it and answers through disk.c's exports once it is done, so nothing blocks; in cog_test_run's
+// steps disk_wait then suspends the game until it has answered.
 //
 // The read-only disk reads over HTTP, each path a URL relative to the page's: a read is a fetch, a stat a HEAD request
 // whose Content-Length is the size, and a 404 not found. HTTP cannot list, so disk.c fails a list without asking.
@@ -47,6 +48,9 @@ function encodeEntries(entries) {
   return bytes;
 }
 
+// Settles once the operation started last has answered.
+let diskLastStartedOperation = null;
+
 // disk.c's: runs operation on location, a URL relative to the page's when databaseLength is 0, else a key in the
 // database, and answers task once done. A write's data is copied now, since it stays valid only until then. Once the
 // game has stopped, nothing calls into it.
@@ -58,7 +62,7 @@ cogImports.disk_start = (
   const running = databaseLength === 0
     ? runOverHttp(operation, location)
     : runInDatabase(readText(databasePointer, databaseLength), operation, location, data);
-  running.then(
+  diskLastStartedOperation = running.then(
     (answer) => {
       if (!gameStopped) answer(task);
     },
@@ -70,6 +74,8 @@ cogImports.disk_start = (
     },
   );
 };
+
+cogImports.disk_wait = makeSuspendingImport(() => diskLastStartedOperation);
 
 // ---- the read-only disk, over HTTP
 

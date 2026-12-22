@@ -24,6 +24,15 @@ function readText(pointer, length) {
   return utf8Decoder.decode(memoryBytes().subarray(pointer, pointer + length));
 }
 
+// wait, a function giving a promise, as an import that suspends the game through JSPI until the promise settles, for
+// cog_test_run's steps. In a browser without JSPI it throws.
+const makeSuspendingImport = (wait) =>
+  WebAssembly.Suspending
+    ? new WebAssembly.Suspending(wait)
+    : () => {
+        throw new Error("cog.js: cog_test_run's steps need JSPI, which this browser lacks");
+      };
+
 // core_api->get_time's seconds count from when cog.js loaded.
 const timeOrigin = performance.now();
 

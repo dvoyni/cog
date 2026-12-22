@@ -188,6 +188,9 @@ bool cog_test_begin(const cog_test_desc *given, cog_test_fn body, cog_test_desc 
 // Does nothing under cog_run.
 void cog_test_end(void);
 
+// Whether cog_test_run runs: from cog_test_begin to cog_test_end.
+bool cog_test_is_running(void);
+
 // Calls body with payload, letting it step; its exit code.
 int cog_test_body(cog_test_fn body, void *payload);
 
@@ -898,7 +901,14 @@ void cog_web_read_gamepads(void);
 // step a visibility change runs, returns false at once, since nothing can wait there.
 bool cog_web_wait_for_frame_in_test(void);
 
-// From platform/web/disk.c: the read-write disk's writes and removes handed to IndexedDB and not yet answered.
+// cog.js's, set by platform/web/run.c: whether a background job's item may suspend the game through JSPI until the
+// browser answers what it asked for. In cog_test_run's body and its steps it may, so that what a step asks is answered
+// in it, as natively, but not in the step a visibility change runs, nor under cog_run, which nothing can suspend.
+[[clang::import_module("cog"), clang::import_name("may_items_wait")]] bool cog_web_may_items_wait(void);
+
+// From platform/web/disk.c: the disks' operations handed to the browser and not yet answered, and the read-write
+// disk's writes and removes among them.
+uint32_t cog_web_disk_operations_in_browser(void);
 uint32_t cog_web_disk_writes_in_browser(void);
 #endif
 
