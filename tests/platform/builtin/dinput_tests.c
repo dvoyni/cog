@@ -210,6 +210,7 @@ static int body_finding(void *) {
     tell_device_change();
     platform_api->test_step();
     note_slot(1);
+    if (platform_api->gamepad_get_family(0) != COG_GAMEPAD_FAMILY_PLAYSTATION) append("not PlayStation's;");
     cog_windows_gamepads_stop();
     return 0;
 }
@@ -226,7 +227,7 @@ TEST_CHILD(dinput_finds_pads) {
     }
 }
 
-TEST(a_ps4_pad_through_directinput_takes_slot_0_named_by_directinput_and_one_attached_later_after_a_device_change) {
+TEST(a_ps4_pad_through_directinput_takes_slot_0_named_by_directinput_of_playstations_family_and_one_attached_later_after_a_device_change) {
     struct test_child child;
     SPAWN(dinput_finds_pads, &child);
     check_child(&child);
@@ -434,7 +435,8 @@ TEST(a_directinput_pad_whose_input_is_lost_is_acquired_again_and_one_that_keeps_
 // A pad left out while all four slots are taken connects once one is freed.
 
 static int body_left_out(void *) {
-    for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) platform_api->test_gamepad_connect(slot);
+    for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++)
+        platform_api->test_gamepad_connect(slot, COG_GAMEPAD_FAMILY_UNKNOWN);
     platform_api->test_step();
     attach_ps4(0);
     cog_windows_gamepads_start();

@@ -378,7 +378,7 @@ static void check_input(void) {
     platform_api->test_mouse_wheel((cog_vec2){0, 0.5f});
     platform_api->test_touch_down(7, (cog_vec2){30, 40});
     platform_api->test_touch_move(7, (cog_vec2){31, 41});
-    platform_api->test_gamepad_connect(1);
+    platform_api->test_gamepad_connect(1, COG_GAMEPAD_FAMILY_PLAYSTATION);
     platform_api->test_gamepad_button_down(1, COG_GAMEPAD_SOUTH);
     platform_api->test_gamepad_axis(1, COG_GAMEPAD_LEFT_X, -0.5f);
     step();
@@ -390,6 +390,7 @@ static void check_input(void) {
     CHECK(platform_api->is_gamepad_button_pressed(1, COG_GAMEPAD_SOUTH));
     CHECK_EQ_FLOAT(-0.5, platform_api->gamepad_get_axis(1, COG_GAMEPAD_LEFT_X), 0);
     CHECK_EQ_STR("", platform_api->gamepad_get_name(1));
+    CHECK_EQ_INT(COG_GAMEPAD_FAMILY_PLAYSTATION, platform_api->gamepad_get_family(1));
     print_input_events();
 
     // A focus loss lets everything held go.

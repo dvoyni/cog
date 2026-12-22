@@ -33,6 +33,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "platform/builtin/steam_info.h"
+
 static void set_bit(uint8_t *bits, uint32_t bit) {
     bits[bit / 8] |= (uint8_t)(1 << bit % 8);
 }
@@ -81,6 +83,7 @@ TEST_CHILD(evdev_maps_a_stand_in) {
     cog_input_snapshot();
     CHECK(platform_api->is_gamepad_connected(0));
     CHECK_EQ_STR(xbox_360_name, platform_api->gamepad_get_name(0));
+    CHECK_EQ_INT(COG_GAMEPAD_FAMILY_XBOX, platform_api->gamepad_get_family(0));
     CHECK_EQ_FLOAT(1, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_X), 0);
     CHECK_EQ_FLOAT(stick_rest, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_Y), 1e-6);
     CHECK_EQ_FLOAT(0, platform_api->gamepad_get_axis(0, COG_GAMEPAD_LEFT_TRIGGER), 0);
@@ -373,6 +376,57 @@ static void stop_reading(void) {
 static void step(void) {
     now += 1.0 / 60;
     cog_loop_step();
+}
+
+// Steam Input's virtual pads, stand-ins read beside a folder with no node, their real ones in a file of the test's.
+
+static cog_linux_evdev_device make_stand_in_steam_pad(const char *name) {
+    cog_linux_evdev_device device = make_stand_in_xbox_360();
+    device.vendor = 0x28de;
+    device.product = 0x11ff;
+    device.version = 1;
+    snprintf(device.name, sizeof device.name, "%s", name);
+    return device;
+}
+
+TEST_CHILD(evdev_follows_steams_file) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    use_steam_info();
+    set_steam_variable("SteamDeck", "1");
+    write_steam_info("[slot 0]\nVID=0x054c\nPID=0x0ce6\n[slot 1]\nVID=0x057e\nPID=0x2009\n");
+    start_reading();
+    const cog_linux_evdev_device pads[] = {make_stand_in_steam_pad("Microsoft X-Box 360 pad 1"),
+                                           make_stand_in_steam_pad("Microsoft X-Box 360 pad 0"),
+                                           make_stand_in_steam_pad("Microsoft X-Box 360 pad"),
+                                           make_stand_in_xbox_360()};
+    for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++)
+        CHECK_EQ_UINT(slot, cog_linux_gamepad_connect(&pads[slot], -1));
+    step();
+    CHECK_EQ_INT(COG_GAMEPAD_FAMILY_SWITCH, platform_api->gamepad_get_family(0));
+    CHECK_EQ_INT(COG_GAMEPAD_FAMILY_PLAYSTATION, platform_api->gamepad_get_family(1));
+    CHECK_EQ_INT(COG_GAMEPAD_FAMILY_STEAM, platform_api->gamepad_get_family(2)); // its slot not known, on a Deck
+    CHECK_EQ_INT(COG_GAMEPAD_FAMILY_XBOX, platform_api->gamepad_get_family(3));  // a real Xbox pad, on a Deck
+
+    // Steam puts another pad in slot 1: read once 3 seconds have passed since the last read, and no sooner.
+    now += 3;
+    step();
+    write_steam_info("[slot 0]\nVID=0x054c\nPID=0x0ce6\n[slot 1]\nVID=0x045e\nPID=0x0b13\n");
+    now += 2.5;
+    step();
+    CHECK_EQ_INT(COG_GAMEPAD_FAMILY_SWITCH, platform_api->gamepad_get_family(0));
+    now += 0.5;
+    step();
+    CHECK_EQ_INT(COG_GAMEPAD_FAMILY_XBOX, platform_api->gamepad_get_family(0));
+    CHECK_EQ_INT(COG_GAMEPAD_FAMILY_PLAYSTATION, platform_api->gamepad_get_family(1));
+    CHECK_EQ_STR("connect 0;connect 1;connect 2;connect 3;", heard); // with no event of its own
+    stop_reading();
+}
+
+TEST(an_evdev_steam_virtual_pads_family_is_the_real_pads_and_follows_steams_file_while_it_stays_connected) {
+    struct test_child child;
+    SPAWN(evdev_follows_steams_file, &child);
+    check_child(&child);
 }
 
 // The rumble the virtual pad was asked to upload and play, heard by a thread of the test's: uinput holds the upload

@@ -73,7 +73,8 @@ static void rumble_pad(void *device, float low, float high, float seconds) {
 
 // Gives pad the lowest free slot, if one is free.
 static void connect_pad(web_pad *pad) {
-    pad->slot = cog_input_gamepad_connect(pad->name, pad->can_rumble ? rumble_pad : nullptr, pad);
+    pad->slot = cog_input_gamepad_connect(pad->name, cog_gamepad_find_family_of_web_id(pad->name),
+                                          pad->can_rumble ? rumble_pad : nullptr, pad);
 }
 
 static void disconnect_pad(web_pad *pad) {

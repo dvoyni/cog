@@ -32,10 +32,18 @@ typedef struct xinput_state_ex {
     DWORD reserved;
 } xinput_state_ex;
 
+// XInputGetCapabilitiesEx's capabilities, as SDL has them, since Microsoft documents neither.
+typedef struct xinput_capabilities_ex {
+    XINPUT_CAPABILITIES capabilities;
+    WORD vendor, product, version, unknown;
+    DWORD steam_slot; // for Steam Input's virtual pad
+} xinput_capabilities_ex;
+
 static struct {
     HMODULE module; // xinput1_4.dll, while started; NULL where it is missing
     DWORD(WINAPI *get_state)(DWORD index, xinput_state_ex *state); // XInputGetStateEx, else XInputGetState
     DWORD(WINAPI *get_capabilities)(DWORD index, DWORD flags, XINPUT_CAPABILITIES *capabilities);
+    DWORD(WINAPI *get_capabilities_ex)(DWORD one, DWORD index, DWORD flags, xinput_capabilities_ex *capabilities);
     DWORD(WINAPI *set_state)(DWORD index, XINPUT_VIBRATION *vibration);
 } xinput_dll;
 
@@ -63,12 +71,23 @@ static bool get_capabilities_from_dll(uint32_t index, uint8_t *subtype, uint16_t
     return true;
 }
 
+static bool get_identity_from_dll(uint32_t index, uint16_t *vendor, uint16_t *product, int32_t *steam_slot) {
+    xinput_capabilities_ex capabilities = {};
+    if (!xinput_dll.get_capabilities_ex || xinput_dll.get_capabilities_ex(1, index, 0, &capabilities) != ERROR_SUCCESS)
+        return false;
+    *vendor = capabilities.vendor;
+    *product = capabilities.product;
+    *steam_slot = (int32_t)capabilities.steam_slot;
+    return true;
+}
+
 static void set_state_in_dll(uint32_t index, uint16_t left_motor, uint16_t right_motor) {
     XINPUT_VIBRATION vibration = {left_motor, right_motor};
     if (xinput_dll.set_state) xinput_dll.set_state(index, &vibration);
 }
 
-cog_xinput_calls cog_windows_xinput = {get_state_from_dll, get_capabilities_from_dll, set_state_in_dll};
+cog_xinput_calls cog_windows_xinput = {get_state_from_dll, get_capabilities_from_dll, get_identity_from_dll,
+                                       set_state_in_dll};
 
 // Loads xinput1_4.dll from the system's folder; where it is missing, no pad is found.
 static void load_xinput_dll(void) {
@@ -79,6 +98,9 @@ static void load_xinput_dll(void) {
     xinput_dll.get_state = (DWORD(WINAPI *)(DWORD, xinput_state_ex *))(void *)get_state;
     FARPROC get_capabilities = GetProcAddress(xinput_dll.module, "XInputGetCapabilities");
     xinput_dll.get_capabilities = (DWORD(WINAPI *)(DWORD, DWORD, XINPUT_CAPABILITIES *))(void *)get_capabilities;
+    FARPROC get_capabilities_ex = GetProcAddress(xinput_dll.module, MAKEINTRESOURCEA(108));
+    xinput_dll.get_capabilities_ex =
+        (DWORD(WINAPI *)(DWORD, DWORD, DWORD, xinput_capabilities_ex *))(void *)get_capabilities_ex;
     FARPROC set_state = GetProcAddress(xinput_dll.module, "XInputSetState");
     xinput_dll.set_state = (DWORD(WINAPI *)(DWORD, XINPUT_VIBRATION *))(void *)set_state;
 }
@@ -102,6 +124,7 @@ typedef struct xinput_pad {
 static struct {
     HWND window; // the hidden window, while started
     bool devices_changed;
+    double families_checked_at; // when the pads' families were last read, in the engine's time
     xinput_pad pads[XUSER_MAX_COUNT];
 } gamepads;
 
@@ -144,6 +167,24 @@ static const char *describe(uint8_t subtype, uint16_t flags) {
         return flags & XINPUT_CAPS_WIRELESS ? "Wireless Xbox Controller" : "Xbox Controller";
     }
     return "Unknown XInput Device";
+}
+
+// The pad's family: Xbox's, which XInput is for, where nothing tells another.
+static cog_gamepad_family find_family(const xinput_pad *pad) {
+    uint16_t vendor = 0, product = 0;
+    int32_t steam_slot = -1;
+    cog_windows_xinput.get_identity((uint32_t)(pad - gamepads.pads), &vendor, &product, &steam_slot);
+    cog_gamepad_family family = cog_gamepad_find_family_through_steam(vendor, product, pad->name, steam_slot);
+    return family == COG_GAMEPAD_FAMILY_UNKNOWN ? COG_GAMEPAD_FAMILY_XBOX : family;
+}
+
+// Reads the pads' families again, every few seconds, since Steam can put another pad behind its virtual one.
+static void check_families(void) {
+    if (!cog_steam_gamepads_take_check(&gamepads.families_checked_at)) return;
+    for (uint32_t index = 0; index < XUSER_MAX_COUNT; index++) {
+        const xinput_pad *pad = &gamepads.pads[index];
+        if (pad->present && pad->slot < COG_GAMEPAD_COUNT) cog_input_gamepad_set_family(pad->slot, find_family(pad));
+    }
 }
 
 // Polls the empty indices, noting each pad found there, left out until a slot takes it.
@@ -248,12 +289,13 @@ void cog_windows_read_gamepads(void) {
     for (uint32_t index = 0; index < XUSER_MAX_COUNT; index++) {
         xinput_pad *pad = &gamepads.pads[index];
         if (!pad->present || pad->slot < COG_GAMEPAD_COUNT) continue;
-        pad->slot = cog_input_gamepad_connect(pad->name, rumble, pad);
-        if (pad->slot == COG_GAMEPAD_COUNT) continue;
+        if (!cog_input_has_free_gamepad_slot()) break;
+        pad->slot = cog_input_gamepad_connect(pad->name, find_family(pad), rumble, pad);
         pad->recorded = (cog_xinput_gamepad){};
         record_changes(pad);
     }
     cog_windows_dinput_connect_left_out();
+    check_families();
     double now = platform_loop_time();
     for (uint32_t index = 0; index < XUSER_MAX_COUNT; index++) {
         xinput_pad *pad = &gamepads.pads[index];
@@ -297,6 +339,7 @@ void cog_windows_gamepads_stop(void) {
     UnregisterClassW(window_class_name, GetModuleHandleW(nullptr));
     gamepads.window = nullptr;
     free_xinput_dll();
+    gamepads.families_checked_at = 0;
 }
 
 void *cog_windows_gamepad_window(void) {

@@ -42,7 +42,8 @@ bool cog_android_is_gamepad_source(int32_t sources) {
 static struct {
     bool looked_up, usable;
     jclass input_device_class, vibrator_class, vibrator_manager_class, effect_class, string_class, security_exception;
-    jmethodID get_device_ids, get_device, get_sources, get_name, get_vibrator, get_vibrator_manager;
+    jmethodID get_device_ids, get_device, get_sources, get_name, get_vendor, get_product, get_vibrator;
+    jmethodID get_vibrator_manager;
     jmethodID get_vibrator_ids, get_vibrator_by_id, has_vibrator, has_amplitude_control, vibrate, cancel;
     jmethodID create_one_shot, get_bytes;
 } java;
@@ -77,6 +78,8 @@ static bool look_up_java(JNIEnv *env) {
     java.get_device = (*env)->GetStaticMethodID(env, device, "getDevice", "(I)Landroid/view/InputDevice;");
     java.get_sources = (*env)->GetMethodID(env, device, "getSources", "()I");
     java.get_name = (*env)->GetMethodID(env, device, "getName", "()Ljava/lang/String;");
+    java.get_vendor = (*env)->GetMethodID(env, device, "getVendorId", "()I");
+    java.get_product = (*env)->GetMethodID(env, device, "getProductId", "()I");
     java.get_vibrator = (*env)->GetMethodID(env, device, "getVibrator", "()Landroid/os/Vibrator;");
     java.has_vibrator = (*env)->GetMethodID(env, vibrator, "hasVibrator", "()Z");
     java.has_amplitude_control = (*env)->GetMethodID(env, vibrator, "hasAmplitudeControl", "()Z");
@@ -86,8 +89,8 @@ static bool look_up_java(JNIEnv *env) {
         (*env)->GetStaticMethodID(env, java.effect_class, "createOneShot", "(JI)Landroid/os/VibrationEffect;");
     java.get_bytes = (*env)->GetMethodID(env, java.string_class, "getBytes", "(Ljava/lang/String;)[B");
     if (clear_exception(env) || !java.get_device_ids || !java.get_device || !java.get_sources || !java.get_name ||
-        !java.get_vibrator || !java.has_vibrator || !java.has_amplitude_control || !java.vibrate || !java.cancel ||
-        !java.create_one_shot || !java.get_bytes)
+        !java.get_vendor || !java.get_product || !java.get_vibrator || !java.has_vibrator ||
+        !java.has_amplitude_control || !java.vibrate || !java.cancel || !java.create_one_shot || !java.get_bytes)
         return false;
     // VibratorManager, from API 31.
     java.vibrator_manager_class = find_class(env, "android/os/VibratorManager");
@@ -184,10 +187,14 @@ static bool describe_input_device(int32_t id, cog_android_input_device *describe
     if (device) {
         *described = (cog_android_input_device){.sources = (*env)->CallIntMethod(env, device, java.get_sources)};
         if (clear_exception(env)) described->sources = 0;
-        // Only a pad's name and vibrators are needed.
+        // Only a pad's name, ids and vibrators are needed.
         if (cog_android_is_gamepad_source(described->sources)) {
             jstring name = (*env)->CallObjectMethod(env, device, java.get_name);
             if (!clear_exception(env) && name) read_name(env, name, described->name);
+            described->vendor = (uint16_t)(*env)->CallIntMethod(env, device, java.get_vendor);
+            if (clear_exception(env)) described->vendor = 0;
+            described->product = (uint16_t)(*env)->CallIntMethod(env, device, java.get_product);
+            if (clear_exception(env)) described->product = 0;
             described->vibrator_count = count_vibrators(env, device);
         }
     }
@@ -318,7 +325,10 @@ static void rumble(void *device, float low, float high, float seconds) {
 
 // Gives pad the lowest free slot, if one is free.
 static void connect_pad(android_pad *pad) {
-    pad->slot = cog_input_gamepad_connect(pad->device.name, pad->device.vibrator_count ? rumble : nullptr, pad);
+    const cog_android_input_device *device = &pad->device;
+    pad->slot = cog_input_gamepad_connect(
+        device->name, cog_gamepad_find_family(device->vendor, device->product, device->name),
+        device->vibrator_count ? rumble : nullptr, pad);
 }
 
 static void disconnect_pad(android_pad *pad) {

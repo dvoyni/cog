@@ -129,6 +129,16 @@ typedef enum cog_gamepad_axis {
     COG_GAMEPAD_AXIS_COUNT
 } cog_gamepad_axis;
 
+// Whose button art a pad's player most likely expects, not who made the pad: the buttons stay by position.
+typedef enum cog_gamepad_family {
+    COG_GAMEPAD_FAMILY_UNKNOWN,   // cog cannot tell, or the slot has no pad: the game picks its own art
+    COG_GAMEPAD_FAMILY_XBOX,
+    COG_GAMEPAD_FAMILY_PLAYSTATION,
+    COG_GAMEPAD_FAMILY_SWITCH,
+    COG_GAMEPAD_FAMILY_STEAM,     // the Steam Deck's own controls and the Steam Controllers
+    COG_GAMEPAD_FAMILY_COUNT
+} cog_gamepad_family;
+
 // Event: a gamepad connected or disconnected
 typedef void (*cog_gamepad_fn)(void *payload, uint32_t slot, bool connected);
 
@@ -226,6 +236,7 @@ typedef struct cog_platform_api {
     // Gamepads.
     COG_THREADSAFE bool (*is_gamepad_connected)(uint32_t slot);
     COG_THREADSAFE const char *(*gamepad_get_name)(uint32_t slot);   // device name; valid until the next update
+    COG_THREADSAFE cog_gamepad_family (*gamepad_get_family)(uint32_t slot);   // whose button art to show, a best guess; it can change while the pad stays connected, so read it as you draw
     COG_THREADSAFE bool (*is_gamepad_button_down)(uint32_t slot, cog_gamepad_button button);
     COG_THREADSAFE bool (*is_gamepad_button_pressed)(uint32_t slot, cog_gamepad_button button);
     COG_THREADSAFE bool (*is_gamepad_button_released)(uint32_t slot, cog_gamepad_button button);
@@ -268,7 +279,7 @@ typedef struct cog_platform_api {
     void (*test_touch_down)(uint64_t id, cog_vec2 position);
     void (*test_touch_move)(uint64_t id, cog_vec2 position);
     void (*test_touch_up)(uint64_t id);
-    void (*test_gamepad_connect)(uint32_t slot);               // into a slot without a pad: named "", without motors
+    void (*test_gamepad_connect)(uint32_t slot, cog_gamepad_family family);   // into a slot without a pad: named "", without motors
     void (*test_gamepad_disconnect)(uint32_t slot);            // this and the three below: of a slot with a pad
     void (*test_gamepad_button_down)(uint32_t slot, cog_gamepad_button button);
     void (*test_gamepad_button_up)(uint32_t slot, cog_gamepad_button button);

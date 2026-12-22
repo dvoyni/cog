@@ -51,6 +51,8 @@ typedef struct evdev_pad {
     uint8_t hats[max_hat_count];             // SDL's direction bits
     cog_gamepad_layout_state handed;
     bool dropped;   // the kernel dropped events: those up to the next report are skipped, and it reads the state anew
+    bool is_steam_virtual; // Steam Input's, whose family Steam tells
+    int32_t steam_slot;    // Steam's number for it, -1 where its name gives none
     int16_t effect; // the rumble's uploaded effect, -1 before the first
 } evdev_pad;
 
@@ -59,6 +61,7 @@ static struct {
     char *folder;                 // the nodes', while started
     int watch;                    // the inotify instance watching it, -1 for none
     bool left_out;                // a node was skipped while all four slots were taken
+    double steam_checked_at;      // when the families of Steam's virtual pads were last read, in the engine's time
 } gamepads = {.watch = -1};
 
 static bool has_bit(const uint8_t *bits, uint32_t bit) {
@@ -197,6 +200,13 @@ static void number_inputs(evdev_pad *pad, const cog_linux_evdev_device *device) 
     }
 }
 
+// Steam's slot in its virtual pad's name, "Microsoft X-Box 360 pad 0", as SDL reads it: -1 without one.
+static int32_t read_steam_slot(const char *name) {
+    int slot;
+    const char *numbered = strstr(name, "pad ");
+    return numbered && sscanf(numbered, "pad %d", &slot) == 1 ? slot : -1;
+}
+
 uint32_t cog_linux_gamepad_connect(const cog_linux_evdev_device *device, int node) {
     if (!has_any_bit(device->keys, sizeof device->keys) || !has_any_bit(device->axes, sizeof device->axes))
         return COG_GAMEPAD_COUNT;
@@ -209,7 +219,11 @@ uint32_t cog_linux_gamepad_connect(const cog_linux_evdev_device *device, int nod
     pad->mapping = mapping;
     pad->effect = -1;
     number_inputs(pad, device);
-    pad->slot = cog_input_gamepad_connect(device->name, can_rumble(node) ? rumble : nullptr, pad);
+    pad->is_steam_virtual = cog_is_steam_virtual_gamepad(device->vendor, device->product);
+    pad->steam_slot = read_steam_slot(device->name);
+    cog_gamepad_family family =
+        cog_gamepad_find_family_through_steam(device->vendor, device->product, device->name, pad->steam_slot);
+    pad->slot = cog_input_gamepad_connect(device->name, family, can_rumble(node) ? rumble : nullptr, pad);
     if (pad->slot == COG_GAMEPAD_COUNT) {
         core_api->free(pad);
         return COG_GAMEPAD_COUNT;
@@ -329,6 +343,14 @@ static void read_pad(uint32_t slot) {
     }
 }
 
+// Reads the families of Steam's virtual pads again, every few seconds.
+static void check_steam_gamepads(void) {
+    if (!cog_steam_gamepads_take_check(&gamepads.steam_checked_at)) return;
+    for (uint32_t i = 0; i < COG_GAMEPAD_COUNT; i++)
+        if (gamepads.pads[i] && gamepads.pads[i]->is_steam_virtual)
+            cog_input_gamepad_set_family(i, cog_steam_gamepad_find_family(gamepads.pads[i]->steam_slot));
+}
+
 void cog_linux_gamepads_start(const char *folder) {
     size_t size = strlen(folder) + 1;
     gamepads.folder = core_api->alloc(size);
@@ -351,6 +373,7 @@ void cog_linux_gamepads_read(void) {
         gamepads.left_out = false;
         open_present();
     }
+    check_steam_gamepads();
 }
 
 void cog_linux_gamepads_stop(void) {
@@ -360,4 +383,5 @@ void cog_linux_gamepads_stop(void) {
     gamepads.folder = nullptr;
     gamepads.watch = -1;
     gamepads.left_out = false;
+    gamepads.steam_checked_at = 0;
 }

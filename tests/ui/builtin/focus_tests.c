@@ -358,7 +358,7 @@ FOCUS_TEST(ui_focuses_only_a_focusable_element_in_sight, focusing_only_focusable
 static void navigating_nothing(void) {
     cog_entity boxes[2];
     place_boxes(make_ui(), 2, boxes);
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     CHECK(platform_api->test_step());
     platform_api->test_gamepad_button_down(0, COG_GAMEPAD_DPAD_RIGHT);
     tap(COG_KEY_RIGHT);
@@ -685,7 +685,7 @@ static float repeat_delay, repeat_interval;
 static void holding_a_direction(const uint32_t *want, uint32_t want_count) {
     cog_entity boxes[40];
     place_boxes(make_ui(), 40, boxes);
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     CHECK(platform_api->test_step());
     navigate_from(boxes[0]);
     ui_api->set_settings(ui, &(cog_ui_settings){.always_show_focus = true,
@@ -766,7 +766,7 @@ FOCUS_TEST(ui_repeats_a_held_key_as_the_system_repeats_it, repeating_a_key)
 static void tapping_beside_a_hold(void) {
     cog_entity boxes[9];
     place_boxes(make_ui(), 9, boxes);
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     CHECK(platform_api->test_step());
     navigate_from(boxes[0]);
     platform_api->test_gamepad_button_down(0, COG_GAMEPAD_DPAD_RIGHT);
@@ -784,7 +784,7 @@ FOCUS_TEST(ui_leaves_a_gamepads_hold_held_beside_a_keys_taps, tapping_beside_a_h
 static void letting_go_without_focus(void) {
     cog_entity boxes[5];
     place_boxes(make_ui(), 5, boxes);
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     CHECK(platform_api->test_step());
     navigate_from(boxes[0]);
     platform_api->test_gamepad_button_down(0, COG_GAMEPAD_DPAD_RIGHT);
@@ -807,7 +807,7 @@ static void holding_two(void) {
     cog_entity boxes[9];
     for (int i = 0; i < 9; i++)
         boxes[i] = element(grid, (cog_ui_element){.width = 10, .height = 10, .flags = COG_UI_FOCUSABLE, .color = grey});
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     CHECK(platform_api->test_step());
     navigate_from(boxes[0]);
     platform_api->test_gamepad_button_down(0, COG_GAMEPAD_DPAD_RIGHT);
@@ -836,8 +836,8 @@ FOCUS_TEST(ui_repeats_each_held_action_on_its_own_held_until_nothing_presses_it,
 static void driving_by_one_pad(void) {
     cog_entity boxes[3];
     place_boxes(make_ui(), 3, boxes);
-    platform_api->test_gamepad_connect(0);
-    platform_api->test_gamepad_connect(1);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
+    platform_api->test_gamepad_connect(1, COG_GAMEPAD_FAMILY_UNKNOWN);
     CHECK(platform_api->test_step());
     navigate_from(boxes[0]);
     platform_api->test_gamepad_button_down(1, COG_GAMEPAD_DPAD_RIGHT);
@@ -1093,7 +1093,7 @@ FOCUS_TEST(ui_tells_of_focus_with_where_the_pointer_is, telling_where_the_pointe
 static void moving_without_allocating(void) {
     cog_entity boxes[40];
     place_boxes(make_ui(), 40, boxes);
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     CHECK(platform_api->test_step());
     navigate_from(boxes[0]);
     ui_api->set_settings(ui, &(cog_ui_settings){.always_show_focus = true, .focus_repeat_delay = 0.1f,
@@ -1297,7 +1297,7 @@ FOCUS_TEST(ui_ends_a_press_action_lost_with_one_cancel, losing_the_press)
 static void pressing_anew(void) {
     cog_entity boxes[2];
     place_boxes(make_ui(), 2, boxes);
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     CHECK(platform_api->test_step());
     navigate_from(boxes[0]);
     platform_api->test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
@@ -1319,7 +1319,7 @@ FOCUS_TEST(ui_makes_a_press_held_already_anew_and_acts_once_on_a_held_one, press
 static void pressing_again_between_updates(void) {
     cog_entity boxes[3];
     place_boxes(make_ui(), 3, boxes);
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     CHECK(platform_api->test_step());
     navigate_from(boxes[0]);
     platform_api->test_gamepad_button_down(0, COG_GAMEPAD_DPAD_RIGHT);

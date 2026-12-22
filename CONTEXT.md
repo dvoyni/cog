@@ -81,3 +81,9 @@ _Avoid_: shop page, wishlist
 **Overlay**:
 What a store draws over the running game: its notices, its web browser and its store pages. A player can turn it off.
 _Avoid_: popup, HUD
+
+## Input
+
+**Gamepad family**:
+Whose button art a gamepad's player most likely expects: Xbox's, PlayStation's, Switch's or Steam's, or unknown where cog cannot tell. It says nothing of who made the pad, nor of where its buttons are.
+_Avoid_: gamepad type, brand, vendor

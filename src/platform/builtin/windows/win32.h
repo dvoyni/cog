@@ -62,6 +62,8 @@ void cog_windows_set_text_input(cog_text_input kind);
 void cog_windows_set_text_input_area(cog_rect area, float caret_x);
 void cog_windows_receive_char(WPARAM wparam);
 void cog_windows_receive_composition(HWND hwnd, LPARAM flags);
+// UTF-16 text of length units as UTF-8, terminated, from core_api->alloc.
+char *cog_windows_narrow_text(const wchar_t *text, int length);
 
 // The touch keyboard, from input_pane.c: its InputPane got for the window as it opens, with COM initialised, and let
 // go as it closes; and the part of the client area, size pixels at scale, it covers, empty while hidden or without one.

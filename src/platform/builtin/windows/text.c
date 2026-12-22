@@ -162,8 +162,7 @@ static uint32_t utf8_offset(const wchar_t *text, int length, int32_t units) {
     return units ? (uint32_t)WideCharToMultiByte(CP_UTF8, 0, text, units, nullptr, 0, nullptr, nullptr) : 0;
 }
 
-// UTF-16 text of length units as UTF-8, terminated, from core_api->alloc.
-static char *utf8_of(const wchar_t *text, int length) {
+char *cog_windows_narrow_text(const wchar_t *text, int length) {
     int size = length ? WideCharToMultiByte(CP_UTF8, 0, text, length, nullptr, 0, nullptr, nullptr) : 0;
     char *utf8 = core_api->alloc((size_t)size + 1);
     if (size) WideCharToMultiByte(CP_UTF8, 0, text, length, utf8, size, nullptr, nullptr);
@@ -189,7 +188,7 @@ void cog_windows_receive_composition(HWND hwnd, LPARAM flags) {
     uint32_t size;
     if (flags & GCS_RESULTSTR) {
         wchar_t *result = read_composition(hwnd, GCS_RESULTSTR, &size);
-        char *typed = utf8_of(result, (int)(size / sizeof(wchar_t)));
+        char *typed = cog_windows_narrow_text(result, (int)(size / sizeof(wchar_t)));
         cog_input_text(typed);
         core_api->free(typed);
         core_api->free(result);
@@ -205,7 +204,7 @@ void cog_windows_receive_composition(HWND hwnd, LPARAM flags) {
     int32_t start, end;
     if (!target_clause(attributes, attribute_count, &start, &end))
         start = end = cog_windows_imm.read(hwnd, GCS_CURSORPOS, nullptr, 0);
-    char *text = utf8_of(composed, length);
+    char *text = cog_windows_narrow_text(composed, length);
     cog_input_composition(text, utf8_offset(composed, length, start), utf8_offset(composed, length, end));
     core_api->free(text);
     core_api->free(attributes);

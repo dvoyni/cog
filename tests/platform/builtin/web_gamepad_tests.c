@@ -112,14 +112,16 @@ static const char standard_mapping[] = "standard";
 
 static bool connected_read[2];
 static char name_read[128];
+static cog_gamepad_family family_read;
 
 static int body_connecting(void *) {
     cog_web_gamepads_start();
-    plug(0, "Pad A (STANDARD GAMEPAD)", standard_mapping, true);
+    plug(0, "Pad A (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)", standard_mapping, true);
     platform_api->test_step();
     connected_read[0] = platform_api->is_gamepad_connected(0);
     connected_read[1] = platform_api->is_gamepad_connected(1);
     snprintf(name_read, sizeof name_read, "%s", platform_api->gamepad_get_name(0));
+    family_read = platform_api->gamepad_get_family(0);
     platform_api->test_step();
     return 0;
 }
@@ -130,11 +132,12 @@ TEST_CHILD(web_gamepad_connects) {
     run_offscreen(body_connecting, 0);
     CHECK(connected_read[0]);
     CHECK(!connected_read[1]);
-    CHECK_EQ_STR("Pad A (STANDARD GAMEPAD)", name_read);
+    CHECK_EQ_STR("Pad A (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)", name_read);
+    CHECK_EQ_INT(COG_GAMEPAD_FAMILY_PLAYSTATION, family_read);
     CHECK_EQ_STR("connect 0; ", heard);
 }
 
-TEST(on_the_web_a_standard_pad_connected_takes_slot_0_named_by_its_id_and_is_heard_once) {
+TEST(on_the_web_a_standard_pad_connected_takes_slot_0_named_and_its_family_told_by_its_id_and_is_heard_once) {
     struct test_child child;
     SPAWN(web_gamepad_connects, &child);
     check_child(&child);

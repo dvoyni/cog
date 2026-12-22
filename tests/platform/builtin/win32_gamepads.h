@@ -18,10 +18,15 @@ static inline bool get_no_xinput_capabilities(uint32_t, uint8_t *, uint16_t *) {
     return false;
 }
 
+static inline bool get_no_xinput_identity(uint32_t, uint16_t *, uint16_t *, int32_t *) {
+    return false;
+}
+
 static inline void set_no_xinput_state(uint32_t, uint16_t, uint16_t) {}
 
 static inline void use_xinput_without_pads(void) {
-    cog_windows_xinput = (cog_xinput_calls){get_no_xinput_state, get_no_xinput_capabilities, set_no_xinput_state};
+    cog_windows_xinput = (cog_xinput_calls){get_no_xinput_state, get_no_xinput_capabilities, get_no_xinput_identity,
+                                            set_no_xinput_state};
 }
 
 // A stand-in DirectInput without devices.
