@@ -17,7 +17,7 @@ constexpr int dropped_code = 1006;
 // Guards the handles' objects, the live WebSockets and each one's state, close code, queues and read message. A
 // WebSocket found by its handle under it stays while it is held, since a close retires the handle under it before
 // letting the WebSocket go.
-static cog_mutex lock;
+static uint32_t lock;
 static cog_handles handles = {.name = "websocket"};
 static cog_network_websocket *live_websockets; // those whose client has not ended them
 
@@ -69,9 +69,9 @@ static void release_as_client(cog_network_websocket *websocket) {
 // ---- the client's side
 
 void cog_network_websocket_set_open(cog_network_websocket *websocket) {
-    core_api->mutex_lock(&lock);
+    cog_network_lock(&lock);
     websocket->state = COG_WEBSOCKET_OPEN;
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
 }
 
 void cog_network_websocket_add_received(cog_network_websocket *websocket, const void *bytes, size_t size, bool is_text,
@@ -94,22 +94,22 @@ void cog_network_websocket_add_received(cog_network_websocket *websocket, const 
     if (!is_last) return;
     websocket->gathered_message = nullptr;
     websocket->gathered_capacity = 0;
-    core_api->mutex_lock(&lock);
+    cog_network_lock(&lock);
     add_message(&websocket->received_messages, message);
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
 }
 
 cog_network_message *cog_network_websocket_take_unsent(cog_network_websocket *websocket) {
-    core_api->mutex_lock(&lock);
+    cog_network_lock(&lock);
     cog_network_message *message = take_message(&websocket->unsent_messages);
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     return message;
 }
 
 void cog_network_websocket_finish_unsent(cog_network_websocket *websocket, cog_network_message *message) {
-    core_api->mutex_lock(&lock);
+    cog_network_lock(&lock);
     websocket->unsent_size -= message->size;
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     core_api->free(message);
 }
 
@@ -125,22 +125,22 @@ void cog_network_websocket_end(cog_network_websocket *websocket, int code, const
                       reason[0] ? ": " : "", reason);
     }
     // After its reason is logged, so a game that reads CLOSED finds it there.
-    core_api->mutex_lock(&lock);
+    cog_network_lock(&lock);
     cog_network_websocket **link = &live_websockets;
     while (*link != websocket) link = &(*link)->next_live;
     *link = websocket->next_live;
     mark_closed(websocket, code);
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     release_as_client(websocket);
 }
 
 void cog_network_drop_live_websockets(void) {
-    core_api->mutex_lock(&lock);
+    cog_network_lock(&lock);
     cog_network_websocket *first = live_websockets;
     live_websockets = nullptr;
     for (cog_network_websocket *websocket = first; websocket; websocket = websocket->next_live)
         mark_closed(websocket, dropped_code);
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     while (first) {
         cog_network_websocket *websocket = first;
         first = websocket->next_live;
@@ -159,10 +159,10 @@ cog_websocket network_websocket_open(const cog_websocket_desc *desc) {
     if (desc->timeout == 0) websocket->desc.timeout = default_timeout;
     if (desc->max_unread == 0) websocket->desc.max_unread = default_max_unread;
 
-    core_api->mutex_lock(&lock);
+    cog_network_lock(&lock);
     websocket->next_live = live_websockets;
     live_websockets = websocket;
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     cog_websocket handle = {core_api->handle_make(&handles, websocket)};
     cog_network_hooks.open_websocket(websocket);
     return handle;
@@ -171,10 +171,10 @@ cog_websocket network_websocket_open(const cog_websocket_desc *desc) {
 // The WebSocket handle holds, with the lock taken; NULL, with it let go, for 0 and for a stale handle, which fails call.
 static cog_network_websocket *lock_websocket(const char *call, cog_websocket handle) {
     if (handle.id == 0) return nullptr;
-    core_api->mutex_lock(&lock);
+    cog_network_lock(&lock);
     cog_network_websocket *websocket = cog_handle_get(&handles, handle.id, nullptr, nullptr);
     if (websocket) return websocket;
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     core_api->handle_fail_stale(&handles, handle.id, call);
     return nullptr;
 }
@@ -183,7 +183,7 @@ cog_websocket_state network_websocket_get_state(cog_websocket handle) {
     cog_network_websocket *websocket = lock_websocket("network_api->websocket_get_state", handle);
     if (!websocket) return COG_WEBSOCKET_CLOSED;
     cog_websocket_state state = websocket->state;
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     return state;
 }
 
@@ -195,7 +195,7 @@ bool network_websocket_receive(cog_websocket handle, cog_websocket_message *out_
     cog_network_message *message = take_message(&websocket->received_messages);
     websocket->read_message = message;
     if (message) *out_message = (cog_websocket_message){{message->bytes, message->size}, message->is_text};
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     core_api->free(read_before);
     return message;
 }
@@ -210,7 +210,7 @@ bool network_websocket_send(cog_websocket handle, cog_bytes data, bool is_text) 
 
     cog_network_websocket *websocket = lock_websocket(call, handle);
     if (!websocket || websocket->state == COG_WEBSOCKET_CLOSED) {
-        if (websocket) core_api->mutex_unlock(&lock);
+        if (websocket) cog_network_unlock(&lock);
         core_api->free(message);
         return false;
     }
@@ -219,7 +219,7 @@ bool network_websocket_send(cog_websocket handle, cog_bytes data, bool is_text) 
     // One still CONNECTING has its messages taken once it is OPEN.
     bool is_open = websocket->state == COG_WEBSOCKET_OPEN;
     if (is_open) __atomic_add_fetch(&websocket->refs, 1, __ATOMIC_RELAXED);
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     if (is_open) {
         cog_network_hooks.send_websocket(websocket);
         release_websocket(websocket);
@@ -231,7 +231,7 @@ size_t network_websocket_get_unsent(cog_websocket handle) {
     cog_network_websocket *websocket = lock_websocket("network_api->websocket_get_unsent", handle);
     if (!websocket) return 0;
     size_t size = websocket->state == COG_WEBSOCKET_CLOSED ? 0 : websocket->unsent_size;
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     return size;
 }
 
@@ -239,7 +239,7 @@ int network_websocket_get_close_code(cog_websocket handle) {
     cog_network_websocket *websocket = lock_websocket("network_api->websocket_get_close_code", handle);
     if (!websocket) return dropped_code;
     int code = websocket->close_code;
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     return code;
 }
 
@@ -249,7 +249,7 @@ void network_websocket_close(cog_websocket handle) {
     core_api->handle_retire(&handles, handle.id, nullptr);
     bool is_live = websocket->state != COG_WEBSOCKET_CLOSED;
     __atomic_store_n(&websocket->is_closed_by_game, true, __ATOMIC_RELEASE);
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     if (is_live) cog_network_hooks.close_websocket(websocket, normal_code);
     release_websocket(websocket);
 }
