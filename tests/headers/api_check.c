@@ -13,9 +13,11 @@
 //       COG_<MODULE>_API, COG_<MODULE>_API_VERSION and cog_<module>_api_get. It fails unless each is registered at
 //       exactly its header's version, its getter returns it, and every field is non-NULL. Run with the argument
 //       "others", it checks the same of each other implementation whose plugin a header declares,
-//       cog_<module>_<implementation>_register, registered with no builtin there. It calls every function an implementation's stub file still defines with zero arguments,
-//       directly where a header declares it, else through the field of the implementation's api it fills, the field
-//       whose name ends the stub's, and fails unless each returns its zero value.
+//       cog_<module>_<implementation>_register, registered with no builtin there, but for a plugin that takes
+//       parameters, as Steam's does, whose zero arguments register nothing. It calls every function an
+//       implementation's stub file still defines with zero arguments, directly where a header declares it, else
+//       through the field of the implementation's api it fills, the field whose name ends the stub's, and fails unless
+//       each returns its zero value.
 //   api_check table <include dir> <output .c>
 //       Writes the table alone, the address of every function in the headers in `functions`, with no main: a web
 //       reactor exporting it keeps every function, and calls nothing that would import from WASI.
@@ -684,7 +686,8 @@ static int run_calls(int argc, char **argv) {
     for (size_t a = 0; a < fs.api_count; a++)
         for (size_t i = 0; i < fs.count; i++) {
             char *implementation = find_registered_implementation(fs.items[i].name, fs.apis[a].module);
-            if (!implementation || strcmp(implementation, get_default_implementation(&fs, fs.apis[a].module)) == 0)
+            if (!implementation || fs.items[i].params.count ||
+                strcmp(implementation, get_default_implementation(&fs, fs.apis[a].module)) == 0)
                 continue;
             write_api_checks(out, &fs, &fs.apis[a], implementation, &fs.items[i], &stubs);
         }

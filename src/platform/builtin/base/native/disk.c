@@ -7,6 +7,9 @@
 // reason. Each name the game gave must match the one on disk exactly, or the path answers not found: Linux's disks
 // see to it, and the names on Apple's and Windows', which ignore case by default, are checked (cog_disk_same_case).
 //
+// The registered folders' res, the files the game and its plugins carry (architecture.md, Files a plugin carries), are
+// a disk too, whose operations look each path up in every folder.
+//
 // A read's bytes are held by its request until the file space releases them. A write goes to a hidden file beside its
 // target, renamed over it once written, so a save is never left half written.
 
@@ -31,7 +34,8 @@ typedef struct held_read {
 } held_read;
 
 typedef struct disk {
-    char *folder;   // the system's folder, then the app's and the root, without a trailing slash
+    char *folder;   // the system's folder, then the app's and the root, without a trailing slash; NULL for the
+                    // registered folders' disk, which looks them up
     size_t checked; // where in folder the names the game gave start: those the case check covers
     cog_mutex lock; // guards the reads held
     held_read *held;
@@ -49,8 +53,7 @@ typedef struct task {
 
 // ---- paths
 
-// folder and name joined by a slash, or folder alone for an empty name, from core_api->alloc.
-static char *join(const char *folder, const char *name) {
+char *cog_disk_join(const char *folder, const char *name) {
     size_t f = strlen(folder), n = strlen(name);
     while (n > 0 && name[n - 1] == '/') n--;
     char *joined = core_api->alloc(f + 1 + n + 1);
@@ -165,10 +168,93 @@ static void remove_file(cog_fs_request request, const char *full) {
     else fail(request, operation_remove, full, result, reason);
 }
 
+// ---- the registered folders
+
+// Finds the one part of the registered folders that has t's path, and its file's info: its full path in *found, from
+// core_api->alloc. A path that is a file in one part may be in no other, so there it fails, logged naming both.
+static cog_fs_result find_registered(const task *t, char **found, cog_fs_entry *info) {
+    char *full;
+    size_t checked;
+    for (uint32_t i = 0; (full = cog_registered_join(i, "res", t->path, &checked)); i++) {
+        cog_fs_entry here = {};
+        char reason[cog_disk_reason_size];
+        cog_fs_result result =
+            cog_disk_same_case(full, checked) ? cog_disk_stat_file(full, &here, reason) : COG_FS_NOT_FOUND;
+        if (result == COG_FS_OK && !*found) {
+            *found = full;
+            *info = here;
+            continue;
+        }
+        const char *operation = operation_names[t->operation];
+        bool twice = result == COG_FS_OK && !(here.is_directory && info->is_directory);
+        if (result == COG_FS_ERROR) core_api->fail_later("\"%s\": could not %s it: %s", full, operation, reason);
+        if (twice)
+            core_api->fail_later("\"%s\": could not %s it: it is in two places, \"%s\" and \"%s\"", t->path, operation,
+                                 *found, full);
+        core_api->free(full);
+        if (twice || result == COG_FS_ERROR) return COG_FS_ERROR;
+    }
+    return *found ? COG_FS_OK : COG_FS_NOT_FOUND;
+}
+
+// Lists t's path in every part that has it, one after another: the file space merges a name in several. A part that
+// fails is logged, and left out where another lists it.
+static void list_registered(const task *t) {
+    cog_fs_entry *all = nullptr;
+    uint32_t all_count = 0;
+    cog_fs_result listed = COG_FS_NOT_FOUND;
+    char *full;
+    size_t checked;
+    for (uint32_t i = 0; (full = cog_registered_join(i, "res", t->path, &checked)); i++) {
+        cog_fs_entry *entries = nullptr;
+        uint32_t count = 0;
+        char reason[cog_disk_reason_size];
+        cog_fs_result result = cog_disk_same_case(full, checked) ? cog_disk_list_folder(full, &entries, &count, reason)
+                                                                 : COG_FS_NOT_FOUND;
+        if (result == COG_FS_ERROR) core_api->fail_later("\"%s\": could not list it: %s", full, reason);
+        if (result == COG_FS_OK && count > 0) {
+            all = core_api->realloc(all, (all_count + count) * sizeof *all);
+            memcpy(all + all_count, entries, count * sizeof *all);
+            all_count += count;
+        }
+        if (result == COG_FS_OK || listed == COG_FS_NOT_FOUND) listed = result;
+        core_api->free(entries);
+        core_api->free(full);
+    }
+    platform_fs_complete_list(t->request, listed, all, listed == COG_FS_OK ? all_count : 0);
+    core_api->free(all);
+}
+
+static void run_registered(const task *t) {
+    const char *problem = cog_disk_path_problem(t->path);
+    if (problem) {
+        core_api->fail_later("\"%s\": could not %s it: the path %s", t->path, operation_names[t->operation], problem);
+        complete(t->request, t->operation, COG_FS_ERROR);
+        return;
+    }
+    if (t->operation == operation_list) {
+        list_registered(t);
+        return;
+    }
+    char *found = nullptr;
+    cog_fs_entry info = {};
+    cog_fs_result result = find_registered(t, &found, &info);
+    if (result != COG_FS_OK) complete(t->request, t->operation, result);
+    else if (t->operation == operation_read) read_file(t->disk, t->request, found);
+    else platform_fs_complete_stat(t->request, COG_FS_OK, info);
+    core_api->free(found);
+}
+
+// ---- the callbacks
+
 static bool run(void *payload, uint32_t) {
     task t = *(task *)payload;
     core_api->free(payload);
-    char *full = join(t.disk->folder, t.path);
+    if (!t.disk->folder) {
+        run_registered(&t);
+        return true;
+    }
+    char *full = cog_disk_join(t.disk->folder, t.path);
     // A name the system would read as a separator or a drive could lead out of the folder, so nothing is looked up.
     const char *problem = cog_disk_path_problem(t.path);
     if (problem) {
@@ -192,10 +278,13 @@ static bool run(void *payload, uint32_t) {
     return true;
 }
 
-// ---- the callbacks
-
 // Starts operation as a background job, released at once: nothing asks about it.
 static void start(void *payload, cog_fs_request request, operation operation, const char *path, cog_bytes data) {
+    // With no folder registered there is nothing to look in, so a missing file costs no job.
+    if (!((disk *)payload)->folder && !cog_plugin_get_files(0)) {
+        complete(request, operation, COG_FS_NOT_FOUND);
+        return;
+    }
     task *t = core_api->alloc(sizeof *t);
     *t = (task){payload, request, operation, path, data};
     core_api->job_release(core_api->job_run(run, t, 1, COG_JOB_BACKGROUND));
@@ -271,11 +360,11 @@ static disk *new_disk(char *base, const char *app, const char *root) {
     disk *d = core_api->alloc_zero(sizeof *d);
     d->checked = strlen(base);
     if (app) {
-        char *in_app = join(base, app);
+        char *in_app = cog_disk_join(base, app);
         core_api->free(base);
         base = in_app;
     }
-    d->folder = join(base, root);
+    d->folder = cog_disk_join(base, root);
     core_api->free(base);
     return d;
 }
@@ -289,6 +378,10 @@ cog_fs platform_fs_create_disk(const char *root) {
     if (!base) return (cog_fs){};
     disk *d = new_disk(base, nullptr, root);
     return platform_fs_create(&disk_writer.reader, d);
+}
+
+cog_fs cog_fs_create_registered(void) {
+    return platform_fs_create(&disk_writer.reader, core_api->alloc_zero(sizeof(disk)));
 }
 
 cog_fs_rw platform_fs_rw_create_disk(const char *app_name, const char *root) {

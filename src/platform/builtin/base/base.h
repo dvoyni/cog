@@ -486,6 +486,11 @@ cog_file cog_file_read_pack(const char *path, void (*settled)(void *payload, cog
 cog_fs platform_fs_create_disk(const char *root);
 cog_fs_rw platform_fs_rw_create_disk(const char *app_name, const char *root);
 
+// The res files of the folders the game and its plugins carry, cog_plugin_get_files' looked up at each operation, read,
+// stated and listed as one read-only file system (architecture.md, Files a plugin carries): base/native/disk.c's, and
+// the web's, 0, since no folder is looked in there.
+cog_fs cog_fs_create_registered(void);
+
 // What the disks are made with and answer through: the file space's, files.c's, as files' api has them.
 cog_fs platform_fs_create(const cog_fs_reader *reader, void *payload);
 cog_fs_rw platform_fs_rw_create(const cog_fs_writer *writer, void *payload);
@@ -545,9 +550,33 @@ char *cog_disk_home_folder(const char *call, const char *under);
 // Windows' disks ignore case.
 bool cog_disk_same_case(char *full, size_t from);
 
-// Apple's: the folder an executable at path ships its files in, from core_api->alloc. A macOS bundle's Contents/Resources
-// when path lies in its Contents/MacOS, else path's folder, as an iOS bundle has it.
-char *cog_disk_files_folder_of(const char *executable);
+// folder and name joined by a slash, or folder alone for an empty name, from core_api->alloc: native/disk.c's.
+char *cog_disk_join(const char *folder, const char *name);
+
+// The path of a file in the index-th part of the registered folders, every folder's in turn, its all/, <os>/ and
+// <os>-<cpu>/: path under the part's folder kind, "res" or "lib", from core_api->alloc; NULL past the last. *checked is
+// where in it the names cog_disk_same_case checks start, the part's own included. base/native/registered.c's.
+char *cog_registered_join(uint32_t index, const char *kind, const char *path, size_t *checked);
+
+#if defined(__APPLE__)
+// Apple's, base/apple/disk.c's. The folder the executable at path executable ships in_contents in, "Resources" or
+// "Frameworks", from core_api->alloc: that folder of a macOS bundle's Contents when executable lies in its
+// Contents/MacOS, else executable's folder, as an iOS bundle has it.
+char *cog_apple_get_shipped_folder(const char *executable, const char *in_contents);
+
+// The folder cogtool puts this process's libraries in, as cog_disk_files_folder gives its files'.
+char *cog_apple_find_library_folder(const char *call);
+#endif
+
+#if defined(_WIN32)
+// Windows', base/windows/disk.c's. path, UTF-8 with "/" between names, as the system's: "\" between names, and none
+// empty nor ".", which the prefix leaves as they are; a path from a drive after "\\?\", and one from a share,
+// "//server/share", after "\\?\UNC". From core_api->alloc; NULL when path is not UTF-8, with why in reason.
+wchar_t *cog_windows_widen_path(const char *path, char reason[cog_disk_reason_size]);
+
+// The system's reason for error, a GetLastError.
+void cog_windows_describe_error(unsigned long error, char reason[cog_disk_reason_size]);
+#endif
 
 #if defined(__ANDROID__)
 // ---- Android's disks (architecture.md, Files: Disk roots)
@@ -589,6 +618,27 @@ cog_fs_result cog_android_asset_index_stat(const cog_android_asset_index *index,
 cog_fs_result cog_android_asset_index_list(const cog_android_asset_index *index, const char *path,
                                            cog_fs_entry **entries, uint32_t *count);
 #endif
+
+// ---- Libraries (architecture.md, Libraries loaded at run time)
+
+// platform_api's, from any thread: base/library.c's, as are cog_library_find and cog_library_get_symbol on the web and
+// iOS, which load none.
+void *platform_library_load(const char *name);
+void *platform_library_get_symbol(void *library, const char *name);
+
+// The room a system's reason for not loading a library takes: longer than a disk's, since macOS's lists what it tried.
+constexpr size_t cog_library_reason_size = 1024;
+
+// The library named name, a file's name, from where cogtool puts libraries, else from the registered folders' lib; NULL
+// where neither gives it, logged, or where two registered ones have it, which fails the call. base/native/library.c's.
+void *cog_library_find(const char *name);
+
+// Each system's own: the library at path, a full path, or in an Android app a name its loader looks up in the APK; NULL
+// with the system's reason in reason.
+void *cog_library_open(const char *path, char reason[cog_library_reason_size]);
+
+// Each system's own: what library exports as name, or NULL.
+void *cog_library_get_symbol(void *library, const char *name);
 
 #if defined(__wasm__)
 // ---- The web's entry points (architecture.md, Entry points), base/web/run.c's, which cog.js calls whatever

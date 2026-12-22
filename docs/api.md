@@ -14,6 +14,8 @@ The registry is where the apis live: an API constructor is given to it under an 
 
 The game composes first, at the top of `main()`, before any other call of cog's: `cog_plugin_register_builtins()`, or the builtins it wants one by one, each by its register function, then its own plugins, in the order they wrap each other in. `cog_api_register` and `cog_plugin_register_lifetime` are called only on the thread running `main()`, before `cog_run` or `cog_test_run`; the apis then never change, so `cog_api_get` works from any thread at any time, and what it returns stays valid until the process ends, through later overrides too. An api has no start, no stop and no frame: what a plugin does as the loop starts, at each frame, as the app suspends and resumes and as the loop ends is its lifetime, which the main loop runs through `cog_plugin_run_phase`, under `cog_run` and `cog_test_run` alike. A game's own platform calls it the same way.
 
+The folders of the files the game and its plugins carry are registered through it as well, `cog_plugin_register_files("files")`, from which the game reads its `res` files while it is developed, with nothing copied. See architecture.md, Files a plugin carries.
+
 Loaders are registered through the registry too, by core's Resources' rules: the most specific pattern wins, the same pattern replaces, a NULL `fn` removes. Unlike the apis, they are registered from any thread at any time, before `cog_run` or after, so their table has a lock of its own.
 
 An api's version is packed by `COG_VERSION_NUM`. Appending a function at the struct's end bumps the minor; removing, reordering or changing one bumps the major; a fix bumps the patch or nothing. A wrapper reports no higher than its own header's version, and no higher than `current`'s unless it fills the newer functions itself; given a `current` of another major, it keeps it with `*out_version` as given, or replaces it whole.
@@ -59,6 +61,21 @@ typedef enum cog_plugin_phase {
 // Runs phase of every lifetime registered. A platform's loop calls this, on the main thread; a game does not.
 void cog_plugin_run_phase(cog_plugin_phase phase);
 
+// Registers a folder of the files a plugin or the game carries, by a plain path relative to the current folder at the
+// call, "files", the same in every language. It holds all/, <os>/ and <os>-<cpu>/, named as cog's zips are, such as
+// linux-x86_64/, each with lib/ for libraries and res/ for other files. A target takes the three that match it as one.
+// res/ is read through fs_api below everything mounted, a file the game ships winning; the same file in two folders, or
+// in two of one's three, fails its read and its stat, logged naming both. Called before any plugin that opens a library
+// as it registers. A NULL, empty or absolute path does nothing and sets the last error; a folder that is not there
+// breaks nothing, so a bundled game, whose files cogtool has put with its own, runs without it. The web looks in none.
+// Called only on main()'s thread, before cog_run or cog_test_run; the path is copied.
+void cog_plugin_register_files(const char *folder);
+
+// The full path of the index-th folder registered, without a trailing slash, or NULL past the last; on the web, which
+// has no current folder, the path given. Valid until the process ends. For what implements cog.fs and cog.platform,
+// which look the folders up at each read and load; a game does not need it.
+COG_THREADSAFE const char *cog_plugin_get_files(uint32_t index);
+
 // Loaders: the types they take are core's, here so that the registry names them.
 typedef struct cog_bytes { const void *ptr; size_t size; } cog_bytes;   // a view of memory owned elsewhere
 
@@ -93,7 +110,7 @@ COG_THREADSAFE void cog_plugin_register_loader(const char *pattern, bool read_fi
 void cog_plugin_register_builtins(void);
 ```
 
-`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, audio's, ecs's, scene's, ui's, tween's and storefront's, `standalone`. Core's register function registers the `"*"` loader, and gfx's and audio's theirs. A NULL name, constructor, lifetime or pattern, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version).
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, audio's, ecs's, scene's, ui's, tween's and storefront's, `standalone`. Core's register function registers the `"*"` loader, and gfx's and audio's theirs. A NULL name, constructor, lifetime or pattern, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
 
 ## core
 
@@ -563,7 +580,7 @@ COG_THREADSAFE cog_vec3 cog_mat4_transform_direction(cog_mat4 m, cog_vec3 direct
 
 The api's header, in `cog/plugins/platform.h`, which includes `cog/plugins/core.h` and `cog/math.h`.
 
-Main loop, window, events and lifecycle, input, platform info, device features, and what other plugins reach of platform. Files and text input, which platform's plugins implement too, are apis of their own (see fs and text_input). platform is an api, `cog_platform_api`, got as `platform_api` from the registry by `cog_platform_api_get()`, its fields named in this section by that pointer, `platform_api->set_window_size`. A call's log lines name it by its field, as `platform_api->vibrate: ...`. `cog_run`, which the game calls once from `main()`, stays a plain export, calling the registered platform's `run`, as `cog_test_run` calls its `test_run` (see The loop's run). Every other module reaches platform through the registry, so a wrapper of platform sees what gfx, audio, scene and ui ask of it, and a game's plugin in their place gets from it what they get. See architecture.md, Plugins.
+Main loop, window, events and lifecycle, input, platform info, device features, libraries loaded at run time, and what other plugins reach of platform. Files and text input, which platform's plugins implement too, are apis of their own (see fs and text_input). platform is an api, `cog_platform_api`, got as `platform_api` from the registry by `cog_platform_api_get()`, its fields named in this section by that pointer, `platform_api->set_window_size`. A call's log lines name it by its field, as `platform_api->vibrate: ...`. `cog_run`, which the game calls once from `main()`, stays a plain export, calling the registered platform's `run`, as `cog_test_run` calls its `test_run` (see The loop's run). Every other module reaches platform through the registry, so a wrapper of platform sees what gfx, audio, scene and ui ask of it, and a game's plugin in their place gets from it what they get. See architecture.md, Plugins.
 
 ### Its types and constants
 
@@ -833,6 +850,19 @@ On Android, `platform_api->vibrate` needs the `VIBRATE` permission in the game's
     COG_THREADSAFE void (*vibrate)(float strength, float seconds);   // phone haptics; strength 0..1; nothing where unsupported
 ```
 
+### Libraries
+
+A library a plugin needs, such as a store's, loaded by its file's name, never a path: a name that is NULL, empty or holds `/`, `\` or `:` does nothing and sets the last error, as a NULL library or name does for `platform_api->library_get_symbol`. The same library in two registered folders, or two parts of one, is an error too. See Libraries loaded at run time in architecture.md.
+
+```c
+    // Libraries loaded at run time.
+    // A library by its plain file name, such as "libsteam_api.so", from where cogtool puts it, then from the registered
+    // folders' lib/; NULL, with every path tried logged, where it is not found, and always on the web and iOS, where
+    // libraries are linked statically. Works in main() before cog_run too. Never unloaded.
+    COG_THREADSAFE void *(*library_load)(const char *name);
+    COG_THREADSAFE void *(*library_get_symbol)(void *library, const char *name);   // NULL, logging nothing, where it has none
+```
+
 ### Tests
 
 What a test's body, which `cog_test_run` calls (see Tests, at the end), drives the engine with, one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these fields, so games may test their own code with them. On iOS `platform_api->quit` does nothing, so `platform_api->test_step` never returns false. On the web each step waits for the browser's next animation frame, and for the files and image decodes its background jobs ask for, so one the browser never answers hangs the test. It waits through JSPI, which Chrome and Edge have since 137, and in a browser without JSPI the first step traps. All are called from the test's body, on the thread `cog_test_run` calls it on, failing otherwise, except `platform_api->test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key; it asks the registry's gfx, by its `lose_device`, and does nothing without gfx.
@@ -1045,7 +1075,8 @@ Every operation is asynchronous, because on web reads go through `fetch` and cus
 A list is ready, sorted by name, when any matching mount lists the directory or a mount path lies beneath it; not found when every mount answers so; failed otherwise, a failing mount left out while another lists it. Closing a pending write or remove abandons its result, not the change, which its file system still completes.
 
 ```c
-    // One file space made of all mounts. Paths include mount paths, e.g. "saves/slot1.bin".
+    // One file space made of all mounts. Paths include mount paths, e.g. "saves/slot1.bin". Below every mount lie the
+    // res files of the folders cog_plugin_register_files was given, where one in two folders fails its read and stat.
     COG_THREADSAFE cog_file (*read)(const char *path);   // first mount that has the file
     COG_THREADSAFE cog_file (*stat)(const char *path);   // first mount that has the path
     COG_THREADSAFE cog_file (*list)(const char *path);   // merged from all matching mounts
@@ -3506,7 +3537,7 @@ typedef struct cog_storefront_api {
 } cog_storefront_api;
 ```
 
-Its name, version and getter, and the register function of `standalone`, its builtin, which `cog_plugin_register_builtins` calls. `cog_storefront_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+Its name, version and getter, and the register functions of `standalone`, its builtin, which `cog_plugin_register_builtins` calls, and of Steam's plugin. `cog_storefront_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_STOREFRONT_API         "cog.storefront"
@@ -3517,11 +3548,23 @@ const cog_storefront_api *cog_storefront_api_get(void);   // the registered stor
 // Registers standalone, storefront's builtin, which cog_plugin_register_builtins does after tween's: a game on no store,
 // under COG_STOREFRONT_API, in the place of whatever is there. Requires core.
 void cog_storefront_standalone_register(void);
+
+// Puts the game on Steam, as the Steam app app_id: Steam opens inside the call, before any window. Called after the
+// builtins, whose core and platform it calls, and after cog_plugin_register_files for the folder that holds Steam's
+// library. Steam's storefront takes the place of whatever is there under COG_STOREFRONT_API, the language picked in
+// Steam under COG_LOCALE_API, and Steam's overlay, for web links while it is on, under COG_BROWSER_API; the text input
+// under COG_TEXT_INPUT_API is wrapped, so that Steam's keyboard comes beside a text field. Where Steam starts the game
+// again through itself, logs so and calls exit(0). Without Steam it logs one warning why, and the game runs on. An
+// app_id of 0 registers nothing and sets the last error. On the web, iOS and Android it does nothing, so standalone
+// stays. Requires core and platform.
+void cog_storefront_steam_register(uint32_t app_id);
 ```
 
 Standalone is a game on no store: it accepts every unlock and stat and sends them nowhere, gives `""` for the player's name and false for the store page, and opens nothing.
 
-**Requires:** core. **Uses if present:** none. No builtin calls storefront.
+Steam's plugin asks Steam to start a game that was started outside it again, only while Steam runs, and a `steam_appid.txt` holding the app id, in the current folder, turns that off while developing; it is never shipped. Its library is SDK 1.65's, loaded at run time; without it, without a function the plugin needs, with Steam closed or refusing, the language, links and text input stay platform's, unlocks and stats go nowhere, and the player's name is `""`, with no retry in the run. So it is on Windows arm64, for which Valve has no library. A Steam language cog has no tag for gives the system's language. A web link opens in Steam's overlay while it is on, which it is not for the first seconds of a run, and in the system's browser otherwise; the store page opens in the overlay, else in the Steam client, and with Steam missing on the store's site in the browser. A store page's id is Steam's number for the game, as text, `"480"`: any other text opens nothing and sets the last error. See Steam in architecture.md.
+
+**Requires:** core, and for Steam's plugin platform. **Uses if present:** none. No builtin calls storefront.
 
 ## Tests
 
