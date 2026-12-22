@@ -1,7 +1,7 @@
 // The disk file systems on Windows, Linux, macOS, iOS and Android: a folder read and written through each system's
-// calls (platform.h's Disks), each operation a background job item, so no call blocks (api.md, File systems;
+// calls (base.h's Disks), each operation a background job item, so no call blocks (api.md, File systems;
 // architecture.md, Files). Each system gives its folders and its calls. An Android app's files ship in its APK's
-// assets, which are no folder, so its read-only disk is android/assets.c's.
+// assets, which are no folder, so its read-only disk is base/android/assets.c's.
 //
 // A missing name answers not found; any other error of the system fails, logged with the path and the system's
 // reason. Each name the game gave must match the one on disk exactly, or the path answers not found: Linux's disks
@@ -10,7 +10,7 @@
 // A read's bytes are held by its request until the file space releases them. A write goes to a hidden file beside its
 // target, renamed over it once written, so a save is never left half written.
 
-#include "platform/builtin/platform.h"
+#include "platform/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -283,7 +283,7 @@ static disk *new_disk(char *base, const char *app, const char *root) {
 cog_fs platform_fs_create_disk(const char *root) {
     if (!name_ok("platform_api->fs_create_disk", "root", root, false)) return (cog_fs){};
 #if defined(__ANDROID__)
-    if (cog_android_is_app()) return cog_android_assets_create(root);
+    if (cog_android_has_app_files()) return cog_android_assets_create(root);
 #endif
     char *base = cog_disk_files_folder("platform_api->fs_create_disk");
     if (!base) return (cog_fs){};

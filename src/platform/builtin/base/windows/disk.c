@@ -3,7 +3,7 @@
 // and UTF-16 to the system, through the wide-character calls, each absolute one after the "\\?\" prefix, which lifts
 // MAX_PATH's limit. NTFS ignores case by default, so each name the game gave is checked against the one on disk.
 
-#include "platform/builtin/platform.h"
+#include "platform/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 

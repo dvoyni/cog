@@ -1,8 +1,8 @@
 // Platform info on macOS and iOS, what both read alike (api.md, Platform info; architecture.md, Platform info and
-// device; platform.h): Apple as the vendor, the CPU's name, the logical cores and the total RAM from sysctl, and the
-// language from CoreFoundation's preferred languages. Each system's own device file adds its name, version and model.
+// device; base.h): Apple as the vendor, the CPU's name, the logical cores and the total RAM from sysctl, and the
+// language from CoreFoundation's preferred languages. Each system's own info file adds its name, version and model.
 
-#include "platform/builtin/platform.h"
+#include "platform/builtin/base/base.h"
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <stdio.h>

@@ -1,11 +1,11 @@
-// The disk file systems' system calls on Linux, Android, macOS and iOS (platform.h's Disks): POSIX I/O, behind
+// The disk file systems' system calls on Linux, Android, macOS and iOS (base.h's Disks): POSIX I/O, behind
 // native/disk.c's backend. Each system's folders and names' case are in its own folder.
 
 // fstatat, strerror_r's POSIX form and O_CLOEXEC, which glibc declares under -std=c23 only when asked, before the
 // first header.
 #define _DEFAULT_SOURCE
 
-#include "platform/builtin/platform.h"
+#include "platform/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 

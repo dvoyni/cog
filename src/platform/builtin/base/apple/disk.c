@@ -3,7 +3,7 @@
 // bundle; the apps' folders sit in Library/Application Support in the user's home, the sandbox's where there is one.
 // Apple's disks ignore case by default, so each name the game gave is checked against the one on disk.
 
-#include "platform/builtin/platform.h"
+#include "platform/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 
