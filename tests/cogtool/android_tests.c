@@ -246,6 +246,51 @@ SCRATCH_TEST(bundle_android_refuses_a_release_key_given_in_part_or_a_password_on
                  "file:missing.txt", in.arm64);
 }
 
+// Writes a plugin's fake library at name in the scratch folder, as write_library does, making the folders it is in.
+static const char *write_plugin_library(const char *name, uint16_t machine) {
+    return write_scratch(name, "") ? write_library(name, 2, machine, elf_dyn, nullptr) : nullptr;
+}
+
+SCRATCH_TEST(bundle_android_refuses_a_plugin_library_of_another_abi_misnamed_brought_twice_or_in_the_games_place) {
+    inputs in = make_inputs();
+    const char *plugin = in_scratch("plugin");
+    const char *library = write_plugin_library("plugin/android-aarch64/lib/libstore.so", elf_x86_64);
+    BUNDLE_FAILS(in, TEXTS(library, "a library for x86_64, which the APK would hold for arm64-v8a",
+                           "it belongs in android-x86_64/lib/"),
+                 "--plugin-files", plugin, in.arm64);
+    // One for every Android, which cannot be for both ABIs.
+    system_remove(library);
+    library = write_plugin_library("plugin/all/lib/libstore.so", elf_machine_aarch64);
+    BUNDLE_FAILS(in, TEXTS(library, "a library for arm64-v8a, which the APK would hold for x86_64"), "--plugin-files",
+                 plugin, in.arm64, in.x86_64);
+    const char *again = write_plugin_library("plugin/android-aarch64/lib/libstore.so", elf_machine_aarch64);
+    BUNDLE_FAILS(in, TEXTS(again, "in the place of", library, "keep one"), "--plugin-files", plugin, in.arm64);
+    system_remove(again);
+    system_remove(library);
+
+    static const char *const misnamed[] = {"store.so", "libstore.so.1", "libs/libstore.so"};
+    for (size_t i = 0; i < sizeof misnamed / sizeof *misnamed; i++) {
+        path_buffer name;
+        snprintf(name, sizeof name, "plugin/android/lib/%s", misnamed[i]);
+        library = write_plugin_library(name, elf_machine_aarch64);
+        BUNDLE_FAILS(in, TEXTS(library, "not named lib<name>.so right in lib/"), "--plugin-files", plugin, in.arm64);
+        system_remove(library);
+    }
+    library = write_scratch("plugin/android/lib/libtext.so", "a stand-in");
+    BUNDLE_FAILS(in, TEXTS(library, "not a shared library for arm64-v8a or x86_64"), "--plugin-files", plugin,
+                 in.arm64);
+    system_remove(library);
+
+    library = write_plugin_library("plugin/android/lib/libgame.so", elf_machine_aarch64);
+    BUNDLE_FAILS(in, TEXTS(library, "in the place of", in.arm64), "--plugin-files", plugin, in.arm64);
+    system_remove(library);
+
+    // The assets are one for both ABIs, so the same file in two CPUs' parts is brought twice.
+    const char *one = write_scratch("plugin/android-aarch64/res/store.txt", "one");
+    const char *two = write_scratch("plugin/android-x86_64/res/store.txt", "two");
+    BUNDLE_FAILS(in, TEXTS(two, "in the place of", one), "--plugin-files", plugin, in.arm64, in.x86_64);
+}
+
 // Writes a fake file at name in the scratch folder.
 static void write_fake(const char *name) {
     write_file(in_scratch(name), "", 0);
@@ -390,6 +435,60 @@ SCRATCH_TEST(the_apk_holds_the_libraries_stored_by_abi_classes_dex_and_the_files
     CHECK(holds_stored(apk, size, "assets/level.txt", level_text, sizeof level_text - 1));
     CHECK(holds_stored(apk, size, "assets/sub/data.bin", "\x00\x01\x02", 3));
     CHECK(holds_stored(apk, size, "assets/NOTICES.txt", notices_text, sizeof notices_text - 1));
+    free(apk);
+}
+
+// Whether the zip holds the entry named name stored from a 16 KB page's start.
+static bool is_page_aligned(const uint8_t *zip, size_t size, const char *name) {
+    size_t entry_size;
+    const uint8_t *entry = find_stored_entry(zip, size, name, &entry_size);
+    return entry && (entry - zip) % (16 * 1024) == 0;
+}
+
+SCRATCH_TEST(the_apk_holds_the_plugin_files_libraries_by_abi_as_the_games_are_and_their_res_in_its_assets) {
+    android_tools tools;
+    NEEDS_ANDROID_TOOLS(&tools);
+    inputs in = make_inputs();
+    const char *arm64 = write_plugin_library("plugin/android-aarch64/lib/libstore.so", elf_machine_aarch64);
+    const char *x86_64 = write_plugin_library("plugin/android-x86_64/lib/libstore.so", elf_x86_64);
+    const char *extra = write_plugin_library("second/android-x86_64/lib/libextra.so", elf_x86_64);
+    CHECK(write_scratch("plugin/linux-x86_64/lib/libstore.so", "linux's"));
+    CHECK(write_scratch("plugin/all/res/licenses/store.txt", "every system's"));
+    CHECK(write_scratch("plugin/android/res/android.txt", "android's"));
+    CHECK(write_scratch("plugin/android-aarch64/res/aarch64.txt", "one cpu's"));
+    CHECK(write_scratch("plugin/linux/res/linux.txt", "linux's"));
+    BUNDLE_OK(in, "--plugin-files", in_scratch("plugin"), "--plugin-files", in_scratch("second"), in.arm64, in.x86_64);
+    size_t size, entry_size;
+    uint8_t *apk = read_file(apk_path(&in), &size);
+    CHECK(apk);
+    if (!apk) return;
+    CHECK(holds_stored_file(apk, size, "lib/arm64-v8a/libgame.so", in.arm64));
+    CHECK(holds_stored_file(apk, size, "lib/arm64-v8a/libstore.so", arm64));
+    CHECK(holds_stored_file(apk, size, "lib/x86_64/libstore.so", x86_64));
+    CHECK(holds_stored_file(apk, size, "lib/x86_64/libextra.so", extra));
+    CHECK(!find_stored_entry(apk, size, "lib/arm64-v8a/libextra.so", &entry_size));
+    static const char *const libraries[] = {"lib/arm64-v8a/libgame.so", "lib/x86_64/libgame.so",
+                                            "lib/arm64-v8a/libstore.so", "lib/x86_64/libstore.so",
+                                            "lib/x86_64/libextra.so"};
+    for (size_t i = 0; i < sizeof libraries / sizeof *libraries; i++)
+        CHECK(is_page_aligned(apk, size, libraries[i]));
+    CHECK(holds_stored(apk, size, "assets/licenses/store.txt", "every system's", 14));
+    CHECK(holds_stored(apk, size, "assets/android.txt", "android's", 9));
+    CHECK(holds_stored(apk, size, "assets/aarch64.txt", "one cpu's", 9));
+    CHECK(holds_stored(apk, size, "assets/level.txt", level_text, sizeof level_text - 1));
+    CHECK(!find_stored_entry(apk, size, "assets/linux.txt", &entry_size));
+    CHECK(!find_stored_entry(apk, size, "assets/libstore.so", &entry_size));
+    free(apk);
+
+    // One ABI's bundle takes its own alone.
+    system_remove(apk_path(&in));
+    BUNDLE_OK(in, "--plugin-files", in_scratch("plugin"), in.x86_64);
+    apk = read_file(apk_path(&in), &size);
+    CHECK(apk);
+    if (!apk) return;
+    CHECK(holds_stored_file(apk, size, "lib/x86_64/libstore.so", x86_64));
+    CHECK(!find_stored_entry(apk, size, "lib/arm64-v8a/libstore.so", &entry_size));
+    CHECK(!find_stored_entry(apk, size, "assets/aarch64.txt", &entry_size));
     free(apk);
 }
 

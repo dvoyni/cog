@@ -151,6 +151,28 @@ SCRATCH_TEST(bundle_ios_refuses_a_file_in_the_place_of_one_it_writes_at_the_apps
     }
 }
 
+SCRATCH_TEST(bundle_ios_refuses_a_plugins_library_to_be_linked_statically_and_a_res_file_in_the_place_of_its_own) {
+    inputs in = make_inputs("out", fake_game("game", macho_ios));
+    const char *simulator = fake_game("simulator game", macho_ios_simulator), *plugin = in_scratch("plugin");
+    static const char *const parts[] = {"all", "ios", "ios-aarch64"};
+    for (size_t i = 0; i < sizeof parts / sizeof *parts; i++) {
+        path_buffer name, text;
+        snprintf(name, sizeof name, "plugin/%s/lib/libstore.a", parts[i]);
+        const char *library = write_scratch(name, "a stand-in");
+        CHECK(library);
+        snprintf(text, sizeof text, "%s: bundle ios takes no library; link it statically into the game", library);
+        BUNDLE_FAILS(in, text, "--plugin-files", plugin, in.game);
+        BUNDLE_FAILS(in, text, "--plugin-files", plugin, "--simulator", simulator);
+        system_remove(library);
+    }
+    // Another system's library is nothing to it. A Mac's disk takes the name in either case.
+    CHECK(write_scratch("plugin/macos-aarch64/lib/libstore.dylib", "a stand-in"));
+    const char *info = write_scratch("plugin/ios-aarch64/res/info.plist", "mine");
+    BUNDLE_FAILS(in, "ios-aarch64/res/info.plist: in the place of Info.plist, which", "--plugin-files", plugin,
+                 in.game);
+    system_remove(info);
+}
+
 SCRATCH_TEST(off_a_mac_bundle_ios_is_refused_since_actool_and_codesign_come_with_xcode) {
 #if defined(__APPLE__)
     SKIP("on a Mac, bundle ios runs");
@@ -405,6 +427,28 @@ SCRATCH_TEST(the_simulator_app_holds_the_game_its_files_the_notices_the_icon_and
     free(json);
     check_png(in_app(&in, "AppIcon60x60@2x.png"), 120);
     check_png(in_app(&in, "AppIcon76x76@2x~ipad.png"), 152);
+}
+
+SCRATCH_TEST(the_app_holds_the_plugin_files_res_at_its_root_for_the_simulator_and_a_device) {
+    NEEDS_XCODE();
+    CHECK(write_scratch("plugin/all/res/licenses/font.txt", "every system's"));
+    CHECK(write_scratch("plugin/ios/res/ios.txt", "ios's"));
+    CHECK(write_scratch("plugin/ios-aarch64/res/aarch64.txt", "its cpu's"));
+    CHECK(write_scratch("plugin/macos/res/macos.txt", "macos's"));
+    for (int simulator = 0; simulator < 2; simulator++) {
+        inputs in = make_inputs(simulator ? "simulator" : "device",
+                                fake_game("game", simulator ? macho_ios_simulator : macho_ios));
+        struct test_child child;
+        if (simulator) BUNDLE(&child, in, "--plugin-files", in_scratch("plugin"), "--simulator", in.game);
+        else BUNDLE(&child, in, "--plugin-files", in_scratch("plugin"), in.game);
+        if (child.exit_code != 0) printf("    %s", child.output);
+        CHECK_EQ_INT(0, child.exit_code);
+        CHECK(has_text(in_app(&in, "licenses/font.txt"), "every system's"));
+        CHECK(has_text(in_app(&in, "ios.txt"), "ios's"));
+        CHECK(has_text(in_app(&in, "aarch64.txt"), "its cpu's"));
+        CHECK(has_text(in_app(&in, "level.txt"), level_text));
+        CHECK(!exists(in_app(&in, "macos.txt")));
+    }
 }
 
 SCRATCH_TEST(a_device_app_given_no_profile_is_written_unsigned_with_a_warning_for_any_orientation) {
