@@ -15,13 +15,19 @@
     X(int, SteamAPI_InitFlat, (char *message)) /* 0 once open, else why not in message, of cog_steam_message_size */   \
     X(void, SteamAPI_RunCallbacks, (void))                                                                             \
     X(const char *, SteamAPI_ISteamApps_GetCurrentGameLanguage, (void *apps))                                          \
-    X(const char *, SteamAPI_ISteamFriends_GetPersonaName, (void *friends))
+    X(const char *, SteamAPI_ISteamFriends_GetPersonaName, (void *friends))                                            \
+    X(bool, SteamAPI_ISteamUserStats_GetAchievement, (void *user_stats, const char *name, bool *is_unlocked))          \
+    X(bool, SteamAPI_ISteamUserStats_GetStatInt32, (void *user_stats, const char *name, int32_t *value))               \
+    X(bool, SteamAPI_ISteamUserStats_SetAchievement, (void *user_stats, const char *name))                             \
+    X(bool, SteamAPI_ISteamUserStats_SetStatInt32, (void *user_stats, const char *name, int32_t value))                \
+    X(bool, SteamAPI_ISteamUserStats_StoreStats, (void *user_stats))
 
 // Each interface the plugin calls methods of, X(field, accessor), got as Steam opens. The accessor's name carries the
 // interface's version, which each SDK's library exports one of.
 #define COG_STEAM_INTERFACES(X)                                                                                        \
     X(apps, SteamAPI_SteamApps_v009)                                                                                   \
-    X(friends, SteamAPI_SteamFriends_v018)
+    X(friends, SteamAPI_SteamFriends_v018)                                                                             \
+    X(user_stats, SteamAPI_SteamUserStats_v013)
 
 static constexpr size_t cog_steam_message_size = 1024;
 
@@ -51,6 +57,10 @@ void cog_steam_open(uint32_t app_id);
 
 // Puts the language picked in Steam in the place of the system's, unless cog has no tag for it. Steam is open.
 void cog_steam_register_locale(void);
+
+// Uploads the unlocks and stats Steam has not had yet, if it is time to, or whatever the time where is_last. A failure
+// is logged. Steam is open.
+void cog_steam_upload_changes(bool is_last);
 
 // The storefront api's functions, whether Steam is open or missing: stats.c's and store_page.c's.
 void cog_steam_unlock_achievement(const char *name);
