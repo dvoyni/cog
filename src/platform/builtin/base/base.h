@@ -162,7 +162,8 @@ typedef struct cog_system_info {
     uint64_t ram_total;
 } cog_system_info;
 
-// Each system's, from any thread: fills *info, all zero when given, as the first platform_api->get_platform_info asks.
+// Each system's, from any thread: fills *info, all zero when given, as the first platform_api->get_platform_info or
+// locale_api->get_language asks.
 void cog_system_read_info(cog_system_info *info);
 
 // The locale tag's form, every system's, made in place: the system's name up to any encoding or modifier, "_" made
@@ -182,8 +183,9 @@ void cog_apple_read_info(cog_system_info *info);
 
 // ---- The device calls' arguments (architecture.md, Platform info and device): base/device.c's, from any thread
 
-// Whether platform_api->open_url may be given url: not NULL, not empty, and with a scheme. If not, fails call.
-bool cog_check_url(const char *call, const char *url);
+// Whether browser_api->open_url may be given url and flags: url not NULL, not empty, and with a scheme, and flags of
+// COG_BROWSER_*'s alone. If not, fails call.
+bool cog_check_url(const char *call, const char *url, uint32_t flags);
 
 // Whether platform_api->vibrate may be given strength and seconds: from 0 to 1, and 0 or more. If not, fails call.
 bool cog_check_vibration(const char *call, float strength, float seconds);
@@ -735,6 +737,7 @@ float platform_gamepad_get_axis(uint32_t slot, cog_gamepad_axis axis);
 void platform_gamepad_rumble(uint32_t slot, float low, float high, float seconds);
 void platform_on_gamepad_connect(cog_gamepad_fn fn, void *payload);
 cog_platform_info platform_get_platform_info(void);
+const char *platform_get_language(void);
 cog_fs platform_fs_create_memory(cog_bytes pack);
 cog_fs platform_fs_create_pack(const char *path);
 void platform_fs_destroy(cog_fs fs);

@@ -1,10 +1,12 @@
-// The device calls' arguments, checked alike whatever answers the calls: a URL's scheme, and a vibration's strength and
-// time (api.md, Device; architecture.md, Platform info and device; base.h).
+// The device calls' arguments, checked alike whatever answers the calls: a URL's scheme and its flags, and a
+// vibration's strength and time (api.md, browser and platform's Device; architecture.md, Platform info and device;
+// base.h).
 
 #include "platform/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 
+#include <inttypes.h>
 #include <math.h>
 #include <string.h>
 
@@ -16,7 +18,7 @@ static bool has_scheme(const char *url) {
     return letter_first && length >= 2 && url[length] == ':';
 }
 
-bool cog_check_url(const char *call, const char *url) {
+bool cog_check_url(const char *call, const char *url, uint32_t flags) {
     if (!url || !*url) {
         core_api->fail_at_call(call, "url is %s", url ? "empty" : "NULL");
         return false;
@@ -24,6 +26,10 @@ bool cog_check_url(const char *call, const char *url) {
     // Windows' ShellExecuteW would run a bare path as a program.
     if (!has_scheme(url)) {
         core_api->fail_at_call(call, "url \"%s\" has no scheme, such as https:", url);
+        return false;
+    }
+    if (flags & ~(uint32_t)COG_BROWSER_EXTERNAL) {
+        core_api->fail_at_call(call, "flags 0x%" PRIx32 " has flags no COG_BROWSER_* names", flags);
         return false;
     }
     return true;

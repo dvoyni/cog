@@ -1,7 +1,8 @@
-// Platform info, shared by every system: the strings' storage and the locale tag's form over each system's
-// cog_system_read_info, with the GPU fields from gfx's api (api.md, Platform info; architecture.md, Platform info and
-// device; base.h). The system's answers are read once, at the first platform_api->get_platform_info, and kept for good,
-// so the strings one call gives stay valid and unchanged whatever thread calls next.
+// Platform info and the language, shared by every system: the strings' storage and the locale tag's form over each
+// system's cog_system_read_info, with the GPU fields from gfx's api (api.md, Platform info and locale; architecture.md,
+// Platform info and device; base.h). The system's answers are read once, at the first platform_api->get_platform_info
+// or locale_api->get_language, and kept for good, so the strings one call gives stay valid and unchanged whatever
+// thread calls next.
 
 #include "platform/builtin/base/base.h"
 #include "cog.h"
@@ -64,6 +65,9 @@ cog_platform_info platform_get_platform_info(void) {
         .gpu_name = gfx ? gfx->adapter_name() : "",
         .ram_total = system->ram_total,
         .ram_available = cog_system_ram_available(),
-        .locale = system->locale,
     };
+}
+
+const char *platform_get_language(void) {
+    return system_info_get()->locale;
 }

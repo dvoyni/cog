@@ -1,4 +1,5 @@
-// platform's register function and the api it registers, with where a log line goes (architecture.md, Plugins).
+// platform's register function and the apis it registers, its own, locale and browser, with where a log line goes
+// (architecture.md, Plugins).
 
 #include "platform/builtin/platform.h"
 #include "core/builtin/core.h"
@@ -85,7 +86,6 @@ static const cog_platform_api api = {
     .gamepad_rumble = platform_gamepad_rumble,
     .on_gamepad_connect = platform_on_gamepad_connect,
     .get_platform_info = platform_get_platform_info,
-    .open_url = platform_open_url,
     .set_keep_awake = platform_set_keep_awake,
     .vibrate = platform_vibrate,
     .fs_complete_read = platform_fs_complete_read,
@@ -159,12 +159,32 @@ static const cog_platform_api api = {
     .test_run = platform_test_run,
 };
 
-// cog's platform, in the place of whatever is there.
+static const cog_locale_api locale_api = {
+    .get_language = platform_get_language,
+};
+
+static const cog_browser_api browser_api = {
+    .open_url = platform_open_url,
+};
+
+// cog's platform, its language and its links, each in the place of whatever is there.
 static void *construct_api(void *, const void *, uint32_t *out_version) {
     *out_version = COG_PLATFORM_API_VERSION;
     return (void *)&api;
 }
 
+static void *construct_locale_api(void *, const void *, uint32_t *out_version) {
+    *out_version = COG_LOCALE_API_VERSION;
+    return (void *)&locale_api;
+}
+
+static void *construct_browser_api(void *, const void *, uint32_t *out_version) {
+    *out_version = COG_BROWSER_API_VERSION;
+    return (void *)&browser_api;
+}
+
 void cog_platform_builtin_register(void) {
     cog_api_register(COG_PLATFORM_API, construct_api, nullptr);
+    cog_api_register(COG_LOCALE_API, construct_locale_api, nullptr);
+    cog_api_register(COG_BROWSER_API, construct_browser_api, nullptr);
 }

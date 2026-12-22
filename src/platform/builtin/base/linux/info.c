@@ -1,7 +1,7 @@
-// Linux's answers to platform info (api.md, Platform info; architecture.md, Platform info and device; base.h): the
-// version is uname's release, since distributions share no version, the device from DMI, or the device tree's model on
-// arm64, the CPU's name from /proc/cpuinfo, the cores online, the RAM from /proc/meminfo, and the language from LC_ALL,
-// LC_MESSAGES, then LANG.
+// Linux's answers to platform info (api.md, Platform info and locale; architecture.md, Platform info and device;
+// base.h): the version is uname's release, since distributions share no version, the device from DMI, or the device
+// tree's model on arm64, the CPU's name from /proc/cpuinfo, the cores online, the RAM from /proc/meminfo, and the
+// language from LC_ALL, LC_MESSAGES, then LANG.
 
 #include "platform/builtin/base/base.h"
 #include "platform/builtin/base/posix/proc.h"

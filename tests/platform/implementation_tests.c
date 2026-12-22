@@ -251,7 +251,7 @@ static void check_files_and_machine(void) {
     CHECK_EQ_STR("", info.gpu_vendor);
     CHECK_EQ_STR("", info.gpu_name);
     printf("%d %s %s %s %s %s %u %llu %s\n", info.platform, info.os_name, info.os_version, info.device_vendor,
-           info.device_name, info.cpu_name, info.cpu_cores, (unsigned long long)info.ram_total, info.locale);
+           info.device_name, info.cpu_name, info.cpu_cores, (unsigned long long)info.ram_total, locale_api->get_language());
 }
 
 ON_BOTH(check_files_and_machine)
@@ -269,9 +269,9 @@ static void check_refusals(void) {
     platform_api->set_cursor((cog_cursor)99);
     platform_api->set_text_input((cog_text_input)99);
     platform_api->set_update_rate(-1, 0);
-    platform_api->open_url(nullptr);
-    platform_api->open_url("");
-    platform_api->open_url("C:\\Windows");
+    browser_api->open_url(nullptr, 0);
+    browser_api->open_url("", 0);
+    browser_api->open_url("C:\\Windows", 0);
     platform_api->vibrate(2, 1);
     platform_api->vibrate(1, INFINITY);
     platform_api->file_read("../up");
@@ -288,6 +288,6 @@ ON_BOTH(check_refusals)
 TEST(builtin_and_headless_refuse_the_same_arguments_with_the_same_errors) {
     struct test_child child;
     CHECK_BOTH(check_refusals, &child);
-    CHECK(strstr(child.output, "ERROR: platform_api->open_url: url \"C:\\Windows\" has no scheme, such as https:\n"));
+    CHECK(strstr(child.output, "ERROR: browser_api->open_url: url \"C:\\Windows\" has no scheme, such as https:\n"));
     CHECK(strstr(child.output, "ERROR: platform_api->vibrate: strength is 2, not from 0 to 1\n"));
 }

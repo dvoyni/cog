@@ -1,7 +1,7 @@
-// Windows' answers to platform info (api.md, Platform info; architecture.md, Platform info and device; base.h): the
-// version from RtlGetVersion, which tells the truth to a program without a manifest where GetVersionExW does not, the
-// device and the CPU from the registry, the cores across processor groups, the RAM from GlobalMemoryStatusEx and the
-// language from the user's preferred UI languages.
+// Windows' answers to platform info (api.md, Platform info and locale; architecture.md, Platform info and device;
+// base.h): the version from RtlGetVersion, which tells the truth to a program without a manifest where GetVersionExW
+// does not, the device and the CPU from the registry, the cores across processor groups, the RAM from
+// GlobalMemoryStatusEx and the language from the user's preferred UI languages.
 
 #include "platform/builtin/base/base.h"
 #include "cog.h"
