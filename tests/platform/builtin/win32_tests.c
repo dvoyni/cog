@@ -223,7 +223,7 @@ TEST_CHILD(win32_titles_sizes_and_clears) {
     // With the window, the GPU device exists, so the GPU's fields are filled, and no string is NULL.
     const char *strings[] = {info_with_window.os_name,     info_with_window.os_version, info_with_window.device_vendor,
                              info_with_window.device_name, info_with_window.cpu_name,   info_with_window.gpu_vendor,
-                             info_with_window.gpu_name,    info_with_window.locale};
+                             info_with_window.gpu_name};
     for (size_t i = 0; i < sizeof strings / sizeof *strings; i++) CHECK(strings[i]);
     CHECK(*info_with_window.gpu_name);
 }

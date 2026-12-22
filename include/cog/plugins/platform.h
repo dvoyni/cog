@@ -151,7 +151,6 @@ typedef struct cog_platform_info {
     const char  *gpu_name;
     uint64_t     ram_total;       // bytes
     uint64_t     ram_available;   // bytes, when the info was taken
-    const char  *locale;          // the user's preferred language, e.g. "en-US"
 } cog_platform_info;
 
 typedef struct cog_platform_api {
@@ -238,7 +237,6 @@ typedef struct cog_platform_api {
     COG_THREADSAFE cog_platform_info (*get_platform_info)(void);
 
     // Device.
-    COG_THREADSAFE void (*open_url)(const char *url);   // system browser, url with its scheme ("https:"); on web a new tab, at the next click or key press, of the last url asked
     COG_THREADSAFE void (*set_keep_awake)(bool awake);   // default true: the screen does not sleep while the game runs
     COG_THREADSAFE void (*vibrate)(float strength, float seconds);   // phone haptics; strength 0..1; nothing where unsupported
 
@@ -316,17 +314,17 @@ static inline const cog_platform_api *cog_platform_api_get(void);   // the regis
 COG_API void cog_run(void);   // called once from the game's main(), after the composition; see architecture.md
 
 // Registers platform's plugin, which cog_plugin_register_builtins does after core's: cog's platform, under
-// COG_PLATFORM_API, its files, under COG_FS_API, and its text input, under COG_TEXT_INPUT_API, each in the place of
-// whatever is there. Requires core.
+// COG_PLATFORM_API, its files, under COG_FS_API, its language, under COG_LOCALE_API, its links, under COG_BROWSER_API,
+// and its text input, under COG_TEXT_INPUT_API, each in the place of whatever is there. Requires core.
 COG_API void cog_platform_builtin_register(void);
 
-// Registers headless platform's plugin, called in the builtin's place, never after it: a platform that has no window
-// system, for a server, a tool or a test with none, and its text input. Its window is virtual, 1280×720 until set, and
-// its frames render into gfx's offscreen target; its input is only what a test injects; its files and platform info
-// are the machine's own. On desktop, under cog_run, SIGINT, SIGTERM and the Windows console's close do what a window's
-// close button does: on_window_close's callback, or a quit. Each of cog_run's frames runs one update, so on the web a
-// rate above the display's slows the game down; in single-thread mode a background budget above 0 bounds no frame.
-// Requires core.
+// Registers headless platform's plugin, called in the builtin's place, never after it, and under the same names: a
+// platform that has no window system, for a server, a tool or a test with none. Its window is virtual, 1280×720 until
+// set, and its frames render into gfx's offscreen target; its input is only what a test injects; its files, platform
+// info and language are the machine's own; its links open nothing. On desktop, under cog_run, SIGINT, SIGTERM and the
+// Windows console's close do what a window's close button does: on_window_close's callback, or a quit. Each of cog_run's
+// frames runs one update, so on the web a rate above the display's slows the game down; in single-thread mode a
+// background budget above 0 bounds no frame. Requires core.
 COG_API void cog_platform_headless_register(void);
 
 static inline const cog_platform_api *cog_platform_api_get(void) {

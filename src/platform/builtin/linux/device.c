@@ -1,6 +1,6 @@
-// Linux's answers to the device calls, on X11 and Wayland alike (api.md, Device; architecture.md, Platform info and
-// device; platform.h). URLs open through xdg-open, started without waiting and leaving no zombie, as SDL starts it.
-// Linux does not vibrate.
+// Linux's answers to the device calls, on X11 and Wayland alike (api.md, Device and browser; architecture.md, Platform
+// info and device; platform.h). URLs open through xdg-open, started without waiting and leaving no zombie, as SDL
+// starts it. Linux does not vibrate.
 //
 // Keep-awake inhibits the session's org.freedesktop.ScreenSaver over D-Bus wherever the session answers, the one way
 // that keeps a game awake over XWayland under GNOME, beside the window's own: X11's screensaver reset and Wayland's

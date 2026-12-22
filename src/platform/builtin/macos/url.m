@@ -1,4 +1,4 @@
-// macOS's URL opener, AppKit's NSWorkspace, on the main thread (api.md, Device; architecture.md, Platform info and
+// macOS's URL opener, AppKit's NSWorkspace, on the main thread (api.md, browser; architecture.md, Platform info and
 // device; platform.h). The rest of macOS's answers are C, in device.c.
 
 #import <AppKit/AppKit.h>

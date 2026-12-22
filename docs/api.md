@@ -1,6 +1,6 @@
 # Cog API
 
-The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`: each api's, core's, platform's, fs's, text input's, gfx's, audio's, ecs's, scene's, ui's, tween's and storefront's, in `include/cog/plugins/`, and the registry's, math's and the tests' beside them in `include/cog/`, each transcribed from its section below in its order: registry, core, math, platform, fs, text_input, gfx, audio, ecs, scene, ui, tween, storefront, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`: each api's, core's, platform's, fs's, locale's, browser's, text input's, gfx's, audio's, ecs's, scene's, ui's, tween's and storefront's, in `include/cog/plugins/`, and the registry's, math's and the tests' beside them in `include/cog/`, each transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, ecs, scene, ui, tween, storefront, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
 
@@ -701,7 +701,6 @@ typedef struct cog_platform_info {
     const char  *gpu_name;
     uint64_t     ram_total;       // bytes
     uint64_t     ram_available;   // bytes, when the info was taken
-    const char  *locale;          // the user's preferred language, e.g. "en-US"
 } cog_platform_info;
 ```
 
@@ -830,7 +829,6 @@ On Android, `platform_api->vibrate` needs the `VIBRATE` permission in the game's
 
 ```c
     // Device.
-    COG_THREADSAFE void (*open_url)(const char *url);   // system browser, url with its scheme ("https:"); on web a new tab, at the next click or key press, of the last url asked
     COG_THREADSAFE void (*set_keep_awake)(bool awake);   // default true: the screen does not sleep while the game runs
     COG_THREADSAFE void (*vibrate)(float strength, float seconds);   // phone haptics; strength 0..1; nothing where unsupported
 ```
@@ -932,17 +930,17 @@ const cog_platform_api *cog_platform_api_get(void);   // the registered platform
 void cog_run(void);   // called once from the game's main(), after the composition; see architecture.md
 
 // Registers platform's plugin, which cog_plugin_register_builtins does after core's: cog's platform, under
-// COG_PLATFORM_API, its files, under COG_FS_API, and its text input, under COG_TEXT_INPUT_API, each in the place of
-// whatever is there. Requires core.
+// COG_PLATFORM_API, its files, under COG_FS_API, its language, under COG_LOCALE_API, its links, under COG_BROWSER_API,
+// and its text input, under COG_TEXT_INPUT_API, each in the place of whatever is there. Requires core.
 void cog_platform_builtin_register(void);
 
-// Registers headless platform's plugin, called in the builtin's place, never after it: a platform that has no window
-// system, for a server, a tool or a test with none, and its text input. Its window is virtual, 1280×720 until set, and
-// its frames render into gfx's offscreen target; its input is only what a test injects; its files and platform info
-// are the machine's own. On desktop, under cog_run, SIGINT, SIGTERM and the Windows console's close do what a window's
-// close button does: on_window_close's callback, or a quit. Each of cog_run's frames runs one update, so on the web a
-// rate above the display's slows the game down; in single-thread mode a background budget above 0 bounds no frame.
-// Requires core.
+// Registers headless platform's plugin, called in the builtin's place, never after it, and under the same names: a
+// platform that has no window system, for a server, a tool or a test with none. Its window is virtual, 1280×720 until
+// set, and its frames render into gfx's offscreen target; its input is only what a test injects; its files, platform
+// info and language are the machine's own; its links open nothing. On desktop, under cog_run, SIGINT, SIGTERM and the
+// Windows console's close do what a window's close button does: on_window_close's callback, or a quit. Each of cog_run's
+// frames runs one update, so on the web a rate above the display's slows the game down; in single-thread mode a
+// background budget above 0 bounds no frame. Requires core.
 void cog_platform_headless_register(void);
 ```
 
@@ -1093,6 +1091,56 @@ const cog_fs_api *cog_fs_api_get(void);   // the registered files at this header
 ```
 
 **Requires:** core.
+
+## locale
+
+The api's header, in `cog/plugins/locale.h`, which includes `cog/plugin.h`.
+
+The player's language. locale is an api, `cog_locale_api`, got as `locale_api` from the registry by `cog_locale_api_get()`, which platform's plugins, builtin and headless, implement with the first of the languages the system's user prefers, and a store's plugin takes the place of with the one the player picked in the store. It works from any thread, and in `main()` after the composition, before `cog_run`. See architecture.md, Platform info and device.
+
+```c
+typedef struct cog_locale_api {
+    COG_THREADSAFE const char *(*get_language)(void);   // a tag such as "pt-BR", "" for none; valid until the process ends
+} cog_locale_api;
+```
+
+Its name, version and getter. platform's register functions register it. `cog_locale_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+
+```c
+#define COG_LOCALE_API         "cog.locale"
+#define COG_LOCALE_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_locale_api *cog_locale_api_get(void);   // the registered locale at this header's version, or NULL
+```
+
+**Requires:** core. **Uses if present:** none.
+
+## browser
+
+The api's header, in `cog/plugins/browser.h`, which includes `cog/plugin.h`.
+
+Links. browser is an api, `cog_browser_api`, got as `browser_api` from the registry by `cog_browser_api_get()`, which platform's plugins, builtin and headless, implement, builtin with the system's browser and headless opening nothing, and a store's plugin takes the place of with its overlay's. platform's opens the same browser with `COG_BROWSER_EXTERNAL` as without. It works from any thread, the URL opened on the main thread at the next frame; a URL that is NULL, empty or without a scheme, or a flag that is none of `COG_BROWSER_*`, does nothing and sets the last error. A call's log lines name it by its field, as `browser_api->open_url: ...`. See architecture.md, Platform info and device.
+
+```c
+#define COG_BROWSER_EXTERNAL (1u << 0)   // the system's browser, where a store's would open
+
+typedef struct cog_browser_api {
+    // url with its scheme ("https:"); flags 0 or COG_BROWSER_*. On web a new tab, at the next click or key press, of the
+    // last url asked.
+    COG_THREADSAFE void (*open_url)(const char *url, uint32_t flags);
+} cog_browser_api;
+```
+
+Its name, version and getter. platform's register functions register it. `cog_browser_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+
+```c
+#define COG_BROWSER_API         "cog.browser"
+#define COG_BROWSER_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_browser_api *cog_browser_api_get(void);   // the registered browser at this header's version, or NULL
+```
+
+**Requires:** core. **Uses if present:** none.
 
 ## text_input
 
