@@ -1,6 +1,6 @@
-// cog/plugins/platform.h: platform's api: the main loop, the window, input, platform info and the device, and
-// what other plugins reach of platform. Transcribed from docs/api.md, platform; a change here changes api.md in the
-// same commit.
+// cog/plugins/platform.h: platform's api: the main loop, the window, input, platform info, the device,
+// libraries loaded at run time, and what other plugins reach of platform. Transcribed from docs/api.md, platform; a
+// change here changes api.md in the same commit.
 
 #ifndef COG_PUBLIC_PLATFORM_H
 #define COG_PUBLIC_PLATFORM_H
@@ -239,6 +239,13 @@ typedef struct cog_platform_api {
     // Device.
     COG_THREADSAFE void (*set_keep_awake)(bool awake);   // default true: the screen does not sleep while the game runs
     COG_THREADSAFE void (*vibrate)(float strength, float seconds);   // phone haptics; strength 0..1; nothing where unsupported
+
+    // Libraries loaded at run time.
+    // A library by its plain file name, such as "libsteam_api.so", from where cogtool puts it, then from the registered
+    // folders' lib/; NULL, with every path tried logged, where it is not found, and always on the web and iOS, where
+    // libraries are linked statically. Works in main() before cog_run too. Never unloaded.
+    COG_THREADSAFE void *(*library_load)(const char *name);
+    COG_THREADSAFE void *(*library_get_symbol)(void *library, const char *name);   // NULL, logging nothing, where it has none
 
     // Tests: cog_test_run's body drives the engine with these, in place of cog_run's loop.
     // One display frame: the injected events, every update due (waited for), a round of background jobs, render
