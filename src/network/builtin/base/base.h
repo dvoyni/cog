@@ -104,13 +104,14 @@ typedef struct cog_network_websocket {
     cog_websocket_state state;
     int close_code;
     cog_network_message_queue received_messages;
-    size_t received_size; // the bytes of received_messages
+    size_t received_size; // the bytes received_messages take, each one's struct among them
     cog_network_message *read_message;     // the last one the game was given, until its next receive
     cog_network_message *gathered_message; // the one arriving in pieces, with room for gathered_capacity bytes
     size_t gathered_capacity;
     bool is_past_max_unread; // what the server sent was more than may wait, so nothing more of it is taken
     cog_network_message_queue unsent_messages;
-    size_t unsent_size; // the bytes of unsent_messages and of those the client has taken and not finished
+    size_t unsent_size, unsent_count; // the bytes, and the number, of unsent_messages and of those the client has taken
+                                      // and not finished
     char url[];
 } cog_network_websocket;
 
@@ -124,11 +125,12 @@ void cog_network_websocket_set_open(cog_network_websocket *websocket);
 // messages adds each as one last piece. No other message's piece comes before the last. Text is UTF-8, which the client
 // checks where its system has not.
 //
-// False once more than max_unread bytes would wait for the game, this message's among them: the client then takes
-// nothing more, tells the server 1009, or 1000 where its system sends no such code, as a browser, and ends the
-// WebSocket, with any code and reason, which base turns into 1006 and what happened. A client whose system refuses so
-// large a message itself, before there is anything to add, ends it with 1006 and a reason of its own. True, the piece
-// dropped, once the game has closed the WebSocket.
+// False once more than max_unread bytes would wait for the game, this message's among them, each one that waits already
+// counting its struct too, so that messages of no bytes meet the limit as well: the client then takes nothing more,
+// tells the server 1009, or 1000 where its system sends no such code, as a browser, and ends the WebSocket, with any
+// code and reason, which base turns into 1006 and what happened. A client whose system refuses so large a message
+// itself, before there is anything to add, ends it with 1006 and a reason of its own. True, the piece dropped, once the
+// game has closed the WebSocket.
 bool cog_network_websocket_add_received(cog_network_websocket *websocket, const void *bytes, size_t size, bool is_text,
                                         bool is_last);
 

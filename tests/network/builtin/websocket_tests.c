@@ -199,6 +199,9 @@ TEST(what_came_before_a_close_is_received_after_it_but_for_half_a_message) {
 
 // ---- max_unread
 
+// What each message that waits counts beside its bytes.
+constexpr size_t kept_size = sizeof(cog_network_message);
+
 static bool add_bytes(size_t size, bool is_last) {
     static const unsigned char bytes[100];
     return cog_network_websocket_add_received(handed_websocket, bytes, size, false, is_last);
@@ -224,15 +227,13 @@ TEST(up_to_max_unread_bytes_wait_and_what_the_game_takes_makes_room) {
     use_test_client();
     cog_websocket websocket = open_with_100_unread();
     CHECK(add_bytes(100, true));
-    CHECK(add_bytes(0, true));
     take_bytes(websocket, 100);
     CHECK(add_bytes(60, true));
-    CHECK(add_bytes(30, false));
+    CHECK(add_bytes(30 - kept_size, false));
     CHECK(add_bytes(10, true));
-    take_bytes(websocket, 0);
     take_bytes(websocket, 60);
     CHECK(add_bytes(60, true));
-    take_bytes(websocket, 40);
+    take_bytes(websocket, 40 - kept_size);
     take_bytes(websocket, 60);
     CHECK_EQ_INT(0, log_count);
     end_and_close(websocket);
@@ -242,7 +243,7 @@ TEST(past_max_unread_the_client_is_told_to_end_it_and_the_game_reads_1006_and_wh
     use_test_client();
     cog_websocket websocket = open_with_100_unread();
     CHECK(add_bytes(60, true));
-    CHECK(!add_bytes(41, true));
+    CHECK(!add_bytes(41 - kept_size, true));
     // Room for it comes too late: a message is missing by then.
     take_bytes(websocket, 60);
     CHECK(!add_bytes(1, true));
@@ -256,13 +257,26 @@ TEST(past_max_unread_the_client_is_told_to_end_it_and_the_game_reads_1006_and_wh
     // Its pieces count before the last has come.
     websocket = open_with_100_unread();
     CHECK(add_bytes(60, true));
-    CHECK(add_bytes(40, false));
+    CHECK(add_bytes(40 - kept_size, false));
     CHECK(!add_bytes(1, false));
     logged[0] = 0;
     cog_network_websocket_end(handed_websocket, 1006, "");
     CHECK_EQ_STR(past_max_unread, logged);
     take_bytes(websocket, 60);
     CHECK(receives_none(websocket));
+    network_api->websocket_close(websocket);
+}
+
+TEST(messages_of_no_bytes_without_end_meet_max_unread_too) {
+    use_test_client();
+    cog_websocket websocket = open_with_100_unread();
+    size_t count = 0;
+    while (add_bytes(0, true)) count++;
+    CHECK_EQ_UINT(100 / kept_size + 1, count);
+    for (size_t i = 0; i < count; i++) take_bytes(websocket, 0);
+    CHECK(receives_none(websocket));
+    cog_network_websocket_end(handed_websocket, 1006, "");
+    CHECK_EQ_STR(past_max_unread, logged);
     network_api->websocket_close(websocket);
 }
 
@@ -325,10 +339,10 @@ TEST(a_send_with_more_than_16_mb_unsent_returns_false_in_silence_until_some_has_
     char before[256];
     snprintf(before, sizeof before, "%s", core_api->get_last_error());
     // The first two while it connects.
-    CHECK(network_api->websocket_send(websocket, (cog_bytes){bytes, limit}, false));
+    CHECK(network_api->websocket_send(websocket, (cog_bytes){bytes, limit - kept_size}, false));
     CHECK(send_text(websocket, "!"));
     CHECK(!send_text(websocket, "no"));
-    CHECK_EQ_UINT(limit + 1, network_api->websocket_get_unsent(websocket));
+    CHECK_EQ_UINT(limit - kept_size + 1, network_api->websocket_get_unsent(websocket));
     cog_network_websocket_set_open(handed_websocket);
     CHECK(!send_text(websocket, "no"));
     CHECK_EQ_INT(0, send_count);
@@ -342,6 +356,23 @@ TEST(a_send_with_more_than_16_mb_unsent_returns_false_in_silence_until_some_has_
     CHECK(takes("yes", true));
     end_and_close(websocket);
     free(bytes);
+}
+
+TEST(messages_of_no_bytes_unsent_without_end_meet_the_limit_too) {
+    use_test_client();
+    cog_websocket websocket = open_plain();
+    size_t count = 0;
+    while (send_text(websocket, "")) count++;
+    CHECK_EQ_UINT(16 * 1024 * 1024 / kept_size + 1, count);
+    CHECK_EQ_UINT(0, network_api->websocket_get_unsent(websocket));
+    cog_network_websocket_set_open(handed_websocket);
+    // One taken counts until it is finished, and what they have left makes room.
+    cog_network_message *first = cog_network_websocket_take_unsent(handed_websocket);
+    CHECK(!send_text(websocket, ""));
+    cog_network_websocket_finish_unsent(handed_websocket, first);
+    CHECK(send_text(websocket, ""));
+    CHECK(!send_text(websocket, ""));
+    end_and_close(websocket);
 }
 
 static size_t handed_over_size;
