@@ -27,10 +27,11 @@ function getHappening(what, name) {
   return happenings.get(key);
 }
 
-// Notes that a request under name arrived, and its end once its connection is gone.
+// Notes that a request under name arrived, and its end, "answered" where the client had the whole answer, "cut" where
+// its connection went before.
 function note(name, response) {
   getHappening("arrived", name).resolve();
-  response.on("close", () => getHappening("ended", name).resolve());
+  response.on("close", () => getHappening("ended", name).resolve(response.writableFinished ? "answered" : "cut"));
 }
 
 function answer(response, status, body, headers = {}) {
@@ -75,8 +76,19 @@ const answers = {
     if (how === "sized") response.writeHead(200, { "Content-Length": 1000 });
     response.write("half", () => response.destroy());
   },
-  // No answer at all, until the client gives up.
-  hold: (request, response, name) => note(name, response),
+  // No answer until the request under name is released, or the client gives up. Only then is its body read, so a large
+  // one is still on its way until then; the answer is its size.
+  async hold(request, response, name) {
+    note(name, response);
+    await getHappening("released", name).promise;
+    const body = Buffer.concat(await request.toArray().catch(() => [])); // none, where it was cut on its way
+    getHappening("received", name).resolve(body.length);
+    answer(response, 200, `received ${body.length} bytes`);
+  },
+  release(request, response, name) {
+    getHappening("released", name).resolve();
+    answer(response, 200, "released");
+  },
   // An answer with no end.
   endless(request, response, name) {
     note(name, response);
@@ -87,14 +99,16 @@ const answers = {
     response.on("drain", send);
     send();
   },
-  // Answer once the request under name has arrived, and once it has ended.
+  // Answer once the request under name has arrived; once it has ended, and how; and, of one released, how much came.
   async arrived(request, response, name) {
     await getHappening("arrived", name).promise;
     answer(response, 200, "arrived");
   },
   async ended(request, response, name) {
-    await getHappening("ended", name).promise;
-    answer(response, 200, "ended");
+    answer(response, 200, await getHappening("ended", name).promise);
+  },
+  async received(request, response, name) {
+    answer(response, 200, `${await getHappening("received", name).promise} bytes`);
   },
   // GitHub's address, or 503 where it does not answer.
   github: (request, response) =>

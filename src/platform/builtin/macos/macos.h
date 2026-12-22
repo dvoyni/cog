@@ -32,8 +32,10 @@ void cog_macos_report_display(void);
 // display link, if any, moved to the window's display, so frames follow it.
 void cog_macos_follow_display(void);
 
-// Closes the window for good, as cog_run ends.
-void cog_macos_close_window_now(void);
+// Closes the window for good, as the loop ends, which takes it off the screen at once; and frees it, once the GPU's
+// surface is done with its layer.
+void cog_macos_hide_window(void);
+void cog_macos_free_window(void);
 
 // The window; nil before it opens and once it closes.
 NSWindow *cog_macos_window(void);

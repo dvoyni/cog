@@ -4,6 +4,12 @@
 // architecture.md, Main loop and Window), each in a child, on a fake surface, so no GPU device is made.
 
 #include "platform/builtin/platform.h"
+#if defined(_WIN32)
+#include "platform/builtin/windows/win32.h"
+#elif defined(__linux__) && !defined(__ANDROID__)
+#include "platform/builtin/linux/wayland.h"
+#include "platform/builtin/linux/x11.h"
+#endif
 #include "cog.h"
 #include "run.h"
 #include "test.h"
@@ -773,6 +779,55 @@ TEST(a_size_below_the_minimum_is_raised_to_it_and_a_window_below_a_new_minimum_g
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
     SPAWN(bounds_the_content_by_the_minimum_size, &child);
+    check_child(&child);
+}
+
+#endif
+
+#if defined(_WIN32) || TARGET_OS_OSX || (defined(__linux__) && !defined(__ANDROID__))
+
+// The window as a desktop's loop ends: off the screen before any plugin's shutdown, which may wait.
+
+static bool has_window_on_screen(void) {
+#if defined(_WIN32)
+    return IsWindowVisible(cog_windows_window());
+#elif TARGET_OS_OSX
+    return cog_macos_window_count() > 0;
+#else
+    if (!cog_x11_connection()) return cog_wayland_toplevel();
+    XWindowAttributes attributes;
+    return cog_xlib.XGetWindowAttributes(cog_x11_connection(), cog_x11_window(), &attributes) &&
+           attributes.map_state != IsUnmapped;
+#endif
+}
+
+static bool was_on_screen_in_body, was_on_screen_at_shutdown;
+
+static int body_noting_the_screen(void *) {
+    platform_api->test_step();
+    was_on_screen_in_body = has_window_on_screen();
+    return 0;
+}
+
+static void note_the_screen(void *) {
+    was_on_screen_at_shutdown = has_window_on_screen();
+}
+
+TEST_CHILD(hides_the_window_as_it_ends) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    cog_hooks.acquire = acquire_once_open;
+    cog_hooks.present = present_nothing;
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.shutdown = note_the_screen}, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_noting_the_screen, nullptr));
+    CHECK(was_on_screen_in_body);
+    CHECK(!was_on_screen_at_shutdown);
+}
+
+TEST(on_desktop_the_window_is_off_the_screen_before_any_plugin_s_shutdown) {
+    SKIP_WITHOUT_WINDOW_SERVER();
+    struct test_child child;
+    SPAWN(hides_the_window_as_it_ends, &child);
     check_child(&child);
 }
 
