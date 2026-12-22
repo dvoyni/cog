@@ -1,9 +1,9 @@
 # cog v0.2.0 spec
 
 What v0.2.0 builds, framed for implementation.
-- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Scene](architecture.md#scene), [UI](architecture.md#ui), [Tween](architecture.md#tween), [Storefront](architecture.md#storefront), [Headless](architecture.md#headless) and [Plugins](architecture.md#plugins) sections above all.
+- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Scene](architecture.md#scene), [UI](architecture.md#ui), [Tween](architecture.md#tween), [Storefront](architecture.md#storefront), [Network](architecture.md#network), [Headless](architecture.md#headless) and [Plugins](architecture.md#plugins) sections above all.
 - The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. Until a ticket lands, the [API surface](#the-api-surface) below says what api.md will hold.
-- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween, and so is every decision of the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806), which makes each module a plugin, and so is every decision of the map [cog: implementations, each api's plugins side by side in src/<module>/<impl>/, builtin the first, and plugin headers under include/cog/plugins/](https://github.com/dvoyni/cog/issues/1845), which lays each api's implementations side by side, the builtin the first, and so is every decision of the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), which adds the second, and so is every decision of the map [cog: storefront, what a game tells the store it is sold on and asks of it, Steam's plugin the first](https://github.com/dvoyni/cog/issues/1895), which gives a plugin several apis and a lifetime, moves files, the language, links and text input out of platform's api, and adds storefront. The first is built and merged; this spec now frames the others, and keeps the first's parts as the record of what was built.
+- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween, and so is every decision of the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806), which makes each module a plugin, and so is every decision of the map [cog: implementations, each api's plugins side by side in src/<module>/<impl>/, builtin the first, and plugin headers under include/cog/plugins/](https://github.com/dvoyni/cog/issues/1845), which lays each api's implementations side by side, the builtin the first, and so is every decision of the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), which adds the second, and so is every decision of the map [cog: storefront, what a game tells the store it is sold on and asks of it, Steam's plugin the first](https://github.com/dvoyni/cog/issues/1895), which gives a plugin several apis and a lifetime, moves files, the language, links and text input out of platform's api, and adds storefront, and so is every decision of the map [cog: network, HTTPS requests and a WebSocket from a game, native and on the web](https://github.com/dvoyni/cog/issues/1902), which adds network. The first is built and merged; this spec now frames the others, and keeps the first's parts as the record of what was built.
 - This spec restates none of it. It adds:
   - the user stories;
   - the API surface api.md is built to;
@@ -45,6 +45,11 @@ A game sold on Steam cannot ship on cog.
 - A plugin has no start, frame or end of its own, so one that must be called each frame cannot be written, and audio's and gfx's are calls in their apis that the loop makes by name.
 - A plugin cannot bring a file. Steam's library may not be in cog's repository or zips, and nothing says where a game puts it, how it is found while the game is developed, or how `cogtool` ships and signs it.
 
+A game that talks to a server has nothing in cog to do it with.
+- feuds, to be written again on cog, keeps one WebSocket open for its whole session, and posts its logs, some of them as the player quits. On cog each game would bring its own client for each of six systems, a TLS library and its certificates among them.
+- In a browser a page has no sockets, so there it could be done only in JavaScript of the game's own.
+- Quitting ends the process under a request in flight, and nothing lets the game ask for a moment more.
+
 ## Solution
 
 cog v0.2.0: scene as a simple ECS.
@@ -68,6 +73,8 @@ cog v0.2.0: scene as a simple ECS.
 - **A plugin is a function** the game calls, with its own parameters. It registers one or more apis, and a lifetime where it needs one, which the main loop runs.
 - **Files, the language, links and text input are apis of their own,** `cog.fs`, `cog.locale`, `cog.browser` and `cog.text_input`, which platform's plugin implements and another may take over one by one.
 - **A plugin's files** sit in a folder the game registers by a plain path and hands to `cogtool bundle`: libraries loaded by name, other files read like any of the game's.
+
+- **Network.** A game sends HTTPS requests and holds WebSockets open through `cog.network`, by handles it polls as it polls a file, on every system over that system's own client: WinHTTP, `NSURLSession`, Android's Java classes, libcurl loaded at run time, `fetch` and the browser's `WebSocket`. No TLS library is in cog, and a game that uses none of it pays nothing at run time. A request may ask quitting and suspending to wait for it. On headless it is always offline.
 
 ## User Stories
 
@@ -366,6 +373,31 @@ Plugins' lifetimes and files:
 225. As a game developer for macOS, I want the libraries signed before the app, and Valve's entitlements where Steam's plugin is used, so that the app starts with the overlay.
 226. As cog's owner, I want nothing of Valve's in cog's repository or zips, so that cog keeps to its licence.
 
+Network:
+
+227. As a game developer, I want to send an HTTPS request with a method, headers and a body of my own, and poll it by its handle, so that no update waits for a server.
+228. As a game developer, I want the same calls to do the same on desktop, on phones and in the browser, so that I write my game's network code once.
+229. As a game developer, I want a mistake in a request refused at the call on every system alike, a header browsers forbid among them, so that I find on my desktop what the web would refuse.
+230. As a game developer, I want any answer, a 404 too, told apart from none at all, so that I know whether the server spoke.
+231. As a game developer, I want why a request failed in the log, so that I can tell a wrong address from a bad certificate.
+232. As a game developer, I want a limit on an answer's size and on a request's time, with defaults, so that no server can run my game out of memory or keep it waiting for ever.
+233. As a game developer, I want to cancel a request, so that a screen the player left asks for nothing.
+234. As a game developer, I want a request sent as the player quits or leaves the app to arrive, by asking for a few seconds, so that the last log or save is not lost.
+235. As a player, I want the game's window gone and its sound silent at once when I quit, so that I never wait for its network.
+236. As a game developer, I want a WebSocket that takes and gives whole messages, text or binary, from any thread, so that I write no framing.
+237. As a game developer, I want what a server said just before it closed to be read after the close, with its code, so that I can tell the player why.
+238. As a game developer, I want a limit on the messages waiting and on those unsent, so that a flood or a slow line cannot run my game out of memory.
+239. As a game developer, I want the docs to show how to notice a dead link and dial again, so that I copy a pattern that works on the web too.
+240. As a player on a phone, I want a game back from the background to connect again, so that I go on playing.
+241. As a game developer, I want the docs to say what each system asks of me, a permission, a manifest's or an `Info.plist`'s key, CORS, so that a refusal is no riddle.
+242. As a player, I want certificates checked by my system, its fixes included, so that my game is as safe as my browser.
+243. As a player behind a proxy, I want the game on Windows to use my system's settings, so that it connects at all.
+244. As a game developer, I want a game that uses no network to load, start and allocate nothing for it, and to be able to leave it out of my build, so that I pay for none of it.
+245. As a game developer, I want headless network always offline and the same each run, so that no test of mine reaches a server.
+246. As a developer of a dedicated server, I want the real network beside headless platform, gfx and audio, so that my server calls other services.
+247. As cog's owner, I want one set of tests against one server on localhost for every system, so that the clients cannot drift apart and CI depends on no server outside but one.
+248. As cog's owner, I want no TLS library in cog, so that a flaw in one is never a cog release.
+
 ## Implementation Decisions
 
 architecture.md holds every decision. The list below frames the build and says where to read.
@@ -461,6 +493,16 @@ architecture.md holds every decision. The list below frames the build and says w
   The research behind it is [Steam's library](https://github.com/dvoyni/cog/issues/1907), in `docs/research/storefront.md` on `research/storefront`, and [the overlay over cog's window](https://github.com/dvoyni/cog/issues/1908), on `prototype/steam-overlay`.
 - **It takes back three decisions of the plugins map:** that a plugin is only functions and the registry runs nothing, that a module has one api, and the names `cog_plugin_register`, `cog_plugin_get` and `cog_<module>_<implementation>_plugin`. Where the parts above and below say so, they are the record of what was built before it.
 - **What moves moves whole,** and is not copied: the ticket that moves a part of platform's api removes it there and switches every caller, in the modules, the tests, the examples and `bench/`. Its behaviour is unchanged, and its code stays under `src/platform/`.
+
+- **Network** is [Network](architecture.md#network), with [Headless network](architecture.md#headless-network) and [Window events and lifecycle](architecture.md#window-events-and-lifecycle), from the map [cog: network, HTTPS requests and a WebSocket from a game, native and on the web](https://github.com/dvoyni/cog/issues/1902), whose words are [CONTEXT.md](../CONTEXT.md)'s:
+  - [which client, on which system](https://github.com/dvoyni/cog/issues/1920): one api and one builtin over each system's own client, no fallback on Linux, no TLS library, only what every system can do, nothing at run time until the first call;
+  - [requests](https://github.com/dvoyni/cog/issues/1921): polled as a file read is, a whole answer under a limit, the reason of a failure only logged, `linger`, and the window hidden first at a quit;
+  - [WebSockets](https://github.com/dvoyni/cog/issues/1922): whole messages in a queue under a limit, a dead link and dialling again the game's, left alone at a suspend, closed at a quit;
+  - [tests, headless and the example](https://github.com/dvoyni/cog/issues/1923).
+
+  The research behind it is [each system's own client, and what a TLS library adds](https://github.com/dvoyni/cog/issues/1919), in `docs/research/network.md` on `research/network`, with what was measured and tried beside it.
+- **network is a module,** `src/network/`, registered after gfx and before audio, with a `builtin/`, its `base/`, and a `headless/`. No builtin calls it. Its waits are in its plugin's lifetime, so the main loop gains only the hiding of the window on desktop.
+- **What only a build can find out** is left to its ticket, and the docs say it once it is known: whether Apple sends the `Authorization` it is given and holds a program with no bundle to App Transport Security, whether Android sends a POST again by itself, whether WinHTTP's receive timeout holds after a WebSocket's upgrade, and what network adds to a game's size.
 
 ### The API surface
 
@@ -788,6 +830,61 @@ Two names could not only lose their prefix: `file_path_problem` and `file_path_o
 
 **`cog.audio` 2.0.0** loses `start`, `stop`, `suspend` and `resume`, and **`cog.gfx` 2.0.0** `wait_for_gpu`, to their plugins' lifetimes. A field gone is a new major (see [Versions](architecture.md#versions)).
 
+Network adds one api, in `cog/plugins/network.h`. The struct below is the proposed surface, whole, so that each ticket builds to settled names; a ticket that must differ changes this section with its header and api.md. A comment is there where the name does not say it all.
+
+**`cog.network`,** `network.h`, with `cog_network_builtin_register(void)` and `cog_network_headless_register(void)`:
+
+```c
+typedef struct cog_request   { uint64_t id; } cog_request;
+typedef struct cog_websocket { uint64_t id; } cog_websocket;
+
+typedef enum cog_request_state { COG_REQUEST_PENDING, COG_REQUEST_READY, COG_REQUEST_FAILED } cog_request_state;
+typedef enum cog_websocket_state { COG_WEBSOCKET_CONNECTING, COG_WEBSOCKET_OPEN, COG_WEBSOCKET_CLOSED } cog_websocket_state;
+
+typedef struct cog_request_header { const char *name, *value; } cog_request_header;
+
+typedef struct cog_request_desc {   // strings and bytes are copied at the call
+    const char               *url;            // https://, or http:// where the system allows it
+    const char               *method;         // NULL = "GET"
+    const cog_request_header *headers;
+    uint32_t                  header_count;
+    cog_bytes                 body;           // none with a GET or a HEAD
+    float                     timeout;        // seconds for the whole request, from the call; 0 = 30
+    size_t                    max_answer;     // bytes of the answer's body; 0 = 16 MB
+    float                     linger;         // seconds quitting and suspending wait for it; 0 = none
+} cog_request_desc;
+
+typedef struct cog_websocket_desc {
+    const char *url;          // wss://, or ws:// where the system allows it
+    float       timeout;      // seconds to connect in; 0 = 30
+    size_t      max_unread;   // bytes of messages waiting for the game, so the largest one too; 0 = 16 MB
+} cog_websocket_desc;
+
+typedef struct cog_websocket_message {
+    cog_bytes data;           // valid until the next receive on the WebSocket
+    bool      is_text;
+} cog_websocket_message;
+
+typedef struct cog_network_api {
+    COG_THREADSAFE cog_request (*request_send)(const cog_request_desc *desc);
+    COG_THREADSAFE cog_request_state (*request_get_state)(cog_request request);   // request 0 reads FAILED
+    COG_THREADSAFE int (*request_get_status)(cog_request request);                // once READY, such as 200 or 404
+    COG_THREADSAFE cog_bytes (*request_get_body)(cog_request request);            // once READY; valid until request_close
+    COG_THREADSAFE void (*request_close)(cog_request request);                    // cancels one in flight
+
+    COG_THREADSAFE cog_websocket (*websocket_open)(const cog_websocket_desc *desc);
+    COG_THREADSAFE cog_websocket_state (*websocket_get_state)(cog_websocket websocket);   // WebSocket 0 reads CLOSED
+    COG_THREADSAFE bool (*websocket_receive)(cog_websocket websocket, cog_websocket_message *out_message);   // the oldest; false for none
+    COG_THREADSAFE bool (*websocket_send)(cog_websocket websocket, cog_bytes data, bool is_text);   // copied; false once CLOSED, or past 16 MB unsent
+    COG_THREADSAFE size_t (*websocket_get_unsent)(cog_websocket websocket);       // bytes
+    COG_THREADSAFE int (*websocket_get_close_code)(cog_websocket websocket);      // the server's, or 1006; 0 until CLOSED
+    COG_THREADSAFE void (*websocket_close)(cog_websocket websocket);              // sends what is queued, then closes with 1000
+} cog_network_api;
+
+#define COG_NETWORK_API         "cog.network"
+#define COG_NETWORK_API_VERSION COG_VERSION_NUM(1, 0, 0)
+```
+
 ### Build order
 
 The order is [Testing and migration](https://github.com/dvoyni/cog/issues/1691)'s three stages. The tickets' blocking edges follow it.
@@ -860,6 +957,16 @@ Storefront's order, on `main`, after headless's. The docs come first; then two l
 5. **Steam's plugin,** once the lifetime, `cog.locale`, `cog.browser`, `library_load` and standalone are there: opening, restarting and running without Steam; then achievements and stats, links and store pages, and the keyboard, in any order.
 6. **`cogtool`,** needing the docs alone: `--plugin-files` for Windows, Linux and the web, then for macOS, Android and iOS; then, with Steam's plugin there, the game that uses it known, its library required and its entitlements written.
 7. **Shown:** the `storefront` example with its README's steps, and the checklist's Steam section; then the short pass by hand, with the owner.
+
+Network's order, on `main`, after storefront's, on whose lifetimes and register functions it stands. The docs come first; then:
+
+1. **Requests in the api and on headless,** the builtin's sending stubbed on every system.
+2. **Requests on Linux,** with the tests' server and the tests every system runs.
+3. **`linger`,** with the window hidden at a quit.
+4. **Requests on Windows, on Apple's systems and on Android,** once Linux's are there, and **on the web,** once `linger` is there too, in any order.
+5. **WebSockets in the api and on headless,** any time after requests are; then **on Linux,** with cog's framing in `base/`; then their limits and what a quit does to them.
+6. **WebSockets on Windows, on Apple's systems, on Android and on the web,** each once the limits and that system's requests are there, in any order.
+7. **Shown:** the `network` example and the checklist's item, and what network adds to a game's size measured on each system.
 
 ### The proof
 
@@ -944,6 +1051,12 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   5. **standalone's program,** `tests/storefront/`, and `check-plugins`, whose programs that leave storefront out hold none of it.
   6. **`tests/cogtool/`,** for `--plugin-files`: where each file goes, each refusal, and a game that uses Steam's plugin, with a stand-in file by the library's name, never Valve's.
   - Steam's plugin itself has no automatic test, and no stand-in for its library: it is tested by hand, with `examples/storefront`, by the checklist's "Steam" section.
+- **Network's seams,** highest first, the server alone new:
+  1. **`tests/network/`,** one program through `cog.network` against `tests/network/server.js` on localhost, the same tests on every system: a system's ticket is done when they pass there. What the server received tells what a quit and a suspend did.
+  2. **`cog_test_run` on headless,** for headless network's own: refusals at the call, and every request and WebSocket failing at the next frame.
+  3. **`check-plugins`,** for a program that leaves network out, and a headless one that holds none of its builtin outside `base/`.
+  4. **The `network` example's smoke runs,** which press no button, and its item in the checklist, by hand.
+  - `https://api.github.com` is the one server outside, for a good certificate.
 - **Before the release:** the full suite runs natively on the owner's machines, and `docs/checklist.md` runs per platform, as on v0.1.0.
 - **Prior art:**
   - the Go engine's ecs tests at `6986f91c`;
@@ -953,7 +1066,7 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
 ## Out of Scope
 
 - **Systems and a scheduler:** the game walks its queries from its update.
-- **Saves, prefabs, networking and tools on the world:** prefabs are v0.4.0's, and the rest later.
+- **Saves, prefabs, replication and tools on the world:** prefabs are v0.4.0's, and the rest later.
 - **A compatibility layer for the node API:** the shim of stage 2 is removed before the release.
 - **Sparse-set storage and per-row change ticks**, decided against in [Storage](https://github.com/dvoyni/cog/issues/1682) and [Observing changes](https://github.com/dvoyni/cog/issues/1684).
 - **Thread safety for world calls** beyond submitting buffers and draining, and any guard against misuse.
@@ -1005,6 +1118,16 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - `bin/` in a carried folder, reading a file in pieces, unloading a library, and loading one on the web and iOS;
   - a Mac app signed with a Developer ID and run from Steam, until the owner has one: the two entitlements are written and unproven.
 
+- **For network,** as the map [cog: network, HTTPS requests and a WebSocket from a game, native and on the web](https://github.com/dvoyni/cog/issues/1902) rules out:
+  - listening for connections, UDP, peer to peer and WebRTC;
+  - replicating a world, lobbies and matchmaking;
+  - a TLS library or a certificate list of cog's, and a fallback where Linux has no libcurl;
+  - an answer in pieces, its headers, an upload's progress, cookies, a cache and a compressor;
+  - error codes, and why something failed on the web;
+  - a WebSocket's subprotocols, headers on its handshake, pings of the game's, and cog dialling again by itself;
+  - transfers that go on while iOS has the app suspended;
+  - scripted answers on headless.
+
 ## Further Notes
 
 - **Prior art:**
@@ -1015,4 +1138,4 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - the Go engine's mux at `6986f91c`, `plugins/mux/`, whose words, blending, easings and sequences tween takes;
   - the Go engine's kernel at `6986f91c`, `kernel/plugin.go` and its ADRs 0006–0008, whose composition and chained bindings plugins take, without sockets;
   - the Go engine's storefront at `6986f91c`, `plugins/storefront/` and `plugins/steamworkshop/`, whose rules and Steam's quirks storefront takes, and its `libs/plugin/`, whose folders' layout carried files take.
-- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way, and so do **the plugins map**, **the implementations map**, **the headless map** and **the storefront map**.
+- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way, and so do **the plugins map**, **the implementations map**, **the headless map**, **the storefront map** and **the network map**.
