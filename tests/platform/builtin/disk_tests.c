@@ -1,11 +1,11 @@
 // The disk file systems on Windows, Linux, macOS, iOS and Android: the default mount at the root, the read-only disk
 // over the fixtures beside the test executable, the read-write disk in the user data folder under a temporary home,
-// and on iOS in the home iOS gives, names in UTF-8 and long paths, names' case, errors, Windows' own refusals and
-// single-thread mode, through cog.h, and a bundle's folder through platform's private header. A plain executable
-// spawned in the Simulator takes its own folder as the bundle, and the device's data folder as its home. A plain
-// Android executable, as run through adb shell, has no app, so its user data folder is its own folder; an app's assets
-// are android_assets_tests.c's. The web's disks are no
-// folders, and web_disk_tests.c tests them: of these, only the checks of roots and app names run there.
+// and on iOS in the home iOS gives, names in UTF-8 and long paths, names' case, errors, Windows' own refusals,
+// single-thread mode, and the registered folders' res below every mount, through cog.h, and a bundle's folder through
+// platform's private header. A plain executable spawned in the Simulator takes its own folder as the bundle, and the
+// device's data folder as its home. A plain Android executable, as run through adb shell, has no app, so its user data
+// folder is its own folder; an app's assets are android_assets_tests.c's. The web's disks are no folders, and
+// web_disk_tests.c tests them: of these, only the checks of roots and app names run there.
 
 // threads.h's nanosleep, setenv and mkdtemp, which glibc declares under -std=c23 only when asked, before the first
 // header.
@@ -873,5 +873,302 @@ TEST(on_windows_a_backslash_or_colon_fails_a_root_or_app_name_at_the_create_and_
     CHECK(!exists(app_folder));
 #else
     SKIP("Windows' own refusals");
+#endif
+}
+
+// ---- the registered folders' res (architecture.md, Files a plugin carries)
+//
+// Each child is a game started from its project's root, a temporary folder of its own, which it registers folders of.
+
+#if HAS_DISKS
+
+#if defined(_WIN32)
+#define SYSTEM "windows"
+#elif defined(__ANDROID__)
+#define SYSTEM "android"
+#elif defined(__linux__)
+#define SYSTEM "linux"
+#elif TARGET_OS_IOS
+#define SYSTEM "ios"
+#else
+#define SYSTEM "macos"
+#endif
+
+#if defined(__aarch64__)
+#define CPU "aarch64"
+#define OTHER_CPU "x86_64"
+#else
+#define CPU "x86_64"
+#define OTHER_CPU "aarch64"
+#endif
+
+static char project[path_size];
+
+static void go_to(const char *folder) {
+#if defined(_WIN32)
+    wchar_t w[path_size];
+    MultiByteToWideChar(CP_UTF8, 0, folder, -1, w, path_size);
+    CHECK(SetCurrentDirectoryW(w));
+#else
+    CHECK_EQ_INT(0, chdir(folder));
+#endif
+}
+
+static void remove_project(void) {
+    go_to(exe_folder); // Windows keeps a process's current folder from being removed
+    remove_tree(project);
+}
+
+// Composes the child on headless platform and starts it in its project's root, empty.
+static void start_in_a_project(void) {
+    test_register_headless();
+    test_get_apis();
+    find_exe_folder();
+    snprintf(project, sizeof project, "%s/cog-disk-tests-project-%lu", exe_folder, process_id());
+    make_folder(project);
+    atexit(remove_project);
+    go_to(project);
+}
+
+static cog_file_state settle_stat(const char *path, cog_fs_entry *info) {
+    cog_file f = fs_api->stat(path);
+    cog_file_state state = settle(f);
+    if (state == COG_FILE_READY) *info = fs_api->get_info(f);
+    fs_api->close(f);
+    return state;
+}
+
+static void check_reading_the_parts(void) {
+    CHECK(reads(fs_api->read("licenses/font.txt"), "for all"));
+    CHECK(reads(fs_api->read("licenses/system.txt"), "for the system"));
+    CHECK(reads(fs_api->read("licenses/cpu.txt"), "for the cpu"));
+    CHECK(reads(fs_api->read("second.txt"), "second"));
+    CHECK_EQ_INT(COG_FILE_NOT_FOUND, settled(fs_api->read("licenses/other.txt")));
+    CHECK_EQ_INT(COG_FILE_NOT_FOUND, settled(fs_api->read("licenses/library.txt")));
+    CHECK_EQ_INT(COG_FILE_NOT_FOUND, settled(fs_api->list("missing")));
+
+    cog_fs_entry info = {};
+    CHECK_EQ_INT(COG_FILE_READY, settle_stat("licenses/system.txt", &info));
+    CHECK(!info.is_directory);
+    CHECK_EQ_UINT(14, info.size);
+    CHECK_EQ_INT(COG_FILE_READY, settle_stat("licenses", &info));
+    CHECK(info.is_directory);
+
+    cog_file list = fs_api->list("licenses");
+    CHECK_EQ_INT(COG_FILE_READY, settle(list));
+    uint32_t count = 0;
+    const cog_fs_entry *entries = fs_api->get_entries(list, &count);
+    CHECK_EQ_UINT(4, count);
+    CHECK_EQ_STR("cpu.txt", entries[0].name);
+    CHECK_EQ_UINT(11, entries[0].size);
+    CHECK_EQ_STR("font.txt", entries[1].name);
+    CHECK_EQ_STR("second", entries[2].name);
+    CHECK(entries[2].is_directory);
+    CHECK_EQ_STR("system.txt", entries[3].name);
+    fs_api->close(list);
+}
+
+static int body_reading_the_parts(void *) {
+    check_reading_the_parts();
+    return 0;
+}
+
+TEST_CHILD(reads_the_parts_as_one) {
+    start_in_a_project();
+    put_file(project, "files/all/res/licenses/font.txt", "for all");
+    put_file(project, "files/" SYSTEM "/res/licenses/system.txt", "for the system");
+    put_file(project, "files/" SYSTEM "-" CPU "/res/licenses/cpu.txt", "for the cpu");
+    put_file(project, "files/" SYSTEM "-" OTHER_CPU "/res/licenses/other.txt", "another cpu's");
+    put_file(project, "files/web/res/licenses/other.txt", "another system's");
+    put_file(project, "files/all/lib/licenses/library.txt", "no res");
+    put_file(project, "plugins/second/files/all/res/second.txt", "second");
+    put_file(project, "plugins/second/files/all/res/licenses/second/a.txt", "a");
+    cog_plugin_register_files("files");
+    cog_plugin_register_files("plugins/first/../second/files");
+    make_folder("plugins/first");
+    check_reading_the_parts();
+    // In cog_test_run too, wherever the current folder is by then.
+    go_to(exe_folder);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){0}, body_reading_the_parts, nullptr));
+}
+
+// Checks that the disk, then the file space, logged operation failing on path, at first and at second in the project.
+static void check_heard_in_two_places(const char *path, const char *operation, const char *first, const char *second) {
+    char expected[path_size + 64];
+    snprintf(expected, sizeof expected,
+             "\"%s\": could not %s it: it is in two places, \"%s/%s\" and \"%s/%s\"", path, operation, project, first,
+             project, second);
+    wait_to_hear(2);
+    CHECK_EQ_INT(2, heard.count);
+    CHECK_EQ_STR(expected, heard.said[0]);
+    heard.count = 0;
+}
+
+// The same file in two folders, in two of one's parts, and a file where another has a folder.
+TEST_CHILD(reads_a_file_in_two_folders) {
+    start_in_a_project();
+    put_file(project, "one/all/res/twice.txt", "1");
+    put_file(project, "two/all/res/twice.txt", "2");
+    put_file(project, "one/all/res/both.txt", "1");
+    put_file(project, "one/" SYSTEM "/res/both.txt", "2");
+    put_file(project, "one/all/res/mixed/a.txt", "a");
+    put_file(project, "two/all/res/mixed", "a file");
+    cog_plugin_register_files("one");
+    cog_plugin_register_files("two");
+    core_api->on_log(hear, nullptr);
+    CHECK_EQ_INT(COG_FILE_FAILED, settled(fs_api->read("twice.txt")));
+    check_heard_in_two_places("twice.txt", "read", "one/all/res/twice.txt", "two/all/res/twice.txt");
+    CHECK_EQ_INT(COG_FILE_FAILED, settled(fs_api->stat("both.txt")));
+    check_heard_in_two_places("both.txt", "stat", "one/all/res/both.txt", "one/" SYSTEM "/res/both.txt");
+    CHECK_EQ_INT(COG_FILE_FAILED, settled(fs_api->stat("mixed")));
+    check_heard_in_two_places("mixed", "stat", "one/all/res/mixed", "two/all/res/mixed");
+    CHECK(reads(fs_api->read("mixed/a.txt"), "a"));
+
+    // A list gives each name once.
+    cog_file list = fs_api->list("");
+    CHECK_EQ_INT(COG_FILE_READY, settle(list));
+    const char *previous = "";
+    uint32_t count = 0, twice = 0;
+    const cog_fs_entry *entries = fs_api->get_entries(list, &count);
+    for (uint32_t i = 0; i < count; i++) {
+        CHECK(strcmp(previous, entries[i].name) != 0);
+        previous = entries[i].name;
+        twice += strcmp(entries[i].name, "twice.txt") == 0;
+    }
+    CHECK_EQ_UINT(1, twice);
+    fs_api->close(list);
+    CHECK_EQ_INT(0, heard.count);
+}
+
+// A part the system fails on: its error fails a read and a stat, while a list keeps what the other parts have.
+TEST_CHILD(reads_a_part_that_fails) {
+    start_in_a_project();
+    put_file(project, "files/all/res/loop/a.txt", "a");
+    put_file(project, "files/" SYSTEM "/res/b.txt", "b");
+    cog_plugin_register_files("files");
+    core_api->on_log(hear, nullptr);
+#if defined(_WIN32)
+    // The disk refuses a separator of Windows', once no mount above it has.
+    fs_api->unmount(fs_api->get_default());
+    CHECK_EQ_INT(COG_FILE_FAILED, settled(fs_api->read("loop\\a.txt")));
+    wait_to_hear(2);
+    CHECK_EQ_STR("\"loop\\a.txt\": could not read it: the path may not contain \"\\\", which Windows reads as a "
+                 "separator",
+                 heard.said[0]);
+#else
+    // A link to itself, which no user's rights let the system follow.
+    CHECK_EQ_INT(0, symlink("loop", "files/" SYSTEM "/res/loop"));
+    char start[path_size + 64];
+    snprintf(start, sizeof start, "\"%s/files/" SYSTEM "/res/loop\": could not list it: ", project);
+    cog_file list = fs_api->list("loop");
+    CHECK_EQ_INT(COG_FILE_READY, settle(list));
+    CHECK(entry_named(list, "a.txt") != nullptr);
+    fs_api->close(list);
+    CHECK_EQ_INT(1, heard.count);
+    CHECK(strncmp(start, heard.said[0], strlen(start)) == 0);
+    heard.count = 0;
+    CHECK_EQ_INT(COG_FILE_FAILED, settled(fs_api->read("loop/a.txt")));
+    wait_to_hear(2);
+    CHECK(strstr(heard.said[0], "/res/loop/a.txt\": could not read it: ") != nullptr);
+#endif
+}
+
+TEST_CHILD(registers_folders_late) {
+    start_in_a_project();
+    put_file(project, "files/all/res/late.txt", "late");
+    CHECK_EQ_INT(COG_FILE_NOT_FOUND, settled(fs_api->read("late.txt")));
+    cog_plugin_register_files("files");
+    CHECK(reads(fs_api->read("late.txt"), "late"));
+}
+
+TEST_CHILD(ships_files_over_the_registered) {
+    start_in_a_project();
+    make_fixtures();
+    char shipped[path_size], carried[path_size];
+    snprintf(shipped, sizeof shipped, "%s.txt", fixtures);
+    snprintf(carried, sizeof carried, "files/all/res/%s", shipped);
+    put_file(project, carried, "carried");
+    cog_plugin_register_files("files");
+    CHECK(reads(fs_api->read(shipped), "beside"));
+
+    // Below a mount of the lowest priority too.
+    cog_fs game = fs_api->create(&game_reader, nullptr);
+    put_file(project, "files/all/res/below.txt", "carried");
+    fs_api->mount_read_only(game, "", INT32_MIN);
+    CHECK(reads(fs_api->read("below.txt"), "game"));
+    fs_api->destroy(game);
+    CHECK(reads(fs_api->read("below.txt"), "carried"));
+
+    // The game's own layout keeps them, with the default mount gone.
+    fs_api->unmount(fs_api->get_default());
+    CHECK(reads(fs_api->read(shipped), "carried"));
+}
+
+TEST_CHILD(registers_missing_folders) {
+    start_in_a_project();
+    make_fixtures();
+    cog_plugin_register_files("missing");
+    make_folder("empty");
+    cog_plugin_register_files("empty");
+    char shipped[path_size];
+    snprintf(shipped, sizeof shipped, "%s.txt", fixtures);
+    CHECK(reads(fs_api->read(shipped), "beside"));
+    CHECK_EQ_INT(COG_FILE_NOT_FOUND, settled(fs_api->read("nowhere.txt")));
+    CHECK_EQ_INT(COG_FILE_NOT_FOUND, settled(fs_api->stat("nowhere.txt")));
+    CHECK_EQ_INT(COG_FILE_NOT_FOUND, settled(fs_api->list("nowhere")));
+    CHECK_EQ_INT(COG_FILE_READY, settled(fs_api->list("")));
+}
+
+#endif // HAS_DISKS
+
+// A child that logged nothing but cog's version, where it ran the engine, and passed.
+#define CHECK_PROJECT_PASSED(name)                                                                                     \
+    do {                                                                                                               \
+        struct test_child child;                                                                                       \
+        SPAWN(name, &child);                                                                                           \
+        if (child.exit_code != 0) printf("%s", child.output);                                                          \
+        CHECK_EQ_INT(0, child.exit_code);                                                                              \
+        CHECK(!strstr(child.output, "ERROR: "));                                                                       \
+    } while (0)
+
+TEST(the_res_of_a_registered_folder_s_all_system_and_cpu_is_read_stated_and_listed_as_one_and_no_other_s) {
+    NEEDS_FOLDERS();
+#if HAS_DISKS
+    CHECK_PROJECT_PASSED(reads_the_parts_as_one);
+#endif
+}
+
+TEST(a_file_in_two_registered_folders_or_two_of_one_s_parts_fails_its_read_and_stat_naming_both_and_lists_once) {
+    NEEDS_FOLDERS();
+#if HAS_DISKS
+    CHECK_PROJECT_PASSED(reads_a_file_in_two_folders);
+#endif
+}
+
+TEST(a_part_the_system_fails_on_fails_a_read_logged_and_is_left_out_of_a_list_the_others_give) {
+    NEEDS_FOLDERS();
+#if HAS_DISKS
+    CHECK_PROJECT_PASSED(reads_a_part_that_fails);
+#endif
+}
+
+TEST(a_folder_registered_after_the_builtins_and_a_read_is_seen) {
+    NEEDS_FOLDERS();
+#if HAS_DISKS
+    CHECK_PROJECT_PASSED(registers_folders_late);
+#endif
+}
+
+TEST(the_game_s_shipped_files_and_every_mount_win_over_the_registered_folders) {
+    NEEDS_FOLDERS();
+#if HAS_DISKS
+    CHECK_PROJECT_PASSED(ships_files_over_the_registered);
+#endif
+}
+
+TEST(a_registered_folder_that_is_missing_or_empty_breaks_nothing) {
+    NEEDS_FOLDERS();
+#if HAS_DISKS
+    CHECK_PROJECT_PASSED(registers_missing_folders);
 #endif
 }

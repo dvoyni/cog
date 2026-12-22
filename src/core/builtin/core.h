@@ -52,6 +52,12 @@ void cog_wait_for(volatile uint32_t *address, uint32_t expected, uint32_t millis
 void cog_wake_one(volatile uint32_t *address);
 void cog_wake_all(volatile uint32_t *address);
 
+// For the registry's folders of carried files, each system's own: folder, a relative path, joined with the current
+// folder, in UTF-8 with "/" between names, from the system's malloc; NULL where the system cannot tell, failing call
+// with why. The web has no current folder, so there it is folder alone.
+
+char *cog_join_current_folder(const char *call, const char *folder);
+
 // Threads, for the job system's workers (architecture.md, Threading), native only. cog_cpu_count gives the CPU cores
 // the system has online, at least 1. cog_thread_start starts a thread running fn(arg) that is never joined, false if
 // it could not start.

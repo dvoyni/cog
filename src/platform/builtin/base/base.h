@@ -484,6 +484,11 @@ cog_file cog_file_read_pack(const char *path, void (*settled)(void *payload, cog
 cog_fs platform_fs_create_disk(const char *root);
 cog_fs_rw platform_fs_rw_create_disk(const char *app_name, const char *root);
 
+// The res files of the folders the game and its plugins carry, cog_plugin_get_files' looked up at each operation, read,
+// stated and listed as one read-only file system (architecture.md, Files a plugin carries): base/native/disk.c's, and
+// the web's, 0, since no folder is looked in there.
+cog_fs cog_fs_create_registered(void);
+
 // What the disks are made with and answer through: the file space's, files.c's, as files' api has them.
 cog_fs platform_fs_create(const cog_fs_reader *reader, void *payload);
 cog_fs_rw platform_fs_rw_create(const cog_fs_writer *writer, void *payload);

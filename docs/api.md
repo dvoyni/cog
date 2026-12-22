@@ -14,6 +14,8 @@ The registry is where the apis live: an API constructor is given to it under an 
 
 The game composes first, at the top of `main()`, before any other call of cog's: `cog_plugin_register_builtins()`, or the builtins it wants one by one, each by its register function, then its own plugins, in the order they wrap each other in. `cog_api_register` is called only on the thread running `main()`, before `cog_run` or `cog_test_run`; the registry then never changes, so `cog_api_get` works from any thread at any time, and what it returns stays valid until the process ends, through later overrides too. The registry runs nothing but the API constructors: no start, no stop.
 
+The folders of the files the game and its plugins carry are registered through it as well, `cog_plugin_register_files("files")`, from which the game reads its `res` files while it is developed, with nothing copied. See architecture.md, Files a plugin carries.
+
 Loaders are registered through the registry too, by core's Resources' rules: the most specific pattern wins, the same pattern replaces, a NULL `fn` removes. Unlike the apis, they are registered from any thread at any time, before `cog_run` or after, so their table has a lock of its own.
 
 An api's version is packed by `COG_VERSION_NUM`. Appending a function at the struct's end bumps the minor; removing, reordering or changing one bumps the major; a fix bumps the patch or nothing. A wrapper reports no higher than its own header's version, and no higher than `current`'s unless it fills the newer functions itself; given a `current` of another major, it keeps it with `*out_version` as given, or replaces it whole.
@@ -37,6 +39,21 @@ void cog_api_register(const char *name, cog_api_constructor constructor, void *p
 // The api registered under name when its major is version's and its minor at least version's, the patch ignored;
 // otherwise NULL, a miss, which logs nothing. Valid until the process ends, through later overrides too.
 COG_THREADSAFE const void *cog_api_get(const char *name, uint32_t version);
+
+// Registers a folder of the files a plugin or the game carries, by a plain path relative to the current folder at the
+// call, "files", the same in every language. It holds all/, <os>/ and <os>-<cpu>/, named as cog's zips are, such as
+// linux-x86_64/, each with lib/ for libraries and res/ for other files. A target takes the three that match it as one.
+// res/ is read through fs_api below everything mounted, a file the game ships winning; the same file in two folders, or
+// in two of one's three, fails its read and its stat, logged naming both. Called before any plugin that opens a library
+// as it registers. A NULL, empty or absolute path does nothing and sets the last error; a folder that is not there
+// breaks nothing, so a bundled game, whose files cogtool has put with its own, runs without it. The web looks in none.
+// Called only on main()'s thread, before cog_run or cog_test_run; the path is copied.
+void cog_plugin_register_files(const char *folder);
+
+// The full path of the index-th folder registered, or NULL past the last, without a trailing slash; on the web, which has
+// no current folder, the path given. Valid until the process ends. For what implements cog.fs and cog.platform, which look the folders up at each read and load; a game
+// does not need it.
+COG_THREADSAFE const char *cog_plugin_get_files(uint32_t index);
 
 // Loaders: the types they take are core's, here so that the registry names them.
 typedef struct cog_bytes { const void *ptr; size_t size; } cog_bytes;   // a view of memory owned elsewhere
@@ -72,7 +89,7 @@ COG_THREADSAFE void cog_plugin_register_loader(const char *pattern, bool read_fi
 void cog_plugin_register_builtins(void);
 ```
 
-`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, audio's, ecs's, scene's, ui's, tween's and storefront's, `standalone`. gfx's and audio's register functions register their loaders, and core's `"*"` is registered as core's, before the game's first loader, until core's register function registers it. A NULL name, constructor or pattern does nothing and sets the last error (see core, Errors and version).
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, audio's, ecs's, scene's, ui's, tween's and storefront's, `standalone`. gfx's and audio's register functions register their loaders, and core's `"*"` is registered as core's, before the game's first loader, until core's register function registers it. A NULL name, constructor or pattern does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
 
 ## core
 
@@ -1023,7 +1040,8 @@ Every operation is asynchronous, because on web reads go through `fetch` and cus
 A list is ready, sorted by name, when any matching mount lists the directory or a mount path lies beneath it; not found when every mount answers so; failed otherwise, a failing mount left out while another lists it. Closing a pending write or remove abandons its result, not the change, which its file system still completes.
 
 ```c
-    // One file space made of all mounts. Paths include mount paths, e.g. "saves/slot1.bin".
+    // One file space made of all mounts. Paths include mount paths, e.g. "saves/slot1.bin". Below every mount lie the
+    // res files of the folders cog_plugin_register_files was given, where one in two folders fails its read and stat.
     COG_THREADSAFE cog_file (*read)(const char *path);   // first mount that has the file
     COG_THREADSAFE cog_file (*stat)(const char *path);   // first mount that has the path
     COG_THREADSAFE cog_file (*list)(const char *path);   // merged from all matching mounts

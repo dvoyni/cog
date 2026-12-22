@@ -1,8 +1,9 @@
 // The registry: registering runs the API constructor at once with its payload and what is there, which it keeps, wraps,
 // replaces or drops; a get matches the major and at least the minor, the patch ignored; a miss is NULL and logs
-// nothing; the entries grow with the names; gets from jobs once the engine runs; and loaders registered by pattern
-// before cog_test_run and from jobs after it, Resources' own tests checking their rules. Each test's body runs in a
-// SPAWNed child, a fresh process, since the registry has no reset, those running the engine on headless.
+// nothing; the entries grow with the names; gets from jobs once the engine runs; folders of carried files, joined with
+// the current folder at the call and given back in order; and loaders registered by pattern before cog_test_run and
+// from jobs after it, Resources' own tests checking their rules. Each test's body runs in a SPAWNed child, a fresh
+// process, since the registry has no reset, those running the engine on headless.
 
 #include "test.h"
 
@@ -12,6 +13,11 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#if defined(_WIN32)
+#include <windows.h>
+#elif !defined(__wasm__)
+#include <unistd.h>
+#endif
 
 // What a child wrote when it passed: nothing, cog's console included, so nothing was logged.
 #define CHECK_CHILD_PASSED(name)                                                                                       \
@@ -296,6 +302,101 @@ TEST_CHILD(gets_from_jobs) {
 TEST(jobs_get_the_apis_registered_before_cog_test_run) {
     struct test_child child;
     SPAWN(gets_from_jobs, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
+// ---- folders of carried files
+
+enum { path_size = 4096 };
+
+// folder's path in the current folder, "/" between names, as the registry gives it; folder alone on the web.
+static const char *join_with_current_folder(const char *folder) {
+    static char path[path_size];
+    char current[path_size - 64] = "";
+#if defined(_WIN32)
+    wchar_t wide[path_size];
+    GetCurrentDirectoryW(path_size, wide);
+    WideCharToMultiByte(CP_UTF8, 0, wide, -1, current, sizeof current, nullptr, nullptr);
+    for (char *c = current; *c; c++)
+        if (*c == '\\') *c = '/';
+#elif !defined(__wasm__)
+    if (!getcwd(current, sizeof current)) return "no current folder";
+#endif
+    size_t length = strlen(current);
+    bool slash = length > 0 && current[length - 1] != '/';
+    snprintf(path, sizeof path, "%s%s%s", current, slash ? "/" : "", folder);
+    return path;
+}
+
+static void go_to_the_folder_above(void) {
+#if defined(_WIN32)
+    CHECK(SetCurrentDirectoryW(L".."));
+#elif !defined(__wasm__)
+    CHECK_EQ_INT(0, chdir(".."));
+#endif
+}
+
+TEST_CHILD(registers_folders) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    CHECK_EQ_PTR(nullptr, cog_plugin_get_files(0));
+    char folder[32] = "files", first_path[path_size];
+    snprintf(first_path, sizeof first_path, "%s", join_with_current_folder("files"));
+    cog_plugin_register_files(folder);
+    strcpy(folder, "other"); // copied
+    const char *got = cog_plugin_get_files(0);
+    CHECK_EQ_STR(first_path, got);
+    CHECK_EQ_PTR(nullptr, cog_plugin_get_files(1));
+
+    // One registered stays where the current folder was then; the next is in the one it is now.
+    go_to_the_folder_above();
+    cog_plugin_register_files("plugins/steam/files/");
+    CHECK_EQ_PTR(got, cog_plugin_get_files(0));
+    CHECK_EQ_STR(first_path, got);
+    CHECK_EQ_STR(join_with_current_folder("plugins/steam/files"), cog_plugin_get_files(1));
+
+    char name[32];
+    for (int i = 2; i < many; i++) {
+        name_of(&name, i);
+        cog_plugin_register_files(name);
+    }
+    for (int i = 2; i < many; i++) {
+        name_of(&name, i);
+        CHECK_EQ_STR(join_with_current_folder(name), cog_plugin_get_files((uint32_t)i));
+    }
+    CHECK_EQ_PTR(got, cog_plugin_get_files(0));
+    CHECK_EQ_PTR(nullptr, cog_plugin_get_files(many));
+    CHECK_EQ_PTR(nullptr, cog_plugin_get_files(UINT32_MAX));
+}
+
+TEST(a_registered_folder_is_joined_with_the_current_folder_at_the_call_and_given_in_the_order_registered) {
+    CHECK_CHILD_PASSED(registers_folders);
+}
+
+TEST_CHILD(registers_bad_folders) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    cog_plugin_register_files(nullptr);
+    CHECK_EQ_STR("cog_plugin_register_files: folder is NULL", core_api->get_last_error());
+    cog_plugin_register_files("");
+    CHECK_EQ_STR("cog_plugin_register_files: folder is empty", core_api->get_last_error());
+    // Each absolute on one system is refused on every one.
+    cog_plugin_register_files("/files");
+    CHECK_EQ_STR("cog_plugin_register_files: \"/files\": the folder may not be absolute", core_api->get_last_error());
+    cog_plugin_register_files("\\files");
+    cog_plugin_register_files("C:/files");
+    CHECK_EQ_PTR(nullptr, cog_plugin_get_files(0));
+}
+
+TEST(registering_a_null_empty_or_absolute_folder_does_nothing_and_reports_it) {
+    struct test_child child;
+    SPAWN(registers_bad_folders, &child);
+    CHECK_EQ_STR("ERROR: cog_plugin_register_files: folder is NULL\n"
+                 "ERROR: cog_plugin_register_files: folder is empty\n"
+                 "ERROR: cog_plugin_register_files: \"/files\": the folder may not be absolute\n"
+                 "ERROR: cog_plugin_register_files: \"\\files\": the folder may not be absolute\n"
+                 "ERROR: cog_plugin_register_files: \"C:/files\": the folder may not be absolute\n",
+                 child.output);
     CHECK_EQ_INT(0, child.exit_code);
 }
 
