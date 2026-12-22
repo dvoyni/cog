@@ -99,22 +99,27 @@ static void begin_frame(void) {
         cog_x11_read_events();
 }
 
-// The hooks of the window and its surface, but those a test put in place.
-static void use_window_hooks(void) {
-    cog_hooks.begin_frame = begin_frame;
-    if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_window;
-    if (!cog_hooks.present) cog_hooks.present = cog_loop_present_window;
-}
-
-// Ends the loop: the last update waited for, what the engine held let go, and the window hidden if it opened.
-static void end_loop(void) {
-    cog_loop_stop();
-    cog_device_stop();
+// Hides the window if it opened, as the loop ends.
+static void hide_window(void) {
     if (!cog_window_is_open()) return;
     if (on_wayland)
         cog_wayland_close_window_now();
     else
         cog_x11_close_window_now();
+}
+
+// The hooks of the window and its surface, but those a test put in place.
+static void use_window_hooks(void) {
+    cog_hooks.begin_frame = begin_frame;
+    if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_window;
+    if (!cog_hooks.present) cog_hooks.present = cog_loop_present_window;
+    cog_hooks.hide_window = hide_window;
+}
+
+// Ends the loop: the last update waited for, the window hidden, and what the engine held let go.
+static void end_loop(void) {
+    cog_loop_stop();
+    cog_device_stop();
 }
 
 void platform_run(void) {

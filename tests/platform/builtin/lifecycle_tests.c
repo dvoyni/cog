@@ -362,7 +362,8 @@ TEST(an_app_event_whose_callback_was_set_to_null_is_dropped) {
 }
 
 // A plugin's lifetime: init before the window opens, suspend after the suspend's last update and its write, and
-// shutdown after the last update and its write, though the body returned with the write in flight.
+// shutdown after the last update and its write, though the body returned with the write in flight; and the window hidden
+// between that update and the wait for its write.
 
 static bool window_opened_by_init, window_opened_by_body;
 
@@ -421,6 +422,13 @@ static void hear_update_and_save(void *) {
     save();
 }
 
+static uint32_t writes_in_flight_at_hide;
+
+static void hear_hide(void) {
+    hear("hide");
+    writes_in_flight_at_hide = cog_file_writes_in_flight();
+}
+
 static int body_stepping_once(void *) {
     return platform_api->test_step() ? 0 : 1;
 }
@@ -431,12 +439,14 @@ TEST_CHILD(shuts_a_plugin_down_after_the_last_update_and_its_write) {
     mount_saves();
     platform_api->on_update(hear_update_and_save, nullptr);
     cog_plugin_register_lifetime(&(cog_plugin_lifetime){.shutdown = poll_saved}, "plugin-shutdown");
+    cog_hooks.hide_window = hear_hide;
     RUN_OFFSCREEN(body_stepping_once);
-    CHECK_EQ_STR("update plugin-shutdown ", heard);
+    CHECK_EQ_STR("update hide plugin-shutdown ", heard);
+    CHECK_EQ_UINT(1, writes_in_flight_at_hide);
     check_saved(saved_at_phase);
 }
 
-TEST(a_plugin_s_shutdown_runs_once_the_last_update_has_ended_and_its_write_has_completed) {
+TEST(once_the_last_update_has_ended_the_window_is_hidden_then_its_write_completes_then_a_plugin_s_shutdown_runs) {
     struct test_child child;
     SPAWN(shuts_a_plugin_down_after_the_last_update_and_its_write, &child);
     check_child(&child);

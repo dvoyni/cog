@@ -15,6 +15,7 @@
 
 #import <AppKit/AppKit.h>
 #import <QuartzCore/CAMetalLayer.h>
+#import <QuartzCore/CATransaction.h>
 
 #include "core/api.h"
 #include "platform/builtin/macos/macos.h"
@@ -320,10 +321,15 @@ void cog_macos_report_display(void) {
     });
 }
 
-void cog_macos_close_window_now(void) {
+void cog_macos_hide_window(void) {
     cog_macos_cursor_focus(false);
     window.delegate = nil;
     [window close];
+    // No run loop runs from here on to commit what AppKit still holds back.
+    [CATransaction flush];
+}
+
+void cog_macos_free_window(void) {
     window = nil;
     window_delegate = nil;
 }
