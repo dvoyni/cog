@@ -15,4 +15,5 @@ static inline void compose_with_gfx(void (*register_gfx)(void)) {
     cog_scene_builtin_register();
     cog_ui_builtin_register();
     cog_tween_builtin_register();
+    cog_storefront_standalone_register();
 }

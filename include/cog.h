@@ -14,6 +14,7 @@
 #include "cog/plugins/scene.h"
 #include "cog/plugins/ui.h"
 #include "cog/plugins/tween.h"
+#include "cog/plugins/storefront.h"
 #include "cog/test.h"
 
 #endif // COG_H
