@@ -1051,7 +1051,10 @@ void *cog_platform_builtin_plugin(const void *current, uint32_t *out_version);
 // platform's headless constructor, registered in the builtin's place: it replaces current with a platform that has no
 // window system, for a server, a tool or a test with none. Its window is virtual, 1280×720 until set, and its frames
 // render into gfx's offscreen target; its input is only what a test injects; its files and platform info are the
-// machine's own. Requires core.
+// machine's own. On desktop, under cog_run, SIGINT, SIGTERM and the Windows console's close do what a window's close
+// button does: on_window_close's callback, or a quit. Each of cog_run's frames runs one update, so on the web a rate
+// above the display's slows the game down; in single-thread mode a background budget above 0 bounds no frame. Requires
+// core.
 void *cog_platform_headless_plugin(const void *current, uint32_t *out_version);
 ```
 

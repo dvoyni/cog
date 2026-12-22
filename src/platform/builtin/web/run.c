@@ -7,10 +7,6 @@
 #include "platform/builtin/platform.h"
 #include "cog.h"
 
-// cog.js's: once main returns, it runs a frame of the loop on every animation frame, rather than ending the game with
-// main's exit code.
-[[clang::import_module("cog"), clang::import_name("start_frames")]] void cog_web_start_frames(void);
-
 // cog.js's: from the loop's start until the game stops, tells the game of the page's focus and its visibility.
 [[clang::import_module("cog"), clang::import_name("watch_page_focus_and_visibility")]] void
 cog_web_watch_page_focus_and_visibility(void);

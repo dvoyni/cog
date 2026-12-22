@@ -42,7 +42,8 @@
 
 // The hooks a frame calls. The system's window, events, input and surface code fills them before the loop starts, its
 // acquire and present the loop's below, and tests put a fake clock and surface in their place: with a fake acquire, the
-// window opens without gfx's device and surface. NULL does nothing, and acquire's NULL renders nothing.
+// window opens without gfx's device and surface; headless platform's run has a clock of its own.
+// NULL does nothing, and acquire's NULL renders nothing.
 typedef struct cog_loop_hooks {
     double (*clock)(void);              // the loop's time, in seconds: core_api->get_time unless replaced
     void (*begin_frame)(void);          // step 1
@@ -89,7 +90,8 @@ bool cog_loop_frame(void);
 // driver that sleeps after a frame nothing paced. False for a present a test put in cog_hooks.
 bool cog_loop_has_waited_for_display(void);
 
-// Waits for the running update job, if any, to finish: for tests' steps, and for cog_run as it ends.
+// Waits for the running update job, if any, to finish: for tests' steps, for cog_run as it ends, and for a driver whose
+// frames each wait for their update.
 void cog_loop_wait_for_update(void);
 
 // platform_api->test_step's frame, its steps in the order a test reads them: step 1 and the queued work; the updates due before
@@ -104,6 +106,10 @@ bool cog_loop_step(void);
 // the time, and sleeps until either changes, as cog_loop_sleep does.
 double cog_loop_next_frame_time(void);
 extern volatile uint32_t cog_loop_signal;
+
+// The most lag caught up, in seconds, as platform_api->set_update_rate set it or the default: for a driver that keeps a
+// schedule of its own.
+double cog_loop_max_lag_get(void);
 
 // Sleeps until the next frame has something to do, or the signal moves. Native only: nothing sleeps on the web.
 void cog_loop_sleep(void);
@@ -587,9 +593,17 @@ cog_fs_result cog_android_asset_index_list(const cog_android_asset_index *index,
 // implementation runs: cog_web_start, which runs main, and the frames below. An implementation's run or test_run names
 // one of what follows, so a static link brings them along with it.
 
-// cog.js's, on every animation frame while it returns true: runs one frame of the loop. Once the game has quit, ends
-// the loop with cog_web_end_loop, as cog_run ends it natively, and returns false.
+// For cog_run: cog.js's, which, once main returns, calls cog_web_frame on every animation frame, rather than ending the
+// game with main's exit code.
+COG_JS("start_frames") void cog_web_start_frames(void);
+
+// cog.js's, on every animation frame while it returns true: calls cog_web_run_frame, and once the game has quit, ends the
+// loop with cog_web_end_loop, as cog_run ends it natively, and returns false.
 bool cog_web_frame(void);
+
+// What an animation frame runs, false once the game has quit: cog_loop_frame, unless an implementation's run puts in
+// place what paces its own frames, which runs none where none is due.
+extern bool (*cog_web_run_frame)(void);
 
 // What ends cog_run's loop: cog_loop_stop, unless an implementation's run puts in place what ends its own devices too.
 extern void (*cog_web_end_loop)(void);
