@@ -36,9 +36,15 @@ constexpr size_t path_size = 4096;
 
 #if defined(_WIN32)
 // path for Windows' wide calls, absolute: after "\\?\", which lifts MAX_PATH's limit, with "\" between names; in out.
+// Windows takes no path after "\\?\" as relative, so one that is goes after the current folder.
 static inline const wchar_t *widen(const char *path, wchar_t out[path_size]) {
     wcscpy(out, L"\\\\?\\");
-    if (MultiByteToWideChar(CP_UTF8, 0, path, -1, out + 4, (int)path_size - 4) == 0) out[4] = L'\0';
+    size_t start = 4;
+    if (path[0] != '/' && !strchr(path, ':')) {
+        start += GetCurrentDirectoryW((DWORD)(path_size - start), out + start);
+        out[start++] = L'\\';
+    }
+    if (MultiByteToWideChar(CP_UTF8, 0, path, -1, out + start, (int)(path_size - start)) == 0) out[start] = L'\0';
     for (wchar_t *c = out + 4; *c; c++)
         if (*c == L'/') *c = L'\\';
     return out;
