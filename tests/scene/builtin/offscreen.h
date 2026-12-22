@@ -43,11 +43,16 @@ static inline bool settle_shader(cog_gfx_shader shader) {
     return step_until_shader_ready(shader) && settle_variants();
 }
 
-// Steps until sprite is ready, then until cog:shaders/sprite is, then once more, so its materials are too.
+// step_until_sprite_ready, then until the device has answered about what it draws with.
 static inline bool settle_sprite(cog_gfx_sprite sprite) {
-    while (state_of(sprite.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING)
-        if (!platform_api->test_step()) return false;
-    return settle_shader(gfx_api->shader_get("cog:shaders/sprite"));
+    return step_until_sprite_ready(sprite) && settle_variants();
+}
+
+// Has every render from now on read the target for PROBE, where a body shared with a test on headless had it only
+// drawn, and waits until the device has answered about what it draws with.
+[[maybe_unused]] static bool start_probing(void) {
+    platform_api->on_render(render_scene, nullptr);
+    return settle_variants();
 }
 
 // The whole target as the next render draws it, into target: its B, G, R and A bytes row by row from its top left.

@@ -91,10 +91,9 @@ static void stand_in_update(cog_gfx_text text, const char *string, const cog_gfx
 #define STAND_IN_TEST(name)                                                                                            \
     static void body_##name(void);                                                                                     \
     TEST_CHILD(name##_child) {                                                                                         \
-        cog_plugin_register_builtins();                                                                                \
         test_stand_ins.text_get_info = stand_in_info;                                                                  \
         test_stand_ins.text_update = stand_in_update;                                                                  \
-        test_compose_stand_ins();                                                                                      \
+        test_compose_headless();                                                                                       \
         body_##name();                                                                                                 \
     }                                                                                                                  \
     TEST(name) {                                                                                                       \
