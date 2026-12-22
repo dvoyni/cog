@@ -1,4 +1,4 @@
-// core's register function and the api it registers (architecture.md, Plugins).
+// core's register function, the api it registers and its loader (architecture.md, Plugins).
 
 #include "core/builtin/core.h"
 #include "cog.h"
@@ -86,4 +86,5 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
 
 void cog_core_builtin_register(void) {
     cog_api_register(COG_CORE_API, construct_api, nullptr);
+    cog_plugin_register_loader("*", true, cog_data_load, nullptr);
 }

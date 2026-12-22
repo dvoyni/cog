@@ -11,8 +11,7 @@
 // The calls the wrapper saw since the child composed it, counted atomically, since loaders run on workers.
 static struct test_gfx_calls {
     int64_t texture_create_image, shader_create, font_create, buffer_create, pass_begin, draws, text_get_offset_at,
-        buffer_create_part, pass_targets, open_offscreen, acquire_offscreen, present_offscreen, wait_for_gpu,
-        lose_device;
+        buffer_create_part, pass_targets, open_offscreen, acquire_offscreen, present_offscreen, lose_device;
 } test_gfx_calls;
 
 static const cog_gfx_api *test_gfx_calls_wrapped;
@@ -87,11 +86,6 @@ static void test_gfx_calls_present_offscreen(void) {
     test_gfx_calls_wrapped->present_offscreen();
 }
 
-static void test_gfx_calls_wait_for_gpu(void) {
-    TEST_GFX_CALLS_COUNT(wait_for_gpu);
-    test_gfx_calls_wrapped->wait_for_gpu();
-}
-
 static void test_gfx_calls_lose_device(void) {
     TEST_GFX_CALLS_COUNT(lose_device);
     test_gfx_calls_wrapped->lose_device();
@@ -115,7 +109,6 @@ static void *test_gfx_calls_gfx(void *, const void *current, uint32_t *out_versi
     test_gfx_calls_api.open_offscreen = test_gfx_calls_open_offscreen;
     test_gfx_calls_api.acquire_offscreen = test_gfx_calls_acquire_offscreen;
     test_gfx_calls_api.present_offscreen = test_gfx_calls_present_offscreen;
-    test_gfx_calls_api.wait_for_gpu = test_gfx_calls_wait_for_gpu;
     test_gfx_calls_api.lose_device = test_gfx_calls_lose_device;
     return &test_gfx_calls_api;
 }

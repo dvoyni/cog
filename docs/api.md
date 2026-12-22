@@ -10,9 +10,9 @@ Every function in the headers is declared with `COG_API`, which exports it from 
 
 In `cog/plugin.h`, which includes no other of cog's headers. `cog/plugins/core.h` includes it, and so every header but math's, for `COG_API`, `COG_THREADSAFE` and `COG_VERSION_NUM`, and for core's `cog_bytes`, `cog_resource` and `cog_resource_loader_fn`, which sit here since `cog_plugin_register_loader` names them.
 
-The registry is where the apis live: an API constructor is given to it under an api's name, and the game and plugins get an api from it by name and version. There is one, cog's own, for the whole process, empty when it starts. A plugin is an ordinary function the game calls, `cog_<module>_<implementation>_register()` for each of cog's, which registers each api it implements with `cog_api_register`. See architecture.md, Plugins.
+The registry is where the apis live: an API constructor is given to it under an api's name, and the game and plugins get an api from it by name and version. There is one, cog's own, for the whole process, empty when it starts. A plugin is an ordinary function the game calls, `cog_<module>_<implementation>_register()` for each of cog's, which registers each api it implements with `cog_api_register` and, where it needs one, its lifetime with `cog_plugin_register_lifetime`. See architecture.md, Plugins.
 
-The game composes first, at the top of `main()`, before any other call of cog's: `cog_plugin_register_builtins()`, or the builtins it wants one by one, each by its register function, then its own plugins, in the order they wrap each other in. `cog_api_register` is called only on the thread running `main()`, before `cog_run` or `cog_test_run`; the registry then never changes, so `cog_api_get` works from any thread at any time, and what it returns stays valid until the process ends, through later overrides too. The registry runs nothing but the API constructors: no start, no stop.
+The game composes first, at the top of `main()`, before any other call of cog's: `cog_plugin_register_builtins()`, or the builtins it wants one by one, each by its register function, then its own plugins, in the order they wrap each other in. `cog_api_register` and `cog_plugin_register_lifetime` are called only on the thread running `main()`, before `cog_run` or `cog_test_run`; the apis then never change, so `cog_api_get` works from any thread at any time, and what it returns stays valid until the process ends, through later overrides too. An api has no start, no stop and no frame: what a plugin does as the loop starts, at each frame, as the app suspends and resumes and as the loop ends is its lifetime, which the main loop runs through `cog_plugin_run_phase`, under `cog_run` and `cog_test_run` alike. A game's own platform calls it the same way.
 
 The folders of the files the game and its plugins carry are registered through it as well, `cog_plugin_register_files("files")`, from which the game reads its `res` files while it is developed, with nothing copied. See architecture.md, Files a plugin carries.
 
@@ -39,6 +39,27 @@ void cog_api_register(const char *name, cog_api_constructor constructor, void *p
 // The api registered under name when its major is version's and its minor at least version's, the patch ignored;
 // otherwise NULL, a miss, which logs nothing. Valid until the process ends, through later overrides too.
 COG_THREADSAFE const void *cog_api_get(const char *name, uint32_t version);
+
+// A plugin's own, never an api's: every lifetime registered runs, whoever implements its plugin's apis by then. Each is
+// given the payload it was registered with, on the main thread; a NULL field is not called.
+typedef struct cog_plugin_lifetime {
+    void (*init)(void *payload);       // as the loop starts, before the first window
+    void (*frame)(void *payload);      // once each frame, after the work queued to the main thread; not while suspended
+    void (*suspend)(void *payload);    // after the suspend's last update and its writes
+    void (*resume)(void *payload);     // as the app comes back, before that frame's work
+    void (*shutdown)(void *payload);   // after the last update and its writes; never on iOS, whose loop never ends
+} cog_plugin_lifetime;
+
+// Registers a plugin's lifetime, which is copied. init, frame and resume run in the order registered, suspend and
+// shutdown in reverse. Called only on main()'s thread, before cog_run or cog_test_run.
+void cog_plugin_register_lifetime(const cog_plugin_lifetime *lifetime, void *payload);
+
+typedef enum cog_plugin_phase {
+    COG_PLUGIN_INIT, COG_PLUGIN_FRAME, COG_PLUGIN_SUSPEND, COG_PLUGIN_RESUME, COG_PLUGIN_SHUTDOWN
+} cog_plugin_phase;
+
+// Runs phase of every lifetime registered. A platform's loop calls this, on the main thread; a game does not.
+void cog_plugin_run_phase(cog_plugin_phase phase);
 
 // Registers a folder of the files a plugin or the game carries, by a plain path relative to the current folder at the
 // call, "files", the same in every language. It holds all/, <os>/ and <os>-<cpu>/, named as cog's zips are, such as
@@ -89,7 +110,7 @@ COG_THREADSAFE void cog_plugin_register_loader(const char *pattern, bool read_fi
 void cog_plugin_register_builtins(void);
 ```
 
-`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, audio's, ecs's, scene's, ui's, tween's and storefront's, `standalone`. gfx's and audio's register functions register their loaders, and core's `"*"` is registered as core's, before the game's first loader, until core's register function registers it. A NULL name, constructor or pattern does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, audio's, ecs's, scene's, ui's, tween's and storefront's, `standalone`. Core's register function registers the `"*"` loader, and gfx's and audio's theirs. A NULL name, constructor, lifetime or pattern, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
 
 ## core
 
@@ -479,7 +500,7 @@ const cog_core_api *cog_core_api_get(void);   // the registered core at this hea
 void *cog_handle_get(cog_handles *handles, uint64_t id, const char *call, bool *failed);
 
 // Registers core's plugin, which cog_plugin_register_builtins does first: cog's core, under COG_CORE_API, in the place
-// of whatever is there. Requires fs, platform's, for its file reads.
+// of whatever is there, and core's loader for "*". Requires fs, platform's, for its file reads.
 void cog_core_builtin_register(void);
 ```
 
@@ -1926,7 +1947,7 @@ What cog's scene and ui take of gfx, public so that a renderer in scene's place 
 
 ### What `cog_run` calls
 
-The device and the frames, which `cog_run` and `cog_test_run` call as the window opens and each frame renders, the offscreen target in a test, the adapter's strings, which platform's `get_platform_info` gives, and the device's loss, which platform's `test_lose_device` asks for. The registry runs nothing: they are in the api so that a gfx in cog's place draws the frames as cog's does. Without gfx, `cog_run` and `cog_test_run` run headless: no window opens and nothing renders.
+The device and the frames, which `cog_run` and `cog_test_run` call as the window opens and each frame renders, the offscreen target in a test, the adapter's strings, which platform's `get_platform_info` gives, and the device's loss, which platform's `test_lose_device` asks for. They are in the api so that a gfx in cog's place draws the frames as cog's does; the wait for the GPU as the loop ends is in builtin's lifetime instead (see architecture.md, A plugin's lifetime). Without gfx, `cog_run` and `cog_test_run` run headless: no window opens and nothing renders.
 
 ```c
     // The device and the frames, the main thread's but for the adapter's strings: cog_run and cog_test_run call these;
@@ -1937,8 +1958,8 @@ The device and the frames, which `cog_run` and `cog_test_run` call as the window
     // to do, while elsewhere the display's ticks pace the frames and nothing reads it. open_offscreen makes the device
     // and a target of pixels' size for an offscreen cog_test_run, which acquire_offscreen gives and present_offscreen
     // submits, its readbacks landed. Where the device cannot be made, the engine cannot go on: the reason is logged and
-    // the process exits with code 1. has_device says whether the device is made; wait_for_gpu waits for the work
-    // submitted, as the loop stops. adapter_vendor and adapter_name are "" until the device exists, then fixed.
+    // the process exits with code 1. has_device says whether the device is made. adapter_vendor and adapter_name
+    // are "" until the device exists, then fixed.
     void (*open_window)(const cog_gfx_window *window);
     void (*drop_surface)(void);
     cog_gfx_texture (*acquire_window)(void);
@@ -1947,7 +1968,6 @@ The device and the frames, which `cog_run` and `cog_test_run` call as the window
     cog_gfx_texture (*acquire_offscreen)(void);
     void (*present_offscreen)(void);
     bool (*has_device)(void);
-    void (*wait_for_gpu)(void);
     COG_THREADSAFE const char *(*adapter_vendor)(void);
     COG_THREADSAFE const char *(*adapter_name)(void);
     // From any thread: the device is lost at the next acquire, as a real loss; platform_api->test_lose_device asks it.
@@ -1961,7 +1981,7 @@ Its name, version and getter, and its plugins' register functions, builtin's, wh
 
 ```c
 #define COG_GFX_API         "cog.gfx"
-#define COG_GFX_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_GFX_API_VERSION COG_VERSION_NUM(2, 0, 0)
 
 const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
 
@@ -2075,7 +2095,7 @@ typedef struct cog_audio_api {
 
 ### What `cog_run` calls
 
-The mix's start and stop, which `cog_run` and `cog_test_run` call as the loop starts, stops, suspends and resumes. The registry runs nothing: they are in the api so that an audio in cog's place starts and stops as cog's does.
+The mix's start and stop, which `cog_run` and `cog_test_run` call as the loop starts, stops, suspends and resumes. They are in the api so that an audio in cog's place starts and stops as cog's does.
 
 ```c
     // The mix's start and stop, the main thread's: cog_run calls these; a game does not. start opens the mix as the loop
@@ -2860,7 +2880,7 @@ What cog's ui takes of scene, public so that a plugin over a scene's world takes
 
 ### What `cog_run` calls
 
-The default render and the debug update, which `cog_run` and `cog_test_run` call. The registry runs nothing: they are in the api so that a scene in cog's place draws and keeps its debug shapes as cog's does.
+The default render and the debug update, which `cog_run` and `cog_test_run` call. They are in the api so that a scene in cog's place draws and keeps its debug shapes as cog's does.
 
 ```c
     // The main thread's: cog_run calls these; a game does not. render_default is the render where the game sets none:

@@ -104,7 +104,6 @@ static const cog_gfx_api api = {
     .acquire_offscreen = cog_gfx_headless_acquire,
     .present_offscreen = cog_gfx_headless_present_offscreen,
     .has_device = cog_gfx_headless_has_device,
-    .wait_for_gpu = cog_gfx_headless_wait_for_gpu,
     .adapter_vendor = cog_gfx_headless_adapter_vendor,
     .adapter_name = cog_gfx_headless_adapter_name,
     .lose_device = cog_gfx_lose_device,

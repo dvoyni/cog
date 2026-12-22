@@ -54,9 +54,10 @@ void cog_gfx_open_window(const cog_gfx_window *window);
 // acquiring renders nothing until cog_gfx_open_window gives a new one. Nothing without a surface, and on the web.
 void cog_gfx_drop_surface(void);
 
-// Waits for the GPU to finish the work submitted to it, as cog_run and cog_test_run end, so the process can exit with
-// the driver's threads idle, as lavapipe's crashed at exit while it still compiled a frame's shaders. Nothing without a
-// device or once it is lost, whose work may never finish; nothing on the web, whose browser finishes it.
+// Waits for the GPU to finish the work submitted to it, in gfx's shutdown, as cog_run and cog_test_run end, so the
+// process can exit with the driver's threads idle, as lavapipe's crashed at exit while it still compiled a frame's
+// shaders. Nothing without a device or once it is lost, whose work may never finish; nothing on the web, whose browser
+// finishes it.
 void cog_gfx_wait_for_gpu(void);
 
 // gfx_api's acquire_window and present_window, which cog_run's frames call. Acquiring gives the frame's target, the

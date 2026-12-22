@@ -1,8 +1,8 @@
 // The app's lifecycle: suspend with one last update and the writes in flight waited for, nothing run while suspended,
-// resume with no catch-up and no time counted, low memory, callbacks removed, quitting only once the writes in flight
-// have completed, which iOS skips, and iOS's trips to the background and back (api.md, Window events and lifecycle,
-// Tests; architecture.md, Window events and lifecycle). The loop runs once per process, so each test runs its body in
-// a child.
+// resume with no catch-up and no time counted, low memory, callbacks removed, a plugin's lifetime, quitting only once
+// the writes in flight have completed, which iOS skips, and iOS's trips to the background and back (api.md, Window
+// events and lifecycle, Tests; architecture.md, Window events and lifecycle). The loop runs once per process, so each
+// test runs its body in a child.
 
 #include "platform/builtin/platform.h"
 #if TARGET_OS_IOS
@@ -361,6 +361,87 @@ TEST(an_app_event_whose_callback_was_set_to_null_is_dropped) {
     check_child(&child);
 }
 
+// A plugin's lifetime: init before the window opens, suspend after the suspend's last update and its write, and
+// shutdown after the last update and its write, though the body returned with the write in flight.
+
+static bool window_opened_by_init, window_opened_by_body;
+
+static void note_window_at_init(void *) {
+    window_opened_by_init = cog_window_is_open();
+}
+
+static int body_noting_the_window(void *) {
+    window_opened_by_body = cog_window_is_open();
+    return 0;
+}
+
+TEST_CHILD(starts_a_plugin_before_the_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.init = note_window_at_init}, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_noting_the_window, nullptr));
+    CHECK(!window_opened_by_init);
+    CHECK(window_opened_by_body);
+}
+
+TEST(a_plugin_s_init_runs_before_a_windowed_test_s_window_opens) {
+    SKIP_WITHOUT_WINDOW_SERVER();
+    struct test_child child;
+    SPAWN(starts_a_plugin_before_the_window, &child);
+    check_child(&child);
+}
+
+static cog_file_state saved_at_phase;
+
+static void poll_saved(void *phase) {
+    hear(phase);
+    saved_at_phase = fs_api->poll(saved);
+}
+
+TEST_CHILD(suspends_a_plugin_after_the_last_update_and_its_write) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    mount_saves();
+    hear_all();
+    platform_api->on_app_suspend(save_on_suspend, nullptr);
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.suspend = poll_saved}, "plugin-suspend");
+    RUN_OFFSCREEN(body_suspending);
+    CHECK_EQ_STR("suspend update plugin-suspend ", heard_at_suspend);
+    check_saved(saved_at_phase);
+}
+
+TEST(a_plugin_s_suspend_runs_once_the_last_update_has_ended_and_its_write_has_completed) {
+    struct test_child child;
+    SPAWN(suspends_a_plugin_after_the_last_update_and_its_write, &child);
+    check_child(&child);
+}
+
+static void hear_update_and_save(void *) {
+    hear("update");
+    save();
+}
+
+static int body_stepping_once(void *) {
+    return platform_api->test_step() ? 0 : 1;
+}
+
+TEST_CHILD(shuts_a_plugin_down_after_the_last_update_and_its_write) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    mount_saves();
+    platform_api->on_update(hear_update_and_save, nullptr);
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.shutdown = poll_saved}, "plugin-shutdown");
+    RUN_OFFSCREEN(body_stepping_once);
+    CHECK_EQ_STR("update plugin-shutdown ", heard);
+    check_saved(saved_at_phase);
+}
+
+TEST(a_plugin_s_shutdown_runs_once_the_last_update_has_ended_and_its_write_has_completed) {
+    struct test_child child;
+    SPAWN(shuts_a_plugin_down_after_the_last_update_and_its_write, &child);
+    check_child(&child);
+}
+
 // The injections refused outside the body.
 
 TEST(an_app_injection_outside_cog_test_run_fails) {
@@ -461,9 +542,16 @@ static uint32_t frame_at(double time) {
     return updates_now() - before;
 }
 
+static uint32_t plugin_frames;
+
+static void count_plugin_frame(void *) {
+    plugin_frames++;
+}
+
 TEST_CHILD(suspends_and_resumes_frames) {
     cog_plugin_register_builtins();
     test_get_apis();
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.frame = count_plugin_frame}, nullptr);
     mount_saves();
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     platform_api->on_update(count_frame_update, nullptr);
@@ -478,7 +566,9 @@ TEST_CHILD(suspends_and_resumes_frames) {
     check_saved(fs_api->poll(saved));
     CHECK_EQ_STR("suspend ", heard);
     double suspended_at = platform_loop_time();
+    CHECK_EQ_UINT(2, plugin_frames);
     CHECK_EQ_UINT(0, frame_at(5));
+    CHECK_EQ_UINT(2, plugin_frames);
     CHECK_EQ_FLOAT(suspended_at, platform_loop_time(), 1e-9);
     now = 10;
     cog_loop_resume();
@@ -486,6 +576,7 @@ TEST_CHILD(suspends_and_resumes_frames) {
     CHECK_EQ_UINT(1, frame_at(10 + 1.0 / 60));
     CHECK_EQ_UINT(1, frame_at(10 + 2.0 / 60));
     CHECK_EQ_FLOAT(suspended_at + 2.0 / 60, platform_loop_time(), 1e-9);
+    CHECK_EQ_UINT(4, plugin_frames);
     cog_loop_stop();
 }
 

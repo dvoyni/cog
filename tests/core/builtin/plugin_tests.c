@@ -1,9 +1,10 @@
 // The registry: registering runs the API constructor at once with its payload and what is there, which it keeps, wraps,
 // replaces or drops; a get matches the major and at least the minor, the patch ignored; a miss is NULL and logs
-// nothing; the entries grow with the names; gets from jobs once the engine runs; folders of carried files, joined with
-// the current folder at the call and given back in order; and loaders registered by pattern before cog_test_run and
-// from jobs after it, Resources' own tests checking their rules. Each test's body runs in a SPAWNed child, a fresh
-// process, since the registry has no reset, those running the engine on headless.
+// nothing; the entries grow with the names; lifetimes, each phase of every one run in its order; gets from jobs once
+// the engine runs; folders of carried files, joined with the current folder at the call and given back in order; and
+// loaders registered by pattern before cog_test_run and from jobs after it, Resources' own tests checking their rules.
+// Each test's body runs in a SPAWNed child, a fresh process, since the registry has no reset, those running the engine
+// on headless.
 
 #include "test.h"
 
@@ -305,6 +306,146 @@ TEST(jobs_get_the_apis_registered_before_cog_test_run) {
     CHECK_EQ_INT(0, child.exit_code);
 }
 
+// ---- lifetimes
+
+// The functions called, in order, each as its phase's first letter, S for shutdown, and its plugin's payload.
+static char called[2 * many + 1];
+static size_t called_length;
+
+static void note_call(char phase, void *payload) {
+    called[called_length++] = phase;
+    called[called_length++] = *(const char *)payload;
+    called[called_length] = '\0';
+}
+
+static void note_init(void *payload) {
+    note_call('i', payload);
+}
+
+static void note_frame(void *payload) {
+    note_call('f', payload);
+}
+
+static void note_suspend(void *payload) {
+    note_call('s', payload);
+}
+
+static void note_resume(void *payload) {
+    note_call('r', payload);
+}
+
+static void note_shutdown(void *payload) {
+    note_call('S', payload);
+}
+
+static const cog_plugin_lifetime noting_lifetime = {note_init, note_frame, note_suspend, note_resume, note_shutdown};
+
+// Runs phase, checking it called expected, and nothing else.
+static void check_phase(const char *expected, cog_plugin_phase phase) {
+    called_length = 0;
+    called[0] = '\0';
+    cog_plugin_run_phase(phase);
+    CHECK_EQ_STR(expected, called);
+}
+
+TEST_CHILD(runs_phases_in_order) {
+    cog_core_builtin_register();
+    test_get_apis();
+    check_phase("", COG_PLUGIN_INIT);
+    cog_plugin_register_lifetime(&noting_lifetime, "1");
+    cog_plugin_register_lifetime(&noting_lifetime, "2");
+    cog_plugin_register_lifetime(&noting_lifetime, "3");
+    check_phase("i1i2i3", COG_PLUGIN_INIT);
+    check_phase("f1f2f3", COG_PLUGIN_FRAME);
+    check_phase("s3s2s1", COG_PLUGIN_SUSPEND);
+    check_phase("r1r2r3", COG_PLUGIN_RESUME);
+    check_phase("S3S2S1", COG_PLUGIN_SHUTDOWN);
+}
+
+TEST(init_frame_and_resume_run_in_the_order_registered_and_suspend_and_shutdown_in_reverse_each_with_its_payload) {
+    CHECK_CHILD_PASSED(runs_phases_in_order);
+}
+
+TEST_CHILD(copies_lifetimes) {
+    cog_core_builtin_register();
+    test_get_apis();
+    cog_plugin_lifetime lifetime = {.init = note_init, .suspend = note_suspend};
+    cog_plugin_register_lifetime(&lifetime, "1");
+    lifetime = (cog_plugin_lifetime){.frame = note_frame, .resume = note_resume, .shutdown = note_shutdown};
+    cog_plugin_register_lifetime(&lifetime, "2");
+    lifetime = (cog_plugin_lifetime){};
+    cog_plugin_register_lifetime(&lifetime, "3");
+    check_phase("i1", COG_PLUGIN_INIT);
+    check_phase("f2", COG_PLUGIN_FRAME);
+    check_phase("s1", COG_PLUGIN_SUSPEND);
+    check_phase("r2", COG_PLUGIN_RESUME);
+    check_phase("S2", COG_PLUGIN_SHUTDOWN);
+}
+
+TEST(a_lifetime_is_copied_and_its_null_fields_are_not_called) {
+    CHECK_CHILD_PASSED(copies_lifetimes);
+}
+
+// A plugin of the greeter's, with a lifetime.
+static void register_greeter(cog_api_constructor constructor, void *payload) {
+    cog_api_register(GREETER_API, constructor, nullptr);
+    cog_plugin_register_lifetime(&noting_lifetime, payload);
+}
+
+TEST_CHILD(runs_a_replaced_plugin) {
+    cog_core_builtin_register();
+    test_get_apis();
+    register_greeter(construct_wrapping, "1");
+    register_greeter(construct_first, "2");
+    CHECK_EQ_PTR(&first, cog_api_get(GREETER_API, GREETER_API_VERSION));
+    check_phase("i1i2", COG_PLUGIN_INIT);
+    cog_api_register(GREETER_API, construct_dropping, nullptr);
+    check_phase("f1f2", COG_PLUGIN_FRAME);
+    check_phase("S2S1", COG_PLUGIN_SHUTDOWN);
+}
+
+TEST(two_plugins_of_one_api_both_have_their_lifetimes_run_and_so_does_one_whose_api_was_dropped) {
+    CHECK_CHILD_PASSED(runs_a_replaced_plugin);
+}
+
+TEST_CHILD(grows_lifetimes) {
+    cog_core_builtin_register();
+    test_get_apis();
+    static char expected[2 * many + 1];
+    for (int i = 0; i < many; i++) {
+        static const char digits[] = "0123456789";
+        const char *digit = &digits[i % 10];
+        cog_plugin_register_lifetime(&noting_lifetime, (void *)digit);
+        expected[2 * i] = 'f';
+        expected[2 * i + 1] = *digit;
+    }
+    check_phase(expected, COG_PLUGIN_FRAME);
+}
+
+TEST(the_lifetimes_grow_with_the_plugins_with_no_limit) {
+    CHECK_CHILD_PASSED(grows_lifetimes);
+}
+
+TEST_CHILD(refuses_a_null_lifetime_and_an_unknown_phase) {
+    cog_core_builtin_register();
+    test_get_apis();
+    cog_plugin_register_lifetime(&noting_lifetime, "1");
+    cog_plugin_register_lifetime(nullptr, "2");
+    CHECK_EQ_STR("cog_plugin_register_lifetime: lifetime is NULL", core_api->get_last_error());
+    check_phase("i1", COG_PLUGIN_INIT);
+    check_phase("", (cog_plugin_phase)5);
+    CHECK_EQ_STR("cog_plugin_run_phase: phase is 5, none of cog_plugin_phase's", core_api->get_last_error());
+}
+
+TEST(a_null_lifetime_or_an_unknown_phase_does_nothing_and_reports_it) {
+    struct test_child child;
+    SPAWN(refuses_a_null_lifetime_and_an_unknown_phase, &child);
+    CHECK_EQ_STR("ERROR: cog_plugin_register_lifetime: lifetime is NULL\n"
+                 "ERROR: cog_plugin_run_phase: phase is 5, none of cog_plugin_phase's\n",
+                 child.output);
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
 // ---- folders of carried files
 
 enum { path_size = 4096 };
@@ -401,6 +542,21 @@ TEST(registering_a_null_empty_or_absolute_folder_does_nothing_and_reports_it) {
 }
 
 // ---- loaders
+
+TEST_CHILD(matches_without_and_with_core) {
+    cog_plugin_loader loader;
+    char tie[256] = "";
+    CHECK(!cog_plugin_match_loader("a.txt", &loader, tie, sizeof tie));
+    cog_core_builtin_register();
+    CHECK(cog_plugin_match_loader("a.txt", &loader, tie, sizeof tie));
+    CHECK(loader.fn == cog_data_load);
+    CHECK(loader.read_file);
+    CHECK_EQ_STR("", tie);
+}
+
+TEST(core_s_register_function_registers_the_loader_of_every_other_id_and_before_it_there_is_none) {
+    CHECK_CHILD_PASSED(matches_without_and_with_core);
+}
 
 // Which loader each id reached: its payload, or -1 for none yet.
 enum { loader_ids = 64 };

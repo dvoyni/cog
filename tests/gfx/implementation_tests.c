@@ -70,7 +70,6 @@ static void check_target(void) {
     platform_api->test_window_resize((cog_size){20, 30});
     CHECK(platform_api->test_step());
     check_sizes(20, 30, half);
-    gfx_api->wait_for_gpu();
     CHECK(platform_api->test_step());
     CHECK_EQ_UINT(3, seen.renders);
 }
