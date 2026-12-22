@@ -1,8 +1,9 @@
 // Headless gfx's frames, with no GPU (architecture.md, Headless gfx): each in a child composing headless gfx over the
 // other builtins, a target in RGBA8_SRGB with no device behind it, none while its surface is dropped; readbacks pending
 // until their frame's present, then failed, silently, closed before it or not; frames that leave nothing behind; a loss
-// taken by the next frame's acquire, which renders nothing; a real window opened and never drawn into; and a scene
-// whose draws scene's inspection hook sees the same as on builtin gfx.
+// taken by the next frame's acquire, which renders nothing; a real window opened and never drawn into, whose frames
+// under cog_run the loop sleeps between on Linux and Windows; and a scene whose draws scene's inspection hook sees the
+// same as on builtin gfx.
 
 #include "allocations.h"
 #include "cog.h"
@@ -243,6 +244,7 @@ static void opening_a_window(void) {
     CHECK(size.w >= 320 && size.h >= 240);
     CHECK_EQ_INT(size.w, target_size.w);
     CHECK_EQ_INT(size.h, target_size.h);
+    CHECK(!cog_loop_has_waited_for_display());
     // No device was made, so nothing could be drawn into it.
     CHECK(!cog_gfx_device());
 }
@@ -261,6 +263,36 @@ TEST(on_headless_gfx_builtin_platform_opens_a_real_window_which_is_never_drawn_i
     SPAWN(opens_a_window, &child);
     check_child(&child);
 }
+
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+
+// On Linux and Windows nothing but its sleeps paces cog_run's loop here: elsewhere the display's ticks pace the frames.
+constexpr uint64_t updates_wanted = 30;
+
+static void update_until_wanted(void *) {
+    if (++updates == updates_wanted) platform_api->quit();
+}
+
+TEST_CHILD(runs_in_a_window) {
+    compose_headless_gfx();
+    platform_api->on_update(update_until_wanted, nullptr);
+    platform_api->on_render(render_counting, nullptr);
+    platform_api->set_window_title("cog");
+    cog_run();
+    CHECK(renders > 0);
+    // A frame renders as an update falls due and one more as it ends, and each sleep may end a tick of the system's
+    // clock early, on Windows, for one more each: without the sleeps an update's step has thousands.
+    CHECK(renders <= 4 * updates);
+}
+
+TEST(on_headless_gfx_cog_run_in_a_real_window_sleeps_between_frames) {
+    SKIP_WITHOUT_WINDOW_SERVER();
+    struct test_child child;
+    SPAWN(runs_in_a_window, &child);
+    check_child(&child);
+}
+
+#endif
 
 // ---- A scene's draws
 

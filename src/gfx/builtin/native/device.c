@@ -496,13 +496,16 @@ void cog_gfx_present_offscreen(void) {
     if (cog_gfx_rendering()) end_frame(true);
 }
 
-void cog_gfx_present_window(void) {
-    if (!cog_gfx_rendering()) return;
+// A surface found outdated or lost as it presents counts as having waited: the next acquire finds it so and renders
+// nothing, so the loop sleeps then.
+bool cog_gfx_present_window(void) {
+    if (!cog_gfx_rendering()) return false;
     end_frame(false);
-    if (!device_is_lost()) wgpuSurfacePresent(gpu.surface);
+    bool waited = !device_is_lost() && wgpuSurfacePresent(gpu.surface) == WGPUStatus_Success;
     wgpuTextureViewRelease(gpu.screen->view);
     wgpuTextureRelease(gpu.screen->gpu);
     set_screen(nullptr, nullptr, cog_gfx_mip_size(&gpu.screen->texture, 0));
+    return waited;
 }
 
 // ---- Error scopes

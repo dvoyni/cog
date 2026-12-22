@@ -1789,7 +1789,9 @@ The device and the frames, which `cog_run` and `cog_test_run` call as the window
     // The device and the frames, the main thread's but for the adapter's strings: cog_run and cog_test_run call these;
     // a game does not. open_window makes the device and window's surface once the system's window has opened, or, after
     // drop_surface, which lets go of the surface and keeps the device, only the new surface; acquire_window gives the
-    // frame's target, 0 to render nothing, and present_window submits and presents it. open_offscreen makes the device
+    // frame's target, 0 to render nothing, and present_window submits and presents it, returning whether that waited
+    // for the display: after one that did not, the loop on Linux and Windows sleeps until the next frame has something
+    // to do, while elsewhere the display's ticks pace the frames and nothing reads it. open_offscreen makes the device
     // and a target of pixels' size for an offscreen cog_test_run, which acquire_offscreen gives and present_offscreen
     // submits, its readbacks landed. Where the device cannot be made, the engine cannot go on: the reason is logged and
     // the process exits with code 1. has_device says whether the device is made; wait_for_gpu waits for the work
@@ -1797,7 +1799,7 @@ The device and the frames, which `cog_run` and `cog_test_run` call as the window
     void (*open_window)(const cog_gfx_window *window);
     void (*drop_surface)(void);
     cog_gfx_texture (*acquire_window)(void);
-    void (*present_window)(void);
+    bool (*present_window)(void);
     void (*open_offscreen)(cog_size (*pixels)(void));
     cog_gfx_texture (*acquire_offscreen)(void);
     void (*present_offscreen)(void);
@@ -1841,8 +1843,7 @@ void *cog_gfx_builtin_plugin(const void *current, uint32_t *out_version);
 // gfx's headless constructor, registered in the builtin's place: it replaces current with a gfx that has no GPU, for a
 // server, a tool or a test with none, and registers the same loaders. Resources are decoded and laid out as builtin's
 // and READY at the next frame, with a window or without one, and shaders and pipelines once preprocessed and reflected.
-// In a real window under cog_run nothing waits for the display, so on Linux and Windows the loop renders without pause
-// and takes a whole core, while updates keep their rate. Requires core and platform.
+// In a real window it draws nothing and its presents never wait for the display. Requires core and platform.
 void *cog_gfx_headless_plugin(const void *current, uint32_t *out_version);
 ```
 

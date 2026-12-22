@@ -63,9 +63,16 @@ cog_gfx_texture cog_loop_acquire_window(void) {
     return gfx ? gfx->acquire_window() : (cog_gfx_texture){};
 }
 
+// The main thread's, false from each frame's start until its present.
+static bool waited_for_display;
+
 void cog_loop_present_window(void) {
     const cog_gfx_api *gfx = cog_loop_gfx_get();
-    if (gfx) gfx->present_window();
+    waited_for_display = gfx && gfx->present_window();
+}
+
+bool cog_loop_has_waited_for_display(void) {
+    return waited_for_display;
 }
 
 cog_gfx_texture cog_loop_acquire_offscreen(void) {
@@ -410,6 +417,7 @@ uint64_t platform_loop_frames(void) {
 bool cog_loop_frame(void) {
     if (quitting()) return false;
     loop.frames++;
+    waited_for_display = false;
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     apply_queue();
     cog_job_run_background(cog_hooks.clock);
@@ -430,6 +438,7 @@ static bool step_ends(void) {
 bool cog_loop_step(void) {
     if (quitting()) return step_ends();
     loop.frames++;
+    waited_for_display = false;
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     apply_queue();
     if (loop.lifecycle == suspend_asked) {

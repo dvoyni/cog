@@ -2,9 +2,9 @@
 // first step handing the window procedure the thread's messages without waiting; and cog_test_run, whose steps the test
 // paces (api.md, Main loop, Tests; architecture.md, Main loop, Window, Platform code and Testing).
 //
-// A frame that presents is paced by gfx's FIFO presents, which wait for the display while the window shows. A frame
-// that presents nothing, windowless, minimised or while an update runs, sleeps until the next has something to do, as
-// cog_loop_sleep does.
+// A frame whose present waited for the display is paced by it, as builtin gfx's FIFO presents wait while the window
+// shows. One whose present did not, as headless gfx's, or that presents nothing, windowless, minimised or while an
+// update runs, sleeps until the next has something to do, as cog_loop_sleep does.
 //
 // The display is the primary monitor's until the window opens, then the one holding the window.
 //
@@ -15,15 +15,6 @@
 #include "platform/builtin/platform.h"
 #include "platform/builtin/windows/win32.h"
 #include "cog.h"
-
-// The surface's present, gfx's or the one a test put in place, and whether the frame running called it.
-static void (*surface_present)(void);
-static bool presented;
-
-static void present(void) {
-    presented = true;
-    surface_present();
-}
 
 // The surface's size, the window's or a test's target's: the size reported last.
 static cog_size reported_pixels(void) {
@@ -63,13 +54,12 @@ static void begin_offscreen_frame(void) {
     cog_windows_read_gamepads();
 }
 
-// The hooks of the window and its surface, but those a test put in place, the present counted, and the layout's labels.
+// The hooks of the window and its surface, but those a test put in place, and the layout's labels.
 static void use_window_hooks(void) {
     cog_windows_read_labels();
     cog_hooks.begin_frame = begin_frame;
     if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_window;
-    surface_present = cog_hooks.present ? cog_hooks.present : cog_loop_present_window;
-    cog_hooks.present = present;
+    if (!cog_hooks.present) cog_hooks.present = cog_loop_present_window;
 }
 
 // Ends the loop: the last update waited for, what the engine held let go, the gamepads stopped, and the window closed
@@ -87,11 +77,8 @@ void platform_run(void) {
     cog_loop_start();
     cog_device_start();
     cog_windows_gamepads_start();
-    while (true) {
-        presented = false;
-        if (!cog_loop_frame()) break;
-        if (!presented) cog_loop_sleep();
-    }
+    while (cog_loop_frame())
+        if (!cog_loop_has_waited_for_display()) cog_loop_sleep();
     end_loop();
 }
 

@@ -63,9 +63,11 @@ void cog_gfx_wait_for_gpu(void);
 // window's texture, or 0 to render nothing: before the window opens, while it has no area, and when its texture cannot be acquired. A surface
 // outdated, or no longer the window's size, is configured again at the window's size, and the textures following the
 // screen are made again at it, as cog_gfx_follow_screen makes them. Presenting ends a pass the render left open,
-// submits the frame's commands and presents the target.
+// submits the frame's commands and presents the target. It returns whether that waited for the display: natively true
+// once the surface, in FIFO mode, has presented, and false where nothing was presented, as when the device was lost
+// during the frame; on the web false, since the browser shows the canvas itself.
 cog_gfx_texture cog_gfx_acquire_window(void);
-void cog_gfx_present_window(void);
+bool cog_gfx_present_window(void);
 
 // For cog_test_run offscreen, in place of the window's: makes the GPU instance, adapter and device with no surface,
 // and a render target of pixels' size now in the screen format, BGRA8_SRGB, which the screen format then gives, and
