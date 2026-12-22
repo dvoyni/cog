@@ -224,18 +224,6 @@ TEST_WITH_SERVER(closing_a_request_in_flight_cancels_it_and_leaves_the_others) {
 
 // ---- https://api.github.com, the one server outside
 
-// GitHub's address, where the server reaches it. Where it does not, "", with no_network printed, which skips the test.
-static const char *find_github(void) {
-    static char address[64];
-    // As long as the system takes to say that nothing answers.
-    cog_request request =
-        send_and_wait((cog_request_desc){.url = format_server_url("http", "/github"), .timeout = 600});
-    if (network_api->request_get_status(request) == 200) snprintf(address, sizeof address, "%s", read_text(request));
-    else printf("%s", no_network);
-    network_api->request_close(request);
-    return address;
-}
-
 // Any answer: too many requests from here are answered with a 403.
 TEST_WITH_SERVER(a_good_certificate_is_taken) {
     if (!*find_github()) return;

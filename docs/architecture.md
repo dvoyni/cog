@@ -1326,7 +1326,7 @@ network is built on the client each system has, so certificates, TLS and its fix
 | Web | `fetch` | `WebSocket` | its server allows the page's origin |
 
 - **The framing is cog's own on Linux and Android,** written once, in C, in `base/`, over a stream each of the two gives. Android has no public WebSocket, and many Linux systems' libcurl lacks one: Ubuntu 24.04's, Debian 12's and the older Steam runtimes'.
-- **On Linux** `libcurl.so.4` is tried, then `libcurl-gnutls.so.4`, by `dlopen`, as X11 is, so a game links neither. Without either there is no fallback: each request and each WebSocket fails, and one line says why, logged once. One was on every system checked, 7.64.0 the oldest ([the research](https://github.com/dvoyni/cog/blob/research/network/docs/research/network.md)). Requests go out on one thread of cog's own, which the first starts and which ends as the process exits.
+- **On Linux** `libcurl.so.4` is tried, then `libcurl-gnutls.so.4`, by `dlopen`, as X11 is, so a game links neither. Without either there is no fallback: each request and each WebSocket fails, and one line says why, logged once. One was on every system checked, 7.64.0 the oldest ([the research](https://github.com/dvoyni/cog/blob/research/network/docs/research/network.md)). Requests go out on one thread of cog's own, which the first starts and which ends as the process exits. Each WebSocket is on a thread of its own, from its opening to its end.
 - **On Android** both of Java's classes block and call nothing back, so they run on threads of cog's own, driven from C, with no Java class added: no APK's `classes.dex` grows.
 - **On Windows** the system's and the user's proxy settings are followed.
 
@@ -1372,6 +1372,8 @@ A WebSocket is a handle too, polled and read from any thread. Its messages wait 
 - **`network_api->websocket_send`** copies a message, text or binary, and queues it, while CONNECTING too, to go out as it opens. **`network_api->websocket_get_unsent`** gives the bytes still queued. Once CLOSED, or with more than 16 MB unsent, a send returns false, which is an answer and no error: nothing is logged, and no last error is set. Text that is not UTF-8, which some systems refuse and others send, is an error: the send returns false and sets the last error, as for data that is NULL with a size.
 - **`network_api->websocket_get_close_code(websocket)`** gives the server's code once it reads CLOSED, 1005 where its close had none, and 1006 where it dropped, never opened, or was closed past `max_unread`, as browsers do; 0 until then. The reason is logged at `COG_LOG_WARN`.
 - **`network_api->websocket_close(websocket)`** lets what was sent go out, then closes with 1000. The handle is done with at once.
+- **A server that never answers a close** is not waited for without end: on every system, once 5 seconds pass with nothing sent, the client ends the WebSocket, `cog_network_close_limit` in `base.h`. The game has let go of the handle by then, so it sees nothing of it.
+- **Text the server sends that is not UTF-8** closes the connection, as the protocol has it: the server is told 1007, and the game reads CLOSED with 1006, the reason logged.
 
 **A dead link is the game's to notice.** A connection can die in silence, as when a phone leaves its network, and then reads OPEN for long after. cog has no ping, since a browser gives a page none; it answers the server's pings and tells the game nothing of them. So the game's server sends a small message every so often, such as every 25 seconds, and the game counts how long it has heard nothing.
 

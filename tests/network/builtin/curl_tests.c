@@ -1,5 +1,8 @@
 // Linux's libcurl (network/builtin/linux/curl.h): loaded by the first request and not before, by its second name where
-// the first is missing, and without either, each request failed and why said once; and an exit with requests in flight.
+// the first is missing, and without either, each request and WebSocket failed and why said once; an exit with either under way; and what
+// libcurl gives a WebSocket, a proxy and the TLS.
+
+#define _DEFAULT_SOURCE // setenv, under -std=c23
 
 #include "cog.h"
 #include "test.h"
@@ -61,6 +64,58 @@ TEST(a_process_exits_with_requests_in_flight) {
     CHECK_EQ_INT(0, child.exit_code);
 }
 
+// Some connecting, some shaking hands and some open, as the exit comes.
+TEST_CHILD(exits_with_websockets_live) {
+    cog_core_builtin_register();
+    cog_network_builtin_register();
+    test_get_apis();
+    core_api->set_log_level(COG_LOG_FATAL); // the certificate is refused
+    static const char *const paths[] = {"/websocket/echo", "/hold/exit"};
+    cog_websocket first = {};
+    for (int i = 0; i < 32; i++) {
+        cog_websocket websocket = network_api->websocket_open(
+            &(cog_websocket_desc){.url = format_server_url(i % 3 == 2 ? "wss" : "ws", paths[i % 2])});
+        network_api->websocket_send(websocket, (cog_bytes){"hello", 5}, true);
+        if (i % 4 == 3) network_api->websocket_close(websocket);
+        if (i == 0) first = websocket;
+    }
+    while (network_api->websocket_get_state(first) == COG_WEBSOCKET_CONNECTING) {}
+}
+
+TEST(a_process_exits_with_websockets_live) {
+    REQUIRE_SERVER();
+    struct test_child child;
+    SPAWN(exits_with_websockets_live, &child);
+    CHECK_EQ_STR("", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
+// The proxy, the server itself, finds every host here, so one that is nowhere is reached through it alone.
+TEST_WITH_SERVER(a_websocket_goes_through_the_systems_proxy) {
+    setenv("http_proxy", format_server_url("http", ""), 1);
+    unsetenv("no_proxy");
+    unsetenv("NO_PROXY");
+    char url[128];
+    snprintf(url, sizeof url, "ws://no-such-host.invalid:%s/websocket/echo", get_server_port());
+    cog_websocket websocket = network_api->websocket_open(&(cog_websocket_desc){.url = url});
+    network_api->websocket_send(websocket, (cog_bytes){"hello", 5}, true);
+    cog_websocket_message message;
+    CHECK(wait_for_message(websocket, &message));
+    CHECK(message.data.size == 5 && memcmp(message.data.ptr, "hello", 5) == 0);
+    CHECK_EQ_STR("", warnings.last);
+    network_api->websocket_close(websocket);
+}
+
+// GitHub opens no WebSocket there, so what it answers came through the TLS whole.
+TEST_WITH_SERVER(a_websockets_handshake_goes_over_tls) {
+    if (!*find_github()) return;
+    cog_websocket websocket = network_api->websocket_open(&(cog_websocket_desc){.url = "wss://api.github.com/"});
+    cog_websocket_message message;
+    CHECK(!wait_for_message(websocket, &message));
+    CHECK(strstr(warnings.last, "closed with 1006: the server answered the handshake with status "));
+    network_api->websocket_close(websocket);
+}
+
 TEST_CHILD(sends_without_libcurl) {
     cog_core_builtin_register();
     cog_network_builtin_register();
@@ -72,9 +127,13 @@ TEST_CHILD(sends_without_libcurl) {
         CHECK_EQ_INT(COG_REQUEST_FAILED, network_api->request_get_state(request));
         network_api->request_close(request);
     }
+    cog_websocket websocket = network_api->websocket_open(&(cog_websocket_desc){.url = "ws://127.0.0.1:1/"});
+    while (network_api->websocket_get_state(websocket) == COG_WEBSOCKET_CONNECTING) {}
+    CHECK_EQ_INT(1006, network_api->websocket_get_close_code(websocket));
+    network_api->websocket_close(websocket);
 }
 
-TEST(without_libcurl_each_request_fails_and_why_is_said_once) {
+TEST(without_libcurl_each_request_and_websocket_fails_and_why_is_said_once) {
     struct test_child child;
     SPAWN(sends_without_libcurl, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -87,6 +146,7 @@ TEST(without_libcurl_each_request_fails_and_why_is_said_once) {
         CHECK(failure != nullptr);
         failure++;
     }
+    CHECK(strstr(failure, "WARN: network: WebSocket ws://127.0.0.1:1/ closed with 1006: libcurl could not be loaded\n"));
 }
 
 #endif

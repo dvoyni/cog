@@ -27,10 +27,20 @@ static inline const char *why_no_client(void) {
 #endif
 }
 
+// The same of its WebSockets.
+static inline const char *why_no_websockets(void) {
+#if defined(__linux__) && !defined(__ANDROID__)
+    return nullptr;
+#else
+    return "cog opens no WebSocket on this system yet";
+#endif
+}
+
 // Ends the test where there is no server to talk to: skipped, saying so, but failed on GitHub Actions, which has Node.
-#define REQUIRE_SERVER()                                                                                               \
+#define REQUIRE_SERVER() REQUIRE_SERVER_FOR(why_no_client())
+#define REQUIRE_SERVER_FOR(why_not)                                                                                    \
     do {                                                                                                               \
-        if (why_no_client()) SKIP("%s", why_no_client());                                                              \
+        if (why_not) SKIP("%s", why_not);                                                                              \
         if (!get_server_port()) END_WITHOUT("no server to talk to: node, which runs it, was not found on PATH");       \
     } while (0)
 
@@ -48,8 +58,10 @@ static inline const char *why_no_client(void) {
 static const char no_network[] = "no network: the server reaches no https://api.github.com";
 
 // Defines a TEST named name whose body runs in a child, on builtin network over headless platform, inside
-// cog_test_run, with the server there.
-#define TEST_WITH_SERVER(name)                                                                                         \
+// cog_test_run, with the server there; and one of WebSockets.
+#define TEST_WITH_SERVER(name) TEST_WITH_SERVER_FOR(name, why_no_client())
+#define TEST_WITH_WEBSOCKETS(name) TEST_WITH_SERVER_FOR(name, why_no_websockets())
+#define TEST_WITH_SERVER_FOR(name, why_not)                                                                            \
     static void name##_body(void);                                                                                     \
     static int name##_run(void *) {                                                                                    \
         name##_body();                                                                                                 \
@@ -64,7 +76,7 @@ static const char no_network[] = "no network: the server reaches no https://api.
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, name##_run, nullptr));                                        \
     }                                                                                                                  \
     TEST(name) {                                                                                                       \
-        REQUIRE_SERVER();                                                                                              \
+        REQUIRE_SERVER_FOR(why_not);                                                                                   \
         struct test_child child;                                                                                       \
         SPAWN(name##_child, &child);                                                                                   \
         if (strcmp(child.output, no_network) == 0) END_WITHOUT("%s", no_network);                                      \
@@ -78,7 +90,7 @@ static const char no_network[] = "no network: the server reaches no https://api.
 static struct {
     int count;
     char last[512];
-} warnings; // what cog logged at COG_LOG_WARN, from any thread, each before the request it is about reads FAILED
+} warnings; // what cog logged at COG_LOG_WARN, from any thread, each before what it is about reads FAILED or CLOSED
 
 // The child's log sink: keeps each warning, and prints an error, which fails the test.
 static void keep_warning(void *, cog_log_level level, const char *message) {
@@ -89,7 +101,7 @@ static void keep_warning(void *, cog_log_level level, const char *message) {
     if (level > COG_LOG_WARN) printf("%s\n", message);
 }
 
-// The url of the server's at path, over scheme, "http" or "https": good until 4 later calls.
+// The url of the server's at path, over scheme, such as "http" or "wss": good until 4 later calls.
 static inline const char *format_server_url(const char *scheme, const char *path) {
     static char urls[4][256];
     static int next;
@@ -115,4 +127,28 @@ static inline cog_request send_and_wait(cog_request_desc desc) {
 // Sends a GET to the server's path and waits for it.
 static inline cog_request get_from_server(const char *path) {
     return send_and_wait((cog_request_desc){.url = format_server_url("http", path)});
+}
+
+// GitHub's address, where the server reaches it. Where it does not, "", with no_network printed, which skips the test.
+static inline const char *find_github(void) {
+    static char address[64];
+    // As long as the system takes to say that nothing answers.
+    cog_request request =
+        send_and_wait((cog_request_desc){.url = format_server_url("http", "/github"), .timeout = 600});
+    cog_bytes body = network_api->request_get_body(request);
+    if (network_api->request_get_status(request) == 200)
+        snprintf(address, sizeof address, "%.*s", (int)body.size, (const char *)body.ptr);
+    else printf("%s", no_network);
+    network_api->request_close(request);
+    return address;
+}
+
+// Steps until websocket has a message, or none is to come, and gives whether it has.
+static inline bool wait_for_message(cog_websocket websocket, cog_websocket_message *out_message) {
+    for (;;) {
+        // Before the messages, so that a CLOSED one has no more to come.
+        bool is_closed = network_api->websocket_get_state(websocket) == COG_WEBSOCKET_CLOSED;
+        if (network_api->websocket_receive(websocket, out_message)) return true;
+        if (is_closed || !platform_api->test_step()) return false;
+    }
 }

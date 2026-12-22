@@ -248,8 +248,7 @@ static size_t get_utf8_character_size(unsigned char first) {
     return first < 0xf5 ? 4 : 0;
 }
 
-// How many of the size bytes at text come before the first that no UTF-8 has there, as RFC 3629 has it: size for all.
-static size_t get_valid_utf8_length(const unsigned char *text, size_t size) {
+size_t cog_network_get_valid_utf8_length(const unsigned char *text, size_t size) {
     size_t at = 0;
     while (at < size) {
         unsigned char first = text[at];
@@ -272,7 +271,7 @@ bool cog_network_check_message(const char *call, cog_bytes data, bool is_text) {
         return false;
     }
     if (!is_text) return true;
-    size_t length = get_valid_utf8_length(data.ptr, data.size);
+    size_t length = cog_network_get_valid_utf8_length(data.ptr, data.size);
     if (length == data.size) return true;
     core_api->fail_at_call(call, "the text is not UTF-8 at %zu", length);
     return false;
