@@ -753,13 +753,27 @@ fn kcovRun(b: *std.Build, exe: *std.Build.Step.Compile, merge: *std.Build.Step.R
 
 /// cog's sources for the target, as one kind of library.
 fn cogLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode) *std.Build.Step.Compile {
-    return cogModuleLibrary(b, o, linkage, null);
+    return cogPartLibrary(b, o, linkage, null);
 }
 
-/// What `cogLibrary` builds, of one module's sources alone, its vendored
-/// libraries' included, where `module` names it: `"audio"` holds
-/// `src/audio/` and every folder under it.
-fn cogModuleLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, module: ?[]const u8) *std.Build.Step.Compile {
+/// A part of cog's sources, its vendored libraries' included: those under one
+/// folder of `src/`, `"audio"` all of `src/audio/`, but those under `except`.
+const SourcesPart = struct {
+    dir: []const u8,
+    except: ?[]const u8 = null,
+
+    fn holds(part: SourcesPart, dir: []const u8) bool {
+        if (part.except) |except| if (isWithin(dir, except)) return false;
+        return isWithin(dir, part.dir);
+    }
+
+    fn isWithin(dir: []const u8, parent: []const u8) bool {
+        return std.mem.startsWith(u8, dir, parent) and (dir.len == parent.len or dir[parent.len] == '/');
+    }
+};
+
+/// What `cogLibrary` builds, of `part` of the sources alone where it is given.
+fn cogPartLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, part: ?SourcesPart) *std.Build.Step.Compile {
     const t = o.target.result;
     const debug = o.optimize == .debug;
     const mod = b.createModule(.{
@@ -782,12 +796,12 @@ fn cogModuleLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, mo
     if (linkage == .dynamic) mod.addCMacro("COG_EXPORTS", "1");
     for (sources ++ vendor_sources) |s| {
         if (!s.buildsFor(t)) continue;
-        if (module) |name| if (!std.mem.eql(u8, s.dir, name) and !std.mem.startsWith(u8, s.dir, b.fmt("{s}/", .{name}))) continue;
+        if (part) |p| if (!p.holds(s.dir)) continue;
         mod.addCSourceFiles(.{ .root = b.path(b.fmt("src/{s}", .{s.dir})), .files = s.files, .flags = &c_flags });
     }
     // The web's checks the layout cog.js reads webgpu.h at against the compiler's.
-    if (module == null and OsDir.web.builds(t)) mod.addCSourceFile(.{ .file = makeWebgpuLayoutCheck(b), .flags = &c_flags });
-    const name = if (module) |module_name| b.fmt("cog-{s}", .{module_name}) else "cog";
+    if (part == null and OsDir.web.builds(t)) mod.addCSourceFile(.{ .file = makeWebgpuLayoutCheck(b), .flags = &c_flags });
+    const name = if (part) |p| b.fmt("cog-{s}", .{std.mem.replaceOwned(u8, b.allocator, p.dir, "/", "-") catch @panic("OOM")}) else "cog";
     const lib = b.addLibrary(.{ .name = name, .linkage = linkage, .root_module = mod });
     useNdk(o, lib);
     if (linkage == .dynamic) if (o.wgpu) |wgpu| {
@@ -1275,61 +1289,107 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     }
 }
 
-/// `zig build check-plugins`: a program whose composition leaves audio out,
-/// `tests/build/no_audio.c`, linked against `libcog.a` as an example is, holds
-/// none of audio's or miniaudio's symbols: none of those audio's sources for
-/// the target define globally, its vendored libraries' included
-/// (tests/build/plugins.c; architecture.md, Plugins). llvm-nm, else nm, reads
-/// both; on the web llvm-nm 19 or later is found first, since only it reads a
-/// linked module's name section; on Windows, where Zig's linker writes no
-/// symbol table into the program, llvm-pdbutil reads the publics of the PDB
-/// beside it.
+/// `zig build check-plugins`: what a game leaves out of its composition is
+/// never linked into it (tests/build/plugins.c; architecture.md, Plugins and
+/// Headless). A program composed without audio, `tests/build/no_audio.c`, holds
+/// none of the symbols audio's sources for the target define globally, its
+/// vendored libraries' included. One composed of headless platform, gfx and
+/// audio, `tests/build/headless.c`, holds none of those the three builtins'
+/// files outside `base/` define, nor any of wgpu-native's, and where the
+/// target is the host it runs, with no display.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
-    const step = b.step("check-plugins", "Check that a program composed without audio links none of audio's or miniaudio's symbols");
-    const t = o.target.result;
-    const web = OsDir.web.builds(t);
-    const nm = b.findProgramLazy(.{ .names = if (web) &.{ "llvm-nm-19", "llvm-nm", "nm" } else &.{ "llvm-nm", "nm" } });
-
-    // Audio's symbols: its sources alone, compiled as libcog.a's are.
-    const audio = cogModuleLibrary(b, o, .static, "audio");
-    const audio_symbols = b.addRunFile(nm);
-    audio_symbols.addArgs(&.{ "--extern-only", "--defined-only" });
-    audio_symbols.addFileArg(audio.getEmittedBin());
-    _ = audio_symbols.captureStdErr(.{});
-
-    // The program, built as an example is and unstripped, so its symbols can be read.
-    const mod = exampleModule(b, o, static, "tests/build", &.{"no_audio.c"});
-    mod.strip = false;
-    const program = if (t.abi.isAndroid())
-        b.addLibrary(.{ .name = "no_audio", .linkage = .dynamic, .root_module = mod })
-    else
-        b.addExecutable(.{ .name = "no_audio", .root_module = mod });
-    useNdk(o, program);
-    if (web) program.wasi_exec_model = .reactor;
-    const program_symbols = if (t.os.tag == .windows) symbols: {
-        const pdbutil = b.findProgramLazy(.{ .names = &.{ "llvm-pdbutil", "llvm-pdbutil-19" } });
-        const publics = b.addRunFile(pdbutil);
-        publics.addArgs(&.{ "dump", "-publics" });
-        publics.addFileArg(program.getEmittedPdb());
-        break :symbols publics;
-    } else symbols: {
-        const list = b.addRunFile(nm);
-        list.addArg("--defined-only");
-        list.addFileArg(program.getEmittedBin());
-        break :symbols list;
-    };
-    _ = program_symbols.captureStdErr(.{});
-
+    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, or platform's, gfx's and audio's devices");
     const checker = b.addExecutable(.{
         .name = "plugins-symbols",
         .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
     });
     checker.root_module.addCSourceFile(.{ .file = b.path("tests/build/plugins.c"), .flags = &c_flags });
-    const check = b.addRunArtifact(checker);
-    check.addFileArg(audio_symbols.captureStdOut(.{}));
-    check.addFileArg(program_symbols.captureStdOut(.{}));
-    step.dependOn(&check.step);
+
+    const no_audio = PluginsProgram.add(b, o, static, checker, "no_audio");
+    no_audio.checkPart(.{ .dir = "audio" }, "audio's", "cog_audio_builtin_plugin");
+    step.dependOn(&no_audio.check.step);
+
+    const headless = PluginsProgram.add(b, o, static, checker, "headless");
+    for ([_][]const u8{ "platform", "gfx", "audio" }) |module| {
+        const dir = b.fmt("{s}/builtin", .{module});
+        headless.checkPart(.{ .dir = dir, .except = b.fmt("{s}/base", .{dir}) }, b.fmt("builtin {s}'s", .{module}), b.fmt("cog_{s}_builtin_plugin", .{module}));
+    }
+    // Its C API, the only way into it, and its own crates name wgpu. The rest of its archive is Rust's runtime, which
+    // any program may hold, since a linker takes C's math functions from it.
+    if (o.wgpu) |wgpu| headless.checkLibrary(wgpu.library, "wgpu-native's", "wgpuCreateInstance", "wgpu");
+    step.dependOn(&headless.check.step);
+    if (runsNatively(b, o.target.result)) {
+        const run = b.addRunArtifact(headless.program);
+        run.removeEnvironmentVariable("DISPLAY");
+        run.removeEnvironmentVariable("WAYLAND_DISPLAY");
+        run.expectExitCode(0);
+        run.expectStdOutEqual("");
+        run.expectStdErrEqual("");
+        step.dependOn(&run.step);
+    }
 }
+
+/// A program of check-plugins, `tests/build/<name>.c`, and the run of
+/// tests/build/plugins.c over its symbols and those it may not hold. llvm-nm,
+/// else nm, reads them; on the web llvm-nm 19 or later is found first, since
+/// only it reads a linked module's name section; on Windows, where Zig's
+/// linker writes no symbol table into the program, llvm-pdbutil reads the
+/// publics of the PDB beside it.
+const PluginsProgram = struct {
+    b: *std.Build,
+    o: Options,
+    nm: std.Build.LazyPath,
+    program: *std.Build.Step.Compile,
+    check: *std.Build.Step.Run,
+
+    /// Builds the program as an example is, unstripped, so its symbols can be read.
+    fn add(b: *std.Build, o: Options, static: std.Build.LazyPath, checker: *std.Build.Step.Compile, name: []const u8) PluginsProgram {
+        const t = o.target.result;
+        const web = OsDir.web.builds(t);
+        const nm = b.findProgramLazy(.{ .names = if (web) &.{ "llvm-nm-19", "llvm-nm", "nm" } else &.{ "llvm-nm", "nm" } });
+        const mod = exampleModule(b, o, static, "tests/build", &.{b.fmt("{s}.c", .{name})});
+        mod.strip = false;
+        const program = if (t.abi.isAndroid())
+            b.addLibrary(.{ .name = name, .linkage = .dynamic, .root_module = mod })
+        else
+            b.addExecutable(.{ .name = name, .root_module = mod });
+        useNdk(o, program);
+        if (web) program.wasi_exec_model = .reactor;
+        const symbols = if (t.os.tag == .windows) symbols: {
+            const pdbutil = b.findProgramLazy(.{ .names = &.{ "llvm-pdbutil", "llvm-pdbutil-19" } });
+            const publics = b.addRunFile(pdbutil);
+            publics.addArgs(&.{ "dump", "-publics" });
+            publics.addFileArg(program.getEmittedPdb());
+            break :symbols publics;
+        } else symbols: {
+            const list = b.addRunFile(nm);
+            list.addArg("--defined-only");
+            list.addFileArg(program.getEmittedBin());
+            break :symbols list;
+        };
+        _ = symbols.captureStdErr(.{});
+        const check = b.addRunArtifact(checker);
+        check.addArg(name);
+        check.addFileArg(symbols.captureStdOut(.{}));
+        return .{ .b = b, .o = o, .nm = nm, .program = program, .check = check };
+    }
+
+    /// Checks the program against the globals of `part` of cog's sources,
+    /// compiled alone as libcog.a's are. `marker` is one it must define.
+    fn checkPart(p: PluginsProgram, part: SourcesPart, owner: []const u8, marker: []const u8) void {
+        p.checkLibrary(cogPartLibrary(p.b, p.o, .static, part).getEmittedBin(), owner, marker, "");
+    }
+
+    /// Checks the program against the globals of `library` that hold `text`.
+    fn checkLibrary(p: PluginsProgram, library: std.Build.LazyPath, owner: []const u8, marker: []const u8, text: []const u8) void {
+        const list = p.b.addRunFile(p.nm);
+        list.addArgs(&.{ "--extern-only", "--defined-only" });
+        list.addFileArg(library);
+        _ = list.captureStdErr(.{});
+        p.check.addArgs(&.{ owner, marker, text });
+        p.check.addFileArg(list.captureStdOut(.{}));
+    }
+};
 
 /// Runs `checker` on `lib`, failing `step` unless `lib` holds
 /// SDL_GameControllerDB exactly when `held` (tests/vendor/database.c).
