@@ -1,6 +1,6 @@
 # Cog API
 
-The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`: each api's, core's, platform's, locale's, browser's, gfx's, audio's, ecs's, scene's, ui's and tween's, in `include/cog/plugins/`, and the registry's, math's and the tests' beside them in `include/cog/`, each transcribed from its section below in its order: registry, core, math, platform, locale, browser, gfx, audio, ecs, scene, ui, tween, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`: each api's, core's, platform's, locale's, browser's, gfx's, audio's, ecs's, scene's, ui's, tween's and storefront's, in `include/cog/plugins/`, and the registry's, math's and the tests' beside them in `include/cog/`, each transcribed from its section below in its order: registry, core, math, platform, locale, browser, gfx, audio, ecs, scene, ui, tween, storefront, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
 
@@ -72,7 +72,7 @@ COG_THREADSAFE void cog_plugin_register_loader(const char *pattern, bool read_fi
 void cog_plugin_register_builtins(void);
 ```
 
-`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, audio's, ecs's, scene's, ui's and tween's. gfx's and audio's register functions register their loaders, and core's `"*"` is registered as core's, before the game's first loader, until core's register function registers it. A NULL name, constructor or pattern does nothing and sets the last error (see core, Errors and version).
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, audio's, ecs's, scene's, ui's, tween's and storefront's, `standalone`. gfx's and audio's register functions register their loaders, and core's `"*"` is registered as core's, before the game's first loader, until core's register function registers it. A NULL name, constructor or pattern does nothing and sets the last error (see core, Errors and version).
 
 ## core
 
@@ -3412,6 +3412,42 @@ void cog_tween_builtin_register(void);
 ```
 
 **Requires:** core. **Uses if present:** none. tween names no other module.
+
+## storefront
+
+The api's header, in `cog/plugins/storefront.h`, which includes `cog/plugins/core.h`.
+
+What a game tells the store it is sold on and asks of it: achievements, stats, the player's name and the store page. A game calls the same functions on every store and on none. storefront is an api, `cog_storefront_api`, got as `storefront_api` from the registry by `cog_storefront_api_get()`, its fields named in this section by that pointer, `storefront_api->set_stat`. Every call works from any thread, and in `main()` after the composition, before `cog_run`. A call's log lines name it by its field, as `storefront_api->set_stat: ...`. See architecture.md, Storefront.
+
+The names of achievements and stats are the store's own configuration's. The game's own records are the truth: nothing is read back from the store, and sending again what it has does no harm. Nothing is scheduled by the game: the store's plugin sends what it is told in its own time, and what is left as it shuts down. A failure is not returned: a name the store refuses is logged as an error naming it, and a failed upload as a warning.
+
+```c
+typedef struct cog_storefront_api {
+    // A NULL or empty name does nothing and sets the last error, in every implementation.
+    COG_THREADSAFE void (*unlock_achievement)(const char *name);   // one already unlocked changes nothing
+    COG_THREADSAFE void (*set_stat)(const char *name, int32_t value);   // absolute, never added to
+    COG_THREADSAFE const char *(*get_player_name)(void);   // "" for none; valid and unchanged until the process ends
+    COG_THREADSAFE bool (*has_store_page)(void);   // false on no store: a game hides its button
+    COG_THREADSAFE void (*open_store_page)(const char *id);   // the store's id of a game; NULL: this game's own page
+} cog_storefront_api;
+```
+
+Its name, version and getter, and the register function of `standalone`, its builtin, which `cog_plugin_register_builtins` calls. `cog_storefront_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+
+```c
+#define COG_STOREFRONT_API         "cog.storefront"
+#define COG_STOREFRONT_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_storefront_api *cog_storefront_api_get(void);   // the registered storefront at this header's version, or NULL
+
+// Registers standalone, storefront's builtin, which cog_plugin_register_builtins does after tween's: a game on no store,
+// under COG_STOREFRONT_API, in the place of whatever is there. Requires core.
+void cog_storefront_standalone_register(void);
+```
+
+Standalone is a game on no store: it accepts every unlock and stat and sends them nowhere, gives `""` for the player's name and false for the store page, and opens nothing.
+
+**Requires:** core. **Uses if present:** none. No builtin calls storefront.
 
 ## Tests
 

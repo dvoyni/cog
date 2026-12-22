@@ -77,6 +77,7 @@ const sources = [_]Sources{
     .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "debug.c", "embedded.c", "entity.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
     .{ .dir = "ui/builtin", .files = &.{ "api.c", "clip.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
     .{ .dir = "tween/builtin", .files = &.{ "api.c", "easing.c", "marker.c", "override.c", "path.c", "sequence.c", "timeline.c" } },
+    .{ .dir = "storefront/standalone", .files = &.{"api.c"} },
 };
 
 /// The systems whose libraries embed SDL_GameControllerDB (architecture.md, Input).
@@ -143,6 +144,7 @@ const test_programs = [_]Sources{
     .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/draw_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/loss_tests.c", "builtin/material_tests.c", "builtin/mesh_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "ui", .shards = 3, .files = &.{ "example_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
+    .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "menus.c", "sounds.c" } },
@@ -1171,10 +1173,10 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// The headers under include/cog/, each api's in plugins/, by their paths under include/, in cog.h's order, each a
 /// section of api.md's.
 const module_headers = [_][]const u8{
-    "cog/plugin.h",         "cog/plugins/core.h",    "cog/math.h",        "cog/plugins/platform.h",
-    "cog/plugins/locale.h", "cog/plugins/browser.h", "cog/plugins/gfx.h", "cog/plugins/audio.h",
-    "cog/plugins/ecs.h",    "cog/plugins/scene.h",   "cog/plugins/ui.h",  "cog/plugins/tween.h",
-    "cog/test.h",
+    "cog/plugin.h",             "cog/plugins/core.h",    "cog/math.h",        "cog/plugins/platform.h",
+    "cog/plugins/locale.h",     "cog/plugins/browser.h", "cog/plugins/gfx.h", "cog/plugins/audio.h",
+    "cog/plugins/ecs.h",        "cog/plugins/scene.h",   "cog/plugins/ui.h",  "cog/plugins/tween.h",
+    "cog/plugins/storefront.h", "cog/test.h",
 };
 
 /// cog.h and the headers it includes, which the zips carry.
@@ -1357,14 +1359,14 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 
 /// `zig build check-plugins`: what a game leaves out of its composition is
 /// never linked into it (tests/build/plugins.c; architecture.md, Plugins and
-/// Headless). A program composed without audio, `tests/build/no_audio.c`, holds
-/// none of the symbols audio's sources for the target define globally, its
-/// vendored libraries' included. One composed of headless platform, gfx and
-/// audio, `tests/build/headless.c`, holds none of those the three builtins'
-/// files outside `base/` define, nor any of wgpu-native's, and where the
-/// target is the host it runs, with no display.
+/// Headless). A program composed without audio and storefront,
+/// `tests/build/no_audio.c`, holds none of the symbols their sources for the
+/// target define globally, audio's vendored libraries' included. One composed
+/// of headless platform, gfx and audio, `tests/build/headless.c`, holds none of
+/// those the three builtins' files outside `base/` define, nor any of
+/// wgpu-native's, and where the target is the host it runs, with no display.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
-    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, or platform's, gfx's and audio's devices");
+    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio and storefront, or platform's, gfx's and audio's devices");
     const checker = b.addExecutable(.{
         .name = "plugins-symbols",
         .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
@@ -1373,6 +1375,7 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
 
     const no_audio = PluginsProgram.add(b, o, static, checker, "no_audio");
     no_audio.checkPart(.{ .dir = "audio" }, "audio's", "cog_audio_builtin_register");
+    no_audio.checkPart(.{ .dir = "storefront" }, "storefront's", "cog_storefront_standalone_register");
     step.dependOn(&no_audio.check.step);
 
     const headless = PluginsProgram.add(b, o, static, checker, "headless");
