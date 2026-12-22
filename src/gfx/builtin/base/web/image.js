@@ -1,8 +1,7 @@
-// gfx's images in cog.js: PNG and JPEG files decoded by the browser, and copied into textures on the GPU, for
-// src/gfx/builtin/web/image.c (architecture.md, External libraries). createImageBitmap decodes a file off the main
-// thread, taking its pixels as stored, with no premultiplied alpha and no colour space applied, as stb_image does
-// natively; what it decoded stays here, under the decode's id, until released, and copyExternalImageToTexture, which
-// webgpu.h has no call for, copies rectangles of it into a texture.
+// gfx's images in cog.js: PNG and JPEG files decoded by the browser, for src/gfx/builtin/base/web/image.c
+// (architecture.md, External libraries). createImageBitmap decodes a file off the main thread, taking its pixels as
+// stored, with no premultiplied alpha and no colour space applied, as stb_image does natively; what it decoded stays
+// here, under the decode's id, until released.
 
 // Each decode by id: settled once its promise has, with its bitmap or the browser's reason; released when gfx has let
 // it go, its bitmap then closed as soon as it has one.
@@ -48,23 +47,4 @@ cogImports.gfx_image_release = (id) => {
   gfxImages.delete(id);
   entry.released = true;
   entry.bitmap?.close();
-};
-
-cogImports.gfx_image_copy = (queue, texture, id, x, y, width, height, layer, toX, toY, why, whySize) => {
-  try {
-    objectOf(queue).copyExternalImageToTexture(
-      { source: gfxImages.get(id).bitmap, origin: { x, y } },
-      {
-        texture: objectOf(texture),
-        origin: { x: toX, y: toY, z: layer },
-        colorSpace: "srgb",
-        premultipliedAlpha: false,
-      },
-      { width, height },
-    );
-    return true;
-  } catch (error) {
-    writeSystemText(rejection(error), why, whySize);
-    return false;
-  }
 };

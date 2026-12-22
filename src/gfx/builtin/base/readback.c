@@ -1,7 +1,7 @@
 // Readbacks' handles, polled, read and closed from any thread (api.md, Readback; architecture.md, Graphics, Readback;
-// gfx.h). The device starts and lands them.
+// base.h). The device starts and lands them.
 
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 

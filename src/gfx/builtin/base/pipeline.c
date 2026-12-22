@@ -8,7 +8,7 @@
 // draw stays until the frame ends, and GPU objects are only ever released on the main thread. A made pipeline is listed
 // for a device loss, which releases its GPU pipeline and marks it lost, as a shader's.
 
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"
@@ -29,7 +29,7 @@ typedef struct pipeline {
 static void let_go(pipeline *p) {
     if (--p->holds) return;
     cog_gfx_made_remove(&p->made);
-    cog_gfx_pipeline_release(p->object.gpu);
+    cog_gfx_hooks.pipeline_release(p->object.gpu);
     core_api->arena_destroy(p->arena);
     core_api->free(p);
 }
@@ -49,7 +49,7 @@ const cog_resource_type cog_gfx_pipeline_resource = {.name = "pipeline", .destro
 // A device loss's release: p's GPU pipeline, its desc and bindings kept, and it lost.
 static bool release_gpu(void *object) {
     pipeline *p = object;
-    cog_gfx_pipeline_release(p->object.gpu);
+    cog_gfx_hooks.pipeline_release(p->object.gpu);
     p->object.gpu = nullptr;
     return true;
 }
@@ -115,7 +115,7 @@ static bool build(pipeline *p) {
         return true;
     }
     char why[cog_gfx_why_size];
-    switch (cog_gfx_pipeline_compile(desc, shader, &p->object.gpu, why, sizeof why)) {
+    switch (cog_gfx_hooks.pipeline_compile(desc, shader, &p->object.gpu, why, sizeof why)) {
     case COG_GFX_NO_DEVICE:
     case COG_GFX_ANSWER_AWAITED: return false;
     case COG_GFX_COMPILE_FAILED: core_api->resource_failed(p->handle, p, "%s", why); return true;

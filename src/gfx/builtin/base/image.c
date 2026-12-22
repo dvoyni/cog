@@ -1,10 +1,10 @@
-// Textures from PNG and JPEG files (api.md, Textures; architecture.md, Graphics, Resources and Errors; gfx.h): the
+// Textures from PNG and JPEG files (api.md, Textures; architecture.md, Graphics, Resources and Errors; base.h): the
 // file copied and the texture put into its handle at once, PENDING and decoding, then decoded by a background job
 // item under the background budget, through cog_gfx_image_decode, the one step the web replaces with the browser's
 // decoder, which the item waits for, running again until it has answered. The upload with its pixels, or with the
 // browser's decoded image, and a full chain of mips follow on the main thread.
 
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 

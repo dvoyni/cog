@@ -2,7 +2,7 @@
 // atlas of its own without mips, part of it, filtered NEAREST for a pixel font, into which each glyph is rasterized as
 // a sprite by a background job item the first time it is asked for; fallbacks, chained, whose glyphs are rasterized
 // into the atlas of the font in use; preloading; and "cog:fonts/default", embedded (api.md, Fonts; architecture.md,
-// Graphics, Fonts; gfx.h, Fonts). Layout, text.c's, is built on cog_gfx_font_place_char.
+// Graphics, Fonts; base.h, Fonts). Layout, text.c's, is built on cog_gfx_font_place_char.
 //
 // A font is READY once its file is read, so its metrics need no device; its glyphs' sprites turn ready as they are
 // uploaded. One that cannot be read is put and failed at once: its reason is logged, and no last error is set. One lock
@@ -15,7 +15,7 @@
 // sprites. After a device loss its atlas makes each glyph's sprite again in its place, in the background, through the
 // same glyph job, so the font rasterizes every glyph it had again by itself.
 
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -26,7 +26,7 @@ constexpr float default_sdf_raster_size = 48, default_raster_size = 16, default_
 
 static const char default_id[] = "cog:fonts/default";
 static const unsigned char default_file[] = {
-#embed "../../../vendor/jetbrains_mono/JetBrainsMono-Latin1.ttf"
+#embed "../../../../vendor/jetbrains_mono/JetBrainsMono-Latin1.ttf"
 };
 constexpr float default_font_raster_size = 32;
 

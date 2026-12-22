@@ -2,10 +2,10 @@
 // its own copy links without a clash (architecture.md, Libraries). Internal
 // linkage reaches no other file, so the font code that calls it belongs in
 // this one: faces, a font file's metrics, advances, kerning, character map and
-// glyph rasters (gfx.h, Fonts). It allocates through cog's allocator
+// glyph rasters (base.h, Fonts). It allocates through cog's allocator
 // (architecture.md, Errors).
 
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 

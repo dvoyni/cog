@@ -1,5 +1,5 @@
 // Atlases that grow by pages, and sprites inserted into them from raw pixels (api.md, Atlases; architecture.md,
-// Graphics, Atlases and Resources; gfx.h). An atlas's pages are the layers of a 2D array texture, put as the atlas's
+// Graphics, Atlases and Resources; base.h). An atlas's pages are the layers of a 2D array texture, put as the atlas's
 // part into a handle of its own before the atlas, so every write into it, queued after, finds it made; the atlas reads
 // PENDING until a write of nothing queued after the texture has run. A sprite is placed by the packer from any thread,
 // on the first page with room for it, and its pixels written to its place on the main thread; one inserted into an
@@ -31,7 +31,7 @@
 // cell back as it goes, so none of its writes can land on a later sprite's. Destroying an atlas destroys its texture
 // and its unmanaged sprites, and fails its managed ones, which goes with their id.
 
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"

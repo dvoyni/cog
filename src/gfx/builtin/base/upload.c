@@ -2,7 +2,7 @@
 // any thread, its GPU object made on the main thread at step 2 of the next frame, or at once inside the render
 // callback, and released at step 2 of the frame after its handle lets it go, so never while a frame's commands that may
 // use it are encoded; a write runs on the main thread too, after the uploads queued before it
-// (architecture.md, Graphics, Resources and Threading; gfx.h).
+// (architecture.md, Graphics, Resources and Threading; base.h).
 //
 // An object has two references: its handle's, which its type's destroy gives up through its release, and its upload's,
 // and one more for each cog_gfx_object_hold, as each write queued into it holds. Uploads, writes and releases run on
@@ -22,7 +22,7 @@
 // mips. A generation of mips is queued and held as an update is. The layers layer_mips writes land on have their mips
 // generated once a frame, however many writes land on each.
 
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"
@@ -30,6 +30,8 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
+
+cog_gfx_device_hooks cog_gfx_hooks;
 
 // An upload or a write.
 typedef struct work {
@@ -81,7 +83,7 @@ void cog_gfx_object_drop(cog_gfx_object *object) {
 static bool unmake(void *data) {
     cog_gfx_object *object = data;
     if (cog_gfx_screen_sized(object)) cog_gfx_unfollow_screen(object);
-    cog_gfx_unmake(object);
+    cog_gfx_hooks.unmake(object);
     return true;
 }
 
@@ -91,7 +93,7 @@ static bool remake(void *data);
 // thread's.
 static bool make(cog_gfx_object *object) {
     char why[cog_gfx_why_size];
-    bool made = cog_gfx_screen_sized(object) ? cog_gfx_make_screen_sized(object, why) : cog_gfx_make(object, why);
+    bool made = cog_gfx_screen_sized(object) ? cog_gfx_make_screen_sized(object, why) : cog_gfx_hooks.make(object, why);
     if (made)
         cog_gfx_made_add(&object->made, object->handle, object, object->kept ? remake : unmake);
     else
@@ -147,7 +149,7 @@ static bool has_layer(const written *w, uint32_t layer) {
 // longer waiting for their mips, and kept.
 static bool remake(void *data) {
     cog_gfx_object *object = data;
-    cog_gfx_unmake(object);
+    cog_gfx_hooks.unmake(object);
     for (uint32_t i = 0; i < written_mips.count; i++) {
         if (written_mips.items[i].texture != object) continue;
         cog_gfx_object_drop(object);
@@ -167,7 +169,7 @@ void cog_gfx_generate_written_mips(void) {
             uint32_t end = layer + 1;
             while (has_layer(w, end)) end++;
             char why[cog_gfx_why_size];
-            if (cog_gfx_generate_mips(w->texture, layer, end - layer, why))
+            if (cog_gfx_hooks.generate_mips(w->texture, layer, end - layer, why))
                 for (uint32_t counted = layer; counted < end; counted++) cog_gfx_layer_mips_generated[counted]++;
             else
                 core_api->fail_later("texture 0x%016" PRIx64 ": the mips of layers %" PRIu32 " to %" PRIu32 ": %s",
@@ -188,11 +190,11 @@ static void run_write(cog_gfx_write *write) {
     if (!object->gpu)
         ;
     else if (object->kind == COG_GFX_KIND_BUFFER)
-        ok = cog_gfx_write_buffer(write, why);
+        ok = cog_gfx_hooks.write_buffer(write, why);
     else
-        ok = cog_gfx_grow_texture(object, why) &&
-             (write->mips ? cog_gfx_generate_mips(object, 0, cog_gfx_mip_layers(&object->texture, 0), why)
-                          : !(write->data || write->bitmap.bitmap) || cog_gfx_write_texture(write, why));
+        ok = cog_gfx_hooks.grow_texture(object, why) &&
+             (write->mips ? cog_gfx_hooks.generate_mips(object, 0, cog_gfx_mip_layers(&object->texture, 0), why)
+                          : !(write->data || write->bitmap.bitmap) || cog_gfx_hooks.write_texture(write, why));
     if (ok && write->layer_mips) note_written(object, write->layer);
     write->done(write->payload, ok, why);
     cog_gfx_object_drop(object);
@@ -209,7 +211,7 @@ static void run(work w) {
 }
 
 static void run_or_wait(work w) {
-    if (cog_gfx_has_device()) {
+    if (cog_gfx_hooks.has_device()) {
         run(w);
         return;
     }

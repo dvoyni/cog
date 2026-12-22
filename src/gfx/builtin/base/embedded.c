@@ -3,7 +3,7 @@
 // handle, so a reload makes it again in the same handle. The white sprite is one white pixel in an atlas of its own,
 // made once before it and held for good, so a reload's insert keeps the sprite in its place.
 
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 

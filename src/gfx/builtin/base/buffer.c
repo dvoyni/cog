@@ -1,9 +1,9 @@
 // Buffers created from any thread, with their initial contents or zero-filled, and uploaded on the main thread; their
 // updates and gets; and destroys, after which the device releases a GPU buffer only once the frame's commands that may
-// use it are submitted (api.md, Buffers; architecture.md, Graphics and Resources; gfx.h).
+// use it are submitted (api.md, Buffers; architecture.md, Graphics and Resources; base.h).
 
 #include "core/api.h"
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "cog.h"
 
 #include <inttypes.h>

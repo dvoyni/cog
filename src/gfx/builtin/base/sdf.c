@@ -1,4 +1,4 @@
-// SDFs from a coverage raster at twice their size (architecture.md, Graphics, Fonts; gfx.h, Fonts): the raster is
+// SDFs from a coverage raster at twice their size (architecture.md, Graphics, Fonts; base.h, Fonts): the raster is
 // thresholded at half, and the exact Euclidean distance transform of Felzenszwalb and Huttenlocher, "Distance
 // Transforms of Sampled Functions" (Theory of Computing, 2012), run twice, gives each pixel its distance to the nearest
 // pixel of the other side. The edge lies half a pixel from the centres of the pixels on each side of it, and each SDF
@@ -6,7 +6,7 @@
 // analytic field on average, right for CFF outlines and overlapping contours alike, as Mapbox's TinySDF builds its
 // fields from a canvas's raster.
 
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 
