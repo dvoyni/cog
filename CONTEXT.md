@@ -28,12 +28,16 @@ _Avoid_: null, dummy, stub
 The plugins a game registers, in the order it registers them, which is the order they wrap each other in.
 _Avoid_: setup, configuration
 
-**Plugin constructor**:
-What a plugin gives the registry for an API: given the implementation already there, if any, it returns the one that takes its place, wrapping or replacing it.
-_Avoid_: factory, ctor, binding
+**API constructor**:
+What a plugin gives the registry for each API it implements: given the implementation already there, if any, it returns the one that takes its place, wrapping or replacing it.
+_Avoid_: plugin constructor, factory, ctor, binding
+
+**Lifetime**:
+What a plugin does as the main loop starts, at each frame, as the app suspends and resumes, and as the loop ends. It is the plugin's, never an API's: every plugin registered lives its own, whoever implements its APIs by then.
+_Avoid_: lifecycle, hooks, update
 
 **Registry**:
-Where the APIs live: a plugin constructor is given to it under an API's name, and the game and plugins get an API from it by name and version.
+Where the APIs and the plugins' lifetimes live: an API constructor is given to it under an API's name, and the game and plugins get an API from it by name and version.
 _Avoid_: storage, kernel, plugin store
 
 ## Storefront
