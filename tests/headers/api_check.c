@@ -563,15 +563,15 @@ typedef struct {
     list names, implementations;
 } stub_list;
 
-// The checks of module_api as implementation fills it, registered first by register_plugin, NULL where
-// cog_plugin_register_builtins has registered it: at its header's version, every field filled, and its stubs, those no
-// header declares, called through the fields they fill.
+// The checks of module_api as implementation fills it, registered first by register_plugin, called with zero arguments,
+// or NULL where cog_plugin_register_builtins has registered it: at its header's version, every field filled, and its
+// stubs, those no header declares, called through the fields they fill.
 static void write_api_checks(FILE *out, const functions *fs, const api *module_api, const char *implementation,
-                             const char *register_plugin, const stub_list *stubs) {
+                             const function *register_plugin, const stub_list *stubs) {
     const char *module = module_api->module;
     char *upper = strdup(module), *path = path_join(module, implementation);
     for (char *letter = upper; *letter; letter++) *letter = (char)toupper((unsigned char)*letter);
-    if (register_plugin) fprintf(out, "    %s();\n", register_plugin);
+    if (register_plugin) write_call(out, register_plugin->name, register_plugin);
     fprintf(out, "    if (check_registered(COG_%s_API, COG_%s_API_VERSION, cog_%s_api_get())) {\n", upper, upper,
             module);
     fprintf(out, "    const cog_%s_api *%s_api = registered;\n", module, module);
@@ -602,6 +602,16 @@ static char *find_registered_implementation(const char *name, const char *module
         registers ? dup_range(name + prefix.length, strlen(name) - prefix.length - strlen("_register")) : nullptr;
     free(prefix.text);
     return implementation;
+}
+
+// The implementation of module that cog_plugin_register_builtins registers: standalone where the headers declare its
+// register function, as storefront's do, else builtin.
+static const char *get_default_implementation(const functions *fs, const char *module) {
+    buffer standalone = {};
+    append(&standalone, "cog_%s_standalone_register", module);
+    bool declared = contains(&fs->names, standalone.text);
+    free(standalone.text);
+    return declared ? "standalone" : "builtin";
 }
 
 static int run_calls(int argc, char **argv) {
@@ -668,13 +678,15 @@ static int run_calls(int argc, char **argv) {
           "    if (argc < 2) {\n",
           out);
     if (fs.api_count) fputs("    cog_plugin_register_builtins();\n", out);
-    for (size_t a = 0; a < fs.api_count; a++) write_api_checks(out, &fs, &fs.apis[a], "builtin", nullptr, &stubs);
+    for (size_t a = 0; a < fs.api_count; a++)
+        write_api_checks(out, &fs, &fs.apis[a], get_default_implementation(&fs, fs.apis[a].module), nullptr, &stubs);
     fputs("    } else if (strcmp(argv[1], \"others\") == 0) {\n", out);
     for (size_t a = 0; a < fs.api_count; a++)
         for (size_t i = 0; i < fs.count; i++) {
             char *implementation = find_registered_implementation(fs.items[i].name, fs.apis[a].module);
-            if (!implementation || strcmp(implementation, "builtin") == 0) continue;
-            write_api_checks(out, &fs, &fs.apis[a], implementation, fs.items[i].name, &stubs);
+            if (!implementation || strcmp(implementation, get_default_implementation(&fs, fs.apis[a].module)) == 0)
+                continue;
+            write_api_checks(out, &fs, &fs.apis[a], implementation, &fs.items[i], &stubs);
         }
     fputs("    } else {\n        return 2;\n    }\n", out);
     for (size_t i = 0; i < fs.count; i++)

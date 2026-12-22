@@ -14,4 +14,5 @@ void cog_plugin_register_builtins(void) {
     cog_scene_builtin_register();
     cog_ui_builtin_register();
     cog_tween_builtin_register();
+    cog_storefront_standalone_register();
 }
