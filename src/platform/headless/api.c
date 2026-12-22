@@ -1,6 +1,6 @@
-// Headless platform's plugin constructor and the api it registers: base's loop, window records, input, files and machine
-// info, with a virtual window and nothing asked of the system (architecture.md, Headless platform and Plugins; api.md,
-// platform; headless.h).
+// Headless platform's plugin constructor and the api it registers: base's loop, window records, input, files and
+// machine info, with a virtual window and nothing asked of the system (architecture.md, Headless platform and Plugins;
+// api.md, platform; headless.h).
 
 #include "platform/headless/headless.h"
 #include "core/builtin/core.h"

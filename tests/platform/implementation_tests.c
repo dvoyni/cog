@@ -1,6 +1,6 @@
-// Platform through its api alone, on each implementation in turn, builtin's offscreen and headless's, to check that they
-// agree on what a test injects and what it reads back: the steps' updates and time, the window's state and events, the
-// keyboard, text, mouse, fingers and gamepads, suspending and resuming, closing and quitting, a missing file, the
+// Platform through its api alone, on each implementation in turn, builtin's offscreen and headless's, to check that
+// they agree on what a test injects and what it reads back: the steps' updates and time, the window's state and events,
+// the keyboard, text, mouse, fingers and gamepads, suspending and resuming, closing and quitting, a missing file, the
 // machine's info, and the errors of what is refused (api.md, platform; architecture.md, Headless platform and Testing).
 // Each runs in a child, composed without gfx, so that it opens no window of the system's and makes no GPU device.
 
@@ -44,15 +44,15 @@ static void run_on(cog_plugin_constructor constructor, void (*check)(void)) {
         run_on(cog_platform_headless_plugin, check);                                                                   \
     }
 
-// Both children of check pass, and write the same, but for the machine's log ahead of the version's line.
-#define CHECK_BOTH(check)                                                                                              \
+// Both children of check pass, and write the same after the version's line, which is left in headless.
+#define CHECK_BOTH(check, headless)                                                                                    \
     do {                                                                                                               \
-        struct test_child builtin, headless;                                                                           \
+        struct test_child builtin;                                                                                     \
         SPAWN(on_builtin_##check, &builtin);                                                                           \
         CHECK_EQ_INT(0, builtin.exit_code);                                                                            \
-        SPAWN(on_headless_##check, &headless);                                                                         \
-        CHECK_EQ_INT(0, headless.exit_code);                                                                           \
-        CHECK_EQ_STR(after_version(&builtin), after_version(&headless));                                               \
+        SPAWN(on_headless_##check, headless);                                                                          \
+        CHECK_EQ_INT(0, (headless)->exit_code);                                                                        \
+        CHECK_EQ_STR(after_version(&builtin), after_version(headless));                                                \
     } while (0)
 
 static void step(void) {
@@ -95,18 +95,18 @@ static void hear_events(void) {
     platform_api->on_app_low_memory(tell_letter, "m");
 }
 
-// Whether the callbacks told expected since the last call.
-static bool has_told(const char *expected) {
-    bool same = strcmp(expected, told) == 0;
-    if (!same) printf("told \"%s\", not \"%s\"\n", told, expected);
+// What the callbacks told since the last call, which it gives until the next.
+static const char *take_told(void) {
+    static char taken[sizeof told];
+    memcpy(taken, told, sizeof told);
     memset(told, 0, sizeof told);
-    return same;
+    return taken;
 }
 
 static void check_window_and_loop(void) {
     hear_events();
     step();
-    CHECK(has_told(""));
+    CHECK_EQ_STR("", take_told());
     CHECK_EQ_UINT(1, updates);
     CHECK_EQ_INT(640, platform_api->get_window_size().w);
     CHECK_EQ_INT(480, platform_api->get_window_size().h);
@@ -122,7 +122,7 @@ static void check_window_and_loop(void) {
     platform_api->test_window_close();
     CHECK_EQ_INT(640, platform_api->get_window_size().w);
     step();
-    CHECK(has_told("rbc"));
+    CHECK_EQ_STR("rbc", take_told());
     CHECK_EQ_INT(800, platform_api->get_window_size().w);
     CHECK_EQ_FLOAT(600, platform_api->get_window_safe_area().h, 0);
     CHECK_EQ_FLOAT(300, platform_api->get_window_keyboard_area().y, 0);
@@ -133,7 +133,7 @@ static void check_window_and_loop(void) {
     // Suspended, no update runs and no time passes; low memory waits for the resume.
     platform_api->test_app_suspend();
     step();
-    CHECK(has_told("s"));
+    CHECK_EQ_STR("s", take_told());
     uint64_t updates_before = updates;
     double time = platform_api->loop_time();
     platform_api->test_app_low_memory();
@@ -142,7 +142,7 @@ static void check_window_and_loop(void) {
     CHECK_EQ_FLOAT(time, platform_api->loop_time(), 0);
     platform_api->test_app_resume();
     step();
-    CHECK(has_told("wm"));
+    CHECK_EQ_STR("wm", take_told());
     CHECK_EQ_FLOAT(time + 1.0 / 60, platform_api->loop_time(), 1e-9);
 
     // Two updates a step at twice the rate, each step 1/60 s.
@@ -158,7 +158,8 @@ static void check_window_and_loop(void) {
 ON_BOTH(check_window_and_loop)
 
 TEST(builtin_and_headless_agree_on_the_window_s_injected_state_its_events_suspending_and_the_steps_time) {
-    CHECK_BOTH(check_window_and_loop);
+    struct test_child child;
+    CHECK_BOTH(check_window_and_loop, &child);
 }
 
 static void check_close(void) {
@@ -176,7 +177,8 @@ static void check_close(void) {
 ON_BOTH(check_close)
 
 TEST(builtin_and_headless_both_quit_as_the_window_closes_with_no_callback) {
-    CHECK_BOTH(check_close);
+    struct test_child child;
+    CHECK_BOTH(check_close, &child);
 }
 
 // ---- input
@@ -185,11 +187,11 @@ TEST(builtin_and_headless_both_quit_as_the_window_closes_with_no_callback) {
 static void print_input_events(void) {
     uint32_t count;
     const cog_input_event *events = platform_api->get_input_events(&count);
-    for (uint32_t i = 0; i < count; i++)
+    for (const cog_input_event *event = events; event < events + count; event++)
         printf("event %d button %d mouse %d touch %d at %g %g modifiers %d key %d text %s notches %g %g precise %d\n",
-               events[i].kind, events[i].button, events[i].mouse, (int)events[i].touch, (double)events[i].position.x,
-               (double)events[i].position.y, events[i].modifiers, events[i].key, events[i].text ? events[i].text : "-",
-               (double)events[i].notches.x, (double)events[i].notches.y, events[i].precise);
+               event->kind, event->button, event->mouse, (int)event->touch, (double)event->position.x,
+               (double)event->position.y, event->modifiers, event->key, event->text ? event->text : "-",
+               (double)event->notches.x, (double)event->notches.y, event->precise);
 }
 
 static void check_input(void) {
@@ -233,7 +235,8 @@ static void check_input(void) {
 ON_BOTH(check_input)
 
 TEST(builtin_and_headless_read_the_same_injected_input_and_the_us_names_of_the_keys) {
-    CHECK_BOTH(check_input);
+    struct test_child child;
+    CHECK_BOTH(check_input, &child);
 }
 
 // ---- files, the machine and what is refused
@@ -254,7 +257,8 @@ static void check_files_and_machine(void) {
 ON_BOTH(check_files_and_machine)
 
 TEST(builtin_and_headless_agree_on_a_missing_file_and_on_the_machine) {
-    CHECK_BOTH(check_files_and_machine);
+    struct test_child child;
+    CHECK_BOTH(check_files_and_machine, &child);
 }
 
 static void check_refusals(void) {
@@ -282,9 +286,8 @@ static void check_refusals(void) {
 ON_BOTH(check_refusals)
 
 TEST(builtin_and_headless_refuse_the_same_arguments_with_the_same_errors) {
-    CHECK_BOTH(check_refusals);
     struct test_child child;
-    SPAWN(on_headless_check_refusals, &child);
+    CHECK_BOTH(check_refusals, &child);
     CHECK(strstr(child.output, "ERROR: platform_api->open_url: url \"C:\\Windows\" has no scheme, such as https:\n"));
     CHECK(strstr(child.output, "ERROR: platform_api->vibrate: strength is 2, not from 0 to 1\n"));
 }

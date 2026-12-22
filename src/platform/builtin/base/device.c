@@ -16,7 +16,7 @@ static bool has_scheme(const char *url) {
     return letter_first && length >= 2 && url[length] == ':';
 }
 
-bool cog_url_ok(const char *call, const char *url) {
+bool cog_check_url(const char *call, const char *url) {
     if (!url || !*url) {
         core_api->fail_at_call(call, "url is %s", url ? "empty" : "NULL");
         return false;
@@ -29,7 +29,7 @@ bool cog_url_ok(const char *call, const char *url) {
     return true;
 }
 
-bool cog_vibration_ok(const char *call, float strength, float seconds) {
+bool cog_check_vibration(const char *call, float strength, float seconds) {
     if (!(strength >= 0 && strength <= 1)) {
         core_api->fail_at_call(call, "strength is %g, not from 0 to 1", (double)strength);
         return false;

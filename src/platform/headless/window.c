@@ -1,5 +1,5 @@
-// Headless platform's virtual window: base's records of what the setters ask, applied as each frame begins to a state no
-// system holds (architecture.md, Headless platform and Window; headless.h).
+// Headless platform's virtual window: base's records of what the setters ask, applied as each frame begins to a state
+// no system holds (architecture.md, Headless platform and Window; headless.h).
 //
 // It takes what a desktop's window would of its size, minimum size and fullscreen, on every system alike; the title,
 // resizability, orientation, cursor and text input change nothing in its state. What a test injects, base reports as on
@@ -13,20 +13,24 @@ constexpr float refresh_rate = 60;
 
 // The main thread's.
 static struct {
-    cog_size waiting_size; // asked and not yet applied, as in fullscreen; {0, 0} for none
+    bool resize_waits;   // a size or a minimum asked is not applied yet, as in fullscreen
+    cog_size asked_size; // the size that waits; {0, 0} for the window's own
     cog_size min_size;
     bool lock_asked; // held while the window has focus
 } window;
 
-// Changes the state as asked. A size waits until the window leaves fullscreen, but for the one it opens at.
+// Changes the state as asked. A size and a minimum wait until the window leaves fullscreen, but for the size it opens
+// at; nothing else asked touches the size, which a test may have injected below the minimum.
 static void change_state(cog_window_state *state, const cog_window_changes *changes) {
-    if (changes->size.w) window.waiting_size = changes->size;
+    if (changes->size.w) window.asked_size = changes->size;
     if (changes->min_size.w) window.min_size = changes->min_size;
     if (changes->fullscreen_set) state->fullscreen = changes->fullscreen;
     if (changes->cursor_locked_set) window.lock_asked = changes->cursor_locked;
-    if (state->fullscreen && state->size.w) return;
-    cog_size size = window.waiting_size.w ? window.waiting_size : state->size;
-    window.waiting_size = (cog_size){};
+    window.resize_waits |= changes->size.w || changes->min_size.w;
+    if (!window.resize_waits || (state->fullscreen && state->size.w)) return;
+    cog_size size = window.asked_size.w ? window.asked_size : state->size;
+    window.resize_waits = false;
+    window.asked_size = (cog_size){};
     if (size.w < window.min_size.w) size.w = window.min_size.w;
     if (size.h < window.min_size.h) size.h = window.min_size.h;
     if (size.w == state->size.w && size.h == state->size.h) return;

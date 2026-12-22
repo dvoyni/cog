@@ -5,11 +5,11 @@
 #include "cog.h"
 
 void cog_platform_headless_open_url(const char *url) {
-    (void)cog_url_ok("platform_api->open_url", url);
+    (void)cog_check_url("platform_api->open_url", url);
 }
 
 void cog_platform_headless_set_keep_awake(bool) {}
 
 void cog_platform_headless_vibrate(float strength, float seconds) {
-    (void)cog_vibration_ok("platform_api->vibrate", strength, seconds);
+    (void)cog_check_vibration("platform_api->vibrate", strength, seconds);
 }

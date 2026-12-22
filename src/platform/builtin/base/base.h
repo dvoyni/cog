@@ -56,9 +56,9 @@ extern cog_loop_hooks cog_hooks;
 // are registered, since src/platform/run.c checked them before it called platform_run or platform_test_run.
 //
 // The registered gfx, got from the registry and kept once found, from any thread: NULL where the game composed none,
-// when cog_run and cog_test_run run headless, no window opening (cog_window_begin_frame) and nothing rendering. audio
-// and scene are the loop's own: without audio, there is no audio device; without scene, the default render draws
-// nothing and there are no debug shapes.
+// when nothing renders and no window of the system's opens (cog_window_begin_frame). audio and scene are the loop's
+// own: without audio, there is no audio device; without scene, the default render draws nothing and there are no debug
+// shapes.
 const cog_gfx_api *cog_loop_gfx_get(void);
 
 // cog_hooks' acquire and present where no test put its own in place: the window's or the offscreen target's frames,
@@ -172,10 +172,10 @@ void cog_apple_read_info(cog_system_info *info);
 // ---- The device calls' arguments (architecture.md, Platform info and device): base/device.c's, from any thread
 
 // Whether platform_api->open_url may be given url: not NULL, not empty, and with a scheme. If not, fails call.
-bool cog_url_ok(const char *call, const char *url);
+bool cog_check_url(const char *call, const char *url);
 
 // Whether platform_api->vibrate may be given strength and seconds: from 0 to 1, and 0 or more. If not, fails call.
-bool cog_vibration_ok(const char *call, float strength, float seconds);
+bool cog_check_vibration(const char *call, float strength, float seconds);
 
 // ---- Tests (architecture.md, Testing). The thread's that cog_test_run was called on.
 
@@ -397,13 +397,14 @@ typedef struct cog_window_state {
 // this fails it with the reason (core_api->fail_engine). Once the window is open, calls apply with the changes asked
 // since, if any.
 void cog_window_begin_frame(const char *(*open)(const cog_window_changes *), void (*apply)(const cog_window_changes *));
-// As cog_window_begin_frame, for a window that stands for none of the system's: it opens without gfx too.
+// As cog_window_begin_frame, for a window that stands for none of the system's: it opens without gfx too, and the state
+// it opens in records no event, whatever cog_test_begin reported before.
 void cog_window_begin_virtual_frame(const char *(*open)(const cog_window_changes *),
                                     void (*apply)(const cog_window_changes *));
 bool cog_window_is_open(void);  // the main thread's
 void cog_window_snapshot(void); // the main thread's, while no update runs: takes the state updates read
 
-// The main thread's: the window's state as it now is, for the next snapshot. But for the first as it opens, a size or a
+// The main thread's: the window's state as it now is, for the next snapshot. From the second report on, a size or a
 // focus unlike the last reported records a resize or a focus event, and a focus lost releases the input still down, so
 // each system reports whenever its window may have changed and a test's injections report the state they make.
 void cog_window_report(const cog_window_state *state);

@@ -20,7 +20,7 @@ static void open_queued_url(void *url) {
 }
 
 void platform_open_url(const char *url) {
-    if (cog_url_ok("platform_api->open_url", url)) platform_loop_queue(open_queued_url, url, strlen(url) + 1);
+    if (cog_check_url("platform_api->open_url", url)) platform_loop_queue(open_queued_url, url, strlen(url) + 1);
 }
 
 // Whether the game wants keep-awake, an atomic. Queued work runs only in frames, between cog_device_start and
@@ -54,6 +54,6 @@ static void vibrate_queued(void *data) {
 }
 
 void platform_vibrate(float strength, float seconds) {
-    if (cog_vibration_ok("platform_api->vibrate", strength, seconds))
+    if (cog_check_vibration("platform_api->vibrate", strength, seconds))
         platform_loop_queue(vibrate_queued, &(vibration){strength, seconds}, sizeof(vibration));
 }

@@ -1,8 +1,8 @@
 // Headless platform's virtual window under cog_test_run (architecture.md, Headless platform): made at the desc's size
-// or raised to the minimum set before, with no resize; its setters taking effect at the next step with their events; the
-// display following it; a cursor lock held while it has focus; what only a system answers recorded or ignored; its
-// frames rendered into builtin and headless gfx's offscreen target at its size, on the device made again after a loss, and
-// nothing rendered without gfx. Each runs in a child composing headless platform in the builtin's place.
+// or raised to the minimum set before, with no resize; its setters taking effect at the next step with their events;
+// the display following it; a cursor lock held while it has focus; what only a system answers recorded or ignored; its
+// frames rendered into builtin and headless gfx's offscreen target at its size, on the device made again after a loss,
+// and nothing rendered without gfx. Each runs in a child composing headless platform in the builtin's place.
 
 #include "cog.h"
 #include "gfx_calls.h"
@@ -30,7 +30,10 @@ static void note_resize(void *, cog_size size) {
 }
 
 static void note_focus(void *, bool focused) {
-    *(focused ? &focus_gains : &focus_losses) += 1;
+    if (focused)
+        focus_gains++;
+    else
+        focus_losses++;
 }
 
 static void count_update(void *) {
@@ -49,6 +52,13 @@ static void run_checking(const cog_test_desc *desc, void (*check)(void)) {
     platform_api->on_window_resize(note_resize, nullptr);
     platform_api->on_window_focus(note_focus, nullptr);
     CHECK_EQ_INT(0, cog_test_run(desc, body_checking, nullptr));
+}
+
+// Composes headless platform with neither gfx nor audio, and runs check on it.
+static void run_on_headless(const cog_test_desc *desc, void (*check)(void)) {
+    compose_core_and_headless_platform();
+    test_get_apis();
+    run_checking(desc, check);
 }
 
 static void step(void) {
@@ -84,9 +94,7 @@ static void check_defaults(void) {
 }
 
 TEST_CHILD(makes_the_window_at_the_default_size) {
-    compose_core_and_headless_platform();
-    test_get_apis();
-    run_checking(&(cog_test_desc){}, check_defaults);
+    run_on_headless(&(cog_test_desc){}, check_defaults);
 }
 
 TEST(the_virtual_window_is_made_at_1280_by_720_focused_at_scale_1_on_a_display_of_its_size_at_60_hz) {
@@ -163,25 +171,34 @@ static void check_setters(void) {
     CHECK(!platform_api->is_window_fullscreen());
     check_resize(4, 900, 900);
 
-    // What a test injects stays through setters of anything else.
-    platform_api->test_window_resize((cog_size){1000, 800});
+    // A minimum set in fullscreen waits too.
+    platform_api->set_window_fullscreen(true);
+    platform_api->set_window_min_size((cog_size){950, 700});
+    step();
+    CHECK_EQ_INT(4, resizes);
+    platform_api->set_window_fullscreen(false);
+    step();
+    check_resize(5, 950, 900);
+
+    // What a test injects, below the minimum too, stays through setters of anything else.
+    platform_api->test_window_resize((cog_size){320, 200});
     platform_api->test_window_scale(2);
-    platform_api->test_window_safe_area((cog_rect){10, 20, 980, 760});
+    platform_api->test_window_safe_area((cog_rect){10, 20, 300, 160});
+    step();
+    platform_api->set_cursor(COG_CURSOR_HAND);
     platform_api->set_window_title("a title");
     platform_api->set_window_resizable(false);
     platform_api->set_window_orientation(COG_ORIENTATION_PORTRAIT);
     step();
-    CHECK_EQ_INT(5, resizes);
-    CHECK_EQ_INT(1000, platform_api->get_window_size().w);
-    CHECK_EQ_INT(1000, platform_api->get_display_size().w);
+    CHECK_EQ_INT(6, resizes);
+    CHECK_EQ_INT(320, platform_api->get_window_size().w);
+    CHECK_EQ_INT(320, platform_api->get_display_size().w);
     CHECK_EQ_FLOAT(2, platform_api->get_window_scale(), 0);
     CHECK_EQ_FLOAT(20, platform_api->get_window_safe_area().y, 0);
 }
 
 TEST_CHILD(sets_the_window) {
-    compose_core_and_headless_platform();
-    test_get_apis();
-    run_checking(&(cog_test_desc){.size = {320, 240}}, check_setters);
+    run_on_headless(&(cog_test_desc){.size = {320, 240}}, check_setters);
 }
 
 TEST(the_virtual_window_takes_its_size_minimum_size_and_fullscreen_at_the_next_step_with_a_resize_for_each_new_size) {
@@ -224,9 +241,7 @@ static void check_lock(void) {
 }
 
 TEST_CHILD(locks_the_cursor) {
-    compose_core_and_headless_platform();
-    test_get_apis();
-    run_checking(&(cog_test_desc){}, check_lock);
+    run_on_headless(&(cog_test_desc){}, check_lock);
 }
 
 TEST(a_cursor_lock_reads_locked_from_the_next_step_until_the_game_or_an_injected_focus_loss_lets_it_go) {
@@ -260,9 +275,7 @@ static void check_requests(void) {
 }
 
 TEST_CHILD(asks_the_system) {
-    compose_core_and_headless_platform();
-    test_get_apis();
-    run_checking(&(cog_test_desc){}, check_requests);
+    run_on_headless(&(cog_test_desc){}, check_requests);
 }
 
 TEST(requests_to_the_system_are_recorded_or_do_nothing_with_no_error) {

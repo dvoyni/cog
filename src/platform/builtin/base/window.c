@@ -215,14 +215,8 @@ static bool take_changes(cog_window_changes *changes) {
            changes->cursor_locked_set || changes->text_input_set || changes->text_input_area_set;
 }
 
-void cog_window_begin_frame(const char *(*open)(const cog_window_changes *),
-                            void (*apply)(const cog_window_changes *)) {
-    // Without gfx, nothing could draw into a window, so none opens.
-    if (window.open || cog_loop_gfx_get()) cog_window_begin_virtual_frame(open, apply);
-}
-
-void cog_window_begin_virtual_frame(const char *(*open)(const cog_window_changes *),
-                                    void (*apply)(const cog_window_changes *)) {
+// Opens the window with the changes asked once a setter asked for it, or, once it is open, applies those asked since.
+static void open_or_change(const char *(*open)(const cog_window_changes *), void (*apply)(const cog_window_changes *)) {
     cog_window_changes changes;
     if (window.open) {
         if (take_changes(&changes)) apply(&changes);
@@ -232,10 +226,22 @@ void cog_window_begin_virtual_frame(const char *(*open)(const cog_window_changes
     take_changes(&changes);
     if (!changes.size.w) changes.size = open_size;
     if (!changes.resizable_set) changes.resizable_set = changes.resizable = true;
-    window.reported = false; // an offscreen test's state was reported before; the window opening is no resize
     const char *reason = cog_window_failure ? cog_window_failure : open(&changes);
     if (reason) core_api->fail_engine("cog_run: the window cannot be made: %s", reason);
     window.open = true;
+}
+
+void cog_window_begin_frame(const char *(*open)(const cog_window_changes *),
+                            void (*apply)(const cog_window_changes *)) {
+    // Without gfx, nothing could draw into a window, so none opens.
+    if (window.open || cog_loop_gfx_get()) open_or_change(open, apply);
+}
+
+void cog_window_begin_virtual_frame(const char *(*open)(const cog_window_changes *),
+                                    void (*apply)(const cog_window_changes *)) {
+    // cog_test_begin may have reported a state for a test with no window: the one it opens in is the first.
+    if (!window.open) window.reported = false;
+    open_or_change(open, apply);
 }
 
 bool cog_window_is_open(void) {
