@@ -27,6 +27,10 @@ void cog_gfx_encode_draw(const cog_gfx_draw_plan *plan, const char *call);
 void cog_gfx_encode_dispatch(const cog_gfx_dispatch_plan *plan, const char *call);
 void cog_gfx_encode_viewport(cog_rect rect);
 void cog_gfx_encode_scissor(cog_rect rect);
+void cog_gfx_encode_texture_read(const cog_gfx_object *texture, const cog_gfx_read_plan *plan,
+                                 cog_gfx_readback_object *readback, const char *call);
+void cog_gfx_encode_buffer_read(const cog_gfx_object *buffer, uint64_t offset, uint64_t size,
+                                cog_gfx_readback_object *readback, const char *call);
 
 // The device and the window's surface or a test's offscreen target (architecture.md, Graphics, Main loop, Window,
 // Errors and Testing). On the web, cog.js's webgpu.h gives the device some frames after the window or a test's offscreen
@@ -105,7 +109,5 @@ extern bool cog_gfx_readbacks_held;
 // beside them, each named gfx_ and its field, in the struct's order, which cog_gfx_builtin_plugin puts in the api.
 bool gfx_is_format_supported(cog_gfx_format format);
 cog_gfx_format gfx_get_screen_format(void);
-cog_gfx_readback gfx_read_texture(cog_gfx_texture texture, const cog_gfx_texture_region *region);
-cog_gfx_readback gfx_read_buffer(cog_gfx_buffer buffer, uint64_t offset, uint64_t size);
 
 #endif // COG_GFX_H

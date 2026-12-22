@@ -131,6 +131,8 @@ void *cog_gfx_builtin_plugin(const void *current, uint32_t *out_version) {
         .encode_dispatch = cog_gfx_encode_dispatch,
         .encode_viewport = cog_gfx_encode_viewport,
         .encode_scissor = cog_gfx_encode_scissor,
+        .encode_texture_read = cog_gfx_encode_texture_read,
+        .encode_buffer_read = cog_gfx_encode_buffer_read,
     };
     cog_gfx_register_loaders();
     *out_version = COG_GFX_API_VERSION;

@@ -896,6 +896,9 @@ uint64_t cog_gfx_text_layouts_made(void);
 // font has rasterized it again; *from moves past the glyphs before it that are not, a failed one drawn as none.
 bool cog_gfx_text_layout_pending(const cog_gfx_text_layout *layout, uint32_t *from);
 
+// A readback started, pending until the implementation lands it: see Readbacks, below.
+typedef struct cog_gfx_readback_object cog_gfx_readback_object;
+
 // The room for the reason a hook gives.
 constexpr size_t cog_gfx_why_size = 512;
 
@@ -952,6 +955,13 @@ typedef struct cog_gfx_device_hooks {
     // Sets the pass's viewport, and its scissor, its edges rounded to whole pixels: rect lies inside the target.
     void (*encode_viewport)(cog_rect rect);
     void (*encode_scissor)(cog_rect rect);
+    // Encodes the copy of a checked read, outside passes: of plan's region of texture, or of size bytes at offset in
+    // buffer, both ready, as drawn so far in the frame. The implementation lands readback with cog_gfx_readback_land
+    // once the frame's work is done, or FAILED; call, which stays valid for good, is what a failure names.
+    void (*encode_texture_read)(const cog_gfx_object *texture, const cog_gfx_read_plan *plan,
+                                cog_gfx_readback_object *readback, const char *call);
+    void (*encode_buffer_read)(const cog_gfx_object *buffer, uint64_t offset, uint64_t size,
+                               cog_gfx_readback_object *readback, const char *call);
 } cog_gfx_device_hooks;
 
 extern cog_gfx_device_hooks cog_gfx_hooks;
@@ -980,6 +990,10 @@ static inline bool cog_gfx_screen_sized(const cog_gfx_object *object) {
 // Sets the size of object, a texture following the screen, as it is made.
 void cog_gfx_set_screen_size(cog_gfx_object *object, cog_size size);
 
+// Makes the render callback's target: a texture of format and size, READY in an unmanaged handle given in *handle, whose
+// GPU objects the implementation puts in it. The implementation keeps it for good, a reference of its own held.
+cog_gfx_object *cog_gfx_screen_create(cog_gfx_format format, cog_size size, cog_gfx_texture *handle);
+
 // Makes object, a texture following the screen, as the hooks' make does, at the screen's size as the window last
 // reported it, and follows the screen with it until cog_gfx_unfollow_screen.
 bool cog_gfx_make_screen_sized(cog_gfx_object *object, char why[cog_gfx_why_size]);
@@ -993,15 +1007,12 @@ void cog_gfx_follow_screen(cog_size screen);
 // For tests: how many times a texture following the screen has been made again, atomically.
 extern uint32_t cog_gfx_screen_remakes;
 
-// Readbacks (api.md, Readback; architecture.md, Graphics, Readback). The device starts one in the render callback,
-// copying a texture's region or a buffer's range into a staging buffer the frame's commands fill, and lands it on the
-// main thread once that buffer is mapped, its rows tightly packed; polls, gets and closes come from any thread. A
-// readback has two references: its handle's, which closing gives up, and its copy's, which landing gives up. The last
-// to give up its reference frees it, so closing a pending readback abandons it.
-typedef struct cog_gfx_readback_object cog_gfx_readback_object;
-
-// A new pending readback, in a new handle given in handle.
-cog_gfx_readback_object *cog_gfx_readback_start(cog_gfx_readback *handle);
+// Readbacks (api.md, Readback; architecture.md, Graphics, Readback), readback.c's. A read is checked in the render
+// callback, and one refused gives no readback; the hooks' encode_texture_read or encode_buffer_read then has the frame
+// copy its bytes, and the implementation lands it on the main thread once they have come, its rows tightly packed, or
+// with none; polls, gets and closes come from any thread. A readback has two references: its handle's, which closing
+// gives up, and its copy's, which landing gives up. The last to give up its reference frees it, so closing a pending
+// readback abandons it.
 
 // Lands readback with data, from core_api->alloc, which it takes; with no data, FAILED. Gives up the copy's reference.
 void cog_gfx_readback_land(cog_gfx_readback_object *readback, cog_bytes data);
@@ -1086,6 +1097,8 @@ void gfx_draw_indirect(cog_gfx_buffer buffer, uint64_t offset);
 void gfx_draw_indexed_indirect(cog_gfx_buffer buffer, uint64_t offset);
 void gfx_dispatch(uint32_t x, uint32_t y, uint32_t z);
 void gfx_dispatch_indirect(cog_gfx_buffer buffer, uint64_t offset);
+cog_gfx_readback gfx_read_texture(cog_gfx_texture texture, const cog_gfx_texture_region *region);
+cog_gfx_readback gfx_read_buffer(cog_gfx_buffer buffer, uint64_t offset, uint64_t size);
 cog_gfx_readback_state gfx_readback_poll(cog_gfx_readback readback);
 cog_bytes gfx_readback_get_data(cog_gfx_readback readback);
 void gfx_readback_close(cog_gfx_readback readback);
