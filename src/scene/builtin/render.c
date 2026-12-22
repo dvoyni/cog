@@ -18,13 +18,13 @@
 // The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse it:
 // the entities in its layers whose world bounds reach its frustum, the rest culled, sorted opaque first, front to back,
 // then the others by cog_draw_order, then back to front, those at one order and depth in tree order, and batched into
-// instanced draws of entities sharing a mesh, a material and an atlas. Opaque entities batch whatever their order; the
-// others only in runs, so their order holds. The layout is group 0's one buffer for the view, kept until the next
-// prepare, since WebGPU applies a frame's buffer writes before its draws: the view with the scene's time and ambient
-// light, the lights the view sees, then each draw's indices, each instance's slot in the mirror, from an offset WebGPU
-// can bind, so its shader finds its instances' slots from index 0. Each draw binds its indices and the mirror's buffer
-// of its material's instance component, beside the mirror's other columns, its material's group 1 where the material
-// changes, and its atlas in group 3 where the atlas changes.
+// instanced draws of entities sharing a mesh, a material and the atlases they draw from. Opaque entities batch whatever
+// their order; the others only in runs, so their order holds. The layout is group 0's one buffer for the view, kept
+// until the next prepare, since WebGPU applies a frame's buffer writes before its draws: the view with the scene's time
+// and ambient light, the lights the view sees, then each draw's indices, each instance's slot in the mirror, from an
+// offset WebGPU can bind, so its shader finds its instances' slots from index 0. Each draw binds its indices and the
+// mirror's buffer of its material's instance component, beside the mirror's other columns, its material's group 1 where
+// the material changes, and its atlas in group 3 where the atlas changes.
 //
 // A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
 // material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
@@ -512,7 +512,7 @@ bool scene_frustum_reaches_box(const scene_frustum *f, cog_box box) {
     return true;
 }
 
-// A node in a view's layout, as it sorts: opaque first, by material, mesh and atlas, so those sharing all three batch,
+// A node in a view's layout, as it sorts: opaque first, by material, mesh and atlases, so those sharing them all batch,
 // then front to back; then the others, by draw order, then back to front; those at one order and depth in tree order,
 // its index in the prepared nodes.
 typedef struct entry {
@@ -520,7 +520,7 @@ typedef struct entry {
     bool blended;
     int32_t draw_order;
     float depth; // along the view's -Z
-    uint64_t material, mesh, atlas; // the atlas's texture
+    uint64_t material, mesh, atlas, icon_atlas; // the atlases' textures
 } entry;
 
 static int by_entry_order(const void *a_, const void *b_) {
@@ -530,6 +530,7 @@ static int by_entry_order(const void *a_, const void *b_) {
         if (a->material != b->material) return a->material < b->material ? -1 : 1;
         if (a->mesh != b->mesh) return a->mesh < b->mesh ? -1 : 1;
         if (a->atlas != b->atlas) return a->atlas < b->atlas ? -1 : 1;
+        if (a->icon_atlas != b->icon_atlas) return a->icon_atlas < b->icon_atlas ? -1 : 1;
         if (a->depth != b->depth) return a->depth < b->depth ? -1 : 1;
     } else if (a->draw_order != b->draw_order) {
         return a->draw_order < b->draw_order ? -1 : 1;
@@ -556,7 +557,7 @@ static void batch_entries(layout *l, entry *entries, uint32_t count) {
         const entry *e = &entries[i];
         l->order[i] = e->index;
         if (!i || e->blended != e[-1].blended || e->material != e[-1].material || e->mesh != e[-1].mesh ||
-            e->atlas != e[-1].atlas) {
+            e->atlas != e[-1].atlas || e->icon_atlas != e[-1].icon_atlas) {
             l->batches[l->batch_count++] = (batch){.first = i, .depth = e->depth, .tree = e->index};
             if (!e->blended) opaque++;
         }
@@ -594,6 +595,7 @@ static void lay_out(const scene_render *r, const view *v, layout *l, cog_arena *
             .material = p->material.id,
             .mesh = p->mesh.id,
             .atlas = p->atlas.texture.id,
+            .icon_atlas = p->atlas.icon_texture.id,
         };
     }
     batch_entries(l, entries, count);
@@ -720,6 +722,9 @@ static void draw_all(const scene_render *r, const layout *l, const cog_scene_pas
         if (p->atlas.texture.id && (!previous || memcmp(&p->atlas, &previous->atlas, sizeof p->atlas))) {
             gfx_api->set_binding((cog_gfx_slot){3, 0}, (cog_gfx_bind){.texture = p->atlas.texture});
             gfx_api->set_binding((cog_gfx_slot){3, 1}, (cog_gfx_bind){.sampler = p->atlas.sampler});
+            // None for a sprite, which sets nothing.
+            gfx_api->set_binding((cog_gfx_slot){3, 2}, (cog_gfx_bind){.texture = p->atlas.icon_texture});
+            gfx_api->set_binding((cog_gfx_slot){3, 3}, (cog_gfx_bind){.sampler = p->atlas.icon_sampler});
         }
         if (!previous || p->drawn != previous->drawn) {
             // Slot 1 for the pipelines reading more attributes than one vertex layout holds.

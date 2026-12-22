@@ -532,7 +532,7 @@ scene_atlas scene_atlas_of(cog_gfx_atlas atlas, const char *call) {
     const void *object =
         core_api->resource_object(atlas.id, gfx_resource_type_get(COG_GFX_RESOURCE_ATLAS), call, nullptr, nullptr);
     bool pixels = cog_gfx_atlas_filter(object) == COG_GFX_FILTER_NEAREST;
-    return (scene_atlas){cog_gfx_atlas_texture(object), pixels ? nearest : linear};
+    return (scene_atlas){.texture = cog_gfx_atlas_texture(object), .sampler = pixels ? nearest : linear};
 }
 
 bool scene_material_kept(cog_material material) {

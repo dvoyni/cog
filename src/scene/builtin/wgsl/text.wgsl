@@ -1,15 +1,17 @@
 // cog:wgsl/text: CogText, an entity's cog_text_data, which scene_api->update derives from its cog_text (api.md, scene;
 // architecture.md, Scene, Text), its binding in group 0, the mirror by slot, shared with cog:wgsl/sprite's sprites,
-// read after cog:wgsl/scene, and the colour of a glyph's sample in a font's SDF, bitmap or pixel rendering. A custom text material's shader reads
-// the draw's instance's text with cog_text and its glyphs' colour with cog_text_color; its own fields are its instance
-// data, from offset 0:
+// read after cog:wgsl/scene, the batch's two atlases in group 3, its font's and its icons', and the colour of a letter
+// in a font's SDF, bitmap or pixel rendering, or of an icon in its own. A custom text material's shader reads the
+// draw's instance's text with cog_text and the colour of its letters and icons with cog_text_sample; its own fields
+// are its instance data, from offset 0:
 //     struct Gradient { bottom: vec4f }
 //     @group(0) @binding(2) var<storage> instances: array<Gradient>;
 // each read as instances[cog_slot(instance)].
-// The glyph mesh holds each corner's position at location 0, its UV on its atlas's page at location 2, and the page,
-// a u32, at location 7; a custom shader passes the position on to its fragment stage and clips with cog:wgsl/scene's
-// cog_clip(instance, position.xy) after cog_text_color. It samples the font's atlas through cog_atlas, whose red
-// channel holds the glyphs, and cog_atlas_sampler, which scene binds in group 3 for each batch.
+// The glyph mesh holds each corner's position at location 0, its UV on its atlas's page at location 2, and the page, a
+// u32, at location 7, with COG_TEXT_ICON set where the atlas is the icons'; a custom shader passes the three on to its
+// fragment stage, the page flat, gives cog_text_sample the last two, and clips with cog:wgsl/scene's
+// cog_clip(instance, position.xy) after it. One that samples cog_atlas itself, a letter in its red channel, for
+// cog_text_color draws a text without icons right, and icons wrongly.
 
 // A text's cog_text_data, 64 bytes, a slot of the binding it shares with sprites.
 struct CogText {
@@ -21,7 +23,7 @@ struct CogText {
     reserved: array<u32, 5>,
 }
 
-// The mirror's texts, by slot, for a shader including cog:wgsl/scene, and the batch's atlas. cog:shaders/debug, which
+// The mirror's texts, by slot, for a shader including cog:wgsl/scene, and the batch's atlases. cog:shaders/debug, which
 // draws glyphs outside the scene shader contract, defines COG_TEXT_COLOR_ONLY to leave them out.
 //#if !COG_TEXT_COLOR_ONLY
 @group(0) @binding(7) var<storage> texts: array<CogText>;
@@ -35,6 +37,28 @@ fn cog_text(instance: u32) -> CogText {
 // its red channel, and the sampler its rendering needs, nearest for pixel fonts, clamping to its edges.
 @group(3) @binding(0) var cog_atlas: texture_2d_array<f32>;
 @group(3) @binding(1) var cog_atlas_sampler: sampler;
+// The atlas of their icons, "cog:sprites/white"'s for texts without any, and the sampler of its own filter.
+@group(3) @binding(2) var cog_icon_atlas: texture_2d_array<f32>;
+@group(3) @binding(3) var cog_icon_atlas_sampler: sampler;
+
+// Set in a vertex's page where it is one of cog_icon_atlas, not of cog_atlas.
+const COG_TEXT_ICON = 0x80000000u;
+
+// The colour of text at uv on page, a glyph vertex's, to blend over what is drawn: a letter's as cog_text_color gives
+// it, and an icon's own, at text's alpha, with no outline. A shader may change text first, such as its colour for a
+// gradient, which leaves icons their own colours. It takes derivatives, so a fragment stage calls it in uniform control
+// flow, before any discard.
+fn cog_text_sample(text: CogText, uv: vec2f, page: u32) -> vec4f {
+    let dx = dpdx(uv);
+    let dy = dpdy(uv);
+    let layer = page & ~COG_TEXT_ICON;
+    let letter = cog_text_color(text, textureSample(cog_atlas, cog_atlas_sampler, uv, layer).r);
+    if (page & COG_TEXT_ICON) == 0u {
+        return letter;
+    }
+    let icon = textureSampleGrad(cog_icon_atlas, cog_icon_atlas_sampler, uv, layer, dx, dy);
+    return vec4f(icon.rgb, icon.a * text.color.a);
+}
 //#endif
 
 // An SDF's value on the glyph's edge: above it inside, below it outside, falling to 0 max_outline ems outside it.

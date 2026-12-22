@@ -9,7 +9,10 @@
 // - a counter whose text is updated every second, which never shows half drawn;
 // - the same line in a bitmap font and in a pixel font, both made with gfx_api->font_create from the default font's
 //   TTF, embedded in this file;
-// - a custom text material, a wave, drawing its CogText with fields of its own, its entity's instance component;
+// - a line with icons among its letters, a coin, a gem and a heart, painted by this file into one atlas and named with
+//   gfx_api->icon_register, each as tall as its line and in its own colours, the outline round the letters alone;
+// - a custom text material, a wave, drawing its CogText and an icon with fields of its own, its entity's instance
+//   component;
 // - a caret, itself a text entity, stepping through a line twice a second, its transform written to place it after
 //   the byte offset of each of the line's characters in turn as gfx_api->font_layout_text gives them, with that offset
 //   written beside it.
@@ -18,6 +21,7 @@
 
 #include <cog.h>
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -117,7 +121,58 @@ static void add_bitmap_and_pixel_fonts(void) {
     text_at(-100, 170, pixel, "Pixel font, raster 16, at 32", (cog_gfx_text_style){.size = 32});
 }
 
-// A custom text material: a wave, which moves each glyph corner up and down by its x, drawing its CogText.
+// The icons' pictures: shapes painted at 64 pixels, their edges smooth, into an atlas with mips, as they are drawn at
+// about half that size.
+enum { ICON_SIZE = 64 };
+
+// How far x, y lies inside a shape, in pixels, below 0 outside it, from the picture's centre, +Y up.
+static float measure_coin(float x, float y) {
+    return 26 - sqrtf(x * x + y * y);
+}
+
+static float measure_gem(float x, float y) {
+    float side = (26 - (fabsf(x) + fabsf(y))) * 0.7071f + 5;   // a square on its corner, its corners cut
+    return fminf(side, 24 - fmaxf(fabsf(x), fabsf(y)));
+}
+
+static float measure_heart(float x, float y) {
+    // A square on its corner, and a disc on each of its two upper sides.
+    float turned = (22 - (fabsf(x) + fabsf(y + 4))) * 0.7071f;
+    return fmaxf(turned, 15.56f - hypotf(fabsf(x) - 11, y - 7));
+}
+
+// A picture of the shape measure gives, in color, its rim darker and its upper left lighter, inserted into atlas.
+static cog_gfx_sprite paint_icon(cog_gfx_atlas atlas, float (*measure)(float, float), cog_color color) {
+    uint8_t pixels[ICON_SIZE][ICON_SIZE][4];
+    for (int row = 0; row < ICON_SIZE; row++)
+        for (int column = 0; column < ICON_SIZE; column++) {
+            float x = (float)column + 0.5f - ICON_SIZE / 2.0f, y = ICON_SIZE / 2.0f - (float)row - 0.5f;
+            float depth = measure(x, y);
+            float shade = depth < 5 ? 0.6f : depth < 9 && y > x ? 1.35f : 1;
+            uint8_t *pixel = pixels[row][column];
+            pixel[0] = (uint8_t)fminf((float)color.r * shade, 255);
+            pixel[1] = (uint8_t)fminf((float)color.g * shade, 255);
+            pixel[2] = (uint8_t)fminf((float)color.b * shade, 255);
+            pixel[3] = (uint8_t)(255 * fminf(fmaxf(depth + 0.5f, 0), 1));
+        }
+    return gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){ICON_SIZE, ICON_SIZE},
+                                 NULL);   // copied
+}
+
+// Names the icons, for every text whose style sets markup, and shows a line with all three.
+static void add_icons(void) {
+    cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
+        .format = COG_GFX_FORMAT_RGBA8_SRGB, .page_size = 256, .mips = 4});
+    gfx_api->icon_register("coin", paint_icon(atlas, measure_coin, (cog_color){240, 180, 40, 255}));
+    gfx_api->icon_register("gem", paint_icon(atlas, measure_gem, (cog_color){60, 150, 240, 255}));
+    gfx_api->icon_register("heart", paint_icon(atlas, measure_heart, (cog_color){225, 50, 70, 255}));
+    cog_gfx_text line = text_of(font, "Icons in a text: 25\\_\\i{coin} buys a \\i{gem}, and mends one \\i{heart} of three",
+                                (cog_gfx_text_style){.size = 28, .markup = true});
+    show(-580, 32, (cog_text){line, {255, 235, 150, 255}, {190, 30, 50, 255}, 1.0f / 16});
+}
+
+// A custom text material: a wave, which moves each glyph corner up and down by its x, drawing its CogText and its
+// icons.
 static const char wave_wgsl[] =
     "#include cog:wgsl/scene\n"
     "#include cog:wgsl/text\n"
@@ -138,8 +193,7 @@ static const char wave_wgsl[] =
     "    return Glyph(scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0), uv, page, i);\n"
     "}\n"
     "@fragment fn fs_color(glyph: Glyph) -> @location(0) vec4f {\n"
-    "    let sample = textureSample(cog_atlas, cog_atlas_sampler, glyph.uv, glyph.page).r;\n"
-    "    return cog_text_color(cog_text(glyph.instance), sample);\n"
+    "    return cog_text_sample(cog_text(glyph.instance), glyph.uv, glyph.page);\n"
     "}\n";
 
 // The wave's fields, its instance component, as WGSL lays out Wave.
@@ -157,7 +211,8 @@ static void add_wave(void) {
                                                                  .instance_component = waving});
     // The entity's own material, which its text keeps, and its fields.
     cog_transform at = {{-100, 115, 0}, cog_quat_identity(), {1, 1, 1}};
-    cog_text shown = {.text = text_of(font, "A custom wave material", (cog_gfx_text_style){.size = 40}),
+    cog_text shown = {.text = text_of(font, "A custom wave \\i{gem} material",
+                                      (cog_gfx_text_style){.size = 40, .markup = true}),
                       .color = {120, 220, 255, 255}};
     wave_fields fields = {.amplitude = 6, .wavelength = 240, .speed = 0.5f};
     ecs_api->command_buffer_create_entities(
@@ -246,6 +301,7 @@ int main(void) {
     add_sizes_colours_and_outlines();
     add_paragraphs();
     add_bitmap_and_pixel_fonts();
+    add_icons();
     add_wave();
     counter = text_of(font, "", counter_style);
     show(220, -290, (cog_text){.text = counter, .color = WHITE});
