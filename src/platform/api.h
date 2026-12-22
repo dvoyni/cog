@@ -1,4 +1,4 @@
-// How the other modules' sources reach platform: through the registry's platform api, as every plugin does
+// How the other modules' sources reach platform's apis: through the registry, as every plugin does
 // (architecture.md, Plugins).
 //
 // `platform_api` reads as the pointer the docs name platform's functions by, `platform_api->loop_queue`: each source
@@ -29,5 +29,21 @@ static const cog_platform_api *platform_api_kept;
 }
 
 #define platform_api (platform_api_get())
+
+// Files, the same way: `fs_api->read`.
+static const cog_fs_api *fs_api_kept;
+
+[[gnu::unused]] static inline const cog_fs_api *fs_api_get(void) {
+    const cog_fs_api *api = __atomic_load_n(&fs_api_kept, __ATOMIC_RELAXED);
+    if (api) return api;
+    api = cog_fs_api_get();
+    if (!api)
+        core_api->log(COG_LOG_FATAL, "cog requires " COG_FS_API ", which is not registered: compose first, with "
+                                     "cog_plugin_register_builtins()");
+    __atomic_store_n(&fs_api_kept, api, __ATOMIC_RELAXED);
+    return api;
+}
+
+#define fs_api (fs_api_get())
 
 #endif

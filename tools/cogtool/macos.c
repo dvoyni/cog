@@ -4,7 +4,7 @@
 //         Info.plist
 //         MacOS/<executable>, and libcog.dylib beside it where the executable loads it, by the rpath of the macOS
 //             zip's link line, @executable_path
-//         Resources/: the --files folder's files, NOTICES.txt and AppIcon.icns, where cog_fs_create_disk("") reads
+//         Resources/: the --files folder's files, NOTICES.txt and AppIcon.icns, where fs_api->create_disk("") reads
 //
 // signed ad hoc, or with --sign's identity, the hardened runtime and a secure timestamp, then notarized and stapled
 // with --notarize, on a Mac. Off a Mac it is written unsigned, with a warning.

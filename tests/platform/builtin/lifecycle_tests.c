@@ -68,7 +68,7 @@ static uint32_t completion_calls;
 
 static bool complete_on_the_third_call(void *, uint32_t) {
     if (__atomic_add_fetch(&completion_calls, 1, __ATOMIC_SEQ_CST) < 3) return false;
-    platform_api->fs_complete(write_request, COG_FS_OK);
+    fs_api->complete(write_request, COG_FS_OK);
     return true;
 }
 
@@ -78,26 +78,26 @@ static void write_later(void *, cog_fs_request request, const char *, cog_bytes)
 }
 
 static void read_nothing(void *, cog_fs_request request, const char *) {
-    platform_api->fs_complete_read(request, COG_FS_NOT_FOUND, (cog_bytes){});
+    fs_api->complete_read(request, COG_FS_NOT_FOUND, (cog_bytes){});
 }
 
 static void stat_nothing(void *, cog_fs_request request, const char *) {
-    platform_api->fs_complete_stat(request, COG_FS_NOT_FOUND, (cog_fs_entry){});
+    fs_api->complete_stat(request, COG_FS_NOT_FOUND, (cog_fs_entry){});
 }
 
 static void list_nothing(void *, cog_fs_request request, const char *) {
-    platform_api->fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
+    fs_api->complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
 }
 
 static void remove_nothing(void *, cog_fs_request request, const char *) {
-    platform_api->fs_complete(request, COG_FS_NOT_FOUND);
+    fs_api->complete(request, COG_FS_NOT_FOUND);
 }
 
 static const cog_fs_writer later_writer = {{read_nothing, stat_nothing, list_nothing}, write_later, remove_nothing};
 
 // Mounts the writer at saves/.
 static void mount_saves(void) {
-    platform_api->fs_mount_read_write(platform_api->fs_rw_create(&later_writer, nullptr), "saves", 0);
+    fs_api->mount_read_write(fs_api->rw_create(&later_writer, nullptr), "saves", 0);
 }
 
 // The save written, from the update's thread.
@@ -105,7 +105,7 @@ static cog_file saved;
 
 static void save(void) {
     static const char progress[] = "level 3";
-    saved = platform_api->file_write("saves/slot", COG_BYTES(progress));
+    saved = fs_api->write("saves/slot", COG_BYTES(progress));
 }
 
 static void check_saved(cog_file_state state) {
@@ -153,7 +153,7 @@ static int body_suspending(void *) {
     heard[0] = 0;
     platform_api->test_app_suspend();
     platform_api->test_step();
-    saved_at_suspend = platform_api->file_poll(saved);
+    saved_at_suspend = fs_api->poll(saved);
     TAKE_HEARD(heard_at_suspend);
     return 0;
 }
@@ -388,7 +388,7 @@ static int body_stepping_until_quit(void *) {
     for (int i = 0; i < 3; i++) {
         stepped[i] = platform_api->test_step();
         if (!stepped[i]) {
-            saved_at_quit = platform_api->file_poll(saved);
+            saved_at_quit = fs_api->poll(saved);
             break;
         }
     }
@@ -419,7 +419,7 @@ TEST_CHILD(cog_run_returns_once_the_write_completed) {
     mount_saves();
     platform_api->on_update(save_and_quit_on_the_second_update, nullptr);
     cog_run();
-    check_saved(platform_api->file_poll(saved));
+    check_saved(fs_api->poll(saved));
 }
 
 TEST(cog_run_whose_update_wrote_then_quit_returns_once_the_write_has_completed) {
@@ -475,7 +475,7 @@ TEST_CHILD(suspends_and_resumes_frames) {
     cog_loop_frame();
     // Not waited for here: the frame itself waited for the last update and its write.
     CHECK_EQ_UINT(2, updates_now());
-    check_saved(platform_api->file_poll(saved));
+    check_saved(fs_api->poll(saved));
     CHECK_EQ_STR("suspend ", heard);
     double suspended_at = platform_loop_time();
     CHECK_EQ_UINT(0, frame_at(5));
@@ -528,7 +528,7 @@ static void enter_the_background_and_come_back(void) {
     cog_ios_enter_background();
     // Not waited for here: the handler ran the last update and waited for its write before it returned.
     CHECK_EQ_UINT(2, updates_now());
-    check_saved(platform_api->file_poll(saved));
+    check_saved(fs_api->poll(saved));
     cog_ios_enter_background();
     CHECK_EQ_UINT(2, updates_now());
     now = 10;

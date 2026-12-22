@@ -8,7 +8,7 @@
 //     classes.dex              CogActivity's, from the Android cog zip, given as --cog
 //     lib/<abi>/lib<name>.so   each library, in arm64-v8a or x86_64 by its ELF header, and libcog.so beside it where
 //                              it loads it
-//     assets/                  the --files folder's files and NOTICES.txt, where cog_fs_create_disk("") reads
+//     assets/                  the --files folder's files and NOTICES.txt, where fs_api->create_disk("") reads
 //
 // every entry stored, so the libraries load from the APK and the assets read in place, aligned by zipalign to 16 KB
 // pages and signed by apksigner with the release key the flags give, else the debug key, ~/.android/debug.keystore,

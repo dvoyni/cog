@@ -9,6 +9,7 @@
 #include "cog.h"
 #include "core/builtin/core.h"
 #include "core/threads.h"
+#include "fs_calls.h"
 #include "gfx/builtin/gfx.h"
 #include "gfx/served.h"
 
@@ -259,4 +260,26 @@ TEST(closing_a_done_reading_frees_it_and_closing_null_does_nothing) {
     cog_wgsl_reading_close(r);
     cog_wgsl_reading_close(nullptr);
     CHECK_EQ_INT(1, served.releases);
+}
+
+// ---- includes reaching files through the registry
+
+// An include and its own include, read through the counting files.
+TEST_CHILD(reads_includes_through_counting_files) {
+    test_compose_counting_fs();
+    const struct file *files = FILES({"shaders/a.wgsl", "#include ./b.wgsl\n"}, {"shaders/b.wgsl", "fn b() {}\n"});
+    serve(files, false);
+    cog_wgsl_reading *r = read_root("shaders/root.wgsl", "#include ./a.wgsl\n");
+    CHECK_EQ_STR(nullptr, finish(r, false)->error);
+    CHECK_EQ_INT(2, TEST_FS_CALLS(read));
+    CHECK_EQ_INT(2, TEST_FS_CALLS(get_data));
+    cog_wgsl_reading_close(r);
+    CHECK_EQ_INT(2, TEST_FS_CALLS(close));
+}
+
+TEST(files_wrapped_after_the_builtins_see_the_reads_of_a_shaders_includes_reach_them) {
+    struct test_child child;
+    SPAWN(reads_includes_through_counting_files, &child);
+    CHECK_EQ_STR("", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
 }

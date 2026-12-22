@@ -31,7 +31,7 @@ const sources = [_]Sources{
     // What reaches no device, for another implementation too: the loop with the tests' steps, the events, the input, the
     // window's records, the device calls' checks, the machine's info, the web's entry points, and the files with their packs and disks, native/disk.c's backend over each
     // system's calls, folders and names' case, and on Android the APK's assets too.
-    .{ .dir = "platform/builtin/base", .files = &.{ "device.c", "events.c", "files.c", "info.c", "input.c", "loop.c", "pack.c", "test.c", "window.c" } },
+    .{ .dir = "platform/builtin/base", .files = &.{ "device.c", "events.c", "files.c", "fs.c", "info.c", "input.c", "loop.c", "pack.c", "test.c", "window.c" } },
     .{ .dir = "platform/builtin/base/native", .files = &.{ "disk.c", "sleep.c" } },
     .{ .dir = "platform/builtin/base/posix", .files = &.{"disk.c"} },
     // /proc's fields.
@@ -1172,8 +1172,8 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// section of api.md's.
 const module_headers = [_][]const u8{
     "cog/plugin.h",        "cog/plugins/core.h",  "cog/math.h",        "cog/plugins/platform.h",
-    "cog/plugins/gfx.h",   "cog/plugins/audio.h", "cog/plugins/ecs.h", "cog/plugins/scene.h",
-    "cog/plugins/ui.h",    "cog/plugins/tween.h", "cog/test.h",
+    "cog/plugins/fs.h",    "cog/plugins/gfx.h",   "cog/plugins/audio.h", "cog/plugins/ecs.h",
+    "cog/plugins/scene.h", "cog/plugins/ui.h",    "cog/plugins/tween.h", "cog/test.h",
 };
 
 /// cog.h and the headers it includes, which the zips carry.

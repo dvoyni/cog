@@ -5,7 +5,7 @@
 //     cog.js       from the web cog zip, given as --cog
 //     game.wasm    the game, a reactor
 //     favicon.png  the icon, at favicon_size px
-//     the --files folder's files, the --plugin-files folders' res and NOTICES.txt, where cog_fs_create_disk("") reads,
+//     the --files folder's files, the --plugin-files folders' res and NOTICES.txt, where fs_api->create_disk("") reads,
 //                  the page's URL
 //
 // served over HTTPS or on localhost, with no COOP or COEP headers. cogtool has no server.

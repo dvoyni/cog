@@ -1,5 +1,5 @@
 // cogtool through its command line (spec, Testing Decisions: the seams): its packs read back through
-// platform_api->fs_create_memory and checked against the format's reader in platform's private header, its listings,
+// fs_api->create_memory and checked against the format's reader in platform's private header, its listings,
 // and its failures. The build passes cogtool's path and the fixture folder's as the arguments after the filter.
 
 // ftruncate and fileno, which glibc declares under -std=c23 only when asked, before the first header.
@@ -68,11 +68,11 @@ static bool same_bytes(cog_bytes data, const uint8_t *expected, size_t size) {
 // What a list of path answers: its entries' names, a folder's with "/", a file's with its size.
 static const char *list_text(const char *path) {
     static char text[256];
-    cog_file f = platform_api->file_list(path);
+    cog_file f = fs_api->list(path);
     text[0] = '\0';
     uint32_t count = 0;
-    const cog_fs_entry *entries = platform_api->file_get_entries(f, &count);
-    if (platform_api->file_poll(f) != COG_FILE_READY) snprintf(text, sizeof text, "state %d", platform_api->file_poll(f));
+    const cog_fs_entry *entries = fs_api->get_entries(f, &count);
+    if (fs_api->poll(f) != COG_FILE_READY) snprintf(text, sizeof text, "state %d", fs_api->poll(f));
     for (uint32_t i = 0; i < count; i++) {
         size_t length = strlen(text);
         if (entries[i].is_directory)
@@ -81,14 +81,14 @@ static const char *list_text(const char *path) {
             snprintf(text + length, sizeof text - length, "%s%s:%llu", i ? " " : "", entries[i].name,
                      (unsigned long long)entries[i].size);
     }
-    platform_api->file_close(f);
+    fs_api->close(f);
     return text;
 }
 
 static cog_file_state read_state(const char *path) {
-    cog_file f = platform_api->file_read(path);
-    cog_file_state state = platform_api->file_poll(f);
-    platform_api->file_close(f);
+    cog_file f = fs_api->read(path);
+    cog_file_state state = fs_api->poll(f);
+    fs_api->close(f);
     return state;
 }
 
@@ -99,10 +99,10 @@ SCRATCH_TEST(a_packed_folder_reads_back_whole_through_a_memory_pack_without_its_
     uint8_t *pack = read_file(out, &size);
     CHECK(pack);
     // Only the pack answers, at once: the default disk mount at the root answers a listing later, on a background job.
-    platform_api->fs_unmount(platform_api->fs_get_default());
-    cog_fs fs = platform_api->fs_create_memory((cog_bytes){pack, size});
+    fs_api->unmount(fs_api->get_default());
+    cog_fs fs = fs_api->create_memory((cog_bytes){pack, size});
     CHECK(fs.id != 0);
-    platform_api->fs_mount_read_only(fs, "fixture", 0);
+    fs_api->mount_read_only(fs, "fixture", 0);
 
     // Every file's bytes and size, as the folder has them.
     for (int i = 0; i < packed_count; i++) {
@@ -113,14 +113,14 @@ SCRATCH_TEST(a_packed_folder_reads_back_whole_through_a_memory_pack_without_its_
         uint8_t *expected = read_file(on_disk, &expected_size);
         CHECK(expected);
         CHECK_EQ_UINT(packed[i].size, expected_size);
-        cog_file read = platform_api->file_read(in_pack);
-        cog_file stat = platform_api->file_stat(in_pack);
-        CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(read));
-        CHECK(same_bytes(platform_api->file_get_data(read), expected, expected_size));
-        CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(stat));
-        CHECK_EQ_UINT(expected_size, platform_api->file_get_info(stat).size);
-        platform_api->file_close(read);
-        platform_api->file_close(stat);
+        cog_file read = fs_api->read(in_pack);
+        cog_file stat = fs_api->stat(in_pack);
+        CHECK_EQ_INT(COG_FILE_READY, fs_api->poll(read));
+        CHECK(same_bytes(fs_api->get_data(read), expected, expected_size));
+        CHECK_EQ_INT(COG_FILE_READY, fs_api->poll(stat));
+        CHECK_EQ_UINT(expected_size, fs_api->get_info(stat).size);
+        fs_api->close(read);
+        fs_api->close(stat);
         free(expected);
     }
     // Its folders by their files, and no dotfile.
@@ -133,7 +133,7 @@ SCRATCH_TEST(a_packed_folder_reads_back_whole_through_a_memory_pack_without_its_
         CHECK_EQ_INT(COG_FILE_NOT_FOUND, read_state(in_pack));
     }
     CHECK_EQ_INT(COG_FILE_NOT_FOUND, read_state("fixture/.dotdir"));
-    platform_api->fs_destroy(fs);
+    fs_api->destroy(fs);
     free(pack);
 }
 
