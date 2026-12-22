@@ -73,3 +73,7 @@ _Avoid_: sync, flush, store (as a verb)
 **Store page**:
 The store's page for a game, where the player buys or wishlists it themselves.
 _Avoid_: shop page, wishlist
+
+**Overlay**:
+What a store draws over the running game: its notices, its web browser and its store pages. A player can turn it off.
+_Avoid_: popup, HUD
