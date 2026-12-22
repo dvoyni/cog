@@ -1,5 +1,5 @@
 // Headless audio's sounds: read for their lengths and then holding neither samples nor file, decoded or streamed; and
-// the loaders its plugin constructor registers, builtin's (architecture.md, Headless audio).
+// the loaders its plugin registers, builtin's (architecture.md, Headless audio).
 
 #include "audio/builtin/base/base.h"
 #include "core/builtin/core.h"
@@ -27,7 +27,7 @@ static void check_letting_go(void) {
 }
 
 TEST_CHILD(lets_go_of_headless_samples) {
-    run_with_audio(cog_audio_headless_plugin, &(cog_test_desc){}, nullptr, check_letting_go);
+    run_with_audio(cog_audio_headless_register, &(cog_test_desc){}, nullptr, check_letting_go);
 }
 
 TEST(a_headless_sound_ready_with_its_length_holds_neither_its_samples_nor_its_file) {
@@ -40,14 +40,16 @@ TEST_CHILD(registers_builtins_loaders) {
     static const char *const names[] = {"a.ogg", "a.mp3", "a.wav"}, *const patterns[] = {"*.ogg", "*.mp3", "*.wav"};
     cog_plugin_loader builtins[3], loader;
     char tie[256] = "";
-    cog_plugin_register_builtins();
+    cog_core_builtin_register();
+    cog_platform_builtin_register();
+    cog_audio_register_loaders(); // as builtin's register function does
     for (size_t i = 0; i < 3; i++) {
         CHECK(cog_plugin_match_loader(names[i], &builtins[i], tie, sizeof tie));
         cog_plugin_register_loader(patterns[i], true, nullptr, nullptr);
         CHECK(cog_plugin_match_loader(names[i], &loader, tie, sizeof tie));
         CHECK(loader.fn == cog_data_load);
     }
-    cog_plugin_register(COG_AUDIO_API, cog_audio_headless_plugin);
+    cog_audio_headless_register();
     for (size_t i = 0; i < 3; i++) {
         CHECK(cog_plugin_match_loader(names[i], &loader, tie, sizeof tie));
         CHECK(loader.fn == builtins[i].fn);

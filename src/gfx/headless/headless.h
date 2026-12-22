@@ -8,7 +8,7 @@
 
 // ---- The device (device.c)
 
-// The hooks' functions, which cog_gfx_headless_plugin fills cog_gfx_hooks with, as base.h says of each hook: every
+// The hooks' functions, which headless's API constructor fills cog_gfx_hooks with, as base.h says of each hook: every
 // object is made at once and keeps none of its data, every write is taken and dropped, every shader and pipeline base
 // found right compiles, every pass, draw and dispatch base checked is dropped, and a read's bytes never come. has_device
 // is the api's too: the device is there from the start.

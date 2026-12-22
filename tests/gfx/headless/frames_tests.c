@@ -8,6 +8,7 @@
 #include "allocations.h"
 #include "cog.h"
 #include "gfx/builtin/gpu.h"
+#include "gfx/compose.h"
 #include "gfx/resources.h"
 #include "platform/builtin/platform.h"
 #include "run.h"
@@ -26,10 +27,9 @@
         return 0;                                                                                                      \
     }
 
-// The builtins, then headless gfx in builtin gfx's place.
+// Headless gfx in builtin gfx's place, among the builtins.
 static void compose_headless_gfx(void) {
-    cog_plugin_register_builtins();
-    cog_plugin_register(COG_GFX_API, cog_gfx_headless_plugin);
+    compose_with_gfx(cog_gfx_headless_register);
     test_get_apis();
 }
 
@@ -169,8 +169,8 @@ static void repeating(void) {
 BODY(repeating)
 
 TEST_CHILD(repeats_a_frame) {
-    test_compose_counting_core();
-    cog_plugin_register(COG_GFX_API, cog_gfx_headless_plugin);
+    compose_with_gfx(cog_gfx_headless_register);
+    cog_api_register(COG_CORE_API, test_allocations_core, nullptr);
     test_get_apis();
     run_offscreen(render_repeating, body_repeating);
 }

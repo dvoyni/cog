@@ -252,7 +252,7 @@ void core_resource_embed(const char *id, cog_resource_loader_fn fn, void *payloa
 void cog_data_load(void *payload, cog_resource res, const char *id, cog_bytes file, bool reload);
 
 // A built-in loader, reading its file. Resources' table of them, which the registry registers, before the game's first
-// registration, until each module's plugin constructor registers its own.
+// registration, until each module's register function registers its own.
 typedef struct cog_builtin_loader {
     const char *pattern;
     cog_resource_loader_fn fn;
@@ -272,10 +272,10 @@ typedef struct cog_plugin_loader {
 // loaders' lock, never Resources', so Resources calls it under its own.
 bool cog_plugin_match_loader(const char *id, cog_plugin_loader *out, char *tie, size_t tie_size);
 
-// The functions cog_core_builtin_plugin puts in core's api, each named core_ and its field, in the struct's order, but for the
-// errors', handles' and resource types' above, with their contracts. Core's own
-// code calls them directly, but for alloc, alloc_zero, realloc, free and log, which it calls through the registered
-// core, core_api's, so a wrapper of them sees core's allocations and lines too.
+// The functions cog_core_builtin_register puts in core's api, each named core_ and its field, in the struct's order,
+// but for the errors', handles' and resource types' above, with their contracts. Core's own code calls them directly,
+// but for alloc, alloc_zero, realloc, free and log, which it calls through the registered core, core_api's, so a wrapper
+// of them sees core's allocations and lines too.
 void *core_alloc(size_t size);
 void *core_alloc_zero(size_t size);
 void *core_realloc(void *ptr, size_t size);

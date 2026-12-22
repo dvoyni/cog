@@ -25,10 +25,10 @@ static void count_update(void *) {
     updates++;
 }
 
-// Runs check as the body on the platform constructor makes, each step an update long.
-static void run_on(cog_plugin_constructor constructor, void (*check)(void)) {
-    cog_plugin_register(COG_CORE_API, cog_core_builtin_plugin);
-    cog_plugin_register(COG_PLATFORM_API, constructor);
+// Runs check as the body on the platform register_platform registers, each step an update long.
+static void run_on(void (*register_platform)(void), void (*check)(void)) {
+    cog_core_builtin_register();
+    register_platform();
     test_get_apis();
     checks = check;
     platform_api->on_update(count_update, nullptr);
@@ -38,10 +38,10 @@ static void run_on(cog_plugin_constructor constructor, void (*check)(void)) {
 // The children of a check, on_builtin_<check> and on_headless_<check>.
 #define ON_BOTH(check)                                                                                                 \
     TEST_CHILD(on_builtin_##check) {                                                                                   \
-        run_on(cog_platform_builtin_plugin, check);                                                                    \
+        run_on(cog_platform_builtin_register, check);                                                                  \
     }                                                                                                                  \
     TEST_CHILD(on_headless_##check) {                                                                                  \
-        run_on(cog_platform_headless_plugin, check);                                                                   \
+        run_on(cog_platform_headless_register, check);                                                                 \
     }
 
 // Both children of check pass, and write the same after the version's line, which is left in headless.

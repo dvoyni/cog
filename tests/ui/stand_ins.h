@@ -28,8 +28,8 @@ static cog_platform_info test_stand_ins_get_linux_info(void) {
     return (cog_platform_info){.platform = COG_PLATFORM_LINUX, .os_name = "Linux"};
 }
 
-// The plugin constructors: current with the stand-ins set in their calls' places, at current's version.
-static void *test_stand_ins_gfx(const void *current, uint32_t *out_version) {
+// The API constructors: current with the stand-ins set in their calls' places, at current's version.
+static void *test_stand_ins_gfx(void *, const void *current, uint32_t *out_version) {
     (void)out_version; // current's, which the wrapper reports as it is
     test_stand_ins_gfx_api = *(const cog_gfx_api *)current;
     if (test_stand_ins.text_get_info) test_stand_ins_gfx_api.text_get_info = test_stand_ins.text_get_info;
@@ -37,7 +37,7 @@ static void *test_stand_ins_gfx(const void *current, uint32_t *out_version) {
     return &test_stand_ins_gfx_api;
 }
 
-static void *test_stand_ins_platform(const void *current, uint32_t *out_version) {
+static void *test_stand_ins_platform(void *, const void *current, uint32_t *out_version) {
     (void)out_version; // current's, which the wrapper reports as it is
     test_stand_ins_platform_api = *(const cog_platform_api *)current;
     if (test_stand_ins.set_text_input) test_stand_ins_platform_api.set_text_input = test_stand_ins.set_text_input;
@@ -51,8 +51,8 @@ static void *test_stand_ins_platform(const void *current, uint32_t *out_version)
 // A child's composition after what it registered already, test_register_headless's at least: the stand-ins' gfx and
 // platform over what is there, and the apis filled.
 static inline void test_compose_stand_ins(void) {
-    cog_plugin_register(COG_GFX_API, test_stand_ins_gfx);
-    cog_plugin_register(COG_PLATFORM_API, test_stand_ins_platform);
+    cog_api_register(COG_GFX_API, test_stand_ins_gfx, nullptr);
+    cog_api_register(COG_PLATFORM_API, test_stand_ins_platform, nullptr);
     test_get_apis();
 }
 

@@ -434,21 +434,21 @@ static inline const cog_platform_api *cog_platform_api_get(void);   // the regis
 // cannot start or go on (no GPU device, no window), it logs the error and exits the process with code 1.
 COG_API void cog_run(void);   // called once from the game's main(), after the composition; see architecture.md
 
-// platform's plugin constructor, which cog_plugin_register_builtins registers under COG_PLATFORM_API, after core's: it
-// replaces current with cog's platform. Requires core.
-COG_API void *cog_platform_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers platform's plugin, which cog_plugin_register_builtins does after core's: cog's platform, under
+// COG_PLATFORM_API, in the place of whatever is there. Requires core.
+COG_API void cog_platform_builtin_register(void);
 
-// platform's headless constructor, registered in the builtin's place: it replaces current with a platform that has no
-// window system, for a server, a tool or a test with none. Its window is virtual, 1280×720 until set, and its frames
-// render into gfx's offscreen target; its input is only what a test injects; its files and platform info are the
-// machine's own. On desktop, under cog_run, SIGINT, SIGTERM and the Windows console's close do what a window's close
+// Registers headless platform's plugin, called in the builtin's place, never after it: a platform that has no window
+// system, for a server, a tool or a test with none. Its window is virtual, 1280×720 until set, and its frames render
+// into gfx's offscreen target; its input is only what a test injects; its files and platform info are the machine's
+// own. On desktop, under cog_run, SIGINT, SIGTERM and the Windows console's close do what a window's close
 // button does: on_window_close's callback, or a quit. Each of cog_run's frames runs one update, so on the web a rate
 // above the display's slows the game down; in single-thread mode a background budget above 0 bounds no frame. Requires
 // core.
-COG_API void *cog_platform_headless_plugin(const void *current, uint32_t *out_version);
+COG_API void cog_platform_headless_register(void);
 
 static inline const cog_platform_api *cog_platform_api_get(void) {
-    return (const cog_platform_api *)cog_plugin_get(COG_PLATFORM_API, COG_PLATFORM_API_VERSION);
+    return (const cog_platform_api *)cog_api_get(COG_PLATFORM_API, COG_PLATFORM_API_VERSION);
 }
 
 #ifdef __cplusplus

@@ -408,12 +408,12 @@ typedef struct cog_ui_api {
 
 static inline const cog_ui_api *cog_ui_api_get(void);   // the registered ui at this header's version, or NULL
 
-// ui's plugin constructor, which cog_plugin_register_builtins registers under COG_UI_API, after scene's: it replaces
-// current with cog's ui. Requires core, ecs, scene, gfx and platform.
-COG_API void *cog_ui_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers ui's plugin, which cog_plugin_register_builtins does after scene's: cog's ui, under COG_UI_API, in the
+// place of whatever is there. Requires core, ecs, scene, gfx and platform.
+COG_API void cog_ui_builtin_register(void);
 
 static inline const cog_ui_api *cog_ui_api_get(void) {
-    return (const cog_ui_api *)cog_plugin_get(COG_UI_API, COG_UI_API_VERSION);
+    return (const cog_ui_api *)cog_api_get(COG_UI_API, COG_UI_API_VERSION);
 }
 
 #ifdef __cplusplus

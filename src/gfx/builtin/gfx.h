@@ -6,7 +6,7 @@
 
 #include "gfx/builtin/base/base.h"
 
-// The device's side of base, which cog_gfx_builtin_plugin fills cog_gfx_hooks with, as base.h says of each hook.
+// The device's side of base, which builtin's API constructor fills cog_gfx_hooks with, as base.h says of each hook.
 bool cog_gfx_has_device(void);
 bool cog_gfx_make(cog_gfx_object *object, char why[cog_gfx_why_size]);
 void cog_gfx_unmake(cog_gfx_object *object);
@@ -108,7 +108,7 @@ extern bool cog_gfx_without_compression;
 extern bool cog_gfx_readbacks_held;
 
 // ---- The api (architecture.md, Plugins): the functions of gfx's api that builtin's own files implement, base.h's
-// beside them, each named gfx_ and its field, in the struct's order, which cog_gfx_builtin_plugin puts in the api.
+// beside them, each named gfx_ and its field, in the struct's order, which cog_gfx_builtin_register puts in the api.
 bool gfx_is_format_supported(cog_gfx_format format);
 cog_gfx_format gfx_get_screen_format(void);
 

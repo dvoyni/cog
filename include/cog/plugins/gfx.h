@@ -701,19 +701,19 @@ static inline cog_gfx_font_face cog_gfx_font_raster(const void *object);   // al
 static inline uint32_t cog_gfx_next_codepoint(const char **text);
 static inline uint32_t cog_gfx_next_character(const char **text);
 
-// gfx's plugin constructor, which cog_plugin_register_builtins registers under COG_GFX_API, after platform's: it
-// replaces current with cog's gfx, and registers gfx's loaders for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and
-// "*.bin". Requires core and platform.
-COG_API void *cog_gfx_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers gfx's plugin, which cog_plugin_register_builtins does after platform's: cog's gfx, under COG_GFX_API, in
+// the place of whatever is there, and gfx's loaders for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and "*.bin".
+// Requires core and platform.
+COG_API void cog_gfx_builtin_register(void);
 
-// gfx's headless constructor, registered in the builtin's place: it replaces current with a gfx that has no GPU, for a
-// server, a tool or a test with none, and registers the same loaders. Resources are decoded and laid out as builtin's
+// Registers headless gfx's plugin, called in the builtin's place, never after it: a gfx that has no GPU, for a server,
+// a tool or a test with none, and the same loaders. Resources are decoded and laid out as builtin's
 // and READY at the next frame, with a window or without one, and shaders and pipelines once preprocessed and reflected.
 // In a real window it draws nothing and its presents never wait for the display. Requires core and platform.
-COG_API void *cog_gfx_headless_plugin(const void *current, uint32_t *out_version);
+COG_API void cog_gfx_headless_register(void);
 
 static inline const cog_gfx_api *cog_gfx_api_get(void) {
-    return (const cog_gfx_api *)cog_plugin_get(COG_GFX_API, COG_GFX_API_VERSION);
+    return (const cog_gfx_api *)cog_api_get(COG_GFX_API, COG_GFX_API_VERSION);
 }
 
 static inline bool cog_gfx_sprite_placement(const void *object, cog_gfx_sprite_info *info) {

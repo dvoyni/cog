@@ -13,14 +13,14 @@ static void update(void *payload) {
 }
 
 int main(void) {
-    cog_plugin_register(COG_CORE_API, cog_core_builtin_plugin);
-    cog_plugin_register(COG_PLATFORM_API, cog_platform_headless_plugin);
-    cog_plugin_register(COG_GFX_API, cog_gfx_headless_plugin);
-    cog_plugin_register(COG_AUDIO_API, cog_audio_headless_plugin);
-    cog_plugin_register(COG_ECS_API, cog_ecs_builtin_plugin);
-    cog_plugin_register(COG_SCENE_API, cog_scene_builtin_plugin);
-    cog_plugin_register(COG_UI_API, cog_ui_builtin_plugin);
-    cog_plugin_register(COG_TWEEN_API, cog_tween_builtin_plugin);
+    cog_core_builtin_register();
+    cog_platform_headless_register();
+    cog_gfx_headless_register();
+    cog_audio_headless_register();
+    cog_ecs_builtin_register();
+    cog_scene_builtin_register();
+    cog_ui_builtin_register();
+    cog_tween_builtin_register();
     cog_core_api_get()->set_log_level(COG_LOG_WARN); // the run prints nothing unless something is wrong
     platform_api = cog_platform_api_get();
     platform_api->set_window_title("headless"); // makes the window, which on headless platform is a virtual one

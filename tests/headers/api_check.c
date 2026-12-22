@@ -11,9 +11,9 @@
 //       Writes a program that takes the address of every function in the headers, composes the builtins, and gets
 //       every api a header declares as `typedef struct cog_<module>_api { ... } cog_<module>_api;`, beside its
 //       COG_<MODULE>_API, COG_<MODULE>_API_VERSION and cog_<module>_api_get. It fails unless each is registered at
-//       exactly its header's version, its getter returns it, and every field is non-NULL; then the same of each other
-//       implementation whose constructor a header declares, cog_<module>_<implementation>_plugin, registered in the
-//       builtin's place. It calls every function an implementation's stub file still defines with zero arguments,
+//       exactly its header's version, its getter returns it, and every field is non-NULL. Run with the argument
+//       "others", it checks the same of each other implementation whose plugin a header declares,
+//       cog_<module>_<implementation>_register, registered with no builtin there. It calls every function an implementation's stub file still defines with zero arguments,
 //       directly where a header declares it, else through the field of the implementation's api it fills, the field
 //       whose name ends the stub's, and fails unless each returns its zero value.
 //   api_check table <include dir> <output .c>
@@ -563,15 +563,15 @@ typedef struct {
     list names, implementations;
 } stub_list;
 
-// The checks of module_api as implementation fills it, registered first with constructor, NULL where
+// The checks of module_api as implementation fills it, registered first by register_plugin, NULL where
 // cog_plugin_register_builtins has registered it: at its header's version, every field filled, and its stubs, those no
 // header declares, called through the fields they fill.
 static void write_api_checks(FILE *out, const functions *fs, const api *module_api, const char *implementation,
-                             const char *constructor, const stub_list *stubs) {
+                             const char *register_plugin, const stub_list *stubs) {
     const char *module = module_api->module;
     char *upper = strdup(module), *path = path_join(module, implementation);
     for (char *letter = upper; *letter; letter++) *letter = (char)toupper((unsigned char)*letter);
-    if (constructor) fprintf(out, "    cog_plugin_register(COG_%s_API, %s);\n", upper, constructor);
+    if (register_plugin) fprintf(out, "    %s();\n", register_plugin);
     fprintf(out, "    if (check_registered(COG_%s_API, COG_%s_API_VERSION, cog_%s_api_get())) {\n", upper, upper,
             module);
     fprintf(out, "    const cog_%s_api *%s_api = registered;\n", module, module);
@@ -592,14 +592,14 @@ static void write_api_checks(FILE *out, const functions *fs, const api *module_a
     free(path);
 }
 
-// The implementation whose constructor of module's api name is, cog_<module>_<implementation>_plugin; NULL for none.
-static char *find_constructed_implementation(const char *name, const char *module) {
+// The implementation of module whose register function name is, cog_<module>_<implementation>_register; NULL for none.
+static char *find_registered_implementation(const char *name, const char *module) {
     buffer prefix = {};
     append(&prefix, "cog_%s_", module);
-    bool constructor = starts_with(name, prefix.text) && ends_with(name, "_plugin") &&
-                       strlen(name) > prefix.length + strlen("_plugin");
+    bool registers = starts_with(name, prefix.text) && ends_with(name, "_register") &&
+                     strlen(name) > prefix.length + strlen("_register");
     char *implementation =
-        constructor ? dup_range(name + prefix.length, strlen(name) - prefix.length - strlen("_plugin")) : nullptr;
+        registers ? dup_range(name + prefix.length, strlen(name) - prefix.length - strlen("_register")) : nullptr;
     free(prefix.text);
     return implementation;
 }
@@ -632,19 +632,19 @@ static int run_calls(int argc, char **argv) {
           "        failures++;\n"
           "    }\n"
           "}\n\n"
-          "// What the builtins registered under a name, which a plugin constructor keeping it is given.\n"
+          "// What is registered under a name, which an API constructor keeping it is given.\n"
           "static const void *registered;\n"
           "static uint32_t registered_version;\n\n"
-          "static void *keep(const void *current, uint32_t *out_version) {\n"
+          "static void *keep(void *, const void *current, uint32_t *out_version) {\n"
           "    registered = current;\n"
           "    registered_version = *out_version;\n"
           "    return (void *)current;\n"
           "}\n\n"
           "// Fails unless what is registered under name is there, at version, and is what get returns.\n"
           "static bool check_registered(const char *name, uint32_t version, const void *got) {\n"
-          "    cog_plugin_register(name, keep);\n"
+          "    cog_api_register(name, keep, nullptr);\n"
           "    if (!registered) {\n"
-          "        fprintf(stderr, \"%s: cog_plugin_register_builtins registers nothing under it\\n\", name);\n"
+          "        fprintf(stderr, \"%s: nothing is registered under it\\n\", name);\n"
           "        failures++;\n"
           "        return false;\n"
           "    }\n"
@@ -664,17 +664,19 @@ static int run_calls(int argc, char **argv) {
           "        failures++;\n"
           "    }\n"
           "}\n\n"
-          "int main(void) {\n",
+          "int main(int argc, char **argv) {\n"
+          "    if (argc < 2) {\n",
           out);
     if (fs.api_count) fputs("    cog_plugin_register_builtins();\n", out);
     for (size_t a = 0; a < fs.api_count; a++) write_api_checks(out, &fs, &fs.apis[a], "builtin", nullptr, &stubs);
-    // Each other implementation then takes its builtin's place.
+    fputs("    } else if (strcmp(argv[1], \"others\") == 0) {\n", out);
     for (size_t a = 0; a < fs.api_count; a++)
         for (size_t i = 0; i < fs.count; i++) {
-            char *implementation = find_constructed_implementation(fs.items[i].name, fs.apis[a].module);
+            char *implementation = find_registered_implementation(fs.items[i].name, fs.apis[a].module);
             if (!implementation || strcmp(implementation, "builtin") == 0) continue;
             write_api_checks(out, &fs, &fs.apis[a], implementation, fs.items[i].name, &stubs);
         }
+    fputs("    } else {\n        return 2;\n    }\n", out);
     for (size_t i = 0; i < fs.count; i++)
         if (contains(&stubs.names, fs.items[i].name)) write_call(out, fs.items[i].name, &fs.items[i]);
     fputs("    return failures != 0;\n}\n", out);

@@ -159,9 +159,9 @@ typedef struct cog_ecs_api {
 
 static inline const cog_ecs_api *cog_ecs_api_get(void);   // the registered ecs at this header's version, or NULL
 
-// ecs's plugin constructor, which cog_plugin_register_builtins registers under COG_ECS_API, after audio's: it replaces
-// current with cog's ecs. Requires core.
-COG_API void *cog_ecs_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers ecs's plugin, which cog_plugin_register_builtins does after audio's: cog's ecs, under COG_ECS_API, in the
+// place of whatever is there. Requires core.
+COG_API void cog_ecs_builtin_register(void);
 
 // ecs's inline readers of its storage, outside the struct, since they run per entity. A record's table and chunk, and
 // a table's columns, are as the world's last call left them: a drain moves rows.
@@ -185,7 +185,7 @@ static inline void *cog_chunk_column(const cog_chunk *chunk, uint32_t term) {
 }
 
 static inline const cog_ecs_api *cog_ecs_api_get(void) {
-    return (const cog_ecs_api *)cog_plugin_get(COG_ECS_API, COG_ECS_API_VERSION);
+    return (const cog_ecs_api *)cog_api_get(COG_ECS_API, COG_ECS_API_VERSION);
 }
 
 static inline cog_entity *cog_chunk_ids(const cog_chunk *chunk) {

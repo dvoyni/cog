@@ -263,12 +263,12 @@ static inline const cog_core_api *cog_core_api_get(void);   // the registered co
 // thread holds it or id is stale.
 static inline void *cog_handle_get(cog_handles *handles, uint64_t id, const char *call, bool *failed);
 
-// core's plugin constructor, which cog_plugin_register_builtins registers under COG_CORE_API, first: it replaces
-// current with cog's core. Requires platform for its file reads.
-COG_API void *cog_core_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers core's plugin, which cog_plugin_register_builtins does first: cog's core, under COG_CORE_API, in the place
+// of whatever is there. Requires platform for its file reads.
+COG_API void cog_core_builtin_register(void);
 
 static inline const cog_core_api *cog_core_api_get(void) {
-    return (const cog_core_api *)cog_plugin_get(COG_CORE_API, COG_CORE_API_VERSION);
+    return (const cog_core_api *)cog_api_get(COG_CORE_API, COG_CORE_API_VERSION);
 }
 
 static inline void *cog_handle_get(cog_handles *handles, uint64_t id, const char *call, bool *failed) {

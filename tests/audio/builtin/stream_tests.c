@@ -2,7 +2,7 @@
 // either way, sines in WAV, Ogg Vorbis and MP3 at their frequency, durations, a streamed loop's seam, streamed voices
 // apart, 300 ms rendered between two steps, a streamed voice's stop with a fade, streamed voices panned and spatial,
 // bytes of no format, a streamed sound destroyed while it plays, and audio's loaders choosing to stream by size,
-// failing a large file that does not decode, registered by audio's plugin constructor alone and reaching audio through
+// failing a large file that does not decode, registered by audio's plugin alone and reaching audio through
 // the registry (api.md, audio and Resources; architecture.md, Audio, Resources, Plugins and Testing). Every engine test
 // runs without an audio device, in a child each, since cog_test_run runs once per process, and on a fake surface,
 // making no GPU device.
@@ -485,15 +485,15 @@ TEST(an_ogg_file_over_cog_sound_stream_size_that_does_not_decode_fails_its_id_lo
     CHECK_EQ_STR("ERROR: \"music/noise.ogg\": sound: not Ogg Vorbis, MP3 or WAV\n", after_version(&child));
 }
 
-// ---- registered by audio's plugin constructor
+// ---- registered by audio's plugin
 
 // One id of each of audio's patterns.
 static const char *const of_each_pattern[] = {"a.ogg", "a.mp3", "a.wav"};
 
 TEST_CHILD(matches_without_and_with_audio) {
-    cog_plugin_register(COG_CORE_API, cog_core_builtin_plugin);
-    cog_plugin_register(COG_PLATFORM_API, cog_platform_builtin_plugin);
-    cog_plugin_register(COG_GFX_API, cog_gfx_builtin_plugin);
+    cog_core_builtin_register();
+    cog_platform_builtin_register();
+    cog_gfx_builtin_register();
     cog_plugin_loader loader;
     char tie[256] = "";
     // Without audio, core's "*" takes every one of them: no sound loader.
@@ -502,7 +502,7 @@ TEST_CHILD(matches_without_and_with_audio) {
         CHECK(loader.fn == cog_data_load);
     }
     // audio registered: its own loader each, reading its file.
-    cog_plugin_register(COG_AUDIO_API, cog_audio_builtin_plugin);
+    cog_audio_builtin_register();
     for (size_t i = 0; i < sizeof of_each_pattern / sizeof *of_each_pattern; i++) {
         CHECK(cog_plugin_match_loader(of_each_pattern[i], &loader, tie, sizeof tie));
         CHECK(loader.fn != cog_data_load);

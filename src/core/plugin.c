@@ -1,4 +1,4 @@
-// The registry: the apis by name, each the latest a plugin constructor returned for it, with its version, and the
+// The registry: the apis by name, each the latest an API constructor returned for it, with its version, and the
 // loaders by pattern (api.md, registry; architecture.md, Plugins).
 //
 // Its entries are the system's malloc and realloc, never cog's allocator, which is itself an api the registry will
@@ -50,16 +50,16 @@ static size_t find_or_add(const char *name) {
     if (entry_count == entry_capacity) {
         size_t capacity = entry_capacity ? entry_capacity * 2 : 16;
         entry *grown = realloc(entries, capacity * sizeof *grown);
-        if (!grown) out_of_memory("cog_plugin_register", capacity * sizeof *grown);
+        if (!grown) out_of_memory("cog_api_register", capacity * sizeof *grown);
         entries = grown;
         entry_capacity = capacity;
     }
-    entries[i] = (entry){.name = copy_text("cog_plugin_register", name)};
+    entries[i] = (entry){.name = copy_text("cog_api_register", name)};
     entry_count++;
     return i;
 }
 
-void cog_plugin_register(const char *name, cog_plugin_constructor constructor) {
+void cog_api_register(const char *name, cog_api_constructor constructor, void *payload) {
     if (!name || !constructor) {
         core_fail_at_call(__func__, "%s is NULL", !name ? "name" : "constructor");
         return;
@@ -67,12 +67,12 @@ void cog_plugin_register(const char *name, cog_plugin_constructor constructor) {
     size_t i = find_or_add(name);
     uint32_t version = entries[i].version;
     // The constructor may register other apis, which may move the entries: its own is found again by its index.
-    const void *api = constructor(entries[i].api, &version);
+    const void *api = constructor(payload, entries[i].api, &version);
     entries[i].api = api;
     entries[i].version = api ? version : 0;
 }
 
-const void *cog_plugin_get(const char *name, uint32_t version) {
+const void *cog_api_get(const char *name, uint32_t version) {
     if (!name) return nullptr;
     size_t i = find(name);
     if (i == entry_count || !entries[i].api) return nullptr;
@@ -159,8 +159,8 @@ static void put_loader(const char *pattern, bool read_file, cog_resource_loader_
     item->loader = (cog_plugin_loader){.fn = fn, .payload = payload, .read_file = read_file};
 }
 
-// Registers the built-in loaders, ordinary registrations made before the game's first, until each module's plugin
-// constructor registers its own. Under the lock.
+// Registers the built-in loaders, ordinary registrations made before the game's first, until each module's
+// register function registers its own. Under the lock.
 static void put_builtin_loaders(void) {
     if (loaders.registrations) return;
     for (uint32_t i = 0; i < cog_builtin_loader_count; i++)

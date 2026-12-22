@@ -1,4 +1,4 @@
-// platform's plugin constructor and the api it registers, with where a log line goes (architecture.md, Plugins).
+// platform's register function and the api it registers, with where a log line goes (architecture.md, Plugins).
 
 #include "platform/builtin/platform.h"
 #include "core/builtin/core.h"
@@ -159,8 +159,12 @@ static const cog_platform_api api = {
     .test_run = platform_test_run,
 };
 
-void *cog_platform_builtin_plugin(const void *current, uint32_t *out_version) {
-    (void)current; // cog's platform replaces whatever is there
+// cog's platform, in the place of whatever is there.
+static void *construct_api(void *, const void *, uint32_t *out_version) {
     *out_version = COG_PLATFORM_API_VERSION;
     return (void *)&api;
+}
+
+void cog_platform_builtin_register(void) {
+    cog_api_register(COG_PLATFORM_API, construct_api, nullptr);
 }

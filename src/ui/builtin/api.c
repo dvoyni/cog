@@ -1,4 +1,4 @@
-// ui's plugin constructor and the api it registers (architecture.md, Plugins; api.md, ui).
+// ui's register function and the api it registers (architecture.md, Plugins; api.md, ui).
 
 #include "ui/builtin/ui.h"
 #include "cog.h"
@@ -38,8 +38,12 @@ static const cog_ui_api api = {
     .test_click = ui_test_click,
 };
 
-void *cog_ui_builtin_plugin(const void *current, uint32_t *out_version) {
-    (void)current; // cog's ui replaces whatever is there
+// cog's ui, in the place of whatever is there.
+static void *construct_api(void *, const void *, uint32_t *out_version) {
     *out_version = COG_UI_API_VERSION;
     return (void *)&api;
+}
+
+void cog_ui_builtin_register(void) {
+    cog_api_register(COG_UI_API, construct_api, nullptr);
 }

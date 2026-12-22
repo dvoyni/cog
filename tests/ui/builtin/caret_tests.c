@@ -322,7 +322,7 @@ TEST_CHILD(presses_through_a_counting_gfx) {
     test_stand_ins.get_platform_info = platform_info;
     test_stand_ins.set_text_input = ignore_text_input;
     test_register_headless();
-    cog_plugin_register(COG_GFX_API, test_gfx_calls_gfx);
+    cog_api_register(COG_GFX_API, test_gfx_calls_gfx, nullptr);
     test_compose_stand_ins();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {target_width, target_height}, .frame_time = step_time},
                                  body_pressing_through_a_counting_gfx, nullptr));

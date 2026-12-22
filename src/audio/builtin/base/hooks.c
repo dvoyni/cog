@@ -1,4 +1,4 @@
-// What base reaches of its implementation, whose plugin constructor fills it (architecture.md, Headless; base.h).
+// What base reaches of its implementation, whose API constructor fills it (architecture.md, Headless; base.h).
 
 #include "audio/builtin/base/base.h"
 

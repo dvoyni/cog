@@ -1,4 +1,4 @@
-// scene's plugin constructor and the api it registers (architecture.md, Plugins; api.md, scene).
+// scene's register function and the api it registers (architecture.md, Plugins; api.md, scene).
 
 #include "scene/builtin/scene.h"
 #include "cog.h"
@@ -81,8 +81,12 @@ static const cog_scene_api api = {
     .debug_update = scene_debug_update,
 };
 
-void *cog_scene_builtin_plugin(const void *current, uint32_t *out_version) {
-    (void)current; // cog's scene replaces whatever is there
+// cog's scene, in the place of whatever is there.
+static void *construct_api(void *, const void *, uint32_t *out_version) {
     *out_version = COG_SCENE_API_VERSION;
     return (void *)&api;
+}
+
+void cog_scene_builtin_register(void) {
+    cog_api_register(COG_SCENE_API, construct_api, nullptr);
 }

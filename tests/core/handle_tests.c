@@ -275,7 +275,7 @@ static void heard_fail_at_call(const char *call, const char *fmt, ...) {
     wrapped_core->fail_at_call(call, "%s", message);
 }
 
-static void *wrap_handles(const void *current, uint32_t *out_version) {
+static void *wrap_handles(void *, const void *current, uint32_t *out_version) {
     (void)out_version; // current's, which the wrapper reports as it is
     wrapped_core = current;
     handles_wrapper = *wrapped_core;
@@ -288,7 +288,7 @@ static void *wrap_handles(const void *current, uint32_t *out_version) {
 
 TEST_CHILD(tween_makes_handles_and_fails_through_a_wrapped_core) {
     cog_plugin_register_builtins();
-    cog_plugin_register(COG_CORE_API, wrap_handles);
+    cog_api_register(COG_CORE_API, wrap_handles, nullptr);
     test_get_apis();
     setvbuf(stdout, nullptr, _IONBF, 0); // the wrapper's lines and the log's in the order they come
     cog_timeline timeline = tween_api->timeline_create();

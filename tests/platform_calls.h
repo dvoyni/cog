@@ -95,9 +95,9 @@ static void test_platform_calls_test_mouse_button_up(cog_mouse_button button) {
     test_platform_calls_wrapped->test_mouse_button_up(button);
 }
 
-// The plugin constructor: current with its reaches, file_read and the mouse's test fields counted, at current's
+// The API constructor: current with its reaches, file_read and the mouse's test fields counted, at current's
 // version.
-static void *test_platform_calls_platform(const void *current, uint32_t *out_version) {
+static void *test_platform_calls_platform(void *, const void *current, uint32_t *out_version) {
     (void)out_version; // current's, which the wrapper reports as it is
     test_platform_calls_wrapped = (const cog_platform_api *)current;
     test_platform_calls_api = *test_platform_calls_wrapped;
@@ -122,7 +122,7 @@ static void *test_platform_calls_platform(const void *current, uint32_t *out_ver
 // A child's composition: the builtins, then the counting platform, and the apis filled.
 static inline void test_compose_counting_platform(void) {
     cog_plugin_register_builtins();
-    cog_plugin_register(COG_PLATFORM_API, test_platform_calls_platform);
+    cog_api_register(COG_PLATFORM_API, test_platform_calls_platform, nullptr);
     test_get_apis();
 }
 

@@ -14,8 +14,8 @@ static void update(void *) {
 }
 
 int main(void) {
-    cog_plugin_register(COG_CORE_API, cog_core_builtin_plugin);
-    cog_plugin_register(COG_PLATFORM_API, cog_platform_headless_plugin);
+    cog_core_builtin_register();
+    cog_platform_headless_register();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
     platform_api->set_update_rate(30, 0.25f);

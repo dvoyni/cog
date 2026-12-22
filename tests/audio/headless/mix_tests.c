@@ -15,7 +15,7 @@ static cog_sound create_silence(uint32_t frames) {
 
 // Runs check as the body on headless audio, a device asked for, as a game's loop asks.
 static void run_headless(float frame_time, cog_update_fn update, void (*check)(void)) {
-    run_with_audio(cog_audio_headless_plugin, &(cog_test_desc){.frame_time = frame_time}, update, check);
+    run_with_audio(cog_audio_headless_register, &(cog_test_desc){.frame_time = frame_time}, update, check);
 }
 
 static void step(uint32_t times) {

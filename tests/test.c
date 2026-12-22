@@ -688,10 +688,14 @@ void test_get_apis(void) {
 }
 
 void test_register_headless(void) {
-    cog_plugin_register_builtins();
-    cog_plugin_register(COG_PLATFORM_API, cog_platform_headless_plugin);
-    cog_plugin_register(COG_GFX_API, cog_gfx_headless_plugin);
-    cog_plugin_register(COG_AUDIO_API, cog_audio_headless_plugin);
+    cog_core_builtin_register();
+    cog_platform_headless_register();
+    cog_gfx_headless_register();
+    cog_audio_headless_register();
+    cog_ecs_builtin_register();
+    cog_scene_builtin_register();
+    cog_ui_builtin_register();
+    cog_tween_builtin_register();
 }
 
 // The program's name without its directories, for the counts' line.
