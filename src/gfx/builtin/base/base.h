@@ -270,6 +270,12 @@ typedef struct cog_gfx_format_layout {
 
 cog_gfx_format_layout cog_gfx_format_layout_of(cog_gfx_format format);
 
+// shape's size as it is now, its mip 0's: {0, 0} for a texture following the screen that is not made, or was made with
+// no screen, until there is one.
+static inline cog_size cog_gfx_shape_size_get(const cog_gfx_texture_shape *shape) {
+    return (cog_size){__atomic_load_n(&shape->size.w, __ATOMIC_RELAXED), __atomic_load_n(&shape->size.h, __ATOMIC_RELAXED)};
+}
+
 // The blocks of layout across and down a region of size pixels, rounded up to whole blocks.
 cog_size cog_gfx_blocks(cog_gfx_format_layout layout, cog_size size);
 
@@ -840,6 +846,9 @@ static inline bool cog_gfx_screen_sized(const cog_gfx_object *object) {
     return object->kind == COG_GFX_KIND_TEXTURE && object->texture.screen_scale > 0;
 }
 
+// Sets the size of object, a texture following the screen, as it is made.
+void cog_gfx_set_screen_size(cog_gfx_object *object, cog_size size);
+
 // Makes object, a texture following the screen, as the hooks' make does, at the screen's size as the window last
 // reported it, and follows the screen with it until cog_gfx_unfollow_screen.
 bool cog_gfx_make_screen_sized(cog_gfx_object *object, char why[cog_gfx_why_size]);
@@ -865,6 +874,10 @@ cog_gfx_readback_object *cog_gfx_readback_start(cog_gfx_readback *handle);
 
 // Lands readback with data, from core_api->alloc, which it takes; with no data, FAILED. Gives up the copy's reference.
 void cog_gfx_readback_land(cog_gfx_readback_object *readback, cog_bytes data);
+
+// Registers gfx's loaders, for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and "*.bin": plugin.c's, called by an
+// implementation's plugin constructor. Each creates through the registry's gfx.
+void cog_gfx_register_loaders(void);
 
 // ---- The api (architecture.md, Plugins): the functions of gfx's api that base implements, each named gfx_ and its
 // field, in the struct's order, which an implementation's constructor puts in its api. gfx's own code calls them
@@ -930,5 +943,6 @@ void gfx_pipeline_destroy(cog_gfx_pipeline pipeline);
 cog_gfx_readback_state gfx_readback_poll(cog_gfx_readback readback);
 cog_bytes gfx_readback_get_data(cog_gfx_readback readback);
 void gfx_readback_close(cog_gfx_readback readback);
+const cog_resource_type *gfx_resource_type(cog_gfx_resource resource);
 
 #endif // COG_GFX_BASE_H

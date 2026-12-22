@@ -28,13 +28,14 @@ cog_size cog_gfx_screen_scaled(cog_size screen, float scale) {
     return (cog_size){scaled(screen.w, scale), scaled(screen.h, scale)};
 }
 
-static void set_size(cog_gfx_object *object, cog_size size) {
+void cog_gfx_set_screen_size(cog_gfx_object *object, cog_size size) {
     __atomic_store_n(&object->texture.size.w, size.w, __ATOMIC_RELAXED);
     __atomic_store_n(&object->texture.size.h, size.h, __ATOMIC_RELAXED);
 }
 
 bool cog_gfx_make_screen_sized(cog_gfx_object *object, char why[cog_gfx_why_size]) {
-    set_size(object, cog_gfx_screen_scaled(platform_api->window_reported_size(), object->texture.screen_scale));
+    cog_size screen = platform_api->window_reported_size();
+    cog_gfx_set_screen_size(object, cog_gfx_screen_scaled(screen, object->texture.screen_scale));
     if (!cog_gfx_hooks.make(object, why)) return false;
     if (following.count == following.capacity) {
         following.capacity = following.capacity ? following.capacity * 2 : 8;
@@ -57,10 +58,10 @@ void cog_gfx_follow_screen(cog_size screen) {
     for (uint32_t i = 0; i < following.count; i++) {
         cog_gfx_object *object = following.items[i];
         cog_size size = cog_gfx_screen_scaled(screen, object->texture.screen_scale);
-        cog_size had = cog_gfx_mip_size(&object->texture, 0);
+        cog_size had = cog_gfx_shape_size_get(&object->texture);
         if (size.w == had.w && size.h == had.h) continue;
         cog_gfx_hooks.unmake(object);
-        set_size(object, size);
+        cog_gfx_set_screen_size(object, size);
         __atomic_add_fetch(&cog_gfx_screen_remakes, 1, __ATOMIC_RELAXED);
         char why[cog_gfx_why_size];
         if (!cog_gfx_hooks.make(object, why))
