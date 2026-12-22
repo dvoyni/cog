@@ -145,7 +145,7 @@ static uint32_t asked_on_thread;
 
 static void update(void *) {
     if (ask < 0) return;
-    platform_api->set_text_input(ask ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
+    text_input_api->set_text_input(ask ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
     asked_on_thread = core_api->job_get_thread_index();
     ask = -1;
 }
@@ -610,7 +610,7 @@ static void turn_text_input(bool enabled) {
 
 // The text the last update read.
 static void copy_text(char out[64]) {
-    snprintf(out, 64, "%s", platform_api->get_text_input());
+    snprintf(out, 64, "%s", text_input_api->get_text_input());
 }
 
 // Whether the window has an IME context.
@@ -642,8 +642,8 @@ static int body_asking_for_text_input(void *) {
     contexts[3] = has_ime_context();
     platform_api->test_step();
     contexts[4] = has_ime_context();
-    platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
-    platform_api->set_text_input(COG_TEXT_INPUT_OFF);
+    text_input_api->set_text_input(COG_TEXT_INPUT_TEXT);
+    text_input_api->set_text_input(COG_TEXT_INPUT_OFF);
     platform_api->test_step();
     contexts[5] = has_ime_context();
     return 0;
@@ -907,7 +907,7 @@ static void describe_text_events(text_events words) {
             at += (size_t)snprintf(words + at, sizeof(text_events) - at, "composition '%s' %u-%u; ", event->text,
                                    event->selection_start, event->selection_end);
     }
-    cog_text_composition composition = platform_api->get_text_composition();
+    cog_text_composition composition = text_input_api->get_text_composition();
     if (at < sizeof(text_events))
         snprintf(words + at, sizeof(text_events) - at, "now '%s' %u-%u", composition.text,
                  composition.selection_start, composition.selection_end);
@@ -986,12 +986,12 @@ static int body_completing(void *) {
     send_composition(nullptr, L"한", nullptr, 0, 1, GCS_COMPSTR | GCS_CURSORPOS);
     platform_api->test_step();
     // Applied as the next step begins, before its update.
-    platform_api->set_text_input(COG_TEXT_INPUT_OFF);
+    text_input_api->set_text_input(COG_TEXT_INPUT_OFF);
     platform_api->test_step();
     describe_text_events(completed);
     platform_api->test_step();
     copy_text(typed_after_completing);
-    platform_api->set_text_input(COG_TEXT_INPUT_OFF);
+    text_input_api->set_text_input(COG_TEXT_INPUT_OFF);
     platform_api->test_step();
     completions_while_off = ime.completions;
     return 0;
@@ -1023,21 +1023,21 @@ static uint32_t placements[5];
 static CANDIDATEFORM placed[2];
 
 static int body_placing_candidates(void *) {
-    platform_api->set_text_input_area((cog_rect){10, 20, 200, 30}, 40);
+    text_input_api->set_text_input_area((cog_rect){10, 20, 200, 30}, 40);
     platform_api->test_step();
     placements[0] = ime.placements;
     turn_text_input(true);
     placements[1] = ime.placements;
     placed[0] = ime.placed;
-    platform_api->set_text_input_area((cog_rect){12.4f, 60, 100, 24}, 7.4f);
+    text_input_api->set_text_input_area((cog_rect){12.4f, 60, 100, 24}, 7.4f);
     platform_api->test_step();
     placements[2] = ime.placements;
     placed[1] = ime.placed;
-    platform_api->set_text_input_area((cog_rect){12.4f, 60, 100, 24}, 7.4f);
+    text_input_api->set_text_input_area((cog_rect){12.4f, 60, 100, 24}, 7.4f);
     platform_api->test_step();
     placements[3] = ime.placements;
     turn_text_input(false);
-    platform_api->set_text_input_area((cog_rect){0, 0, 50, 10}, 0);
+    text_input_api->set_text_input_area((cog_rect){0, 0, 50, 10}, 0);
     platform_api->test_step();
     placements[4] = ime.placements;
     return 0;
@@ -1175,7 +1175,7 @@ static bool step_gathering_reads(void) {
     for (int key = 0; key < COG_KEY_COUNT; key++)
         for (int read = 0; read < key_read_count; read++) reads.seen[key][read] |= read_key((enum key_read)read, key);
     size_t length = strlen(reads.text);
-    snprintf(reads.text + length, sizeof reads.text - length, "%s", platform_api->get_text_input());
+    snprintf(reads.text + length, sizeof reads.text - length, "%s", text_input_api->get_text_input());
     return true;
 }
 

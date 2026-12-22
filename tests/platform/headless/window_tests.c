@@ -83,7 +83,7 @@ static void check_defaults(void) {
     CHECK(platform_api->has_window_focus());
     CHECK(!platform_api->is_window_minimized());
     CHECK(!platform_api->is_window_fullscreen());
-    CHECK_EQ_FLOAT(0, platform_api->get_window_keyboard_area().h, 0);
+    CHECK_EQ_FLOAT(0, text_input_api->get_keyboard_area().h, 0);
     step();
     CHECK_EQ_INT(0, resizes + focus_gains + focus_losses);
     CHECK_EQ_UINT(2, updates);
@@ -252,8 +252,8 @@ static void check_requests(void) {
     platform_api->set_cursor(COG_CURSOR_HAND);
     CHECK_EQ_INT(COG_CURSOR_HAND, platform_api->get_cursor());
     platform_api->set_cursor_visible(false);
-    platform_api->set_text_input(COG_TEXT_INPUT_EMAIL);
-    platform_api->set_text_input_area((cog_rect){1, 2, 3, 4}, 1);
+    text_input_api->set_text_input(COG_TEXT_INPUT_EMAIL);
+    text_input_api->set_text_input_area((cog_rect){1, 2, 3, 4}, 1);
     // A scheme no program answers, were it asked.
     platform_api->open_url("cog-test:nothing");
     platform_api->vibrate(1, 1);
@@ -265,7 +265,7 @@ static void check_requests(void) {
     CHECK(platform_api->is_gamepad_connected(2));
     CHECK_EQ_STR("", platform_api->gamepad_get_name(2));
     CHECK_EQ_STR("Q", platform_api->key_get_label(COG_KEY_Q));
-    CHECK_EQ_STR("", platform_api->get_text_input());
+    CHECK_EQ_STR("", text_input_api->get_text_input());
     step();
     CHECK_EQ_INT(0, resizes + focus_gains + focus_losses);
 }

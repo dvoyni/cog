@@ -30,6 +30,7 @@
 
 static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
+static const cog_text_input_api *text_input_api; // got right after the composition
 static const cog_gfx_api *gfx_api;           // got right after the composition
 static const cog_ecs_api *ecs_api;           // got right after the composition
 static const cog_scene_api *scene_api;       // got right after the composition
@@ -188,11 +189,11 @@ static bool text_lines_tapped(void) {
 static void read_text(void) {
     if (platform_api->is_key_pressed(COG_KEY_ENTER) || platform_api->is_key_pressed(COG_KEY_KP_ENTER) || text_lines_tapped()) {
         typing = !typing;
-        platform_api->set_text_input(typing ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
+        text_input_api->set_text_input(typing ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
         core_api->log(COG_LOG_INFO, "text input %s", typing ? "on" : "off");
     }
     if (typing) {
-        append_typed(platform_api->get_text_input());
+        append_typed(text_input_api->get_text_input());
         if (platform_api->is_key_pressed(COG_KEY_BACKSPACE) || platform_api->is_key_repeated(COG_KEY_BACKSPACE)) delete_typed();
     }
     show(text_prompt, typing ? "text input on: type, Backspace deletes, Enter or a tap here stops"
@@ -336,6 +337,7 @@ int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
+    text_input_api = cog_text_input_api_get();
     gfx_api = cog_gfx_api_get();
     ecs_api = cog_ecs_api_get();
     scene_api = cog_scene_api_get();

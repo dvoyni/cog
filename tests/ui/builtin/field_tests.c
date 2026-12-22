@@ -3,7 +3,7 @@
 // update takes the input, keeps its interactions and lays the tree out: editing started by a left press and by the
 // press action, typing, Backspace and Delete into the game's own text by gfx's characters, max_length and allow, Enter
 // submitting, dismiss, a press elsewhere, focus moving and the field disabled or gone ending editing, focus a click
-// gave going back, keys held as editing starts, the game starting and stopping editing, platform's text input of the
+// gave going back, keys held as editing starts, the game starting and stopping editing, text input of the
 // field's kind, the editing state, and the caret child at gfx's caret, blinking.
 //
 // Go's text field tests at 6986f91c (libs/ui/textfield_test.go, editedtext_test.go and textfieldrequest_test.go) are
@@ -41,7 +41,7 @@ static void update_ui(void *) {
 
 static const float step_time = 0.125f;
 
-// What ui turned platform's text input to, last, and how many times.
+// What ui turned text input to, last, and how many times.
 static cog_text_input text_input;
 static uint32_t text_input_count;
 
@@ -270,7 +270,7 @@ static uint32_t ui_states_of(cog_entity entity) {
 // Go's TestAPressOnAFieldStartsEditingItAndWhatIsTypedIsToldOfInTheSameUpdate,
 // TestWhatIsTypedInOneUpdateIsKeptInItsOrder and TestAnInteractionOfEditingIsOfTheFieldAndNoButton. Changed: each edit
 // is told, and the string read from the text once the update is done; the press places the caret, here past the
-// text's end, where Go's moved it there by a key; and platform's text input, of the field's kind, is checked on as
+// text's end, where Go's moved it there by a key; and text input, of the field's kind, is checked on as
 // editing starts and off as it ends.
 
 static void typing(void) {
