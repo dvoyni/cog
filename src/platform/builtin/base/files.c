@@ -16,7 +16,7 @@
 // The default mount is made by the first call that reaches the mounts, rather than as the library loads, since the
 // game's composition must come before cog's first allocation.
 
-#include "platform/builtin/platform.h"
+#include "platform/builtin/base/base.h"
 #include "core/builtin/core.h"
 #include "cog.h"
 #include "core/api.h"

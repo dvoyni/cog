@@ -27,11 +27,12 @@ const sources = [_]Sources{
     .{ .dir = "core/builtin/web", .files = &.{ "time.c", "wait.c" } },
     // cog_run and cog_test_run, outside every implementation.
     .{ .dir = "platform", .files = &.{"run.c"} },
-    .{ .dir = "platform/builtin", .files = &.{ "api.c", "device.c", "events.c", "files.c", "input.c", "loop.c", "pack.c", "test.c", "window.c" } },
-    // What reaches no device, for another implementation too: the machine's info, and the disk file systems,
-    // native/disk.c's backend over each system's calls, folders and names' case, and on Android the APK's assets too.
-    .{ .dir = "platform/builtin/base", .files = &.{"info.c"} },
-    .{ .dir = "platform/builtin/base/native", .files = &.{"disk.c"} },
+    .{ .dir = "platform/builtin", .files = &.{ "api.c", "device.c" } },
+    // What reaches no device, for another implementation too: the loop with the tests' steps, the events, the input, the
+    // window's records, the machine's info, and the files with their packs and disks, native/disk.c's backend over each
+    // system's calls, folders and names' case, and on Android the APK's assets too.
+    .{ .dir = "platform/builtin/base", .files = &.{ "events.c", "files.c", "info.c", "input.c", "loop.c", "pack.c", "test.c", "window.c" } },
+    .{ .dir = "platform/builtin/base/native", .files = &.{ "disk.c", "sleep.c" } },
     .{ .dir = "platform/builtin/base/posix", .files = &.{"disk.c"} },
     // /proc's fields.
     .{ .dir = "platform/builtin/base/posix", .files = &.{"proc.c"}, .only = &.{ .linux, .android } },
@@ -39,7 +40,7 @@ const sources = [_]Sources{
     .{ .dir = "platform/builtin/base/linux", .files = &.{ "disk.c", "info.c" } },
     .{ .dir = "platform/builtin/base/macos", .files = &.{"info.c"} },
     .{ .dir = "platform/builtin/base/ios", .files = &.{"info.m"} },
-    .{ .dir = "platform/builtin/base/web", .files = &.{ "disk.c", "info.c" } },
+    .{ .dir = "platform/builtin/base/web", .files = &.{ "disk.c", "frame.c", "info.c" } },
     .{ .dir = "platform/builtin/base/windows", .files = &.{ "disk.c", "info.c" } },
     .{ .dir = "platform/builtin/base/android", .files = &.{ "assets.c", "disk.c", "info.c" } },
     // The keys of evdev codes, which Linux's keys and Android's scan codes are.
@@ -48,7 +49,6 @@ const sources = [_]Sources{
     .{ .dir = "platform/builtin/linux", .files = &.{ "dbus.c", "device.c", "gamepads.c", "ibus.c", "keyboard.c", "run.c", "wayland.c", "wayland_cursor.c", "wayland_keys.c", "wayland_mouse.c", "wayland_window.c", "x11.c", "x11_cursor.c", "x11_display.c", "x11_keys.c", "x11_mouse.c", "x11_window.c" } },
     .{ .dir = "platform/builtin/macos", .files = &.{ "cursor.m", "device.c", "keys.m", "mouse.m", "nswindow.m", "run.m", "text.m", "url.m" } },
     .{ .dir = "platform/builtin/ios", .files = &.{ "device.m", "keyboard.m", "keys.c", "log.c", "run.m", "touches.c", "window.m" } },
-    .{ .dir = "platform/builtin/native", .files = &.{"sleep.c"} },
     // SDL_GameControllerDB's mappings, embedded where gamepads are mapped through it.
     .{ .dir = "platform/builtin/native", .files = &.{"gamepad_mappings.c"}, .only = &gamepad_database_systems },
     .{ .dir = "platform/builtin/web", .files = &.{ "cursor.c", "device.c", "display.c", "gamepads.c", "keyboard.c", "pointer.c", "run.c", "window.c" } },

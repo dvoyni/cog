@@ -1,6 +1,6 @@
 // cog_test_run's steps, shared by every system: the desc checked and its defaults, the steps' clock, platform_api's
 // test_step, the injected input and window events, the device loss asked of gfx, and the check of the body that
-// audio's test_render makes (api.md, platform, Tests; architecture.md, Testing; platform.h). Each system's
+// audio's test_render makes (api.md, platform, Tests; architecture.md, Testing; base.h). Each system's
 // cog_test_run starts its engine between cog_test_begin and cog_test_body.
 //
 // An injected event is recorded or reported at once, as the system's input and window code do when its event comes,
@@ -15,7 +15,7 @@
 // still through a step, the items of a round all run, whatever the budget above 0, so a load takes the same steps every
 // run. Errors' repeats are counted by the same clock. core_api->get_time stays the real clock.
 
-#include "platform/builtin/platform.h"
+#include "platform/builtin/base/base.h"
 #include "core/builtin/core.h"
 #include "cog.h"
 #include "core/api.h"

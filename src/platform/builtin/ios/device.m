@@ -58,6 +58,3 @@ void cog_system_vibrate(float strength, float seconds) {
         core_api->fail_later("platform_api->vibrate: Core Haptics could not vibrate: %s",
                        error.localizedDescription.UTF8String ?: "no reason given");
 }
-
-// The memory warning comes unasked, from UIKit.
-void cog_system_poll_low_memory(void) {}

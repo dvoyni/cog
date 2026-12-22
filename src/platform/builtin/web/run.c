@@ -11,15 +11,13 @@
 // main's exit code.
 [[clang::import_module("cog"), clang::import_name("start_frames")]] void cog_web_start_frames(void);
 
-// cog.js's, through JSPI: suspends the game until the browser's next animation frame. Without JSPI, it traps.
-[[clang::import_module("cog"), clang::import_name("wait_for_frame")]] void cog_web_wait_for_frame(void);
-
 // cog.js's: from the loop's start until the game stops, tells the game of the page's focus and its visibility.
 [[clang::import_module("cog"), clang::import_name("watch_page_focus_and_visibility")]] void
 cog_web_watch_page_focus_and_visibility(void);
 
 static void start_loop(void) {
     cog_loop_start();
+    cog_device_start();
     cog_web_watch_page_focus_and_visibility();
 }
 
@@ -44,22 +42,14 @@ void platform_run(void) {
     cog_web_start_frames();
 }
 
-// A test's step 1: the browser's next animation frame waited for, and further ones until the disks' operations it still
-// has are answered, those begun before cog_test_run or left by the step a visibility change ran; then the gamepads
-// read if the test started them, then the step 1 of the window, or of the test where it put its own in place.
+// A test's step 1: the browser waited for; then the gamepads read if the test started them, then the step 1 of the
+// window, or of the test where it put its own in place.
 static void (*test_begin_frame)(void);
 
 static void begin_test_step(void) {
-    do cog_web_wait_for_frame();
-    while (cog_web_disk_operations_in_browser());
+    cog_web_wait_for_test_step();
     cog_web_read_gamepads();
     if (test_begin_frame) test_begin_frame();
-}
-
-bool cog_web_wait_for_frame_in_test(void) {
-    if (cog_hooks.begin_frame != begin_test_step) return false;
-    cog_web_wait_for_frame();
-    return true;
 }
 
 // The window's size as last reported, which the offscreen target follows.
@@ -98,6 +88,7 @@ int platform_test_run(const cog_test_desc *given, cog_test_fn body, void *payloa
     cog_web_let_items_wait(true);
     int code = cog_test_body(body, payload);
     cog_loop_stop();
+    cog_device_stop();
     cog_web_let_items_wait(false);
     cog_web_disk_use_jobs(false);
     return code;
@@ -124,6 +115,7 @@ int platform_test_run(const cog_test_desc *given, cog_test_fn body, void *payloa
 [[clang::export_name("cog_web_frame")]] bool cog_web_frame(void) {
     if (cog_loop_frame()) return true;
     cog_loop_stop();
+    cog_device_stop();
     cog_web_gamepads_stop();
     return false;
 }

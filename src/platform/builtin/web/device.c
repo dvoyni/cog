@@ -36,5 +36,3 @@ void cog_system_keep_awake(bool awake) {
 void cog_system_vibrate(float, float seconds) {
     cog_web_vibrate(fmin(round(seconds * 1000.0), UINT32_MAX));
 }
-
-void cog_system_poll_low_memory(void) {}

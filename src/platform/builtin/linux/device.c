@@ -195,6 +195,3 @@ void cog_linux_screensaver_sync(void) {
 }
 
 void cog_system_vibrate(float, float) {}
-
-// No low-memory warning is asked for on Linux.
-void cog_system_poll_low_memory(void) {}

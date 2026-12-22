@@ -1,11 +1,11 @@
 // Events, shared by every system: the main thread records them as they happen, the update job takes those recorded
 // before it starts, and delivers them at its start, before the update callback, in order, each to the callback set
-// then (api.md, Window events and lifecycle; architecture.md, Window events and lifecycle; platform.h).
+// then (api.md, Window events and lifecycle; architecture.md, Window events and lifecycle; base.h).
 //
 // The recorded list is the main thread's, and the taken one the update job's: the main thread swaps them only while
 // no update runs. The callbacks are set from any thread under the lock.
 
-#include "platform/builtin/platform.h"
+#include "platform/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 

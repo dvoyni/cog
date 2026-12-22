@@ -8,7 +8,7 @@
 // pack.
 
 #include "cogtool.h"
-#include "platform/builtin/pack_path.h"
+#include "platform/builtin/base/pack_path.h"
 
 #include <stdarg.h>
 #include <stdlib.h>

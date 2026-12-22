@@ -117,6 +117,7 @@ static void use_window_hooks(void) {
 // Ends the loop: the last update waited for, what the engine held let go, and the window hidden if it opened.
 static void end_loop(void) {
     cog_loop_stop();
+    cog_device_stop();
     if (!cog_window_is_open()) return;
     if (on_wayland)
         cog_wayland_close_window_now();
@@ -129,6 +130,7 @@ void platform_run(void) {
     cog_linux_gamepads_start("/dev/input");
     cog_x11_report_first_display();
     cog_loop_start();
+    cog_device_start();
     while (cog_loop_frame()) {
         if (!frame_presented) cog_loop_sleep();
         frame_presented = false;
@@ -145,10 +147,12 @@ int platform_test_run(const cog_test_desc *given, cog_test_fn body, void *payloa
         if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_offscreen;
         if (!cog_hooks.present) cog_hooks.present = cog_loop_present_offscreen;
         cog_loop_start();
+        cog_device_start();
         cog_loop_open_offscreen(reported_pixels);
     } else {
         use_window_hooks();
         cog_loop_start();
+        cog_device_start();
         platform_set_window_size(desc.size);
         cog_window_begin_frame(open_window, apply_window_changes);
         if (!on_wayland) cog_x11_wait_until_mapped();

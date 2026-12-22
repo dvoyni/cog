@@ -1,7 +1,6 @@
-// Platform info and the device calls, shared by every system: what base keeps of the machine with the GPU fields from
-// gfx's api, the arguments' checks, a URL's scheme among them, and the device calls queued to the main thread, where
-// each system's cog_system_ calls answer them (api.md, Platform info, Device; architecture.md, Platform info and
-// device; platform.h).
+// The device calls, shared by every system: the arguments' checks, a URL's scheme among them, and the device calls
+// queued to the main thread, where each system's cog_system_ calls answer them (api.md, Device; architecture.md,
+// Platform info and device; platform.h).
 //
 // Keep-awake's wish is an atomic any thread sets; the main thread makes the system's state follow it while the engine
 // runs.
@@ -14,40 +13,6 @@
 #include <string.h>
 
 void (*cog_url_opener)(const char *url) = cog_system_open_url;
-
-// The platform built for.
-#if defined(__wasm__)
-constexpr cog_platform platform = COG_PLATFORM_WEB;
-#elif defined(_WIN32)
-constexpr cog_platform platform = COG_PLATFORM_WINDOWS;
-#elif defined(__ANDROID__)
-constexpr cog_platform platform = COG_PLATFORM_ANDROID;
-#elif TARGET_OS_IOS
-constexpr cog_platform platform = COG_PLATFORM_IOS;
-#elif TARGET_OS_OSX
-constexpr cog_platform platform = COG_PLATFORM_MACOS;
-#else
-constexpr cog_platform platform = COG_PLATFORM_LINUX;
-#endif
-
-cog_platform_info platform_get_platform_info(void) {
-    const cog_system_info *system = cog_system_info_get();
-    const cog_gfx_api *gfx = cog_loop_gfx_get(); // "" for the GPU without gfx
-    return (cog_platform_info){
-        .platform = platform,
-        .os_name = system->os_name,
-        .os_version = system->os_version,
-        .device_vendor = system->device_vendor,
-        .device_name = system->device_name,
-        .cpu_name = system->cpu_name,
-        .cpu_cores = system->cpu_cores,
-        .gpu_vendor = gfx ? gfx->adapter_vendor() : "",
-        .gpu_name = gfx ? gfx->adapter_name() : "",
-        .ram_total = system->ram_total,
-        .ram_available = cog_system_ram_available(),
-        .locale = system->locale,
-    };
-}
 
 // ---- The device calls, each run on the main thread at the next frame
 
