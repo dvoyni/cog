@@ -1,4 +1,4 @@
-// audio's private header: the mix the main loop starts and tests render, over base's sounds, voices and buses, and its
+// audio's private header: the mix its lifetime starts and tests render, over base's sounds, voices and buses, and its
 // outputs (architecture.md, Audio and Testing; base/base.h).
 
 #ifndef COG_AUDIO_H
@@ -19,7 +19,7 @@
 // renders, the main thread, each frame, or a test's with cog_audio_render, rendered offline. Nothing waits on it.
 // Natively, and offline on the web, it runs at 48 kHz; natively an output at another rate converts it.
 
-// Starts the mix, from cog_loop_start: to the system's default output, opened once the first voice is played, or with
+// Starts the mix, as the loop starts: to the system's default output, opened once the first voice is played, or with
 // device false, as a test with no_audio asks, without one, rendered only by cog_audio_render. Its frames are
 // interleaved stereo floats.
 void cog_audio_start(bool device);
@@ -49,6 +49,10 @@ void cog_audio_suspend(void);
 void cog_audio_resume(void);
 
 #if defined(__wasm__)
+// The frame's work, the main thread's: the calls applied, and each streamed voice's queue kept at about half a second.
+// Nothing opens the AudioContext before the first voice is played, and offline it does nothing.
+void cog_audio_web_run_frame(void);
+
 // The web's AudioContext's time in seconds, which its voices play by: 0 before the first voice is played opens it.
 double cog_audio_web_time(void);
 

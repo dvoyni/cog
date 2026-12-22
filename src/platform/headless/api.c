@@ -105,6 +105,7 @@ static const cog_platform_api api = {
     .event_record = platform_event_record,
     .log_write = write_log,
     .test_body_ok = platform_test_body_ok,
+    .is_test_without_audio = platform_is_test_without_audio,
     .run = cog_platform_headless_run,
     .test_run = cog_platform_headless_test_run,
 };

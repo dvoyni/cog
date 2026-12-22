@@ -1,8 +1,8 @@
 // Platform through its api alone, on each implementation in turn, builtin's offscreen and headless's, to check that
 // they agree on what a test injects and what it reads back: the steps' updates and time, the window's state and events,
 // the keyboard, text, mouse, fingers and gamepads, suspending and resuming, closing and quitting, a missing file, the
-// machine's info, the errors of what is refused, and the plugins' lifetimes, under cog_run too (api.md, platform;
-// architecture.md, Headless platform, A plugin's lifetime and Testing).
+// machine's info, the errors of what is refused, the plugins' lifetimes, under cog_run too, and whether a test asked
+// for no audio (api.md, platform; architecture.md, Headless platform, A plugin's lifetime and Testing).
 // Each runs in a child, composed without gfx, so that it opens no window of the system's and makes no GPU device.
 
 #include "cog.h"
@@ -290,6 +290,7 @@ static void quit_with_lifetimes_on(void (*register_platform)(void)) {
     cog_run();
     CHECK_EQ_STR("init1 init2 frame1 frame2 ", heard_by_first_update);
     CHECK_EQ_UINT(2 * platform_api->loop_frames(), frames_heard);
+    CHECK(!platform_api->is_test_without_audio());
     static const char last[] = "shutdown2 shutdown1 ";
     CHECK(strlen(heard) > strlen(last));
     CHECK_EQ_STR(last, heard + strlen(heard) - strlen(last));
@@ -307,6 +308,50 @@ TEST(on_builtin_and_headless_cog_run_runs_init_before_the_first_frame_frame_at_e
     SKIP_QUITTING_ON_IOS();
     struct test_child child;
     CHECK_BOTH(quit_with_lifetimes, &child);
+}
+
+// ---- whether the test asked for no audio device
+
+static bool without_audio_at_init;
+
+static void read_without_audio(void *) {
+    without_audio_at_init = platform_api->is_test_without_audio();
+}
+
+static int body_empty(void *) {
+    return 0;
+}
+
+static void run_asking_for_no_audio_on(void (*register_platform)(void), bool no_audio) {
+    cog_core_builtin_register();
+    register_platform();
+    test_get_apis();
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.init = read_without_audio}, nullptr);
+    CHECK(!platform_api->is_test_without_audio());
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = no_audio}, body_empty, nullptr));
+    CHECK_EQ_INT(no_audio, without_audio_at_init);
+}
+
+TEST_CHILD(on_builtin_ask_for_no_audio) {
+    run_asking_for_no_audio_on(cog_platform_builtin_register, true);
+}
+
+TEST_CHILD(on_headless_ask_for_no_audio) {
+    run_asking_for_no_audio_on(cog_platform_headless_register, true);
+}
+
+TEST_CHILD(on_builtin_ask_for_audio) {
+    run_asking_for_no_audio_on(cog_platform_builtin_register, false);
+}
+
+TEST_CHILD(on_headless_ask_for_audio) {
+    run_asking_for_no_audio_on(cog_platform_headless_register, false);
+}
+
+TEST(on_builtin_and_headless_a_plugin_s_init_reads_whether_the_test_asked_for_no_audio) {
+    struct test_child child;
+    CHECK_BOTH(ask_for_no_audio, &child);
+    CHECK_BOTH(ask_for_audio, &child);
 }
 
 // ---- input

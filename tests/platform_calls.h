@@ -12,7 +12,7 @@
 // The calls the wrapper saw since the child composed it, counted atomically, since jobs and updates call from workers.
 static struct test_platform_calls {
     int64_t loop_queue, loop_time, loop_frames, clock, window_reported_size, size_ok, event_record, log_write,
-        test_body_ok, test_mouse_move, test_mouse_button_down, test_mouse_button_up;
+        test_body_ok, is_test_without_audio, test_mouse_move, test_mouse_button_down, test_mouse_button_up;
 } test_platform_calls;
 
 static const cog_platform_api *test_platform_calls_wrapped;
@@ -65,6 +65,11 @@ static bool test_platform_calls_test_body_ok(const char *call) {
     return test_platform_calls_wrapped->test_body_ok(call);
 }
 
+static bool test_platform_calls_is_test_without_audio(void) {
+    TEST_PLATFORM_CALLS_COUNT(is_test_without_audio);
+    return test_platform_calls_wrapped->is_test_without_audio();
+}
+
 static void test_platform_calls_test_mouse_move(cog_vec2 position) {
     TEST_PLATFORM_CALLS_COUNT(test_mouse_move);
     test_platform_calls_wrapped->test_mouse_move(position);
@@ -94,6 +99,7 @@ static void *test_platform_calls_platform(void *, const void *current, uint32_t 
     test_platform_calls_api.event_record = test_platform_calls_event_record;
     test_platform_calls_api.log_write = test_platform_calls_log_write;
     test_platform_calls_api.test_body_ok = test_platform_calls_test_body_ok;
+    test_platform_calls_api.is_test_without_audio = test_platform_calls_is_test_without_audio;
     test_platform_calls_api.test_mouse_move = test_platform_calls_test_mouse_move;
     test_platform_calls_api.test_mouse_button_down = test_platform_calls_test_mouse_button_down;
     test_platform_calls_api.test_mouse_button_up = test_platform_calls_test_mouse_button_up;
