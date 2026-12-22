@@ -1,5 +1,6 @@
-// libcurl, loaded at run time, as the first request needs it, so a game links no libcurl (architecture.md, Each
-// system's client): its loading and the table of its functions, apart from what sends requests with it (request.c).
+// libcurl, loaded at run time, as the first request or WebSocket needs it, so a game links no libcurl (architecture.md,
+// Each system's client): its loading and the table of its functions, apart from what uses it (request.c and
+// websocket.c).
 
 #ifndef COG_NETWORK_LINUX_CURL_H
 #define COG_NETWORK_LINUX_CURL_H
@@ -16,11 +17,13 @@ typedef int CURLMcode; // CURLM_OK, or why not
 
 struct curl_slist;
 
-enum { CURLE_OK = 0, CURLM_OK = 0 };
+enum { CURLE_OK = 0, CURLE_FAILED_INIT = 2, CURLE_AGAIN = 81, CURLM_OK = 0 };
 
 enum { CURL_GLOBAL_DEFAULT = 3 };
 
 enum { CURL_ERROR_SIZE = 256 };
+
+enum { CURL_HTTP_VERSION_1_1 = 2 };
 
 enum { CURLPROTO_HTTP = 1 << 0, CURLPROTO_HTTPS = 1 << 1 };
 
@@ -32,8 +35,11 @@ typedef enum CURLoption {
     CURLOPT_NOBODY = 44,
     CURLOPT_POST = 47,
     CURLOPT_FOLLOWLOCATION = 52,
+    CURLOPT_HTTPPROXYTUNNEL = 61,
     CURLOPT_MAXREDIRS = 68,
+    CURLOPT_HTTP_VERSION = 84,
     CURLOPT_NOSIGNAL = 99,
+    CURLOPT_CONNECT_ONLY = 141,
     CURLOPT_TIMEOUT_MS = 155,
     CURLOPT_CONNECTTIMEOUT_MS = 156,
     CURLOPT_POSTREDIR = 161,
@@ -57,6 +63,7 @@ typedef enum CURLINFO {
     CURLINFO_EFFECTIVE_URL = 0x100000 + 1,
     CURLINFO_PRIVATE = 0x100000 + 21,
     CURLINFO_RESPONSE_CODE = 0x200000 + 2,
+    CURLINFO_ACTIVESOCKET = 0x500000 + 44,
 } CURLINFO;
 
 typedef struct CURLMsg {
@@ -79,11 +86,14 @@ CURLcode curl_global_init(long flags);
 CURL *curl_easy_init(void);
 CURLcode curl_easy_setopt(CURL *easy, CURLoption option, ...);
 CURLcode curl_easy_getinfo(CURL *easy, CURLINFO info, ...);
+CURLcode curl_easy_send(CURL *easy, const void *bytes, size_t size, size_t *sent);
+CURLcode curl_easy_recv(CURL *easy, void *bytes, size_t size, size_t *received);
 const char *curl_easy_strerror(CURLcode code);
 void curl_easy_cleanup(CURL *easy);
 struct curl_slist *curl_slist_append(struct curl_slist *list, const char *text);
 void curl_slist_free_all(struct curl_slist *list);
 CURLM *curl_multi_init(void);
+CURLMcode curl_multi_cleanup(CURLM *multi);
 CURLMcode curl_multi_add_handle(CURLM *multi, CURL *easy);
 CURLMcode curl_multi_remove_handle(CURLM *multi, CURL *easy);
 CURLMcode curl_multi_perform(CURLM *multi, int *running);
@@ -96,11 +106,14 @@ const char *curl_multi_strerror(CURLMcode code);
     X(curl_easy_init)                                                                                                  \
     X(curl_easy_setopt)                                                                                                \
     X(curl_easy_getinfo)                                                                                               \
+    X(curl_easy_send)                                                                                                  \
+    X(curl_easy_recv)                                                                                                  \
     X(curl_easy_strerror)                                                                                              \
     X(curl_easy_cleanup)                                                                                               \
     X(curl_slist_append)                                                                                               \
     X(curl_slist_free_all)                                                                                             \
     X(curl_multi_init)                                                                                                 \
+    X(curl_multi_cleanup)                                                                                              \
     X(curl_multi_add_handle)                                                                                           \
     X(curl_multi_remove_handle)                                                                                        \
     X(curl_multi_perform)                                                                                              \

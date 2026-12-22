@@ -133,12 +133,74 @@ void cog_network_websocket_finish_unsent(cog_network_websocket *websocket, cog_n
 // client ends none itself.
 void cog_network_drop_live_websockets(void);
 
+// ---- The framing (framing.c and handshake.c): the WebSocket protocol, RFC 6455, for a system whose client has none,
+// Linux and Android, which alone build it. It moves no byte itself: the client writes what the framing gives it to a
+// stream it has connected, TLS and all, and hands it what the stream gives. One thread may write as another reads, each
+// blocked as long as it likes: the framing guards what the two share.
+
+// Seconds with nothing sent after which a client ends a WebSocket that is closing, whose server never answers the close
+// or takes nothing more. The game has let go of the handle by then, or its server is broken.
+constexpr double cog_network_close_limit = 5;
+
+typedef struct cog_network_framing cog_network_framing;
+
+// A WebSocket's, its handshake waiting to be written.
+cog_network_framing *cog_network_framing_make(cog_network_websocket *websocket);
+
+// The hook close_websocket's part: all that is unsent goes out, then a close with code. From any thread. The writer is
+// then to look for output.
+void cog_network_framing_close(cog_network_framing *framing, int code);
+
+// The writer's: the next bytes to write, none for nothing yet, the same ones until it has written them. It looks for
+// more after each write, each read, whose answer may be a pong or a close, and each call of the game's.
+cog_bytes cog_network_framing_get_output(cog_network_framing *framing);
+void cog_network_framing_advance_output(cog_network_framing *framing, size_t size);
+
+// The reader's: the size bytes at bytes, as the stream gave them, however they are cut. It reads on until the stream or
+// the framing ends, since the framing drops what comes once the server is done.
+void cog_network_framing_receive(cog_network_framing *framing, const void *bytes, size_t size);
+
+// From any thread: the milliseconds until the client is to end the WebSocket whatever comes, 0 once it is to, -1 for no
+// limit. Each of the calls above may change it.
+int cog_network_framing_get_milliseconds_left(cog_network_framing *framing);
+
+// Ends the WebSocket with the code the framing has for it, 1006 where it has none, and frees the framing, which nothing
+// else touches by then. fmt says why where the framing does not know, such as the stream's own error.
+[[gnu::format(printf, 2, 3)]] void cog_network_framing_end(cog_network_framing *framing, const char *fmt, ...);
+
+// The handshake, the framing's own.
+typedef struct cog_network_handshake {
+    char accept[29];  // what the answer's Sec-WebSocket-Accept has to be
+    char line[512];   // the answer's line so far, line_size bytes, cut to fit: none that matters is as long
+    size_t line_size;
+    int status;       // 0 until the first line has come, -1 for one that is not HTTP's
+    bool is_whole;    // the answer has come, or as much of it as matters
+    bool has_upgrade, has_connection, has_accept, has_unasked;
+} cog_network_handshake;
+
+// What a server makes of a Sec-WebSocket-Key, 24 characters.
+void cog_network_make_accept(const char *key, char accept[29]);
+
+// The request for url's WebSocket, terminated, which the caller frees.
+char *cog_network_handshake_make_request(cog_network_handshake *handshake, const char *url);
+
+// Takes the answer's bytes, until it is whole, and gives how many it took: the rest are frames.
+size_t cog_network_handshake_take_answer(cog_network_handshake *handshake, const unsigned char *bytes, size_t size);
+
+// Whether a whole answer opens the WebSocket; else writes why not.
+bool cog_network_handshake_check_answer(const cog_network_handshake *handshake, char *why_not, size_t size);
+
+void cog_network_fill_random(void *bytes, size_t size);
+
 // ---- What a call refuses (check.c), on every system alike: what a browser or another system's client would.
 
 // Whether desc can be sent, or opened, and data sent on a WebSocket: false, failing call, for one that cannot.
 bool cog_network_check_request(const char *call, const cog_request_desc *desc);
 bool cog_network_check_websocket(const char *call, const cog_websocket_desc *desc);
 bool cog_network_check_message(const char *call, cog_bytes data, bool is_text);
+
+// How many of the size bytes at text come before the first that no UTF-8 has there, as RFC 3629 has it: size for all.
+size_t cog_network_get_valid_utf8_length(const unsigned char *text, size_t size);
 
 // The name in capitals of a method every system sends, however it is written: GET, HEAD, POST, PUT, PATCH, DELETE or
 // OPTIONS, all Android's client has but TRACE, which a browser forbids. "GET" for NULL, and NULL for any other.

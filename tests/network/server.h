@@ -32,6 +32,16 @@ static inline bool is_cut_between_pieces_told(void) {
 #endif
 }
 
+// Why this system runs no test of the server's WebSockets yet: cog has no client for them. The ticket that writes one
+// takes its system out of here.
+static inline const char *why_no_websockets(void) {
+#if defined(__linux__) && !defined(__ANDROID__)
+    return nullptr;
+#else
+    return "cog opens no WebSocket on this system yet";
+#endif
+}
+
 // Ends the test where there is no server to talk to: skipped, saying so, but failed on GitHub Actions, which has Node.
 #define REQUIRE_SERVER()                                                                                               \
     do {                                                                                                               \
@@ -117,12 +127,20 @@ static inline bool start_java_vm(void) {
     }                                                                                                                  \
     CHILD_WITH_SERVER(name##_child)
 
+// The same for one of WebSockets.
+#define TEST_WITH_WEBSOCKETS(name)                                                                                     \
+    TEST(name) {                                                                                                       \
+        if (why_no_websockets()) SKIP("%s", why_no_websockets());                                                      \
+        RUN_CHILD_WITH_SERVER(name##_child);                                                                           \
+    }                                                                                                                  \
+    CHILD_WITH_SERVER(name##_child)
+
 // ---- in the child
 
 static struct {
     int count;
     char last[512];
-} warnings; // what cog logged at COG_LOG_WARN, from any thread, each before the request it is about reads FAILED
+} warnings; // what cog logged at COG_LOG_WARN, from any thread, each before what it is about reads FAILED or CLOSED
 
 // The child's log sink: keeps each warning, and prints an error, which fails the test.
 static void keep_warning(void *, cog_log_level level, const char *message) {
@@ -144,7 +162,7 @@ static inline void compose_with_server(void) {
     core_api->on_log(keep_warning, nullptr);
 }
 
-// The url of the server's at path, over scheme, "http" or "https": good until 4 later calls.
+// The url of the server's at path, over scheme, such as "http" or "wss": good until 4 later calls.
 static inline const char *format_server_url(const char *scheme, const char *path) {
     static char urls[4][256];
     static int next;
@@ -188,4 +206,26 @@ static inline void check_text(int status, const char *text, cog_request request)
     CHECK_EQ_INT(status, network_api->request_get_status(request));
     CHECK_EQ_STR(text, read_text(request));
     network_api->request_close(request);
+}
+
+// GitHub's address, where the server reaches it. Where it does not, "", with no_network printed, which skips the test.
+static inline const char *find_github(void) {
+    static char address[64];
+    // As long as the system takes to say that nothing answers.
+    cog_request request =
+        send_and_wait((cog_request_desc){.url = format_server_url("http", "/github"), .timeout = 600});
+    if (network_api->request_get_status(request) == 200) snprintf(address, sizeof address, "%s", read_text(request));
+    else printf("%s", no_network);
+    network_api->request_close(request);
+    return address;
+}
+
+// Steps until websocket has a message, or none is to come, and gives whether it has.
+static inline bool wait_for_message(cog_websocket websocket, cog_websocket_message *out_message) {
+    for (;;) {
+        // Before the messages, so that a CLOSED one has no more to come.
+        bool is_closed = network_api->websocket_get_state(websocket) == COG_WEBSOCKET_CLOSED;
+        if (network_api->websocket_receive(websocket, out_message)) return true;
+        if (is_closed || !platform_api->test_step()) return false;
+    }
 }
