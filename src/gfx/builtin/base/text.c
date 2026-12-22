@@ -10,14 +10,14 @@
 // end, which the caret calls read. A style's mask lays out its code point in place of each character, a line break's
 // included, so the caret places keep the real string's offsets.
 //
-// Texts (gfx.h, Texts): a font, a string and a style kept as a resource, with an IME's composition shown inserted in
+// Texts (base.h, Texts): a font, a string and a style kept as a resource, with an IME's composition shown inserted in
 // the string, which its measures never hold, laid out by the main thread's work, queued by each create, update and
 // change of the composition and again each frame while the font's id loads or the layout's glyphs are pending, which
 // then swaps it in as the text's whole layout. One lock guards what every text was asked for, its measures, kept until
 // either changes, and its whole layout; what the work takes and lays out is the main thread's. A text lives while its
 // handle or its queued work holds it.
 
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"

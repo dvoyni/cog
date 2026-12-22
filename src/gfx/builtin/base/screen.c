@@ -1,10 +1,10 @@
 // Textures following the screen: made at the screen's size times their scale, and made again under the same object
 // whenever the screen's size has changed as a frame's target is acquired, so a game never makes its own targets again
-// on a resize (api.md, Textures; architecture.md, Graphics, Resources; gfx.h). The screen's size is the one the
+// on a resize (api.md, Textures; architecture.md, Graphics, Resources; base.h). The screen's size is the one the
 // window last reported, which a test's offscreen target follows too, and the frame's target has once acquired, so
 // every system's window shares this. All of it is the main thread's.
 
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"
@@ -35,7 +35,7 @@ static void set_size(cog_gfx_object *object, cog_size size) {
 
 bool cog_gfx_make_screen_sized(cog_gfx_object *object, char why[cog_gfx_why_size]) {
     set_size(object, cog_gfx_screen_scaled(platform_api->window_reported_size(), object->texture.screen_scale));
-    if (!cog_gfx_make(object, why)) return false;
+    if (!cog_gfx_hooks.make(object, why)) return false;
     if (following.count == following.capacity) {
         following.capacity = following.capacity ? following.capacity * 2 : 8;
         following.items = core_api->realloc(following.items, following.capacity * sizeof *following.items);
@@ -59,11 +59,11 @@ void cog_gfx_follow_screen(cog_size screen) {
         cog_size size = cog_gfx_screen_scaled(screen, object->texture.screen_scale);
         cog_size had = cog_gfx_mip_size(&object->texture, 0);
         if (size.w == had.w && size.h == had.h) continue;
-        cog_gfx_unmake(object);
+        cog_gfx_hooks.unmake(object);
         set_size(object, size);
         __atomic_add_fetch(&cog_gfx_screen_remakes, 1, __ATOMIC_RELAXED);
         char why[cog_gfx_why_size];
-        if (!cog_gfx_make(object, why))
+        if (!cog_gfx_hooks.make(object, why))
             core_api->fail_later("texture 0x%016" PRIx64 ": not made again at {%" PRId32 ", %" PRId32 "}: %s",
                            object->handle, size.w, size.h, why);
     }

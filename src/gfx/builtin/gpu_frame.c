@@ -18,13 +18,6 @@ static struct {
     cog_gfx_pass_plan plan;
 } frame;
 
-// The main thread's, from acquiring a target to presenting it: while the render callback runs.
-static thread_local bool rendering;
-
-bool cog_gfx_rendering(void) {
-    return rendering;
-}
-
 WGPUCommandEncoder cog_gfx_frame_encoder(void) {
     return frame.encoder;
 }
@@ -34,7 +27,7 @@ WGPUCommandEncoder cog_gfx_frame_encoder(void) {
 cog_gfx_texture cog_gfx_frame_begin(const cog_gfx_object *screen, cog_gfx_texture target) {
     cog_gfx_follow_screen(cog_gfx_mip_size(&screen->texture, 0));
     frame.encoder = wgpuDeviceCreateCommandEncoder(cog_gfx_device(), nullptr);
-    rendering = true;
+    cog_gfx_set_rendering(true);
     return target;
 }
 
@@ -64,7 +57,7 @@ static void end_pass(void) {
 }
 
 bool cog_gfx_frame_end(bool submit) {
-    rendering = false;
+    cog_gfx_set_rendering(false);
     end_pass();
     if (submit) {
         WGPUCommandBuffer commands = wgpuCommandEncoderFinish(frame.encoder, nullptr);
@@ -82,8 +75,9 @@ bool cog_gfx_frame_end(bool submit) {
 // ---- Passes
 
 bool cog_gfx_may_draw(const char *call) {
-    if (!rendering) core_api->fail_at_call(call, "valid only inside the render callback");
-    return rendering;
+    if (cog_gfx_rendering()) return true;
+    core_api->fail_at_call(call, "valid only inside the render callback");
+    return false;
 }
 
 bool cog_gfx_in_pass(void) {

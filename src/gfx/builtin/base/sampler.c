@@ -1,9 +1,9 @@
 // Samplers created from any thread with their filters, address mode, comparison and anisotropy, and made on the main
 // thread; the embedded "cog:samplers/*"; and the gets (api.md, Samplers and Resources; architecture.md, Graphics and
-// Resources; gfx.h).
+// Resources; base.h).
 
 #include "core/api.h"
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "cog.h"
 
 #include <inttypes.h>

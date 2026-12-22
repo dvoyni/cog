@@ -1,12 +1,23 @@
-// A pass's attachments and the rectangles drawn in it, checked before anything is encoded (api.md, Passes and Drawing;
-// architecture.md, Graphics, Passes and drawing; gfx.h), on the main thread.
+// Whether the render callback runs; and a pass's attachments and the rectangles drawn in it, checked before anything is
+// encoded (api.md, Passes and Drawing; architecture.md, Graphics, Passes and drawing; base.h), on the main thread.
 
 #include "core/api.h"
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "cog.h"
 
 #include <inttypes.h>
 #include <stdio.h>
+
+// The main thread's, from acquiring a target to presenting it: while the render callback runs.
+static thread_local bool is_rendering;
+
+bool cog_gfx_rendering(void) {
+    return is_rendering;
+}
+
+void cog_gfx_set_rendering(bool rendering) {
+    is_rendering = rendering;
+}
 
 // What one colour sample of format costs in WebGPU's maxColorAttachmentBytesPerSample, and where in it it starts.
 typedef struct sample_cost {

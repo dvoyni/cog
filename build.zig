@@ -54,9 +54,11 @@ const sources = [_]Sources{
     .{ .dir = "platform/builtin/web", .files = &.{ "cursor.c", "device.c", "display.c", "gamepads.c", "keyboard.c", "pointer.c", "run.c", "window.c" } },
     .{ .dir = "platform/builtin/windows", .files = &.{ "cursor.c", "device.c", "dinput.c", "gamepads.c", "hwnd.c", "input_pane.c", "keys.c", "mouse.c", "run.c", "text.c" } },
     .{ .dir = "platform/builtin/android", .files = &.{ "activity.c", "app_files.c", "device.c", "gamepads.c", "input.c", "insets.c", "log.c", "run.c", "text.c", "window.c" } },
-    .{ .dir = "gfx/builtin", .files = &.{ "api.c", "atlas.c", "buffer.c", "embedded.c", "error_scopes.c", "font.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
+    .{ .dir = "gfx/builtin/base", .files = &.{ "atlas.c", "buffer.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
+    .{ .dir = "gfx/builtin/base/web", .files = &.{"image.c"} },
+    .{ .dir = "gfx/builtin", .files = &.{ "api.c", "error_scopes.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c" } },
     .{ .dir = "gfx/builtin/native", .files = &.{"device.c"} },
-    .{ .dir = "gfx/builtin/web", .files = &.{ "device.c", "image.c", "webgpu.c" } },
+    .{ .dir = "gfx/builtin/web", .files = &.{ "bitmap.c", "device.c", "webgpu.c" } },
     .{ .dir = "audio/builtin", .files = &.{"api.c"} },
     .{ .dir = "audio/builtin/base", .files = &.{ "bus.c", "hooks.c", "sound.c", "spatial.c", "stream.c", "voice.c" } },
     .{ .dir = "audio/builtin/android", .files = &.{"outputs.c"} },
@@ -85,8 +87,8 @@ const vendor_sources = [_]Sources{
     .{ .dir = "audio/builtin", .files = &.{"miniaudio.c"}, .except = &.{ .ios, .web } },
     // miniaudio's devices on iOS must compile as Objective-C (architecture.md, Platform code).
     .{ .dir = "audio/builtin/ios", .files = &.{"miniaudio.m"} },
-    .{ .dir = "gfx/builtin", .files = &.{"stb_truetype.c"} },
-    .{ .dir = "gfx/builtin/native", .files = &.{"stb_image.c"} },
+    .{ .dir = "gfx/builtin/base", .files = &.{"stb_truetype.c"} },
+    .{ .dir = "gfx/builtin/base/native", .files = &.{"stb_image.c"} },
     // The Wayland protocols' code, under names of cog's own rather than internal, since the window's several files
     // call it (wayland.h).
     .{ .dir = "platform/builtin/linux", .files = &.{"wayland_protocols.c"} },

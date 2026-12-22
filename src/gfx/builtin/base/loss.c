@@ -7,7 +7,7 @@
 // The list is the main thread's: resources are made, released and lost there.
 
 #include "core/api.h"
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "platform/api.h"
 #include "cog.h"
 

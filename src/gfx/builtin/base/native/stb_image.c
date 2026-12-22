@@ -1,11 +1,11 @@
 // stb_image, compiled into cog with internal linkage, so that a game with its
 // own copy links without a clash (architecture.md, Libraries). Internal
 // linkage reaches no other file, so the image decoding that calls it belongs
-// in this one: cog_gfx_image_decode, gfx.h's, and cog_gfx_image_release. The
+// in this one: cog_gfx_image_decode, base.h's, and cog_gfx_image_release. The
 // web decodes images in the browser. It allocates through cog's allocator
 // (architecture.md, Errors), and decodes PNG and JPEG from memory only.
 
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 

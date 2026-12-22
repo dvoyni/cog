@@ -2,7 +2,7 @@
 // v1's, with its rules. One run splices the root and its includes into a list of output lines, collecting every
 // declaration first, then chooses the branches, so a #define holds for its whole shader wherever it stands.
 
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "core/api.h"
 
 #include <stdarg.h>

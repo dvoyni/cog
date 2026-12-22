@@ -11,7 +11,7 @@
 // failed or been destroyed, closing the reads still pending. A compiled shader is listed for a device loss, which
 // releases its GPU objects and marks it lost: its id's reload, or the game's create, puts a new shader in its place.
 
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"
@@ -91,7 +91,7 @@ static cog_file_state find_embedded(void *, const char *path, cog_bytes *text) {
 static void let_go(shader *s) {
     if (--s->holds) return;
     cog_gfx_made_remove(&s->made);
-    cog_gfx_shader_release(s->gpu);
+    cog_gfx_hooks.shader_release(s->gpu);
     cog_wgsl_reflection_destroy(s->reflection);
     core_api->free(s);
 }
@@ -123,7 +123,7 @@ static void fail_at(shader *s, const cog_wgsl *w, uint32_t line, uint32_t column
 // A device loss's release: s's GPU objects, its reflection kept, and it lost.
 static bool release_gpu(void *object) {
     shader *s = object;
-    cog_gfx_shader_release(s->gpu);
+    cog_gfx_hooks.shader_release(s->gpu);
     s->gpu = nullptr;
     return true;
 }
@@ -152,7 +152,7 @@ static void compile(void *data) {
         }
         if (prepare(s, w)) {
             cog_gfx_refusal refusal;
-            switch (cog_gfx_shader_compile((cog_bytes){w->text, w->size}, s->reflection, &s->gpu, &refusal)) {
+            switch (cog_gfx_hooks.shader_compile((cog_bytes){w->text, w->size}, s->reflection, &s->gpu, &refusal)) {
             case COG_GFX_NO_DEVICE:
             case COG_GFX_ANSWER_AWAITED: platform_api->loop_queue(compile, &s, sizeof s); return;
             case COG_GFX_COMPILED:

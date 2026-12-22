@@ -3,7 +3,7 @@
 // is skipped to its ';', and a function's body to its closing brace, so nothing inside one is read. A vertex entry
 // point's struct parameters are resolved once the whole module is read, since WGSL declares in any order.
 
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "core/api.h"
 
 #include <stdarg.h>

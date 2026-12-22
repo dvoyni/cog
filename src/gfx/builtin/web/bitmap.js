@@ -1,0 +1,22 @@
+// The images the browser decoded, base/web/image.js's, copied into textures on the GPU, for
+// src/gfx/builtin/web/bitmap.c (architecture.md, External libraries): copyExternalImageToTexture, which webgpu.h has no
+// call for, copies rectangles of one into a texture.
+
+cogImports.gfx_image_copy = (queue, texture, id, x, y, width, height, layer, toX, toY, why, whySize) => {
+  try {
+    objectOf(queue).copyExternalImageToTexture(
+      { source: gfxImages.get(id).bitmap, origin: { x, y } },
+      {
+        texture: objectOf(texture),
+        origin: { x: toX, y: toY, z: layer },
+        colorSpace: "srgb",
+        premultipliedAlpha: false,
+      },
+      { width, height },
+    );
+    return true;
+  } catch (error) {
+    writeSystemText(rejection(error), why, whySize);
+    return false;
+  }
+};

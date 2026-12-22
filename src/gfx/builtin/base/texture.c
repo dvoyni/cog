@@ -1,10 +1,10 @@
 // Textures created from any thread, of every type and format, with mip 0's data, and uploaded on the main thread;
 // their updates, mips generated, size and state, and the gets (api.md, Textures, Handles and formats; architecture.md,
-// Graphics and Resources; gfx.h). A desc is resolved into the shape the device makes, its defaults filled in, refusing
+// Graphics and Resources; base.h). A desc is resolved into the shape the device makes, its defaults filled in, refusing
 // what WebGPU forbids, and a screen-sized one checked as cog builds it.
 
 #include "core/api.h"
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "platform/api.h"
 #include "cog.h"
 
