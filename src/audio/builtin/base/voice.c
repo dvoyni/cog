@@ -404,6 +404,15 @@ static bool move_on(cog_audio_voice *voice, double step) {
     return on;
 }
 
+// Moves voice on by a frame of the mix, step of its sound's frames, and gives the frame's gain: its fade, whose end
+// ends a voice stopping, and its place, which ends one passing its sound's last frame without a loop.
+static float move_frame(cog_audio_voice *voice, double step) {
+    float gain = cog_audio_fade_next(&voice->fade);
+    voice->ended = voice->stopping && cog_audio_fade_over(&voice->fade);
+    if (!move_on(voice, step)) voice->ended = true;
+    return gain;
+}
+
 uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frames, uint32_t rate) {
     if (voice->ended) return 0;
     if (voice->paused) {
@@ -427,18 +436,27 @@ uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frame
             memset(out + written * 2, 0, (size_t)(frames - written) * 2 * sizeof *out);
             return frames;
         }
-        float t = (float)voice->between, gain = cog_audio_fade_next(&voice->fade), sides[2];
-        // A stop ends its voice with its fade.
-        voice->ended = voice->stopping && cog_audio_fade_over(&voice->fade);
-        interpolate(at, next, t, channels, sides);
+        float sides[2];
+        interpolate(at, next, (float)voice->between, channels, sides);
         if (channels == 1) sides[1] = sides[0];
         else if (voice->spatial) sides[0] = sides[1] = (sides[0] + sides[1]) / 2;
+        // The frames are read, so the stream may decode over them as the voice moves on.
+        float gain = move_frame(voice, step);
         for (uint32_t side = 0; side < 2; side++) out[written * 2 + side] = sides[side] * gain * side_gains[side];
         written++;
-        // A sound that does not loop ends with its last frame.
-        if (!move_on(voice, step)) voice->ended = true;
     }
     return written;
+}
+
+void cog_audio_voice_advance(cog_audio_voice *voice, uint64_t frames, uint32_t rate) {
+    if (voice->stream) core_api->log(COG_LOG_FATAL, "audio: a voice with a stream moved on without rendering");
+    if (voice->paused) return;
+    if (!voice->sound->frame_count) {
+        voice->ended = true;
+        return;
+    }
+    const double step = step_at(voice, rate);
+    for (uint64_t moved = 0; moved < frames && !voice->ended; moved++) move_frame(voice, step);
 }
 
 uint32_t cog_audio_voice_resample(cog_audio_voice *voice, float *out, uint32_t frames, uint32_t rate, bool *finished) {

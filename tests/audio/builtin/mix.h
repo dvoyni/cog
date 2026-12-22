@@ -1,11 +1,12 @@
-// What audio's tests share: WAV files of 32-bit floats, which the mix gives back exactly; and the engine run offscreen
-// without an audio device and on a fake surface, making no GPU device, sounds created and decoded and looked into, the
-// mix rendered and compared, a sine's frequency read from it, and the skips of what the web's mix has not got.
+// What the tests of builtin audio share, beside sounds.h: the engine run offscreen without an audio device and on a fake
+// surface, making no GPU device, sounds looked into, the mix rendered and compared, a sine's frequency read from it, and
+// the skips of what the web's mix has not got.
 
 #pragma once
 
 #include "audio/builtin/audio.h"
 #include "platform/builtin/platform.h"
+#include "../sounds.h"
 #include "cog.h"
 #include "test.h"
 
@@ -16,50 +17,6 @@
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #endif
-
-// The rate of the WAV files, the mix's without a device, and the most frames of stereo one holds.
-constexpr uint32_t rate = 48000, most_wav_frames = 2 * rate;
-
-static unsigned char wav[44 + most_wav_frames * 2 * sizeof(float)];
-
-static inline void put_u16(unsigned char *at, uint16_t value) {
-    at[0] = (unsigned char)value;
-    at[1] = (unsigned char)(value >> 8);
-}
-
-static inline void put_u32(unsigned char *at, uint32_t value) {
-    put_u16(at, (uint16_t)value);
-    put_u16(at + 2, (uint16_t)(value >> 16));
-}
-
-// The test waveform's sample: each its own value, from -0.5 to 0.5, so the mix gives it back exactly.
-static inline float waveform_at(uint32_t sample) {
-    return (float)((sample * 37 + sample % 2 * 11) % 200) / 200 - 0.5f;
-}
-
-// A WAV file at sample_rate of frames of channels from samples, interleaved, in wav until the next.
-static inline cog_bytes wav_at(const float *samples, uint32_t frames, uint32_t channels, uint32_t sample_rate) {
-    uint32_t size = frames * channels * sizeof(float);
-    memcpy(wav, "RIFF", 4);
-    put_u32(wav + 4, 36 + size);
-    memcpy(wav + 8, "WAVEfmt ", 8);
-    put_u32(wav + 16, 16);
-    put_u16(wav + 20, 3); // IEEE float
-    put_u16(wav + 22, (uint16_t)channels);
-    put_u32(wav + 24, sample_rate);
-    put_u32(wav + 28, sample_rate * channels * sizeof(float));
-    put_u16(wav + 32, (uint16_t)(channels * sizeof(float)));
-    put_u16(wav + 34, 32);
-    memcpy(wav + 36, "data", 4);
-    put_u32(wav + 40, size);
-    memcpy(wav + 44, samples, size);
-    return (cog_bytes){wav, 44 + size};
-}
-
-// A WAV file at rate, the mix's.
-static inline cog_bytes wav_of(const float *samples, uint32_t frames, uint32_t channels) {
-    return wav_at(samples, frames, channels, rate);
-}
 
 // Skips a test on the web, saying why: what its mix does not do yet, or has not got.
 #if defined(__wasm__)
@@ -73,25 +30,12 @@ static inline cog_gfx_texture acquire_none(void) {
     return (cog_gfx_texture){};
 }
 
-static void (*checks)(void);
-
-static inline int body_checking(void *) {
-    checks();
-    return 0;
-}
-
 // Runs check as the body, offscreen without an audio device, rendering nothing, each update calling update.
 static inline void run_without_device(cog_update_fn update, void (*check)(void)) {
     checks = check;
     cog_hooks.acquire = acquire_none;
     platform_api->on_update(update, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_checking, nullptr));
-}
-
-// Steps until sound is no longer pending, however long its decode takes, and gives its state.
-static inline cog_resource_state settle(cog_sound sound) {
-    while (audio_api->sound_get_state(sound) == COG_RESOURCE_PENDING) platform_api->test_step();
-    return audio_api->sound_get_state(sound);
 }
 
 // Steps until the id is no longer pending, however long its loader's work takes, and gives its state. An id's sound
@@ -121,17 +65,6 @@ static inline void hear_errors(void) {
 // Steps until count errors have been logged since hear_errors.
 static inline void wait_for_errors(uint32_t count) {
     while (__atomic_load_n(&errors_logged, __ATOMIC_ACQUIRE) < count) platform_api->test_step();
-}
-
-// A sound decoded from data, or streamed, settled.
-static inline cog_sound created_from(cog_bytes data, bool stream) {
-    cog_sound sound = audio_api->sound_create(core_api->new_resource_id(), data, stream);
-    settle(sound);
-    return sound;
-}
-
-static inline cog_sound decoded_from(cog_bytes data) {
-    return created_from(data, false);
 }
 
 constexpr uint32_t most_frames = rate + 2048;
