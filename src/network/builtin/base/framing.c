@@ -31,6 +31,7 @@ constexpr int protocol_error_code = 1002;
 constexpr int no_code = 1005;
 constexpr int dropped_code = 1006;
 constexpr int bad_text_code = 1007;
+constexpr int too_large_code = 1009;
 
 struct cog_network_framing {
     cog_network_websocket *websocket;
@@ -347,8 +348,9 @@ static void take_payload(cog_network_framing *framing, const unsigned char *byte
     if ((framing->header[0] & opcode_bits) >= close_opcode) {
         memcpy(framing->control + framing->control_size, bytes, size);
         framing->control_size += size;
-    } else {
-        cog_network_websocket_add_received(framing->websocket, bytes, size, framing->is_text, false);
+    } else if (!cog_network_websocket_add_received(framing->websocket, bytes, size, framing->is_text, false)) {
+        fail_connection(framing, too_large_code, "its messages are past max_unread");
+        return;
     }
     framing->payload_left -= size;
     if (!framing->payload_left) end_frame(framing);

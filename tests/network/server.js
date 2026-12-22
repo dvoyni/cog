@@ -177,6 +177,11 @@ const answers = {
   async messages(request, response, name) {
     answer(response, 200, await getHappening("messages", name).promise);
   },
+  // Answers once the WebSocket under name has sent back two messages.
+  async sent(request, response, name) {
+    await getHappening("sent", name).promise;
+    answer(response, 200, "sent");
+  },
   // GitHub's address, or 503 where it does not answer.
   github: (request, response) =>
     findGithub().then((address) => answer(response, 200, address), (error) => answer(response, 503, String(error))),
@@ -282,14 +287,42 @@ async function noteMessages(socket, name) {
   getHappening("messages", name).resolve(lines.join("\n"));
 }
 
+// Each message back, and the close, telling onSent how many messages have gone back.
+async function echoMessages(socket, onSent = () => {}) {
+  let count = 0;
+  for await (const { kind, data } of readMessages(socket)) {
+    if (kind === "close") socket.end(makeFrame(0x88, data));
+    else socket.write(makeFrame(kind === "text" ? 0x81 : 0x82, data), () => onSent(++count));
+  }
+}
+
 // What each WebSocket's address does once it is open, by the part of its path after /websocket, given those after that.
 const websockets = {
   // Each message back, and the close.
-  async echo(socket) {
-    for await (const { kind, data } of readMessages(socket)) {
-      if (kind === "close") socket.end(makeFrame(0x88, data));
-      else socket.write(makeFrame(kind === "text" ? 0x81 : 0x82, data));
-    }
+  echo: echoMessages,
+  // The same, once it is released, saying so once two have gone back.
+  async "echo-released"(socket, name) {
+    await getHappening("released", name).promise;
+    await echoMessages(socket, (count) => {
+      if (count === 2) getHappening("sent", name).resolve();
+    });
+  },
+  // Nothing is read until it is released.
+  async hold(socket, name) {
+    await getHappening("released", name).promise;
+    for await (const { kind, data } of readMessages(socket)) if (kind === "close") socket.end(makeFrame(0x88, data));
+  },
+  // Messages of 300 bytes with no end, until the client closes, which is noted.
+  async flood(socket, name) {
+    const frame = makeFrame(0x81, "300 bytes, padded with spaces".padEnd(300));
+    // One a turn, since a client that reads as fast as this writes would leave none to read its close in.
+    const send = () => {
+      if (!socket.writable) return;
+      if (socket.write(frame)) setImmediate(send);
+      else socket.once("drain", send);
+    };
+    send();
+    await noteMessages(socket, name);
   },
   note: noteMessages,
   // Two messages in pieces, a ping between those of the first.

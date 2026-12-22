@@ -1,12 +1,13 @@
 // base's WebSockets under a client of the test's own, in the place of the system's: what a client is handed, the
-// messages it takes and gives, how it ends a WebSocket, what the game then reads, and when one is freed
-// (network/builtin/base/base.h).
+// messages it takes and gives, their limits, how it ends a WebSocket, what the game then reads, what a quit does to
+// one, and when one is freed (network/builtin/base/base.h).
 
 #include "allocations.h"
 #include "cog.h"
 #include "network/builtin/base/base.h"
 #include "test.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 // ---- the test's client, which keeps the WebSocket it is handed until the test ends it
@@ -196,6 +197,84 @@ TEST(what_came_before_a_close_is_received_after_it_but_for_half_a_message) {
     network_api->websocket_close(websocket);
 }
 
+// ---- max_unread
+
+static bool add_bytes(size_t size, bool is_last) {
+    static const unsigned char bytes[100];
+    return cog_network_websocket_add_received(handed_websocket, bytes, size, false, is_last);
+}
+
+static cog_websocket open_with_100_unread(void) {
+    cog_websocket websocket =
+        network_api->websocket_open(&(cog_websocket_desc){.url = "wss://game.example/play?token=1", .max_unread = 100});
+    cog_network_websocket_set_open(handed_websocket);
+    return websocket;
+}
+
+static void take_bytes(cog_websocket websocket, size_t size) {
+    cog_websocket_message message;
+    CHECK(network_api->websocket_receive(websocket, &message));
+    CHECK_EQ_UINT(size, message.data.size);
+}
+
+static const char past_max_unread[] = "3 network: WebSocket wss://game.example/play closed with 1006: more than "
+                                      "max_unread, 100 bytes, would wait for the game";
+
+TEST(up_to_max_unread_bytes_wait_and_what_the_game_takes_makes_room) {
+    use_test_client();
+    cog_websocket websocket = open_with_100_unread();
+    CHECK(add_bytes(100, true));
+    CHECK(add_bytes(0, true));
+    take_bytes(websocket, 100);
+    CHECK(add_bytes(60, true));
+    CHECK(add_bytes(30, false));
+    CHECK(add_bytes(10, true));
+    take_bytes(websocket, 0);
+    take_bytes(websocket, 60);
+    CHECK(add_bytes(60, true));
+    take_bytes(websocket, 40);
+    take_bytes(websocket, 60);
+    CHECK_EQ_INT(0, log_count);
+    end_and_close(websocket);
+}
+
+TEST(past_max_unread_the_client_is_told_to_end_it_and_the_game_reads_1006_and_what_waited) {
+    use_test_client();
+    cog_websocket websocket = open_with_100_unread();
+    CHECK(add_bytes(60, true));
+    CHECK(!add_bytes(41, true));
+    // Room for it comes too late: a message is missing by then.
+    take_bytes(websocket, 60);
+    CHECK(!add_bytes(1, true));
+    CHECK(receives_none(websocket));
+    cog_network_websocket_end(handed_websocket, 1000, "the client's own reason");
+    CHECK_EQ_INT(COG_WEBSOCKET_CLOSED, network_api->websocket_get_state(websocket));
+    CHECK_EQ_INT(1006, network_api->websocket_get_close_code(websocket));
+    CHECK_EQ_STR(past_max_unread, logged);
+    network_api->websocket_close(websocket);
+
+    // Its pieces count before the last has come.
+    websocket = open_with_100_unread();
+    CHECK(add_bytes(60, true));
+    CHECK(add_bytes(40, false));
+    CHECK(!add_bytes(1, false));
+    logged[0] = 0;
+    cog_network_websocket_end(handed_websocket, 1006, "");
+    CHECK_EQ_STR(past_max_unread, logged);
+    take_bytes(websocket, 60);
+    CHECK(receives_none(websocket));
+    network_api->websocket_close(websocket);
+}
+
+TEST(what_arrives_once_the_game_closed_it_waits_for_nobody_and_is_past_no_limit) {
+    use_test_client();
+    network_api->websocket_close(open_with_100_unread());
+    CHECK(add_bytes(100, true));
+    CHECK(add_bytes(100, true));
+    cog_network_websocket_end(handed_websocket, 1000, "");
+    CHECK_EQ_INT(0, log_count);
+}
+
 // ---- sending
 
 TEST(what_is_sent_while_connecting_waits_in_order_and_is_told_to_the_client_only_once_open) {
@@ -237,6 +316,60 @@ TEST(a_message_taken_counts_as_unsent_until_the_client_finishes_it) {
     end_and_close(websocket);
 }
 
+TEST(a_send_with_more_than_16_mb_unsent_returns_false_in_silence_until_some_has_gone_out) {
+    use_test_client();
+    constexpr size_t limit = 16 * 1024 * 1024;
+    unsigned char *bytes = calloc(1, limit);
+    CHECK(bytes);
+    cog_websocket websocket = open_plain();
+    char before[256];
+    snprintf(before, sizeof before, "%s", core_api->get_last_error());
+    // The first two while it connects.
+    CHECK(network_api->websocket_send(websocket, (cog_bytes){bytes, limit}, false));
+    CHECK(send_text(websocket, "!"));
+    CHECK(!send_text(websocket, "no"));
+    CHECK_EQ_UINT(limit + 1, network_api->websocket_get_unsent(websocket));
+    cog_network_websocket_set_open(handed_websocket);
+    CHECK(!send_text(websocket, "no"));
+    CHECK_EQ_INT(0, send_count);
+    CHECK_EQ_INT(0, log_count);
+    CHECK_EQ_STR(before, core_api->get_last_error());
+
+    cog_network_websocket_finish_unsent(handed_websocket, cog_network_websocket_take_unsent(handed_websocket));
+    CHECK_EQ_UINT(1, network_api->websocket_get_unsent(websocket));
+    CHECK(send_text(websocket, "yes"));
+    CHECK(takes("!", true));
+    CHECK(takes("yes", true));
+    end_and_close(websocket);
+    free(bytes);
+}
+
+static size_t handed_over_size;
+
+static size_t get_handed_over_size(const cog_network_websocket *websocket) {
+    return websocket == handed_websocket ? handed_over_size : 0;
+}
+
+TEST(what_a_client_has_handed_over_to_a_system_that_counts_it_itself_is_unsent_too) {
+    use_test_client();
+    cog_network_hooks.count_handed_over_bytes = get_handed_over_size;
+    handed_over_size = 16 * 1024 * 1024 - 2;
+    cog_websocket websocket = open_plain();
+    CHECK(send_text(websocket, "one"));
+    CHECK_EQ_UINT(3, network_api->websocket_get_unsent(websocket)); // it is not asked while it connects
+    cog_network_websocket_set_open(handed_websocket);
+    CHECK_EQ_UINT(handed_over_size + 3, network_api->websocket_get_unsent(websocket));
+    CHECK(!send_text(websocket, "two"));
+    handed_over_size = 10;
+    CHECK(send_text(websocket, "two"));
+    CHECK_EQ_UINT(16, network_api->websocket_get_unsent(websocket));
+    CHECK(takes("one", true));
+    CHECK(takes("two", true));
+    cog_network_websocket_end(handed_websocket, 1000, "");
+    CHECK_EQ_UINT(0, network_api->websocket_get_unsent(websocket));
+    network_api->websocket_close(websocket);
+}
+
 TEST(a_send_once_closed_returns_false_in_silence_and_nothing_is_left_unsent) {
     use_test_client();
     cog_websocket websocket = open_plain();
@@ -272,6 +405,16 @@ TEST(an_end_is_logged_as_a_warning_with_its_code_without_the_urls_query) {
     websocket = open_plain();
     cog_network_websocket_end(handed_websocket, 1001, "%s", "");
     CHECK_EQ_STR("3 network: WebSocket wss://game.example/play closed with 1001", logged);
+    network_api->websocket_close(websocket);
+}
+
+TEST(a_reason_is_logged_without_what_no_log_should_print) {
+    use_test_client();
+    cog_websocket websocket = open_plain();
+    cog_network_websocket_end(handed_websocket, 4000, "%s",
+                              "caf\xc3\xa9\r\n\t\x1b[31m \x7f\xc2\x80\xc2\x9b\xc2\xa0\xe2\x82\xac\x9b\xff!\xc3");
+    CHECK_EQ_STR("3 network: WebSocket wss://game.example/play closed with 4000: "
+                 "caf\xc3\xa9[31m \xc2\xa0\xe2\x82\xac!", logged);
     network_api->websocket_close(websocket);
 }
 
@@ -329,6 +472,100 @@ TEST(closing_a_websocket_leaves_its_client_to_send_the_rest_and_close_with_1000_
         cog_network_websocket_end(handed_websocket, 1000, "bye");
         CHECK_EQ_INT(0, log_count);
     }
+}
+
+// ---- a quit and a suspend
+
+#if defined(__wasm__)
+constexpr int quit_code = 1000; // a page may send no other
+#else
+constexpr int quit_code = 1001;
+#endif
+
+static cog_job ending_job;
+
+static bool end_closed(void *payload, uint32_t) {
+    cog_network_websocket_end(payload, quit_code, "bye");
+    return true;
+}
+
+// The client's end comes from a thread of its own.
+static void end_on_close(cog_network_websocket *websocket, int code) {
+    count_close(websocket, code);
+    ending_job = core_api->job_run(end_closed, websocket, 1, COG_JOB_HIGH);
+}
+
+TEST(a_quit_closes_a_websocket_once_in_silence_and_waits_for_its_end) {
+    use_test_client();
+    cog_network_hooks.close_websocket = end_on_close;
+    cog_websocket websocket = open_plain();
+    cog_network_websocket_set_open(handed_websocket);
+    cog_network_wait_at_quit();
+    CHECK_EQ_INT(1, close_count);
+    CHECK_EQ_INT(quit_code, close_code);
+    core_api->job_wait(ending_job);
+    core_api->job_release(ending_job);
+    CHECK_EQ_INT(COG_WEBSOCKET_CLOSED, network_api->websocket_get_state(websocket));
+    CHECK_EQ_INT(quit_code, network_api->websocket_get_close_code(websocket));
+    network_api->websocket_close(websocket);
+    CHECK_EQ_INT(1, close_count);
+    CHECK_EQ_INT(0, log_count);
+}
+
+// The one closed before the quit is waited for, and neither is told twice. On the web, whose page cannot wait, none is.
+TEST(a_quits_wait_for_websockets_that_do_not_end_is_over_after_a_second) {
+    use_test_client();
+    cog_websocket closed_before = open_plain();
+    cog_network_websocket *closed_client = handed_websocket;
+    network_api->websocket_close(closed_before);
+    CHECK_EQ_INT(1000, close_code);
+    double start = core_api->get_time();
+    cog_network_wait_at_quit();
+#if !defined(__wasm__)
+    CHECK(core_api->get_time() - start >= 1);
+#endif
+    CHECK_EQ_INT(1, close_count);
+
+    cog_websocket websocket = open_plain();
+    cog_network_websocket_set_open(handed_websocket);
+    start = core_api->get_time();
+    cog_network_wait_at_quit();
+#if !defined(__wasm__)
+    CHECK(core_api->get_time() - start >= 1);
+#endif
+    CHECK_EQ_INT(2, close_count);
+    CHECK_EQ_INT(quit_code, close_code);
+    CHECK_EQ_INT(COG_WEBSOCKET_OPEN, network_api->websocket_get_state(websocket));
+    network_api->websocket_close(websocket);
+    CHECK_EQ_INT(2, close_count);
+    cog_network_websocket_end(handed_websocket, 1006, "dropped");
+    cog_network_websocket_end(closed_client, 1006, "dropped");
+    (void)start;
+}
+
+static void quit_while_opening(cog_network_websocket *websocket) {
+    keep_websocket(websocket);
+    cog_network_wait_at_quit();
+}
+
+TEST(a_quit_closes_no_websocket_before_its_client_has_been_handed_it) {
+    use_test_client();
+    cog_network_hooks.open_websocket = quit_while_opening;
+    cog_websocket websocket = open_plain();
+    CHECK_EQ_INT(0, close_count);
+    end_and_close(websocket);
+}
+
+TEST(a_suspend_leaves_a_websocket_alone_and_what_arrives_meanwhile_waits) {
+    use_test_client();
+    cog_websocket websocket = open_plain();
+    cog_network_websocket_set_open(handed_websocket);
+    cog_network_wait_at_suspend(1e6);
+    add_text("meanwhile");
+    CHECK_EQ_INT(0, close_count);
+    CHECK_EQ_INT(COG_WEBSOCKET_OPEN, network_api->websocket_get_state(websocket));
+    CHECK(receives(websocket, "meanwhile", true));
+    end_and_close(websocket);
 }
 
 // ---- a WebSocket's memory, and its two owners at once
