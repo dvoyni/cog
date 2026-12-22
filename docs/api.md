@@ -251,7 +251,7 @@ Never wait on a job whose items can return false: in the single-threaded web bui
 
 A job's handle answers until the game releases it with `job_release`: a finished job never released reads done with its count for good, and keeps 16 bytes for it, so a game that runs jobs every frame releases each once it no longer asks about it. Releasing a running job detaches it, as `pthread_detach` detaches a thread: its items run to the end, and its memory goes when it finishes. From the release on the handle is stale (see Handles): a call given it does nothing, returns its zero value and logs the stale use. Releasing job 0 does nothing; releasing a job twice is a stale use.
 
-The background budget is the main thread's time per frame for background work, 4 ms by default. It is soft: an item started within it finishes past it. With 0 no background item runs on the main thread, so in single-thread mode background jobs never progress; a negative budget does nothing and sets the last error.
+The background budget is the main thread's time per frame for background work, 4 ms by default. It is soft: an item started within it finishes past it. With 0 no background item runs on the main thread, so in single-thread mode background jobs never progress; a negative budget does nothing and sets the last error. Under `cog_test_run` background items run on the main thread, inside each step, with worker threads too (see Tests).
 
 ```c
     // Jobs.
@@ -951,7 +951,7 @@ What a test's body, which `cog_test_run` calls (see Tests, at the end), drives t
 
 ```c
     // Tests: cog_test_run's body drives the engine with these, in place of cog_run's loop.
-    // One display frame: the injected events, every update due (waited for), background jobs within the budget, render
+    // One display frame: the injected events, every update due (waited for), a round of background jobs, render
     // and present, which draws what the updates left. Time advances by frame_time, and the updates due are those whose
     // slots fall within it. false once the engine has quit; the step whose update quit renders nothing.
     bool (*test_step)(void);
@@ -1049,7 +1049,7 @@ void cog_run(void);   // called once from the game's main(), after the compositi
 void *cog_platform_builtin_plugin(const void *current, uint32_t *out_version);
 ```
 
-**Requires:** core. **Uses if present:** gfx, audio and scene, which `cog_run` and `cog_test_run` reach through the registry, each by what its section's What `cog_run` calls gives: without gfx they run headless, no window opening and nothing rendered, and a windowed `cog_test_run` runs offscreen; without audio there is no audio device; without scene the default render draws nothing and there are no debug shapes. `cog_run` and `cog_test_run` require core and platform, and stop at once where either is missing: without core, a line on the console names it; without platform, a fatal log.
+**Requires:** core. **Uses if present:** gfx, audio and scene, which `cog_run` and `cog_test_run` reach through the registry, each by what its section's What `cog_run` calls gives: without gfx they run with no window opening and nothing rendered, and a windowed `cog_test_run` runs offscreen; without audio there is no audio device; without scene the default render draws nothing and there are no debug shapes. `cog_run` and `cog_test_run` require core and platform, and stop at once where either is missing: without core, a line on the console names it; without platform, a fatal log.
 
 ## gfx
 
@@ -3344,7 +3344,7 @@ void *cog_tween_builtin_plugin(const void *current, uint32_t *out_version);
 
 ## Tests
 
-Declared in `cog/test.h`, which includes `cog/plugins/core.h` and `cog/math.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md): `cog_test_run`, a plain export, calls the registered platform's `test_run` (platform, The loop's run), which starts the engine and calls the test's body, which steps it with `platform_api->test_step`, injects events with platform's other test fields, renders the mix with `audio_api->test_render` and clicks elements with `ui_api->test_click` (platform, audio and ui, Tests). Composed without gfx, a test runs headless: offscreen whatever its desc says, with no target, so nothing renders. Every build of the libraries has it, so games may test their own code with it. On Android, a plain executable run through `adb shell` runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs on cog's thread. Some Android GPU drivers, Mali's among them, crash in their static destructors when a process exits normally with its device alive, so a test program run there ends with `_Exit` once its output is flushed, as cog's harness does. On iOS, a plain executable, as `xcrun simctl spawn` runs one in the Simulator, runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs inside UIKit's launch, each step pumping the main run loop. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137, so its steps and renders can wait for the browser.
+Declared in `cog/test.h`, which includes `cog/plugins/core.h` and `cog/math.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md): `cog_test_run`, a plain export, calls the registered platform's `test_run` (platform, The loop's run), which starts the engine and calls the test's body, which steps it with `platform_api->test_step`, injects events with platform's other test fields, renders the mix with `audio_api->test_render` and clicks elements with `ui_api->test_click` (platform, audio and ui, Tests). Composed without gfx, a test runs offscreen whatever its desc says, with no target, so nothing renders. In every test, background jobs, and so loads, move only as the body steps, one round a step on the main thread, whatever the worker threads, so a body that waits for one steps as it waits, and a load takes the same steps every run; and an error's repeats are counted by the steps' time (see Jobs and Errors in architecture.md). Every build of the libraries has it, so games may test their own code with it. On Android, a plain executable run through `adb shell` runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs on cog's thread. Some Android GPU drivers, Mali's among them, crash in their static destructors when a process exits normally with its device alive, so a test program run there ends with `_Exit` once its output is flushed, as cog's harness does. On iOS, a plain executable, as `xcrun simctl spawn` runs one in the Simulator, runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs inside UIKit's launch, each step pumping the main run loop. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137, so its steps and renders can wait for the browser.
 
 ```c
 typedef struct cog_test_desc {

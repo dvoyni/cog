@@ -359,7 +359,7 @@ typedef struct cog_platform_api {
     COG_THREADSAFE void (*file_close)(cog_file file);   // releases the results, or abandons a pending operation
 
     // Tests: cog_test_run's body drives the engine with these, in place of cog_run's loop.
-    // One display frame: the injected events, every update due (waited for), background jobs within the budget, render
+    // One display frame: the injected events, every update due (waited for), a round of background jobs, render
     // and present, which draws what the updates left. Time advances by frame_time, and the updates due are those whose
     // slots fall within it. false once the engine has quit; the step whose update quit renders nothing.
     bool (*test_step)(void);

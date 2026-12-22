@@ -1,9 +1,9 @@
 # cog v0.2.0 spec
 
 What v0.2.0 builds, framed for implementation.
-- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Scene](architecture.md#scene), [UI](architecture.md#ui), [Tween](architecture.md#tween) and [Plugins](architecture.md#plugins) sections above all.
+- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Scene](architecture.md#scene), [UI](architecture.md#ui), [Tween](architecture.md#tween), [Headless](architecture.md#headless) and [Plugins](architecture.md#plugins) sections above all.
 - The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. Until a ticket lands, the [API surface](#the-api-surface) below says what api.md will hold.
-- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween, and so is every decision of the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806), which makes each module a plugin, and so is every decision of the map [cog: implementations, each api's plugins side by side in src/<module>/<impl>/, builtin the first, and plugin headers under include/cog/plugins/](https://github.com/dvoyni/cog/issues/1845), which lays each api's implementations side by side, the builtin the first. The first is built and merged; this spec now frames the others, and keeps the first's parts as the record of what was built.
+- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween, and so is every decision of the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806), which makes each module a plugin, and so is every decision of the map [cog: implementations, each api's plugins side by side in src/<module>/<impl>/, builtin the first, and plugin headers under include/cog/plugins/](https://github.com/dvoyni/cog/issues/1845), which lays each api's implementations side by side, the builtin the first, and so is every decision of the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), which adds the second. The first is built and merged; this spec now frames the others, and keeps the first's parts as the record of what was built.
 - This spec restates none of it. It adds:
   - the user stories;
   - the API surface api.md is built to;
@@ -37,6 +37,7 @@ A game whose state changes in steps, a turn-based or a strategy game, still smoo
 - Every module is linked into every game, whatever it uses: the modules call each other directly, and `cog_run` calls audio and gfx by name.
 - The Go engine had plugins, composed by the game, each binding what it offered; cog lost them in the port to C.
 - Each api has one implementation, named after its module, `cog_gfx_plugin`, with its code spread through `src/gfx/` and its header beside the registry's: there is no place for a second, a headless gfx for servers and tests or a store's own, to sit beside it.
+- A server or a tool has to bring up a window, a GPU and a sound card it never uses, or do without scene's meshes, picks and sounds. And cog's own tests of logic, scene's, ui's and the release game's, need a display server and a GPU driver to run, so CI fails on the compositors, focus and drivers rather than on the logic, and a load lands on another step each run.
 
 ## Solution
 
@@ -56,6 +57,7 @@ cog v0.2.0: scene as a simple ECS.
 - **Tweens on the game's own model.** The game keeps its true state as it likes and changes it at once; the tween module holds timed overrides on it, tweens, holds, sequences and markers on timelines the game steps, named by string paths cog only hashes. A view hands each value in and gets the shown one back, so cog never reads the model and calls back into the game for nothing but its own easings.
 - **Plugins.** Each module but math publishes one api, a versioned struct of functions, held in a registry. The game composes its plugins first in `main()`, cog's builtins and its own; a plugin constructor is handed what is there and wraps it, keeps it or replaces it. A game calls `scene_api->sprite_component(world)` through the struct it got. Modules reach each other only through the registry and only by what is public, so a game's plugin can do what a builtin does, and a module a game leaves out is not linked.
 - **Implementations side by side.** Each api's implementations share the api alone: each module's code is its builtin's own, in `src/<module>/builtin/`, ready for `headless/` and a store's beside it, each filling its api's struct from its own code and registered under the api's one name. The apis' headers sit in `include/cog/plugins/`. `cog_run` and `cog_test_run` run the registered platform's loop.
+- **Headless platform, gfx and audio,** registered in the builtins' place: a virtual window, resources loaded with no GPU, voices that move on the loop's time with no sound card. A server or a tool runs scene, ui and the rest unchanged over them, and so do cog's tests of logic. In every test loads take the same steps each run.
 
 ## User Stories
 
@@ -299,6 +301,29 @@ Implementations:
 179. As cog's owner, I want a module's tests that read its builtin's private header apart from those through the api alone, so that the api-only ones are ready for another implementation to pass.
 180. As cog's owner, I want each module moved alone, green on every target, its build, includes, tests and docs with it, so that a move that breaks is found and undone alone.
 
+Headless:
+
+181. As a game developer, I want to register a headless platform, gfx and audio in the builtins' place, so that my server runs my game's code with no window, GPU or sound card.
+182. As a game developer, I want each headless implementation to stand alone, so that a tool renders offscreen on a real GPU with no window, or a game runs silent.
+183. As a server's developer, I want one update a frame, paced to wall time that never feeds the clock, so that the simulation's steps are the same however late a frame comes.
+184. As a server's developer, I want Ctrl+C, a service's stop and the console's close to ask my game to close as its window would, so that its saves finish.
+185. As a server's developer, I want the real machine's info and real files, so that the server logs where it runs and keeps its data.
+186. As a server's developer, I want meshes to load with no GPU, so that bounds and picks work.
+187. As a server's developer, I want voices to start and end on the loop's time, so that what waits for a sound's end goes on.
+188. As a server's developer, I want none of the GPU's, the mixer's or the window systems' code in my static binary, so that it is small and needs no driver.
+189. As a game developer, I want a bad draw, a corrupt file and a WGSL include that is missing to fail on headless with builtin's error, so that a test there finds them.
+190. As a game developer, I want a virtual window that resizes, goes fullscreen and loses focus as a real one, so that my code for them runs in tests.
+191. As a game developer, I want a readback on headless to fail through its handle, so that code that polls it goes on.
+192. As a game developer, I want to lose the device on headless, so that I test my reloads with no GPU.
+193. As a game developer, I want a load in a test to take the same steps every run, so that my tests never flake on worker threads.
+194. As a game developer, I want a short recipe for testing my game on headless, so that my own tests need no display.
+195. As a game developer, I want the headless ones on all six targets, so that my tests run where my game does.
+196. As cog's owner, I want a builtin's code that reaches no device in one folder that never calls the rest, so that headless and builtin share it and cannot drift apart.
+197. As cog's owner, I want cog's tests of logic to need no display, GPU driver or compositor, so that they fail only on the logic.
+198. As cog's owner, I want ui's tests to choose the system whose shortcuts they check, so that macOS's are tested on every machine.
+199. As cog's owner, I want CI's compositors to run only the tests that open a window, so that nothing else can fail there.
+200. As cog's owner, I want a build step to prove that a headless program holds no device code, so that the promise is checked, not claimed.
+
 ## Implementation Decisions
 
 architecture.md holds every decision. The list below frames the build and says where to read.
@@ -373,6 +398,15 @@ architecture.md holds every decision. The list below frames the build and says w
   - [the build and the checks](https://github.com/dvoyni/cog/issues/1849): `sources` one flat list with `builtin/` folders, `OsDir` unchanged; a `stubs.c` per implementation; `cog.js` reading every `web` folder; `tests/<module>/builtin/`, one test program per module;
   - [`cog_run` and `cog_test_run`](https://github.com/dvoyni/cog/issues/1857): fields `run` and `test_run` of platform's api, called by the two exports in `src/platform/run.c`, which check the composition; the entry points builtin platform's.
 - **A pure move:** each builtin moves whole, its files unsplit and unchanged but for paths. The only behaviour added is `cog_run`'s and `cog_test_run`'s through platform's api.
+
+- **Headless** is from the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), whose words, headless and base, are [CONTEXT.md](../CONTEXT.md)'s:
+  - [what exists, and what the tests need of a device](https://github.com/dvoyni/cog/issues/1851), the research, in `docs/research/headless.md` on `research/headless`;
+  - [platform](https://github.com/dvoyni/cog/issues/1852): builtin's device-free code in `src/platform/builtin/base/`; a virtual window rendering into gfx's offscreen target; one update a frame, paced to wall time that never feeds the clock; signals that ask to close; input only by injection; the real machine's info and files;
+  - [gfx](https://github.com/dvoyni/cog/issues/1853): the wgpu-free code in `src/gfx/builtin/base/`, reaching its implementation through `cog_gfx_hooks`; draws checked, then dropped; resources ready with no window and no copy kept; shaders ready once preprocessed and reflected; readbacks that end failed;
+  - [audio](https://github.com/dvoyni/cog/issues/1854): voices, buses, sounds and decoders in `src/audio/builtin/base/`, reaching the mixer through `cog_audio_hooks`; voices moved by the loop's time; miniaudio compiled in two parts, its decoders and the rest;
+  - [tests with worker threads](https://github.com/dvoyni/cog/issues/1858): in every `cog_test_run`, on builtin too, background jobs run inside the step on the main thread, and on the web a step waits for the browser's requests and decodes;
+  - [which tests compose on headless](https://github.com/dvoyni/cog/issues/1855): all that run the engine but those checking pixels, the mix, a real window or input, or a GPU's error; each child for itself, by `test_register_headless()`.
+- **`base/` narrows "no seam":** implementations share the api and a builtin's `base/`, where the implementations map had them share the api alone. Moving code there changes no behaviour, and the hooks are private: no api gains a field.
 
 ### The API surface
 
@@ -492,6 +526,8 @@ Implementations change the surface's names and paths:
 - **Moved:** `core.h`, `platform.h`, `gfx.h`, `audio.h`, `ecs.h`, `scene.h`, `ui.h` and `tween.h` to `include/cog/plugins/`; `plugin.h`, `math.h` and `test.h` stay.
 - **Added:** platform's `run` and `test_run`, appended to its api, a minor version.
 
+Headless adds three plain exports, each in its api's header beside the builtin's: `cog_platform_headless_plugin`, `cog_gfx_headless_plugin` and `cog_audio_headless_plugin`. No api's struct changes. What changes for every test is when background jobs run, which api.md's Tests says.
+
 ### Build order
 
 The order is [Testing and migration](https://github.com/dvoyni/cog/issues/1691)'s three stages. The tickets' blocking edges follow it.
@@ -544,6 +580,16 @@ Implementations' order, on `main`, after plugins', each move green on every targ
 3. **platform,** every OS folder under `builtin/`.
 4. **`cog_run` and `cog_test_run`** through platform's api, beside the moves after platform's.
 5. **gfx, audio, ecs, scene, ui and tween,** in that order, ui and tween with their new `api.h`.
+
+Headless's order, on `main`, after implementations', whose layout it needs. The docs come first; then the lines below run side by side until the checks and the tests, which need all three implementations:
+
+1. **Tests' determinism:** background jobs inside the step, then the web's waits.
+2. **platform:** `base/`'s disks and machine info, then its loop, events, input, files and window records, which wait for the web's waits too; then headless under `cog_test_run`, then under `cog_run`.
+3. **gfx:** `base/` and its hooks; then the draws' checks split from their encoding and, beside it, headless's resources and shaders; then its frames, draws, readback and loss.
+4. **audio:** `base/`, its hooks and miniaudio's split; then headless.
+5. **`check-plugins`** over a headless program.
+6. **The tests onto headless:** the harness's helper with scene's and core's, then ui's and wickwalk's.
+7. **CI's compositors** running platform's and gfx's tests alone, at any time after the docs.
 
 ### The proof
 
@@ -615,6 +661,11 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   1. **The suite as it is,** unchanged: a move is green when every test passes as before on every target, the host, the web, Android, the Simulator, and every zip and its README's lines, since it moves where OS folders build.
   2. **The checks** reading the new paths: `check-headers`, `check-zip` with `include/cog/plugins/`, `check-plugins` as it is; `bench-sprites` and `bench-ui` still building, since `bench/ui` reads moved private headers.
   3. **New tests only where behaviour is new,** for `cog_run` and `cog_test_run`: a child composing no platform, which they stop saying why, and a child wrapping platform's `test_run`, which sees `cog_test_run` arrive.
+- **Headless's seams,** highest first, none of them new:
+  1. **The suite as it is,** for every move into `base/`: green when each test passes as before on every target. `bench-sprites` runs before and after the draws' split, since a draw gains an indirect call.
+  2. **`cog_test_run` through the public apis,** for the headless ones: scene's, ui's and wickwalk's tests of logic composed on them, and one short file each for platform, gfx and audio that runs on both implementations and checks that they agree.
+  3. **`tests/<module>/headless/`,** for what headless does its own way: the virtual window, the pacing, closing by a signal, readbacks that fail, voices that end on time. None takes a time limit.
+  4. **`zig build check-plugins`,** a headless program that holds no symbol of the builtins' files outside `base/`, and runs with no display.
 - **Before the release:** the full suite runs natively on the owner's machines, and `docs/checklist.md` runs per platform, as on v0.1.0.
 - **Prior art:**
   - the Go engine's ecs tests at `6986f91c`;
@@ -661,6 +712,12 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - a seam under an api, code shared between implementations, and splitting a builtin's files;
   - checking another implementation's struct, or that a composition links no other implementation's code, which come with that implementation.
 
+- **For headless,** as the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850) rules out:
+  - a headless scene, ui, ecs or tween, which reach no device themselves;
+  - storefront and its implementations, a map of their own;
+  - pixels, the mix, and the errors only a GPU finds, on headless;
+  - a setting to run flat out, a public call that registers the headless ones together, and a way to read a voice's place.
+
 ## Further Notes
 
 - **Prior art:**
@@ -670,4 +727,4 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - the Go engine's UI at `6986f91c`, `libs/ui/` and `plugins/ui/`, whose rules and tests UI ports;
   - the Go engine's mux at `6986f91c`, `plugins/mux/`, whose words, blending, easings and sequences tween takes;
   - the Go engine's kernel at `6986f91c`, `kernel/plugin.go` and its ADRs 0006–0008, whose composition and chained bindings plugins take, without sockets.
-- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way, and so do **the plugins map** and **the implementations map**.
+- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way, and so do **the plugins map**, **the implementations map** and **the headless map**.
