@@ -62,15 +62,6 @@ typedef struct cog_audio_api {
     // Listener for spatial voices, facing -Z with +Y up as a camera does; usually the camera.
     COG_THREADSAFE void (*set_listener)(cog_vec3 position, cog_quat orientation);
 
-    // The mix's start and stop, the main thread's: cog_run calls these; a game does not. start opens the mix as the loop
-    // starts, to the system's default output, opened once the first voice is played or created, or with device false
-    // without one; stop closes it as the loop stops, ending its voices; suspend holds it as the app suspends, its output
-    // closed, and resume goes on at the resume, on the default output opened anew.
-    void (*start)(bool device);
-    void (*stop)(void);
-    void (*suspend)(void);
-    void (*resume)(void);
-
     // Tests: with cog_test_desc's no_audio, renders the next frames of the mix into samples, interleaved stereo at
     // 48 kHz, from cog_test_run's body. Silence while the app is suspended, its voices holding their places. Returns
     // the frames written.
@@ -78,7 +69,7 @@ typedef struct cog_audio_api {
 } cog_audio_api;
 
 #define COG_AUDIO_API         "cog.audio"
-#define COG_AUDIO_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_AUDIO_API_VERSION COG_VERSION_NUM(2, 0, 0)
 
 static inline const cog_audio_api *cog_audio_api_get(void);   // the registered audio at this header's version, or NULL
 

@@ -57,9 +57,8 @@ extern cog_loop_hooks cog_hooks;
 // are registered, since src/platform/run.c checked them before it called platform_run or platform_test_run.
 //
 // The registered gfx, got from the registry and kept once found, from any thread: NULL where the game composed none,
-// when nothing renders and no window of the system's opens (cog_window_begin_frame). audio and scene are the loop's
-// own: without audio, there is no audio device; without scene, the default render draws nothing and there are no debug
-// shapes.
+// when nothing renders and no window of the system's opens (cog_window_begin_frame). scene is the loop's own: without
+// it, the default render draws nothing and there are no debug shapes.
 const cog_gfx_api *cog_loop_gfx_get(void);
 
 // cog_hooks' acquire and present where no test put its own in place: the window's or the offscreen target's frames,
@@ -79,8 +78,8 @@ void cog_loop_drop_surface(void);
 // place or there is no gfx. On the web, where the device comes later, cog_web_wait_for_offscreen_device waits for it.
 void cog_loop_open_offscreen(cog_size (*pixels)(void));
 
-// Starts the loop: logs cog's version, counts updates from cog_hooks.clock's time, starts audio's mix, and runs the
-// plugins' init. Called once, by cog_run and cog_test_run, before the first window and frame.
+// Starts the loop: logs cog's version, counts updates from cog_hooks.clock's time, and runs the plugins' init. Called
+// once, by cog_run and cog_test_run, before the first window and frame.
 void cog_loop_start(void);
 
 // Runs one frame on the main thread. False once the engine has quit, when it runs nothing.
@@ -121,8 +120,8 @@ void cog_loop_sleep(void);
 void platform_loop_queue(void (*fn)(void *data), const void *data, size_t size);
 
 // Ends the loop as cog_run and cog_test_run end, on the main thread: waits for the running update and the writes in
-// flight, then stops audio's mix, runs the plugins' shutdown, builtin gfx's waiting for the GPU's submitted work, and
-// calls cog_test_end.
+// flight, then runs the plugins' shutdown, builtin gfx's waiting for the GPU's submitted work, and calls
+// cog_test_end.
 void cog_loop_stop(void);
 
 // The app's lifecycle (architecture.md, Window events and lifecycle), as each system reports it.
@@ -211,14 +210,11 @@ void cog_test_end(void);
 // Calls body with payload, letting it step; its exit code.
 int cog_test_body(cog_test_fn body, void *payload);
 
-// Whether cog_test_run's desc asked for no_audio, so that cog_loop_start starts the mix without a device: false under
-// cog_run.
-bool cog_test_no_audio(void);
-
 // platform_api's test calls: the step, the device loss asked of the registry's gfx, from any thread and under cog_run
 // too, the injected events, and the check of the body, each failing its field's call, as platform_api->test_step,
-// outside the body.
+// outside the body; and whether the desc asked for no_audio, false under cog_run.
 bool platform_test_body_ok(const char *call);
+bool platform_is_test_without_audio(void);
 bool platform_test_step(void);
 void platform_test_lose_device(void);
 void platform_test_window_resize(cog_size size);

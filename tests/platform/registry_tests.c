@@ -1,10 +1,9 @@
 // cog_run and cog_test_run reaching the modules through the registry alone: core and platform required, the registered
-// platform's test_run called, gfx, audio and scene each used where the game composed it, and each call they make of
-// them seen by a wrapper (api.md, platform; architecture.md, Plugins). Each test composes its child as a game would, so
-// each runs its body in a child.
+// platform's test_run called, gfx and scene each used where the game composed it, and each call they make of them seen
+// by a wrapper (api.md, platform; architecture.md, Plugins). Each test composes its child as a game would, so each runs
+// its body in a child.
 
 #include "cog.h"
-#include "audio_calls.h"
 #include "gfx_calls.h"
 #include "run.h"
 #include "scene_calls.h"
@@ -250,7 +249,7 @@ TEST(platform_api_test_lose_device_asks_the_registry_s_gfx_for_the_loss) {
     check_child(&child);
 }
 
-// ---- audio through the registry, and none without it
+// ---- a test without audio
 
 static int suspend_and_resume(void *) {
     if (!platform_api->test_step()) return 1;
@@ -258,22 +257,6 @@ static int suspend_and_resume(void *) {
     if (!platform_api->test_step()) return 1;
     platform_api->test_app_resume();
     return platform_api->test_step() ? 0 : 1;
-}
-
-TEST_CHILD(steps_through_a_counting_audio) {
-    test_compose_counting_audio();
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, suspend_and_resume, nullptr));
-    CHECK_EQ_INT(1, TEST_AUDIO_CALLS(start));
-    CHECK(!test_audio_calls.started_with_device);
-    CHECK_EQ_INT(1, TEST_AUDIO_CALLS(suspend));
-    CHECK_EQ_INT(1, TEST_AUDIO_CALLS(resume));
-    CHECK_EQ_INT(1, TEST_AUDIO_CALLS(stop));
-}
-
-TEST(cog_test_run_starts_suspends_resumes_and_stops_the_mix_through_the_registry_s_audio) {
-    struct test_child child;
-    SPAWN(steps_through_a_counting_audio, &child);
-    check_child(&child);
 }
 
 // core, platform and gfx, counted: no audio, and so no audio device, and no scene.

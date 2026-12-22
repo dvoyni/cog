@@ -908,7 +908,7 @@ What a test's body, which `cog_test_run` calls (see Tests, at the end), drives t
 
 ### What other plugins reach
 
-What cog's gfx, audio, scene, ui and core take of platform, public so that a game's plugin in their place takes the same (architecture.md, Plugins: No privileged reaches): the main thread's queue, which resource uploads and whatever else belongs on the main thread go through; the loop's time, less the time spent suspended, which scene's clocks advance by, and its frame count; the loop's clock, which ui's carets and double clicks read and a test's steps replace; the window's size as the system last reported it, which the surface follows; the size check the window's setters make; recording an event, delivered with the system's in order at the start of the next update, as gfx's device loss is; the system log's output, which core's default log output writes through where the system keeps a log of its own; and the check that a call runs in a test's body, which audio's `test_render` makes.
+What cog's gfx, audio, scene, ui and core take of platform, public so that a game's plugin in their place takes the same (architecture.md, Plugins: No privileged reaches): the main thread's queue, which resource uploads and whatever else belongs on the main thread go through; the loop's time, less the time spent suspended, which scene's clocks advance by, and its frame count; the loop's clock, which ui's carets and double clicks read and a test's steps replace; the window's size as the system last reported it, which the surface follows; the size check the window's setters make; recording an event, delivered with the system's in order at the start of the next update, as gfx's device loss is; the system log's output, which core's default log output writes through where the system keeps a log of its own; the check that a call runs in a test's body, which audio's `test_render` makes; and whether that test asked for no sound card, which audio asks as its mix starts.
 
 ```c
     // What other plugins reach of platform, as cog's gfx, audio, scene and ui do, so a plugin in their place does the
@@ -931,6 +931,9 @@ What cog's gfx, audio, scene, ui and core take of platform, public so that a gam
     // Whether call runs where the tests' calls may, in cog_test_run's body, outside callbacks and jobs; if not, fails
     // call. Checked by what a plugin gives tests, as audio's test_render.
     bool (*test_body_ok)(const char *call);
+    // Whether cog_test_run's desc asked for no_audio, from its start on; false under cog_run. What plays sound asks it
+    // as the loop starts, and then opens no audio device.
+    bool (*is_test_without_audio)(void);
 ```
 
 ### The loop's run
@@ -974,7 +977,7 @@ void cog_platform_builtin_register(void);
 void cog_platform_headless_register(void);
 ```
 
-**Requires:** core. **Uses if present:** gfx, audio and scene, which `cog_run` and `cog_test_run` reach through the registry, each by what its section's What `cog_run` calls gives: without gfx they run with no window opening, but for headless's virtual one, and nothing rendered, and a windowed `cog_test_run` runs offscreen; without audio there is no audio device; without scene the default render draws nothing and there are no debug shapes. `cog_run` and `cog_test_run` require core and platform, and stop at once where either is missing: without core, a line on the console names it; without platform, a fatal log.
+**Requires:** core. **Uses if present:** gfx and scene, which `cog_run` and `cog_test_run` reach through the registry, each by what its section's What `cog_run` calls gives: without gfx they run with no window opening, but for headless's virtual one, and nothing rendered, and a windowed `cog_test_run` runs offscreen; without scene the default render draws nothing and there are no debug shapes. `cog_run` and `cog_test_run` require core and platform, and stop at once where either is missing: without core, a line on the console names it; without platform, a fatal log.
 
 ## fs
 
@@ -2029,7 +2032,7 @@ void cog_gfx_headless_register(void);
 
 The api's header, in `cog/plugins/audio.h`, which includes `cog/plugins/core.h` and `cog/math.h`.
 
-Sounds, voices and buses. Every function is thread-safe and queued; the game never waits on audio. On the web, audio starts at the first click or key press, since browsers allow it only then: voices played before begin at that input, from their start. A hidden tab pauses audio with the app. On iOS, sound mixes with other apps' audio and follows the silent switch, and an interruption, such as a call, pauses it until it ends. See architecture.md. audio is an api, `cog_audio_api`, got as `audio_api` from the registry by `cog_audio_api_get()`, its fields named in this section by that pointer, `audio_api->sound_play`. A call's log lines name it by its field, as `audio_api->sound_create: ...`. Every other module reaches audio through the registry, its loaders included, so a wrapper of audio sees the voices scene's emitters move, the listener scene's listener entity sets and what the sound files load into. See architecture.md, Plugins.
+Sounds, voices and buses. Every function is thread-safe and queued; the game never waits on audio. On the web, audio starts at the first click or key press, since browsers allow it only then: voices played before begin at that input, from their start. A hidden tab pauses audio with the app. On iOS, sound mixes with other apps' audio and follows the silent switch, and an interruption, such as a call, pauses it until it ends. See architecture.md. audio is an api, `cog_audio_api`, got as `audio_api` from the registry by `cog_audio_api_get()`, its fields named in this section by that pointer, `audio_api->sound_play`. A call's log lines name it by its field, as `audio_api->sound_create: ...`. Every other module reaches audio through the registry, its loaders included, so a wrapper of audio sees the voices scene's emitters move, the listener scene's listener entity sets and what the sound files load into. The mix starts, stops, suspends and resumes in the plugin's lifetime, not through the api, so an audio in cog's place registers a lifetime of its own. See architecture.md, Plugins.
 
 ### Its types and constants
 
@@ -2106,21 +2109,6 @@ typedef struct cog_audio_api {
     COG_THREADSAFE void (*set_listener)(cog_vec3 position, cog_quat orientation);
 ```
 
-### What `cog_run` calls
-
-The mix's start and stop, which `cog_run` and `cog_test_run` call as the loop starts, stops, suspends and resumes. They are in the api so that an audio in cog's place starts and stops as cog's does.
-
-```c
-    // The mix's start and stop, the main thread's: cog_run calls these; a game does not. start opens the mix as the loop
-    // starts, to the system's default output, opened once the first voice is played or created, or with device false
-    // without one; stop closes it as the loop stops, ending its voices; suspend holds it as the app suspends, its output
-    // closed, and resume goes on at the resume, on the default output opened anew.
-    void (*start)(bool device);
-    void (*stop)(void);
-    void (*suspend)(void);
-    void (*resume)(void);
-```
-
 ### Tests
 
 The mix a test with `cog_test_desc`'s `no_audio` pulls, from its body (see Tests, at the end, and Testing in architecture.md). Each call applies the queued calls first. Outside the body, as `platform_api->test_body_ok` checks, without `no_audio`, or on headless audio, which mixes nothing, it fails and renders nothing. On the web it waits for the browser to render the mix through JSPI, and in a browser without JSPI it traps.
@@ -2139,7 +2127,7 @@ Its name, version and getter, and its plugins' register functions, builtin's, wh
 
 ```c
 #define COG_AUDIO_API         "cog.audio"
-#define COG_AUDIO_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_AUDIO_API_VERSION COG_VERSION_NUM(2, 0, 0)
 
 const cog_audio_api *cog_audio_api_get(void);   // the registered audio at this header's version, or NULL
 

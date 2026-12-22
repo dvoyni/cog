@@ -1,11 +1,11 @@
 // Headless audio's mix: base's voices and buses with no samples and no output (architecture.md, Headless audio;
 // headless.h).
 //
-// The main thread moves it on, from the loop's work queue: each frame whose loop time has passed a mix frame or more,
-// the calls queued are applied, then every voice moves on by the mix frames passed, on which it ends where builtin's
-// would. The mix frames are counted from the start, not added up frame by frame, so what is left of one is carried over
-// and nothing drifts. While the app is suspended the loop's time stands still, so the voices hold and the calls wait, as
-// builtin's do.
+// The main thread moves it on, in audio's lifetime: each frame whose loop time has passed a mix frame or more, the
+// calls queued are applied, then every voice moves on by the mix frames passed, on which it ends where builtin's would.
+// The mix frames are counted from the start, not added up frame by frame, so what is left of one is carried over and
+// nothing drifts. While the app is suspended no frame runs and the loop's time stands still, so the voices hold and the
+// calls wait, as builtin's do.
 
 #include "audio/headless/headless.h"
 #include "cog.h"
@@ -22,7 +22,6 @@ static struct {
     cog_mutex lock;                 // guards queued_voices, which any thread hands the mix
     cog_audio_voice *queued_voices; // the last queued first
     // The main thread's.
-    uint32_t generation;        // counts the starts and stops: a frame queued before the last does nothing
     double started_at;          // by platform_api->loop_time
     uint64_t moved_frame_count; // the mix frames moved on since
     cog_audio_voice *voices;    // started, or waiting for their sound
@@ -97,11 +96,7 @@ static void move_voices(uint64_t frames) {
     end_where(has_ended);
 }
 
-// The frame's work, queued anew each frame until the mix stops or starts again.
-static void run_frame(void *data) {
-    uint32_t generation = *(const uint32_t *)data;
-    if (generation != mix.generation) return;
-    platform_api->loop_queue(run_frame, &generation, sizeof generation);
+void cog_audio_headless_run_frame(void) {
     double passed = (platform_api->loop_time() - mix.started_at) * mix_rate;
     uint64_t due_frame_count = (uint64_t)(passed + frame_tolerance);
     if (due_frame_count <= mix.moved_frame_count) return;
@@ -109,15 +104,12 @@ static void run_frame(void *data) {
     mix.moved_frame_count = due_frame_count;
 }
 
-void cog_audio_headless_start(bool) {
-    mix.generation++;
+void cog_audio_headless_start(void) {
     mix.started_at = platform_api->loop_time();
     mix.moved_frame_count = 0;
-    platform_api->loop_queue(run_frame, &mix.generation, sizeof mix.generation);
 }
 
 void cog_audio_headless_stop(void) {
-    mix.generation++;
     take_queued();
     for (cog_audio_voice *voice = mix.voices; voice; voice = voice->next) voice->gone = true;
     end_where(has_ended);
