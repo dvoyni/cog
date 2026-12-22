@@ -7,12 +7,13 @@
 // It checks that adb sees a device. Given a program, it pushes it into a folder of its own under the device folder,
 // runs it there through adb shell with the arguments, the filter first, its temporary files there too and
 // GITHUB_ACTIONS as the runner has it, then removes the folder, and exits with the program's exit code, which adb shell
-// returns. The program's output comes through as it writes it. Given APKs, it takes each in turn: installs it, starts
-// its CogActivity, waits with no time limit for the line cog logs as it starts, and where its example logs errors on
-// purpose for its process to end by itself, then stops the package, prints the errors it logged and uninstalls it, and
-// exits with 0 once every one's line came with no error logged. adb is found on PATH, else in the platform-tools of the
-// SDK that ANDROID_HOME, then ANDROID_SDK_ROOT, names, and honours ANDROID_SERIAL, which names the device where several
-// are attached.
+// returns. Where the tests' server runs it, tests/network/server.js, it passes the server's port on in
+// COG_NETWORK_SERVER too, reached on the device through adb reverse. The program's output comes through as it writes
+// it. Given APKs, it takes each in turn: installs it, starts its CogActivity, waits with no time limit for the line cog
+// logs as it starts, and where its example logs errors on purpose for its process to end by itself, then stops the
+// package, prints the errors it logged and uninstalls it, and exits with 0 once every one's line came with no error
+// logged. adb is found on PATH, else in the platform-tools of the SDK that ANDROID_HOME, then ANDROID_SDK_ROOT, names,
+// and honours ANDROID_SERIAL, which names the device where several are attached.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -307,6 +308,18 @@ int main(int argc, char **argv) {
         return code;
     }
 
+    // The server's port, which the device then has as its own, given back once the program has ended.
+    const char *server = getenv("COG_NETWORK_SERVER");
+    char port[32] = "";
+    if (server && *server) {
+        snprintf(port, sizeof port, "tcp:%s", server);
+        const char *reverse[] = {adb_path, "reverse", port, port, nullptr};
+        if (run(reverse, true) != 0) {
+            fprintf(stderr, "adb could not pass the tests' server's port %s on to the device\n", server);
+            return 1;
+        }
+    }
+
     // A folder of the program's own, so that runs of several builds on one device never meet.
     char folder[1024], pushed[1100];
     snprintf(folder, sizeof folder, "%s/%s-%lu", device_folder, name, process_id());
@@ -333,6 +346,10 @@ int main(int argc, char **argv) {
         append_text(command, sizeof command, " GITHUB_ACTIONS=");
         append_for_shell(command, sizeof command, actions);
     }
+    if (*port) {
+        append_text(command, sizeof command, " COG_NETWORK_SERVER=");
+        append_for_shell(command, sizeof command, server);
+    }
     append_text(command, sizeof command, " ./");
     append_for_shell(command, sizeof command, name);
     for (int i = 3; i < argc; i++) {
@@ -344,6 +361,10 @@ int main(int argc, char **argv) {
     append_text(command, sizeof command, "; exit $code");
     const char *shell[] = {adb_path, "shell", command, nullptr};
     int code = run(shell, false);
+    if (*port) {
+        const char *give_back[] = {adb_path, "reverse", "--remove", port, nullptr};
+        run(give_back, true);
+    }
     if (code == not_started) {
         fprintf(stderr, "adb could not be started to run %s\n", name);
         return 1;

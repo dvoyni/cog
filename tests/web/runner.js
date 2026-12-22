@@ -9,7 +9,9 @@
 // The arguments after the folder are the program's after argv[0]: the filter, then those its tests read. A test that
 // runs longer than the timeout, 120 s unless given, fails the program, naming it: it hangs, or stopped stepping. Each
 // --chromium-arg is added to Chromium's command line, for programs whose tests need a launch option of their own,
-// such as the autoplay rule's.
+// such as the autoplay rule's. A program that a server runs through this, as network's is run by
+// tests/network/server.js, is given that server's port as natively, COG_NETWORK_SERVER in its environment, and with it
+// GITHUB_ACTIONS, where its tests fail rather than skip.
 //
 // Chromium has WebGPU through SwiftShader. It is Playwright's full Chromium, never its headless shell, which finds no
 // WebGPU adapter on Linux and elsewhere destroys a device once the canvas has shown a frame of it. On Linux it runs
@@ -138,7 +140,11 @@ async function runProgram(options) {
     });
     await page.exposeFunction("harnessResizeViewport", (width, height) => page.setViewportSize({ width, height }));
     watch();
-    const query = new URLSearchParams({ args: JSON.stringify(options.programArgs) });
+    const { COG_NETWORK_SERVER, GITHUB_ACTIONS } = process.env;
+    const environment = COG_NETWORK_SERVER ? { COG_NETWORK_SERVER, GITHUB_ACTIONS } : {};
+    const query = new URLSearchParams({
+      args: JSON.stringify(options.programArgs), environment: JSON.stringify(environment),
+    });
     page.goto(`http://127.0.0.1:${server.address().port}/harness.html?${query}`).catch((error) => fail(String(error)));
     const exitCode = await code;
     clearTimeout(timer);

@@ -183,7 +183,7 @@ On the owner's Windows box, in Git Bash. The log is Git Bash's, where each exe i
        --version 0.1.0 --resources build/$name
      zig cc -target x86_64-windows-gnu -O2 -std=c23 -Izips/windows/include examples/$name/*.c \
        build/$name/resources.rc zips/windows/lib/libcog.a -lws2_32 -luserenv -lunwind -ladvapi32 \
-       -lole32 -lshell32 -luser32 -limm32 -o build/$name/$name.exe
+       -lole32 -lshell32 -luser32 -limm32 -lwinhttp -o build/$name/$name.exe
      zig-out/bin/cogtool bundle windows --out bundles/windows/$name --cog zips/windows --name $name \
        --version 0.1.0 --files stage/$name build/$name/$name.exe
    done

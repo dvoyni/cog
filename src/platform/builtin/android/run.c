@@ -521,11 +521,11 @@ int platform_test_run(const cog_test_desc *given, cog_test_fn body, void *payloa
 }
 
 // What the main thread is started with.
-static JavaVM *java_vm;
 static main_fn game_main;
 static char *main_arguments[2]; // the game's library's path, as argv[0], then NULL
 
 static void *run_main(void *) {
+    JavaVM *java_vm = cog_android_java_vm_get();
     JNIEnv *env;
     // The threads it starts, such as the job workers, take its name too.
     JavaVMAttachArgs attach = {.version = JNI_VERSION_1_6, .name = "cog"};
@@ -598,7 +598,7 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity *activity, void *, size_
                                "hiding main");
     Dl_info info;
     main_arguments[0] = (char *)(dladdr((void *)game_main, &info) && info.dli_fname ? info.dli_fname : "game");
-    java_vm = activity->vm;
+    cog_android_java_vm_keep(activity->vm);
     cog_android_give_app_files(activity);
     pthread_attr_t attributes;
     pthread_attr_init(&attributes);

@@ -311,6 +311,33 @@ const scenarios = {
     await context.close();
   },
 
+  // The quit drops the request without a linger and leaves the other to the browser, whose answer, which comes once the
+  // game has stopped, calls nothing in it.
+  async "a game quitting with requests in flight drops the one with no linger and leaves the other to the browser"(
+    browser, origin, failures) {
+    const { context, page, messages } = await load(browser, origin, "requests");
+    const headers = { "Access-Control-Allow-Origin": "*" };
+    const scoreAsked = Promise.withResolvers();
+    await page.route("https://game.example/*", (route) => {
+      const url = route.request().url();
+      if (url.endsWith("/news")) return route.fulfill({ headers, body: "none" });
+      if (url.endsWith("/score")) scoreAsked.resolve(route); // the ranks' is never answered
+    });
+    const dropped = page.waitForEvent("requestfailed", { predicate: (request) => request.url().endsWith("/ranks"), timeout: 0 });
+    const kept = page.waitForEvent("requestfinished", { predicate: (request) => request.url().endsWith("/score"), timeout: 0 });
+    const hasQuit = () => texts(messages).some((text) => text.startsWith("INFO: answered "));
+    while (!hasQuit()) await page.clock.runFor(16);
+    const [score] = await Promise.all([scoreAsked.promise, dropped]);
+    check(failures, texts(messages).includes("INFO: answered 200 none"), "the first request answered");
+    await score.fulfill({ headers, body: "taken" });
+    await kept;
+    await page.clock.runFor(1000);
+    check(failures, score.request().postData() === "12", "the request with a linger sent whole");
+    const own = messages.filter((m) => m.type === "pageerror" || /^(WARN|ERROR|FATAL): /.test(m.text));
+    check(failures, own.length === 0, `nothing logged of either: ${own.map((m) => m.text).join(" | ")}`);
+    await context.close();
+  },
+
   // Hidden, the page's animation frames stop, so the last update runs inside the visibility change; none runs while
   // hidden; shown again, resume comes first, updates go on, and the time hidden is not caught up: each frame, 16 ms
   // apart, owes at most one slot of 1/60 s, so no two updates share a frame's core_api->get_time, where catching up would run

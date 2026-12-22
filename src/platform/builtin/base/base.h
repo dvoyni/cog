@@ -49,6 +49,7 @@ typedef struct cog_loop_hooks {
     void (*begin_frame)(void);          // step 1
     cog_gfx_texture (*acquire)(void);   // step 3: this frame's target, or 0 to render nothing this frame
     void (*present)(void);              // step 3, after the render callback: submits and presents
+    void (*hide_window)(void);          // cog_loop_stop's, once the last update has ended: a desktop's window, if open
 } cog_loop_hooks;
 
 extern cog_loop_hooks cog_hooks;
@@ -119,9 +120,9 @@ void cog_loop_sleep(void);
 // frame, before the first update and render.
 void platform_loop_queue(void (*fn)(void *data), const void *data, size_t size);
 
-// Ends the loop as cog_run and cog_test_run end, on the main thread: waits for the running update and the writes in
-// flight, then runs the plugins' shutdown, builtin gfx's waiting for the GPU's submitted work, and calls
-// cog_test_end.
+// Ends the loop as cog_run and cog_test_run end, on the main thread: waits for the running update, hides the window
+// through cog_hooks.hide_window, so that the player waits for nothing after it, waits for the writes in flight, then
+// runs the plugins' shutdown, builtin gfx's waiting for the GPU's submitted work, and calls cog_test_end.
 void cog_loop_stop(void);
 
 // The app's lifecycle (architecture.md, Window events and lifecycle), as each system reports it.

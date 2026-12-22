@@ -24,6 +24,7 @@ const sources = [_]Sources{
     .{ .dir = "core/builtin/posix", .files = &.{ "folder.c", "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/builtin/apple", .files = &.{"wait.c"} },
     .{ .dir = "core/builtin/windows", .files = &.{ "folder.c", "thread.c", "time.c", "wait.c" } },
+    .{ .dir = "core/builtin/android", .files = &.{"java.c"} },
     .{ .dir = "core/builtin/web", .files = &.{ "folder.c", "time.c", "wait.c" } },
     // cog_run and cog_test_run, outside every implementation.
     .{ .dir = "platform", .files = &.{"run.c"} },
@@ -69,13 +70,13 @@ const sources = [_]Sources{
     .{ .dir = "gfx/builtin/web", .files = &.{ "bitmap.c", "device.c", "webgpu.c" } },
     .{ .dir = "gfx/headless", .files = &.{ "api.c", "device.c" } },
     .{ .dir = "network/builtin", .files = &.{"api.c"} },
-    .{ .dir = "network/builtin/base", .files = &.{ "check.c", "lock.c", "request.c", "websocket.c" } },
+    .{ .dir = "network/builtin/base", .files = &.{ "check.c", "lock.c", "redirect.c", "request.c", "websocket.c" } },
     // The WebSocket protocol, where the system's client has none.
     .{ .dir = "network/builtin/base", .files = &.{ "framing.c", "handshake.c" }, .only = &.{ .linux, .android } },
     .{ .dir = "network/builtin/linux", .files = &.{ "curl.c", "request.c", "websocket.c" } },
     .{ .dir = "network/builtin/windows", .files = &.{ "request.c", "websocket.c" } },
     .{ .dir = "network/builtin/apple", .files = &.{ "request.m", "websocket.m" } },
-    .{ .dir = "network/builtin/android", .files = &.{ "request.c", "websocket.c" } },
+    .{ .dir = "network/builtin/android", .files = &.{ "java.c", "request.c", "websocket.c" } },
     .{ .dir = "network/builtin/web", .files = &.{ "request.c", "websocket.c" } },
     .{ .dir = "network/headless", .files = &.{"api.c"} },
     .{ .dir = "audio/builtin", .files = &.{"api.c"} },
@@ -161,7 +162,7 @@ const test_programs = [_]Sources{
     .{ .dir = "ui", .shards = 3, .files = &.{ "example_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
-    .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "websocket_tests.c", "builtin/curl_tests.c", "builtin/framing_tests.c", "builtin/request_tests.c", "builtin/websocket_tests.c", "headless/request_tests.c", "headless/websocket_tests.c" } },
+    .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "android_request_tests.c", "quit_tests.c", "web_request_tests.c", "websocket_tests.c", "builtin/curl_tests.c", "builtin/framing_tests.c", "builtin/redirect_tests.c", "builtin/request_tests.c", "builtin/session_tests.c", "builtin/websocket_tests.c", "headless/request_tests.c", "headless/websocket_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "menus.c", "sounds.c" } },
@@ -205,8 +206,8 @@ const Sources = struct {
     /// program's page on the web, laid out as an example's (`addShipped`).
     web_files: ?[]const u8 = null,
     /// The server a test program talks to, a file under `tests/` that node
-    /// runs, which runs the program on the host with its port in the
-    /// environment.
+    /// runs, which runs the program on the host, or its device's or the web's
+    /// runner, with its port in the environment.
     server: ?[]const u8 = null,
     /// A file under `tests/` that is built into a shared library, whose bytes
     /// a test program embeds as `<carried_library>`, to write out and load;
@@ -623,7 +624,7 @@ fn testRuns(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources, wit
     const runs_here = web or runsNatively(b, o.target.result);
     const runs = b.allocator.alloc(*std.Build.Step.Run, if (runner == null) p.shards else 1) catch @panic("OOM");
     for (runs, 0..) |*run, i| {
-        run.* = if (runner) |r| deviceTestRun(b, exe, r) else if (web) webTestRun(b, exe, p, packer.?) else hostTestRun(b, exe, p, merge);
+        run.* = if (runner) |r| deviceTestRun(b, exe, p, r) else if (web) webTestRun(b, exe, p, packer.?) else hostTestRun(b, exe, p, merge);
         // An argument, not an environment variable, which would keep the
         // whole environment as it was when the build was configured.
         if (runs.len > 1) {
@@ -642,13 +643,22 @@ fn testRuns(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources, wit
 /// cannot run it or has no node: there it runs alone, and its tests of the
 /// server skip and say so.
 fn hostTestRun(b: *std.Build, exe: *std.Build.Step.Compile, p: Sources, merge: ?*std.Build.Step.Run) *std.Build.Step.Run {
-    const node = if (p.server != null and runsNatively(b, exe.rootModuleTarget())) b.findProgram(.{ .names = &.{"node"} }) else null;
-    if (node == null) return if (merge) |m| kcovRun(b, exe, m, null) else b.addRunArtifact(exe);
-    const run = std.Build.Step.Run.create(b, b.fmt("run {s} by its server", .{exe.name}));
-    run.addArg(node.?);
-    run.addFileArg(b.path(b.fmt("tests/{s}", .{p.server.?})));
+    const server = if (runsNatively(b, exe.rootModuleTarget())) serverRun(b, exe, p) else null;
+    const run = server orelse return if (merge) |m| kcovRun(b, exe, m, null) else b.addRunArtifact(exe);
     if (merge) |m| return kcovRun(b, exe, m, run);
     run.addArtifactArg(exe);
+    return run;
+}
+
+/// The run of the server `exe`, `p`'s test program, talks to, by node, which
+/// runs the command added after it; null where the program has none, or the
+/// host has no node.
+fn serverRun(b: *std.Build, exe: *std.Build.Step.Compile, p: Sources) ?*std.Build.Step.Run {
+    const server = p.server orelse return null;
+    const node = b.findProgram(.{ .names = &.{"node"} }) orelse return null;
+    const run = std.Build.Step.Run.create(b, b.fmt("run {s} by its server", .{exe.name}));
+    run.addArg(node);
+    run.addFileArg(b.path(b.fmt("tests/{s}", .{server})));
     return run;
 }
 
@@ -688,9 +698,11 @@ fn hostRunnerExe(b: *std.Build, os: []const u8) *std.Build.Step.Compile {
 
 /// The run of a test program, `exe`, by `runner` on its device, which fails
 /// saying what to start, attach or boot where there is none (architecture.md,
-/// Testing). The arguments added after it are the program's.
-fn deviceTestRun(b: *std.Build, exe: *std.Build.Step.Compile, runner: DeviceRunner) *std.Build.Step.Run {
-    const run = b.addRunArtifact(runner.exe);
+/// Testing). `p`'s server, where it has one and the host has node, runs the
+/// runner. The arguments added after it are the program's.
+fn deviceTestRun(b: *std.Build, exe: *std.Build.Step.Compile, p: Sources, runner: DeviceRunner) *std.Build.Step.Run {
+    const run = serverRun(b, exe, p) orelse std.Build.Step.Run.create(b, "");
+    run.addArtifactArg(runner.exe);
     run.setName(b.fmt("run {s} through {s}", .{ exe.name, runner.through }));
     if (runner.folder) |folder| run.addArg(folder);
     if (runner.cogtool) |cogtool| {
@@ -775,6 +787,10 @@ fn webTestRun(b: *std.Build, exe: *std.Build.Step.Compile, p: Sources, packer: *
     addHarnessFiles(b, folder, "", exe, cogJs(b, "src"));
     if (p.web_files) |files| addShipped(b, folder, b.fmt("tests/{s}", .{files}), "", packer);
     const run = b.addSystemCommand(&.{"node"});
+    if (p.server) |server| {
+        run.addFileArg(b.path(b.fmt("tests/{s}", .{server})));
+        run.addArg("node");
+    }
     run.addFileArg(b.path("tests/web/runner.js"));
     run.addArg(b.fmt("--name={s}", .{p.dir}));
     for (p.chromium_args) |arg| run.addArg(b.fmt("--chromium-arg={s}", .{arg}));
@@ -953,7 +969,7 @@ fn staticLibcog(b: *std.Build, o: Options, cog: *std.Build.Step.Compile) std.Bui
 /// on iOS, and on Windows
 /// those of its Win32 window code, IMM32's imm32 for text input among them,
 /// and of platform's device calls, the registry's advapi32, COM's ole32 and
-/// ShellExecuteW's shell32, and on Android platform's libandroid and liblog,
+/// ShellExecuteW's shell32, and network's winhttp, and on Android platform's libandroid and liblog,
 /// which come with the NDK's sysroot.
 const WgpuNeeds = struct {
     frameworks: []const []const u8 = &.{},
@@ -969,7 +985,7 @@ fn wgpuNeeds(t: std.Target) WgpuNeeds {
         // stands in for libgcc_s's unwinder, the name gcc and clang know, and
         // glibc before 2.34 keeps libpthread and libdl apart from libc.
         .linux => .{ .libs = if (t.abi.isAndroid()) &.{ "android", "log", "unwind" } else &.{ "gcc_s", "pthread", "dl" } },
-        .windows => .{ .libs = &.{ "ws2_32", "userenv", "unwind", "advapi32", "ole32", "shell32", "user32", "imm32" } },
+        .windows => .{ .libs = &.{ "ws2_32", "userenv", "unwind", "advapi32", "ole32", "shell32", "user32", "imm32", "winhttp" } },
         else => .{},
     };
 }
@@ -1427,7 +1443,7 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// of headless platform, gfx, network and audio, `tests/build/headless.c`,
 /// holds none of those the four builtins' files outside `base/` define, nor
 /// any of wgpu-native's, and where the target is the host it runs, with no
-/// display.
+/// display. On Windows neither imports winhttp.dll, network's client.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront and network, or platform's, gfx's, network's and audio's devices");
     const checker = b.addExecutable(.{
@@ -1451,6 +1467,14 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     // any program may hold, since a linker takes C's math functions from it.
     if (o.wgpu) |wgpu| headless.checkLibrary(wgpu.library, "wgpu-native's", "wgpuCreateInstance", "wgpu");
     step.dependOn(&headless.check.step);
+    if (o.target.result.os.tag == .windows) for ([_]PluginsProgram{ no_audio, headless }) |p| {
+        const imports = b.addRunArtifact(checker);
+        imports.addArgs(&.{ "imports", p.program.name });
+        imports.addFileArg(p.program.getEmittedBin());
+        imports.addArg("winhttp.dll");
+        imports.expectExitCode(0);
+        step.dependOn(&imports.step);
+    };
     if (runsNatively(b, o.target.result)) {
         const run = b.addRunArtifact(headless.program);
         run.removeEnvironmentVariable("DISPLAY");
@@ -2079,7 +2103,8 @@ fn webBuild(b: *std.Build, o: Options) void {
 /// `zig build test-web`, the web's smoke run (architecture.md, Testing), for
 /// wasm32-wasi at `-Doptimize` whatever `-Dtarget` says: each game in
 /// `tests/web/` and each example, built as a game links game.wasm and
-/// checked to import nothing from WASI, goes into a folder of its own with
+/// checked to import nothing from WASI, and none of network's JavaScript where
+/// it leaves network out, goes into a folder of its own with
 /// cog.js and the test page, and an example's with the files it ships
 /// (`addShipped`), installed as `zig-out/web-tests/<name>/`, and
 /// each test program in `tests/web/programs/`, built as `zig build test`
@@ -2119,6 +2144,10 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
         const imports = b.addRunArtifact(checker);
         imports.addArg("imports");
         imports.addFileArg(compile.getEmittedBin());
+        // cog.js's part of network's, which a game that leaves network out
+        // imports none of: the headless game does, and the updates game not.
+        if (std.mem.eql(u8, game.name, "headless")) imports.addArgs(&.{ "without", "network_" });
+        if (std.mem.eql(u8, game.name, "updates")) imports.addArgs(&.{ "with", "network_" });
         step.dependOn(&imports.step);
         _ = folders.addCopyFile(compile.getEmittedBin(), b.fmt("{s}/game.wasm", .{game.name}));
         _ = folders.addCopyFile(cog_js, b.fmt("{s}/cog.js", .{game.name}));

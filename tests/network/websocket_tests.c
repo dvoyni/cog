@@ -49,7 +49,7 @@ static void check_closed(int code, cog_websocket websocket) {
 // What the server says of the WebSocket under name, once it is done.
 static void check_server_received(const char *expected, const char *name) {
     char path[64];
-    snprintf(path, sizeof path, "/received/%s", name);
+    snprintf(path, sizeof path, "/messages/%s", name);
     cog_request request = get_from_server(path);
     cog_bytes body = network_api->request_get_body(request);
     CHECK_EQ_UINT(strlen(expected), body.size);

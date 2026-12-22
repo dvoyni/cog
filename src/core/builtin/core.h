@@ -65,6 +65,17 @@ char *cog_join_current_folder(const char *call, const char *folder);
 uint32_t cog_cpu_count(void);
 bool cog_thread_start(void (*fn)(void *arg), void *arg);
 
+#if defined(__ANDROID__)
+#include <jni.h>
+
+// The process's Java VM, which any module's thread attaches to. An app's activity gives it, before main() starts, since
+// the system names a process's VM only from API 31. Without one kept, the get asks the system, for a program that runs
+// a VM with no activity of cog's, and gives NULL where there is none or the system does not say.
+
+void cog_android_java_vm_keep(JavaVM *vm);
+JavaVM *cog_android_java_vm_get(void);
+#endif
+
 // Jobs (architecture.md, Main loop and Jobs), for the main loop, which calls them on the main thread. Where there are
 // no workers, in single-thread mode or on one core, cog_job_run_high_items runs the high-priority items the update
 // left, right after it; each that returns false is called again at the next call. cog_job_run_background is a frame's

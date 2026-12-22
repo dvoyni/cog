@@ -28,13 +28,14 @@ typedef struct cog_network_request {
     // free before it ends the request. A cancel may come from the game's thread meanwhile, so the client reads and
     // clears this under a lock that outlives the request, never one inside what it points to.
     void *client;
-    // Atomic: the game closed the request, so nobody waits for its answer. A client that works through a request step by
-    // step looks at it between them, and ends the request where it is set.
+    // Atomic: the game closed the request, or quit without waiting for it, so nobody waits for its answer. A client that
+    // works through a request step by step looks at it between them, and ends the request where it is set.
     bool is_closed;
 
     // Base's own.
     struct cog_network_request *next_in_flight;
-    uint32_t refs; // atomic: its handle's, and its client's until it ends it
+    uint32_t refs; // atomic: its handle's, its client's until it ends it, and that of a quit cancelling it
+    bool is_handed_over; // send_request has returned, so cancel_request may be called
     cog_request_state state;
     int status;
     unsigned char *answer; // the body so far, answer_size bytes in answer_capacity
@@ -55,6 +56,14 @@ bool cog_network_request_add_answer(cog_network_request *request, const void *by
 // touches the request no more: it may be freed before this returns.
 void cog_network_request_finish(cog_network_request *request, int status);
 [[gnu::format(printf, 2, 3)]] void cog_network_request_fail(cog_network_request *request, const char *fmt, ...);
+
+// What a suspend and a quit do to the requests in flight, for the lifetime of an implementation whose client sends them:
+// the main thread's, its suspend and its shutdown. Each waits until every request with a linger has ended, or its linger
+// or most_seconds has run out since the call. A suspend leaves the rest to the system. A quit cancels them, silently, as
+// a close does: at once those with no linger, and each of the others as its linger runs out. On the web, whose page
+// cannot wait, neither waits, and those with a linger go on.
+void cog_network_wait_at_suspend(double most_seconds);
+void cog_network_wait_at_quit(void);
 
 // Ends every request in flight as FAILED, logging nothing: headless's frame, for an implementation whose client ends
 // none itself.
@@ -200,6 +209,41 @@ const char *cog_network_get_method_name(const char *method);
 // The url's length up to its query, which may hold what no log should, such as a token.
 int cog_network_get_shown_length(const char *url);
 
+// ---- Where a redirect leads (redirect.c), for a client that follows them itself.
+
+// The url location, an answer's header of that name, leads to from url, the one asked for, as RFC 3986 resolves it:
+// from core_api->alloc, with no fragment, and what a url holds percent-encoded alone encoded. A server may name any
+// scheme, and no host after it, so the client checks both.
+char *cog_network_resolve_url(const char *url, const char *location);
+
+// Whether url and other name the same server: the scheme, the host and the port, each as it is written. The game's
+// Authorization is for the one it named alone, so a redirect to another goes without it, as a browser's does.
+bool cog_network_has_same_server(const char *url, const char *other);
+
+// Where a request goes now, as its redirects leave it, by a browser's rules.
+typedef struct cog_network_route {
+    char *url;            // from core_api->alloc, the client's to free
+    const char *method;   // the desc's own, or, where a redirect changed it, "GET"
+    bool has_lost_body;   // a redirect changed the method, so what told of the body goes with it
+    bool has_left_server; // a redirect led it away from the server the game named
+    int redirect_count;
+} cog_network_route;
+
+// The route of a request with desc before any redirect.
+cog_network_route cog_network_make_route(const cog_request_desc *desc);
+
+bool cog_network_is_redirect(int status);
+
+// Has route go where an answer with status, a redirect's, and location lead it. Gives why it may not, with route's url
+// as it was, or NULL: past 20 redirects, to another scheme than the two, or from https:// to http://.
+const char *cog_network_follow_redirect(cog_network_route *route, int status, const char *location);
+
+// Whether the game's header goes out with route: Authorization is for the server the game named alone, and those
+// starting with Content- are the body's.
+bool cog_network_takes_header(const cog_network_route *route, const char *name);
+
+bool cog_network_is_secure(const char *url); // https://
+
 // ---- Hooks (request.c and websocket.c): what base reaches of its implementation, whose API constructor fills them
 // before anything calls base (architecture.md, Headless). Base names no function of an implementation's, and calls each
 // hook with no lock held.
@@ -208,8 +252,8 @@ typedef struct cog_network_base_hooks {
     // Hands request to the client, on the thread that sent it, which must not wait: what opening the client takes, such
     // as loading a library, is done off it. The client may end the request before this returns.
     void (*send_request)(cog_network_request *request);
-    // The game closed request while it was in flight, is_closed set already: the client is to stop it and end it soon.
-    // Called once at the most, from any thread, and never before send_request has returned. The client may end the
+    // The game closed request while it was in flight, or quit, is_closed set already: the client is to stop it and end it
+    // soon. Called once at the most, from any thread, and never before send_request has returned. The client may end the
     // request inside it, be ending it at that moment, or have ended it just now; request itself stays until this returns.
     void (*cancel_request)(cog_network_request *request);
 

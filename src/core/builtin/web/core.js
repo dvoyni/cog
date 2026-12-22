@@ -24,6 +24,9 @@ function readText(pointer, length) {
   return utf8Decoder.decode(memoryBytes().subarray(pointer, pointer + length));
 }
 
+// The terminated UTF-8 text at pointer in the game's memory.
+const readTerminatedText = (pointer) => readText(pointer, memoryBytes().indexOf(0, pointer) - pointer);
+
 // wait, a function giving a promise, as an import that suspends the game through JSPI until the promise settles, for
 // cog_test_run's steps. In a browser without JSPI it throws.
 const makeSuspendingImport = (wait) =>
