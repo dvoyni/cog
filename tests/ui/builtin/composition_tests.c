@@ -42,12 +42,14 @@ static const float step_time = 0.125f;
 
 // What ui turned text input to, last, and the candidates' place it gave last, with how many times.
 static cog_text_input text_input;
+static uint32_t text_input_count;
 static cog_rect input_area;
 static float input_caret;
 static uint32_t input_area_count;
 
 static void record_text_input(cog_text_input kind) {
     text_input = kind;
+    text_input_count++;
 }
 
 static void record_text_input_area(cog_rect area, float caret_x) {
@@ -292,6 +294,36 @@ static void selection_deleted(void) {
 }
 
 COMPOSITION_TEST(ui_deletes_the_selection_as_a_composition_starts_over_it, selection_deleted)
+
+// A press in the field being edited asks for text input again, of its kind, and leaves the composition: it goes on at
+// the caret the press placed.
+static void pressed_mid_composition(void) {
+    make_field("ab");
+    // Its left edge stays put as the composition widens it.
+    gfx_api->text_update(text_in(field), "ab", &(cog_gfx_text_style){.size = 20, .pivot = {-0.5f, 0}});
+    settle_shown(field, 2);
+    start_editing();
+    platform_api->test_composition("xyz", 1, 1);
+    settle_shown(field, 5);
+    uint32_t asked = text_input_count;
+    click_at(1, 15);
+    CHECK(platform_api->test_step());
+    CHECK_EQ_UINT(asked + 1, text_input_count);
+    CHECK_EQ_INT(COG_TEXT_INPUT_TEXT, text_input);
+    CHECK(same_entity(field, ui_api->get_editing(ui)));
+    CHECK_EQ_UINT(0, edits_of(field));
+    CHECK_EQ_UINT(0, selection_of(field).caret);
+    settle_shown(field, 5);
+    CHECK(shows(underlines[0]));
+    CHECK_EQ_STR("xyz", text_input_api->get_text_composition().text);
+    // Committed there.
+    platform_api->test_text("XYZ");
+    platform_api->test_composition("", 0, 0);
+    CHECK(platform_api->test_step());
+    CHECK_EQ_STR("XYZab", string_in(field));
+}
+
+COMPOSITION_TEST(ui_keeps_the_composition_as_a_press_in_the_field_asks_for_text_input_again, pressed_mid_composition)
 
 // Leaving a field mid-composition turns text input off, which commits it: platform's commit then comes as typed text
 // with no field edited, in that update or a later one, and goes into the field left, until the composition changes

@@ -1176,7 +1176,7 @@ On iOS, the on-screen keyboard offers cog's text field every keyboard and langua
 
 ```c
 typedef struct cog_text_input_api {
-    COG_THREADSAFE void (*set_text_input)(cog_text_input kind);   // default off; on enables the IME, shows the on-screen keyboard
+    COG_THREADSAFE void (*set_text_input)(cog_text_input kind);   // default off; on enables the IME, shows the on-screen keyboard; the kind it has asks for the keyboard again
     COG_THREADSAFE void (*set_text_input_area)(cog_rect area, float caret_x);   // window pixels: the field's line, the caret in from its left; places the candidates
     COG_THREADSAFE const char *(*get_text_input)(void);   // UTF-8 typed since the previous update, without control keys; valid until the update returns
     COG_THREADSAFE cog_text_composition (*get_text_composition)(void);

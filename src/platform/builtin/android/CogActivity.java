@@ -176,7 +176,7 @@ public class CogActivity extends NativeActivity {
         });
         addContentView(field, new FrameLayout.LayoutParams(1, 1));
         // An activity Android makes again follows text input as it stands.
-        followTextInput();
+        followTextInput(false);
     }
 
     /**
@@ -196,13 +196,15 @@ public class CogActivity extends NativeActivity {
      * it from its own, through JNI, as either changes. On, the field is emptied, given the kind's input type, enabled
      * and focused, and the keyboard shown over it; another kind while on gives the field its input type and restarts
      * the keyboard's input, since the input connection reads the type as it is made; off, the composition is committed
-     * and told, then the keyboard is hidden and the field disabled. An IME monitoring the caret is sent it.
+     * and told, then the keyboard is hidden and the field disabled. asked says that the game set text input, not its
+     * candidate area alone: on already, the keyboard is shown again, which the player may have closed, and one still
+     * shown stays as it is. An IME monitoring the caret is sent it.
      */
-    public void followTextInput() {
+    public void followTextInput(final boolean asked) {
         getMainExecutor().execute(new Runnable() {
             @Override
             public void run() {
-                followKind();
+                followKind(asked);
                 if (typing && monitoringCaret) {
                     sendCaret();
                 }
@@ -210,18 +212,20 @@ public class CogActivity extends NativeActivity {
         });
     }
 
-    /** Has the field follow text input's kind, on the UI thread. */
-    private void followKind() {
+    /** Has the field follow text input's kind, on the UI thread, the keyboard shown again where it was asked. */
+    private void followKind(boolean asked) {
         int type = textInputType();
         boolean enabled = type != 0;
         InputMethodManager keyboard = getSystemService(InputMethodManager.class);
-        if (enabled && typing && type != typingType) {
-            typingType = type;
-            field.setInputType(type);
-            keyboard.restartInput(field);
-            return;
-        }
-        if (enabled == typing) {
+        if (enabled && typing) {
+            if (type != typingType) {
+                typingType = type;
+                field.setInputType(type);
+                keyboard.restartInput(field);
+            }
+            if (asked) {
+                keyboard.showSoftInput(field, 0);
+            }
             return;
         }
         if (enabled) {
@@ -236,7 +240,7 @@ public class CogActivity extends NativeActivity {
             field.requestFocus();
             typing = true;
             keyboard.showSoftInput(field, 0);
-        } else {
+        } else if (typing) {
             if (connection != null) {
                 connection.finishComposingText();
             }
