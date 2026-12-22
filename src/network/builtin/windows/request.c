@@ -19,8 +19,8 @@
 // As many redirects as a browser follows: https://fetch.spec.whatwg.org/#http-redirect-fetch.
 constexpr int max_redirects = 20;
 
-// How much of an answer is read at once. WinHTTP may call back from inside a read that need not wait, which reads again,
-// so Microsoft asks for 8 KB or more, else such reads fill the stack.
+// How much of an answer is read at once. WinHTTP may call back from inside a read that need not wait, which reads
+// again, so Microsoft asks for 8 KB or more, else such reads fill the stack.
 constexpr DWORD read_size = 64 * 1024;
 
 // A request WinHTTP sends, by one handle of WinHTTP's for each server or address a redirect leads it to, one after
@@ -63,8 +63,8 @@ static INIT_ONCE opened = INIT_ONCE_STATIC_INIT;
 
 // ---- a handle's closing: once, by whoever finds it done with no call of it running, since none may begin after
 
-// The handle to close, now the caller's, where it is time, else NULL. With the lock taken: the caller closes it with the
-// lock let go, and touches the transfer no more, which the closing may free.
+// The handle to close, now the caller's, where it is time, else NULL. With the lock taken: the caller closes it with
+// the lock let go, and touches the transfer no more, which the closing may free.
 static HINTERNET take_done_handle(transfer *taking) {
     if (!taking->is_handle_done || taking->call_count) return nullptr;
     HINTERNET handle = taking->handle;
@@ -113,7 +113,8 @@ static void format_error(DWORD error, char *text, size_t size) {
     char narrow[3 * sizeof wide / sizeof *wide];
     DWORD length = FormatMessageW(FORMAT_MESSAGE_FROM_HMODULE | FORMAT_MESSAGE_FROM_SYSTEM |
                                       FORMAT_MESSAGE_IGNORE_INSERTS | FORMAT_MESSAGE_MAX_WIDTH_MASK,
-                                  GetModuleHandleW(L"winhttp.dll"), error, 0, wide, sizeof wide / sizeof *wide, nullptr);
+                                  GetModuleHandleW(L"winhttp.dll"), error, 0, wide, sizeof wide / sizeof *wide,
+                                  nullptr);
     while (length && wide[length - 1] == L' ') length--;
     int narrow_length = length ? WideCharToMultiByte(CP_UTF8, 0, wide, (int)length, narrow, sizeof narrow, nullptr,
                                                      nullptr) : 0;
@@ -158,8 +159,8 @@ static bool is_secure(const char *url) {
     return _strnicmp(url, "https://", 8) == 0;
 }
 
-// Whether the game's header goes out with sending, as a browser has it after a redirect: Authorization is for the server
-// the game named alone, and what tells of a body goes with it.
+// Whether the game's header goes out with sending, as a browser has it after a redirect: Authorization is for the
+// server the game named alone, and what tells of a body goes with it.
 static bool takes_header(const transfer *sending, const char *name) {
     if (sending->has_left_server && _stricmp(name, "Authorization") == 0) return false;
     return sending->method == sending->request->desc.method || _strnicmp(name, "Content-", 8) != 0;
@@ -473,8 +474,8 @@ static BOOL CALLBACK open_client(INIT_ONCE *, void *, void **) {
 static void CALLBACK start_transfer(PTP_CALLBACK_INSTANCE, void *payload) {
     transfer *starting = payload;
     InitOnceExecuteOnce(&opened, open_client, nullptr, nullptr);
-    const char *why_not = starting->request->desc.body.size > MAXDWORD ? "its body is larger than the 4 GB WinHTTP sends"
-                                                                      : nullptr;
+    const char *why_not = nullptr;
+    if (starting->request->desc.body.size > MAXDWORD) why_not = "its body is larger than the 4 GB WinHTTP sends";
     if (client.error || why_not) {
         end_transfer(starting, client.error, why_not);
         finish_transfer(starting);

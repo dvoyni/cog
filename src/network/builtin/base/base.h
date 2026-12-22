@@ -149,8 +149,8 @@ int cog_network_get_shown_length(const char *url);
 
 // ---- Where a redirect leads (redirect.c), for a client that follows them itself.
 
-// The url location, an answer's header of that name, leads to from url, the one asked for, as RFC 3986 resolves it: from
-// core_api->alloc, with no fragment, and what a url holds percent-encoded alone encoded. A server may name any
+// The url location, an answer's header of that name, leads to from url, the one asked for, as RFC 3986 resolves it:
+// from core_api->alloc, with no fragment, and what a url holds percent-encoded alone encoded. A server may name any
 // scheme, and no host after it, so the client checks both.
 char *cog_network_resolve_url(const char *url, const char *location);
 
