@@ -171,7 +171,6 @@ static bool lose_and_wait(void) {
 // ---- a loader's resources requested again into their handles
 
 // The loader's calls, and the work its reload holds open until the body lets it go, so the reload is seen in flight.
-// A worker writes them while the body steps, so each is atomic.
 static struct {
     uint32_t calls;
     uint64_t res;
@@ -180,10 +179,10 @@ static struct {
 } loader;
 
 static void load_quad(void *, cog_resource res, const char *, cog_bytes, bool reload) {
-    __atomic_fetch_add(&loader.calls, 1, __ATOMIC_RELAXED);
-    __atomic_store_n(&loader.res, res.id, __ATOMIC_RELAXED);
-    __atomic_store_n(&loader.reload, reload, __ATOMIC_RELAXED);
-    if (reload) __atomic_store_n(&loader.held, cog_resource_work_hold(), __ATOMIC_RELEASE);
+    loader.calls++;
+    loader.res = res.id;
+    loader.reload = reload;
+    if (reload) loader.held = cog_resource_work_hold();
     cog_gfx_shader shader = gfx_api->shader_create(core_api->resource_id("loss/quad#shader"), quad_wgsl, nullptr, 0);
     gfx_api->texture_create(core_api->resource_id("loss/quad#texture"), &texels_desc);
     gfx_api->sampler_create(core_api->resource_id("loss/quad#sampler"), &nearest);
@@ -240,8 +239,8 @@ static void reloading_a_loaders_resources(void) {
     CHECK(settle_id(id));
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(id));
     PROBE(QUAD_DRAWN);
-    CHECK_EQ_UINT(1, __atomic_load_n(&loader.calls, __ATOMIC_RELAXED));
-    CHECK(!__atomic_load_n(&loader.reload, __ATOMIC_RELAXED));
+    CHECK_EQ_UINT(1, loader.calls);
+    CHECK(!loader.reload);
 
     // The done event is heard at the next update. Whether a loading event came before it depends on whether an update
     // ran while the first load was in flight, so only the reload's events, which the held read makes certain, are read.
@@ -250,16 +249,16 @@ static void reloading_a_loaders_resources(void) {
     // The lost event comes after the loss has asked for the reload, which then reads PENDING until it is let go.
     CHECK(lose_and_wait());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state(id));
-    while (!__atomic_load_n(&loader.held, __ATOMIC_ACQUIRE)) CHECK(platform_api->test_step());
+    while (!loader.held) CHECK(platform_api->test_step());
     // An update sees the reload in flight before it is let go.
     CHECK(platform_api->test_step());
     cog_resource_work_done(loader.held);
     CHECK(settle_id(id));
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(id));
     PROBE(QUAD_DRAWN);
-    CHECK_EQ_UINT(2, __atomic_load_n(&loader.calls, __ATOMIC_RELAXED));
-    CHECK(__atomic_load_n(&loader.reload, __ATOMIC_RELAXED));
-    CHECK_EQ_UINT(quad.pipeline.id, __atomic_load_n(&loader.res, __ATOMIC_RELAXED));
+    CHECK_EQ_UINT(2, loader.calls);
+    CHECK(loader.reload);
+    CHECK_EQ_UINT(quad.pipeline.id, loader.res);
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->shader_get_state(quad.shader));
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(quad.texture));
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(gfx_api->pipeline_get("loss/quad#compute")));
@@ -442,7 +441,13 @@ static void losing_from_a_job(void) {
     make_unmanaged();
     CHECK(settle(quad.pipeline));
     on_lost = make_unmanaged;
-    run_job(lose_from_job, nullptr, 1);
+    // Where there are workers, one runs it, the main thread waiting on its being done.
+    cog_job job = core_api->job_run(lose_from_job, nullptr, 1, COG_JOB_HIGH);
+    if (core_api->job_get_worker_count())
+        while (!core_api->job_is_done(job)) {}
+    else
+        core_api->job_wait(job);
+    core_api->job_release(job);
     while (!losses) CHECK(platform_api->test_step());
     CHECK(settle(quad.pipeline));
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->pipeline_get_state(quad.pipeline));

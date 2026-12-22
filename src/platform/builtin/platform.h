@@ -14,8 +14,8 @@
 //
 // 1. The system's low-memory warning asked for, where it has to be (cog_system_poll_low_memory); then
 //    cog_hooks.begin_frame: pending window changes, the window made if needed, events processed and input recorded.
-// 2. The work queued with platform_loop_queue, in order; then, where there are no workers, background items within the
-//    budget, by cog_hooks.clock.
+// 2. The work queued with platform_loop_queue, in order; then, where the main thread runs background work
+//    (cog_job_is_background_on_main), its items within the budget, by cog_hooks.clock.
 // 3. Unless an update is running or the window is minimised: the target from cog_hooks.acquire, the render callback
 //    given it, then cog_hooks.present. With no target, as when windowless, nothing renders.
 // 4. Unless an update is running: the updates due by cog_hooks.clock, in one job on a worker, or inline where there
@@ -99,8 +99,8 @@ void cog_loop_sleep(void);
 void platform_loop_queue(void (*fn)(void *data), const void *data, size_t size);
 
 // Ends the loop as cog_run and cog_test_run end, on the main thread: waits for the running update and the writes in
-// flight, then lets go of what the engine held while it ran, as keep-awake and audio's mix, and waits for the GPU's
-// submitted work, as gfx_api->wait_for_gpu does.
+// flight, then lets go of what the engine held while it ran, as keep-awake and audio's mix, waits for the GPU's
+// submitted work, as gfx_api->wait_for_gpu does, and calls cog_test_end.
 void cog_loop_stop(void);
 
 // The app's lifecycle (architecture.md, Window events and lifecycle), as each system reports it.
@@ -179,9 +179,14 @@ void cog_device_stop(void);
 // Each system's platform_test_run, given its arguments, first calls this: false, failing cog_test_run with why, when it
 // has run before or its arguments are wrong. Otherwise fills *desc from given, with the default size for {0, 0} and
 // offscreen where there is no gfx, so a test without gfx runs headless, and puts the steps' clock in cog_hooks, which
-// reads the frame time times the steps begun. The system then starts its engine as desc says, with cog_loop_start, and
+// reads the frame time times the steps begun, background work on the main thread, workers or not, and errors' repeats
+// on the steps' clock, those before forgotten. The system then starts its engine as desc says, with cog_loop_start, and
 // calls the body through cog_test_body.
 bool cog_test_begin(const cog_test_desc *given, cog_test_fn body, cog_test_desc *desc);
+
+// Undoes the last two as the test ends: from cog_loop_stop, or a platform_test_run that gives up after cog_test_begin.
+// Does nothing under cog_run.
+void cog_test_end(void);
 
 // Calls body with payload, letting it step; its exit code.
 int cog_test_body(cog_test_fn body, void *payload);
@@ -456,8 +461,8 @@ cog_gamepad_layout_state cog_gamepad_apply_mapping(const cog_gamepad_mapping *ma
 // closed while pending included: suspending waits until none is left.
 uint32_t cog_file_writes_in_flight(void);
 
-// Waits until no write or remove is in flight. Where there are no workers, it runs the background items meanwhile, by
-// cog_hooks.clock, as frames do, for the disk file systems' and the game's own to complete them. On the web, whose
+// Waits until no write or remove is in flight. Where the main thread runs background work, it runs its items meanwhile,
+// by cog_hooks.clock, as frames do, for the disk file systems' and the game's own to complete them. On the web, whose
 // browser completes the read-write disk's writes only once the game gives control back, a test's step waits for its
 // frames once those are all that is left, and elsewhere it leaves them to the browser then.
 void cog_file_wait_for_writes(void);

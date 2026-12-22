@@ -253,7 +253,7 @@ static void check_loaded(void) {
     static const char *const ids[] = {"art/dot.png", "art/dot.jpg", "art/webp.png", "art/text.png",
                                       "art/truncated.png"};
     cog_gfx_texture textures[5];
-    // A handle at once, PENDING: decodes held, so no worker can fail a file before its state is read.
+    // A handle at once, PENDING, its decode held.
     __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
     for (int i = 0; i < 5; i++) {
         textures[i] = gfx_api->texture_get(ids[i]);
@@ -263,7 +263,7 @@ static void check_loaded(void) {
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
     for (int i = 0; i < 5; i++) {
         // Stepped until the id settles, which its texture has by then: the id is READY only once its loader's work
-        // has ended too, on a worker, which may be after its texture is.
+        // has ended too.
         while (core_api->get_resource_state(ids[i]) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
         CHECK_EQ_INT(i < 2 ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, gfx_api->texture_get_state(textures[i]));
         CHECK_EQ_INT(i < 2 ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, core_api->get_resource_state(ids[i]));

@@ -26,6 +26,11 @@
 // items left, and cog_job_run_background each frame for the background ones within the budget; each starts its own
 // priority's round, so an item that returned false is called again in the next frame. Both run the same way on a
 // machine of one core, which has no workers either.
+//
+// While background work is kept on the main thread, as cog_test_run keeps it, workers take high-priority items alone
+// and time the rounds of those alone: background items and their rounds are cog_job_run_background's, once a step. A
+// wait ends once an item of its job has returned false, as in single-thread mode, since the item may wait for
+// background work, which only the main thread's next step runs, and that step may wait for the waiter.
 
 #include "core/builtin/core.h"
 #include "cog.h"
@@ -65,7 +70,8 @@ static struct {
     record *queue[COG_JOB_BACKGROUND + 1]; // the unfinished jobs by priority, newest first, so a waiter's nested job comes before the outer
     volatile uint32_t signal;
     uint32_t parked, parked_waiters; // threads parked on signal, and those of them inside core_api->job_wait
-    uint32_t waiting;                // items that returned false and wait for the next round, across jobs
+    uint32_t waiting[COG_JOB_BACKGROUND + 1]; // items that returned false and wait for the next round, by priority
+    bool background_on_main;         // cog_job_run_background alone takes background items for the queue
     bool timing;                     // a thread is parked until the next round
     bool started;
     uint32_t workers;
@@ -139,7 +145,7 @@ static void call_again(record *j, uint32_t item) {
     }
     j->again[j->again_count++] = item;
     j->returned_false = true;
-    jobs.waiting++;
+    jobs.waiting[j->priority]++;
 }
 
 // Makes every item of priority that returned false callable again, and gives how many. Under the lock.
@@ -149,7 +155,7 @@ static uint32_t start_round(cog_job_priority priority) {
         ready += j->again_count - j->ready;
         j->ready = j->again_count;
     }
-    jobs.waiting -= ready;
+    jobs.waiting[priority] -= ready;
     return ready;
 }
 
@@ -236,18 +242,25 @@ static void run_item(record *j) {
 
 #ifndef COG_SINGLE_THREAD
 
+// Whether items wait for a round that idle threads time and none is timing. Under the lock.
+static bool has_round_to_time(void) {
+    if (jobs.timing) return false;
+    return jobs.waiting[COG_JOB_HIGH] || (jobs.waiting[COG_JOB_BACKGROUND] && !jobs.background_on_main);
+}
+
 // For a thread with no item to call: while items wait for the next round and no other thread is timing it, waits
 // again_delay_ms, or until signal moves, then starts the round, waking threads for the items it readied; otherwise
 // parks until signal moves. Under the lock.
 static void idle(bool waiter) {
-    if (!jobs.waiting || jobs.timing) {
+    if (!has_round_to_time()) {
         park(waiter, 0);
         return;
     }
     jobs.timing = true;
     park(waiter, again_delay_ms);
     jobs.timing = false;
-    uint32_t high = start_round(COG_JOB_HIGH), background = start_round(COG_JOB_BACKGROUND);
+    uint32_t high = start_round(COG_JOB_HIGH);
+    uint32_t background = jobs.background_on_main ? 0 : start_round(COG_JOB_BACKGROUND);
     if (!high && !background) return;
     // This thread runs one readied item itself, unless it is a waiter and they are all background; parked waiters
     // take no background item, so they count in when there are some.
@@ -257,14 +270,14 @@ static void idle(bool waiter) {
 
 static thread_local uint32_t thread_index;
 
-// Each worker runs the newest high-priority job's next item, else the newest background job's, idling while there is
-// neither.
+// Each worker runs the newest high-priority job's next item, else the newest background job's unless the main thread
+// keeps them, idling while there is neither.
 static void work(void *index) {
     thread_index = (uint32_t)(uintptr_t)index;
     core_mutex_lock(&jobs.lock);
     for (;;) {
         record *j = startable_job(COG_JOB_HIGH);
-        if (!j) j = startable_job(COG_JOB_BACKGROUND);
+        if (!j && !jobs.background_on_main) j = startable_job(COG_JOB_BACKGROUND);
         if (j)
             run_item(j);
         else
@@ -375,6 +388,7 @@ void core_job_wait(cog_job job) {
         // returns to the browser.
         if (!j || own->returned_false) break;
 #else
+        if (jobs.background_on_main && own->returned_false) break;
         if (!j) {
             idle(true);
             continue;
@@ -384,7 +398,7 @@ void core_job_wait(cog_job job) {
     }
 #ifndef COG_SINGLE_THREAD
     // A thread that leaves never comes to time the next round, so a parked one does, should items wait for it.
-    if (jobs.waiting && !jobs.timing) wake_parked(1);
+    if (has_round_to_time()) wake_parked(1);
 #endif
     unlock_reporting(job, stale, "core_api->job_wait");
 }
@@ -443,10 +457,26 @@ void core_set_background_budget(float seconds) {
     core_mutex_unlock(&jobs.lock);
 }
 
-// Where there are no workers, starts priority's round and runs its items on the calling thread, while less than the
-// budget has passed by clock, or until none is left for a NULL clock.
+void cog_job_keep_background_on_main(bool keep) {
+    core_mutex_lock(&jobs.lock);
+    jobs.background_on_main = keep;
+#ifndef COG_SINGLE_THREAD
+    // Let go, the items queued and the rounds waiting are the workers' again, parked as they may be.
+    if (!keep) wake_parked(jobs.parked);
+#endif
+    core_mutex_unlock(&jobs.lock);
+}
+
+bool cog_job_is_background_on_main(void) {
+    core_mutex_lock(&jobs.lock);
+    bool kept = jobs.background_on_main;
+    core_mutex_unlock(&jobs.lock);
+    return kept || start_workers() == 0;
+}
+
+// Starts priority's round and runs its items on the calling thread, while less than the budget has passed by clock, or
+// until none is left for a NULL clock.
 static void run_round(cog_job_priority priority, double (*clock)(void)) {
-    if (start_workers() != 0) return;
     core_mutex_lock(&jobs.lock);
     start_round(priority);
     double start = clock ? clock() : 0;
@@ -455,11 +485,11 @@ static void run_round(cog_job_priority priority, double (*clock)(void)) {
 }
 
 void cog_job_run_high_items(void) {
-    run_round(COG_JOB_HIGH, nullptr);
+    if (start_workers() == 0) run_round(COG_JOB_HIGH, nullptr);
 }
 
 void cog_job_run_background(double (*clock)(void)) {
-    run_round(COG_JOB_BACKGROUND, clock);
+    if (cog_job_is_background_on_main()) run_round(COG_JOB_BACKGROUND, clock);
 }
 
 uint32_t core_job_get_worker_count(void) {

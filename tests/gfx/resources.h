@@ -12,12 +12,10 @@ static inline cog_resource_state state_of(uint64_t handle, const cog_resource_ty
     return state;
 }
 
-// Runs fn's count items as a background job to their end: on the workers, which the body waits for without stepping,
-// so nothing they create is uploaded meanwhile, or where there are none, in steps, which run background items after
-// applying the queue.
+// Runs fn's count items as a background job to their end, in the body's steps, which run background items after
+// applying the queue, so nothing they create in the last is uploaded yet.
 static inline void run_job(cog_job_fn fn, void *payload, uint32_t count) {
     cog_job job = core_api->job_run(fn, payload, count, COG_JOB_BACKGROUND);
-    while (!core_api->job_is_done(job))
-        if (!core_api->job_get_worker_count()) platform_api->test_step();
+    while (!core_api->job_is_done(job)) platform_api->test_step();
     core_api->job_release(job);
 }

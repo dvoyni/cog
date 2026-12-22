@@ -411,8 +411,7 @@ static void check_failing(void) {
     hold_images(false);
     CHECK(step_until_settled(held));
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->sprite_get_state(held));
-    // Found later: no call failed. The failures are logged once their sprites read FAILED, from the worker that
-    // decoded them, so the sink waits for each.
+    // Found later: no call failed. The failures are logged once their sprites read FAILED.
     CHECK_EQ_STR("", core_api->get_last_error());
     while (heard_count() < 4) CHECK(platform_api->test_step());
     CHECK_EQ_INT(4, heard_count());
@@ -481,8 +480,7 @@ static void check_settled(void) {
     CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->sprite_get_state(webp));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->sprite_get_state(truncated));
     CHECK_EQ_INT(0, gfx_api->sprite_get_info(webp).size.w);
-    // Found later: no call failed. Each failure is logged once its sprite reads FAILED, from the worker that decoded
-    // it, so the sink waits for both.
+    // Found later: no call failed. Each failure is logged once its sprite reads FAILED.
     CHECK_EQ_STR("", core_api->get_last_error());
     while (heard_count() < 2) CHECK(platform_api->test_step());
     char expected[256];

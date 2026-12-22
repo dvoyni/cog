@@ -102,8 +102,8 @@ static inline cog_resource_state settle_id(const char *id) {
 }
 
 // The errors logged since hear_errors, which writes each message's line as the console does and counts the errors.
-// The thread that settles a failure logs it after its state reads FAILED, so a test waits for it with
-// wait_for_errors, rather than look for its line right after a settle.
+// A failure is logged after its state reads FAILED, so a test waits for it with wait_for_errors, rather than look for
+// its line right after a settle.
 static uint32_t errors_logged;
 
 static inline void count_errors(void *, cog_log_level level, const char *message) {
@@ -118,7 +118,7 @@ static inline void hear_errors(void) {
     core_api->on_log(count_errors, nullptr);
 }
 
-// Steps until count errors have been logged since hear_errors, however long the threads logging them take.
+// Steps until count errors have been logged since hear_errors.
 static inline void wait_for_errors(uint32_t count) {
     while (__atomic_load_n(&errors_logged, __ATOMIC_ACQUIRE) < count) platform_api->test_step();
 }

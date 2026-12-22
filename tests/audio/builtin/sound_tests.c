@@ -6,7 +6,6 @@
 // per process, and on a fake surface, making no GPU device.
 
 #include "audio/builtin/audio.h"
-#include "core/builtin/core.h"
 #include "platform/builtin/platform.h"
 #include "cog.h"
 #include "allocations.h"
@@ -156,8 +155,8 @@ static bool create_in_a_job(void *payload, uint32_t) {
     return true;
 }
 
-// Runs a job creating a sound from data, waited for: on a worker, or where there are none, inline, leaving its decode
-// to the next step's background work.
+// Runs a job creating a sound from data, waited for: on a worker or inline, leaving its decode to the next step's
+// background work.
 static cog_sound create_from_a_job(cog_bytes data) {
     from_a_job f = {.data = data};
     cog_job job = core_api->job_run(create_in_a_job, &f, 1, COG_JOB_HIGH);
@@ -171,8 +170,8 @@ static cog_sound failed;
 static void check_creating_from_a_job(void) {
     cog_sound sound = create_from_a_job(make_wav());
     CHECK(sound.id);
-    // Workers may have decoded it already; the steps decode it otherwise.
-    if (!core_api->job_get_worker_count()) CHECK_EQ_INT(COG_RESOURCE_PENDING, audio_api->sound_get_state(sound));
+    // The steps decode it.
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, audio_api->sound_get_state(sound));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(sound));
     failed = create_from_a_job((cog_bytes){not_a_wav, sizeof not_a_wav});
     CHECK(failed.id);
@@ -309,11 +308,10 @@ TEST(a_sound_destroyed_while_its_voice_plays_leaves_the_mix_silent_from_the_next
 // Pending: an id whose loader waits for the test plays at once, logging nothing, and its voice starts in the mix
 // rendered after the sound reads READY. The loader creates into its id's handle, which audio_api->sound_get gave.
 
-static uint32_t loader_gate;
+static bool loader_let;
 
 static void load_when_let(void *, cog_resource res, const char *, cog_bytes, bool) {
-    // Where there are workers it waits on one; the steps run it only once the test lets it.
-    while (!__atomic_load_n(&loader_gate, __ATOMIC_ACQUIRE)) cog_wait(&loader_gate, 0);
+    CHECK(loader_let); // no step runs it before the test lets it
     audio_api->sound_create(res, make_wav(), false);
 }
 
@@ -327,8 +325,7 @@ static void check_playing_while_pending(void) {
     render(100);
     CHECK_EQ_UINT(200, first_sound(0, 200));
     CHECK(audio_api->voice_is_playing(voice));
-    __atomic_store_n(&loader_gate, 1, __ATOMIC_RELEASE);
-    cog_wake_all(&loader_gate);
+    loader_let = true;
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(sound));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle_id("audio/pending.wav"));
     render(500);
