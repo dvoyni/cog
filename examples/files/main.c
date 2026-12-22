@@ -20,6 +20,7 @@
 
 static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
+static const cog_fs_api *fs_api;             // got right after the composition
 
 // Names the save folder, so a shipped game never changes it.
 #define APP_NAME "cog-example-files"
@@ -48,7 +49,7 @@ static void log_listing(example *ex, const char *path, cog_file_state state) {
         return;
     }
     uint32_t count = 0;
-    const cog_fs_entry *entries = platform_api->file_get_entries(ex->file, &count);
+    const cog_fs_entry *entries = fs_api->get_entries(ex->file, &count);
     core_api->log(COG_LOG_INFO, "the root lists %u entries, from the disk, data.pack, patch/ and the saves/ mount merged:", count);
     for (uint32_t i = 0; i < count; i++) {
         if (entries[i].is_directory) core_api->log(COG_LOG_INFO, "  %s/", entries[i].name);
@@ -61,7 +62,7 @@ static void log_text(example *ex, const char *path, cog_file_state state) {
         fail(ex, "reading", path, state);
         return;
     }
-    cog_bytes data = platform_api->file_get_data(ex->file);
+    cog_bytes data = fs_api->get_data(ex->file);
     ex->read_size = data.size;
     // The text without its line break.
     int length = (int)data.size;
@@ -74,7 +75,7 @@ static void log_size(example *ex, const char *path, cog_file_state state) {
         fail(ex, "stat of", path, state);
         return;
     }
-    uint64_t size = platform_api->file_get_info(ex->file).size;
+    uint64_t size = fs_api->get_info(ex->file).size;
     core_api->log(COG_LOG_INFO, "%s is %llu bytes, as read", path, (unsigned long long)size);
     if (size != ex->read_size) {
         core_api->log(COG_LOG_ERROR, "the stat of %s gives %llu bytes, the read %llu", path, (unsigned long long)size,
@@ -88,100 +89,100 @@ static bool walk(void *payload, uint32_t index) {
     (void)index;
     example *ex = payload;
     for (;;) {
-        cog_file_state state = ex->file.id ? platform_api->file_poll(ex->file) : COG_FILE_READY;
+        cog_file_state state = ex->file.id ? fs_api->poll(ex->file) : COG_FILE_READY;
         if (state == COG_FILE_PENDING) return false;
         switch (ex->stage++) {
         case 0:
-            ex->file = platform_api->file_list("");
+            ex->file = fs_api->list("");
             continue;
         case 1:
             log_listing(ex, "", state);
-            platform_api->file_close(ex->file);
+            fs_api->close(ex->file);
             // patch/ has its own copy, which wins.
-            ex->file = platform_api->file_read("levels/2.txt");
+            ex->file = fs_api->read("levels/2.txt");
             continue;
         case 2:
             log_text(ex, "levels/2.txt", state);
-            platform_api->file_close(ex->file);
-            ex->file = platform_api->file_stat("levels/2.txt");
+            fs_api->close(ex->file);
+            ex->file = fs_api->stat("levels/2.txt");
             continue;
         case 3:
             log_size(ex, "levels/2.txt", state);
-            platform_api->file_close(ex->file);
-            ex->file = platform_api->file_read("hello.txt");
+            fs_api->close(ex->file);
+            ex->file = fs_api->read("hello.txt");
             continue;
         case 4:
             log_text(ex, "hello.txt", state);
-            platform_api->file_close(ex->file);
-            ex->file = platform_api->file_stat("hello.txt");
+            fs_api->close(ex->file);
+            ex->file = fs_api->stat("hello.txt");
             continue;
         case 5:
             log_size(ex, "hello.txt", state);
-            platform_api->file_close(ex->file);
+            fs_api->close(ex->file);
             // An optional file: absent is not a failure.
-            ex->file = platform_api->file_read("settings.txt");
+            ex->file = fs_api->read("settings.txt");
             continue;
         case 6:
             if (state == COG_FILE_NOT_FOUND) core_api->log(COG_LOG_INFO, "settings.txt is not there: the defaults stand");
             else if (state == COG_FILE_READY) core_api->log(COG_LOG_INFO, "settings.txt is there");
             else fail(ex, "reading", "settings.txt", state);
-            platform_api->file_close(ex->file);
-            ex->file = platform_api->file_read("data.pack");
+            fs_api->close(ex->file);
+            ex->file = fs_api->read("data.pack");
             continue;
         case 7:
             // A pack the game holds in memory, such as one it downloaded, mounted over everything at dlc/. Its bytes
             // stay valid until the file system is destroyed, so the read stays open until then.
             if (state != COG_FILE_READY) {
                 fail(ex, "reading", "data.pack", state);
-                platform_api->file_close(ex->file);
+                fs_api->close(ex->file);
             } else {
                 ex->dlc_file = ex->file;
-                ex->dlc = platform_api->fs_create_memory(platform_api->file_get_data(ex->dlc_file));
-                platform_api->fs_mount_read_only(ex->dlc, "dlc/", 30);
+                ex->dlc = fs_api->create_memory(fs_api->get_data(ex->dlc_file));
+                fs_api->mount_read_only(ex->dlc, "dlc/", 30);
             }
             // The pack's own copy: patch/ covers levels/2.txt at the root only.
-            ex->file = platform_api->file_read("dlc/levels/2.txt");
+            ex->file = fs_api->read("dlc/levels/2.txt");
             continue;
         case 8:
             log_text(ex, "dlc/levels/2.txt", state);
-            platform_api->file_close(ex->file);
+            fs_api->close(ex->file);
             if (ex->dlc.id) {
-                platform_api->fs_unmount(ex->dlc);
-                platform_api->fs_destroy(ex->dlc);
-                platform_api->file_close(ex->dlc_file);
+                fs_api->unmount(ex->dlc);
+                fs_api->destroy(ex->dlc);
+                fs_api->close(ex->dlc_file);
                 core_api->log(COG_LOG_INFO, "dlc/ is unmounted and destroyed");
             }
-            ex->file = platform_api->file_read("saves/runs.txt");
+            ex->file = fs_api->read("saves/runs.txt");
             continue;
         case 9:
             // The first run finds no counter.
             if (state == COG_FILE_READY) {
-                cog_bytes data = platform_api->file_get_data(ex->file);
+                cog_bytes data = fs_api->get_data(ex->file);
                 char count[16] = {0};
                 memcpy(count, data.ptr, data.size < sizeof count - 1 ? data.size : sizeof count - 1);
                 ex->runs = (unsigned)strtoul(count, NULL, 10);
             } else if (state != COG_FILE_NOT_FOUND) {
                 fail(ex, "reading", "saves/runs.txt", state);
             }
-            platform_api->file_close(ex->file);
+            fs_api->close(ex->file);
             ex->runs++;
             char text[16];
             int length = snprintf(text, sizeof text, "%u\n", ex->runs);
             // The write copies its data at the call.
-            ex->file = platform_api->file_write("saves/runs.txt", (cog_bytes){text, (size_t)length});
+            ex->file = fs_api->write("saves/runs.txt", (cog_bytes){text, (size_t)length});
             continue;
         case 10:
             if (state == COG_FILE_READY) core_api->log(COG_LOG_INFO, "this is run %u, counted in saves/runs.txt", ex->runs);
             else fail(ex, "writing", "saves/runs.txt", state);
-            platform_api->file_close(ex->file);
+            fs_api->close(ex->file);
             // No path reaches outside the file space: cog refuses it at the call, logging why.
-            cog_file outside = platform_api->file_read("../outside.txt");
+            cog_file outside = fs_api->read("../outside.txt");
             if (outside.id == 0) {
                 core_api->log(COG_LOG_INFO, "../outside.txt is refused: %s", core_api->get_last_error());
             } else {
                 core_api->log(COG_LOG_ERROR, "../outside.txt was not refused");
                 ex->failed = true;
-                platform_api->file_close(outside);
+                fs_api->close(outside);
             }
             platform_api->quit();
             return true;
@@ -193,12 +194,13 @@ int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
+    fs_api = cog_fs_api_get();
     // data.pack, over the disk; it loads on its first operation, read from the disk beneath it.
-    platform_api->fs_mount_read_only(platform_api->fs_create_pack("data.pack"), "", 10);
+    fs_api->mount_read_only(fs_api->create_pack("data.pack"), "", 10);
     // patch/, beside the executable, over the pack.
-    platform_api->fs_mount_read_only(platform_api->fs_create_disk("patch"), "", 20);
+    fs_api->mount_read_only(fs_api->create_disk("patch"), "", 20);
     // The app's folder in the user's data folder, made on the first write.
-    platform_api->fs_mount_read_write(platform_api->fs_rw_create_disk(APP_NAME, ""), "saves/", 0);
+    fs_api->mount_read_write(fs_api->rw_create_disk(APP_NAME, ""), "saves/", 0);
 
     // Released at once, since nothing asks about it: it runs to the end, and quits.
     core_api->job_release(core_api->job_run(walk, &walk_state, 1, COG_JOB_BACKGROUND));

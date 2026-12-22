@@ -6,7 +6,7 @@
 //             zip's link line, @executable_path
 //         Frameworks/: the libraries of the --plugin-files folders, where there are any
 //         Resources/: the --files folder's files, those of the --plugin-files folders' res/, NOTICES.txt and
-//             AppIcon.icns, where cog_fs_create_disk("") reads
+//             AppIcon.icns, where fs_api->create_disk("") reads
 //
 // signed, the libraries before the app, ad hoc, or with --sign's identity, the hardened runtime and a secure timestamp,
 // then notarized and stapled with --notarize, on a Mac. Off a Mac it is written unsigned, with a warning.

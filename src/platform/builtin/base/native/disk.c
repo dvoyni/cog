@@ -281,11 +281,11 @@ static disk *new_disk(char *base, const char *app, const char *root) {
 }
 
 cog_fs platform_fs_create_disk(const char *root) {
-    if (!name_ok("platform_api->fs_create_disk", "root", root, false)) return (cog_fs){};
+    if (!name_ok("fs_api->create_disk", "root", root, false)) return (cog_fs){};
 #if defined(__ANDROID__)
     if (cog_android_has_app_files()) return cog_android_assets_create(root);
 #endif
-    char *base = cog_disk_files_folder("platform_api->fs_create_disk");
+    char *base = cog_disk_files_folder("fs_api->create_disk");
     if (!base) return (cog_fs){};
     disk *d = new_disk(base, nullptr, root);
     return platform_fs_create(&disk_writer.reader, d);
@@ -293,10 +293,10 @@ cog_fs platform_fs_create_disk(const char *root) {
 
 cog_fs_rw platform_fs_rw_create_disk(const char *app_name, const char *root) {
     if (!app_name) app_name = "cog-engine";
-    if (!name_ok("platform_api->fs_rw_create_disk", "app name", app_name, true) ||
-        !name_ok("platform_api->fs_rw_create_disk", "root", root, false))
+    if (!name_ok("fs_api->rw_create_disk", "app name", app_name, true) ||
+        !name_ok("fs_api->rw_create_disk", "root", root, false))
         return (cog_fs_rw){};
-    char *base = cog_disk_user_folder("platform_api->fs_rw_create_disk");
+    char *base = cog_disk_user_folder("fs_api->rw_create_disk");
     if (!base) return (cog_fs_rw){};
     disk *d = new_disk(base, app_name, root);
     return platform_fs_rw_create(&disk_writer, d);

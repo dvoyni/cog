@@ -7,7 +7,7 @@
 //         Assets.car, AppIcon60x60@2x.png, AppIcon76x76@2x~ipad.png
 //                                      the icon, from the asset catalog actool compiles
 //         the --files folder's files, those of the --plugin-files folders' res/ and NOTICES.txt, where
-//                                      cog_fs_create_disk("") reads
+//                                      fs_api->create_disk("") reads
 //         embedded.mobileprovision     --profile, in a device app signed with --sign
 //
 // signed by codesign with --sign's identity and the entitlements --profile grants. A Simulator app, and a device app

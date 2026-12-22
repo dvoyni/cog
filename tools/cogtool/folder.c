@@ -5,7 +5,7 @@
 //         <executable>, and cog.dll or libcog.so beside it where it loads one, which Windows finds beside the exe and
 //             Linux through the executable's rpath of $ORIGIN
 //         the --files folder's files, the --plugin-files folders' lib and res, and NOTICES.txt, where
-//             cog_fs_create_disk("") reads
+//             fs_api->create_disk("") reads
 //         on Linux, <executable>.desktop and icons/hicolor/<size>x<size>/apps/<executable>.png
 //
 // On Windows, --resources <folder> also writes icon.ico and resources.rc into that folder, for the game's build to

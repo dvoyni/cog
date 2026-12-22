@@ -1,6 +1,6 @@
 # Cog API
 
-The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`: each api's, core's, platform's, text input's, gfx's, audio's, ecs's, scene's, ui's, tween's and storefront's, in `include/cog/plugins/`, and the registry's, math's and the tests' beside them in `include/cog/`, each transcribed from its section below in its order: registry, core, math, platform, text_input, gfx, audio, ecs, scene, ui, tween, storefront, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`: each api's, core's, platform's, fs's, text input's, gfx's, audio's, ecs's, scene's, ui's, tween's and storefront's, in `include/cog/plugins/`, and the registry's, math's and the tests' beside them in `include/cog/`, each transcribed from its section below in its order: registry, core, math, platform, fs, text_input, gfx, audio, ecs, scene, ui, tween, storefront, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
 
@@ -45,7 +45,7 @@ typedef struct cog_resource { uint64_t id; } cog_resource;   // a handle a resou
 
 // A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
 // core_api->resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
-// loader and every read it started (platform_api->resource_read) have returned, and ready once everything it created is.
+// loader and every read it started (fs_api->resource_read) have returned, and ready once everything it created is.
 // file: the bytes of the file at path id, valid during the call, when the loader was registered with read_file; otherwise empty.
 // reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,
 // loads and unloads then change no reference counts.
@@ -462,11 +462,11 @@ const cog_core_api *cog_core_api_get(void);   // the registered core at this hea
 void *cog_handle_get(cog_handles *handles, uint64_t id, const char *call, bool *failed);
 
 // Registers core's plugin, which cog_plugin_register_builtins does first: cog's core, under COG_CORE_API, in the place
-// of whatever is there. Requires platform for its file reads.
+// of whatever is there. Requires fs, platform's, for its file reads.
 void cog_core_builtin_register(void);
 ```
 
-**Requires:** platform, whose file space a loader's file and `platform_api->resource_read` are read through and whose path validation checks an id. **Uses if present:** platform's system log output, which the default log output writes through where the system keeps a log of its own; before platform is registered, it writes to the console alone. Every other module requires core.
+**Requires:** fs, which platform's plugins implement, whose file space a loader's file and `fs_api->resource_read` are read through and whose path validation checks an id. **Uses if present:** platform's system log output, which the default log output writes through where the system keeps a log of its own; before platform is registered, it writes to the console alone. Every other module requires core.
 
 ## math
 
@@ -542,7 +542,7 @@ COG_THREADSAFE cog_vec3 cog_mat4_transform_direction(cog_mat4 m, cog_vec3 direct
 
 The api's header, in `cog/plugins/platform.h`, which includes `cog/plugins/core.h` and `cog/math.h`.
 
-Main loop, window, events and lifecycle, input, platform info, device features, file systems and files, and what other plugins reach of platform. Text input, which platform's plugins implement too, is an api of its own (see text_input). platform is an api, `cog_platform_api`, got as `platform_api` from the registry by `cog_platform_api_get()`, its fields named in this section by that pointer, `platform_api->set_window_size`. A call's log lines name it by its field, as `platform_api->file_read: ...`. `cog_run`, which the game calls once from `main()`, stays a plain export, calling the registered platform's `run`, as `cog_test_run` calls its `test_run` (see The loop's run). Every other module reaches platform through the registry, so a wrapper of platform sees what gfx, audio, scene and ui ask of it, and a game's plugin in their place gets from it what they get. See architecture.md, Plugins.
+Main loop, window, events and lifecycle, input, platform info, device features, and what other plugins reach of platform. Files and text input, which platform's plugins implement too, are apis of their own (see fs and text_input). platform is an api, `cog_platform_api`, got as `platform_api` from the registry by `cog_platform_api_get()`, its fields named in this section by that pointer, `platform_api->set_window_size`. A call's log lines name it by its field, as `platform_api->vibrate: ...`. `cog_run`, which the game calls once from `main()`, stays a plain export, calling the registered platform's `run`, as `cog_test_run` calls its `test_run` (see The loop's run). Every other module reaches platform through the registry, so a wrapper of platform sees what gfx, audio, scene and ui ask of it, and a game's plugin in their place gets from it what they get. See architecture.md, Plugins.
 
 ### Its types and constants
 
@@ -682,44 +682,6 @@ typedef struct cog_platform_info {
     uint64_t     ram_available;   // bytes, when the info was taken
     const char  *locale;          // the user's preferred language, e.g. "en-US"
 } cog_platform_info;
-
-// File systems
-typedef struct cog_fs         { uint64_t id; } cog_fs;      // read-only
-typedef struct cog_fs_rw      { uint64_t id; } cog_fs_rw;   // read-write
-typedef struct cog_fs_request { uint64_t id; } cog_fs_request;
-
-typedef enum cog_fs_result { COG_FS_OK, COG_FS_NOT_FOUND, COG_FS_ERROR } cog_fs_result;
-
-typedef struct cog_fs_entry {
-    const char *name;      // for list: the name inside the directory; for stat: NULL
-    bool        is_directory;
-    uint64_t    size;      // bytes; 0 for directories
-} cog_fs_entry;
-
-// Callbacks of a game-provided file system. Each operation is started by the engine and finished by the
-// backend calling the matching fs_complete_* function, at once or later, from any thread. The path it is given
-// stays valid until then.
-typedef struct cog_fs_reader {
-    COG_THREADSAFE void (*read)(void *payload, cog_fs_request request, const char *path);
-    COG_THREADSAFE void (*stat)(void *payload, cog_fs_request request, const char *path);
-    COG_THREADSAFE void (*list)(void *payload, cog_fs_request request, const char *path);
-    COG_THREADSAFE void (*release)(void *payload, cog_fs_request request);   // frees data handed over by a read; may be NULL
-                   void (*destroy)(void *payload);                           // called once no request is pending; may be NULL
-} cog_fs_reader;
-
-typedef struct cog_fs_writer {
-    cog_fs_reader reader;
-    COG_THREADSAFE void (*write)(void *payload, cog_fs_request request, const char *path, cog_bytes data);   // data valid until completed
-    COG_THREADSAFE void (*remove)(void *payload, cog_fs_request request, const char *path);
-} cog_fs_writer;
-
-// Files
-typedef struct cog_file { uint64_t id; } cog_file;
-
-typedef enum cog_file_state { COG_FILE_PENDING, COG_FILE_READY, COG_FILE_NOT_FOUND, COG_FILE_FAILED } cog_file_state;
-
-// resource_read's callback: see resource_read.
-typedef COG_THREADSAFE void (*cog_resource_read_fn)(void *payload, cog_resource res, cog_file_state state, cog_bytes data);
 ```
 
 ### Main loop
@@ -852,77 +814,6 @@ On Android, `platform_api->vibrate` needs the `VIBRATE` permission in the game's
     COG_THREADSAFE void (*vibrate)(float strength, float seconds);   // phone haptics; strength 0..1; nothing where unsupported
 ```
 
-### File systems
-
-A file system is created read-only or read-write, either built in or provided by the game as a set of callbacks, and then mounted at a path with a priority. Suspending and quitting wait for pending writes and removes, so a game's writer completes them through its own work, such as a background job, never by waiting for a later update or frame. See architecture.md.
-
-On Android, an app's read-only disk reads its APK's assets, and its read-write disk writes into its internal storage. A plain executable, such as a test run through `adb shell`, has neither, so both disks are rooted at its own folder.
-
-```c
-    // File systems: a game-provided one's backend completes each operation.
-    COG_THREADSAFE void (*fs_complete_read)(cog_fs_request request, cog_fs_result result, cog_bytes data);   // data valid until released
-    COG_THREADSAFE void (*fs_complete_stat)(cog_fs_request request, cog_fs_result result, cog_fs_entry info);
-    COG_THREADSAFE void (*fs_complete_list)(cog_fs_request request, cog_fs_result result,
-        const cog_fs_entry *entries, uint32_t count);   // copied by the engine
-    COG_THREADSAFE void (*fs_complete)(cog_fs_request request, cog_fs_result result);   // write and remove
-
-    // Read-only file systems. Destroying one unmounts it; it is freed once no request is pending.
-    COG_THREADSAFE cog_fs (*fs_create_disk)(const char *root);   // native: a folder; web: HTTP from a base URL, fetching each read; cannot list
-    COG_THREADSAFE cog_fs (*fs_create_memory)(cog_bytes pack);   // a pack file in memory; must stay valid until destroyed; 0 if malformed
-    COG_THREADSAFE cog_fs (*fs_create_pack)(const char *path);   // a pack read through the file space on its first operation, past every pack file system, then held in memory
-    COG_THREADSAFE cog_fs (*fs_create)(const cog_fs_reader *reader, void *payload);   // the struct is copied
-    COG_THREADSAFE void (*fs_destroy)(cog_fs fs);
-
-    // Read-write file systems
-    // root is relative to the app's user data folder; NULL app_name means "cog-engine". Web: an IndexedDB database named after the app.
-    COG_THREADSAFE cog_fs_rw (*fs_rw_create_disk)(const char *app_name, const char *root);
-    // A disk root that is absolute or contains .., or an app name that is empty or contains / or .., makes its create return 0,
-    // with the reason in core_api->get_last_error; on Windows, so does either holding \ or :, a separator and a drive there.
-    COG_THREADSAFE cog_fs_rw (*fs_rw_create)(const cog_fs_writer *writer, void *payload);   // the struct is copied
-    COG_THREADSAFE void (*fs_rw_destroy)(cog_fs_rw fs);
-
-    // Mounting. A file system is mounted at most once; mounting it again moves it.
-    // Higher priority is asked first; with equal priority, the later mount is asked first.
-    COG_THREADSAFE void (*fs_mount_read_only)(cog_fs fs, const char *mount_path, int32_t priority);
-    COG_THREADSAFE cog_fs (*fs_get_default)(void);   // the read-only disk cog mounts at the root at start, priority 0; unmount it for another layout
-    COG_THREADSAFE void (*fs_mount_read_write)(cog_fs_rw fs, const char *mount_path, int32_t priority);   // also readable
-    COG_THREADSAFE void (*fs_unmount)(cog_fs fs);
-    COG_THREADSAFE void (*fs_rw_unmount)(cog_fs_rw fs);
-```
-
-### Files
-
-Every operation is asynchronous, because on web reads go through `fetch` and custom backends may be remote. A job item starts an operation, returns false, and polls on later calls.
-
-A list is ready, sorted by name, when any matching mount lists the directory or a mount path lies beneath it; not found when every mount answers so; failed otherwise, a failing mount left out while another lists it. Closing a pending write or remove abandons its result, not the change, which its file system still completes.
-
-```c
-    // One file space made of all mounts. Paths include mount paths, e.g. "saves/slot1.bin".
-    COG_THREADSAFE cog_file (*file_read)(const char *path);   // first mount that has the file
-    COG_THREADSAFE cog_file (*file_stat)(const char *path);   // first mount that has the path
-    COG_THREADSAFE cog_file (*file_list)(const char *path);   // merged from all matching mounts
-    COG_THREADSAFE cog_file (*file_write)(const char *path, cog_bytes data);   // data is copied; first matching read-write mount
-    COG_THREADSAFE cog_file (*file_remove)(const char *path);   // first matching read-write mount
-    // A path that is absolute or contains .. makes any of them return 0, with the reason in core_api->get_last_error.
-    // Paths are UTF-8. On Windows, a disk file system fails a path holding \ or :, logging why.
-
-    COG_THREADSAFE cog_file_state (*file_poll)(cog_file file);   // file 0 reads COG_FILE_FAILED
-
-    // Inside a loader: reads a file through the file space for res's id. fn runs as a background job item, as the loader
-    // does, and gets the bytes, valid during the call, or the NOT_FOUND or FAILED state, and does the rest; the reads it
-    // starts and the ids it gets count for the id too. Unloading the id while the read is pending closes it, and fn is
-    // not called. Outside res's id's loader and read callbacks, or with a path that is absolute or contains .., it does
-    // nothing and sets the last error.
-    COG_THREADSAFE void (*resource_read)(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload);
-
-    // Results, valid once READY, until closed
-    COG_THREADSAFE cog_bytes (*file_get_data)(cog_file file);   // after a read
-    COG_THREADSAFE cog_fs_entry (*file_get_info)(cog_file file);   // after a stat
-    COG_THREADSAFE const cog_fs_entry *(*file_get_entries)(cog_file file, uint32_t *count);   // after a list
-
-    COG_THREADSAFE void (*file_close)(cog_file file);   // releases the results, or abandons a pending operation
-```
-
 ### Tests
 
 What a test's body, which `cog_test_run` calls (see Tests, at the end), drives the engine with, one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these fields, so games may test their own code with them. On iOS `platform_api->quit` does nothing, so `platform_api->test_step` never returns false. On the web each step waits for the browser's next animation frame, and for the files and image decodes its background jobs ask for, so one the browser never answers hangs the test. It waits through JSPI, which Chrome and Edge have since 137, and in a browser without JSPI the first step traps. All are called from the test's body, on the thread `cog_test_run` calls it on, failing otherwise, except `platform_api->test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key; it asks the registry's gfx, by its `lose_device`, and does nothing without gfx.
@@ -968,7 +859,7 @@ What a test's body, which `cog_test_run` calls (see Tests, at the end), drives t
 
 ### What other plugins reach
 
-What cog's gfx, audio, scene, ui and core take of platform, public so that a game's plugin in their place takes the same (architecture.md, Plugins: No privileged reaches): the main thread's queue, which resource uploads and whatever else belongs on the main thread go through; the loop's time, less the time spent suspended, which scene's clocks advance by, and its frame count; the loop's clock, which ui's carets and double clicks read and a test's steps replace; the window's size as the system last reported it, which the surface follows; the size check the window's setters make; recording an event, delivered with the system's in order at the start of the next update, as gfx's device loss is; the file space's path validation; the system log's output, which core's default log output writes through where the system keeps a log of its own; and the check that a call runs in a test's body, which audio's `test_render` makes.
+What cog's gfx, audio, scene, ui and core take of platform, public so that a game's plugin in their place takes the same (architecture.md, Plugins: No privileged reaches): the main thread's queue, which resource uploads and whatever else belongs on the main thread go through; the loop's time, less the time spent suspended, which scene's clocks advance by, and its frame count; the loop's clock, which ui's carets and double clicks read and a test's steps replace; the window's size as the system last reported it, which the surface follows; the size check the window's setters make; recording an event, delivered with the system's in order at the start of the next update, as gfx's device loss is; the system log's output, which core's default log output writes through where the system keeps a log of its own; and the check that a call runs in a test's body, which audio's `test_render` makes.
 
 ```c
     // What other plugins reach of platform, as cog's gfx, audio, scene and ui do, so a plugin in their place does the
@@ -984,9 +875,6 @@ What cog's gfx, audio, scene, ui and core take of platform, public so that a gam
     // The main thread's: records an event, delivered with the system's in the order they were recorded: fn is called
     // with payload on the update's thread at the start of the next update, before the update callback.
     void (*event_record)(cog_event_fn fn, void *payload);
-    // Path validation: why path, not NULL, names no file or mount, absolute or holding "..", or NULL where it may.
-    COG_THREADSAFE const char *(*file_path_problem)(const char *path);
-    COG_THREADSAFE bool (*file_path_ok)(const char *call, const char *path);   // fails call with the reason, or for NULL, where not
     // The system log's output: writes line, "LEVEL: message", to the system's own log, where it keeps one beside the
     // console: logcat in an Android app, in the console's place, which it returns true for; the unified log on iOS. False
     // where the console still gets the line, which core's default output then writes it to.
@@ -1023,8 +911,8 @@ const cog_platform_api *cog_platform_api_get(void);   // the registered platform
 void cog_run(void);   // called once from the game's main(), after the composition; see architecture.md
 
 // Registers platform's plugin, which cog_plugin_register_builtins does after core's: cog's platform, under
-// COG_PLATFORM_API, and its text input, under COG_TEXT_INPUT_API, each in the place of whatever is there. Requires
-// core.
+// COG_PLATFORM_API, its files, under COG_FS_API, and its text input, under COG_TEXT_INPUT_API, each in the place of
+// whatever is there. Requires core.
 void cog_platform_builtin_register(void);
 
 // Registers headless platform's plugin, called in the builtin's place, never after it: a platform that has no window
@@ -1038,6 +926,152 @@ void cog_platform_headless_register(void);
 ```
 
 **Requires:** core. **Uses if present:** gfx, audio and scene, which `cog_run` and `cog_test_run` reach through the registry, each by what its section's What `cog_run` calls gives: without gfx they run with no window opening, but for headless's virtual one, and nothing rendered, and a windowed `cog_test_run` runs offscreen; without audio there is no audio device; without scene the default render draws nothing and there are no debug shapes. `cog_run` and `cog_test_run` require core and platform, and stop at once where either is missing: without core, a line on the console names it; without platform, a fatal log.
+
+## fs
+
+The api's header, in `cog/plugins/fs.h`, which includes `cog/plugins/core.h`.
+
+File systems, their mounts and the files read, listed and written through them. fs is an api, `cog_fs_api`, got as `fs_api` from the registry by `cog_fs_api_get()`, its fields named in this section by that pointer, `fs_api->read`. A call's log lines name it by its field, as `fs_api->read: ...`. Platform's plugins implement it, builtin's and headless's, whose register functions are in `cog/plugins/platform.h`. Every other module reaches it through the registry, core's resources and gfx's includes among them, so a wrapper of fs sees what they read. See architecture.md, Files and Plugins.
+
+### Its types and constants
+
+Outside the struct.
+
+```c
+// File systems
+typedef struct cog_fs         { uint64_t id; } cog_fs;      // read-only
+typedef struct cog_fs_rw      { uint64_t id; } cog_fs_rw;   // read-write
+typedef struct cog_fs_request { uint64_t id; } cog_fs_request;
+
+typedef enum cog_fs_result { COG_FS_OK, COG_FS_NOT_FOUND, COG_FS_ERROR } cog_fs_result;
+
+typedef struct cog_fs_entry {
+    const char *name;      // for list: the name inside the directory; for stat: NULL
+    bool        is_directory;
+    uint64_t    size;      // bytes; 0 for directories
+} cog_fs_entry;
+
+// Callbacks of a game-provided file system. Each operation is started by the engine and finished by the
+// backend calling the matching complete_* function, at once or later, from any thread. The path it is given
+// stays valid until then.
+typedef struct cog_fs_reader {
+    COG_THREADSAFE void (*read)(void *payload, cog_fs_request request, const char *path);
+    COG_THREADSAFE void (*stat)(void *payload, cog_fs_request request, const char *path);
+    COG_THREADSAFE void (*list)(void *payload, cog_fs_request request, const char *path);
+    COG_THREADSAFE void (*release)(void *payload, cog_fs_request request);   // frees data handed over by a read; may be NULL
+                   void (*destroy)(void *payload);                           // called once no request is pending; may be NULL
+} cog_fs_reader;
+
+typedef struct cog_fs_writer {
+    cog_fs_reader reader;
+    COG_THREADSAFE void (*write)(void *payload, cog_fs_request request, const char *path, cog_bytes data);   // data valid until completed
+    COG_THREADSAFE void (*remove)(void *payload, cog_fs_request request, const char *path);
+} cog_fs_writer;
+
+// Files
+typedef struct cog_file { uint64_t id; } cog_file;
+
+typedef enum cog_file_state { COG_FILE_PENDING, COG_FILE_READY, COG_FILE_NOT_FOUND, COG_FILE_FAILED } cog_file_state;
+
+// resource_read's callback: see resource_read.
+typedef COG_THREADSAFE void (*cog_resource_read_fn)(void *payload, cog_resource res, cog_file_state state, cog_bytes data);
+```
+
+### File systems
+
+A file system is created read-only or read-write, either built in or provided by the game as a set of callbacks, and then mounted at a path with a priority. Suspending and quitting wait for pending writes and removes, so a game's writer completes them through its own work, such as a background job, never by waiting for a later update or frame. See architecture.md.
+
+On Android, an app's read-only disk reads its APK's assets, and its read-write disk writes into its internal storage. A plain executable, such as a test run through `adb shell`, has neither, so both disks are rooted at its own folder.
+
+```c
+typedef struct cog_fs_api {
+    // File systems: a game-provided one's backend completes each operation.
+    COG_THREADSAFE void (*complete_read)(cog_fs_request request, cog_fs_result result, cog_bytes data);   // data valid until released
+    COG_THREADSAFE void (*complete_stat)(cog_fs_request request, cog_fs_result result, cog_fs_entry info);
+    COG_THREADSAFE void (*complete_list)(cog_fs_request request, cog_fs_result result,
+        const cog_fs_entry *entries, uint32_t count);   // copied by the engine
+    COG_THREADSAFE void (*complete)(cog_fs_request request, cog_fs_result result);   // write and remove
+
+    // Read-only file systems. Destroying one unmounts it; it is freed once no request is pending.
+    COG_THREADSAFE cog_fs (*create_disk)(const char *root);   // native: a folder; web: HTTP from a base URL, fetching each read; cannot list
+    COG_THREADSAFE cog_fs (*create_memory)(cog_bytes pack);   // a pack file in memory; must stay valid until destroyed; 0 if malformed
+    COG_THREADSAFE cog_fs (*create_pack)(const char *path);   // a pack read through the file space on its first operation, past every pack file system, then held in memory
+    COG_THREADSAFE cog_fs (*create)(const cog_fs_reader *reader, void *payload);   // the struct is copied
+    COG_THREADSAFE void (*destroy)(cog_fs fs);
+
+    // Read-write file systems
+    // root is relative to the app's user data folder; NULL app_name means "cog-engine". Web: an IndexedDB database named after the app.
+    COG_THREADSAFE cog_fs_rw (*rw_create_disk)(const char *app_name, const char *root);
+    // A disk root that is absolute or contains .., or an app name that is empty or contains / or .., makes its create return 0,
+    // with the reason in core_api->get_last_error; on Windows, so does either holding \ or :, a separator and a drive there.
+    COG_THREADSAFE cog_fs_rw (*rw_create)(const cog_fs_writer *writer, void *payload);   // the struct is copied
+    COG_THREADSAFE void (*rw_destroy)(cog_fs_rw fs);
+
+    // Mounting. A file system is mounted at most once; mounting it again moves it.
+    // Higher priority is asked first; with equal priority, the later mount is asked first.
+    COG_THREADSAFE void (*mount_read_only)(cog_fs fs, const char *mount_path, int32_t priority);
+    COG_THREADSAFE cog_fs (*get_default)(void);   // the read-only disk cog mounts at the root at start, priority 0; unmount it for another layout
+    COG_THREADSAFE void (*mount_read_write)(cog_fs_rw fs, const char *mount_path, int32_t priority);   // also readable
+    COG_THREADSAFE void (*unmount)(cog_fs fs);
+    COG_THREADSAFE void (*rw_unmount)(cog_fs_rw fs);
+```
+
+### Files
+
+Every operation is asynchronous, because on web reads go through `fetch` and custom backends may be remote. A job item starts an operation, returns false, and polls on later calls.
+
+A list is ready, sorted by name, when any matching mount lists the directory or a mount path lies beneath it; not found when every mount answers so; failed otherwise, a failing mount left out while another lists it. Closing a pending write or remove abandons its result, not the change, which its file system still completes.
+
+```c
+    // One file space made of all mounts. Paths include mount paths, e.g. "saves/slot1.bin".
+    COG_THREADSAFE cog_file (*read)(const char *path);   // first mount that has the file
+    COG_THREADSAFE cog_file (*stat)(const char *path);   // first mount that has the path
+    COG_THREADSAFE cog_file (*list)(const char *path);   // merged from all matching mounts
+    COG_THREADSAFE cog_file (*write)(const char *path, cog_bytes data);   // data is copied; first matching read-write mount
+    COG_THREADSAFE cog_file (*remove)(const char *path);   // first matching read-write mount
+    // A path that is absolute or contains .. makes any of them return 0, with the reason in core_api->get_last_error.
+    // Paths are UTF-8. On Windows, a disk file system fails a path holding \ or :, logging why.
+
+    COG_THREADSAFE cog_file_state (*poll)(cog_file file);   // file 0 reads COG_FILE_FAILED
+
+    // Inside a loader: reads a file through the file space for res's id. fn runs as a background job item, as the loader
+    // does, and gets the bytes, valid during the call, or the NOT_FOUND or FAILED state, and does the rest; the reads it
+    // starts and the ids it gets count for the id too. Unloading the id while the read is pending closes it, and fn is
+    // not called. Outside res's id's loader and read callbacks, or with a path that is absolute or contains .., it does
+    // nothing and sets the last error.
+    COG_THREADSAFE void (*resource_read)(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload);
+
+    // Results, valid once READY, until closed
+    COG_THREADSAFE cog_bytes (*get_data)(cog_file file);   // after a read
+    COG_THREADSAFE cog_fs_entry (*get_info)(cog_file file);   // after a stat
+    COG_THREADSAFE const cog_fs_entry *(*get_entries)(cog_file file, uint32_t *count);   // after a list
+
+    COG_THREADSAFE void (*close)(cog_file file);   // releases the results, or abandons a pending operation
+```
+
+### What other plugins reach
+
+The file space's path validation, public so that a plugin in the place of one of cog's takes the same: core checks a resource's id and a loader's read with it.
+
+```c
+    // Path validation: why path, not NULL, names no file or mount, absolute or holding "..", or NULL where it may.
+    COG_THREADSAFE const char *(*get_path_problem)(const char *path);
+    COG_THREADSAFE bool (*check_path)(const char *call, const char *path);   // fails call with the reason, or for NULL, where not
+} cog_fs_api;
+```
+
+### Its name, version and getter
+
+Its name, version and getter. `cog_fs_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+
+```c
+#define COG_FS_API         "cog.fs"
+#define COG_FS_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_fs_api *cog_fs_api_get(void);   // the registered files at this header's version, or NULL
+```
+
+**Requires:** core.
 
 ## text_input
 
@@ -1890,7 +1924,7 @@ void cog_gfx_builtin_register(void);
 void cog_gfx_headless_register(void);
 ```
 
-**Requires:** core, platform. **Uses if present:** none.
+**Requires:** core, platform, and fs, which a shader's includes are read through. **Uses if present:** none.
 
 ## audio
 

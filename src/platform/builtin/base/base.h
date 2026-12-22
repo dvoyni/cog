@@ -462,29 +462,29 @@ void cog_file_wait_for_writes(void);
 bool platform_size_ok(const char *call, cog_size size);
 
 // Whether path may name a file or a mount: not NULL, not absolute, without "..". If not, it fails call with the reason.
-bool platform_file_path_ok(const char *call, const char *path);
+bool platform_fs_check_path(const char *call, const char *path);
 
 // Why the path, not NULL, may not name a file or a mount, such as "paths may not contain \"..\"", or NULL when it may:
 // for a failure found later, which starts with the path or id.
-const char *platform_file_path_problem(const char *path);
+const char *platform_fs_get_path_problem(const char *path);
 
-// A file system of reader's callbacks, as platform_api->fs_create makes, that is a pack file system: packs' own reads
+// A file system of reader's callbacks, as fs_api->create makes, that is a pack file system: packs' own reads
 // skip it.
 cog_fs cog_fs_create_pack_reader(const cog_fs_reader *reader, void *payload);
 
-// A pack file system's own read of its pack: platform_api->file_read past every pack file system, so packs never wait
+// A pack file system's own read of its pack: fs_api->read past every pack file system, so packs never wait
 // on each other, that calls settled once it is ready, not found or failed. settled runs without the file space's lock,
 // on the thread that settled it, which may be inside this call; it may close the file. 0 for a path
-// platform_api->file_read refuses.
+// fs_api->read refuses.
 cog_file cog_file_read_pack(const char *path, void (*settled)(void *payload, cog_file file), void *payload);
 
 // ---- Disks (architecture.md, Files: Disk roots)
 
-// The disk file systems, base/native/disk.c's, and the web's base/web/disk.c's, as platform's api has them.
+// The disk file systems, base/native/disk.c's, and the web's base/web/disk.c's, as files' api has them.
 cog_fs platform_fs_create_disk(const char *root);
 cog_fs_rw platform_fs_rw_create_disk(const char *app_name, const char *root);
 
-// What the disks are made with and answer through: the file space's, files.c's, as platform's api has them.
+// What the disks are made with and answer through: the file space's, files.c's, as files' api has them.
 cog_fs platform_fs_create(const cog_fs_reader *reader, void *payload);
 cog_fs_rw platform_fs_rw_create(const cog_fs_writer *writer, void *payload);
 void platform_fs_complete_read(cog_fs_request request, cog_fs_result result, cog_bytes data);
@@ -564,7 +564,7 @@ bool cog_android_has_app_files(void);
 struct AAssetManager *cog_android_asset_manager(void);
 const char *cog_android_apk_path(void);
 
-// The read-only disk over the APK's assets at root, a path under assets/ that platform_api->fs_create_disk has checked:
+// The read-only disk over the APK's assets at root, a path under assets/ that fs_api->create_disk has checked:
 // base/android/assets.c's, as is the index below.
 cog_fs cog_android_assets_create(const char *root);
 
@@ -675,8 +675,8 @@ bool cog_pack_read(cog_bytes pack, cog_pack_toc *toc, char reason[cog_pack_reaso
 
 // ---- The api (architecture.md, Plugins): the functions an implementation puts in platform's api from base, each named
 // platform_ and its field, in the struct's order, but for those above: the queue, the loop's time and frames, the
-// tests' calls, the disks and the files' completions, the size check and path validation. Platform's own code calls
-// them directly; every other module through platform_api, src/platform/api.h's.
+// tests' calls and the size check. Platform's own code calls them directly; every other module through platform_api,
+// src/platform/api.h's.
 void platform_quit(void);
 void platform_on_update(cog_update_fn fn, void *payload);
 void platform_on_render(cog_render_fn fn, void *payload);
@@ -730,6 +730,13 @@ float platform_gamepad_get_axis(uint32_t slot, cog_gamepad_axis axis);
 void platform_gamepad_rumble(uint32_t slot, float low, float high, float seconds);
 void platform_on_gamepad_connect(cog_gamepad_fn fn, void *payload);
 cog_platform_info platform_get_platform_info(void);
+double platform_clock(void);
+cog_size platform_window_reported_size(void);
+void platform_event_record(cog_event_fn fn, void *payload);
+
+// Files' api, fs.c's, which every plugin of platform registers beside platform's own: its functions are base's, each
+// named platform_fs_ and its field, those here and those above, and core's core_resource_read.
+void cog_platform_register_fs(void);
 cog_fs platform_fs_create_memory(cog_bytes pack);
 cog_fs platform_fs_create_pack(const char *path);
 void platform_fs_destroy(cog_fs fs);
@@ -739,19 +746,16 @@ cog_fs platform_fs_get_default(void);
 void platform_fs_mount_read_write(cog_fs_rw fs, const char *mount_path, int32_t priority);
 void platform_fs_unmount(cog_fs fs);
 void platform_fs_rw_unmount(cog_fs_rw fs);
-cog_file platform_file_read(const char *path);
-cog_file platform_file_stat(const char *path);
-cog_file platform_file_list(const char *path);
-cog_file platform_file_write(const char *path, cog_bytes data);
-cog_file platform_file_remove(const char *path);
-cog_file_state platform_file_poll(cog_file file);
-cog_bytes platform_file_get_data(cog_file file);
-cog_fs_entry platform_file_get_info(cog_file file);
-const cog_fs_entry *platform_file_get_entries(cog_file file, uint32_t *count);
-void platform_file_close(cog_file file);
-double platform_clock(void);
-cog_size platform_window_reported_size(void);
-void platform_event_record(cog_event_fn fn, void *payload);
+cog_file platform_fs_read(const char *path);
+cog_file platform_fs_stat(const char *path);
+cog_file platform_fs_list(const char *path);
+cog_file platform_fs_write(const char *path, cog_bytes data);
+cog_file platform_fs_remove(const char *path);
+cog_file_state platform_fs_poll(cog_file file);
+cog_bytes platform_fs_get_data(cog_file file);
+cog_fs_entry platform_fs_get_info(cog_file file);
+const cog_fs_entry *platform_fs_get_entries(cog_file file, uint32_t *count);
+void platform_fs_close(cog_file file);
 
 // ---- Text input's api, which each implementation registers beside its own (text_input.c): the kind, the candidates'
 // place and the keyboard's area are window.c's, the text and the composition input.c's

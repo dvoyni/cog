@@ -118,7 +118,7 @@ static size_t trimmed_length(const char *path) {
 
 // ---- paths
 
-const char *platform_file_path_problem(const char *path) {
+const char *platform_fs_get_path_problem(const char *path) {
     if (path[0] == '/') return "paths may not start with \"/\"";
     if (strstr(path, "..")) return "paths may not contain \"..\"";
     return nullptr;
@@ -130,7 +130,7 @@ static bool path_ok(const char *call, const char *path) {
         core_api->fail_at_call(call, "path is NULL");
         return false;
     }
-    const char *problem = platform_file_path_problem(path);
+    const char *problem = platform_fs_get_path_problem(path);
     if (problem) core_api->fail_at_call(call, "\"%s\": %s", path, problem);
     return !problem;
 }
@@ -374,12 +374,12 @@ static cog_file start(operation operation, const char *path, size_t length, void
     return result;
 }
 
-cog_file platform_file_read(const char *path) {
-    if (!path_ok("platform_api->file_read", path)) return (cog_file){};
+cog_file platform_fs_read(const char *path) {
+    if (!path_ok("fs_api->read", path)) return (cog_file){};
     return start(operation_read, path, strlen(path), nullptr, nullptr);
 }
 
-bool platform_file_path_ok(const char *call, const char *path) {
+bool platform_fs_check_path(const char *call, const char *path) {
     return path_ok(call, path);
 }
 
@@ -388,13 +388,13 @@ cog_file cog_file_read_pack(const char *path, void (*settled)(void *payload, cog
     return start(operation_read, path, strlen(path), settled, payload);
 }
 
-cog_file platform_file_stat(const char *path) {
-    if (!path_ok("platform_api->file_stat", path)) return (cog_file){};
+cog_file platform_fs_stat(const char *path) {
+    if (!path_ok("fs_api->stat", path)) return (cog_file){};
     return start(operation_stat, path, strlen(path), nullptr, nullptr);
 }
 
-cog_file platform_file_list(const char *path) {
-    if (!path_ok("platform_api->file_list", path)) return (cog_file){};
+cog_file platform_fs_list(const char *path) {
+    if (!path_ok("fs_api->list", path)) return (cog_file){};
     return start(operation_list, path, trimmed_length(path), nullptr, nullptr);
 }
 
@@ -446,12 +446,12 @@ static cog_file change(const char *call, operation operation, const char *path, 
     return result;
 }
 
-cog_file platform_file_write(const char *path, cog_bytes data) {
-    return change("platform_api->file_write", operation_write, path, data);
+cog_file platform_fs_write(const char *path, cog_bytes data) {
+    return change("fs_api->write", operation_write, path, data);
 }
 
-cog_file platform_file_remove(const char *path) {
-    return change("platform_api->file_remove", operation_remove, path, (cog_bytes){});
+cog_file platform_fs_remove(const char *path) {
+    return change("fs_api->remove", operation_remove, path, (cog_bytes){});
 }
 
 uint32_t cog_file_writes_in_flight(void) {
@@ -554,35 +554,35 @@ static void complete(const char *call, uint32_t expected, cog_fs_request request
 }
 
 void platform_fs_complete_read(cog_fs_request request, cog_fs_result result, cog_bytes data) {
-    complete("platform_api->fs_complete_read", 1u << operation_read, request, (answer){.result = result, .data = data});
+    complete("fs_api->complete_read", 1u << operation_read, request, (answer){.result = result, .data = data});
 }
 
 void platform_fs_complete_stat(cog_fs_request request, cog_fs_result result, cog_fs_entry info) {
-    complete("platform_api->fs_complete_stat", 1u << operation_stat, request, (answer){.result = result, .info = info});
+    complete("fs_api->complete_stat", 1u << operation_stat, request, (answer){.result = result, .info = info});
 }
 
 void platform_fs_complete_list(cog_fs_request request, cog_fs_result result, const cog_fs_entry *entries, uint32_t count) {
     if (result == COG_FS_OK && count > 0 && !entries) {
-        core_api->fail_at_call("platform_api->fs_complete_list", "entries is NULL with count %u", count);
+        core_api->fail_at_call("fs_api->complete_list", "entries is NULL with count %u", count);
         return;
     }
     for (uint32_t i = 0; result == COG_FS_OK && i < count; i++) {
         if (entries[i].name) continue;
-        core_api->fail_at_call("platform_api->fs_complete_list", "entry %u has no name", i);
+        core_api->fail_at_call("fs_api->complete_list", "entry %u has no name", i);
         return;
     }
-    complete("platform_api->fs_complete_list", 1u << operation_list, request,
+    complete("fs_api->complete_list", 1u << operation_list, request,
              (answer){.result = result, .entries = entries, .entry_count = count});
 }
 
 void platform_fs_complete(cog_fs_request request, cog_fs_result result) {
-    complete("platform_api->fs_complete", 1u << operation_write | 1u << operation_remove, request, (answer){.result = result});
+    complete("fs_api->complete", 1u << operation_write | 1u << operation_remove, request, (answer){.result = result});
 }
 
 // ---- results
 
-cog_file_state platform_file_poll(cog_file file) {
-    struct file *f = lock_object("platform_api->file_poll", &files, file.id, false);
+cog_file_state platform_fs_poll(cog_file file) {
+    struct file *f = lock_object("fs_api->poll", &files, file.id, false);
     if (!f) return COG_FILE_FAILED;
     cog_file_state state = f->state;
     core_api->mutex_unlock(&space.lock);
@@ -600,24 +600,24 @@ static file *lock_result(const char *call, cog_file file, operation operation) {
     return nullptr;
 }
 
-cog_bytes platform_file_get_data(cog_file file) {
-    struct file *f = lock_result("platform_api->file_get_data", file, operation_read);
+cog_bytes platform_fs_get_data(cog_file file) {
+    struct file *f = lock_result("fs_api->get_data", file, operation_read);
     if (!f) return (cog_bytes){};
     cog_bytes data = f->data;
     core_api->mutex_unlock(&space.lock);
     return data;
 }
 
-cog_fs_entry platform_file_get_info(cog_file file) {
-    struct file *f = lock_result("platform_api->file_get_info", file, operation_stat);
+cog_fs_entry platform_fs_get_info(cog_file file) {
+    struct file *f = lock_result("fs_api->get_info", file, operation_stat);
     if (!f) return (cog_fs_entry){};
     cog_fs_entry info = f->info;
     core_api->mutex_unlock(&space.lock);
     return info;
 }
 
-const cog_fs_entry *platform_file_get_entries(cog_file file, uint32_t *count) {
-    struct file *f = lock_result("platform_api->file_get_entries", file, operation_list);
+const cog_fs_entry *platform_fs_get_entries(cog_file file, uint32_t *count) {
+    struct file *f = lock_result("fs_api->get_entries", file, operation_list);
     const cog_fs_entry *entries = nullptr;
     uint32_t n = 0;
     if (f) {
@@ -632,8 +632,8 @@ const cog_fs_entry *platform_file_get_entries(cog_file file, uint32_t *count) {
     return entries;
 }
 
-void platform_file_close(cog_file file) {
-    struct file *f = lock_object("platform_api->file_close", &files, file.id, true);
+void platform_fs_close(cog_file file) {
+    struct file *f = lock_object("fs_api->close", &files, file.id, true);
     if (!f) return;
     bool pending = f->state == COG_FILE_PENDING;
     f->abandoned = pending;
@@ -670,7 +670,7 @@ static file_system *create(const char *call, const char *noun, const cog_fs_read
 }
 
 cog_fs platform_fs_create(const cog_fs_reader *reader, void *payload) {
-    file_system *fs = create("platform_api->fs_create", "reader", reader, nullptr, payload);
+    file_system *fs = create("fs_api->create", "reader", reader, nullptr, payload);
     return (cog_fs){fs ? core_api->handle_make(&file_systems, fs) : 0};
 }
 
@@ -682,7 +682,7 @@ cog_fs cog_fs_create_pack_reader(const cog_fs_reader *reader, void *payload) {
 }
 
 cog_fs_rw platform_fs_rw_create(const cog_fs_writer *writer, void *payload) {
-    file_system *fs = create("platform_api->fs_rw_create", "writer", writer ? &writer->reader : nullptr, writer, payload);
+    file_system *fs = create("fs_api->rw_create", "writer", writer ? &writer->reader : nullptr, writer, payload);
     return (cog_fs_rw){fs ? core_api->handle_make(&rw_file_systems, fs) : 0};
 }
 
@@ -697,11 +697,11 @@ static void destroy(const char *call, cog_handles *handles, uint64_t id) {
 }
 
 void platform_fs_destroy(cog_fs fs) {
-    destroy("platform_api->fs_destroy", &file_systems, fs.id);
+    destroy("fs_api->destroy", &file_systems, fs.id);
 }
 
 void platform_fs_rw_destroy(cog_fs_rw fs) {
-    destroy("platform_api->fs_rw_destroy", &rw_file_systems, fs.id);
+    destroy("fs_api->rw_destroy", &rw_file_systems, fs.id);
 }
 
 static void mount_at(const char *call, cog_handles *handles, uint64_t id, const char *mount_path, int32_t priority) {
@@ -714,11 +714,11 @@ static void mount_at(const char *call, cog_handles *handles, uint64_t id, const 
 }
 
 void platform_fs_mount_read_only(cog_fs fs, const char *mount_path, int32_t priority) {
-    mount_at("platform_api->fs_mount_read_only", &file_systems, fs.id, mount_path, priority);
+    mount_at("fs_api->mount_read_only", &file_systems, fs.id, mount_path, priority);
 }
 
 void platform_fs_mount_read_write(cog_fs_rw fs, const char *mount_path, int32_t priority) {
-    mount_at("platform_api->fs_mount_read_write", &rw_file_systems, fs.id, mount_path, priority);
+    mount_at("fs_api->mount_read_write", &rw_file_systems, fs.id, mount_path, priority);
 }
 
 static void unmount_from(const char *call, cog_handles *handles, uint64_t id) {
@@ -729,9 +729,9 @@ static void unmount_from(const char *call, cog_handles *handles, uint64_t id) {
 }
 
 void platform_fs_unmount(cog_fs fs) {
-    unmount_from("platform_api->fs_unmount", &file_systems, fs.id);
+    unmount_from("fs_api->unmount", &file_systems, fs.id);
 }
 
 void platform_fs_rw_unmount(cog_fs_rw fs) {
-    unmount_from("platform_api->fs_rw_unmount", &rw_file_systems, fs.id);
+    unmount_from("fs_api->rw_unmount", &rw_file_systems, fs.id);
 }
