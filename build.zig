@@ -2596,7 +2596,7 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
 
         const run_step = b.step(b.fmt("run-{s}", .{name}), b.fmt("Build the {s} example for the host and run it", .{name}));
         if (compile.kind == .exe and !web) {
-            run_step.dependOn(&exampleRun(b, compile, folder).step);
+            run_step.dependOn(&exampleRun(b, compile, folder, path).step);
         } else {
             run_step.dependOn(&b.addFail(b.fmt("run-{s} runs the example on the host: leave out -Dtarget", .{name})).step);
         }
@@ -2867,10 +2867,17 @@ fn addShipped(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, s
 
 /// Runs an example's program from its folder, which every run repeats. Its
 /// saves go to a home of the build's own in its cache, `examples-home`, kept
-/// from run to run, never to the user's.
-fn exampleRun(b: *std.Build, compile: *std.Build.Step.Compile, folder: std.Build.LazyPath) *std.Build.Step.Run {
+/// from run to run, never to the user's. The storefront example, which saves
+/// nothing, runs as a game under development does, in its source folder
+/// `path`, where its `plugin-files/` and `steam_appid.txt` are, and with the
+/// user's home, in which Steam's library finds the running Steam.
+fn exampleRun(b: *std.Build, compile: *std.Build.Step.Compile, folder: std.Build.LazyPath, path: []const u8) *std.Build.Step.Run {
     const run = std.Build.Step.Run.create(b, b.fmt("run {s}", .{compile.name}));
     run.addFileArg(folder.path(b, compile.out_filename));
+    if (std.mem.eql(u8, compile.name, "storefront")) {
+        run.setCwd(b.path(path));
+        return run;
+    }
     run.setCwd(.cache_root);
     run.setEnvironmentVariable("HOME", "examples-home");
     // Windows' user data folder.
