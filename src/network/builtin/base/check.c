@@ -82,18 +82,18 @@ static const char *find_host_end(const char *at) {
     return *at == 0 || strchr("/?#", *at) ? at : nullptr;
 }
 
-// Whether url is an address of a server's, written as RFC 3986 has it: a client may encode what is not, send it as it
-// is or refuse it.
-static bool check_url(const char *call, const char *url) {
+// Whether url is an address of a server's under secure_scheme or plain_scheme, written as RFC 3986 has it: a client may
+// encode what is not, send it as it is or refuse it.
+static bool check_url(const char *call, const char *url, const char *secure_scheme, const char *plain_scheme) {
     if (!url) {
         core_api->fail_at_call(call, "desc->url is NULL");
         return false;
     }
     size_t scheme_length = strcspn(url, ":");
-    if ((!is_word(url, scheme_length, "https") && !is_word(url, scheme_length, "http")) ||
+    if ((!is_word(url, scheme_length, secure_scheme) && !is_word(url, scheme_length, plain_scheme)) ||
         strncmp(url + scheme_length, "://", 3) != 0) {
-        core_api->fail_at_call(call, "desc->url starts with neither https:// nor http://: \"%.*s\"",
-                               get_shown_length_without_host(url), url);
+        core_api->fail_at_call(call, "desc->url starts with neither %s:// nor %s://: \"%.*s\"", secure_scheme,
+                               plain_scheme, get_shown_length_without_host(url), url);
         return false;
     }
     const char *host = url + scheme_length + 3;
@@ -213,7 +213,7 @@ bool cog_network_check_request(const char *call, const cog_request_desc *desc) {
         core_api->fail_at_call(call, "desc is NULL");
         return false;
     }
-    if (!check_url(call, desc->url) || !check_method(call, desc->method, desc->body)) return false;
+    if (!check_url(call, desc->url, "https", "http") || !check_method(call, desc->method, desc->body)) return false;
     if (desc->header_count && !desc->headers) {
         core_api->fail_at_call(call, "desc->headers is NULL with %u headers", desc->header_count);
         return false;
@@ -221,4 +221,59 @@ bool cog_network_check_request(const char *call, const cog_request_desc *desc) {
     for (uint32_t i = 0; i < desc->header_count; i++)
         if (!check_header(call, i, desc->headers[i])) return false;
     return check_seconds(call, "timeout", desc->timeout) && check_seconds(call, "linger", desc->linger);
+}
+
+bool cog_network_check_websocket(const char *call, const cog_websocket_desc *desc) {
+    if (!desc) {
+        core_api->fail_at_call(call, "desc is NULL");
+        return false;
+    }
+    if (!check_url(call, desc->url, "wss", "ws")) return false;
+    if (strchr(desc->url, '#')) {
+        core_api->fail_at_call(call, "desc->url has a #, which a WebSocket's may not: \"%.*s\"",
+                               cog_network_get_shown_length(desc->url), desc->url);
+        return false;
+    }
+    return check_seconds(call, "timeout", desc->timeout);
+}
+
+// ---- a message
+
+// The bytes of the UTF-8 character first begins, 0 where it begins none.
+static size_t get_utf8_character_size(unsigned char first) {
+    if (first < 0x80) return 1;
+    if (first < 0xc2) return 0; // a later byte, or the first of more than its character needs
+    if (first < 0xe0) return 2;
+    if (first < 0xf0) return 3;
+    return first < 0xf5 ? 4 : 0;
+}
+
+// How many of the size bytes at text come before the first that no UTF-8 has there, as RFC 3629 has it: size for all.
+static size_t get_valid_utf8_length(const unsigned char *text, size_t size) {
+    size_t at = 0;
+    while (at < size) {
+        unsigned char first = text[at];
+        size_t length = get_utf8_character_size(first);
+        if (length == 0 || length > size - at) return at;
+        for (size_t i = 1; i < length; i++)
+            if ((text[at + i] & 0xc0) != 0x80) return at;
+        // Longer than its character needs, half of a surrogate pair, or past U+10FFFF.
+        if ((first == 0xe0 && text[at + 1] < 0xa0) || (first == 0xed && text[at + 1] > 0x9f) ||
+            (first == 0xf0 && text[at + 1] < 0x90) || (first == 0xf4 && text[at + 1] > 0x8f))
+            return at;
+        at += length;
+    }
+    return size;
+}
+
+bool cog_network_check_message(const char *call, cog_bytes data, bool is_text) {
+    if (data.size && !data.ptr) {
+        core_api->fail_at_call(call, "data is NULL with %zu bytes", data.size);
+        return false;
+    }
+    if (!is_text) return true;
+    size_t length = get_valid_utf8_length(data.ptr, data.size);
+    if (length == data.size) return true;
+    core_api->fail_at_call(call, "the text is not UTF-8 at %zu", length);
+    return false;
 }

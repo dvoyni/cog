@@ -1365,12 +1365,12 @@ A request works as a file read does: sent, polled by its handle, read, closed.
 
 A WebSocket is a handle too, polled and read from any thread. Its messages wait in a queue until the game takes them.
 
-- **`network_api->websocket_open(&desc)`** gives a `cog_websocket`. The desc has `url`, `wss://`, or `ws://` where the system allows it (above); `timeout`, seconds to connect in, 0 for 30; and `max_unread`, 0 for 16 MB. A bad URL returns 0 and sets the last error. There is no subprotocol and there are no headers on the handshake, which a browser does not give a page: a token goes in the URL or in the first message.
+- **`network_api->websocket_open(&desc)`** gives a `cog_websocket`. The desc has `url`, `wss://`, or `ws://` where the system allows it (above); `timeout`, seconds to connect in, 0 for 30; and `max_unread`, 0 for 16 MB. A bad URL, one with a `#` among them, which a WebSocket's may not have, returns 0 and sets the last error, on every system alike; api.md has the whole list. There is no subprotocol and there are no headers on the handshake, which a browser does not give a page: a token goes in the URL or in the first message.
 - **`network_api->websocket_get_state(websocket)`** gives CONNECTING, OPEN or CLOSED. A closed one stays closed. WebSocket 0 and a stale one read CLOSED, with the code 1006, and give false to a receive and a send; a stale one is logged.
-- **`network_api->websocket_receive(websocket, &message)`** takes the oldest message off the queue, and returns false when there is none. Each is whole, marked text or binary, its bytes valid until the next receive on that WebSocket. What came before a close is still read after it, so a server's last word is not lost.
+- **`network_api->websocket_receive(websocket, &message)`** takes the oldest message off the queue, and returns false when there is none. Each is whole, marked text or binary, its bytes valid until the next receive on that WebSocket, or its close. What came before a close is still read after it, so a server's last word is not lost.
 - **`max_unread` is the most bytes of messages waiting for the game,** and so the largest one message too. Past it the connection closes, the reason logged, on every system alike: a browser cannot be told to slow a server down.
-- **`network_api->websocket_send`** copies a message, text or binary, and queues it, while CONNECTING too, to go out as it opens. **`network_api->websocket_get_unsent`** gives the bytes still queued. Once CLOSED, or with more than 16 MB unsent, a send returns false, which is an answer and no error: nothing is logged, and no last error is set.
-- **`network_api->websocket_get_close_code(websocket)`** gives the server's code once it reads CLOSED, and 1006 where it dropped, never opened, or was closed past `max_unread`, as browsers do; 0 until then. The reason is logged at `COG_LOG_WARN`.
+- **`network_api->websocket_send`** copies a message, text or binary, and queues it, while CONNECTING too, to go out as it opens. **`network_api->websocket_get_unsent`** gives the bytes still queued. Once CLOSED, or with more than 16 MB unsent, a send returns false, which is an answer and no error: nothing is logged, and no last error is set. Text that is not UTF-8, which some systems refuse and others send, is an error: the send returns false and sets the last error, as for data that is NULL with a size.
+- **`network_api->websocket_get_close_code(websocket)`** gives the server's code once it reads CLOSED, 1005 where its close had none, and 1006 where it dropped, never opened, or was closed past `max_unread`, as browsers do; 0 until then. The reason is logged at `COG_LOG_WARN`.
 - **`network_api->websocket_close(websocket)`** lets what was sent go out, then closes with 1000. The handle is done with at once.
 
 **A dead link is the game's to notice.** A connection can die in silence, as when a phone leaves its network, and then reads OPEN for long after. cog has no ping, since a browser gives a page none; it answers the server's pings and tells the game nothing of them. So the game's server sends a small message every so often, such as every 25 seconds, and the game counts how long it has heard nothing.
@@ -1395,13 +1395,14 @@ static void dial(void) {
 static void update_server(void) {   // each update, once dial() was called
     double now = core_api->get_time();
     if (server.id) {
+        // Before the messages, so that a CLOSED one has no more to come.
+        bool closed = network_api->websocket_get_state(server) == COG_WEBSOCKET_CLOSED;
         cog_websocket_message message;
         while (network_api->websocket_receive(server, &message)) {
             heard_at = now;
             dials = 0;
             handle_message(&message);   // the game's own
         }
-        bool closed = network_api->websocket_get_state(server) == COG_WEBSOCKET_CLOSED;
         if (!closed && now - heard_at < QUIET_LIMIT) return;
         network_api->websocket_close(server);
         server = (cog_websocket){0};
