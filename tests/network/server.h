@@ -22,16 +22,6 @@ static inline const char *get_server_port(void) {
     return port && *port ? port : nullptr;
 }
 
-// Why this system runs no test of the server's yet: cog has no client for it. The ticket that writes one takes its
-// system out of here.
-static inline const char *why_no_client(void) {
-#if defined(__linux__) || defined(_WIN32) || defined(__APPLE__)
-    return nullptr;
-#else
-    return "cog sends nothing on this system yet";
-#endif
-}
-
 // Whether this system tells an answer in pieces cut between two of them from a whole one, as all do but Apple's older ones
 // (architecture.md, Each system's client).
 static inline bool is_cut_between_pieces_told(void) {
@@ -45,7 +35,6 @@ static inline bool is_cut_between_pieces_told(void) {
 // Ends the test where there is no server to talk to: skipped, saying so, but failed on GitHub Actions, which has Node.
 #define REQUIRE_SERVER()                                                                                               \
     do {                                                                                                               \
-        if (why_no_client()) SKIP("%s", why_no_client());                                                              \
         if (!get_server_port()) END_WITHOUT("no server to talk to: node, which runs it, was not found on PATH");       \
     } while (0)
 

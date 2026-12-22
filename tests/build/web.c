@@ -1,7 +1,8 @@
 // zig build check-web's checks of the web build (architecture.md, Build).
 //
-//   web imports <module.wasm>
-//       Fails on any import from WASI, naming each.
+//   web imports <module.wasm> [with|without <prefix>]
+//       Fails on any import from WASI, naming each, and where none of cog.js's functions it imports starts with prefix,
+//       or, for without, on any that does.
 //   web left-out <ar t output> <nm --defined-only output>
 //       Fails if libcog.a holds what the browser stands in for: stb_image, or miniaudio's device code.
 
@@ -73,12 +74,13 @@ static void limits(reader *r) {
     if (flags & 1) leb(r);
 }
 
-static int run_imports(const char *path) {
+static int run_imports(const char *path, bool is_wanted, const char *prefix) {
     size_t size;
     unsigned char *data = read_file(path, &size);
     reader r = {data, data + size, path};
     if (memcmp(bytes(&r, 8), "\0asm\1\0\0\0", 8) != 0) malformed(&r);
     int found = 0;
+    bool is_imported = false;
     while (r.at < r.end) {
         unsigned char id = byte(&r);
         size_t length = (size_t)leb(&r);
@@ -101,8 +103,13 @@ static int run_imports(const char *path) {
                 fprintf(stderr, "%s imports %s.%.*s\n", path, wasi, (int)name_length, name);
                 found = 1;
             }
+            if (!prefix || name_length < strlen(prefix) || memcmp(name, prefix, strlen(prefix)) != 0) continue;
+            is_imported = true;
+            if (!is_wanted) fprintf(stderr, "%s imports %.*s, which it leaves out\n", path, (int)name_length, name);
         }
     }
+    if (prefix && is_wanted && !is_imported) fprintf(stderr, "%s imports no %s*\n", path, prefix);
+    if (prefix && is_wanted != is_imported) found = 1;
     free(data);
     return found;
 }
@@ -136,7 +143,9 @@ static int run_left_out(const char *members_path, const char *symbols_path) {
 }
 
 int main(int argc, char **argv) {
-    if (argc == 3 && strcmp(argv[1], "imports") == 0) return run_imports(argv[2]);
+    if (argc == 3 && strcmp(argv[1], "imports") == 0) return run_imports(argv[2], false, nullptr);
+    if (argc == 5 && strcmp(argv[1], "imports") == 0 && (!strcmp(argv[3], "with") || !strcmp(argv[3], "without")))
+        return run_imports(argv[2], !strcmp(argv[3], "with"), argv[4]);
     if (argc == 4 && strcmp(argv[1], "left-out") == 0) return run_left_out(argv[2], argv[3]);
     fprintf(stderr, "usage: see the top of web.c\n");
     return 2;

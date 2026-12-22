@@ -160,7 +160,7 @@ const test_programs = [_]Sources{
     .{ .dir = "ui", .shards = 3, .files = &.{ "example_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
-    .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "android_request_tests.c", "quit_tests.c", "builtin/curl_tests.c", "builtin/redirect_tests.c", "builtin/request_tests.c", "builtin/session_tests.c", "builtin/websocket_tests.c", "headless/request_tests.c", "headless/websocket_tests.c" } },
+    .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "android_request_tests.c", "quit_tests.c", "web_request_tests.c", "builtin/curl_tests.c", "builtin/redirect_tests.c", "builtin/request_tests.c", "builtin/session_tests.c", "builtin/websocket_tests.c", "headless/request_tests.c", "headless/websocket_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "menus.c", "sounds.c" } },
@@ -204,8 +204,8 @@ const Sources = struct {
     /// program's page on the web, laid out as an example's (`addShipped`).
     web_files: ?[]const u8 = null,
     /// The server a test program talks to, a file under `tests/` that node
-    /// runs, which runs the program on the host, or its device's runner, with
-    /// its port in the environment.
+    /// runs, which runs the program on the host, or its device's or the web's
+    /// runner, with its port in the environment.
     server: ?[]const u8 = null,
     /// A file under `tests/` that is built into a shared library, whose bytes
     /// a test program embeds as `<carried_library>`, to write out and load;
@@ -785,6 +785,10 @@ fn webTestRun(b: *std.Build, exe: *std.Build.Step.Compile, p: Sources, packer: *
     addHarnessFiles(b, folder, "", exe, cogJs(b, "src"));
     if (p.web_files) |files| addShipped(b, folder, b.fmt("tests/{s}", .{files}), "", packer);
     const run = b.addSystemCommand(&.{"node"});
+    if (p.server) |server| {
+        run.addFileArg(b.path(b.fmt("tests/{s}", .{server})));
+        run.addArg("node");
+    }
     run.addFileArg(b.path("tests/web/runner.js"));
     run.addArg(b.fmt("--name={s}", .{p.dir}));
     for (p.chromium_args) |arg| run.addArg(b.fmt("--chromium-arg={s}", .{arg}));
@@ -2097,7 +2101,8 @@ fn webBuild(b: *std.Build, o: Options) void {
 /// `zig build test-web`, the web's smoke run (architecture.md, Testing), for
 /// wasm32-wasi at `-Doptimize` whatever `-Dtarget` says: each game in
 /// `tests/web/` and each example, built as a game links game.wasm and
-/// checked to import nothing from WASI, goes into a folder of its own with
+/// checked to import nothing from WASI, and none of network's JavaScript where
+/// it leaves network out, goes into a folder of its own with
 /// cog.js and the test page, and an example's with the files it ships
 /// (`addShipped`), installed as `zig-out/web-tests/<name>/`, and
 /// each test program in `tests/web/programs/`, built as `zig build test`
@@ -2137,6 +2142,10 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
         const imports = b.addRunArtifact(checker);
         imports.addArg("imports");
         imports.addFileArg(compile.getEmittedBin());
+        // cog.js's part of network's, which a game that leaves network out
+        // imports none of: the headless game does, and the updates game not.
+        if (std.mem.eql(u8, game.name, "headless")) imports.addArgs(&.{ "without", "network_" });
+        if (std.mem.eql(u8, game.name, "updates")) imports.addArgs(&.{ "with", "network_" });
         step.dependOn(&imports.step);
         _ = folders.addCopyFile(compile.getEmittedBin(), b.fmt("{s}/game.wasm", .{game.name}));
         _ = folders.addCopyFile(cog_js, b.fmt("{s}/cog.js", .{game.name}));

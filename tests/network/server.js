@@ -21,8 +21,6 @@ const zlib = require("node:zlib");
 // What happened to a request under a name of its test's: each a promise, kept as it comes, with what resolves it.
 const happenings = new Map();
 
-// How many times /counted was asked for.
-let countedAnswers = 0;
 
 function getHappening(what, name) {
   const key = `${what} ${name}`;
@@ -45,6 +43,9 @@ function note(name, response) {
   getHappening("arrived", name).resolve();
   response.on("close", () => getHappening("ended", name).resolve(response.writableFinished ? "answered" : "cut"));
 }
+
+// How many times each name's address was asked for.
+const counts = new Map();
 
 function answer(response, status, body, headers = {}) {
   response.writeHead(status, { "Content-Type": "text/plain", "Content-Length": Buffer.byteLength(body), ...headers });
@@ -69,6 +70,13 @@ function findGithub() {
 
 // What each address answers, by the first part of its path, given the parts after it.
 const answers = {
+  // An answer with no word of the page's origin, which a browser keeps from the page.
+  "no-cors": (request, response) => answer(response, 200, "for no page"),
+  // How many times this address was asked for, in an answer that a cache may keep.
+  count: (request, response, name) => {
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+    answer(response, 200, `asked ${counts.get(name)} times`, { "Cache-Control": "max-age=600" });
+  },
   // What the server received: the method and the path, each header, an empty line, and the body.
   async echo(request, response) {
     const body = await receiveBody(request);
@@ -76,6 +84,9 @@ const answers = {
     const head = `${request.method} ${request.url}\n${headers.join("")}\n`;
     answer(response, 200, Buffer.concat([Buffer.from(head), body]));
   },
+  // The size of the body the server received.
+  size: async (request, response) =>
+    answer(response, 200, `${(await receiveBody(request)).length} bytes`),
   status: (request, response, status) => answer(response, Number(status), `status ${status}`),
   empty: (request, response) => response.writeHead(204).end(),
   bytes: (request, response, count) => answer(response, 200, "x".repeat(Number(count))),
@@ -97,9 +108,6 @@ const answers = {
     };
     answer(response, 307, "moved", { Location: locations[where] });
   },
-  // An answer a cache may keep, which counts those this server gave.
-  counted: (request, response) =>
-    answer(response, 200, `answer ${++countedAnswers}`, { "Cache-Control": "max-age=600" }),
   // For those who give their name.
   private(request, response) {
     if (request.headers.authorization) answer(response, 200, "welcome");
@@ -168,8 +176,22 @@ const answers = {
     findGithub().then((address) => answer(response, 200, address), (error) => answer(response, 503, String(error))),
 };
 
+// Lets a page of any origin read the answer, by CORS, where a browser asks, which names the page's. True for the
+// question it asks first before a request that is not a plain one, which this answers: nothing has arrived yet.
+function answerCors(request, response) {
+  if (!request.headers.origin) return false;
+  response.setHeader("Access-Control-Allow-Origin", "*");
+  const method = request.headers["access-control-request-method"];
+  if (request.method !== "OPTIONS" || !method) return false;
+  response.setHeader("Access-Control-Allow-Methods", method);
+  response.setHeader("Access-Control-Allow-Headers", request.headers["access-control-request-headers"] ?? "");
+  response.writeHead(204).end();
+  return true;
+}
+
 function handle(request, response) {
   const [name, ...parts] = new URL(request.url, "http://localhost").pathname.slice(1).split("/");
+  if (name !== "no-cors" && answerCors(request, response)) return;
   if (Object.hasOwn(answers, name)) answers[name](request, response, ...parts);
   else answer(response, 404, "no such address");
 }

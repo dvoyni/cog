@@ -97,6 +97,12 @@ TEST_WITH_SERVER(a_redirect_is_followed_and_no_cookie_is_kept) {
     }
 }
 
+// The second answer is the server's own, though the first might be kept for 10 minutes.
+TEST_WITH_SERVER(an_answer_a_cache_may_keep_is_asked_for_again) {
+    check_text(200, "asked 1 times", get_from_server("/count/kept"));
+    check_text(200, "asked 2 times", get_from_server("/count/kept"));
+}
+
 // As a browser follows them: a 303 is asked for with a GET, whatever was sent, and a 307 sends the same again.
 TEST_WITH_SERVER(a_redirected_body_is_sent_again_after_a_307_and_not_after_a_303) {
     static const char *const methods[] = {"POST", "PUT", "PATCH"};
@@ -126,12 +132,6 @@ TEST_WITH_SERVER(a_redirect_to_the_same_server_keeps_authorization_and_a_head) {
                                                          .method = "HEAD"}));
 }
 
-// The second answer is the server's own, though the first might be kept for 10 minutes.
-TEST_WITH_SERVER(no_answer_is_kept) {
-    check_text(200, "answer 1", get_from_server("/counted"));
-    check_text(200, "answer 2", get_from_server("/counted"));
-}
-
 // A 401 that asks for a password is an answer as any other, and one given is not sent again unasked.
 TEST_WITH_SERVER(no_credential_is_kept) {
     cog_request_header authorization = {"Authorization", "Basic cGxheWVyOjE="}; // player:1
@@ -155,14 +155,28 @@ TEST_WITH_SERVER(many_requests_at_once_each_get_their_own_answer) {
     cog_request requests[40];
     char path[64], text[64];
     for (int i = 0; i < 40; i++) {
-        snprintf(path, sizeof path, "/status/%d", 400 + i);
+        snprintf(path, sizeof path, "/status/%d", 500 + i); // no 407, which a client may take for a proxy's
         requests[i] = network_api->request_send(&(cog_request_desc){.url = format_server_url("http", path)});
     }
     for (int i = 0; i < 40; i++) {
         wait_for_request(requests[i]);
-        snprintf(text, sizeof text, "status %d", 400 + i);
-        check_text(400 + i, text, requests[i]);
+        snprintf(text, sizeof text, "status %d", 500 + i);
+        check_text(500 + i, text, requests[i]);
     }
+}
+
+// More at once than a browser lets outlive its page, and then as much as it lets, again and again.
+TEST_WITH_SERVER(requests_with_a_linger_arrive_whatever_their_bodies_total) {
+    static unsigned char body[64 * 1024];
+    cog_request_desc desc = {
+        .url = format_server_url("http", "/size"), .method = "POST", .body = COG_BYTES(body), .linger = 1};
+    cog_request requests[3];
+    for (int i = 0; i < 3; i++) requests[i] = network_api->request_send(&desc);
+    for (int i = 0; i < 3; i++) {
+        wait_for_request(requests[i]);
+        check_text(200, "65536 bytes", requests[i]);
+    }
+    for (int i = 0; i < 10; i++) check_text(200, "65536 bytes", send_and_wait(desc));
 }
 
 // ---- failures
