@@ -20,6 +20,7 @@ Each section opens with how to run it, then its items, each saying what to do an
 - [The web: Safari on iOS](#the-web-safari-on-ios)
 - [The iPhone](#the-iphone), outside v0.1.0's release gate, under [#1672](https://github.com/dvoyni/cog/issues/1672), until the owner tests on an iPhone
 - [The Android phone](#the-android-phone)
+- [Steam](#steam)
 
 ## macOS
 
@@ -1736,3 +1737,46 @@ On a desktop host with the NDK, the Android SDK with its build-tools, a JDK and 
 
 - [ ] Watch the sprites example for 30 seconds: the critters and the runner move evenly at the display's rate with no hitch or stutter.
 - [ ] Play wickwalk for a minute: the lamplighter and the wisps move evenly, with no hitch or stutter, also while a level loads.
+
+## Steam
+
+On the owner's Windows box, Linux box and Mac, and a Steam Deck, or Big Picture on one of the three. It checks the storefront example, [`examples/storefront`](../examples/storefront/README.md), on Valve's test app, 480, Spacewar. Get it ready:
+
+1. Follow the README's "Adding Steam's library" on the Linux box and on the Mac, in the clone each builds in.
+2. Follow its "Bundling it" on the Linux box, for Linux and for Windows, and on the Mac, for macOS. Copy the Windows folder to the Windows box and the Linux one to the Steam Deck. The items call the program in the bundle `storefront`: `storefront.exe` on Windows, `storefront.app/Contents/MacOS/storefront` on macOS.
+3. On each machine follow its "Starting it from Steam", up to the Launch Options.
+4. Take back what an earlier run unlocked, so that the popup can show: open `steam://open/console` in a browser, and in the console that opens in Steam enter `achievement_clear 480 ACH_WIN_ONE_GAME`.
+
+**With Steam closed,** on Windows, Linux and macOS
+
+- [ ] Quit Steam from its menu, not only its window. Run `storefront` in a terminal. A window opens, showing `Player: none` and the system's language. The log has one warning, `the game runs without Steam: Steam is not running`, and no error.
+- [ ] Press each button. The line at the bottom says what was done. The link and Portal 2's store page open in the system's browser. The log has no new warning and no error.
+- [ ] Close the window. The program ends.
+
+**With Steam open,** on Windows, Linux and macOS
+
+- [ ] Start Steam and sign in. Press Play on Spacewar. The example's window opens, with your Steam name after `Player:` and the language Steam has for Spacewar after `Language:`. Within some seconds Steam's notice shows in a corner of the window.
+- [ ] Press Shift+Tab. Steam's overlay opens over the window. Press it again: it closes.
+- [ ] Press "Unlock an achievement". Steam's popup shows an achievement over the window.
+- [ ] Press "Unlock an achievement" again. No popup shows.
+- [ ] Press "Set a stat" three times. The bottom line counts to `Set NumGames to 3`. The log has no warning and no error.
+- [ ] Press "Open a link". cog's page on GitHub opens in the overlay, over the window. Press Shift+Tab to close it.
+- [ ] Press "Open a store page". Portal 2's store page opens in the overlay. Press Shift+Tab to close it, then close the window.
+
+**Starting again through Steam,** on Windows, Linux and macOS
+
+- [ ] Leave Steam running. See that there is no `steam_appid.txt` in the folder the terminal is in, and run `storefront` there. It logs `Steam starts the game again, as app 480: this process ends`, and ends with no window. Then Steam starts Spacewar by its Launch Options, so the example's window opens. Close it.
+
+**Linux on Wayland**
+
+- [ ] In a Wayland session, press Play on Spacewar. Steam's notice shows in a corner of the window.
+- [ ] Press Shift+Tab. The overlay opens. Move the mouse over it, click a button in it and scroll in it: it answers, and nothing in the example's window is pressed. Press Shift+Tab again: it closes.
+
+**Steam's keyboard,** on a Steam Deck, or in Big Picture
+
+- [ ] Start Spacewar, with the same Launch Options. Press the text field. Steam's keyboard comes, clear of the field.
+- [ ] Type a few letters on it. They appear in the field.
+- [ ] Close the keyboard with its own button, not with Enter. Press the field again. The keyboard comes back, and the letters are still there.
+- [ ] Press Enter on the keyboard. It closes, and the bottom line says `Entered`, with what you typed.
+
+Clear Spacewar's Launch Options once done. What fails gets an issue of its own.

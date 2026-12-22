@@ -3564,6 +3564,28 @@ Standalone is a game on no store: it accepts every unlock and stat and sends the
 
 Steam's plugin asks Steam to start a game that was started outside it again, only while Steam runs, and a `steam_appid.txt` holding the app id, in the current folder, turns that off while developing; it is never shipped. Its library is SDK 1.65's, loaded at run time; without it, without a function the plugin needs, with Steam closed or refusing, the language, links and text input stay platform's, unlocks and stats go nowhere, and the player's name is `""`, with no retry in the run. So it is on Windows arm64, for which Valve has no library. A Steam language cog has no tag for gives the system's language. A web link opens in Steam's overlay while it is on, which it is not for the first seconds of a run, and in the system's browser otherwise; the store page opens in the overlay, else in the Steam client, and with Steam missing on the store's site in the browser. A store page's id is Steam's number for the game, as text, `"480"`: any other text opens nothing and sets the last error. See Steam in architecture.md.
 
+### Adding Steam's library
+
+cog cannot carry Steam's library, since Valve's licence keeps it out of a public repository, so each game adds it. The steps put it in the folder `files/` at the game's project's root; any other name works too. `examples/storefront/`, which runs on Valve's test app, 480, takes the same steps in its README.
+
+1. Sign in to [Valve's partner site](https://partner.steamgames.com/downloads/list) with a Steamworks account, and download the **Steamworks SDK 1.65**, no other version, which accepts Valve's licence.
+2. Unpack it, and copy the library of each system the game ships for from `sdk/redistributable_bin/`:
+
+   | The game's target | Copy, from `redistributable_bin/` | Into the game's |
+   |---|---|---|
+   | Windows x86_64 | `win64/steam_api64.dll` | `files/windows-x86_64/lib/` |
+   | Linux x86_64, the Steam Deck too | `linux64/libsteam_api.so` | `files/linux-x86_64/lib/` |
+   | Linux arm64 | `linuxarm64/libsteam_api.so` | `files/linux-aarch64/lib/` |
+   | macOS | `osx/libsteam_api.dylib` | `files/macos-aarch64/lib/` |
+
+   Windows arm64 has none, and the web, iOS and Android need none.
+3. Add those `lib/` folders to the project's `.gitignore`. The licence lets a game ship the library, not publish it in a repository, so each developer copies it.
+4. In `main()`, after the builtins, register the folder, `cog_plugin_register_files("files")`, and only then the plugin, `cog_storefront_steam_register(<app id>)`, which loads the library inside its call.
+5. Write the app id, alone, into `steam_appid.txt` at the project's root, so that Steam does not start its own copy of the game in its place. Never ship that file.
+6. Start Steam, sign in, and start the game from the project's root.
+7. See that it worked: the log has no `the game runs without Steam`, a warning that says why, and `storefront_api->get_player_name` gives the player's name in Steam. Steam's overlay shows its notice as the game starts; on Linux and macOS it may do so only in a game Steam started itself.
+8. When bundling, give `cogtool` the same path, `cogtool bundle <platform> --plugin-files files ...`, run from the project's root. It puts the library where the game finds it, and stops where the library is missing, naming the file and its folder.
+
 **Requires:** core, and for Steam's plugin platform. **Uses if present:** none. No builtin calls storefront.
 
 ## Tests
