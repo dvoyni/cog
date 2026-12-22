@@ -48,6 +48,11 @@ function answer(response, status, body, headers = {}) {
   response.end(body);
 }
 
+// The request's whole body, or an empty one where the client cut it on its way.
+async function receiveBody(request) {
+  return Buffer.concat(await request.toArray().catch(() => []));
+}
+
 // Where api.github.com answers from here, its certificate good: what tells a test of it that there is a network.
 function findGithub() {
   return new Promise((resolve, reject) => {
@@ -63,10 +68,10 @@ function findGithub() {
 const answers = {
   // What the server received: the method and the path, each header, an empty line, and the body.
   async echo(request, response) {
-    const body = await request.toArray();
+    const body = await receiveBody(request);
     const headers = Object.entries(request.headers).map(([name, value]) => `${name}: ${value}\n`);
     const head = `${request.method} ${request.url}\n${headers.join("")}\n`;
-    answer(response, 200, Buffer.concat([Buffer.from(head), ...body]));
+    answer(response, 200, Buffer.concat([Buffer.from(head), body]));
   },
   status: (request, response, status) => answer(response, Number(status), `status ${status}`),
   empty: (request, response) => response.writeHead(204).end(),
@@ -90,7 +95,7 @@ const answers = {
   async hold(request, response, name) {
     note(name, response);
     await getHappening("released", name).promise;
-    const body = Buffer.concat(await request.toArray().catch(() => [])); // none, where it was cut on its way
+    const body = await receiveBody(request);
     getHappening("received", name).resolve(body.length);
     answer(response, 200, `received ${body.length} bytes`);
   },
@@ -100,8 +105,8 @@ const answers = {
   },
   // No answer at all, the connection dropped as the request has arrived whole.
   async drop(request, response, name) {
-    await request.toArray();
-    countArrival(name);
+    await receiveBody(request);
+    if (request.complete) countArrival(name);
     response.destroy();
   },
   // How many requests arrived under name.

@@ -191,7 +191,7 @@ TEST_WITH_SERVER(a_redirect_from_https_to_http_fails_on_android) {
     trust_server();
     cog_request request = send_and_wait((cog_request_desc){.url = format_leading_url(302, "https", "http", "echo")});
     CHECK_EQ_INT(COG_REQUEST_FAILED, network_api->request_get_state(request));
-    CHECK(strstr(warnings.last, ": it is redirected from https:// to http://"));
+    CHECK(strstr(warnings.last, ": it was redirected from https:// to http://"));
 }
 
 // ---- no Java VM

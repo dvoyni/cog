@@ -25,7 +25,7 @@ static inline const char *get_server_port(void) {
 // Why this system runs no test of the server's yet: cog has no client for it. The ticket that writes one takes its
 // system out of here.
 static inline const char *why_no_client(void) {
-#if defined(__linux__)
+#if defined(__linux__) || defined(_WIN32)
     return nullptr;
 #else
     return "cog sends nothing on this system yet";

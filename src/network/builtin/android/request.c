@@ -14,9 +14,6 @@
 
 constexpr int max_running = 8;
 
-// As many redirects as a browser follows: https://fetch.spec.whatwg.org/#http-redirect-fetch.
-constexpr int max_redirects = 20;
-
 // How much of a body or an answer passes between C and Java at a time.
 constexpr size_t piece_size = 16 * 1024;
 
@@ -63,15 +60,6 @@ static cog_network_request *take_request(exchange *ending) {
 
 // ---- one request, on its thread
 
-// What is sent next: the request as the game gave it, or as a redirect leaves it.
-typedef struct hop {
-    jobject url; // a java.net.URL
-    const char *method;
-    bool has_body;
-    bool keeps_authorization;   // it goes where the game sent it
-    bool keeps_content_headers; // those of the body
-} hop;
-
 // Ends sending's request, unless it has ended: failed, for Java's pending exception, or else for reason.
 static void fail_exchange(JNIEnv *env, exchange *sending, const char *reason) {
     char thrown[256];
@@ -89,31 +77,19 @@ static void finish_exchange(exchange *sending, int status) {
     if (request) cog_network_request_finish(request, status);
 }
 
-// The java.net.URL text gives, from the one at base where it is relative; NULL, with an exception pending, for none.
-static jobject make_url(JNIEnv *env, jobject base, jstring text) {
-    jmethodID make = cog_java_get_method(env, url_class, "<init>", "(Ljava/net/URL;Ljava/lang/String;)V");
-    if (!make) return nullptr;
-    jclass class = (*env)->FindClass(env, url_class);
-    return (*env)->NewObject(env, class, make, base, text);
-}
-
-// The first hop of sending; false where it has ended.
-static bool make_first_hop(JNIEnv *env, exchange *sending, hop *out_hop) {
+// Where sending goes first, and whether it takes a body there, if only an empty one; false where it has ended.
+static bool make_route(const exchange *sending, cog_network_route *out_route, bool *out_has_body) {
     cog_network_lock(&client.lock);
     const cog_network_request *request = sending->request;
-    jstring url = nullptr;
     if (request) {
         const cog_request_desc *desc = &request->desc;
-        const char *method = cog_network_get_method_name(desc->method);
-        bool takes_body = strcmp(method, "POST") == 0 || strcmp(method, "PUT") == 0 || strcmp(method, "PATCH") == 0;
-        *out_hop = (hop){.method = method, .has_body = takes_body || desc->body.size > 0, .keeps_authorization = true,
-                         .keeps_content_headers = true};
-        url = (*env)->NewStringUTF(env, desc->url);
+        *out_route = cog_network_make_route(desc);
+        out_route->method = cog_network_get_method_name(desc->method); // the request may go before the route
+        *out_has_body = desc->body.size > 0 || strcmp(desc->method, "POST") == 0 || strcmp(desc->method, "PUT") == 0 ||
+                        strcmp(desc->method, "PATCH") == 0;
     }
     cog_network_unlock(&client.lock);
-    if (!url) return false;
-    out_hop->url = make_url(env, nullptr, url);
-    return out_hop->url;
+    return request;
 }
 
 static void add_header(JNIEnv *env, jobject connection, const cog_request_header *header) {
@@ -125,25 +101,26 @@ static void add_header(JNIEnv *env, jobject connection, const cog_request_header
     (*env)->DeleteLocalRef(env, value);
 }
 
-// The game's headers that go with the hop at, and the body's type where the game gave none, which Java would call a
-// form's.
-static void add_headers(JNIEnv *env, jobject connection, const cog_request_desc *desc, const hop *at) {
+// The game's headers that go with route, and the type of a body the game gave none, which Java would call a form's.
+static void add_headers(JNIEnv *env, jobject connection, const cog_request_desc *desc, const cog_network_route *route,
+                        bool has_body) {
     bool has_type = false;
     for (uint32_t i = 0; i < desc->header_count; i++) {
         const cog_request_header *header = &desc->headers[i];
-        if (!at->keeps_authorization && strcasecmp(header->name, "Authorization") == 0) continue;
-        if (!at->keeps_content_headers && strncasecmp(header->name, "Content-", 8) == 0) continue;
+        if (!cog_network_takes_header(route, header->name)) continue;
         if (strcasecmp(header->name, "Content-Type") == 0) has_type = true;
         add_header(env, connection, header);
     }
-    if (at->has_body && !has_type)
+    if (has_body && !has_type)
         add_header(env, connection, &(cog_request_header){"Content-Type", "application/octet-stream"});
 }
 
-// A connection for sending's hop, which connects as it is first used; NULL where the request has ended.
-static jobject open_connection(JNIEnv *env, exchange *sending, const hop *at) {
-    jobject connection =
-        cog_java_call_object(env, at->url, url_class, "openConnection", "()Ljava/net/URLConnection;");
+// A connection for sending's route, which connects as it is first used; NULL where the request has ended.
+static jobject open_connection(JNIEnv *env, exchange *sending, const cog_network_route *route, bool has_body) {
+    jmethodID make = cog_java_get_method(env, url_class, "<init>", "(Ljava/lang/String;)V");
+    jclass class = make ? (*env)->FindClass(env, url_class) : nullptr;
+    jobject url = class ? (*env)->NewObject(env, class, make, (*env)->NewStringUTF(env, route->url)) : nullptr;
+    jobject connection = cog_java_call_object(env, url, url_class, "openConnection", "()Ljava/net/URLConnection;");
     // cog follows them itself, since Java follows none between http:// and https://, and at most 5.
     cog_java_call_void(env, connection, http_connection, "setInstanceFollowRedirects", "(Z)V", false);
     cog_java_call_void(env, connection, http_connection, "setUseCaches", "(Z)V", false);
@@ -159,8 +136,8 @@ static jobject open_connection(JNIEnv *env, exchange *sending, const hop *at) {
         cog_java_call_void(env, connection, http_connection, "setConnectTimeout", "(I)V", milliseconds);
         cog_java_call_void(env, connection, http_connection, "setReadTimeout", "(I)V", milliseconds);
         cog_java_call_void(env, connection, http_connection, "setRequestMethod", "(Ljava/lang/String;)V",
-                           (*env)->NewStringUTF(env, at->method));
-        add_headers(env, connection, &request->desc, at);
+                           (*env)->NewStringUTF(env, route->method));
+        add_headers(env, connection, &request->desc, route, has_body);
     }
     cog_network_unlock(&client.lock);
     if (request) return connection;
@@ -209,47 +186,22 @@ static bool read_answer(JNIEnv *env, exchange *sending, jobject stream, jbyteArr
     return false;
 }
 
-static bool is_redirect(jint status) {
-    return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+// Has route go to location, a redirect's. Gives why it may not, or NULL, which it is also where Java threw.
+static const char *follow_location(JNIEnv *env, cog_network_route *route, jint status, jstring location) {
+    const char *text = (*env)->GetStringUTFChars(env, location, nullptr);
+    if (!text) return nullptr;
+    const char *why_not = cog_network_follow_redirect(route, status, text);
+    (*env)->ReleaseStringUTFChars(env, location, text);
+    if (why_not) return why_not;
+    // Java would say so with the whole url, its query with it.
+    return strcspn(strstr(route->url, "://") + 3, "/?") == 0 ? "it was redirected to a url with no host" : nullptr;
 }
 
-// The scheme of url, and the host and the port as it writes them.
-typedef struct origin { char scheme[16], authority[512]; } origin;
-
-static origin get_origin(JNIEnv *env, jobject url) {
-    origin result;
-    jstring scheme = cog_java_call_object(env, url, url_class, "getProtocol", "()Ljava/lang/String;");
-    jstring authority = cog_java_call_object(env, url, url_class, "getAuthority", "()Ljava/lang/String;");
-    cog_java_copy_text(env, scheme, result.scheme, sizeof result.scheme);
-    cog_java_copy_text(env, authority, result.authority, sizeof result.authority);
-    return result;
-}
-
-// Turns at into where an answer of status with location sends it, as a browser follows it: as a GET after a 303, and
-// after a 301 or a 302 to a POST, and without its Authorization where the host is another. Gives why it is not
-// followed, or NULL, which it is also where Java threw.
-static const char *follow_redirect(JNIEnv *env, hop *at, jint status, jstring location) {
-    jobject url = make_url(env, at->url, location);
-    if (!url) return nullptr;
-    origin from = get_origin(env, at->url), to = get_origin(env, url);
-    bool is_secure = strcasecmp(to.scheme, "https") == 0;
-    if (!is_secure && strcasecmp(to.scheme, "http") != 0) return "it is redirected to neither https:// nor http://";
-    if (!is_secure && strcasecmp(from.scheme, "https") == 0) return "it is redirected from https:// to http://";
-    if (strcasecmp(from.scheme, to.scheme) != 0 || strcasecmp(from.authority, to.authority) != 0)
-        at->keeps_authorization = false;
-    bool is_post = strcmp(at->method, "POST") == 0, is_head = strcmp(at->method, "HEAD") == 0;
-    if ((status == 303 && !is_head) || (is_post && (status == 301 || status == 302))) {
-        at->method = "GET";
-        at->has_body = at->keeps_content_headers = false;
-    }
-    at->url = url;
-    return nullptr;
-}
-
-// Sends sending's hop and reads its answer, ending the request but where a redirect leads on: true then, with *at where
-// to.
-static bool send_hop(JNIEnv *env, exchange *sending, jobject connection, hop *at, bool may_follow, jbyteArray piece) {
-    if (at->has_body) send_body(env, sending, connection, piece);
+// Sends sending by its route and reads the answer, ending the request but where a redirect leads on: true then, with
+// route where to.
+static bool send_by_route(JNIEnv *env, exchange *sending, jobject connection, cog_network_route *route, bool has_body,
+                          jbyteArray piece) {
+    if (has_body) send_body(env, sending, connection, piece);
     bool is_sent = !(*env)->ExceptionCheck(env);
     jint status = cog_java_call_int(env, connection, http_connection, "getResponseCode", "()I");
     // Java throws once at a 407 that no proxy gave, and then gives it. What kept an answer from coming it throws again.
@@ -258,7 +210,7 @@ static bool send_hop(JNIEnv *env, exchange *sending, jobject connection, hop *at
         status = cog_java_call_int(env, connection, http_connection, "getResponseCode", "()I");
     }
     jstring location = nullptr;
-    if (is_redirect(status)) {
+    if (cog_network_is_redirect(status)) {
         jstring name = (*env)->NewStringUTF(env, "Location");
         location = cog_java_call_object(env, connection, http_connection, "getHeaderField",
                                         "(Ljava/lang/String;)Ljava/lang/String;", name);
@@ -268,7 +220,7 @@ static bool send_hop(JNIEnv *env, exchange *sending, jobject connection, hop *at
     jobject stream = cog_java_call_object(env, connection, http_connection, getter, "()Ljava/io/InputStream;");
     const char *reason = "its answer is no HTTP";
     bool is_answered = false;
-    if (location) reason = may_follow ? follow_redirect(env, at, status, location) : "it is redirected with no end";
+    if (location) reason = follow_location(env, route, status, location);
     else if (status > 0) is_answered = !stream || read_answer(env, sending, stream, piece);
     if ((*env)->ExceptionCheck(env) || (!is_answered && reason)) {
         fail_exchange(env, sending, reason);
@@ -288,17 +240,20 @@ static void send_exchange(JNIEnv *env, exchange *sending) {
         return;
     }
     jbyteArray piece = (*env)->NewByteArray(env, (jsize)piece_size);
-    hop at;
-    bool is_led_on = piece && make_first_hop(env, sending, &at);
-    for (int redirects = 0; is_led_on; redirects++) {
-        jobject connection = open_connection(env, sending, &at);
-        is_led_on = connection && send_hop(env, sending, connection, &at, redirects < max_redirects, piece);
+    cog_network_route route = {};
+    bool has_body = false;
+    bool is_led_on = piece && make_route(sending, &route, &has_body);
+    while (is_led_on) {
+        has_body = has_body && !route.has_lost_body;
+        jobject connection = open_connection(env, sending, &route, has_body);
+        is_led_on = connection && send_by_route(env, sending, connection, &route, has_body, piece);
         cog_network_lock(&client.lock);
         jobject reference = sending->connection;
         sending->connection = nullptr;
         cog_network_unlock(&client.lock);
         if (reference) (*env)->DeleteGlobalRef(env, reference);
     }
+    core_api->free(route.url);
     // What was thrown before there was an answer to read, unless the request has ended.
     fail_exchange(env, sending, "Java's client opens no connection for it");
     (*env)->PopLocalFrame(env, nullptr);
