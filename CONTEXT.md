@@ -36,8 +36,12 @@ _Avoid_: plugin constructor, factory, ctor, binding
 What a plugin does as the main loop starts, at each frame, as the app suspends and resumes, and as the loop ends. It is the plugin's, never an API's: every plugin registered lives its own, whoever implements its APIs by then.
 _Avoid_: lifecycle, hooks, update
 
+**Carried file**:
+A file a plugin or the game needs beside its code, such as a store's library or a licence notice, kept in a folder it registers and shipped beside the executable. Any plugin finds it by name, whoever carries it.
+_Avoid_: redistributable, dependency, asset
+
 **Registry**:
-Where the APIs and the plugins' lifetimes live: an API constructor is given to it under an API's name, and the game and plugins get an API from it by name and version.
+Where the APIs, the plugins' lifetimes and the folders of carried files live: an API constructor is given to it under an API's name, and the game and plugins get an API from it by name and version.
 _Avoid_: storage, kernel, plugin store
 
 ## Storefront
