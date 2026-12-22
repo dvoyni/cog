@@ -57,3 +57,11 @@ _Avoid_: response, result, reply
 **Linger**:
 How long quitting and suspending wait for a request still in flight, in seconds; none unless the game asks.
 _Avoid_: grace period, keepalive, flush
+
+**WebSocket**:
+A connection to a server held open, over which either side sends whole messages at any time until one of them closes it or it drops. A closed one is never opened again: dialling again opens another.
+_Avoid_: socket, channel, session, link
+
+**Drop**:
+A WebSocket ending with neither side having closed it, as when the network goes away. One that dies in silence has dropped too, though nothing says so until the game notices the quiet.
+_Avoid_: disconnect, timeout, loss
