@@ -687,6 +687,13 @@ void test_get_apis(void) {
     TEST_APIS(TEST_API_GET)
 }
 
+void test_register_headless(void) {
+    cog_plugin_register_builtins();
+    cog_plugin_register(COG_PLATFORM_API, cog_platform_headless_plugin);
+    cog_plugin_register(COG_GFX_API, cog_gfx_headless_plugin);
+    cog_plugin_register(COG_AUDIO_API, cog_audio_headless_plugin);
+}
+
 // The program's name without its directories, for the counts' line.
 static const char *program_name(const char *path) {
     const char *name = path;
