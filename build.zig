@@ -69,7 +69,7 @@ const sources = [_]Sources{
     .{ .dir = "gfx/builtin/web", .files = &.{ "bitmap.c", "device.c", "webgpu.c" } },
     .{ .dir = "gfx/headless", .files = &.{ "api.c", "device.c" } },
     .{ .dir = "network/builtin", .files = &.{"api.c"} },
-    .{ .dir = "network/builtin/base", .files = &.{ "check.c", "lock.c", "request.c", "websocket.c" } },
+    .{ .dir = "network/builtin/base", .files = &.{ "check.c", "lock.c", "redirect.c", "request.c", "websocket.c" } },
     .{ .dir = "network/builtin/linux", .files = &.{ "curl.c", "request.c", "websocket.c" } },
     .{ .dir = "network/builtin/windows", .files = &.{ "request.c", "websocket.c" } },
     .{ .dir = "network/builtin/apple", .files = &.{ "request.m", "websocket.m" } },
@@ -159,7 +159,7 @@ const test_programs = [_]Sources{
     .{ .dir = "ui", .shards = 3, .files = &.{ "example_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
-    .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "builtin/curl_tests.c", "builtin/request_tests.c", "builtin/websocket_tests.c", "headless/request_tests.c", "headless/websocket_tests.c" } },
+    .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "builtin/curl_tests.c", "builtin/redirect_tests.c", "builtin/request_tests.c", "builtin/websocket_tests.c", "headless/request_tests.c", "headless/websocket_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "menus.c", "sounds.c" } },
@@ -951,7 +951,7 @@ fn staticLibcog(b: *std.Build, o: Options, cog: *std.Build.Step.Compile) std.Bui
 /// on iOS, and on Windows
 /// those of its Win32 window code, IMM32's imm32 for text input among them,
 /// and of platform's device calls, the registry's advapi32, COM's ole32 and
-/// ShellExecuteW's shell32, and on Android platform's libandroid and liblog,
+/// ShellExecuteW's shell32, and network's winhttp, and on Android platform's libandroid and liblog,
 /// which come with the NDK's sysroot.
 const WgpuNeeds = struct {
     frameworks: []const []const u8 = &.{},
@@ -967,7 +967,7 @@ fn wgpuNeeds(t: std.Target) WgpuNeeds {
         // stands in for libgcc_s's unwinder, the name gcc and clang know, and
         // glibc before 2.34 keeps libpthread and libdl apart from libc.
         .linux => .{ .libs = if (t.abi.isAndroid()) &.{ "android", "log", "unwind" } else &.{ "gcc_s", "pthread", "dl" } },
-        .windows => .{ .libs = &.{ "ws2_32", "userenv", "unwind", "advapi32", "ole32", "shell32", "user32", "imm32" } },
+        .windows => .{ .libs = &.{ "ws2_32", "userenv", "unwind", "advapi32", "ole32", "shell32", "user32", "imm32", "winhttp" } },
         else => .{},
     };
 }
@@ -1425,7 +1425,7 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// of headless platform, gfx, network and audio, `tests/build/headless.c`,
 /// holds none of those the four builtins' files outside `base/` define, nor
 /// any of wgpu-native's, and where the target is the host it runs, with no
-/// display.
+/// display. On Windows neither imports winhttp.dll, network's client.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront and network, or platform's, gfx's, network's and audio's devices");
     const checker = b.addExecutable(.{
@@ -1449,6 +1449,14 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     // any program may hold, since a linker takes C's math functions from it.
     if (o.wgpu) |wgpu| headless.checkLibrary(wgpu.library, "wgpu-native's", "wgpuCreateInstance", "wgpu");
     step.dependOn(&headless.check.step);
+    if (o.target.result.os.tag == .windows) for ([_]PluginsProgram{ no_audio, headless }) |p| {
+        const imports = b.addRunArtifact(checker);
+        imports.addArgs(&.{ "imports", p.program.name });
+        imports.addFileArg(p.program.getEmittedBin());
+        imports.addArg("winhttp.dll");
+        imports.expectExitCode(0);
+        step.dependOn(&imports.step);
+    };
     if (runsNatively(b, o.target.result)) {
         const run = b.addRunArtifact(headless.program);
         run.removeEnvironmentVariable("DISPLAY");

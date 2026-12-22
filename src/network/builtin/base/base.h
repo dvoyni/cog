@@ -138,6 +138,17 @@ const char *cog_network_get_method_name(const char *method);
 // The url's length up to its query, which may hold what no log should, such as a token.
 int cog_network_get_shown_length(const char *url);
 
+// ---- Where a redirect leads (redirect.c), for a client that follows them itself.
+
+// The url location, an answer's header of that name, leads to from url, the one asked for, as RFC 3986 resolves it: from
+// core_api->alloc, with no fragment, and what a url holds percent-encoded alone encoded. A server may name any
+// scheme, and no host after it, so the client checks both.
+char *cog_network_resolve_url(const char *url, const char *location);
+
+// Whether url and other name the same server: the scheme, the host and the port, each as it is written. The game's
+// Authorization is for the one it named alone, so a redirect to another goes without it, as a browser's does.
+bool cog_network_has_same_server(const char *url, const char *other);
+
 // ---- Hooks (request.c and websocket.c): what base reaches of its implementation, whose API constructor fills them
 // before anything calls base (architecture.md, Headless). Base names no function of an implementation's, and calls each
 // hook with no lock held.
