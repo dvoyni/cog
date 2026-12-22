@@ -146,6 +146,10 @@ typedef struct cog_gfx_text_style {
     uint32_t           mask;             // a code point laid out for each character, a line break too, as for a
                                          // password, the real ones never looked up; carets and info keep the real
                                          // string; 0 = none
+    bool               markup;           // the string holds markers: `\_` shows a space no line breaks at, and `\\` one
+                                         // backslash, so a player's own words go into it with each backslash doubled.
+                                         // Any other backslash shows as written, logged once for each string. Leave it
+                                         // off for a text field's text, whose player types them. A mask reads none
 } cog_gfx_text_style;
 
 typedef struct cog_gfx_font_metrics { float ascent, descent, line_height; } cog_gfx_font_metrics;   // in ems: ascent above the baseline and descent below it, both positive; line_height between baselines
@@ -541,8 +545,8 @@ typedef struct cog_gfx_api {
     COG_THREADSAFE void (*font_preload)(cog_gfx_font font, const char *text);   // rasterizes its glyphs ahead, in the background, fallbacks' included
 
     COG_THREADSAFE cog_gfx_font_metrics (*font_get_metrics)(cog_gfx_font font);
-    // Glyph by glyph, for code drawing glyphs its own way; carets come from a text's caret calls. Returns the count, at
-    // most max_glyphs.
+    // Glyph by glyph, for code drawing glyphs its own way, a marker's as the one character it shows; carets come from a
+    // text's caret calls. Returns the count, at most max_glyphs.
     COG_THREADSAFE uint32_t (*font_layout_text)(cog_gfx_font font, const char *text,
         const cog_gfx_text_style *style,
         cog_gfx_text_glyph *glyphs, uint32_t max_glyphs);

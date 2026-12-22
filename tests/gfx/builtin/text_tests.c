@@ -7,8 +7,9 @@
 // gfx_api->font_layout_text lays them out, kept until an update is whole, waiting for a font id still loading, and
 // created and updated from a background job; measured by gfx_api->text_get_info as layout gives it, wrapped and not,
 // its widest word included, its revision moved by changes alone, a NULL string or style keeping its own, and measuring
-// 0 on any thread while its font id loads. Strings are measured through texts. The test fonts are vendor/test_fonts/'s:
-// Lato kerns.
+// 0 on any thread while its font id loads. A string with markup: its markers laid out, broken and measured as what they
+// show, what cannot be shown as written, one error for each string, and none read under a mask or without markup.
+// Strings are measured through texts. The test fonts are vendor/test_fonts/'s: Lato kerns.
 
 #include "core/builtin/core.h"
 #include "gfx/builtin/gfx.h"
@@ -762,6 +763,175 @@ TEST(a_null_string_keeps_the_texts_string_and_a_null_style_its_style_and_its_own
     gfx_api->font_destroy(font);
 }
 
+// ---- markup
+
+// The errors logged, counted instead of written, and the last of them.
+static struct {
+    cog_mutex lock;
+    int count;
+    char message[256];
+} heard;
+
+static void hear(void *, cog_log_level level, const char *message) {
+    if (level < COG_LOG_ERROR) return;
+    core_api->mutex_lock(&heard.lock);
+    heard.count++;
+    snprintf(heard.message, sizeof heard.message, "%s", message);
+    core_api->mutex_unlock(&heard.lock);
+}
+
+// Counts from 0, core forgetting what it logged this second, which it would not log again.
+static void start_hearing(void) {
+    cog_forget_logged_errors();
+    heard.count = 0;
+    core_api->on_log(hear, nullptr);
+}
+
+TEST(a_marked_space_and_backslash_lay_out_break_and_measure_as_the_characters_they_show_at_every_width) {
+    cog_gfx_font font = gfx_api->font_get("cog:fonts/default");
+    static const struct {
+        const char *string, *shows;
+        bool written; // whether it holds a marker shown as written, so that it logs
+    } cases[] = {
+        {"5\\_gold", "5\u00A0gold", false},
+        {"a\\\\b", "a\\b", false},
+        {"\\\\_ \\\\\\_x", "\\_ \\\u00A0x", false},
+        {"造\\_成\\\\1", "造\u00A0成\\1", false},
+        // A mark after a marker is kept on it.
+        {"\\\\\u0301x\\_\u0301y", "\\\u0301x\u00A0\u0301y", false},
+        // A word moved to the next line, laid out again, reads its markers again before one shown as written.
+        {"aa b\\_\\\\\\i{x}c", "aa b\u00A0\\\\i{x}c", true},
+        // Inside a marker shown as written none is read, a line breaking inside it included.
+        {"aa 5\\_\\\\b \\i{a\\_b c\\\\}\\_dd\\_e", "aa 5\u00A0\\b \\i{a\\_b c\\\\}\u00A0dd\u00A0e", true},
+    };
+    start_hearing();
+    int written = 0;
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        cog_gfx_text_style plain = {.size = 10, .pivot = top_left}, marked = plain;
+        marked.markup = true;
+        written += cases[i].written;
+        // As wide as ten characters down to less than one, where every word is broken, and laid out again, as it goes.
+        for (float width = 0; width < 11; width += 0.5f) {
+            plain.max_width = marked.max_width = width * advance_of(font, 'a') * 10;
+            cog_gfx_text_glyph shown[64], expected[64];
+            uint32_t count = LAY(font, cases[i].string, &marked, shown);
+            CHECK_EQ_UINT(LAY(font, cases[i].shows, &plain, expected), count);
+            CHECK(same_places(shown, expected, count));
+            cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), font, cases[i].string, &marked);
+            cog_gfx_text same = gfx_api->text_create(core_api->new_resource_id(), font, cases[i].shows, &plain);
+            cog_gfx_text_info info = gfx_api->text_get_info(text), as = gfx_api->text_get_info(same);
+            CHECK(info.size.x == as.size.x && info.size.y == as.size.y);
+            CHECK(info.unwrapped_size.x == as.unwrapped_size.x && info.word_width == as.word_width);
+            CHECK_EQ_STR(cases[i].string, info.string);
+            gfx_api->text_destroy(text);
+            gfx_api->text_destroy(same);
+        }
+    }
+    // Each marker is one glyph, at its own offset.
+    cog_gfx_text_glyph glyphs[8];
+    cog_gfx_text_style style = {.size = 10, .markup = true};
+    CHECK_EQ_UINT(6, LAY(font, "5\\_gold", &style, glyphs));
+    static const uint32_t offsets[] = {0, 1, 3, 4, 5, 6};
+    for (uint32_t i = 0; i < 6; i++) CHECK_EQ_UINT(offsets[i], glyphs[i].byte_offset);
+    core_api->on_log(nullptr, nullptr);
+    CHECK_EQ_INT(written, heard.count);
+}
+
+TEST(what_cannot_be_shown_lays_out_as_written_each_string_logging_one_error_however_often_it_is_measured_or_laid_out) {
+    cog_gfx_font font = gfx_api->font_get("cog:fonts/default");
+    static const struct {
+        const char *string, *message;
+    } cases[] = {
+        {"5 \\i{fod} left",
+         "\\i{fod} shows as written, since no icon is registered under its name, in the text \"5 \\i{fod} left\""},
+        {"\\l{ja}名\\l{}",
+         "\\l{ja} shows as written, since no font is registered under its name, in the text \"\\l{ja}名\\l{}\""},
+        {"a\\q b", "\\q shows as written, since it starts no marker, in the text \"a\\q b\""},
+        {"\\i{open", "\\i{ shows as written, since it has no closing brace, in the text \"\\i{open\""},
+        {"\\i:food", "\\i shows as written, since it starts no marker, in the text \"\\i:food\""},
+        {"end\\", "\\ shows as written, since it starts no marker, in the text \"end\\\""},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        const char *string = cases[i].string;
+        cog_gfx_text_style plain = {.size = 10, .pivot = top_left}, marked = plain;
+        marked.markup = true;
+        start_hearing();
+        cog_gfx_text_glyph shown[32], expected[32];
+        for (int again = 0; again < 3; again++) {
+            cog_forget_logged_errors();
+            uint32_t count = LAY(font, string, &marked, shown);
+            CHECK_EQ_UINT(LAY(font, string, &plain, expected), count);
+            CHECK(same_places(shown, expected, count));
+            for (uint32_t g = 0; g < count; g++) CHECK_EQ_UINT(expected[g].byte_offset, shown[g].byte_offset);
+            // Measured, wrapped and not, by a text.
+            marked.max_width = plain.max_width = (float)again * 20;
+            CHECK(measure(font, string, &marked).y == measure(font, string, &plain).y);
+        }
+        CHECK_EQ_INT(1, heard.count);
+        CHECK_EQ_STR(cases[i].message, heard.message);
+    }
+    // Measuring alone logs it too, and many strings each log their own.
+    start_hearing();
+    cog_gfx_text_style style = {.size = 10, .markup = true};
+    for (int again = 0; again < 2; again++) {
+        for (int i = 0; i < 40; i++) {
+            cog_forget_logged_errors();
+            char string[16];
+            snprintf(string, sizeof string, "%d \\i{coin}", i);
+            measure(font, string, &style);
+        }
+        CHECK_EQ_INT(40, heard.count);
+    }
+    core_api->on_log(nullptr, nullptr);
+}
+
+TEST(without_markup_or_under_a_mask_no_marker_is_read_and_nothing_is_logged) {
+    cog_gfx_font font = gfx_api->font_get("cog:fonts/default");
+    static const char string[] = "\\\\ \\_{}\\i{food}\\l{}\\";
+    constexpr uint32_t length = sizeof string - 1;
+    start_hearing();
+    cog_gfx_text_style style = {.size = 10, .pivot = top_left};
+    // Every byte is a character, each advance after the one before.
+    cog_gfx_text_glyph glyphs[32];
+    CHECK_EQ_UINT(length, LAY(font, string, &style, glyphs));
+    for (uint32_t i = 0; i < length; i++) CHECK_EQ_UINT(i, glyphs[i].byte_offset);
+    CHECK_EQ_FLOAT((float)length * advance_of(font, 'a') * 10, measure(font, string, &style).x, 1e-3);
+    // Under a mask markup changes nothing: a mask glyph for each.
+    style.mask = '*';
+    cog_gfx_text_style marked = style;
+    marked.markup = true;
+    cog_gfx_text_glyph masked[32];
+    CHECK_EQ_UINT(length, LAY(font, string, &style, glyphs));
+    CHECK_EQ_UINT(length, LAY(font, string, &marked, masked));
+    CHECK(same_places(glyphs, masked, length));
+    for (uint32_t i = 0; i < length; i++) {
+        CHECK_EQ_UINT(glyphs[0].sprite.id, masked[i].sprite.id);
+        CHECK_EQ_UINT(i, masked[i].byte_offset);
+    }
+    CHECK(measure(font, string, &style).x == measure(font, string, &marked).x);
+    core_api->on_log(nullptr, nullptr);
+    CHECK_EQ_INT(0, heard.count);
+}
+
+TEST(a_change_of_markup_moves_a_texts_revision_and_measures_it_again_and_the_styles_padding_does_not) {
+    cog_gfx_font font = gfx_api->font_get("cog:fonts/default");
+    cog_gfx_text_style style;
+    memset(&style, 0xFF, sizeof style);
+    style.size = 10, style.max_width = 0, style.align = COG_GFX_TEXT_ALIGN_LEFT, style.line_height = 0;
+    style.letter_spacing = 0, style.pivot = (cog_vec2){}, style.mask = 0, style.markup = false;
+    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), font, "a\\\\b", &style);
+    cog_gfx_text_info plain = gfx_api->text_get_info(text);
+    cog_gfx_text_style same = {.size = 10};
+    gfx_api->text_update(text, nullptr, &same);
+    CHECK_EQ_UINT(plain.revision, gfx_api->text_get_info(text).revision);
+    same.markup = true;
+    gfx_api->text_update(text, nullptr, &same);
+    cog_gfx_text_info marked = gfx_api->text_get_info(text);
+    CHECK(marked.revision > plain.revision);
+    CHECK_EQ_FLOAT(plain.size.x * 3 / 4, marked.size.x, 1e-4);
+    gfx_api->text_destroy(text);
+}
+
 // ---- texts as resources, through cog/test.h
 
 static const unsigned char noto_sans_sc_for_texts[] = {
@@ -852,6 +1022,57 @@ TEST_CHILD(texts_ready_and_update) {
 TEST(a_text_reads_ready_once_its_glyphs_are_uploaded_laid_out_as_layout_text_lays_it_out_and_keeps_it_until_an_update_is_whole) {
     struct test_child child;
     SPAWN(texts_ready_and_update, &child);
+    check_child(&child);
+}
+
+// Steps until text's layout is whole.
+static void settle_layout(cog_gfx_text text) {
+    bool settled = false;
+    while (!settled) {
+        cog_gfx_text_layout_drop(cog_gfx_text_hold_layout(text, "test", &settled));
+        if (!settled) CHECK(platform_api->test_step());
+    }
+}
+
+// A text drawn, measured, wrapped anew and made again logs its string's mistake once, and another string its own.
+static void check_logged_once(void) {
+    start_hearing();
+    cog_gfx_font font = gfx_api->font_get("cog:fonts/default");
+    cog_gfx_text_style style = {.size = 10, .markup = true};
+    for (int again = 0; again < 2; again++) {
+        cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), font, "a \\i{fod} b", &style);
+        for (int width = 0; width < 3; width++) {
+            cog_gfx_text_style wrapped = style;
+            wrapped.max_width = (float)width * 20;
+            gfx_api->text_update(text, nullptr, &wrapped);
+            cog_forget_logged_errors();
+            settle_layout(text);
+            cog_forget_logged_errors();
+            gfx_api->text_get_info(text);
+        }
+        CHECK_EQ_INT(1 + again, heard.count);
+        gfx_api->text_update(text, again ? "c \\i{fod}" : "b \\i{fod}", nullptr);
+        settle_layout(text);
+        CHECK_EQ_INT(2 + again, heard.count);
+        gfx_api->text_destroy(text);
+    }
+    core_api->on_log(nullptr, nullptr);
+}
+
+static int body_logged_once(void *) {
+    check_logged_once();
+    return 0;
+}
+
+TEST_CHILD(texts_log_once) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_logged_once, nullptr));
+}
+
+TEST(a_text_drawn_measured_wrapped_and_made_again_logs_its_strings_mistake_once) {
+    struct test_child child;
+    SPAWN(texts_log_once, &child);
     check_child(&child);
 }
 

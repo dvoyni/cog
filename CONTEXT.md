@@ -99,7 +99,7 @@ A part of a text whose letters come from another font than the text's own.
 _Avoid_: span, language span, font switch
 
 **Marker**:
-What a text's string holds to show an icon, to start or end a font run, or to keep a space unbroken, read only where the text asks for it.
+What a text's string holds to show an icon, to start or end a font run, to keep a space unbroken, or to show a backslash, read only where the text asks for it.
 _Avoid_: tag, escape sequence, BBCode
 
 **Markup**:

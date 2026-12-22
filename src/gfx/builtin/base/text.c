@@ -11,6 +11,10 @@
 // read. A style's mask lays out its code point in place of each character, a line break's included, so the caret places
 // keep the real string's offsets.
 //
+// Markup: where a style asks for it and has no mask, read_character, which everything here reads a string through, reads
+// the string's markers, each as the one character it shows. What it cannot show it reads as written, and the first of
+// those in a string is logged, once for each string, the strings logged kept by their hashes.
+//
 // Texts (base.h, Texts): a font, a string and a style kept as a resource, with an IME's composition shown inserted in
 // the string, which its measures never hold, laid out by the main thread's work, queued by each create, update and
 // change of the composition and again each frame while the font's id loads or the layout's glyphs are pending, which
@@ -25,10 +29,32 @@
 
 #include <inttypes.h>
 #include <math.h>
+#include <stddef.h>
 #include <string.h>
+
+// What a string with markup holds that shows as written: where, in bytes, and why, NULL for nothing.
+typedef struct mistake {
+    uint32_t first, size;
+    const char *why;
+} mistake;
+
+// What reads a string a character at a time.
+typedef struct reader {
+    const char *string;
+    bool markup;               // whether it reads markers
+    const char *written_until; // the end of the last marker shown as written, before which nothing is read as a marker
+    mistake wrong;             // its first
+} reader;
+
+// A character read: its first code point, and its marks, which run to where the next character starts.
+typedef struct character {
+    uint32_t codepoint;
+    const char *marks;
+} character;
 
 // A layout under way, in ems: the lines laid out so far, and the one being laid out.
 typedef struct layout {
+    reader reader;              // of its string, as far as it is laid out
     cog_gfx_text_glyph *glyphs; // written so far: the lines before at their places in the block, from its left, and
                                 // the line being laid out from its start
     uint32_t written;
@@ -59,6 +85,7 @@ typedef struct measures {
     uint32_t placed;   // its caret places written
     float top;         // its top, +Y up, from the origin
     float line_height; // each line's height
+    mistake wrong;     // the first of its string's markers shown as written
 } measures;
 
 // Ranges of code points in order, the last of each included. Chinese and Japanese characters, fullwidth and halfwidth
@@ -131,6 +158,47 @@ static bool may_break_between(uint32_t before, uint32_t after) {
            !IS_IN(barred_line_starts, after);
 }
 
+static reader make_reader(const char *string, const cog_gfx_text_style *style) {
+    return (reader){.string = string, .markup = style->markup && !style->mask, .written_until = string};
+}
+
+// Notes, unless one was before it, that the string shows as written from start to end.
+static void note_mistake(reader *r, const char *start, const char *end, const char *why) {
+    if (!r->wrong.why) r->wrong = (mistake){(uint32_t)(start - r->string), (uint32_t)(end - start), why};
+}
+
+// The character at *at, *at moved past it with its marks. A marker is the character it shows, and one that cannot be
+// shown is its own characters, the whole of it up to its closing brace.
+static character read_character(reader *r, const char **at) {
+    const char *start = *at;
+    if (r->markup && *start == '\\' && start >= r->written_until) {
+        char kind = start[1];
+        if (kind == '\\' || kind == '_') {
+            // The marks after it are kept on it, as on the byte that ends it.
+            *at = start + 1;
+            cog_gfx_next_character(at);
+            return (character){kind == '_' ? 0xA0 : '\\', start + 2};
+        }
+        const char *end = start + 1;
+        if ((kind == 'i' || kind == 'l') && start[2] == '{') {
+            const char *brace = strchr(start, '}');
+            if (brace) {
+                r->written_until = brace + 1;
+                note_mistake(r, start, brace + 1, kind == 'i' ? "no icon is registered under its name"
+                                                              : "no font is registered under its name");
+            } else {
+                note_mistake(r, start, start + 3, "it has no closing brace");
+            }
+        } else {
+            if (kind) cog_gfx_next_character(&end);
+            note_mistake(r, start, end, "it starts no marker");
+        }
+    }
+    const char *marks = start;
+    cog_gfx_next_codepoint(&marks);
+    return (character){cog_gfx_next_character(at), marks};
+}
+
 // v on whole design pixels of a pixel font, as it is otherwise.
 static float snap(float v, float pixels) {
     return pixels ? roundf(v * pixels) / pixels : v;
@@ -177,7 +245,8 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
         return 0;
     cog_gfx_font_face how = cog_gfx_font_get_face(font);
     cog_gfx_font_metrics metrics = gfx_font_get_metrics(font);
-    layout l = {.glyphs = glyphs,
+    layout l = {.reader = make_reader(text, style),
+                .glyphs = glyphs,
                 .places = places,
                 .pixels = how.rendering == COG_GFX_FONT_PIXEL ? how.raster_size : 0,
                 .align = style->align == COG_GFX_TEXT_ALIGN_CENTER  ? 0.5f
@@ -202,8 +271,9 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
     layout at_word = l; // the line where its word started
     for (const char *at = text; *at;) {
         const char *start = at;
-        uint32_t codepoint = cog_gfx_next_character(&at);
-        if (style->mask) codepoint = style->mask; // its glyph never looked up, its marks and a line break's included
+        character read = read_character(&l.reader, &at);
+        // Under a mask its glyph is never looked up, its marks' and a line break's included.
+        uint32_t codepoint = style->mask ? style->mask : read.codepoint;
         const char *end = at;
         uint32_t offset = (uint32_t)(start - text);
         if (codepoint < 0x20) {
@@ -229,8 +299,7 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
         c.rect.x += kern;
         if (l.written < max) glyphs[l.written++] = (cog_gfx_text_glyph){c.sprite, c.rect, offset};
         float advance = c.advance; // the character's, its marks' included
-        const char *mark = start;
-        cog_gfx_next_codepoint(&mark);
+        const char *mark = read.marks;
         while (!style->mask && mark < end) {
             uint32_t mark_offset = (uint32_t)(mark - text);
             cog_gfx_font_char placed_mark =
@@ -283,8 +352,61 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
                            .baseline = snap(baseline, l.pixels) * style->size,
                            .placed = l.placed,
                            .top = corner.y * style->size,
-                           .line_height = line_height * style->size};
+                           .line_height = line_height * style->size,
+                           .wrong = l.reader.wrong};
     return l.written;
+}
+
+// Guards the strings logged, and the texts, below.
+static cog_mutex lock;
+
+// The strings whose mistake is logged, by their hashes, in a table of a power of two of slots, 0 for an empty one.
+static struct {
+    uint64_t *hashes;
+    size_t capacity, count;
+} logged;
+
+// The slot of hash in the table: its own, or the empty one it goes into.
+static uint64_t *find_logged(uint64_t hash) {
+    size_t i = hash & (logged.capacity - 1);
+    while (logged.hashes[i] && logged.hashes[i] != hash) i = (i + 1) & (logged.capacity - 1);
+    return &logged.hashes[i];
+}
+
+// Keeps string as logged, under the lock: whether it was not yet.
+static bool add_logged(const char *string) {
+    uint64_t hash = 14695981039346656037ull; // FNV-1a
+    for (const char *c = string; *c; c++) hash = (hash ^ (unsigned char)*c) * 1099511628211ull;
+    hash += !hash; // 0 is an empty slot
+    if (logged.count * 2 >= logged.capacity) {
+        uint64_t *hashes = logged.hashes;
+        size_t capacity = logged.capacity;
+        logged.capacity = capacity ? capacity * 2 : 16;
+        logged.hashes = core_api->alloc_zero(logged.capacity * sizeof *hashes);
+        for (size_t i = 0; i < capacity; i++)
+            if (hashes[i]) *find_logged(hashes[i]) = hashes[i];
+        core_api->free(hashes);
+    }
+    uint64_t *slot = find_logged(hash);
+    if (*slot) return false;
+    *slot = hash;
+    logged.count++;
+    return true;
+}
+
+// Logs string's mistake, outside the lock, which a log's sink may need.
+static void log_mistake(const char *string, mistake wrong) {
+    core_api->fail_later("%.*s shows as written, since %s, in the text \"%s\"", (int)wrong.size, string + wrong.first,
+                         wrong.why, string);
+}
+
+// Logs string's mistake, if it has one and none was logged for the string before.
+static void report_mistake(const char *string, mistake wrong) {
+    if (!wrong.why) return;
+    core_api->mutex_lock(&lock);
+    bool added = add_logged(string);
+    core_api->mutex_unlock(&lock);
+    if (added) log_mistake(string, wrong);
 }
 
 uint32_t gfx_font_layout_text(cog_gfx_font font, const char *text, const cog_gfx_text_style *style,
@@ -294,7 +416,9 @@ uint32_t gfx_font_layout_text(cog_gfx_font font, const char *text, const cog_gfx
         return 0;
     }
     measures measured;
-    return lay_out(font, text, style, glyphs, max_glyphs, nullptr, &measured, "gfx_api->font_layout_text");
+    uint32_t count = lay_out(font, text, style, glyphs, max_glyphs, nullptr, &measured, "gfx_api->font_layout_text");
+    report_mistake(text, measured.wrong);
+    return count;
 }
 
 // ---- texts as resources
@@ -322,8 +446,6 @@ typedef struct text {
     cog_gfx_text_layout *waiting; // laid out, waiting for its glyphs; NULL for none
     uint32_t checked;             // its glyphs no longer pending, from its first
 } text;
-
-static cog_mutex lock;
 
 void cog_gfx_text_layout_drop(const cog_gfx_text_layout *layout) {
     if (layout && !__atomic_sub_fetch(&((cog_gfx_text_layout *)layout)->refs, 1, __ATOMIC_ACQ_REL))
@@ -370,11 +492,13 @@ static char *copy(const char *string) {
 static char *shown(const text *t) {
     if (!t->composition) return copy(t->string);
     size_t length = strlen(t->string), inserted = strlen(t->composition), at = length;
-    if (t->composition_offset < length)
+    if (t->composition_offset < length) {
+        reader reader = make_reader(t->string, &t->style);
         for (const char *next = t->string; (size_t)(next - t->string) <= t->composition_offset;) {
             at = (size_t)(next - t->string);
-            cog_gfx_next_character(&next);
+            read_character(&reader, &next);
         }
+    }
     char *string = core_api->alloc(length + inserted + 1);
     memcpy(string, t->string, at);
     memcpy(string + at, t->composition, inserted);
@@ -398,6 +522,7 @@ static cog_gfx_text_layout *lay_out_taken(const text *t) {
     measures measured;
     layout->count = lay_out(t->font, t->taken, &t->taken_style, glyphs, max, places, &measured,
                             "gfx_api->font_layout_text");
+    report_mistake(t->taken, measured.wrong);
     layout->place_count = measured.placed;
     layout->top = measured.top;
     layout->line_height = measured.line_height;
@@ -518,13 +643,18 @@ static bool ask(text *t) {
     return true;
 }
 
+// Whether two styles are the same, the padding after markup aside.
+static bool is_same_style(const cog_gfx_text_style *a, const cog_gfx_text_style *b) {
+    return !memcmp(a, b, offsetof(cog_gfx_text_style, markup)) && a->markup == b->markup;
+}
+
 void gfx_text_update(cog_gfx_text text, const char *string, const cog_gfx_text_style *style) {
     struct text *t = core_api->resource_object(text.id, &cog_gfx_text_resource, "gfx_api->text_update", nullptr, nullptr);
     if (!t) return;
     core_api->mutex_lock(&lock);
     // A NULL string or style keeps the text's own, and the same as last asked for changes nothing. The string is
     // copied before the one it replaces goes, which it may point into.
-    bool new_string = string && strcmp(t->string, string), new_style = style && memcmp(&t->style, style, sizeof *style);
+    bool new_string = string && strcmp(t->string, string), new_style = style && !is_same_style(&t->style, style);
     if (new_string) {
         char *kept = t->string;
         t->string = copy(string);
@@ -568,6 +698,8 @@ cog_gfx_text_info gfx_text_get_info(cog_gfx_text text) {
     if (!t) return (cog_gfx_text_info){};
     cog_resource_state font_state;
     core_api->resource_object(t->font.id, &cog_gfx_font_resource, nullptr, &font_state, nullptr);
+    mistake wrong = {};
+    char *wrong_string = nullptr; // a copy, as another thread may change the text's own once the lock is let go
     core_api->mutex_lock(&lock);
     // Measured once its font is READY, and kept until the string or style changes: the widest word and the first
     // baseline are the same wrapped or not.
@@ -580,6 +712,8 @@ cog_gfx_text_info gfx_text_get_info(cog_gfx_text text) {
         if (t->style.max_width > 0)
             lay_out(t->font, t->string, &t->style, nullptr, 0, nullptr, &wrapped, "gfx_api->text_get_info");
         t->measured = whole.ready && wrapped.ready;
+        wrong = whole.wrong;
+        if (wrong.why && add_logged(t->string)) wrong_string = copy(t->string);
         t->measurement = (cog_gfx_text_info){.size = wrapped.size,
                                       .unwrapped_size = whole.size,
                                       .word_width = whole.word_width,
@@ -591,6 +725,8 @@ cog_gfx_text_info gfx_text_get_info(cog_gfx_text text) {
     info.revision = t->revision;
     info.string = t->string;
     core_api->mutex_unlock(&lock);
+    if (wrong_string) log_mistake(wrong_string, wrong);
+    core_api->free(wrong_string);
     return info;
 }
 
