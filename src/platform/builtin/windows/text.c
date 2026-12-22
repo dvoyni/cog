@@ -21,7 +21,7 @@
 //
 // Each kind turned on sets the window's input scope, which the touch keyboard and the IME follow, through msctf.dll's
 // SetInputScope, loaded as text input first turns on, so a game links no Text Services library; where it is missing
-// the scope stays the default.
+// the scope stays the default. The kind it already has changes nothing, so an IME composes on.
 
 #include "platform/builtin/platform.h"
 #include "platform/builtin/windows/win32.h"
@@ -32,7 +32,7 @@
 #include <math.h>
 
 static struct {
-    bool on;
+    cog_text_input kind;    // COG_TEXT_INPUT_OFF while it is off
     wchar_t high_surrogate; // the first half of a character outside the BMP, waiting for its second; 0 for none
     bool area_set;          // the candidate area has been set
     cog_rect area;          // the field's line, in window pixels
@@ -98,10 +98,10 @@ static void place_candidates(void) {
 
 void cog_windows_set_text_input(cog_text_input kind) {
     HWND hwnd = cog_windows_window();
-    bool on = kind != COG_TEXT_INPUT_OFF;
-    if (text_input.on && !on) cog_windows_imm.complete(hwnd);
-    bool was_on = text_input.on;
-    text_input.on = on;
+    bool on = kind != COG_TEXT_INPUT_OFF, was_on = text_input.kind != COG_TEXT_INPUT_OFF;
+    if (on && kind == text_input.kind) return;
+    if (was_on && !on) cog_windows_imm.complete(hwnd);
+    text_input.kind = kind;
     text_input.high_surrogate = 0;
     ImmAssociateContextEx(hwnd, nullptr, on ? IACE_DEFAULT : 0);
     if (!on) {
@@ -116,13 +116,13 @@ void cog_windows_set_text_input_area(cog_rect area, float caret_x) {
     text_input.area_set = true;
     text_input.area = area;
     text_input.caret_x = caret_x;
-    if (text_input.on) place_candidates();
+    if (text_input.kind != COG_TEXT_INPUT_OFF) place_candidates();
 }
 
 void cog_windows_receive_char(WPARAM wparam) {
     wchar_t units[2] = {text_input.high_surrogate, (wchar_t)wparam};
     text_input.high_surrogate = 0;
-    if (!text_input.on) return;
+    if (text_input.kind == COG_TEXT_INPUT_OFF) return;
     if (IS_HIGH_SURROGATE(units[1])) {
         text_input.high_surrogate = units[1];
         return;
