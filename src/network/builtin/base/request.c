@@ -17,7 +17,7 @@ cog_network_base_hooks cog_network_hooks;
 
 // Guards the handles' objects, the requests in flight and each request's state and status. A request found by its
 // handle under it stays while it is held, since a close retires the handle under it before letting the request go.
-static cog_mutex lock;
+static uint32_t lock;
 static cog_handles handles = {.name = "request"};
 static cog_network_request *requests_in_flight;
 
@@ -64,13 +64,13 @@ static cog_network_request *make_request(const cog_request_desc *desc) {
 
 // Ends request, in state, and lets go of it as its client's.
 static void end_request(cog_network_request *request, cog_request_state state, int status) {
-    core_api->mutex_lock(&lock);
+    cog_network_lock(&lock);
     cog_network_request **link = &requests_in_flight;
     while (*link != request) link = &(*link)->next_in_flight;
     *link = request->next_in_flight;
     request->state = state;
     request->status = status;
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     release_request(request);
 }
 
@@ -117,12 +117,12 @@ void cog_network_request_fail(cog_network_request *request, const char *fmt, ...
 }
 
 void cog_network_fail_requests_in_flight(void) {
-    core_api->mutex_lock(&lock);
+    cog_network_lock(&lock);
     cog_network_request *first = requests_in_flight;
     requests_in_flight = nullptr;
     for (cog_network_request *request = first; request; request = request->next_in_flight)
         request->state = COG_REQUEST_FAILED;
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     while (first) {
         cog_network_request *request = first;
         first = request->next_in_flight;
@@ -135,10 +135,10 @@ void cog_network_fail_requests_in_flight(void) {
 cog_request network_request_send(const cog_request_desc *desc) {
     if (!cog_network_check_request("network_api->request_send", desc)) return (cog_request){};
     cog_network_request *request = make_request(desc);
-    core_api->mutex_lock(&lock);
+    cog_network_lock(&lock);
     request->next_in_flight = requests_in_flight;
     requests_in_flight = request;
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     cog_request handle = {core_api->handle_make(&handles, request)};
     cog_network_hooks.send_request(request);
     return handle;
@@ -147,10 +147,10 @@ cog_request network_request_send(const cog_request_desc *desc) {
 // The request handle holds, with the lock taken; NULL, with it let go, for 0 and for a stale handle, which fails call.
 static cog_network_request *lock_request(const char *call, cog_request handle) {
     if (handle.id == 0) return nullptr;
-    core_api->mutex_lock(&lock);
+    cog_network_lock(&lock);
     cog_network_request *request = cog_handle_get(&handles, handle.id, nullptr, nullptr);
     if (request) return request;
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     core_api->handle_fail_stale(&handles, handle.id, call);
     return nullptr;
 }
@@ -159,7 +159,7 @@ cog_request_state network_request_get_state(cog_request handle) {
     cog_network_request *request = lock_request("network_api->request_get_state", handle);
     if (!request) return COG_REQUEST_FAILED;
     cog_request_state state = request->state;
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     return state;
 }
 
@@ -167,7 +167,7 @@ int network_request_get_status(cog_request handle) {
     cog_network_request *request = lock_request("network_api->request_get_status", handle);
     if (!request) return 0;
     int status = request->status;
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     return status;
 }
 
@@ -176,7 +176,7 @@ cog_bytes network_request_get_body(cog_request handle) {
     if (!request) return (cog_bytes){};
     cog_bytes body = {};
     if (request->state == COG_REQUEST_READY) body = (cog_bytes){request->answer, request->answer_size};
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     return body;
 }
 
@@ -186,7 +186,7 @@ void network_request_close(cog_request handle) {
     core_api->handle_retire(&handles, handle.id, nullptr);
     bool is_in_flight = request->state == COG_REQUEST_PENDING;
     __atomic_store_n(&request->is_closed, true, __ATOMIC_RELEASE);
-    core_api->mutex_unlock(&lock);
+    cog_network_unlock(&lock);
     if (is_in_flight) cog_network_hooks.cancel_request(request);
     release_request(request);
 }

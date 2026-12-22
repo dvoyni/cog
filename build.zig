@@ -69,8 +69,8 @@ const sources = [_]Sources{
     .{ .dir = "gfx/builtin/web", .files = &.{ "bitmap.c", "device.c", "webgpu.c" } },
     .{ .dir = "gfx/headless", .files = &.{ "api.c", "device.c" } },
     .{ .dir = "network/builtin", .files = &.{"api.c"} },
-    .{ .dir = "network/builtin/base", .files = &.{ "check.c", "request.c" } },
-    .{ .dir = "network/builtin/linux", .files = &.{"request.c"} },
+    .{ .dir = "network/builtin/base", .files = &.{ "check.c", "lock.c", "request.c" } },
+    .{ .dir = "network/builtin/linux", .files = &.{ "curl.c", "request.c" } },
     .{ .dir = "network/builtin/windows", .files = &.{"request.c"} },
     .{ .dir = "network/builtin/apple", .files = &.{"request.m"} },
     .{ .dir = "network/builtin/android", .files = &.{"request.c"} },
@@ -159,7 +159,7 @@ const test_programs = [_]Sources{
     .{ .dir = "ui", .shards = 3, .files = &.{ "example_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
-    .{ .dir = "network", .files = &.{ "implementation_tests.c", "builtin/request_tests.c", "headless/request_tests.c" } },
+    .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "builtin/curl_tests.c", "builtin/request_tests.c", "headless/request_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "menus.c", "sounds.c" } },
@@ -202,6 +202,10 @@ const Sources = struct {
     /// A folder under `tests/` whose files are served beside a test
     /// program's page on the web, laid out as an example's (`addShipped`).
     web_files: ?[]const u8 = null,
+    /// The server a test program talks to, a file under `tests/` that node
+    /// runs, which runs the program on the host with its port in the
+    /// environment.
+    server: ?[]const u8 = null,
     /// A file under `tests/` that is built into a shared library, whose bytes
     /// a test program embeds as `<carried_library>`, to write out and load;
     /// not on the web and iOS, which load none.
@@ -617,7 +621,7 @@ fn testRuns(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources, wit
     const runs_here = web or runsNatively(b, o.target.result);
     const runs = b.allocator.alloc(*std.Build.Step.Run, if (runner == null) p.shards else 1) catch @panic("OOM");
     for (runs, 0..) |*run, i| {
-        run.* = if (runner) |r| deviceTestRun(b, exe, r) else if (web) webTestRun(b, exe, p, packer.?) else if (merge) |m| kcovRun(b, exe, m) else b.addRunArtifact(exe);
+        run.* = if (runner) |r| deviceTestRun(b, exe, r) else if (web) webTestRun(b, exe, p, packer.?) else hostTestRun(b, exe, p, merge);
         // An argument, not an environment variable, which would keep the
         // whole environment as it was when the build was configured.
         if (runs.len > 1) {
@@ -629,6 +633,21 @@ fn testRuns(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources, wit
         run.*.skip_foreign_checks = true;
     }
     return runs;
+}
+
+/// The run on the host of a test program, `exe`, `p`'s, under kcov when
+/// `merge` is given. Its server, where it has one, runs it, but where the host
+/// cannot run it or has no node: there it runs alone, and its tests of the
+/// server skip and say so.
+fn hostTestRun(b: *std.Build, exe: *std.Build.Step.Compile, p: Sources, merge: ?*std.Build.Step.Run) *std.Build.Step.Run {
+    const node = if (p.server != null and runsNatively(b, exe.rootModuleTarget())) b.findProgram(.{ .names = &.{"node"} }) else null;
+    if (node == null) return if (merge) |m| kcovRun(b, exe, m, null) else b.addRunArtifact(exe);
+    const run = std.Build.Step.Run.create(b, b.fmt("run {s} by its server", .{exe.name}));
+    run.addArg(node.?);
+    run.addFileArg(b.path(b.fmt("tests/{s}", .{p.server.?})));
+    if (merge) |m| return kcovRun(b, exe, m, run);
+    run.addArtifactArg(exe);
+    return run;
 }
 
 /// Lets `run`, a test program's, run beside the build's other steps, its
@@ -830,8 +849,11 @@ const child_lines = [_]struct { file: []const u8, text: []const u8 }{
 /// took that stop for a hit of its breakpoint and wrote libcog.so's byte
 /// there, into the libc the child shares with test-cogtool until it execs, so
 /// test-cogtool's next posix_spawn crashed with SIGSEGV.
-fn kcovRun(b: *std.Build, exe: *std.Build.Step.Compile, merge: *std.Build.Step.Run) *std.Build.Step.Run {
-    const run = b.addSystemCommand(&.{ "kcov", "--clean", "--skip-solibs", "--include-path=" ++ kcov_folders });
+///
+/// Given `server_run`, a run of the server that runs `exe`, kcov is run by it.
+fn kcovRun(b: *std.Build, exe: *std.Build.Step.Compile, merge: *std.Build.Step.Run, server_run: ?*std.Build.Step.Run) *std.Build.Step.Run {
+    const run = server_run orelse std.Build.Step.Run.create(b, b.fmt("run {s} under kcov", .{exe.name}));
+    run.addArgs(&.{ "kcov", "--clean", "--skip-solibs", "--include-path=" ++ kcov_folders });
     run.has_side_effects = true;
     run.setCwd(b.path("."));
     run.setEnvironmentVariable("COG_TEST_FORK", "1");

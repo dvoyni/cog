@@ -10,6 +10,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// ---- The lock (lock.c) between the game's threads and a client's own, 0 while unlocked. It holds in single-thread mode
+// too, where cog_mutex does nothing, since a system's client runs beside the game's one thread there as well.
+
+void cog_network_lock(uint32_t *lock);
+void cog_network_unlock(uint32_t *lock);
+
 // ---- Requests (request.c). network_api->request_send copies what it is given and hands the copy to the
 // implementation's client, which sends it off the calling thread and ends it once, from any thread, with an answer or
 // a failure. A request lives until the game has closed its handle and its client has ended it, so each may come first.
