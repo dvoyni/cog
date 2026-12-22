@@ -1,6 +1,6 @@
-// Headless platform's register function and the apis it registers, platform's, locale and browser: base's loop, window
-// records, input, files, machine info and language, with a virtual window and nothing asked of the system
-// (architecture.md, Headless platform and Plugins; api.md, platform, locale and browser; headless.h).
+// Headless platform's register function, its own api and its links': base's loop, window records, input, files and
+// machine info, with a virtual window and nothing asked of the system (architecture.md, Headless platform and Plugins;
+// api.md, platform and browser; headless.h).
 
 #include "platform/headless/headless.h"
 #include "core/builtin/core.h"
@@ -26,7 +26,6 @@ static const cog_platform_api api = {
     .get_window_size = platform_get_window_size,
     .is_window_fullscreen = platform_is_window_fullscreen,
     .get_window_safe_area = platform_get_window_safe_area,
-    .get_window_keyboard_area = platform_get_window_keyboard_area,
     .set_cursor = platform_set_cursor,
     .get_cursor = platform_get_cursor,
     .set_cursor_visible = platform_set_cursor_visible,
@@ -48,10 +47,6 @@ static const cog_platform_api api = {
     .is_key_released = platform_is_key_released,
     .is_key_repeated = platform_is_key_repeated,
     .key_get_label = platform_key_get_label,
-    .set_text_input = platform_set_text_input,
-    .get_text_input = platform_get_text_input,
-    .get_text_composition = platform_get_text_composition,
-    .set_text_input_area = platform_set_text_input_area,
     .is_mouse_button_down = platform_is_mouse_button_down,
     .is_mouse_button_pressed = platform_is_mouse_button_pressed,
     .is_mouse_button_released = platform_is_mouse_button_released,
@@ -143,23 +138,14 @@ static const cog_platform_api api = {
     .test_run = cog_platform_headless_test_run,
 };
 
-static const cog_locale_api locale_api = {
-    .get_language = platform_get_language,
-};
-
 static const cog_browser_api browser_api = {
     .open_url = cog_platform_headless_open_url,
 };
 
-// cog's headless platform, its language and its links, each in the place of whatever is there.
+// cog's headless platform and its links, each in the place of whatever is there.
 static void *construct_api(void *, const void *, uint32_t *out_version) {
     *out_version = COG_PLATFORM_API_VERSION;
     return (void *)&api;
-}
-
-static void *construct_locale_api(void *, const void *, uint32_t *out_version) {
-    *out_version = COG_LOCALE_API_VERSION;
-    return (void *)&locale_api;
 }
 
 static void *construct_browser_api(void *, const void *, uint32_t *out_version) {
@@ -169,6 +155,7 @@ static void *construct_browser_api(void *, const void *, uint32_t *out_version) 
 
 void cog_platform_headless_register(void) {
     cog_api_register(COG_PLATFORM_API, construct_api, nullptr);
-    cog_api_register(COG_LOCALE_API, construct_locale_api, nullptr);
+    cog_platform_register_locale();
     cog_api_register(COG_BROWSER_API, construct_browser_api, nullptr);
+    cog_platform_register_text_input();
 }

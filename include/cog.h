@@ -10,6 +10,7 @@
 #include "cog/plugins/platform.h"
 #include "cog/plugins/locale.h"
 #include "cog/plugins/browser.h"
+#include "cog/plugins/text_input.h"
 #include "cog/plugins/gfx.h"
 #include "cog/plugins/audio.h"
 #include "cog/plugins/ecs.h"

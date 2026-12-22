@@ -60,20 +60,6 @@ typedef enum cog_key {
     COG_KEY_COUNT
 } cog_key;
 
-// Text input's kinds: each chooses the on-screen keyboard and what the IME offers, where the system has kinds
-typedef enum cog_text_input {
-    COG_TEXT_INPUT_OFF,
-    COG_TEXT_INPUT_TEXT, COG_TEXT_INPUT_NUMBER, COG_TEXT_INPUT_DECIMAL, COG_TEXT_INPUT_EMAIL, COG_TEXT_INPUT_URL,
-    COG_TEXT_INPUT_PASSWORD
-} cog_text_input;
-
-// The composition: the text an IME is composing and has not committed, whole, as it stands when the update starts
-typedef struct cog_text_composition {
-    const char *text;           // UTF-8, terminated; "" for none; valid until the update returns
-    uint32_t selection_start;   // the caret, or the selected range, in bytes into text; equal for a caret
-    uint32_t selection_end;
-} cog_text_composition;
-
 // Mouse: window pixels, origin at the top left
 typedef enum cog_mouse_button {
     COG_MOUSE_LEFT, COG_MOUSE_RIGHT, COG_MOUSE_MIDDLE, COG_MOUSE_BACK, COG_MOUSE_FORWARD,
@@ -226,7 +212,6 @@ typedef struct cog_platform_api {
     COG_THREADSAFE cog_size (*get_window_size)(void);
     COG_THREADSAFE bool (*is_window_fullscreen)(void);
     COG_THREADSAFE cog_rect (*get_window_safe_area)(void);   // pixels not covered by notches, rounded corners or system bars
-    COG_THREADSAFE cog_rect (*get_window_keyboard_area)(void);   // pixels the on-screen keyboard covers; empty where none shows
 
     // Cursor; does not create the window.
     COG_THREADSAFE void (*set_cursor)(cog_cursor cursor);   // default: arrow
@@ -258,14 +243,6 @@ typedef struct cog_platform_api {
     COG_THREADSAFE bool (*is_key_released)(cog_key key);
     COG_THREADSAFE bool (*is_key_repeated)(cog_key key);   // the system repeated the held key since the previous update; a repeat is never a press
     COG_THREADSAFE const char *(*key_get_label)(cog_key key);   // UTF-8 label in the current layout, or the US name, such as "F1", of a key typing nothing; valid until the next update
-
-    // Text: UTF-8 typed since the previous update, without control keys; valid until the update returns
-    COG_THREADSAFE void (*set_text_input)(cog_text_input kind);   // default off; on enables the IME, shows the on-screen keyboard
-    COG_THREADSAFE const char *(*get_text_input)(void);
-
-    // The composition.
-    COG_THREADSAFE cog_text_composition (*get_text_composition)(void);
-    COG_THREADSAFE void (*set_text_input_area)(cog_rect area, float caret_x);   // window pixels: the field's line, the caret in from its left; places the candidates
 
     // Mouse.
     COG_THREADSAFE bool (*is_mouse_button_down)(cog_mouse_button button);
@@ -433,8 +410,8 @@ static inline const cog_platform_api *cog_platform_api_get(void);   // the regis
 COG_API void cog_run(void);   // called once from the game's main(), after the composition; see architecture.md
 
 // Registers platform's plugin, which cog_plugin_register_builtins does after core's: cog's platform, under
-// COG_PLATFORM_API, with its language, under COG_LOCALE_API, and its links, under COG_BROWSER_API, each in the place of
-// whatever is there. Requires core.
+// COG_PLATFORM_API, its language, under COG_LOCALE_API, its links, under COG_BROWSER_API, and its text input, under
+// COG_TEXT_INPUT_API, each in the place of whatever is there. Requires core.
 COG_API void cog_platform_builtin_register(void);
 
 // Registers headless platform's plugin, called in the builtin's place, never after it, and under the same names: a

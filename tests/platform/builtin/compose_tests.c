@@ -137,7 +137,7 @@ static void tap_with(uint32_t modifier, uint32_t code) {
 // What was typed since the last call, as the next update reads it.
 static void read_typed(char *typed, size_t size) {
     cog_input_snapshot();
-    snprintf(typed, size, "%s", platform_api->get_text_input());
+    snprintf(typed, size, "%s", text_input_api->get_text_input());
 }
 
 // A key's own character, with Shift, AltGr and the second group; dead acute then e, and the Compose key then o and c,

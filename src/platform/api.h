@@ -4,8 +4,9 @@
 // `platform_api` reads as the pointer the docs name platform's functions by, `platform_api->loop_queue`: each source
 // file gets the registered platform when it first calls it and keeps it, so a wrapper composed after the builtins is
 // the one its calls go through. Without platform registered it ends the process with a fatal log, since none of the
-// modules that reach it works without it. `locale_api` and `browser_api` read the same way. Platform's own sources call
-// its functions directly, and a test names its own `platform_api`, which the harness fills.
+// modules that reach it works without it. `locale_api`, `browser_api` and `text_input_api` read the same way. Platform's
+// own sources call its functions directly, and a test names its own `platform_api` and the rest, which the harness
+// fills.
 
 #ifndef COG_PLATFORM_API_H
 #define COG_PLATFORM_API_H
@@ -43,8 +44,14 @@
     return platform_get_kept_api(&kept, COG_BROWSER_API, COG_BROWSER_API_VERSION);
 }
 
+[[gnu::unused]] static inline const cog_text_input_api *text_input_api_get(void) {
+    static const void *kept;
+    return platform_get_kept_api(&kept, COG_TEXT_INPUT_API, COG_TEXT_INPUT_API_VERSION);
+}
+
 #define platform_api (platform_api_get())
 #define locale_api (locale_api_get())
 #define browser_api (browser_api_get())
+#define text_input_api (text_input_api_get())
 
 #endif

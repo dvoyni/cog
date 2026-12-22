@@ -158,6 +158,22 @@
 +}
 +#endif
 +#endif // COG_PUBLIC_BROWSER_H
+=== cog/plugins/text_input.h
+@@
++// cog/plugins/text_input.h: text input's api, which platform's plugins implement: typed text, an IME's composition and
++// the on-screen keyboard. Transcribed from docs/api.md, text_input; a change here changes api.md in the same commit.
++#ifndef COG_PUBLIC_TEXT_INPUT_H
++#define COG_PUBLIC_TEXT_INPUT_H
++#include "core.h"
++#include "../math.h"
++#ifdef __cplusplus
++extern "C" {
++#endif
+@@
++#ifdef __cplusplus
++}
++#endif
++#endif // COG_PUBLIC_TEXT_INPUT_H
 === cog/plugins/gfx.h
 @@
 +// cog/plugins/gfx.h: gfx's api: the GPU's buffers, textures, samplers, atlases, fonts, shaders, pipelines, passes,
@@ -248,6 +264,7 @@
 +#include "gfx.h"
 +#include "ecs.h"
 +#include "scene.h"
++#include "text_input.h"
 +#ifdef __cplusplus
 +extern "C" {
 +#endif

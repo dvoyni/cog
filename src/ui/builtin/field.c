@@ -1,5 +1,5 @@
 // Text fields (api.md, ui; architecture.md, UI, Text fields): editing apart from focus, typing, Backspace and Delete
-// into the game's own cog_gfx_text, the limits, the selection, platform's text input, the caret and selection children,
+// into the game's own cog_gfx_text, the limits, the selection, text input, the caret and selection children,
 // the caret and selection moved by keys, by the system's habits, by words, lines and pages, and by the pointer's presses,
 // clicks and drags, a single line sliding to keep the caret in view, a multi-line field scrolling to, Enter breaking its
 // lines or submitting, the game inserting and deleting as typing does, an IME's composition shown in the text and
@@ -60,7 +60,7 @@ static void show_composition(ui_object *u);
 static bool composing(const ui_editing *e);
 
 void ui_field_destroy(ui_object *u) {
-    if (u->editing.entity.index) platform_api->set_text_input(COG_TEXT_INPUT_OFF);
+    if (u->editing.entity.index) text_input_api->set_text_input(COG_TEXT_INPUT_OFF);
     u->editing.entity = (cog_entity){};
     show_composition(u);
     core_api->free(u->editing.composition);
@@ -281,7 +281,7 @@ static void stop(ui_object *u, bool submit) {
     // Text input off commits a composition, which comes as typed text, into the field left.
     e->last = composing(e) ? field : (cog_entity){};
     e->entity = (cog_entity){};
-    platform_api->set_text_input(COG_TEXT_INPUT_OFF);
+    text_input_api->set_text_input(COG_TEXT_INPUT_OFF);
     if (e->composition) e->composition[0] = 0;
     show_composition(u);
     if (e->in_input) {
@@ -347,7 +347,7 @@ static void start(ui_object *u, uint32_t item, cog_ui_selection selection, doubl
     cog_text_input kind = declared ? declared->kind : COG_TEXT_INPUT_OFF;
     if (kind == COG_TEXT_INPUT_OFF)
         kind = gfx_api->text_get_info(text_of(u, field)).style.mask ? COG_TEXT_INPUT_PASSWORD : COG_TEXT_INPUT_TEXT;
-    platform_api->set_text_input(kind);
+    text_input_api->set_text_input(kind);
     if (!e->in_input) return;
     tell(u, field, COG_UI_EDIT_START);
     e->told = field;
@@ -1180,7 +1180,7 @@ static uint32_t shown_rects(const ui_object *u, uint32_t field, uint32_t kind, c
 // orthographic camera and not covering the screen, is laid out again higher by the rest, on whole pixels, for this
 // update alone. Go's keepClearOf.
 static void keep_clear(ui_object *u, uint32_t i) {
-    cog_rect covered = platform_api->get_window_keyboard_area();
+    cog_rect covered = text_input_api->get_keyboard_area();
     ui_sight sight;
     uint32_t root = u->items[i].root;
     if (!(covered.w > 0 && covered.h > 0) || ui_root_rank(u, root, &sight) == UINT32_MAX) return;
@@ -1211,7 +1211,7 @@ static void give_text_input_area(ui_object *u, uint32_t i) {
     cog_rect caret = in_root(u, i, text, gfx_api->text_get_caret(text, shown_caret(&u->editing, text)));
     cog_rect line = {field->box.content.x, caret.y, field->box.content.w, caret.h}, area, at;
     if (!ui_window_rect_of(u, field->root, line, &area) || !ui_window_rect_of(u, field->root, caret, &at)) return;
-    platform_api->set_text_input_area(area, at.x - area.x);
+    text_input_api->set_text_input_area(area, at.x - area.x);
 }
 
 bool ui_field_place(ui_object *u, double now) {

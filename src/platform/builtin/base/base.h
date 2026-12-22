@@ -170,6 +170,9 @@ void cog_system_read_info(cog_system_info *info);
 // "-", so "en_US.UTF-8" and "en-US" both give "en-US"; "C" and "POSIX", which name no language, give "".
 void cog_locale_make_tag(char *locale);
 
+// Registers the language's api, which builtin's and headless's register functions both do.
+void cog_platform_register_locale(void);
+
 // Each system's, from any thread: the RAM available now, in bytes; 0 when it cannot tell.
 uint64_t cog_system_ram_available(void);
 
@@ -693,7 +696,6 @@ bool platform_is_window_created(void);
 cog_size platform_get_window_size(void);
 bool platform_is_window_fullscreen(void);
 cog_rect platform_get_window_safe_area(void);
-cog_rect platform_get_window_keyboard_area(void);
 void platform_set_cursor(cog_cursor cursor);
 cog_cursor platform_get_cursor(void);
 void platform_set_cursor_visible(bool visible);
@@ -715,10 +717,6 @@ bool platform_is_key_pressed(cog_key key);
 bool platform_is_key_released(cog_key key);
 bool platform_is_key_repeated(cog_key key);
 const char *platform_key_get_label(cog_key key);
-void platform_set_text_input(cog_text_input kind);
-const char *platform_get_text_input(void);
-cog_text_composition platform_get_text_composition(void);
-void platform_set_text_input_area(cog_rect area, float caret_x);
 bool platform_is_mouse_button_down(cog_mouse_button button);
 bool platform_is_mouse_button_pressed(cog_mouse_button button);
 bool platform_is_mouse_button_released(cog_mouse_button button);
@@ -737,7 +735,6 @@ float platform_gamepad_get_axis(uint32_t slot, cog_gamepad_axis axis);
 void platform_gamepad_rumble(uint32_t slot, float low, float high, float seconds);
 void platform_on_gamepad_connect(cog_gamepad_fn fn, void *payload);
 cog_platform_info platform_get_platform_info(void);
-const char *platform_get_language(void);
 cog_fs platform_fs_create_memory(cog_bytes pack);
 cog_fs platform_fs_create_pack(const char *path);
 void platform_fs_destroy(cog_fs fs);
@@ -760,5 +757,16 @@ void platform_file_close(cog_file file);
 double platform_clock(void);
 cog_size platform_window_reported_size(void);
 void platform_event_record(cog_event_fn fn, void *payload);
+
+// ---- Text input's api, which each implementation registers beside its own (text_input.c): the kind, the candidates'
+// place and the keyboard's area are window.c's, the text and the composition input.c's
+void platform_set_text_input(cog_text_input kind);
+void platform_set_text_input_area(cog_rect area, float caret_x);
+const char *platform_get_text_input(void);
+cog_text_composition platform_get_text_composition(void);
+cog_rect platform_get_keyboard_area(void);
+
+// Registers these under COG_TEXT_INPUT_API.
+void cog_platform_register_text_input(void);
 
 #endif // COG_PLATFORM_BASE_H

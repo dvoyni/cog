@@ -68,6 +68,22 @@ cog_platform_info platform_get_platform_info(void) {
     };
 }
 
-const char *platform_get_language(void) {
+static const char *get_language(void) {
     return system_info_get()->locale;
+}
+
+// ---- The language's api, builtin's and headless's alike
+
+static const cog_locale_api locale_functions = {
+    .get_language = get_language,
+};
+
+// platform's language, in the place of whatever is there.
+static void *construct_locale_api(void *, const void *, uint32_t *out_version) {
+    *out_version = COG_LOCALE_API_VERSION;
+    return (void *)&locale_functions;
+}
+
+void cog_platform_register_locale(void) {
+    cog_api_register(COG_LOCALE_API, construct_locale_api, nullptr);
 }
