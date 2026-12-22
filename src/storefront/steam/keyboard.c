@@ -13,8 +13,9 @@ static cog_text_input_api api;   // wrapped's, but for the calls that ask for th
 // What the next frame asks of Steam. Under Steam's lock.
 static struct {
     bool is_asked;
+    bool is_area_awaited;  // text input was turned on, and no area given since
     cog_text_input kind;   // COG_TEXT_INPUT_OFF dismisses the keyboard
-    cog_rect area;         // the last given, whenever that was
+    cog_rect area;         // the last given, whenever that was: what Steam was asked with, once a frame has asked
 } request;
 
 static void set_text_input(cog_text_input kind) {
@@ -23,13 +24,22 @@ static void set_text_input(cog_text_input kind) {
     if ((unsigned)kind > COG_TEXT_INPUT_PASSWORD) return;
     cog_steam_lock();
     request.is_asked = true;
+    request.is_area_awaited = kind != COG_TEXT_INPUT_OFF;
     request.kind = kind;
     cog_steam_unlock();
 }
 
+static bool is_same_area(cog_rect one, cog_rect other) {
+    return one.x == other.x && one.y == other.y && one.w == other.w && one.h == other.h;
+}
+
+// The first area since text input was turned on asks again where a frame fell between the two, and so asked with an area
+// given before; a later one, as the caret or the field moves, asks nothing.
 static void set_text_input_area(cog_rect area, float caret_x) {
     wrapped->set_text_input_area(area, caret_x);
     cog_steam_lock();
+    if (request.is_area_awaited && !is_same_area(area, request.area)) request.is_asked = true;
+    request.is_area_awaited = false;
     request.area = area;
     cog_steam_unlock();
 }
