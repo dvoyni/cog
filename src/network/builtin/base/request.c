@@ -1,8 +1,10 @@
 // Requests: sent by handle to the implementation's client, their answers gathered under their limit, read and closed
 // from any thread (architecture.md, Requests; api.md, network; base.h).
 
+#include "core/builtin/core.h"
 #include "network/builtin/base/base.h"
 
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -20,6 +22,7 @@ cog_network_base_hooks cog_network_hooks;
 static uint32_t lock;
 static cog_handles handles = {.name = "request"};
 static cog_network_request *requests_in_flight;
+static uint32_t ended_count; // the requests their clients have ended, woken as it moves: what a suspend and a quit wait on
 
 // ---- a request's life
 
@@ -70,7 +73,9 @@ static void end_request(cog_network_request *request, cog_request_state state, i
     *link = request->next_in_flight;
     request->state = state;
     request->status = status;
+    __atomic_add_fetch(&ended_count, 1, __ATOMIC_RELEASE);
     cog_network_unlock(&lock);
+    cog_wake_all(&ended_count);
     release_request(request);
 }
 
@@ -130,6 +135,61 @@ void cog_network_fail_requests_in_flight(void) {
     }
 }
 
+// ---- a suspend and a quit
+
+// Finds, under the lock, a request in flight that a quit drops, elapsed seconds after it began to wait: one whose linger
+// has run out, or that has none. Without one, NULL, with *wait the seconds until the next linger runs out, each cut to
+// most_seconds, or 0 where none is left to wait for.
+static cog_network_request *find_request_to_drop(double elapsed, double most_seconds, double *wait) {
+    *wait = 0;
+    cog_network_request *dropped = nullptr;
+    for (cog_network_request *request = requests_in_flight; request; request = request->next_in_flight) {
+        if (__atomic_load_n(&request->is_closed, __ATOMIC_RELAXED)) continue;
+        double left = request->desc.linger > 0 ? fmin(request->desc.linger, most_seconds) - elapsed : 0;
+        if (left > 0) *wait = *wait > 0 ? fmin(*wait, left) : left;
+        // One a job is sending at this moment goes with the process, as one sent after the quit does.
+        else if (request->is_handed_over) dropped = request;
+    }
+    return dropped;
+}
+
+// Waits for the requests with a linger, each for that long or for most_seconds, and where drops_the_rest cancels the
+// others, and those whose linger runs out.
+static void wait_for_lingering_requests(double most_seconds, bool drops_the_rest) {
+    double start = core_api->get_time();
+    for (;;) {
+        double wait;
+        cog_network_lock(&lock);
+        uint32_t ended = __atomic_load_n(&ended_count, __ATOMIC_ACQUIRE);
+        cog_network_request *dropped = find_request_to_drop(core_api->get_time() - start, most_seconds, &wait);
+        if (!drops_the_rest) dropped = nullptr;
+        if (dropped) {
+            // Held, so that it stays until it has been cancelled, though its client ends it meanwhile.
+            __atomic_add_fetch(&dropped->refs, 1, __ATOMIC_RELAXED);
+            __atomic_store_n(&dropped->is_closed, true, __ATOMIC_RELEASE);
+        }
+        cog_network_unlock(&lock);
+        if (dropped) {
+            cog_network_hooks.cancel_request(dropped);
+            release_request(dropped);
+            continue;
+        }
+#if defined(__wasm__)
+        return; // a page cannot wait: its frame would hold up the request it waits for
+#endif
+        if (wait == 0) return;
+        cog_wait_for(&ended_count, ended, (uint32_t)ceil(wait * 1000));
+    }
+}
+
+void cog_network_wait_at_suspend(double most_seconds) {
+    wait_for_lingering_requests(most_seconds, false);
+}
+
+void cog_network_wait_at_quit(void) {
+    wait_for_lingering_requests(INFINITY, true);
+}
+
 // ---- the api
 
 cog_request network_request_send(const cog_request_desc *desc) {
@@ -141,6 +201,10 @@ cog_request network_request_send(const cog_request_desc *desc) {
     cog_network_unlock(&lock);
     cog_request handle = {core_api->handle_make(&handles, request)};
     cog_network_hooks.send_request(request);
+    // The handle's, which nobody has yet, holds request meanwhile.
+    cog_network_lock(&lock);
+    request->is_handed_over = true;
+    cog_network_unlock(&lock);
     return handle;
 }
 
@@ -184,9 +248,10 @@ void network_request_close(cog_request handle) {
     cog_network_request *request = lock_request("network_api->request_close", handle);
     if (!request) return;
     core_api->handle_retire(&handles, handle.id, nullptr);
+    // One a quit dropped has been cancelled already.
+    bool is_closed = __atomic_exchange_n(&request->is_closed, true, __ATOMIC_ACQ_REL);
     bool is_in_flight = request->state == COG_REQUEST_PENDING;
-    __atomic_store_n(&request->is_closed, true, __ATOMIC_RELEASE);
     cog_network_unlock(&lock);
-    if (is_in_flight) cog_network_hooks.cancel_request(request);
+    if (is_in_flight && !is_closed) cog_network_hooks.cancel_request(request);
     release_request(request);
 }

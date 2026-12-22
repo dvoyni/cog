@@ -2,8 +2,10 @@
 // request, what the game then reads, and when a request is freed (network/builtin/base/base.h).
 
 #include "allocations.h"
+#include "audio/builtin/audio.h"
 #include "cog.h"
 #include "network/builtin/base/base.h"
+#include "platform/builtin/platform.h"
 #include "test.h"
 
 #include <string.h>
@@ -301,6 +303,130 @@ TEST(a_closed_request_is_stale) {
     CHECK_EQ_STR(expected, core_api->get_last_error());
 }
 
+// ---- a quit and a suspend
+
+static cog_request send_lingering(float linger) {
+    return network_api->request_send(&(cog_request_desc){.url = "https://game.example/score", .linger = linger});
+}
+
+TEST(a_quit_cancels_each_request_in_flight_with_no_linger_once_and_its_end_is_silent) {
+    use_test_client();
+    network_api->request_close(send_plain());
+    CHECK_EQ_INT(1, cancel_count);
+    cog_network_request *closed_before = handed_request;
+    cog_request request = send_plain();
+    cog_network_wait_at_quit();
+    CHECK_EQ_INT(2, cancel_count);
+    cog_network_wait_at_quit();
+    CHECK_EQ_INT(2, cancel_count);
+    CHECK(!cog_network_request_add_answer(handed_request, "more", 4));
+
+    // Closed after the quit, whether its client has ended it yet or not.
+    network_api->request_close(request);
+    CHECK_EQ_INT(2, cancel_count);
+    cog_network_request_fail(handed_request, "cancelled");
+    cog_network_request_fail(closed_before, "cancelled");
+    CHECK_EQ_INT(0, log_count);
+}
+
+// On the web, whose page cannot wait, it goes on.
+TEST(a_quit_cancels_a_request_once_its_linger_has_run_out) {
+    use_test_client();
+    constexpr float linger = 0.05f;
+    cog_request request = send_lingering(linger);
+    double start = core_api->get_time();
+    cog_network_wait_at_quit();
+#if defined(__wasm__)
+    CHECK_EQ_INT(0, cancel_count);
+    (void)start;
+#else
+    CHECK_EQ_INT(1, cancel_count);
+    CHECK(core_api->get_time() - start >= linger);
+#endif
+    cog_network_request_fail(handed_request, "cancelled");
+    network_api->request_close(request);
+}
+
+// Its client goes on with it until it has been told to stop, so a quit that waited for it would wait its linger out.
+TEST(a_quit_waits_for_no_request_the_game_closed) {
+    use_test_client();
+    network_api->request_close(send_lingering(1e6f));
+    cog_network_wait_at_quit();
+    CHECK_EQ_INT(1, cancel_count);
+    cog_network_request_fail(handed_request, "cancelled");
+}
+
+static void quit_while_sending(cog_network_request *request) {
+    keep_request(request);
+    cog_network_wait_at_quit();
+}
+
+TEST(a_quit_cancels_no_request_before_its_client_has_been_handed_it) {
+    use_test_client();
+    cog_network_hooks.send_request = quit_while_sending;
+    cog_request request = send_plain();
+    CHECK_EQ_INT(0, cancel_count);
+    cog_network_request_finish(handed_request, 200);
+    CHECK_EQ_INT(COG_REQUEST_READY, network_api->request_get_state(request));
+    network_api->request_close(request);
+}
+
+TEST(a_suspend_waits_no_longer_than_it_may_and_cancels_nothing) {
+    use_test_client();
+    cog_request requests[2];
+    cog_network_request *clients[2];
+    requests[0] = send_lingering(1e6f);
+    clients[0] = handed_request;
+    requests[1] = send_plain();
+    clients[1] = handed_request;
+    cog_network_wait_at_suspend(0.05);
+    CHECK_EQ_INT(0, cancel_count);
+    for (int i = 0; i < 2; i++) {
+        CHECK_EQ_INT(COG_REQUEST_PENDING, network_api->request_get_state(requests[i]));
+        cog_network_request_finish(clients[i], 200);
+        CHECK_EQ_INT(COG_REQUEST_READY, network_api->request_get_state(requests[i]));
+        network_api->request_close(requests[i]);
+    }
+}
+
+// The builtins' order: the sound has stopped by the time network's shutdown drops a request.
+
+static bool had_mix_in_body, had_mix_at_cancel;
+
+static void note_mix(cog_network_request *request) {
+    had_mix_at_cancel = cog_audio_is_without_device();
+    count_cancel(request);
+    cog_network_request_fail(request, "cancelled");
+}
+
+static cog_gfx_texture acquire_none(void) {
+    return (cog_gfx_texture){};
+}
+
+static int leave_a_request_in_flight(void *) {
+    had_mix_in_body = cog_audio_is_without_device();
+    send_plain();
+    return 0;
+}
+
+TEST_CHILD(quits_with_the_builtins) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    cog_network_hooks = (cog_network_base_hooks){.send_request = keep_request, .cancel_request = note_mix};
+    cog_hooks.acquire = acquire_none;
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, leave_a_request_in_flight,
+                                 nullptr));
+    CHECK_EQ_INT(1, cancel_count);
+    CHECK(had_mix_in_body);
+    CHECK(!had_mix_at_cancel);
+}
+
+TEST(the_sound_has_stopped_before_networks_shutdown) {
+    struct test_child child;
+    SPAWN(quits_with_the_builtins, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
 // ---- a request's memory, and its two owners at once
 
 static void end_on_cancel(cog_network_request *request) {
@@ -323,6 +449,12 @@ static bool end_or_close(void *, uint32_t index) {
     uint32_t i = index / 2;
     if (index % 2) network_api->request_close(raced_handles[i]);
     else cog_network_request_finish(raced_requests[i], 200);
+    return true;
+}
+
+// The client's end of every request, as a quit cancels them.
+static bool end_raced(void *, uint32_t index) {
+    cog_network_request_finish(raced_requests[index], 200);
     return true;
 }
 
@@ -349,6 +481,12 @@ TEST_CHILD(frees_each_request_once) {
     cog_network_hooks.cancel_request = end_on_cancel;
     network_api->request_close(send_plain());
     CHECK_EQ_INT(before, test_allocations_count_live());
+    // A quit's cancel leaves the game its handle.
+    cog_request dropped = send_plain();
+    cog_network_wait_at_quit();
+    CHECK_EQ_INT(before + 1, test_allocations_count_live());
+    network_api->request_close(dropped);
+    CHECK_EQ_INT(before, test_allocations_count_live());
     cog_network_hooks.cancel_request = count_cancel;
 
     for (int i = 0; i < raced_count; i++) {
@@ -359,6 +497,21 @@ TEST_CHILD(frees_each_request_once) {
     cog_job job = core_api->job_run(end_or_close, nullptr, raced_count * 2, COG_JOB_HIGH);
     core_api->job_wait(job);
     core_api->job_release(job);
+    test_allocations.on_free = nullptr;
+    for (int i = 0; i < raced_count; i++) CHECK_EQ_UINT(1, raced_frees[i]);
+
+    memset(raced_frees, 0, sizeof raced_frees);
+    for (int i = 0; i < raced_count; i++) {
+        raced_handles[i] = send_plain();
+        raced_requests[i] = handed_request;
+    }
+    test_allocations.on_free = count_raced_free;
+    job = core_api->job_run(end_raced, nullptr, raced_count, COG_JOB_HIGH);
+    cog_network_wait_at_quit();
+    core_api->job_wait(job);
+    core_api->job_release(job);
+    for (int i = 0; i < raced_count; i++) CHECK_EQ_UINT(0, raced_frees[i]);
+    for (int i = 0; i < raced_count; i++) network_api->request_close(raced_handles[i]);
     test_allocations.on_free = nullptr;
     for (int i = 0; i < raced_count; i++) CHECK_EQ_UINT(1, raced_frees[i]);
 }

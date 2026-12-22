@@ -327,6 +327,7 @@ void cog_loop_start(void) {
 
 void cog_loop_stop(void) {
     cog_loop_wait_for_update();
+    if (cog_hooks.hide_window) cog_hooks.hide_window();
     cog_file_wait_for_writes();
     cog_plugin_run_phase(COG_PLUGIN_SHUTDOWN);
     cog_test_end();
