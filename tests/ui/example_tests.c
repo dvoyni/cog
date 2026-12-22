@@ -1,5 +1,5 @@
 // The ui example's tests (architecture.md, Testing): the example, examples/ui, built with its files but its main.c and
-// driven offscreen through cog/test.h as a player drives it, at 1280 by 720, where its screen's unit is a pixel. Each
+// driven on headless through cog/test.h as a player drives it, at 1280 by 720, where its screen's unit is a pixel. Each
 // runs in a child of its own, since cog_test_run runs once a process. A click on Add adds a row tied to its new item,
 // the rows kept for theirs; a click on a row asks in a dialog that takes focus, which Escape, a gamepad's east button
 // and the window's close, as Android's Back, dismiss, and which throws the item away; Tab and the arrows move focus and
@@ -10,6 +10,7 @@
 #include "cog.h"
 #include "example.h"
 #include "run.h"
+#include "stand_ins.h"
 #include "test.h"
 
 #include <stdio.h>
@@ -26,8 +27,7 @@ static int body(void *) {
 static void run_example(void (*checks)(void)) {
     checks_run = checks;
     example_start();
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {width, height}}, body,
-                                 nullptr));
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {width, height}}, body, nullptr));
 }
 
 // Steps until the screen's font is ready, read through its handle, since "cog:fonts/default" reads READY by its id
@@ -158,8 +158,7 @@ static void clicked(void) {
 }
 
 TEST_CHILD(ui_example_clicked) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_example(clicked);
 }
 
@@ -200,8 +199,7 @@ static void focus_moved(void) {
 }
 
 TEST_CHILD(ui_example_focus_moved) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_example(focus_moved);
 }
 
@@ -249,8 +247,7 @@ static void typed(void) {
 }
 
 TEST_CHILD(ui_example_typed) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_example(typed);
 }
 
@@ -323,8 +320,7 @@ static void dragged(void) {
 }
 
 TEST_CHILD(ui_example_dragged) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_example(dragged);
 }
 

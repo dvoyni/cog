@@ -1,12 +1,13 @@
 // What scene's tests that run the engine share, whichever gfx they compose on: a cog_test_run of a 640 by 200 target,
 // whose render callback updates one scene and renders it through the forward pipeline, the scene's camera entity, an
 // entity drawing the quad, sprite and text entities and the writes and buffers that change them, stepping until a
-// shader and scene's variants, or an id, are ready, reads held until released, a shader drawing each entity in its
-// instance component's colour, and the passes the inspection hook kept and whether it saw an entity drawn. What reads
-// the target, or waits for a GPU's answers, is in offscreen.h.
+// shader and scene's variants, a sprite, or an id, are ready, reads held until released, a shader drawing each entity
+// in its instance component's colour, and the passes the inspection hook kept and whether it saw an entity drawn. What
+// reads the target, or waits for a GPU's answers, is in offscreen.h.
 
 #pragma once
 
+#include "gfx/builtin/base/base.h"
 #include "gfx/resources.h"
 #include "scene/builtin/scene.h"
 #include "cog.h"
@@ -81,6 +82,13 @@ static inline bool step_until_shader_ready(cog_gfx_shader shader) {
     while (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING)
         if (!platform_api->test_step()) return false;
     return platform_api->test_step() && step_until_variants_ready();
+}
+
+// Steps until sprite is ready, then step_until_shader_ready for cog:shaders/sprite, so a render draws it.
+static inline bool step_until_sprite_ready(cog_gfx_sprite sprite) {
+    while (state_of(sprite.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING)
+        if (!platform_api->test_step()) return false;
+    return step_until_shader_ready(gfx_api->shader_get("cog:shaders/sprite"));
 }
 
 // Reads under "held", each held until release_read completes it: a file system mounted by mount_held.

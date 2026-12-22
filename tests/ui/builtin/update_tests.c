@@ -1,4 +1,4 @@
-// What ui_api->update derives, through cog.h, each in a child stepping an offscreen cog_test_run of a 640 by 200 target
+// What ui_api->update derives, through cog.h, each in a child stepping a headless cog_test_run of a 640 by 200 target
 // (api.md, ui; architecture.md, UI): roots under an orthographic camera laid out in its viewport, inside the safe area,
 // their transforms and boxes at the right pixels, +Y down from the viewport's top left, in the camera's units, the
 // tree gathered depth first, a node that is no element left out and an element below it a free root; free roots at
@@ -16,6 +16,7 @@
 #include "scene_calls.h"
 #include "run.h"
 #include "test.h"
+#include "ui/stand_ins.h"
 
 #include <math.h>
 #include <string.h>
@@ -120,7 +121,9 @@ static void updating_through_a_counting_platform(void) {
 BODY(updating_through_a_counting_platform)
 
 TEST_CHILD(ui_updates_through_a_counting_platform) {
-    test_compose_counting_platform();
+    test_register_headless();
+    cog_plugin_register(COG_PLATFORM_API, test_platform_calls_platform);
+    test_compose_stand_ins();
     run_offscreen(body_updating_through_a_counting_platform);
 }
 
@@ -151,7 +154,9 @@ static void updating_through_a_counting_ecs(void) {
 BODY(updating_through_a_counting_ecs)
 
 TEST_CHILD(ui_updates_through_a_counting_ecs) {
-    test_compose_counting_ecs();
+    test_register_headless();
+    cog_plugin_register(COG_ECS_API, test_ecs_calls_ecs);
+    test_compose_stand_ins();
     run_offscreen(body_updating_through_a_counting_ecs);
 }
 
@@ -188,7 +193,9 @@ static void updating_through_a_counting_scene(void) {
 BODY(updating_through_a_counting_scene)
 
 TEST_CHILD(ui_updates_through_a_counting_scene) {
-    test_compose_counting_scene();
+    test_register_headless();
+    cog_plugin_register(COG_SCENE_API, test_scene_calls_scene);
+    test_compose_stand_ins();
     run_offscreen(body_updating_through_a_counting_scene);
 }
 
@@ -217,8 +224,7 @@ static void laid_out_in_the_safe_area(void) {
 BODY(laid_out_in_the_safe_area)
 
 TEST_CHILD(ui_lays_out_in_the_safe_area) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_laid_out_in_the_safe_area);
 }
 
@@ -252,8 +258,7 @@ static void laid_out_in_camera_units(void) {
 BODY(laid_out_in_camera_units)
 
 TEST_CHILD(ui_lays_out_in_camera_units) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_laid_out_in_camera_units);
 }
 
@@ -288,8 +293,7 @@ static void gathering_the_tree(void) {
 BODY(gathering_the_tree)
 
 TEST_CHILD(ui_gathers_the_tree) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_gathering_the_tree);
 }
 
@@ -342,8 +346,7 @@ static void hiding_elements(void) {
 BODY(hiding_elements)
 
 TEST_CHILD(ui_hides_elements) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_hiding_elements);
 }
 
@@ -401,8 +404,7 @@ static void laying_out_a_free_root(void) {
 BODY(laying_out_a_free_root)
 
 TEST_CHILD(ui_lays_out_a_free_root) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_laying_out_a_free_root);
 }
 
@@ -451,8 +453,7 @@ static void showing_a_sprite_on_a_free_root(void) {
 BODY(showing_a_sprite_on_a_free_root)
 
 TEST_CHILD(ui_shows_a_sprite_on_a_free_root) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_showing_a_sprite_on_a_free_root);
 }
 
@@ -491,8 +492,7 @@ static void covering_the_screen(void) {
 BODY(covering_the_screen)
 
 TEST_CHILD(ui_covers_the_screen) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_covering_the_screen);
 }
 
@@ -528,8 +528,7 @@ static void sizing_by_a_sprite(void) {
 BODY(sizing_by_a_sprite)
 
 TEST_CHILD(ui_sizes_by_a_sprite) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_sizing_by_a_sprite);
 }
 
@@ -594,8 +593,7 @@ static void staying_still(void) {
 BODY(staying_still)
 
 TEST_CHILD(ui_stays_still) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_staying_still);
 }
 
@@ -636,8 +634,7 @@ static void removing_an_element(void) {
 BODY(removing_an_element)
 
 TEST_CHILD(ui_removes_an_element) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_removing_an_element);
 }
 
@@ -675,8 +672,7 @@ static void logging_a_mistake_once(void) {
 BODY(logging_a_mistake_once)
 
 TEST_CHILD(ui_logs_a_mistake_once) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_logging_a_mistake_once);
 }
 
@@ -731,8 +727,7 @@ static void rewrapping(void) {
 BODY(rewrapping)
 
 TEST_CHILD(ui_rewraps_a_label) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_rewrapping);
 }
 
@@ -772,8 +767,7 @@ static void wrapping_to_a_ratio(void) {
 BODY(wrapping_to_a_ratio)
 
 TEST_CHILD(ui_wraps_to_a_ratio) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_wrapping_to_a_ratio);
 }
 
@@ -802,8 +796,7 @@ static void wrapping_at_two_widths(void) {
 BODY(wrapping_at_two_widths)
 
 TEST_CHILD(ui_logs_two_widths) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_wrapping_at_two_widths);
 }
 
@@ -816,8 +809,7 @@ TEST(ui_update_logs_one_text_wrapped_at_two_widths_once) {
 // ---- the components: registered at the first ui_api->create in the process, their ids 0 before
 
 TEST_CHILD(ui_registers_its_components_at_its_first_create) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     CHECK_EQ_UINT(0, ui_api->element_component());
     CHECK_EQ_UINT(0, ui_api->box_component());
     cog_world w = ecs_api->world_create();
