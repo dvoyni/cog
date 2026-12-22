@@ -58,5 +58,6 @@ void cog_storefront_steam_register(uint32_t app_id) {
     read_player_name();
     cog_steam_register_locale();
     cog_steam_register_text_input();
+    cog_steam_register_browser();
     cog_plugin_register_lifetime(&(cog_plugin_lifetime){.frame = run_frame, .shutdown = shut_down}, nullptr);
 }

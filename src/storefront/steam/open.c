@@ -79,6 +79,7 @@ static bool open_client(uint32_t app_id, bool *restarts, char reason[reason_size
 }
 
 void cog_steam_open(uint32_t app_id) {
+    cog_steam.app_id = app_id;
     char reason[reason_size];
     bool restarts = false;
     if (load_library(reason)) {
