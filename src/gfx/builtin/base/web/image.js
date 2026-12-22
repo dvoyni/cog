@@ -3,8 +3,8 @@
 // stored, with no premultiplied alpha and no colour space applied, as stb_image does natively; what it decoded stays
 // here, under the decode's id, until released.
 
-// Each decode by id: settled once its promise has, with its bitmap or the browser's reason; released when gfx has let
-// it go, its bitmap then closed as soon as it has one.
+// Each decode by id: settled once its decodePromise has, with its bitmap or the browser's reason; released when gfx
+// has let it go, its bitmap then closed as soon as it has one.
 const gfxImages = new Map();
 let gfxLastImage = 0;
 
@@ -13,10 +13,10 @@ const gfxImageDecoding = 0, gfxImageDecoded = 1, gfxImageFailed = 2;
 
 cogImports.gfx_image_decode = (file, size, jpeg) => {
   const id = ++gfxLastImage;
-  const entry = { settled: false, released: false, bitmap: null, reason: "" };
+  const entry = { settled: false, released: false, bitmap: null, reason: "", decodePromise: null };
   gfxImages.set(id, entry);
   const blob = new Blob([memoryBytes().subarray(file, file + size)], { type: jpeg ? "image/jpeg" : "image/png" });
-  createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" }).then(
+  entry.decodePromise = createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" }).then(
     (bitmap) => {
       entry.settled = true;
       entry.bitmap = bitmap;
@@ -29,6 +29,8 @@ cogImports.gfx_image_decode = (file, size, jpeg) => {
   );
   return id;
 };
+
+cogImports.gfx_image_wait = makeSuspendingImport((id) => gfxImages.get(id).decodePromise);
 
 cogImports.gfx_image_poll = (id, size, why, whySize) => {
   const entry = gfxImages.get(id);

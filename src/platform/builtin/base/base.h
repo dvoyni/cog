@@ -162,7 +162,21 @@ cog_fs_result cog_android_asset_index_list(const cog_android_asset_index *index,
 #endif
 
 #if defined(__wasm__)
-// From base/web/disk.c: the read-write disk's writes and removes handed to IndexedDB and not yet answered.
+// The web's disks, base/web/disk.c's. Given true, each operation started from then on is a background job's item, as
+// the native disks' are, rather than handed to the browser at the call, until given false: a platform's cog_test_run
+// sets it while it runs, so that loads take the steps they take natively.
+void cog_web_disk_use_jobs(bool use);
+
+// core's part of cog.js's: whether such an item may suspend the game through JSPI until the browser answers, and what
+// sets it, false at first. A platform lets items wait in cog_test_run's body and its steps, so that what a step asks is
+// answered in it, as natively, but not in the step a visibility change runs, nor under cog_run, which nothing can
+// suspend.
+COG_JS("may_items_wait") bool cog_web_may_items_wait(void);
+COG_JS("let_items_wait") void cog_web_let_items_wait(bool may);
+
+// The disks' operations handed to the browser and not yet answered, and the read-write disk's writes and removes among
+// them.
+uint32_t cog_web_disk_operations_in_browser(void);
 uint32_t cog_web_disk_writes_in_browser(void);
 #endif
 
