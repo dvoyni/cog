@@ -1,7 +1,7 @@
 // Texts with icons among their letters (api.md, scene; architecture.md, Scene, Text, and Graphics, Fonts), each in a
 // child stepping an offscreen cog_test_run under a pixel-perfect camera: an icon in its picture's colours in SDF,
 // bitmap and pixel fonts, through its own atlas's filter, fading with its text and with no outline; one drawn small
-// through its atlas's mips; a text with icons as one draw, and draws broken where the icons' atlas changes; a text
+// through its atlas's mips; a text with icons as one draw, one with a run in another font too, and draws broken where the icons' atlas changes; a text
 // gaining and losing its icons with no change to its entity; a custom text material over one; and one cut by its
 // entity's clip.
 
@@ -274,6 +274,47 @@ static void drawing_in_one(void) {
 }
 
 BODY(drawing_in_one)
+
+// Letters of two fonts and an icon among them, in one draw, a run's from the text's font's atlas.
+static void drawing_a_run(void) {
+    make_scene_clearing_to(black);
+    register_quadrants("quad", make_atlas(COG_GFX_FILTER_NEAREST, 0));
+    // The same letter from the same file in both fonts, so drawn alike, each as its own font's glyph.
+    cog_gfx_font fonts[2];
+    for (int i = 0; i < 2; i++)
+        fonts[i] = gfx_api->font_create(core_api->new_resource_id(), COG_BYTES(jetbrains_mono),
+                                        &(cog_gfx_font_desc){.raster_size = i ? 20 : 32});
+    gfx_api->font_register("run", fonts[1]);
+    static const char string[] = "H\\l{run}H\\i{quad}";
+    cog_gfx_text_glyph glyphs[3];
+    CHECK_EQ_UINT(3, gfx_api->font_layout_text(fonts[0], string, &size_32, glyphs, 3));
+    CHECK(glyphs[0].sprite.id != glyphs[1].sprite.id);
+    cog_entity entity = text_entity(scene_world, make_text(fonts[0], string), red, 0, 0);
+    CHECK(settle_text(&entity, 1));
+    const scene_inspected_pass *pass = passes_drawn(1);
+    CHECK(pass);
+    CHECK_EQ_UINT(1, pass->draw_count);
+    CHECK_EQ_UINT(gfx_api->atlas_get_texture(gfx_api->font_get_atlas(fonts[0])).id, bound_atlas_get(entity).texture.id);
+    CHECK(read_whole_target(drawn));
+    CHECK(has_color(glyphs[0].rect, red) && has_color(glyphs[1].rect, red));
+    CHECK(shows_quadrants(glyphs[2].rect, 1));
+}
+
+BODY(drawing_a_run)
+
+TEST_CHILD(draws_a_run) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    scene_inspect(true);
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_a_run);
+}
+
+TEST(a_text_with_a_run_in_another_font_and_an_icon_in_it_is_one_draw_from_its_fonts_atlas) {
+    struct test_child child;
+    SPAWN(draws_a_run, &child);
+    check_child(&child);
+}
 
 TEST_CHILD(draws_in_one) {
     cog_plugin_register_builtins();

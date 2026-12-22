@@ -89,7 +89,7 @@ TEST(av_is_narrower_than_its_two_advances_by_the_fonts_kerning) {
     // V drawn kern closer to A than its advance alone puts it.
     cog_gfx_text_glyph glyphs[2];
     CHECK_EQ_UINT(2, LAY(font, "AV", &style, glyphs));
-    cog_gfx_font_char alone = cog_gfx_font_place_char(font, 'V', (cog_vec2){advance_of(font, 'A'), 0}, "test");
+    cog_gfx_font_char alone = cog_gfx_font_place_char(font, (cog_gfx_font){}, 'V', (cog_vec2){advance_of(font, 'A'), 0}, "test");
     CHECK_EQ_FLOAT((alone.rect.x + kern) * 10, glyphs[1].rect.x, 1e-4);
     // JetBrains Mono, monospaced, kerns nothing.
     cog_gfx_font mono = gfx_api->font_get("cog:fonts/default");
@@ -844,8 +844,8 @@ TEST(what_cannot_be_shown_lays_out_as_written_each_string_logging_one_error_howe
     } cases[] = {
         {"5 \\i{fod} left",
          "\\i{fod} shows as written, since no icon is registered under its name, in the text \"5 \\i{fod} left\""},
-        {"\\l{ja}名\\l{}",
-         "\\l{ja} shows as written, since no font is registered under its name, in the text \"\\l{ja}名\\l{}\""},
+        {"\\l{ja}名",
+         "\\l{ja} shows as written, since no font is registered under its name, in the text \"\\l{ja}名\""},
         {"a\\q b", "\\q shows as written, since it starts no marker, in the text \"a\\q b\""},
         {"\\i{open", "\\i{ shows as written, since it has no closing brace, in the text \"\\i{open\""},
         {"\\i:food", "\\i shows as written, since it starts no marker, in the text \"\\i:food\""},

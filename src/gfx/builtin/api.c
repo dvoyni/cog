@@ -44,6 +44,7 @@ static const cog_gfx_api api = {
     .font_get_metrics = gfx_font_get_metrics,
     .font_layout_text = gfx_font_layout_text,
     .icon_register = gfx_icon_register,
+    .font_register = gfx_font_register,
     .text_create = gfx_text_create,
     .text_update = gfx_text_update,
     .text_destroy = gfx_text_destroy,

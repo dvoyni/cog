@@ -349,7 +349,8 @@ static void describing_text(void) {
     cog_gfx_sprite food = gfx_api->atlas_insert(core_api->new_resource_id(), atlas,
                                                 (cog_bytes){pixels, 32 * 16 * 4}, (cog_size){32, 16}, nullptr);
     gfx_api->icon_register("food", food);
-    static const char string[] = "AV To\n\\i{food}Wave";
+    gfx_api->font_register("other", gfx_api->font_get("cog:fonts/default"));
+    static const char string[] = "AV \\l{other}To\\l{}\n\\i{food}Wave";
     cog_gfx_text_style style = {.size = 3, .max_width = 15, .align = COG_GFX_TEXT_ALIGN_CENTER, .markup = true};
     cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), font, string, &style);
     printf("text: state %d\n", settle(text.id, COG_GFX_RESOURCE_TEXT));

@@ -10,7 +10,10 @@
 // - the same line in a bitmap font and in a pixel font, both made with gfx_api->font_create from the default font's
 //   TTF, embedded in this file;
 // - a line with icons among its letters, a coin, a gem and a heart, painted by this file into one atlas and named with
-//   gfx_api->icon_register, each as tall as its line and in its own colours, the outline round the letters alone;
+//   gfx_api->icon_register, each as tall as its line and in its own colours, the outline round the letters alone, and
+//   with a run of letters from a second font, named with gfx_api->font_register, its letters larger on the same
+//   baseline: this file makes it from the default font's TTF, embedded, as if it had been drawn with fewer units to the
+//   em;
 // - a custom text material, a wave, drawing its CogText and an icon with fields of its own, its entity's instance
 //   component;
 // - a caret, itself a text entity, stepping through a line twice a second, its transform written to place it after
@@ -159,14 +162,30 @@ static cog_gfx_sprite paint_icon(cog_gfx_atlas atlas, float (*measure)(float, fl
                                  NULL);   // copied
 }
 
-// Names the icons, for every text whose style sets markup, and shows a line with all three.
-static void add_icons(void) {
+// A font whose letters are 1.4 times the default font's: its TTF with that many fewer units to the em, a big-endian
+// number 18 bytes into the head table, which the table directory at the file's start gives the offset of.
+static cog_gfx_font make_large_font(void) {
+    static unsigned char ttf[sizeof default_ttf];
+    memcpy(ttf, default_ttf, sizeof ttf);
+    const unsigned char *entry = ttf + 12;
+    while (memcmp(entry, "head", 4)) entry += 16;
+    size_t at = ((size_t)entry[8] << 24 | (size_t)entry[9] << 16 | (size_t)entry[10] << 8 | entry[11]) + 18;
+    int units = (ttf[at] << 8 | ttf[at + 1]) * 10 / 14;
+    ttf[at] = (unsigned char)(units >> 8);
+    ttf[at + 1] = (unsigned char)units;
+    return gfx_api->font_create(core_api->new_resource_id(), COG_BYTES(ttf), nullptr);   // copied
+}
+
+// Names the icons and the second font, for every text whose style sets markup, and shows a line with them all.
+static void add_icons_and_run(void) {
     cog_gfx_atlas atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .page_size = 256, .mips = 4});
     gfx_api->icon_register("coin", paint_icon(atlas, measure_coin, (cog_color){240, 180, 40, 255}));
     gfx_api->icon_register("gem", paint_icon(atlas, measure_gem, (cog_color){60, 150, 240, 255}));
     gfx_api->icon_register("heart", paint_icon(atlas, measure_heart, (cog_color){225, 50, 70, 255}));
-    cog_gfx_text line = text_of(font, "Icons in a text: 25\\_\\i{coin} buys a \\i{gem}, and mends one \\i{heart} of three",
+    gfx_api->font_register("large", make_large_font());
+    cog_gfx_text line = text_of(font, "Icons in a text: 25\\_\\i{coin} buys a \\i{gem}, "
+                                      "\\l{large}mends one \\i{heart}\\l{} of three",
                                 (cog_gfx_text_style){.size = 28, .markup = true});
     show(-580, 32, (cog_text){line, {255, 235, 150, 255}, {190, 30, 50, 255}, 1.0f / 16});
 }
@@ -301,7 +320,7 @@ int main(void) {
     add_sizes_colours_and_outlines();
     add_paragraphs();
     add_bitmap_and_pixel_fonts();
-    add_icons();
+    add_icons_and_run();
     add_wave();
     counter = text_of(font, "", counter_style);
     show(220, -290, (cog_text){.text = counter, .color = WHITE});

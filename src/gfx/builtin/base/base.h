@@ -847,26 +847,28 @@ cog_gfx_glyph_raster cog_gfx_font_face_box(cog_gfx_font_face how, uint32_t glyph
 cog_gfx_sprite cog_gfx_font_glyph(cog_gfx_font font, uint32_t glyph);
 
 // The per-character step of layout (architecture.md, Graphics, Fonts): a character of a line of font's text, placed at
-// a pen. Its glyph comes from the first font of font's chain of fallbacks that has it, skipping destroyed and failed
-// ones, or is font's own missing glyph when none has it; its sprite is in font's own atlas, rasterized as font
-// rasterizes its own, and kept by the font it comes from and its glyph index. Its advance and its box are that font's,
-// at font's raster size. A pixel font's pen and baseline, and so its glyph, land on whole design pixels, ems times its
-// raster size, and its advance is a whole number of them.
+// a pen. Its glyph comes from the first font that has it of the chain of fallbacks of the run it is in, then of font's,
+// skipping destroyed and failed ones, or is font's own missing glyph when none has it; its sprite is in font's own
+// atlas, rasterized as font rasterizes its own, and kept by the font it comes from and its glyph index. Its advance and
+// its box are that font's, at font's raster size. A pixel font's pen and baseline, and so its glyph, land on whole
+// design pixels, ems times its raster size, and its advance is a whole number of them.
 typedef struct cog_gfx_font_char {
     cog_gfx_sprite sprite; // as cog_gfx_font_glyph gives one: 0 for a glyph that draws nothing
-    cog_gfx_font font;     // the font of the chain its glyph comes from
+    cog_gfx_font font;     // the font its glyph comes from
     uint32_t glyph;        // its glyph index there, 0 for the missing glyph
     cog_vec2 pen;          // where it is placed: the pen given, on the nearest whole design pixel for a pixel font
     float advance;         // in ems, from pen to the next character's
     cog_rect rect;         // the sprite's, in ems from the line's start, +Y up; {pen, advance wide, 0 high} for none
 } cog_gfx_font_char;
 
-// codepoint of font's text placed at pen, in ems from the line's start on its baseline, +Y up; all 0 for 0 and a font
-// that failed, and a stale font fails call. From any thread.
-cog_gfx_font_char cog_gfx_font_place_char(cog_gfx_font font, uint32_t codepoint, cog_vec2 pen, const char *call);
+// codepoint of font's text, in a run of the font run, 0 outside one, placed at pen, in ems from the line's start on its
+// baseline, +Y up; all 0 for font 0 and one that failed, and a stale font fails call, while a run's that is gone has no
+// glyph, silently. From any thread.
+cog_gfx_font_char cog_gfx_font_place_char(cog_gfx_font font, cog_gfx_font run, uint32_t codepoint, cog_vec2 pen,
+                                          const char *call);
 
-// How far the kerning moves right's pen when font places it after left, in ems: the kerning of the font of the chain
-// both come from, 0 when they come from two or either is all 0, and on whole design pixels for a pixel font. From any
+// How far the kerning moves right's pen when font places it after left, in ems: the kerning of the font both
+// come from, 0 when they come from two or either is all 0, and on whole design pixels for a pixel font. From any
 // thread; a stale font fails call.
 float cog_gfx_font_kern(cog_gfx_font font, cog_gfx_font_char left, cog_gfx_font_char right, const char *call);
 
@@ -876,19 +878,20 @@ extern uint32_t cog_gfx_glyphs_rasterized;
 
 // Texts (api.md, Fonts; architecture.md, Graphics, Fonts), text.c's: a font, a string and a style, laid out by
 // gfx_api->font_layout_text on the main thread, at step 2 of the next frame after its create or update, or at once
-// inside the render callback, or at step 2 of the first frame after its font's id has loaded. Its layout waits there
-// until none of its glyphs is pending, and then becomes whole: the layout the text draws, which its first turns READY.
-// One whole layout replaces the one before, so an update keeps the layout before until the new one is whole. A font
-// that failed, or went, fails the text, logged.
+// inside the render callback, or at step 2 of the first frame after its font's id, and its runs', have loaded. Its
+// layout waits there until none of its glyphs is pending, and then becomes whole: the layout the text draws, which its
+// first turns READY. One whole layout replaces the one before, so an update keeps the layout before until the new one is
+// whole. A font that failed, or went, fails the text, logged.
 extern const cog_resource_type cog_gfx_text_resource;
 
-// Has the texts whose markers name what handle holds, a sprite, look at it again after a change of its state, its size
-// or its atlas: each whose icons changed is measured anew from this call's return on, its revision moved, and laid out
-// again. From any thread, holding no lock of gfx's.
+// Has the texts whose markers name what handle holds, a sprite or a font, look at it again after a change of its state,
+// or of a sprite's size or atlas: each for which it changed is measured anew from this call's return on, its revision
+// moved, and laid out again. From any thread, holding no lock of gfx's.
 void cog_gfx_texts_follow(uint64_t handle);
 
 // A text's whole layout, cog_gfx_text_layout, is public (api.md, gfx): its places and glyphs follow it in the same
-// allocation. The last place at or before an offset is the one it stands for.
+// allocation. The last place at or before an offset is the one it stands for, but in a last run's marker with no
+// character after it, which stands for the end.
 
 // The whole layout text draws, held until cog_gfx_text_layout_drop: NULL before its first, and for 0, a failed text
 // silently and a stale one, failing call. *settled says whether no other is to come for what it was last asked for:
@@ -1075,6 +1078,7 @@ cog_gfx_font_metrics gfx_font_get_metrics(cog_gfx_font font);
 uint32_t gfx_font_layout_text(cog_gfx_font font, const char *text, const cog_gfx_text_style *style,
                               cog_gfx_text_glyph *glyphs, uint32_t max_glyphs);
 void gfx_icon_register(const char *name, cog_gfx_sprite sprite);
+void gfx_font_register(const char *name, cog_gfx_font font);
 cog_gfx_text gfx_text_create(cog_resource res, cog_gfx_font font, const char *string, const cog_gfx_text_style *style);
 void gfx_text_update(cog_gfx_text text, const char *string, const cog_gfx_text_style *style);
 void gfx_text_destroy(cog_gfx_text text);
