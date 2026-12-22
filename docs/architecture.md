@@ -1199,7 +1199,7 @@ platform, gfx and audio each have a second implementation, headless, that does i
 - **Readback** is checked as builtin's. A good one gives a handle that is PENDING until the frame's present and then FAILED, with nothing logged; a refused one gives 0.
 - **Device facts:** every format is supported, indirect buffers too; the screen's format is RGBA8_SRGB, NONE until there is a target; the vendor and the name are "".
 - **Device loss** never comes by itself. `gfx_api->lose_device` is honoured at the next frame, as on builtin: that frame renders nothing, the resources are lost and reload, and the ids' loaders run again.
-- **Under builtin platform** a real window opens and headless gfx never draws into it.
+- **Under builtin platform** a real window opens and headless gfx never draws into it. There under `cog_run` nothing waits for the display, as builtin's present does, so on Linux and Windows the loop renders without pause and takes a whole core, while updates keep their rate.
 
 ### Headless audio
 
