@@ -43,11 +43,11 @@ void cog_audio_reader_close(cog_audio_reader *reader);
 // ---- Sounds (sound.c). A sound is a resource like any other: its create copies the file and reads it in a background
 // job item, then turns it READY, or FAILED with the reason logged. A decoded sound reads READY once all of it is
 // decoded into its frames, a streamed one once its format is read: it keeps its file, which each voice of it decodes
-// as it plays (stream.c). Where the implementation decodes a decoded sound itself, as builtin's browser does on the
-// web, the item is called again each frame meanwhile, and cog's decoders read only its format, and decode only a file
-// it leaves to them; what becomes of the frames they give is the implementation's (Hooks). The rendering thread takes a
-// reference on each sound its voices play, so a sound lives until its handle, its read and every voice of it have let
-// it go.
+// as it plays (stream.c), unless the implementation takes it. Where the implementation decodes a decoded sound itself,
+// as builtin's browser does on the web, the item is called again each frame meanwhile, and cog's decoders read only its
+// format, and decode only a file it leaves to them; what becomes of the frames they give is the implementation's
+// (Hooks). The rendering thread takes a reference on each sound its voices play, so a sound lives until its handle, its
+// read and every voice of it have let it go.
 
 typedef struct cog_audio_sound {
     uint64_t handle;
@@ -55,7 +55,7 @@ typedef struct cog_audio_sound {
     bool released;  // atomic: its handle let it go, destroyed or failed, so its voices stop
     uint32_t state; // atomic: a cog_resource_state, READY once its format is set, FAILED if it did not read
     bool streamed;  // kept compressed and decoded while playing, rather than decoded once
-    // The file's copy: until it is decoded, or for good when streamed.
+    // The file's copy: until it is decoded, or when streamed for good, unless the implementation takes it.
     void *file;
     size_t file_size;
     // Once READY: its format, and for a decoded sound its interleaved 32-bit float frames, from core_api->alloc,
@@ -239,6 +239,11 @@ void cog_audio_voice_side_gains(const cog_audio_voice *voice, float gains[2]);
 // sets ended; silence while it is paused, which holds its place and its fade.
 uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frames, uint32_t rate);
 
+// Moves voice on by frames of a mix at rate with no samples, as cog_audio_voice_read does, for a mix that renders
+// nothing, such as headless audio's: its place and its fade, ending it on the frame a render would. The voice has no
+// stream.
+void cog_audio_voice_advance(cog_audio_voice *voice, uint64_t frames, uint32_t rate);
+
 // Resamples up to frames of voice's sound into out at the sound's channels, interleaved, at rate, as
 // cog_audio_voice_read does but with no gain or pan, its place moved on, for a mix that applies those itself, such as
 // the web's. Fewer frames while its stream has not decoded them, or once it passes its sound's last frame without a
@@ -282,7 +287,7 @@ typedef struct cog_audio_base_hooks {
     void (*unmake_bus)(cog_audio_bus *bus);
     // Ends the voices on bus before they next render, their handles going stale.
     void (*end_voices_on)(const cog_audio_bus *bus);
-    // What becomes of a decoded sound's samples, each NULL where the implementation leaves it to base.
+    // What becomes of a sound's samples, each NULL where the implementation leaves it to base.
     //
     // Starts the implementation's own decode of sound's file, at the first call, or sees how far it has got: false
     // while it decodes, and called again the next frame. Once it is done, true, with sound's buffer set, or 0 where it
@@ -292,11 +297,21 @@ typedef struct cog_audio_base_hooks {
     // Takes the frames cog's decoders gave sound, before it reads READY: to keep where they are, hand on or free. NULL:
     // sound keeps them for its voices.
     void (*take_frames)(cog_audio_sound *sound);
+    // Takes the file of sound, a streamed one, once opened for its length and before it reads READY: to free, where the
+    // implementation streams none. NULL: sound keeps it for its voices' streams.
+    void (*take_file)(cog_audio_sound *sound);
     // Lets go of sound's buffer, or the decode into it, as the sound is freed. NULL: it has none.
     void (*free_buffer)(cog_audio_sound *sound);
 } cog_audio_base_hooks;
 
 extern cog_audio_base_hooks cog_audio_hooks;
+
+// ---- Loaders (sound.c).
+
+// Registers audio's loaders, for "*.ogg", "*.mp3" and "*.wav", from the implementation's plugin constructor: each
+// creates a sound, streamed where its file is larger than COG_SOUND_STREAM_SIZE, through the registry's audio, so an
+// audio a game composed in cog's place is the one whose creates they call.
+void cog_audio_register_loaders(void);
 
 // ---- The api: the functions an implementation's constructor puts in audio's api, each named audio_ and its field, but
 // for the mix's start, stop, suspend, resume and test_render, its own (api.md, audio).

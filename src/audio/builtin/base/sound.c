@@ -1,11 +1,12 @@
 // Sounds created from any thread into their handles, decoded, or their format read when streamed, in a background job
 // item, unless the implementation decodes them itself, their states, durations, gets and destroys (api.md, audio and
-// Resources; architecture.md, Audio, Resources and Errors; base.h).
+// Resources; architecture.md, Audio, Resources and Errors; base.h); and audio's loaders, which create them from files.
 //
 // A sound starts with two references, its handle's and its read's; each voice of it the mix holds takes another.
 // Taking one by its handle and the handle's destroy giving up its own go under one lock, so a sound looked up is never
 // freed before its reference is taken.
 
+#include "audio/api.h"
 #include "audio/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
@@ -69,7 +70,11 @@ static bool read_file(cog_audio_sound *sound, bool decode_frames, char why[cog_a
 // them. They read its format first, so a file of none of cog's formats fails the same everywhere, and its duration is
 // the file's own, not the length of a decode at the mix's rate.
 static cog_resource_state read_sound(cog_audio_sound *sound, char why[cog_audio_why_size]) {
-    if (sound->streamed) return read_file(sound, false, why) ? COG_RESOURCE_READY : COG_RESOURCE_FAILED;
+    if (sound->streamed) {
+        if (!read_file(sound, false, why)) return COG_RESOURCE_FAILED;
+        if (cog_audio_hooks.take_file) cog_audio_hooks.take_file(sound);
+        return COG_RESOURCE_READY;
+    }
     if (cog_audio_hooks.decode_sound) {
         if (!sound->sample_rate && !read_file(sound, false, why)) return COG_RESOURCE_FAILED;
         if (!cog_audio_hooks.decode_sound(sound)) return COG_RESOURCE_PENDING;
@@ -81,7 +86,8 @@ static cog_resource_state read_sound(cog_audio_sound *sound, char why[cog_audio_
 }
 
 // A background job's item: reads the sound, unless its handle let it go first, and gives up the read's reference,
-// called again the next frame while the implementation decodes it. A streamed sound keeps its file for its voices.
+// called again the next frame while the implementation decodes it. A streamed sound keeps its file for its voices,
+// unless the implementation took it.
 static bool read_item(void *payload, uint32_t) {
     cog_audio_sound *sound = payload;
     if (!__atomic_load_n(&sound->released, __ATOMIC_ACQUIRE)) {
@@ -152,4 +158,17 @@ cog_sound audio_sound_get(const char *id) {
 
 void audio_sound_destroy(cog_sound sound) {
     core_api->resource_destroy(sound.id, &sound_resource, "audio_api->sound_destroy");
+}
+
+// ---- loaders, each reaching audio through the registry
+
+// Sounds: a sound, streamed when its file is larger than COG_SOUND_STREAM_SIZE.
+static void load_sound(void *, cog_resource res, const char *, cog_bytes file, bool) {
+    audio_api->sound_create(res, file, file.size > COG_SOUND_STREAM_SIZE);
+}
+
+void cog_audio_register_loaders(void) {
+    static const char *const patterns[] = {"*.ogg", "*.mp3", "*.wav"};
+    for (size_t i = 0; i < sizeof patterns / sizeof *patterns; i++)
+        cog_plugin_register_loader(patterns[i], true, load_sound, nullptr);
 }

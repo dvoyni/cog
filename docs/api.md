@@ -1939,7 +1939,7 @@ The mix's start and stop, which `cog_run` and `cog_test_run` call as the loop st
 
 ### Tests
 
-The mix a test with `cog_test_desc`'s `no_audio` pulls, from its body (see Tests, at the end, and Testing in architecture.md). Each call applies the queued calls first. Outside the body, as `platform_api->test_body_ok` checks, or without `no_audio`, it fails and renders nothing. On the web it waits for the browser to render the mix through JSPI, and in a browser without JSPI it traps.
+The mix a test with `cog_test_desc`'s `no_audio` pulls, from its body (see Tests, at the end, and Testing in architecture.md). Each call applies the queued calls first. Outside the body, as `platform_api->test_body_ok` checks, without `no_audio`, or on headless audio, which mixes nothing, it fails and renders nothing. On the web it waits for the browser to render the mix through JSPI, and in a browser without JSPI it traps.
 
 ```c
     // Tests: with cog_test_desc's no_audio, renders the next frames of the mix into samples, interleaved stereo at
@@ -1951,7 +1951,7 @@ The mix a test with `cog_test_desc`'s `no_audio` pulls, from its body (see Tests
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers after gfx's and which registers audio's loaders, by Resources' rules: `"*.ogg"`, `"*.mp3"` and `"*.wav"` as sounds, streamed when the file is larger than `COG_SOUND_STREAM_SIZE`. Each loader gets audio from the registry, so an audio composed in cog's place is the one whose creates it calls; a composition without audio registers none of them, and its sound files load as core's `"*"` loads any file. `cog_audio_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+Its name, version and getter, and its plugin constructors, builtin's, which `cog_plugin_register_builtins` registers after gfx's, and headless's (see Headless in architecture.md), each of which registers audio's loaders, by Resources' rules: `"*.ogg"`, `"*.mp3"` and `"*.wav"` as sounds, streamed when the file is larger than `COG_SOUND_STREAM_SIZE`. Each loader gets audio from the registry, so an audio composed in cog's place is the one whose creates it calls; a composition without audio registers none of them, and its sound files load as core's `"*"` loads any file. `cog_audio_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_AUDIO_API         "cog.audio"
@@ -1963,6 +1963,11 @@ const cog_audio_api *cog_audio_api_get(void);   // the registered audio at this 
 // replaces current with cog's audio, and registers audio's loaders for "*.ogg", "*.mp3" and "*.wav". Requires core and
 // platform.
 void *cog_audio_builtin_plugin(const void *current, uint32_t *out_version);
+
+// audio's headless constructor, registered in the builtin's place: it replaces current with an audio that plays nothing,
+// for a server, a tool or a test with no sound card, and registers the same loaders. Sounds decode, and voices start,
+// loop, fade, pause and end as builtin's, moving on by platform_api->loop_time once a frame. Requires core and platform.
+void *cog_audio_headless_plugin(const void *current, uint32_t *out_version);
 ```
 
 **Requires:** core, platform. **Uses if present:** none.

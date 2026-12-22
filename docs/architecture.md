@@ -1203,7 +1203,7 @@ platform, gfx and audio each have a second implementation, headless, that does i
 
 ### Headless audio
 
-- **Voices** start, loop, pause, fade and end as builtin's, and nothing is mixed. Once a frame the queued calls are applied, then every voice moves on by the `platform_api->loop_time` that passed, at 48 000 mix frames a second, what is left of a mix frame carried over. So a voice ends on the mix frame builtin's would. Under headless platform that is a fixed step a frame, under builtin's real time; suspended time does not count.
+- **Voices** start, loop, pause, fade and end as builtin's, and nothing is mixed. Once a frame the queued calls are applied, then every voice moves on by the `platform_api->loop_time` that passed, at 48 000 mix frames a second, what is left of a mix frame carried over. So a voice ends on the mix frame builtin's would. Under headless platform that is a fixed step a frame, under builtin's real time; suspended time does not count. A frame in which less than a mix frame has passed, as every one while the app is suspended, moves nothing on, and the calls wait for the next that does, as builtin's wait while suspended.
 - **Sounds** are decoded for their length, state and failure, then their samples are freed. A streamed one is opened for its length, so an error midway through its file, which builtin finds as it plays, is not found. The web uses cog's own decoders, never the browser's.
 - **Pan, position, the listener and volumes** are checked and recorded as builtin's.
 - It opens no output and logs no warning for having none. `cog_test_desc.no_audio` changes nothing, and `audio_api->test_render` logs an error and gives 0.
