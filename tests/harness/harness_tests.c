@@ -415,6 +415,33 @@ TEST(a_childs_output_drops_the_lines_the_system_wrote_and_keeps_its_own) {
                  child.output);
 }
 
+static void update_nothing(void *) {}
+
+// Once an update has shown it the window, reads what each headless implementation alone answers: a window though the
+// run asked for none, a device with no name, and no mix to render; and scene, a builtin registered beside them.
+static int body_reading_headless(void *) {
+    float samples[2];
+    if (!platform_api->test_step()) return 1;
+    printf("window %d, device %d \"%s\", mix %u, scene %d\n", platform_api->is_window_created(), gfx_api->has_device(),
+           platform_api->get_platform_info().gpu_name, audio_api->test_render(samples, 1), scene_api != nullptr);
+    return 0;
+}
+
+TEST_CHILD(composes_on_headless) {
+    test_register_headless();
+    test_get_apis();
+    platform_api->on_update(update_nothing, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_reading_headless, nullptr));
+}
+
+TEST(a_child_composed_by_test_register_headless_runs_the_builtins_over_headless_platform_gfx_and_audio) {
+    struct test_child child;
+    SPAWN(composes_on_headless, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK(strstr(child.output, "window 1, device 1 \"\", mix 0, scene 1\n"));
+    CHECK(strstr(child.output, "ERROR: audio_api->test_render: headless audio mixes nothing\n"));
+}
+
 // In the Simulator, a child the engine ends for want of a GPU adapter skips its test, quoting the engine's line, where
 // this process gets no Metal either; with Metal, and elsewhere, the test goes on past the spawn, failing as it would.
 

@@ -2,7 +2,7 @@
 // drops; a get matches the major and at least the minor, the patch ignored; a miss is NULL and logs nothing; the
 // entries grow with the names; gets from jobs once the engine runs; and loaders registered by pattern before
 // cog_test_run and from jobs after it, Resources' own tests checking their rules. Each test's body runs in a SPAWNed
-// child, a fresh process, since the registry has no reset.
+// child, a fresh process, since the registry has no reset, those running the engine on headless.
 
 #include "test.h"
 
@@ -258,11 +258,10 @@ static int body_getting_from_jobs(void *) {
 }
 
 TEST_CHILD(gets_from_jobs) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     cog_plugin_register(GREETER_API, construct_first);
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_getting_from_jobs,
-                                 nullptr));
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){0}, body_getting_from_jobs, nullptr));
 }
 
 TEST(jobs_get_the_apis_registered_before_cog_test_run) {
@@ -312,11 +311,11 @@ static int body_loading_early(void *) {
 }
 
 TEST_CHILD(registers_loaders_early) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     cog_plugin_register_loader("early/*", false, note_loader, (void *)1);
     cog_plugin_register_loader("early/x.dat/*", false, note_loader, (void *)2);
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_loading_early, nullptr));
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){0}, body_loading_early, nullptr));
 }
 
 // What a child running the engine wrote when it passed: cog's start line alone, so nothing else was logged.
@@ -375,10 +374,9 @@ static int body_registering_from_jobs(void *) {
 }
 
 TEST_CHILD(registers_loaders_from_jobs) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_registering_from_jobs,
-                                 nullptr));
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){0}, body_registering_from_jobs, nullptr));
 }
 
 TEST(loaders_registered_and_removed_from_jobs_after_cog_test_run_load_their_ids) {

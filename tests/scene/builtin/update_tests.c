@@ -2,10 +2,11 @@
 // visibility): cog_world_transform with shown on each entity carrying cog_transform, derived top down below what
 // changed, a sibling subtree's chunks left unstamped, an entity outside the tree at its local transform, one without
 // cog_visibility visible; scene_api->entity_world_transform composing what the next update derives; and, in a child stepping
-// an offscreen cog_test_run, cog_bounds on an entity whose mesh is ready, following it as it moves.
+// a headless cog_test_run, cog_bounds on an entity whose mesh is ready, following it as it moves.
 
 #include "scene/builtin/scene.h"
 #include "cog.h"
+#include "run.h"
 #include "test.h"
 
 static const cog_vec3 one = {1, 1, 1};
@@ -263,9 +264,9 @@ TEST(cog_entity_world_transform_gives_what_the_next_update_derives_before_it_run
     ecs_api->world_destroy(world);
 }
 
-// ---- bounds, offscreen
+// ---- bounds, on headless
 
-#include "offscreen.h"
+#include "scene_run.h"
 
 static void bounding(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
@@ -310,9 +311,9 @@ static void bounding(void) {
 BODY(bounding)
 
 TEST_CHILD(bounds_meshes) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
-    platform_api->on_render(render_scene, nullptr);
+    platform_api->on_render(draw_scene, nullptr);
     run_offscreen(body_bounding);
 }
 

@@ -1,14 +1,14 @@
 // Device loss (architecture.md, Resources, Device loss; Scene): what scene holds on the CPU stays as it was, a
 // material, its bindings and an entity's instance component, with no call from the game, while the embedded shader the
-// material is made from is lost and requested again; and a scene of every kind of entity, each in a child stepping an
-// offscreen cog_test_run, draws the same pixels and the same draws once everything reads ready again after a loss, and
-// after a second loss taken during the recovery from the first: meshes under the default material, a lit and an unlit
-// entity, an entity of a custom material whose fields the game wrote, sprites from two atlases, one tinted, the
+// material is made from is lost and requested again; and a scene of every kind of entity, each in a child, draws
+// as before once everything reads ready again after a loss, and after a second loss taken during the recovery from the
+// first, the same draws on headless and the same pixels on builtin gfx: meshes under the default material, a lit and an
+// unlit entity, an entity of a custom material whose fields the game wrote, sprites from two atlases, one tinted, the
 // built-in white sprite in red, a text entity, a camera rendering to a texture another entity shows, and debug lines
 // and text. Its text entity never draws part of its glyphs meanwhile, its glyph mesh made again in its handle once they
 // are back, and nothing is logged.
 
-#include "gfx/builtin/gfx.h"
+#include "gfx/builtin/base/base.h"
 #include "scene/builtin/scene.h"
 #include "cog.h"
 #include "run.h"
@@ -17,7 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "offscreen.h"
+#include "scene_run.h"
 
 static const uint8_t tint[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
 
@@ -31,14 +31,14 @@ static void keeping_what_scene_holds(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_entity entity = make_entity((const cog_component[]){scene_api->material_component(), sized_component(16)},
                                     (const void *const[]){&material, tint}, 2);
-    CHECK(settle_shader(unlit));
+    CHECK(step_until_shader_ready(unlit));
 
     // The embedded shader is lost with the device, and requested again: at the next step natively, once the new device
     // has come on the web.
     platform_api->test_lose_device();
     while (gfx_api->shader_get_state(unlit) == COG_RESOURCE_READY) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->shader_get_state(unlit));
-    CHECK(settle_shader(unlit));
+    CHECK(step_until_shader_ready(unlit));
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->shader_get_state(unlit));
 
     CHECK_EQ_UINT(material.id, material_of(scene_world, entity).id);
@@ -49,7 +49,7 @@ static void keeping_what_scene_holds(void) {
 BODY(keeping_what_scene_holds)
 
 TEST_CHILD(loss_keeps_what_scene_holds) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     run_offscreen(body_keeping_what_scene_holds);
 }
@@ -313,46 +313,19 @@ static void describe_draws(char *out, size_t size, uint32_t *instances) {
     }
 }
 
-// Whether after reads as before everywhere, failing the test at the first pixel that differs.
-static bool same_pixels(const uint8_t *before, const uint8_t *after) {
-    for (int32_t y = 0; y < target_height; y++)
-        for (int32_t x = 0; x < target_width; x++) {
-            const uint8_t *was = pixel_in(before, x, y), *is = pixel_in(after, x, y);
-            if (!memcmp(was, is, 4)) continue;
-            char message[128];
-            snprintf(message, sizeof message, "(%d, %d) reads (%u, %u, %u, %u), not (%u, %u, %u, %u) as before", x, y,
-                     is[0], is[1], is[2], is[3], was[0], was[1], was[2], was[3]);
-            return test_check(false, __FILE__, __LINE__, message);
-        }
-    return true;
-}
-
-static uint8_t before[target_width * target_height * 4], after[target_width * target_height * 4];
-static char draws_before[4096], draws_after[4096];
-
-// The scene drawn, then lost once, or a second time while the first's recovery has scene's shader variants still
-// compiling, then drawn again.
-static void drawing_again(bool twice) {
+// The scene built and drawn.
+static void draw_first(void) {
     // Scene's first call, the quad's get, embeds cog:wgsl/scene ahead of the game's shader that includes it.
     scene_api->mesh_get("cog:meshes/quad");
     core_api->resources_load(game_ids, sizeof game_ids / sizeof *game_ids);
     build_scene();
     CHECK(settle_all());
     CHECK(platform_api->test_step());
-    uint32_t instances;
-    describe_draws(draws_before, sizeof draws_before, &instances);
-    CHECK_EQ_UINT(drawn_entities, instances);
-    CHECK(read_whole_target(before));
-    // The tinted sprite magenta, and the custom material's entity its fields' colour, in BGRA order.
-    CHECK(probe_near(pixel_in(before, AT(140, 40)), (uint8_t[])MAGENTA, 0));
-    CHECK(probe_near(pixel_in(before, AT(-120, -60)), (uint8_t[])RED, 0));
-    CHECK(probe_near(pixel_in(before, AT(60, 40)),
-                     (uint8_t[]){255, srgb_byte(custom_fields[1]), srgb_byte(custom_fields[0]), 255}, 1));
-    // The tinted sprite's cog_sprite_data, its colour among it.
-    const cog_sprite_data *data = ecs_api->entity_read(scene_world, tinted, scene_api->sprite_data_component());
-    CHECK(data);
-    cog_sprite_data sprite_data = *data;
+}
 
+// The device lost once, or a second time while the first's recovery has scene's shader variants still compiling, then
+// everything ready again.
+static void lose_and_recover(bool twice) {
     platform_api->test_lose_device();
     CHECK(platform_api->test_step());
     CHECK_EQ_UINT(0, losses);
@@ -366,9 +339,23 @@ static void drawing_again(bool twice) {
     while (losses < (twice ? 2u : 1u)) CHECK(platform_api->test_step());
     CHECK(settle_all());
     CHECK_EQ_UINT(twice ? 2 : 1, losses);
+}
+
+static char draws_before[4096], draws_after[4096];
+
+static void drawing_again(bool twice) {
+    draw_first();
+    uint32_t instances;
+    describe_draws(draws_before, sizeof draws_before, &instances);
+    CHECK_EQ_UINT(drawn_entities, instances);
+    // The tinted sprite's cog_sprite_data, its colour among it.
+    const cog_sprite_data *data = ecs_api->entity_read(scene_world, tinted, scene_api->sprite_data_component());
+    CHECK(data);
+    cog_sprite_data sprite_data = *data;
+
+    lose_and_recover(twice);
     // Drawn as before, in the first frame once everything reads ready, with the instance data the game wrote before.
-    CHECK(read_whole_target(after));
-    CHECK(same_pixels(before, after));
+    CHECK(platform_api->test_step());
     describe_draws(draws_after, sizeof draws_after, &instances);
     CHECK_EQ_STR(draws_before, draws_after);
     data = ecs_api->entity_read(scene_world, tinted, scene_api->sprite_data_component());
@@ -388,31 +375,31 @@ static void drawing_again_after_two_losses(void) {
 BODY(drawing_again_after_a_loss)
 BODY(drawing_again_after_two_losses)
 
-// Registers the game's loaders and the lost event, keeps the inspection hook on, and runs body.
-static void run_loss(cog_test_fn body) {
+// Registers the game's loaders and the lost event, keeps the inspection hook on, and runs body, rendering with render.
+static void run_loss(cog_render_fn render, cog_test_fn body) {
     cog_plugin_register_loader("loss/linear", false, load_sheet, (void *)&linear_filter);
     cog_plugin_register_loader("loss/nearest", false, load_sheet, (void *)&nearest_filter);
     cog_plugin_register_loader("loss/colored.wgsl", false, load_colored, nullptr);
     cog_plugin_register_loader("loss/mirror", false, load_mirror, nullptr);
     gfx_api->on_lost(lost, nullptr);
     scene_inspect(true);
-    platform_api->on_render(render_scene, nullptr);
+    platform_api->on_render(render, nullptr);
     run_offscreen(body);
 }
 
 TEST_CHILD(loss_draws_again) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
-    run_loss(body_drawing_again_after_a_loss);
+    run_loss(draw_scene, body_drawing_again_after_a_loss);
 }
 
 TEST_CHILD(loss_draws_again_after_two) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
-    run_loss(body_drawing_again_after_two_losses);
+    run_loss(draw_scene, body_drawing_again_after_two_losses);
 }
 
-TEST(a_scene_of_every_kind_of_entity_draws_the_same_pixels_and_draws_once_everything_reads_ready_after_a_loss) {
+TEST(a_scene_of_every_kind_of_entity_draws_the_same_draws_once_everything_reads_ready_after_a_loss) {
     struct test_child child;
     SPAWN(loss_draws_again, &child);
     check_child(&child);
@@ -421,5 +408,75 @@ TEST(a_scene_of_every_kind_of_entity_draws_the_same_pixels_and_draws_once_everyt
 TEST(a_second_loss_during_the_recovery_from_the_first_still_ends_with_every_entity_drawing_as_before) {
     struct test_child child;
     SPAWN(loss_draws_again_after_two, &child);
+    check_child(&child);
+}
+
+// ---- the same pixels, on builtin gfx's device
+
+#include "offscreen.h"
+
+// Whether after reads as before everywhere, failing the test at the first pixel that differs.
+static bool same_pixels(const uint8_t *before, const uint8_t *after) {
+    for (int32_t y = 0; y < target_height; y++)
+        for (int32_t x = 0; x < target_width; x++) {
+            const uint8_t *was = pixel_in(before, x, y), *is = pixel_in(after, x, y);
+            if (!memcmp(was, is, 4)) continue;
+            char message[128];
+            snprintf(message, sizeof message, "(%d, %d) reads (%u, %u, %u, %u), not (%u, %u, %u, %u) as before", x, y,
+                     is[0], is[1], is[2], is[3], was[0], was[1], was[2], was[3]);
+            return test_check(false, __FILE__, __LINE__, message);
+        }
+    return true;
+}
+
+static uint8_t before[target_width * target_height * 4], after[target_width * target_height * 4];
+
+static void reading_again(bool twice) {
+    draw_first();
+    CHECK(read_whole_target(before));
+    // The tinted sprite magenta, and the custom material's entity its fields' colour, in BGRA order.
+    CHECK(probe_near(pixel_in(before, AT(140, 40)), (uint8_t[])MAGENTA, 0));
+    CHECK(probe_near(pixel_in(before, AT(-120, -60)), (uint8_t[])RED, 0));
+    CHECK(probe_near(pixel_in(before, AT(60, 40)),
+                     (uint8_t[]){255, srgb_byte(custom_fields[1]), srgb_byte(custom_fields[0]), 255}, 1));
+    lose_and_recover(twice);
+    // In the first frame once everything reads ready.
+    CHECK(read_whole_target(after));
+    CHECK(same_pixels(before, after));
+    CHECK_EQ_STR("", core_api->get_last_error());
+}
+
+static void reading_again_after_a_loss(void) {
+    reading_again(false);
+}
+
+static void reading_again_after_two_losses(void) {
+    reading_again(true);
+}
+
+BODY(reading_again_after_a_loss)
+BODY(reading_again_after_two_losses)
+
+TEST_CHILD(loss_reads_the_same_pixels) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_loss(render_scene, body_reading_again_after_a_loss);
+}
+
+TEST_CHILD(loss_reads_the_same_pixels_after_two) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_loss(render_scene, body_reading_again_after_two_losses);
+}
+
+TEST(a_scene_of_every_kind_of_entity_draws_the_same_pixels_once_everything_reads_ready_after_a_loss) {
+    struct test_child child;
+    SPAWN(loss_reads_the_same_pixels, &child);
+    check_child(&child);
+}
+
+TEST(a_second_loss_during_the_recovery_from_the_first_still_ends_with_the_same_pixels) {
+    struct test_child child;
+    SPAWN(loss_reads_the_same_pixels_after_two, &child);
     check_child(&child);
 }
