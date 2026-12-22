@@ -20,14 +20,19 @@
     X(bool, SteamAPI_ISteamUserStats_GetStatInt32, (void *user_stats, const char *name, int32_t *value))               \
     X(bool, SteamAPI_ISteamUserStats_SetAchievement, (void *user_stats, const char *name))                             \
     X(bool, SteamAPI_ISteamUserStats_SetStatInt32, (void *user_stats, const char *name, int32_t value))                \
-    X(bool, SteamAPI_ISteamUserStats_StoreStats, (void *user_stats))
+    X(bool, SteamAPI_ISteamUserStats_StoreStats, (void *user_stats))                                                   \
+    /* Both open the overlay, telling nothing back, so only where it is enabled; flag and mode 0 as normal. */         \
+    X(void, SteamAPI_ISteamFriends_ActivateGameOverlayToStore, (void *friends, uint32_t app_id, int flag))             \
+    X(void, SteamAPI_ISteamFriends_ActivateGameOverlayToWebPage, (void *friends, const char *url, int mode))           \
+    X(bool, SteamAPI_ISteamUtils_IsOverlayEnabled, (void *utils))
 
 // Each interface the plugin calls methods of, X(field, accessor), got as Steam opens. The accessor's name carries the
 // interface's version, which each SDK's library exports one of.
 #define COG_STEAM_INTERFACES(X)                                                                                        \
     X(apps, SteamAPI_SteamApps_v009)                                                                                   \
     X(friends, SteamAPI_SteamFriends_v018)                                                                             \
-    X(user_stats, SteamAPI_SteamUserStats_v013)
+    X(user_stats, SteamAPI_SteamUserStats_v013)                                                                        \
+    X(utils, SteamAPI_SteamUtils_v011)
 
 static constexpr size_t cog_steam_message_size = 1024;
 
@@ -35,6 +40,7 @@ static constexpr size_t cog_steam_message_size = 1024;
 // set, and are called only between cog_steam_lock and cog_steam_unlock.
 typedef struct cog_steam_client {
     bool is_open;   // false: Steam is missing
+    uint32_t app_id;   // the game's own, Steam missing too
 #define COG_STEAM_DECLARE_FUNCTION(result, name, parameters) result(*name) parameters;
 #define COG_STEAM_DECLARE_INTERFACE(field, accessor)                                                                   \
     void *(*accessor)(void);                                                                                           \
@@ -61,6 +67,9 @@ void cog_steam_register_locale(void);
 // Uploads the unlocks and stats Steam has not had yet, if it is time to, or whatever the time where is_last. A failure
 // is logged. Steam is open.
 void cog_steam_upload_changes(bool is_last);
+
+// Puts Steam's overlay in the place of the system's browser for web links, while it is on. Steam is open.
+void cog_steam_register_browser(void);
 
 // The storefront api's functions, whether Steam is open or missing: stats.c's and store_page.c's.
 void cog_steam_unlock_achievement(const char *name);
