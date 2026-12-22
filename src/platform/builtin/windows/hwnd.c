@@ -370,9 +370,13 @@ void cog_windows_pump_messages(void) {
     }
 }
 
-void cog_windows_close_window_now(void) {
+void cog_windows_hide_window(void) {
     cog_windows_cursor_focus(false);
     window.reporting = false;
+    ShowWindow(window.hwnd, SW_HIDE);
+}
+
+void cog_windows_close_window_now(void) {
     cog_windows_input_pane_close();
     DestroyWindow(window.hwnd);
     UnregisterClassW(class_name, GetModuleHandleW(nullptr));

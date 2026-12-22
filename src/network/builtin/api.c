@@ -1,5 +1,5 @@
-// network's register function, the hooks of base's it fills, and the api it registers (architecture.md, Headless and
-// Plugins; api.md, network).
+// network's register function, the hooks of base's it fills, and the api and the lifetime it registers (architecture.md,
+// Quitting and suspending, Headless and Plugins; api.md, network).
 
 #include "network/builtin/network.h"
 
@@ -31,6 +31,20 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
     return (void *)&api;
 }
 
+// The most seconds a suspend waits: Android's onStop has 4 in all, and iOS gives about 5.
+constexpr double most_suspend_wait = 4;
+
+static void suspend(void *) {
+    cog_network_wait_at_suspend(most_suspend_wait);
+}
+
+static void shut_down(void *) {
+    cog_network_wait_at_quit();
+}
+
+static const cog_plugin_lifetime lifetime = {.suspend = suspend, .shutdown = shut_down};
+
 void cog_network_builtin_register(void) {
     cog_api_register(COG_NETWORK_API, construct_api, nullptr);
+    cog_plugin_register_lifetime(&lifetime, nullptr);
 }

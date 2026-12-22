@@ -57,31 +57,36 @@ static inline bool is_cut_between_pieces_told(void) {
 // What a child prints, and nothing else, where the server reaches no GitHub.
 static const char no_network[] = "no network: the server reaches no https://api.github.com";
 
-// Defines a TEST named name whose body runs in a child, on builtin network over headless platform, inside
-// cog_test_run, with the server there.
-#define TEST_WITH_SERVER(name)                                                                                         \
+// Defines a TEST_CHILD named name whose body runs inside cog_test_run, on builtin network over headless platform.
+#define CHILD_WITH_SERVER(name)                                                                                        \
     static void name##_body(void);                                                                                     \
     static int name##_run(void *) {                                                                                    \
         name##_body();                                                                                                 \
         return 0;                                                                                                      \
     }                                                                                                                  \
-    TEST_CHILD(name##_child) {                                                                                         \
-        cog_core_builtin_register();                                                                                   \
-        cog_platform_headless_register();                                                                              \
-        cog_network_builtin_register();                                                                                \
-        test_get_apis();                                                                                               \
-        core_api->on_log(keep_warning, nullptr);                                                                       \
+    TEST_CHILD(name) {                                                                                                 \
+        compose_with_server();                                                                                         \
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, name##_run, nullptr));                                        \
     }                                                                                                                  \
-    TEST(name) {                                                                                                       \
-        REQUIRE_SERVER();                                                                                              \
-        struct test_child child;                                                                                       \
-        SPAWN(name##_child, &child);                                                                                   \
-        if (strcmp(child.output, no_network) == 0) END_WITHOUT("%s", no_network);                                      \
-        CHECK_EQ_STR("", child.output);                                                                                \
-        CHECK_EQ_INT(0, child.exit_code);                                                                              \
-    }                                                                                                                  \
     static void name##_body(void)
+
+// Runs the TEST_CHILD name with the server there, and checks that it passed, printing nothing.
+#define RUN_CHILD_WITH_SERVER(name)                                                                                    \
+    do {                                                                                                               \
+        REQUIRE_SERVER();                                                                                              \
+        struct test_child child_;                                                                                      \
+        SPAWN(name, &child_);                                                                                          \
+        if (strcmp(child_.output, no_network) == 0) END_WITHOUT("%s", no_network);                                     \
+        CHECK_EQ_STR("", child_.output);                                                                               \
+        CHECK_EQ_INT(0, child_.exit_code);                                                                             \
+    } while (0)
+
+// Defines a TEST named name whose body runs in a child, as CHILD_WITH_SERVER's does, with the server there.
+#define TEST_WITH_SERVER(name)                                                                                         \
+    TEST(name) {                                                                                                       \
+        RUN_CHILD_WITH_SERVER(name##_child);                                                                           \
+    }                                                                                                                  \
+    CHILD_WITH_SERVER(name##_child)
 
 // ---- in the child
 
@@ -97,6 +102,15 @@ static void keep_warning(void *, cog_log_level level, const char *message) {
         snprintf(warnings.last, sizeof warnings.last, "%s", message);
     }
     if (level > COG_LOG_WARN) printf("%s\n", message);
+}
+
+// Registers core, headless platform and builtin network, and keeps what cog logs.
+static inline void compose_with_server(void) {
+    cog_core_builtin_register();
+    cog_platform_headless_register();
+    cog_network_builtin_register();
+    test_get_apis();
+    core_api->on_log(keep_warning, nullptr);
 }
 
 // The url of the server's at path, over scheme, "http" or "https": good until 4 later calls.
@@ -125,4 +139,22 @@ static inline cog_request send_and_wait(cog_request_desc desc) {
 // Sends a GET to the server's path and waits for it.
 static inline cog_request get_from_server(const char *path) {
     return send_and_wait((cog_request_desc){.url = format_server_url("http", path)});
+}
+
+// An answer's body as text, cut to fit.
+static inline const char *read_text(cog_request request) {
+    static char text[4096];
+    cog_bytes body = network_api->request_get_body(request);
+    size_t size = body.size < sizeof text ? body.size : sizeof text - 1;
+    if (size) memcpy(text, body.ptr, size);
+    text[size] = 0;
+    return text;
+}
+
+// Checks that request is READY with status and text, and closes it.
+static inline void check_text(int status, const char *text, cog_request request) {
+    CHECK_EQ_INT(COG_REQUEST_READY, network_api->request_get_state(request));
+    CHECK_EQ_INT(status, network_api->request_get_status(request));
+    CHECK_EQ_STR(text, read_text(request));
+    network_api->request_close(request);
 }

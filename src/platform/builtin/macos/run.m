@@ -232,21 +232,28 @@ static void begin_frame(void) {
     }
 }
 
+// Hides the window if it opened, as the loop ends, and stops the display link, which has no frame left to pace.
+static void hide_window(void) {
+    if (!cog_window_is_open()) return;
+    stop_display_link();
+    cog_macos_hide_window();
+}
+
 // The hooks of the window and its surface, but those a test put in place, and the layout's labels.
 static void use_window_hooks(void) {
     cog_macos_follow_layout();
     cog_hooks.begin_frame = begin_frame;
     if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_window;
     if (!cog_hooks.present) cog_hooks.present = cog_loop_present_window;
+    cog_hooks.hide_window = hide_window;
 }
 
-// Ends the loop: the last update waited for, what the engine held let go, and the window closed if it opened.
+// Ends the loop: the last update waited for, the window hidden, and what the engine held let go, the window with it if
+// it opened.
 static void end_loop(void) {
     cog_loop_stop();
     cog_device_stop();
-    if (!cog_window_is_open()) return;
-    stop_display_link();
-    cog_macos_close_window_now();
+    if (cog_window_is_open()) cog_macos_free_window();
 }
 
 // Waits for the display link's next tick, handing AppKit the events that come before it.

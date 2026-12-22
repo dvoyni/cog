@@ -4,23 +4,6 @@
 
 #include "server.h"
 
-// An answer's body as text, cut to fit.
-static const char *read_text(cog_request request) {
-    static char text[4096];
-    cog_bytes body = network_api->request_get_body(request);
-    size_t size = body.size < sizeof text ? body.size : sizeof text - 1;
-    if (size) memcpy(text, body.ptr, size);
-    text[size] = 0;
-    return text;
-}
-
-static void check_text(int status, const char *text, cog_request request) {
-    CHECK_EQ_INT(COG_REQUEST_READY, network_api->request_get_state(request));
-    CHECK_EQ_INT(status, network_api->request_get_status(request));
-    CHECK_EQ_STR(text, read_text(request));
-    network_api->request_close(request);
-}
-
 // That request, which /echo answered, says the server received method for path.
 static void check_received(const char *method, const char *path, cog_request request) {
     CHECK_EQ_INT(200, network_api->request_get_status(request));
@@ -206,7 +189,7 @@ TEST_WITH_SERVER(a_refused_port_and_no_such_host_fail) {
 
 TEST_WITH_SERVER(an_answer_that_does_not_come_in_time_fails) {
     check_fails((cog_request_desc){.url = format_server_url("http", "/hold/late"), .timeout = 0.25f});
-    check_text(200, "ended", get_from_server("/ended/late"));
+    check_text(200, "cut", get_from_server("/ended/late"));
 }
 
 TEST_WITH_SERVER(an_answer_cut_before_its_end_fails) {
@@ -220,7 +203,7 @@ TEST_WITH_SERVER(an_answer_past_max_answer_fails) {
     CHECK(strstr(warnings.last, "its answer is larger than max_answer, 100000 bytes"));
     check_fails((cog_request_desc){.url = format_server_url("http", "/endless/large"), .max_answer = 100000});
     CHECK(strstr(warnings.last, "its answer is larger than max_answer, 100000 bytes"));
-    check_text(200, "ended", get_from_server("/ended/large"));
+    check_text(200, "cut", get_from_server("/ended/large"));
 }
 
 TEST_WITH_SERVER(redirects_with_no_end_fail) {
@@ -242,10 +225,10 @@ TEST_WITH_SERVER(closing_a_request_in_flight_cancels_it_and_leaves_the_others) {
     check_text(200, "arrived", get_from_server("/arrived/closed"));
     check_text(200, "arrived", get_from_server("/arrived/other"));
     network_api->request_close(closed);
-    check_text(200, "ended", get_from_server("/ended/closed"));
+    check_text(200, "cut", get_from_server("/ended/closed"));
     CHECK_EQ_INT(COG_REQUEST_PENDING, network_api->request_get_state(other));
     network_api->request_close(other);
-    check_text(200, "ended", get_from_server("/ended/other"));
+    check_text(200, "cut", get_from_server("/ended/other"));
     CHECK_EQ_INT(0, warnings.count);
 }
 
