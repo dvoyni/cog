@@ -1,5 +1,5 @@
-// The registry: the apis by name, each the latest an API constructor returned for it, with its version, the
-// plugins' lifetimes, and the loaders by pattern (api.md, registry; architecture.md, Plugins).
+// The registry: the apis by name, each the latest an API constructor returned for it, with its version, the plugins'
+// lifetimes, the folders of carried files, and the loaders by pattern (api.md, registry; architecture.md, Plugins).
 //
 // Its entries, the apis' and the lifetimes', are the system's malloc and realloc, never cog's allocator, which is
 // itself an api the registry will hold. They are made by the first register and last the process. Registering happens
@@ -128,6 +128,50 @@ void cog_plugin_run_phase(cog_plugin_phase phase) {
     bool reversed = phase == COG_PLUGIN_SUSPEND || phase == COG_PLUGIN_SHUTDOWN;
     for (size_t i = 0; i < lifetime_count; i++)
         run_phase(&lifetimes[reversed ? lifetime_count - 1 - i : i], phase);
+}
+
+// ---- folders of carried files
+//
+// Their full paths, in the order registered, under a lock of their own, since a read started in main() may look them up
+// on a worker while main() registers the next. The paths are never moved or freed, so one got stays valid.
+
+static struct {
+    cog_mutex lock;
+    char **paths;
+    size_t count, capacity;
+} folders;
+
+// Whether path is absolute on any of the systems, a drive's included, so that a game's folder is refused on each alike.
+static bool is_absolute(const char *path) {
+    bool drive = ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) && path[1] == ':';
+    return path[0] == '/' || path[0] == '\\' || drive;
+}
+
+void cog_plugin_register_files(const char *folder) {
+    if (!folder || !*folder) {
+        core_fail_at_call(__func__, "folder is %s", !folder ? "NULL" : "empty");
+        return;
+    }
+    if (is_absolute(folder)) {
+        core_fail_at_call(__func__, "\"%s\": the folder may not be absolute", folder);
+        return;
+    }
+    char *path = cog_join_current_folder(__func__, folder);
+    if (!path) return;
+    size_t length = strlen(path);
+    while (length > 0 && path[length - 1] == '/') path[--length] = '\0';
+    core_mutex_lock(&folders.lock);
+    if (folders.count == folders.capacity)
+        folders.paths = grow_items(__func__, folders.paths, &folders.capacity, sizeof *folders.paths);
+    folders.paths[folders.count++] = path;
+    core_mutex_unlock(&folders.lock);
+}
+
+const char *cog_plugin_get_files(uint32_t index) {
+    core_mutex_lock(&folders.lock);
+    const char *path = index < folders.count ? folders.paths[index] : nullptr;
+    core_mutex_unlock(&folders.lock);
+    return path;
 }
 
 // ---- loaders

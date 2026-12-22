@@ -21,10 +21,10 @@ const sources = [_]Sources{
     // The registry, outside every implementation.
     .{ .dir = "core", .files = &.{ "builtins.c", "plugin.c" } },
     .{ .dir = "core/builtin", .files = &.{ "api.c", "arena.c", "data.c", "error.c", "handle.c", "job.c", "log.c", "memory.c", "random.c", "resource.c", "sync.c" } },
-    .{ .dir = "core/builtin/posix", .files = &.{ "thread.c", "time.c", "wait.c" } },
+    .{ .dir = "core/builtin/posix", .files = &.{ "folder.c", "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/builtin/apple", .files = &.{"wait.c"} },
-    .{ .dir = "core/builtin/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },
-    .{ .dir = "core/builtin/web", .files = &.{ "time.c", "wait.c" } },
+    .{ .dir = "core/builtin/windows", .files = &.{ "folder.c", "thread.c", "time.c", "wait.c" } },
+    .{ .dir = "core/builtin/web", .files = &.{ "folder.c", "time.c", "wait.c" } },
     // cog_run and cog_test_run, outside every implementation.
     .{ .dir = "platform", .files = &.{"run.c"} },
     .{ .dir = "platform/builtin", .files = &.{ "api.c", "device.c" } },

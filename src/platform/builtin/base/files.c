@@ -272,7 +272,8 @@ static void settle_list(file *f) {
 
 // ---- the default mount
 
-// The read-only disk cog mounts at the root, priority 0 (architecture.md, Files: Mounting), and whether it is made.
+// The read-only disk cog mounts at the root, priority 0, and with it the registered folders' res, which nothing gives
+// out (architecture.md, Files: Mounting), and whether they are made.
 // Its lock is taken before the space's, never under it.
 static struct {
     cog_mutex lock;
@@ -283,13 +284,15 @@ static struct {
 // Whether the calling thread is making it, so a log sink that reaches the file space meanwhile goes on without it.
 static thread_local bool making_default;
 
-// Makes the default mount before the first read, write or mount, so that every mount the game makes comes after it.
+// Makes both before the first read, write or mount, so that every mount the game makes comes after it.
 // Without the space's lock.
 static void mount_default(void) {
     if (__atomic_load_n(&default_mount.made, __ATOMIC_ACQUIRE) || making_default) return;
     making_default = true;
     core_api->mutex_lock(&default_mount.lock);
     if (!default_mount.made) {
+        // The first mount, of the lowest priority, so it lies below every other, whatever its own.
+        platform_fs_mount_read_only(cog_fs_create_registered(), "", INT32_MIN);
         cog_fs fs = platform_fs_create_disk("");
         platform_fs_mount_read_only(fs, "", 0);
         default_mount.fs = fs;

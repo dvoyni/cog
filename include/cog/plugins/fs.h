@@ -79,7 +79,8 @@ typedef struct cog_fs_api {
     COG_THREADSAFE void (*unmount)(cog_fs fs);
     COG_THREADSAFE void (*rw_unmount)(cog_fs_rw fs);
 
-    // One file space made of all mounts. Paths include mount paths, e.g. "saves/slot1.bin".
+    // One file space made of all mounts. Paths include mount paths, e.g. "saves/slot1.bin". Below every mount lie the
+    // res files of the folders cog_plugin_register_files was given, where one in two folders fails its read and stat.
     COG_THREADSAFE cog_file (*read)(const char *path);   // first mount that has the file
     COG_THREADSAFE cog_file (*stat)(const char *path);   // first mount that has the path
     COG_THREADSAFE cog_file (*list)(const char *path);   // merged from all matching mounts

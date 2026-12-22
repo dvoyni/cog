@@ -1,7 +1,7 @@
 // cog/plugin.h: the registry, where the apis live: an API constructor is given to it under an api's name, and the
 // game and plugins get an api from it by name and version; where a plugin registers its lifetime, which the main loop
-// runs; and where loaders are registered by pattern. Transcribed from docs/api.md, registry; a change here changes
-// api.md in the same commit.
+// runs; where the folders of the files they carry are registered; and where loaders are, by pattern. Transcribed from
+// docs/api.md, registry; a change here changes api.md in the same commit.
 
 #ifndef COG_PUBLIC_PLUGIN_H
 #define COG_PUBLIC_PLUGIN_H
@@ -62,6 +62,21 @@ typedef enum cog_plugin_phase {
 
 // Runs phase of every lifetime registered. A platform's loop calls this, on the main thread; a game does not.
 COG_API void cog_plugin_run_phase(cog_plugin_phase phase);
+
+// Registers a folder of the files a plugin or the game carries, by a plain path relative to the current folder at the
+// call, "files", the same in every language. It holds all/, <os>/ and <os>-<cpu>/, named as cog's zips are, such as
+// linux-x86_64/, each with lib/ for libraries and res/ for other files. A target takes the three that match it as one.
+// res/ is read through fs_api below everything mounted, a file the game ships winning; the same file in two folders, or
+// in two of one's three, fails its read and its stat, logged naming both. Called before any plugin that opens a library
+// as it registers. A NULL, empty or absolute path does nothing and sets the last error; a folder that is not there
+// breaks nothing, so a bundled game, whose files cogtool has put with its own, runs without it. The web looks in none.
+// Called only on main()'s thread, before cog_run or cog_test_run; the path is copied.
+COG_API void cog_plugin_register_files(const char *folder);
+
+// The full path of the index-th folder registered, without a trailing slash, or NULL past the last; on the web, which
+// has no current folder, the path given. Valid until the process ends. For what implements cog.fs and cog.platform,
+// which look the folders up at each read and load; a game does not need it.
+COG_API COG_THREADSAFE const char *cog_plugin_get_files(uint32_t index);
 
 // Loaders: the types they take are core's, here so that the registry names them.
 typedef struct cog_bytes { const void *ptr; size_t size; } cog_bytes;   // a view of memory owned elsewhere
