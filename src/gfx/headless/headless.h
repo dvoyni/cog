@@ -43,9 +43,6 @@ bool cog_gfx_headless_is_format_supported(cog_gfx_format format);
 const char *cog_gfx_headless_adapter_vendor(void);
 const char *cog_gfx_headless_adapter_name(void);
 
-// The api's wait_for_gpu: nothing was given to a GPU, so it returns at once.
-void cog_gfx_headless_wait_for_gpu(void);
-
 // The frames: the render callback runs from an acquire that gives a target to its present, as on builtin, and what it
 // draws, once base has checked it, is dropped.
 //

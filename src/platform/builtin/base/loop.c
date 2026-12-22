@@ -1,6 +1,6 @@
 // The main loop's frame, shared by every system: its four steps, updates at a fixed rate in a job, caught up to a lag
-// limit, render between them, and the main thread's work queue (api.md, Main loop; architecture.md, Main loop and
-// Threading; base.h).
+// limit, render between them, the main thread's work queue, and the plugins' lifetimes (api.md, Main loop;
+// architecture.md, Main loop and Threading; base.h).
 //
 // The callbacks and the rate are set from any thread under one lock; the rest belongs to the main thread, except the
 // updating flag, which the update job clears as it ends. Update k falls due at origin + k / rate, so the updates due
@@ -331,6 +331,7 @@ void cog_loop_start(void) {
     loop.rate_used = rate;
     const cog_audio_api *audio = loop_audio_get();
     if (audio) audio->start(!cog_test_no_audio());
+    cog_plugin_run_phase(COG_PLUGIN_INIT);
 }
 
 void cog_loop_stop(void) {
@@ -338,8 +339,7 @@ void cog_loop_stop(void) {
     cog_file_wait_for_writes();
     const cog_audio_api *audio = loop_audio_get();
     if (audio) audio->stop();
-    const cog_gfx_api *gfx = cog_loop_gfx_get();
-    if (gfx) gfx->wait_for_gpu();
+    cog_plugin_run_phase(COG_PLUGIN_SHUTDOWN);
     cog_test_end();
 }
 
@@ -362,6 +362,7 @@ static void suspend(bool before) {
     loop.suspended_at = cog_hooks.clock();
     const cog_audio_api *audio = loop_audio_get();
     if (audio) audio->suspend();
+    cog_plugin_run_phase(COG_PLUGIN_SUSPEND);
 }
 
 void cog_loop_resume(void) {
@@ -372,6 +373,7 @@ void cog_loop_resume(void) {
     loop.lifecycle = awake;
     const cog_audio_api *audio = loop_audio_get();
     if (audio) audio->resume();
+    cog_plugin_run_phase(COG_PLUGIN_RESUME);
     cog_event_record_first((cog_event){COG_EVENT_RESUME});
 }
 
@@ -424,6 +426,7 @@ bool cog_loop_frame(void) {
     waited_for_display = false;
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     apply_queue();
+    if (loop.lifecycle != suspended) cog_plugin_run_phase(COG_PLUGIN_FRAME);
     cog_job_run_background(cog_hooks.clock);
     if (loop.lifecycle == suspend_asked) suspend(false);
     if (updating() || loop.lifecycle == suspended) return !quitting();
@@ -445,6 +448,7 @@ bool cog_loop_step(void) {
     waited_for_display = false;
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     apply_queue();
+    if (loop.lifecycle != suspended) cog_plugin_run_phase(COG_PLUGIN_FRAME);
     if (loop.lifecycle == suspend_asked) {
         suspend(true);
     } else if (loop.lifecycle == awake) {

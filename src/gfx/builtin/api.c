@@ -1,5 +1,5 @@
-// Builtin gfx's register function, the hooks it gives base and the api it registers (architecture.md, Plugins; api.md,
-// gfx).
+// Builtin gfx's register function, the hooks it gives base, and the api and the lifetime it registers (architecture.md,
+// Plugins; api.md, gfx).
 
 #include "gfx/builtin/gfx.h"
 #include "cog.h"
@@ -104,7 +104,6 @@ static const cog_gfx_api api = {
     .acquire_offscreen = cog_gfx_acquire_offscreen,
     .present_offscreen = cog_gfx_present_offscreen,
     .has_device = cog_gfx_has_device,
-    .wait_for_gpu = cog_gfx_wait_for_gpu,
     .adapter_vendor = cog_gfx_adapter_vendor,
     .adapter_name = cog_gfx_adapter_name,
     .lose_device = cog_gfx_lose_device,
@@ -138,7 +137,12 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
     return (void *)&api;
 }
 
+static void shut_down(void *) {
+    cog_gfx_wait_for_gpu();
+}
+
 void cog_gfx_builtin_register(void) {
     cog_api_register(COG_GFX_API, construct_api, nullptr);
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.shutdown = shut_down}, nullptr);
     cog_gfx_register_loaders();
 }

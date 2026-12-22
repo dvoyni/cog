@@ -223,10 +223,9 @@ TEST_CHILD(steps_through_a_counting_gfx) {
     CHECK(TEST_GFX_CALLS(acquire_offscreen) >= 3);
     CHECK(TEST_GFX_CALLS(present_offscreen) >= 3);
     CHECK_EQ_UINT(3, rendered_into);
-    CHECK_EQ_INT(1, TEST_GFX_CALLS(wait_for_gpu));
 }
 
-TEST(cog_test_run_opens_acquires_presents_and_waits_for_the_gpu_through_the_registry_s_gfx) {
+TEST(cog_test_run_opens_acquires_and_presents_through_the_registry_s_gfx) {
     struct test_child child;
     SPAWN(steps_through_a_counting_gfx, &child);
     check_child(&child);

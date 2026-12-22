@@ -666,8 +666,8 @@ typedef struct cog_gfx_api {
     // to do, while elsewhere the display's ticks pace the frames and nothing reads it. open_offscreen makes the device
     // and a target of pixels' size for an offscreen cog_test_run, which acquire_offscreen gives and present_offscreen
     // submits, its readbacks landed. Where the device cannot be made, the engine cannot go on: the reason is logged and
-    // the process exits with code 1. has_device says whether the device is made; wait_for_gpu waits for the work
-    // submitted, as the loop stops. adapter_vendor and adapter_name are "" until the device exists, then fixed.
+    // the process exits with code 1. has_device says whether the device is made. adapter_vendor and adapter_name
+    // are "" until the device exists, then fixed.
     void (*open_window)(const cog_gfx_window *window);
     void (*drop_surface)(void);
     cog_gfx_texture (*acquire_window)(void);
@@ -676,7 +676,6 @@ typedef struct cog_gfx_api {
     cog_gfx_texture (*acquire_offscreen)(void);
     void (*present_offscreen)(void);
     bool (*has_device)(void);
-    void (*wait_for_gpu)(void);
     COG_THREADSAFE const char *(*adapter_vendor)(void);
     COG_THREADSAFE const char *(*adapter_name)(void);
     // From any thread: the device is lost at the next acquire, as a real loss; platform_api->test_lose_device asks it.
@@ -684,7 +683,7 @@ typedef struct cog_gfx_api {
 } cog_gfx_api;
 
 #define COG_GFX_API         "cog.gfx"
-#define COG_GFX_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_GFX_API_VERSION COG_VERSION_NUM(2, 0, 0)
 
 static inline const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
 

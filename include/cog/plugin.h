@@ -1,6 +1,7 @@
 // cog/plugin.h: the registry, where the apis live: an API constructor is given to it under an api's name, and the
-// game and plugins get an api from it by name and version; and where loaders are registered by pattern. Transcribed
-// from docs/api.md, registry; a change here changes api.md in the same commit.
+// game and plugins get an api from it by name and version; where a plugin registers its lifetime, which the main loop
+// runs; and where loaders are registered by pattern. Transcribed from docs/api.md, registry; a change here changes
+// api.md in the same commit.
 
 #ifndef COG_PUBLIC_PLUGIN_H
 #define COG_PUBLIC_PLUGIN_H
@@ -40,6 +41,27 @@ COG_API void cog_api_register(const char *name, cog_api_constructor constructor,
 // The api registered under name when its major is version's and its minor at least version's, the patch ignored;
 // otherwise NULL, a miss, which logs nothing. Valid until the process ends, through later overrides too.
 COG_API COG_THREADSAFE const void *cog_api_get(const char *name, uint32_t version);
+
+// A plugin's own, never an api's: every lifetime registered runs, whoever implements its plugin's apis by then. Each is
+// given the payload it was registered with, on the main thread; a NULL field is not called.
+typedef struct cog_plugin_lifetime {
+    void (*init)(void *payload);       // as the loop starts, before the first window
+    void (*frame)(void *payload);      // once each frame, after the work queued to the main thread; not while suspended
+    void (*suspend)(void *payload);    // after the suspend's last update and its writes
+    void (*resume)(void *payload);     // as the app comes back, before that frame's work
+    void (*shutdown)(void *payload);   // after the last update and its writes; never on iOS, whose loop never ends
+} cog_plugin_lifetime;
+
+// Registers a plugin's lifetime, which is copied. init, frame and resume run in the order registered, suspend and
+// shutdown in reverse. Called only on main()'s thread, before cog_run or cog_test_run.
+COG_API void cog_plugin_register_lifetime(const cog_plugin_lifetime *lifetime, void *payload);
+
+typedef enum cog_plugin_phase {
+    COG_PLUGIN_INIT, COG_PLUGIN_FRAME, COG_PLUGIN_SUSPEND, COG_PLUGIN_RESUME, COG_PLUGIN_SHUTDOWN
+} cog_plugin_phase;
+
+// Runs phase of every lifetime registered. A platform's loop calls this, on the main thread; a game does not.
+COG_API void cog_plugin_run_phase(cog_plugin_phase phase);
 
 // Loaders: the types they take are core's, here so that the registry names them.
 typedef struct cog_bytes { const void *ptr; size_t size; } cog_bytes;   // a view of memory owned elsewhere

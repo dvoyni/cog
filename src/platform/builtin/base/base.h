@@ -25,8 +25,8 @@
 // frame runs the four steps:
 //
 // 1. cog_hooks.begin_frame: pending window changes, the window made if needed, events processed and input recorded.
-// 2. The work queued with platform_loop_queue, in order; then, where the main thread runs background work
-//    (cog_job_is_background_on_main), its items within the budget, by cog_hooks.clock.
+// 2. The work queued with platform_loop_queue, in order; the plugins' frame; then, where the main thread runs
+//    background work (cog_job_is_background_on_main), its items within the budget, by cog_hooks.clock.
 // 3. Unless an update is running or the window is minimised: the target from cog_hooks.acquire, the render callback
 //    given it, then cog_hooks.present. With no target, as when windowless, nothing renders.
 // 4. Unless an update is running: the updates due by cog_hooks.clock, in one job on a worker, or inline where there
@@ -35,7 +35,7 @@
 //    no update callback, a job runs only to deliver events.
 //
 // A frame asked to suspend runs the last update in place of steps 3 and 4, and from then on frames run neither until
-// the resume (see cog_loop_suspend).
+// the resume, nor the plugins' frame (see cog_loop_suspend).
 //
 // Update k falls due at k steps of 1/rate seconds after the loop started, counted from there rather than from summed
 // sleeps, so late frames and slow updates are caught up; beyond max_lag's worth of updates, those owed are dropped.
@@ -79,8 +79,8 @@ void cog_loop_drop_surface(void);
 // place or there is no gfx. On the web, where the device comes later, cog_web_wait_for_offscreen_device waits for it.
 void cog_loop_open_offscreen(cog_size (*pixels)(void));
 
-// Starts the loop: logs cog's version, counts updates from cog_hooks.clock's time, and starts audio's mix. Called
-// once, before the first frame, by cog_run.
+// Starts the loop: logs cog's version, counts updates from cog_hooks.clock's time, starts audio's mix, and runs the
+// plugins' init. Called once, by cog_run and cog_test_run, before the first window and frame.
 void cog_loop_start(void);
 
 // Runs one frame on the main thread. False once the engine has quit, when it runs nothing.
@@ -94,11 +94,11 @@ bool cog_loop_has_waited_for_display(void);
 // frames each wait for their update.
 void cog_loop_wait_for_update(void);
 
-// platform_api->test_step's frame, its steps in the order a test reads them: step 1 and the queued work; the updates due before
-// cog_hooks.clock's time, not one falling at it, started and waited for, so a step advancing over n slots runs n; the
-// work they queued; the background items within the budget; then, unless the engine has quit, render and present,
-// drawing what the updates left. False once the engine has quit, returned once the writes in flight have completed;
-// it then runs nothing else.
+// platform_api->test_step's frame, its steps in the order a test reads them: step 1, the queued work and the plugins'
+// frame; the updates due before cog_hooks.clock's time, not one falling at it, started and waited for, so a step
+// advancing over n slots runs n; the work they queued; the background items within the budget; then, unless the engine
+// has quit, render and present, drawing what the updates left. False once the engine has quit, returned once the writes
+// in flight have completed; it then runs nothing else.
 bool cog_loop_step(void);
 
 // For a driver without a display to pace it: when the next frame has something to do, by cog_hooks.clock, and the
@@ -121,21 +121,22 @@ void cog_loop_sleep(void);
 void platform_loop_queue(void (*fn)(void *data), const void *data, size_t size);
 
 // Ends the loop as cog_run and cog_test_run end, on the main thread: waits for the running update and the writes in
-// flight, then stops audio's mix, waits for the GPU's submitted work, as gfx_api->wait_for_gpu does, and calls
-// cog_test_end.
+// flight, then stops audio's mix, runs the plugins' shutdown, builtin gfx's waiting for the GPU's submitted work, and
+// calls cog_test_end.
 void cog_loop_stop(void);
 
 // The app's lifecycle (architecture.md, Window events and lifecycle), as each system reports it.
 //
 // cog_loop_suspend, the main thread's, asks the next frame or step to suspend, unless suspended or asked already. That
 // frame waits for a running update, then runs one last update in place of those due, the events recorded delivered at
-// its start with suspend last, and waits for it and for the writes in flight, as cog_file_wait_for_writes does. From
-// then on frames run no update and no render, and the events recorded wait for the resume. A system whose app stops
-// once its callback returns runs that frame from the callback.
+// its start with suspend last, waits for it and for the writes in flight, as cog_file_wait_for_writes does, and runs
+// the plugins' suspend. From then on frames run no update and no render, and the events recorded wait for the resume. A
+// system whose app stops once its callback returns runs that frame from the callback.
 void cog_loop_suspend(void);
 
-// The main thread's: once suspended, records resume ahead of the events waiting, and counts the updates due from now
-// on, so the time suspended is neither caught up nor counted in platform_loop_time. Otherwise, it does nothing.
+// The main thread's: once suspended, runs the plugins' resume, records resume ahead of the events waiting, and counts
+// the updates due from now on, so the time suspended is neither caught up nor counted in platform_loop_time. Otherwise,
+// it does nothing.
 void cog_loop_resume(void);
 
 // From any thread, as the system warns that memory is low: the next frame records the low-memory event, as queued work.
