@@ -39,3 +39,9 @@ _Avoid_: factory, ctor, binding
 **Registry**:
 Where the APIs live: a plugin constructor is given to it under an API's name, and the game and plugins get an API from it by name and version.
 _Avoid_: storage, kernel, plugin store
+
+## Network
+
+**Network**:
+cog's API to servers: the HTTPS requests a game makes and the WebSockets it holds open, through each system's own client.
+_Avoid_: net, HTTP client, online, sockets
