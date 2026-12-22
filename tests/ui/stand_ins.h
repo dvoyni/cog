@@ -64,7 +64,8 @@ static inline void test_compose_stand_ins(void) {
     test_get_apis();
 }
 
-// A child's whole composition on headless platform, gfx and audio: the stand-ins over them, and the apis filled.
+// A child's whole composition on headless platform, gfx, network and audio: the stand-ins over them, and the apis
+// filled.
 static inline void test_compose_headless(void) {
     test_register_headless();
     test_compose_stand_ins();

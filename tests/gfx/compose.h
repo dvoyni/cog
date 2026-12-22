@@ -10,6 +10,7 @@ static inline void compose_with_gfx(void (*register_gfx)(void)) {
     cog_core_builtin_register();
     cog_platform_builtin_register();
     register_gfx();
+    cog_network_builtin_register();
     cog_audio_builtin_register();
     cog_ecs_builtin_register();
     cog_scene_builtin_register();
