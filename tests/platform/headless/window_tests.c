@@ -6,6 +6,7 @@
 
 #include "cog.h"
 #include "gfx_calls.h"
+#include "platform/headless/compose.h"
 #include "run.h"
 #include "test.h"
 
@@ -38,11 +39,6 @@ static void note_focus(void *, bool focused) {
 
 static void count_update(void *) {
     updates++;
-}
-
-static void compose_core_and_headless_platform(void) {
-    cog_plugin_register(COG_CORE_API, cog_core_builtin_plugin);
-    cog_plugin_register(COG_PLATFORM_API, cog_platform_headless_plugin);
 }
 
 // Runs check as the body by desc on what the child composed, hearing the window's events.

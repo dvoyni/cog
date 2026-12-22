@@ -255,6 +255,12 @@ static void get_rate(double *rate, double *max_lag) {
     core_api->mutex_unlock(&loop.lock);
 }
 
+double cog_loop_max_lag_get(void) {
+    double rate, max_lag;
+    get_rate(&rate, &max_lag);
+    return max_lag;
+}
+
 // How many updates are due at now, counting them as run, with those beyond max_lag's worth dropped. With before, only
 // the slots before now are due, not one falling at it: a test's step runs those of the frame time it advances over.
 static uint32_t count_due(double now, bool before) {

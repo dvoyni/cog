@@ -238,6 +238,23 @@ const scenarios = {
     await context.close();
   },
 
+  // On headless platform an animation frame runs at most one update, once wall time reaches its slot, though the frames
+  // come every 16 ms, and the loop's clock moves by exactly its step; the 70th update quits, and none runs after.
+  async "headless platform's frames at 30 a second, one update each, until it quits"(browser, origin, failures) {
+    const { context, page, messages } = await load(browser, origin, "headless");
+    await page.clock.runFor(past2sAt30);
+    const updates = updateLines(messages);
+    check(failures, updates.length === 61, `61 updates by ${past2sAt30} ms, not ${updates.length}`);
+    const times = updates.map((line) => line.split(" ")[3]);
+    check(failures, times.every((time, i) => time === (i / 30).toFixed(6)), `a step an update: ${times.join(" ")}`);
+    const frames = updates.map((line) => line.split(" ")[4]);
+    check(failures, new Set(frames).size === updates.length, `an animation frame an update: ${frames.join(" ")}`);
+    await page.clock.runFor(1000);
+    check(failures, updateLines(messages).length === 70, `70 updates, not ${updateLines(messages).length}`);
+    checkNoErrors(failures, messages);
+    await context.close();
+  },
+
   // TRACE and DEBUG through console.debug, INFO console.info, WARN console.warn, ERROR console.error; below the
   // minimum, nothing. The second pass reads memory through a view taken again after it grew.
   async "core_api->log reaches the console at every level"(browser, origin, failures) {

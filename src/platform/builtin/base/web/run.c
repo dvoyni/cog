@@ -4,6 +4,7 @@
 
 #include "platform/builtin/base/base.h"
 
+bool (*cog_web_run_frame)(void) = cog_loop_frame;
 void (*cog_web_end_loop)(void) = cog_loop_stop;
 
 // Clang names main after its signature on wasm: __main_void for main(void), which then replaces this one, and
@@ -23,7 +24,7 @@ void (*cog_web_end_loop)(void) = cog_loop_stop;
 }
 
 [[clang::export_name("cog_web_frame")]] bool cog_web_frame(void) {
-    if (cog_loop_frame()) return true;
+    if (cog_web_run_frame()) return true;
     cog_web_end_loop();
     return false;
 }
