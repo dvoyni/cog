@@ -9,6 +9,7 @@
 #include "cog/math.h"
 #include "cog/plugins/platform.h"
 #include "cog/plugins/fs.h"
+#include "cog/plugins/text_input.h"
 #include "cog/plugins/gfx.h"
 #include "cog/plugins/audio.h"
 #include "cog/plugins/ecs.h"

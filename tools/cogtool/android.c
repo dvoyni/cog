@@ -7,8 +7,9 @@
 //                              the launcher icon at each density, from --icon, compiled and linked by aapt2
 //     classes.dex              CogActivity's, from the Android cog zip, given as --cog
 //     lib/<abi>/lib<name>.so   each library, in arm64-v8a or x86_64 by its ELF header, and libcog.so beside it where
-//                              it loads it
-//     assets/                  the --files folder's files and NOTICES.txt, where fs_api->create_disk("") reads
+//                              it loads it, and those of the --plugin-files folders for the ABI
+//     assets/                  the --files folder's files, those of the --plugin-files folders' res/ and NOTICES.txt,
+//                              where fs_api->create_disk("") reads
 //
 // every entry stored, so the libraries load from the APK and the assets read in place, aligned by zipalign to 16 KB
 // pages and signed by apksigner with the release key the flags give, else the debug key, ~/.android/debug.keystore,
@@ -50,15 +51,16 @@ static const char executable_suffix[] = ".exe";
 static const char executable_suffix[] = "";
 #endif
 
-// The ABIs cog builds for Android, and the Zig target each is built with.
+// The ABIs cog builds for Android, the Zig target each is built with, and its part of a --plugin-files folder, named as
+// its cog zip is.
 typedef struct abi {
     uint16_t machine;
-    const char *name, *target;
+    const char *name, *target, *part;
 } abi;
 
 static const abi abis[] = {
-    {elf_machine_aarch64, "arm64-v8a", "aarch64-linux-android"},
-    {elf_machine_x86_64, "x86_64", "x86_64-linux-android"},
+    {elf_machine_aarch64, "arm64-v8a", "aarch64-linux-android", "android-aarch64"},
+    {elf_machine_x86_64, "x86_64", "x86_64-linux-android", "android-x86_64"},
 };
 constexpr size_t abi_count = sizeof abis / sizeof *abis;
 
@@ -208,7 +210,7 @@ static const abi *read_library_abi(const char *path, elf_file *elf) {
         fail("%s: a library for machine %u, not arm64-v8a or x86_64, the ABIs cog builds for Android; %s", path,
              elf->machine, how_to_build);
     if (elf->type != elf_type_shared || elf->interpreter)
-        fail("%s: an executable, not a shared library, which Android loads the game as; link it with -shared", path);
+        fail("%s: an executable, not a shared library, which Android loads; link it with -shared", path);
     return found;
 }
 
@@ -233,6 +235,32 @@ static char *find_libcog_for(const bundle *b, const char *path, const abi *libra
              "or link libcog.a to bundle both ABIs",
              path, b->cog, library->name, library->target);
     return libcog;
+}
+
+// Adds to b->libraries the library at source, in the APK's lib/<abi>/ as file_name.
+static void ship_library_for(bundle *b, const abi *library, const char *source, const char *file_name) {
+    char *path = join(library->name, file_name);
+    ship_library(b, source, path);
+    free(path);
+}
+
+// Ships the plugin files for the ABI: its CPU's part, and the libraries of every part it takes, in the APK's
+// lib/<abi>/. Fails naming a library that is not a shared one for the ABI, or that is not lib<name>.so right in lib/,
+// where Android finds it and zipalign aligns it.
+static void ship_plugin_files_for(bundle *b, const abi *library) {
+    ship_plugin_files(b, library->part);
+    size_t first = b->library_count;
+    ship_plugin_libraries(b, library->part, library->name);
+    for (size_t i = first; i < b->library_count; i++) {
+        const char *source = b->libraries[i].source, *file_name = b->libraries[i].path + strlen(library->name) + 1;
+        if (strchr(file_name, '/') || !is_library_name(file_name))
+            fail("%s: not named lib<name>.so right in lib/, as Android loads a library; rename it", source);
+        elf_file elf;
+        const abi *built_for = read_library_abi(source, &elf);
+        if (built_for != library)
+            fail("%s: a library for %s, which the APK would hold for %s; it belongs in %s/lib/", source,
+                 built_for->name, library->name, built_for->part);
+    }
 }
 
 // ---- the flags
@@ -358,8 +386,11 @@ void android_check(bundle *b) {
         if (library_for_abi[index])
             fail("%s and %s: both for %s; give one library for each ABI", library_for_abi[index], path, library->name);
         library_for_abi[index] = path;
-        if (elf.needs_libcog) free(find_libcog_for(b, path, library));
+        ship_library_for(b, library, path, name);
+        if (elf.needs_libcog) ship_library_for(b, library, find_libcog_for(b, path, library), "libcog.so");
     }
+    for (size_t i = 0; i < abi_count; i++)
+        if (library_for_abi[i]) ship_plugin_files_for(b, &abis[i]);
     char *dex = join(b->cog, "classes.dex");
     if (system_kind(dex) != entry_file)
         fail("--cog %s: holds no classes.dex; give the folder an Android cog zip was unpacked into", b->cog);
@@ -632,6 +663,17 @@ static found_file *add_file(found_file *files, size_t *count, size_t *capacity, 
     return files;
 }
 
+// Adds each of the added files to files as add_file does, its path under folder.
+static found_file *add_files_in(found_file *files, size_t *count, size_t *capacity, const found_file *added,
+                                size_t added_count, const char *folder) {
+    for (size_t i = 0; i < added_count; i++) {
+        found_file file = added[i];
+        file.path = join(folder, added[i].path);
+        files = add_file(files, count, capacity, file);
+    }
+    return files;
+}
+
 void android_write(bundle *b) {
     android_tools tools;
     android_find_tools(&tools);
@@ -664,30 +706,14 @@ void android_write(bundle *b) {
     system_run((const char *const[]){tools.aapt2, "link", "--output-to-dir", "-o", linked, "--manifest", manifest,
                                      "-I", tools.android_jar, compiled, nullptr});
 
-    // The APK's entries: aapt2's, the dex, each library with libcog.so beside it where it loads it, then the assets.
+    // The APK's entries: aapt2's, the dex, the libraries, then the assets.
     size_t count = 0, capacity = 0;
     found_file *files = find_files(linked, &count);
     capacity = count;
     char *dex = join(b->cog, "classes.dex");
     files = add_file(files, &count, &capacity, file_at(dex, "classes.dex"));
-    for (size_t i = 0; i < b->binary_count; i++) {
-        elf_file elf;
-        const abi *library = read_library_abi(b->binaries[i], &elf);
-        char *folder = join("lib", library->name), *entry = join(folder, library_file);
-        files = add_file(files, &count, &capacity, file_at(b->binaries[i], entry));
-        if (elf.needs_libcog) {
-            char *libcog = find_libcog_for(b, b->binaries[i], library), *libcog_entry = join(folder, "libcog.so");
-            files = add_file(files, &count, &capacity, file_at(libcog, libcog_entry));
-            free(libcog_entry);
-        }
-        free(entry);
-        free(folder);
-    }
-    for (size_t i = 0; i < b->shipped_count; i++) {
-        char *entry = join("assets", b->shipped[i].path);
-        files = add_file(files, &count, &capacity, file_at(b->shipped[i].source, entry));
-        free(entry);
-    }
+    files = add_files_in(files, &count, &capacity, b->libraries, b->library_count, "lib");
+    files = add_files_in(files, &count, &capacity, b->shipped, b->shipped_count, "assets");
     char *unaligned = join(work, "unaligned.apk"), *aligned = join(work, "aligned.apk"),
          *signed_apk = join(work, "signed.apk");
     write_zip(files, count, unaligned);

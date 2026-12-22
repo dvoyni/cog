@@ -123,7 +123,7 @@ void platform_set_cursor_locked(bool locked) {
 
 void platform_set_text_input(cog_text_input kind) {
     if ((unsigned)kind > COG_TEXT_INPUT_PASSWORD) {
-        core_api->fail_at_call("platform_api->set_text_input", "kind %d is not a cog_text_input", (int)kind);
+        core_api->fail_at_call("text_input_api->set_text_input", "kind %d is not a cog_text_input", (int)kind);
         return;
     }
     RECORD((window.changes.text_input_set = true, window.changes.text_input = kind));
@@ -174,7 +174,7 @@ cog_rect cog_window_cut_rect(cog_size size, cog_rect rect) {
     return (cog_rect){left, top, right - left, bottom - top};
 }
 
-cog_rect platform_get_window_keyboard_area(void) {
+cog_rect platform_get_keyboard_area(void) {
     return snapshot().state.keyboard_area;
 }
 

@@ -161,7 +161,7 @@ SCRATCH_TEST(bundle_web_ships_the_plugin_files_res_beside_the_page_and_refuses_a
     CHECK(system_remove_tree(in.out));
 
     const char *library = write_scratch("plugin/web/lib/library.wasm", "x");
-    BUNDLE_FAILS(in, TEXTS(library, "a web bundle takes no library", "statically"), "--plugin-files", plugin, in.game);
+    BUNDLE_FAILS(in, TEXTS(library, "bundle web takes no library", "statically"), "--plugin-files", plugin, in.game);
     system_remove(library);
     const char *page = write_scratch("plugin/all/res/index.html", "mine");
     BUNDLE_FAILS(in, TEXTS(page, "in the place of index.html"), "--plugin-files", plugin, in.game);

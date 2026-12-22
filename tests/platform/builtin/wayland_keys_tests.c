@@ -141,7 +141,7 @@ static void tap(uint32_t code) {
 // What was typed since the last call, as the next update reads it.
 static void read_typed(char *typed, size_t size) {
     cog_input_snapshot();
-    snprintf(typed, size, "%s", platform_api->get_text_input());
+    snprintf(typed, size, "%s", text_input_api->get_text_input());
 }
 
 // A child that exited with 0 having written nothing: no failed check and no log, error or other.
@@ -638,11 +638,11 @@ static int body_toggling_text_input(void *) {
     cog_wayland_hear_text_input_enter();
     static const cog_text_input kinds[] = {COG_TEXT_INPUT_TEXT, COG_TEXT_INPUT_NUMBER, COG_TEXT_INPUT_URL};
     for (int i = 0; i < 3; i++) {
-        platform_api->set_text_input(kinds[i]);
+        text_input_api->set_text_input(kinds[i]);
         platform_api->test_step();
-        platform_api->set_text_input(COG_TEXT_INPUT_PASSWORD);
+        text_input_api->set_text_input(COG_TEXT_INPUT_PASSWORD);
         platform_api->test_step();
-        platform_api->set_text_input(COG_TEXT_INPUT_OFF);
+        text_input_api->set_text_input(COG_TEXT_INPUT_OFF);
         platform_api->test_step();
     }
     toggles_read.round_trip = cog_wayland.wl_display_roundtrip(cog_wayland_connection());

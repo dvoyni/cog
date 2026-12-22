@@ -39,7 +39,7 @@ static uint32_t asked_on_thread;
 
 static void update(void *) {
     if (ask < 0) return;
-    platform_api->set_text_input(ask ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
+    text_input_api->set_text_input(ask ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
     asked_on_thread = core_api->job_get_thread_index();
     ask = -1;
 }
@@ -60,7 +60,7 @@ static void turn(bool enabled) {
 
 // The text the last update read.
 static void copy_text(char out[64]) {
-    snprintf(out, 64, "%s", platform_api->get_text_input());
+    snprintf(out, 64, "%s", text_input_api->get_text_input());
 }
 
 // Asked from the update, applied at the next frame.
@@ -80,8 +80,8 @@ static int body_asking_from_the_update(void *) {
     responds[3] = cog_macos_text_view_responds();
     platform_api->test_step();
     responds[4] = cog_macos_text_view_responds();
-    platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
-    platform_api->set_text_input(COG_TEXT_INPUT_OFF);
+    text_input_api->set_text_input(COG_TEXT_INPUT_TEXT);
+    text_input_api->set_text_input(COG_TEXT_INPUT_OFF);
     platform_api->test_step();
     responds[5] = cog_macos_text_view_responds();
     return 0;
@@ -181,7 +181,7 @@ static int body_turning_off(void *) {
     marked_after = cog_macos_has_marked_text();
     responds_after = cog_macos_text_view_responds();
     copy_text(committed_off);
-    snprintf(composition_off, sizeof composition_off, "%s", platform_api->get_text_composition().text);
+    snprintf(composition_off, sizeof composition_off, "%s", text_input_api->get_text_composition().text);
     return 0;
 }
 
@@ -213,7 +213,7 @@ static char composition_texts[4][64];
 
 static void read_composition(int at) {
     describe_input_events(composition_events[at], sizeof composition_events[at]);
-    compositions[at] = platform_api->get_text_composition();
+    compositions[at] = text_input_api->get_text_composition();
     snprintf(composition_texts[at], sizeof composition_texts[at], "%s", compositions[at].text);
 }
 
@@ -304,7 +304,7 @@ static float scale;
 
 static int body_placing(void *) {
     turn(true);
-    platform_api->set_text_input_area((cog_rect){40, 60, 100, 20}, 12);
+    text_input_api->set_text_input_area((cog_rect){40, 60, 100, 20}, 12);
     platform_api->test_step();
     cog_macos_first_rect(first_rect);
     cog_macos_content_on_screen(content);

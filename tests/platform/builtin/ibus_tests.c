@@ -169,7 +169,7 @@ static void settle(void) {
 // What was typed since the last call, as the next update reads it.
 static void read_typed(char *typed, size_t size) {
     cog_input_snapshot();
-    snprintf(typed, size, "%s", platform_api->get_text_input());
+    snprintf(typed, size, "%s", text_input_api->get_text_input());
 }
 
 // A child that exited with 0 having written nothing: no failed check and no log, error or other.

@@ -4,10 +4,12 @@
 //         Info.plist
 //         MacOS/<executable>, and libcog.dylib beside it where the executable loads it, by the rpath of the macOS
 //             zip's link line, @executable_path
-//         Resources/: the --files folder's files, NOTICES.txt and AppIcon.icns, where fs_api->create_disk("") reads
+//         Frameworks/: the libraries of the --plugin-files folders, where there are any
+//         Resources/: the --files folder's files, those of the --plugin-files folders' res/, NOTICES.txt and
+//             AppIcon.icns, where fs_api->create_disk("") reads
 //
-// signed ad hoc, or with --sign's identity, the hardened runtime and a secure timestamp, then notarized and stapled
-// with --notarize, on a Mac. Off a Mac it is written unsigned, with a warning.
+// signed, the libraries before the app, ad hoc, or with --sign's identity, the hardened runtime and a secure timestamp,
+// then notarized and stapled with --notarize, on a Mac. Off a Mac it is written unsigned, with a warning.
 
 #include "cogtool.h"
 
@@ -30,6 +32,8 @@ void macos_check(bundle *b) {
     apple_executable executable;
     const char *problem = apple_read_executable(b->binaries[0], &executable);
     if (problem) fail("%s: not an arm64 Mach-O executable: %s", b->binaries[0], problem);
+    ship_plugin_files(b, "macos-aarch64");
+    ship_plugin_libraries(b, "macos-aarch64", "");
     if (!executable.loads_libcog) return;
     char *library = join(b->cog, "lib/libcog.dylib");
     if (system_kind(library) != entry_file)
@@ -107,6 +111,13 @@ static void write_info_plist(const bundle *b, const char *executable, const char
 }
 
 #if defined(__APPLE__)
+// Signs the library at path in folder as the app is.
+static void sign_library(const bundle *b, const char *folder, const char *path) {
+    char *library = join(folder, path);
+    apple_sign(library, b->sign, nullptr);
+    free(library);
+}
+
 // Notarizes the signed app: notarytool submits a zip of it with the credentials notarytool store-credentials saved
 // in the keychain under profile, and waits for Apple's answer; stapler then staples the ticket to the app.
 static void notarize(const char *app, const char *profile) {
@@ -129,12 +140,14 @@ void macos_write(bundle *b) {
     char *app = join(b->out, app_name);
     if (system_kind(app) != entry_missing && !system_remove_tree(app))
         fail("%s: cannot replace it: %s", app, system_error());
-    char *contents = join(app, "Contents"), *macos = join(contents, "MacOS"), *resources = join(contents, "Resources");
+    char *contents = join(app, "Contents"), *macos = join(contents, "MacOS"), *resources = join(contents, "Resources"),
+         *frameworks = join(contents, "Frameworks");
 
     // The executable, and the library beside it.
     const char *executable = base_name(b->binaries[0]);
     copy_executable_and_library(b, macos, libcog);
 
+    if (b->library_count) copy_files(b->libraries, b->library_count, frameworks);
     copy_files(b->shipped, b->shipped_count, resources);
     char *icns = join(resources, "AppIcon.icns");
     write_icns(&b->icons, icns);
@@ -143,11 +156,8 @@ void macos_write(bundle *b) {
 
 #if defined(__APPLE__)
     // Code inside the app is signed before the app that seals it.
-    if (b->library) {
-        char *library = join(macos, libcog);
-        apple_sign(library, b->sign, nullptr);
-        free(library);
-    }
+    if (b->library) sign_library(b, macos, libcog);
+    for (size_t i = 0; i < b->library_count; i++) sign_library(b, frameworks, b->libraries[i].path);
     apple_sign(app, b->sign, nullptr);
     if (b->notarize) notarize(app, b->notarize);
 #else
@@ -157,6 +167,7 @@ void macos_write(bundle *b) {
 #endif
     free(info);
     free(icns);
+    free(frameworks);
     free(resources);
     free(macos);
     free(contents);

@@ -44,6 +44,6 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
     return (void *)&api;
 }
 
-void platform_fs_register(void) {
+void cog_platform_register_fs(void) {
     cog_api_register(COG_FS_API, construct_api, nullptr);
 }

@@ -6,7 +6,8 @@
 //         Info.plist                   the app's keys, and the icon's that actool adds
 //         Assets.car, AppIcon60x60@2x.png, AppIcon76x76@2x~ipad.png
 //                                      the icon, from the asset catalog actool compiles
-//         the --files folder's files and NOTICES.txt, where fs_api->create_disk("") reads
+//         the --files folder's files, those of the --plugin-files folders' res/ and NOTICES.txt, where
+//                                      fs_api->create_disk("") reads
 //         embedded.mobileprovision     --profile, in a device app signed with --sign
 //
 // signed by codesign with --sign's identity and the entitlements --profile grants. A Simulator app, and a device app
@@ -392,6 +393,7 @@ void ios_check(bundle *b) {
     if (executable.loads_libcog)
         fail("%s: it loads libcog.dylib, which an iOS app never ships; link the iOS cog zip's libcog.a", path);
 
+    ship_plugin_files(b, "ios-aarch64");
     check_place(b, base_name(path));
     for (size_t i = 0; i < sizeof own_files / sizeof *own_files; i++) check_place(b, own_files[i]);
 #if defined(__APPLE__)
