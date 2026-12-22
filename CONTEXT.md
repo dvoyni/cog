@@ -45,3 +45,15 @@ _Avoid_: storage, kernel, plugin store
 **Network**:
 cog's API to servers: the HTTPS requests a game makes and the WebSockets it holds open, through each system's own client.
 _Avoid_: net, HTTP client, online, sockets
+
+**Request**:
+One HTTPS call to a server, sent whole and polled until its answer comes or it fails.
+_Avoid_: fetch, download, transfer
+
+**Answer**:
+What a server sends back for a request, its status and its body. A 404 is an answer; a request fails only where none came, or not whole.
+_Avoid_: response, result, reply
+
+**Linger**:
+How long quitting and suspending wait for a request still in flight, in seconds; none unless the game asks.
+_Avoid_: grace period, keepalive, flush
