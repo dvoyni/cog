@@ -6,7 +6,7 @@
 // wide and a line 20 high, its baseline 15 below the line's top. Most are Go's tests at 6986f91c
 // (libs/ui/wrappedtext_test.go, baseline_test.go and gridpixel_test.go), with their numbers, but where cog's rules
 // changed, which each says: Go's labels were centred down their box where cog's sit at its top, and its elements were
-// sized by their content where cog's need AUTO.
+// sized by their content where cog's need AUTO. A Chinese label, whose words are gfx's to tell, is measured by gfx.
 
 #include "ui/builtin/ui.h"
 #include "cog.h"
@@ -344,6 +344,34 @@ STAND_IN_TEST(layout_shrinks_no_text_below_its_height_but_a_size_set_beats_it) {
     check_rect((cog_rect){0, 0, 100, 40}, t.items[text].box.rect);
     check_rect((cog_rect){0, 40, 10, 20}, t.items[tall].box.rect);
     check_rect((cog_rect){0, 0, 100, 10}, t.items[set].box.rect);
+}
+
+// A Chinese label with no spaces, measured by gfx, shrinks into a row three characters wide and wraps there, where its
+// whole sentence would stick out.
+TEST_CHILD(chinese_label) {
+    test_compose_headless();
+    cog_gfx_font font = gfx_api->font_get("cog:fonts/default");
+    cog_gfx_text_style style = {.size = 20};
+    cog_gfx_text three = gfx_api->text_create(core_api->new_resource_id(), font, "造成1", &style);
+    cog_gfx_text label = gfx_api->text_create(core_api->new_resource_id(), font, "造成1点伤害。", &style);
+    cog_vec2 size = gfx_api->text_get_info(three).size;
+    CHECK(size.x > 0);
+    tree t = {};
+    cog_ui_element set = row;
+    set.flags = COG_UI_AUTO_HEIGHT;
+    set.width = size.x;
+    uint32_t root = add(&t, NONE, set);
+    uint32_t shrunk = add(&t, root, (cog_ui_element){.text = label, .flags = COG_UI_AUTO_SIZE | COG_UI_WRAP});
+    lay_out(&t, root, screen);
+    // "造成1", "点伤" and "害。", their height rounded up to a whole unit as layout rounds a text's.
+    CHECK_EQ_FLOAT(size.x, t.items[shrunk].box.rect.w, 1e-3);
+    CHECK_EQ_FLOAT(ceilf(3 * size.y), t.items[shrunk].box.rect.h, 1e-3);
+}
+
+TEST(layout_shrinks_a_chinese_label_below_its_whole_sentence_and_wraps_it) {
+    struct test_child child;
+    SPAWN(chinese_label, &child);
+    check_child(&child);
 }
 
 // ---- baselines

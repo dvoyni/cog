@@ -1,13 +1,14 @@
 // Text layout (api.md, Fonts; architecture.md, Graphics, Fonts): kerning and letter spacing, lines broken at line
-// breaks and at spaces within max_width, a word too wide for its line broken between its characters, aligned within the
-// block, spaced by line_height and placed by the pivot, a pixel font's glyphs on whole design pixels throughout, and
-// each glyph's sprite, place and byte offset; through gfx.h with no adapter, and through cog/test.h, the same from a
-// job as from the update, right after the font's create. Texts as resources: refused and ignored with no adapter;
-// through cog/test.h, ready once their glyphs are uploaded, laid out as gfx_api->font_layout_text lays them out, kept
-// until an update is whole, waiting for a font id still loading, and created and updated from a background job;
-// measured by gfx_api->text_get_info as layout gives it, wrapped and not, its revision moved by changes alone, a NULL
-// string or style keeping its own, and measuring 0 on any thread while its font id loads. Strings are measured through
-// texts. The test fonts are vendor/test_fonts/'s: Lato kerns.
+// breaks and, within max_width, at spaces and beside Chinese and Japanese characters, a word too wide for its line
+// broken between its characters, aligned within the block, spaced by line_height and placed by the pivot, a pixel
+// font's glyphs on whole design pixels throughout, and each glyph's sprite, place and byte offset; through gfx.h with
+// no adapter, and through cog/test.h, the same from a job as from the update, right after the font's create. Texts as
+// resources: refused and ignored with no adapter; through cog/test.h, ready once their glyphs are uploaded, laid out as
+// gfx_api->font_layout_text lays them out, kept until an update is whole, waiting for a font id still loading, and
+// created and updated from a background job; measured by gfx_api->text_get_info as layout gives it, wrapped and not,
+// its widest word included, its revision moved by changes alone, a NULL string or style keeping its own, and measuring
+// 0 on any thread while its font id loads. Strings are measured through texts. The test fonts are vendor/test_fonts/'s:
+// Lato kerns.
 
 #include "core/builtin/core.h"
 #include "gfx/builtin/gfx.h"
@@ -231,6 +232,92 @@ TEST(a_string_of_ideographs_with_no_spaces_wraps_at_max_width) {
                          &style, breaks));
     CHECK(same_places(wraps, breaks, 6));
     gfx_api->font_destroy(cjk);
+}
+
+// string with a '|' at each place a line of it may break: where, after "a ", the line at the width of all before a
+// place ends there, laid out as a line break there lays it out, and not at a break before it.
+static const char *show_breaks(cog_gfx_font font, const char *string) {
+    static char shown[256];
+    char whole[128], start[128], broken[128];
+    snprintf(whole, sizeof whole, "a %s", string);
+    cog_gfx_text_style style = {.size = 10, .pivot = top_left};
+    size_t written = 0;
+    for (const char *at = whole + 2, *next = at; *at; at = next) {
+        if (at > whole + 2) {
+            snprintf(start, sizeof start, "%.*s", (int)(at - whole), whole);
+            snprintf(broken, sizeof broken, "%s\n%s", start, at);
+            cog_gfx_text_style wrapped = style;
+            wrapped.max_width = measure(font, start, &style).x;
+            cog_gfx_text_glyph wraps[128], breaks[128];
+            uint32_t count = LAY(font, whole, &wrapped, wraps);
+            if (LAY(font, broken, &wrapped, breaks) == count && same_places(wraps, breaks, count))
+                shown[written++] = '|';
+        }
+        cog_gfx_next_character(&next);
+        memcpy(shown + written, at, (size_t)(next - at));
+        written += (size_t)(next - at);
+    }
+    shown[written] = 0;
+    return shown;
+}
+
+TEST(a_line_breaks_beside_a_chinese_or_japanese_character_but_before_no_closing_mark_and_after_no_opening_one) {
+    // Characters the font lacks are laid out as its missing glyph.
+    cog_gfx_font font = gfx_api->font_get("cog:fonts/default");
+    CHECK_EQ_STR("造|成|1|点|伤|害。", show_breaks(font, "造成1点伤害。"));
+    CHECK_EQ_STR("ユ|ニッ|ト|を|Denis|に", show_breaks(font, "ユニットをDenisに"));
+    CHECK_EQ_STR("他|说：|“你|好”。|然|后", show_breaks(font, "他说：“你好”。然后"));
+    CHECK_EQ_STR("说|明|——|没|有……|吧", show_breaks(font, "说明——没有……吧"));
+    CHECK_EQ_STR("彼|は|「チョ|コ|レー|ト」|を|買っ|た", show_breaks(font, "彼は「チョコレート」を買った"));
+    // Marks for vertical text, halfwidth katakana, and an ideograph past U+FFFF.
+    CHECK_EQ_STR("中|︵中︶|中", show_breaks(font, "中︵中︶中"));
+    CHECK_EQ_STR("ｶﾞｯ|ﾂ｡|｢ｱ｣", show_breaks(font, "ｶﾞｯﾂ｡｢ｱ｣"));
+    CHECK_EQ_STR("中|𠀀|中", show_breaks(font, "中𠀀中"));
+}
+
+TEST(korean_breaks_at_its_spaces_alone_and_no_line_breaks_at_a_no_break_space) {
+    cog_gfx_font font = gfx_api->font_get("cog:fonts/default");
+    CHECK_EQ_STR("유닛(A)을 |빈 |칸에 |배치하고", show_breaks(font, "유닛(A)을 빈 칸에 배치하고"));
+    CHECK_EQ_STR("well-known, |isn't |it?", show_breaks(font, "well-known, isn't it?"));
+    CHECK_EQ_STR("价|格\u00A0中\u202F文", show_breaks(font, "价格\u00A0中\u202F文"));
+    // A Korean word too wide for a line of its own breaks between its characters.
+    cog_gfx_text_style style = {.size = 10, .pivot = top_left};
+    cog_gfx_text_style wrapped = style;
+    wrapped.max_width = measure(font, "배치", &style).x;
+    cog_gfx_text_glyph wraps[4], breaks[4];
+    CHECK_EQ_UINT(4, LAY(font, "배치하고", &wrapped, wraps));
+    CHECK_EQ_UINT(4, LAY(font, "배치\n하고", &wrapped, breaks));
+    CHECK(same_places(wraps, breaks, 4));
+}
+
+TEST(word_width_is_the_widest_piece_no_line_breaks_and_a_text_wrapped_at_it_breaks_none) {
+    cog_gfx_font font = gfx_api->font_get("cog:fonts/default");
+    cog_gfx_text_style style = {.size = 10, .pivot = top_left};
+    static const struct {
+        const char *string, *widest, *broken;
+    } cases[] = {
+        {"造成1点伤害。", "害。", "造成\n1点\n伤\n害。"},
+        {"ユニットをDenisに", "Denis", "ユニットを\nDenis\nに"},
+        {"유닛을 배치하고", "배치하고", "유닛을 \n배치하고"},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), font, cases[i].string, &style);
+        float width = gfx_api->text_get_info(text).word_width;
+        CHECK_EQ_FLOAT(measure(font, cases[i].widest, &style).x, width, 1e-4);
+        cog_gfx_text_style wrapped = style;
+        wrapped.max_width = width;
+        cog_gfx_text_glyph wraps[32], breaks[32];
+        uint32_t count = LAY(font, cases[i].string, &wrapped, wraps);
+        CHECK_EQ_UINT(count, LAY(font, cases[i].broken, &wrapped, breaks));
+        CHECK(same_places(wraps, breaks, count));
+        // The same whatever max_width is, one that breaks its words included.
+        for (float share = 0.5f; share <= 2; share *= 2) {
+            wrapped.max_width = width * share;
+            gfx_api->text_update(text, nullptr, &wrapped);
+            CHECK_EQ_FLOAT(width, gfx_api->text_get_info(text).word_width, 1e-4);
+        }
+        gfx_api->text_destroy(text);
+    }
 }
 
 TEST(trailing_spaces_widen_no_line_and_keep_their_places) {

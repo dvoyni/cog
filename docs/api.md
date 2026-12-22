@@ -1197,7 +1197,7 @@ typedef enum cog_gfx_text_align {
 
 typedef struct cog_gfx_text_style {
     float              size;             // em size, in the caller's units: world units for text entities
-    float              max_width;        // wraps at spaces and is the block's width; 0 = only at '\n'
+    float              max_width;        // wraps at spaces and beside Chinese and Japanese characters, and is the block's width; 0 = only at '\n'
     cog_gfx_text_align align;
     float              line_height;      // times the font's line height; 0 = 1
     float              letter_spacing;   // extra advance of each character, in ems
@@ -1229,7 +1229,7 @@ typedef struct cog_gfx_text_info {
     cog_gfx_text_style style;            // as last asked for
     cog_vec2           size;             // at its style: max_width wide when it wraps
     cog_vec2           unwrapped_size;   // the exact string's, broken only at '\n', whatever max_width
-    float              word_width;       // its widest word: the least it wraps to with no word broken
+    float              word_width;       // its widest word, what lies between two places a line may break: the least it wraps to with no word broken
     float              baseline;         // its first baseline, down from its top
     uint64_t           revision;         // moves on each change of its string or style, and on nothing else
     const char        *string;           // UTF-8, as last asked for; valid until its string changes or it is destroyed
@@ -1239,7 +1239,7 @@ typedef struct cog_gfx_text_info {
 // each a code point with the combining marks (Mn) after it, and at its end. An offset inside a character stands for
 // the character's start, and one past the end for the end. A caret is 0 wide, at the pen, as high as its line.
 typedef struct cog_gfx_text_line {
-    uint32_t first, last;   // its first and last caret places, the last before its line break, before its last space where it wraps, after its last character where it breaks inside a word, or at the text's end
+    uint32_t first, last;   // its first and last caret places, the last before its line break, before its last space where it wraps at one, after its last character where it breaks with none, or at the text's end
     uint32_t index;         // from 0 at the top
 } cog_gfx_text_line;
 
@@ -1463,7 +1463,7 @@ typedef struct cog_gfx_font_face {
 } cog_gfx_font_face;
 
 // A place a caret stands in a text's layout: before a character, at the text's end, or at the end of a line broken
-// inside a word, after its last character.
+// with no space, after its last character.
 typedef struct cog_gfx_caret_place {
     uint32_t offset;   // the character's byte offset, the string's length at its end, or the next line's first
     uint32_t line;     // the line it is on, from 0 at the top
@@ -1471,7 +1471,7 @@ typedef struct cog_gfx_caret_place {
 } cog_gfx_caret_place;
 
 // A text's whole layout, which never changes once whole: its glyphs, and its caret places, every character's start
-// and the text's end, by offset and so line by line, every line holding one at least. A line broken inside a word
+// and the text's end, by offset and so line by line, every line holding one at least. A line broken with no space
 // ends with a place at the offset the next line starts at, which stands for that next line's start.
 typedef struct cog_gfx_text_layout {
     cog_gfx_font                font;          // the text's font, which laid it out
@@ -1605,7 +1605,7 @@ Many images packed into one texture, so what draws from them batches. An atlas h
 
 ### Fonts
 
-A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. It breaks at every `'\n'` and, within `max_width`, at spaces; a word too wide for a line of its own breaks between characters, and only a character wider than `max_width` reaches past it. The block is `max_width` wide when it wraps, else as wide as its widest line; a line's trailing spaces widen nothing, and its alignment places it within the block. A `cog_gfx_text` is such a layout kept as a resource, laid out on the main thread, ready once its glyphs are, and measured at once, on any thread, from the string and style last asked for: its measures are 0 while its font loads, and the string `gfx_api->text_get_info` gives stays valid until the text's string changes or the text is destroyed. Fonts have no measuring call: a string is measured by making a text of it. A character is a code point with the combining marks (Mn) after it, which layout keeps together, letter spacing following the last; a text's caret calls stand between characters, on the layout it draws, once it is ready, and at its origin before. An IME's composition set on a text is laid out and drawn inserted in it, and its caret calls answer on the text as shown, while its info keeps the committed string. See architecture.md.
+A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. It breaks at every `'\n'` and, within `max_width`, at spaces and beside Chinese and Japanese characters, but not before one that may not start a line, such as `。`, `」` or a small kana, nor after one that may not end it, such as `「`; Korean breaks at its spaces. A word, what lies between two such places, too wide for a line of its own breaks between characters, and only a character wider than `max_width` reaches past it. So a wrapping Chinese or Japanese label's `word_width` is a character or two, and where its room is short it may shrink to a column that narrow, which a minimum width prevents. The block is `max_width` wide when it wraps, else as wide as its widest line; a line's trailing spaces widen nothing, and its alignment places it within the block. A `cog_gfx_text` is such a layout kept as a resource, laid out on the main thread, ready once its glyphs are, and measured at once, on any thread, from the string and style last asked for: its measures are 0 while its font loads, and the string `gfx_api->text_get_info` gives stays valid until the text's string changes or the text is destroyed. Fonts have no measuring call: a string is measured by making a text of it. A character is a code point with the combining marks (Mn) after it, which layout keeps together, letter spacing following the last; a text's caret calls stand between characters, on the layout it draws, once it is ready, and at its origin before. An IME's composition set on a text is laid out and drawn inserted in it, and its caret calls answer on the text as shown, while its info keeps the committed string. See architecture.md.
 
 ```c
     // Fonts.
