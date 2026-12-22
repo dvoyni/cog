@@ -167,7 +167,7 @@ static void hearing_vlog(cog_log_level level, const char *fmt, va_list args) {
     wrapped_core->vlog(level, fmt, args);
 }
 
-static void *wrap_vlog(const void *current, uint32_t *) {
+static void *wrap_vlog(void *, const void *current, uint32_t *) {
     wrapped_core = current;
     vlog_wrapper = *wrapped_core;
     vlog_wrapper.vlog = hearing_vlog;
@@ -176,7 +176,7 @@ static void *wrap_vlog(const void *current, uint32_t *) {
 
 TEST_CHILD(logs_through_a_vlog_wrapper) {
     cog_plugin_register_builtins();
-    cog_plugin_register(COG_CORE_API, wrap_vlog);
+    cog_api_register(COG_CORE_API, wrap_vlog, nullptr);
     test_get_apis();
     core_api->log(COG_LOG_INFO, "%d %s", 3, "pears");
     core_api->set_background_budget(-1);     // core's own error

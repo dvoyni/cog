@@ -902,7 +902,7 @@ typedef struct cog_gfx_readback_object cog_gfx_readback_object;
 // The room for the reason a hook gives.
 constexpr size_t cog_gfx_why_size = 512;
 
-// What base calls its implementation through, all the main thread's: an implementation's plugin constructor fills every
+// What base calls its implementation through, all the main thread's: an implementation's API constructor fills every
 // one before anything calls gfx.
 typedef struct cog_gfx_device_hooks {
     // Whether the device has been made. Uploads and writes that find none wait until cog_gfx_upload_waiting.
@@ -1018,7 +1018,7 @@ extern uint32_t cog_gfx_screen_remakes;
 void cog_gfx_readback_land(cog_gfx_readback_object *readback, cog_bytes data);
 
 // Registers gfx's loaders, for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and "*.bin": plugin.c's, called by an
-// implementation's plugin constructor. Each creates through the registry's gfx.
+// implementation's register function. Each creates through the registry's gfx.
 void cog_gfx_register_loaders(void);
 
 // ---- The api (architecture.md, Plugins): the functions of gfx's api that base implements, each named gfx_ and its

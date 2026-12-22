@@ -1,4 +1,4 @@
-// Headless gfx's plugin constructor, the hooks it gives base and the api it registers: builtin's resources, shaders,
+// Headless gfx's register function, the hooks it gives base and the api it registers: builtin's resources, shaders,
 // texts, passes and draws with no GPU behind them (architecture.md, Headless gfx and Plugins; api.md, gfx; headless.h).
 
 #include "gfx/headless/headless.h"
@@ -110,8 +110,8 @@ static const cog_gfx_api api = {
     .lose_device = cog_gfx_lose_device,
 };
 
-void *cog_gfx_headless_plugin(const void *current, uint32_t *out_version) {
-    (void)current; // headless gfx replaces whatever is there
+// headless gfx, in the place of whatever is there.
+static void *construct_api(void *, const void *, uint32_t *out_version) {
     cog_gfx_hooks = (cog_gfx_device_hooks){
         .has_device = cog_gfx_headless_has_device,
         .make = cog_gfx_headless_make,
@@ -134,7 +134,11 @@ void *cog_gfx_headless_plugin(const void *current, uint32_t *out_version) {
         .encode_texture_read = cog_gfx_headless_encode_texture_read,
         .encode_buffer_read = cog_gfx_headless_encode_buffer_read,
     };
-    cog_gfx_register_loaders();
     *out_version = COG_GFX_API_VERSION;
     return (void *)&api;
+}
+
+void cog_gfx_headless_register(void) {
+    cog_api_register(COG_GFX_API, construct_api, nullptr);
+    cog_gfx_register_loaders();
 }

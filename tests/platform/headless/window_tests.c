@@ -320,26 +320,26 @@ static void check_frames(void) {
     CHECK_EQ_INT(1, TEST_GFX_CALLS(open_offscreen));
 }
 
-// The gfx constructor makes beneath the counting wrapper, whatever desc says of offscreen.
-static void run_rendering(cog_plugin_constructor constructor, bool offscreen) {
+// The gfx register_gfx registers beneath the counting wrapper, whatever desc says of offscreen.
+static void run_rendering(void (*register_gfx)(void), bool offscreen) {
     compose_core_and_headless_platform();
-    cog_plugin_register(COG_GFX_API, constructor);
-    cog_plugin_register(COG_GFX_API, test_gfx_calls_gfx);
+    register_gfx();
+    cog_api_register(COG_GFX_API, test_gfx_calls_gfx, nullptr);
     test_get_apis();
     platform_api->on_render(render_clearing, nullptr);
     run_checking(&(cog_test_desc){.size = {64, 32}, .offscreen = offscreen}, check_frames);
 }
 
 TEST_CHILD(renders_with_builtin_gfx) {
-    run_rendering(cog_gfx_builtin_plugin, false);
+    run_rendering(cog_gfx_builtin_register, false);
 }
 
 TEST_CHILD(renders_with_builtin_gfx_asked_offscreen) {
-    run_rendering(cog_gfx_builtin_plugin, true);
+    run_rendering(cog_gfx_builtin_register, true);
 }
 
 TEST_CHILD(renders_with_headless_gfx) {
-    run_rendering(cog_gfx_headless_plugin, false);
+    run_rendering(cog_gfx_headless_register, false);
 }
 
 TEST(each_step_renders_into_builtin_gfx_s_offscreen_target_at_the_virtual_window_s_size_through_a_device_loss) {

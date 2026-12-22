@@ -97,8 +97,8 @@ static void test_gfx_calls_lose_device(void) {
     test_gfx_calls_wrapped->lose_device();
 }
 
-// The plugin constructor: current with those calls counted, at current's version.
-static void *test_gfx_calls_gfx(const void *current, uint32_t *out_version) {
+// The API constructor: current with those calls counted, at current's version.
+static void *test_gfx_calls_gfx(void *, const void *current, uint32_t *out_version) {
     (void)out_version; // current's, which the wrapper reports as it is
     test_gfx_calls_wrapped = (const cog_gfx_api *)current;
     test_gfx_calls_api = *test_gfx_calls_wrapped;
@@ -123,7 +123,7 @@ static void *test_gfx_calls_gfx(const void *current, uint32_t *out_version) {
 // A child's composition: the builtins, then the counting gfx, and the apis filled.
 static inline void test_compose_counting_gfx(void) {
     cog_plugin_register_builtins();
-    cog_plugin_register(COG_GFX_API, test_gfx_calls_gfx);
+    cog_api_register(COG_GFX_API, test_gfx_calls_gfx, nullptr);
     test_get_apis();
 }
 

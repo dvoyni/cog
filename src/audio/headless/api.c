@@ -1,4 +1,4 @@
-// Headless audio's plugin constructor, the hooks of base's it fills and the api it registers: builtin's sounds, voices
+// Headless audio's register function, the hooks of base's it fills and the api it registers: builtin's sounds, voices
 // and buses, playing nothing (architecture.md, Headless audio and Plugins; api.md, audio; headless.h).
 
 #include "audio/headless/headless.h"
@@ -60,8 +60,8 @@ static const cog_audio_api api = {
     .test_render = test_render,
 };
 
-void *cog_audio_headless_plugin(const void *current, uint32_t *out_version) {
-    (void)current; // cog's headless audio replaces whatever is there
+// cog's headless audio, in the place of whatever is there.
+static void *construct_api(void *, const void *, uint32_t *out_version) {
     // base's decoders decode every sound, on the web too.
     cog_audio_hooks = (cog_audio_base_hooks){
         .add_voice = cog_audio_headless_add_voice,
@@ -73,7 +73,11 @@ void *cog_audio_headless_plugin(const void *current, uint32_t *out_version) {
         .take_frames = free_frames,
         .take_file = free_file,
     };
-    cog_audio_register_loaders();
     *out_version = COG_AUDIO_API_VERSION;
     return (void *)&api;
+}
+
+void cog_audio_headless_register(void) {
+    cog_api_register(COG_AUDIO_API, construct_api, nullptr);
+    cog_audio_register_loaders();
 }

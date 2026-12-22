@@ -1,4 +1,4 @@
-// tween's plugin constructor and the api it registers (architecture.md, Plugins).
+// tween's register function and the api it registers (architecture.md, Plugins).
 
 #include "tween/builtin/tween.h"
 
@@ -50,8 +50,12 @@ static const cog_tween_api api = {
     .sequence_mark = tween_sequence_mark,
 };
 
-void *cog_tween_builtin_plugin(const void *current, uint32_t *out_version) {
-    (void)current; // cog's tween replaces whatever is there
+// cog's tween, in the place of whatever is there.
+static void *construct_api(void *, const void *, uint32_t *out_version) {
     *out_version = COG_TWEEN_API_VERSION;
     return (void *)&api;
+}
+
+void cog_tween_builtin_register(void) {
+    cog_api_register(COG_TWEEN_API, construct_api, nullptr);
 }

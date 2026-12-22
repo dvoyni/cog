@@ -268,7 +268,7 @@ bool cog_audio_voice_ends_before_render(cog_audio_voice *voice, const cog_audio_
 void cog_audio_voices_end_where(cog_audio_voice **voices, bool (*ends)(cog_audio_voice *voice),
                                 const cog_audio_runs *runs);
 
-// ---- Hooks (hooks.c): what base reaches of its implementation, whose plugin constructor fills them before anything
+// ---- Hooks (hooks.c): what base reaches of its implementation, whose API constructor fills them before anything
 // calls base (architecture.md, Headless). Base names no function of an implementation's.
 
 typedef struct cog_audio_base_hooks {
@@ -308,7 +308,7 @@ extern cog_audio_base_hooks cog_audio_hooks;
 
 // ---- Loaders (sound.c).
 
-// Registers audio's loaders, for "*.ogg", "*.mp3" and "*.wav", from the implementation's plugin constructor: each
+// Registers audio's loaders, for "*.ogg", "*.mp3" and "*.wav", from the implementation's register function: each
 // creates a sound, streamed where its file is larger than COG_SOUND_STREAM_SIZE, through the registry's audio, so an
 // audio a game composed in cog's place is the one whose creates they call.
 void cog_audio_register_loaders(void);

@@ -5,12 +5,13 @@
 // child, stepping offscreen.
 
 #include "cog.h"
+#include "gfx/compose.h"
 #include "run.h"
 #include "test.h"
 
 #include <string.h>
 
-// Runs check as the body on the gfx constructor makes, rendering with render, in a 64 by 48 target.
+// Runs check as the body on the gfx register_gfx registers, rendering with render, in a 64 by 48 target.
 static void (*check_running)(void);
 
 static int body_running(void *) {
@@ -18,9 +19,8 @@ static int body_running(void *) {
     return 0;
 }
 
-static void run_on(cog_plugin_constructor constructor, cog_render_fn render, void (*check)(void)) {
-    cog_plugin_register_builtins();
-    cog_plugin_register(COG_GFX_API, constructor);
+static void run_on(void (*register_gfx)(void), cog_render_fn render, void (*check)(void)) {
+    compose_with_gfx(register_gfx);
     test_get_apis();
     CHECK_EQ_INT(COG_GFX_FORMAT_NONE, gfx_api->get_screen_format());
     platform_api->on_render(render, nullptr);
@@ -76,11 +76,11 @@ static void check_target(void) {
 }
 
 TEST_CHILD(target_on_builtin) {
-    run_on(cog_gfx_builtin_plugin, render_seeing, check_target);
+    run_on(cog_gfx_builtin_register, render_seeing, check_target);
 }
 
 TEST_CHILD(target_on_headless) {
-    run_on(cog_gfx_headless_plugin, render_seeing, check_target);
+    run_on(cog_gfx_headless_register, render_seeing, check_target);
 }
 
 TEST(the_target_and_what_follows_it_have_the_screens_size_on_builtin_and_on_headless) {
@@ -266,11 +266,11 @@ static void check_good_calls(void) {
 }
 
 TEST_CHILD(refused_calls_on_builtin) {
-    run_on(cog_gfx_builtin_plugin, render_calling, check_refused_calls);
+    run_on(cog_gfx_builtin_register, render_calling, check_refused_calls);
 }
 
 TEST_CHILD(refused_calls_on_headless) {
-    run_on(cog_gfx_headless_plugin, render_calling, check_refused_calls);
+    run_on(cog_gfx_headless_register, render_calling, check_refused_calls);
 }
 
 TEST(passes_draws_dispatches_and_reads_refused_log_the_same_errors_on_builtin_and_on_headless) {
@@ -285,11 +285,11 @@ TEST(passes_draws_dispatches_and_reads_refused_log_the_same_errors_on_builtin_an
 }
 
 TEST_CHILD(good_calls_on_builtin) {
-    run_on(cog_gfx_builtin_plugin, render_calling, check_good_calls);
+    run_on(cog_gfx_builtin_register, render_calling, check_good_calls);
 }
 
 TEST_CHILD(good_calls_on_headless) {
-    run_on(cog_gfx_headless_plugin, render_calling, check_good_calls);
+    run_on(cog_gfx_headless_register, render_calling, check_good_calls);
 }
 
 TEST(passes_draws_dispatches_and_reads_taken_log_nothing_on_builtin_and_on_headless) {
@@ -357,11 +357,11 @@ static void check_loss(void) {
 static void render_nothing(void *, cog_gfx_texture) {}
 
 TEST_CHILD(loss_on_builtin) {
-    run_on(cog_gfx_builtin_plugin, render_nothing, check_loss);
+    run_on(cog_gfx_builtin_register, render_nothing, check_loss);
 }
 
 TEST_CHILD(loss_on_headless) {
-    run_on(cog_gfx_headless_plugin, render_nothing, check_loss);
+    run_on(cog_gfx_headless_register, render_nothing, check_loss);
 }
 
 TEST(a_lost_device_reloads_an_ids_buffer_and_calls_the_lost_event_once_on_builtin_and_on_headless) {

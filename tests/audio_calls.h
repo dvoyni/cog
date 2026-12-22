@@ -61,8 +61,8 @@ static void test_audio_calls_resume(void) {
     test_audio_calls_wrapped->resume();
 }
 
-// The plugin constructor: current with those calls counted, at current's version.
-static void *test_audio_calls_audio(const void *current, uint32_t *out_version) {
+// The API constructor: current with those calls counted, at current's version.
+static void *test_audio_calls_audio(void *, const void *current, uint32_t *out_version) {
     (void)out_version; // current's, which the wrapper reports as it is
     test_audio_calls_wrapped = (const cog_audio_api *)current;
     test_audio_calls_api = *test_audio_calls_wrapped;
@@ -79,7 +79,7 @@ static void *test_audio_calls_audio(const void *current, uint32_t *out_version) 
 // A child's composition: the builtins, then the counting audio, and the apis filled.
 static inline void test_compose_counting_audio(void) {
     cog_plugin_register_builtins();
-    cog_plugin_register(COG_AUDIO_API, test_audio_calls_audio);
+    cog_api_register(COG_AUDIO_API, test_audio_calls_audio, nullptr);
     test_get_apis();
 }
 

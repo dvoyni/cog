@@ -1,4 +1,4 @@
-// What every implementation's plugin constructor gives: gfx's loaders and its resource types (architecture.md, Plugins;
+// What every implementation's plugin gives: gfx's loaders and its resource types (architecture.md, Plugins;
 // api.md, gfx; base.h).
 
 #include "gfx/api.h"

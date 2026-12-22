@@ -980,7 +980,7 @@ void platform_vibrate(float strength, float seconds);
 bool platform_log_write(cog_log_level level, const char *line);
 // The loop, each system's own, in its run.c or run.m, which cog_run and cog_test_run call through the registry. Its
 // object file holds the system's entry points too, so the struct naming these brings them into a static link whenever
-// cog_platform_builtin_plugin is (architecture.md, Entry points).
+// cog_platform_builtin_register is (architecture.md, Entry points).
 void platform_run(void);
 int platform_test_run(const cog_test_desc *given, cog_test_fn body, void *payload);
 

@@ -39,8 +39,8 @@ static void test_allocations_free(void *ptr) {
     test_allocations_wrapped->free(ptr);
 }
 
-// The plugin constructor: current with its alloc, realloc and free counted, at current's version.
-static void *test_allocations_core(const void *current, uint32_t *out_version) {
+// The API constructor: current with its alloc, realloc and free counted, at current's version.
+static void *test_allocations_core(void *, const void *current, uint32_t *out_version) {
     (void)out_version; // current's, which the wrapper reports as it is
     test_allocations_wrapped = (const cog_core_api *)current;
     test_allocations_api = *test_allocations_wrapped;
@@ -53,7 +53,7 @@ static void *test_allocations_core(const void *current, uint32_t *out_version) {
 // A child's composition: the builtins, then the counting core, and the apis filled.
 static inline void test_compose_counting_core(void) {
     cog_plugin_register_builtins();
-    cog_plugin_register(COG_CORE_API, test_allocations_core);
+    cog_api_register(COG_CORE_API, test_allocations_core, nullptr);
     test_get_apis();
 }
 

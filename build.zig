@@ -1131,13 +1131,13 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
         calls.addFileArg(b.path(b.fmt("src/{s}/{s}", .{ s.dir, f })));
     };
     for (public_headers) |h| calls.addFileInput(b.path(h));
-    step.dependOn(&headerProgram(b, o, "calls_static", calls_c, &.{"-std=c23"}, .{ .static = static }).step);
+    addCallsRuns(b, o, step, "calls_static", calls_c, .{ .static = static });
 
     // A game registering its components in main() gets the ids after scene's, which keep theirs, with each library.
     const components = b.path("tests/headers/components.c");
     step.dependOn(&headerProgram(b, o, "components_static", components, &(.{"-std=c11"} ++ strict), .{ .static = static }).step);
     const lib = dynamic orelse return;
-    step.dependOn(&headerProgram(b, o, "calls_dynamic", calls_c, &.{"-std=c23"}, .{ .dynamic = lib }).step);
+    addCallsRuns(b, o, step, "calls_dynamic", calls_c, .{ .dynamic = lib });
     step.dependOn(&headerProgram(b, o, "components_dynamic", components, &(.{"-std=c11"} ++ strict), .{ .dynamic = lib }).step);
 
     // The dynamic library exports exactly the headers' functions, and on
@@ -1229,7 +1229,21 @@ fn headerObject(b: *std.Build, o: Options, name: []const u8, file: std.Build.Laz
 /// Builds a check program against the headers, linked against a cog library if one is given, and runs it on the
 /// host, where it must succeed and print nothing.
 fn headerProgram(b: *std.Build, o: Options, name: []const u8, file: std.Build.LazyPath, flags: []const []const u8, link: GameLink) *std.Build.Step.Run {
-    const run = b.addRunArtifact(targetExe(b, o, name, gameModule(b, o, file, flags, link)));
+    return silentRun(b, targetExe(b, o, name, gameModule(b, o, file, flags, link)));
+}
+
+/// api_check's calls program, run twice, the builtins composed and then each other implementation with no builtin there.
+fn addCallsRuns(b: *std.Build, o: Options, step: *std.Build.Step, name: []const u8, file: std.Build.LazyPath, link: GameLink) void {
+    const exe = targetExe(b, o, name, gameModule(b, o, file, &.{"-std=c23"}, link));
+    step.dependOn(&silentRun(b, exe).step);
+    const others = silentRun(b, exe);
+    others.addArg("others");
+    step.dependOn(&others.step);
+}
+
+/// A run of exe that must exit with 0 and print nothing, skipped where the host cannot run it.
+fn silentRun(b: *std.Build, exe: *std.Build.Step.Compile) *std.Build.Step.Run {
+    const run = b.addRunArtifact(exe);
     run.expectExitCode(0);
     run.expectStdOutEqual("");
     run.expectStdErrEqual("");
@@ -1357,13 +1371,13 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     checker.root_module.addCSourceFile(.{ .file = b.path("tests/build/plugins.c"), .flags = &c_flags });
 
     const no_audio = PluginsProgram.add(b, o, static, checker, "no_audio");
-    no_audio.checkPart(.{ .dir = "audio" }, "audio's", "cog_audio_builtin_plugin");
+    no_audio.checkPart(.{ .dir = "audio" }, "audio's", "cog_audio_builtin_register");
     step.dependOn(&no_audio.check.step);
 
     const headless = PluginsProgram.add(b, o, static, checker, "headless");
     for ([_][]const u8{ "platform", "gfx", "audio" }) |module| {
         const dir = b.fmt("{s}/builtin", .{module});
-        headless.checkPart(.{ .dir = dir, .except = b.fmt("{s}/base", .{dir}) }, b.fmt("builtin {s}'s", .{module}), b.fmt("cog_{s}_builtin_plugin", .{module}));
+        headless.checkPart(.{ .dir = dir, .except = b.fmt("{s}/base", .{dir}) }, b.fmt("builtin {s}'s", .{module}), b.fmt("cog_{s}_builtin_register", .{module}));
     }
     // Its C API, the only way into it, and its own crates name wgpu. The rest of its archive is Rust's runtime, which
     // any program may hold, since a linker takes C's math functions from it.

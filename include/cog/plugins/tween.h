@@ -123,12 +123,12 @@ typedef struct cog_tween_api {
 
 static inline const cog_tween_api *cog_tween_api_get(void);   // the registered tween at this header's version, or NULL
 
-// tween's plugin constructor, which cog_plugin_register_builtins registers under COG_TWEEN_API: it replaces current
-// with cog's tween. Requires core.
-COG_API void *cog_tween_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers tween's plugin, which cog_plugin_register_builtins does after ui's: cog's tween, under COG_TWEEN_API, in
+// the place of whatever is there. Requires core.
+COG_API void cog_tween_builtin_register(void);
 
 static inline const cog_tween_api *cog_tween_api_get(void) {
-    return (const cog_tween_api *)cog_plugin_get(COG_TWEEN_API, COG_TWEEN_API_VERSION);
+    return (const cog_tween_api *)cog_api_get(COG_TWEEN_API, COG_TWEEN_API_VERSION);
 }
 
 #ifdef __cplusplus

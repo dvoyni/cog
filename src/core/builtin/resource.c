@@ -129,7 +129,7 @@ static char *copy_string(const char *text, size_t length) {
     return copy;
 }
 
-// ---- built-in loaders, which the registry registers until each module's plugin constructor registers its own
+// ---- built-in loaders, which the registry registers until each module's register function registers its own
 
 const cog_builtin_loader cog_builtin_loaders[] = {
     {"*", cog_data_load},

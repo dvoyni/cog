@@ -1,4 +1,4 @@
-// Headless platform's plugin constructor and the api it registers: base's loop, window records, input, files and
+// Headless platform's register function and the api it registers: base's loop, window records, input, files and
 // machine info, with a virtual window and nothing asked of the system (architecture.md, Headless platform and Plugins;
 // api.md, platform; headless.h).
 
@@ -144,8 +144,12 @@ static const cog_platform_api api = {
     .test_run = cog_platform_headless_test_run,
 };
 
-void *cog_platform_headless_plugin(const void *current, uint32_t *out_version) {
-    (void)current; // cog's headless platform replaces whatever is there
+// cog's headless platform, in the place of whatever is there.
+static void *construct_api(void *, const void *, uint32_t *out_version) {
     *out_version = COG_PLATFORM_API_VERSION;
     return (void *)&api;
+}
+
+void cog_platform_headless_register(void) {
+    cog_api_register(COG_PLATFORM_API, construct_api, nullptr);
 }

@@ -10,9 +10,9 @@ Every function in the headers is declared with `COG_API`, which exports it from 
 
 In `cog/plugin.h`, which includes no other of cog's headers. `cog/plugins/core.h` includes it, and so every header but math's, for `COG_API`, `COG_THREADSAFE` and `COG_VERSION_NUM`, and for core's `cog_bytes`, `cog_resource` and `cog_resource_loader_fn`, which sit here since `cog_plugin_register_loader` names them.
 
-The registry is where the apis live: a plugin constructor is given to it under an api's name, and the game and plugins get an api from it by name and version. There is one, cog's own, for the whole process, empty when it starts. See architecture.md, Plugins.
+The registry is where the apis live: an API constructor is given to it under an api's name, and the game and plugins get an api from it by name and version. There is one, cog's own, for the whole process, empty when it starts. A plugin is an ordinary function the game calls, `cog_<module>_<implementation>_register()` for each of cog's, which registers each api it implements with `cog_api_register`. See architecture.md, Plugins.
 
-The game composes first, at the top of `main()`, before any other call of cog's: `cog_plugin_register_builtins()`, or the builtins it wants one by one, then its own plugins, in the order they wrap each other in. `cog_plugin_register` is called only on the thread running `main()`, before `cog_run` or `cog_test_run`; the registry then never changes, so `cog_plugin_get` works from any thread at any time, and what it returns stays valid until the process ends, through later overrides too. The registry runs nothing but the plugin constructors: no start, no stop.
+The game composes first, at the top of `main()`, before any other call of cog's: `cog_plugin_register_builtins()`, or the builtins it wants one by one, each by its register function, then its own plugins, in the order they wrap each other in. `cog_api_register` is called only on the thread running `main()`, before `cog_run` or `cog_test_run`; the registry then never changes, so `cog_api_get` works from any thread at any time, and what it returns stays valid until the process ends, through later overrides too. The registry runs nothing but the API constructors: no start, no stop.
 
 Loaders are registered through the registry too, by core's Resources' rules: the most specific pattern wins, the same pattern replaces, a NULL `fn` removes. Unlike the apis, they are registered from any thread at any time, before `cog_run` or after, so their table has a lock of its own.
 
@@ -24,18 +24,19 @@ An api's version is packed by `COG_VERSION_NUM`. Appending a function at the str
 // An api's version, and cog's: 1.2.3 is 1002003.
 #define COG_VERSION_NUM(major, minor, patch) ((major) * 1000000 + (minor) * 1000 + (patch))
 
-// Given the api registered under the name, or NULL, with its version in *out_version, 0 for none, returns what takes
-// its place: current to keep it, a struct of its own calling into current to wrap it, one ignoring it to replace it,
-// or NULL to drop it, setting *out_version to the version of what it returns.
-typedef void *(*cog_plugin_constructor)(const void *current, uint32_t *out_version);
+// Given the payload it was registered with and the api registered under the name, or NULL, with its version in
+// *out_version, 0 for none, returns what takes its place: current to keep it, a struct of its own calling into current
+// to wrap it, one ignoring it to replace it, or NULL to drop it, setting *out_version to the version of what it
+// returns.
+typedef void *(*cog_api_constructor)(void *payload, const void *current, uint32_t *out_version);
 
-// Runs constructor at once with the api registered under name, and registers what it returns in its place.
+// Runs constructor at once with payload and the api registered under name, and registers what it returns in its place.
 // Overriding is never an error. Called only on main()'s thread, before cog_run or cog_test_run; the name is copied.
-void cog_plugin_register(const char *name, cog_plugin_constructor constructor);
+void cog_api_register(const char *name, cog_api_constructor constructor, void *payload);
 
 // The api registered under name when its major is version's and its minor at least version's, the patch ignored;
 // otherwise NULL, a miss, which logs nothing. Valid until the process ends, through later overrides too.
-COG_THREADSAFE const void *cog_plugin_get(const char *name, uint32_t version);
+COG_THREADSAFE const void *cog_api_get(const char *name, uint32_t version);
 
 // Loaders: the types they take are core's, here so that the registry names them.
 typedef struct cog_bytes { const void *ptr; size_t size; } cog_bytes;   // a view of memory owned elsewhere
@@ -60,7 +61,7 @@ typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resourc
 // An id no pattern matches fails, and is logged.
 // Built-in, each reading its file: "*.png" and "*.jpg" make textures (sRGB, full mip chain), "*.ogg", "*.mp3" and
 // "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin" buffers of every usage, and "*" CPU data;
-// gfx's plugin constructor registers gfx's, so a composition without gfx has none of them.
+// gfx's plugin registers gfx's, so a composition without gfx has none of them.
 // read_file: the engine reads the file at path id first; false for generated resources. A file not found or failed,
 // or an id that is no valid path, fails the id without calling the loader.
 // Called from any thread, before cog_run or after; the pattern is copied.
@@ -71,7 +72,7 @@ COG_THREADSAFE void cog_plugin_register_loader(const char *pattern, bool read_fi
 void cog_plugin_register_builtins(void);
 ```
 
-Of the modules only core, platform, gfx, audio and tween are builtins yet, so `cog_plugin_register_builtins` registers those five, core first, then platform, gfx and audio. gfx's and audio's plugin constructors register their loaders, and core's `"*"` is registered as core's, before the game's first loader, until core's plugin constructor registers it. A NULL name, constructor or pattern does nothing and sets the last error (see core, Errors and version).
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, audio's, ecs's, scene's, ui's and tween's. gfx's and audio's register functions register their loaders, and core's `"*"` is registered as core's, before the game's first loader, until core's register function registers it. A NULL name, constructor or pattern does nothing and sets the last error (see core, Errors and version).
 
 ## core
 
@@ -447,7 +448,7 @@ Built-in meshes have position, normal, UV and tangent, at the locations the buil
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers first. `cog_core_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss; so is `cog_handle_get`, a handle table's reader (see Handle tables).
+Its name, version and getter, and its plugin's register function, which `cog_plugin_register_builtins` calls first. `cog_core_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so is `cog_handle_get`, a handle table's reader (see Handle tables).
 
 ```c
 #define COG_CORE_API         "cog.core"
@@ -460,9 +461,9 @@ const cog_core_api *cog_core_api_get(void);   // the registered core at this hea
 // thread holds it or id is stale.
 void *cog_handle_get(cog_handles *handles, uint64_t id, const char *call, bool *failed);
 
-// core's plugin constructor, which cog_plugin_register_builtins registers under COG_CORE_API, first: it replaces
-// current with cog's core. Requires platform for its file reads.
-void *cog_core_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers core's plugin, which cog_plugin_register_builtins does first: cog's core, under COG_CORE_API, in the place
+// of whatever is there. Requires platform for its file reads.
+void cog_core_builtin_register(void);
 ```
 
 **Requires:** platform, whose file space a loader's file and `platform_api->resource_read` are read through and whose path validation checks an id. **Uses if present:** platform's system log output, which the default log output writes through where the system keeps a log of its own; before platform is registered, it writes to the console alone. Every other module requires core.
@@ -1032,7 +1033,7 @@ The loop itself, appended at the struct's end in 1.1.0. `cog_run` and `cog_test_
 
 ### Its name, version and getter
 
-Its name, version and getter, `cog_run`, and its plugin constructors, builtin's, which `cog_plugin_register_builtins` registers after core's, and headless's (see Headless in architecture.md). `cog_platform_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+Its name, version and getter, `cog_run`, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after core's, and headless's, called in builtin's place (see Headless in architecture.md). `cog_platform_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_PLATFORM_API         "cog.platform"
@@ -1044,18 +1045,18 @@ const cog_platform_api *cog_platform_api_get(void);   // the registered platform
 // cannot start or go on (no GPU device, no window), it logs the error and exits the process with code 1.
 void cog_run(void);   // called once from the game's main(), after the composition; see architecture.md
 
-// platform's plugin constructor, which cog_plugin_register_builtins registers under COG_PLATFORM_API, after core's: it
-// replaces current with cog's platform. Requires core.
-void *cog_platform_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers platform's plugin, which cog_plugin_register_builtins does after core's: cog's platform, under
+// COG_PLATFORM_API, in the place of whatever is there. Requires core.
+void cog_platform_builtin_register(void);
 
-// platform's headless constructor, registered in the builtin's place: it replaces current with a platform that has no
-// window system, for a server, a tool or a test with none. Its window is virtual, 1280×720 until set, and its frames
-// render into gfx's offscreen target; its input is only what a test injects; its files and platform info are the
-// machine's own. On desktop, under cog_run, SIGINT, SIGTERM and the Windows console's close do what a window's close
+// Registers headless platform's plugin, called in the builtin's place, never after it: a platform that has no window
+// system, for a server, a tool or a test with none. Its window is virtual, 1280×720 until set, and its frames render
+// into gfx's offscreen target; its input is only what a test injects; its files and platform info are the machine's
+// own. On desktop, under cog_run, SIGINT, SIGTERM and the Windows console's close do what a window's close
 // button does: on_window_close's callback, or a quit. Each of cog_run's frames runs one update, so on the web a rate
 // above the display's slows the game down; in single-thread mode a background budget above 0 bounds no frame. Requires
 // core.
-void *cog_platform_headless_plugin(const void *current, uint32_t *out_version);
+void cog_platform_headless_register(void);
 ```
 
 **Requires:** core. **Uses if present:** gfx, audio and scene, which `cog_run` and `cog_test_run` reach through the registry, each by what its section's What `cog_run` calls gives: without gfx they run with no window opening, but for headless's virtual one, and nothing rendered, and a windowed `cog_test_run` runs offscreen; without audio there is no audio device; without scene the default render draws nothing and there are no debug shapes. `cog_run` and `cog_test_run` require core and platform, and stop at once where either is missing: without core, a line on the console names it; without platform, a fatal log.
@@ -1823,7 +1824,7 @@ The device and the frames, which `cog_run` and `cog_test_run` call as the window
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin constructors, builtin's, which `cog_plugin_register_builtins` registers after platform's, and headless's (see Headless in architecture.md), each of which registers gfx's loaders, by Resources' rules: `"*.png"` and `"*.jpg"` as images, sRGB textures with their full mip chains; `"*.wgsl"` as shaders, their relative includes resolved beside the file; `"*.ttf"` and `"*.otf"` as SDF fonts of the defaults; and `"*.bin"` as buffers of every usage. Each loader gets gfx from the registry, so a gfx composed in cog's place is the one whose creates it calls; a composition without gfx registers none of them. `cog_gfx_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss; so are gfx's readers, which read what gfx publishes with no call of gfx, since they run per entity or glyph, and UTF-8 stepping.
+Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after platform's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers gfx's loaders, by Resources' rules: `"*.png"` and `"*.jpg"` as images, sRGB textures with their full mip chains; `"*.wgsl"` as shaders, their relative includes resolved beside the file; `"*.ttf"` and `"*.otf"` as SDF fonts of the defaults; and `"*.bin"` as buffers of every usage. Each loader gets gfx from the registry, so a gfx composed in cog's place is the one whose creates it calls; a composition without gfx registers none of them. `cog_gfx_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so are gfx's readers, which read what gfx publishes with no call of gfx, since they run per entity or glyph, and UTF-8 stepping.
 
 ```c
 #define COG_GFX_API         "cog.gfx"
@@ -1844,16 +1845,16 @@ cog_gfx_font_face cog_gfx_font_raster(const void *object);   // all 0 for NULL a
 uint32_t cog_gfx_next_codepoint(const char **text);
 uint32_t cog_gfx_next_character(const char **text);
 
-// gfx's plugin constructor, which cog_plugin_register_builtins registers under COG_GFX_API, after platform's: it
-// replaces current with cog's gfx, and registers gfx's loaders for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and
-// "*.bin". Requires core and platform.
-void *cog_gfx_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers gfx's plugin, which cog_plugin_register_builtins does after platform's: cog's gfx, under COG_GFX_API, in
+// the place of whatever is there, and gfx's loaders for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and "*.bin".
+// Requires core and platform.
+void cog_gfx_builtin_register(void);
 
-// gfx's headless constructor, registered in the builtin's place: it replaces current with a gfx that has no GPU, for a
-// server, a tool or a test with none, and registers the same loaders. Resources are decoded and laid out as builtin's
+// Registers headless gfx's plugin, called in the builtin's place, never after it: a gfx that has no GPU, for a server,
+// a tool or a test with none, and the same loaders. Resources are decoded and laid out as builtin's
 // and READY at the next frame, with a window or without one, and shaders and pipelines once preprocessed and reflected.
 // In a real window it draws nothing and its presents never wait for the display. Requires core and platform.
-void *cog_gfx_headless_plugin(const void *current, uint32_t *out_version);
+void cog_gfx_headless_register(void);
 ```
 
 **Requires:** core, platform. **Uses if present:** none.
@@ -1968,7 +1969,7 @@ The mix a test with `cog_test_desc`'s `no_audio` pulls, from its body (see Tests
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin constructors, builtin's, which `cog_plugin_register_builtins` registers after gfx's, and headless's (see Headless in architecture.md), each of which registers audio's loaders, by Resources' rules: `"*.ogg"`, `"*.mp3"` and `"*.wav"` as sounds, streamed when the file is larger than `COG_SOUND_STREAM_SIZE`. Each loader gets audio from the registry, so an audio composed in cog's place is the one whose creates it calls; a composition without audio registers none of them, and its sound files load as core's `"*"` loads any file. `cog_audio_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after gfx's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers audio's loaders, by Resources' rules: `"*.ogg"`, `"*.mp3"` and `"*.wav"` as sounds, streamed when the file is larger than `COG_SOUND_STREAM_SIZE`. Each loader gets audio from the registry, so an audio composed in cog's place is the one whose creates it calls; a composition without audio registers none of them, and its sound files load as core's `"*"` loads any file. `cog_audio_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_AUDIO_API         "cog.audio"
@@ -1976,15 +1977,14 @@ Its name, version and getter, and its plugin constructors, builtin's, which `cog
 
 const cog_audio_api *cog_audio_api_get(void);   // the registered audio at this header's version, or NULL
 
-// audio's plugin constructor, which cog_plugin_register_builtins registers under COG_AUDIO_API, after gfx's: it
-// replaces current with cog's audio, and registers audio's loaders for "*.ogg", "*.mp3" and "*.wav". Requires core and
-// platform.
-void *cog_audio_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers audio's plugin, which cog_plugin_register_builtins does after gfx's: cog's audio, under COG_AUDIO_API, in
+// the place of whatever is there, and audio's loaders for "*.ogg", "*.mp3" and "*.wav". Requires core and platform.
+void cog_audio_builtin_register(void);
 
-// audio's headless constructor, registered in the builtin's place: it replaces current with an audio that plays nothing,
-// for a server, a tool or a test with no sound card, and registers the same loaders. Sounds decode, and voices start,
+// Registers headless audio's plugin, called in the builtin's place, never after it: an audio that plays nothing, for a
+// server, a tool or a test with no sound card, and the same loaders. Sounds decode, and voices start,
 // loop, fade, pause and end as builtin's, moving on by platform_api->loop_time once a frame. Requires core and platform.
-void *cog_audio_headless_plugin(const void *current, uint32_t *out_version);
+void cog_audio_headless_register(void);
 ```
 
 **Requires:** core, platform. **Uses if present:** none.
@@ -2168,7 +2168,7 @@ typedef struct cog_ecs_api {
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers after audio's. ecs registers no loader. `cog_ecs_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss; so are ecs's readers of its storage, which read what ecs publishes with no call of ecs, since they run per entity: an entity's record in a world's head, a component's index, size and column in a table, an entity's value, a chunk's and a row's version, and stamps. A record, and a table's chunks, are as the world's last call left them, so a plugin reads them between its own calls, never across a drain.
+Its name, version and getter, and its plugin's register function, which `cog_plugin_register_builtins` calls after audio's. ecs registers no loader. `cog_ecs_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so are ecs's readers of its storage, which read what ecs publishes with no call of ecs, since they run per entity: an entity's record in a world's head, a component's index, size and column in a table, an entity's value, a chunk's and a row's version, and stamps. A record, and a table's chunks, are as the world's last call left them, so a plugin reads them between its own calls, never across a drain.
 
 ```c
 #define COG_ECS_API         "cog.ecs"
@@ -2176,9 +2176,9 @@ Its name, version and getter, and its plugin constructor, which `cog_plugin_regi
 
 const cog_ecs_api *cog_ecs_api_get(void);   // the registered ecs at this header's version, or NULL
 
-// ecs's plugin constructor, which cog_plugin_register_builtins registers under COG_ECS_API, after audio's: it replaces
-// current with cog's ecs. Requires core.
-void *cog_ecs_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers ecs's plugin, which cog_plugin_register_builtins does after audio's: cog's ecs, under COG_ECS_API, in the
+// place of whatever is there. Requires core.
+void cog_ecs_builtin_register(void);
 
 // ecs's inline readers of its storage, outside the struct, since they run per entity. A record's table and chunk, and
 // a table's columns, are as the world's last call left them: a drain moves rows.
@@ -2741,7 +2741,7 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers after ecs's. scene registers no loader. `cog_scene_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+Its name, version and getter, and its plugin's register function, which `cog_plugin_register_builtins` calls after ecs's. scene registers no loader. `cog_scene_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_SCENE_API         "cog.scene"
@@ -2749,9 +2749,9 @@ Its name, version and getter, and its plugin constructor, which `cog_plugin_regi
 
 const cog_scene_api *cog_scene_api_get(void);   // the registered scene at this header's version, or NULL
 
-// scene's plugin constructor, which cog_plugin_register_builtins registers under COG_SCENE_API, after ecs's: it
-// replaces current with cog's scene. Requires core, ecs, gfx, platform and audio.
-void *cog_scene_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers scene's plugin, which cog_plugin_register_builtins does after ecs's: cog's scene, under COG_SCENE_API, in
+// the place of whatever is there. Requires core, ecs, gfx, platform and audio.
+void cog_scene_builtin_register(void);
 ```
 
 **Requires:** core, ecs, gfx, platform, audio. **Uses if present:** none.
@@ -3187,7 +3187,7 @@ An element clicked from a test's body (see Tests, at the end, and Testing in arc
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers after scene's. ui registers no loader. `cog_ui_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+Its name, version and getter, and its plugin's register function, which `cog_plugin_register_builtins` calls after scene's. ui registers no loader. `cog_ui_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_UI_API         "cog.ui"
@@ -3195,9 +3195,9 @@ Its name, version and getter, and its plugin constructor, which `cog_plugin_regi
 
 const cog_ui_api *cog_ui_api_get(void);   // the registered ui at this header's version, or NULL
 
-// ui's plugin constructor, which cog_plugin_register_builtins registers under COG_UI_API, after scene's: it replaces
-// current with cog's ui. Requires core, ecs, scene, gfx and platform.
-void *cog_ui_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers ui's plugin, which cog_plugin_register_builtins does after scene's: cog's ui, under COG_UI_API, in the
+// place of whatever is there. Requires core, ecs, scene, gfx and platform.
+void cog_ui_builtin_register(void);
 ```
 
 **Requires:** core, ecs, scene, gfx, platform. **Uses if present:** none.
@@ -3349,7 +3349,7 @@ Sequences: a `cog_tween_sequence` placing overrides and markers one after anothe
 } cog_tween_api;
 ```
 
-Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers. `cog_tween_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+Its name, version and getter, and its plugin's register function, which `cog_plugin_register_builtins` calls. `cog_tween_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_TWEEN_API         "cog.tween"
@@ -3357,9 +3357,9 @@ Its name, version and getter, and its plugin constructor, which `cog_plugin_regi
 
 const cog_tween_api *cog_tween_api_get(void);   // the registered tween at this header's version, or NULL
 
-// tween's plugin constructor, which cog_plugin_register_builtins registers under COG_TWEEN_API: it replaces current
-// with cog's tween. Requires core.
-void *cog_tween_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers tween's plugin, which cog_plugin_register_builtins does after ui's: cog's tween, under COG_TWEEN_API, in
+// the place of whatever is there. Requires core.
+void cog_tween_builtin_register(void);
 ```
 
 **Requires:** core. **Uses if present:** none. tween names no other module.

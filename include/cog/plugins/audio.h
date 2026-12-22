@@ -82,18 +82,17 @@ typedef struct cog_audio_api {
 
 static inline const cog_audio_api *cog_audio_api_get(void);   // the registered audio at this header's version, or NULL
 
-// audio's plugin constructor, which cog_plugin_register_builtins registers under COG_AUDIO_API, after gfx's: it
-// replaces current with cog's audio, and registers audio's loaders for "*.ogg", "*.mp3" and "*.wav". Requires core and
-// platform.
-COG_API void *cog_audio_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers audio's plugin, which cog_plugin_register_builtins does after gfx's: cog's audio, under COG_AUDIO_API, in
+// the place of whatever is there, and audio's loaders for "*.ogg", "*.mp3" and "*.wav". Requires core and platform.
+COG_API void cog_audio_builtin_register(void);
 
-// audio's headless constructor, registered in the builtin's place: it replaces current with an audio that plays nothing,
-// for a server, a tool or a test with no sound card, and registers the same loaders. Sounds decode, and voices start,
+// Registers headless audio's plugin, called in the builtin's place, never after it: an audio that plays nothing, for a
+// server, a tool or a test with no sound card, and the same loaders. Sounds decode, and voices start,
 // loop, fade, pause and end as builtin's, moving on by platform_api->loop_time once a frame. Requires core and platform.
-COG_API void *cog_audio_headless_plugin(const void *current, uint32_t *out_version);
+COG_API void cog_audio_headless_register(void);
 
 static inline const cog_audio_api *cog_audio_api_get(void) {
-    return (const cog_audio_api *)cog_plugin_get(COG_AUDIO_API, COG_AUDIO_API_VERSION);
+    return (const cog_audio_api *)cog_api_get(COG_AUDIO_API, COG_AUDIO_API_VERSION);
 }
 
 #ifdef __cplusplus

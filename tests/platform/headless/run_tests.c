@@ -157,9 +157,9 @@ static void update_setting_the_title(void *) {
     note_update();
 }
 
-static void run_opening_a_window(cog_plugin_constructor gfx) {
+static void run_opening_a_window(void (*register_gfx)(void)) {
     compose_core_and_headless_platform();
-    cog_plugin_register(COG_GFX_API, gfx);
+    register_gfx();
     test_get_apis();
     platform_api->on_render(render_clearing, nullptr);
     run_for(5, update_setting_the_title);
@@ -177,11 +177,11 @@ static void run_opening_a_window(cog_plugin_constructor gfx) {
 }
 
 TEST_CHILD(opens_a_window_on_builtin_gfx) {
-    run_opening_a_window(cog_gfx_builtin_plugin);
+    run_opening_a_window(cog_gfx_builtin_register);
 }
 
 TEST_CHILD(opens_a_window_on_headless_gfx) {
-    run_opening_a_window(cog_gfx_headless_plugin);
+    run_opening_a_window(cog_gfx_headless_register);
 }
 
 TEST(under_cog_run_the_first_setter_makes_the_virtual_window_and_only_then_do_frames_render_on_builtin_gfx) {
