@@ -35,7 +35,7 @@ static inline bool is_cut_between_pieces_told(void) {
 // Why this system runs no test of the server's WebSockets yet: cog has no client for them. The ticket that writes one
 // takes its system out of here.
 static inline const char *why_no_websockets(void) {
-#if defined(__linux__) && !defined(__ANDROID__)
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(__APPLE__)
     return nullptr;
 #else
     return "cog opens no WebSocket on this system yet";
