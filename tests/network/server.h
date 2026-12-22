@@ -11,6 +11,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(__ANDROID__)
+#include <dlfcn.h>
+#include <jni.h>
+#endif
+
 // The server's port, as text, or NULL where the program runs without it.
 static inline const char *get_server_port(void) {
     const char *port = getenv("COG_NETWORK_SERVER");
@@ -20,7 +25,7 @@ static inline const char *get_server_port(void) {
 // Why this system runs no test of the server's yet: cog has no client for it. The ticket that writes one takes its
 // system out of here.
 static inline const char *why_no_client(void) {
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(__linux__)
     return nullptr;
 #else
     return "cog sends nothing on this system yet";
@@ -47,6 +52,40 @@ static inline const char *why_no_client(void) {
 // What a child prints, and nothing else, where the server reaches no GitHub.
 static const char no_network[] = "no network: the server reaches no https://api.github.com";
 
+// What a child on Android prints first, and why after it, where it cannot start the Java VM requests need.
+static const char no_java_vm[] = "a plain executable starts no Java VM here: ";
+
+#if defined(__ANDROID__)
+static JNIEnv *java_env; // the child's main thread's
+
+// Starts the Java VM that Android's client calls, as an app's process has it from its start; false, with why printed,
+// where this Android gives a plain executable none. libnativehelper readies ART first, since without that the VM
+// aborts, through functions an older Android, such as 10 and 11, may lack.
+static inline bool start_java_vm(void) {
+    void *library = dlopen("libnativehelper.so", RTLD_NOW);
+    if (!library) {
+        printf("%s%s\n", no_java_vm, dlerror());
+        return false;
+    }
+    void *(*make_invocation)(void) = dlsym(library, "JniInvocationCreate");
+    bool (*ready_invocation)(void *, const char *) = dlsym(library, "JniInvocationInit");
+    typeof(JNI_CreateJavaVM) *create_vm = dlsym(library, "JNI_CreateJavaVM");
+    if (!make_invocation || !ready_invocation || !create_vm) {
+        printf("%sits libnativehelper.so has none of the calls that start it\n", no_java_vm);
+        return false;
+    }
+    JavaVM *vm;
+    JavaVMInitArgs args = {.version = JNI_VERSION_1_6};
+    jint code = ready_invocation(make_invocation(), nullptr) ? create_vm(&vm, &java_env, &args) : JNI_ERR;
+    if (code != JNI_OK) printf("%sJNI_CreateJavaVM gives %d\n", no_java_vm, code);
+    return code == JNI_OK;
+}
+#else
+static inline bool start_java_vm(void) {
+    return true;
+}
+#endif
+
 // Defines a TEST named name whose body runs in a child, on builtin network over headless platform, inside
 // cog_test_run, with the server there.
 #define TEST_WITH_SERVER(name)                                                                                         \
@@ -56,6 +95,7 @@ static const char no_network[] = "no network: the server reaches no https://api.
         return 0;                                                                                                      \
     }                                                                                                                  \
     TEST_CHILD(name##_child) {                                                                                         \
+        if (!start_java_vm()) return;                                                                                  \
         cog_core_builtin_register();                                                                                   \
         cog_platform_headless_register();                                                                              \
         cog_network_builtin_register();                                                                                \
@@ -68,6 +108,7 @@ static const char no_network[] = "no network: the server reaches no https://api.
         struct test_child child;                                                                                       \
         SPAWN(name##_child, &child);                                                                                   \
         if (strcmp(child.output, no_network) == 0) END_WITHOUT("%s", no_network);                                      \
+        if (strncmp(child.output, no_java_vm, strlen(no_java_vm)) == 0) END_WITHOUT("%s", child.output);               \
         CHECK_EQ_STR("", child.output);                                                                                \
         CHECK_EQ_INT(0, child.exit_code);                                                                              \
     }                                                                                                                  \

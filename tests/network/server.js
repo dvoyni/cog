@@ -27,8 +27,17 @@ function getHappening(what, name) {
   return happenings.get(key);
 }
 
+// How many requests arrived under a name of their test's, and those of a gathering that wait for the rest.
+const arrivalCounts = new Map();
+const gatherings = new Map();
+
+function countArrival(name) {
+  arrivalCounts.set(name, (arrivalCounts.get(name) ?? 0) + 1);
+}
+
 // Notes that a request under name arrived, and its end once its connection is gone.
 function note(name, response) {
+  countArrival(name);
   getHappening("arrived", name).resolve();
   response.on("close", () => getHappening("ended", name).resolve());
 }
@@ -77,6 +86,24 @@ const answers = {
   },
   // No answer at all, until the client gives up.
   hold: (request, response, name) => note(name, response),
+  // No answer at all, the connection dropped as the request has arrived whole.
+  async drop(request, response, name) {
+    await request.toArray();
+    countArrival(name);
+    response.destroy();
+  },
+  // How many requests arrived under name.
+  arrivals: (request, response, name) => answer(response, 200, String(arrivalCounts.get(name) ?? 0)),
+  // Answers the requests under name once count of them wait at once.
+  gather(request, response, count, name) {
+    const waiting = gatherings.get(name) ?? [];
+    gatherings.set(name, waiting);
+    waiting.push(response);
+    if (waiting.length === Number(count)) for (const each of waiting) answer(each, 200, "gathered");
+  },
+  // To the url given, percent-encoded.
+  lead: (request, response, status, url) =>
+    answer(response, Number(status), "moved", { Location: decodeURIComponent(url) }),
   // An answer with no end.
   endless(request, response, name) {
     note(name, response);
