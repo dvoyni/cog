@@ -1,12 +1,15 @@
-// zig build check-plugins: a module a game leaves out of its composition is never linked into it (architecture.md,
-// Plugins).
+// zig build check-plugins: what a game leaves out of its composition is never linked into it (architecture.md, Plugins
+// and Headless).
 //
-//   plugins <nm --extern-only --defined-only output of audio's library> <the program's symbols>
+//   plugins <program> <its symbols> [<owner> <marker> <text> <symbols of a library it may not hold>]...
 //       The program's symbols are nm --defined-only's output for it, or on Windows llvm-pdbutil dump -publics's for
-//       its PDB, since Zig's linker writes no symbol table into a Windows program. Fails where the program holds any symbol audio's library defines globally, its vendored miniaudio's included:
-//       audio's own sources, compiled alone as libcog.a's are. Linking makes those symbols local, which nm still reads.
-//       It fails too where audio's list lacks cog_audio_builtin_plugin or the program's lacks cog_plugin_register, since then
-//       nm read neither as it should and the check would see nothing.
+//       its PDB, since Zig's linker writes no symbol table into a Windows program. A library's are nm --extern-only
+//       --defined-only's, of which those that hold text count. Fails where the program holds any of them: linking makes
+//       them local, which nm still reads. A library's static functions are not looked for, since an object is linked
+//       only for a global of its own, and a static one of another file may share their names. A static function of the
+//       program's own that shares a global's name fails here, never passes in silence, and is renamed.
+//       It fails too where a library's list lacks its marker, a function it is known to define, or the program's lacks
+//       cog_plugin_register, since then it was not read as it should be and the check would see nothing.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,8 +58,8 @@ static bool is_toolchain_symbol(const char *symbol) {
     return false;
 }
 
-// The symbols of nm's output at path, sorted, or false where it cannot be read.
-static bool read_names(const char *path, names *out) {
+// The symbols of nm's output at path that hold text, sorted, or false where it cannot be read.
+static bool read_names(const char *path, const char *text, names *out) {
     FILE *file = fopen(path, "r");
     if (!file) {
         perror(path);
@@ -65,7 +68,7 @@ static bool read_names(const char *path, names *out) {
     char line[4096];
     while (fgets(line, sizeof line, file)) {
         const char *symbol = symbol_of(line);
-        if (!symbol || !*symbol || is_toolchain_symbol(symbol)) continue;
+        if (!symbol || !*symbol || is_toolchain_symbol(symbol) || !strstr(symbol, text)) continue;
         if (out->count == out->capacity) {
             out->capacity = out->capacity ? out->capacity * 2 : 1024;
             out->items = realloc(out->items, out->capacity * sizeof *out->items);
@@ -87,30 +90,41 @@ static bool holds(const names *list, const char *name) {
     return false;
 }
 
+// How many of the library's symbols the program holds, naming the first of them.
+static size_t count_held(const char *program_name, const names *program, const char *owner, const names *library) {
+    size_t found = 0;
+    for (size_t i = 0; i < program->count; i++) {
+        if (i > 0 && !strcmp(program->items[i], program->items[i - 1])) continue;
+        if (!bsearch(&program->items[i], library->items, library->count, sizeof *library->items, compare)) continue;
+        if (found < 20) fprintf(stderr, "%s holds %s %s\n", program_name, owner, program->items[i]);
+        found++;
+    }
+    if (found > 20) fprintf(stderr, "and %zu more of %s symbols\n", found - 20, owner);
+    return found;
+}
+
 int main(int argc, char **argv) {
-    if (argc != 3) {
-        fprintf(stderr, "usage: plugins <audio's symbols> <the program's symbols>\n");
+    if (argc < 7 || (argc - 3) % 4) {
+        fprintf(stderr, "usage: plugins <program> <its symbols> [<owner> <marker> <text> <a library's symbols>]...\n");
         return 2;
     }
-    names audio = {0}, program = {0};
-    if (!read_names(argv[1], &audio) || !read_names(argv[2], &program)) return 2;
-    if (!holds(&audio, "cog_audio_builtin_plugin")) {
-        fprintf(stderr, "%s: audio's symbols lack cog_audio_builtin_plugin\n", argv[1]);
-        return 2;
-    }
+    names program = {0};
+    if (!read_names(argv[2], "", &program)) return 2;
     if (!holds(&program, "cog_plugin_register")) {
-        fprintf(stderr, "%s: the program's symbols lack cog_plugin_register: none of them were read; the web's need llvm-nm 19 or later, "
-                "which reads a linked module's name section\n", argv[2]);
+        fprintf(stderr, "%s: %s's symbols lack cog_plugin_register: none of them were read; the web's need llvm-nm 19 or later, "
+                "which reads a linked module's name section\n", argv[2], argv[1]);
         return 2;
     }
     size_t found = 0;
-    for (size_t i = 0; i < program.count; i++) {
-        if (i > 0 && !strcmp(program.items[i], program.items[i - 1])) continue;
-        if (bsearch(&program.items[i], audio.items, audio.count, sizeof *audio.items, compare)) {
-            if (found < 20) fprintf(stderr, "composed without audio, the program holds audio's %s\n", program.items[i]);
-            found++;
+    for (char **group = argv + 3; group < argv + argc; group += 4) {
+        const char *owner = group[0], *marker = group[1], *text = group[2], *path = group[3];
+        names library = {0};
+        if (!read_names(path, text, &library)) return 2;
+        if (!holds(&library, marker)) {
+            fprintf(stderr, "%s: %s symbols lack %s\n", path, owner, marker);
+            return 2;
         }
+        found += count_held(argv[1], &program, owner, &library);
     }
-    if (found > 20) fprintf(stderr, "and %zu more of audio's symbols\n", found - 20);
     return found ? 1 : 0;
 }

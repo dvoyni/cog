@@ -1,0 +1,615 @@
+// Text layout (api.md, Fonts; architecture.md, Graphics, Fonts): UTF-8 text placed character by character through
+// cog_gfx_font_place_char, left to right with the font's kerning, broken into lines at line breaks and, within
+// max_width, at spaces, and between the characters of a word too wide for a line of its own, each line aligned within
+// the block and the block placed around the origin by its pivot, +Y up, all in ems times the style's size, measured as
+// it goes: the block, the widest word as it would be laid out at a line's start, and the first baseline. Only metrics
+// are read, so it is exact at once, on any thread; placing a character asks for its glyph, which starts its
+// rasterizing the first time. A pixel font keeps its pens, baselines, kerning, letter spacing and line height, and the
+// lines' and the block's places, on whole design pixels. A character is a code point with its combining marks, laid
+// out together and never broken apart, and a text's layout records a caret place at each character's pen and at its
+// end, which the caret calls read. A style's mask lays out its code point in place of each character, a line break's
+// included, so the caret places keep the real string's offsets.
+//
+// Texts (base.h, Texts): a font, a string and a style kept as a resource, with an IME's composition shown inserted in
+// the string, which its measures never hold, laid out by the main thread's work, queued by each create, update and
+// change of the composition and again each frame while the font's id loads or the layout's glyphs are pending, which
+// then swaps it in as the text's whole layout. One lock guards what every text was asked for, its measures, kept until
+// either changes, and its whole layout; what the work takes and lays out is the main thread's. A text lives while its
+// handle or its queued work holds it.
+
+#include "gfx/builtin/base/base.h"
+#include "platform/api.h"
+#include "cog.h"
+#include "core/api.h"
+
+#include <inttypes.h>
+#include <math.h>
+#include <string.h>
+
+// A layout under way, in ems: the lines laid out so far, and the one being laid out.
+typedef struct layout {
+    cog_gfx_text_glyph *glyphs; // written so far: the lines before at their places in the block, from its left, and
+                                // the line being laid out from its start
+    uint32_t written;
+    cog_gfx_caret_place *places; // written so far as glyphs are, NULL for none: each character's start, at its pen
+    uint32_t placed;
+    float pixels;     // a pixel font's design pixels to the em, 0 for any other font
+    float align;      // the part of what the block's width leaves of a line that goes before it: 0, 1/2 or 1
+    uint32_t lines;   // the lines before the one being laid out
+    float widest;     // their widest
+    uint32_t first;   // the first glyph of the line being laid out
+    uint32_t first_place; // and its first caret place
+    float width;      // its width so far: where its last character other than a space ends
+    bool inked;       // whether it has a character other than a space
+    float pen;        // where its next character goes, from its start
+    cog_gfx_font_char before; // its last character, which kerns the next; all 0 at its start
+    const char *word;         // where the word its last character ends started, NULL after a space
+    float word_end;           // where that word ends so far, laid out from the start of a line
+    float widest_word;        // the widest word so far, laid out so
+} layout;
+
+// What laying a text out measures, in the units of its style's size.
+typedef struct measures {
+    bool ready;        // laid out, its font READY
+    cog_vec2 size;     // the block
+    float word_width;  // its widest word, whole where none breaks between characters
+    float baseline;    // its first baseline, down from its top
+    uint32_t placed;   // its caret places written
+    float top;         // its top, +Y up, from the origin
+    float line_height; // each line's height
+} measures;
+
+// v on whole design pixels of a pixel font, as it is otherwise.
+static float snap(float v, float pixels) {
+    return pixels ? roundf(v * pixels) / pixels : v;
+}
+
+// Ends the line being laid out: its glyphs moved by the part of their alignment that its own width sets, the block's
+// width setting the rest once every line is laid out; and starts the next.
+static void end_line(layout *l) {
+    float shift = -snap(l->align * l->width, l->pixels);
+    for (uint32_t i = l->first; i < l->written; i++) l->glyphs[i].rect.x += shift;
+    for (uint32_t i = l->first_place; i < l->placed; i++) l->places[i].x += shift;
+    l->lines++;
+    l->widest = fmaxf(l->widest, l->width);
+    l->first = l->written;
+    l->first_place = l->placed;
+    l->width = 0;
+    l->inked = false;
+    l->pen = 0;
+    l->before = (cog_gfx_font_char){};
+    l->word = nullptr;
+}
+
+// A caret place on the line being laid out, at x from its start, if places are written.
+static void place(layout *l, uint32_t offset, float x) {
+    if (l->places) l->places[l->placed++] = (cog_gfx_caret_place){offset, l->lines, x};
+}
+
+// font's text laid out for style: at most max of its glyphs written into glyphs, their count returned; its caret places
+// into places, unless NULL, which has room for twice as many as text has bytes and one more, as each character may
+// add a line's end before its own; and what it measures, their count included, in *measured. Nothing and all 0 for
+// font 0, silently, and for a font not READY; a stale font, a NULL text or style fails call.
+static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_style *style,
+                        cog_gfx_text_glyph *glyphs, uint32_t max, cog_gfx_caret_place *places, measures *measured,
+                        const char *call) {
+    *measured = (measures){};
+    if (!font.id) return 0;
+    if (!text || !style) {
+        core_api->fail_at_call(call, "%s is NULL", !text ? "text" : "style");
+        return 0;
+    }
+    cog_resource_state state;
+    if (!core_api->resource_object(font.id, &cog_gfx_font_resource, call, &state, nullptr) || state != COG_RESOURCE_READY)
+        return 0;
+    cog_gfx_font_face how = cog_gfx_font_get_face(font);
+    cog_gfx_font_metrics metrics = gfx_font_get_metrics(font);
+    layout l = {.glyphs = glyphs,
+                .places = places,
+                .pixels = how.rendering == COG_GFX_FONT_PIXEL ? how.raster_size : 0,
+                .align = style->align == COG_GFX_TEXT_ALIGN_CENTER  ? 0.5f
+                         : style->align == COG_GFX_TEXT_ALIGN_RIGHT ? 1
+                                                                    : 0};
+    float spacing = snap(style->letter_spacing, l.pixels);
+    float line_height = snap((style->line_height ? style->line_height : 1) * metrics.line_height, l.pixels);
+    // The first baseline below the block's top: a line's box is line_height high, its ascent and descent and the
+    // font's line gap centred in it.
+    float baseline = (line_height - metrics.line_height) / 2 + metrics.ascent;
+    bool wraps = style->max_width > 0 && style->size > 0;
+    // Each character placed at the pen, on its line's baseline from the block's top, +Y up, after the character before
+    // it, which kerns it, unless it starts its line, its caret place at its pen, the kerning taken; its combining marks
+    // after it, each placed after the one before by its own advance, kerning nothing, and letter spacing after them
+    // all. A word that would end past max_width, and does not start its line, goes on to the next, laid out again from
+    // its start with the line as it was there: what the word wrote is written over, and the width it gave the line
+    // taken back. A word's own width is laid out beside it as it would be at a line's start, its first character
+    // kerned by none, so that a max_width of the widest word fits it. A word that starts its line and still does not
+    // fit breaks before the character that would end past max_width, which starts the next line, as a word of its own,
+    // the line it leaves ending with a caret place after its last character; only a character alone on its line,
+    // wider than max_width, reaches past it.
+    layout at_word = l; // the line where its word started
+    for (const char *at = text; *at;) {
+        const char *start = at;
+        uint32_t codepoint = cog_gfx_next_character(&at);
+        if (style->mask) codepoint = style->mask; // its glyph never looked up, its marks and a line break's included
+        const char *end = at;
+        uint32_t offset = (uint32_t)(start - text);
+        if (codepoint < 0x20) {
+            place(&l, offset, l.pen);
+            if (codepoint == '\n') end_line(&l);
+            continue;
+        }
+        bool space = codepoint == ' ';
+        if (space) {
+            l.word = nullptr;
+        } else if (!l.word) {
+            l.word = start;
+            l.word_end = 0;
+            at_word = l;
+        }
+        float y = -(baseline + (float)l.lines * line_height);
+        cog_gfx_font_char c = cog_gfx_font_place_char(font, codepoint, (cog_vec2){l.pen, y}, call);
+        if (!c.font.id) break; // the font went while laid out
+        float kern = cog_gfx_font_kern(font, l.before, c, call);
+        float pen = c.pen.x + kern;
+        uint32_t written = l.written, placed = l.placed; // what the character writes, taken back where it breaks
+        place(&l, offset, pen);
+        c.rect.x += kern;
+        if (l.written < max) glyphs[l.written++] = (cog_gfx_text_glyph){c.sprite, c.rect, offset};
+        float advance = c.advance; // the character's, its marks' included
+        const char *mark = start;
+        cog_gfx_next_codepoint(&mark);
+        while (!style->mask && mark < end) {
+            uint32_t mark_offset = (uint32_t)(mark - text);
+            cog_gfx_font_char placed_mark =
+                cog_gfx_font_place_char(font, cog_gfx_next_codepoint(&mark), (cog_vec2){pen + advance, y}, call);
+            if (!placed_mark.font.id) break;
+            if (l.written < max)
+                glyphs[l.written++] = (cog_gfx_text_glyph){placed_mark.sprite, placed_mark.rect, mark_offset};
+            advance += placed_mark.advance;
+        }
+        float end_x = pen + advance + spacing;
+        if (!space && wraps && end_x * style->size > style->max_width && (at_word.inked || l.inked)) {
+            if (at_word.inked) {
+                l = at_word;
+                at = l.word;
+            } else {
+                l.written = written;
+                l.placed = placed;
+                place(&l, offset, l.pen);
+                at = start;
+            }
+            end_line(&l);
+            continue;
+        }
+        if (!space) {
+            l.width = end_x;
+            l.inked = true;
+            l.word_end = snap(l.word_end, l.pixels) + (start == l.word ? 0 : kern) + advance + spacing;
+            l.widest_word = fmaxf(l.widest_word, l.word_end);
+        }
+        l.pen = end_x;
+        l.before = c;
+    }
+    if (places) place(&l, (uint32_t)strlen(text), l.pen);
+    end_line(&l);
+    // The block: max_width wide when it wraps, else its widest line, and its lines high; its top left from the origin
+    // where its pivot puts it, from its centre in block sizes, and each line moved by the rest of its alignment.
+    cog_vec2 block = {wraps ? style->max_width / style->size : l.widest, (float)l.lines * line_height};
+    cog_vec2 corner = {snap(-block.x / 2 - style->pivot.x * block.x + l.align * block.x, l.pixels),
+                       snap(block.y / 2 - style->pivot.y * block.y, l.pixels)};
+    for (uint32_t i = 0; i < l.written; i++) {
+        cog_rect *r = &glyphs[i].rect;
+        *r = (cog_rect){(corner.x + r->x) * style->size, (corner.y + r->y) * style->size, r->w * style->size,
+                        r->h * style->size};
+    }
+    for (uint32_t i = 0; i < l.placed; i++) places[i].x = (corner.x + places[i].x) * style->size;
+    *measured = (measures){.ready = true,
+                           .size = {wraps ? style->max_width : block.x * style->size, block.y * style->size},
+                           .word_width = l.widest_word * style->size,
+                           .baseline = snap(baseline, l.pixels) * style->size,
+                           .placed = l.placed,
+                           .top = corner.y * style->size,
+                           .line_height = line_height * style->size};
+    return l.written;
+}
+
+uint32_t gfx_font_layout_text(cog_gfx_font font, const char *text, const cog_gfx_text_style *style,
+                              cog_gfx_text_glyph *glyphs, uint32_t max_glyphs) {
+    if (max_glyphs && !glyphs) {
+        core_api->fail_at_call("gfx_api->font_layout_text", "glyphs is NULL");
+        return 0;
+    }
+    measures measured;
+    return lay_out(font, text, style, glyphs, max_glyphs, nullptr, &measured, "gfx_api->font_layout_text");
+}
+
+// ---- texts as resources
+
+typedef struct text {
+    uint64_t handle;
+    cog_gfx_font font;
+    uint32_t refs;  // its handle's and its queued work's, atomically
+    bool destroyed; // its handle let it go, atomically
+    // Under the lock.
+    char *string;             // the string last asked for, and its style
+    cog_gfx_text_style style;
+    char *composition;        // shown inserted in string at composition_offset, NULL for none
+    uint32_t composition_offset;
+    uint64_t revision;        // moved by each change of either
+    bool measured;            // whether measurement holds theirs, taken once its font is READY
+    cog_gfx_text_info measurement;
+    bool changed;             // asked for since the main thread last took them
+    bool busy;                // what the main thread took is not whole yet
+    bool queued;              // its work is queued on the main thread
+    cog_gfx_text_layout *whole; // the layout drawn, NULL before the first
+    // The main thread's.
+    char *taken; // the string taken, with its style, to lay out once the font is ready; NULL once laid out
+    cog_gfx_text_style taken_style;
+    cog_gfx_text_layout *waiting; // laid out, waiting for its glyphs; NULL for none
+    uint32_t checked;             // its glyphs no longer pending, from its first
+} text;
+
+static cog_mutex lock;
+
+void cog_gfx_text_layout_drop(const cog_gfx_text_layout *layout) {
+    if (layout && !__atomic_sub_fetch(&((cog_gfx_text_layout *)layout)->refs, 1, __ATOMIC_ACQ_REL))
+        core_api->free((void *)layout);
+}
+
+bool cog_gfx_text_layout_pending(const cog_gfx_text_layout *layout, uint32_t *from) {
+    // A glyph that failed is drawn as none.
+    for (cog_resource_state state; *from < layout->count; ++*from) {
+        cog_gfx_sprite sprite = layout->glyphs[*from].sprite;
+        if (sprite.id && core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, nullptr, &state, nullptr) &&
+            state == COG_RESOURCE_PENDING)
+            return true;
+    }
+    return false;
+}
+
+static void unref(text *t) {
+    if (__atomic_sub_fetch(&t->refs, 1, __ATOMIC_ACQ_REL)) return;
+    core_api->free(t->string);
+    core_api->free(t->composition);
+    core_api->free(t->taken);
+    cog_gfx_text_layout_drop(t->whole);
+    cog_gfx_text_layout_drop(t->waiting);
+    core_api->free(t);
+}
+
+static void destroy_text(void *object) {
+    text *t = object;
+    __atomic_store_n(&t->destroyed, true, __ATOMIC_RELEASE);
+    unref(t);
+}
+
+const cog_resource_type cog_gfx_text_resource = {.name = "text", .destroy = destroy_text};
+
+// A copy of string, from core_api->alloc.
+static char *copy(const char *string) {
+    size_t size = strlen(string) + 1;
+    return memcpy(core_api->alloc(size), string, size);
+}
+
+// t's string as shown, from core_api->alloc: its composition inserted, if it has one, at its offset, moved back to the
+// start of the character it falls inside and to the string's end past it.
+static char *shown(const text *t) {
+    if (!t->composition) return copy(t->string);
+    size_t length = strlen(t->string), inserted = strlen(t->composition), at = length;
+    if (t->composition_offset < length)
+        for (const char *next = t->string; (size_t)(next - t->string) <= t->composition_offset;) {
+            at = (size_t)(next - t->string);
+            cog_gfx_next_character(&next);
+        }
+    char *string = core_api->alloc(length + inserted + 1);
+    memcpy(string, t->string, at);
+    memcpy(string + at, t->composition, inserted);
+    memcpy(string + at + inserted, t->string + at, length - at + 1);
+    return string;
+}
+
+// t's taken string laid out by its font, ready, as gfx_api->font_layout_text lays it out, with its caret places: every
+// glyph it asks for starts rasterizing.
+static cog_gfx_text_layout *lay_out_taken(const text *t) {
+    uint32_t max = (uint32_t)strlen(t->taken);
+    cog_gfx_text_layout *layout = core_api->alloc_zero(sizeof *layout + max * sizeof *layout->glyphs +
+                                                 (2 * max + 1) * sizeof *layout->places);
+    layout->refs = 1;
+    layout->font = t->font;
+    // Its glyphs, then its places, follow it in the same allocation.
+    cog_gfx_text_glyph *glyphs = (cog_gfx_text_glyph *)(layout + 1);
+    cog_gfx_caret_place *places = (cog_gfx_caret_place *)&glyphs[max];
+    layout->glyphs = glyphs;
+    layout->places = places;
+    measures measured;
+    layout->count = lay_out(t->font, t->taken, &t->taken_style, glyphs, max, places, &measured,
+                            "gfx_api->font_layout_text");
+    layout->place_count = measured.placed;
+    layout->top = measured.top;
+    layout->line_height = measured.line_height;
+    return layout;
+}
+
+static uint64_t layouts_made;
+
+uint64_t cog_gfx_text_layouts_made(void) {
+    return __atomic_load_n(&layouts_made, __ATOMIC_ACQUIRE);
+}
+
+// Moves t on, on the main thread: lays out what it took once its font is ready, failing t if its font failed or went,
+// and makes the layout whole once none of its glyphs is pending. Whether t is still busy.
+static bool advance(text *t) {
+    if (t->taken) {
+        cog_resource_state state;
+        core_api->resource_object(t->font.id, &cog_gfx_font_resource, nullptr, &state, nullptr);
+        if (state == COG_RESOURCE_FAILED) {
+            core_api->free(t->taken);
+            t->taken = nullptr;
+            core_api->resource_failed(t->handle, t, "its font 0x%016" PRIx64 " failed or is gone", t->font.id);
+            return false;
+        }
+        if (state == COG_RESOURCE_PENDING) return true;
+        t->waiting = lay_out_taken(t);
+        t->checked = 0;
+        core_api->free(t->taken);
+        t->taken = nullptr;
+    }
+    cog_gfx_text_layout *layout = t->waiting;
+    if (cog_gfx_text_layout_pending(layout, &t->checked)) return true;
+    t->waiting = nullptr;
+    core_api->mutex_lock(&lock);
+    cog_gfx_text_layout *before = t->whole;
+    t->whole = layout;
+    layout->generation = before ? before->generation + 1 : 1;
+    core_api->mutex_unlock(&lock);
+    __atomic_add_fetch(&layouts_made, 1, __ATOMIC_RELEASE);
+    cog_gfx_text_layout_drop(before);
+    if (!before) core_api->resource_ready(t->handle, t);
+    return false;
+}
+
+// t's work on the main thread: takes what was last asked for, and moves it on, queued again for the next frame while
+// it is busy; then lets go of its hold.
+static void work(void *data) {
+    text *t = *(text **)data;
+    bool destroyed = __atomic_load_n(&t->destroyed, __ATOMIC_ACQUIRE);
+    core_api->mutex_lock(&lock);
+    if (!destroyed && t->changed) {
+        t->changed = false;
+        t->busy = true;
+        core_api->free(t->taken);
+        t->taken = shown(t);
+        t->taken_style = t->style;
+        cog_gfx_text_layout_drop(t->waiting);
+        t->waiting = nullptr;
+    }
+    core_api->mutex_unlock(&lock);
+    bool busy = !destroyed && advance(t);
+    core_api->mutex_lock(&lock);
+    t->busy = busy;
+    bool again = t->queued = !destroyed && (busy || t->changed);
+    core_api->mutex_unlock(&lock);
+    if (again)
+        platform_api->loop_queue(work, &t, sizeof t);
+    else
+        unref(t);
+}
+
+// Runs t's work, which holds t, on the main thread: at once inside the render callback, else at step 2 of the next
+// frame.
+static void start_work(text *t) {
+    if (cog_gfx_rendering())
+        work(&t);
+    else
+        platform_api->loop_queue(work, &t, sizeof t);
+}
+
+cog_gfx_text gfx_text_create(cog_resource res, cog_gfx_font font, const char *string,
+                             const cog_gfx_text_style *style) {
+    static const char call[] = "gfx_api->text_create";
+    if (!res.id || !font.id) return (cog_gfx_text){};
+    if (!string || !style) {
+        core_api->fail_at_call(call, "%s is NULL", !string ? "string" : "style");
+        return (cog_gfx_text){};
+    }
+    // A stale font, or a handle holding another type, is refused, logged as it is read; one that failed, or an id's
+    // not loaded, fails the text once its work reads it.
+    cog_resource_state state;
+    char why[COG_RESOURCE_WHY_SIZE];
+    if (!core_api->resource_object_why(font.id, &cog_gfx_font_resource, call, &state, why) && state == COG_RESOURCE_FAILED &&
+        !*why)
+        return (cog_gfx_text){};
+    text *t = core_api->alloc_zero(sizeof *t);
+    // Its handle's hold and its work's, which outlives a put refused or dropped.
+    t->refs = 2;
+    t->font = font;
+    t->string = copy(string);
+    t->style = *style;
+    t->revision = 1;
+    t->changed = t->queued = true;
+    uint64_t handle = t->handle = core_api->resource_put(res, &cog_gfx_text_resource, t, COG_RESOURCE_PENDING, call);
+    if (handle)
+        start_work(t);
+    else
+        unref(t);
+    return (cog_gfx_text){handle};
+}
+
+// Marks t asked for anew, under the lock: whether its work is to start, holding t, as none is queued.
+static bool ask(text *t) {
+    t->changed = true;
+    if (t->queued) return false;
+    t->queued = true;
+    __atomic_add_fetch(&t->refs, 1, __ATOMIC_ACQ_REL);
+    return true;
+}
+
+void gfx_text_update(cog_gfx_text text, const char *string, const cog_gfx_text_style *style) {
+    struct text *t = core_api->resource_object(text.id, &cog_gfx_text_resource, "gfx_api->text_update", nullptr, nullptr);
+    if (!t) return;
+    core_api->mutex_lock(&lock);
+    // A NULL string or style keeps the text's own, and the same as last asked for changes nothing. The string is
+    // copied before the one it replaces goes, which it may point into.
+    bool new_string = string && strcmp(t->string, string), new_style = style && memcmp(&t->style, style, sizeof *style);
+    if (new_string) {
+        char *kept = t->string;
+        t->string = copy(string);
+        core_api->free(kept);
+    }
+    if (new_style) t->style = *style;
+    bool changed = new_string || new_style;
+    if (changed) {
+        t->revision++;
+        t->measured = false;
+    }
+    bool start = changed && ask(t);
+    core_api->mutex_unlock(&lock);
+    if (start) start_work(t);
+}
+
+void gfx_text_set_composition(cog_gfx_text text, uint32_t byte_offset, const char *utf8) {
+    struct text *t = core_api->resource_object(text.id, &cog_gfx_text_resource, "gfx_api->text_set_composition", nullptr, nullptr);
+    if (!t) return;
+    if (utf8 && !*utf8) utf8 = nullptr;
+    core_api->mutex_lock(&lock);
+    // The same as shown already changes nothing; the string and its measures stay as they are.
+    bool changed = utf8 ? !t->composition || t->composition_offset != byte_offset || strcmp(t->composition, utf8)
+                    : t->composition != nullptr;
+    if (changed) {
+        core_api->free(t->composition);
+        t->composition = utf8 ? copy(utf8) : nullptr;
+        t->composition_offset = byte_offset;
+    }
+    bool start = changed && ask(t);
+    core_api->mutex_unlock(&lock);
+    if (start) start_work(t);
+}
+
+void gfx_text_destroy(cog_gfx_text text) {
+    core_api->resource_destroy(text.id, &cog_gfx_text_resource, "gfx_api->text_destroy");
+}
+
+cog_gfx_text_info gfx_text_get_info(cog_gfx_text text) {
+    struct text *t = core_api->resource_object(text.id, &cog_gfx_text_resource, "gfx_api->text_get_info", nullptr, nullptr);
+    if (!t) return (cog_gfx_text_info){};
+    cog_resource_state font_state;
+    core_api->resource_object(t->font.id, &cog_gfx_font_resource, nullptr, &font_state, nullptr);
+    core_api->mutex_lock(&lock);
+    // Measured once its font is READY, and kept until the string or style changes: the widest word and the first
+    // baseline are the same wrapped or not.
+    if (!t->measured && font_state == COG_RESOURCE_READY) {
+        cog_gfx_text_style unwrapped = t->style;
+        unwrapped.max_width = 0;
+        measures whole, wrapped;
+        lay_out(t->font, t->string, &unwrapped, nullptr, 0, nullptr, &whole, "gfx_api->text_get_info");
+        wrapped = whole;
+        if (t->style.max_width > 0)
+            lay_out(t->font, t->string, &t->style, nullptr, 0, nullptr, &wrapped, "gfx_api->text_get_info");
+        t->measured = whole.ready && wrapped.ready;
+        t->measurement = (cog_gfx_text_info){.size = wrapped.size,
+                                      .unwrapped_size = whole.size,
+                                      .word_width = whole.word_width,
+                                      .baseline = whole.baseline};
+    }
+    cog_gfx_text_info info = t->measured ? t->measurement : (cog_gfx_text_info){};
+    info.font = t->font;
+    info.style = t->style;
+    info.revision = t->revision;
+    info.string = t->string;
+    core_api->mutex_unlock(&lock);
+    return info;
+}
+
+cog_resource_state gfx_text_get_state(cog_gfx_text text) {
+    cog_resource_state state;
+    core_api->resource_object(text.id, &cog_gfx_text_resource, "gfx_api->text_get_state", &state, nullptr);
+    return state;
+}
+
+const cog_gfx_text_layout *cog_gfx_text_hold_layout(cog_gfx_text text, const char *call, bool *settled) {
+    cog_resource_state state;
+    struct text *t = core_api->resource_object(text.id, &cog_gfx_text_resource, call, &state, nullptr);
+    *settled = !t || state == COG_RESOURCE_FAILED;
+    if (*settled) return nullptr;
+    core_api->mutex_lock(&lock);
+    cog_gfx_text_layout *layout = t->whole;
+    if (layout) __atomic_add_fetch(&layout->refs, 1, __ATOMIC_ACQ_REL);
+    *settled = !t->changed && !t->busy;
+    core_api->mutex_unlock(&lock);
+    return layout;
+}
+
+// ---- carets
+
+// The caret place of layout standing for offset: the last at or before it, so an offset inside a character stands
+// for the character's start and one past the end for the end. Its first is at 0.
+static const cog_gfx_caret_place *place_of(const cog_gfx_text_layout *layout, uint32_t offset) {
+    uint32_t low = 1, high = layout->place_count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (layout->places[middle].offset <= offset)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    return &layout->places[low - 1];
+}
+
+// The first caret place of line in layout, as places run line by line.
+static uint32_t first_of_line(const cog_gfx_text_layout *layout, uint32_t line) {
+    uint32_t low = 0, high = layout->place_count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (layout->places[middle].line < line)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    return low;
+}
+
+// text's whole layout, held, if it has caret places: NULL before its first, and for 0, a failed text silently and a
+// stale one, failing call.
+static const cog_gfx_text_layout *hold_places(cog_gfx_text text, const char *call) {
+    bool settled;
+    const cog_gfx_text_layout *layout = cog_gfx_text_hold_layout(text, call, &settled);
+    if (layout && !layout->place_count) {
+        cog_gfx_text_layout_drop(layout);
+        return nullptr;
+    }
+    return layout;
+}
+
+cog_rect gfx_text_get_caret(cog_gfx_text text, uint32_t byte_offset) {
+    const cog_gfx_text_layout *layout = hold_places(text, "gfx_api->text_get_caret");
+    if (!layout) return (cog_rect){};
+    const cog_gfx_caret_place *at = place_of(layout, byte_offset);
+    cog_rect caret = {at->x, layout->top - (float)(at->line + 1) * layout->line_height, 0, layout->line_height};
+    cog_gfx_text_layout_drop(layout);
+    return caret;
+}
+
+uint32_t gfx_text_get_offset_at(cog_gfx_text text, cog_vec2 point) {
+    const cog_gfx_text_layout *layout = hold_places(text, "gfx_api->text_get_offset_at");
+    if (!layout) return 0;
+    // The line point is on, or the nearest, and its place nearest across, the first of two as near.
+    float row = layout->line_height > 0 ? (layout->top - point.y) / layout->line_height : 0;
+    uint32_t last = layout->places[layout->place_count - 1].line;
+    uint32_t line = !(row > 0) ? 0 : row >= (float)last ? last : (uint32_t)row;
+    uint32_t nearest = first_of_line(layout, line);
+    for (uint32_t i = nearest + 1; i < layout->place_count && layout->places[i].line == line; i++)
+        if (fabsf(layout->places[i].x - point.x) < fabsf(layout->places[nearest].x - point.x)) nearest = i;
+    uint32_t offset = layout->places[nearest].offset;
+    cog_gfx_text_layout_drop(layout);
+    return offset;
+}
+
+cog_gfx_text_line gfx_text_get_line(cog_gfx_text text, uint32_t byte_offset) {
+    const cog_gfx_text_layout *layout = hold_places(text, "gfx_api->text_get_line");
+    if (!layout) return (cog_gfx_text_line){};
+    uint32_t line = place_of(layout, byte_offset)->line;
+    cog_gfx_text_line found = {layout->places[first_of_line(layout, line)].offset,
+                           layout->places[first_of_line(layout, line + 1) - 1].offset, line};
+    cog_gfx_text_layout_drop(layout);
+    return found;
+}

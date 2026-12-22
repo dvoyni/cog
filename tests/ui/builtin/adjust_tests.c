@@ -1,5 +1,5 @@
-// Adjusting, and scrolling without a pointer (api.md, ui; architecture.md, UI, Focus), each in a child stepping an
-// offscreen cog_test_run of a 640 by 200 target under an orthographic camera of one unit a pixel, 32 steps a second,
+// Adjusting, and scrolling without a pointer (api.md, ui; architecture.md, UI, Focus), each in a child stepping a
+// headless cog_test_run of a 640 by 200 target under an orthographic camera of one unit a pixel, 32 steps a second,
 // one update each, whose update takes the input, keeps its interactions, lets the game react where a test gives it a
 // reaction, and lays the tree out: COG_UI_ADJUST by the directions an adjustable element takes, the scroll stick moving
 // the area around focus, the pages, a focused area of nothing focusable scrolled by the directions, and what a keeper
@@ -16,9 +16,11 @@
 
 #include "ui/builtin/ui.h"
 #include "cog.h"
+#include "run.h"
 #include "test.h"
+#include "ui/stand_ins.h"
 
-#include "scene/builtin/offscreen.h"
+#include "scene/builtin/scene_run.h"
 
 #include <math.h>
 #include <string.h>
@@ -40,8 +42,7 @@ static void update_ui(void *) {
 static const float step_time = 1.0f / 32, glide_time = 0.125f, stick_speed = 512;
 
 static void run_ui(cog_test_fn body) {
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true,
-                                                  .size = {target_width, target_height},
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {target_width, target_height},
                                                   .frame_time = step_time},
                                  body, nullptr));
 }
@@ -75,7 +76,7 @@ static cog_entity make_ui(void) {
     set_settings((cog_ui_settings){});
     platform_api->set_update_rate(1 / step_time, 0);
     platform_api->on_update(update_ui, nullptr);
-    platform_api->on_render(render_scene, nullptr);
+    platform_api->on_render(draw_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
     scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
@@ -205,8 +206,7 @@ static bool told_adjusts(cog_entity entity, uint32_t count, float x, float y, fl
 #define ADJUST_TEST(name, fn)                                                                                          \
     BODY(fn)                                                                                                           \
     TEST_CHILD(name##_child) {                                                                                         \
-        cog_plugin_register_builtins();                                                                                \
-        test_get_apis();                                                                                               \
+        test_compose_headless();                                                                                       \
         run_ui(body_##fn);                                                                                             \
     }                                                                                                                  \
     TEST(name) {                                                                                                       \

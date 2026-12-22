@@ -5,7 +5,7 @@
 // process it starts the engine's main thread, which calls the game's main(), and returns at once. That thread gets its
 // own ALooper, which the choreographer and the input queue need, and stays attached to the Java VM until main()
 // returns. cog_run runs the loop there, windowless: frames run as updates fall due, sleeping between them. Before it
-// starts that thread, it records what the disks need from the activity (disk.c). Each frame's step 1 also applies
+// starts that thread, it gives base what the disks need of the activity (app_files.c). Each frame's step 1 also applies
 // text input turned on or off and hands input what CogActivity's field typed (text.c).
 //
 // Android never unloads the library, so a later onCreate, as for an activity Android makes again, starts no second
@@ -394,10 +394,11 @@ static void dispatch_window_focus(ANativeActivity *activity, int focused) {
     cog_android_window_focus_changed(activity, focused);
 }
 
-// Step 1: the app's lifecycle followed, the gamepads listed, if cog_run started them and the app is not suspended, the
-// display reported where it was read again, the window opened if a setter asked for it, what CogActivity's text field
-// typed handed to input, then the native window followed and the input queue read.
+// Step 1: low memory asked for, the app's lifecycle followed, the gamepads listed, if cog_run started them and the app
+// is not suspended, the display reported where it was read again, the window opened if a setter asked for it, what
+// CogActivity's text field typed handed to input, then the native window followed and the input queue read.
 static void begin_frame(void) {
+    cog_system_poll_low_memory();
     follow_lifecycle();
     if (!app.suspended) cog_android_poll_gamepads();
     cog_android_display_follow();
@@ -418,6 +419,7 @@ static void use_window_hooks(void) {
 // taken back later waits for no one.
 static void end_loop(void) {
     cog_loop_stop();
+    cog_device_stop();
     if (native_window.held) drop_native_window();
     answer_ui_thread(&app.looping, false);
 }
@@ -450,6 +452,7 @@ void platform_run(void) {
     answer_ui_thread(&app.looping, true);
     cog_android_gamepads_start();
     cog_loop_start();
+    cog_device_start();
     while (cog_loop_frame()) {
         settle_lifecycle();
         if (app.suspended)
@@ -492,18 +495,22 @@ int platform_test_run(const cog_test_desc *given, cog_test_fn body, void *payloa
     if (!desc.offscreen && !main_started) {
         core_api->fail_at_call("cog_test_run", "a window needs an app: a plain executable, as run through adb shell, runs "
                                          "offscreen tests only");
+        cog_test_end();
         return 1;
     }
     if (desc.offscreen) {
-        // The offscreen target, unless a test put its own in place; no begin_frame, so no window opens.
+        // The offscreen target and a begin_frame that opens no window, unless a test put its own in place.
+        if (!cog_hooks.begin_frame) cog_hooks.begin_frame = cog_system_poll_low_memory;
         if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_offscreen;
         if (!cog_hooks.present) cog_hooks.present = cog_loop_present_offscreen;
         cog_loop_start();
+        cog_device_start();
         cog_loop_open_offscreen(reported_pixels);
     } else {
         use_window_hooks();
         answer_ui_thread(&app.looping, true);
         cog_loop_start();
+        cog_device_start();
         platform_set_window_size(desc.size);
         cog_window_begin_frame(open_window, apply_window_changes);
         wait_for_native_window();
@@ -592,7 +599,7 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity *activity, void *, size_
     Dl_info info;
     main_arguments[0] = (char *)(dladdr((void *)game_main, &info) && info.dli_fname ? info.dli_fname : "game");
     java_vm = activity->vm;
-    cog_android_disks_record(activity);
+    cog_android_give_app_files(activity);
     pthread_attr_t attributes;
     pthread_attr_init(&attributes);
     pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);

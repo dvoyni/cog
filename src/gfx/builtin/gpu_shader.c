@@ -78,23 +78,6 @@ WGPUBindGroupLayoutEntry cog_gfx_layout_entry(const cog_wgsl_binding *binding) {
     return entry;
 }
 
-// Before binding in group, binding order.
-static bool before(const cog_wgsl_binding *a, const cog_wgsl_binding *b) {
-    return a->group < b->group || (a->group == b->group && a->binding < b->binding);
-}
-
-void cog_gfx_order_bindings(const cog_wgsl_binding *bindings, uint32_t count, cog_gfx_ordered *ordered) {
-    for (uint32_t i = 0; i < count; i++) {
-        uint32_t at = i;
-        for (; at > 0 && before(&bindings[i], ordered[at - 1].binding); at--) ordered[at] = ordered[at - 1];
-        ordered[at].binding = &bindings[i];
-    }
-    for (uint32_t i = 0, uniforms = 0; i < count; i++) {
-        ordered[i].dynamic = ordered[i].binding->kind == COG_WGSL_UNIFORM && uniforms < cog_gfx_max_dynamic_uniforms;
-        uniforms += ordered[i].binding->kind == COG_WGSL_UNIFORM;
-    }
-}
-
 // ---- layouts shared between shaders
 
 // A bind group layout and the entries it was made of, sorted by binding, with the shaders using it. The main thread's.

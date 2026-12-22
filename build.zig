@@ -27,32 +27,52 @@ const sources = [_]Sources{
     .{ .dir = "core/builtin/web", .files = &.{ "time.c", "wait.c" } },
     // cog_run and cog_test_run, outside every implementation.
     .{ .dir = "platform", .files = &.{"run.c"} },
-    .{ .dir = "platform/builtin", .files = &.{ "api.c", "device.c", "events.c", "files.c", "input.c", "loop.c", "pack.c", "test.c", "window.c" } },
-    // The disk file systems: native/disk.c's backend over each system's calls, folders and names' case, and on
-    // Android the APK's assets too.
-    .{ .dir = "platform/builtin/native", .files = &.{"disk.c"} },
-    .{ .dir = "platform/builtin/posix", .files = &.{"disk.c"} },
-    // The keys of evdev codes, which Linux's keys and Android's scan codes are, and /proc's fields.
-    .{ .dir = "platform/builtin/posix", .files = &.{ "evdev_keys.c", "proc.c" }, .only = &.{ .linux, .android } },
-    .{ .dir = "platform/builtin/apple", .files = &.{ "device.c", "disk.c", "gamepads.m", "keys.c" } },
-    .{ .dir = "platform/builtin/linux", .files = &.{ "dbus.c", "device.c", "disk.c", "gamepads.c", "ibus.c", "keyboard.c", "run.c", "wayland.c", "wayland_cursor.c", "wayland_keys.c", "wayland_mouse.c", "wayland_window.c", "x11.c", "x11_cursor.c", "x11_display.c", "x11_keys.c", "x11_mouse.c", "x11_window.c" } },
+    .{ .dir = "platform/builtin", .files = &.{ "api.c", "device.c" } },
+    // What reaches no device, for another implementation too: the loop with the tests' steps, the events, the input, the
+    // window's records, the device calls' checks, the machine's info, the web's entry points, and the files with their packs and disks, native/disk.c's backend over each
+    // system's calls, folders and names' case, and on Android the APK's assets too.
+    .{ .dir = "platform/builtin/base", .files = &.{ "device.c", "events.c", "files.c", "info.c", "input.c", "loop.c", "pack.c", "test.c", "window.c" } },
+    .{ .dir = "platform/builtin/base/native", .files = &.{ "disk.c", "sleep.c" } },
+    .{ .dir = "platform/builtin/base/posix", .files = &.{"disk.c"} },
+    // /proc's fields.
+    .{ .dir = "platform/builtin/base/posix", .files = &.{"proc.c"}, .only = &.{ .linux, .android } },
+    .{ .dir = "platform/builtin/base/apple", .files = &.{ "disk.c", "info.c" } },
+    .{ .dir = "platform/builtin/base/linux", .files = &.{ "disk.c", "info.c" } },
+    .{ .dir = "platform/builtin/base/macos", .files = &.{"info.c"} },
+    .{ .dir = "platform/builtin/base/ios", .files = &.{"info.m"} },
+    .{ .dir = "platform/builtin/base/web", .files = &.{ "disk.c", "frame.c", "info.c", "run.c" } },
+    .{ .dir = "platform/builtin/base/windows", .files = &.{ "disk.c", "info.c" } },
+    .{ .dir = "platform/builtin/base/android", .files = &.{ "assets.c", "disk.c", "info.c" } },
+    // The keys of evdev codes, which Linux's keys and Android's scan codes are.
+    .{ .dir = "platform/builtin/posix", .files = &.{"evdev_keys.c"}, .only = &.{ .linux, .android } },
+    .{ .dir = "platform/builtin/apple", .files = &.{ "gamepads.m", "keys.c" } },
+    .{ .dir = "platform/builtin/linux", .files = &.{ "dbus.c", "device.c", "gamepads.c", "ibus.c", "keyboard.c", "run.c", "wayland.c", "wayland_cursor.c", "wayland_keys.c", "wayland_mouse.c", "wayland_window.c", "x11.c", "x11_cursor.c", "x11_display.c", "x11_keys.c", "x11_mouse.c", "x11_window.c" } },
     .{ .dir = "platform/builtin/macos", .files = &.{ "cursor.m", "device.c", "keys.m", "mouse.m", "nswindow.m", "run.m", "text.m", "url.m" } },
     .{ .dir = "platform/builtin/ios", .files = &.{ "device.m", "keyboard.m", "keys.c", "log.c", "run.m", "touches.c", "window.m" } },
-    .{ .dir = "platform/builtin/native", .files = &.{"sleep.c"} },
     // SDL_GameControllerDB's mappings, embedded where gamepads are mapped through it.
     .{ .dir = "platform/builtin/native", .files = &.{"gamepad_mappings.c"}, .only = &gamepad_database_systems },
-    .{ .dir = "platform/builtin/web", .files = &.{ "cursor.c", "device.c", "disk.c", "display.c", "gamepads.c", "keyboard.c", "pointer.c", "run.c", "window.c" } },
-    .{ .dir = "platform/builtin/windows", .files = &.{ "cursor.c", "device.c", "dinput.c", "disk.c", "gamepads.c", "hwnd.c", "input_pane.c", "keys.c", "mouse.c", "run.c", "text.c" } },
-    .{ .dir = "platform/builtin/android", .files = &.{ "activity.c", "assets.c", "device.c", "disk.c", "gamepads.c", "input.c", "insets.c", "log.c", "run.c", "text.c", "window.c" } },
-    .{ .dir = "gfx/builtin", .files = &.{ "api.c", "atlas.c", "buffer.c", "embedded.c", "error_scopes.c", "font.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
+    .{ .dir = "platform/builtin/web", .files = &.{ "cursor.c", "device.c", "display.c", "gamepads.c", "keyboard.c", "pointer.c", "run.c", "window.c" } },
+    .{ .dir = "platform/builtin/windows", .files = &.{ "cursor.c", "device.c", "dinput.c", "gamepads.c", "hwnd.c", "input_pane.c", "keys.c", "mouse.c", "run.c", "text.c" } },
+    .{ .dir = "platform/builtin/android", .files = &.{ "activity.c", "app_files.c", "device.c", "gamepads.c", "input.c", "insets.c", "log.c", "run.c", "text.c", "window.c" } },
+    .{ .dir = "platform/headless", .files = &.{ "api.c", "device.c", "run.c", "window.c" } },
+    .{ .dir = "platform/headless/native", .files = &.{"run.c"} },
+    .{ .dir = "platform/headless/posix", .files = &.{"signals.c"} },
+    .{ .dir = "platform/headless/windows", .files = &.{"console.c"} },
+    .{ .dir = "platform/headless/web", .files = &.{"run.c"} },
+    .{ .dir = "gfx/builtin/base", .files = &.{ "atlas.c", "buffer.c", "draw.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "plugin.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
+    .{ .dir = "gfx/builtin/base/web", .files = &.{"image.c"} },
+    .{ .dir = "gfx/builtin", .files = &.{ "api.c", "error_scopes.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c" } },
     .{ .dir = "gfx/builtin/native", .files = &.{"device.c"} },
-    .{ .dir = "gfx/builtin/web", .files = &.{ "device.c", "image.c", "webgpu.c" } },
-    .{ .dir = "audio/builtin", .files = &.{ "api.c", "bus.c", "sound.c", "spatial.c", "stream.c", "voice.c" } },
+    .{ .dir = "gfx/builtin/web", .files = &.{ "bitmap.c", "device.c", "webgpu.c" } },
+    .{ .dir = "gfx/headless", .files = &.{ "api.c", "device.c" } },
+    .{ .dir = "audio/builtin", .files = &.{"api.c"} },
+    .{ .dir = "audio/builtin/base", .files = &.{ "bus.c", "hooks.c", "sound.c", "spatial.c", "stream.c", "voice.c" } },
     .{ .dir = "audio/builtin/android", .files = &.{"outputs.c"} },
     .{ .dir = "audio/builtin/ios", .files = &.{"session.m"} },
     .{ .dir = "audio/builtin/linux", .files = &.{"system.c"} },
     .{ .dir = "audio/builtin/macos", .files = &.{"outputs.c"} },
     .{ .dir = "audio/builtin/web", .files = &.{ "mix.c", "sound.c" } },
+    .{ .dir = "audio/headless", .files = &.{ "api.c", "mix.c" } },
     .{ .dir = "ecs/builtin", .files = &.{ "api.c", "command.c", "component.c", "query.c", "storage.c", "world.c" } },
     .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "debug.c", "embedded.c", "entity.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
     .{ .dir = "ui/builtin", .files = &.{ "api.c", "clip.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
@@ -69,11 +89,13 @@ const include_dirs = [_][]const u8{ "include", "src" };
 /// internal linkage (architecture.md, Libraries), and the vendor/ folders
 /// they include.
 const vendor_sources = [_]Sources{
-    .{ .dir = "audio/builtin", .files = &.{"miniaudio.c"}, .except = &.{.ios} },
-    // miniaudio's iOS build must compile as Objective-C (architecture.md, Platform code).
+    // miniaudio in two parts: its decoders, with stb_vorbis, and its engine and devices, which the web has none of.
+    .{ .dir = "audio/builtin/base", .files = &.{"readers.c"} },
+    .{ .dir = "audio/builtin", .files = &.{"miniaudio.c"}, .except = &.{ .ios, .web } },
+    // miniaudio's devices on iOS must compile as Objective-C (architecture.md, Platform code).
     .{ .dir = "audio/builtin/ios", .files = &.{"miniaudio.m"} },
-    .{ .dir = "gfx/builtin", .files = &.{"stb_truetype.c"} },
-    .{ .dir = "gfx/builtin/native", .files = &.{"stb_image.c"} },
+    .{ .dir = "gfx/builtin/base", .files = &.{"stb_truetype.c"} },
+    .{ .dir = "gfx/builtin/base/native", .files = &.{"stb_image.c"} },
     // The Wayland protocols' code, under names of cog's own rather than internal, since the window's several files
     // call it (wayland.h).
     .{ .dir = "platform/builtin/linux", .files = &.{"wayland_protocols.c"} },
@@ -105,7 +127,7 @@ const linux_include_dirs = [_][]const u8{ "vendor/x11/include", "vendor/xkbcommo
 const c_flags = [_][]const u8{ "-std=c23", "-fvisibility=hidden", "-fobjc-arc" };
 
 /// Each module's test program, by directory under `tests/`, its files those
-/// of `tests/<module>/` and of `tests/<module>/builtin/`, and the release
+/// of `tests/<module>/` and of its `builtin/` and `headless/`, and the release
 /// game's, built with its files under `examples/`, as ui's is with the ui
 /// example's. Every program is built
 /// with the harness's `tests/test.c`, which holds its main (architecture.md,
@@ -115,14 +137,14 @@ const test_programs = [_]Sources{
     .{ .dir = "core", .files = &.{ "arena_tests.c", "handle_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "time_tests.c", "builtin/error_tests.c", "builtin/job_tests.c", "builtin/plugin_tests.c", "builtin/read_tests.c", "builtin/resource_tests.c", "builtin/sync_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     // On the web, its disks read what is served beside its page.
-    .{ .dir = "platform", .windowed = true, .web_files = "platform/served", .files = &.{ "registry_tests.c", "web_disk_tests.c", "builtin/android_activity_tests.c", "builtin/android_assets_tests.c", "builtin/android_gamepad_tests.c", "builtin/android_input_tests.c", "builtin/android_insets_tests.c", "builtin/android_lifecycle_tests.c", "builtin/android_log_tests.c", "builtin/android_text_tests.c", "builtin/android_window_tests.c", "builtin/cog_test_tests.c", "builtin/compose_tests.c", "builtin/cursor_tests.c", "builtin/device_tests.c", "builtin/dinput_tests.c", "builtin/disk_tests.c", "builtin/display_tests.c", "builtin/evdev_tests.c", "builtin/event_tests.c", "builtin/files_tests.c", "builtin/gamecontroller_tests.c", "builtin/gamepad_mapping_tests.c", "builtin/gamepad_tests.c", "builtin/ibus_tests.c", "builtin/input_tests.c", "builtin/ios_keys_tests.c", "builtin/ios_touch_tests.c", "builtin/ios_window_tests.c", "builtin/keys_tests.c", "builtin/lifecycle_tests.c", "builtin/loop_tests.c", "builtin/mouse_tests.c", "builtin/pack_tests.c", "builtin/text_tests.c", "builtin/wayland_keys_tests.c", "builtin/wayland_mouse_tests.c", "builtin/wayland_tests.c", "builtin/web_audio_tests.c", "builtin/web_device_tests.c", "builtin/web_gamepad_tests.c", "builtin/web_keyboard_tests.c", "builtin/web_pointer_tests.c", "builtin/web_window_tests.c", "builtin/win32_keys_tests.c", "builtin/win32_mouse_tests.c", "builtin/win32_tests.c", "builtin/win32_window_tests.c", "builtin/window_tests.c", "builtin/x11_keys_tests.c", "builtin/x11_mouse_tests.c", "builtin/x11_tests.c", "builtin/xinput_tests.c" } },
-    .{ .dir = "gfx", .windowed = true, .files = &.{ "builtin/atlas_loss_tests.c", "builtin/atlas_tests.c", "builtin/bindings_tests.c", "builtin/buffer_tests.c", "builtin/caret_tests.c", "builtin/compute_tests.c", "builtin/device_tests.c", "builtin/draw_tests.c", "builtin/font_tests.c", "builtin/glyph_tests.c", "builtin/image_tests.c", "builtin/includes_tests.c", "builtin/indexed_tests.c", "builtin/loaders_tests.c", "builtin/loss_tests.c", "builtin/pass_tests.c", "builtin/pipeline_tests.c", "builtin/preprocessor_tests.c", "builtin/quit_tests.c", "builtin/readback_tests.c", "builtin/reflect_tests.c", "builtin/resources_tests.c", "builtin/sampler_tests.c", "builtin/screen_tests.c", "builtin/shader_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/texture_tests.c", "builtin/web_device_tests.c", "builtin/web_loss_tests.c" } },
+    .{ .dir = "platform", .windowed = true, .web_files = "platform/served", .files = &.{ "implementation_tests.c", "registry_tests.c", "web_disk_tests.c", "builtin/android_activity_tests.c", "builtin/android_assets_tests.c", "builtin/android_gamepad_tests.c", "builtin/android_input_tests.c", "builtin/android_insets_tests.c", "builtin/android_lifecycle_tests.c", "builtin/android_log_tests.c", "builtin/android_text_tests.c", "builtin/android_window_tests.c", "builtin/cog_test_tests.c", "builtin/compose_tests.c", "builtin/cursor_tests.c", "builtin/device_tests.c", "builtin/dinput_tests.c", "builtin/disk_tests.c", "builtin/display_tests.c", "builtin/evdev_tests.c", "builtin/event_tests.c", "builtin/files_tests.c", "builtin/gamecontroller_tests.c", "builtin/gamepad_mapping_tests.c", "builtin/gamepad_tests.c", "builtin/ibus_tests.c", "builtin/input_tests.c", "builtin/ios_keys_tests.c", "builtin/ios_touch_tests.c", "builtin/ios_window_tests.c", "builtin/keys_tests.c", "builtin/lifecycle_tests.c", "builtin/loop_tests.c", "builtin/mouse_tests.c", "builtin/pack_tests.c", "builtin/text_tests.c", "builtin/wayland_keys_tests.c", "builtin/wayland_mouse_tests.c", "builtin/wayland_tests.c", "builtin/web_audio_tests.c", "builtin/web_device_tests.c", "builtin/web_gamepad_tests.c", "builtin/web_keyboard_tests.c", "builtin/web_pointer_tests.c", "builtin/web_window_tests.c", "builtin/win32_keys_tests.c", "builtin/win32_mouse_tests.c", "builtin/win32_tests.c", "builtin/win32_window_tests.c", "builtin/window_tests.c", "builtin/x11_keys_tests.c", "builtin/x11_mouse_tests.c", "builtin/x11_tests.c", "builtin/xinput_tests.c", "headless/run_tests.c", "headless/window_tests.c" } },
+    .{ .dir = "gfx", .windowed = true, .files = &.{ "implementation_tests.c", "builtin/atlas_loss_tests.c", "builtin/atlas_tests.c", "builtin/bindings_tests.c", "builtin/buffer_tests.c", "builtin/caret_tests.c", "builtin/compute_tests.c", "builtin/device_tests.c", "builtin/draw_tests.c", "builtin/font_tests.c", "builtin/glyph_tests.c", "builtin/image_tests.c", "builtin/includes_tests.c", "builtin/indexed_tests.c", "builtin/loaders_tests.c", "builtin/loss_tests.c", "builtin/pass_tests.c", "builtin/pipeline_tests.c", "builtin/preprocessor_tests.c", "builtin/quit_tests.c", "builtin/readback_tests.c", "builtin/reflect_tests.c", "builtin/resources_tests.c", "builtin/sampler_tests.c", "builtin/screen_tests.c", "builtin/shader_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/texture_tests.c", "builtin/web_device_tests.c", "builtin/web_loss_tests.c", "headless/frames_tests.c", "headless/resources_tests.c" } },
     .{ .dir = "ecs", .files = &.{ "layout_tests.c", "builtin/change_tests.c", "builtin/command_tests.c", "builtin/command_thread_tests.c", "builtin/component_tests.c", "builtin/destroy_tests.c", "builtin/query_tests.c", "builtin/removal_tests.c", "builtin/stamp_tests.c", "builtin/storage_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/draw_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/loss_tests.c", "builtin/material_tests.c", "builtin/mesh_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "ui", .shards = 3, .files = &.{ "example_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
-    .{ .dir = "audio", .files = &.{ "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
+    .{ .dir = "audio", .files = &.{ "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "menus.c", "sounds.c" } },
 };
 
@@ -749,7 +771,7 @@ const kcov_folders = "src,include,tools/cogtool";
 /// other line of its file holds: cog_run's loop, since it runs once per
 /// process, and the fatal error that aborts a child.
 const child_lines = [_]struct { file: []const u8, text: []const u8 }{
-    .{ .file = "src/platform/builtin/linux/run.c", .text = "while (cog_loop_frame()) {" },
+    .{ .file = "src/platform/builtin/linux/run.c", .text = "while (cog_loop_frame())" },
     .{ .file = "src/core/builtin/memory.c", .text = "core_log(COG_LOG_FATAL, \"%s: out of memory: %zu bytes\"" },
 };
 
@@ -782,13 +804,27 @@ fn kcovRun(b: *std.Build, exe: *std.Build.Step.Compile, merge: *std.Build.Step.R
 
 /// cog's sources for the target, as one kind of library.
 fn cogLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode) *std.Build.Step.Compile {
-    return cogModuleLibrary(b, o, linkage, null);
+    return cogPartLibrary(b, o, linkage, null);
 }
 
-/// What `cogLibrary` builds, of one module's sources alone, its vendored
-/// libraries' included, where `module` names it: `"audio"` holds
-/// `src/audio/` and every folder under it.
-fn cogModuleLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, module: ?[]const u8) *std.Build.Step.Compile {
+/// A part of cog's sources, its vendored libraries' included: those under one
+/// folder of `src/`, `"audio"` all of `src/audio/`, but those under `except`.
+const SourcesPart = struct {
+    dir: []const u8,
+    except: ?[]const u8 = null,
+
+    fn holds(part: SourcesPart, dir: []const u8) bool {
+        if (part.except) |except| if (isWithin(dir, except)) return false;
+        return isWithin(dir, part.dir);
+    }
+
+    fn isWithin(dir: []const u8, parent: []const u8) bool {
+        return std.mem.startsWith(u8, dir, parent) and (dir.len == parent.len or dir[parent.len] == '/');
+    }
+};
+
+/// What `cogLibrary` builds, of `part` of the sources alone where it is given.
+fn cogPartLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, part: ?SourcesPart) *std.Build.Step.Compile {
     const t = o.target.result;
     const debug = o.optimize == .debug;
     const mod = b.createModule(.{
@@ -811,12 +847,12 @@ fn cogModuleLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, mo
     if (linkage == .dynamic) mod.addCMacro("COG_EXPORTS", "1");
     for (sources ++ vendor_sources) |s| {
         if (!s.buildsFor(t)) continue;
-        if (module) |name| if (!std.mem.eql(u8, s.dir, name) and !std.mem.startsWith(u8, s.dir, b.fmt("{s}/", .{name}))) continue;
+        if (part) |p| if (!p.holds(s.dir)) continue;
         mod.addCSourceFiles(.{ .root = b.path(b.fmt("src/{s}", .{s.dir})), .files = s.files, .flags = &c_flags });
     }
     // The web's checks the layout cog.js reads webgpu.h at against the compiler's.
-    if (module == null and OsDir.web.builds(t)) mod.addCSourceFile(.{ .file = makeWebgpuLayoutCheck(b), .flags = &c_flags });
-    const name = if (module) |module_name| b.fmt("cog-{s}", .{module_name}) else "cog";
+    if (part == null and OsDir.web.builds(t)) mod.addCSourceFile(.{ .file = makeWebgpuLayoutCheck(b), .flags = &c_flags });
+    const name = if (part) |p| b.fmt("cog-{s}", .{std.mem.replaceOwned(u8, b.allocator, p.dir, "/", "-") catch @panic("OOM")}) else "cog";
     const lib = b.addLibrary(.{ .name = name, .linkage = linkage, .root_module = mod });
     useNdk(o, lib);
     if (linkage == .dynamic) if (o.wgpu) |wgpu| {
@@ -1052,7 +1088,8 @@ fn wgpuZip(t: std.Target) ?[]const u8 {
 
 /// `zig build check-headers`: the public headers against api.md, compiled as C11, alone and as C++, math's
 /// bodies as C++, and against the libraries, which must export exactly their functions, whose composed builtins
-/// fill every field of every api at its header's version, and whose stubs return zero values while they are stubs.
+/// and other implementations fill every field of every api at its header's version, and whose stubs return zero values
+/// while they are stubs.
 fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, update_api_diff: bool) void {
     const step = b.step("check-headers", "Check the public headers against api.md, C11, C++ and the libraries");
     const api_check = apiCheck(b);
@@ -1086,10 +1123,11 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     calls.addArg("calls");
     calls.addDirectoryArg(b.path("include"));
     const calls_c = calls.addOutputFileArg("calls.c");
-    // A module's stubs.c, or an OS directory's, holds its functions not yet implemented, while it has any; each is
-    // given with its module, whose api's fields it may fill.
+    // An implementation's stubs.c, or an OS directory's, holds its functions not yet implemented, while it has any;
+    // each is given with its <module>/<implementation>, whose api's fields it may fill.
     for (sources) |s| for (s.files) |f| if (std.mem.eql(u8, f, "stubs.c") and s.buildsFor(o.target.result)) {
-        calls.addArg(s.dir[0 .. std.mem.indexOfScalar(u8, s.dir, '/') orelse s.dir.len]);
+        const implementation = std.mem.indexOfScalar(u8, s.dir, '/').? + 1;
+        calls.addArg(s.dir[0 .. std.mem.indexOfScalarPos(u8, s.dir, implementation, '/') orelse s.dir.len]);
         calls.addFileArg(b.path(b.fmt("src/{s}/{s}", .{ s.dir, f })));
     };
     for (public_headers) |h| calls.addFileInput(b.path(h));
@@ -1302,61 +1340,107 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     }
 }
 
-/// `zig build check-plugins`: a program whose composition leaves audio out,
-/// `tests/build/no_audio.c`, linked against `libcog.a` as an example is, holds
-/// none of audio's or miniaudio's symbols: none of those audio's sources for
-/// the target define globally, its vendored libraries' included
-/// (tests/build/plugins.c; architecture.md, Plugins). llvm-nm, else nm, reads
-/// both; on the web llvm-nm 19 or later is found first, since only it reads a
-/// linked module's name section; on Windows, where Zig's linker writes no
-/// symbol table into the program, llvm-pdbutil reads the publics of the PDB
-/// beside it.
+/// `zig build check-plugins`: what a game leaves out of its composition is
+/// never linked into it (tests/build/plugins.c; architecture.md, Plugins and
+/// Headless). A program composed without audio, `tests/build/no_audio.c`, holds
+/// none of the symbols audio's sources for the target define globally, its
+/// vendored libraries' included. One composed of headless platform, gfx and
+/// audio, `tests/build/headless.c`, holds none of those the three builtins'
+/// files outside `base/` define, nor any of wgpu-native's, and where the
+/// target is the host it runs, with no display.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
-    const step = b.step("check-plugins", "Check that a program composed without audio links none of audio's or miniaudio's symbols");
-    const t = o.target.result;
-    const web = OsDir.web.builds(t);
-    const nm = b.findProgramLazy(.{ .names = if (web) &.{ "llvm-nm-19", "llvm-nm", "nm" } else &.{ "llvm-nm", "nm" } });
-
-    // Audio's symbols: its sources alone, compiled as libcog.a's are.
-    const audio = cogModuleLibrary(b, o, .static, "audio");
-    const audio_symbols = b.addRunFile(nm);
-    audio_symbols.addArgs(&.{ "--extern-only", "--defined-only" });
-    audio_symbols.addFileArg(audio.getEmittedBin());
-    _ = audio_symbols.captureStdErr(.{});
-
-    // The program, built as an example is and unstripped, so its symbols can be read.
-    const mod = exampleModule(b, o, static, "tests/build", &.{"no_audio.c"});
-    mod.strip = false;
-    const program = if (t.abi.isAndroid())
-        b.addLibrary(.{ .name = "no_audio", .linkage = .dynamic, .root_module = mod })
-    else
-        b.addExecutable(.{ .name = "no_audio", .root_module = mod });
-    useNdk(o, program);
-    if (web) program.wasi_exec_model = .reactor;
-    const program_symbols = if (t.os.tag == .windows) symbols: {
-        const pdbutil = b.findProgramLazy(.{ .names = &.{ "llvm-pdbutil", "llvm-pdbutil-19" } });
-        const publics = b.addRunFile(pdbutil);
-        publics.addArgs(&.{ "dump", "-publics" });
-        publics.addFileArg(program.getEmittedPdb());
-        break :symbols publics;
-    } else symbols: {
-        const list = b.addRunFile(nm);
-        list.addArg("--defined-only");
-        list.addFileArg(program.getEmittedBin());
-        break :symbols list;
-    };
-    _ = program_symbols.captureStdErr(.{});
-
+    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, or platform's, gfx's and audio's devices");
     const checker = b.addExecutable(.{
         .name = "plugins-symbols",
         .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
     });
     checker.root_module.addCSourceFile(.{ .file = b.path("tests/build/plugins.c"), .flags = &c_flags });
-    const check = b.addRunArtifact(checker);
-    check.addFileArg(audio_symbols.captureStdOut(.{}));
-    check.addFileArg(program_symbols.captureStdOut(.{}));
-    step.dependOn(&check.step);
+
+    const no_audio = PluginsProgram.add(b, o, static, checker, "no_audio");
+    no_audio.checkPart(.{ .dir = "audio" }, "audio's", "cog_audio_builtin_plugin");
+    step.dependOn(&no_audio.check.step);
+
+    const headless = PluginsProgram.add(b, o, static, checker, "headless");
+    for ([_][]const u8{ "platform", "gfx", "audio" }) |module| {
+        const dir = b.fmt("{s}/builtin", .{module});
+        headless.checkPart(.{ .dir = dir, .except = b.fmt("{s}/base", .{dir}) }, b.fmt("builtin {s}'s", .{module}), b.fmt("cog_{s}_builtin_plugin", .{module}));
+    }
+    // Its C API, the only way into it, and its own crates name wgpu. The rest of its archive is Rust's runtime, which
+    // any program may hold, since a linker takes C's math functions from it.
+    if (o.wgpu) |wgpu| headless.checkLibrary(wgpu.library, "wgpu-native's", "wgpuCreateInstance", "wgpu");
+    step.dependOn(&headless.check.step);
+    if (runsNatively(b, o.target.result)) {
+        const run = b.addRunArtifact(headless.program);
+        run.removeEnvironmentVariable("DISPLAY");
+        run.removeEnvironmentVariable("WAYLAND_DISPLAY");
+        run.expectExitCode(0);
+        run.expectStdOutEqual("");
+        run.expectStdErrEqual("");
+        step.dependOn(&run.step);
+    }
 }
+
+/// A program of check-plugins, `tests/build/<name>.c`, and the run of
+/// tests/build/plugins.c over its symbols and those it may not hold. llvm-nm,
+/// else nm, reads them; on the web llvm-nm 19 or later is found first, since
+/// only it reads a linked module's name section; on Windows, where Zig's
+/// linker writes no symbol table into the program, llvm-pdbutil reads the
+/// publics of the PDB beside it.
+const PluginsProgram = struct {
+    b: *std.Build,
+    o: Options,
+    nm: std.Build.LazyPath,
+    program: *std.Build.Step.Compile,
+    check: *std.Build.Step.Run,
+
+    /// Builds the program as an example is, unstripped, so its symbols can be read.
+    fn add(b: *std.Build, o: Options, static: std.Build.LazyPath, checker: *std.Build.Step.Compile, name: []const u8) PluginsProgram {
+        const t = o.target.result;
+        const web = OsDir.web.builds(t);
+        const nm = b.findProgramLazy(.{ .names = if (web) &.{ "llvm-nm-19", "llvm-nm", "nm" } else &.{ "llvm-nm", "nm" } });
+        const mod = exampleModule(b, o, static, "tests/build", &.{b.fmt("{s}.c", .{name})});
+        mod.strip = false;
+        const program = if (t.abi.isAndroid())
+            b.addLibrary(.{ .name = name, .linkage = .dynamic, .root_module = mod })
+        else
+            b.addExecutable(.{ .name = name, .root_module = mod });
+        useNdk(o, program);
+        if (web) program.wasi_exec_model = .reactor;
+        const symbols = if (t.os.tag == .windows) symbols: {
+            const pdbutil = b.findProgramLazy(.{ .names = &.{ "llvm-pdbutil", "llvm-pdbutil-19" } });
+            const publics = b.addRunFile(pdbutil);
+            publics.addArgs(&.{ "dump", "-publics" });
+            publics.addFileArg(program.getEmittedPdb());
+            break :symbols publics;
+        } else symbols: {
+            const list = b.addRunFile(nm);
+            list.addArg("--defined-only");
+            list.addFileArg(program.getEmittedBin());
+            break :symbols list;
+        };
+        _ = symbols.captureStdErr(.{});
+        const check = b.addRunArtifact(checker);
+        check.addArg(name);
+        check.addFileArg(symbols.captureStdOut(.{}));
+        return .{ .b = b, .o = o, .nm = nm, .program = program, .check = check };
+    }
+
+    /// Checks the program against the globals of `part` of cog's sources,
+    /// compiled alone as libcog.a's are. `marker` is one it must define.
+    fn checkPart(p: PluginsProgram, part: SourcesPart, owner: []const u8, marker: []const u8) void {
+        p.checkLibrary(cogPartLibrary(p.b, p.o, .static, part).getEmittedBin(), owner, marker, "");
+    }
+
+    /// Checks the program against the globals of `library` that hold `text`.
+    fn checkLibrary(p: PluginsProgram, library: std.Build.LazyPath, owner: []const u8, marker: []const u8, text: []const u8) void {
+        const list = p.b.addRunFile(p.nm);
+        list.addArgs(&.{ "--extern-only", "--defined-only" });
+        list.addFileArg(library);
+        _ = list.captureStdErr(.{});
+        p.check.addArgs(&.{ owner, marker, text });
+        p.check.addFileArg(list.captureStdOut(.{}));
+    }
+};
 
 /// Runs `checker` on `lib`, failing `step` unless `lib` holds
 /// SDL_GameControllerDB exactly when `held` (tests/vendor/database.c).

@@ -1,6 +1,6 @@
 // Picking, built from entities (api.md, scene; architecture.md, Scene, Picking, and Errors): world bounds as Arvo's
-// method gives them, and a scene {0}, a stale scene and NULL hits, in this process; then, in a child stepping an
-// offscreen cog_test_run so meshes are ready, rays through cubes in a row, nearest first and cut at max, entities behind
+// method gives them, and a scene {0}, a stale scene and NULL hits, in this process; then, in a child stepping a
+// headless cog_test_run so meshes are ready, rays through cubes in a row, nearest first and cut at max, entities behind
 // the origin or holding it, hidden entities and their children, entities without a mesh or one not ready, layers,
 // entities moved, scaled and turned, hit where the last update left them, and misses, the child logging nothing.
 
@@ -73,7 +73,7 @@ TEST(null_hits_with_a_max_above_0_is_0_and_sets_the_last_error_and_with_max_0_is
     scene_api->destroy(scene);
 }
 
-// ---- with ready meshes, in an offscreen cog_test_run
+// ---- with ready meshes, in a headless cog_test_run
 
 static cog_scene scene;
 static cog_world world;
@@ -290,9 +290,9 @@ static int body(void *) {
 }
 
 TEST_CHILD(picks) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {64, 64}}, body, nullptr));
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {64, 64}}, body, nullptr));
 }
 
 TEST(rays_hit_the_shown_meshed_entities_of_their_layers_where_the_last_update_left_their_bounds_nearest_first) {

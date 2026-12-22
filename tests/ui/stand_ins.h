@@ -1,7 +1,8 @@
 // Stand-ins a ui test puts in place of gfx's text calls and platform's text input and platform info, by wrapping
 // cog_gfx_api and cog_platform_api in a child, as a game's plugin wraps an api (architecture.md, Plugins): ui reaches
-// gfx and platform through the registry, so it calls each stand-in set here, and the builtin's own call for each left
-// NULL.
+// gfx and platform through the registry, so it calls each stand-in set here, and the wrapped implementation's own call
+// for each left NULL, but for the platform info, which says Linux then, so that the keys a test presses are the same on
+// every system. A child composes on headless with them by test_compose_headless.
 
 #pragma once
 
@@ -9,8 +10,9 @@
 
 #include "cog.h"
 
-// The stand-ins, set before the child composes: each takes its call's place in the wrappers, NULL keeping the
-// builtin's.
+// The stand-ins, set before the child composes: each takes its call's place in the wrappers, NULL keeping the wrapped
+// implementation's, but for get_platform_info, whose NULL is test_stand_ins_get_linux_info. A test of another system's
+// habits sets it to name that system.
 static struct test_stand_ins {
     cog_gfx_text_info (*text_get_info)(cog_gfx_text text);
     void (*text_update)(cog_gfx_text text, const char *string, const cog_gfx_text_style *style);
@@ -21,6 +23,10 @@ static struct test_stand_ins {
 
 static cog_gfx_api test_stand_ins_gfx_api;
 static cog_platform_api test_stand_ins_platform_api;
+
+static cog_platform_info test_stand_ins_get_linux_info(void) {
+    return (cog_platform_info){.platform = COG_PLATFORM_LINUX, .os_name = "Linux"};
+}
 
 // The plugin constructors: current with the stand-ins set in their calls' places, at current's version.
 static void *test_stand_ins_gfx(const void *current, uint32_t *out_version) {
@@ -37,15 +43,21 @@ static void *test_stand_ins_platform(const void *current, uint32_t *out_version)
     if (test_stand_ins.set_text_input) test_stand_ins_platform_api.set_text_input = test_stand_ins.set_text_input;
     if (test_stand_ins.set_text_input_area)
         test_stand_ins_platform_api.set_text_input_area = test_stand_ins.set_text_input_area;
-    if (test_stand_ins.get_platform_info)
-        test_stand_ins_platform_api.get_platform_info = test_stand_ins.get_platform_info;
+    test_stand_ins_platform_api.get_platform_info =
+        test_stand_ins.get_platform_info ? test_stand_ins.get_platform_info : test_stand_ins_get_linux_info;
     return &test_stand_ins_platform_api;
 }
 
-// A child's composition after what it registered already, the builtins at least: the stand-ins' gfx and platform
-// over what is there, and the apis filled.
+// A child's composition after what it registered already, test_register_headless's at least: the stand-ins' gfx and
+// platform over what is there, and the apis filled.
 static inline void test_compose_stand_ins(void) {
     cog_plugin_register(COG_GFX_API, test_stand_ins_gfx);
     cog_plugin_register(COG_PLATFORM_API, test_stand_ins_platform);
     test_get_apis();
+}
+
+// A child's whole composition on headless platform, gfx and audio: the stand-ins over them, and the apis filled.
+static inline void test_compose_headless(void) {
+    test_register_headless();
+    test_compose_stand_ins();
 }

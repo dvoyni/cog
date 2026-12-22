@@ -78,14 +78,14 @@ static void run_offscreen(cog_test_fn body) {
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body, nullptr));
 }
 
-// Steps until shader has left PENDING: preprocessed in the background, by the workers or by steps' background items,
-// then compiled at a step. Gives its state.
+// Steps until shader has left PENDING: preprocessed by the steps' background items, then compiled at a step. Gives its
+// state.
 static cog_resource_state settle_shader(cog_gfx_shader shader) {
     while (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) platform_api->test_step();
     return gfx_api->shader_get_state(shader);
 }
 
-// Steps until id has left PENDING, its loader's work ended on its own thread. Gives its state.
+// Steps until id has left PENDING, its loader's work ended. Gives its state.
 static cog_resource_state settle_id(const char *id) {
     while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING) platform_api->test_step();
     return core_api->get_resource_state(id);

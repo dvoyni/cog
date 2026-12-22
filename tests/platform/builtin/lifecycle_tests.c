@@ -596,7 +596,7 @@ TEST_CHILD(lifecycle_polls_low_memory_on_windows) {
     HANDLE low_memory = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     CHECK(low_memory);
     cog_windows_low_memory_notification = low_memory;
-    cog_hooks = (cog_loop_hooks){.clock = fake_clock};
+    cog_hooks = (cog_loop_hooks){.clock = fake_clock, .begin_frame = cog_system_poll_low_memory};
     platform_api->on_update(hear_update, nullptr);
     platform_api->on_app_low_memory(hear_low_memory, nullptr);
     cog_loop_start();

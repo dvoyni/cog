@@ -1,17 +1,20 @@
-// States, looks and materials over a subtree (api.md, ui; architecture.md, UI, Drawing), each in a child stepping an
-// offscreen cog_test_run of a 640 by 200 target under an orthographic camera of one unit a pixel: an element in its own
-// states, ui's and its parent's, a floating one in none of its anchor's; the look of the highest state with an entry
-// replacing the sprite and colour ui derives, and never a size; a disabled parent's children drawing their disabled
-// looks; a material on a window drawing every sprite inside, the value set on the window reaching them, a text material
-// its texts, and both taken away again; an element removed losing what ui derived; and a still screen stamping
-// nothing. Each Go test ported from the Go engine's libs/ui/visualstate_test.go at 6986f91c is named where it is, with
-// where cog changed. Nothing in cog sets ui's own states yet, so the tests write cog_ui_state as the pointer would.
+// States, looks and materials over a subtree (api.md, ui; architecture.md, UI, Drawing), each in a child stepping a
+// cog_test_run of a 640 by 200 target under an orthographic camera of one unit a pixel, on headless but for those that
+// read the target, on builtin gfx: an element in its own states, ui's and its parent's, a floating one in none of its
+// anchor's; the look of the highest state with an entry replacing the sprite and colour ui derives, and never a size; a
+// disabled parent's children drawing their disabled looks; a material on a window drawing every sprite inside, the
+// value set on the window reaching them, a text material its texts, and both taken away again; an element removed
+// losing what ui derived; and a still screen stamping nothing. Each Go test ported from the Go engine's
+// libs/ui/visualstate_test.go at 6986f91c is named where it is, with where cog changed. Nothing in cog sets ui's own
+// states yet, so the tests write cog_ui_state as the pointer would.
 
 #include "ui/builtin/ui.h"
 #include "cog.h"
+#include "run.h"
 #include "test.h"
+#include "ui/stand_ins.h"
 
-#include "scene/builtin/offscreen.h"
+#include "scene/builtin/scene_run.h"
 
 #include <string.h>
 
@@ -31,14 +34,14 @@ static cog_entity node_with(cog_entity parent, const cog_component *components, 
     return entity_in(scene_world, all, all_values, count + 1);
 }
 
-// The scene and its ui, which each update lays out before render_scene updates and draws the scene, under an
+// The scene and its ui, which each update lays out before draw_scene updates and draws the scene, under an
 // orthographic camera at the origin of one unit a pixel, clearing to black: a root's space is the target's.
 static void make_ui(void) {
     scene_world = ecs_api->world_create();
     scene = scene_api->create(scene_world);
     ui = ui_api->create(scene);
     platform_api->on_update(update_ui, nullptr);
-    platform_api->on_render(render_scene, nullptr);
+    platform_api->on_render(draw_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
     scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
@@ -100,10 +103,9 @@ static cog_color shown_color(cog_entity entity) {
     return derived ? derived->color : (cog_color){1, 2, 3, 4};
 }
 
-// Steps until cog:sprites/white and the sprite shader are ready, then once more, so the panels' pipelines are made
-// and no compiling is under way as the test ends.
+// Steps until cog:sprites/white and the sprite shader are ready, so the panels draw.
 static bool settle_white(void) {
-    return settle_sprite(gfx_api->sprite_get("cog:sprites/white"));
+    return step_until_sprite_ready(gfx_api->sprite_get("cog:sprites/white"));
 }
 
 // The version of component in entity's chunk, read through ecs's readers, the world's pending stamps landed.
@@ -164,8 +166,7 @@ static void inheriting_states(void) {
 BODY(inheriting_states)
 
 TEST_CHILD(ui_inherits_states) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_inheriting_states);
 }
 
@@ -218,8 +219,7 @@ static void finding_states_anew(void) {
 BODY(finding_states_anew)
 
 TEST_CHILD(ui_finds_states_anew) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_finding_states_anew);
 }
 
@@ -309,8 +309,7 @@ static void choosing_looks(void) {
 BODY(choosing_looks)
 
 TEST_CHILD(ui_chooses_looks) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_choosing_looks);
 }
 
@@ -351,9 +350,9 @@ static void replacing_with_looks(void) {
                                              &(cog_gfx_text_style){.size = 20});
     cog_entity label = element_with_looks(
         root, (cog_ui_element){.text = text, .flags = COG_UI_AUTO_SIZE, .states = COG_UI_ACTIVE}, whole);
-    CHECK(settle_sprite(large));
-    CHECK(settle_sprite(wide));
-    CHECK(settle_sprite(small));
+    CHECK(step_until_sprite_ready(large));
+    CHECK(step_until_sprite_ready(wide));
+    CHECK(step_until_sprite_ready(small));
     const cog_sprite *derived = ecs_api->entity_read(scene_world, replaced, scene_api->sprite_component());
     CHECK(derived);
     CHECK_EQ_UINT(large.id, derived->sprite.id);
@@ -393,8 +392,7 @@ static void replacing_with_looks(void) {
 BODY(replacing_with_looks)
 
 TEST_CHILD(ui_replaces_with_looks) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_replacing_with_looks);
 }
 
@@ -404,45 +402,7 @@ TEST(ui_replaces_the_sprite_and_colour_it_derives_with_a_looks_and_keeps_the_siz
     check_child(&child);
 }
 
-// ---- a disabled parent's children draw their disabled looks
-
-static void disabling_a_parent(void) {
-    make_ui();
-    cog_entity root = make_root();
-    cog_entity window = element(root, (cog_ui_element){.flags = COG_UI_LEFT | COG_UI_TOP,
-                                                       .edges = {10, 10, 0, 0},
-                                                       .width = 300,
-                                                       .height = 100,
-                                                       .states = COG_UI_DISABLED});
-    const cog_color red = {255, 0, 0, 255}, green = {0, 255, 0, 255};
-    const cog_ui_looks disabled = {{{COG_UI_DISABLED, green}}};
-    element_with_looks(window, panel(0, 0, 50, 50, red), disabled);
-    cog_entity row = element(window, (cog_ui_element){.flags = COG_UI_LEFT | COG_UI_TOP,
-                                                      .edges = {100, 0, 0, 0},
-                                                      .width = 100,
-                                                      .height = 100});
-    element_with_looks(row, panel(0, 0, 50, 50, red), disabled);
-    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
-    PROBE({30, 30, GREEN}, {130, 30, GREEN}, {5, 5, BLACK});
-    element_of(window)->states = 0;
-    PROBE({30, 30, RED}, {130, 30, RED}, {5, 5, BLACK});
-}
-
-BODY(disabling_a_parent)
-
-TEST_CHILD(ui_disables_a_parent) {
-    cog_plugin_register_builtins();
-    test_get_apis();
-    run_offscreen(body_disabling_a_parent);
-}
-
-TEST(ui_draws_a_disabled_parents_children_in_their_disabled_looks) {
-    struct test_child child;
-    SPAWN_DRAWN(ui_disables_a_parent, &child);
-    check_child(&child);
-}
-
-// ---- a material on a window draws every sprite inside, the value set on the window reaching them; a text material
+// ---- a material on a window is every sprite's inside, the value set on the window reaching them; a text material
 // its texts alone; both taken away again, and from an element removed
 
 // A fade, a custom sprite material whose instance component darkens what it draws by amount.
@@ -470,36 +430,51 @@ static const char fade_wgsl[] =
     "    return vec4f(color.rgb * instances[cog_slot(in.instance)].amount, color.a);\n"
     "}\n";
 
-static void fading_a_window(void) {
+static cog_component fade_component;
+static cog_material fade, text_fade;
+static cog_entity window, inner, row, deep, label;
+static const fade_fields half = {0.5f};
+
+static void make_faded_window(void) {
     make_ui();
     cog_entity root = make_root();
-    cog_component fade_component = ecs_api->component_register("fade", sizeof(fade_fields));
+    fade_component = ecs_api->component_register("fade", sizeof(fade_fields));
     cog_gfx_shader fade_shader = gfx_api->shader_create(core_api->new_resource_id(), fade_wgsl, nullptr, 0);
-    cog_material fade = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){
+    fade = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){
         .shader = fade_shader,
         .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true, .instance_component = fade_component});
-    cog_material text_fade = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){
+    text_fade = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){
         .shader = gfx_api->shader_get("cog:shaders/text"), .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true});
     const cog_color red = {255, 0, 0, 255};
     cog_ui_element shape = panel(10, 10, 300, 100, red);
     shape.material = fade;
-    const fade_fields half = {0.5f};
-    cog_entity window = node_with(root, (const cog_component[]){ui_api->element_component(), fade_component},
-                                  (const void *const[]){&shape, &half}, 2);
-    cog_entity inner = element(window, panel(20, 20, 50, 50, red));
-    cog_entity row = element(window, (cog_ui_element){.flags = COG_UI_LEFT | COG_UI_TOP,
-                                                      .edges = {100, 0, 0, 0},
-                                                      .width = 100,
-                                                      .height = 100});
-    cog_entity deep = element(row, panel(20, 20, 50, 50, red));
+    window = node_with(root, (const cog_component[]){ui_api->element_component(), fade_component},
+                       (const void *const[]){&shape, &half}, 2);
+    inner = element(window, panel(20, 20, 50, 50, red));
+    row = element(window, (cog_ui_element){.flags = COG_UI_LEFT | COG_UI_TOP,
+                                           .edges = {100, 0, 0, 0},
+                                           .width = 100,
+                                           .height = 100});
+    deep = element(row, panel(20, 20, 50, 50, red));
     shape = panel(200, 20, 0, 0, (cog_color){});
     shape.flags |= COG_UI_AUTO_SIZE;
     shape.text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "Label",
                                       &(cog_gfx_text_style){.size = 20});
-    cog_entity label = element(window, shape);
-    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
-    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/text")));
-    CHECK(settle_shader(fade_shader));
+    label = element(window, shape);
+    CHECK(step_until_sprite_ready(gfx_api->sprite_get("cog:sprites/white")));
+    CHECK(step_until_shader_ready(gfx_api->shader_get("cog:shaders/text")));
+    CHECK(step_until_shader_ready(fade_shader));
+}
+
+// Both the window's materials set to 0, and its value back to a half.
+static void take_materials_away(void) {
+    put(scene_world, window, fade_component, &half);
+    element_of(window)->material = (cog_material){};
+    element_of(window)->text_material = (cog_material){};
+}
+
+static void fading_a_window(void) {
+    make_faded_window();
     // Each sprite inside draws with the window's material and its value; the row shows nothing and gets none.
     const cog_entity sprites[] = {window, inner, deep};
     for (int i = 0; i < 3; i++) {
@@ -516,13 +491,10 @@ static void fading_a_window(void) {
     const cog_material *label_material = ecs_api->entity_read(scene_world, label, scene_api->material_component());
     CHECK(!label_material || label_material->id != fade.id);
     CHECK(!ecs_api->entity_read(scene_world, label, fade_component));
-    uint8_t half_red = srgb_byte(0.5);
-    PROBE({15, 15, {0, 0, half_red, 255}, 2}, {50, 50, {0, 0, half_red, 255}, 2},
-          {150, 50, {0, 0, half_red, 255}, 2}, {5, 5, BLACK});
 
     // The value set on the window reaches them all.
     put(scene_world, window, fade_component, &(fade_fields){1});
-    PROBE({15, 15, RED}, {50, 50, RED}, {150, 50, RED});
+    CHECK(platform_api->test_step());
     for (int i = 0; i < 3; i++)
         CHECK_EQ_FLOAT(1, ((const fade_fields *)ecs_api->entity_read(scene_world, sprites[i], fade_component))->amount, 0);
 
@@ -543,11 +515,9 @@ static void fading_a_window(void) {
     const cog_material *deep_material = ecs_api->entity_read(scene_world, deep, scene_api->material_component());
     CHECK(!deep_material || deep_material->id != fade.id);
 
-    // Both set to 0, the sprites draw with scene's own material again, at full red, and their copies are gone.
-    put(scene_world, window, fade_component, &half);
-    element_of(window)->material = (cog_material){};
-    element_of(window)->text_material = (cog_material){};
-    PROBE({15, 15, RED}, {50, 50, RED}, {5, 5, BLACK});
+    // Both taken away, the sprites have scene's own material again, and their copies are gone.
+    take_materials_away();
+    CHECK(platform_api->test_step());
     CHECK(!ecs_api->entity_read(scene_world, inner, fade_component));
     const cog_material *inner_material = ecs_api->entity_read(scene_world, inner, scene_api->material_component());
     CHECK(inner_material && inner_material->id != fade.id);
@@ -559,14 +529,13 @@ static void fading_a_window(void) {
 BODY(fading_a_window)
 
 TEST_CHILD(ui_fades_a_window) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_fading_a_window);
 }
 
-TEST(ui_draws_every_sprite_inside_a_window_with_its_material_and_the_value_set_on_it) {
+TEST(ui_gives_every_sprite_inside_a_window_its_material_and_the_value_set_on_it) {
     struct test_child child;
-    SPAWN_DRAWN(ui_fades_a_window, &child);
+    SPAWN(ui_fades_a_window, &child);
     check_child(&child);
 }
 
@@ -575,19 +544,18 @@ TEST(ui_draws_every_sprite_inside_a_window_with_its_material_and_the_value_set_o
 static void staying_still(void) {
     make_ui();
     cog_entity root = make_root();
-    cog_component fade_component = ecs_api->component_register("still_fade", sizeof(fade_fields));
-    cog_material fade = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){
+    fade_component = ecs_api->component_register("still_fade", sizeof(fade_fields));
+    fade = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){
         .shader = gfx_api->shader_get("cog:shaders/sprite"), .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true,
         .instance_component = fade_component});
     cog_ui_element shape = panel(0, 0, 100, 100, own);
     shape.states = COG_UI_DISABLED;
     shape.material = fade;
-    const fade_fields half = {0.5f};
-    cog_entity window = node_with(root, (const cog_component[]){ui_api->element_component(), fade_component},
-                                  (const void *const[]){&shape, &half}, 2);
+    window = node_with(root, (const cog_component[]){ui_api->element_component(), fade_component},
+                       (const void *const[]){&shape, &half}, 2);
     cog_entity child = element_with_looks(window, panel(0, 0, 10, 10, own), some_looks);
     set_ui_states(child, COG_UI_HOVERED);
-    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
+    CHECK(step_until_sprite_ready(gfx_api->sprite_get("cog:sprites/white")));
     CHECK(platform_api->test_step());
     check_color(hovered_color, shown_color(child));
     const cog_component components[] = {scene_api->sprite_component(), scene_api->material_component(), fade_component,
@@ -603,13 +571,85 @@ static void staying_still(void) {
 BODY(staying_still)
 
 TEST_CHILD(ui_stays_still_in_states) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_staying_still);
 }
 
 TEST(ui_update_of_a_still_screen_in_states_and_under_a_material_stamps_nothing) {
     struct test_child child;
     SPAWN(ui_stays_still_in_states, &child);
+    check_child(&child);
+}
+
+// ---- the same drawn, on builtin gfx's device
+
+#include "scene/builtin/offscreen.h"
+
+// ---- a disabled parent's children draw their disabled looks
+
+static void disabling_a_parent(void) {
+    make_ui();
+    cog_entity root = make_root();
+    cog_entity window = element(root, (cog_ui_element){.flags = COG_UI_LEFT | COG_UI_TOP,
+                                                       .edges = {10, 10, 0, 0},
+                                                       .width = 300,
+                                                       .height = 100,
+                                                       .states = COG_UI_DISABLED});
+    const cog_color red = {255, 0, 0, 255}, green = {0, 255, 0, 255};
+    const cog_ui_looks disabled = {{{COG_UI_DISABLED, green}}};
+    element_with_looks(window, panel(0, 0, 50, 50, red), disabled);
+    cog_entity row = element(window, (cog_ui_element){.flags = COG_UI_LEFT | COG_UI_TOP,
+                                                      .edges = {100, 0, 0, 0},
+                                                      .width = 100,
+                                                      .height = 100});
+    element_with_looks(row, panel(0, 0, 50, 50, red), disabled);
+    CHECK(settle_white());
+    CHECK(start_probing());
+    PROBE({30, 30, GREEN}, {130, 30, GREEN}, {5, 5, BLACK});
+    element_of(window)->states = 0;
+    PROBE({30, 30, RED}, {130, 30, RED}, {5, 5, BLACK});
+}
+
+BODY(disabling_a_parent)
+
+TEST_CHILD(ui_disables_a_parent) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_offscreen(body_disabling_a_parent);
+}
+
+TEST(ui_draws_a_disabled_parents_children_in_their_disabled_looks) {
+    struct test_child child;
+    SPAWN_DRAWN(ui_disables_a_parent, &child);
+    check_child(&child);
+}
+
+// ---- a window's material and its value draw every sprite inside
+
+static void reading_a_faded_window(void) {
+    make_faded_window();
+    CHECK(start_probing());
+    uint8_t half_red = srgb_byte(0.5);
+    PROBE({15, 15, {0, 0, half_red, 255}, 2}, {50, 50, {0, 0, half_red, 255}, 2},
+          {150, 50, {0, 0, half_red, 255}, 2}, {5, 5, BLACK});
+    put(scene_world, window, fade_component, &(fade_fields){1});
+    PROBE({15, 15, RED}, {50, 50, RED}, {150, 50, RED});
+    // With scene's own material again, at full red.
+    take_materials_away();
+    PROBE({15, 15, RED}, {50, 50, RED}, {5, 5, BLACK});
+    gfx_api->text_destroy(element_of(label)->text);
+}
+
+BODY(reading_a_faded_window)
+
+TEST_CHILD(ui_reads_a_faded_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_offscreen(body_reading_a_faded_window);
+}
+
+TEST(ui_draws_every_sprite_inside_a_window_with_its_material_and_the_value_set_on_it) {
+    struct test_child child;
+    SPAWN_DRAWN(ui_reads_a_faded_window, &child);
     check_child(&child);
 }

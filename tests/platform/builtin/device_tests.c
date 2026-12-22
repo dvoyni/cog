@@ -548,6 +548,7 @@ TEST_CHILD(device_keeps_awake_on_windows) {
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     CHECK(!display_required());
     cog_loop_start();
+    cog_device_start();
     CHECK(display_required());
     run_next_frame();
     CHECK(display_required());
@@ -560,6 +561,7 @@ TEST_CHILD(device_keeps_awake_on_windows) {
     run_next_frame();
     CHECK(display_required());
     cog_loop_stop();
+    cog_device_stop();
     CHECK(!display_required());
 }
 
@@ -575,9 +577,11 @@ TEST_CHILD(device_starts_with_keep_awake_off_on_windows) {
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     platform_api->set_keep_awake(false);
     cog_loop_start();
+    cog_device_start();
     run_next_frame();
     CHECK(!display_required());
     cog_loop_stop();
+    cog_device_stop();
 }
 
 TEST(on_windows_keep_awake_turned_off_before_the_engine_starts_never_requires_the_display) {
@@ -820,6 +824,7 @@ TEST_CHILD(device_inhibits_the_screensaver_on_linux) {
     char calls[1024];
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     cog_loop_start();
+    cog_device_start();
     screensaver_wait_for_calls(1, calls, sizeof calls);
     CHECK_EQ_STR("Inhibit test-platform, Playing a game: 1; ", calls);
     run_next_frame();
@@ -838,6 +843,7 @@ TEST_CHILD(device_inhibits_the_screensaver_on_linux) {
                  calls);
     cog_linux_screensaver_sync();
     cog_loop_stop();
+    cog_device_stop();
     screensaver_wait_for_calls(4, calls, sizeof calls);
     CHECK_EQ_STR("Inhibit test-platform, Playing a game: 1; UnInhibit 1; Inhibit test-platform, Playing a game: 2; "
                  "UnInhibit 2; ",
@@ -851,17 +857,49 @@ TEST(under_dbus_keep_awake_inhibits_the_sessions_screensaver_as_a_run_starts_and
     check_child(&child);
 }
 
+// The same through cog_test_run, with no window: inhibited as the body starts, and uninhibited once the run has ended.
+
+static char calls_at_start[1024];
+
+static int body_waiting_for_the_inhibition(void *) {
+    screensaver_wait_for_calls(1, calls_at_start, sizeof calls_at_start);
+    // Inhibit's answer received, so that the run's end reads its cookie.
+    cog_linux_screensaver_sync();
+    return 0;
+}
+
+TEST_CHILD(device_inhibits_the_screensaver_through_a_test_run_on_linux) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    CHECK(standin_serve_as("org.freedesktop.ScreenSaver", screensaver_handle));
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {64, 64}, .no_audio = true},
+                                 body_waiting_for_the_inhibition, nullptr));
+    CHECK_EQ_STR("Inhibit test-platform, Playing a game: 1; ", calls_at_start);
+    char calls[1024];
+    screensaver_wait_for_calls(2, calls, sizeof calls);
+    CHECK_EQ_STR("Inhibit test-platform, Playing a game: 1; UnInhibit 1; ", calls);
+}
+
+TEST(under_dbus_an_offscreen_cog_test_run_inhibits_the_sessions_screensaver_before_its_body_and_uninhibits_it_as_it_ends) {
+    if (!dlopen("libdbus-1.so.3", RTLD_NOW | RTLD_LOCAL)) SKIP("libdbus-1.so.3 could not be loaded");
+    struct test_child child;
+    RUN_UNDER_DBUS(device_inhibits_the_screensaver_through_a_test_run_on_linux, &child);
+    check_child(&child);
+}
+
 // Keep-awake taken, let go and taken again over frames, then let go as the engine stops: the run goes on, logging
 // nothing, where no screensaver answers.
 static void switch_keep_awake_over_frames(void) {
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     cog_loop_start();
+    cog_device_start();
     run_next_frame();
     platform_api->set_keep_awake(false);
     run_next_frame();
     platform_api->set_keep_awake(true);
     run_next_frame();
     cog_loop_stop();
+    cog_device_stop();
     CHECK_EQ_UINT(3, platform_loop_frames());
 }
 
@@ -1002,6 +1040,7 @@ TEST_CHILD(device_has_no_activity_on_android) {
     test_get_apis();
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     cog_loop_start();
+    cog_device_start();
     platform_api->open_url("https://example.com");
     platform_api->vibrate(0.5f, 0.2f);
     platform_api->set_keep_awake(false);
@@ -1009,6 +1048,7 @@ TEST_CHILD(device_has_no_activity_on_android) {
     platform_api->set_keep_awake(true);
     run_next_frame();
     cog_loop_stop();
+    cog_device_stop();
 }
 
 TEST(in_a_plain_executable_on_android_a_url_is_logged_for_want_of_a_cog_activity_and_keep_awake_and_vibrate_do_nothing) {
@@ -1066,6 +1106,7 @@ TEST_CHILD(device_has_no_application_on_ios) {
     test_get_apis();
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     cog_loop_start();
+    cog_device_start();
     platform_api->open_url("https://example.com");
     platform_api->open_url("https://exa mple.com");
 #if TARGET_OS_SIMULATOR
@@ -1076,6 +1117,7 @@ TEST_CHILD(device_has_no_application_on_ios) {
     platform_api->set_keep_awake(true);
     run_next_frame();
     cog_loop_stop();
+    cog_device_stop();
 }
 
 TEST(in_a_plain_executable_on_ios_a_url_is_logged_for_want_of_an_app_and_keep_awake_and_the_simulators_vibrate_do_nothing) {

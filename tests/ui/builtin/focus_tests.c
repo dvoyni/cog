@@ -1,4 +1,4 @@
-// Focus (api.md, ui; architecture.md, UI, Focus), each in a child stepping an offscreen cog_test_run of a 640 by 200
+// Focus (api.md, ui; architecture.md, UI, Focus), each in a child stepping a headless cog_test_run of a 640 by 200
 // target under an orthographic camera of one unit a pixel, eight steps a second unless a test says otherwise, one update
 // each, whose update takes the input, keeps its interactions, lets the game react where a test gives it a reaction, and
 // lays the tree out: ui_api->focus and what it tells, directions, named neighbours, next and previous, the press action,
@@ -15,9 +15,11 @@
 
 #include "ui/builtin/ui.h"
 #include "cog.h"
+#include "run.h"
 #include "test.h"
+#include "ui/stand_ins.h"
 
-#include "scene/builtin/offscreen.h"
+#include "scene/builtin/scene_run.h"
 
 #include <math.h>
 #include <string.h>
@@ -44,10 +46,9 @@ static void update_ui(void *) {
 // Seconds a step, which a test may set before it runs.
 static float step_time = 0.125f;
 
-// Runs body offscreen, a step of step_time each, an update a step.
+// Runs body, a step of step_time each, an update a step.
 static void run_ui(cog_test_fn body) {
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true,
-                                                  .size = {target_width, target_height},
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {target_width, target_height},
                                                   .frame_time = step_time},
                                  body, nullptr));
 }
@@ -88,7 +89,7 @@ static cog_entity make_ui(void) {
     ui = ui_api->create(scene);
     platform_api->set_update_rate(1 / step_time, 0);
     platform_api->on_update(update_ui, nullptr);
-    platform_api->on_render(render_scene, nullptr);
+    platform_api->on_render(draw_scene, nullptr);
     scene_camera = camera_of((cog_camera){.clear_color = {0, 0, 0, 255}});
     return root_under(scene_camera, target_width, target_height);
 }
@@ -252,8 +253,7 @@ static void hear(void *, cog_log_level, const char *message) {
 #define FOCUS_TEST_AT(name, fn, step)                                                                                  \
     BODY(fn)                                                                                                           \
     TEST_CHILD(name##_child) {                                                                                         \
-        cog_plugin_register_builtins();                                                                                \
-        test_get_apis();                                                                                               \
+        test_compose_headless();                                                                                       \
         step_time = (step);                                                                                            \
         run_ui(body_##fn);                                                                                             \
     }                                                                                                                  \

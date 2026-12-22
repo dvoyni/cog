@@ -1,42 +1,13 @@
-// iOS's answers to platform info and the device calls (api.md, Platform info, Device; architecture.md, Platform info
-// and device; platform.h). Beside what macOS reads alike, in apple/device.c: the version from NSProcessInfo, which in
-// the Simulator gives its runtime's where sysctl gives the Mac's; the model identifier from sysctl's hw.machine, or in
-// the Simulator from its environment; and the RAM available as what the app may still use before iOS ends it,
-// os_proc_available_memory, which is 0 in the Simulator, where no limit is set. URLs open through UIApplication,
-// keep-awake is its idle timer disabled, and a vibration is one continuous Core Haptics event. A plain executable, as
-// xcrun simctl spawn runs, has no UIApplication: its URLs are logged and opened nowhere, and keep-awake does nothing.
+// iOS's answers to the device calls (api.md, Device; architecture.md, Platform info and device; platform.h). URLs open
+// through UIApplication, keep-awake is its idle timer disabled, and a vibration is one continuous Core Haptics event. A
+// plain executable, as xcrun simctl spawn runs, has no UIApplication: its URLs are logged and opened nowhere, and
+// keep-awake does nothing.
 
 #import <CoreHaptics/CoreHaptics.h>
 #import <UIKit/UIKit.h>
 
 #include "core/api.h"
 #include "platform/builtin/platform.h"
-
-#include <os/proc.h>
-#include <stdio.h>
-#include <stdlib.h>
-
-void cog_system_read_info(cog_system_info *info) {
-    cog_apple_read_info(info);
-    snprintf(info->os_name, sizeof info->os_name, "iOS");
-    NSOperatingSystemVersion version;
-    @autoreleasepool {
-        version = NSProcessInfo.processInfo.operatingSystemVersion;
-    }
-    // iOS's own form, as Settings shows it: "27.2", "18.1.1".
-    snprintf(info->os_version, sizeof info->os_version, version.patchVersion ? "%ld.%ld.%ld" : "%ld.%ld",
-             (long)version.majorVersion, (long)version.minorVersion, (long)version.patchVersion);
-#if TARGET_OS_SIMULATOR
-    const char *model = getenv("SIMULATOR_MODEL_IDENTIFIER");
-    snprintf(info->device_name, sizeof info->device_name, "%s", model ? model : "");
-#else
-    cog_apple_read_sysctl("hw.machine", info->device_name, sizeof info->device_name);
-#endif
-}
-
-uint64_t cog_system_ram_available(void) {
-    return os_proc_available_memory();
-}
 
 void cog_system_open_url(const char *url) {
     NSString *text = [NSString stringWithUTF8String:url];
@@ -87,6 +58,3 @@ void cog_system_vibrate(float strength, float seconds) {
         core_api->fail_later("platform_api->vibrate: Core Haptics could not vibrate: %s",
                        error.localizedDescription.UTF8String ?: "no reason given");
 }
-
-// The memory warning comes unasked, from UIKit.
-void cog_system_poll_low_memory(void) {}

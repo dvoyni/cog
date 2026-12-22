@@ -140,12 +140,11 @@ TEST(every_call_ignores_handle_0_silently) {
     CHECK(size.w == 0 && size.h == 0);
 }
 
-// What a job's item created, and whether it ran on a worker.
+// What a job's item created.
 typedef struct created {
     cog_gfx_texture texture;
     cog_gfx_buffer buffer;
     cog_gfx_sampler sampler;
-    bool on_a_worker;
 } created;
 
 static bool create_three(void *payload, uint32_t index) {
@@ -156,7 +155,6 @@ static bool create_three(void *payload, uint32_t index) {
     c->sampler = gfx_api->sampler_create(core_api->new_resource_id(),
                                          &(cog_gfx_sampler_desc){.filter = COG_GFX_FILTER_NEAREST,
                                                                  .address = COG_GFX_ADDRESS_CLAMP});
-    c->on_a_worker = core_api->job_get_thread_index() != 0;
     return true;
 }
 
@@ -166,13 +164,12 @@ static bool all_ready(const created *c) {
            state_of(c->sampler.id, &cog_gfx_sampler_resource) == COG_RESOURCE_READY;
 }
 
-// A job on a worker.
+// A background job.
 
 static void check_creating_from_a_job(void) {
     created c = {};
     run_job(create_three, &c, 1);
     CHECK(c.texture.id && c.buffer.id && c.sampler.id);
-    CHECK(c.on_a_worker || !core_api->job_get_worker_count());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(c.texture));
     CHECK(platform_api->test_step());
     CHECK(all_ready(&c));
@@ -192,19 +189,21 @@ TEST_CHILD(creates_from_a_job) {
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_creating_from_a_job, nullptr));
 }
 
-TEST(a_job_on_a_worker_creates_a_texture_a_buffer_and_a_sampler_at_once_all_ready_after_one_step) {
+TEST(a_background_job_creates_a_texture_a_buffer_and_a_sampler_at_once_all_ready_after_one_step) {
     struct test_child child;
     SPAWN(creates_from_a_job, &child);
     check_child(&child);
 }
 
-// Eight jobs at once.
+// Eight items at once, high-priority, so on the workers too where there are some.
 
 constexpr uint32_t jobs = 8;
 
 static void check_creating_from_eight_jobs(void) {
     created c[jobs] = {};
-    run_job(create_three, c, jobs);
+    cog_job job = core_api->job_run(create_three, c, jobs, COG_JOB_HIGH);
+    core_api->job_wait(job);
+    core_api->job_release(job);
     uint64_t handles[3 * jobs];
     for (uint32_t i = 0; i < jobs; i++) {
         handles[3 * i] = c[i].texture.id;
@@ -273,13 +272,13 @@ TEST(a_texture_created_inside_the_render_callback_reads_ready_before_it_returns)
 
 static const char checker[] = "gen/checker";
 static const char checker_sampler[] = "gen/checker#sampler";
-static uint32_t loaded;
+static bool loaded;
 
 static void load_checker(void *, cog_resource res, const char *, cog_bytes, bool) {
     cog_gfx_texture_desc desc = rgba8_2x2();
     gfx_api->texture_create(res, &desc);
     gfx_api->sampler_create(core_api->resource_id(checker_sampler), &(cog_gfx_sampler_desc){});
-    __atomic_store_n(&loaded, 1, __ATOMIC_RELEASE);
+    loaded = true;
 }
 
 static void check_loading(void) {
@@ -287,12 +286,11 @@ static void check_loading(void) {
     cog_gfx_sampler sampler = gfx_api->sampler_get(checker_sampler);
     CHECK_EQ_UINT(core_api->resource_id(checker).id, texture.id);
     CHECK_EQ_UINT(core_api->resource_id(checker_sampler).id, sampler.id);
-    // Until the loader has created both, uploading nothing: the workers run it, or steps' background items.
-    while (!__atomic_load_n(&loaded, __ATOMIC_ACQUIRE))
-        if (!core_api->job_get_worker_count()) platform_api->test_step();
+    // Until the loader has created both, uploading nothing: a step runs it after its uploads.
+    while (!loaded) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, core_api->get_resource_state(checker));
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(texture));
-    // The uploads, at the next step; the loader's work ends on its own thread.
+    // The uploads, at the next step.
     while (core_api->get_resource_state(checker) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(checker));
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(texture));

@@ -19,6 +19,10 @@ static thread_local char last_error[message_size];
 // repeats counted for it are dropped.
 constexpr int kept_count = 64;
 
+// How long a message logged is not logged again, in seconds: one, short by less than a clock counting in steps, such as
+// 1/60 s each, may round by.
+constexpr double quiet_time = 1 - 1e-6;
+
 // A message the limiter logged, by its hash: when, and the repeats since.
 struct logged {
     uint64_t hash;
@@ -29,6 +33,9 @@ struct logged {
 
 static cog_mutex logged_mutex;
 static struct logged logged[kept_count];
+
+// The clock the repeats are counted by, atomic, since any thread may fail.
+static double (*error_clock)(void) = core_get_time;
 
 // FNV-1a.
 static uint64_t hash_of(const char *message) {
@@ -58,7 +65,7 @@ void cog_report_error(const char *message, bool at_call, double now) {
     uint64_t hash = hash_of(message);
     core_mutex_lock(&logged_mutex);
     struct logged *e = entry_for(hash);
-    bool log = !e->used || now - e->at >= 1;
+    bool log = !e->used || now - e->at >= quiet_time;
     uint32_t repeats = e->repeats;
     if (log)
         *e = (struct logged){.hash = hash, .at = now, .used = true};
@@ -79,7 +86,7 @@ static void fail(const char *call, const char *fmt, va_list args) {
     int prefix = call ? snprintf(message, sizeof message, "%s: ", call) : 0;
     if (prefix >= 0 && (size_t)prefix < sizeof message)
         vsnprintf(message + prefix, sizeof message - (size_t)prefix, fmt, args);
-    cog_report_error(message, call != nullptr, core_get_time());
+    cog_report_error(message, call != nullptr, __atomic_load_n(&error_clock, __ATOMIC_RELAXED)());
 }
 
 void core_fail_at_call(const char *call, const char *fmt, ...) {
@@ -124,6 +131,11 @@ void cog_forget_logged_errors(void) {
     core_mutex_lock(&logged_mutex);
     memset(logged, 0, sizeof logged);
     core_mutex_unlock(&logged_mutex);
+}
+
+void cog_count_errors_by(double (*clock)(void)) {
+    __atomic_store_n(&error_clock, clock ? clock : core_get_time, __ATOMIC_RELAXED);
+    cog_forget_logged_errors();
 }
 
 const char *core_get_last_error(void) {

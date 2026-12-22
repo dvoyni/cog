@@ -125,15 +125,7 @@ static void set_screen(WGPUTexture texture, WGPUTextureView view, cog_size size)
 static void make_screen(void) {
     cog_gfx_format screen =
         gpu.view_format == WGPUTextureFormat_BGRA8UnormSrgb ? COG_GFX_FORMAT_BGRA8_SRGB : COG_GFX_FORMAT_RGBA8_SRGB;
-    // Its handle's reference, and the device's, kept for good.
-    gpu.screen = cog_gfx_object_new(COG_GFX_KIND_TEXTURE, nullptr, 0);
-    gpu.screen->screen = true;
-    gpu.screen->texture = (cog_gfx_texture_shape){
-        .format = screen, .layers = 1, .mips = 1, .samples = 1, .render_target = true};
-    cog_resource res = core_api->new_resource_id();
-    gpu.screen->handle = res.id;
-    gpu.screen_handle.id =
-        core_api->resource_put_part(res, &cog_gfx_texture_resource, gpu.screen, COG_RESOURCE_READY, "cog_run");
+    gpu.screen = cog_gfx_screen_create(screen, (cog_size){}, &gpu.screen_handle);
     __atomic_store_n(&screen_format, screen, __ATOMIC_RELEASE);
 }
 
@@ -355,13 +347,14 @@ cog_gfx_texture cog_gfx_acquire_window(void) {
 
 // Submits the frame's commands and lets its target go: the browser shows the canvas's texture itself, so presenting it
 // does nothing.
-void cog_gfx_present_window(void) {
-    if (!cog_gfx_rendering()) return;
+bool cog_gfx_present_window(void) {
+    if (!cog_gfx_rendering()) return false;
     cog_gfx_frame_end(true);
     wgpuSurfacePresent(gpu.surface);
     wgpuTextureViewRelease(gpu.screen->view);
     wgpuTextureRelease(gpu.screen->gpu);
     set_screen(nullptr, nullptr, cog_gfx_mip_size(&gpu.screen->texture, 0));
+    return false;
 }
 
 // Takes the answers, then once there is a device, gives the offscreen target, made again first at the test's size if

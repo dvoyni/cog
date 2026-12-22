@@ -5,16 +5,18 @@
 // clip_test.go, gridpixel_test.go, wrapping_test.go, pixelscale_test.go and floating_test.go), each named where it is,
 // with where cog's rules changed: the screen cuts nothing in cog, since the camera's viewport shows nothing past itself
 // anyway, and a floating element is cog's COG_UI_FLOATING, placed in its parent's whole box. Through cog.h, each in a
-// child stepping an offscreen cog_test_run of a 640 by 200 target under an orthographic camera of one unit a pixel,
-// read back at probe pixels: a long label cut at its box, a floating child drawing past its parent's, an element
-// wholly clipped away culled with an empty clip, a still screen writing no clip, an element brought back inside
-// losing its own, and one whose look replaces its sprite still cut.
+// child stepping a cog_test_run of a 640 by 200 target under an orthographic camera of one unit a pixel, its clips read
+// on headless and its target, at probe pixels, on builtin gfx: a long label cut at its box, a floating child drawing
+// past its parent's, an element wholly clipped away culled with an empty clip, a still screen writing no clip, an
+// element brought back inside losing its own, and one whose look replaces its sprite still cut.
 
 #include "ui/builtin/ui.h"
 #include "cog.h"
+#include "run.h"
 #include "test.h"
+#include "ui/stand_ins.h"
 
-#include "scene/builtin/offscreen.h"
+#include "scene/builtin/scene_run.h"
 
 enum { NONE = UINT32_MAX, MOST = 16 };
 
@@ -292,7 +294,7 @@ TEST(ui_clip_empties_what_is_wholly_clipped_away) {
     check_clip(&t, inside_below, (cog_rect){0, 0, 0, 0});
 }
 
-// ---- through cog.h, drawn
+// ---- through cog.h, on headless
 
 static cog_ui ui;
 
@@ -322,7 +324,7 @@ static cog_entity make_ui(void) {
     scene = scene_api->create(scene_world);
     ui = ui_api->create(scene);
     platform_api->on_update(update_ui, nullptr);
-    platform_api->on_render(render_scene, nullptr);
+    platform_api->on_render(draw_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
     scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
@@ -346,18 +348,20 @@ static uint64_t version_of(cog_entity entity, cog_component component) {
 
 static const cog_color red = {255, 0, 0, 255}, green = {0, 255, 0, 255};
 
-// ---- a long label in a small box is cut at the box
+// ---- a long label in a small box is clipped to the box
+
+static cog_gfx_text label_text;
 
 static void cutting_a_label(void) {
     cog_entity root = make_ui();
     cog_ui_element shape = {.flags = COG_UI_LEFT | COG_UI_TOP, .edges = {40, 50, 0, 0}, .width = 60, .height = 60};
     cog_entity box = element(root, shape);
-    cog_gfx_text text =
+    label_text =
         gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "WWWWWWWWWWWWWWWW",
                              &(cog_gfx_text_style){.size = 40});
-    cog_entity label = element(box, (cog_ui_element){.text = text, .color = green, .flags = COG_UI_AUTO_SIZE});
-    while (gfx_api->text_get_info(text).unwrapped_size.x == 0) CHECK(platform_api->test_step());
-    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/text")));
+    cog_entity label = element(box, (cog_ui_element){.text = label_text, .color = green, .flags = COG_UI_AUTO_SIZE});
+    while (gfx_api->text_get_info(label_text).unwrapped_size.x == 0) CHECK(platform_api->test_step());
+    CHECK(step_until_shader_ready(gfx_api->shader_get("cog:shaders/text")));
     CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     const cog_ui_box *label_box = ecs_api->entity_read(scene_world, label, ui_api->box_component());
     CHECK(label_box && label_box->rect.w > 100);
@@ -367,37 +371,22 @@ static void cutting_a_label(void) {
     CHECK(clip);
     cog_vec2 anchor = {40 + at->position.x, 50 - at->position.y};
     check_rect((cog_rect){40 - anchor.x, anchor.y - 110, 60, 60}, clip->rect);
-    static uint8_t target[target_width * target_height * 4];
-    // Until the glyphs have rasterized and the text draws: green within the box alone.
-    bool greens = false;
-    while (!greens) {
-        CHECK(read_whole_target(target));
-        for (int32_t y = 0; y < target_height; y++)
-            for (int32_t x = 0; x < target_width; x++) {
-                const uint8_t *pixel = pixel_in(target, x, y);
-                if (pixel[1] < 60) continue;
-                CHECK(x >= 40 && x < 100 && y >= 50 && y < 110);
-                greens = true;
-            }
-    }
-    gfx_api->text_destroy(text);
 }
 
 BODY(cutting_a_label)
 
 TEST_CHILD(ui_cuts_a_label) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_cutting_a_label);
 }
 
-TEST(ui_cuts_a_long_label_in_a_small_box_at_the_box) {
+TEST(ui_clips_a_long_label_in_a_small_box_to_the_box) {
     struct test_child child;
-    SPAWN_DRAWN(ui_cuts_a_label, &child);
+    SPAWN(ui_cuts_a_label, &child);
     check_child(&child);
 }
 
-// ---- a floating child draws past its parent's box, and one that does not float is cut
+// ---- a floating child is not clipped to its parent's box, and one that does not float is
 
 static void floating_past(void) {
     cog_entity root = make_ui();
@@ -413,82 +402,92 @@ static void floating_past(void) {
     shape.edges.top = 20;
     shape.color = red;
     cog_entity cut = element(parent, shape);
-    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
+    CHECK(step_until_sprite_ready(gfx_api->sprite_get("cog:sprites/white")));
     CHECK(!clip_of(floating));
     CHECK(clip_of(cut));
-    // The floating one in the parent's whole box, from (70, 40), and the other in its content box, from (75, 65), cut
-    // at the parent's box's right, 80.
-    PROBE({71, 41, GREEN}, {105, 45, GREEN}, {115, 45, BLACK}, {71, 70, BLACK}, {77, 70, RED}, {85, 70, BLACK},
-          {105, 70, BLACK});
 }
 
 BODY(floating_past)
 
 TEST_CHILD(ui_floats_past) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_floating_past);
 }
 
-TEST(ui_draws_a_floating_child_past_its_parents_box) {
+TEST(ui_clips_a_child_to_its_parents_box_and_a_floating_one_to_nothing) {
     struct test_child child;
-    SPAWN_DRAWN(ui_floats_past, &child);
+    SPAWN(ui_floats_past, &child);
     check_child(&child);
 }
 
 // ---- an element wholly clipped away is culled with an empty clip, which stays as it moves: its transform's rewrite
 // stamps its chunk still, which scroll areas' cost takes away
 
-static void clipping_away(void) {
+static cog_entity away;
+
+static void make_clipped_away(void) {
     cog_entity root = make_ui();
     cog_entity parent = element(root, (cog_ui_element){.flags = COG_UI_LEFT | COG_UI_TOP,
                                                        .edges = {40, 40, 0, 0},
                                                        .width = 40,
                                                        .height = 40});
     cog_ui_element shape = {.flags = COG_UI_LEFT, .edges = {.left = 50}, .width = 20, .height = 20, .color = red};
-    cog_entity away = element(parent, shape);
-    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
+    away = element(parent, shape);
+    CHECK(step_until_sprite_ready(gfx_api->sprite_get("cog:sprites/white")));
+}
+
+static void clipping_away(void) {
+    scene_inspect(true);
+    make_clipped_away();
     const cog_clip *clip = clip_of(away);
     CHECK(clip);
     check_rect((cog_rect){0, 0, 0, 0}, clip->rect);
-    PROBE({95, 45, BLACK});
+    CHECK(platform_api->test_step());
     CHECK(!was_drawn(away));
     element_of(away)->edges.left = 60;
-    PROBE({95, 45, BLACK}, {105, 45, BLACK});
+    CHECK(platform_api->test_step());
     check_rect((cog_rect){0, 0, 0, 0}, clip_of(away)->rect);
     CHECK(!was_drawn(away));
+    // Back in sight, it draws.
+    element_of(away)->edges.left = 10;
+    CHECK(platform_api->test_step());
+    CHECK(was_drawn(away));
 }
 
 BODY(clipping_away)
 
 TEST_CHILD(ui_clips_away) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_clipping_away);
 }
 
 TEST(ui_culls_an_element_wholly_clipped_away_by_an_empty_clip_that_stays_as_it_moves) {
     struct test_child child;
-    SPAWN_DRAWN(ui_clips_away, &child);
+    SPAWN(ui_clips_away, &child);
     check_child(&child);
 }
 
 // ---- a still screen writes no clip, and an element brought back inside loses its clip
 
-static void bringing_back(void) {
+static cog_entity past;
+
+static void make_past(void) {
     cog_entity root = make_ui();
     cog_entity parent = element(root, (cog_ui_element){.flags = COG_UI_LEFT | COG_UI_TOP,
                                                        .edges = {40, 40, 0, 0},
                                                        .width = 40,
                                                        .height = 40});
     cog_ui_element shape = {.flags = COG_UI_LEFT, .edges = {.left = 30}, .width = 20, .height = 20, .color = red};
-    cog_entity past = element(parent, shape);
-    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
+    past = element(parent, shape);
+    CHECK(step_until_sprite_ready(gfx_api->sprite_get("cog:sprites/white")));
+}
+
+static void bringing_back(void) {
+    make_past();
     // Cut to its parent, in its own space around its centre, where the white sprite's pivot puts it: (80, 50).
     const cog_clip *clip = clip_of(past);
     CHECK(clip);
     check_rect((cog_rect){-40, -30, 40, 40}, clip->rect);
-    PROBE({75, 45, RED}, {85, 45, BLACK});
     // A still screen writes no clip.
     uint64_t version = version_of(past, scene_api->clip_component());
     for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
@@ -497,24 +496,22 @@ static void bringing_back(void) {
     element_of(past)->edges.left = 10;
     CHECK(platform_api->test_step());
     CHECK(!clip_of(past));
-    PROBE({55, 45, RED}, {75, 45, BLACK});
 }
 
 BODY(bringing_back)
 
 TEST_CHILD(ui_brings_back) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_bringing_back);
 }
 
 TEST(ui_writes_no_clip_on_a_still_screen_and_takes_it_from_an_element_brought_back_inside) {
     struct test_child child;
-    SPAWN_DRAWN(ui_brings_back, &child);
+    SPAWN(ui_brings_back, &child);
     check_child(&child);
 }
 
-// ---- an element whose look replaces its sprite and its colour is still cut
+// ---- an element whose look replaces its sprite and its colour is still clipped
 
 static void looking_past(void) {
     cog_entity root = make_ui();
@@ -539,27 +536,149 @@ static void looking_past(void) {
                                   .color = red,
                                   .states = COG_UI_ACTIVE};
     const cog_ui_looks looks = {{{.states = COG_UI_ACTIVE, .color = {255, 255, 255, 255}, .sprite = blue}}};
-    cog_entity past = node_with(parent, (const cog_component[]){ui_api->element_component(), ui_api->looks_component()},
-                                (const void *const[]){&shape, &looks}, 2);
-    CHECK(settle_sprite(blue));
+    past = node_with(parent, (const cog_component[]){ui_api->element_component(), ui_api->looks_component()},
+                     (const void *const[]){&shape, &looks}, 2);
+    CHECK(step_until_sprite_ready(blue));
     const cog_sprite *derived = ecs_api->entity_read(scene_world, past, scene_api->sprite_component());
     CHECK(derived && derived->sprite.id == blue.id);
     const cog_clip *clip = clip_of(past);
     CHECK(clip);
     check_rect((cog_rect){-40, -30, 40, 40}, clip->rect);
-    PROBE({75, 45, BLUE}, {85, 45, BLACK});
 }
 
 BODY(looking_past)
 
 TEST_CHILD(ui_looks_past) {
+    test_compose_headless();
+    run_offscreen(body_looking_past);
+}
+
+TEST(ui_clips_an_element_whose_look_replaces_its_sprite) {
+    struct test_child child;
+    SPAWN(ui_looks_past, &child);
+    check_child(&child);
+}
+
+// ---- the same drawn, on builtin gfx's device
+
+#include "scene/builtin/offscreen.h"
+
+static void reading_a_label(void) {
+    cutting_a_label();
+    CHECK(start_probing());
+    static uint8_t target[target_width * target_height * 4];
+    // Until the glyphs have rasterized and the text draws: green within the box alone.
+    bool greens = false;
+    while (!greens) {
+        CHECK(read_whole_target(target));
+        for (int32_t y = 0; y < target_height; y++)
+            for (int32_t x = 0; x < target_width; x++) {
+                const uint8_t *pixel = pixel_in(target, x, y);
+                if (pixel[1] < 60) continue;
+                CHECK(x >= 40 && x < 100 && y >= 50 && y < 110);
+                greens = true;
+            }
+    }
+    gfx_api->text_destroy(label_text);
+}
+
+BODY(reading_a_label)
+
+TEST_CHILD(ui_reads_a_label) {
     cog_plugin_register_builtins();
     test_get_apis();
-    run_offscreen(body_looking_past);
+    run_offscreen(body_reading_a_label);
+}
+
+TEST(ui_cuts_a_long_label_in_a_small_box_at_the_box) {
+    struct test_child child;
+    SPAWN_DRAWN(ui_reads_a_label, &child);
+    check_child(&child);
+}
+
+static void reading_a_floating_child(void) {
+    floating_past();
+    CHECK(start_probing());
+    // The floating one in the parent's whole box, from (70, 40), and the other in its content box, from (75, 65), cut
+    // at the parent's box's right, 80.
+    PROBE({71, 41, GREEN}, {105, 45, GREEN}, {115, 45, BLACK}, {71, 70, BLACK}, {77, 70, RED}, {85, 70, BLACK},
+          {105, 70, BLACK});
+}
+
+BODY(reading_a_floating_child)
+
+TEST_CHILD(ui_reads_a_floating_child) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_offscreen(body_reading_a_floating_child);
+}
+
+TEST(ui_draws_a_floating_child_past_its_parents_box) {
+    struct test_child child;
+    SPAWN_DRAWN(ui_reads_a_floating_child, &child);
+    check_child(&child);
+}
+
+static void reading_what_is_clipped_away(void) {
+    make_clipped_away();
+    CHECK(start_probing());
+    PROBE({95, 45, BLACK});
+    element_of(away)->edges.left = 60;
+    PROBE({95, 45, BLACK}, {105, 45, BLACK});
+}
+
+BODY(reading_what_is_clipped_away)
+
+TEST_CHILD(ui_reads_what_is_clipped_away) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_offscreen(body_reading_what_is_clipped_away);
+}
+
+TEST(ui_draws_nothing_of_an_element_wholly_clipped_away_as_it_moves) {
+    struct test_child child;
+    SPAWN_DRAWN(ui_reads_what_is_clipped_away, &child);
+    check_child(&child);
+}
+
+static void reading_what_is_brought_back(void) {
+    make_past();
+    CHECK(start_probing());
+    PROBE({75, 45, RED}, {85, 45, BLACK});
+    element_of(past)->edges.left = 10;
+    PROBE({55, 45, RED}, {75, 45, BLACK});
+}
+
+BODY(reading_what_is_brought_back)
+
+TEST_CHILD(ui_reads_what_is_brought_back) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_offscreen(body_reading_what_is_brought_back);
+}
+
+TEST(ui_cuts_an_element_at_its_parents_box_and_draws_it_whole_brought_back_inside) {
+    struct test_child child;
+    SPAWN_DRAWN(ui_reads_what_is_brought_back, &child);
+    check_child(&child);
+}
+
+static void reading_a_look(void) {
+    looking_past();
+    CHECK(start_probing());
+    PROBE({75, 45, BLUE}, {85, 45, BLACK});
+}
+
+BODY(reading_a_look)
+
+TEST_CHILD(ui_reads_a_look) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_offscreen(body_reading_a_look);
 }
 
 TEST(ui_cuts_an_element_whose_look_replaces_its_sprite) {
     struct test_child child;
-    SPAWN_DRAWN(ui_looks_past, &child);
+    SPAWN_DRAWN(ui_reads_a_look, &child);
     check_child(&child);
 }
