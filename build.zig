@@ -245,7 +245,8 @@ pub fn build(b: *std.Build) !void {
     };
 
     // libcog.a on every target: Zig's cog.lib on Windows is the DLL's import library's name.
-    const static = staticLibcog(b, options, cogLibrary(b, options, .static));
+    const cog = cogLibrary(b, options, .static);
+    const static = staticLibcog(b, options, cog);
     b.getInstallStep().dependOn(&b.addInstallLibFile(static, "libcog.a").step);
 
     // iOS takes a dynamic library only as a signed framework, and the web
@@ -259,7 +260,7 @@ pub fn build(b: *std.Build) !void {
     const cogtool = if (isToolHost(t)) cogtoolExe(b, target, optimize) else null;
     if (cogtool) |exe| b.installArtifact(exe);
 
-    addTests(b, options, tests, static, dynamic, cogtool);
+    addTests(b, options, tests, cog, static, dynamic, cogtool);
     wgpuCheck(b, options, static, dynamic);
     addHeaderChecks(b, options, static, dynamic, update_api_diff);
     addVendorChecks(b, options, static, dynamic);
@@ -413,8 +414,57 @@ const TestOptions = struct {
     android_folder: []const u8,
 };
 
-/// `zig build test`: builds each module's test program against the static
-/// library and runs it, passing `-Dtest-filter` on as its first argument;
+/// What a test program links.
+const TestLibraries = struct {
+    /// libcog.a with wgpu-native's members, or without them where `wgpu` is given.
+    cog: std.Build.LazyPath,
+    /// `sharedWgpu`'s library.
+    wgpu: ?*std.Build.Step.Compile = null,
+};
+
+/// wgpu-native alone as a shared library, for Windows' and Linux's Debug
+/// test programs to link in place of a copy each: Zig's cache keeps every
+/// program it ever linked, so with a copy in each an edit costs it hundreds
+/// of megabytes. The other modes' programs link libcog.a whole, as a game
+/// does. Null for every other target and mode.
+fn sharedWgpu(b: *std.Build, o: Options) ?*std.Build.Step.Compile {
+    const t = o.target.result;
+    const wgpu = o.wgpu orelse return null;
+    if (o.optimize != .debug or !(OsDir.windows.builds(t) or OsDir.linux.builds(t))) return null;
+    const mod = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true });
+    mod.addObjectFile(wgpu.library);
+    linkWgpuNeeds(mod, t);
+    // An archive gives only the members something names: these, which Windows must also be told to export.
+    const names = wgpuFunctions(b);
+    const lib = b.addLibrary(.{
+        .name = "wgpu_native",
+        .linkage = .dynamic,
+        .root_module = mod,
+        .win32_module_definition = b.addWriteFiles().add("wgpu_native.def", b.fmt("EXPORTS\n{s}\n", .{std.mem.join(b.allocator, "\n", names) catch @panic("OOM")})),
+    });
+    for (names) |name| lib.forceUndefinedSymbol(name);
+    return lib;
+}
+
+/// The functions `vendor/webgpu/`'s headers declare: each `wgpu` name a
+/// parenthesis follows.
+fn wgpuFunctions(b: *std.Build) []const []const u8 {
+    var names: std.array_hash_map.String(void) = .empty;
+    for ([_][]const u8{ webgpu_header, "vendor/webgpu/wgpu.h" }) |path| {
+        const text = readRoot(b, path);
+        var i: usize = 0;
+        while (std.mem.indexOfPos(u8, text, i, " wgpu")) |space| {
+            const start = space + 1;
+            i = start + "wgpu".len;
+            while (i < text.len and std.ascii.isAlphanumeric(text[i])) i += 1;
+            if (i < text.len and text[i] == '(') names.put(b.allocator, text[start..i], {}) catch @panic("OOM");
+        }
+    }
+    return names.keys();
+}
+
+/// `zig build test`: builds each module's test program against
+/// `TestLibraries` and runs it, passing `-Dtest-filter` on as its first argument;
 /// `zig build test-<module>` one program alone.
 /// cogtool's runs on a desktop host only, given `cogtool` built for it, the
 /// fixture folder and cog's own icon after the filter, then the game its
@@ -428,10 +478,11 @@ const TestOptions = struct {
 /// `tests/ios/runner.c` runs each in the booted device, through `xcrun simctl
 /// spawn`, or as an app the host's cogtool bundles, where a spawned process
 /// gets no Metal.
-fn addTests(b: *std.Build, o: Options, tests: TestOptions, libcog: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, cogtool: ?*std.Build.Step.Compile) void {
+fn addTests(b: *std.Build, o: Options, tests: TestOptions, cog: *std.Build.Step.Compile, libcog: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, cogtool: ?*std.Build.Step.Compile) void {
     const step = b.step("test", "Build and run every module's test program");
     const merge = if (tests.kcov) kcovMerge(b, step, o.target.result, tests.filter == null) else null;
     const t = o.target.result;
+    const libraries: TestLibraries = if (sharedWgpu(b, o)) |wgpu| .{ .cog = cog.getEmittedBin(), .wgpu = wgpu } else .{ .cog = libcog };
     // The web's served files pack their data with the host's cogtool.
     const packer = if (OsDir.web.builds(t)) cogtoolExe(b, b.graph.host, .fast) else null;
     const runner: ?DeviceRunner = if (OsDir.android.builds(t))
@@ -442,7 +493,7 @@ fn addTests(b: *std.Build, o: Options, tests: TestOptions, libcog: std.Build.Laz
         null;
     for (test_programs) |p| {
         const program_step = testProgramStep(b, p);
-        for (testRuns(b, o, libcog, p, false, merge, packer, runner)) |run| {
+        for (testRuns(b, o, libraries, p, false, merge, packer, runner)) |run| {
             if (tests.filter) |f| run.addArg(f);
             step.dependOn(&run.step);
             program_step.dependOn(&run.step);
@@ -450,7 +501,7 @@ fn addTests(b: *std.Build, o: Options, tests: TestOptions, libcog: std.Build.Laz
     }
     if (cogtool) |exe| {
         const program_step = testProgramStep(b, cogtool_tests);
-        for (testRuns(b, o, libcog, cogtool_tests, true, merge, null, null)) |run| {
+        for (testRuns(b, o, libraries, cogtool_tests, true, merge, null, null)) |run| {
             run.addArg(tests.filter orelse "");
             run.addArtifactArg(exe);
             run.addDirectoryArg(b.path("tests/cogtool/fixture"));
@@ -507,14 +558,14 @@ fn bundledGame(b: *std.Build, o: Options, link: GameLink, resources: ?std.Build.
     return targetExe(b, o, b.fmt("bundled-{t}", .{link}), mod);
 }
 
-/// The runs of the test program `p`, built against the static library, and
+/// The runs of the test program `p`, built against `libraries`, and
 /// with cogtool's own files where `with_cogtool`, one per shard: on the host,
 /// each under kcov when `merge` is given; on the web, by `tests/web/runner.js`
 /// in Playwright's Chromium, beside its `web_files`, whose data `packer`, the
 /// host's cogtool, packs. Where the host cannot run it, `runner` does on its
 /// device, whole.
-fn testRuns(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources, with_cogtool: bool, merge: ?*std.Build.Step.Run, packer: ?*std.Build.Step.Compile, runner: ?DeviceRunner) []const *std.Build.Step.Run {
-    const exe = testExe(b, o, libcog, b.fmt("test-{s}", .{p.dir}), p, with_cogtool);
+fn testRuns(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources, with_cogtool: bool, merge: ?*std.Build.Step.Run, packer: ?*std.Build.Step.Compile, runner: ?DeviceRunner) []const *std.Build.Step.Run {
+    const exe = testExe(b, o, libraries, b.fmt("test-{s}", .{p.dir}), p, with_cogtool);
     const web = OsDir.web.builds(o.target.result);
     // Built for a target the host cannot run, such as Windows on Linux, a program is built alone, its run skipped.
     const runs_here = web or runsNatively(b, o.target.result);
@@ -587,11 +638,11 @@ fn deviceTestRun(b: *std.Build, exe: *std.Build.Step.Compile, runner: DeviceRunn
     return run;
 }
 
-/// The test program `p`, named `name`, built against the static library,
+/// The test program `p`, named `name`, built against `libraries`,
 /// with cogtool's own files where `with_cogtool`; on the web, a reactor, as a
 /// game is.
-fn testExe(b: *std.Build, o: Options, libcog: std.Build.LazyPath, name: []const u8, p: Sources, with_cogtool: bool) *std.Build.Step.Compile {
-    const mod = testModule(b, o, libcog, p);
+fn testExe(b: *std.Build, o: Options, libraries: TestLibraries, name: []const u8, p: Sources, with_cogtool: bool) *std.Build.Step.Compile {
+    const mod = testModule(b, o, libraries, p);
     // Its tests include cogtool's own header.
     if (with_cogtool) {
         mod.addIncludePath(b.path("tools/cogtool"));
@@ -603,9 +654,9 @@ fn testExe(b: *std.Build, o: Options, libcog: std.Build.LazyPath, name: []const 
 }
 
 /// The module of the test program `p`, built with the harness's
-/// `tests/test.c` against the static library. A web one, which runs as a
+/// `tests/test.c` against `libraries`. A web one, which runs as a
 /// game does, takes a game's debug options (architecture.md, Build).
-fn testModule(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources) *std.Build.Module {
+fn testModule(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources) *std.Build.Module {
     const web = OsDir.web.builds(o.target.result);
     const mod = b.createModule(.{
         .target = o.target,
@@ -628,8 +679,8 @@ fn testModule(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources)
         mod.addIncludePath(b.path(b.fmt("examples/{s}", .{p.dir})));
         mod.addCSourceFiles(.{ .root = b.path(b.fmt("examples/{s}", .{p.dir})), .files = p.game, .flags = &example_flags });
     }
-    // libcog.a with wgpu-native's members, which a Compile artifact lacks.
-    mod.addObjectFile(libcog);
+    mod.addObjectFile(libraries.cog);
+    if (libraries.wgpu) |wgpu| mod.linkLibrary(wgpu);
     linkWgpuNeeds(mod, o.target.result);
     return mod;
 }
@@ -1925,7 +1976,7 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
     for (cFiles(b, "tests/web/programs")) |file| {
         const name = file[0 .. file.len - 2];
         const program: Sources = .{ .dir = "web/programs", .files = b.dupeStrings(&.{file}) };
-        const exe = testExe(b, o, libcog, b.fmt("program-{s}", .{name}), program, false);
+        const exe = testExe(b, o, .{ .cog = libcog }, b.fmt("program-{s}", .{name}), program, false);
         addHarnessFiles(b, folders, b.fmt("program-{s}", .{name}), exe, cog_js);
     }
     const install = b.addInstallDirectory(.{ .source_dir = folders.getDirectory(), .install_dir = .prefix, .install_subdir = "web-tests" });

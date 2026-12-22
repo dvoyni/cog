@@ -24,6 +24,9 @@
 set -u
 cd "$(dirname "$0")/.."
 
+# Before any line builds, since the cache cannot be emptied under one.
+tests/prune_cache.sh
+
 out=zig-out/suite
 rm -rf "$out"
 mkdir -p "$out"
@@ -194,5 +197,7 @@ for status in "$out"/*.status; do
     green=$((green + 1))
   fi
 done
+# A full run leaves the cache some 19 GB, which a finished worktree would keep.
+tests/prune_cache.sh
 echo "the suite: $green lines green, $red red, $((SECONDS - begin)) s"
 [ "$red" = 0 ]
