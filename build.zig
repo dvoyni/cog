@@ -720,7 +720,7 @@ const kcov_folders = "src,include,tools/cogtool";
 /// other line of its file holds: cog_run's loop, since it runs once per
 /// process, and the fatal error that aborts a child.
 const child_lines = [_]struct { file: []const u8, text: []const u8 }{
-    .{ .file = "src/platform/builtin/linux/run.c", .text = "while (cog_loop_frame()) {" },
+    .{ .file = "src/platform/builtin/linux/run.c", .text = "while (cog_loop_frame())" },
     .{ .file = "src/core/builtin/memory.c", .text = "core_log(COG_LOG_FATAL, \"%s: out of memory: %zu bytes\"" },
 };
 
