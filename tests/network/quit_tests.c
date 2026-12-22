@@ -1,23 +1,18 @@
-// What a quit and a suspend do to requests in flight, through the api alone, on every system but the web, told by what
-// the tests' server, server.js, received (architecture.md, Quitting and suspending and Testing). The game quits in a
-// child, and another child then asks the server what came of its requests.
+// What a quit and a suspend do to requests in flight, through the api alone, told by what the tests' server, server.js,
+// received (architecture.md, Quitting and suspending and Testing). The game quits in a child, and another child then
+// asks the server what came of its requests. A page waits for nothing, so the web has tests of its own.
 
 #include "server.h"
 
 // The requests here fail by no timeout of their own, so one waited for by mistake is waited for in vain.
 constexpr float long_timeout = 1e6f;
 
-// Ends the test on the web, where a page cannot wait for a request.
-#if defined(__wasm__)
-#define SKIP_WHERE_NOTHING_WAITS() SKIP("a page cannot wait for a request as it quits or is hidden")
-#else
-#define SKIP_WHERE_NOTHING_WAITS() ((void)0)
-#endif
-
 static cog_request send_to_server(const char *path, float linger) {
     return network_api->request_send(&(cog_request_desc){
         .url = format_server_url("http", path), .timeout = long_timeout, .linger = linger});
 }
+
+#if !defined(__wasm__)
 
 // ---- a quit
 
@@ -60,7 +55,6 @@ CHILD_WITH_SERVER(asks_what_a_quit_left) {
 }
 
 TEST(a_quit_waits_for_a_request_with_a_linger_which_arrives_whole_and_drops_one_without) {
-    SKIP_WHERE_NOTHING_WAITS();
     RUN_CHILD_WITH_SERVER(quits_with_requests_in_flight);
     RUN_CHILD_WITH_SERVER(asks_what_a_quit_left);
 }
@@ -87,7 +81,6 @@ CHILD_WITH_SERVER(asks_what_a_short_linger_left) {
 }
 
 TEST(a_linger_that_runs_out_ends_the_quits_wait_and_drops_its_request) {
-    SKIP_WHERE_NOTHING_WAITS();
     RUN_CHILD_WITH_SERVER(quits_with_a_short_linger);
     RUN_CHILD_WITH_SERVER(asks_what_a_short_linger_left);
 }
@@ -123,6 +116,78 @@ CHILD_WITH_SERVER(suspends_with_requests_in_flight) {
 }
 
 TEST(a_suspend_waits_for_a_request_with_a_linger_and_leaves_the_others_to_be_answered_after_the_resume) {
-    SKIP_WHERE_NOTHING_WAITS();
     RUN_CHILD_WITH_SERVER(suspends_with_requests_in_flight);
 }
+
+#else
+
+// ---- a quit on the web, whose page then goes, a child's as the child ends
+
+// Two of these are more than a browser lets outlive a page.
+static unsigned char body[40 * 1024];
+
+static cog_request kept_request, uncovered_request, dropped_request;
+
+static cog_request send_body_with_a_linger(const char *path) {
+    return network_api->request_send(&(cog_request_desc){.url = format_server_url("http", path), .method = "POST",
+                                                         .body = COG_BYTES(body), .timeout = long_timeout,
+                                                         .linger = long_timeout});
+}
+
+static int quit_with_requests_in_flight(void *) {
+    kept_request = send_body_with_a_linger("/hold/kept");
+    uncovered_request = send_body_with_a_linger("/hold/uncovered");
+    dropped_request = send_to_server("/hold/dropped", 0);
+    check_text(200, "arrived", get_from_server("/arrived/kept"));
+    check_text(200, "arrived", get_from_server("/arrived/uncovered"));
+    check_text(200, "arrived", get_from_server("/arrived/dropped"));
+    return 0;
+}
+
+TEST_CHILD(quits_with_requests_in_flight) {
+    compose_with_server();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, quit_with_requests_in_flight, nullptr));
+    CHECK_EQ_INT(COG_REQUEST_PENDING, network_api->request_get_state(kept_request));
+    CHECK_EQ_INT(COG_REQUEST_PENDING, network_api->request_get_state(uncovered_request));
+    CHECK_EQ_INT(COG_REQUEST_FAILED, network_api->request_get_state(dropped_request));
+    CHECK_EQ_INT(0, warnings.count);
+}
+
+CHILD_WITH_SERVER(asks_what_the_page_left) {
+    check_text(200, "cut", get_from_server("/ended/dropped"));
+    check_text(200, "cut", get_from_server("/ended/uncovered"));
+    check_text(200, "released", get_from_server("/release/kept"));
+    check_text(200, "40960 bytes", get_from_server("/received/kept"));
+    check_text(200, "answered", get_from_server("/ended/kept"));
+}
+
+TEST(on_the_web_a_request_with_a_linger_outlives_the_page_within_64_kib_and_a_quit_drops_one_without) {
+    RUN_CHILD_WITH_SERVER(quits_with_requests_in_flight);
+    RUN_CHILD_WITH_SERVER(asks_what_the_page_left);
+}
+
+// ---- a suspend on the web
+
+CHILD_WITH_SERVER(suspends_with_requests_in_flight) {
+    cog_request lingering = send_to_server("/hold/lingering", long_timeout);
+    cog_request left_alone = send_to_server("/hold/left-alone", 0);
+    platform_api->test_app_suspend();
+    platform_api->test_step();
+    platform_api->test_app_resume();
+    check_text(200, "arrived", get_from_server("/arrived/lingering"));
+    check_text(200, "arrived", get_from_server("/arrived/left-alone"));
+    CHECK_EQ_INT(COG_REQUEST_PENDING, network_api->request_get_state(lingering));
+    CHECK_EQ_INT(COG_REQUEST_PENDING, network_api->request_get_state(left_alone));
+    check_text(200, "released", get_from_server("/release/lingering"));
+    check_text(200, "released", get_from_server("/release/left-alone"));
+    wait_for_request(lingering);
+    check_text(200, "received 0 bytes", lingering);
+    wait_for_request(left_alone);
+    check_text(200, "received 0 bytes", left_alone);
+}
+
+TEST(on_the_web_a_suspend_waits_for_no_request_and_drops_none) {
+    RUN_CHILD_WITH_SERVER(suspends_with_requests_in_flight);
+}
+
+#endif

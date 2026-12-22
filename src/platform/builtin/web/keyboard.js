@@ -28,9 +28,6 @@ const keyboard = {
   typed: new Uint8Array(0), // the text typed or the composition, in UTF-8, which keyboard.c copies with copy_typed_text
 };
 
-// The terminated UTF-8 text at pointer in the game's memory.
-const readTerminatedText = (pointer) => readText(pointer, memoryBytes().indexOf(0, pointer) - pointer);
-
 // Once, as cog_run or a windowed test starts the loop: entries are count of keyboard.c's key_of_code, a code's pointer
 // and its cog_key each.
 cogImports.watch_keyboard = (entries, count) => {
