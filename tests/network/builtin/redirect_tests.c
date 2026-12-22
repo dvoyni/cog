@@ -4,6 +4,8 @@
 #include "network/builtin/base/base.h"
 #include "test.h"
 
+#include <string.h>
+
 static void check_leads(const char *expected, const char *url, const char *location) {
     char *resolved = cog_network_resolve_url(url, location);
     CHECK_EQ_STR(expected, resolved);
@@ -47,4 +49,55 @@ TEST(a_server_is_the_same_with_its_scheme_host_and_port) {
     CHECK(!cog_network_has_same_server("https://game.example/a", "https://game.example:8443/a"));
     CHECK(!cog_network_has_same_server("https://game.example/a", "https://game.example.org/a"));
     CHECK(!cog_network_has_same_server("https://game.example/a", "https://game.exampl"));
+}
+
+// Checks that a request with method, redirected with status from https:// to the same server, is asked for with
+// expected.
+static void check_method(const char *expected, const char *method, int status) {
+    cog_network_route route =
+        cog_network_make_route(&(cog_request_desc){.url = "https://game.example/a", .method = method});
+    CHECK_EQ_PTR(nullptr, cog_network_follow_redirect(&route, status, "b"));
+    CHECK_EQ_STR("https://game.example/b", route.url);
+    CHECK_EQ_STR(expected, route.method);
+    CHECK_EQ_INT(strcmp(expected, method) != 0, route.has_lost_body);
+    CHECK_EQ_INT(strcmp(expected, method) == 0, cog_network_takes_header(&route, "Content-Type"));
+    CHECK(cog_network_takes_header(&route, "authorization") && cog_network_takes_header(&route, "X-Score"));
+    core_api->free(route.url);
+}
+
+TEST(a_redirect_changes_the_method_as_a_browser_does) {
+    check_method("GET", "POST", 301);
+    check_method("GET", "POST", 302);
+    check_method("GET", "POST", 303);
+    check_method("GET", "PUT", 303);
+    check_method("HEAD", "HEAD", 303);
+    check_method("GET", "GET", 303);
+    check_method("PUT", "PUT", 302);
+    check_method("POST", "POST", 307);
+    check_method("POST", "POST", 308);
+}
+
+TEST(a_redirect_to_another_server_loses_the_authorization_for_good) {
+    cog_network_route route =
+        cog_network_make_route(&(cog_request_desc){.url = "http://game.example/", .method = "GET"});
+    CHECK_EQ_PTR(nullptr, cog_network_follow_redirect(&route, 302, "https://game.example/"));
+    CHECK(!cog_network_takes_header(&route, "Authorization"));
+    CHECK(cog_network_takes_header(&route, "Authorization-Hint") && cog_network_takes_header(&route, "Content-Type"));
+    CHECK_EQ_PTR(nullptr, cog_network_follow_redirect(&route, 302, "https://other.example/"));
+    CHECK_EQ_PTR(nullptr, cog_network_follow_redirect(&route, 302, "https://game.example/"));
+    CHECK(!cog_network_takes_header(&route, "AUTHORIZATION"));
+    core_api->free(route.url);
+}
+
+TEST(a_redirect_to_http_from_https_to_another_scheme_or_past_20_is_not_followed) {
+    cog_network_route route =
+        cog_network_make_route(&(cog_request_desc){.url = "HTTPS://game.example/", .method = "GET"});
+    CHECK_EQ_STR("it was redirected from https:// to http://",
+                 cog_network_follow_redirect(&route, 302, "http://game.example/"));
+    CHECK_EQ_STR("it was redirected to what is neither https:// nor http://",
+                 cog_network_follow_redirect(&route, 302, "ftp://game.example/"));
+    CHECK_EQ_STR("HTTPS://game.example/", route.url);
+    for (int i = 2; i < 20; i++) CHECK_EQ_PTR(nullptr, cog_network_follow_redirect(&route, 302, "/"));
+    CHECK_EQ_STR("it was redirected more than 20 times", cog_network_follow_redirect(&route, 302, "/"));
+    core_api->free(route.url);
 }

@@ -158,6 +158,30 @@ char *cog_network_resolve_url(const char *url, const char *location);
 // Authorization is for the one it named alone, so a redirect to another goes without it, as a browser's does.
 bool cog_network_has_same_server(const char *url, const char *other);
 
+// Where a request goes now, as its redirects leave it, by a browser's rules.
+typedef struct cog_network_route {
+    char *url;            // from core_api->alloc, the client's to free
+    const char *method;   // the desc's own, or, where a redirect changed it, "GET"
+    bool has_lost_body;   // a redirect changed the method, so what told of the body goes with it
+    bool has_left_server; // a redirect led it away from the server the game named
+    int redirect_count;
+} cog_network_route;
+
+// The route of a request with desc before any redirect.
+cog_network_route cog_network_make_route(const cog_request_desc *desc);
+
+bool cog_network_is_redirect(int status);
+
+// Has route go where an answer with status, a redirect's, and location lead it. Gives why it may not, with route's url
+// as it was, or NULL: past 20 redirects, to another scheme than the two, or from https:// to http://.
+const char *cog_network_follow_redirect(cog_network_route *route, int status, const char *location);
+
+// Whether the game's header goes out with route: Authorization is for the server the game named alone, and those
+// starting with Content- are the body's.
+bool cog_network_takes_header(const cog_network_route *route, const char *name);
+
+bool cog_network_is_secure(const char *url); // https://
+
 // ---- Hooks (request.c and websocket.c): what base reaches of its implementation, whose API constructor fills them
 // before anything calls base (architecture.md, Headless). Base names no function of an implementation's, and calls each
 // hook with no lock held.
