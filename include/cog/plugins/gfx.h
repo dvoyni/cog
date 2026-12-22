@@ -138,7 +138,7 @@ typedef enum cog_gfx_text_align {
 
 typedef struct cog_gfx_text_style {
     float              size;             // em size, in the caller's units: world units for text entities
-    float              max_width;        // wraps at spaces and is the block's width; 0 = only at '\n'
+    float              max_width;        // wraps at spaces and beside Chinese and Japanese characters, and is the block's width; 0 = only at '\n'
     cog_gfx_text_align align;
     float              line_height;      // times the font's line height; 0 = 1
     float              letter_spacing;   // extra advance of each character, in ems
@@ -170,7 +170,7 @@ typedef struct cog_gfx_text_info {
     cog_gfx_text_style style;            // as last asked for
     cog_vec2           size;             // at its style: max_width wide when it wraps
     cog_vec2           unwrapped_size;   // the exact string's, broken only at '\n', whatever max_width
-    float              word_width;       // its widest word: the least it wraps to with no word broken
+    float              word_width;       // its widest word, what lies between two places a line may break: the least it wraps to with no word broken
     float              baseline;         // its first baseline, down from its top
     uint64_t           revision;         // moves on each change of its string or style, and on nothing else
     const char        *string;           // UTF-8, as last asked for; valid until its string changes or it is destroyed
@@ -180,7 +180,7 @@ typedef struct cog_gfx_text_info {
 // each a code point with the combining marks (Mn) after it, and at its end. An offset inside a character stands for
 // the character's start, and one past the end for the end. A caret is 0 wide, at the pen, as high as its line.
 typedef struct cog_gfx_text_line {
-    uint32_t first, last;   // its first and last caret places, the last before its line break, before its last space where it wraps, after its last character where it breaks inside a word, or at the text's end
+    uint32_t first, last;   // its first and last caret places, the last before its line break, before its last space where it wraps at one, after its last character where it breaks with none, or at the text's end
     uint32_t index;         // from 0 at the top
 } cog_gfx_text_line;
 
@@ -413,7 +413,7 @@ typedef struct cog_gfx_font_face {
 } cog_gfx_font_face;
 
 // A place a caret stands in a text's layout: before a character, at the text's end, or at the end of a line broken
-// inside a word, after its last character.
+// with no space, after its last character.
 typedef struct cog_gfx_caret_place {
     uint32_t offset;   // the character's byte offset, the string's length at its end, or the next line's first
     uint32_t line;     // the line it is on, from 0 at the top
@@ -421,7 +421,7 @@ typedef struct cog_gfx_caret_place {
 } cog_gfx_caret_place;
 
 // A text's whole layout, which never changes once whole: its glyphs, and its caret places, every character's start
-// and the text's end, by offset and so line by line, every line holding one at least. A line broken inside a word
+// and the text's end, by offset and so line by line, every line holding one at least. A line broken with no space
 // ends with a place at the offset the next line starts at, which stands for that next line's start.
 typedef struct cog_gfx_text_layout {
     cog_gfx_font                font;          // the text's font, which laid it out

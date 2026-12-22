@@ -1,14 +1,15 @@
 // Text layout (api.md, Fonts; architecture.md, Graphics, Fonts): UTF-8 text placed character by character through
 // cog_gfx_font_place_char, left to right with the font's kerning, broken into lines at line breaks and, within
-// max_width, at spaces, and between the characters of a word too wide for a line of its own, each line aligned within
-// the block and the block placed around the origin by its pivot, +Y up, all in ems times the style's size, measured as
-// it goes: the block, the widest word as it would be laid out at a line's start, and the first baseline. Only metrics
-// are read, so it is exact at once, on any thread; placing a character asks for its glyph, which starts its
-// rasterizing the first time. A pixel font keeps its pens, baselines, kerning, letter spacing and line height, and the
-// lines' and the block's places, on whole design pixels. A character is a code point with its combining marks, laid
-// out together and never broken apart, and a text's layout records a caret place at each character's pen and at its
-// end, which the caret calls read. A style's mask lays out its code point in place of each character, a line break's
-// included, so the caret places keep the real string's offsets.
+// max_width, at spaces, beside Chinese and Japanese characters, and between the characters of a word too wide for a
+// line of its own, a word being what lies between two places a line may break. Each line is aligned within the block
+// and the block placed around the origin by its pivot, +Y up, all in ems times the style's size, measured as it goes:
+// the block, the widest word as it would be laid out at a line's start, and the first baseline. Only metrics are read,
+// so it is exact at once, on any thread; placing a character asks for its glyph, which starts its rasterizing the first
+// time. A pixel font keeps its pens, baselines, kerning, letter spacing and line height, and the lines' and the block's
+// places, on whole design pixels. A character is a code point with its combining marks, laid out together and never
+// broken apart, and a text's layout records a caret place at each character's pen and at its end, which the caret calls
+// read. A style's mask lays out its code point in place of each character, a line break's included, so the caret places
+// keep the real string's offsets.
 //
 // Texts (base.h, Texts): a font, a string and a style kept as a resource, with an IME's composition shown inserted in
 // the string, which its measures never hold, laid out by the main thread's work, queued by each create, update and
@@ -43,7 +44,8 @@ typedef struct layout {
     bool inked;       // whether it has a character other than a space
     float pen;        // where its next character goes, from its start
     cog_gfx_font_char before; // its last character, which kerns the next; all 0 at its start
-    const char *word;         // where the word its last character ends started, NULL after a space
+    uint32_t before_codepoint; // and its first code point, 0 at its start
+    const char *word;         // where the word its last character is in started, NULL after a space
     float word_end;           // where that word ends so far, laid out from the start of a line
     float widest_word;        // the widest word so far, laid out so
 } layout;
@@ -58,6 +60,76 @@ typedef struct measures {
     float top;         // its top, +Y up, from the origin
     float line_height; // each line's height
 } measures;
+
+// Ranges of code points in order, the last of each included. Chinese and Japanese characters, fullwidth and halfwidth
+// forms among them, beside which a line may break, with the ideographs past U+FFFF, which is_wide adds. Hangul is left
+// out, so Korean breaks at its spaces.
+static const uint16_t wide_characters[][2] = {
+    {0x2E80, 0x312F}, {0x3190, 0x31FF}, {0x3220, 0x325F}, {0x3280, 0xA4CF},
+    {0xF900, 0xFAFF}, {0xFE30, 0xFE4F}, {0xFF01, 0xFF9F}, {0xFFE0, 0xFFE6},
+};
+
+// Those no line starts with beside a wide one, as Unicode's line breaking (UAX #14) has them.
+static const uint16_t barred_line_starts[][2] = {
+    // ! " % ' ) , - . / : ; ? ] }, no-break spaces, and Latin text's closing marks and units
+    {0x21, 0x22}, {0x25, 0x25}, {0x27, 0x27}, {0x29, 0x29}, {0x2C, 0x2F}, {0x3A, 0x3B}, {0x3F, 0x3F}, {0x5D, 0x5D},
+    {0x7D, 0x7D}, {0xA0, 0xA0}, {0xA2, 0xA2}, {0xB0, 0xB0}, {0xBB, 0xBB}, {0x2010, 0x2010}, {0x2013, 0x2013},
+    {0x2019, 0x2019}, {0x201D, 0x201D}, {0x2025, 0x2026}, {0x202F, 0x202F}, {0x2030, 0x2030}, {0x2032, 0x2033},
+    {0x203A, 0x203A}, {0x203C, 0x203C}, {0x2047, 0x2049}, {0x2103, 0x2103},
+    // the ideographic space, comma and full stop, closing brackets and iteration marks
+    {0x3000, 0x3002}, {0x3005, 0x3005}, {0x3009, 0x3009}, {0x300B, 0x300B}, {0x300D, 0x300D}, {0x300F, 0x300F},
+    {0x3011, 0x3011}, {0x3015, 0x3015}, {0x3017, 0x3017}, {0x3019, 0x3019}, {0x301B, 0x301C}, {0x301E, 0x301F},
+    {0x3035, 0x3035}, {0x303B, 0x303C},
+    // small kana, their voicing, iteration and prolonging marks and middle dot
+    {0x3041, 0x3041}, {0x3043, 0x3043}, {0x3045, 0x3045}, {0x3047, 0x3047}, {0x3049, 0x3049}, {0x3063, 0x3063},
+    {0x3083, 0x3083}, {0x3085, 0x3085}, {0x3087, 0x3087}, {0x308E, 0x308E}, {0x3095, 0x3096}, {0x309B, 0x309E},
+    {0x30A0, 0x30A1}, {0x30A3, 0x30A3}, {0x30A5, 0x30A5}, {0x30A7, 0x30A7}, {0x30A9, 0x30A9}, {0x30C3, 0x30C3},
+    {0x30E3, 0x30E3}, {0x30E5, 0x30E5}, {0x30E7, 0x30E7}, {0x30EE, 0x30EE}, {0x30F5, 0x30F6}, {0x30FB, 0x30FE},
+    {0x31F0, 0x31FF},
+    // vertical text's closing brackets
+    {0xFE36, 0xFE36}, {0xFE38, 0xFE38}, {0xFE3A, 0xFE3A}, {0xFE3C, 0xFE3C}, {0xFE3E, 0xFE3E}, {0xFE40, 0xFE40},
+    {0xFE42, 0xFE42}, {0xFE44, 0xFE44}, {0xFE48, 0xFE48},
+    // the fullwidth and halfwidth forms of them all
+    {0xFF01, 0xFF01}, {0xFF05, 0xFF05}, {0xFF09, 0xFF09}, {0xFF0C, 0xFF0C}, {0xFF0E, 0xFF0E}, {0xFF1A, 0xFF1B},
+    {0xFF1F, 0xFF1F}, {0xFF3D, 0xFF3D}, {0xFF5D, 0xFF5D}, {0xFF60, 0xFF61}, {0xFF63, 0xFF65}, {0xFF67, 0xFF70},
+    {0xFF9E, 0xFF9F}, {0xFFE0, 0xFFE0},
+};
+
+// And those no line ends with beside a wide one.
+static const uint16_t barred_line_ends[][2] = {
+    // " $ ' ( + [ {, no-break spaces, and Latin text's opening quotes, currencies and numero sign
+    {0x22, 0x22}, {0x24, 0x24}, {0x27, 0x28}, {0x2B, 0x2B}, {0x5B, 0x5B}, {0x7B, 0x7B}, {0xA0, 0xA0}, {0xA3, 0xA3},
+    {0xA5, 0xA5}, {0xAB, 0xAB}, {0x2018, 0x2018}, {0x201C, 0x201C}, {0x202F, 0x202F}, {0x2039, 0x2039},
+    {0x20A9, 0x20A9}, {0x20AC, 0x20AC}, {0x2116, 0x2116},
+    // opening brackets
+    {0x3008, 0x3008}, {0x300A, 0x300A}, {0x300C, 0x300C}, {0x300E, 0x300E}, {0x3010, 0x3010}, {0x3014, 0x3014},
+    {0x3016, 0x3016}, {0x3018, 0x3018}, {0x301A, 0x301A}, {0x301D, 0x301D},
+    // vertical text's
+    {0xFE35, 0xFE35}, {0xFE37, 0xFE37}, {0xFE39, 0xFE39}, {0xFE3B, 0xFE3B}, {0xFE3D, 0xFE3D}, {0xFE3F, 0xFE3F},
+    {0xFE41, 0xFE41}, {0xFE43, 0xFE43}, {0xFE47, 0xFE47},
+    // the fullwidth and halfwidth forms of them all
+    {0xFF04, 0xFF04}, {0xFF08, 0xFF08}, {0xFF3B, 0xFF3B}, {0xFF5B, 0xFF5B}, {0xFF5F, 0xFF5F}, {0xFF62, 0xFF62},
+    {0xFFE1, 0xFFE1}, {0xFFE5, 0xFFE6},
+};
+
+// Whether codepoint is in one of count ranges, in order.
+static bool is_in(const uint16_t (*ranges)[2], size_t count, uint32_t codepoint) {
+    for (size_t i = 0; i < count && codepoint >= ranges[i][0]; i++)
+        if (codepoint <= ranges[i][1]) return true;
+    return false;
+}
+
+#define IS_IN(ranges, codepoint) is_in(ranges, sizeof ranges / sizeof *ranges, codepoint)
+
+static bool is_wide(uint32_t codepoint) {
+    return IS_IN(wide_characters, codepoint) || (codepoint >= 0x20000 && codepoint <= 0x3FFFD);
+}
+
+// Whether a line may break between two characters with no space between them, before and after their first code points.
+static bool may_break_between(uint32_t before, uint32_t after) {
+    return (is_wide(before) || is_wide(after)) && !IS_IN(barred_line_ends, before) &&
+           !IS_IN(barred_line_starts, after);
+}
 
 // v on whole design pixels of a pixel font, as it is otherwise.
 static float snap(float v, float pixels) {
@@ -78,6 +150,7 @@ static void end_line(layout *l) {
     l->inked = false;
     l->pen = 0;
     l->before = (cog_gfx_font_char){};
+    l->before_codepoint = 0;
     l->word = nullptr;
 }
 
@@ -123,9 +196,9 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
     // its start with the line as it was there: what the word wrote is written over, and the width it gave the line
     // taken back. A word's own width is laid out beside it as it would be at a line's start, its first character
     // kerned by none, so that a max_width of the widest word fits it. A word that starts its line and still does not
-    // fit breaks before the character that would end past max_width, which starts the next line, as a word of its own,
-    // the line it leaves ending with a caret place after its last character; only a character alone on its line,
-    // wider than max_width, reaches past it.
+    // fit breaks before the character that would end past max_width, which starts the next line, as a word of its own;
+    // only a character alone on its line, wider than max_width, reaches past it. A line broken with no space ends with
+    // a caret place after its last character.
     layout at_word = l; // the line where its word started
     for (const char *at = text; *at;) {
         const char *start = at;
@@ -141,7 +214,7 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
         bool space = codepoint == ' ';
         if (space) {
             l.word = nullptr;
-        } else if (!l.word) {
+        } else if (!l.word || may_break_between(l.before_codepoint, codepoint)) {
             l.word = start;
             l.word_end = 0;
             at_word = l;
@@ -175,9 +248,9 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
             } else {
                 l.written = written;
                 l.placed = placed;
-                place(&l, offset, l.pen);
                 at = start;
             }
+            if (l.before_codepoint != ' ') place(&l, (uint32_t)(at - text), l.pen);
             end_line(&l);
             continue;
         }
@@ -189,6 +262,7 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
         }
         l.pen = end_x;
         l.before = c;
+        l.before_codepoint = codepoint;
     }
     if (places) place(&l, (uint32_t)strlen(text), l.pen);
     end_line(&l);
