@@ -1,7 +1,7 @@
 // The input snapshot, shared by every system: the main thread records keys, mouse buttons, the mouse, typed text and
 // touches and gamepads as each system's translation and gamepad backend see them, and each update takes the snapshot it
 // reads as it starts, which the getters read from any thread, unchanged until the next update starts (api.md, Input;
-// architecture.md, Input; platform.h).
+// architecture.md, Input; base.h).
 //
 // Down is a key's or button's state when the snapshot was taken; pressed, released and repeated, the mouse's delta and
 // wheel, and the text add up since the snapshot before, so a tap between two updates reads pressed and released but
@@ -25,7 +25,7 @@
 // A gamepad's slot holds its pad's state, and beside the recorded state its backend's rumble, which only the main
 // thread reads, at the next frame after platform_api->gamepad_rumble queues it there.
 
-#include "platform/builtin/platform.h"
+#include "platform/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 

@@ -198,6 +198,7 @@ static int run_body(cog_test_fn body, void *payload) {
         code = cog_test_body(body, payload);
     }
     cog_loop_stop();
+    cog_device_stop();
     return code;
 }
 
@@ -205,6 +206,7 @@ static int run_body(cog_test_fn body, void *payload) {
 // main thread once UIKit shows it, then the process ended with the body's exit code, as UIKit never gives it back.
 static void run_windowed_test(void) {
     cog_loop_start();
+    cog_device_start();
     cog_window_begin_frame(open_test_window, cog_ios_apply_window_changes);
     wait_until_shown();
     exit(run_body(windowed_test.body, windowed_test.payload));
@@ -276,6 +278,7 @@ void cog_ios_enter_foreground(void) {
     }
     cog_ios_report_display(scene.screen);
     cog_loop_start();
+    cog_device_start();
     cog_apple_gamepads_start();
     start_timer();
 }
@@ -330,6 +333,7 @@ int platform_test_run(const cog_test_desc *given, cog_test_fn body, void *payloa
         if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_offscreen;
         if (!cog_hooks.present) cog_hooks.present = cog_loop_present_offscreen;
         cog_loop_start();
+        cog_device_start();
         cog_loop_open_offscreen(reported_pixels);
         return run_body(body, payload);
     }

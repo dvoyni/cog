@@ -1,6 +1,6 @@
 // The main loop's frame, shared by every system: its four steps, updates at a fixed rate in a job, caught up to a lag
 // limit, render between them, and the main thread's work queue (api.md, Main loop; architecture.md, Main loop and
-// Threading; platform.h).
+// Threading; base.h).
 //
 // The callbacks and the rate are set from any thread under one lock; the rest belongs to the main thread, except the
 // updating flag, which the update job clears as it ends. Update k falls due at origin + k / rate, so the updates due
@@ -9,7 +9,7 @@
 // by the time suspended.
 
 #include "core/builtin/core.h"
-#include "platform/builtin/platform.h"
+#include "platform/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -318,7 +318,6 @@ void cog_loop_start(void) {
     get_rate(&rate, &max_lag);
     loop.origin = cog_hooks.clock();
     loop.rate_used = rate;
-    cog_device_start();
     const cog_audio_api *audio = loop_audio_get();
     if (audio) audio->start(!cog_test_no_audio());
 }
@@ -326,7 +325,6 @@ void cog_loop_start(void) {
 void cog_loop_stop(void) {
     cog_loop_wait_for_update();
     cog_file_wait_for_writes();
-    cog_device_stop();
     const cog_audio_api *audio = loop_audio_get();
     if (audio) audio->stop();
     const cog_gfx_api *gfx = cog_loop_gfx_get();
@@ -375,6 +373,10 @@ void cog_loop_low_memory(void) {
     bump_signal();
 }
 
+double platform_clock(void) {
+    return cog_hooks.clock();
+}
+
 double platform_loop_time(void) {
     // An update runs only while awake or asked to suspend, so it reads suspended_for while nothing writes it.
     if (__atomic_load_n(&loop.lifecycle, __ATOMIC_RELAXED) == suspended) return loop.suspended_at - loop.suspended_for;
@@ -405,16 +407,9 @@ uint64_t platform_loop_frames(void) {
     return loop.frames;
 }
 
-// Counts a frame or step begun, then asks the system whether memory is low where its
-// warning has to be asked for.
-static void begin(void) {
-    loop.frames++;
-    cog_system_poll_low_memory();
-}
-
 bool cog_loop_frame(void) {
     if (quitting()) return false;
-    begin();
+    loop.frames++;
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     apply_queue();
     cog_job_run_background(cog_hooks.clock);
@@ -434,7 +429,7 @@ static bool step_ends(void) {
 
 bool cog_loop_step(void) {
     if (quitting()) return step_ends();
-    begin();
+    loop.frames++;
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     apply_queue();
     if (loop.lifecycle == suspend_asked) {

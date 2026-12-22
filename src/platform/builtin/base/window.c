@@ -3,9 +3,9 @@
 // the update reads the state the system reported, and the display's, from the snapshot taken as it starts, but the
 // cursor's shape, read as last set, a report that changes the size or the focus recording its event, and one losing
 // focus releasing the input still down and asking the cursor's lock off (api.md, Window, Window events and lifecycle;
-// architecture.md, Window, Window events and lifecycle, Input; platform.h).
+// architecture.md, Window, Window events and lifecycle, Input; base.h).
 
-#include "platform/builtin/platform.h"
+#include "platform/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -263,6 +263,10 @@ void cog_window_report_cursor_locked(bool locked) {
 
 const cog_window_state *cog_window_reported(void) {
     return &window.state;
+}
+
+cog_size platform_window_reported_size(void) {
+    return window.state.size;
 }
 
 void cog_window_snapshot(void) {

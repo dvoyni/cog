@@ -8,8 +8,8 @@
 // fails to load logs why once and fails every operation. The pack's own lock guards its queue and the start of its
 // load, and is never held while calling into the file space.
 
-#include "platform/builtin/platform.h"
-#include "platform/builtin/pack_path.h"
+#include "platform/builtin/base/base.h"
+#include "platform/builtin/base/pack_path.h"
 #include "cog.h"
 #include "core/api.h"
 

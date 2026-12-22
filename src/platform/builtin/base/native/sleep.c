@@ -1,7 +1,7 @@
-// cog_loop_sleep, for each system's driver while no display paces it (platform.h).
+// cog_loop_sleep, for each system's driver while no display paces it (base.h).
 
 #include "core/builtin/core.h"
-#include "platform/builtin/platform.h"
+#include "platform/builtin/base/base.h"
 
 #include <math.h>
 
