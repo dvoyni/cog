@@ -48,16 +48,9 @@ bool cog_gfx_device_lost(void);
 
 // ---- Limits
 
-// WebGPU's limits that bindings keep to: a buffer binding's offset is a multiple of the alignment; a uniform binding,
-// and so a data binding, holds at most the max uniform size; a pipeline layout has at most the max dynamic uniforms.
-constexpr uint32_t cog_gfx_uniform_alignment = 256;
-constexpr uint32_t cog_gfx_max_uniform_size = 65536;
-constexpr uint32_t cog_gfx_max_dynamic_uniforms = 8;
-
-// WebGPU's limits that draws and dispatches keep to, the device's defaults: at most the max bind groups in a pipeline
-// layout, and the max workgroups along each dimension of a dispatch.
+// The most bind groups WebGPU guarantees a pipeline layout, which draws and dispatches keep to; base.h has the other
+// limits they keep to.
 constexpr uint32_t cog_gfx_max_bind_groups = 4;
-constexpr uint32_t cog_gfx_max_workgroups = 65535;
 
 // ---- The device's answers (error_scopes.c)
 
@@ -125,17 +118,6 @@ WGPUBindGroupLayoutEntry cog_gfx_layout_entry(const cog_wgsl_binding *binding);
 // For tests: how many distinct bind group layouts the shaders alive now hold.
 uint32_t cog_gfx_shared_layout_count(void);
 
-// A shader's binding, ordered by group, then binding, which bind group entries and dynamic offsets follow, and
-// whether it takes a dynamic offset: a uniform buffer among the first cog_gfx_max_dynamic_uniforms in that order. Its
-// layout entry then has one, so draws whose data bindings differ only in their bytes share a bind group.
-typedef struct cog_gfx_ordered {
-    const cog_wgsl_binding *binding;
-    bool dynamic;
-} cog_gfx_ordered;
-
-// Fills ordered, room for count, with bindings so ordered.
-void cog_gfx_order_bindings(const cog_wgsl_binding *bindings, uint32_t count, cog_gfx_ordered *ordered);
-
 // ---- Pipelines (gpu_pipeline.c)
 
 // A made pipeline's GPU objects: the render pipeline, or the compute one, and a hold on each of its shader's bind group
@@ -197,41 +179,21 @@ extern uint32_t cog_gfx_gpu_buffers_made, cog_gfx_gpu_buffers_released;
 cog_gfx_texture cog_gfx_frame_begin(const cog_gfx_object *screen, cog_gfx_texture target);
 bool cog_gfx_frame_end(bool submit);
 
-// Whether a drawing call may run: inside the render callback. Otherwise it fails call.
-bool cog_gfx_may_draw(const char *call);
-
-// Whether a pass is begun in the render callback, encoded or not; and its encoder, NULL outside one, and while the one
-// begun draws nothing, refused or waiting for a texture.
-bool cog_gfx_in_pass(void);
+// The encoder of the pass begun: NULL outside one, and while the one begun draws nothing, refused or waiting for a
+// texture.
 WGPURenderPassEncoder cog_gfx_pass_begun(void);
 
 // The frame's command encoder, which passes and compute dispatches are encoded into in turn: NULL outside the render
 // callback.
 WGPUCommandEncoder cog_gfx_frame_encoder(void);
 
-// The size of the pass encoded's attachments; {0, 0} outside one.
-cog_size cog_gfx_pass_size(void);
-
-// Whether the pass encoded renders into texture, as an attachment or a resolve.
-bool cog_gfx_pass_renders_into(const cog_gfx_object *texture);
-
-// Forgets what draws were given, gpu_draw.c's: called as each pass ends, and the frame with it.
-void cog_gfx_draw_reset(void);
-
 // ---- The frame's uniform memory (gpu_uniforms.c)
 
-// Data bindings are written into blocks of this size, each at a multiple of the alignment; cog_gfx_uniforms_submit
-// writes the blocks a frame wrote to the GPU, submits the frame's commands, and keeps them unwritten until the GPU has
-// finished it.
+// cog_gfx_uniform_write, a hook of base's, writes data bindings into blocks of this size, each at a multiple of the
+// alignment; cog_gfx_uniforms_submit writes the blocks a frame wrote to the GPU, submits the frame's commands, and
+// keeps them unwritten until the GPU has finished it.
 constexpr uint32_t cog_gfx_uniform_block_size = cog_gfx_max_uniform_size;
 
-typedef struct cog_gfx_uniform {
-    WGPUBuffer buffer; // the block's
-    uint32_t offset;
-} cog_gfx_uniform;
-
-// Copies data, at most the max uniform size, into the frame's uniform memory: where it lies until the GPU reads it.
-cog_gfx_uniform cog_gfx_uniform_write(cog_bytes data);
 void cog_gfx_uniforms_submit(WGPUQueue queue, WGPUCommandBuffer commands);
 
 // A device loss's: releases every block, made on the lost device, counting every frame submitted as finished, so the

@@ -54,7 +54,7 @@ const sources = [_]Sources{
     .{ .dir = "platform/builtin/web", .files = &.{ "cursor.c", "device.c", "display.c", "gamepads.c", "keyboard.c", "pointer.c", "run.c", "window.c" } },
     .{ .dir = "platform/builtin/windows", .files = &.{ "cursor.c", "device.c", "dinput.c", "gamepads.c", "hwnd.c", "input_pane.c", "keys.c", "mouse.c", "run.c", "text.c" } },
     .{ .dir = "platform/builtin/android", .files = &.{ "activity.c", "app_files.c", "device.c", "gamepads.c", "input.c", "insets.c", "log.c", "run.c", "text.c", "window.c" } },
-    .{ .dir = "gfx/builtin/base", .files = &.{ "atlas.c", "buffer.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "plugin.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
+    .{ .dir = "gfx/builtin/base", .files = &.{ "atlas.c", "buffer.c", "draw.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "plugin.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/builtin/base/web", .files = &.{"image.c"} },
     .{ .dir = "gfx/builtin", .files = &.{ "api.c", "error_scopes.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c" } },
     .{ .dir = "gfx/builtin/native", .files = &.{"device.c"} },

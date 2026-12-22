@@ -124,6 +124,13 @@ void *cog_gfx_builtin_plugin(const void *current, uint32_t *out_version) {
         .shader_release = cog_gfx_shader_release,
         .pipeline_compile = cog_gfx_pipeline_compile,
         .pipeline_release = cog_gfx_pipeline_release,
+        .encode_pass_begin = cog_gfx_encode_pass_begin,
+        .encode_pass_end = cog_gfx_encode_pass_end,
+        .uniform_write = cog_gfx_uniform_write,
+        .encode_draw = cog_gfx_encode_draw,
+        .encode_dispatch = cog_gfx_encode_dispatch,
+        .encode_viewport = cog_gfx_encode_viewport,
+        .encode_scissor = cog_gfx_encode_scissor,
     };
     cog_gfx_register_loaders();
     *out_version = COG_GFX_API_VERSION;
