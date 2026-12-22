@@ -1,7 +1,8 @@
 // Platform through its api alone, on each implementation in turn, builtin's offscreen and headless's, to check that
 // they agree on what a test injects and what it reads back: the steps' updates and time, the window's state and events,
 // the keyboard, text, mouse, fingers and gamepads, suspending and resuming, closing and quitting, a missing file, the
-// machine's info, and the errors of what is refused (api.md, platform; architecture.md, Headless platform and Testing).
+// machine's info, the errors of what is refused, and the plugins' lifetimes, under cog_run too (api.md, platform;
+// architecture.md, Headless platform, A plugin's lifetime and Testing).
 // Each runs in a child, composed without gfx, so that it opens no window of the system's and makes no GPU device.
 
 #include "cog.h"
@@ -179,6 +180,133 @@ ON_BOTH(check_close)
 TEST(builtin_and_headless_both_quit_as_the_window_closes_with_no_callback) {
     struct test_child child;
     CHECK_BOTH(check_close, &child);
+}
+
+// ---- the plugins' lifetimes
+
+static char heard[256];
+
+// What was heard since the last call, which it gives until the next.
+static const char *take_heard(void) {
+    static char taken[sizeof heard];
+    memcpy(taken, heard, sizeof heard);
+    memset(heard, 0, sizeof heard);
+    return taken;
+}
+
+static void hear(const char *what, const char *plugin) {
+    CHECK_EQ_UINT(0, core_api->job_get_thread_index()); // the main thread's
+    size_t length = strlen(heard);
+    snprintf(heard + length, sizeof heard - length, "%s%s ", what, plugin);
+}
+
+static void hear_init(void *plugin) {
+    hear("init", plugin);
+}
+
+static uint64_t frames_heard;
+
+static void hear_frame(void *plugin) {
+    hear("frame", plugin);
+    frames_heard++;
+}
+
+static void hear_suspend(void *plugin) {
+    hear("suspend", plugin);
+}
+
+static void hear_resume(void *plugin) {
+    hear("resume", plugin);
+}
+
+static void hear_shutdown(void *plugin) {
+    hear("shutdown", plugin);
+}
+
+static void hear_queued_work(void *) {
+    hear("queued", "");
+}
+
+static void register_two_lifetimes(void) {
+    static const cog_plugin_lifetime hearing_lifetime = {hear_init, hear_frame, hear_suspend, hear_resume,
+                                                         hear_shutdown};
+    cog_plugin_register_lifetime(&hearing_lifetime, "1");
+    cog_plugin_register_lifetime(&hearing_lifetime, "2");
+}
+
+static void check_lifetimes(void) {
+    CHECK_EQ_STR("init1 init2 ", take_heard());
+    platform_api->loop_queue(hear_queued_work, nullptr, 0);
+    step();
+    CHECK_EQ_STR("queued frame1 frame2 ", take_heard());
+    platform_api->test_window_minimize(true);
+    for (int i = 0; i < 2; i++) step();
+    CHECK_EQ_STR("frame1 frame2 frame1 frame2 ", take_heard());
+    platform_api->test_app_suspend();
+    CHECK_EQ_STR("", take_heard());
+    step();
+    CHECK_EQ_STR("frame1 frame2 suspend2 suspend1 ", take_heard());
+    for (int i = 0; i < 2; i++) step();
+    CHECK_EQ_STR("", take_heard());
+    platform_api->test_app_resume();
+    CHECK_EQ_STR("resume1 resume2 ", take_heard());
+    step();
+    CHECK_EQ_STR("frame1 frame2 ", take_heard());
+}
+
+static void run_with_lifetimes_on(void (*register_platform)(void)) {
+    register_two_lifetimes();
+    run_on(register_platform, check_lifetimes);
+    CHECK_EQ_STR("shutdown2 shutdown1 ", take_heard());
+}
+
+TEST_CHILD(on_builtin_check_lifetimes) {
+    run_with_lifetimes_on(cog_platform_builtin_register);
+}
+
+TEST_CHILD(on_headless_check_lifetimes) {
+    run_with_lifetimes_on(cog_platform_headless_register);
+}
+
+TEST(on_builtin_and_headless_cog_test_run_runs_the_lifetimes_a_frame_a_step_but_not_while_suspended) {
+    struct test_child child;
+    CHECK_BOTH(check_lifetimes, &child);
+}
+
+// The first frame's update takes what was heard before it, and the second's quits.
+static char heard_by_first_update[sizeof heard];
+
+static void update_quitting_on_the_second(void *) {
+    if (++updates == 1) memcpy(heard_by_first_update, heard, sizeof heard);
+    if (updates == 2) platform_api->quit();
+}
+
+static void quit_with_lifetimes_on(void (*register_platform)(void)) {
+    cog_core_builtin_register();
+    register_platform();
+    test_get_apis();
+    register_two_lifetimes();
+    platform_api->on_update(update_quitting_on_the_second, nullptr);
+    cog_run();
+    CHECK_EQ_STR("init1 init2 frame1 frame2 ", heard_by_first_update);
+    CHECK_EQ_UINT(2 * platform_api->loop_frames(), frames_heard);
+    static const char last[] = "shutdown2 shutdown1 ";
+    CHECK(strlen(heard) > strlen(last));
+    CHECK_EQ_STR(last, heard + strlen(heard) - strlen(last));
+}
+
+TEST_CHILD(on_builtin_quit_with_lifetimes) {
+    quit_with_lifetimes_on(cog_platform_builtin_register);
+}
+
+TEST_CHILD(on_headless_quit_with_lifetimes) {
+    quit_with_lifetimes_on(cog_platform_headless_register);
+}
+
+TEST(on_builtin_and_headless_cog_run_runs_init_before_the_first_frame_frame_at_each_and_shutdown_last) {
+    SKIP_QUITTING_ON_IOS();
+    struct test_child child;
+    CHECK_BOTH(quit_with_lifetimes, &child);
 }
 
 // ---- input

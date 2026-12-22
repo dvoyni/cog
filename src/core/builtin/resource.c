@@ -129,13 +129,6 @@ static char *copy_string(const char *text, size_t length) {
     return copy;
 }
 
-// ---- built-in loaders, which the registry registers until each module's register function registers its own
-
-const cog_builtin_loader cog_builtin_loaders[] = {
-    {"*", cog_data_load},
-};
-const uint32_t cog_builtin_loader_count = sizeof cog_builtin_loaders / sizeof *cog_builtin_loaders;
-
 // ---- ids
 
 // FNV-1a over id's first length characters.

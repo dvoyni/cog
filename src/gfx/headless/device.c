@@ -196,5 +196,3 @@ const char *cog_gfx_headless_adapter_vendor(void) {
 const char *cog_gfx_headless_adapter_name(void) {
     return "";
 }
-
-void cog_gfx_headless_wait_for_gpu(void) {}

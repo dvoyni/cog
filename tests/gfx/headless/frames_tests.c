@@ -70,7 +70,6 @@ static void targeting(void) {
     CHECK(platform_api->test_step());
     CHECK_EQ_UINT(2, renders);
     CHECK_EQ_INT(320, target_size.w);
-    gfx_api->wait_for_gpu();
     CHECK(!cog_gfx_device());
 }
 
