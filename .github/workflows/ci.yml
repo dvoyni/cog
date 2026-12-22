@@ -73,18 +73,19 @@ jobs:
       - name: ReleaseSmall
         if: ${{ !cancelled() }}
         run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
-      # Minimising needs a window manager: the whole suite again under
-      # openbox, in both thread modes.
+      # Minimising needs a window manager: platform's and gfx's tests, the only
+      # programs that open a window, again under openbox, in both thread modes.
       - name: Openbox
         if: ${{ !cancelled() }}
         run: |
-          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test 2>&1 | tee -a zig-build.log
-          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test -Dsingle-thread 2>&1 | tee -a zig-build.log
-      # The whole suite in both thread modes under Xvfb and a Wayland
-      # compositor: under weston, which lacks fifo-v1, for the last resort,
-      # with its output at scale 1 and at scale 2, and under mutter from GNOME
-      # 48, which offers it, so every window but the X11 tests' is Wayland's
-      # there, from a container, the runner's own being older.
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test-platform test-gfx 2>&1 | tee -a zig-build.log
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test-platform test-gfx -Dsingle-thread 2>&1 | tee -a zig-build.log
+      # Platform's and gfx's tests alone, as under openbox, in both thread modes
+      # under Xvfb and a Wayland compositor: under weston, which lacks fifo-v1,
+      # for the last resort, with its output at scale 1 and at scale 2, and
+      # under mutter from GNOME 48, which offers it, so every window but the
+      # X11 tests' is Wayland's there, from a container, the runner's own being
+      # older.
       # Neither offers xdg-decoration, so libdecor decorates the window, with
       # its Cairo plugin: GTK's, which Ubuntu recommends, logs criticals under
       # a compositor without a seat, as headless weston is.
@@ -94,7 +95,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends weston libdecor-0-0 libdecor-0-plugin-1-cairo
           for compositor in tests/build/with_weston.sh "tests/build/with_weston.sh --scale=2" tests/build/with_mutter.sh; do
             for mode in -Dsingle-thread=false -Dsingle-thread; do
-              xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' $compositor zig build test $mode 2>&1 | tee -a zig-build.log
+              xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' $compositor zig build test-platform test-gfx $mode 2>&1 | tee -a zig-build.log
             done
           done
       # The web's smoke run and the test programs (architecture.md, Testing)
@@ -251,13 +252,13 @@ jobs:
       - name: ReleaseSmall
         if: ${{ !cancelled() }}
         run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
-      # Minimising needs a window manager: the whole suite again under
-      # openbox, in both thread modes.
+      # Minimising needs a window manager: platform's and gfx's tests, the only
+      # programs that open a window, again under openbox, in both thread modes.
       - name: Openbox
         if: ${{ !cancelled() }}
         run: |
-          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test 2>&1 | tee -a zig-build.log
-          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test -Dsingle-thread 2>&1 | tee -a zig-build.log
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test-platform test-gfx 2>&1 | tee -a zig-build.log
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test-platform test-gfx -Dsingle-thread 2>&1 | tee -a zig-build.log
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -285,13 +286,14 @@ jobs:
       # The compositors run under Xvfb, with the libraries the tests load, as on
       # the Linux job.
       - run: sudo apt-get update && sudo apt-get install -y adwaita-icon-theme dbus-daemon desktop-file-utils libvulkan1 libxkbcommon-x11-0 libxtst6 mesa-vulkan-drivers openbox x11-utils xvfb
-      # The suite runs under the Wayland compositors as on the Linux job.
+      # Platform's and gfx's tests run under the Wayland compositors as on the
+      # Linux job.
       - name: Wayland
         run: |
           sudo apt-get install -y --no-install-recommends weston libdecor-0-0 libdecor-0-plugin-1-cairo
           for compositor in tests/build/with_weston.sh "tests/build/with_weston.sh --scale=2" tests/build/with_mutter.sh; do
             for mode in -Dsingle-thread=false -Dsingle-thread; do
-              xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' $compositor zig build test $mode 2>&1 | tee -a zig-build.log
+              xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' $compositor zig build test-platform test-gfx $mode 2>&1 | tee -a zig-build.log
             done
           done
       - if: failure()
