@@ -68,6 +68,14 @@ const sources = [_]Sources{
     .{ .dir = "gfx/builtin/native", .files = &.{"device.c"} },
     .{ .dir = "gfx/builtin/web", .files = &.{ "bitmap.c", "device.c", "webgpu.c" } },
     .{ .dir = "gfx/headless", .files = &.{ "api.c", "device.c" } },
+    .{ .dir = "network/builtin", .files = &.{"api.c"} },
+    .{ .dir = "network/builtin/base", .files = &.{ "check.c", "request.c" } },
+    .{ .dir = "network/builtin/linux", .files = &.{"request.c"} },
+    .{ .dir = "network/builtin/windows", .files = &.{"request.c"} },
+    .{ .dir = "network/builtin/apple", .files = &.{"request.m"} },
+    .{ .dir = "network/builtin/android", .files = &.{"request.c"} },
+    .{ .dir = "network/builtin/web", .files = &.{"request.c"} },
+    .{ .dir = "network/headless", .files = &.{"api.c"} },
     .{ .dir = "audio/builtin", .files = &.{"api.c"} },
     .{ .dir = "audio/builtin/base", .files = &.{ "bus.c", "hooks.c", "sound.c", "spatial.c", "stream.c", "voice.c" } },
     .{ .dir = "audio/builtin/android", .files = &.{"outputs.c"} },
@@ -151,6 +159,7 @@ const test_programs = [_]Sources{
     .{ .dir = "ui", .shards = 3, .files = &.{ "example_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
+    .{ .dir = "network", .files = &.{ "implementation_tests.c", "builtin/request_tests.c", "headless/request_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "menus.c", "sounds.c" } },
@@ -1203,7 +1212,8 @@ const module_headers = [_][]const u8{
     "cog/plugin.h",      "cog/plugins/core.h",   "cog/math.h",               "cog/plugins/platform.h",
     "cog/plugins/fs.h",  "cog/plugins/locale.h", "cog/plugins/browser.h",    "cog/plugins/text_input.h",
     "cog/plugins/gfx.h", "cog/plugins/audio.h",  "cog/plugins/ecs.h",        "cog/plugins/scene.h",
-    "cog/plugins/ui.h",  "cog/plugins/tween.h",  "cog/plugins/storefront.h", "cog/test.h",
+    "cog/plugins/ui.h",  "cog/plugins/tween.h",  "cog/plugins/storefront.h", "cog/plugins/network.h",
+    "cog/test.h",
 };
 
 /// cog.h and the headers it includes, which the zips carry.
@@ -1387,14 +1397,15 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 
 /// `zig build check-plugins`: what a game leaves out of its composition is
 /// never linked into it (tests/build/plugins.c; architecture.md, Plugins and
-/// Headless). A program composed without audio and storefront,
+/// Headless). A program composed without audio, storefront and network,
 /// `tests/build/no_audio.c`, holds none of the symbols their sources for the
 /// target define globally, audio's vendored libraries' included. One composed
-/// of headless platform, gfx and audio, `tests/build/headless.c`, holds none of
-/// those the three builtins' files outside `base/` define, nor any of
-/// wgpu-native's, and where the target is the host it runs, with no display.
+/// of headless platform, gfx, network and audio, `tests/build/headless.c`,
+/// holds none of those the four builtins' files outside `base/` define, nor
+/// any of wgpu-native's, and where the target is the host it runs, with no
+/// display.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
-    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio and storefront, or platform's, gfx's and audio's devices");
+    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront and network, or platform's, gfx's, network's and audio's devices");
     const checker = b.addExecutable(.{
         .name = "plugins-symbols",
         .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
@@ -1404,10 +1415,11 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     const no_audio = PluginsProgram.add(b, o, static, checker, "no_audio");
     no_audio.checkPart(.{ .dir = "audio" }, "audio's", "cog_audio_builtin_register");
     no_audio.checkPart(.{ .dir = "storefront" }, "storefront's", "cog_storefront_standalone_register");
+    no_audio.checkPart(.{ .dir = "network" }, "network's", "cog_network_builtin_register");
     step.dependOn(&no_audio.check.step);
 
     const headless = PluginsProgram.add(b, o, static, checker, "headless");
-    for ([_][]const u8{ "platform", "gfx", "audio" }) |module| {
+    for ([_][]const u8{ "platform", "gfx", "network", "audio" }) |module| {
         const dir = b.fmt("{s}/builtin", .{module});
         headless.checkPart(.{ .dir = dir, .except = b.fmt("{s}/base", .{dir}) }, b.fmt("builtin {s}'s", .{module}), b.fmt("cog_{s}_builtin_register", .{module}));
     }

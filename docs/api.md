@@ -1,6 +1,6 @@
 # Cog API
 
-The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`: each api's, core's, platform's, fs's, locale's, browser's, text input's, gfx's, audio's, ecs's, scene's, ui's, tween's and storefront's, in `include/cog/plugins/`, and the registry's, math's and the tests' beside them in `include/cog/`, each transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, ecs, scene, ui, tween, storefront, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`: each api's, core's, platform's, fs's, locale's, browser's, text input's, gfx's, audio's, ecs's, scene's, ui's, tween's, storefront's and network's, in `include/cog/plugins/`, and the registry's, math's and the tests' beside them in `include/cog/`, each transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, ecs, scene, ui, tween, storefront, network, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
 
@@ -110,7 +110,7 @@ COG_THREADSAFE void cog_plugin_register_loader(const char *pattern, bool read_fi
 void cog_plugin_register_builtins(void);
 ```
 
-`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, audio's, ecs's, scene's, ui's, tween's and storefront's, `standalone`. Core's register function registers the `"*"` loader, and gfx's and audio's theirs. A NULL name, constructor, lifetime or pattern, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's and storefront's, `standalone`. Core's register function registers the `"*"` loader, and gfx's and audio's theirs. A NULL name, constructor, lifetime or pattern, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
 
 ## core
 
@@ -2123,7 +2123,7 @@ The mix a test with `cog_test_desc`'s `no_audio` pulls, from its body (see Tests
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after gfx's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers audio's loaders, by Resources' rules: `"*.ogg"`, `"*.mp3"` and `"*.wav"` as sounds, streamed when the file is larger than `COG_SOUND_STREAM_SIZE`. Each loader gets audio from the registry, so an audio composed in cog's place is the one whose creates it calls; a composition without audio registers none of them, and its sound files load as core's `"*"` loads any file. `cog_audio_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after network's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers audio's loaders, by Resources' rules: `"*.ogg"`, `"*.mp3"` and `"*.wav"` as sounds, streamed when the file is larger than `COG_SOUND_STREAM_SIZE`. Each loader gets audio from the registry, so an audio composed in cog's place is the one whose creates it calls; a composition without audio registers none of them, and its sound files load as core's `"*"` loads any file. `cog_audio_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_AUDIO_API         "cog.audio"
@@ -2131,8 +2131,8 @@ Its name, version and getter, and its plugins' register functions, builtin's, wh
 
 const cog_audio_api *cog_audio_api_get(void);   // the registered audio at this header's version, or NULL
 
-// Registers audio's plugin, which cog_plugin_register_builtins does after gfx's: cog's audio, under COG_AUDIO_API, in
-// the place of whatever is there, and audio's loaders for "*.ogg", "*.mp3" and "*.wav". Requires core and platform.
+// Registers audio's plugin, which cog_plugin_register_builtins does after network's: cog's audio, under COG_AUDIO_API,
+// in the place of whatever is there, and audio's loaders for "*.ogg", "*.mp3" and "*.wav". Requires core and platform.
 void cog_audio_builtin_register(void);
 
 // Registers headless audio's plugin, called in the builtin's place, never after it: an audio that plays nothing, for a
@@ -3587,6 +3587,81 @@ cog cannot carry Steam's library, since Valve's licence keeps it out of a public
 8. When bundling, give `cogtool` the same path, `cogtool bundle <platform> --plugin-files files ...`, run from the project's root. It puts the library where the game finds it, and stops where the library is missing, naming the file and its folder.
 
 **Requires:** core, and for Steam's plugin platform. **Uses if present:** none. No builtin calls storefront.
+
+## network
+
+The api's header, in `cog/plugins/network.h`, which includes `cog/plugins/core.h`.
+
+What a game says to servers: HTTPS requests, through each system's own client, with its certificates. network is an api, `cog_network_api`, got as `network_api` from the registry by `cog_network_api_get()`, its fields named in this section by that pointer, `network_api->request_send`. Every call works from any thread, and in `main()` after the composition, before `cog_run`. A call's log lines name it by its field, as `network_api->request_send: ...`. A game that sends nothing pays nothing for it at run time. See architecture.md, Network.
+
+A request works as a file read does: sent, polled by its handle, read, closed. There is no event and no callback, and a background job's item waits on one by returning false. Any answer is READY, a 404 or a 500 too, whole and unpacked; FAILED means none came, or not a whole one, or one past `max_answer`, and the reason is logged at `COG_LOG_WARN`, with the url but its query. Redirects are followed, and no cookies and no cache are kept. An answer's headers are not readable. A stale handle reads FAILED, status 0 and no body, and sets the last error; request 0 reads the same in silence.
+
+```c
+typedef struct cog_request { uint64_t id; } cog_request;
+
+typedef enum cog_request_state { COG_REQUEST_PENDING, COG_REQUEST_READY, COG_REQUEST_FAILED } cog_request_state;
+
+typedef struct cog_request_header { const char *name, *value; } cog_request_header;
+
+typedef struct cog_request_desc {   // strings and bytes are copied at the call
+    const char               *url;            // https://, or http:// where the system allows it
+    const char               *method;         // NULL = "GET"
+    const cog_request_header *headers;
+    uint32_t                  header_count;
+    cog_bytes                 body;           // none with a GET or a HEAD
+    float                     timeout;        // seconds for the whole request, from the call; 0 = 30
+    size_t                    max_answer;     // bytes of the answer's body; 0 = 16 MB
+    float                     linger;         // seconds quitting and suspending wait for it; 0 = none
+} cog_request_desc;
+
+typedef struct cog_network_api {
+    // Sent off the calling thread, the desc copied. 0, with the last error set, for one refused, on every system alike:
+    // a url that is none or holds a user's name; a body with a GET or a HEAD; a method but those, POST, PUT, PATCH,
+    // DELETE and OPTIONS; a line break in a header; each header a browser forbids a page, such as Host, Cookie and
+    // Content-Length; and the rest api.md lists.
+    COG_THREADSAFE cog_request (*request_send)(const cog_request_desc *desc);
+    COG_THREADSAFE cog_request_state (*request_get_state)(cog_request request);   // request 0 reads FAILED
+    COG_THREADSAFE int (*request_get_status)(cog_request request);                // once READY, such as 200 or 404; 0 until then
+    COG_THREADSAFE cog_bytes (*request_get_body)(cog_request request);            // once READY; valid until request_close
+    COG_THREADSAFE void (*request_close)(cog_request request);                    // cancels one in flight
+} cog_network_api;
+```
+
+`request_send` refuses what a browser or another system's client would, so a mistake shows on every system: it returns 0 and sets the last error for each of these.
+
+- **The url:** NULL; one that starts with neither `https://` nor `http://`; one with no host, or a port outside 1 to 65535; one holding a user's name or password; and one with a character a url holds percent-encoded alone, such as a space, `"`, `[` in a query, or any that is not ASCII, a host's name included, which goes in its `xn--` form.
+- **The method:** any but `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS`, since Android's client sends no other a browser allows. It may be written in any case, and is sent in capitals.
+- **The body:** any bytes with a `GET` or a `HEAD`.
+- **The headers:** a name that is none, or a NULL value; a line break in a value, or anything in it but printable ASCII and tabs; and each header [a browser forbids a page](https://fetch.spec.whatwg.org/#forbidden-request-header): `Accept-Charset`, `Accept-Encoding`, `Access-Control-Request-Headers`, `Access-Control-Request-Method`, `Connection`, `Content-Length`, `Cookie`, `Cookie2`, `Date`, `DNT`, `Expect`, `Host`, `Keep-Alive`, `Origin`, `Referer`, `Set-Cookie`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade`, `Via`, those starting with `Proxy-` or `Sec-`, and `X-HTTP-Method`, `X-HTTP-Method-Override` and `X-Method-Override` where they name a forbidden method. `Authorization` and `Content-Encoding` are allowed.
+- **The times:** a `timeout` or a `linger` below 0 or above 2 000 000 seconds, 23 days.
+
+What a game does outside cog, for its requests to arrive:
+
+- **On Android** its manifest asks for `android.permission.INTERNET`, which `cogtool bundle android --permission android.permission.INTERNET` writes; without it nothing connects.
+- **`http://`** is refused by Android unless the manifest allows cleartext, by Apple's App Transport Security unless the `Info.plist` does, and by a page served over `https`, but to localhost.
+- **On the web** the server allows the page's origin, by CORS: `Access-Control-Allow-Origin` in its answer, and an answer to the browser's preflight, an `OPTIONS` request, where a request has JSON's `Content-Type`, `Authorization`, `Content-Encoding` or a header of the game's own. A browser tells the game and the log only that a request failed, never why.
+
+A game that compresses a body sets `Content-Encoding` itself. A request with a `linger` is waited for, up to that many seconds, as the game quits or is suspended (see Quitting and suspending in architecture.md). `request_close` cancels a request in flight, its `linger` or not, though the server may have it already: to send and forget, a game keeps the handle until it is no longer PENDING.
+
+Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after gfx's and before audio's, and headless's, called in builtin's place (see Headless in architecture.md). `cog_network_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+
+```c
+#define COG_NETWORK_API         "cog.network"
+#define COG_NETWORK_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_network_api *cog_network_api_get(void);   // the registered network at this header's version, or NULL
+
+// Registers network's plugin, which cog_plugin_register_builtins does after gfx's: each system's own client, under
+// COG_NETWORK_API, in the place of whatever is there. Requires core and platform.
+void cog_network_builtin_register(void);
+
+// Registers headless network's plugin, called in the builtin's place, never after it: a network that is always offline,
+// for a tool or a test. What a call refuses it refuses as builtin's does, and nothing is ever sent: a request is PENDING
+// until the next frame and then FAILED, with nothing logged. Requires core.
+void cog_network_headless_register(void);
+```
+
+**Requires:** core, and for builtin's plugin platform. **Uses if present:** none. No builtin calls network.
 
 ## Tests
 
