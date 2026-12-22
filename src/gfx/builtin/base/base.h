@@ -882,6 +882,11 @@ extern uint32_t cog_gfx_glyphs_rasterized;
 // that failed, or went, fails the text, logged.
 extern const cog_resource_type cog_gfx_text_resource;
 
+// Has the texts whose markers name what handle holds, a sprite, look at it again after a change of its state, its size
+// or its atlas: each whose icons changed is measured anew from this call's return on, its revision moved, and laid out
+// again. From any thread, holding no lock of gfx's.
+void cog_gfx_texts_follow(uint64_t handle);
+
 // A text's whole layout, cog_gfx_text_layout, is public (api.md, gfx): its places and glyphs follow it in the same
 // allocation. The last place at or before an offset is the one it stands for.
 

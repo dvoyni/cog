@@ -18,12 +18,18 @@
 // Icons: sprites kept by the names a game registers, under a lock of their own. A string's icons are looked up
 // together, before it is laid out, so all it is laid out for, wrapped and not, shows each name as it was at one moment.
 //
+// Following: a text keeps its string's icons as they were last looked up, and is measured and laid out for those alone.
+// The texts whose markers name any are linked, and follow_texts, called after each change of a name or of a sprite,
+// looks up again those of the texts that hold it: one whose icons changed is asked for anew, its revision moved, before
+// the call returns. Nothing tells of an id failing before its sprite was made, so a text naming one that loads looks
+// again as it is measured, and as its layout, waiting for that sprite each frame, turns whole.
+//
 // Texts (base.h, Texts): a font, a string and a style kept as a resource, with an IME's composition shown inserted in
 // the string, which its measures never hold, laid out by the main thread's work, queued by each create, update and
-// change of the composition and again each frame while the font's id loads or the layout's glyphs are pending, which
-// then swaps it in as the text's whole layout. One lock guards what every text was asked for, its measures, kept until
-// either changes, and its whole layout; what the work takes and lays out is the main thread's. A text lives while its
-// handle or its queued work holds it.
+// change of the composition or of its icons, and again each frame while the font's id loads or the layout's glyphs are
+// pending, which then swaps it in as the text's whole layout. One lock guards what every text was asked for, its icons,
+// its measures, kept until any of these changes, and its whole layout; what the work takes and lays out is the main
+// thread's. A text lives while its handle or its queued work holds it.
 
 #include "gfx/builtin/base/base.h"
 #include "platform/api.h"
@@ -53,6 +59,7 @@ typedef struct icon {
 typedef struct icon_list {
     icon *list; // from core_api->alloc, NULL for none
     uint32_t count, capacity;
+    bool loading; // one is of an id that still loads, holding no sprite yet
 } icon_list;
 
 // What reads a string a character at a time.
@@ -276,6 +283,8 @@ static uint32_t find_name(const char *name, size_t length, bool *found) {
     return low;
 }
 
+static void follow_texts(const char *name, uint64_t handle);
+
 void gfx_icon_register(const char *name, cog_gfx_sprite sprite) {
     static const char call[] = "gfx_api->icon_register";
     if (!name || !*name || strchr(name, '}')) {
@@ -296,6 +305,7 @@ void gfx_icon_register(const char *name, cog_gfx_sprite sprite) {
     bool found;
     uint32_t at = find_name(name, strlen(name), &found);
     named_icon *list = registered_icons.list;
+    bool changed = sprite.id != (found ? list[at].sprite.id : 0);
     if (found && sprite.id) {
         list[at].sprite = sprite;
     } else if (found) {
@@ -310,11 +320,13 @@ void gfx_icon_register(const char *name, cog_gfx_sprite sprite) {
         list[at] = (named_icon){copy(name), sprite};
     }
     core_api->mutex_unlock(&names_lock);
+    if (changed) follow_texts(name, 0);
 }
 
 // The icon named by the length bytes of name, its marker at first, under the names' lock: one of the atlas *atlas
-// names, which the first icon shown sets, 0 until then. An id's sprite still loading names no atlas yet.
-static icon make_icon(const char *name, size_t length, uint32_t first, cog_gfx_atlas *atlas) {
+// names, which the first icon shown sets, 0 until then. An id still loading, its sprite not made, names no atlas yet and
+// sets *loading.
+static icon make_icon(const char *name, size_t length, uint32_t first, cog_gfx_atlas *atlas, bool *loading) {
     icon i = {.first = first, .shape = 1};
     bool found;
     uint32_t at = find_name(name, length, &found);
@@ -331,6 +343,8 @@ static icon make_icon(const char *name, size_t length, uint32_t first, cog_gfx_a
         i.why = "its icon is in another atlas than the text's first";
     else if (info.atlas.id)
         *atlas = info.atlas;
+    else
+        *loading = true;
     if (info.size.w && info.size.h) i.shape = (float)info.size.w / (float)info.size.h;
     return i;
 }
@@ -352,12 +366,33 @@ static icon_list gather_icons(const char *string, const cog_gfx_text_style *styl
                 gathered.list = core_api->realloc(gathered.list, gathered.capacity * sizeof *gathered.list);
             }
             gathered.list[gathered.count++] =
-                make_icon(at + 3, (size_t)(brace - at) - 3, (uint32_t)(at - string), &atlas);
+                make_icon(at + 3, (size_t)(brace - at) - 3, (uint32_t)(at - string), &atlas, &gathered.loading);
         }
         at = brace ? brace + 1 : at[1] == '\\' ? at + 2 : at + 1;
     }
     core_api->mutex_unlock(&names_lock);
     return gathered;
+}
+
+// A copy of icons, its list the caller's to free.
+static icon_list copy_icons(const icon_list *icons) {
+    icon_list copied = {.count = icons->count, .capacity = icons->count};
+    if (icons->count) {
+        size_t size = icons->count * sizeof *icons->list;
+        copied.list = memcpy(core_api->alloc(size), icons->list, size);
+    }
+    return copied;
+}
+
+// Whether two lists of one string's icons are the same, and so lay it out the same.
+static bool is_same_icons(const icon_list *a, const icon_list *b) {
+    if (a->count != b->count) return false;
+    for (uint32_t i = 0; i < a->count; i++) {
+        const icon *x = &a->list[i], *y = &b->list[i];
+        if (x->first != y->first || x->sprite.id != y->sprite.id || x->shape != y->shape || x->why != y->why)
+            return false;
+    }
+    return true;
 }
 
 // ---- layout
@@ -618,7 +653,11 @@ typedef struct text {
     cog_gfx_text_style style;
     char *composition;        // shown inserted in string at composition_offset, NULL for none
     uint32_t composition_offset;
-    uint64_t revision;        // moved by each change of either
+    icon_list icons;          // string's, as last looked up
+    icon_list shown_icons;    // those of string with its composition inserted, none without one
+    struct text *previous, *next; // among the texts following their icons, while followed
+    bool followed;
+    uint64_t revision;        // moved by each change of string, style or icons
     bool measured;            // whether measurement holds theirs, taken once its font is READY
     cog_gfx_text_info measurement;
     bool changed;             // asked for since the main thread last took them
@@ -628,9 +667,12 @@ typedef struct text {
     // The main thread's.
     char *taken; // the string taken, with its style, to lay out once the font is ready; NULL once laid out
     cog_gfx_text_style taken_style;
+    icon_list taken_icons;
     cog_gfx_text_layout *waiting; // laid out, waiting for its glyphs; NULL for none
     uint32_t checked;             // its glyphs no longer pending, from its first
 } text;
+
+static text *followers; // the texts whose markers name icons, under the lock
 
 void cog_gfx_text_layout_drop(const cog_gfx_text_layout *layout) {
     if (layout && !__atomic_sub_fetch(&((cog_gfx_text_layout *)layout)->refs, 1, __ATOMIC_ACQ_REL))
@@ -641,50 +683,103 @@ bool cog_gfx_text_layout_pending(const cog_gfx_text_layout *layout, uint32_t *fr
     // A glyph that failed is drawn as none.
     for (cog_resource_state state; *from < layout->count; ++*from) {
         cog_gfx_sprite sprite = layout->glyphs[*from].sprite;
-        if (sprite.id && core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, nullptr, &state, nullptr) &&
-            state == COG_RESOURCE_PENDING)
-            return true;
+        if (!sprite.id) continue;
+        core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, nullptr, &state, nullptr);
+        if (state == COG_RESOURCE_PENDING) return true;
     }
     return false;
+}
+
+// Lets go of what the main thread took of t.
+static void drop_taken(text *t) {
+    core_api->free(t->taken);
+    core_api->free(t->taken_icons.list);
+    t->taken = nullptr;
+    t->taken_icons = (icon_list){};
 }
 
 static void unref(text *t) {
     if (__atomic_sub_fetch(&t->refs, 1, __ATOMIC_ACQ_REL)) return;
     core_api->free(t->string);
     core_api->free(t->composition);
-    core_api->free(t->taken);
+    core_api->free(t->icons.list);
+    core_api->free(t->shown_icons.list);
+    drop_taken(t);
     cog_gfx_text_layout_drop(t->whole);
     cog_gfx_text_layout_drop(t->waiting);
     core_api->free(t);
 }
 
+// Has t among the texts following their icons, or not, under the lock.
+static void set_followed(text *t, bool followed) {
+    if (t->followed == followed) return;
+    t->followed = followed;
+    if (followed) {
+        t->previous = nullptr;
+        t->next = followers;
+        if (followers) followers->previous = t;
+        followers = t;
+        return;
+    }
+    if (t->previous)
+        t->previous->next = t->next;
+    else
+        followers = t->next;
+    if (t->next) t->next->previous = t->previous;
+}
+
 static void destroy_text(void *object) {
     text *t = object;
+    core_api->mutex_lock(&lock);
     __atomic_store_n(&t->destroyed, true, __ATOMIC_RELEASE);
+    set_followed(t, false);
+    core_api->mutex_unlock(&lock);
     unref(t);
 }
 
 const cog_resource_type cog_gfx_text_resource = {.name = "text", .destroy = destroy_text};
 
 // t's string as shown, from core_api->alloc: its composition inserted, if it has one, at its offset, moved back to the
-// start of the character it falls inside and to the string's end past it.
+// start of the character it falls inside and to the string's end past it. Under the lock, its string's icons looked up.
 static char *shown(const text *t) {
     if (!t->composition) return copy(t->string);
     size_t length = strlen(t->string), inserted = strlen(t->composition), at = length;
     if (t->composition_offset < length) {
-        icon_list icons = gather_icons(t->string, &t->style);
-        reader reader = make_reader(t->string, &icons, &t->style);
+        reader reader = make_reader(t->string, &t->icons, &t->style);
         for (const char *next = t->string; (size_t)(next - t->string) <= t->composition_offset;) {
             at = (size_t)(next - t->string);
             read_character(&reader, &next);
         }
-        core_api->free(icons.list);
     }
     char *string = core_api->alloc(length + inserted + 1);
     memcpy(string, t->string, at);
     memcpy(string + at, t->composition, inserted);
     memcpy(string + at + inserted, t->string + at, length - at + 1);
     return string;
+}
+
+// Looks up string's icons at style into *kept, in place of those it held: whether they changed.
+static bool renew(icon_list *kept, const char *string, const cog_gfx_text_style *style) {
+    icon_list icons = gather_icons(string, style);
+    bool changed = !is_same_icons(kept, &icons);
+    core_api->free(kept->list);
+    *kept = icons;
+    return changed;
+}
+
+// Looks up the icons of t's string and of what it shows, under the lock, and has t follow them while it names any:
+// whether they changed, which moves its revision, and has it measured anew, where they are its string's.
+static bool renew_icons(text *t) {
+    bool changed = renew(&t->icons, t->string, &t->style);
+    if (changed) {
+        t->revision++;
+        t->measured = false;
+    }
+    char *string = t->composition && is_markup_read(&t->style) ? shown(t) : nullptr;
+    changed |= renew(&t->shown_icons, string, &t->style);
+    core_api->free(string);
+    set_followed(t, !t->destroyed && (t->icons.count || t->shown_icons.count));
+    return changed;
 }
 
 // t's taken string laid out by its font, ready, as gfx_api->font_layout_text lays it out, with its caret places: every
@@ -701,15 +796,22 @@ static cog_gfx_text_layout *lay_out_taken(const text *t) {
     layout->glyphs = glyphs;
     layout->places = places;
     measures measured;
-    icon_list icons = gather_icons(t->taken, &t->taken_style);
-    layout->count = lay_out(t->font, t->taken, &icons, &t->taken_style, glyphs, max, places, &measured,
+    layout->count = lay_out(t->font, t->taken, &t->taken_icons, &t->taken_style, glyphs, max, places, &measured,
                             "gfx_api->font_layout_text");
-    core_api->free(icons.list);
     report_mistake(t->taken, measured.wrong);
     layout->place_count = measured.placed;
     layout->top = measured.top;
     layout->line_height = measured.line_height;
     return layout;
+}
+
+// Marks t asked for anew, under the lock: whether its work is to start, holding t, as none is queued.
+static bool ask(text *t) {
+    t->changed = true;
+    if (t->queued) return false;
+    t->queued = true;
+    __atomic_add_fetch(&t->refs, 1, __ATOMIC_ACQ_REL);
+    return true;
 }
 
 static uint64_t layouts_made;
@@ -725,21 +827,26 @@ static bool advance(text *t) {
         cog_resource_state state;
         core_api->resource_object(t->font.id, &cog_gfx_font_resource, nullptr, &state, nullptr);
         if (state == COG_RESOURCE_FAILED) {
-            core_api->free(t->taken);
-            t->taken = nullptr;
+            drop_taken(t);
             core_api->resource_failed(t->handle, t, "its font 0x%016" PRIx64 " failed or is gone", t->font.id);
             return false;
         }
         if (state == COG_RESOURCE_PENDING) return true;
         t->waiting = lay_out_taken(t);
         t->checked = 0;
-        core_api->free(t->taken);
-        t->taken = nullptr;
+        drop_taken(t);
     }
     cog_gfx_text_layout *layout = t->waiting;
     if (cog_gfx_text_layout_pending(layout, &t->checked)) return true;
-    t->waiting = nullptr;
     core_api->mutex_lock(&lock);
+    // An icon's sprite that failed is pending no more, and is laid out again as written, never drawn as none, whether
+    // that is found here or t was told of it since it was taken.
+    if (t->followed && (renew_icons(t) || t->changed)) {
+        ask(t);
+        core_api->mutex_unlock(&lock);
+        return true;
+    }
+    t->waiting = nullptr;
     cog_gfx_text_layout *before = t->whole;
     t->whole = layout;
     layout->generation = before ? before->generation + 1 : 1;
@@ -759,9 +866,10 @@ static void work(void *data) {
     if (!destroyed && t->changed) {
         t->changed = false;
         t->busy = true;
-        core_api->free(t->taken);
+        drop_taken(t);
         t->taken = shown(t);
         t->taken_style = t->style;
+        t->taken_icons = copy_icons(t->composition ? &t->shown_icons : &t->icons);
         cog_gfx_text_layout_drop(t->waiting);
         t->waiting = nullptr;
     }
@@ -807,8 +915,11 @@ cog_gfx_text gfx_text_create(cog_resource res, cog_gfx_font font, const char *st
     t->font = font;
     t->string = copy(string);
     t->style = *style;
-    t->revision = 1;
     t->changed = t->queued = true;
+    core_api->mutex_lock(&lock);
+    renew_icons(t);
+    t->revision = 1;
+    core_api->mutex_unlock(&lock);
     uint64_t handle = t->handle = core_api->resource_put(res, &cog_gfx_text_resource, t, COG_RESOURCE_PENDING, call);
     if (handle)
         start_work(t);
@@ -817,13 +928,33 @@ cog_gfx_text gfx_text_create(cog_resource res, cog_gfx_font font, const char *st
     return (cog_gfx_text){handle};
 }
 
-// Marks t asked for anew, under the lock: whether its work is to start, holding t, as none is queued.
-static bool ask(text *t) {
-    t->changed = true;
-    if (t->queued) return false;
-    t->queued = true;
-    __atomic_add_fetch(&t->refs, 1, __ATOMIC_ACQ_REL);
-    return true;
+// Has t, under the lock, follow its icons where they changed.
+static void follow(text *t) {
+    if (renew_icons(t) && ask(t)) platform_api->loop_queue(work, &t, sizeof t);
+}
+
+// Whether one of icons is named for sprite, a handle.
+static bool has_sprite(const icon_list *icons, uint64_t sprite) {
+    for (uint32_t i = 0; i < icons->count; i++)
+        if (icons->list[i].sprite.id == sprite) return true;
+    return false;
+}
+
+// Has the texts that may hold name, or where it is NULL those with an icon of the sprite handle holds, follow their
+// icons. A name may lie across a string and its composition.
+static void follow_texts(const char *name, uint64_t handle) {
+    core_api->mutex_lock(&lock);
+    for (text *t = followers, *next; t; t = next) {
+        next = t->next; // before t may stop following
+        if (name ? t->composition || strstr(t->string, name)
+                 : has_sprite(&t->icons, handle) || has_sprite(&t->shown_icons, handle))
+            follow(t);
+    }
+    core_api->mutex_unlock(&lock);
+}
+
+void cog_gfx_texts_follow(uint64_t handle) {
+    follow_texts(nullptr, handle);
 }
 
 // Whether two styles are the same, the padding after markup aside.
@@ -848,6 +979,7 @@ void gfx_text_update(cog_gfx_text text, const char *string, const cog_gfx_text_s
     if (changed) {
         t->revision++;
         t->measured = false;
+        renew_icons(t);
     }
     bool start = changed && ask(t);
     core_api->mutex_unlock(&lock);
@@ -866,6 +998,7 @@ void gfx_text_set_composition(cog_gfx_text text, uint32_t byte_offset, const cha
         core_api->free(t->composition);
         t->composition = utf8 ? copy(utf8) : nullptr;
         t->composition_offset = byte_offset;
+        renew_icons(t);
     }
     bool start = changed && ask(t);
     core_api->mutex_unlock(&lock);
@@ -884,18 +1017,18 @@ cog_gfx_text_info gfx_text_get_info(cog_gfx_text text) {
     mistake wrong = {};
     char *wrong_string = nullptr; // a copy, as another thread may change the text's own once the lock is let go
     core_api->mutex_lock(&lock);
-    // Measured once its font is READY, and kept until the string or style changes: the widest word and the first
+    // An id that fails to load its sprite tells no text.
+    if (t->icons.loading) follow(t);
+    // Measured once its font is READY, and kept until the string, style or icons change: the widest word and the first
     // baseline are the same wrapped or not.
     if (!t->measured && font_state == COG_RESOURCE_READY) {
         cog_gfx_text_style unwrapped = t->style;
         unwrapped.max_width = 0;
         measures whole, wrapped;
-        icon_list icons = gather_icons(t->string, &t->style);
-        lay_out(t->font, t->string, &icons, &unwrapped, nullptr, 0, nullptr, &whole, "gfx_api->text_get_info");
+        lay_out(t->font, t->string, &t->icons, &unwrapped, nullptr, 0, nullptr, &whole, "gfx_api->text_get_info");
         wrapped = whole;
         if (t->style.max_width > 0)
-            lay_out(t->font, t->string, &icons, &t->style, nullptr, 0, nullptr, &wrapped, "gfx_api->text_get_info");
-        core_api->free(icons.list);
+            lay_out(t->font, t->string, &t->icons, &t->style, nullptr, 0, nullptr, &wrapped, "gfx_api->text_get_info");
         t->measured = whole.ready && wrapped.ready;
         wrong = whole.wrong;
         if (wrong.why && add_logged(t->string, wrong.why)) wrong_string = copy(t->string);

@@ -5,13 +5,15 @@
 // their own size, their positions the game's, one showing a sprite at the sprite's pivot; roots covering the screen;
 // a sprite's size and ratio; a hidden element left out with all inside it; a still screen writing, stamping, uploading
 // and allocating nothing in ui on its later updates; an element removed keeping its transform and losing its box;
-// texts in the default font wrapped at their boxes' widths, to a ratio, and at two widths, logged; and ui reaching
-// platform, ecs and scene through the registry.
+// texts in the default font wrapped at their boxes' widths, to a ratio, and at two widths, logged; a row laid out again
+// around an icon whose shape arrives; and ui reaching platform, ecs and scene through the registry.
 
+#include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
 #include "ui/builtin/ui.h"
 #include "cog.h"
 #include "ecs_calls.h"
+#include "gfx/images.h"
 #include "platform_calls.h"
 #include "scene_calls.h"
 #include "run.h"
@@ -774,6 +776,46 @@ TEST_CHILD(ui_wraps_to_a_ratio) {
 TEST(ui_update_wraps_a_paragraph_to_its_aspect_and_searches_again_only_once_its_string_changes) {
     struct test_child child;
     SPAWN(ui_wraps_to_a_ratio, &child);
+    check_child(&child);
+}
+
+// An icon's picture, twice as wide as tall, decodes only once let go, in a row that is then laid out around it with no
+// call from the game.
+static void following_an_icon(void) {
+    cog_entity camera = make_ui(0);
+    cog_entity root = element(camera, (cog_ui_element){.width = 400, .height = 100, .layout = COG_UI_HORIZONTAL});
+    cog_gfx_atlas atlas = gfx_api->atlas_create(
+        core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .page_size = 128});
+    __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
+    cog_gfx_sprite sprite =
+        gfx_api->atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(grey_4x2_png), nullptr);
+    gfx_api->icon_register("food", sprite);
+    cog_gfx_font font = gfx_api->font_get("cog:fonts/default");
+    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), font, "\\i{food}",
+                                             &(cog_gfx_text_style){.size = 20, .markup = true});
+    cog_entity label = element(root, (cog_ui_element){.text = text, .flags = COG_UI_AUTO_SIZE});
+    cog_entity after = element(root, (cog_ui_element){.width = 10, .height = 10});
+    step_until_measured(text);
+    const float high = gfx_api->font_get_metrics(font).line_height * 20;
+    CHECK_EQ_FLOAT(high, box_of(label).rect.w, 1);
+    CHECK_EQ_FLOAT(high, box_of(after).rect.x, 1);
+    __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
+    while (gfx_api->sprite_get_state(sprite) == COG_RESOURCE_PENDING) CHECK(platform_api->test_step());
+    CHECK(platform_api->test_step());
+    CHECK_EQ_FLOAT(2 * high, box_of(label).rect.w, 1);
+    CHECK_EQ_FLOAT(2 * high, box_of(after).rect.x, 1);
+}
+
+BODY(following_an_icon)
+
+TEST_CHILD(ui_follows_an_icon) {
+    test_compose_headless();
+    run_offscreen(body_following_an_icon);
+}
+
+TEST(ui_update_lays_a_row_out_again_around_an_icon_whose_shape_arrives) {
+    struct test_child child;
+    SPAWN(ui_follows_an_icon, &child);
     check_child(&child);
 }
 

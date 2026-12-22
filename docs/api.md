@@ -1410,8 +1410,9 @@ typedef struct cog_gfx_text_glyph {
 typedef struct cog_gfx_text { uint64_t id; } cog_gfx_text;   // a resource
 
 // A text measured, as a sprite's size is the sprite's: at once, on any thread, from the string and style last asked
-// for, not from the layout drawn, kept until either changes. Its measures are in the units of its style's size and
-// max_width, so a height is lines times line height times size, and 0 while its font loads or once it has failed.
+// for, not from the layout drawn, kept until either changes, or what its markers name. Its measures are in the units of
+// its style's size and max_width, so a height is lines times line height times size, and 0 while its font loads or once
+// it has failed.
 typedef struct cog_gfx_text_info {
     cog_gfx_font       font;
     cog_gfx_text_style style;            // as last asked for
@@ -1419,7 +1420,7 @@ typedef struct cog_gfx_text_info {
     cog_vec2           unwrapped_size;   // the exact string's, broken only at '\n', whatever max_width
     float              word_width;       // its widest word, what lies between two places a line may break: the least it wraps to with no word broken
     float              baseline;         // its first baseline, down from its top
-    uint64_t           revision;         // moves on each change of its string or style, and on nothing else
+    uint64_t           revision;         // moves on each change of its string, its style or what its markers name, and on nothing else
     const char        *string;           // UTF-8, as last asked for; valid until its string changes or it is destroyed
 } cog_gfx_text_info;
 
@@ -1818,7 +1819,9 @@ A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when 
     // Names sprite for a text whose style sets markup to show, `\i{food}`, in a text of any font: as tall as the font's
     // line, whatever the style's line_height, and as wide as the sprite's shape makes it, a square while its size is not
     // known. A text's icons are all in the atlas of the first it shows. Naming another sprite replaces it, and sprite 0
-    // removes the name; a name is not empty and holds no `}`. Texts made or updated after show it.
+    // removes the name; a name is not empty and holds no `}`. Every text whose markers hold the name follows,
+    // measured and laid out again with no other call, as it does once the sprite's size is known, and where the sprite
+    // fails or is destroyed.
     COG_THREADSAFE void (*icon_register)(const char *name, cog_gfx_sprite sprite);
 
     COG_THREADSAFE cog_gfx_text (*text_create)(cog_resource res, cog_gfx_font font, const char *string,
