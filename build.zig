@@ -28,26 +28,39 @@ const sources = [_]Sources{
     // cog_run and cog_test_run, outside every implementation.
     .{ .dir = "platform", .files = &.{"run.c"} },
     .{ .dir = "platform/builtin", .files = &.{ "api.c", "device.c", "events.c", "files.c", "input.c", "loop.c", "pack.c", "test.c", "window.c" } },
-    // The disk file systems: native/disk.c's backend over each system's calls, folders and names' case, and on
-    // Android the APK's assets too.
-    .{ .dir = "platform/builtin/native", .files = &.{"disk.c"} },
-    .{ .dir = "platform/builtin/posix", .files = &.{"disk.c"} },
-    // The keys of evdev codes, which Linux's keys and Android's scan codes are, and /proc's fields.
-    .{ .dir = "platform/builtin/posix", .files = &.{ "evdev_keys.c", "proc.c" }, .only = &.{ .linux, .android } },
-    .{ .dir = "platform/builtin/apple", .files = &.{ "device.c", "disk.c", "gamepads.m", "keys.c" } },
-    .{ .dir = "platform/builtin/linux", .files = &.{ "dbus.c", "device.c", "disk.c", "gamepads.c", "ibus.c", "keyboard.c", "run.c", "wayland.c", "wayland_cursor.c", "wayland_keys.c", "wayland_mouse.c", "wayland_window.c", "x11.c", "x11_cursor.c", "x11_display.c", "x11_keys.c", "x11_mouse.c", "x11_window.c" } },
+    // What reaches no device, for another implementation too: the machine's info, and the disk file systems,
+    // native/disk.c's backend over each system's calls, folders and names' case, and on Android the APK's assets too.
+    .{ .dir = "platform/builtin/base", .files = &.{"info.c"} },
+    .{ .dir = "platform/builtin/base/native", .files = &.{"disk.c"} },
+    .{ .dir = "platform/builtin/base/posix", .files = &.{"disk.c"} },
+    // /proc's fields.
+    .{ .dir = "platform/builtin/base/posix", .files = &.{"proc.c"}, .only = &.{ .linux, .android } },
+    .{ .dir = "platform/builtin/base/apple", .files = &.{ "disk.c", "info.c" } },
+    .{ .dir = "platform/builtin/base/linux", .files = &.{ "disk.c", "info.c" } },
+    .{ .dir = "platform/builtin/base/macos", .files = &.{"info.c"} },
+    .{ .dir = "platform/builtin/base/ios", .files = &.{"info.m"} },
+    .{ .dir = "platform/builtin/base/web", .files = &.{ "disk.c", "info.c" } },
+    .{ .dir = "platform/builtin/base/windows", .files = &.{ "disk.c", "info.c" } },
+    .{ .dir = "platform/builtin/base/android", .files = &.{ "assets.c", "disk.c", "info.c" } },
+    // The keys of evdev codes, which Linux's keys and Android's scan codes are.
+    .{ .dir = "platform/builtin/posix", .files = &.{"evdev_keys.c"}, .only = &.{ .linux, .android } },
+    .{ .dir = "platform/builtin/apple", .files = &.{ "gamepads.m", "keys.c" } },
+    .{ .dir = "platform/builtin/linux", .files = &.{ "dbus.c", "device.c", "gamepads.c", "ibus.c", "keyboard.c", "run.c", "wayland.c", "wayland_cursor.c", "wayland_keys.c", "wayland_mouse.c", "wayland_window.c", "x11.c", "x11_cursor.c", "x11_display.c", "x11_keys.c", "x11_mouse.c", "x11_window.c" } },
     .{ .dir = "platform/builtin/macos", .files = &.{ "cursor.m", "device.c", "keys.m", "mouse.m", "nswindow.m", "run.m", "text.m", "url.m" } },
     .{ .dir = "platform/builtin/ios", .files = &.{ "device.m", "keyboard.m", "keys.c", "log.c", "run.m", "touches.c", "window.m" } },
     .{ .dir = "platform/builtin/native", .files = &.{"sleep.c"} },
     // SDL_GameControllerDB's mappings, embedded where gamepads are mapped through it.
     .{ .dir = "platform/builtin/native", .files = &.{"gamepad_mappings.c"}, .only = &gamepad_database_systems },
-    .{ .dir = "platform/builtin/web", .files = &.{ "cursor.c", "device.c", "disk.c", "display.c", "gamepads.c", "keyboard.c", "pointer.c", "run.c", "window.c" } },
-    .{ .dir = "platform/builtin/windows", .files = &.{ "cursor.c", "device.c", "dinput.c", "disk.c", "gamepads.c", "hwnd.c", "input_pane.c", "keys.c", "mouse.c", "run.c", "text.c" } },
-    .{ .dir = "platform/builtin/android", .files = &.{ "activity.c", "assets.c", "device.c", "disk.c", "gamepads.c", "input.c", "insets.c", "log.c", "run.c", "text.c", "window.c" } },
-    .{ .dir = "gfx/builtin", .files = &.{ "api.c", "atlas.c", "buffer.c", "embedded.c", "error_scopes.c", "font.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
+    .{ .dir = "platform/builtin/web", .files = &.{ "cursor.c", "device.c", "display.c", "gamepads.c", "keyboard.c", "pointer.c", "run.c", "window.c" } },
+    .{ .dir = "platform/builtin/windows", .files = &.{ "cursor.c", "device.c", "dinput.c", "gamepads.c", "hwnd.c", "input_pane.c", "keys.c", "mouse.c", "run.c", "text.c" } },
+    .{ .dir = "platform/builtin/android", .files = &.{ "activity.c", "app_files.c", "device.c", "gamepads.c", "input.c", "insets.c", "log.c", "run.c", "text.c", "window.c" } },
+    .{ .dir = "gfx/builtin/base", .files = &.{ "atlas.c", "buffer.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
+    .{ .dir = "gfx/builtin/base/web", .files = &.{"image.c"} },
+    .{ .dir = "gfx/builtin", .files = &.{ "api.c", "error_scopes.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c" } },
     .{ .dir = "gfx/builtin/native", .files = &.{"device.c"} },
-    .{ .dir = "gfx/builtin/web", .files = &.{ "device.c", "image.c", "webgpu.c" } },
-    .{ .dir = "audio/builtin", .files = &.{ "api.c", "bus.c", "sound.c", "spatial.c", "stream.c", "voice.c" } },
+    .{ .dir = "gfx/builtin/web", .files = &.{ "bitmap.c", "device.c", "webgpu.c" } },
+    .{ .dir = "audio/builtin", .files = &.{"api.c"} },
+    .{ .dir = "audio/builtin/base", .files = &.{ "bus.c", "hooks.c", "sound.c", "spatial.c", "stream.c", "voice.c" } },
     .{ .dir = "audio/builtin/android", .files = &.{"outputs.c"} },
     .{ .dir = "audio/builtin/ios", .files = &.{"session.m"} },
     .{ .dir = "audio/builtin/linux", .files = &.{"system.c"} },
@@ -69,11 +82,13 @@ const include_dirs = [_][]const u8{ "include", "src" };
 /// internal linkage (architecture.md, Libraries), and the vendor/ folders
 /// they include.
 const vendor_sources = [_]Sources{
-    .{ .dir = "audio/builtin", .files = &.{"miniaudio.c"}, .except = &.{.ios} },
-    // miniaudio's iOS build must compile as Objective-C (architecture.md, Platform code).
+    // miniaudio in two parts: its decoders, with stb_vorbis, and its engine and devices, which the web has none of.
+    .{ .dir = "audio/builtin/base", .files = &.{"readers.c"} },
+    .{ .dir = "audio/builtin", .files = &.{"miniaudio.c"}, .except = &.{ .ios, .web } },
+    // miniaudio's devices on iOS must compile as Objective-C (architecture.md, Platform code).
     .{ .dir = "audio/builtin/ios", .files = &.{"miniaudio.m"} },
-    .{ .dir = "gfx/builtin", .files = &.{"stb_truetype.c"} },
-    .{ .dir = "gfx/builtin/native", .files = &.{"stb_image.c"} },
+    .{ .dir = "gfx/builtin/base", .files = &.{"stb_truetype.c"} },
+    .{ .dir = "gfx/builtin/base/native", .files = &.{"stb_image.c"} },
     // The Wayland protocols' code, under names of cog's own rather than internal, since the window's several files
     // call it (wayland.h).
     .{ .dir = "platform/builtin/linux", .files = &.{"wayland_protocols.c"} },

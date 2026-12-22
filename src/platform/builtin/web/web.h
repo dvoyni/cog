@@ -6,8 +6,6 @@
 
 #include "platform/builtin/platform.h"
 
-#define COG_JS(name) [[clang::import_module("cog"), clang::import_name(name)]]
-
 // The cursor over the canvas, platform/web/cursor.c's: applies the shape, visibility and lock of the changes given,
 // those that are set, and the shape and visibility at the first call, with the changes the canvas opens with; and
 // reports whether the canvas holds the pointer lock now.

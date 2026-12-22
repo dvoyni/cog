@@ -1,11 +1,10 @@
-// Platform info and the device calls, shared by every system: the strings' storage, the GPU fields from gfx's api, the
-// locale tag's form, the arguments' checks, a URL's scheme among them, and the device calls queued to the main thread,
-// where each system's cog_system_ calls answer them (api.md, Platform info, Device; architecture.md, Platform info
-// and device; platform.h).
+// Platform info and the device calls, shared by every system: what base keeps of the machine with the GPU fields from
+// gfx's api, the arguments' checks, a URL's scheme among them, and the device calls queued to the main thread, where
+// each system's cog_system_ calls answer them (api.md, Platform info, Device; architecture.md, Platform info and
+// device; platform.h).
 //
-// The system's answers are read once, at the first platform_api->get_platform_info, and kept for good, so the strings
-// one call gives stay valid and unchanged whatever thread calls next. Keep-awake's wish is an atomic any thread sets;
-// the main thread makes the system's state follow it while the engine runs.
+// Keep-awake's wish is an atomic any thread sets; the main thread makes the system's state follow it while the engine
+// runs.
 
 #include "platform/builtin/platform.h"
 #include "cog.h"
@@ -31,32 +30,8 @@ constexpr cog_platform platform = COG_PLATFORM_MACOS;
 constexpr cog_platform platform = COG_PLATFORM_LINUX;
 #endif
 
-static struct {
-    cog_mutex lock; // guards reading the system's answers
-    bool read;
-    cog_system_info system;
-} info;
-
-void cog_locale_make_tag(char *locale) {
-    locale[strcspn(locale, ".@")] = '\0';
-    if (!strcmp(locale, "C") || !strcmp(locale, "POSIX")) locale[0] = '\0';
-    for (char *c = locale; *c; c++)
-        if (*c == '_') *c = '-';
-}
-
-static const cog_system_info *system_info(void) {
-    core_api->mutex_lock(&info.lock);
-    if (!info.read) {
-        cog_system_read_info(&info.system);
-        cog_locale_make_tag(info.system.locale);
-        info.read = true;
-    }
-    core_api->mutex_unlock(&info.lock);
-    return &info.system;
-}
-
 cog_platform_info platform_get_platform_info(void) {
-    const cog_system_info *system = system_info();
+    const cog_system_info *system = cog_system_info_get();
     const cog_gfx_api *gfx = cog_loop_gfx_get(); // "" for the GPU without gfx
     return (cog_platform_info){
         .platform = platform,

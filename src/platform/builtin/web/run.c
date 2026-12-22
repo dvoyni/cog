@@ -14,9 +14,6 @@
 // cog.js's, through JSPI: suspends the game until the browser's next animation frame. Without JSPI, it traps.
 [[clang::import_module("cog"), clang::import_name("wait_for_frame")]] void cog_web_wait_for_frame(void);
 
-// cog.js's: sets what cog_web_may_items_wait gives, false at first.
-[[clang::import_module("cog"), clang::import_name("let_items_wait")]] void cog_web_let_items_wait(bool may);
-
 // cog.js's: from the loop's start until the game stops, tells the game of the page's focus and its visibility.
 [[clang::import_module("cog"), clang::import_name("watch_page_focus_and_visibility")]] void
 cog_web_watch_page_focus_and_visibility(void);
@@ -73,6 +70,7 @@ static cog_size reported_pixels(void) {
 int platform_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     cog_test_desc desc;
     if (!cog_test_begin(given, body, &desc)) return 1;
+    cog_web_disk_use_jobs(true);
     test_begin_frame = cog_hooks.begin_frame;
     cog_hooks.begin_frame = begin_test_step;
     start_loop();
@@ -101,6 +99,7 @@ int platform_test_run(const cog_test_desc *given, cog_test_fn body, void *payloa
     int code = cog_test_body(body, payload);
     cog_loop_stop();
     cog_web_let_items_wait(false);
+    cog_web_disk_use_jobs(false);
     return code;
 }
 

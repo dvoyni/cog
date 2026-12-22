@@ -95,10 +95,6 @@ void cog_test_end(void) {
     cog_count_errors_by(nullptr);
 }
 
-bool cog_test_is_running(void) {
-    return test.running;
-}
-
 bool cog_test_no_audio(void) {
     return test.no_audio;
 }

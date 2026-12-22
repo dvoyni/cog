@@ -1,4 +1,4 @@
-// gfx's plugin constructor, the api it registers and gfx's loaders (architecture.md, Plugins; api.md, gfx).
+// Builtin gfx's plugin constructor, the hooks it gives base, the api it registers and gfx's loaders (architecture.md, Plugins; api.md, gfx).
 
 #include "gfx/api.h"
 #include "gfx/builtin/gfx.h"
@@ -165,6 +165,19 @@ static const cog_gfx_api api = {
 
 void *cog_gfx_builtin_plugin(const void *current, uint32_t *out_version) {
     (void)current; // cog's gfx replaces whatever is there
+    cog_gfx_hooks = (cog_gfx_device_hooks){
+        .has_device = cog_gfx_has_device,
+        .make = cog_gfx_make,
+        .unmake = cog_gfx_unmake,
+        .write_texture = cog_gfx_write_texture,
+        .write_buffer = cog_gfx_write_buffer,
+        .generate_mips = cog_gfx_generate_mips,
+        .grow_texture = cog_gfx_grow_texture,
+        .shader_compile = cog_gfx_shader_compile,
+        .shader_release = cog_gfx_shader_release,
+        .pipeline_compile = cog_gfx_pipeline_compile,
+        .pipeline_release = cog_gfx_pipeline_release,
+    };
     for (size_t i = 0; i < sizeof loaders / sizeof *loaders; i++)
         cog_plugin_register_loader(loaders[i].pattern, true, loaders[i].fn, nullptr);
     *out_version = COG_GFX_API_VERSION;
