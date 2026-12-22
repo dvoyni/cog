@@ -22,21 +22,17 @@
 
 static NSMutableSet<CogTransfer *> *transfers_under_way; // the queue's own
 
-static bool is_secure(NSURL *url) {
-    return [url.scheme caseInsensitiveCompare:@"https"] == NSOrderedSame;
-}
-
-static bool is_plain(NSURL *url) {
-    return [url.scheme caseInsensitiveCompare:@"http"] == NSOrderedSame;
+static bool has_scheme(NSURL *url, NSString *scheme) {
+    return [url.scheme caseInsensitiveCompare:scheme] == NSOrderedSame;
 }
 
 static int get_port(NSURL *url) {
-    return url.port ? url.port.intValue : is_secure(url) ? 443 : 80;
+    return url.port ? url.port.intValue : has_scheme(url, @"https") ? 443 : 80;
 }
 
 // Whether both are of one server, under one scheme.
 static bool is_same_origin(NSURL *a, NSURL *b) {
-    return is_secure(a) == is_secure(b) && get_port(a) == get_port(b) &&
+    return has_scheme(a, b.scheme) && get_port(a) == get_port(b) &&
            [a.host caseInsensitiveCompare:b.host] == NSOrderedSame;
 }
 
@@ -55,9 +51,9 @@ static bool is_same_origin(NSURL *a, NSURL *b) {
     willPerformHTTPRedirection:(NSHTTPURLResponse *)response
                     newRequest:(NSURLRequest *)redirected
              completionHandler:(void (^)(NSURLRequest *))follow {
-    if (!is_secure(redirected.URL) && (is_secure(response.URL) || !is_plain(redirected.URL))) {
-        [self giveUpFor:is_plain(redirected.URL) ? "redirected from https:// to http://"
-                                                 : "redirected to neither https:// nor http://"];
+    bool is_plain = has_scheme(redirected.URL, @"http");
+    if (!has_scheme(redirected.URL, @"https") && (!is_plain || has_scheme(response.URL, @"https"))) {
+        [self giveUpFor:is_plain ? "redirected from https:// to http://" : "redirected to neither https:// nor http://"];
         follow(nil);
         return;
     }

@@ -73,6 +73,16 @@ const answers = {
   // To /echo, giving a cookie on the way.
   redirect: (request, response, status) =>
     answer(response, Number(status), "moved", { Location: "/echo", "Set-Cookie": "visited=1; Path=/" }),
+  // Away from this address: to another host's name, to https:// or to no server at all.
+  "redirect-to"(request, response, where) {
+    const port = request.socket.localPort;
+    const locations = {
+      localhost: `http://localhost:${port}/echo`,
+      https: `https://127.0.0.1:${port}/echo`,
+      data: "data:text/plain,none",
+    };
+    answer(response, 307, "moved", { Location: locations[where] });
+  },
   // An answer a cache may keep, which counts those this server gave.
   counted: (request, response) =>
     answer(response, 200, `answer ${++countedAnswers}`, { "Cache-Control": "max-age=600" }),

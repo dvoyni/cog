@@ -12,7 +12,7 @@ exports:
   - targets:         [ arm64-macos ]
     symbols:         [ _NSKeyValueChangeNewKey, _NSZeroPoint ]
     objc-classes:    [ NSAttributedString, NSMutableURLRequest, NSNotificationCenter, NSOperationQueue, NSProcessInfo,
-                       NSString ]
+                       NSString, NSURLSession, NSURLSessionConfiguration ]
 --- !tapi-tbd
 tbd-version:     4
 targets:         [ arm64-macos ]

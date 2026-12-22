@@ -3676,7 +3676,7 @@ typedef struct cog_network_api {
 What a game does outside cog, for its requests to arrive and its WebSockets to open:
 
 - **On Android** its manifest asks for `android.permission.INTERNET`, which `cogtool bundle android --permission android.permission.INTERNET` writes; without it nothing connects.
-- **`http://`** is refused by Android unless the manifest allows cleartext, by Apple's App Transport Security unless the `Info.plist` does, and by a page served over `https`, but to localhost. **`ws://`** is refused by the last two alone.
+- **`http://`** is refused by Android unless the manifest allows cleartext, by Apple's App Transport Security unless the `Info.plist` does, and by a page served over `https`, the last two but to localhost. **`ws://`** is refused by the last two alone.
 - **On the web** the server allows the page's origin, by CORS: `Access-Control-Allow-Origin` in its answer, and an answer to the browser's preflight, an `OPTIONS` request, where a request has JSON's `Content-Type`, `Authorization`, `Content-Encoding` or a header of the game's own. A WebSocket has no CORS, but its handshake names the page's origin, and a server may refuse one it does not expect. A browser tells the game and the log only that either failed, never why.
 
 A game that compresses a body sets `Content-Encoding` itself. A request with a `linger` is waited for, up to that many seconds, as the game quits or is suspended, a suspend waiting 4 seconds at most (see Quitting and suspending in architecture.md). `request_close` cancels a request in flight, its `linger` or not, though the server may have it already: to send and forget, a game keeps the handle until it is no longer PENDING.

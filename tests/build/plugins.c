@@ -46,9 +46,11 @@ static int compare(const void *left, const void *right) {
 
 // Whether symbol is one the toolchain makes, which any object may define under the same name: one no C identifier
 // makes, such as MinGW's .refptr.__stack_chk_guard, or a block's descriptor or helper, which clang names by the block's
-// signature, so that platform's and audio's alike share one, such as ___block_descriptor_32_e24_v16@?0@"NSNotification"8l.
+// signature, so that platform's and audio's alike share one, such as ___block_descriptor_32_e24_v16@?0@"NSNotification"8l,
+// or an Objective-C protocol, which clang describes in each object with a class that adopts it.
 static bool is_toolchain_symbol(const char *symbol) {
-    static const char *const made[] = {"__block_descriptor_", "__copy_helper_block_", "__destroy_helper_block_"};
+    static const char *const made[] = {"__block_descriptor_", "__copy_helper_block_", "__destroy_helper_block_",
+                                       "_OBJC_PROTOCOL_$_", "_OBJC_LABEL_PROTOCOL_$_"};
     for (const char *at = symbol; *at; at++)
         if (!(*at == '_' || *at == '$' || (*at >= '0' && *at <= '9') || (*at >= 'a' && *at <= 'z') ||
               (*at >= 'A' && *at <= 'Z')))
