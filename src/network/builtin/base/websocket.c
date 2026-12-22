@@ -10,7 +10,7 @@
 constexpr float default_timeout = 30;
 constexpr size_t default_max_unread = 16 * 1024 * 1024;
 
-// The bytes unsent past which a send is refused.
+// The bytes unsent, each message's struct among them, past which a send is refused.
 constexpr size_t max_unsent = 16 * 1024 * 1024;
 
 // The close codes base gives itself.
@@ -67,6 +67,7 @@ static void mark_closed(cog_network_websocket *websocket, int code) {
 static void release_as_client(cog_network_websocket *websocket) {
     for (cog_network_message *message; (message = take_message(&websocket->unsent_messages));) {
         websocket->unsent_size -= message->size;
+        websocket->unsent_count--;
         core_api->free(message);
     }
     if (websocket->unsent_size)
@@ -115,7 +116,7 @@ bool cog_network_websocket_add_received(cog_network_websocket *websocket, const 
     websocket->gathered_capacity = 0;
     cog_network_lock(&lock);
     add_message(&websocket->received_messages, message);
-    websocket->received_size += needed_size;
+    websocket->received_size += sizeof *message + needed_size;
     cog_network_unlock(&lock);
     return true;
 }
@@ -130,6 +131,7 @@ cog_network_message *cog_network_websocket_take_unsent(cog_network_websocket *we
 void cog_network_websocket_finish_unsent(cog_network_websocket *websocket, cog_network_message *message) {
     cog_network_lock(&lock);
     websocket->unsent_size -= message->size;
+    websocket->unsent_count--;
     cog_network_unlock(&lock);
     core_api->free(message);
 }
@@ -273,7 +275,7 @@ bool network_websocket_receive(cog_websocket handle, cog_websocket_message *out_
     cog_network_message *message = take_message(&websocket->received_messages);
     websocket->read_message = message;
     if (message) {
-        websocket->received_size -= message->size;
+        websocket->received_size -= sizeof *message + message->size;
         *out_message = (cog_websocket_message){{message->bytes, message->size}, message->is_text};
     }
     cog_network_unlock(&lock);
@@ -288,6 +290,11 @@ static size_t count_unsent(const cog_network_websocket *websocket) {
     return websocket->unsent_size + (has_handed_over ? cog_network_hooks.count_handed_over_bytes(websocket) : 0);
 }
 
+// Whether what is unsent leaves no room for another message, under the lock.
+static bool is_past_max_unsent(const cog_network_websocket *websocket) {
+    return count_unsent(websocket) + websocket->unsent_count * sizeof(cog_network_message) > max_unsent;
+}
+
 bool network_websocket_send(cog_websocket handle, cog_bytes data, bool is_text) {
     const char *call = "network_api->websocket_send";
     if (!cog_network_check_message(call, data, is_text)) return false;
@@ -297,13 +304,14 @@ bool network_websocket_send(cog_websocket handle, cog_bytes data, bool is_text) 
     if (data.size) memcpy(message->bytes, data.ptr, data.size);
 
     cog_network_websocket *websocket = lock_websocket(call, handle);
-    if (!websocket || websocket->state == COG_WEBSOCKET_CLOSED || count_unsent(websocket) > max_unsent) {
+    if (!websocket || websocket->state == COG_WEBSOCKET_CLOSED || is_past_max_unsent(websocket)) {
         if (websocket) cog_network_unlock(&lock);
         core_api->free(message);
         return false;
     }
     add_message(&websocket->unsent_messages, message);
     websocket->unsent_size += data.size;
+    websocket->unsent_count++;
     // One still CONNECTING has its messages taken once it is OPEN.
     bool is_open = websocket->state == COG_WEBSOCKET_OPEN;
     if (is_open) __atomic_add_fetch(&websocket->refs, 1, __ATOMIC_RELAXED);
