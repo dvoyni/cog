@@ -1,6 +1,6 @@
 // The fields of /proc's "name : value" files, which Linux and Android read for platform info (proc.h).
 
-#include "platform/builtin/posix/proc.h"
+#include "platform/builtin/base/posix/proc.h"
 
 #include <stdio.h>
 #include <stdlib.h>

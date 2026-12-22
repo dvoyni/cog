@@ -4,6 +4,7 @@
 #define COG_PLATFORM_H
 
 #include "cog.h"
+#include "platform/builtin/base/base.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -127,30 +128,8 @@ double platform_loop_time(void);
 uint64_t platform_loop_frames(void);
 
 // ---- Platform info and device (architecture.md, Platform info and device). device.c holds what every system
-// shares: the strings' storage, the GPU fields, the locale tag's form, the arguments' checks, and the device calls
-// queued to the main thread. Each system answers the cog_system_ calls in files of its own.
-
-// What a system tells of itself, read once. What it does not tell stays "" or 0.
-typedef struct cog_system_info {
-    char os_name[32];
-    char os_version[65]; // as long as Linux's uname release
-    char device_vendor[64];
-    char device_name[64];
-    char cpu_name[128];
-    char locale[36]; // the user's first preferred language, in the system's form: "en-US", "en_US.UTF-8"
-    uint32_t cpu_cores;
-    uint64_t ram_total;
-} cog_system_info;
-
-// Each system's, from any thread: fills *info, all zero when given, as the first platform_api->get_platform_info asks.
-void cog_system_read_info(cog_system_info *info);
-
-// The locale tag's form, every system's, made in place: the system's name up to any encoding or modifier, "_" made
-// "-", so "en_US.UTF-8" and "en-US" both give "en-US"; "C" and "POSIX", which name no language, give "".
-void cog_locale_make_tag(char *locale);
-
-// Each system's, from any thread: the RAM available now, in bytes; 0 when it cannot tell.
-uint64_t cog_system_ram_available(void);
+// shares: the GPU fields beside what base.h keeps of the machine, the arguments' checks, and the device calls queued to
+// the main thread. Each system answers the cog_system_ calls in files of its own.
 
 // Each system's, on the main thread: opens url, not NULL nor empty, in the system browser, logging why it could not.
 void cog_system_open_url(const char *url);
@@ -575,12 +554,6 @@ extern const char *cog_window_failure;
 #endif
 
 #if defined(__APPLE__)
-// Platform info on macOS and iOS, platform/apple/device.c's, from any thread: a sysctl's string into to, "" where it
-// cannot be read or does not fit; and what both systems read alike into *info: the vendor, the CPU's name, the logical
-// cores, the total RAM and the language.
-void cog_apple_read_sysctl(const char *name, char *to, size_t size);
-void cog_apple_read_info(cog_system_info *info);
-
 // A key's label as macOS's and iOS's keyboards read it, platform/apple/keys.c's: typed, the UTF-8 a layout types on the
 // key with no modifier, into label, upper-cased as on its cap where that keeps its length; "" where typed is empty or
 // its label does not fit.
@@ -897,9 +870,6 @@ void cog_web_read_gamepads(void);
 // waits for the browser's next animation frame through JSPI and returns true; elsewhere, in cog_run's frames or the
 // step a visibility change runs, returns false at once, since nothing can wait there.
 bool cog_web_wait_for_frame_in_test(void);
-
-// From platform/web/disk.c: the read-write disk's writes and removes handed to IndexedDB and not yet answered.
-uint32_t cog_web_disk_writes_in_browser(void);
 #endif
 
 #if defined(_WIN32)
@@ -1115,63 +1085,6 @@ constexpr size_t cog_pack_reason_size = 160;
 // or a NUL byte; a path twice; or a path that is a file and a directory both.
 bool cog_pack_read(cog_bytes pack, cog_pack_toc *toc, char reason[cog_pack_reason_size]);
 
-// ---- Disks (architecture.md, Files: Disk roots)
-
-// The disk file systems' folders (architecture.md, Files: Disk roots), each system's own, from core_api->alloc, in UTF-8 with
-// "/" between names and without a trailing slash: the folder the game's files ship in, and the OS's per-user data
-// folder, which the apps' folders sit in. NULL when the system cannot tell, failing call with why.
-char *cog_disk_files_folder(const char *call);
-char *cog_disk_user_folder(const char *call);
-
-// The disk file systems' system calls, each system's own, on full, a disk's folder joined with a path the game gave by
-// "/". Each answers COG_FS_OK when done, COG_FS_NOT_FOUND when a name in full is missing, or COG_FS_ERROR, and gives
-// the system's reason in reason unless done.
-
-constexpr size_t cog_disk_reason_size = 256;
-
-// The file's bytes into *bytes, from core_api->alloc and NULL when empty, and their count into *size. A folder fails.
-cog_fs_result cog_disk_read_file(const char *full, void **bytes, size_t *size, char reason[cog_disk_reason_size]);
-
-cog_fs_result cog_disk_stat_file(const char *full, cog_fs_entry *info, char reason[cog_disk_reason_size]);
-
-// The folder's entries into *entries, from core_api->alloc, their names in the calling thread's arena, and their count into
-// *count. A name gone while it is listed, or a link to nothing, is left out.
-cog_fs_result cog_disk_list_folder(const char *full, cog_fs_entry **entries, uint32_t *count,
-                                   char reason[cog_disk_reason_size]);
-
-// Makes the file full, which must not exist, holding data flushed to the disk; not found when its folder is missing.
-// Leaves no file when it fails.
-cog_fs_result cog_disk_write_new_file(const char *full, cog_bytes data, char reason[cog_disk_reason_size]);
-
-// Renames the file from to the name to, replacing a file there.
-cog_fs_result cog_disk_rename_file(const char *from, const char *to, char reason[cog_disk_reason_size]);
-
-// Removes the file full, or the folder full when it is empty.
-cog_fs_result cog_disk_remove_file(const char *full, char reason[cog_disk_reason_size]);
-
-// Makes the folder full where it can; the write that follows reports what could not be made.
-void cog_disk_make_folder(const char *full);
-
-// The process's id, which the hidden file a write goes to carries in its name.
-unsigned long cog_disk_process_id(void);
-
-// Why a disk's root, app name or path may not be name on this system, such as "may not contain ...", or NULL. Windows
-// reads "\" as a separator and ":" as a drive or a stream, so either would lead out of a disk's folder.
-const char *cog_disk_path_problem(const char *name);
-
-// POSIX's: the folder under, such as "Library/Application Support", in the user's home, HOME or else the user
-// database's, from core_api->alloc and without a trailing slash; NULL when neither gives a home, failing call.
-char *cog_disk_home_folder(const char *call, const char *under);
-
-// Whether every name of full past its first from bytes, those the game gave, matches the one on disk exactly. A name
-// the system cannot look up, such as a missing one, leaves the operation to find out. Each system's own: Apple's and
-// Windows' disks ignore case.
-bool cog_disk_same_case(char *full, size_t from);
-
-// Apple's: the folder an executable at path ships its files in, from core_api->alloc. A macOS bundle's Contents/Resources
-// when path lies in its Contents/MacOS, else path's folder, as an iOS bundle has it.
-char *cog_disk_files_folder_of(const char *executable);
-
 #if defined(__ANDROID__)
 // ---- Android's log and entry point (api.md, Logging; architecture.md, Platform code and Entry points)
 
@@ -1250,6 +1163,12 @@ void cog_android_device_take_activity(ANativeActivity *activity);
 // from 1 to 255 or -1, Vibrator.DEFAULT_AMPLITUDE. Either may leave a Java exception pending, which the caller logs.
 extern void (*cog_android_start_activity)(JNIEnv *env, jobject activity, jobject intent);
 extern void (*cog_android_vibrate)(JNIEnv *env, jobject vibrator, jlong milliseconds, jint amplitude);
+
+// ---- Android's files for base's disks (architecture.md, Files: Disk roots): platform/android/app_files.c's
+
+// Reads what the disks need from the app's first activity and gives it to base with cog_android_set_app_files, on the
+// UI thread before main() starts, so every thread of cog's reads it unchanged.
+void cog_android_give_app_files(ANativeActivity *activity);
 
 // ---- Android's window settings and display (architecture.md, Window): platform/android/window.c's
 
@@ -1422,40 +1341,6 @@ extern bool (*cog_android_describe_input_device)(int32_t id, cog_android_input_d
 extern void (*cog_android_vibrate_input_device)(int32_t id, uint32_t vibrator_index, int64_t milliseconds,
                                                 int32_t amplitude);
 
-// ---- Android's disks (architecture.md, Files: Disk roots)
-
-// Takes what the disks need from the app's first activity, on the UI thread before main() starts, so every thread of
-// cog's reads it unchanged: the application context's asset manager, which outlives every activity, the APK's path
-// and the internal data path. platform/android/disk.c's, as are the two getters, which give NULL in a plain executable.
-struct ANativeActivity;
-struct AAssetManager;
-void cog_android_disks_record(struct ANativeActivity *activity);
-struct AAssetManager *cog_android_asset_manager(void);
-const char *cog_android_apk_path(void);
-
-// The read-only disk over the APK's assets at root, a path under assets/ that platform_api->fs_create_disk has checked:
-// platform/android/assets.c's, as is the index below.
-cog_fs cog_android_assets_create(const char *root);
-
-// The folder index the assets' disk stats and lists from, made from an APK's zip directory: every file under assets/
-// by its path there, with its exact size, and every folder above one. A path that is empty, absolute, holds ".." or
-// an empty name, a folder's own entry, and a second entry for one path are left out.
-typedef struct cog_android_asset_index cog_android_asset_index;
-
-// The index of the zip whose size bytes are at zip, from core_api->alloc; NULL when they hold no zip directory, with why in
-// reason.
-cog_android_asset_index *cog_android_asset_index_make(const void *zip, size_t size,
-                                                      char reason[cog_disk_reason_size]);
-void cog_android_asset_index_free(cog_android_asset_index *index);
-
-// What is at path, "" being assets/ itself, a folder: COG_FS_OK, or COG_FS_NOT_FOUND.
-cog_fs_result cog_android_asset_index_stat(const cog_android_asset_index *index, const char *path, cog_fs_entry *info);
-
-// The folder path's entries, sorted by name, into *entries, from core_api->alloc, their names inside the index, and their
-// count into *count: COG_FS_OK, or COG_FS_NOT_FOUND where path is no folder.
-cog_fs_result cog_android_asset_index_list(const cog_android_asset_index *index, const char *path,
-                                           cog_fs_entry **entries, uint32_t *count);
-
 // ---- The safe area and the keyboard's area (architecture.md, Window): platform/android/insets.c's
 
 // What covers the window at its edges, as CogActivity's insets listener tells it, in pixels: the cutout's and the bars',
@@ -1521,9 +1406,9 @@ void cog_android_native_action_key_pressed(JNIEnv *env, jclass cog_activity);
 #endif
 
 // ---- The api (architecture.md, Plugins): the functions cog_platform_builtin_plugin puts in platform's api, api.c's, each
-// named platform_ and its field, in the struct's order, but for those above, the queue, the loop's time and frames,
-// the size check and path validation, and resource_read, core's core_resource_read. Platform's own code calls them
-// directly; every other module through platform_api, src/platform/api.h's.
+// named platform_ and its field, in the struct's order, but for those above, those base.h declares, the queue, the
+// loop's time and frames, the size check and path validation, and resource_read, core's core_resource_read. Platform's
+// own code calls them directly; every other module through platform_api, src/platform/api.h's.
 void platform_quit(void);
 void platform_on_update(cog_update_fn fn, void *payload);
 void platform_on_render(cog_render_fn fn, void *payload);
@@ -1585,17 +1470,9 @@ cog_platform_info platform_get_platform_info(void);
 void platform_open_url(const char *url);
 void platform_set_keep_awake(bool awake);
 void platform_vibrate(float strength, float seconds);
-void platform_fs_complete_read(cog_fs_request request, cog_fs_result result, cog_bytes data);
-void platform_fs_complete_stat(cog_fs_request request, cog_fs_result result, cog_fs_entry info);
-void platform_fs_complete_list(cog_fs_request request, cog_fs_result result, const cog_fs_entry *entries, uint32_t count);
-void platform_fs_complete(cog_fs_request request, cog_fs_result result);
-cog_fs platform_fs_create_disk(const char *root);
 cog_fs platform_fs_create_memory(cog_bytes pack);
 cog_fs platform_fs_create_pack(const char *path);
-cog_fs platform_fs_create(const cog_fs_reader *reader, void *payload);
 void platform_fs_destroy(cog_fs fs);
-cog_fs_rw platform_fs_rw_create_disk(const char *app_name, const char *root);
-cog_fs_rw platform_fs_rw_create(const cog_fs_writer *writer, void *payload);
 void platform_fs_rw_destroy(cog_fs_rw fs);
 void platform_fs_mount_read_only(cog_fs fs, const char *mount_path, int32_t priority);
 cog_fs platform_fs_get_default(void);

@@ -5,7 +5,7 @@
 // readlink and PATH_MAX, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
 
-#include "platform/builtin/platform.h"
+#include "platform/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 

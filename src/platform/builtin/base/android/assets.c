@@ -9,7 +9,7 @@
 // As on the other disks, each operation is a background job item, so no call blocks; a missing name answers not
 // found, and any other error fails, logged with the path and the reason.
 
-#include "platform/builtin/platform.h"
+#include "platform/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 
