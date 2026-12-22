@@ -217,16 +217,22 @@ static bool take_changes(cog_window_changes *changes) {
 
 void cog_window_begin_frame(const char *(*open)(const cog_window_changes *),
                             void (*apply)(const cog_window_changes *)) {
+    // Without gfx, nothing could draw into a window, so none opens.
+    if (window.open || cog_loop_gfx_get()) cog_window_begin_virtual_frame(open, apply);
+}
+
+void cog_window_begin_virtual_frame(const char *(*open)(const cog_window_changes *),
+                                    void (*apply)(const cog_window_changes *)) {
     cog_window_changes changes;
     if (window.open) {
         if (take_changes(&changes)) apply(&changes);
         return;
     }
-    // Without gfx, cog_run runs headless: nothing could draw into a window, so none opens.
-    if (!__atomic_load_n(&window.wanted, __ATOMIC_ACQUIRE) || !cog_loop_gfx_get()) return;
+    if (!__atomic_load_n(&window.wanted, __ATOMIC_ACQUIRE)) return;
     take_changes(&changes);
     if (!changes.size.w) changes.size = open_size;
     if (!changes.resizable_set) changes.resizable_set = changes.resizable = true;
+    window.reported = false; // an offscreen test's state was reported before; the window opening is no resize
     const char *reason = cog_window_failure ? cog_window_failure : open(&changes);
     if (reason) core_api->fail_engine("cog_run: the window cannot be made: %s", reason);
     window.open = true;

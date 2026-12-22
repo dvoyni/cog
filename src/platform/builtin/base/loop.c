@@ -88,11 +88,9 @@ void cog_loop_drop_surface(void) {
     if (gfx) gfx->drop_surface();
 }
 
-bool cog_loop_open_offscreen(cog_size (*pixels)(void)) {
+void cog_loop_open_offscreen(cog_size (*pixels)(void)) {
     const cog_gfx_api *gfx = cog_loop_gfx_get();
-    if (!gfx || cog_hooks.acquire != cog_loop_acquire_offscreen) return false;
-    gfx->open_offscreen(pixels);
-    return true;
+    if (gfx && cog_hooks.acquire == cog_loop_acquire_offscreen) gfx->open_offscreen(pixels);
 }
 
 static struct {

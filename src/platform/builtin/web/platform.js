@@ -37,7 +37,7 @@ export async function run({ canvas, wasmUrl, failureMessage = null, imports = nu
   page.canvas = canvas;
   page.failureMessage = failureMessage;
   game.exports = (await instantiate(wasmUrl, imports)).exports;
-  // Builtin platform's run brings the entry points, so a game.wasm without them never composed it.
+  // cog's platform, builtin or headless, brings the entry points, so a game.wasm without them never composed it.
   if (!game.exports.cog_web_start)
     throw new Error(`cog.js: ${wasmUrl} has no cog_web_start: it never composes cog's platform`);
   const start = WebAssembly.promising ? WebAssembly.promising(game.exports.cog_web_start) : game.exports.cog_web_start;
