@@ -1,8 +1,9 @@
 === cog/plugin.h
 @@
 +// cog/plugin.h: the registry, where the apis live: an API constructor is given to it under an api's name, and the
-+// game and plugins get an api from it by name and version; where the folders of the files they carry are registered; and
-+// where loaders are, by pattern. Transcribed from docs/api.md, registry; a change here changes api.md in the same commit.
++// game and plugins get an api from it by name and version; where the folders of the files they carry are registered;
++// and where loaders are, by pattern. Transcribed from docs/api.md, registry; a change here changes api.md in the same
++// commit.
 +#ifndef COG_PUBLIC_PLUGIN_H
 +#define COG_PUBLIC_PLUGIN_H
 +#include <stdbool.h>

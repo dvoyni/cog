@@ -1,6 +1,7 @@
 // cog/plugin.h: the registry, where the apis live: an API constructor is given to it under an api's name, and the
-// game and plugins get an api from it by name and version; where the folders of the files they carry are registered; and
-// where loaders are, by pattern. Transcribed from docs/api.md, registry; a change here changes api.md in the same commit.
+// game and plugins get an api from it by name and version; where the folders of the files they carry are registered;
+// and where loaders are, by pattern. Transcribed from docs/api.md, registry; a change here changes api.md in the same
+// commit.
 
 #ifndef COG_PUBLIC_PLUGIN_H
 #define COG_PUBLIC_PLUGIN_H
@@ -51,9 +52,9 @@ COG_API COG_THREADSAFE const void *cog_api_get(const char *name, uint32_t versio
 // Called only on main()'s thread, before cog_run or cog_test_run; the path is copied.
 COG_API void cog_plugin_register_files(const char *folder);
 
-// The full path of the index-th folder registered, or NULL past the last, without a trailing slash; on the web, which has
-// no current folder, the path given. Valid until the process ends. For what implements cog.fs and cog.platform, which look the folders up at each read and load; a game
-// does not need it.
+// The full path of the index-th folder registered, without a trailing slash, or NULL past the last; on the web, which
+// has no current folder, the path given. Valid until the process ends. For what implements cog.fs and cog.platform,
+// which look the folders up at each read and load; a game does not need it.
 COG_API COG_THREADSAFE const char *cog_plugin_get_files(uint32_t index);
 
 // Loaders: the types they take are core's, here so that the registry names them.

@@ -19,7 +19,8 @@ char *cog_join_current_folder(const char *call, const char *folder) {
         joined = malloc(size);
         if (joined) snprintf(joined, size, "%.*s/%s", (int)length, current, folder);
     }
-    if (!joined) core_fail_at_call(call, "\"%s\": could not join it with the current folder: %s", folder, strerror(errno));
+    if (!joined)
+        core_fail_at_call(call, "\"%s\": could not join it with the current folder: %s", folder, strerror(errno));
     free(current);
     return joined;
 }

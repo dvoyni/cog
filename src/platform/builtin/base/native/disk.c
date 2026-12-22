@@ -7,8 +7,8 @@
 // reason. Each name the game gave must match the one on disk exactly, or the path answers not found: Linux's disks
 // see to it, and the names on Apple's and Windows', which ignore case by default, are checked (cog_disk_same_case).
 //
-// The registered folders' res, the files the game and its plugins carry (architecture.md, Files a plugin carries), are a
-// disk too, whose operations look each path up in every folder.
+// The registered folders' res, the files the game and its plugins carry (architecture.md, Files a plugin carries), are
+// a disk too, whose operations look each path up in every folder.
 //
 // A read's bytes are held by its request until the file space releases them. A write goes to a hidden file beside its
 // target, renamed over it once written, so a save is never left half written.
@@ -34,7 +34,8 @@ typedef struct held_read {
 } held_read;
 
 typedef struct disk {
-    char *folder;   // the system's folder, then the app's and the root, without a trailing slash; NULL for the registered folders'
+    char *folder;   // the system's folder, then the app's and the root, without a trailing slash; NULL for the
+                    // registered folders' disk, which looks them up
     size_t checked; // where in folder the names the game gave start: those the case check covers
     cog_mutex lock; // guards the reads held
     held_read *held;

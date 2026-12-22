@@ -968,7 +968,7 @@ static void check_reading_the_parts(void) {
     fs_api->close(list);
 }
 
-static int body_reading_the_parts(void *) {
+static int read_the_parts_in_test_run(void *) {
     check_reading_the_parts();
     return 0;
 }
@@ -989,7 +989,7 @@ TEST_CHILD(reads_the_parts_as_one) {
     check_reading_the_parts();
     // In cog_test_run too, wherever the current folder is by then.
     go_to(exe_folder);
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){0}, body_reading_the_parts, nullptr));
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){0}, read_the_parts_in_test_run, nullptr));
 }
 
 // Checks that the disk, then the file space, logged operation failing on path, at first and at second in the project.
