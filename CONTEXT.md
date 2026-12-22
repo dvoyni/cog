@@ -35,3 +35,33 @@ _Avoid_: factory, ctor, binding
 **Registry**:
 Where the APIs live: a plugin constructor is given to it under an API's name, and the game and plugins get an API from it by name and version.
 _Avoid_: storage, kernel, plugin store
+
+## Storefront
+
+**Store**:
+The service a game is sold on, such as Steam or Google Play, or none.
+_Avoid_: platform, vendor, shop
+
+**Storefront**:
+cog's API to the store: what a game tells the store it is sold on and asks of it.
+_Avoid_: store API, platform services
+
+**Standalone**:
+The implementation of storefront for a game on no store: it accepts everything, sends it nowhere, and has no store page. It is storefront's builtin.
+_Avoid_: headless storefront, null store, offline
+
+**Achievement**:
+Something a player earns once, named as the store's own configuration names it; unlocking one already earned changes nothing.
+_Avoid_: trophy, badge
+
+**Stat**:
+A number the store keeps for a player under a name, always set and never added to; the game's own records are the truth.
+_Avoid_: counter, score, metric
+
+**Upload**:
+Sending the store the unlocks and stats it has not had yet, when the store's plugin chooses, never at the game's request.
+_Avoid_: sync, flush, store (as a verb)
+
+**Store page**:
+The store's page for a game, where the player buys or wishlists it themselves.
+_Avoid_: shop page, wishlist
