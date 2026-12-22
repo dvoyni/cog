@@ -72,7 +72,7 @@ static void update_reading(void *) {
     read_in_update.cursor_locked = platform_api->is_cursor_locked();
     read_in_update.display_size = platform_api->get_display_size();
     read_in_update.refresh_rate = platform_api->get_display_refresh_rate();
-    read_in_update.keyboard_area = platform_api->get_window_keyboard_area();
+    read_in_update.keyboard_area = text_input_api->get_keyboard_area();
 }
 
 static cog_gfx_texture acquire_fake(void) {

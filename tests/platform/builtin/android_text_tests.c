@@ -39,7 +39,7 @@ static void read_in_update(void *) {
         reading *read = &readings[updates_read];
         describe(read->backspace, sizeof read->backspace, COG_KEY_BACKSPACE);
         describe(read->enter, sizeof read->enter, COG_KEY_ENTER);
-        snprintf(read->text, sizeof read->text, "%s", platform_api->get_text_input());
+        snprintf(read->text, sizeof read->text, "%s", text_input_api->get_text_input());
     }
     updates_read++;
 }
@@ -108,7 +108,7 @@ static char composition_readings[most_event_readings][64];
 static void read_events_and_composition(void *) {
     if (updates_read < most_event_readings) {
         describe_input_events(event_readings[updates_read], sizeof *event_readings);
-        cog_text_composition composition = platform_api->get_text_composition();
+        cog_text_composition composition = text_input_api->get_text_composition();
         snprintf(composition_readings[updates_read], sizeof *composition_readings, "\"%s\" %u-%u", composition.text,
                  composition.selection_start, composition.selection_end);
     }

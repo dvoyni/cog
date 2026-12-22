@@ -3,7 +3,7 @@
 // pixel, eight steps a second, one update each, whose update takes the input, keeps its interactions and lays the tree
 // out: the IME's composition shown in the field's text at its caret and underlined by its COG_UI_COMPOSITION children,
 // the game's string never holding it, a selection deleted as one starts, committed text going to the field edited last
-// once editing ends, the candidates' place given to platform, and the field edited kept clear of the on-screen
+// once editing ends, the candidates' place given to text input, and the field edited kept clear of the on-screen
 // keyboard, by its scroll areas and then by its root moved up.
 //
 // Go's UI drew no composition, so its tests are cog's own; Go's tests of what the on-screen keyboard covers at
@@ -40,7 +40,7 @@ static void update_ui(void *) {
 
 static const float step_time = 0.125f;
 
-// What ui turned platform's text input to, last, and the candidates' place it gave last, with how many times.
+// What ui turned text input to, last, and the candidates' place it gave last, with how many times.
 static cog_text_input text_input;
 static cog_rect input_area;
 static float input_caret;
@@ -555,6 +555,80 @@ static void beside_moves_nothing(void) {
 }
 
 COMPOSITION_TEST(ui_moves_nothing_for_an_edited_field_beside_the_on_screen_keyboard, beside_moves_nothing)
+
+// ---- a plugin over text input
+
+// A text input wrapper of a game's own, as a store's plugin wraps it to show its keyboard: it counts each call ui makes
+// and passes it on to the text input it was given, platform's.
+static const cog_text_input_api *wrapped_text_input;
+static cog_text_input_api text_input_wrapper;
+static uint32_t kinds_passed, areas_passed, keyboard_areas_passed;
+
+static void pass_text_input(cog_text_input kind) {
+    record_text_input(kind);
+    kinds_passed++;
+    wrapped_text_input->set_text_input(kind);
+}
+
+static void pass_text_input_area(cog_rect area, float caret_x) {
+    record_text_input_area(area, caret_x);
+    areas_passed++;
+    wrapped_text_input->set_text_input_area(area, caret_x);
+}
+
+static cog_rect pass_keyboard_area(void) {
+    keyboard_areas_passed++;
+    return wrapped_text_input->get_keyboard_area();
+}
+
+static void *wrap_text_input(void *, const void *current, uint32_t *out_version) {
+    (void)out_version; // platform's, which the wrapper reports as it is
+    wrapped_text_input = current;
+    text_input_wrapper = *wrapped_text_input;
+    text_input_wrapper.set_text_input = pass_text_input;
+    text_input_wrapper.set_text_input_area = pass_text_input_area;
+    text_input_wrapper.get_keyboard_area = pass_keyboard_area;
+    return &text_input_wrapper;
+}
+
+// ui's calls reach the wrapper, and platform behind it: the keyboard's area platform tells comes back through it, so
+// the field moves clear, and typed text still arrives.
+static void text_input_wrapped(void) {
+    cog_entity root = make_ui(0);
+    page = column(root, COG_UI_SCROLL_Y, 0, 200, (const float[]){160, 0, 100}, 3, 1);
+    settle_field();
+    CHECK_EQ_UINT(0, kinds_passed);
+    cover();
+    click_at(5, 165);
+    CHECK(platform_api->test_step());
+    CHECK_EQ_UINT(1, kinds_passed);
+    CHECK_EQ_INT(COG_TEXT_INPUT_TEXT, text_input);
+    CHECK(areas_passed > 0 && keyboard_areas_passed > 0);
+    CHECK_RECT(((cog_rect){0, 110, 100, 30}), box_of(field));
+    platform_api->test_text("a");
+    settle_shown(field, 1);
+    CHECK_EQ_STR("a", string_in(field));
+    tap(COG_KEY_ESCAPE);
+    CHECK(platform_api->test_step());
+    CHECK_EQ_UINT(2, kinds_passed);
+    CHECK_EQ_INT(COG_TEXT_INPUT_OFF, text_input);
+}
+
+BODY(text_input_wrapped)
+
+TEST_CHILD(wraps_text_input) {
+    test_register_headless();
+    cog_api_register(COG_TEXT_INPUT_API, wrap_text_input, nullptr);
+    test_get_apis();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {target_width, target_height}, .frame_time = step_time},
+                                 body_text_input_wrapped, nullptr));
+}
+
+TEST(a_plugin_over_text_input_sees_uis_calls_and_passes_them_on_to_platforms) {
+    struct test_child child;
+    SPAWN(wraps_text_input, &child);
+    check_child(&child);
+}
 
 // Go's TestARootThatCoversTheScreenIsNotMovedForAnEditedField and the plugin's
 // TestARootThatCoversTheScreenIsNotShiftedAboveTheOnScreenKeyboard: the page scrolls as far as it can, and the root
