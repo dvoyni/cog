@@ -146,6 +146,10 @@ typedef struct bundle {
     // The files at the read-only disk root, as shipped_files gives them, then those ship_plugin_files adds.
     found_file *shipped;
     size_t shipped_count;
+    // The libraries that sit apart from them, each by its path in the libraries' place: --plugin-files' in a Mac app's
+    // Contents/Frameworks, and every one in an APK's lib/, the game's too.
+    found_file *libraries;
+    size_t library_count;
 } bundle;
 
 // Reads cogtool bundle's arguments, those after "bundle", and checks every input before anything is written: the
@@ -167,11 +171,19 @@ found_file file_at(const char *source, const char *path);
 // Copies each file to its path under root, making folders where missing.
 void copy_files(const found_file *files, size_t count, const char *root);
 
-// Adds to b->shipped the files of the part named part of each --plugin-files folder, those under its lib/ and res/,
-// each by its path under them. bundle_read takes the parts all/ and <os>/, and each platform's check <os>-<cpu>/, named
-// as cog's zips are, once it knows the binary's CPU and before its check_place. Fails naming a bin/, a library where
-// the platform takes none, or both files where one is in the place of another.
+// Adds to b->shipped the files of the part named part of each --plugin-files folder, those under its res/ and, where
+// libraries sit beside them, its lib/, each by its path under them. bundle_read takes the parts all/ and <os>/, and
+// each platform's check <os>-<cpu>/, named as cog's zips are, once it knows the binary's CPU and before its
+// check_place. Fails naming a bin/, a library where the platform takes none, or both files where one is in the place of
+// another.
 void ship_plugin_files(bundle *b, const char *part);
+
+// Adds the library at source to b->libraries, at path. Fails naming both where it is in the place of another.
+void ship_library(bundle *b, const char *source, const char *path);
+
+// Adds to b->libraries every library the --plugin-files folders hold for one CPU, those under the lib/ of the parts
+// all/, <os>/ and cpu_part, each by its path under place. Fails as ship_library does.
+void ship_plugin_libraries(bundle *b, const char *cpu_part, const char *place);
 
 // Fails where a file the bundle ships from a folder it is given is in the place of path, which it writes: at path,
 // in a folder path needs, or beneath path as a folder.
@@ -189,7 +201,7 @@ void copy_executable_and_library(const bundle *b, const char *folder, const char
 
 // Checks what bundle macos alone takes: --notarize only with --sign, and both only on a Mac; the binary an arm64
 // Mach-O executable, and the cog zip's lib/libcog.dylib, as b->library, where it loads libcog.dylib; and no
-// AppIcon.icns at the top of the files, in the icon's place.
+// AppIcon.icns at the top of the files, in the icon's place. Ships the plugin files of macos-aarch64.
 void macos_check(bundle *b);
 
 // Writes <name>.app into b->out, replacing one there, and signs it on a Mac (architecture.md, Shipping: macOS).
@@ -229,7 +241,8 @@ const char *android_find_tools(android_tools *tools);
 
 // Checks what bundle android alone takes: each binary a shared library for arm64-v8a or x86_64, one for each ABI, all
 // named lib<name>.so alike, and the cog zip's lib/libcog.so, of that ABI, where one loads libcog.so; the cog zip's
-// classes.dex; and the SDK's tools and a JDK.
+// classes.dex; and the SDK's tools and a JDK. Ships each ABI's libraries, the game's and libcog.so, then the plugin
+// files of each ABI's CPU, each of their libraries a shared one for that ABI named lib<name>.so.
 void android_check(bundle *b);
 
 // Writes <name>.apk into b->out, signed with the debug key, made where missing (architecture.md, Shipping: Android).
@@ -249,8 +262,9 @@ void web_write(bundle *b);
 
 // Checks what bundle ios alone takes: --profile and --sign together, and neither with --simulator; --orientation's
 // value; the binary an arm64 Mach-O executable for iOS devices, or for the Simulator with --simulator, loading no
-// libcog.dylib; and no file of the files in the place of what the bundle writes. Then, on a Mac alone, Xcode's actool,
-// and the profile, read and checked against --id and --sign's identity.
+// libcog.dylib; and no file of the files in the place of what the bundle writes. Ships the plugin files of ios-aarch64,
+// for devices and the Simulator alike, failing at a library. Then, on a Mac alone, Xcode's actool, and the profile,
+// read and checked against --id and --sign's identity.
 void ios_check(bundle *b);
 
 // Writes <name>.app into b->out, replacing one there, signed with --profile and --sign where given (architecture.md,

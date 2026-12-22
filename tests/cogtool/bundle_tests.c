@@ -204,21 +204,6 @@ SCRATCH_TEST(each_platform_checks_category_against_its_own_list) {
     BUNDLE_FAILS(NAMES("--category game", "puzzle-games"), "--id", "com.example.game", "--category", "game", game);
 }
 
-SCRATCH_TEST(macos_ios_and_android_do_not_take_plugin_files_yet) {
-    static const char *const platforms[] = {"macos", "ios", "android"};
-    const char *game = binary(), *cog = cog_zip(), *out = in_scratch("out"), *plugin = in_scratch("plugin/");
-    for (int i = 0; i < 3; i++) {
-        struct test_child child;
-        COGTOOL(&child, "bundle", platforms[i], "--out", out, "--cog", cog, "--name", "Game", "--id", "a.b", "--version",
-                "1", "--plugin-files", plugin, game);
-        CHECK(failed_in_one_line(&child, 1));
-        path_buffer expected;
-        snprintf(expected, sizeof expected, "bundle %s does not take it yet", platforms[i]);
-        CHECK(strstr(child.output, "--plugin-files") && strstr(child.output, expected));
-        CHECK(!exists(out));
-    }
-}
-
 SCRATCH_TEST(macos_ios_and_android_need_id_and_version_and_every_platform_a_name) {
     const char *game = binary(), *cog = cog_zip(), *out = in_scratch("out");
     struct test_child child;

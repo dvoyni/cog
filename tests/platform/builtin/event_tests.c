@@ -315,8 +315,9 @@ typedef struct window_read {
 } window_read;
 
 static window_read read_now(void) {
-    return (window_read){platform_api->get_window_size(),    platform_api->get_window_safe_area(), platform_api->get_window_keyboard_area(),
-                         platform_api->has_window_focus(),   platform_api->is_window_minimized(), platform_api->get_window_scale()};
+    return (window_read){platform_api->get_window_size(),     platform_api->get_window_safe_area(),
+                         text_input_api->get_keyboard_area(), platform_api->has_window_focus(),
+                         platform_api->is_window_minimized(), platform_api->get_window_scale()};
 }
 
 static window_read read_in_update;

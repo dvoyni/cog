@@ -126,7 +126,7 @@ static void check_window_and_loop(void) {
     CHECK_EQ_STR("rbc", take_told());
     CHECK_EQ_INT(800, platform_api->get_window_size().w);
     CHECK_EQ_FLOAT(600, platform_api->get_window_safe_area().h, 0);
-    CHECK_EQ_FLOAT(300, platform_api->get_window_keyboard_area().y, 0);
+    CHECK_EQ_FLOAT(300, text_input_api->get_keyboard_area().y, 0);
     CHECK_EQ_FLOAT(1.5, platform_api->get_window_scale(), 0);
     CHECK(!platform_api->has_window_focus());
     CHECK(platform_api->is_window_minimized());
@@ -338,8 +338,8 @@ static void check_input(void) {
     platform_api->test_gamepad_axis(1, COG_GAMEPAD_LEFT_X, -0.5f);
     step();
     CHECK(platform_api->is_key_pressed(COG_KEY_A) && platform_api->is_key_repeated(COG_KEY_A));
-    CHECK_EQ_STR("A", platform_api->get_text_input());
-    CHECK_EQ_STR("né", platform_api->get_text_composition().text);
+    CHECK_EQ_STR("A", text_input_api->get_text_input());
+    CHECK_EQ_STR("né", text_input_api->get_text_composition().text);
     CHECK(platform_api->is_mouse_button_pressed(COG_MOUSE_RIGHT) && platform_api->is_mouse_button_down(COG_MOUSE_LEFT));
     CHECK_EQ_FLOAT(41, platform_api->get_mouse_position().y, 0);
     CHECK(platform_api->is_gamepad_button_pressed(1, COG_GAMEPAD_SOUTH));
@@ -395,7 +395,7 @@ static void check_refusals(void) {
     platform_api->set_window_min_size((cog_size){1, -1});
     platform_api->set_window_orientation((cog_orientation)9);
     platform_api->set_cursor((cog_cursor)99);
-    platform_api->set_text_input((cog_text_input)99);
+    text_input_api->set_text_input((cog_text_input)99);
     platform_api->set_update_rate(-1, 0);
     platform_api->open_url(nullptr);
     platform_api->open_url("");
