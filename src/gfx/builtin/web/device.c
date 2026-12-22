@@ -347,13 +347,14 @@ cog_gfx_texture cog_gfx_acquire_window(void) {
 
 // Submits the frame's commands and lets its target go: the browser shows the canvas's texture itself, so presenting it
 // does nothing.
-void cog_gfx_present_window(void) {
-    if (!cog_gfx_rendering()) return;
+bool cog_gfx_present_window(void) {
+    if (!cog_gfx_rendering()) return false;
     cog_gfx_frame_end(true);
     wgpuSurfacePresent(gpu.surface);
     wgpuTextureViewRelease(gpu.screen->view);
     wgpuTextureRelease(gpu.screen->gpu);
     set_screen(nullptr, nullptr, cog_gfx_mip_size(&gpu.screen->texture, 0));
+    return false;
 }
 
 // Takes the answers, then once there is a device, gives the offscreen target, made again first at the test's size if

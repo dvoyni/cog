@@ -54,13 +54,15 @@ void cog_gfx_headless_wait_for_gpu(void);
 // leaves no target until the next open. Acquiring gives the target, at the size reported then, which the textures
 // following the screen take first; or 0, so that nothing renders, while there is none or it has no area, and in the
 // frame that takes a loss lose_device asked for, which loses every resource made. Presenting ends a pass left begun and
-// lands the frame's readbacks, FAILED. All of it is the main thread's, but the screen format, which any thread reads.
+// lands the frame's readbacks, FAILED; the window's returns false, since nothing waited for a display. All of it is the
+// main thread's, but the screen format, which any thread reads.
 cog_gfx_format cog_gfx_headless_get_screen_format(void);
 void cog_gfx_headless_open_window(const cog_gfx_window *window);
 void cog_gfx_headless_open_offscreen(cog_size (*pixels)(void));
 void cog_gfx_headless_drop_surface(void);
 cog_gfx_texture cog_gfx_headless_acquire(void); // the window's and the offscreen target's
-void cog_gfx_headless_present(void);            // the window's and the offscreen target's
+bool cog_gfx_headless_present_window(void);
+void cog_gfx_headless_present_offscreen(void);
 cog_size cog_gfx_headless_target_size(void);
 
 #endif // COG_GFX_HEADLESS_H

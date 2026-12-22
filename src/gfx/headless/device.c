@@ -165,13 +165,18 @@ cog_gfx_texture cog_gfx_headless_acquire(void) {
     return target.handle;
 }
 
-void cog_gfx_headless_present(void) {
+void cog_gfx_headless_present_offscreen(void) {
     if (!cog_gfx_rendering()) return;
     cog_gfx_set_rendering(false);
     cog_gfx_end_open_pass();
     cog_gfx_generate_written_mips();
     for (uint32_t i = 0; i < pending_reads.count; i++) cog_gfx_readback_land(pending_reads.items[i], (cog_bytes){});
     pending_reads.count = 0;
+}
+
+bool cog_gfx_headless_present_window(void) {
+    cog_gfx_headless_present_offscreen();
+    return false;
 }
 
 cog_size cog_gfx_headless_target_size(void) {

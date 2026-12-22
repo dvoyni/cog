@@ -62,7 +62,8 @@ extern cog_loop_hooks cog_hooks;
 const cog_gfx_api *cog_loop_gfx_get(void);
 
 // cog_hooks' acquire and present where no test put its own in place: the window's or the offscreen target's frames,
-// through cog_loop_gfx_get's. Without gfx, acquiring gives 0 and presenting does nothing.
+// through cog_loop_gfx_get's. Without gfx, acquiring gives 0 and presenting does nothing. The window's present keeps
+// what gfx's returned, for cog_loop_has_waited_for_display.
 cog_gfx_texture cog_loop_acquire_window(void);
 void cog_loop_present_window(void);
 cog_gfx_texture cog_loop_acquire_offscreen(void);
@@ -83,6 +84,10 @@ void cog_loop_start(void);
 
 // Runs one frame on the main thread. False once the engine has quit, when it runs nothing.
 bool cog_loop_frame(void);
+
+// Whether the frame or step last begun presented the window through gfx and that present waited for the display, for a
+// driver that sleeps after a frame nothing paced. False for a present a test put in cog_hooks.
+bool cog_loop_has_waited_for_display(void);
 
 // Waits for the running update job, if any, to finish: for tests' steps, and for cog_run as it ends.
 void cog_loop_wait_for_update(void);
