@@ -696,6 +696,7 @@ void test_register_headless(void) {
     cog_scene_builtin_register();
     cog_ui_builtin_register();
     cog_tween_builtin_register();
+    cog_storefront_standalone_register();
 }
 
 // The program's name without its directories, for the counts' line.
