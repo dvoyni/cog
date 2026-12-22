@@ -53,8 +53,7 @@ typedef struct task {
 
 // ---- paths
 
-// folder and name joined by a slash, or folder alone for an empty name, from core_api->alloc.
-static char *join(const char *folder, const char *name) {
+char *cog_disk_join(const char *folder, const char *name) {
     size_t f = strlen(folder), n = strlen(name);
     while (n > 0 && name[n - 1] == '/') n--;
     char *joined = core_api->alloc(f + 1 + n + 1);
@@ -171,46 +170,12 @@ static void remove_file(cog_fs_request request, const char *full) {
 
 // ---- the registered folders
 
-#if defined(_WIN32)
-#define SYSTEM "windows"
-#elif defined(__ANDROID__)
-#define SYSTEM "android"
-#elif defined(__linux__)
-#define SYSTEM "linux"
-#elif TARGET_OS_IOS
-#define SYSTEM "ios"
-#else
-#define SYSTEM "macos"
-#endif
-
-#if defined(__aarch64__)
-#define CPU "aarch64"
-#else
-#define CPU "x86_64"
-#endif
-
-// The res folders of a registered folder's parts this system takes, as one.
-static const char *const registered_parts[] = {"all/res", SYSTEM "/res", SYSTEM "-" CPU "/res"};
-constexpr uint32_t registered_part_count = sizeof registered_parts / sizeof *registered_parts;
-
-// path in the index-th part, every folder's in turn, from core_api->alloc; NULL past the last. *checked is
-// where the names the case check covers start in it, the folder's own parts' included.
-static char *join_registered(uint32_t index, const char *path, size_t *checked) {
-    const char *folder = cog_plugin_get_files(index / registered_part_count);
-    if (!folder) return nullptr;
-    *checked = strlen(folder);
-    char *part = join(folder, registered_parts[index % registered_part_count]);
-    char *full = join(part, path);
-    core_api->free(part);
-    return full;
-}
-
 // Finds the one part of the registered folders that has t's path, and its file's info: its full path in *found, from
 // core_api->alloc. A path that is a file in one part may be in no other, so there it fails, logged naming both.
 static cog_fs_result find_registered(const task *t, char **found, cog_fs_entry *info) {
     char *full;
     size_t checked;
-    for (uint32_t i = 0; (full = join_registered(i, t->path, &checked)); i++) {
+    for (uint32_t i = 0; (full = cog_registered_join(i, "res", t->path, &checked)); i++) {
         cog_fs_entry here = {};
         char reason[cog_disk_reason_size];
         cog_fs_result result =
@@ -240,7 +205,7 @@ static void list_registered(const task *t) {
     cog_fs_result listed = COG_FS_NOT_FOUND;
     char *full;
     size_t checked;
-    for (uint32_t i = 0; (full = join_registered(i, t->path, &checked)); i++) {
+    for (uint32_t i = 0; (full = cog_registered_join(i, "res", t->path, &checked)); i++) {
         cog_fs_entry *entries = nullptr;
         uint32_t count = 0;
         char reason[cog_disk_reason_size];
@@ -289,7 +254,7 @@ static bool run(void *payload, uint32_t) {
         run_registered(&t);
         return true;
     }
-    char *full = join(t.disk->folder, t.path);
+    char *full = cog_disk_join(t.disk->folder, t.path);
     // A name the system would read as a separator or a drive could lead out of the folder, so nothing is looked up.
     const char *problem = cog_disk_path_problem(t.path);
     if (problem) {
@@ -395,11 +360,11 @@ static disk *new_disk(char *base, const char *app, const char *root) {
     disk *d = core_api->alloc_zero(sizeof *d);
     d->checked = strlen(base);
     if (app) {
-        char *in_app = join(base, app);
+        char *in_app = cog_disk_join(base, app);
         core_api->free(base);
         base = in_app;
     }
-    d->folder = join(base, root);
+    d->folder = cog_disk_join(base, root);
     core_api->free(base);
     return d;
 }

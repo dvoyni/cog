@@ -31,8 +31,11 @@ const sources = [_]Sources{
     // What reaches no device, for another implementation too: the loop with the tests' steps, the events, the input, the
     // window's records, the device calls' checks, the machine's info, the web's entry points, and the files with their packs and disks, native/disk.c's backend over each
     // system's calls, folders and names' case, and on Android the APK's assets too.
-    .{ .dir = "platform/builtin/base", .files = &.{ "device.c", "events.c", "files.c", "fs.c", "info.c", "input.c", "loop.c", "pack.c", "test.c", "text_input.c", "window.c" } },
-    .{ .dir = "platform/builtin/base/native", .files = &.{ "disk.c", "sleep.c" } },
+    .{ .dir = "platform/builtin/base", .files = &.{ "device.c", "events.c", "files.c", "fs.c", "info.c", "input.c", "library.c", "loop.c", "pack.c", "test.c", "text_input.c", "window.c" } },
+    .{ .dir = "platform/builtin/base/native", .files = &.{ "disk.c", "registered.c", "sleep.c" } },
+    // Loading libraries, which iOS links statically.
+    .{ .dir = "platform/builtin/base/native", .files = &.{"library.c"}, .except = &.{.ios} },
+    .{ .dir = "platform/builtin/base/posix", .files = &.{"library.c"}, .except = &.{.ios} },
     .{ .dir = "platform/builtin/base/posix", .files = &.{"disk.c"} },
     // /proc's fields.
     .{ .dir = "platform/builtin/base/posix", .files = &.{"proc.c"}, .only = &.{ .linux, .android } },
@@ -41,7 +44,7 @@ const sources = [_]Sources{
     .{ .dir = "platform/builtin/base/macos", .files = &.{"info.c"} },
     .{ .dir = "platform/builtin/base/ios", .files = &.{"info.m"} },
     .{ .dir = "platform/builtin/base/web", .files = &.{ "disk.c", "frame.c", "info.c", "run.c" } },
-    .{ .dir = "platform/builtin/base/windows", .files = &.{ "disk.c", "info.c" } },
+    .{ .dir = "platform/builtin/base/windows", .files = &.{ "disk.c", "info.c", "library.c" } },
     .{ .dir = "platform/builtin/base/android", .files = &.{ "assets.c", "disk.c", "info.c" } },
     // The keys of evdev codes, which Linux's keys and Android's scan codes are.
     .{ .dir = "platform/builtin/posix", .files = &.{"evdev_keys.c"}, .only = &.{ .linux, .android } },
@@ -138,7 +141,7 @@ const test_programs = [_]Sources{
     .{ .dir = "core", .files = &.{ "arena_tests.c", "handle_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "time_tests.c", "builtin/error_tests.c", "builtin/job_tests.c", "builtin/plugin_tests.c", "builtin/read_tests.c", "builtin/resource_tests.c", "builtin/sync_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     // On the web, its disks read what is served beside its page.
-    .{ .dir = "platform", .windowed = true, .web_files = "platform/served", .files = &.{ "implementation_tests.c", "locale_browser_tests.c", "registry_tests.c", "web_disk_tests.c", "builtin/android_activity_tests.c", "builtin/android_assets_tests.c", "builtin/android_gamepad_tests.c", "builtin/android_input_tests.c", "builtin/android_insets_tests.c", "builtin/android_lifecycle_tests.c", "builtin/android_log_tests.c", "builtin/android_text_tests.c", "builtin/android_window_tests.c", "builtin/cog_test_tests.c", "builtin/compose_tests.c", "builtin/cursor_tests.c", "builtin/device_tests.c", "builtin/dinput_tests.c", "builtin/disk_tests.c", "builtin/display_tests.c", "builtin/evdev_tests.c", "builtin/event_tests.c", "builtin/files_tests.c", "builtin/gamecontroller_tests.c", "builtin/gamepad_mapping_tests.c", "builtin/gamepad_tests.c", "builtin/ibus_tests.c", "builtin/input_tests.c", "builtin/ios_keys_tests.c", "builtin/ios_touch_tests.c", "builtin/ios_window_tests.c", "builtin/keys_tests.c", "builtin/lifecycle_tests.c", "builtin/loop_tests.c", "builtin/mouse_tests.c", "builtin/pack_tests.c", "builtin/text_tests.c", "builtin/wayland_keys_tests.c", "builtin/wayland_mouse_tests.c", "builtin/wayland_tests.c", "builtin/web_audio_tests.c", "builtin/web_device_tests.c", "builtin/web_gamepad_tests.c", "builtin/web_keyboard_tests.c", "builtin/web_pointer_tests.c", "builtin/web_window_tests.c", "builtin/win32_keys_tests.c", "builtin/win32_mouse_tests.c", "builtin/win32_tests.c", "builtin/win32_window_tests.c", "builtin/window_tests.c", "builtin/x11_keys_tests.c", "builtin/x11_mouse_tests.c", "builtin/x11_tests.c", "builtin/xinput_tests.c", "headless/run_tests.c", "headless/window_tests.c" } },
+    .{ .dir = "platform", .windowed = true, .web_files = "platform/served", .library = "platform/builtin/library/carried.c", .files = &.{ "implementation_tests.c", "locale_browser_tests.c", "registry_tests.c", "web_disk_tests.c", "builtin/android_activity_tests.c", "builtin/android_assets_tests.c", "builtin/android_gamepad_tests.c", "builtin/android_input_tests.c", "builtin/android_insets_tests.c", "builtin/android_lifecycle_tests.c", "builtin/android_log_tests.c", "builtin/android_text_tests.c", "builtin/android_window_tests.c", "builtin/cog_test_tests.c", "builtin/compose_tests.c", "builtin/cursor_tests.c", "builtin/device_tests.c", "builtin/dinput_tests.c", "builtin/disk_tests.c", "builtin/display_tests.c", "builtin/evdev_tests.c", "builtin/event_tests.c", "builtin/files_tests.c", "builtin/gamecontroller_tests.c", "builtin/gamepad_mapping_tests.c", "builtin/gamepad_tests.c", "builtin/ibus_tests.c", "builtin/input_tests.c", "builtin/ios_keys_tests.c", "builtin/ios_touch_tests.c", "builtin/ios_window_tests.c", "builtin/keys_tests.c", "builtin/library_tests.c", "builtin/lifecycle_tests.c", "builtin/loop_tests.c", "builtin/mouse_tests.c", "builtin/pack_tests.c", "builtin/text_tests.c", "builtin/wayland_keys_tests.c", "builtin/wayland_mouse_tests.c", "builtin/wayland_tests.c", "builtin/web_audio_tests.c", "builtin/web_device_tests.c", "builtin/web_gamepad_tests.c", "builtin/web_keyboard_tests.c", "builtin/web_pointer_tests.c", "builtin/web_window_tests.c", "builtin/win32_keys_tests.c", "builtin/win32_mouse_tests.c", "builtin/win32_tests.c", "builtin/win32_window_tests.c", "builtin/window_tests.c", "builtin/x11_keys_tests.c", "builtin/x11_mouse_tests.c", "builtin/x11_tests.c", "builtin/xinput_tests.c", "headless/run_tests.c", "headless/window_tests.c" } },
     .{ .dir = "gfx", .windowed = true, .files = &.{ "implementation_tests.c", "builtin/atlas_loss_tests.c", "builtin/atlas_tests.c", "builtin/bindings_tests.c", "builtin/buffer_tests.c", "builtin/caret_tests.c", "builtin/compute_tests.c", "builtin/device_tests.c", "builtin/draw_tests.c", "builtin/font_tests.c", "builtin/glyph_tests.c", "builtin/image_tests.c", "builtin/includes_tests.c", "builtin/indexed_tests.c", "builtin/loaders_tests.c", "builtin/loss_tests.c", "builtin/pass_tests.c", "builtin/pipeline_tests.c", "builtin/preprocessor_tests.c", "builtin/quit_tests.c", "builtin/readback_tests.c", "builtin/reflect_tests.c", "builtin/resources_tests.c", "builtin/sampler_tests.c", "builtin/screen_tests.c", "builtin/shader_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/texture_tests.c", "builtin/web_device_tests.c", "builtin/web_loss_tests.c", "headless/frames_tests.c", "headless/resources_tests.c" } },
     .{ .dir = "ecs", .files = &.{ "layout_tests.c", "builtin/change_tests.c", "builtin/command_tests.c", "builtin/command_thread_tests.c", "builtin/component_tests.c", "builtin/destroy_tests.c", "builtin/query_tests.c", "builtin/removal_tests.c", "builtin/stamp_tests.c", "builtin/storage_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/draw_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/loss_tests.c", "builtin/material_tests.c", "builtin/mesh_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/world_tests.c" } },
@@ -187,6 +190,10 @@ const Sources = struct {
     /// A folder under `tests/` whose files are served beside a test
     /// program's page on the web, laid out as an example's (`addShipped`).
     web_files: ?[]const u8 = null,
+    /// A file under `tests/` that is built into a shared library, whose bytes
+    /// a test program embeds as `<carried_library>`, to write out and load;
+    /// not on the web and iOS, which load none.
+    library: ?[]const u8 = null,
     /// Whether a test program opens windows, as platform's and gfx's do: it
     /// runs while no other windowed program does (`runAlongside`), whole.
     windowed: bool = false,
@@ -703,10 +710,24 @@ fn testModule(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources) *
         mod.addIncludePath(b.path(b.fmt("examples/{s}", .{p.dir})));
         mod.addCSourceFiles(.{ .root = b.path(b.fmt("examples/{s}", .{p.dir})), .files = p.game, .flags = &example_flags });
     }
+    if (p.library) |file| if (OsDir.native.builds(o.target.result) and !OsDir.ios.builds(o.target.result))
+        mod.addEmbedPath(buildCarriedLibrary(b, o, file));
     mod.addObjectFile(libraries.cog);
     if (libraries.wgpu) |wgpu| mod.linkLibrary(wgpu);
     linkWgpuNeeds(mod, o.target.result);
     return mod;
+}
+
+/// The folder holding `carried_library`, the shared library built for the
+/// target from `file`, under `tests/`.
+fn buildCarriedLibrary(b: *std.Build, o: Options, file: []const u8) std.Build.LazyPath {
+    const mod = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true, .sanitize_c = .off, .strip = true });
+    mod.addCSourceFile(.{ .file = b.path(b.fmt("tests/{s}", .{file})), .flags = &c_flags });
+    const lib = b.addLibrary(.{ .name = "carried", .linkage = .dynamic, .root_module = mod });
+    useNdk(o, lib);
+    const folder = b.addWriteFiles();
+    _ = folder.addCopyFile(lib.getEmittedBin(), "carried_library");
+    return folder.getDirectory();
 }
 
 /// The run of a web test program, `exe`, `p`'s, by `tests/web/runner.js` in

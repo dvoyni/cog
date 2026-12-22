@@ -16,25 +16,12 @@
 #include "cog.h"
 #include "core/builtin/core.h"
 #include "core/threads.h"
+#include "platform/builtin/folders.h"
 #include "platform/builtin/platform.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#if defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
-#define HAS_DISKS 1
-#if defined(_WIN32)
-#include <windows.h>
-#else
-#include <dirent.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
-#if defined(__APPLE__)
-#include <mach-o/dyld.h>
-#endif
-#endif
 
 // Skips the test where the disks are no folders: the web's, which web_disk_tests.c tests.
 #if defined(__wasm__)
@@ -45,37 +32,6 @@
 
 #if HAS_DISKS
 
-// The room a path is given here: more than MAX_PATH's 260 characters, which long paths pass.
-constexpr size_t path_size = 4096;
-
-// ---- files, in UTF-8 paths with "/" between names, on every system
-
-#if defined(_WIN32)
-// path for Windows' wide calls, absolute: after "\\?\", which lifts MAX_PATH's limit, with "\" between names; in out.
-static const wchar_t *widen(const char *path, wchar_t out[path_size]) {
-    wcscpy(out, L"\\\\?\\");
-    if (MultiByteToWideChar(CP_UTF8, 0, path, -1, out + 4, (int)path_size - 4) == 0) out[4] = L'\0';
-    for (wchar_t *c = out + 4; *c; c++)
-        if (*c == L'/') *c = L'\\';
-    return out;
-}
-
-// wide's UTF-8 into out, with "/" between names.
-static void narrow(const wchar_t *wide, char out[path_size]) {
-    if (WideCharToMultiByte(CP_UTF8, 0, wide, -1, out, (int)path_size, nullptr, nullptr) == 0) out[0] = '\0';
-    for (char *c = out; *c; c++)
-        if (*c == '\\') *c = '/';
-}
-#endif
-
-static unsigned long process_id(void) {
-#if defined(_WIN32)
-    return GetCurrentProcessId();
-#else
-    return (unsigned long)getpid();
-#endif
-}
-
 // Sets the environment variable name to value, or unsets it for NULL.
 static void set_variable(const char *name, const char *value) {
 #if defined(_WIN32)
@@ -83,25 +39,6 @@ static void set_variable(const char *name, const char *value) {
 #else
     if (value) setenv(name, value, 1);
     else unsetenv(name);
-#endif
-}
-
-static FILE *open_file(const char *path, const char *mode) {
-#if defined(_WIN32)
-    wchar_t w[path_size], m[8];
-    MultiByteToWideChar(CP_UTF8, 0, mode, -1, m, 8);
-    return _wfopen(widen(path, w), m);
-#else
-    return fopen(path, mode);
-#endif
-}
-
-static void make_folder(const char *path) {
-#if defined(_WIN32)
-    wchar_t w[path_size];
-    CreateDirectoryW(widen(path, w), nullptr);
-#else
-    mkdir(path, 0755);
 #endif
 }
 
@@ -115,62 +52,9 @@ static bool exists(const char *path) {
 #endif
 }
 
-// Removes path, and all under it when it is a folder.
-static void remove_tree(const char *path) {
-    char inner[path_size];
-#if defined(_WIN32)
-    wchar_t w[path_size];
-    DWORD attributes = GetFileAttributesW(widen(path, w));
-    if (attributes == INVALID_FILE_ATTRIBUTES) return;
-    if (!(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-        DeleteFileW(w);
-        return;
-    }
-    snprintf(inner, sizeof inner, "%s/*", path);
-    wchar_t pattern[path_size];
-    WIN32_FIND_DATAW found;
-    HANDLE find = FindFirstFileW(widen(inner, pattern), &found);
-    for (bool more = find != INVALID_HANDLE_VALUE; more; more = FindNextFileW(find, &found)) {
-        if (wcscmp(found.cFileName, L".") == 0 || wcscmp(found.cFileName, L"..") == 0) continue;
-        char name[path_size];
-        narrow(found.cFileName, name);
-        snprintf(inner, sizeof inner, "%s/%s", path, name);
-        remove_tree(inner);
-    }
-    if (find != INVALID_HANDLE_VALUE) FindClose(find);
-    RemoveDirectoryW(w);
-#else
-    DIR *folder = opendir(path);
-    for (struct dirent *e; folder && (e = readdir(folder));) {
-        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
-        snprintf(inner, sizeof inner, "%s/%s", path, e->d_name);
-        struct stat info;
-        if (lstat(inner, &info) == 0 && S_ISDIR(info.st_mode)) remove_tree(inner);
-        else remove(inner);
-    }
-    if (folder) closedir(folder);
-    remove(path);
-#endif
-}
-
 // ---- the fixtures beside the executable, this process's own, removed as it exits
 
-static char exe_folder[path_size];
 static char fixtures[path_size]; // "cog-disk-tests-<process>": a file "<fixtures>.txt" beside it, and this folder
-
-static void put_file(const char *folder, const char *path, const char *text) {
-    char full[path_size];
-    snprintf(full, sizeof full, "%s/%s", folder, path);
-    for (char *slash = strchr(full + 1, '/'); slash; slash = strchr(slash + 1, '/')) {
-        *slash = '\0';
-        make_folder(full);
-        *slash = '/';
-    }
-    FILE *f = open_file(full, "wb");
-    if (!f) return;
-    fputs(text, f);
-    fclose(f);
-}
 
 static void remove_fixtures(void) {
     char path[path_size];
@@ -178,26 +62,6 @@ static void remove_fixtures(void) {
     remove_tree(path);
     snprintf(path, sizeof path, "%s/%s", exe_folder, fixtures);
     remove_tree(path);
-}
-
-// Finds the executable's folder once, into exe_folder.
-static void find_exe_folder(void) {
-    if (exe_folder[0]) return;
-#if defined(_WIN32)
-    wchar_t path[path_size];
-    DWORD length = GetModuleFileNameW(nullptr, path, path_size);
-    if (length == 0 || length == path_size) return;
-    narrow(path, exe_folder);
-#elif defined(__APPLE__)
-    char path[path_size];
-    uint32_t size = sizeof path;
-    if (_NSGetExecutablePath(path, &size) != 0 || !realpath(path, exe_folder)) return;
-#else
-    ssize_t length = readlink("/proc/self/exe", exe_folder, sizeof exe_folder - 1);
-    if (length <= 0) return;
-    exe_folder[length] = '\0';
-#endif
-    *strrchr(exe_folder, '/') = '\0';
 }
 
 // Writes the fixtures once: "<fixtures>.txt" holding "beside", and in the folder "inner.txt" holding "inner",
@@ -480,14 +344,14 @@ TEST(a_disk_at_the_root_reads_stats_and_lists_the_fixtures_beside_the_executable
 
 TEST(a_bundled_executable_ships_its_files_in_contents_resources_and_an_unbundled_one_beside_it) {
 #if defined(__APPLE__)
-    char *bundled = cog_disk_files_folder_of("/Applications/Game.app/Contents/MacOS/Game");
+    char *bundled = cog_apple_get_shipped_folder("/Applications/Game.app/Contents/MacOS/Game", "Resources");
     CHECK_EQ_STR("/Applications/Game.app/Contents/Resources", bundled);
     core_api->free(bundled);
-    char *loose = cog_disk_files_folder_of("/Users/me/game/bin/game");
+    char *loose = cog_apple_get_shipped_folder("/Users/me/game/bin/game", "Resources");
     CHECK_EQ_STR("/Users/me/game/bin", loose);
     core_api->free(loose);
     // An iOS bundle keeps its executable at its top.
-    char *ios = cog_disk_files_folder_of("/var/containers/Bundle/Application/X/Game.app/Game");
+    char *ios = cog_apple_get_shipped_folder("/var/containers/Bundle/Application/X/Game.app/Game", "Resources");
     CHECK_EQ_STR("/var/containers/Bundle/Application/X/Game.app", ios);
     core_api->free(ios);
 #else
@@ -881,54 +745,6 @@ TEST(on_windows_a_backslash_or_colon_fails_a_root_or_app_name_at_the_create_and_
 // Each child is a game started from its project's root, a temporary folder of its own, which it registers folders of.
 
 #if HAS_DISKS
-
-#if defined(_WIN32)
-#define SYSTEM "windows"
-#elif defined(__ANDROID__)
-#define SYSTEM "android"
-#elif defined(__linux__)
-#define SYSTEM "linux"
-#elif TARGET_OS_IOS
-#define SYSTEM "ios"
-#else
-#define SYSTEM "macos"
-#endif
-
-#if defined(__aarch64__)
-#define CPU "aarch64"
-#define OTHER_CPU "x86_64"
-#else
-#define CPU "x86_64"
-#define OTHER_CPU "aarch64"
-#endif
-
-static char project[path_size];
-
-static void go_to(const char *folder) {
-#if defined(_WIN32)
-    wchar_t w[path_size];
-    MultiByteToWideChar(CP_UTF8, 0, folder, -1, w, path_size);
-    CHECK(SetCurrentDirectoryW(w));
-#else
-    CHECK_EQ_INT(0, chdir(folder));
-#endif
-}
-
-static void remove_project(void) {
-    go_to(exe_folder); // Windows keeps a process's current folder from being removed
-    remove_tree(project);
-}
-
-// Composes the child on headless platform and starts it in its project's root, empty.
-static void start_in_a_project(void) {
-    test_register_headless();
-    test_get_apis();
-    find_exe_folder();
-    snprintf(project, sizeof project, "%s/cog-disk-tests-project-%lu", exe_folder, process_id());
-    make_folder(project);
-    atexit(remove_project);
-    go_to(project);
-}
 
 static cog_file_state settle_stat(const char *path, cog_fs_entry *info) {
     cog_file f = fs_api->stat(path);

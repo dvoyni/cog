@@ -580,7 +580,7 @@ COG_THREADSAFE cog_vec3 cog_mat4_transform_direction(cog_mat4 m, cog_vec3 direct
 
 The api's header, in `cog/plugins/platform.h`, which includes `cog/plugins/core.h` and `cog/math.h`.
 
-Main loop, window, events and lifecycle, input, platform info, device features, and what other plugins reach of platform. Files and text input, which platform's plugins implement too, are apis of their own (see fs and text_input). platform is an api, `cog_platform_api`, got as `platform_api` from the registry by `cog_platform_api_get()`, its fields named in this section by that pointer, `platform_api->set_window_size`. A call's log lines name it by its field, as `platform_api->vibrate: ...`. `cog_run`, which the game calls once from `main()`, stays a plain export, calling the registered platform's `run`, as `cog_test_run` calls its `test_run` (see The loop's run). Every other module reaches platform through the registry, so a wrapper of platform sees what gfx, audio, scene and ui ask of it, and a game's plugin in their place gets from it what they get. See architecture.md, Plugins.
+Main loop, window, events and lifecycle, input, platform info, device features, libraries loaded at run time, and what other plugins reach of platform. Files and text input, which platform's plugins implement too, are apis of their own (see fs and text_input). platform is an api, `cog_platform_api`, got as `platform_api` from the registry by `cog_platform_api_get()`, its fields named in this section by that pointer, `platform_api->set_window_size`. A call's log lines name it by its field, as `platform_api->vibrate: ...`. `cog_run`, which the game calls once from `main()`, stays a plain export, calling the registered platform's `run`, as `cog_test_run` calls its `test_run` (see The loop's run). Every other module reaches platform through the registry, so a wrapper of platform sees what gfx, audio, scene and ui ask of it, and a game's plugin in their place gets from it what they get. See architecture.md, Plugins.
 
 ### Its types and constants
 
@@ -848,6 +848,19 @@ On Android, `platform_api->vibrate` needs the `VIBRATE` permission in the game's
     // Device.
     COG_THREADSAFE void (*set_keep_awake)(bool awake);   // default true: the screen does not sleep while the game runs
     COG_THREADSAFE void (*vibrate)(float strength, float seconds);   // phone haptics; strength 0..1; nothing where unsupported
+```
+
+### Libraries
+
+A library a plugin needs, such as a store's, loaded by its file's name, never a path: a name that is NULL, empty or holds `/`, `\` or `:` does nothing and sets the last error, as a NULL library or name does for `platform_api->library_get_symbol`. The same library in two registered folders, or two parts of one, is an error too. See Libraries loaded at run time in architecture.md.
+
+```c
+    // Libraries loaded at run time.
+    // A library by its plain file name, such as "libsteam_api.so", from where cogtool puts it, then from the registered
+    // folders' lib/; NULL, with every path tried logged, where it is not found, and always on the web and iOS, where
+    // libraries are linked statically. Works in main() before cog_run too. Never unloaded.
+    COG_THREADSAFE void *(*library_load)(const char *name);
+    COG_THREADSAFE void *(*library_get_symbol)(void *library, const char *name);   // NULL, logging nothing, where it has none
 ```
 
 ### Tests
