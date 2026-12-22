@@ -97,3 +97,11 @@ _Avoid_: inline picture, inline image, sprite, emoji
 **Font run**:
 A part of a text whose letters come from another font than the text's own.
 _Avoid_: span, language span, font switch
+
+**Marker**:
+What a text's string holds to show an icon or to start or end a font run, read only where the text asks for it.
+_Avoid_: tag, escape sequence, BBCode
+
+**Markup**:
+A string's markers together, which a text asks to have read.
+_Avoid_: rich text, formatting
