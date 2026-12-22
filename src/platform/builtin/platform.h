@@ -10,8 +10,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// ---- Device (architecture.md, Platform info and device). device.c holds what every system shares: the arguments'
-// checks, and the device calls queued to the main thread. Each system answers the cog_system_ calls in files of its own.
+// ---- Device (architecture.md, Platform info and device). device.c holds what every system shares: the device calls
+// queued to the main thread, their arguments checked by base. Each system answers the cog_system_ calls in files of its
+// own.
 
 // Each system's, on the main thread: opens url, not NULL nor empty, in the system browser, logging why it could not.
 void cog_system_open_url(const char *url);

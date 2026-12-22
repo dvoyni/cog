@@ -438,6 +438,12 @@ COG_API void cog_run(void);   // called once from the game's main(), after the c
 // replaces current with cog's platform. Requires core.
 COG_API void *cog_platform_builtin_plugin(const void *current, uint32_t *out_version);
 
+// platform's headless constructor, registered in the builtin's place: it replaces current with a platform that has no
+// window system, for a server, a tool or a test with none. Its window is virtual, 1280×720 until set, and its frames
+// render into gfx's offscreen target; its input is only what a test injects; its files and platform info are the
+// machine's own. Requires core.
+COG_API void *cog_platform_headless_plugin(const void *current, uint32_t *out_version);
+
 static inline const cog_platform_api *cog_platform_api_get(void) {
     return (const cog_platform_api *)cog_plugin_get(COG_PLATFORM_API, COG_PLATFORM_API_VERSION);
 }

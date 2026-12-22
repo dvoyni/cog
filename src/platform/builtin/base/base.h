@@ -56,9 +56,9 @@ extern cog_loop_hooks cog_hooks;
 // are registered, since src/platform/run.c checked them before it called platform_run or platform_test_run.
 //
 // The registered gfx, got from the registry and kept once found, from any thread: NULL where the game composed none,
-// when cog_run and cog_test_run run headless, no window opening (cog_window_begin_frame) and nothing rendering. audio
-// and scene are the loop's own: without audio, there is no audio device; without scene, the default render draws
-// nothing and there are no debug shapes.
+// when nothing renders and no window of the system's opens (cog_window_begin_frame). audio and scene are the loop's
+// own: without audio, there is no audio device; without scene, the default render draws nothing and there are no debug
+// shapes.
 const cog_gfx_api *cog_loop_gfx_get(void);
 
 // cog_hooks' acquire and present where no test put its own in place: the window's or the offscreen target's frames,
@@ -75,8 +75,8 @@ void cog_loop_open_window(const cog_gfx_window *window);
 void cog_loop_drop_surface(void);
 
 // For an offscreen cog_test_run: gfx's device and the target of pixels' size, unless a test put its own acquire in
-// place or there is no gfx. True when it asked gfx for them, so a system whose device comes later waits for it.
-bool cog_loop_open_offscreen(cog_size (*pixels)(void));
+// place or there is no gfx. On the web, where the device comes later, cog_web_wait_for_offscreen_device waits for it.
+void cog_loop_open_offscreen(cog_size (*pixels)(void));
 
 // Starts the loop: logs cog's version, counts updates from cog_hooks.clock's time, and starts audio's mix. Called
 // once, before the first frame, by cog_run.
@@ -173,6 +173,14 @@ uint64_t cog_system_ram_available(void);
 void cog_apple_read_sysctl(const char *name, char *to, size_t size);
 void cog_apple_read_info(cog_system_info *info);
 #endif
+
+// ---- The device calls' arguments (architecture.md, Platform info and device): base/device.c's, from any thread
+
+// Whether platform_api->open_url may be given url: not NULL, not empty, and with a scheme. If not, fails call.
+bool cog_check_url(const char *call, const char *url);
+
+// Whether platform_api->vibrate may be given strength and seconds: from 0 to 1, and 0 or more. If not, fails call.
+bool cog_check_vibration(const char *call, float strength, float seconds);
 
 // ---- Tests (architecture.md, Testing). The thread's that cog_test_run was called on.
 
@@ -390,9 +398,14 @@ typedef struct cog_window_state {
 
 // The main thread's, at step 1. Once a setter has been called and while the window is not open, calls the system's
 // open with the changes asked so far, the size and resizability always set, to the defaults where the game set none;
-// Without gfx, none opens. open makes the window and gives NULL, or why it could not; then the engine cannot go on, so this fails it with the
-// reason (core_api->fail_engine). Once the window is open, calls apply with the changes asked since, if any.
+// without gfx, none opens. open makes the window and gives NULL, or why it could not; then the engine cannot go on, so
+// this fails it with the reason (core_api->fail_engine). Once the window is open, calls apply with the changes asked
+// since, if any.
 void cog_window_begin_frame(const char *(*open)(const cog_window_changes *), void (*apply)(const cog_window_changes *));
+// As cog_window_begin_frame, for a window that stands for none of the system's: it opens without gfx too, and the state
+// it opens in records no event, whatever cog_test_begin reported before.
+void cog_window_begin_virtual_frame(const char *(*open)(const cog_window_changes *),
+                                    void (*apply)(const cog_window_changes *));
 bool cog_window_is_open(void);  // the main thread's
 void cog_window_snapshot(void); // the main thread's, while no update runs: takes the state updates read
 
@@ -570,6 +583,22 @@ cog_fs_result cog_android_asset_index_list(const cog_android_asset_index *index,
 #endif
 
 #if defined(__wasm__)
+// ---- The web's entry points (architecture.md, Entry points), base/web/run.c's, which cog.js calls whatever
+// implementation runs: cog_web_start, which runs main, and the frames below. An implementation's run or test_run names
+// one of what follows, so a static link brings them along with it.
+
+// cog.js's, on every animation frame while it returns true: runs one frame of the loop. Once the game has quit, ends
+// the loop with cog_web_end_loop, as cog_run ends it natively, and returns false.
+bool cog_web_frame(void);
+
+// What ends cog_run's loop: cog_loop_stop, unless an implementation's run puts in place what ends its own devices too.
+extern void (*cog_web_end_loop)(void);
+
+// For cog_test_run, before its body, once cog_loop_open_offscreen has asked gfx for its device: waits for the browser's
+// frames until gfx has it, so that the body starts with it, as natively. Nothing where a test put its own acquire in
+// place, or there is no gfx.
+void cog_web_wait_for_offscreen_device(void);
+
 // ---- The web's test steps (architecture.md, Testing), base/web/frame.c's over its frame.js
 
 // cog.js's, through JSPI: suspends the game until the browser's next animation frame. Without JSPI, it traps.

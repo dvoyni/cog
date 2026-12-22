@@ -1032,7 +1032,7 @@ The loop itself, appended at the struct's end in 1.1.0. `cog_run` and `cog_test_
 
 ### Its name, version and getter
 
-Its name, version and getter, `cog_run`, and its plugin constructor, which `cog_plugin_register_builtins` registers after core's. `cog_platform_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+Its name, version and getter, `cog_run`, and its plugin constructors, builtin's, which `cog_plugin_register_builtins` registers after core's, and headless's (see Headless in architecture.md). `cog_platform_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_PLATFORM_API         "cog.platform"
@@ -1047,9 +1047,15 @@ void cog_run(void);   // called once from the game's main(), after the compositi
 // platform's plugin constructor, which cog_plugin_register_builtins registers under COG_PLATFORM_API, after core's: it
 // replaces current with cog's platform. Requires core.
 void *cog_platform_builtin_plugin(const void *current, uint32_t *out_version);
+
+// platform's headless constructor, registered in the builtin's place: it replaces current with a platform that has no
+// window system, for a server, a tool or a test with none. Its window is virtual, 1280×720 until set, and its frames
+// render into gfx's offscreen target; its input is only what a test injects; its files and platform info are the
+// machine's own. Requires core.
+void *cog_platform_headless_plugin(const void *current, uint32_t *out_version);
 ```
 
-**Requires:** core. **Uses if present:** gfx, audio and scene, which `cog_run` and `cog_test_run` reach through the registry, each by what its section's What `cog_run` calls gives: without gfx they run with no window opening and nothing rendered, and a windowed `cog_test_run` runs offscreen; without audio there is no audio device; without scene the default render draws nothing and there are no debug shapes. `cog_run` and `cog_test_run` require core and platform, and stop at once where either is missing: without core, a line on the console names it; without platform, a fatal log.
+**Requires:** core. **Uses if present:** gfx, audio and scene, which `cog_run` and `cog_test_run` reach through the registry, each by what its section's What `cog_run` calls gives: without gfx they run with no window opening, but for headless's virtual one, and nothing rendered, and a windowed `cog_test_run` runs offscreen; without audio there is no audio device; without scene the default render draws nothing and there are no debug shapes. `cog_run` and `cog_test_run` require core and platform, and stop at once where either is missing: without core, a line on the console names it; without platform, a fatal log.
 
 ## gfx
 
