@@ -306,6 +306,11 @@ typedef struct cog_gfx_object {
     cog_gfx_made made; // listed while made, but the screen's
 } cog_gfx_object;
 
+// The bytes of buffer's GPU buffer: its size rounded up to a multiple of 4, as one mapped at creation must have.
+static inline uint64_t cog_gfx_buffer_size_get(const cog_gfx_object *buffer) {
+    return (buffer->size + 3) & ~(uint64_t)3;
+}
+
 // The resource types, which destroy with cog_gfx_release, and which tests read objects through.
 extern const cog_resource_type cog_gfx_buffer_resource, cog_gfx_texture_resource, cog_gfx_sampler_resource;
 
@@ -462,6 +467,118 @@ bool cog_gfx_pass_check(const cog_gfx_pass *pass, cog_gfx_pass_plan *plan, const
 // Whether rect, in pixels from the target's top left, has no negative size and lies inside a target of size: failing
 // call if not.
 bool cog_gfx_rect_inside(cog_rect rect, cog_size size, const char *call);
+
+// Whether a drawing call may run: inside the render callback. Otherwise it fails call.
+bool cog_gfx_may_draw(const char *call);
+
+// Whether a pass is begun in the render callback, encoded or not; and whether it is encoded, not while it draws
+// nothing, refused or waiting for a texture.
+bool cog_gfx_in_pass(void);
+bool cog_gfx_is_pass_encoded(void);
+
+// What the pass encoded draws into, for its pipelines and scene's: all NONE outside one; and the size of its
+// attachments, {0, 0} outside one.
+cog_gfx_targets cog_gfx_pass_targets(void);
+cog_size cog_gfx_pass_size(void);
+
+// Whether the pass encoded renders into texture, as an attachment or a resolve.
+bool cog_gfx_pass_renders_into(const cog_gfx_object *texture);
+
+// Ends the pass begun, if any, and forgets what draws and dispatches were given: gfx_pass_end's, and the
+// implementation's to call as each frame ends, before it submits it.
+void cog_gfx_end_open_pass(void);
+
+// Draws and dispatches (api.md, Drawing; architecture.md, Graphics, Bindings, and Passes and drawing), draw.c's, on the
+// main thread. What is set is kept until replaced or the pass ends. Each draw or dispatch is checked against it, with
+// sizes read from cog's objects, and then handed to the hooks' encode_draw or encode_dispatch.
+
+// WebGPU's limits that bindings keep to: a buffer binding's offset is a multiple of the alignment; a uniform binding,
+// and so a data binding, holds at most the max uniform size; a pipeline layout has at most the max dynamic uniforms.
+constexpr uint32_t cog_gfx_uniform_alignment = 256;
+constexpr uint32_t cog_gfx_max_uniform_size = 65536;
+constexpr uint32_t cog_gfx_max_dynamic_uniforms = 8;
+
+// The most workgroups WebGPU guarantees along each dimension of a dispatch.
+constexpr uint32_t cog_gfx_max_workgroups = 65535;
+
+// A shader's binding, ordered by group, then binding, which bind group entries and dynamic offsets follow, and
+// whether it takes a dynamic offset: a uniform buffer among the first cog_gfx_max_dynamic_uniforms in that order. Its
+// layout entry then has one, so draws whose data bindings differ only in their bytes share a bind group.
+typedef struct cog_gfx_ordered {
+    const cog_wgsl_binding *binding;
+    bool dynamic;
+} cog_gfx_ordered;
+
+// Fills ordered, room for count, with bindings so ordered.
+void cog_gfx_order_bindings(const cog_wgsl_binding *bindings, uint32_t count, cog_gfx_ordered *ordered);
+
+// Where a data binding's bytes lie until the GPU reads them: the implementation's uniform buffer, and their place in
+// it.
+typedef struct cog_gfx_uniform {
+    void *buffer;
+    uint32_t offset;
+} cog_gfx_uniform;
+
+// A buffer, texture or sampler set: its object, held, or NULL while not ready.
+typedef struct cog_gfx_held_object {
+    uint64_t handle; // 0 for none set
+    cog_gfx_object *object;
+} cog_gfx_held_object;
+
+// What a binding is set to: one of the gfx kinds, or data.
+typedef enum cog_gfx_bound_kind {
+    COG_GFX_BOUND_BUFFER,
+    COG_GFX_BOUND_TEXTURE,
+    COG_GFX_BOUND_SAMPLER,
+    COG_GFX_BOUND_DATA,
+} cog_gfx_bound_kind;
+
+// A binding set into a slot.
+typedef struct cog_gfx_slot_binding {
+    cog_gfx_slot slot;
+    cog_gfx_bound_kind kind;
+    cog_gfx_held_object resource; // a buffer's, texture's or sampler's
+    uint64_t offset, size;        // a buffer's range, size 0 to its end; data's place in its uniform buffer
+    void *uniform_buffer;         // data's
+} cog_gfx_slot_binding;
+
+// A binding the pipeline's shader declares, as a draw finds it set: the binding, and the bytes a buffer's range covers.
+typedef struct cog_gfx_found_binding {
+    const cog_gfx_slot_binding *bound;
+    uint64_t size;
+} cog_gfx_found_binding;
+
+// The pipeline a draw or dispatch runs, and its bindings: the binding_count its shader declares, ordered, and beside
+// each what it was found set to, made and suiting it.
+typedef struct cog_gfx_bound_pipeline {
+    const cog_gfx_pipeline_object *pipeline;
+    const cog_gfx_ordered *order;
+    const cog_gfx_found_binding *found;
+} cog_gfx_bound_pipeline;
+
+// A draw as it was checked: nothing in it is refused by WebGPU but what only the device can tell. Indirect, its counts
+// are 0.
+typedef struct cog_gfx_draw_plan {
+    cog_gfx_bound_pipeline bound_pipeline;
+    const cog_gfx_held_object *vertex; // the 4 slots', made where the pipeline has a stride
+    const cog_gfx_object *index;       // NULL for a draw not indexed
+    cog_gfx_index_format index_format;
+    const cog_gfx_object *arguments; // an indirect draw's buffer, NULL for any other
+    uint64_t arguments_offset;       // where in arguments its own are
+    uint32_t first, count;           // the vertices, or an indexed draw's indices
+    uint32_t instance_count;
+} cog_gfx_draw_plan;
+
+// A dispatch as it was checked: of x by y by z workgroups, or of those arguments holds.
+typedef struct cog_gfx_dispatch_plan {
+    cog_gfx_bound_pipeline bound_pipeline;
+    uint32_t x, y, z;
+    const cog_gfx_object *arguments; // an indirect dispatch's buffer, NULL for any other
+    uint64_t arguments_offset;       // where in arguments its own are
+} cog_gfx_dispatch_plan;
+
+// Forgets what draws were given, letting go of what it held: cog_gfx_end_open_pass's.
+void cog_gfx_draw_reset(void);
 
 // Images (api.md, Textures; architecture.md, Graphics and External libraries): a PNG or JPEG file decoded into
 // pixels. Natively stb_image decodes it, in stb_image.c, whose internal linkage keeps every call to it there, at once.
@@ -815,6 +932,20 @@ typedef struct cog_gfx_device_hooks {
     cog_gfx_compiled (*pipeline_compile)(const cog_gfx_pipeline_desc *desc, const cog_gfx_shader_gpu *shader,
                                          cog_gfx_pipeline_gpu **gpu, char *why, size_t why_size);
     void (*pipeline_release)(cog_gfx_pipeline_gpu *gpu);
+    // Encodes a pass drawing into plan's attachments, whose textures base holds until it has ended; and its end. Only
+    // one is encoded at a time, inside the render callback or as the frame ends.
+    void (*encode_pass_begin)(const cog_gfx_pass_plan *plan);
+    void (*encode_pass_end)(void);
+    // Copies a data binding's bytes, at most cog_gfx_max_uniform_size, into the frame's uniform memory: where they lie
+    // until the GPU reads them.
+    cog_gfx_uniform (*uniform_write)(cog_bytes data);
+    // Encodes a checked draw into the pass, and a checked dispatch into a compute pass of its own on the frame's
+    // commands, in order with the passes around it: nothing, failing call, if the device refuses what it needs.
+    void (*encode_draw)(const cog_gfx_draw_plan *plan, const char *call);
+    void (*encode_dispatch)(const cog_gfx_dispatch_plan *plan, const char *call);
+    // Sets the pass's viewport, and its scissor, its edges rounded to whole pixels: rect lies inside the target.
+    void (*encode_viewport)(cog_rect rect);
+    void (*encode_scissor)(cog_rect rect);
 } cog_gfx_device_hooks;
 
 extern cog_gfx_device_hooks cog_gfx_hooks;
@@ -927,6 +1058,21 @@ cog_gfx_pipeline gfx_pipeline_create(cog_resource res, const cog_gfx_pipeline_de
 cog_gfx_pipeline gfx_pipeline_get(const char *id);
 cog_resource_state gfx_pipeline_get_state(cog_gfx_pipeline pipeline);
 void gfx_pipeline_destroy(cog_gfx_pipeline pipeline);
+void gfx_pass_begin(const cog_gfx_pass *pass);
+void gfx_pass_end(void);
+void gfx_set_pipeline(cog_gfx_pipeline pipeline);
+void gfx_set_vertex_buffers(const cog_gfx_buffer *buffers, uint32_t count);
+void gfx_set_index_buffer(cog_gfx_buffer buffer, cog_gfx_index_format format);
+void gfx_set_binding(cog_gfx_slot slot, cog_gfx_bind bind);
+void gfx_set_group(uint32_t group, const cog_gfx_bind *binds, uint32_t count);
+void gfx_set_viewport(cog_rect rect);
+void gfx_set_scissor(cog_rect rect);
+void gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t instance_count);
+void gfx_draw_indexed(uint32_t first_index, uint32_t index_count, uint32_t instance_count);
+void gfx_draw_indirect(cog_gfx_buffer buffer, uint64_t offset);
+void gfx_draw_indexed_indirect(cog_gfx_buffer buffer, uint64_t offset);
+void gfx_dispatch(uint32_t x, uint32_t y, uint32_t z);
+void gfx_dispatch_indirect(cog_gfx_buffer buffer, uint64_t offset);
 cog_gfx_readback_state gfx_readback_poll(cog_gfx_readback readback);
 cog_bytes gfx_readback_get_data(cog_gfx_readback readback);
 void gfx_readback_close(cog_gfx_readback readback);

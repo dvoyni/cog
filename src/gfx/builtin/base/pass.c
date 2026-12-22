@@ -1,5 +1,6 @@
-// Whether the render callback runs; and a pass's attachments and the rectangles drawn in it, checked before anything is
-// encoded (api.md, Passes and Drawing; architecture.md, Graphics, Passes and drawing; base.h), on the main thread.
+// Whether the render callback runs; and the pass begun in it, its attachments checked before anything is encoded, their
+// textures held while the implementation's hooks encode it, and the rectangles drawn in it checked (api.md, Passes and
+// Drawing; architecture.md, Graphics, Passes and drawing; base.h), on the main thread.
 
 #include "core/api.h"
 #include "gfx/builtin/base/base.h"
@@ -17,6 +18,12 @@ bool cog_gfx_rendering(void) {
 
 void cog_gfx_set_rendering(bool rendering) {
     is_rendering = rendering;
+}
+
+bool cog_gfx_may_draw(const char *call) {
+    if (is_rendering) return true;
+    core_api->fail_at_call(call, "valid only inside the render callback");
+    return false;
 }
 
 // What one colour sample of format costs in WebGPU's maxColorAttachmentBytesPerSample, and where in it it starts.
@@ -234,4 +241,88 @@ bool cog_gfx_rect_inside(cog_rect rect, cog_size size, const char *call) {
     core_api->fail_at_call(call, "rect {%g, %g, %g, %g} is not inside the pass's {%" PRId32 ", %" PRId32 "} target",
                      (double)rect.x, (double)rect.y, (double)rect.w, (double)rect.h, size.w, size.h);
     return false;
+}
+
+// ---- The pass begun
+
+static struct {
+    bool begun;
+    bool encoded;           // not one refused, or whose textures are not ready, which draws nothing
+    cog_gfx_pass_plan plan; // what it draws into while encoded, its textures held
+} begun_pass;
+
+bool cog_gfx_in_pass(void) {
+    return begun_pass.begun;
+}
+
+bool cog_gfx_is_pass_encoded(void) {
+    return begun_pass.encoded;
+}
+
+cog_gfx_targets cog_gfx_pass_targets(void) {
+    return begun_pass.plan.targets;
+}
+
+cog_size cog_gfx_pass_size(void) {
+    return begun_pass.plan.size;
+}
+
+bool cog_gfx_pass_renders_into(const cog_gfx_object *texture) {
+    if (!texture) return false;
+    for (int i = 0; i < 5; i++) {
+        const cog_gfx_attached *at = &begun_pass.plan.attached[i];
+        if (at->texture == texture || at->resolve == texture) return true;
+    }
+    return false;
+}
+
+// Holds plan's textures while its pass is encoded, or, if not hold, lets them go.
+static void hold_textures(const cog_gfx_pass_plan *plan, bool hold) {
+    for (int i = 0; i < 5; i++) {
+        cog_gfx_object *objects[] = {plan->attached[i].texture, plan->attached[i].resolve};
+        for (int j = 0; j < 2; j++) {
+            if (!objects[j]) continue;
+            if (hold)
+                cog_gfx_object_hold(objects[j]);
+            else
+                cog_gfx_object_drop(objects[j]);
+        }
+    }
+}
+
+void cog_gfx_end_open_pass(void) {
+    cog_gfx_draw_reset();
+    begun_pass.begun = false;
+    if (!begun_pass.encoded) return;
+    cog_gfx_hooks.encode_pass_end();
+    begun_pass.encoded = false;
+    hold_textures(&begun_pass.plan, false);
+    begun_pass.plan = (cog_gfx_pass_plan){};
+}
+
+void gfx_pass_begin(const cog_gfx_pass *pass) {
+    static const char call[] = "gfx_api->pass_begin";
+    if (!cog_gfx_may_draw(call)) return;
+    if (begun_pass.begun) {
+        core_api->fail_at_call(call, "a pass is begun already: end it first");
+        return;
+    }
+    // Refused or not ready, it is begun still, drawing nothing until it ends.
+    begun_pass.begun = true;
+    cog_gfx_pass_plan plan;
+    if (!cog_gfx_pass_check(pass, &plan, call)) return;
+    hold_textures(&plan, true);
+    begun_pass.plan = plan;
+    begun_pass.encoded = true;
+    cog_gfx_hooks.encode_pass_begin(&plan);
+}
+
+void gfx_pass_end(void) {
+    static const char call[] = "gfx_api->pass_end";
+    if (!cog_gfx_may_draw(call)) return;
+    if (!begun_pass.begun) {
+        core_api->fail_at_call(call, "no pass is begun");
+        return;
+    }
+    cog_gfx_end_open_pass();
 }

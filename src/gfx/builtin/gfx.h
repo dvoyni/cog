@@ -20,10 +20,13 @@ void cog_gfx_shader_release(cog_gfx_shader_gpu *gpu);
 cog_gfx_compiled cog_gfx_pipeline_compile(const cog_gfx_pipeline_desc *desc, const cog_gfx_shader_gpu *shader,
                                           cog_gfx_pipeline_gpu **gpu, char *why, size_t why_size);
 void cog_gfx_pipeline_release(cog_gfx_pipeline_gpu *gpu);
-
-// What the pass begun draws into, for scene's pipelines: all NONE outside one, and while the one begun draws nothing,
-// refused or waiting for a texture. The main thread's.
-cog_gfx_targets cog_gfx_pass_targets(void);
+void cog_gfx_encode_pass_begin(const cog_gfx_pass_plan *plan);
+void cog_gfx_encode_pass_end(void);
+cog_gfx_uniform cog_gfx_uniform_write(cog_bytes data);
+void cog_gfx_encode_draw(const cog_gfx_draw_plan *plan, const char *call);
+void cog_gfx_encode_dispatch(const cog_gfx_dispatch_plan *plan, const char *call);
+void cog_gfx_encode_viewport(cog_rect rect);
+void cog_gfx_encode_scissor(cog_rect rect);
 
 // The device and the window's surface or a test's offscreen target (architecture.md, Graphics, Main loop, Window,
 // Errors and Testing). On the web, cog.js's webgpu.h gives the device some frames after the window or a test's offscreen
@@ -102,21 +105,6 @@ extern bool cog_gfx_readbacks_held;
 // beside them, each named gfx_ and its field, in the struct's order, which cog_gfx_builtin_plugin puts in the api.
 bool gfx_is_format_supported(cog_gfx_format format);
 cog_gfx_format gfx_get_screen_format(void);
-void gfx_pass_begin(const cog_gfx_pass *pass);
-void gfx_pass_end(void);
-void gfx_set_pipeline(cog_gfx_pipeline pipeline);
-void gfx_set_vertex_buffers(const cog_gfx_buffer *buffers, uint32_t count);
-void gfx_set_index_buffer(cog_gfx_buffer buffer, cog_gfx_index_format format);
-void gfx_set_binding(cog_gfx_slot slot, cog_gfx_bind bind);
-void gfx_set_group(uint32_t group, const cog_gfx_bind *binds, uint32_t count);
-void gfx_set_viewport(cog_rect rect);
-void gfx_set_scissor(cog_rect rect);
-void gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t instance_count);
-void gfx_draw_indexed(uint32_t first_index, uint32_t index_count, uint32_t instance_count);
-void gfx_draw_indirect(cog_gfx_buffer buffer, uint64_t offset);
-void gfx_draw_indexed_indirect(cog_gfx_buffer buffer, uint64_t offset);
-void gfx_dispatch(uint32_t x, uint32_t y, uint32_t z);
-void gfx_dispatch_indirect(cog_gfx_buffer buffer, uint64_t offset);
 cog_gfx_readback gfx_read_texture(cog_gfx_texture texture, const cog_gfx_texture_region *region);
 cog_gfx_readback gfx_read_buffer(cog_gfx_buffer buffer, uint64_t offset, uint64_t size);
 const cog_resource_type *gfx_resource_type(cog_gfx_resource resource);

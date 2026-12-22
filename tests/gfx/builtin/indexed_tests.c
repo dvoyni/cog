@@ -339,7 +339,7 @@ TEST(indirect_draws_indexed_and_not_take_their_counts_at_an_offset_and_arguments
 
 static struct {
     cog_gfx_pipeline list, compute;
-    cog_gfx_buffer corners, square, indices, vertex_only, args;
+    cog_gfx_buffer corners, square, indices, three_indices, vertex_only, args;
     bool tried, indirect; // indirect: the device makes indirect buffers, so the refusals of their arguments are tried
     char errors[12][160];
 } refused;
@@ -378,6 +378,9 @@ static void render_refused(void *, cog_gfx_texture target) {
         gfx_api->set_index_buffer(refused.indices, COG_GFX_INDEX_U16);
         gfx_api->draw_indexed(4, 6, 1);
         keep_error(&count);
+        gfx_api->set_index_buffer(refused.three_indices, COG_GFX_INDEX_U16);
+        gfx_api->draw_indexed(0, 5, 1);
+        keep_error(&count);
         gfx_api->draw_indirect(refused.vertex_only, 0);
         keep_error(&count);
     }
@@ -411,6 +414,8 @@ static const struct {
     {"gfx_api->draw_indexed: no index buffer is set"},
     {"gfx_api->draw_indexed: the index buffer set lacks COG_GFX_BUFFER_INDEX usage"},
     {"gfx_api->draw_indexed: the draw reads indices 4 to 9, past the 6 the index buffer holds"},
+    // A buffer of 6 bytes is made of 8, as the GPU counts it.
+    {"gfx_api->draw_indexed: the draw reads indices 0 to 4, past the 4 the index buffer holds"},
     {"gfx_api->draw_indirect: the buffer lacks COG_GFX_BUFFER_INDIRECT usage"},
     {"gfx_api->draw_indirect: offset 2 is not a multiple of 4", true},
     {"gfx_api->draw_indexed_indirect: the 20 bytes of arguments at offset 0 run past the buffer's 16", true},
@@ -429,6 +434,8 @@ static void refusing(void) {
     refused.corners = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(corners_of));
     refused.square = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(square));
     refused.indices = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDEX, COG_BYTES(indices));
+    refused.three_indices =
+        gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_INDEX, (cog_bytes){indices, 6});
     refused.vertex_only = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(args));
     refused.indirect = makes_indirect_buffers();
     if (refused.indirect)
