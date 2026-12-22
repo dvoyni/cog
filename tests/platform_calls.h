@@ -11,8 +11,8 @@
 
 // The calls the wrapper saw since the child composed it, counted atomically, since jobs and updates call from workers.
 static struct test_platform_calls {
-    int64_t loop_queue, loop_time, loop_frames, clock, window_reported_size, size_ok, event_record, file_path_problem,
-        file_path_ok, log_write, file_read, test_body_ok, test_mouse_move, test_mouse_button_down, test_mouse_button_up;
+    int64_t loop_queue, loop_time, loop_frames, clock, window_reported_size, size_ok, event_record, log_write,
+        test_body_ok, is_test_without_audio, test_mouse_move, test_mouse_button_down, test_mouse_button_up;
 } test_platform_calls;
 
 static const cog_platform_api *test_platform_calls_wrapped;
@@ -55,29 +55,19 @@ static void test_platform_calls_event_record(cog_event_fn fn, void *payload) {
     test_platform_calls_wrapped->event_record(fn, payload);
 }
 
-static const char *test_platform_calls_file_path_problem(const char *path) {
-    TEST_PLATFORM_CALLS_COUNT(file_path_problem);
-    return test_platform_calls_wrapped->file_path_problem(path);
-}
-
-static bool test_platform_calls_file_path_ok(const char *call, const char *path) {
-    TEST_PLATFORM_CALLS_COUNT(file_path_ok);
-    return test_platform_calls_wrapped->file_path_ok(call, path);
-}
-
 static bool test_platform_calls_log_write(cog_log_level level, const char *line) {
     TEST_PLATFORM_CALLS_COUNT(log_write);
     return test_platform_calls_wrapped->log_write(level, line);
 }
 
-static cog_file test_platform_calls_file_read(const char *path) {
-    TEST_PLATFORM_CALLS_COUNT(file_read);
-    return test_platform_calls_wrapped->file_read(path);
-}
-
 static bool test_platform_calls_test_body_ok(const char *call) {
     TEST_PLATFORM_CALLS_COUNT(test_body_ok);
     return test_platform_calls_wrapped->test_body_ok(call);
+}
+
+static bool test_platform_calls_is_test_without_audio(void) {
+    TEST_PLATFORM_CALLS_COUNT(is_test_without_audio);
+    return test_platform_calls_wrapped->is_test_without_audio();
 }
 
 static void test_platform_calls_test_mouse_move(cog_vec2 position) {
@@ -95,9 +85,8 @@ static void test_platform_calls_test_mouse_button_up(cog_mouse_button button) {
     test_platform_calls_wrapped->test_mouse_button_up(button);
 }
 
-// The plugin constructor: current with its reaches, file_read and the mouse's test fields counted, at current's
-// version.
-static void *test_platform_calls_platform(const void *current, uint32_t *out_version) {
+// The API constructor: current with its reaches and the mouse's test fields counted, at current's version.
+static void *test_platform_calls_platform(void *, const void *current, uint32_t *out_version) {
     (void)out_version; // current's, which the wrapper reports as it is
     test_platform_calls_wrapped = (const cog_platform_api *)current;
     test_platform_calls_api = *test_platform_calls_wrapped;
@@ -108,11 +97,9 @@ static void *test_platform_calls_platform(const void *current, uint32_t *out_ver
     test_platform_calls_api.window_reported_size = test_platform_calls_window_reported_size;
     test_platform_calls_api.size_ok = test_platform_calls_size_ok;
     test_platform_calls_api.event_record = test_platform_calls_event_record;
-    test_platform_calls_api.file_path_problem = test_platform_calls_file_path_problem;
-    test_platform_calls_api.file_path_ok = test_platform_calls_file_path_ok;
     test_platform_calls_api.log_write = test_platform_calls_log_write;
-    test_platform_calls_api.file_read = test_platform_calls_file_read;
     test_platform_calls_api.test_body_ok = test_platform_calls_test_body_ok;
+    test_platform_calls_api.is_test_without_audio = test_platform_calls_is_test_without_audio;
     test_platform_calls_api.test_mouse_move = test_platform_calls_test_mouse_move;
     test_platform_calls_api.test_mouse_button_down = test_platform_calls_test_mouse_button_down;
     test_platform_calls_api.test_mouse_button_up = test_platform_calls_test_mouse_button_up;
@@ -122,7 +109,7 @@ static void *test_platform_calls_platform(const void *current, uint32_t *out_ver
 // A child's composition: the builtins, then the counting platform, and the apis filled.
 static inline void test_compose_counting_platform(void) {
     cog_plugin_register_builtins();
-    cog_plugin_register(COG_PLATFORM_API, test_platform_calls_platform);
+    cog_api_register(COG_PLATFORM_API, test_platform_calls_platform, nullptr);
     test_get_apis();
 }
 

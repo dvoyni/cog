@@ -40,8 +40,8 @@ static cog_gfx_text_info text_get_info(cog_gfx_text text) {
 
 static cog_gfx_api wrapped_gfx;
 
-// The plugin constructor: current with its text_get_info through the stand-in, at current's version.
-static void *wrap_gfx(const void *current, uint32_t *out_version) {
+// The API constructor: current with its text_get_info through the stand-in, at current's version.
+static void *wrap_gfx(void *, const void *current, uint32_t *out_version) {
     (void)out_version; // current's, which the wrapper reports as it is
     real_gfx = current;
     wrapped_gfx = *real_gfx;
@@ -50,7 +50,7 @@ static void *wrap_gfx(const void *current, uint32_t *out_version) {
 }
 
 void layout_compose(void) {
-    cog_plugin_register(COG_GFX_API, wrap_gfx);
+    cog_api_register(COG_GFX_API, wrap_gfx, nullptr);
 }
 
 // One layout of every root, in seconds, as ui_place_root lays each out.

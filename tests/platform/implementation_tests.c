@@ -1,7 +1,8 @@
 // Platform through its api alone, on each implementation in turn, builtin's offscreen and headless's, to check that
 // they agree on what a test injects and what it reads back: the steps' updates and time, the window's state and events,
 // the keyboard, text, mouse, fingers and gamepads, suspending and resuming, closing and quitting, a missing file, the
-// machine's info, and the errors of what is refused (api.md, platform; architecture.md, Headless platform and Testing).
+// machine's info, the errors of what is refused, the plugins' lifetimes, under cog_run too, and whether a test asked
+// for no audio (api.md, platform; architecture.md, Headless platform, A plugin's lifetime and Testing).
 // Each runs in a child, composed without gfx, so that it opens no window of the system's and makes no GPU device.
 
 #include "cog.h"
@@ -25,10 +26,10 @@ static void count_update(void *) {
     updates++;
 }
 
-// Runs check as the body on the platform constructor makes, each step an update long.
-static void run_on(cog_plugin_constructor constructor, void (*check)(void)) {
-    cog_plugin_register(COG_CORE_API, cog_core_builtin_plugin);
-    cog_plugin_register(COG_PLATFORM_API, constructor);
+// Runs check as the body on the platform register_platform registers, each step an update long.
+static void run_on(void (*register_platform)(void), void (*check)(void)) {
+    cog_core_builtin_register();
+    register_platform();
     test_get_apis();
     checks = check;
     platform_api->on_update(count_update, nullptr);
@@ -38,10 +39,10 @@ static void run_on(cog_plugin_constructor constructor, void (*check)(void)) {
 // The children of a check, on_builtin_<check> and on_headless_<check>.
 #define ON_BOTH(check)                                                                                                 \
     TEST_CHILD(on_builtin_##check) {                                                                                   \
-        run_on(cog_platform_builtin_plugin, check);                                                                    \
+        run_on(cog_platform_builtin_register, check);                                                                  \
     }                                                                                                                  \
     TEST_CHILD(on_headless_##check) {                                                                                  \
-        run_on(cog_platform_headless_plugin, check);                                                                   \
+        run_on(cog_platform_headless_register, check);                                                                 \
     }
 
 // Both children of check pass, and write the same after the version's line, which is left in headless.
@@ -125,7 +126,7 @@ static void check_window_and_loop(void) {
     CHECK_EQ_STR("rbc", take_told());
     CHECK_EQ_INT(800, platform_api->get_window_size().w);
     CHECK_EQ_FLOAT(600, platform_api->get_window_safe_area().h, 0);
-    CHECK_EQ_FLOAT(300, platform_api->get_window_keyboard_area().y, 0);
+    CHECK_EQ_FLOAT(300, text_input_api->get_keyboard_area().y, 0);
     CHECK_EQ_FLOAT(1.5, platform_api->get_window_scale(), 0);
     CHECK(!platform_api->has_window_focus());
     CHECK(platform_api->is_window_minimized());
@@ -181,6 +182,178 @@ TEST(builtin_and_headless_both_quit_as_the_window_closes_with_no_callback) {
     CHECK_BOTH(check_close, &child);
 }
 
+// ---- the plugins' lifetimes
+
+static char heard[256];
+
+// What was heard since the last call, which it gives until the next.
+static const char *take_heard(void) {
+    static char taken[sizeof heard];
+    memcpy(taken, heard, sizeof heard);
+    memset(heard, 0, sizeof heard);
+    return taken;
+}
+
+static void hear(const char *what, const char *plugin) {
+    CHECK_EQ_UINT(0, core_api->job_get_thread_index()); // the main thread's
+    size_t length = strlen(heard);
+    snprintf(heard + length, sizeof heard - length, "%s%s ", what, plugin);
+}
+
+static void hear_init(void *plugin) {
+    hear("init", plugin);
+}
+
+static uint64_t frames_heard;
+
+static void hear_frame(void *plugin) {
+    hear("frame", plugin);
+    frames_heard++;
+}
+
+static void hear_suspend(void *plugin) {
+    hear("suspend", plugin);
+}
+
+static void hear_resume(void *plugin) {
+    hear("resume", plugin);
+}
+
+static void hear_shutdown(void *plugin) {
+    hear("shutdown", plugin);
+}
+
+static void hear_queued_work(void *) {
+    hear("queued", "");
+}
+
+static void register_two_lifetimes(void) {
+    static const cog_plugin_lifetime hearing_lifetime = {hear_init, hear_frame, hear_suspend, hear_resume,
+                                                         hear_shutdown};
+    cog_plugin_register_lifetime(&hearing_lifetime, "1");
+    cog_plugin_register_lifetime(&hearing_lifetime, "2");
+}
+
+static void check_lifetimes(void) {
+    CHECK_EQ_STR("init1 init2 ", take_heard());
+    platform_api->loop_queue(hear_queued_work, nullptr, 0);
+    step();
+    CHECK_EQ_STR("queued frame1 frame2 ", take_heard());
+    platform_api->test_window_minimize(true);
+    for (int i = 0; i < 2; i++) step();
+    CHECK_EQ_STR("frame1 frame2 frame1 frame2 ", take_heard());
+    platform_api->test_app_suspend();
+    CHECK_EQ_STR("", take_heard());
+    step();
+    CHECK_EQ_STR("frame1 frame2 suspend2 suspend1 ", take_heard());
+    for (int i = 0; i < 2; i++) step();
+    CHECK_EQ_STR("", take_heard());
+    platform_api->test_app_resume();
+    CHECK_EQ_STR("resume1 resume2 ", take_heard());
+    step();
+    CHECK_EQ_STR("frame1 frame2 ", take_heard());
+}
+
+static void run_with_lifetimes_on(void (*register_platform)(void)) {
+    register_two_lifetimes();
+    run_on(register_platform, check_lifetimes);
+    CHECK_EQ_STR("shutdown2 shutdown1 ", take_heard());
+}
+
+TEST_CHILD(on_builtin_check_lifetimes) {
+    run_with_lifetimes_on(cog_platform_builtin_register);
+}
+
+TEST_CHILD(on_headless_check_lifetimes) {
+    run_with_lifetimes_on(cog_platform_headless_register);
+}
+
+TEST(on_builtin_and_headless_cog_test_run_runs_the_lifetimes_a_frame_a_step_but_not_while_suspended) {
+    struct test_child child;
+    CHECK_BOTH(check_lifetimes, &child);
+}
+
+// The first frame's update takes what was heard before it, and the second's quits.
+static char heard_by_first_update[sizeof heard];
+
+static void update_quitting_on_the_second(void *) {
+    if (++updates == 1) memcpy(heard_by_first_update, heard, sizeof heard);
+    if (updates == 2) platform_api->quit();
+}
+
+static void quit_with_lifetimes_on(void (*register_platform)(void)) {
+    cog_core_builtin_register();
+    register_platform();
+    test_get_apis();
+    register_two_lifetimes();
+    platform_api->on_update(update_quitting_on_the_second, nullptr);
+    cog_run();
+    CHECK_EQ_STR("init1 init2 frame1 frame2 ", heard_by_first_update);
+    CHECK_EQ_UINT(2 * platform_api->loop_frames(), frames_heard);
+    CHECK(!platform_api->is_test_without_audio());
+    static const char last[] = "shutdown2 shutdown1 ";
+    CHECK(strlen(heard) > strlen(last));
+    CHECK_EQ_STR(last, heard + strlen(heard) - strlen(last));
+}
+
+TEST_CHILD(on_builtin_quit_with_lifetimes) {
+    quit_with_lifetimes_on(cog_platform_builtin_register);
+}
+
+TEST_CHILD(on_headless_quit_with_lifetimes) {
+    quit_with_lifetimes_on(cog_platform_headless_register);
+}
+
+TEST(on_builtin_and_headless_cog_run_runs_init_before_the_first_frame_frame_at_each_and_shutdown_last) {
+    SKIP_QUITTING_ON_IOS();
+    struct test_child child;
+    CHECK_BOTH(quit_with_lifetimes, &child);
+}
+
+// ---- whether the test asked for no audio device
+
+static bool without_audio_at_init;
+
+static void read_without_audio(void *) {
+    without_audio_at_init = platform_api->is_test_without_audio();
+}
+
+static int body_empty(void *) {
+    return 0;
+}
+
+static void run_asking_for_no_audio_on(void (*register_platform)(void), bool no_audio) {
+    cog_core_builtin_register();
+    register_platform();
+    test_get_apis();
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.init = read_without_audio}, nullptr);
+    CHECK(!platform_api->is_test_without_audio());
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = no_audio}, body_empty, nullptr));
+    CHECK_EQ_INT(no_audio, without_audio_at_init);
+}
+
+TEST_CHILD(on_builtin_ask_for_no_audio) {
+    run_asking_for_no_audio_on(cog_platform_builtin_register, true);
+}
+
+TEST_CHILD(on_headless_ask_for_no_audio) {
+    run_asking_for_no_audio_on(cog_platform_headless_register, true);
+}
+
+TEST_CHILD(on_builtin_ask_for_audio) {
+    run_asking_for_no_audio_on(cog_platform_builtin_register, false);
+}
+
+TEST_CHILD(on_headless_ask_for_audio) {
+    run_asking_for_no_audio_on(cog_platform_headless_register, false);
+}
+
+TEST(on_builtin_and_headless_a_plugin_s_init_reads_whether_the_test_asked_for_no_audio) {
+    struct test_child child;
+    CHECK_BOTH(ask_for_no_audio, &child);
+    CHECK_BOTH(ask_for_audio, &child);
+}
+
 // ---- input
 
 // The events of the last update, each its kind with what tells it from another.
@@ -210,8 +383,8 @@ static void check_input(void) {
     platform_api->test_gamepad_axis(1, COG_GAMEPAD_LEFT_X, -0.5f);
     step();
     CHECK(platform_api->is_key_pressed(COG_KEY_A) && platform_api->is_key_repeated(COG_KEY_A));
-    CHECK_EQ_STR("A", platform_api->get_text_input());
-    CHECK_EQ_STR("né", platform_api->get_text_composition().text);
+    CHECK_EQ_STR("A", text_input_api->get_text_input());
+    CHECK_EQ_STR("né", text_input_api->get_text_composition().text);
     CHECK(platform_api->is_mouse_button_pressed(COG_MOUSE_RIGHT) && platform_api->is_mouse_button_down(COG_MOUSE_LEFT));
     CHECK_EQ_FLOAT(41, platform_api->get_mouse_position().y, 0);
     CHECK(platform_api->is_gamepad_button_pressed(1, COG_GAMEPAD_SOUTH));
@@ -242,16 +415,16 @@ TEST(builtin_and_headless_read_the_same_injected_input_and_the_us_names_of_the_k
 // ---- files, the machine and what is refused
 
 static void check_files_and_machine(void) {
-    cog_file file = platform_api->file_read("no such file");
-    while (platform_api->file_poll(file) == COG_FILE_PENDING) step();
-    CHECK_EQ_INT(COG_FILE_NOT_FOUND, platform_api->file_poll(file));
-    platform_api->file_close(file);
+    cog_file file = fs_api->read("no such file");
+    while (fs_api->poll(file) == COG_FILE_PENDING) step();
+    CHECK_EQ_INT(COG_FILE_NOT_FOUND, fs_api->poll(file));
+    fs_api->close(file);
 
     cog_platform_info info = platform_api->get_platform_info();
     CHECK_EQ_STR("", info.gpu_vendor);
     CHECK_EQ_STR("", info.gpu_name);
     printf("%d %s %s %s %s %s %u %llu %s\n", info.platform, info.os_name, info.os_version, info.device_vendor,
-           info.device_name, info.cpu_name, info.cpu_cores, (unsigned long long)info.ram_total, info.locale);
+           info.device_name, info.cpu_name, info.cpu_cores, (unsigned long long)info.ram_total, locale_api->get_language());
 }
 
 ON_BOTH(check_files_and_machine)
@@ -267,14 +440,14 @@ static void check_refusals(void) {
     platform_api->set_window_min_size((cog_size){1, -1});
     platform_api->set_window_orientation((cog_orientation)9);
     platform_api->set_cursor((cog_cursor)99);
-    platform_api->set_text_input((cog_text_input)99);
+    text_input_api->set_text_input((cog_text_input)99);
     platform_api->set_update_rate(-1, 0);
-    platform_api->open_url(nullptr);
-    platform_api->open_url("");
-    platform_api->open_url("C:\\Windows");
+    browser_api->open_url(nullptr, 0);
+    browser_api->open_url("", 0);
+    browser_api->open_url("C:\\Windows", 0);
     platform_api->vibrate(2, 1);
     platform_api->vibrate(1, INFINITY);
-    platform_api->file_read("../up");
+    fs_api->read("../up");
     platform_api->test_key_down(COG_KEY_COUNT);
     platform_api->test_window_scale(0);
     platform_api->test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
@@ -288,6 +461,6 @@ ON_BOTH(check_refusals)
 TEST(builtin_and_headless_refuse_the_same_arguments_with_the_same_errors) {
     struct test_child child;
     CHECK_BOTH(check_refusals, &child);
-    CHECK(strstr(child.output, "ERROR: platform_api->open_url: url \"C:\\Windows\" has no scheme, such as https:\n"));
+    CHECK(strstr(child.output, "ERROR: browser_api->open_url: url \"C:\\Windows\" has no scheme, such as https:\n"));
     CHECK(strstr(child.output, "ERROR: platform_api->vibrate: strength is 2, not from 0 to 1\n"));
 }

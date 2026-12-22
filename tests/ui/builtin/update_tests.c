@@ -122,7 +122,7 @@ BODY(updating_through_a_counting_platform)
 
 TEST_CHILD(ui_updates_through_a_counting_platform) {
     test_register_headless();
-    cog_plugin_register(COG_PLATFORM_API, test_platform_calls_platform);
+    cog_api_register(COG_PLATFORM_API, test_platform_calls_platform, nullptr);
     test_compose_stand_ins();
     run_offscreen(body_updating_through_a_counting_platform);
 }
@@ -155,7 +155,7 @@ BODY(updating_through_a_counting_ecs)
 
 TEST_CHILD(ui_updates_through_a_counting_ecs) {
     test_register_headless();
-    cog_plugin_register(COG_ECS_API, test_ecs_calls_ecs);
+    cog_api_register(COG_ECS_API, test_ecs_calls_ecs, nullptr);
     test_compose_stand_ins();
     run_offscreen(body_updating_through_a_counting_ecs);
 }
@@ -194,7 +194,7 @@ BODY(updating_through_a_counting_scene)
 
 TEST_CHILD(ui_updates_through_a_counting_scene) {
     test_register_headless();
-    cog_plugin_register(COG_SCENE_API, test_scene_calls_scene);
+    cog_api_register(COG_SCENE_API, test_scene_calls_scene, nullptr);
     test_compose_stand_ins();
     run_offscreen(body_updating_through_a_counting_scene);
 }

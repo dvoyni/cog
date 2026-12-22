@@ -1,7 +1,7 @@
-// Android's answers to platform info (api.md, Platform info; architecture.md, Platform info and device; base.h): the
-// version, the device, the SoC and the language are system properties, and the CPU's name, where the kernel gives one,
-// and the RAM are read from /proc as on Linux, so a plain executable run through adb shell tells them too; the cores
-// are those the system has, online or not.
+// Android's answers to platform info (api.md, Platform info and locale; architecture.md, Platform info and device;
+// base.h): the version, the device, the SoC and the language are system properties, and the CPU's name, where the
+// kernel gives one, and the RAM are read from /proc as on Linux, so a plain executable run through adb shell tells them
+// too; the cores are those the system has, online or not.
 
 #include "platform/builtin/base/base.h"
 #include "platform/builtin/base/posix/proc.h"

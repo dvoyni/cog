@@ -21,18 +21,21 @@ const sources = [_]Sources{
     // The registry, outside every implementation.
     .{ .dir = "core", .files = &.{ "builtins.c", "plugin.c" } },
     .{ .dir = "core/builtin", .files = &.{ "api.c", "arena.c", "data.c", "error.c", "handle.c", "job.c", "log.c", "memory.c", "random.c", "resource.c", "sync.c" } },
-    .{ .dir = "core/builtin/posix", .files = &.{ "thread.c", "time.c", "wait.c" } },
+    .{ .dir = "core/builtin/posix", .files = &.{ "folder.c", "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/builtin/apple", .files = &.{"wait.c"} },
-    .{ .dir = "core/builtin/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },
-    .{ .dir = "core/builtin/web", .files = &.{ "time.c", "wait.c" } },
+    .{ .dir = "core/builtin/windows", .files = &.{ "folder.c", "thread.c", "time.c", "wait.c" } },
+    .{ .dir = "core/builtin/web", .files = &.{ "folder.c", "time.c", "wait.c" } },
     // cog_run and cog_test_run, outside every implementation.
     .{ .dir = "platform", .files = &.{"run.c"} },
     .{ .dir = "platform/builtin", .files = &.{ "api.c", "device.c" } },
     // What reaches no device, for another implementation too: the loop with the tests' steps, the events, the input, the
     // window's records, the device calls' checks, the machine's info, the web's entry points, and the files with their packs and disks, native/disk.c's backend over each
     // system's calls, folders and names' case, and on Android the APK's assets too.
-    .{ .dir = "platform/builtin/base", .files = &.{ "device.c", "events.c", "files.c", "info.c", "input.c", "loop.c", "pack.c", "test.c", "window.c" } },
-    .{ .dir = "platform/builtin/base/native", .files = &.{ "disk.c", "sleep.c" } },
+    .{ .dir = "platform/builtin/base", .files = &.{ "device.c", "events.c", "files.c", "fs.c", "info.c", "input.c", "library.c", "loop.c", "pack.c", "test.c", "text_input.c", "window.c" } },
+    .{ .dir = "platform/builtin/base/native", .files = &.{ "disk.c", "registered.c", "sleep.c" } },
+    // Loading libraries, which iOS links statically.
+    .{ .dir = "platform/builtin/base/native", .files = &.{"library.c"}, .except = &.{.ios} },
+    .{ .dir = "platform/builtin/base/posix", .files = &.{"library.c"}, .except = &.{.ios} },
     .{ .dir = "platform/builtin/base/posix", .files = &.{"disk.c"} },
     // /proc's fields.
     .{ .dir = "platform/builtin/base/posix", .files = &.{"proc.c"}, .only = &.{ .linux, .android } },
@@ -41,7 +44,7 @@ const sources = [_]Sources{
     .{ .dir = "platform/builtin/base/macos", .files = &.{"info.c"} },
     .{ .dir = "platform/builtin/base/ios", .files = &.{"info.m"} },
     .{ .dir = "platform/builtin/base/web", .files = &.{ "disk.c", "frame.c", "info.c", "run.c" } },
-    .{ .dir = "platform/builtin/base/windows", .files = &.{ "disk.c", "info.c" } },
+    .{ .dir = "platform/builtin/base/windows", .files = &.{ "disk.c", "info.c", "library.c" } },
     .{ .dir = "platform/builtin/base/android", .files = &.{ "assets.c", "disk.c", "info.c" } },
     // The keys of evdev codes, which Linux's keys and Android's scan codes are.
     .{ .dir = "platform/builtin/posix", .files = &.{"evdev_keys.c"}, .only = &.{ .linux, .android } },
@@ -77,6 +80,10 @@ const sources = [_]Sources{
     .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "debug.c", "embedded.c", "entity.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
     .{ .dir = "ui/builtin", .files = &.{ "api.c", "clip.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
     .{ .dir = "tween/builtin", .files = &.{ "api.c", "easing.c", "marker.c", "override.c", "path.c", "sequence.c", "timeline.c" } },
+    .{ .dir = "storefront/standalone", .files = &.{"api.c"} },
+    .{ .dir = "storefront/steam", .files = &.{ "api.c", "browser.c", "keyboard.c", "language.c", "open.c", "stats.c", "store_page.c" }, .except = &.{ .web, .ios, .android } },
+    // Where there is no Steam, the plugin registers nothing.
+    .{ .dir = "storefront/steam", .files = &.{"unsupported.c"}, .only = &.{ .web, .ios, .android } },
 };
 
 /// The systems whose libraries embed SDL_GameControllerDB (architecture.md, Input).
@@ -137,12 +144,13 @@ const test_programs = [_]Sources{
     .{ .dir = "core", .files = &.{ "arena_tests.c", "handle_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "time_tests.c", "builtin/error_tests.c", "builtin/job_tests.c", "builtin/plugin_tests.c", "builtin/read_tests.c", "builtin/resource_tests.c", "builtin/sync_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     // On the web, its disks read what is served beside its page.
-    .{ .dir = "platform", .windowed = true, .web_files = "platform/served", .files = &.{ "implementation_tests.c", "registry_tests.c", "web_disk_tests.c", "builtin/android_activity_tests.c", "builtin/android_assets_tests.c", "builtin/android_gamepad_tests.c", "builtin/android_input_tests.c", "builtin/android_insets_tests.c", "builtin/android_lifecycle_tests.c", "builtin/android_log_tests.c", "builtin/android_text_tests.c", "builtin/android_window_tests.c", "builtin/cog_test_tests.c", "builtin/compose_tests.c", "builtin/cursor_tests.c", "builtin/device_tests.c", "builtin/dinput_tests.c", "builtin/disk_tests.c", "builtin/display_tests.c", "builtin/evdev_tests.c", "builtin/event_tests.c", "builtin/files_tests.c", "builtin/gamecontroller_tests.c", "builtin/gamepad_mapping_tests.c", "builtin/gamepad_tests.c", "builtin/ibus_tests.c", "builtin/input_tests.c", "builtin/ios_keys_tests.c", "builtin/ios_touch_tests.c", "builtin/ios_window_tests.c", "builtin/keys_tests.c", "builtin/lifecycle_tests.c", "builtin/loop_tests.c", "builtin/mouse_tests.c", "builtin/pack_tests.c", "builtin/text_tests.c", "builtin/wayland_keys_tests.c", "builtin/wayland_mouse_tests.c", "builtin/wayland_tests.c", "builtin/web_audio_tests.c", "builtin/web_device_tests.c", "builtin/web_gamepad_tests.c", "builtin/web_keyboard_tests.c", "builtin/web_pointer_tests.c", "builtin/web_window_tests.c", "builtin/win32_keys_tests.c", "builtin/win32_mouse_tests.c", "builtin/win32_tests.c", "builtin/win32_window_tests.c", "builtin/window_tests.c", "builtin/x11_keys_tests.c", "builtin/x11_mouse_tests.c", "builtin/x11_tests.c", "builtin/xinput_tests.c", "headless/run_tests.c", "headless/window_tests.c" } },
+    .{ .dir = "platform", .windowed = true, .web_files = "platform/served", .library = "platform/builtin/library/carried.c", .files = &.{ "implementation_tests.c", "locale_browser_tests.c", "registry_tests.c", "web_disk_tests.c", "builtin/android_activity_tests.c", "builtin/android_assets_tests.c", "builtin/android_gamepad_tests.c", "builtin/android_input_tests.c", "builtin/android_insets_tests.c", "builtin/android_lifecycle_tests.c", "builtin/android_log_tests.c", "builtin/android_text_tests.c", "builtin/android_window_tests.c", "builtin/cog_test_tests.c", "builtin/compose_tests.c", "builtin/cursor_tests.c", "builtin/device_tests.c", "builtin/dinput_tests.c", "builtin/disk_tests.c", "builtin/display_tests.c", "builtin/evdev_tests.c", "builtin/event_tests.c", "builtin/files_tests.c", "builtin/gamecontroller_tests.c", "builtin/gamepad_mapping_tests.c", "builtin/gamepad_tests.c", "builtin/ibus_tests.c", "builtin/input_tests.c", "builtin/ios_keys_tests.c", "builtin/ios_touch_tests.c", "builtin/ios_window_tests.c", "builtin/keys_tests.c", "builtin/library_tests.c", "builtin/lifecycle_tests.c", "builtin/loop_tests.c", "builtin/mouse_tests.c", "builtin/pack_tests.c", "builtin/text_tests.c", "builtin/wayland_keys_tests.c", "builtin/wayland_mouse_tests.c", "builtin/wayland_tests.c", "builtin/web_audio_tests.c", "builtin/web_device_tests.c", "builtin/web_gamepad_tests.c", "builtin/web_keyboard_tests.c", "builtin/web_pointer_tests.c", "builtin/web_window_tests.c", "builtin/win32_keys_tests.c", "builtin/win32_mouse_tests.c", "builtin/win32_tests.c", "builtin/win32_window_tests.c", "builtin/window_tests.c", "builtin/x11_keys_tests.c", "builtin/x11_mouse_tests.c", "builtin/x11_tests.c", "builtin/xinput_tests.c", "headless/run_tests.c", "headless/window_tests.c" } },
     .{ .dir = "gfx", .windowed = true, .files = &.{ "implementation_tests.c", "builtin/atlas_loss_tests.c", "builtin/atlas_tests.c", "builtin/bindings_tests.c", "builtin/buffer_tests.c", "builtin/caret_tests.c", "builtin/compute_tests.c", "builtin/device_tests.c", "builtin/draw_tests.c", "builtin/font_tests.c", "builtin/glyph_tests.c", "builtin/image_tests.c", "builtin/includes_tests.c", "builtin/indexed_tests.c", "builtin/loaders_tests.c", "builtin/loss_tests.c", "builtin/pass_tests.c", "builtin/pipeline_tests.c", "builtin/preprocessor_tests.c", "builtin/quit_tests.c", "builtin/readback_tests.c", "builtin/reflect_tests.c", "builtin/resources_tests.c", "builtin/sampler_tests.c", "builtin/screen_tests.c", "builtin/shader_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/texture_tests.c", "builtin/web_device_tests.c", "builtin/web_loss_tests.c", "headless/frames_tests.c", "headless/resources_tests.c" } },
     .{ .dir = "ecs", .files = &.{ "layout_tests.c", "builtin/change_tests.c", "builtin/command_tests.c", "builtin/command_thread_tests.c", "builtin/component_tests.c", "builtin/destroy_tests.c", "builtin/query_tests.c", "builtin/removal_tests.c", "builtin/stamp_tests.c", "builtin/storage_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/draw_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/loss_tests.c", "builtin/material_tests.c", "builtin/mesh_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "ui", .shards = 3, .files = &.{ "example_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
+    .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "menus.c", "sounds.c" } },
@@ -185,6 +193,10 @@ const Sources = struct {
     /// A folder under `tests/` whose files are served beside a test
     /// program's page on the web, laid out as an example's (`addShipped`).
     web_files: ?[]const u8 = null,
+    /// A file under `tests/` that is built into a shared library, whose bytes
+    /// a test program embeds as `<carried_library>`, to write out and load;
+    /// not on the web and iOS, which load none.
+    library: ?[]const u8 = null,
     /// Whether a test program opens windows, as platform's and gfx's do: it
     /// runs while no other windowed program does (`runAlongside`), whole.
     windowed: bool = false,
@@ -491,7 +503,8 @@ fn wgpuFunctions(b: *std.Build) []const []const u8 {
 /// cogtool's runs on a desktop host only, given `cogtool` built for it, the
 /// fixture folder and cog's own icon after the filter, then the game its
 /// bundles are made of, linked statically and against `dynamic`, then
-/// `dynamic` itself. `-Dkcov` runs each one under kcov and merges the reports
+/// `dynamic` itself, then the game that uses Steam's plugin, linked the same
+/// two ways. `-Dkcov` runs each one under kcov and merges the reports
 /// into `zig-out/kcov/`, checked where no filter leaves tests out
 /// (architecture.md, Testing). On the web,
 /// `tests/web/runner.js` runs each in Playwright's Chromium. On Android,
@@ -533,9 +546,11 @@ fn addTests(b: *std.Build, o: Options, tests: TestOptions, cog: *std.Build.Step.
                 bundledGameResources(b, if (o.target.query.isNative()) exe else cogtoolExe(b, b.graph.host, .fast))
             else
                 null;
-            run.addArtifactArg(bundledGame(b, o, .{ .static = libcog }, resources));
-            run.addArtifactArg(bundledGame(b, o, .{ .dynamic = dynamic.? }, resources));
+            run.addArtifactArg(bundledGame(b, o, "bundled", .{ .static = libcog }, resources));
+            run.addArtifactArg(bundledGame(b, o, "bundled", .{ .dynamic = dynamic.? }, resources));
             run.addArtifactArg(dynamic.?);
+            run.addArtifactArg(bundledGame(b, o, "steam_game", .{ .static = libcog }, null));
+            run.addArtifactArg(bundledGame(b, o, "steam_game", .{ .dynamic = dynamic.? }, null));
             step.dependOn(&run.step);
             program_step.dependOn(&run.step);
         }
@@ -564,20 +579,20 @@ fn bundledGameResources(b: *std.Build, cogtool: *std.Build.Step.Compile) std.Bui
     return run.addOutputDirectoryArg("resources");
 }
 
-/// The game cogtool's tests bundle, `tests/cogtool/bundled.c`, linked as a
+/// A game cogtool's tests bundle, `tests/cogtool/<name>.c`, linked as a
 /// game links (architecture.md, Repository), statically or against the
 /// dynamic library, which it finds beside it: on macOS and Linux by the rpath
 /// of their zips' link lines. On Windows it links `resources`, the folder
 /// `bundledGameResources` gives.
-fn bundledGame(b: *std.Build, o: Options, link: GameLink, resources: ?std.Build.LazyPath) *std.Build.Step.Compile {
-    const mod = gameModule(b, o, b.path("tests/cogtool/bundled.c"), &example_flags, link);
+fn bundledGame(b: *std.Build, o: Options, name: []const u8, link: GameLink, resources: ?std.Build.LazyPath) *std.Build.Step.Compile {
+    const mod = gameModule(b, o, b.path(b.fmt("tests/cogtool/{s}.c", .{name})), &example_flags, link);
     if (link == .dynamic) switch (o.target.result.os.tag) {
         .macos => mod.addRPathSpecial("@executable_path"),
         .linux => mod.addRPathSpecial("$ORIGIN"),
         else => {},
     };
     if (resources) |folder| mod.addWin32ResourceFile(.{ .file = folder.path(b, "resources.rc") });
-    return targetExe(b, o, b.fmt("bundled-{t}", .{link}), mod);
+    return targetExe(b, o, b.fmt("{s}-{t}", .{ name, link }), mod);
 }
 
 /// The runs of the test program `p`, built against `libraries`, and
@@ -701,10 +716,24 @@ fn testModule(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources) *
         mod.addIncludePath(b.path(b.fmt("examples/{s}", .{p.dir})));
         mod.addCSourceFiles(.{ .root = b.path(b.fmt("examples/{s}", .{p.dir})), .files = p.game, .flags = &example_flags });
     }
+    if (p.library) |file| if (OsDir.native.builds(o.target.result) and !OsDir.ios.builds(o.target.result))
+        mod.addEmbedPath(buildCarriedLibrary(b, o, file));
     mod.addObjectFile(libraries.cog);
     if (libraries.wgpu) |wgpu| mod.linkLibrary(wgpu);
     linkWgpuNeeds(mod, o.target.result);
     return mod;
+}
+
+/// The folder holding `carried_library`, the shared library built for the
+/// target from `file`, under `tests/`.
+fn buildCarriedLibrary(b: *std.Build, o: Options, file: []const u8) std.Build.LazyPath {
+    const mod = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true, .sanitize_c = .off, .strip = true });
+    mod.addCSourceFile(.{ .file = b.path(b.fmt("tests/{s}", .{file})), .flags = &c_flags });
+    const lib = b.addLibrary(.{ .name = "carried", .linkage = .dynamic, .root_module = mod });
+    useNdk(o, lib);
+    const folder = b.addWriteFiles();
+    _ = folder.addCopyFile(lib.getEmittedBin(), "carried_library");
+    return folder.getDirectory();
 }
 
 /// The run of a web test program, `exe`, `p`'s, by `tests/web/runner.js` in
@@ -1131,13 +1160,13 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
         calls.addFileArg(b.path(b.fmt("src/{s}/{s}", .{ s.dir, f })));
     };
     for (public_headers) |h| calls.addFileInput(b.path(h));
-    step.dependOn(&headerProgram(b, o, "calls_static", calls_c, &.{"-std=c23"}, .{ .static = static }).step);
+    addCallsRuns(b, o, step, "calls_static", calls_c, .{ .static = static });
 
     // A game registering its components in main() gets the ids after scene's, which keep theirs, with each library.
     const components = b.path("tests/headers/components.c");
     step.dependOn(&headerProgram(b, o, "components_static", components, &(.{"-std=c11"} ++ strict), .{ .static = static }).step);
     const lib = dynamic orelse return;
-    step.dependOn(&headerProgram(b, o, "calls_dynamic", calls_c, &.{"-std=c23"}, .{ .dynamic = lib }).step);
+    addCallsRuns(b, o, step, "calls_dynamic", calls_c, .{ .dynamic = lib });
     step.dependOn(&headerProgram(b, o, "components_dynamic", components, &(.{"-std=c11"} ++ strict), .{ .dynamic = lib }).step);
 
     // The dynamic library exports exactly the headers' functions, and on
@@ -1171,9 +1200,10 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// The headers under include/cog/, each api's in plugins/, by their paths under include/, in cog.h's order, each a
 /// section of api.md's.
 const module_headers = [_][]const u8{
-    "cog/plugin.h",        "cog/plugins/core.h",  "cog/math.h",        "cog/plugins/platform.h",
-    "cog/plugins/gfx.h",   "cog/plugins/audio.h", "cog/plugins/ecs.h", "cog/plugins/scene.h",
-    "cog/plugins/ui.h",    "cog/plugins/tween.h", "cog/test.h",
+    "cog/plugin.h",      "cog/plugins/core.h",   "cog/math.h",               "cog/plugins/platform.h",
+    "cog/plugins/fs.h",  "cog/plugins/locale.h", "cog/plugins/browser.h",    "cog/plugins/text_input.h",
+    "cog/plugins/gfx.h", "cog/plugins/audio.h",  "cog/plugins/ecs.h",        "cog/plugins/scene.h",
+    "cog/plugins/ui.h",  "cog/plugins/tween.h",  "cog/plugins/storefront.h", "cog/test.h",
 };
 
 /// cog.h and the headers it includes, which the zips carry.
@@ -1229,7 +1259,22 @@ fn headerObject(b: *std.Build, o: Options, name: []const u8, file: std.Build.Laz
 /// Builds a check program against the headers, linked against a cog library if one is given, and runs it on the
 /// host, where it must succeed and print nothing.
 fn headerProgram(b: *std.Build, o: Options, name: []const u8, file: std.Build.LazyPath, flags: []const []const u8, link: GameLink) *std.Build.Step.Run {
-    const run = b.addRunArtifact(targetExe(b, o, name, gameModule(b, o, file, flags, link)));
+    return silentRun(b, targetExe(b, o, name, gameModule(b, o, file, flags, link)));
+}
+
+/// api_check's calls program, run twice, the builtins composed and then each other implementation with no builtin there,
+/// but for a plugin that takes parameters.
+fn addCallsRuns(b: *std.Build, o: Options, step: *std.Build.Step, name: []const u8, file: std.Build.LazyPath, link: GameLink) void {
+    const exe = targetExe(b, o, name, gameModule(b, o, file, &.{"-std=c23"}, link));
+    step.dependOn(&silentRun(b, exe).step);
+    const others = silentRun(b, exe);
+    others.addArg("others");
+    step.dependOn(&others.step);
+}
+
+/// A run of exe that must exit with 0 and print nothing, skipped where the host cannot run it.
+fn silentRun(b: *std.Build, exe: *std.Build.Step.Compile) *std.Build.Step.Run {
+    const run = b.addRunArtifact(exe);
     run.expectExitCode(0);
     run.expectStdOutEqual("");
     run.expectStdErrEqual("");
@@ -1342,14 +1387,14 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 
 /// `zig build check-plugins`: what a game leaves out of its composition is
 /// never linked into it (tests/build/plugins.c; architecture.md, Plugins and
-/// Headless). A program composed without audio, `tests/build/no_audio.c`, holds
-/// none of the symbols audio's sources for the target define globally, its
-/// vendored libraries' included. One composed of headless platform, gfx and
-/// audio, `tests/build/headless.c`, holds none of those the three builtins'
-/// files outside `base/` define, nor any of wgpu-native's, and where the
-/// target is the host it runs, with no display.
+/// Headless). A program composed without audio and storefront,
+/// `tests/build/no_audio.c`, holds none of the symbols their sources for the
+/// target define globally, audio's vendored libraries' included. One composed
+/// of headless platform, gfx and audio, `tests/build/headless.c`, holds none of
+/// those the three builtins' files outside `base/` define, nor any of
+/// wgpu-native's, and where the target is the host it runs, with no display.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
-    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, or platform's, gfx's and audio's devices");
+    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio and storefront, or platform's, gfx's and audio's devices");
     const checker = b.addExecutable(.{
         .name = "plugins-symbols",
         .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
@@ -1357,13 +1402,14 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     checker.root_module.addCSourceFile(.{ .file = b.path("tests/build/plugins.c"), .flags = &c_flags });
 
     const no_audio = PluginsProgram.add(b, o, static, checker, "no_audio");
-    no_audio.checkPart(.{ .dir = "audio" }, "audio's", "cog_audio_builtin_plugin");
+    no_audio.checkPart(.{ .dir = "audio" }, "audio's", "cog_audio_builtin_register");
+    no_audio.checkPart(.{ .dir = "storefront" }, "storefront's", "cog_storefront_standalone_register");
     step.dependOn(&no_audio.check.step);
 
     const headless = PluginsProgram.add(b, o, static, checker, "headless");
     for ([_][]const u8{ "platform", "gfx", "audio" }) |module| {
         const dir = b.fmt("{s}/builtin", .{module});
-        headless.checkPart(.{ .dir = dir, .except = b.fmt("{s}/base", .{dir}) }, b.fmt("builtin {s}'s", .{module}), b.fmt("cog_{s}_builtin_plugin", .{module}));
+        headless.checkPart(.{ .dir = dir, .except = b.fmt("{s}/base", .{dir}) }, b.fmt("builtin {s}'s", .{module}), b.fmt("cog_{s}_builtin_register", .{module}));
     }
     // Its C API, the only way into it, and its own crates name wgpu. The rest of its archive is Rust's runtime, which
     // any program may hold, since a linker takes C's math functions from it.
@@ -1821,7 +1867,8 @@ fn cogtoolExe(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
 
 /// Adds cogtool's files for `t` to `mod`, its main.c only `with_main`.
 fn addCogtool(b: *std.Build, mod: *std.Build.Module, t: std.Target, with_main: bool) void {
-    // The pack format's path rules, shared with platform's reader, and the
+    // The pack format's path rules, shared with platform's reader, the mark of
+    // Steam's plugin (src/storefront/steam/mark.h), and the
     // stb libraries its icons are made with (icons.c).
     mod.addIncludePath(b.path("src"));
     mod.addIncludePath(b.path("vendor/stb"));
@@ -2549,7 +2596,7 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
 
         const run_step = b.step(b.fmt("run-{s}", .{name}), b.fmt("Build the {s} example for the host and run it", .{name}));
         if (compile.kind == .exe and !web) {
-            run_step.dependOn(&exampleRun(b, compile, folder).step);
+            run_step.dependOn(&exampleRun(b, compile, folder, path).step);
         } else {
             run_step.dependOn(&b.addFail(b.fmt("run-{s} runs the example on the host: leave out -Dtarget", .{name})).step);
         }
@@ -2820,10 +2867,17 @@ fn addShipped(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, s
 
 /// Runs an example's program from its folder, which every run repeats. Its
 /// saves go to a home of the build's own in its cache, `examples-home`, kept
-/// from run to run, never to the user's.
-fn exampleRun(b: *std.Build, compile: *std.Build.Step.Compile, folder: std.Build.LazyPath) *std.Build.Step.Run {
+/// from run to run, never to the user's. The storefront example, which saves
+/// nothing, runs as a game under development does, in its source folder
+/// `path`, where its `plugin-files/` and `steam_appid.txt` are, and with the
+/// user's home, in which Steam's library finds the running Steam.
+fn exampleRun(b: *std.Build, compile: *std.Build.Step.Compile, folder: std.Build.LazyPath, path: []const u8) *std.Build.Step.Run {
     const run = std.Build.Step.Run.create(b, b.fmt("run {s}", .{compile.name}));
     run.addFileArg(folder.path(b, compile.out_filename));
+    if (std.mem.eql(u8, compile.name, "storefront")) {
+        run.setCwd(b.path(path));
+        return run;
+    }
     run.setCwd(.cache_root);
     run.setEnvironmentVariable("HOME", "examples-home");
     // Windows' user data folder.

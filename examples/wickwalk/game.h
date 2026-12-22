@@ -6,10 +6,11 @@
 
 #include <cog.h>
 
-// The core, the platform, the gfx, the audio, the ecs, the scene and the ui every file calls through: main.c gets them
-// right after the composition; the tests' harness fills its own.
+// The core, the platform, the files, the gfx, the audio, the ecs, the scene and the ui every file calls through: main.c
+// gets them right after the composition; the tests' harness fills its own.
 extern const cog_core_api *core_api;
 extern const cog_platform_api *platform_api;
+extern const cog_fs_api *fs_api;
 extern const cog_gfx_api *gfx_api;
 extern const cog_audio_api *audio_api;
 extern const cog_ecs_api *ecs_api;
@@ -59,7 +60,7 @@ extern const cog_gfx_text_style help_style;   // each line's block hangs from it
 extern const cog_vec2 goal_at, controls_at;   // where the lines' nodes are, in art pixels
 
 // The levels, played in this order and round again, each an id that levels.c's loader makes from data.pack: a level
-// file of settings, which names the level's map, read with platform_api->resource_read, and its stones' materials,
+// file of settings, which names the level's map, read with fs_api->resource_read, and its stones' materials,
 // which load with it as its dependencies. The level is CPU data holding a level, below.
 enum { LEVEL_COUNT = 3 };
 extern const char *const level_ids[LEVEL_COUNT];

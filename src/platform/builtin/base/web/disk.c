@@ -275,14 +275,18 @@ static bool check_name(const char *call, const char *what, const char *name, boo
 }
 
 cog_fs platform_fs_create_disk(const char *root) {
-    if (!check_name("platform_api->fs_create_disk", "root", root, false)) return (cog_fs){};
+    if (!check_name("fs_api->create_disk", "root", root, false)) return (cog_fs){};
     return platform_fs_create(&disk_writer.reader, make_disk(nullptr, root));
+}
+
+cog_fs cog_fs_create_registered(void) {
+    return (cog_fs){};
 }
 
 cog_fs_rw platform_fs_rw_create_disk(const char *app_name, const char *root) {
     if (!app_name) app_name = "cog-engine";
-    if (!check_name("platform_api->fs_rw_create_disk", "app name", app_name, true) ||
-        !check_name("platform_api->fs_rw_create_disk", "root", root, false))
+    if (!check_name("fs_api->rw_create_disk", "app name", app_name, true) ||
+        !check_name("fs_api->rw_create_disk", "root", root, false))
         return (cog_fs_rw){};
     return platform_fs_rw_create(&disk_writer, make_disk(app_name, root));
 }

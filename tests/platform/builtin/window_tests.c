@@ -162,7 +162,7 @@ TEST(without_a_setter_no_window_opens_and_the_first_opens_it_at_1280_by_720_resi
 TEST_CHILD(records_text_input_without_asking_for_the_window) {
     cog_plugin_register_builtins();
     test_get_apis();
-    platform_api->set_text_input(COG_TEXT_INPUT_EMAIL);
+    text_input_api->set_text_input(COG_TEXT_INPUT_EMAIL);
     begin_frame();
     CHECK_EQ_UINT(0, opens);
     platform_api->set_window_title("cog");
@@ -172,7 +172,7 @@ TEST_CHILD(records_text_input_without_asking_for_the_window) {
     CHECK_EQ_INT(COG_TEXT_INPUT_EMAIL, opened_with.text_input);
     begin_frame();
     CHECK_EQ_UINT(0, applies);
-    platform_api->set_text_input(COG_TEXT_INPUT_OFF);
+    text_input_api->set_text_input(COG_TEXT_INPUT_OFF);
     begin_frame();
     CHECK_EQ_UINT(1, applies);
     CHECK(applied_with.text_input_set);
@@ -191,10 +191,10 @@ TEST_CHILD(records_the_text_input_area_only_where_it_changed) {
     test_get_apis();
     platform_api->set_window_title("cog");
     begin_frame();
-    platform_api->set_text_input_area((cog_rect){0, 0, 0, 0}, 0);
+    text_input_api->set_text_input_area((cog_rect){0, 0, 0, 0}, 0);
     begin_frame();
     CHECK_EQ_UINT(0, applies);
-    platform_api->set_text_input_area((cog_rect){10, 20, 200, 30}, 50);
+    text_input_api->set_text_input_area((cog_rect){10, 20, 200, 30}, 50);
     begin_frame();
     CHECK_EQ_UINT(1, applies);
     CHECK(applied_with.text_input_area_set);
@@ -203,15 +203,15 @@ TEST_CHILD(records_the_text_input_area_only_where_it_changed) {
     CHECK_EQ_FLOAT(200, applied_with.text_input_area.w, 0);
     CHECK_EQ_FLOAT(30, applied_with.text_input_area.h, 0);
     CHECK_EQ_FLOAT(50, applied_with.text_input_caret_x, 0);
-    platform_api->set_text_input_area((cog_rect){10, 20, 200, 30}, 50);
+    text_input_api->set_text_input_area((cog_rect){10, 20, 200, 30}, 50);
     begin_frame();
     CHECK_EQ_UINT(1, applies);
-    platform_api->set_text_input_area((cog_rect){10, 20, 200, 30}, 60);
-    platform_api->set_text_input_area((cog_rect){10, 20, 200, 30}, 50);
+    text_input_api->set_text_input_area((cog_rect){10, 20, 200, 30}, 60);
+    text_input_api->set_text_input_area((cog_rect){10, 20, 200, 30}, 50);
     begin_frame();
     CHECK_EQ_UINT(2, applies);
     CHECK_EQ_FLOAT(50, applied_with.text_input_caret_x, 0);
-    platform_api->set_text_input(COG_TEXT_INPUT_TEXT);
+    text_input_api->set_text_input(COG_TEXT_INPUT_TEXT);
     begin_frame();
     CHECK_EQ_UINT(3, applies);
     CHECK(!applied_with.text_input_area_set);
@@ -234,8 +234,8 @@ TEST_CHILD(changes_nothing_for_bad_arguments) {
     CHECK_EQ_STR("platform_api->set_window_title: title is NULL", core_api->get_last_error());
     platform_api->set_window_orientation((cog_orientation)3);
     CHECK_EQ_STR("platform_api->set_window_orientation: orientation 3 is not a cog_orientation", core_api->get_last_error());
-    platform_api->set_text_input((cog_text_input)(COG_TEXT_INPUT_PASSWORD + 1));
-    CHECK_EQ_STR("platform_api->set_text_input: kind 7 is not a cog_text_input", core_api->get_last_error());
+    text_input_api->set_text_input((cog_text_input)(COG_TEXT_INPUT_PASSWORD + 1));
+    CHECK_EQ_STR("text_input_api->set_text_input: kind 7 is not a cog_text_input", core_api->get_last_error());
     begin_frame();
     CHECK_EQ_UINT(0, opens);
     platform_api->set_window_title("cog");
@@ -254,7 +254,7 @@ TEST(a_size_or_minimum_size_with_a_side_of_0_or_less_a_null_title_or_no_cog_orie
     CHECK(strstr(child.output, "platform_api->set_window_min_size: {320, -1}: a side is 0 or less\n"));
     CHECK(strstr(child.output, "platform_api->set_window_title: title is NULL\n"));
     CHECK(strstr(child.output, "platform_api->set_window_orientation: orientation 3 is not a cog_orientation\n"));
-    CHECK(strstr(child.output, "platform_api->set_text_input: kind 7 is not a cog_text_input\n"));
+    CHECK(strstr(child.output, "text_input_api->set_text_input: kind 7 is not a cog_text_input\n"));
     CHECK(strstr(child.output, "platform_api->set_window_size: {-1, 600}: a side is 0 or less\n"));
 }
 
@@ -458,7 +458,7 @@ static void update_until_rendered(void *) {
     updates++;
     if (updates == 1) platform_api->set_window_title("cog");
     if (__atomic_load_n(&renders, __ATOMIC_ACQUIRE)) {
-        keyboard_area = platform_api->get_window_keyboard_area();
+        keyboard_area = text_input_api->get_keyboard_area();
         platform_api->quit();
     }
 }

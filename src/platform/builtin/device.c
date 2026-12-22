@@ -1,6 +1,6 @@
 // The device calls, shared by every system: queued to the main thread, where each system's cog_system_ calls answer
-// them, once base's checks have passed their arguments (api.md, Device; architecture.md, Platform info and device;
-// platform.h).
+// them, once base's checks have passed their arguments (api.md, Device and browser; architecture.md, Platform info and
+// device; platform.h).
 //
 // Keep-awake's wish is an atomic any thread sets; the main thread makes the system's state follow it while the engine
 // runs.
@@ -19,8 +19,10 @@ static void open_queued_url(void *url) {
     cog_url_opener(url);
 }
 
-void platform_open_url(const char *url) {
-    if (cog_check_url("platform_api->open_url", url)) platform_loop_queue(open_queued_url, url, strlen(url) + 1);
+// COG_BROWSER_EXTERNAL changes nothing: the system's browser is the external one.
+void platform_open_url(const char *url, uint32_t flags) {
+    if (cog_check_url("browser_api->open_url", url, flags))
+        platform_loop_queue(open_queued_url, url, strlen(url) + 1);
 }
 
 // Whether the game wants keep-awake, an atomic. Queued work runs only in frames, between cog_device_start and

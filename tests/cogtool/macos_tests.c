@@ -1,7 +1,8 @@
 // cogtool bundle macos (architecture.md, Shipping: macOS), through its command line: its refusals and the .app's
 // layout on every host; off a Mac, the app unsigned with a warning; on a Mac, Apple's own tools reading what it wrote,
 // and the bundled game run from Contents/MacOS. The build passes, after cogtool's arguments, the game linked
-// statically and dynamically, then the dynamic library, which on macOS is libcog.dylib.
+// statically and dynamically, then the dynamic library, which on macOS is libcog.dylib, then the game that uses Steam's
+// plugin, linked statically and dynamically.
 
 // stat, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
@@ -31,18 +32,22 @@ typedef struct inputs {
 // The game's name, which names the app, with what XML escapes.
 #define GAME_NAME "Tom & Jerry"
 
+// Copies the file at source to name in the scratch folder, making the folders it is in; its path.
+static const char *copy_to_scratch(const char *name, const char *source) {
+    size_t size;
+    uint8_t *bytes = read_file(source, &size);
+    const char *path = bytes ? write_scratch(name, "") : nullptr;
+    bool ok = path && write_file(path, bytes, size);
+    free(bytes);
+    return ok ? path : nullptr;
+}
+
 // A bundle into out, of game, from a cog zip's folder holding NOTICES.txt, and lib/libcog.dylib copied from library
 // where given, and a files folder holding level.txt and sub/data.bin.
 static inputs make_inputs(const char *out, const char *game, const char *library) {
     inputs in = {in_scratch(out), in_scratch("cog/"), in_scratch("files/"), game};
     write_file(in_scratch("cog/NOTICES.txt"), notices_text, sizeof notices_text - 1);
-    if (library) {
-        in_scratch("cog/lib/");
-        size_t size;
-        uint8_t *bytes = read_file(library, &size);
-        if (bytes) write_file(in_scratch("cog/lib/libcog.dylib"), bytes, size);
-        free(bytes);
-    }
+    if (library) copy_to_scratch("cog/lib/libcog.dylib", library);
     write_file(in_scratch("files/level.txt"), level_text, sizeof level_text - 1);
     in_scratch("files/sub/");
     write_file(in_scratch("files/sub/data.bin"), "\x00\x01\x02", 3);
@@ -276,6 +281,107 @@ SCRATCH_TEST(off_a_mac_the_app_is_written_unsigned_with_a_warning_and_sign_is_re
 #endif
 }
 
+// ---- --plugin-files
+
+// Writes a plugin's folder: a library for every Mac and one for its CPU, copied from the one at source, and a file in
+// every part of res/, with those of another system.
+static const char *make_plugin(const char *source) {
+    copy_to_scratch("plugin/macos/lib/libother.dylib", source);
+    copy_to_scratch("plugin/macos-aarch64/lib/libstore.dylib", source);
+    write_scratch("plugin/linux-x86_64/lib/libstore.so", "linux's");
+    write_scratch("plugin/all/res/licenses/store.txt", "every system's");
+    write_scratch("plugin/macos/res/macos.txt", "macos's");
+    // Named as a library is, in a place of its own.
+    write_scratch("plugin/macos-aarch64/res/libstore.dylib", "no library");
+    write_scratch("plugin/linux/res/linux.txt", "linux's");
+    return in_scratch("plugin");
+}
+
+// Checks the app holds what make_plugin's folder has for it, its libraries those at source.
+static void check_plugin(const inputs *in, const char *source) {
+    CHECK(same_code(source, in_app(in, "Contents/Frameworks/libother.dylib")));
+    CHECK(same_code(source, in_app(in, "Contents/Frameworks/libstore.dylib")));
+    CHECK(has_text(in_app(in, "Contents/Resources/licenses/store.txt"), "every system's"));
+    CHECK(has_text(in_app(in, "Contents/Resources/macos.txt"), "macos's"));
+    CHECK(has_text(in_app(in, "Contents/Resources/libstore.dylib"), "no library"));
+    CHECK(!exists(in_app(in, "Contents/Frameworks/libstore.so")));
+    CHECK(!exists(in_app(in, "Contents/Resources/linux.txt")));
+}
+
+// The library the tests' plugin carries: on a Mac, the one the build passes, since codesign signs only real code;
+// elsewhere a stand-in. NULL on a Mac without the build's.
+static const char *plugin_library(void) {
+#if defined(__APPLE__)
+    return test_arg(5);
+#else
+    return write_scratch("a library", "a stand-in");
+#endif
+}
+
+SCRATCH_TEST(the_apps_frameworks_hold_the_plugin_files_libraries_and_its_resources_their_res) {
+    inputs in = make_inputs("out", game(false), nullptr);
+    NEEDS_GAME(in.game);
+    const char *library = plugin_library();
+    BUNDLE_OK(in, "--category", "puzzle-games", "--plugin-files", make_plugin(library), in.game);
+    check_app(&in, base_name(in.game), nullptr);
+    check_plugin(&in, library);
+
+    // None without a library.
+    in = make_inputs("without", in.game, nullptr);
+    CHECK(write_scratch("resources/all/res/font.txt", "a font"));
+    BUNDLE_OK(in, "--plugin-files", in_scratch("resources"), in.game);
+    CHECK(has_text(in_app(&in, "Contents/Resources/font.txt"), "a font"));
+    CHECK(!exists(in_app(&in, "Contents/Frameworks")));
+}
+
+SCRATCH_TEST(bundle_macos_refuses_a_plugin_library_brought_twice_in_either_case_and_a_res_file_in_the_icons_place) {
+    inputs in = make_inputs("out", fake_game(nullptr), nullptr);
+    const char *one = write_scratch("first/macos/lib/libstore.dylib", "one");
+    const char *two = write_scratch("second/macos-aarch64/lib/libStore.dylib", "two");
+    char text[2 * sizeof(path_buffer) + 64];
+    snprintf(text, sizeof text, "%s: in the place of %s in the bundle; keep one", two, one);
+    BUNDLE_FAILS(in, text, "--plugin-files", in_scratch("first"), "--plugin-files", in_scratch("second"), in.game);
+    CHECK(write_scratch("icon/all/res/AppIcon.icns", "icns"));
+    BUNDLE_FAILS(in, "AppIcon.icns: in the place of AppIcon.icns, which", "--plugin-files", in_scratch("icon"),
+                 in.game);
+}
+
+SCRATCH_TEST(a_mac_game_using_steams_plugin_needs_steams_library_in_its_frameworks) {
+    static const char needs[] = "no --plugin-files folder holds Steam's library, libsteam_api.dylib; copy it from the "
+                                "Steamworks SDK into macos-aarch64/lib/ of one";
+    const char *library = write_scratch("libcog.dylib", "a library");
+    // Linked statically, a game holds the mark, and dynamically it imports the register function.
+    inputs in = make_inputs("out", fake_game(nullptr), nullptr);
+    CHECK(add_steam_mark(in.game));
+    BUNDLE_FAILS(in, needs, in.game);
+    in = make_inputs("out", fake_game("@rpath/libcog.dylib"), library);
+    CHECK(add_import(in.game, "cog_storefront_steam_register"));
+    BUNDLE_FAILS(in, needs, in.game);
+    // Its symbols' names cut short.
+    size_t size;
+    uint8_t *bytes = read_file(in.game, &size);
+    CHECK(bytes);
+    const char *cut = in_scratch("cut game");
+    bool written = write_file(cut, bytes, size - 1);
+    free(bytes);
+    CHECK(written);
+    BUNDLE_FAILS(in, "cut game: not an arm64 Mach-O executable: its symbol table is cut short", cut);
+    // Beside the files, where the game does not look for it, it is not there.
+    CHECK(write_scratch("resources/all/res/libsteam_api.dylib", "a stand-in"));
+    BUNDLE_FAILS(in, needs, "--plugin-files", in_scratch("resources"), in.game);
+
+#if !defined(__APPLE__)
+    // On a Mac, the build's game shows it, below, since codesign signs only real code.
+    CHECK(write_scratch("plugin/macos-aarch64/lib/libsteam_api.dylib", "a stand-in"));
+    BUNDLE_OK(in, "--plugin-files", in_scratch("plugin"), in.game);
+    CHECK(has_text(in_app(&in, "Contents/Frameworks/libsteam_api.dylib"), "a stand-in"));
+    // Another function, its name holding the register function's.
+    in = make_inputs("another", fake_game("@rpath/libcog.dylib"), library);
+    CHECK(add_import(in.game, "my_cog_storefront_steam_register"));
+    BUNDLE_OK(in, in.game);
+#endif
+}
+
 // ---- on a Mac, with Apple's tools
 
 SCRATCH_TEST(plutil_accepts_the_info_plist_and_reads_back_each_key) {
@@ -339,6 +445,86 @@ SCRATCH_TEST(codesign_accepts_the_ad_hoc_app_and_rejects_it_once_a_file_in_resou
     CHECK(write_file(in_app(&in, "Contents/Resources/level.txt"), "changed", 7));
     APPLE(&child, "/usr/bin/codesign", "--verify", "--strict", in.app);
     CHECK(child.exit_code != 0);
+}
+
+SCRATCH_TEST(codesign_accepts_an_app_with_plugin_libraries_each_signed_ad_hoc_and_rejects_it_once_one_changes) {
+    ON_A_MAC();
+    inputs in = make_inputs("out", game(false), nullptr);
+    NEEDS_GAME(in.game);
+    BUNDLE_OK(in, "--plugin-files", make_plugin(plugin_library()), in.game);
+    struct test_child child;
+    APPLE(&child, "/usr/bin/codesign", "--verify", "--deep", "--strict", in.app);
+    if (child.exit_code != 0) printf("    %s", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
+    static const char *const libraries[] = {"Contents/Frameworks/libother.dylib", "Contents/Frameworks/libstore.dylib"};
+    for (size_t i = 0; i < sizeof libraries / sizeof *libraries; i++) {
+        APPLE(&child, "/usr/bin/codesign", "--verify", "--strict", in_app(&in, libraries[i]));
+        CHECK_EQ_INT(0, child.exit_code);
+        // Signed by codesign, not by the linker, whose signature has linker-signed among its flags.
+        APPLE(&child, "/usr/bin/codesign", "-dv", in_app(&in, libraries[i]));
+        CHECK(strstr(child.output, "Signature=adhoc") && !strstr(child.output, "linker-signed"));
+    }
+    CHECK(write_file(in_app(&in, libraries[1]), "changed", 7));
+    APPLE(&child, "/usr/bin/codesign", "--verify", "--deep", "--strict", in.app);
+    CHECK(child.exit_code != 0);
+}
+
+// Checks the code at path has the two entitlements Valve asks for, and no other, where has; else none at all.
+static void check_entitlements(const char *path, bool has) {
+    struct test_child child;
+    if (!has) {
+        APPLE(&child, "/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", path);
+        CHECK_EQ_INT(0, child.exit_code);
+        if (strstr(child.output, "<key>")) printf("    %s: %s\n", path, child.output);
+        CHECK(!strstr(child.output, "<key>"));
+        return;
+    }
+    const char *signed_with = in_scratch("signed.plist"), *valves = in_scratch("valves.plist");
+    APPLE(&child, "/usr/bin/codesign", "-d", "--entitlements", signed_with, "--xml", path);
+    CHECK_EQ_INT(0, child.exit_code);
+    plist p = plist_begin();
+    plist_bool(&p, "com.apple.security.cs.allow-dyld-environment-variables", true);
+    plist_bool(&p, "com.apple.security.cs.disable-library-validation", true);
+    plist_write(&p, valves);
+    // Both as plutil writes them, their keys sorted.
+    APPLE(&child, "/usr/bin/plutil", "-convert", "xml1", signed_with, valves);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK(same_file(valves, signed_with));
+}
+
+// --sign takes - as codesign does, for ad hoc, so no keychain is needed. Steam's library is stood in for by the
+// tests' own.
+SCRATCH_TEST(with_sign_the_builds_mac_game_using_steams_plugin_gets_valves_entitlements_and_no_other_app_does) {
+    ON_A_MAC();
+    const struct {
+        const char *out, *game, *library;
+        bool uses_steam;
+    } games[] = {
+        {"steam static", test_arg(6), nullptr, true},
+        {"steam dynamic", test_arg(7), test_arg(5), true},
+        {"static", test_arg(3), nullptr, false},
+        {"dynamic", test_arg(4), test_arg(5), false},
+    };
+    for (size_t i = 0; i < sizeof games / sizeof *games; i++) {
+        inputs in = make_inputs(games[i].out, games[i].game, games[i].library);
+        NEEDS_GAME(in.game);
+        // The dynamic libcog holds the mark for every game, and asks nothing of one that does not use the plugin.
+        if (games[i].uses_steam) BUNDLE_FAILS(in, "no --plugin-files folder holds Steam's library", in.game);
+        else BUNDLE_OK(in, in.game);
+        CHECK(copy_to_scratch("plugin/macos-aarch64/lib/libsteam_api.dylib", plugin_library()));
+        BUNDLE_OK(in, "--sign", "-", "--plugin-files", in_scratch("plugin"), in.game);
+        struct test_child child;
+        APPLE(&child, "/usr/bin/codesign", "--verify", "--deep", "--strict", in.app);
+        if (child.exit_code != 0) printf("    %s", child.output);
+        CHECK_EQ_INT(0, child.exit_code);
+        APPLE(&child, "/usr/bin/codesign", "-dvv", in.app);
+        CHECK(strstr(child.output, "runtime"));
+        check_entitlements(in.app, games[i].uses_steam);
+        check_entitlements(in_app(&in, "Contents/Frameworks/libsteam_api.dylib"), false);
+        // Without --sign, ad hoc and with no hardened runtime, the app needs none.
+        BUNDLE_OK(in, "--plugin-files", in_scratch("plugin"), in.game);
+        check_entitlements(in.app, false);
+    }
 }
 
 // Bundles the game, linked dynamically where dynamic, runs it from Contents/MacOS, windowless, and checks it read the
@@ -405,14 +591,21 @@ SCRATCH_TEST(sign_with_a_self_signed_identity_in_a_temporary_keychain_signs_with
     CHECK(make_signer());
     inputs in = make_inputs("out", game(true), test_arg(5));
     NEEDS_GAME(in.game);
-    BUNDLE_OK(in, "--sign", SIGNER, in.game);
+    BUNDLE_OK(in, "--sign", SIGNER, "--plugin-files", make_plugin(plugin_library()), in.game);
     // Its flags at the first verbosity, its authorities at the second.
     struct test_child child;
     APPLE(&child, "/usr/bin/codesign", "-dvv", in.app);
     if (!strstr(child.output, "(runtime)")) printf("    %s", child.output);
     CHECK(strstr(child.output, "(runtime)"));
     CHECK(strstr(child.output, "Authority=" SIGNER));
-    APPLE(&child, "/usr/bin/codesign", "-dvv", in_app(&in, "Contents/MacOS/libcog.dylib"));
-    CHECK(strstr(child.output, "(runtime)"));
-    CHECK(strstr(child.output, "Authority=" SIGNER));
+    static const char *const libraries[] = {"Contents/MacOS/libcog.dylib", "Contents/Frameworks/libother.dylib",
+                                            "Contents/Frameworks/libstore.dylib"};
+    for (size_t i = 0; i < sizeof libraries / sizeof *libraries; i++) {
+        APPLE(&child, "/usr/bin/codesign", "-dvv", in_app(&in, libraries[i]));
+        CHECK(strstr(child.output, "(runtime)"));
+        CHECK(strstr(child.output, "Authority=" SIGNER));
+    }
+    APPLE(&child, "/usr/bin/codesign", "--verify", "--deep", "--strict", in.app);
+    if (child.exit_code != 0) printf("    %s", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
 }

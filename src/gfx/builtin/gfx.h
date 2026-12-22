@@ -6,7 +6,7 @@
 
 #include "gfx/builtin/base/base.h"
 
-// The device's side of base, which cog_gfx_builtin_plugin fills cog_gfx_hooks with, as base.h says of each hook.
+// The device's side of base, which builtin's API constructor fills cog_gfx_hooks with, as base.h says of each hook.
 bool cog_gfx_has_device(void);
 bool cog_gfx_make(cog_gfx_object *object, char why[cog_gfx_why_size]);
 void cog_gfx_unmake(cog_gfx_object *object);
@@ -54,9 +54,10 @@ void cog_gfx_open_window(const cog_gfx_window *window);
 // acquiring renders nothing until cog_gfx_open_window gives a new one. Nothing without a surface, and on the web.
 void cog_gfx_drop_surface(void);
 
-// Waits for the GPU to finish the work submitted to it, as cog_run and cog_test_run end, so the process can exit with
-// the driver's threads idle, as lavapipe's crashed at exit while it still compiled a frame's shaders. Nothing without a
-// device or once it is lost, whose work may never finish; nothing on the web, whose browser finishes it.
+// Waits for the GPU to finish the work submitted to it, in gfx's shutdown, as cog_run and cog_test_run end, so the
+// process can exit with the driver's threads idle, as lavapipe's crashed at exit while it still compiled a frame's
+// shaders. Nothing without a device or once it is lost, whose work may never finish; nothing on the web, whose browser
+// finishes it.
 void cog_gfx_wait_for_gpu(void);
 
 // gfx_api's acquire_window and present_window, which cog_run's frames call. Acquiring gives the frame's target, the
@@ -108,7 +109,7 @@ extern bool cog_gfx_without_compression;
 extern bool cog_gfx_readbacks_held;
 
 // ---- The api (architecture.md, Plugins): the functions of gfx's api that builtin's own files implement, base.h's
-// beside them, each named gfx_ and its field, in the struct's order, which cog_gfx_builtin_plugin puts in the api.
+// beside them, each named gfx_ and its field, in the struct's order, which cog_gfx_builtin_register puts in the api.
 bool gfx_is_format_supported(cog_gfx_format format);
 cog_gfx_format gfx_get_screen_format(void);
 

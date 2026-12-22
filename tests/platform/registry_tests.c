@@ -1,10 +1,9 @@
 // cog_run and cog_test_run reaching the modules through the registry alone: core and platform required, the registered
-// platform's test_run called, gfx, audio and scene each used where the game composed it, and each call they make of
-// them seen by a wrapper (api.md, platform; architecture.md, Plugins). Each test composes its child as a game would, so
-// each runs its body in a child.
+// platform's test_run called, gfx and scene each used where the game composed it, and each call they make of them seen
+// by a wrapper (api.md, platform; architecture.md, Plugins). Each test composes its child as a game would, so each runs
+// its body in a child.
 
 #include "cog.h"
-#include "audio_calls.h"
 #include "gfx_calls.h"
 #include "run.h"
 #include "scene_calls.h"
@@ -47,7 +46,7 @@ static void check_core_missing(struct test_child *child) {
 }
 
 TEST_CHILD(runs_a_test_without_core) {
-    cog_plugin_register(COG_PLATFORM_API, cog_platform_builtin_plugin);
+    cog_platform_builtin_register();
     cog_test_run(&(cog_test_desc){.offscreen = true}, step_three_times, nullptr);
     puts("went on without core");
 }
@@ -59,7 +58,7 @@ TEST(cog_test_run_without_core_stops_at_once_saying_core_is_missing) {
 }
 
 TEST_CHILD(runs_without_core) {
-    cog_plugin_register(COG_PLATFORM_API, cog_platform_builtin_plugin);
+    cog_platform_builtin_register();
     cog_run();
     puts("went on without core");
 }
@@ -71,7 +70,7 @@ TEST(cog_run_without_core_stops_at_once_saying_core_is_missing) {
 }
 
 TEST_CHILD(runs_a_test_without_platform) {
-    cog_plugin_register(COG_CORE_API, cog_core_builtin_plugin);
+    cog_core_builtin_register();
     cog_test_run(&(cog_test_desc){.offscreen = true}, step_three_times, nullptr);
     puts("went on without platform");
 }
@@ -86,7 +85,7 @@ TEST(cog_test_run_without_platform_stops_at_once_with_a_fatal_log_naming_platfor
 }
 
 TEST_CHILD(runs_without_platform) {
-    cog_plugin_register(COG_CORE_API, cog_core_builtin_plugin);
+    cog_core_builtin_register();
     cog_run();
     puts("went on without platform");
 }
@@ -119,7 +118,7 @@ static int see_test_run(const cog_test_desc *desc, cog_test_fn body, void *paylo
     return wrapped_platform->test_run(desc, body, payload);
 }
 
-static void *wrap_test_run(const void *current, uint32_t *out_version) {
+static void *wrap_test_run(void *, const void *current, uint32_t *out_version) {
     (void)out_version; // current's, which the wrapper reports as it is
     wrapped_platform = (const cog_platform_api *)current;
     test_run_wrapper = *wrapped_platform;
@@ -128,9 +127,9 @@ static void *wrap_test_run(const void *current, uint32_t *out_version) {
 }
 
 TEST_CHILD(runs_a_test_through_a_wrapped_test_run) {
-    cog_plugin_register(COG_CORE_API, cog_core_builtin_plugin);
-    cog_plugin_register(COG_PLATFORM_API, cog_platform_builtin_plugin);
-    cog_plugin_register(COG_PLATFORM_API, wrap_test_run);
+    cog_core_builtin_register();
+    cog_platform_builtin_register();
+    cog_api_register(COG_PLATFORM_API, wrap_test_run, nullptr);
     test_get_apis();
     platform_api->on_update(finish_update, nullptr);
     static int payload;
@@ -154,8 +153,8 @@ TEST(cog_test_run_calls_the_registered_platform_s_test_run_which_a_wrapper_sees_
 
 // core and platform alone, as a server composes.
 static void compose_core_and_platform(void) {
-    cog_plugin_register(COG_CORE_API, cog_core_builtin_plugin);
-    cog_plugin_register(COG_PLATFORM_API, cog_platform_builtin_plugin);
+    cog_core_builtin_register();
+    cog_platform_builtin_register();
     test_get_apis();
 }
 
@@ -223,10 +222,9 @@ TEST_CHILD(steps_through_a_counting_gfx) {
     CHECK(TEST_GFX_CALLS(acquire_offscreen) >= 3);
     CHECK(TEST_GFX_CALLS(present_offscreen) >= 3);
     CHECK_EQ_UINT(3, rendered_into);
-    CHECK_EQ_INT(1, TEST_GFX_CALLS(wait_for_gpu));
 }
 
-TEST(cog_test_run_opens_acquires_presents_and_waits_for_the_gpu_through_the_registry_s_gfx) {
+TEST(cog_test_run_opens_acquires_and_presents_through_the_registry_s_gfx) {
     struct test_child child;
     SPAWN(steps_through_a_counting_gfx, &child);
     check_child(&child);
@@ -251,7 +249,7 @@ TEST(platform_api_test_lose_device_asks_the_registry_s_gfx_for_the_loss) {
     check_child(&child);
 }
 
-// ---- audio through the registry, and none without it
+// ---- a test without audio
 
 static int suspend_and_resume(void *) {
     if (!platform_api->test_step()) return 1;
@@ -261,28 +259,12 @@ static int suspend_and_resume(void *) {
     return platform_api->test_step() ? 0 : 1;
 }
 
-TEST_CHILD(steps_through_a_counting_audio) {
-    test_compose_counting_audio();
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, suspend_and_resume, nullptr));
-    CHECK_EQ_INT(1, TEST_AUDIO_CALLS(start));
-    CHECK(!test_audio_calls.started_with_device);
-    CHECK_EQ_INT(1, TEST_AUDIO_CALLS(suspend));
-    CHECK_EQ_INT(1, TEST_AUDIO_CALLS(resume));
-    CHECK_EQ_INT(1, TEST_AUDIO_CALLS(stop));
-}
-
-TEST(cog_test_run_starts_suspends_resumes_and_stops_the_mix_through_the_registry_s_audio) {
-    struct test_child child;
-    SPAWN(steps_through_a_counting_audio, &child);
-    check_child(&child);
-}
-
 // core, platform and gfx, counted: no audio, and so no audio device, and no scene.
 static void compose_without_audio_and_scene(void) {
-    cog_plugin_register(COG_CORE_API, cog_core_builtin_plugin);
-    cog_plugin_register(COG_PLATFORM_API, cog_platform_builtin_plugin);
-    cog_plugin_register(COG_GFX_API, cog_gfx_builtin_plugin);
-    cog_plugin_register(COG_GFX_API, test_gfx_calls_gfx);
+    cog_core_builtin_register();
+    cog_platform_builtin_register();
+    cog_gfx_builtin_register();
+    cog_api_register(COG_GFX_API, test_gfx_calls_gfx, nullptr);
     test_get_apis();
 }
 

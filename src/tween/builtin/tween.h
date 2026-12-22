@@ -96,7 +96,7 @@ double tween_ease(uint16_t easing, double t);
 // How many times tween has allocated, for every timeline, since the process began: each store's growth counts once.
 uint64_t tween_allocation_count(void);
 
-// The functions cog_tween_builtin_plugin puts in tween's api, each named tween_ and its field, in the struct's order.
+// The functions cog_tween_builtin_register puts in tween's api, each named tween_ and its field, in the struct's order.
 cog_timeline tween_timeline_create(void);
 void tween_timeline_destroy(cog_timeline timeline);
 void tween_timeline_step(cog_timeline timeline, double seconds);

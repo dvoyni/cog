@@ -6,7 +6,8 @@
 //         Info.plist                   the app's keys, and the icon's that actool adds
 //         Assets.car, AppIcon60x60@2x.png, AppIcon76x76@2x~ipad.png
 //                                      the icon, from the asset catalog actool compiles
-//         the --files folder's files and NOTICES.txt, where cog_fs_create_disk("") reads
+//         the --files folder's files, those of the --plugin-files folders' res/ and NOTICES.txt, where
+//                                      fs_api->create_disk("") reads
 //         embedded.mobileprovision     --profile, in a device app signed with --sign
 //
 // signed by codesign with --sign's identity and the entitlements --profile grants. A Simulator app, and a device app
@@ -335,20 +336,15 @@ ios_profile ios_profile_read(const char *path, const char *decoded) {
     return profile;
 }
 
-// A path for the profile's plist while it is checked, in the user's temporary folder.
-static void temporary_path(char *path, size_t size) {
-    const char *folder = getenv("TMPDIR");
-    snprintf(path, size, "%s/cogtool-profile-%ld.plist", folder && folder[0] ? folder : "/tmp", (long)getpid());
-}
-
 // Checks the profile against --id and --sign's identity, at this moment.
 static void check_profile(const bundle *b) {
-    char decoded[1024];
-    temporary_path(decoded, sizeof decoded);
+    // The profile's plist, there while it is checked.
+    char *decoded = make_temporary_path("profile.plist");
     remove_on_failure(decoded);
     ios_profile profile = ios_profile_read(b->profile, decoded);
     system_remove(decoded);
     remove_on_failure(nullptr);
+    free(decoded);
 
     char *listing;
     if (!system_run_reading((const char *const[]){"/usr/bin/security", "find-identity", "-p", "codesigning", nullptr},
@@ -392,6 +388,7 @@ void ios_check(bundle *b) {
     if (executable.loads_libcog)
         fail("%s: it loads libcog.dylib, which an iOS app never ships; link the iOS cog zip's libcog.a", path);
 
+    ship_plugin_files(b, "ios-aarch64");
     check_place(b, base_name(path));
     for (size_t i = 0; i < sizeof own_files / sizeof *own_files; i++) check_place(b, own_files[i]);
 #if defined(__APPLE__)
@@ -557,7 +554,7 @@ static void sign(const bundle *b, const char *work, const char *app) {
                                          entitlements, nullptr});
         free(app_id);
     }
-    apple_sign(app, b->sign, entitlements);
+    apple_sign(app, b->sign, false, entitlements);
     free(entitlements);
     free(decoded);
 }

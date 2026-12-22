@@ -3,7 +3,7 @@
 // pixel, eight steps a second, one update each, whose update takes the input, keeps its interactions and lays the tree
 // out: the IME's composition shown in the field's text at its caret and underlined by its COG_UI_COMPOSITION children,
 // the game's string never holding it, a selection deleted as one starts, committed text going to the field edited last
-// once editing ends, the candidates' place given to platform, and the field edited kept clear of the on-screen
+// once editing ends, the candidates' place given to text input, and the field edited kept clear of the on-screen
 // keyboard, by its scroll areas and then by its root moved up.
 //
 // Go's UI drew no composition, so its tests are cog's own; Go's tests of what the on-screen keyboard covers at
@@ -40,14 +40,16 @@ static void update_ui(void *) {
 
 static const float step_time = 0.125f;
 
-// What ui turned platform's text input to, last, and the candidates' place it gave last, with how many times.
+// What ui turned text input to, last, and the candidates' place it gave last, with how many times.
 static cog_text_input text_input;
+static uint32_t text_input_count;
 static cog_rect input_area;
 static float input_caret;
 static uint32_t input_area_count;
 
 static void record_text_input(cog_text_input kind) {
     text_input = kind;
+    text_input_count++;
 }
 
 static void record_text_input_area(cog_rect area, float caret_x) {
@@ -292,6 +294,36 @@ static void selection_deleted(void) {
 }
 
 COMPOSITION_TEST(ui_deletes_the_selection_as_a_composition_starts_over_it, selection_deleted)
+
+// A press in the field being edited asks for text input again, of its kind, and leaves the composition: it goes on at
+// the caret the press placed.
+static void pressed_mid_composition(void) {
+    make_field("ab");
+    // Its left edge stays put as the composition widens it.
+    gfx_api->text_update(text_in(field), "ab", &(cog_gfx_text_style){.size = 20, .pivot = {-0.5f, 0}});
+    settle_shown(field, 2);
+    start_editing();
+    platform_api->test_composition("xyz", 1, 1);
+    settle_shown(field, 5);
+    uint32_t asked = text_input_count;
+    click_at(1, 15);
+    CHECK(platform_api->test_step());
+    CHECK_EQ_UINT(asked + 1, text_input_count);
+    CHECK_EQ_INT(COG_TEXT_INPUT_TEXT, text_input);
+    CHECK(same_entity(field, ui_api->get_editing(ui)));
+    CHECK_EQ_UINT(0, edits_of(field));
+    CHECK_EQ_UINT(0, selection_of(field).caret);
+    settle_shown(field, 5);
+    CHECK(shows(underlines[0]));
+    CHECK_EQ_STR("xyz", text_input_api->get_text_composition().text);
+    // Committed there.
+    platform_api->test_text("XYZ");
+    platform_api->test_composition("", 0, 0);
+    CHECK(platform_api->test_step());
+    CHECK_EQ_STR("XYZab", string_in(field));
+}
+
+COMPOSITION_TEST(ui_keeps_the_composition_as_a_press_in_the_field_asks_for_text_input_again, pressed_mid_composition)
 
 // Leaving a field mid-composition turns text input off, which commits it: platform's commit then comes as typed text
 // with no field edited, in that update or a later one, and goes into the field left, until the composition changes
@@ -555,6 +587,80 @@ static void beside_moves_nothing(void) {
 }
 
 COMPOSITION_TEST(ui_moves_nothing_for_an_edited_field_beside_the_on_screen_keyboard, beside_moves_nothing)
+
+// ---- a plugin over text input
+
+// A text input wrapper of a game's own, as a store's plugin wraps it to show its keyboard: it counts each call ui makes
+// and passes it on to the text input it was given, platform's.
+static const cog_text_input_api *wrapped_text_input;
+static cog_text_input_api text_input_wrapper;
+static uint32_t kinds_passed, areas_passed, keyboard_areas_passed;
+
+static void pass_text_input(cog_text_input kind) {
+    record_text_input(kind);
+    kinds_passed++;
+    wrapped_text_input->set_text_input(kind);
+}
+
+static void pass_text_input_area(cog_rect area, float caret_x) {
+    record_text_input_area(area, caret_x);
+    areas_passed++;
+    wrapped_text_input->set_text_input_area(area, caret_x);
+}
+
+static cog_rect pass_keyboard_area(void) {
+    keyboard_areas_passed++;
+    return wrapped_text_input->get_keyboard_area();
+}
+
+static void *wrap_text_input(void *, const void *current, uint32_t *out_version) {
+    (void)out_version; // platform's, which the wrapper reports as it is
+    wrapped_text_input = current;
+    text_input_wrapper = *wrapped_text_input;
+    text_input_wrapper.set_text_input = pass_text_input;
+    text_input_wrapper.set_text_input_area = pass_text_input_area;
+    text_input_wrapper.get_keyboard_area = pass_keyboard_area;
+    return &text_input_wrapper;
+}
+
+// ui's calls reach the wrapper, and platform behind it: the keyboard's area platform tells comes back through it, so
+// the field moves clear, and typed text still arrives.
+static void text_input_wrapped(void) {
+    cog_entity root = make_ui(0);
+    page = column(root, COG_UI_SCROLL_Y, 0, 200, (const float[]){160, 0, 100}, 3, 1);
+    settle_field();
+    CHECK_EQ_UINT(0, kinds_passed);
+    cover();
+    click_at(5, 165);
+    CHECK(platform_api->test_step());
+    CHECK_EQ_UINT(1, kinds_passed);
+    CHECK_EQ_INT(COG_TEXT_INPUT_TEXT, text_input);
+    CHECK(areas_passed > 0 && keyboard_areas_passed > 0);
+    CHECK_RECT(((cog_rect){0, 110, 100, 30}), box_of(field));
+    platform_api->test_text("a");
+    settle_shown(field, 1);
+    CHECK_EQ_STR("a", string_in(field));
+    tap(COG_KEY_ESCAPE);
+    CHECK(platform_api->test_step());
+    CHECK_EQ_UINT(2, kinds_passed);
+    CHECK_EQ_INT(COG_TEXT_INPUT_OFF, text_input);
+}
+
+BODY(text_input_wrapped)
+
+TEST_CHILD(wraps_text_input) {
+    test_register_headless();
+    cog_api_register(COG_TEXT_INPUT_API, wrap_text_input, nullptr);
+    test_get_apis();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {target_width, target_height}, .frame_time = step_time},
+                                 body_text_input_wrapped, nullptr));
+}
+
+TEST(a_plugin_over_text_input_sees_uis_calls_and_passes_them_on_to_platforms) {
+    struct test_child child;
+    SPAWN(wraps_text_input, &child);
+    check_child(&child);
+}
 
 // Go's TestARootThatCoversTheScreenIsNotMovedForAnEditedField and the plugin's
 // TestARootThatCoversTheScreenIsNotShiftedAboveTheOnScreenKeyboard: the page scrolls as far as it can, and the root

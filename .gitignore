@@ -3,3 +3,7 @@ zig-out/
 zig-pkg/
 # What a person's own agents follow beside AGENTS.md.
 /AGENTS.local.md
+# The storefront example's folder for Steam's library, which Valve's licence keeps out of a public repository, and the
+# file that runs it outside Steam while developing.
+/examples/storefront/plugin-files/
+/examples/storefront/steam_appid.txt

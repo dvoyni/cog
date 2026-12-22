@@ -1,21 +1,30 @@
 // cogtool bundle, which packages a built game for a platform (architecture.md, Shipping):
 //
 //     cogtool bundle <platform> --out <folder> --cog <folder> --name <name> [--id <id>] [--version <version>]
-//                    [--category <category>] [--icon <png>]... [--files <folder>] [platform's flags] <binary>...
+//                    [--category <category>] [--icon <png>]... [--files <folder>] [--plugin-files <folder>]...
+//                    [platform's flags] <binary>...
 //
 // The platforms' own flags: macOS's --sign and --notarize, Windows' --resources, iOS's --orientation, --profile, --sign
 // and --simulator, which takes no value, and Android's --orientation, --permission, repeatable, --target-sdk, and the
 // release key's --keystore, --key-alias, --keystore-password and --key-password.
 //
 // What every platform shares: the flags, read and checked before anything is written, the files at the read-only
-// disk root with NOTICES.txt, and the icons (icons.c). Each platform checks its own flags and binaries, then writes
-// its own layout and formats: macOS in macos.c, iOS in ios.c, Windows and Linux in folder.c, Android in android.c,
-// the web in web.c.
+// disk root with NOTICES.txt, those of the --plugin-files folders, and the icons (icons.c). Each platform checks its
+// own flags and binaries, then writes its own layout and formats: macOS in macos.c, iOS in ios.c, Windows and Linux in
+// folder.c, Android in android.c, the web in web.c.
 
 #include "cogtool.h"
+#include "storefront/steam/mark.h"
 
 #include <stdlib.h>
 #include <string.h>
+
+// What a platform does with --plugin-files.
+typedef enum plugin_files_support {
+    plugin_files_together,          // res/ and lib/ ship at the read-only disk root, where the executable is
+    plugin_files_libraries_apart,   // res/ ships there, and lib/ where its check says, by ship_plugin_libraries
+    plugin_files_without_libraries, // res/ ships there, and lib/ is refused: the game links libraries statically
+} plugin_files_support;
 
 struct platform {
     const char *name;
@@ -26,10 +35,14 @@ struct platform {
     unsigned own_flags;        // the bits of the flags only it takes, by their flag
     // The names it writes beside NOTICES.txt at the read-only disk root, which the files may not hold at their top.
     const char *const *reserved;
-    // Checks what only it takes, once the rest is checked, before anything is written; NULL where there is nothing.
+    plugin_files_support plugin_files;
+    // Checks what only it takes, once the rest is checked, before anything is written; where it takes --plugin-files,
+    // it ships their part for the binary's CPU before its own check_place. NULL where there is nothing.
     void (*check)(bundle *b);
     // Writes the bundle into b->out.
     void (*write)(bundle *b);
+    // Names differing only in case are one file's on its disks, or on the Mac's its app is made on.
+    bool ignores_case;
 };
 
 // The Desktop Menu Specification's main categories.
@@ -60,6 +73,7 @@ static const char *const android_categories[] = {
 
 typedef enum flag {
     flag_out, flag_cog, flag_name, flag_id, flag_version, flag_category, flag_icon, flag_files,
+    flag_plugin_files,
     // Some platforms' own.
     flag_sign, flag_notarize, flag_resources, flag_orientation, flag_permission, flag_target_sdk, flag_keystore,
     flag_key_alias, flag_keystore_password, flag_key_password, flag_profile, flag_simulator,
@@ -67,30 +81,34 @@ typedef enum flag {
 
 static const char *const flags[] = {
     "--out",        "--cog",        "--name",       "--id",       "--version",           "--category",
-    "--icon",       "--files",      "--sign",       "--notarize", "--resources",         "--orientation",
+    "--icon",       "--files",      "--plugin-files",
+    "--sign",       "--notarize",   "--resources",  "--orientation",
     "--permission", "--target-sdk", "--keystore",   "--key-alias", "--keystore-password", "--key-password",
     "--profile",    "--simulator",
 };
 constexpr size_t flag_count = sizeof flags / sizeof *flags;
 
 static const platform platforms[] = {
-    {"windows", nullptr, nullptr, 1, false, 1u << flag_resources, nullptr, windows_check, windows_write},
-    {"linux", linux_categories, "Game", 1, false, 0, nullptr, linux_check, linux_write},
+    {"windows", nullptr, nullptr, 1, false, 1u << flag_resources, nullptr, plugin_files_together, windows_check,
+     windows_write, true},
+    {"linux", linux_categories, "Game", 1, false, 0, nullptr, plugin_files_together, linux_check, linux_write,
+     false},
     // Its icon sits in Contents/Resources, beside the files.
     {"macos", macos_categories, "games", 1, true, 1u << flag_sign | 1u << flag_notarize,
-     (const char *const[]){"AppIcon.icns", nullptr}, macos_check, macos_write},
+     (const char *const[]){"AppIcon.icns", nullptr}, plugin_files_libraries_apart, macos_check, macos_write, true},
     // Its own files sit beside the files, at the bundle's root: ios_check refuses them there.
     {"ios", nullptr, nullptr, 1, true,
-     1u << flag_sign | 1u << flag_orientation | 1u << flag_profile | 1u << flag_simulator, nullptr, ios_check,
-     ios_write},
+     1u << flag_sign | 1u << flag_orientation | 1u << flag_profile | 1u << flag_simulator, nullptr,
+     plugin_files_without_libraries, ios_check, ios_write, true},
     // A library for each ABI: arm64-v8a and x86_64.
     {"android", android_categories, "game", 2, true,
      1u << flag_orientation | 1u << flag_permission | 1u << flag_target_sdk | 1u << flag_keystore |
          1u << flag_key_alias | 1u << flag_keystore_password | 1u << flag_key_password,
-     nullptr, android_check, android_write},
+     nullptr, plugin_files_libraries_apart, android_check, android_write, false},
     // The page, the game and the favicon sit beside the files, at the page's URL.
     {"web", nullptr, nullptr, 1, false, 0,
-     (const char *const[]){"index.html", "cog.js", "game.wasm", "favicon.png", nullptr}, web_check, web_write},
+     (const char *const[]){"index.html", "cog.js", "game.wasm", "favicon.png", nullptr},
+     plugin_files_without_libraries, web_check, web_write, false},
 };
 constexpr size_t platform_count = sizeof platforms / sizeof *platforms;
 
@@ -145,6 +163,25 @@ static void check_folder(const char *flag, const char *path) {
     if (kind != entry_folder) fail("%s %s: not a folder", flag, path);
 }
 
+// Fails where folder, a --plugin-files folder or one of its parts, holds a bin/.
+static void refuse_bin(const char *folder) {
+    char *bin = join(folder, "bin");
+    if (system_kind(bin) == entry_folder)
+        fail("%s: a folder of --plugin-files holds no bin/, only lib/ for libraries and res/ for other files", bin);
+    free(bin);
+}
+
+// Fails naming --plugin-files and folder where it is not a folder, or is not there, with its full path,
+// or where it holds a bin/.
+static void check_plugin_folder(const char *folder) {
+    if (system_kind(folder) == entry_missing) {
+        const char *why = system_error();
+        fail("--plugin-files %s: cannot find %s: %s", folder, system_make_full_path(folder), why);
+    }
+    check_folder("--plugin-files", folder);
+    refuse_bin(folder);
+}
+
 bundle bundle_read(int argc, char **args) {
     if (argc < 1) fail("bundle needs a platform: %s", platform_names);
     bundle b = {};
@@ -157,6 +194,7 @@ bundle bundle_read(int argc, char **args) {
     const char **icons = allocate((size_t)argc * sizeof *icons);
     size_t icon_count = 0;
     b.permissions = allocate((size_t)argc * sizeof *b.permissions);
+    b.plugin_folders = allocate((size_t)argc * sizeof *b.plugin_folders);
     b.binaries = allocate((size_t)argc * sizeof *b.binaries);
     for (int i = 1; i < argc; i++) {
         if (strncmp(args[i], "--", 2) != 0) {
@@ -166,8 +204,8 @@ bundle bundle_read(int argc, char **args) {
         size_t f = 0;
         while (f < flag_count && strcmp(args[i], flags[f]) != 0) f++;
         if (f == flag_count)
-            fail("%s: not a flag of bundle, whose flags are --out, --cog, --name, --id, --version, --category, --icon "
-                 "and --files, and some platforms' own",
+            fail("%s: not a flag of bundle, whose flags are --out, --cog, --name, --id, --version, --category, --icon, "
+                 "--files and --plugin-files, and some platforms' own",
                  args[i]);
         if (f >= flag_sign && !(p->own_flags & 1u << f)) fail("%s: not a flag of bundle %s", args[i], p->name);
         // The one flag without a value.
@@ -180,6 +218,8 @@ bundle bundle_read(int argc, char **args) {
         const char *value = args[++i];
         if (f == flag_icon) {
             icons[icon_count++] = value;
+        } else if (f == flag_plugin_files) {
+            b.plugin_folders[b.plugin_folder_count++] = value;
         } else if (f == flag_permission) {
             b.permissions[b.permission_count++] = value;
         } else {
@@ -221,17 +261,17 @@ bundle bundle_read(int argc, char **args) {
     check_folder("--cog", b.cog);
     if (b.files) check_folder("--files", b.files);
     b.shipped = shipped_files(b.files, b.cog, &b.shipped_count);
-    for (size_t i = 0; i < b.shipped_count; i++)
-        for (const char *const *name = p->reserved; name && *name; name++)
-            if (strcmp(b.shipped[i].path, *name) == 0)
-                fail("%s: in the place of the %s %s bundle writes beside the files; rename it", b.shipped[i].source,
-                     *name, p->name);
+    for (size_t i = 0; i < b.plugin_folder_count; i++) check_plugin_folder(b.plugin_folders[i]);
+    ship_plugin_files(&b, "all");
+    ship_plugin_files(&b, p->name);
     b.icons = icons_read(icons, icon_count);
     free(icons);
 
     entry_kind out = system_kind(b.out);
     if (out != entry_missing && out != entry_folder) fail("--out %s: not a folder", b.out);
     if (p->check) p->check(&b);
+    // Once every file it ships is known.
+    for (const char *const *name = p->reserved; name && *name; name++) check_place(&b, *name);
     return b;
 }
 
@@ -270,20 +310,133 @@ found_file file_at(const char *source, const char *path) {
     return (found_file){join("", path), source, size};
 }
 
-// Fails where a file the bundle ships from the files folder is in the place of path, which it writes: at path, in a
-// folder path needs, or beneath path as a folder.
+static char lower_ascii(char c) {
+    return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
+}
+
+// Whether files at the paths a and b cannot both be in a bundle: they are one path, ASCII letters in either case where
+// ignore_case, or one is a folder the other needs.
+static bool has_path_conflict(const char *a, const char *b, bool ignore_case) {
+    while (*a && (*a == *b || (ignore_case && lower_ascii(*a) == lower_ascii(*b)))) a++, b++;
+    // Both stopped at the end of a name.
+    return (!*a || *a == '/') && (!*b || *b == '/');
+}
+
+// The one of files that cannot be in b's bundle with one at path, in the same place; NULL for none.
+static const found_file *find_in_place(const bundle *b, const found_file *files, size_t count, const char *path) {
+    for (size_t i = 0; i < count; i++)
+        if (has_path_conflict(files[i].path, path, b->platform->ignores_case)) return &files[i];
+    return nullptr;
+}
+
 void check_place(const bundle *b, const char *path) {
-    size_t length = strlen(path);
-    for (size_t i = 0; i < b->shipped_count; i++) {
-        const char *shipped = b->shipped[i].path;
-        size_t shipped_length = strlen(shipped);
-        bool same = strcmp(shipped, path) == 0;
-        bool above = shipped_length < length && path[shipped_length] == '/' && memcmp(shipped, path, shipped_length) == 0;
-        bool beneath = length < shipped_length && shipped[length] == '/' && memcmp(shipped, path, length) == 0;
-        if (same || above || beneath)
-            fail("%s: in the place of %s, which the bundle writes beside the files; rename it", b->shipped[i].source,
-                 path);
+    const found_file *shipped = find_in_place(b, b->shipped, b->shipped_count, path);
+    if (shipped)
+        fail("%s: in the place of %s, which the bundle writes beside the files; rename it", shipped->source, path);
+}
+
+// Adds file to *files, those of b's bundle in one place, their count in *count; fails naming both where it is in the
+// place of another.
+static void ship_file(const bundle *b, found_file **files, size_t *count, found_file file) {
+    const found_file *shipped = find_in_place(b, *files, *count, file.path);
+    if (shipped) fail("%s: in the place of %s in the bundle; keep one", file.source, shipped->source);
+    *files = reallocate(*files, (*count + 1) * sizeof **files);
+    (*files)[(*count)++] = file;
+}
+
+// Adds every file under folder, a part's lib/ or res/, to *files as ship_file does, each by its path under place.
+// Nothing where the folder is missing.
+static void ship_files_under(const bundle *b, found_file **files, size_t *count, const char *folder,
+                             const char *place) {
+    if (system_kind(folder) == entry_missing) return;
+    size_t found_count;
+    found_file *found = find_files(folder, &found_count);
+    for (size_t i = 0; i < found_count; i++) {
+        found_file file = found[i];
+        file.path = join(place, found[i].path);
+        ship_file(b, files, count, file);
+        free(found[i].path);
     }
+    free(found);
+}
+
+// Fails naming the first file under folder, a part's lib/, where there is one.
+static void refuse_libraries(const bundle *b, const char *folder) {
+    if (system_kind(folder) == entry_missing) return;
+    size_t count;
+    found_file *files = find_files(folder, &count);
+    if (count)
+        fail("%s: bundle %s takes no library; link it statically into the game", files[0].source, b->platform->name);
+    free(files);
+}
+
+void ship_plugin_files(bundle *b, const char *part) {
+    for (size_t i = 0; i < b->plugin_folder_count; i++) {
+        char *folder = join(b->plugin_folders[i], part);
+        refuse_bin(folder);
+        char *libraries = join(folder, "lib"), *resources = join(folder, "res");
+        plugin_files_support support = b->platform->plugin_files;
+        if (support == plugin_files_without_libraries) refuse_libraries(b, libraries);
+        if (support == plugin_files_together) ship_files_under(b, &b->shipped, &b->shipped_count, libraries, "");
+        ship_files_under(b, &b->shipped, &b->shipped_count, resources, "");
+        free(resources);
+        free(libraries);
+        free(folder);
+    }
+}
+
+void ship_library(bundle *b, const char *source, const char *path) {
+    ship_file(b, &b->libraries, &b->library_count, file_at(source, path));
+}
+
+void ship_plugin_libraries(bundle *b, const char *cpu_part, const char *place) {
+    const char *const parts[] = {"all", b->platform->name, cpu_part};
+    for (size_t p = 0; p < sizeof parts / sizeof *parts; p++)
+        for (size_t i = 0; i < b->plugin_folder_count; i++) {
+            char *part = join(b->plugin_folders[i], parts[p]), *folder = join(part, "lib");
+            ship_files_under(b, &b->libraries, &b->library_count, folder, place);
+            free(folder);
+            free(part);
+        }
+}
+
+// Whether the file at path holds the mark Steam's plugin keeps in a program it is linked into.
+static bool has_steam_mark(const char *path) {
+    static const char mark[] = COG_STEAM_MARK;
+    size_t size;
+    uint8_t *bytes = read_whole(path, &size);
+    const uint8_t *end = bytes + size;
+    bool found = false;
+    for (const uint8_t *at = bytes; !found && (at = memchr(at, mark[0], (size_t)(end - at))); at++)
+        found = (size_t)(end - at) >= sizeof mark && memcmp(at, mark, sizeof mark) == 0;
+    free(bytes);
+    return found;
+}
+
+void check_steam(bundle *b, bool imports_steam_plugin, const char *library, const char *cpu_part) {
+    const char *binary = b->binaries[0];
+    b->uses_steam = imports_steam_plugin || has_steam_mark(binary);
+    if (!b->uses_steam) return;
+    if (!library) {
+        fprintf(stderr, "cogtool: warning: %s: it uses cog's Steam plugin, and Steam has no library for %s, so the game "
+                        "runs there without Steam\n",
+                binary, cpu_part);
+        return;
+    }
+    const char *const parts[] = {"all", b->platform->name, cpu_part};
+    for (size_t p = 0; p < sizeof parts / sizeof *parts; p++)
+        for (size_t i = 0; i < b->plugin_folder_count; i++) {
+            char *part = join(b->plugin_folders[i], parts[p]), *folder = join(part, "lib"),
+                 *path = join(folder, library);
+            bool there = system_kind(path) == entry_file;
+            free(path);
+            free(folder);
+            free(part);
+            if (there) return;
+        }
+    fail("%s: it uses cog's Steam plugin, and no --plugin-files folder holds Steam's library, %s; copy it from the "
+         "Steamworks SDK into %s/lib/ of one",
+         binary, library, cpu_part);
 }
 
 // The outermost of path and the folders above it that are missing, which making path makes, from allocate; NULL

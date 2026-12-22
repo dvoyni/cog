@@ -8,6 +8,7 @@
 #include "allocations.h"
 #include "cog.h"
 #include "gfx/builtin/base/base.h"
+#include "gfx/compose.h"
 #include "gfx/images.h"
 #include "gfx/resources.h"
 #include "gfx/served.h"
@@ -34,10 +35,9 @@ static const unsigned char lato[] = {
         return 0;                                                                                                      \
     }
 
-// The builtins, then headless gfx in builtin gfx's place.
+// Headless gfx in builtin gfx's place, among the builtins.
 static void compose_headless_gfx(void) {
-    cog_plugin_register_builtins();
-    cog_plugin_register(COG_GFX_API, cog_gfx_headless_plugin);
+    compose_with_gfx(cog_gfx_headless_register);
     test_get_apis();
 }
 
@@ -253,8 +253,8 @@ static void using_atlases(void) {
 BODY(using_atlases)
 
 TEST_CHILD(uses_atlases_with_no_frame) {
-    test_compose_counting_core();
-    cog_plugin_register(COG_GFX_API, cog_gfx_headless_plugin);
+    compose_with_gfx(cog_gfx_headless_register);
+    cog_api_register(COG_CORE_API, test_allocations_core, nullptr);
     test_get_apis();
     run_offscreen(body_using_atlases);
 }

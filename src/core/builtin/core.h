@@ -52,6 +52,12 @@ void cog_wait_for(volatile uint32_t *address, uint32_t expected, uint32_t millis
 void cog_wake_one(volatile uint32_t *address);
 void cog_wake_all(volatile uint32_t *address);
 
+// For the registry's folders of carried files, each system's own: folder, a relative path, joined with the current
+// folder, in UTF-8 with "/" between names, from the system's malloc; NULL where the system cannot tell, failing call
+// with why. The web has no current folder, so there it is folder alone.
+
+char *cog_join_current_folder(const char *call, const char *folder);
+
 // Threads, for the job system's workers (architecture.md, Threading), native only. cog_cpu_count gives the CPU cores
 // the system has online, at least 1. cog_thread_start starts a thread running fn(arg) that is never joined, false if
 // it could not start.
@@ -112,14 +118,13 @@ void core_handle_fail_stale(const cog_handles *handles, uint64_t id, const char 
 // as a background job item, on its thread as the request's work. A loader registered with read_file is given the file
 // at the id's path, read through the file space by a background job item that returns false while the file is pending,
 // and closed once the loader returns; a file not found, failed or at no valid path fails the id instead, logged as
-// "\"<id>\": ...", with no loader called. A platform_api->resource_read is such an item too, holding the request's work
+// "\"<id>\": ...", with no loader called. An fs_api->resource_read is such an item too, holding the request's work
 // open until its callback has returned, which runs as the request's work. Unloading the id closes its pending reads,
-// calling nothing. The built-in loaders, registered before the game's first registration, are the "*" loader, making
-// CPU data, and "*.ogg", "*.mp3" and "*.wav", making sounds. The request's work is done once the loader and all the
-// work held open on it have returned. The id is then READY once every resource created under it is, or FAILED if it was
-// failed, nothing was created under it or one of its resources failed, even after. Unloading the id to 0, or its
-// failing, destroys every resource under it, and its handles hold nothing until it loads again; unloading also drops
-// its request: a loader not yet started is never called, and the creates of its running work are dropped.
+// calling nothing. The request's work is done once the loader and all the work held open on it have returned. The id is
+// then READY once every resource created under it is, or FAILED if it was failed, nothing was created under it or one
+// of its resources failed, even after. Unloading the id to 0, or its failing, destroys every resource under it, and its
+// handles hold nothing until it loads again; unloading also drops its request: a loader not yet started is never
+// called, and the creates of its running work are dropped.
 //
 // Inside a request's work, every get or load of an id makes it a dependency of the request's id, once, whether it was
 // loaded already or not: the dependency holds one reference for its dependent until the dependent is unloaded, and an
@@ -239,7 +244,7 @@ typedef struct cog_resource_request cog_resource_request;
 cog_resource_request *cog_resource_work_hold(void);
 void cog_resource_work_done(cog_resource_request *request);
 
-// platform_api->resource_read, which platform's api holds over the requests kept here: reads path through the file
+// fs_api->resource_read, which files' api holds over the requests kept here: reads path through the file
 // space for res's id, from inside its loader or read callbacks, as api.md, Files, says.
 void core_resource_read(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload);
 
@@ -248,17 +253,8 @@ void core_resource_read(cog_resource res, const char *path, cog_resource_read_fn
 // its reloads call fn again. Gets, loads and unloads of it change nothing. Embedding an id again does nothing.
 void core_resource_embed(const char *id, cog_resource_loader_fn fn, void *payload);
 
-// The built-in "*" loader, data.c's: the file's bytes as CPU data.
+// The built-in "*" loader, data.c's, which cog_core_builtin_register registers: the file's bytes as CPU data.
 void cog_data_load(void *payload, cog_resource res, const char *id, cog_bytes file, bool reload);
-
-// A built-in loader, reading its file. Resources' table of them, which the registry registers, before the game's first
-// registration, until each module's plugin constructor registers its own.
-typedef struct cog_builtin_loader {
-    const char *pattern;
-    cog_resource_loader_fn fn;
-} cog_builtin_loader;
-extern const cog_builtin_loader cog_builtin_loaders[];
-extern const uint32_t cog_builtin_loader_count;
 
 // What cog_plugin_register_loader registered for a pattern.
 typedef struct cog_plugin_loader {
@@ -272,10 +268,10 @@ typedef struct cog_plugin_loader {
 // loaders' lock, never Resources', so Resources calls it under its own.
 bool cog_plugin_match_loader(const char *id, cog_plugin_loader *out, char *tie, size_t tie_size);
 
-// The functions cog_core_builtin_plugin puts in core's api, each named core_ and its field, in the struct's order, but for the
-// errors', handles' and resource types' above, with their contracts. Core's own
-// code calls them directly, but for alloc, alloc_zero, realloc, free and log, which it calls through the registered
-// core, core_api's, so a wrapper of them sees core's allocations and lines too.
+// The functions cog_core_builtin_register puts in core's api, each named core_ and its field, in the struct's order,
+// but for the errors', handles' and resource types' above, with their contracts. Core's own code calls them directly,
+// but for alloc, alloc_zero, realloc, free and log, which it calls through the registered core, core_api's, so a wrapper
+// of them sees core's allocations and lines too.
 void *core_alloc(size_t size);
 void *core_alloc_zero(size_t size);
 void *core_realloc(void *ptr, size_t size);

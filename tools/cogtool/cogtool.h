@@ -67,6 +67,10 @@ uint32_t read_le32(const uint8_t *at);
 // The last part of path, after its last separator.
 const char *base_name(const char *path);
 
+// Whether a table of symbols' names, the size bytes at names, each name ended by a NUL, has Steam's plugin's register
+// function: in one of names a binary imports, that the game uses the plugin of a dynamic libcog.
+bool has_steam_register_name(const uint8_t *names, size_t size);
+
 // ---- ELF files, in cogtool.c
 
 // What an ELF file's headers hold, from <elf.h>.
@@ -79,6 +83,7 @@ typedef struct elf_file {
     bool position_independent; // its dynamic section's flags say it is a position-independent executable
     bool needs_libcog;         // its dynamic section needs libcog.so
     bool origin;               // its rpath or runpath holds $ORIGIN
+    bool imports_steam_plugin; // it needs libcog.so, and its symbols' names have Steam's plugin's register function
 } elf_file;
 
 // Reads the ELF file at path into *elf; NULL, else why it cannot: it is no ELF, a 32-bit or big-endian one, or its
@@ -137,12 +142,20 @@ typedef struct bundle {
     const char *orientation, *target_sdk, *keystore, *key_alias, *keystore_password, *key_password;
     const char **permissions; // each --permission, in order
     size_t permission_count;
+    const char **plugin_folders; // each --plugin-files, in order
+    size_t plugin_folder_count;
     const char **binaries;
     size_t binary_count; // 0 only for bundle windows given --resources
     const char *library; // the dynamic libcog the binary loads, which the bundle ships, from --cog; NULL for none
     icons icons;
-    found_file *shipped; // the files at the read-only disk root, as shipped_files gives them
+    // The files at the read-only disk root, as shipped_files gives them, then those ship_plugin_files adds.
+    found_file *shipped;
     size_t shipped_count;
+    // The libraries that sit apart from them, each by its path in the libraries' place: --plugin-files' in a Mac app's
+    // Contents/Frameworks, and every one in an APK's lib/, the game's too.
+    found_file *libraries;
+    size_t library_count;
+    bool uses_steam; // the game uses cog's Steam plugin, as check_steam finds
 } bundle;
 
 // Reads cogtool bundle's arguments, those after "bundle", and checks every input before anything is written: the
@@ -164,9 +177,29 @@ found_file file_at(const char *source, const char *path);
 // Copies each file to its path under root, making folders where missing.
 void copy_files(const found_file *files, size_t count, const char *root);
 
-// Fails where a file the bundle ships from the files folder is in the place of path, which it writes: at path, in a
-// folder path needs, or beneath path as a folder.
+// Adds to b->shipped the files of the part named part of each --plugin-files folder, those under its res/ and, where
+// libraries sit beside them, its lib/, each by its path under them. bundle_read takes the parts all/ and <os>/, and
+// each platform's check <os>-<cpu>/, named as cog's zips are, once it knows the binary's CPU and before its
+// check_place. Fails naming a bin/, a library where the platform takes none, or both files where one is in the place of
+// another.
+void ship_plugin_files(bundle *b, const char *part);
+
+// Adds the library at source to b->libraries, at path. Fails naming both where it is in the place of another.
+void ship_library(bundle *b, const char *source, const char *path);
+
+// Adds to b->libraries every library the --plugin-files folders hold for one CPU, those under the lib/ of the parts
+// all/, <os>/ and cpu_part, each by its path under place. Fails as ship_library does.
+void ship_plugin_libraries(bundle *b, const char *cpu_part, const char *place);
+
+// Fails where a file the bundle ships from a folder it is given is in the place of path, which it writes: at path,
+// in a folder path needs, or beneath path as a folder.
 void check_place(const bundle *b, const char *path);
+
+// Sets b->uses_steam where the binary imports Steam's plugin, as its platform's check read, or holds the plugin's mark,
+// cog linked in. Then fails where no --plugin-files folder has library, Steam's by its name, in the lib/ of a part the
+// target takes, naming it and cpu_part, the part it belongs in; only warns where library is NULL, Steam having none for
+// the target. Called last of the checks, so that a warning is of a game that is bundled.
+void check_steam(bundle *b, bool imports_steam_plugin, const char *library, const char *cpu_part);
 
 // The outermost of path and the folders above it that are missing, which making path makes, from allocate; NULL
 // where path is there.
@@ -180,7 +213,8 @@ void copy_executable_and_library(const bundle *b, const char *folder, const char
 
 // Checks what bundle macos alone takes: --notarize only with --sign, and both only on a Mac; the binary an arm64
 // Mach-O executable, and the cog zip's lib/libcog.dylib, as b->library, where it loads libcog.dylib; and no
-// AppIcon.icns at the top of the files, in the icon's place.
+// AppIcon.icns at the top of the files, in the icon's place. Ships the plugin files of macos-aarch64, Steam's library
+// among them where the game uses Steam's plugin.
 void macos_check(bundle *b);
 
 // Writes <name>.app into b->out, replacing one there, and signs it on a Mac (architecture.md, Shipping: macOS).
@@ -190,7 +224,8 @@ void macos_write(bundle *b);
 
 // Checks what bundle windows alone takes: --version's leading numbers each 65535 at most; the binary, where given, a
 // PE executable for x86_64 or arm64, and the cog zip's lib/cog.dll, as b->library, where it imports cog.dll; and no
-// file of the files in the place of either.
+// file of the files in the place of either. Ships the plugin files of the exe's CPU, Steam's library among them where
+// the game uses Steam's plugin, but for arm64.
 void windows_check(bundle *b);
 
 // Writes icon.ico and resources.rc into --resources' folder where given, and the folder into b->out where there is a
@@ -199,7 +234,8 @@ void windows_write(bundle *b);
 
 // Checks what bundle linux alone takes: the binary an ELF executable for x86_64 or arm64, and the cog zip's
 // lib/libcog.so, as b->library, where it loads libcog.so, with an rpath of $ORIGIN; and no file of the files in the
-// place of what the bundle writes.
+// place of what the bundle writes. Ships the plugin files of the executable's CPU, Steam's library among them where the
+// game uses Steam's plugin.
 void linux_check(bundle *b);
 
 // Writes the folder into b->out, with the .desktop entry and the hicolor icons (architecture.md, Shipping: Linux).
@@ -220,7 +256,8 @@ const char *android_find_tools(android_tools *tools);
 
 // Checks what bundle android alone takes: each binary a shared library for arm64-v8a or x86_64, one for each ABI, all
 // named lib<name>.so alike, and the cog zip's lib/libcog.so, of that ABI, where one loads libcog.so; the cog zip's
-// classes.dex; and the SDK's tools and a JDK.
+// classes.dex; and the SDK's tools and a JDK. Ships each ABI's libraries, the game's and libcog.so, then the plugin
+// files of each ABI's CPU, each of their libraries a shared one for that ABI named lib<name>.so.
 void android_check(bundle *b);
 
 // Writes <name>.apk into b->out, signed with the debug key, made where missing (architecture.md, Shipping: Android).
@@ -229,7 +266,7 @@ void android_write(bundle *b);
 // ---- the web, in web.c
 
 // Checks what bundle web alone takes: the binary a wasm module exporting _initialize, as a reactor does, and the
-// cog zip's cog.js.
+// cog zip's cog.js. Ships the plugin files of web-wasm32.
 void web_check(bundle *b);
 
 // Writes the page, cog.js, game.wasm, the favicon, the files and the notices into b->out (architecture.md, Shipping:
@@ -240,8 +277,9 @@ void web_write(bundle *b);
 
 // Checks what bundle ios alone takes: --profile and --sign together, and neither with --simulator; --orientation's
 // value; the binary an arm64 Mach-O executable for iOS devices, or for the Simulator with --simulator, loading no
-// libcog.dylib; and no file of the files in the place of what the bundle writes. Then, on a Mac alone, Xcode's actool,
-// and the profile, read and checked against --id and --sign's identity.
+// libcog.dylib; and no file of the files in the place of what the bundle writes. Ships the plugin files of ios-aarch64,
+// for devices and the Simulator alike, failing at a library. Then, on a Mac alone, Xcode's actool, and the profile,
+// read and checked against --id and --sign's identity.
 void ios_check(bundle *b);
 
 // Writes <name>.app into b->out, replacing one there, signed with --profile and --sign where given (architecture.md,
@@ -292,8 +330,9 @@ enum : uint32_t {
 
 // What cogtool reads of an arm64 Mach-O executable.
 typedef struct apple_executable {
-    uint32_t platform; // the one its build version or minimum version names, apple_platform_none where none does
-    bool loads_libcog; // a load command loads a library named libcog.dylib
+    uint32_t platform;         // the one its build version or minimum version names, apple_platform_none where none does
+    bool loads_libcog;         // a load command loads a library named libcog.dylib
+    bool imports_steam_plugin; // it loads libcog.dylib, and its symbols' names have Steam's plugin's register function
 } apple_executable;
 
 // Reads the arm64 Mach-O executable at path into *executable; NULL, else why it is not one. Fails naming path where it
@@ -326,10 +365,13 @@ void plist_close(plist *p, const char *kind);
 void plist_write(plist *p, const char *path);
 
 #if defined(__APPLE__)
-// Signs the code or the bundle at path with codesign: ad hoc where identity is NULL; else with that identity and,
-// for iOS, the entitlements in the plist at the path entitlements, or, where it is NULL, for macOS, the hardened
+// The path of a temporary file of this run's, ending in name, from allocate.
+char *make_temporary_path(const char *name);
+
+// Signs the code or the bundle at path with codesign: ad hoc where identity is NULL; else with that identity, the
+// entitlements in the plist at the path entitlements, where not NULL, and, where hardened, as macOS's are, the hardened
 // runtime and a secure timestamp.
-void apple_sign(const char *path, const char *identity, const char *entitlements);
+void apple_sign(const char *path, const char *identity, bool hardened, const char *entitlements);
 #endif
 
 // ---- the system's file
@@ -356,6 +398,10 @@ entry_kind system_kind(const char *path);
 
 // Makes the folder at path, whose parent is there; false with system_error() saying why, unless it is there already.
 bool system_make_folder(const char *path);
+
+// path from the root: joined with the current folder where it is relative, from allocate. For messages, so path as it
+// is where the system gives none.
+char *system_make_full_path(const char *path);
 
 // fopen with the path in UTF-8; NULL with system_error() saying why.
 FILE *system_open(const char *path, const char *mode);

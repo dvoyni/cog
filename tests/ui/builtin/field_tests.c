@@ -3,7 +3,7 @@
 // update takes the input, keeps its interactions and lays the tree out: editing started by a left press and by the
 // press action, typing, Backspace and Delete into the game's own text by gfx's characters, max_length and allow, Enter
 // submitting, dismiss, a press elsewhere, focus moving and the field disabled or gone ending editing, focus a click
-// gave going back, keys held as editing starts, the game starting and stopping editing, platform's text input of the
+// gave going back, keys held as editing starts, the game starting and stopping editing, text input of the
 // field's kind, the editing state, and the caret child at gfx's caret, blinking.
 //
 // Go's text field tests at 6986f91c (libs/ui/textfield_test.go, editedtext_test.go and textfieldrequest_test.go) are
@@ -41,7 +41,7 @@ static void update_ui(void *) {
 
 static const float step_time = 0.125f;
 
-// What ui turned platform's text input to, last, and how many times.
+// What ui turned text input to, last, and how many times.
 static cog_text_input text_input;
 static uint32_t text_input_count;
 
@@ -270,7 +270,7 @@ static uint32_t ui_states_of(cog_entity entity) {
 // Go's TestAPressOnAFieldStartsEditingItAndWhatIsTypedIsToldOfInTheSameUpdate,
 // TestWhatIsTypedInOneUpdateIsKeptInItsOrder and TestAnInteractionOfEditingIsOfTheFieldAndNoButton. Changed: each edit
 // is told, and the string read from the text once the update is done; the press places the caret, here past the
-// text's end, where Go's moved it there by a key; and platform's text input, of the field's kind, is checked on as
+// text's end, where Go's moved it there by a key; and text input, of the field's kind, is checked on as
 // editing starts and off as it ends.
 
 static void typing(void) {
@@ -318,6 +318,40 @@ static void typing(void) {
 }
 
 FIELD_TEST(ui_a_press_on_a_field_starts_editing_it_and_typing_rewrites_its_text_in_the_same_update, typing)
+
+// ---- a press in the field being edited asks for text input again
+// Not in Go: an on-screen keyboard the player closed comes back by it. Editing goes on, the press placing the caret.
+
+static void pressing_again(void) {
+    make_screen("ab", (cog_ui_field){.kind = COG_TEXT_INPUT_NUMBER});
+    press_at_end();
+    STEP_TOLD("start 1");
+    release_elsewhere();
+    platform_api->test_text("c");
+    STEP_TOLD("edit 1");
+    CHECK_EQ_UINT(1, text_input_count);
+
+    press_at(1, 10);
+    STEP_TOLD("");
+    CHECK_EDITING(fields[0]);
+    CHECK_EQ_UINT(2, text_input_count);
+    CHECK_EQ_INT(COG_TEXT_INPUT_NUMBER, text_input);
+    CHECK_EQ_UINT(0, selection_of(fields[0]).anchor);
+    CHECK_EQ_UINT(0, selection_of(fields[0]).caret);
+    // Holding it, dragging and releasing it ask nothing more, nor does another button's press.
+    point_to(190, 10);
+    STEP_TOLD("");
+    CHECK_EQ_UINT(3, selection_of(fields[0]).caret);
+    release_elsewhere();
+    STEP_TOLD("");
+    point_to(1, 10);
+    platform_api->test_mouse_button_down(COG_MOUSE_MIDDLE);
+    platform_api->test_mouse_button_up(COG_MOUSE_MIDDLE);
+    STEP_TOLD("click 1, in 1");
+    CHECK_EQ_UINT(2, text_input_count);
+}
+
+FIELD_TEST(ui_asks_for_text_input_again_by_a_press_in_the_field_being_edited, pressing_again)
 
 // ---- Backspace and Delete remove a character as the player sees one
 // Go's TestBackspaceAndDeleteRemoveACharacter and TestDeleteRemovesTheCharacterBehindTheCaret.

@@ -1,7 +1,8 @@
 // The disk file systems on macOS and iOS (architecture.md, Files: Disk roots and Rules). The game's files ship in a
 // macOS bundle's Contents/Resources, or the executable's folder when it is not bundled, which in an iOS bundle is the
 // bundle; the apps' folders sit in Library/Application Support in the user's home, the sandbox's where there is one.
-// Apple's disks ignore case by default, so each name the game gave is checked against the one on disk.
+// A macOS bundle's libraries ship in its Contents/Frameworks, which is found here too. Apple's disks ignore case by
+// default, so each name the game gave is checked against the one on disk.
 
 #include "platform/builtin/base/base.h"
 #include "cog.h"
@@ -14,23 +15,25 @@
 #include <sys/attr.h>
 #include <unistd.h>
 
-char *cog_disk_files_folder_of(const char *executable) {
+char *cog_apple_get_shipped_folder(const char *executable, const char *in_contents) {
     const char *slash = strrchr(executable, '/');
     size_t length = slash ? (size_t)(slash - executable) : 0;
     static const char bundled[] = ".app/Contents/MacOS";
     constexpr size_t bundled_length = sizeof bundled - 1;
     bool in_bundle =
         length >= bundled_length && memcmp(executable + length - bundled_length, bundled, bundled_length) == 0;
-    // In a bundle, Contents/MacOS becomes Contents/Resources.
+    // In a bundle, Contents/MacOS becomes Contents/<in_contents>.
     size_t kept = in_bundle ? length - (sizeof "MacOS" - 1) : length;
-    const char *last = in_bundle ? "Resources" : "";
+    const char *last = in_bundle ? in_contents : "";
     char *folder = core_api->alloc(kept + strlen(last) + 1);
     memcpy(folder, executable, kept);
     strcpy(folder + kept, last);
     return folder;
 }
 
-char *cog_disk_files_folder(const char *call) {
+// The folder this process's executable ships in_contents in, as cog_apple_get_shipped_folder gives it; NULL where the
+// system cannot tell, failing call.
+static char *find_own_shipped_folder(const char *call, const char *in_contents) {
     uint32_t size = 0;
     _NSGetExecutablePath(nullptr, &size);
     char *path = core_api->alloc(size);
@@ -38,7 +41,15 @@ char *cog_disk_files_folder(const char *call) {
     bool found = _NSGetExecutablePath(path, &size) == 0 && realpath(path, resolved);
     if (!found) core_api->fail_at_call(call, "could not find the executable's folder from \"%s\"", path);
     core_api->free(path);
-    return found ? cog_disk_files_folder_of(resolved) : nullptr;
+    return found ? cog_apple_get_shipped_folder(resolved, in_contents) : nullptr;
+}
+
+char *cog_disk_files_folder(const char *call) {
+    return find_own_shipped_folder(call, "Resources");
+}
+
+char *cog_apple_find_library_folder(const char *call) {
+    return find_own_shipped_folder(call, "Frameworks");
 }
 
 char *cog_disk_user_folder(const char *call) {

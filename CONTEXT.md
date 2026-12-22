@@ -32,10 +32,52 @@ _Avoid_: null, dummy, stub
 The plugins a game registers, in the order it registers them, which is the order they wrap each other in.
 _Avoid_: setup, configuration
 
-**Plugin constructor**:
-What a plugin gives the registry for an API: given the implementation already there, if any, it returns the one that takes its place, wrapping or replacing it.
-_Avoid_: factory, ctor, binding
+**API constructor**:
+What a plugin gives the registry for each API it implements: given the implementation already there, if any, it returns the one that takes its place, wrapping or replacing it.
+_Avoid_: plugin constructor, factory, ctor, binding
+
+**Lifetime**:
+What a plugin does as the main loop starts, at each frame, as the app suspends and resumes, and as the loop ends. It is the plugin's, never an API's: every plugin registered lives its own, whoever implements its APIs by then.
+_Avoid_: lifecycle, hooks, update
+
+**Carried file**:
+A file a plugin or the game needs beside its code, such as a store's library or a licence notice, kept in a folder it registers and shipped beside the executable. Any plugin finds it by name, whoever carries it.
+_Avoid_: redistributable, dependency, asset
 
 **Registry**:
-Where the APIs live: a plugin constructor is given to it under an API's name, and the game and plugins get an API from it by name and version.
+Where the APIs, the plugins' lifetimes and the folders of carried files live: an API constructor is given to it under an API's name, and the game and plugins get an API from it by name and version.
 _Avoid_: storage, kernel, plugin store
+
+## Storefront
+
+**Store**:
+The service a game is sold on, such as Steam or Google Play, or none.
+_Avoid_: platform, vendor, shop
+
+**Storefront**:
+cog's API to the store: what a game tells the store it is sold on and asks of it.
+_Avoid_: store API, platform services
+
+**Standalone**:
+The implementation of storefront for a game on no store: it accepts everything, sends it nowhere, and has no store page. It is storefront's builtin.
+_Avoid_: headless storefront, null store, offline
+
+**Achievement**:
+Something a player earns once, named as the store's own configuration names it; unlocking one already earned changes nothing.
+_Avoid_: trophy, badge
+
+**Stat**:
+A number the store keeps for a player under a name, always set and never added to; the game's own records are the truth.
+_Avoid_: counter, score, metric
+
+**Upload**:
+Sending the store the unlocks and stats it has not had yet, when the store's plugin chooses, never at the game's request.
+_Avoid_: sync, flush, store (as a verb)
+
+**Store page**:
+The store's page for a game, where the player buys or wishlists it themselves.
+_Avoid_: shop page, wishlist
+
+**Overlay**:
+What a store draws over the running game: its notices, its web browser and its store pages. A player can turn it off.
+_Avoid_: popup, HUD

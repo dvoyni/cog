@@ -52,6 +52,13 @@ entry_kind system_kind(const char *path) {
     return S_ISREG(info.st_mode) ? entry_file : S_ISDIR(info.st_mode) ? entry_folder : entry_other;
 }
 
+char *system_make_full_path(const char *path) {
+    char *current_folder = path[0] == '/' ? nullptr : getcwd(nullptr, 0);
+    char *full_path = join(current_folder ? current_folder : "", path);
+    free(current_folder);
+    return full_path;
+}
+
 bool system_make_folder(const char *path) {
     return mkdir(path, 0755) == 0 || errno == EEXIST;
 }

@@ -14,10 +14,7 @@
 
 // ---- paths
 
-// path, UTF-8 with "/" between names, as the system's: "\" between names, and none empty nor ".", which the prefix
-// leaves as they are; a path from a drive after "\\?\", and one from a share, "//server/share", after "\\?\UNC". From
-// core_api->alloc; NULL when path is not UTF-8, with why in reason.
-static wchar_t *widen(const char *path, char reason[cog_disk_reason_size]) {
+wchar_t *cog_windows_widen_path(const char *path, char reason[cog_disk_reason_size]) {
     int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, nullptr, 0);
     if (length == 0) {
         snprintf(reason, cog_disk_reason_size, "it is not valid UTF-8");
@@ -73,8 +70,7 @@ static char *narrow_folder(const wchar_t *folder) {
 
 // ---- errors
 
-// The system's reason for error.
-static void describe(DWORD error, char reason[cog_disk_reason_size]) {
+void cog_windows_describe_error(unsigned long error, char reason[cog_disk_reason_size]) {
     wchar_t wide[cog_disk_reason_size];
     DWORD length = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, error, 0, wide,
                                   cog_disk_reason_size, nullptr);
@@ -88,7 +84,7 @@ static void describe(DWORD error, char reason[cog_disk_reason_size]) {
 
 // What error comes to: not found for a missing name, a folder's or a file's, else failed, with the system's reason.
 static cog_fs_result result_of_error(DWORD error, char reason[cog_disk_reason_size]) {
-    describe(error, reason);
+    cog_windows_describe_error(error, reason);
     return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND || error == ERROR_DIRECTORY
                ? COG_FS_NOT_FOUND
                : COG_FS_ERROR;
@@ -149,7 +145,7 @@ bool cog_disk_same_case(char *full, size_t from) {
         char kept = *end;
         *end = '\0';
         bool wildcard = memchr(at, '*', length) || memchr(at, '?', length);
-        wchar_t *wide = wildcard ? nullptr : widen(full, reason);
+        wchar_t *wide = wildcard ? nullptr : cog_windows_widen_path(full, reason);
         *end = kept;
         if (!wide) return true;
         WIN32_FIND_DATAW found;
@@ -167,7 +163,7 @@ bool cog_disk_same_case(char *full, size_t from) {
 // ---- the system calls
 
 cog_fs_result cog_disk_read_file(const char *full, void **bytes, size_t *size, char reason[cog_disk_reason_size]) {
-    wchar_t *wide = widen(full, reason);
+    wchar_t *wide = cog_windows_widen_path(full, reason);
     if (!wide) return COG_FS_ERROR;
     // Backup semantics opens a folder too, so that it fails as one.
     HANDLE file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
@@ -209,7 +205,7 @@ cog_fs_result cog_disk_read_file(const char *full, void **bytes, size_t *size, c
 }
 
 cog_fs_result cog_disk_stat_file(const char *full, cog_fs_entry *info, char reason[cog_disk_reason_size]) {
-    wchar_t *wide = widen(full, reason);
+    wchar_t *wide = cog_windows_widen_path(full, reason);
     if (!wide) return COG_FS_ERROR;
     WIN32_FILE_ATTRIBUTE_DATA got;
     bool found = GetFileAttributesExW(wide, GetFileExInfoStandard, &got);
@@ -228,7 +224,7 @@ cog_fs_result cog_disk_list_folder(const char *full, cog_fs_entry **entries, uin
     char *pattern = core_api->alloc(length + 3);
     memcpy(pattern, full, length);
     memcpy(pattern + length, "/*", 3);
-    wchar_t *wide = widen(pattern, reason);
+    wchar_t *wide = cog_windows_widen_path(pattern, reason);
     core_api->free(pattern);
     if (!wide) return COG_FS_ERROR;
     WIN32_FIND_DATAW found;
@@ -261,7 +257,7 @@ cog_fs_result cog_disk_list_folder(const char *full, cog_fs_entry **entries, uin
 }
 
 cog_fs_result cog_disk_write_new_file(const char *full, cog_bytes data, char reason[cog_disk_reason_size]) {
-    wchar_t *wide = widen(full, reason);
+    wchar_t *wide = cog_windows_widen_path(full, reason);
     if (!wide) return COG_FS_ERROR;
     HANDLE file = CreateFileW(wide, GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     DWORD error = file == INVALID_HANDLE_VALUE ? GetLastError() : 0;
@@ -280,12 +276,13 @@ cog_fs_result cog_disk_write_new_file(const char *full, cog_bytes data, char rea
     core_api->free(wide);
     if (!error) return COG_FS_OK;
     // A missing name now is no missing folder: it was there when the file was made.
-    describe(error, reason);
+    cog_windows_describe_error(error, reason);
     return COG_FS_ERROR;
 }
 
 cog_fs_result cog_disk_rename_file(const char *from, const char *to, char reason[cog_disk_reason_size]) {
-    wchar_t *wide_from = widen(from, reason), *wide_to = wide_from ? widen(to, reason) : nullptr;
+    wchar_t *wide_from = cog_windows_widen_path(from, reason);
+    wchar_t *wide_to = wide_from ? cog_windows_widen_path(to, reason) : nullptr;
     cog_fs_result result = COG_FS_ERROR;
     if (wide_to && !MoveFileExW(wide_from, wide_to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         result = result_of_error(GetLastError(), reason);
@@ -296,7 +293,7 @@ cog_fs_result cog_disk_rename_file(const char *from, const char *to, char reason
 }
 
 cog_fs_result cog_disk_remove_file(const char *full, char reason[cog_disk_reason_size]) {
-    wchar_t *wide = widen(full, reason);
+    wchar_t *wide = cog_windows_widen_path(full, reason);
     if (!wide) return COG_FS_ERROR;
     DWORD attributes = GetFileAttributesW(wide);
     bool removed = attributes != INVALID_FILE_ATTRIBUTES &&
@@ -308,7 +305,7 @@ cog_fs_result cog_disk_remove_file(const char *full, char reason[cog_disk_reason
 
 void cog_disk_make_folder(const char *full) {
     char reason[cog_disk_reason_size];
-    wchar_t *wide = widen(full, reason);
+    wchar_t *wide = cog_windows_widen_path(full, reason);
     if (wide) CreateDirectoryW(wide, nullptr);
     core_api->free(wide);
 }

@@ -1,8 +1,8 @@
 // The app's lifecycle: suspend with one last update and the writes in flight waited for, nothing run while suspended,
-// resume with no catch-up and no time counted, low memory, callbacks removed, quitting only once the writes in flight
-// have completed, which iOS skips, and iOS's trips to the background and back (api.md, Window events and lifecycle,
-// Tests; architecture.md, Window events and lifecycle). The loop runs once per process, so each test runs its body in
-// a child.
+// resume with no catch-up and no time counted, low memory, callbacks removed, a plugin's lifetime, quitting only once
+// the writes in flight have completed, which iOS skips, and iOS's trips to the background and back (api.md, Window
+// events and lifecycle, Tests; architecture.md, Window events and lifecycle). The loop runs once per process, so each
+// test runs its body in a child.
 
 #include "platform/builtin/platform.h"
 #if TARGET_OS_IOS
@@ -68,7 +68,7 @@ static uint32_t completion_calls;
 
 static bool complete_on_the_third_call(void *, uint32_t) {
     if (__atomic_add_fetch(&completion_calls, 1, __ATOMIC_SEQ_CST) < 3) return false;
-    platform_api->fs_complete(write_request, COG_FS_OK);
+    fs_api->complete(write_request, COG_FS_OK);
     return true;
 }
 
@@ -78,26 +78,26 @@ static void write_later(void *, cog_fs_request request, const char *, cog_bytes)
 }
 
 static void read_nothing(void *, cog_fs_request request, const char *) {
-    platform_api->fs_complete_read(request, COG_FS_NOT_FOUND, (cog_bytes){});
+    fs_api->complete_read(request, COG_FS_NOT_FOUND, (cog_bytes){});
 }
 
 static void stat_nothing(void *, cog_fs_request request, const char *) {
-    platform_api->fs_complete_stat(request, COG_FS_NOT_FOUND, (cog_fs_entry){});
+    fs_api->complete_stat(request, COG_FS_NOT_FOUND, (cog_fs_entry){});
 }
 
 static void list_nothing(void *, cog_fs_request request, const char *) {
-    platform_api->fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
+    fs_api->complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
 }
 
 static void remove_nothing(void *, cog_fs_request request, const char *) {
-    platform_api->fs_complete(request, COG_FS_NOT_FOUND);
+    fs_api->complete(request, COG_FS_NOT_FOUND);
 }
 
 static const cog_fs_writer later_writer = {{read_nothing, stat_nothing, list_nothing}, write_later, remove_nothing};
 
 // Mounts the writer at saves/.
 static void mount_saves(void) {
-    platform_api->fs_mount_read_write(platform_api->fs_rw_create(&later_writer, nullptr), "saves", 0);
+    fs_api->mount_read_write(fs_api->rw_create(&later_writer, nullptr), "saves", 0);
 }
 
 // The save written, from the update's thread.
@@ -105,7 +105,7 @@ static cog_file saved;
 
 static void save(void) {
     static const char progress[] = "level 3";
-    saved = platform_api->file_write("saves/slot", COG_BYTES(progress));
+    saved = fs_api->write("saves/slot", COG_BYTES(progress));
 }
 
 static void check_saved(cog_file_state state) {
@@ -153,7 +153,7 @@ static int body_suspending(void *) {
     heard[0] = 0;
     platform_api->test_app_suspend();
     platform_api->test_step();
-    saved_at_suspend = platform_api->file_poll(saved);
+    saved_at_suspend = fs_api->poll(saved);
     TAKE_HEARD(heard_at_suspend);
     return 0;
 }
@@ -361,6 +361,87 @@ TEST(an_app_event_whose_callback_was_set_to_null_is_dropped) {
     check_child(&child);
 }
 
+// A plugin's lifetime: init before the window opens, suspend after the suspend's last update and its write, and
+// shutdown after the last update and its write, though the body returned with the write in flight.
+
+static bool window_opened_by_init, window_opened_by_body;
+
+static void note_window_at_init(void *) {
+    window_opened_by_init = cog_window_is_open();
+}
+
+static int body_noting_the_window(void *) {
+    window_opened_by_body = cog_window_is_open();
+    return 0;
+}
+
+TEST_CHILD(starts_a_plugin_before_the_window) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.init = note_window_at_init}, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_noting_the_window, nullptr));
+    CHECK(!window_opened_by_init);
+    CHECK(window_opened_by_body);
+}
+
+TEST(a_plugin_s_init_runs_before_a_windowed_test_s_window_opens) {
+    SKIP_WITHOUT_WINDOW_SERVER();
+    struct test_child child;
+    SPAWN(starts_a_plugin_before_the_window, &child);
+    check_child(&child);
+}
+
+static cog_file_state saved_at_phase;
+
+static void poll_saved(void *phase) {
+    hear(phase);
+    saved_at_phase = fs_api->poll(saved);
+}
+
+TEST_CHILD(suspends_a_plugin_after_the_last_update_and_its_write) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    mount_saves();
+    hear_all();
+    platform_api->on_app_suspend(save_on_suspend, nullptr);
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.suspend = poll_saved}, "plugin-suspend");
+    RUN_OFFSCREEN(body_suspending);
+    CHECK_EQ_STR("suspend update plugin-suspend ", heard_at_suspend);
+    check_saved(saved_at_phase);
+}
+
+TEST(a_plugin_s_suspend_runs_once_the_last_update_has_ended_and_its_write_has_completed) {
+    struct test_child child;
+    SPAWN(suspends_a_plugin_after_the_last_update_and_its_write, &child);
+    check_child(&child);
+}
+
+static void hear_update_and_save(void *) {
+    hear("update");
+    save();
+}
+
+static int body_stepping_once(void *) {
+    return platform_api->test_step() ? 0 : 1;
+}
+
+TEST_CHILD(shuts_a_plugin_down_after_the_last_update_and_its_write) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    mount_saves();
+    platform_api->on_update(hear_update_and_save, nullptr);
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.shutdown = poll_saved}, "plugin-shutdown");
+    RUN_OFFSCREEN(body_stepping_once);
+    CHECK_EQ_STR("update plugin-shutdown ", heard);
+    check_saved(saved_at_phase);
+}
+
+TEST(a_plugin_s_shutdown_runs_once_the_last_update_has_ended_and_its_write_has_completed) {
+    struct test_child child;
+    SPAWN(shuts_a_plugin_down_after_the_last_update_and_its_write, &child);
+    check_child(&child);
+}
+
 // The injections refused outside the body.
 
 TEST(an_app_injection_outside_cog_test_run_fails) {
@@ -388,7 +469,7 @@ static int body_stepping_until_quit(void *) {
     for (int i = 0; i < 3; i++) {
         stepped[i] = platform_api->test_step();
         if (!stepped[i]) {
-            saved_at_quit = platform_api->file_poll(saved);
+            saved_at_quit = fs_api->poll(saved);
             break;
         }
     }
@@ -419,7 +500,7 @@ TEST_CHILD(cog_run_returns_once_the_write_completed) {
     mount_saves();
     platform_api->on_update(save_and_quit_on_the_second_update, nullptr);
     cog_run();
-    check_saved(platform_api->file_poll(saved));
+    check_saved(fs_api->poll(saved));
 }
 
 TEST(cog_run_whose_update_wrote_then_quit_returns_once_the_write_has_completed) {
@@ -461,9 +542,16 @@ static uint32_t frame_at(double time) {
     return updates_now() - before;
 }
 
+static uint32_t plugin_frames;
+
+static void count_plugin_frame(void *) {
+    plugin_frames++;
+}
+
 TEST_CHILD(suspends_and_resumes_frames) {
     cog_plugin_register_builtins();
     test_get_apis();
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.frame = count_plugin_frame}, nullptr);
     mount_saves();
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
     platform_api->on_update(count_frame_update, nullptr);
@@ -475,10 +563,12 @@ TEST_CHILD(suspends_and_resumes_frames) {
     cog_loop_frame();
     // Not waited for here: the frame itself waited for the last update and its write.
     CHECK_EQ_UINT(2, updates_now());
-    check_saved(platform_api->file_poll(saved));
+    check_saved(fs_api->poll(saved));
     CHECK_EQ_STR("suspend ", heard);
     double suspended_at = platform_loop_time();
+    CHECK_EQ_UINT(2, plugin_frames);
     CHECK_EQ_UINT(0, frame_at(5));
+    CHECK_EQ_UINT(2, plugin_frames);
     CHECK_EQ_FLOAT(suspended_at, platform_loop_time(), 1e-9);
     now = 10;
     cog_loop_resume();
@@ -486,6 +576,7 @@ TEST_CHILD(suspends_and_resumes_frames) {
     CHECK_EQ_UINT(1, frame_at(10 + 1.0 / 60));
     CHECK_EQ_UINT(1, frame_at(10 + 2.0 / 60));
     CHECK_EQ_FLOAT(suspended_at + 2.0 / 60, platform_loop_time(), 1e-9);
+    CHECK_EQ_UINT(4, plugin_frames);
     cog_loop_stop();
 }
 
@@ -528,7 +619,7 @@ static void enter_the_background_and_come_back(void) {
     cog_ios_enter_background();
     // Not waited for here: the handler ran the last update and waited for its write before it returned.
     CHECK_EQ_UINT(2, updates_now());
-    check_saved(platform_api->file_poll(saved));
+    check_saved(fs_api->poll(saved));
     cog_ios_enter_background();
     CHECK_EQ_UINT(2, updates_now());
     now = 10;
