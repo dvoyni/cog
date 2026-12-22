@@ -25,7 +25,7 @@ The part of an API's builtin that reaches no device, which another implementatio
 _Avoid_: common, shared, core
 
 **Headless**:
-An implementation that does its API's work with no device behind it: no window, GPU or sound card, its time and input given to it.
+An implementation that does its API's work with no device behind it: no window, GPU, sound card or network, its time and input given to it.
 _Avoid_: null, dummy, stub
 
 **Composition**:
