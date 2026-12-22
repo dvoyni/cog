@@ -15,13 +15,17 @@
     X(int, SteamAPI_InitFlat, (char *message)) /* 0 once open, else why not in message, of cog_steam_message_size */   \
     X(void, SteamAPI_RunCallbacks, (void))                                                                             \
     X(const char *, SteamAPI_ISteamApps_GetCurrentGameLanguage, (void *apps))                                          \
-    X(const char *, SteamAPI_ISteamFriends_GetPersonaName, (void *friends))
+    X(const char *, SteamAPI_ISteamFriends_GetPersonaName, (void *friends))                                            \
+    X(bool, SteamAPI_ISteamUtils_ShowFloatingGamepadTextInput,                                                         \
+      (void *utils, int mode, int x, int y, int w, int h)) /* the field, in window pixels */                           \
+    X(bool, SteamAPI_ISteamUtils_DismissFloatingGamepadTextInput, (void *utils))
 
 // Each interface the plugin calls methods of, X(field, accessor), got as Steam opens. The accessor's name carries the
 // interface's version, which each SDK's library exports one of.
 #define COG_STEAM_INTERFACES(X)                                                                                        \
     X(apps, SteamAPI_SteamApps_v009)                                                                                   \
-    X(friends, SteamAPI_SteamFriends_v018)
+    X(friends, SteamAPI_SteamFriends_v018)                                                                             \
+    X(utils, SteamAPI_SteamUtils_v011)
 
 static constexpr size_t cog_steam_message_size = 1024;
 
@@ -51,6 +55,12 @@ void cog_steam_open(uint32_t app_id);
 
 // Puts the language picked in Steam in the place of the system's, unless cog has no tag for it. Steam is open.
 void cog_steam_register_locale(void);
+
+// Wraps the text input registered, so that each request for it asks for Steam's keyboard too. Steam is open.
+void cog_steam_register_text_input(void);
+
+// Shows or dismisses Steam's keyboard, as the last request since the previous frame asked. Called each frame.
+void cog_steam_update_keyboard(void);
 
 // The storefront api's functions, whether Steam is open or missing: stats.c's and store_page.c's.
 void cog_steam_unlock_achievement(const char *name);
