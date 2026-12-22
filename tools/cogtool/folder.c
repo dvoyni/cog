@@ -4,7 +4,8 @@
 //     <out>/
 //         <executable>, and cog.dll or libcog.so beside it where it loads one, which Windows finds beside the exe and
 //             Linux through the executable's rpath of $ORIGIN
-//         the --files folder's files and NOTICES.txt, where cog_fs_create_disk("") reads
+//         the --files folder's files, the --plugin-files folders' lib and res, and NOTICES.txt, where
+//             cog_fs_create_disk("") reads
 //         on Linux, <executable>.desktop and icons/hicolor/<size>x<size>/apps/<executable>.png
 //
 // On Windows, --resources <folder> also writes icon.ico and resources.rc into that folder, for the game's build to
@@ -98,8 +99,9 @@ static size_t pe_offset(const uint8_t *pe, size_t size, size_t sections, uint16_
     return 0;
 }
 
-// Fails naming path unless it is a PE executable for x86_64 or arm64; whether it imports cog.dll.
-static bool check_exe(const char *path) {
+// Fails naming path unless it is a PE executable for x86_64 or arm64; whether it imports cog.dll. Its system
+// and CPU go into *part, as cog's zips name them.
+static bool check_exe(const char *path, const char **part) {
     size_t size;
     uint8_t *pe = read_whole(path, &size);
     if (size < 64 || pe[0] != 'M' || pe[1] != 'Z') not_exe(path, "not a PE file");
@@ -114,6 +116,7 @@ static bool check_exe(const char *path) {
         snprintf(why, sizeof why, "a PE for machine %#x", machine);
         not_exe(path, why);
     }
+    *part = machine == pe_machine_amd64 ? "windows-x86_64" : "windows-aarch64";
     // The optional header, PE32+, and its data directories, the import table's the second.
     size_t optional = header + 24, sections = optional + optional_size;
     if (optional_size < 120 || sections + 40 * (size_t)section_count > size) not_exe(path, "its headers are cut short");
@@ -167,8 +170,11 @@ void windows_check(bundle *b) {
     }
     // Given --resources alone, there is no exe to bundle.
     if (b->binary_count == 0) return;
+    const char *part;
+    bool loads_cog = check_exe(b->binaries[0], &part);
+    ship_plugin_files(b, part);
     check_place(b, base_name(b->binaries[0]));
-    if (check_exe(b->binaries[0])) find_library(b, cog_dll);
+    if (loads_cog) find_library(b, cog_dll);
 }
 
 // The sizes of the exe's icon: the small and large icons at 100, 125, 150 and 200 percent, and Explorer's largest,
@@ -293,8 +299,9 @@ static const char libcog_so[] = "libcog.so";
 }
 
 // Fails naming path unless it is a 64-bit little-endian ELF executable for x86_64 or arm64, or one that loads
-// libcog.so without an rpath of $ORIGIN, where the bundle puts it; whether it loads libcog.so.
-static bool check_elf(const char *path) {
+// libcog.so without an rpath of $ORIGIN, where the bundle puts it; whether it loads libcog.so. Its system and CPU go
+// into *part, as cog's zips name them.
+static bool check_elf(const char *path, const char **part) {
     elf_file elf;
     const char *problem = read_elf(path, &elf);
     if (problem) not_elf(path, problem);
@@ -310,6 +317,7 @@ static bool check_elf(const char *path) {
         fail("%s: it loads %s without an rpath of $ORIGIN, so it would not find it beside it in the bundle; link it "
              "with -Wl,-rpath,'$ORIGIN'",
              path, libcog_so);
+    *part = elf.machine == elf_machine_x86_64 ? "linux-x86_64" : "linux-aarch64";
     return elf.needs_libcog;
 }
 
@@ -333,6 +341,9 @@ static char *desktop_name(const char *executable) {
 }
 
 void linux_check(bundle *b) {
+    const char *part;
+    bool loads_libcog = check_elf(b->binaries[0], &part);
+    ship_plugin_files(b, part);
     const char *executable = base_name(b->binaries[0]);
     check_place(b, executable);
     char *desktop = desktop_name(executable);
@@ -343,7 +354,7 @@ void linux_check(bundle *b) {
         check_place(b, icon);
         free(icon);
     }
-    if (check_elf(b->binaries[0])) find_library(b, libcog_so);
+    if (loads_libcog) find_library(b, libcog_so);
 }
 
 // Writes text as a desktop entry's string: a backslash, a newline, a tab and a carriage return escaped, and a leading

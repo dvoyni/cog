@@ -85,6 +85,10 @@ bool holds(const char *path, const void *bytes, size_t size) {
     return same;
 }
 
+bool has_text(const char *path, const char *text) {
+    return holds(path, text, strlen(text));
+}
+
 bool same_file(const char *a, const char *b) {
     size_t size;
     uint8_t *bytes = read_file(a, &size);
@@ -371,6 +375,15 @@ const char *in_scratch(const char *name) {
         make_folder(path);
     }
     return path;
+}
+
+const char *write_scratch(const char *name, const char *text) {
+    const char *path = in_scratch(name);
+    path_buffer folder;
+    snprintf(folder, sizeof folder, "%s", path);
+    *strrchr(folder, '/') = '\0';
+    make_folders(folder);
+    return write_file(path, text, strlen(text)) ? path : nullptr;
 }
 
 void remove_scratch(void) {
