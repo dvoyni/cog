@@ -187,9 +187,9 @@ static void use_saves(bool from_last_save) {
     rmdir(paths[1]);
 }
 #else
-// The user data folder the game's saves go to is pointed into a home of the tests' own: APPDATA at it on Windows,
-// XDG_DATA_HOME on Linux and HOME on macOS. A test whose children share one names it in SAVES_HOME; any other child
-// makes its own, removed as it exits.
+// The user data folder the game's saves go to is pointed into a home of the tests' own: LOCALAPPDATA at it on
+// Windows, XDG_DATA_HOME on Linux and HOME on macOS. A test whose children share one names it in SAVES_HOME; any other
+// child makes its own, removed as it exits.
 #define SAVES_HOME "WICKWALK_TESTS_SAVES_HOME"
 
 static void set_variable(const char *name, const char *value) {
@@ -251,7 +251,7 @@ static void use_saves_home(void) {
         atexit(remove_saves_home);
     }
 #if defined(_WIN32)
-    set_variable("APPDATA", saves_home);
+    set_variable("LOCALAPPDATA", saves_home);
 #elif defined(__APPLE__)
     set_variable("HOME", saves_home);
 #else
