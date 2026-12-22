@@ -81,6 +81,9 @@ const sources = [_]Sources{
     .{ .dir = "ui/builtin", .files = &.{ "api.c", "clip.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
     .{ .dir = "tween/builtin", .files = &.{ "api.c", "easing.c", "marker.c", "override.c", "path.c", "sequence.c", "timeline.c" } },
     .{ .dir = "storefront/standalone", .files = &.{"api.c"} },
+    .{ .dir = "storefront/steam", .files = &.{ "api.c", "language.c", "open.c", "stats.c", "store_page.c" }, .except = &.{ .web, .ios, .android } },
+    // Where there is no Steam, the plugin registers nothing.
+    .{ .dir = "storefront/steam", .files = &.{"unsupported.c"}, .only = &.{ .web, .ios, .android } },
 };
 
 /// The systems whose libraries embed SDL_GameControllerDB (architecture.md, Input).
@@ -1256,7 +1259,8 @@ fn headerProgram(b: *std.Build, o: Options, name: []const u8, file: std.Build.La
     return silentRun(b, targetExe(b, o, name, gameModule(b, o, file, flags, link)));
 }
 
-/// api_check's calls program, run twice, the builtins composed and then each other implementation with no builtin there.
+/// api_check's calls program, run twice, the builtins composed and then each other implementation with no builtin there,
+/// but for a plugin that takes parameters.
 fn addCallsRuns(b: *std.Build, o: Options, step: *std.Build.Step, name: []const u8, file: std.Build.LazyPath, link: GameLink) void {
     const exe = targetExe(b, o, name, gameModule(b, o, file, &.{"-std=c23"}, link));
     step.dependOn(&silentRun(b, exe).step);

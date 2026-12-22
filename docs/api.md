@@ -3549,7 +3549,7 @@ typedef struct cog_storefront_api {
 } cog_storefront_api;
 ```
 
-Its name, version and getter, and the register function of `standalone`, its builtin, which `cog_plugin_register_builtins` calls. `cog_storefront_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+Its name, version and getter, and the register functions of `standalone`, its builtin, which `cog_plugin_register_builtins` calls, and of Steam's plugin. `cog_storefront_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_STOREFRONT_API         "cog.storefront"
@@ -3560,11 +3560,21 @@ const cog_storefront_api *cog_storefront_api_get(void);   // the registered stor
 // Registers standalone, storefront's builtin, which cog_plugin_register_builtins does after tween's: a game on no store,
 // under COG_STOREFRONT_API, in the place of whatever is there. Requires core.
 void cog_storefront_standalone_register(void);
+
+// Puts the game on Steam, as the Steam app app_id: Steam opens inside the call, before any window. Called after the
+// builtins, whose core and platform it calls, and after cog_plugin_register_files for the folder that holds Steam's
+// library. Steam's storefront takes the place of whatever is there under COG_STOREFRONT_API, and the language picked
+// in Steam under COG_LOCALE_API. Where Steam starts the game again through itself, logs so and calls exit(0).
+// Without Steam it logs one warning why, and the game runs on. An app_id of 0 registers nothing and sets the last
+// error. On the web, iOS and Android it does nothing, so standalone stays. Requires core and platform.
+void cog_storefront_steam_register(uint32_t app_id);
 ```
 
 Standalone is a game on no store: it accepts every unlock and stat and sends them nowhere, gives `""` for the player's name and false for the store page, and opens nothing.
 
-**Requires:** core. **Uses if present:** none. No builtin calls storefront.
+Steam's plugin asks Steam to start a game that was started outside it again, only while Steam runs, and a `steam_appid.txt` holding the app id, in the current folder, turns that off while developing; it is never shipped. Its library is SDK 1.65's, loaded at run time; without it, without a function the plugin needs, with Steam closed or refusing, the language, links and text input stay platform's, unlocks and stats go nowhere, and the player's name is `""`, with no retry in the run. So it is on Windows arm64, for which Valve has no library. A Steam language cog has no tag for gives the system's language. See Steam in architecture.md.
+
+**Requires:** core, and for Steam's plugin platform. **Uses if present:** none. No builtin calls storefront.
 
 ## Tests
 
