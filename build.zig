@@ -203,8 +203,8 @@ const Sources = struct {
     /// program's page on the web, laid out as an example's (`addShipped`).
     web_files: ?[]const u8 = null,
     /// The server a test program talks to, a file under `tests/` that node
-    /// runs, which runs the program on the host with its port in the
-    /// environment.
+    /// runs, which runs the program, or its device's runner, with its port in
+    /// the environment.
     server: ?[]const u8 = null,
     /// A file under `tests/` that is built into a shared library, whose bytes
     /// a test program embeds as `<carried_library>`, to write out and load;
@@ -621,7 +621,7 @@ fn testRuns(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources, wit
     const runs_here = web or runsNatively(b, o.target.result);
     const runs = b.allocator.alloc(*std.Build.Step.Run, if (runner == null) p.shards else 1) catch @panic("OOM");
     for (runs, 0..) |*run, i| {
-        run.* = if (runner) |r| deviceTestRun(b, exe, r) else if (web) webTestRun(b, exe, p, packer.?) else hostTestRun(b, exe, p, merge);
+        run.* = if (runner) |r| deviceTestRun(b, exe, p, r) else if (web) webTestRun(b, exe, p, packer.?) else hostTestRun(b, exe, p, merge);
         // An argument, not an environment variable, which would keep the
         // whole environment as it was when the build was configured.
         if (runs.len > 1) {
@@ -640,14 +640,21 @@ fn testRuns(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources, wit
 /// cannot run it or has no node: there it runs alone, and its tests of the
 /// server skip and say so.
 fn hostTestRun(b: *std.Build, exe: *std.Build.Step.Compile, p: Sources, merge: ?*std.Build.Step.Run) *std.Build.Step.Run {
-    const node = if (p.server != null and runsNatively(b, exe.rootModuleTarget())) b.findProgram(.{ .names = &.{"node"} }) else null;
-    if (node == null) return if (merge) |m| kcovRun(b, exe, m, null) else b.addRunArtifact(exe);
     const run = std.Build.Step.Run.create(b, b.fmt("run {s} by its server", .{exe.name}));
-    run.addArg(node.?);
-    run.addFileArg(b.path(b.fmt("tests/{s}", .{p.server.?})));
+    if (!runsNatively(b, exe.rootModuleTarget()) or !addServer(b, run, p))
+        return if (merge) |m| kcovRun(b, exe, m, null) else b.addRunArtifact(exe);
     if (merge) |m| return kcovRun(b, exe, m, run);
     run.addArtifactArg(exe);
     return run;
+}
+
+/// Starts `run`'s command with `p`'s server, which runs the rest of it with its
+/// port in the environment; false where it has none, or there is no node.
+fn addServer(b: *std.Build, run: *std.Build.Step.Run, p: Sources) bool {
+    const server = p.server orelse return false;
+    run.addArg(b.findProgram(.{ .names = &.{"node"} }) orelse return false);
+    run.addFileArg(b.path(b.fmt("tests/{s}", .{server})));
+    return true;
 }
 
 /// Lets `run`, a test program's, run beside the build's other steps, its
@@ -686,9 +693,12 @@ fn hostRunnerExe(b: *std.Build, os: []const u8) *std.Build.Step.Compile {
 
 /// The run of a test program, `exe`, by `runner` on its device, which fails
 /// saying what to start, attach or boot where there is none (architecture.md,
-/// Testing). The arguments added after it are the program's.
-fn deviceTestRun(b: *std.Build, exe: *std.Build.Step.Compile, runner: DeviceRunner) *std.Build.Step.Run {
-    const run = b.addRunArtifact(runner.exe);
+/// Testing), and which `p`'s server, where it has one, runs. The arguments
+/// added after it are the program's.
+fn deviceTestRun(b: *std.Build, exe: *std.Build.Step.Compile, p: Sources, runner: DeviceRunner) *std.Build.Step.Run {
+    const run = std.Build.Step.Run.create(b, "");
+    _ = addServer(b, run, p);
+    run.addArtifactArg(runner.exe);
     run.setName(b.fmt("run {s} through {s}", .{ exe.name, runner.through }));
     if (runner.folder) |folder| run.addArg(folder);
     if (runner.cogtool) |cogtool| {

@@ -20,10 +20,20 @@ static inline const char *get_server_port(void) {
 // Why this system runs no test of the server's yet: cog has no client for it. The ticket that writes one takes its
 // system out of here.
 static inline const char *why_no_client(void) {
-#if defined(__linux__) && !defined(__ANDROID__)
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(__APPLE__)
     return nullptr;
 #else
     return "cog sends nothing on this system yet";
+#endif
+}
+
+// Whether this system tells an answer in pieces cut between two of them from a whole one, as all do but Apple's older ones
+// (architecture.md, Each system's client).
+static inline bool is_cut_between_pieces_told(void) {
+#if defined(__APPLE__)
+    return __builtin_available(macOS 15.4, iOS 18.4, *);
+#else
+    return true;
 #endif
 }
 
