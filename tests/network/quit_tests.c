@@ -1,6 +1,7 @@
-// What a quit and a suspend do to requests in flight, through the api alone, told by what the tests' server, server.js,
-// received (architecture.md, Quitting and suspending and Testing). The game quits in a child, and another child then
-// asks the server what came of its requests. A page waits for nothing, so the web has tests of its own.
+// What a quit and a suspend do to requests in flight and to WebSockets, through the api alone, told by what the tests'
+// server, server.js, received (architecture.md, Quitting and suspending and Testing). The game quits in a child, and
+// another child then asks the server what came of them. A page waits for nothing, so the web has tests of its own for
+// requests.
 
 #include "server.h"
 
@@ -10,6 +11,72 @@ constexpr float long_timeout = 1e6f;
 static cog_request send_to_server(const char *path, float linger) {
     return network_api->request_send(&(cog_request_desc){
         .url = format_server_url("http", path), .timeout = long_timeout, .linger = linger});
+}
+
+// ---- WebSockets
+
+#if defined(__wasm__)
+static const char closed_by_quit[] = "text one\ntext two\nclose 1000"; // a page may send no 1001
+#else
+static const char closed_by_quit[] = "text one\ntext two\nclose 1001";
+#endif
+
+static cog_websocket open_at(const char *path) {
+    return network_api->websocket_open(&(cog_websocket_desc){.url = format_server_url("ws", path)});
+}
+
+// Sends two messages once websocket is OPEN.
+static void send_two(cog_websocket websocket) {
+    while (network_api->websocket_get_state(websocket) == COG_WEBSOCKET_CONNECTING)
+        if (!platform_api->test_step()) break;
+    CHECK_EQ_INT(COG_WEBSOCKET_OPEN, network_api->websocket_get_state(websocket));
+    CHECK(network_api->websocket_send(websocket, (cog_bytes){"one", 3}, true));
+    CHECK(network_api->websocket_send(websocket, (cog_bytes){"two", 3}, true));
+}
+
+static int quit_with_websockets(void *) {
+    send_two(open_at("/websocket/note/quit"));
+    cog_websocket closed_before = open_at("/websocket/note/closed-before");
+    send_two(closed_before);
+    network_api->websocket_close(closed_before);
+    return 0;
+}
+
+TEST_CHILD(quits_with_websockets) {
+    compose_with_server();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, quit_with_websockets, nullptr));
+    CHECK_EQ_INT(0, warnings.count);
+}
+
+CHILD_WITH_SERVER(asks_what_a_quit_told) {
+    check_text(200, closed_by_quit, get_from_server("/messages/quit"));
+    check_text(200, "text one\ntext two\nclose 1000", get_from_server("/messages/closed-before"));
+}
+
+TEST(a_quit_lets_what_websockets_sent_go_out_and_says_goodbye) {
+    if (why_no_websockets()) SKIP("%s", why_no_websockets());
+    RUN_CHILD_WITH_SERVER(quits_with_websockets);
+    RUN_CHILD_WITH_SERVER(asks_what_a_quit_told);
+}
+
+TEST_WITH_WEBSOCKETS(a_suspend_leaves_a_websocket_alone_and_what_came_meanwhile_is_read_after_the_resume) {
+    cog_websocket websocket = open_at("/websocket/echo-released/suspend");
+    send_two(websocket);
+    platform_api->test_app_suspend();
+    platform_api->test_step();
+    // The server has sent both messages back by its answer.
+    check_text(200, "released", get_from_server("/release/suspend"));
+    check_text(200, "sent", get_from_server("/sent/suspend"));
+    CHECK_EQ_INT(COG_WEBSOCKET_OPEN, network_api->websocket_get_state(websocket));
+    platform_api->test_app_resume();
+    cog_websocket_message message;
+    for (int i = 0; i < 2; i++) {
+        CHECK(wait_for_message(websocket, &message));
+        CHECK(message.data.size == 3 && memcmp(message.data.ptr, i ? "two" : "one", 3) == 0);
+    }
+    CHECK_EQ_INT(COG_WEBSOCKET_OPEN, network_api->websocket_get_state(websocket));
+    network_api->websocket_close(websocket);
+    CHECK_EQ_INT(0, warnings.count);
 }
 
 #if !defined(__wasm__)

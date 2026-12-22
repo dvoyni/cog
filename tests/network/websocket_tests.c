@@ -120,6 +120,64 @@ TEST_WITH_WEBSOCKETS(several_websockets_at_once_each_get_their_own_messages) {
     }
 }
 
+// ---- the limits
+
+// What the server is told where cog closes a WebSocket itself: a page may send no code but 1000.
+#if defined(__wasm__)
+constexpr int past_max_unread_code = 1000;
+#else
+constexpr int past_max_unread_code = 1009;
+#endif
+
+static cog_websocket open_with_1000_unread(const char *path) {
+    return network_api->websocket_open(
+        &(cog_websocket_desc){.url = format_server_url("ws", path), .max_unread = 1000});
+}
+
+TEST_WITH_WEBSOCKETS(past_max_unread_it_closes_with_1006_what_waited_still_to_be_read) {
+    static const unsigned char bytes[1001];
+    cog_websocket websocket = open_with_1000_unread("/websocket/echo");
+    // As much as may wait, twice over, but never at once.
+    for (int i = 0; i < 2; i++) {
+        CHECK(network_api->websocket_send(websocket, (cog_bytes){bytes, 1000}, false));
+        check_message(bytes, 1000, false, websocket);
+    }
+    CHECK(network_api->websocket_send(websocket, (cog_bytes){bytes, 1001}, false));
+    check_closed(1006, websocket);
+
+    websocket = open_with_1000_unread("/websocket/flood/flood");
+    wait_while(COG_WEBSOCKET_CONNECTING, websocket);
+    wait_while(COG_WEBSOCKET_OPEN, websocket);
+    char text[301];
+    snprintf(text, sizeof text, "%-300s", "300 bytes, padded with spaces");
+    for (int i = 0; i < 3; i++) check_text_message(text, websocket);
+    check_closed(1006, websocket);
+    char expected[32];
+    snprintf(expected, sizeof expected, "close %d", past_max_unread_code);
+    check_server_received(expected, "flood");
+}
+
+// The server reads nothing until it is released, so what is sent stays here once what is between is full.
+TEST_WITH_WEBSOCKETS(past_16_mb_unsent_a_send_returns_false_until_some_has_gone_out) {
+    constexpr size_t limit = 16 * 1024 * 1024, size = 1024 * 1024;
+    unsigned char *bytes = calloc(1, size);
+    CHECK(bytes);
+    cog_websocket websocket = open_at("/websocket/hold/unsent");
+    wait_while(COG_WEBSOCKET_CONNECTING, websocket);
+    while (network_api->websocket_send(websocket, (cog_bytes){bytes, size}, false)) {}
+    CHECK(network_api->websocket_get_unsent(websocket) > 0);
+    CHECK(network_api->websocket_get_unsent(websocket) <= limit + size);
+    CHECK_EQ_INT(COG_WEBSOCKET_OPEN, network_api->websocket_get_state(websocket));
+    CHECK_EQ_INT(0, warnings.count);
+
+    check_text(200, "released", get_from_server("/release/unsent"));
+    while (network_api->websocket_get_unsent(websocket) > 0)
+        if (!platform_api->test_step()) break;
+    CHECK(send_text(websocket, "more"));
+    network_api->websocket_close(websocket);
+    free(bytes);
+}
+
 // ---- the end
 
 TEST_WITH_WEBSOCKETS(a_servers_close_gives_its_code_after_the_message_sent_just_before_it) {

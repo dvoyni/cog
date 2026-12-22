@@ -26,6 +26,9 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
         .open_websocket = cog_network_builtin_open_websocket,
         .send_websocket = cog_network_builtin_send_websocket,
         .close_websocket = cog_network_builtin_close_websocket,
+#if defined(__wasm__)
+        .count_handed_over_bytes = cog_network_builtin_count_handed_over_bytes, // the browser's own count
+#endif
     };
     *out_version = COG_NETWORK_API_VERSION;
     return (void *)&api;

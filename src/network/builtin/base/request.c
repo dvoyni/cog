@@ -12,6 +12,9 @@
 constexpr float default_timeout = 30;
 constexpr size_t default_max_answer = 16 * 1024 * 1024;
 
+// The most seconds a quit waits for WebSockets to end.
+constexpr double most_websocket_wait = 1;
+
 // Why an answer past its limit fails, given the limit.
 static const char too_large[] = "its answer is larger than max_answer, %zu bytes";
 
@@ -22,7 +25,8 @@ cog_network_base_hooks cog_network_hooks;
 static uint32_t lock;
 static cog_handles handles = {.name = "request"};
 static cog_network_request *requests_in_flight;
-static uint32_t ended_count; // the requests their clients have ended, woken as it moves: what a suspend and a quit wait on
+// The requests and WebSockets their clients have ended, woken as it moves: what a suspend and a quit wait on.
+static uint32_t ended_count;
 
 // ---- a request's life
 
@@ -73,9 +77,8 @@ static void end_request(cog_network_request *request, cog_request_state state, i
     *link = request->next_in_flight;
     request->state = state;
     request->status = status;
-    __atomic_add_fetch(&ended_count, 1, __ATOMIC_RELEASE);
     cog_network_unlock(&lock);
-    cog_wake_all(&ended_count);
+    cog_network_wake_waits();
     release_request(request);
 }
 
@@ -137,6 +140,11 @@ void cog_network_fail_requests_in_flight(void) {
 
 // ---- a suspend and a quit
 
+void cog_network_wake_waits(void) {
+    __atomic_add_fetch(&ended_count, 1, __ATOMIC_RELEASE);
+    cog_wake_all(&ended_count);
+}
+
 // Finds, under the lock, a request in flight that a quit drops, elapsed seconds after it began to wait: one whose linger
 // has run out, or that has none. Without one, NULL, with *wait the seconds until the next linger runs out, each cut to
 // most_seconds, or 0 where none is left to wait for.
@@ -153,16 +161,19 @@ static cog_network_request *find_request_to_drop(double elapsed, double most_sec
     return dropped;
 }
 
-// Waits for the requests with a linger, each for that long or for most_seconds, and where drops_the_rest cancels the
-// others, and those whose linger runs out.
-static void wait_for_lingering_requests(double most_seconds, bool drops_the_rest) {
+// Waits for the requests with a linger, each for that long or for most_seconds. A quit cancels the others, and those
+// whose linger runs out, and closes the WebSockets, waiting for them meanwhile.
+static void wait_for_ends(double most_seconds, bool is_quit) {
     double start = core_api->get_time();
+    if (is_quit) cog_network_close_websockets_at_quit();
     for (;;) {
         double wait;
-        cog_network_lock(&lock);
+        // Before what is left is looked for, so that an end after that look ends the wait.
         uint32_t ended = __atomic_load_n(&ended_count, __ATOMIC_ACQUIRE);
-        cog_network_request *dropped = find_request_to_drop(core_api->get_time() - start, most_seconds, &wait);
-        if (!drops_the_rest) dropped = nullptr;
+        double elapsed = core_api->get_time() - start;
+        cog_network_lock(&lock);
+        cog_network_request *dropped = find_request_to_drop(elapsed, most_seconds, &wait);
+        if (!is_quit) dropped = nullptr;
         if (dropped) {
             // Held, so that it stays until it has been cancelled, though its client ends it meanwhile.
             __atomic_add_fetch(&dropped->refs, 1, __ATOMIC_RELAXED);
@@ -177,17 +188,19 @@ static void wait_for_lingering_requests(double most_seconds, bool drops_the_rest
 #if defined(__wasm__)
         return; // a page cannot wait: its frame would hold up the request it waits for
 #endif
+        double websocket_wait = is_quit && cog_network_is_closing_websockets() ? most_websocket_wait - elapsed : 0;
+        if (websocket_wait > 0) wait = wait > 0 ? fmin(wait, websocket_wait) : websocket_wait;
         if (wait == 0) return;
         cog_wait_for(&ended_count, ended, (uint32_t)ceil(wait * 1000));
     }
 }
 
 void cog_network_wait_at_suspend(double most_seconds) {
-    wait_for_lingering_requests(most_seconds, false);
+    wait_for_ends(most_seconds, false);
 }
 
 void cog_network_wait_at_quit(void) {
-    wait_for_lingering_requests(INFINITY, true);
+    wait_for_ends(INFINITY, true);
 }
 
 // ---- the api

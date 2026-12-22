@@ -57,17 +57,22 @@ bool cog_network_request_add_answer(cog_network_request *request, const void *by
 void cog_network_request_finish(cog_network_request *request, int status);
 [[gnu::format(printf, 2, 3)]] void cog_network_request_fail(cog_network_request *request, const char *fmt, ...);
 
-// What a suspend and a quit do to the requests in flight, for the lifetime of an implementation whose client sends them:
-// the main thread's, its suspend and its shutdown. Each waits until every request with a linger has ended, or its linger
-// or most_seconds has run out since the call. A suspend leaves the rest to the system. A quit cancels them, silently, as
-// a close does: at once those with no linger, and each of the others as its linger runs out. On the web, whose page
-// cannot wait, neither waits, and those with a linger go on.
+// What a suspend and a quit do to the requests in flight and to the live WebSockets, for the lifetime of an
+// implementation whose client has them: the main thread's, its suspend and its shutdown. Each waits until every request
+// with a linger has ended, or its linger or most_seconds has run out since the call. A suspend leaves the rest to the
+// system, every WebSocket too. A quit cancels them, silently, as a close does: at once those with no linger, and each
+// of the others as its linger runs out. It closes each WebSocket, as silently, and in the same wait gives them, with
+// those the game closed just before, 1 second at most to end. On the web, whose page cannot wait, neither waits, and
+// requests with a linger go on.
 void cog_network_wait_at_suspend(double most_seconds);
 void cog_network_wait_at_quit(void);
 
 // Ends every request in flight as FAILED, logging nothing: headless's frame, for an implementation whose client ends
 // none itself.
 void cog_network_fail_requests_in_flight(void);
+
+// A request or a WebSocket has ended, off its list already: a quit and a suspend that wait look again.
+void cog_network_wake_waits(void);
 
 // ---- WebSockets (websocket.c). network_api->websocket_open hands a copy of its desc to the implementation's client,
 // which connects off the calling thread and ends the WebSocket once, from any thread. Base queues the messages of both
@@ -88,18 +93,22 @@ typedef struct cog_network_websocket {
     cog_websocket_desc desc;
     double called_at; // core_api->get_time at the call, which desc.timeout counts from
     void *client;     // the client's own, NULL when it is given the WebSocket, under a request's client's rules
-    // Atomic: the game closed the WebSocket, so nobody reads what it receives, though the connection may be OPEN still.
+    // Atomic: the game closed the WebSocket, or quit, so nobody reads what it receives, though the connection may be
+    // OPEN still.
     bool is_closed_by_game;
 
     // Base's own.
     struct cog_network_websocket *next_live;
-    uint32_t refs; // atomic: its handle's, its client's until it ends it, and that of a send running
+    uint32_t refs; // atomic: its handle's, its client's until it ends it, and that of a send or a quit's close running
+    bool is_handed_over; // open_websocket has returned, so close_websocket may be called
     cog_websocket_state state;
     int close_code;
     cog_network_message_queue received_messages;
+    size_t received_size; // the bytes of received_messages
     cog_network_message *read_message;     // the last one the game was given, until its next receive
     cog_network_message *gathered_message; // the one arriving in pieces, with room for gathered_capacity bytes
     size_t gathered_capacity;
+    bool is_past_max_unread; // what the server sent was more than may wait, so nothing more of it is taken
     cog_network_message_queue unsent_messages;
     size_t unsent_size; // the bytes of unsent_messages and of those the client has taken and not finished
     char url[];
@@ -114,7 +123,13 @@ void cog_network_websocket_set_open(cog_network_websocket *websocket);
 // Adds the size bytes at bytes to the message arriving, which waits for the game once is_last. A client given whole
 // messages adds each as one last piece. No other message's piece comes before the last. Text is UTF-8, which the client
 // checks where its system has not.
-void cog_network_websocket_add_received(cog_network_websocket *websocket, const void *bytes, size_t size, bool is_text,
+//
+// False once more than max_unread bytes would wait for the game, this message's among them: the client then takes
+// nothing more, tells the server 1009, or 1000 where its system sends no such code, as a browser, and ends the
+// WebSocket, with any code and reason, which base turns into 1006 and what happened. A client whose system refuses so
+// large a message itself, before there is anything to add, ends it with 1006 and a reason of its own. True, the piece
+// dropped, once the game has closed the WebSocket.
+bool cog_network_websocket_add_received(cog_network_websocket *websocket, const void *bytes, size_t size, bool is_text,
                                         bool is_last);
 
 // Takes the oldest message the game sent, NULL for none. Its bytes stay, counted as unsent, until the client finishes
@@ -124,14 +139,20 @@ void cog_network_websocket_finish_unsent(cog_network_websocket *websocket, cog_n
 
 // Ends the WebSocket, CLOSED with code, as a browser gives it: the server's, 1005 where its close had none, and 1006
 // where it dropped or never opened. Why, which fmt gives, such as "no such host" or the server's own reason, "" for
-// none, is logged at COG_LOG_WARN after the url without its query, unless the game closed the WebSocket. What is unsent
-// is dropped. The client touches the WebSocket no more: it may be freed before this returns.
+// none, is logged at COG_LOG_WARN after the url without its query, what no log should print left out, unless the game
+// closed the WebSocket. What is unsent is dropped. The client touches the WebSocket no more: it may be freed before
+// this returns.
 [[gnu::format(printf, 3, 4)]] void cog_network_websocket_end(cog_network_websocket *websocket, int code,
                                                              const char *fmt, ...);
 
 // Ends every WebSocket whose client has not, with 1006, logging nothing: headless's frame, for an implementation whose
 // client ends none itself.
 void cog_network_drop_live_websockets(void);
+
+// A quit's part, for cog_network_wait_at_quit: closes each WebSocket the game has not, with 1001, or 1000 on the web,
+// whose page may send no other. Then whether any is still to end, those the game closed before among them.
+void cog_network_close_websockets_at_quit(void);
+bool cog_network_is_closing_websockets(void);
 
 // ---- The framing (framing.c and handshake.c): the WebSocket protocol, RFC 6455, for a system whose client has none,
 // Linux and Android, which alone build it. It moves no byte itself: the client writes what the framing gives it to a
@@ -246,7 +267,7 @@ bool cog_network_is_secure(const char *url); // https://
 
 // ---- Hooks (request.c and websocket.c): what base reaches of its implementation, whose API constructor fills them
 // before anything calls base (architecture.md, Headless). Base names no function of an implementation's, and calls each
-// hook with no lock held.
+// hook but the last with no lock held.
 
 typedef struct cog_network_base_hooks {
     // Hands request to the client, on the thread that sent it, which must not wait: what opening the client takes, such
@@ -264,12 +285,17 @@ typedef struct cog_network_base_hooks {
     void (*send_websocket)(cog_network_websocket *websocket);
     // The client is to send all that is unsent, connecting first where it still is, then close with code, and end
     // websocket once the server has answered, or has gone too long without: the link may be dead. A browser takes 1000
-    // and none of the protocol's others. is_closed_by_game is set already where the game closed it, and all it sent is
-    // there to be taken. Called once at the most, from any thread, and never before open_websocket has returned.
+    // and none of the protocol's others. is_closed_by_game is set already, and all the game sent is there to be taken.
+    // Called once at the most, from any thread, and never before open_websocket has returned.
     //
     // As in cancel_request, the client may be ending websocket as either of these two runs, or have ended it just now;
     // websocket itself stays until the hook returns.
     void (*close_websocket)(cog_network_websocket *websocket, int code);
+    // NULL but where the system queues what it is given and keeps the only count of it, as a browser does, whose client
+    // finishes each message as it hands it over: the bytes websocket's client has handed over that are still to be
+    // sent, which count as unsent beside base's own. Called only while websocket is OPEN, and under base's lock, so it
+    // calls nothing of base's and waits for nothing.
+    size_t (*count_handed_over_bytes)(const cog_network_websocket *websocket);
 } cog_network_base_hooks;
 
 extern cog_network_base_hooks cog_network_hooks;

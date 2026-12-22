@@ -16,10 +16,12 @@
 
 static cog_network_base_hooks kept_hooks;
 static cog_websocket websocket;
+static cog_network_websocket *framing_websocket;
 static cog_network_framing *framing;
 static char logged[512]; // the last line at COG_LOG_WARN or above
 
 static void make_framing(cog_network_websocket *handed) {
+    framing_websocket = handed;
     framing = cog_network_framing_make(handed);
 }
 
@@ -343,6 +345,23 @@ TEST(what_a_server_may_not_send_ends_it_with_1006_and_the_server_is_told_why) {
     CHECK_BROKEN("\x88\x01\x03", PROTOCOL_ERROR, "the server's close has no code a server may give");
     CHECK_BROKEN("\x88\x02\x03\xed", PROTOCOL_ERROR, "the server's close has no code a server may give"); // 1005
     CHECK_BROKEN("\x88\x03\x03\xe8\xff", BAD_TEXT, "the server's reason to close is not UTF-8");
+}
+
+TEST(a_server_that_sends_past_max_unread_is_told_1009_before_what_is_unsent) {
+    use_framing();
+    open_whole();
+    framing_websocket->desc.max_unread = 4;
+    CHECK(send_text("unsent"));
+    RECEIVE("\x81\x02hi\x01\x01!\x80\x02no\x81\x01?");
+    CHECK(cog_network_framing_get_milliseconds_left(framing) > 0);
+    CHECK(WRITES(0x88, "\x03\xf1"));
+    // Its answer is not read, and the end of the stream is waited for.
+    RECEIVE("\x88\x02\x03\xf1");
+    CHECK(cog_network_framing_get_milliseconds_left(framing) > 0);
+    check_received("hi", true);
+    cog_websocket_message message;
+    CHECK(!network_api->websocket_receive(websocket, &message));
+    end_with(1006, "more than max_unread, 4 bytes, would wait for the game");
 }
 
 // ---- a close
