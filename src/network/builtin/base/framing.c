@@ -280,6 +280,11 @@ static void take_ping(cog_network_framing *framing) {
     cog_network_unlock(&framing->lock);
 }
 
+// More of the server's messages than may wait for the game, which base says.
+static void fail_past_max_unread(cog_network_framing *framing) {
+    fail_connection(framing, too_large_code, "its messages are past max_unread");
+}
+
 // The message whose last frame has come whole goes to the game, but for text that is not UTF-8.
 static void end_message(cog_network_framing *framing) {
     framing->is_in_message = false;
@@ -293,7 +298,9 @@ static void end_message(cog_network_framing *framing) {
             return;
         }
     }
-    cog_network_websocket_add_received(framing->websocket, nullptr, 0, framing->is_text, true);
+    // One of no bytes meets the limit here alone.
+    if (!cog_network_websocket_add_received(framing->websocket, nullptr, 0, framing->is_text, true))
+        fail_past_max_unread(framing);
 }
 
 // The frame whose header came is whole.
@@ -349,7 +356,7 @@ static void take_payload(cog_network_framing *framing, const unsigned char *byte
         memcpy(framing->control + framing->control_size, bytes, size);
         framing->control_size += size;
     } else if (!cog_network_websocket_add_received(framing->websocket, bytes, size, framing->is_text, false)) {
-        fail_connection(framing, too_large_code, "its messages are past max_unread");
+        fail_past_max_unread(framing);
         return;
     }
     framing->payload_left -= size;

@@ -350,7 +350,8 @@ TEST(what_a_server_may_not_send_ends_it_with_1006_and_the_server_is_told_why) {
 TEST(a_server_that_sends_past_max_unread_is_told_1009_before_what_is_unsent) {
     use_framing();
     open_whole();
-    framing_websocket->desc.max_unread = 4;
+    constexpr size_t max_unread = sizeof(cog_network_message) + 4; // the struct of the one that waits
+    framing_websocket->desc.max_unread = max_unread;
     CHECK(send_text("unsent"));
     RECEIVE("\x81\x02hi\x01\x01!\x80\x02no\x81\x01?");
     CHECK(cog_network_framing_get_milliseconds_left(framing) > 0);
@@ -360,6 +361,17 @@ TEST(a_server_that_sends_past_max_unread_is_told_1009_before_what_is_unsent) {
     CHECK(cog_network_framing_get_milliseconds_left(framing) > 0);
     check_received("hi", true);
     cog_websocket_message message;
+    CHECK(!network_api->websocket_receive(websocket, &message));
+    char reason[64];
+    snprintf(reason, sizeof reason, "more than max_unread, %zu bytes, would wait for the game", max_unread);
+    end_with(1006, reason);
+
+    // Messages of no bytes: one waits, and the next meets the limit.
+    open_whole();
+    framing_websocket->desc.max_unread = 4;
+    RECEIVE("\x81\x00\x81\x00");
+    CHECK(WRITES(0x88, "\x03\xf1"));
+    check_received("", true);
     CHECK(!network_api->websocket_receive(websocket, &message));
     end_with(1006, "more than max_unread, 4 bytes, would wait for the game");
 }
