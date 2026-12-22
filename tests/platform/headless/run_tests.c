@@ -157,9 +157,9 @@ static void update_setting_the_title(void *) {
     note_update();
 }
 
-static void run_opening_a_window(cog_plugin_constructor gfx) {
+static void run_opening_a_window(void (*register_gfx)(void)) {
     compose_core_and_headless_platform();
-    cog_plugin_register(COG_GFX_API, gfx);
+    register_gfx();
     test_get_apis();
     platform_api->on_render(render_clearing, nullptr);
     run_for(5, update_setting_the_title);
@@ -177,11 +177,11 @@ static void run_opening_a_window(cog_plugin_constructor gfx) {
 }
 
 TEST_CHILD(opens_a_window_on_builtin_gfx) {
-    run_opening_a_window(cog_gfx_builtin_plugin);
+    run_opening_a_window(cog_gfx_builtin_register);
 }
 
 TEST_CHILD(opens_a_window_on_headless_gfx) {
-    run_opening_a_window(cog_gfx_headless_plugin);
+    run_opening_a_window(cog_gfx_headless_register);
 }
 
 TEST(under_cog_run_the_first_setter_makes_the_virtual_window_and_only_then_do_frames_render_on_builtin_gfx) {
@@ -299,7 +299,7 @@ static bool complete_after_the_quit(void *, uint32_t) {
     // On Windows the console tells of it later, perhaps once cog_run has returned, when it ends the process.
     ask_to_close(interrupt);
 #endif
-    platform_api->fs_complete(write_request, COG_FS_OK);
+    fs_api->complete(write_request, COG_FS_OK);
     return true;
 }
 
@@ -309,19 +309,19 @@ static void write_later(void *, cog_fs_request request, const char *, cog_bytes)
 }
 
 static void read_nothing(void *, cog_fs_request request, const char *) {
-    platform_api->fs_complete_read(request, COG_FS_NOT_FOUND, (cog_bytes){});
+    fs_api->complete_read(request, COG_FS_NOT_FOUND, (cog_bytes){});
 }
 
 static void stat_nothing(void *, cog_fs_request request, const char *) {
-    platform_api->fs_complete_stat(request, COG_FS_NOT_FOUND, (cog_fs_entry){});
+    fs_api->complete_stat(request, COG_FS_NOT_FOUND, (cog_fs_entry){});
 }
 
 static void list_nothing(void *, cog_fs_request request, const char *) {
-    platform_api->fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
+    fs_api->complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
 }
 
 static void remove_nothing(void *, cog_fs_request request, const char *) {
-    platform_api->fs_complete(request, COG_FS_NOT_FOUND);
+    fs_api->complete(request, COG_FS_NOT_FOUND);
 }
 
 static const cog_fs_writer later_writer = {{read_nothing, stat_nothing, list_nothing}, write_later, remove_nothing};
@@ -335,7 +335,7 @@ static void hear_close(void *) {
         return;
     }
     static const char progress[] = "level 3";
-    saved_file = platform_api->file_write("saves/slot", COG_BYTES(progress));
+    saved_file = fs_api->write("saves/slot", COG_BYTES(progress));
     platform_api->quit();
     __atomic_store_n(&quit_asked, true, __ATOMIC_SEQ_CST);
 }
@@ -343,12 +343,12 @@ static void hear_close(void *) {
 TEST_CHILD(saves_as_it_closes) {
     compose_without_gfx();
     prepare_to_ask();
-    platform_api->fs_mount_read_write(platform_api->fs_rw_create(&later_writer, nullptr), "saves", 0);
+    fs_api->mount_read_write(fs_api->rw_create(&later_writer, nullptr), "saves", 0);
     platform_api->on_window_close(hear_close, nullptr);
     sent_ask = interrupt;
     run_for(0, update_asking_once);
     CHECK_EQ_UINT(2, closes);
-    CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(saved_file));
+    CHECK_EQ_INT(COG_FILE_READY, fs_api->poll(saved_file));
 }
 
 TEST(on_headless_platform_ctrl_c_and_a_service_s_stop_call_the_close_callback_and_a_save_it_starts_finishes) {

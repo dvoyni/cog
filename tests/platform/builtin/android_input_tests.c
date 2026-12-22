@@ -119,7 +119,7 @@ TEST_CHILD(android_input_keys) {
         if (flags[0]) snprintf(any_flags + strlen(any_flags), sizeof any_flags - strlen(any_flags), "%s", flags);
     }
     CHECK_EQ_STR("", any_flags);
-    CHECK_EQ_STR("", platform_api->get_text_input());
+    CHECK_EQ_STR("", text_input_api->get_text_input());
 }
 
 TEST(android_key_events_read_as_presses_releases_and_repeats_and_keys_cog_names_none_for_are_left_unhandled) {

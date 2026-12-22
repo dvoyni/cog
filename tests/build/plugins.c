@@ -9,7 +9,7 @@
 //       only for a global of its own, and a static one of another file may share their names. A static function of the
 //       program's own that shares a global's name fails here, never passes in silence, and is renamed.
 //       It fails too where a library's list lacks its marker, a function it is known to define, or the program's lacks
-//       cog_plugin_register, since then it was not read as it should be and the check would see nothing.
+//       cog_api_register, since then it was not read as it should be and the check would see nothing.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -110,8 +110,8 @@ int main(int argc, char **argv) {
     }
     names program = {0};
     if (!read_names(argv[2], "", &program)) return 2;
-    if (!holds(&program, "cog_plugin_register")) {
-        fprintf(stderr, "%s: %s's symbols lack cog_plugin_register: none of them were read; the web's need llvm-nm 19 or later, "
+    if (!holds(&program, "cog_api_register")) {
+        fprintf(stderr, "%s: %s's symbols lack cog_api_register: none of them were read; the web's need llvm-nm 19 or later, "
                 "which reads a linked module's name section\n", argv[2], argv[1]);
         return 2;
     }

@@ -77,13 +77,13 @@ static inline int body_checking(void *) {
     return 0;
 }
 
-// Composes core, platform and the audio constructor makes, without gfx, so that the engine opens no window and makes no
-// GPU device, and runs check as the body by desc, each update calling update.
-static inline void run_with_audio(cog_plugin_constructor constructor, const cog_test_desc *desc, cog_update_fn update,
+// Composes core, platform and the audio register_audio registers, without gfx, so that the engine opens no window and
+// makes no GPU device, and runs check as the body by desc, each update calling update.
+static inline void run_with_audio(void (*register_audio)(void), const cog_test_desc *desc, cog_update_fn update,
                                   void (*check)(void)) {
-    cog_plugin_register(COG_CORE_API, cog_core_builtin_plugin);
-    cog_plugin_register(COG_PLATFORM_API, cog_platform_builtin_plugin);
-    cog_plugin_register(COG_AUDIO_API, constructor);
+    cog_core_builtin_register();
+    cog_platform_builtin_register();
+    register_audio();
     test_get_apis();
     checks = check;
     platform_api->on_update(update, nullptr);

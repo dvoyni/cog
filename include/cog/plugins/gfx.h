@@ -666,8 +666,8 @@ typedef struct cog_gfx_api {
     // to do, while elsewhere the display's ticks pace the frames and nothing reads it. open_offscreen makes the device
     // and a target of pixels' size for an offscreen cog_test_run, which acquire_offscreen gives and present_offscreen
     // submits, its readbacks landed. Where the device cannot be made, the engine cannot go on: the reason is logged and
-    // the process exits with code 1. has_device says whether the device is made; wait_for_gpu waits for the work
-    // submitted, as the loop stops. adapter_vendor and adapter_name are "" until the device exists, then fixed.
+    // the process exits with code 1. has_device says whether the device is made. adapter_vendor and adapter_name
+    // are "" until the device exists, then fixed.
     void (*open_window)(const cog_gfx_window *window);
     void (*drop_surface)(void);
     cog_gfx_texture (*acquire_window)(void);
@@ -676,7 +676,6 @@ typedef struct cog_gfx_api {
     cog_gfx_texture (*acquire_offscreen)(void);
     void (*present_offscreen)(void);
     bool (*has_device)(void);
-    void (*wait_for_gpu)(void);
     COG_THREADSAFE const char *(*adapter_vendor)(void);
     COG_THREADSAFE const char *(*adapter_name)(void);
     // From any thread: the device is lost at the next acquire, as a real loss; platform_api->test_lose_device asks it.
@@ -684,7 +683,7 @@ typedef struct cog_gfx_api {
 } cog_gfx_api;
 
 #define COG_GFX_API         "cog.gfx"
-#define COG_GFX_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_GFX_API_VERSION COG_VERSION_NUM(2, 0, 0)
 
 static inline const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
 
@@ -701,19 +700,19 @@ static inline cog_gfx_font_face cog_gfx_font_raster(const void *object);   // al
 static inline uint32_t cog_gfx_next_codepoint(const char **text);
 static inline uint32_t cog_gfx_next_character(const char **text);
 
-// gfx's plugin constructor, which cog_plugin_register_builtins registers under COG_GFX_API, after platform's: it
-// replaces current with cog's gfx, and registers gfx's loaders for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and
-// "*.bin". Requires core and platform.
-COG_API void *cog_gfx_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers gfx's plugin, which cog_plugin_register_builtins does after platform's: cog's gfx, under COG_GFX_API, in
+// the place of whatever is there, and gfx's loaders for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and "*.bin".
+// Requires core and platform.
+COG_API void cog_gfx_builtin_register(void);
 
-// gfx's headless constructor, registered in the builtin's place: it replaces current with a gfx that has no GPU, for a
-// server, a tool or a test with none, and registers the same loaders. Resources are decoded and laid out as builtin's
+// Registers headless gfx's plugin, called in the builtin's place, never after it: a gfx that has no GPU, for a server,
+// a tool or a test with none, and the same loaders. Resources are decoded and laid out as builtin's
 // and READY at the next frame, with a window or without one, and shaders and pipelines once preprocessed and reflected.
 // In a real window it draws nothing and its presents never wait for the display. Requires core and platform.
-COG_API void *cog_gfx_headless_plugin(const void *current, uint32_t *out_version);
+COG_API void cog_gfx_headless_register(void);
 
 static inline const cog_gfx_api *cog_gfx_api_get(void) {
-    return (const cog_gfx_api *)cog_plugin_get(COG_GFX_API, COG_GFX_API_VERSION);
+    return (const cog_gfx_api *)cog_api_get(COG_GFX_API, COG_GFX_API_VERSION);
 }
 
 static inline bool cog_gfx_sprite_placement(const void *object, cog_gfx_sprite_info *info) {

@@ -143,6 +143,33 @@ SCRATCH_TEST(bundle_web_refuses_a_cog_folder_without_cog_js_a_category_and_the_p
     BUNDLE_OK(in, in.game);
 }
 
+SCRATCH_TEST(bundle_web_ships_the_plugin_files_res_beside_the_page_and_refuses_a_library_and_the_pages_names) {
+    inputs in = make_inputs();
+    const char *plugin = in_scratch("plugin");
+    CHECK(write_scratch("plugin/all/res/licenses/font.txt", "every system's"));
+    CHECK(write_scratch("plugin/web/res/web.txt", "the web's"));
+    CHECK(write_scratch("plugin/web-wasm32/res/wasm32.txt", "the web's CPU's"));
+    CHECK(write_scratch("plugin/linux/res/linux.txt", "linux's"));
+    CHECK(write_scratch("plugin/linux-x86_64/lib/libsteam_api.so", "a stand-in"));
+    BUNDLE_OK(in, "--plugin-files", plugin, in.game);
+    CHECK(has_text(in_bundle(&in, "licenses/font.txt"), "every system's"));
+    CHECK(has_text(in_bundle(&in, "web.txt"), "the web's"));
+    CHECK(has_text(in_bundle(&in, "wasm32.txt"), "the web's CPU's"));
+    CHECK(holds(in_bundle(&in, "level.txt"), level_text, sizeof level_text - 1));
+    CHECK(!exists(in_bundle(&in, "linux.txt")));
+    CHECK(!exists(in_bundle(&in, "libsteam_api.so")));
+    CHECK(system_remove_tree(in.out));
+
+    const char *library = write_scratch("plugin/web/lib/library.wasm", "x");
+    BUNDLE_FAILS(in, TEXTS(library, "bundle web takes no library", "statically"), "--plugin-files", plugin, in.game);
+    system_remove(library);
+    const char *page = write_scratch("plugin/all/res/index.html", "mine");
+    BUNDLE_FAILS(in, TEXTS(page, "in the place of index.html"), "--plugin-files", plugin, in.game);
+    system_remove(page);
+    page = write_scratch("plugin/all/res/index.html/inside.txt", "mine");
+    BUNDLE_FAILS(in, TEXTS(page, "in the place of index.html"), "--plugin-files", plugin, in.game);
+}
+
 // ---- the folder
 
 // Whether the file at path is image, as cogtool encodes it.

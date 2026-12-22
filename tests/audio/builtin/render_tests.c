@@ -48,11 +48,13 @@ TEST(a_stereo_voice_played_before_the_first_render_renders_its_own_samples_from_
     check_child(&child);
 }
 
-// A render checks that it runs in the body through the registry's platform, as a plugin in audio's place would.
+// The mix's start asks whether the test wants a device, and a render checks that it runs in the body, through the
+// registry's platform, as a plugin in audio's place would.
 
 static void check_rendering_through_platform(void) {
     CHECK_EQ_UINT(0, audio_api->test_render(rendered, 0));
     CHECK_EQ_INT(1, TEST_PLATFORM_CALLS(test_body_ok));
+    CHECK_EQ_INT(1, TEST_PLATFORM_CALLS(is_test_without_audio));
 }
 
 TEST_CHILD(render_through_a_counting_platform) {
@@ -60,7 +62,7 @@ TEST_CHILD(render_through_a_counting_platform) {
     run_without_device(nullptr, check_rendering_through_platform);
 }
 
-TEST(a_render_checks_its_place_in_the_body_through_the_registry_s_platform) {
+TEST(the_mix_asks_for_no_audio_and_a_render_checks_its_place_in_the_body_through_the_registry_s_platform) {
     struct test_child child;
     SPAWN(render_through_a_counting_platform, &child);
     check_child(&child);

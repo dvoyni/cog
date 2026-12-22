@@ -1,9 +1,9 @@
 # cog v0.2.0 spec
 
 What v0.2.0 builds, framed for implementation.
-- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Scene](architecture.md#scene), [UI](architecture.md#ui), [Tween](architecture.md#tween), [Headless](architecture.md#headless) and [Plugins](architecture.md#plugins) sections above all.
+- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Scene](architecture.md#scene), [UI](architecture.md#ui), [Tween](architecture.md#tween), [Storefront](architecture.md#storefront), [Headless](architecture.md#headless) and [Plugins](architecture.md#plugins) sections above all.
 - The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. Until a ticket lands, the [API surface](#the-api-surface) below says what api.md will hold.
-- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween, and so is every decision of the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806), which makes each module a plugin, and so is every decision of the map [cog: implementations, each api's plugins side by side in src/<module>/<impl>/, builtin the first, and plugin headers under include/cog/plugins/](https://github.com/dvoyni/cog/issues/1845), which lays each api's implementations side by side, the builtin the first, and so is every decision of the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), which adds the second. The first is built and merged; this spec now frames the others, and keeps the first's parts as the record of what was built.
+- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0, and so is every decision of the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795), which adds tween, and so is every decision of the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806), which makes each module a plugin, and so is every decision of the map [cog: implementations, each api's plugins side by side in src/<module>/<impl>/, builtin the first, and plugin headers under include/cog/plugins/](https://github.com/dvoyni/cog/issues/1845), which lays each api's implementations side by side, the builtin the first, and so is every decision of the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), which adds the second, and so is every decision of the map [cog: storefront, what a game tells the store it is sold on and asks of it, Steam's plugin the first](https://github.com/dvoyni/cog/issues/1895), which gives a plugin several apis and a lifetime, moves files, the language, links and text input out of platform's api, and adds storefront. The first is built and merged; this spec now frames the others, and keeps the first's parts as the record of what was built.
 - This spec restates none of it. It adds:
   - the user stories;
   - the API surface api.md is built to;
@@ -39,6 +39,12 @@ A game whose state changes in steps, a turn-based or a strategy game, still smoo
 - Each api has one implementation, named after its module, `cog_gfx_plugin`, with its code spread through `src/gfx/` and its header beside the registry's: there is no place for a second, a headless gfx for servers and tests or a store's own, to sit beside it.
 - A server or a tool has to bring up a window, a GPU and a sound card it never uses, or do without scene's meshes, picks and sounds. And cog's own tests of logic, scene's, ui's and the release game's, need a display server and a GPU driver to run, so CI fails on the compositors, focus and drivers rather than on the logic, and a load lands on another step each run.
 
+A game sold on Steam cannot ship on cog.
+- Nothing unlocks an achievement, sets a stat, reads the player's name or opens the store's page, and Steam's overlay and on-screen keyboard have no way in. The Go engine had all of it, and its game, feuds, is to be written again on cog.
+- What a store does better than the system, the language the player picked, a link over the game, a keyboard on a Steam Deck, is inside platform's one api, so a store's plugin would have to stand in for all of platform to change a part.
+- A plugin has no start, frame or end of its own, so one that must be called each frame cannot be written, and audio's and gfx's are calls in their apis that the loop makes by name.
+- A plugin cannot bring a file. Steam's library may not be in cog's repository or zips, and nothing says where a game puts it, how it is found while the game is developed, or how `cogtool` ships and signs it.
+
 ## Solution
 
 cog v0.2.0: scene as a simple ECS.
@@ -58,6 +64,10 @@ cog v0.2.0: scene as a simple ECS.
 - **Plugins.** Each module but math publishes one api, a versioned struct of functions, held in a registry. The game composes its plugins first in `main()`, cog's builtins and its own; a plugin constructor is handed what is there and wraps it, keeps it or replaces it. A game calls `scene_api->sprite_component(world)` through the struct it got. Modules reach each other only through the registry and only by what is public, so a game's plugin can do what a builtin does, and a module a game leaves out is not linked.
 - **Implementations side by side.** Each api's implementations share the api alone: each module's code is its builtin's own, in `src/<module>/builtin/`, ready for `headless/` and a store's beside it, each filling its api's struct from its own code and registered under the api's one name. The apis' headers sit in `include/cog/plugins/`. `cog_run` and `cog_test_run` run the registered platform's loop.
 - **Headless platform, gfx and audio,** registered in the builtins' place: a virtual window, resources loaded with no GPU, voices that move on the loop's time with no sound card. A server or a tool runs scene, ui and the rest unchanged over them, and so do cog's tests of logic. In every test loads take the same steps each run.
+- **Storefront.** A game unlocks achievements, sets stats, reads the player's name and opens the store page through `cog.storefront`, and runs the same on no store, on standalone, which the builtins include. Steam's plugin is one line more, `cog_storefront_steam_register(480)`, and also puts Steam's language, overlay and keyboard in the place of platform's. Without Steam the game runs on.
+- **A plugin is a function** the game calls, with its own parameters. It registers one or more apis, and a lifetime where it needs one, which the main loop runs.
+- **Files, the language, links and text input are apis of their own,** `cog.fs`, `cog.locale`, `cog.browser` and `cog.text_input`, which platform's plugin implements and another may take over one by one.
+- **A plugin's files** sit in a folder the game registers by a plain path and hands to `cogtool bundle`: libraries loaded by name, other files read like any of the game's.
 
 ## User Stories
 
@@ -324,6 +334,38 @@ Headless:
 199. As cog's owner, I want CI's compositors to run only the tests that open a window, so that nothing else can fail there.
 200. As cog's owner, I want a build step to prove that a headless program holds no device code, so that the promise is checked, not claimed.
 
+Storefront:
+
+201. As a game developer, I want to unlock an achievement and set a stat by its name in one call each, so that my game tells the store what its own records say.
+202. As a game developer, I want the store's uploads timed, retried and finished at quitting by its plugin, so that I schedule nothing and an unlock in the last update is not lost.
+203. As a game developer, I want my game to run the same on no store, so that I write no check for one.
+204. As a game developer, I want the player's name and the language they picked in the store, before `cog_run` too, so that my first screen is right.
+205. As a game developer, I want to open my store page, or another game's, and to know whether there is one, so that my demo's button leads to the full game and hides where it would lead nowhere.
+206. As a game developer, I want to call storefront from any thread, so that my update unlocks where it happens.
+207. As a game developer, I want a name the store refuses logged with the name, so that I find a typo at its first use.
+208. As a game developer, I want to put my game on Steam with one call and my app id, so that nothing else in my game changes.
+209. As a player, I want a game I started outside Steam to start again through it, so that my achievements and the overlay work.
+210. As a player, I want the game to run with Steam closed or missing, so that Steam never keeps me from playing.
+211. As a player, I want web links and the store page to open in Steam's overlay, so that I do not leave the game.
+212. As a game developer, I want to force the system's browser for a link, so that a sign-in page opens where the player is signed in.
+213. As a player on a Steam Deck, I want Steam's keyboard to come with a text field and to come back when I press the field again, so that I can type with no keyboard.
+214. As a developer without Steam's library, I want steps that say where to get it, where to put it and how to see that it worked, so that I need not learn it from Steam's own docs.
+
+Plugins' lifetimes and files:
+
+215. As a plugin's author, I want one plugin to implement several apis, so that Steam's language, overlay and keyboard come with its achievements.
+216. As a plugin's author, I want a start, a frame, a suspend, a resume and an end of my own, so that my plugin drives itself and the game calls nothing.
+217. As a game developer, I want a plugin's settings to be its function's parameters, so that the compiler tells me what it needs.
+218. As a game developer writing in any language, I want a plugin's calls to take plain values, so that my language needs no macro of C's.
+219. As a game developer, I want to take the place of files, the language, links or text input alone, so that I leave the rest of platform as it is.
+220. As a game developer writing my own platform, I want to run the plugins' lifetimes with one call per phase, so that every plugin works on it.
+221. As a game developer, I want to register a folder of files by its relative path and read what is in it at once, so that nothing is copied while I develop.
+222. As a plugin's author, I want to load a library by its plain file name, so that my code is the same while the game is developed and once it is bundled.
+223. As a game developer, I want `cogtool` to put a plugin's libraries and files where each system wants them, so that I write no script.
+224. As a game developer, I want `cogtool` to stop where my game uses Steam's plugin and its library is missing, so that I never ship without it.
+225. As a game developer for macOS, I want the libraries signed before the app, and Valve's entitlements where Steam's plugin is used, so that the app starts with the overlay.
+226. As cog's owner, I want nothing of Valve's in cog's repository or zips, so that cog keeps to its licence.
+
 ## Implementation Decisions
 
 architecture.md holds every decision. The list below frames the build and says where to read.
@@ -407,6 +449,18 @@ architecture.md holds every decision. The list below frames the build and says w
   - [tests with worker threads](https://github.com/dvoyni/cog/issues/1858): in every `cog_test_run`, on builtin too, background jobs run inside the step on the main thread, and on the web a step waits for the browser's requests and decodes;
   - [which tests compose on headless](https://github.com/dvoyni/cog/issues/1855): all that run the engine but those checking pixels, the mix, a real window or input, or a GPU's error; each child for itself, by `test_register_headless()`.
 - **`base/` narrows "no seam":** implementations share the api and a builtin's `base/`, where the implementations map had them share the api alone. Moving code there changes no behaviour, and the hooks are private: no api gains a field.
+
+- **Storefront** is [Storefront](architecture.md#storefront), with [Plugins](architecture.md#plugins), [Files](architecture.md#files), [Libraries loaded at run time](architecture.md#libraries-loaded-at-run-time) and [Shipping](architecture.md#shipping), from the map [cog: storefront, what a game tells the store it is sold on and asks of it, Steam's plugin the first](https://github.com/dvoyni/cog/issues/1895), whose words are [CONTEXT.md](../CONTEXT.md)'s:
+  - [the apis](https://github.com/dvoyni/cog/issues/1909): `cog.storefront`, and `cog.locale` and `cog.browser` moved out of platform's; no store is `standalone`; nothing returned, scheduled or read back;
+  - [a plugin and its lifetime](https://github.com/dvoyni/cog/issues/1941): a function the game calls, registering each api through a constructor and a lifetime the main loop runs;
+  - [Steam's plugin](https://github.com/dvoyni/cog/issues/1910): its library loaded at run time from the game's folder, Steam opened inside the register call, the restart, Steam missing, and uploads;
+  - [Steam's keyboard and links](https://github.com/dvoyni/cog/issues/1911): `cog.text_input` moved out of platform's and wrapped, ui asking again at a press, and what the overlay takes;
+  - [files a plugin carries](https://github.com/dvoyni/cog/issues/1942): registered folders, `cog.fs` moved out of platform's, `library_load`, and `cogtool bundle --plugin-files`;
+  - [its tests and release](https://github.com/dvoyni/cog/issues/1912).
+
+  The research behind it is [Steam's library](https://github.com/dvoyni/cog/issues/1907), in `docs/research/storefront.md` on `research/storefront`, and [the overlay over cog's window](https://github.com/dvoyni/cog/issues/1908), on `prototype/steam-overlay`.
+- **It takes back three decisions of the plugins map:** that a plugin is only functions and the registry runs nothing, that a module has one api, and the names `cog_plugin_register`, `cog_plugin_get` and `cog_<module>_<implementation>_plugin`. Where the parts above and below say so, they are the record of what was built before it.
+- **What moves moves whole,** and is not copied: the ticket that moves a part of platform's api removes it there and switches every caller, in the modules, the tests, the examples and `bench/`. Its behaviour is unchanged, and its code stays under `src/platform/`.
 
 ### The API surface
 
@@ -528,6 +582,212 @@ Implementations change the surface's names and paths:
 
 Headless adds three plain exports, each in its api's header beside the builtin's: `cog_platform_headless_plugin`, `cog_gfx_headless_plugin` and `cog_audio_headless_plugin`. No api's struct changes. What changes for every test is when background jobs run, which api.md's Tests says.
 
+Storefront changes the surface's names, splits platform's api and adds storefront's. The structs below are the proposed surface, whole, so that each ticket builds to settled names; a ticket that must differ changes this section with its headers and api.md. A comment is there where the name does not say it all.
+
+**`cog/plugin.h`,** in place of `cog_plugin_constructor`, `cog_plugin_register` and `cog_plugin_get`; `cog_plugin_register_loader` and `cog_plugin_register_builtins` stay as they are:
+
+```c
+// Given its payload and the api registered under the name, or NULL, with its version in *out_version, 0 for none,
+// returns what takes its place, setting *out_version to the version of what it returns.
+typedef void *(*cog_api_constructor)(void *payload, const void *current, uint32_t *out_version);
+// Runs constructor at once and registers what it returns. main()'s thread, before cog_run or cog_test_run.
+COG_API void cog_api_register(const char *name, cog_api_constructor constructor, void *payload);
+COG_API COG_THREADSAFE const void *cog_api_get(const char *name, uint32_t version);
+
+// A plugin's own, never an api's. All on the main thread; a NULL field is not called.
+typedef struct cog_plugin_lifetime {
+    void (*init)(void *payload);       // as the loop starts, before the first window
+    void (*frame)(void *payload);      // once each frame, after the queued work; not while suspended
+    void (*suspend)(void *payload);    // after the suspend's last update and its writes
+    void (*resume)(void *payload);
+    void (*shutdown)(void *payload);   // after the last update and its writes; never on iOS
+} cog_plugin_lifetime;
+// The struct is copied. main()'s thread, before cog_run or cog_test_run.
+COG_API void cog_plugin_register_lifetime(const cog_plugin_lifetime *lifetime, void *payload);
+
+typedef enum cog_plugin_phase {
+    COG_PLUGIN_INIT, COG_PLUGIN_FRAME, COG_PLUGIN_SUSPEND, COG_PLUGIN_RESUME, COG_PLUGIN_SHUTDOWN
+} cog_plugin_phase;
+// Runs the phase of every lifetime registered: suspend and shutdown in reverse. A platform's loop calls this; a game does not.
+COG_API void cog_plugin_run_phase(cog_plugin_phase phase);
+
+// Registers a folder of files, relative to the current folder: all/, <os>/ and <os>-<cpu>/, each with lib/ and res/.
+// Before any plugin that opens a library as it registers. main()'s thread, before cog_run or cog_test_run.
+COG_API void cog_plugin_register_files(const char *folder);
+// The full path of the index-th folder registered, or NULL past the last. What implements cog.fs and cog.platform
+// calls this; a game does not.
+COG_API COG_THREADSAFE const char *cog_plugin_get_files(uint32_t index);
+```
+
+**Each plugin a function,** in its module's header, in place of its `cog_<module>_<implementation>_plugin`: `cog_core_builtin_register(void)`, and so for platform, gfx, audio, ecs, scene, ui and tween; `cog_platform_headless_register(void)`, `cog_gfx_headless_register(void)` and `cog_audio_headless_register(void)`; and, new in `storefront.h`, `cog_storefront_standalone_register(void)` and `cog_storefront_steam_register(uint32_t app_id)`.
+
+**`cog.storefront`,** `storefront.h`:
+
+```c
+typedef struct cog_storefront_api {
+    COG_THREADSAFE void (*unlock_achievement)(const char *name);
+    COG_THREADSAFE void (*set_stat)(const char *name, int32_t value);   // absolute, never added to
+    COG_THREADSAFE const char *(*get_player_name)(void);   // "" for none; valid until the process ends
+    COG_THREADSAFE bool (*has_store_page)(void);           // false on no store
+    COG_THREADSAFE void (*open_store_page)(const char *id);   // the store's id of a game; NULL: this game's own page
+} cog_storefront_api;
+
+#define COG_STOREFRONT_API         "cog.storefront"
+#define COG_STOREFRONT_API_VERSION COG_VERSION_NUM(1, 0, 0)
+```
+
+**`cog.locale`,** `locale.h`, **`cog.browser`,** `browser.h`, and **`cog.text_input`,** `text_input.h`, to which the types `cog_text_input` and `cog_text_composition` move from `platform.h`:
+
+```c
+typedef struct cog_locale_api {
+    COG_THREADSAFE const char *(*get_language)(void);   // a tag such as "pt-BR", "" for none; valid until the process ends
+} cog_locale_api;
+
+#define COG_LOCALE_API         "cog.locale"
+#define COG_LOCALE_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+#define COG_BROWSER_EXTERNAL (1u << 0)   // the system's browser, where a store's would open
+
+typedef struct cog_browser_api {
+    COG_THREADSAFE void (*open_url)(const char *url, uint32_t flags);   // url with its scheme; flags 0 or COG_BROWSER_*
+} cog_browser_api;
+
+#define COG_BROWSER_API         "cog.browser"
+#define COG_BROWSER_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+typedef struct cog_text_input_api {
+    COG_THREADSAFE void (*set_text_input)(cog_text_input kind);   // default off; the kind it has asks for the on-screen keyboard again
+    COG_THREADSAFE void (*set_text_input_area)(cog_rect area, float caret_x);   // window pixels: the field's line, the caret in from its left
+    COG_THREADSAFE const char *(*get_text_input)(void);   // typed since the previous update; valid until the update returns
+    COG_THREADSAFE cog_text_composition (*get_text_composition)(void);
+    COG_THREADSAFE cog_rect (*get_keyboard_area)(void);   // pixels the on-screen keyboard covers; empty where none shows
+} cog_text_input_api;
+
+#define COG_TEXT_INPUT_API         "cog.text_input"
+#define COG_TEXT_INPUT_API_VERSION COG_VERSION_NUM(1, 0, 0)
+```
+
+**`cog.fs`,** `fs.h`, to which platform's file types move as they are, and its calls with `fs_` and `file_` dropped:
+
+```c
+// File systems
+typedef struct cog_fs         { uint64_t id; } cog_fs;      // read-only
+typedef struct cog_fs_rw      { uint64_t id; } cog_fs_rw;   // read-write
+typedef struct cog_fs_request { uint64_t id; } cog_fs_request;
+
+typedef enum cog_fs_result { COG_FS_OK, COG_FS_NOT_FOUND, COG_FS_ERROR } cog_fs_result;
+
+typedef struct cog_fs_entry {
+    const char *name;      // for list: the name inside the directory; for stat: NULL
+    bool        is_directory;
+    uint64_t    size;      // bytes; 0 for directories
+} cog_fs_entry;
+
+// Callbacks of a game-provided file system. Each operation is started by the engine and finished by the
+// backend calling the matching complete_* function, at once or later, from any thread. The path it is given
+// stays valid until then.
+typedef struct cog_fs_reader {
+    COG_THREADSAFE void (*read)(void *payload, cog_fs_request request, const char *path);
+    COG_THREADSAFE void (*stat)(void *payload, cog_fs_request request, const char *path);
+    COG_THREADSAFE void (*list)(void *payload, cog_fs_request request, const char *path);
+    COG_THREADSAFE void (*release)(void *payload, cog_fs_request request);   // frees data handed over by a read; may be NULL
+                   void (*destroy)(void *payload);                           // called once no request is pending; may be NULL
+} cog_fs_reader;
+
+typedef struct cog_fs_writer {
+    cog_fs_reader reader;
+    COG_THREADSAFE void (*write)(void *payload, cog_fs_request request, const char *path, cog_bytes data);   // data valid until completed
+    COG_THREADSAFE void (*remove)(void *payload, cog_fs_request request, const char *path);
+} cog_fs_writer;
+
+// Files
+typedef struct cog_file { uint64_t id; } cog_file;
+
+typedef enum cog_file_state { COG_FILE_PENDING, COG_FILE_READY, COG_FILE_NOT_FOUND, COG_FILE_FAILED } cog_file_state;
+
+// resource_read's callback: see resource_read.
+typedef COG_THREADSAFE void (*cog_resource_read_fn)(void *payload, cog_resource res, cog_file_state state, cog_bytes data);
+
+typedef struct cog_fs_api {
+    // File systems: a game-provided one's backend completes each operation.
+    COG_THREADSAFE void (*complete_read)(cog_fs_request request, cog_fs_result result, cog_bytes data);   // data valid until released
+    COG_THREADSAFE void (*complete_stat)(cog_fs_request request, cog_fs_result result, cog_fs_entry info);
+    COG_THREADSAFE void (*complete_list)(cog_fs_request request, cog_fs_result result,
+        const cog_fs_entry *entries, uint32_t count);   // copied by the engine
+    COG_THREADSAFE void (*complete)(cog_fs_request request, cog_fs_result result);   // write and remove
+
+    // Read-only file systems. Destroying one unmounts it; it is freed once no request is pending.
+    COG_THREADSAFE cog_fs (*create_disk)(const char *root);   // native: a folder; web: HTTP from a base URL, fetching each read; cannot list
+    COG_THREADSAFE cog_fs (*create_memory)(cog_bytes pack);   // a pack file in memory; must stay valid until destroyed; 0 if malformed
+    COG_THREADSAFE cog_fs (*create_pack)(const char *path);   // a pack read through the file space on its first operation, past every pack file system, then held in memory
+    COG_THREADSAFE cog_fs (*create)(const cog_fs_reader *reader, void *payload);   // the struct is copied
+    COG_THREADSAFE void (*destroy)(cog_fs fs);
+
+    // Read-write file systems
+    // root is relative to the app's user data folder; NULL app_name means "cog-engine". Web: an IndexedDB database named after the app.
+    COG_THREADSAFE cog_fs_rw (*rw_create_disk)(const char *app_name, const char *root);
+    // A disk root that is absolute or contains .., or an app name that is empty or contains / or .., makes its create return 0,
+    // with the reason in core_api->get_last_error; on Windows, so does either holding \ or :, a separator and a drive there.
+    COG_THREADSAFE cog_fs_rw (*rw_create)(const cog_fs_writer *writer, void *payload);   // the struct is copied
+    COG_THREADSAFE void (*rw_destroy)(cog_fs_rw fs);
+
+    // Mounting. A file system is mounted at most once; mounting it again moves it.
+    // Higher priority is asked first; with equal priority, the later mount is asked first.
+    COG_THREADSAFE void (*mount_read_only)(cog_fs fs, const char *mount_path, int32_t priority);
+    COG_THREADSAFE cog_fs (*get_default)(void);   // the read-only disk cog mounts at the root at start, priority 0; unmount it for another layout
+    COG_THREADSAFE void (*mount_read_write)(cog_fs_rw fs, const char *mount_path, int32_t priority);   // also readable
+    COG_THREADSAFE void (*unmount)(cog_fs fs);
+    COG_THREADSAFE void (*rw_unmount)(cog_fs_rw fs);
+
+    // One file space made of all mounts. Paths include mount paths, e.g. "saves/slot1.bin".
+    COG_THREADSAFE cog_file (*read)(const char *path);   // first mount that has the file
+    COG_THREADSAFE cog_file (*stat)(const char *path);   // first mount that has the path
+    COG_THREADSAFE cog_file (*list)(const char *path);   // merged from all matching mounts
+    COG_THREADSAFE cog_file (*write)(const char *path, cog_bytes data);   // data is copied; first matching read-write mount
+    COG_THREADSAFE cog_file (*remove)(const char *path);   // first matching read-write mount
+    // A path that is absolute or contains .. makes any of them return 0, with the reason in core_api->get_last_error.
+    // Paths are UTF-8. On Windows, a disk file system fails a path holding \ or :, logging why.
+
+    COG_THREADSAFE cog_file_state (*poll)(cog_file file);   // file 0 reads COG_FILE_FAILED
+
+    // Inside a loader: reads a file through the file space for res's id. fn runs as a background job item, as the loader
+    // does, and gets the bytes, valid during the call, or the NOT_FOUND or FAILED state, and does the rest; the reads it
+    // starts and the ids it gets count for the id too. Unloading the id while the read is pending closes it, and fn is
+    // not called. Outside res's id's loader and read callbacks, or with a path that is absolute or contains .., it does
+    // nothing and sets the last error.
+    COG_THREADSAFE void (*resource_read)(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload);
+
+    // Results, valid once READY, until closed
+    COG_THREADSAFE cog_bytes (*get_data)(cog_file file);   // after a read
+    COG_THREADSAFE cog_fs_entry (*get_info)(cog_file file);   // after a stat
+    COG_THREADSAFE const cog_fs_entry *(*get_entries)(cog_file file, uint32_t *count);   // after a list
+
+    COG_THREADSAFE void (*close)(cog_file file);   // releases the results, or abandons a pending operation
+
+    // Path validation: why path, not NULL, names no file or mount, absolute or holding "..", or NULL where it may.
+    COG_THREADSAFE const char *(*get_path_problem)(const char *path);
+    COG_THREADSAFE bool (*check_path)(const char *call, const char *path);   // fails call with the reason, or for NULL, where not
+} cog_fs_api;
+
+#define COG_FS_API         "cog.fs"
+#define COG_FS_API_VERSION COG_VERSION_NUM(1, 0, 0)
+```
+
+Two names could not only lose their prefix: `file_path_problem` and `file_path_ok` would have no verb, so they are `get_path_problem` and `check_path`. `resource_read` had no prefix, and keeps its name.
+
+**`cog.platform` 2.0.0** loses every call above, and `cog_platform_info` its `locale`. Its test calls stay, those that inject text, a composition and the keyboard's area among them. It gains:
+
+```c
+    // A library by its plain file name, from where cogtool puts it, then from the registered folders' lib/; NULL, with
+    // every path tried logged, where it is not found, and always on the web and iOS. Never unloaded.
+    COG_THREADSAFE void *(*library_load)(const char *name);
+    COG_THREADSAFE void *(*library_get_symbol)(void *library, const char *name);   // NULL, logging nothing, where it has none
+
+    bool (*is_test_without_audio)(void);   // whether cog_test_run's desc asked for no_audio; false under cog_run
+```
+
+**`cog.audio` 2.0.0** loses `start`, `stop`, `suspend` and `resume`, and **`cog.gfx` 2.0.0** `wait_for_gpu`, to their plugins' lifetimes. A field gone is a new major (see [Versions](architecture.md#versions)).
+
 ### Build order
 
 The order is [Testing and migration](https://github.com/dvoyni/cog/issues/1691)'s three stages. The tickets' blocking edges follow it.
@@ -590,6 +850,16 @@ Headless's order, on `main`, after implementations', whose layout it needs. The 
 5. **`check-plugins`** over a headless program.
 6. **The tests onto headless:** the harness's helper with scene's and core's, then ui's and wickwalk's.
 7. **CI's compositors** running platform's and gfx's tests alone, at any time after the docs.
+
+Storefront's order, on `main`, after headless's. The docs come first; then two lines side by side, cog's and `cogtool`'s:
+
+1. **The registry's names:** `cog_api_register` with its payload, `cog_api_get`, and each plugin a register function, through all of cog in one step.
+2. **The lifetime,** gfx's wait for the GPU the first; then audio's start, stop, suspend and resume.
+3. **Out of platform's api,** beside the lifetime: `cog.locale` and `cog.browser`; `cog.text_input`, then ui asking for the keyboard again; `cog.fs`, then registered folders and their `res`, then `library_load`. The first to land takes platform to 2.0.0, and the rest change it within that.
+4. **`cog.storefront` and standalone,** beside those.
+5. **Steam's plugin,** once the lifetime, `cog.locale`, `cog.browser`, `library_load` and standalone are there: opening, restarting and running without Steam; then achievements and stats, links and store pages, and the keyboard, in any order.
+6. **`cogtool`,** needing the docs alone: `--plugin-files` for Windows, Linux and the web, then for macOS, Android and iOS; then, with Steam's plugin there, the game that uses it known, its library required and its entitlements written.
+7. **Shown:** the `storefront` example with its README's steps, and the checklist's Steam section; then the short pass by hand, with the owner.
 
 ### The proof
 
@@ -666,6 +936,14 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   2. **`cog_test_run` through the public apis,** for the headless ones: scene's, ui's and wickwalk's tests of logic composed on them, and one short file each for platform, gfx and audio that runs on both implementations and checks that they agree.
   3. **`tests/<module>/headless/`,** for what headless does its own way: the virtual window, the pacing, closing by a signal, readbacks that fail, voices that end on time. None takes a time limit.
   4. **`zig build check-plugins`,** a headless program that holds no symbol of the builtins' files outside `base/`, and runs with no display.
+- **Storefront's seams,** highest first, none of them new:
+  1. **The suite as it is,** for every rename and move: green when each test passes as before on every target.
+  2. **The registry's own tests,** each in a child: a constructor's payload, lifetimes' order, phases and copied struct, and folders registered.
+  3. **A wrapping test per api that moved:** a plugin of the test's own takes the place of `cog.fs`, `cog.locale`, `cog.browser` or `cog.text_input`, sees the calls arrive and hands them on.
+  4. **`cog_test_run` on headless,** for a lifetime's phases, registered folders' `res`, and ui asking for the keyboard again; a library built for the test, for `library_load`.
+  5. **standalone's program,** `tests/storefront/`, and `check-plugins`, whose programs that leave storefront out hold none of it.
+  6. **`tests/cogtool/`,** for `--plugin-files`: where each file goes, each refusal, and a game that uses Steam's plugin, with a stand-in file by the library's name, never Valve's.
+  - Steam's plugin itself has no automatic test, and no stand-in for its library: it is tested by hand, with `examples/storefront`, by the checklist's "Steam" section.
 - **Before the release:** the full suite runs natively on the owner's machines, and `docs/checklist.md` runs per platform, as on v0.1.0.
 - **Prior art:**
   - the Go engine's ecs tests at `6986f91c`;
@@ -702,10 +980,10 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
 
 - **For plugins,** as the map [cog: plugins, each module's API a versioned struct of functions got from a plugin storage, wrappable by later plugins](https://github.com/dvoyni/cog/issues/1806) rules out:
   - sockets, Go's typed connection points between plugins;
-  - more than one api per module;
+  - more than one api per module, which storefront's map took back;
   - language bindings, which come later with their own glue;
   - cog as several libraries, core with the apis and then one per module, which the registry keeps open;
-  - a lifecycle the registry runs, serving two majors of an api at once, and a reset of the registry.
+  - a lifecycle the registry runs, which storefront's map took back as a plugin's own lifetime, serving two majors of an api at once, and a reset of the registry.
 
 - **For implementations,** as the map [cog: implementations, each api's plugins side by side in src/<module>/<impl>/, builtin the first, and plugin headers under include/cog/plugins/](https://github.com/dvoyni/cog/issues/1845) rules out:
   - any second implementation: the headless ones are the map's [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), and the stores' a map of their own;
@@ -714,9 +992,18 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
 
 - **For headless,** as the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850) rules out:
   - a headless scene, ui, ecs or tween, which reach no device themselves;
-  - storefront and its implementations, a map of their own;
+  - storefront and its implementations, a map of their own (below);
   - pixels, the mix, and the errors only a GPU finds, on headless;
   - a setting to run flat out, a public call that registers the headless ones together, and a way to read a voice's place.
+
+- **For storefront,** as the map [cog: storefront, what a game tells the store it is sold on and asks of it, Steam's plugin the first](https://github.com/dvoyni/cog/issues/1895) rules out:
+  - other stores, Google Play first by name: whoever writes the second sees whether the api fits;
+  - cloud saves, which Steam Auto-Cloud syncs with no code;
+  - float stats, progress towards an achievement, reading anything back, batches, and a reset of a tester's stats;
+  - telling the game that the overlay opened;
+  - reading Steam's callbacks, so an upload that fails after Steam accepted it is not reported;
+  - `bin/` in a carried folder, reading a file in pieces, unloading a library, and loading one on the web and iOS;
+  - a Mac app signed with a Developer ID and run from Steam, until the owner has one: the two entitlements are written and unproven.
 
 ## Further Notes
 
@@ -726,5 +1013,6 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - Flecs.NET, whose one call per table is the binding shape cog's one call per query improves on;
   - the Go engine's UI at `6986f91c`, `libs/ui/` and `plugins/ui/`, whose rules and tests UI ports;
   - the Go engine's mux at `6986f91c`, `plugins/mux/`, whose words, blending, easings and sequences tween takes;
-  - the Go engine's kernel at `6986f91c`, `kernel/plugin.go` and its ADRs 0006–0008, whose composition and chained bindings plugins take, without sockets.
-- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way, and so do **the plugins map**, **the implementations map** and **the headless map**.
+  - the Go engine's kernel at `6986f91c`, `kernel/plugin.go` and its ADRs 0006–0008, whose composition and chained bindings plugins take, without sockets;
+  - the Go engine's storefront at `6986f91c`, `plugins/storefront/` and `plugins/steamworkshop/`, whose rules and Steam's quirks storefront takes, and its `libs/plugin/`, whose folders' layout carried files take.
+- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed. **The tween map stays open** the same way, and so do **the plugins map**, **the implementations map**, **the headless map** and **the storefront map**.

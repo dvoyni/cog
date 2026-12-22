@@ -62,15 +62,6 @@ typedef struct cog_audio_api {
     // Listener for spatial voices, facing -Z with +Y up as a camera does; usually the camera.
     COG_THREADSAFE void (*set_listener)(cog_vec3 position, cog_quat orientation);
 
-    // The mix's start and stop, the main thread's: cog_run calls these; a game does not. start opens the mix as the loop
-    // starts, to the system's default output, opened once the first voice is played or created, or with device false
-    // without one; stop closes it as the loop stops, ending its voices; suspend holds it as the app suspends, its output
-    // closed, and resume goes on at the resume, on the default output opened anew.
-    void (*start)(bool device);
-    void (*stop)(void);
-    void (*suspend)(void);
-    void (*resume)(void);
-
     // Tests: with cog_test_desc's no_audio, renders the next frames of the mix into samples, interleaved stereo at
     // 48 kHz, from cog_test_run's body. Silence while the app is suspended, its voices holding their places. Returns
     // the frames written.
@@ -78,22 +69,21 @@ typedef struct cog_audio_api {
 } cog_audio_api;
 
 #define COG_AUDIO_API         "cog.audio"
-#define COG_AUDIO_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_AUDIO_API_VERSION COG_VERSION_NUM(2, 0, 0)
 
 static inline const cog_audio_api *cog_audio_api_get(void);   // the registered audio at this header's version, or NULL
 
-// audio's plugin constructor, which cog_plugin_register_builtins registers under COG_AUDIO_API, after gfx's: it
-// replaces current with cog's audio, and registers audio's loaders for "*.ogg", "*.mp3" and "*.wav". Requires core and
-// platform.
-COG_API void *cog_audio_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers audio's plugin, which cog_plugin_register_builtins does after gfx's: cog's audio, under COG_AUDIO_API, in
+// the place of whatever is there, and audio's loaders for "*.ogg", "*.mp3" and "*.wav". Requires core and platform.
+COG_API void cog_audio_builtin_register(void);
 
-// audio's headless constructor, registered in the builtin's place: it replaces current with an audio that plays nothing,
-// for a server, a tool or a test with no sound card, and registers the same loaders. Sounds decode, and voices start,
+// Registers headless audio's plugin, called in the builtin's place, never after it: an audio that plays nothing, for a
+// server, a tool or a test with no sound card, and the same loaders. Sounds decode, and voices start,
 // loop, fade, pause and end as builtin's, moving on by platform_api->loop_time once a frame. Requires core and platform.
-COG_API void *cog_audio_headless_plugin(const void *current, uint32_t *out_version);
+COG_API void cog_audio_headless_register(void);
 
 static inline const cog_audio_api *cog_audio_api_get(void) {
-    return (const cog_audio_api *)cog_plugin_get(COG_AUDIO_API, COG_AUDIO_API_VERSION);
+    return (const cog_audio_api *)cog_api_get(COG_AUDIO_API, COG_AUDIO_API_VERSION);
 }
 
 #ifdef __cplusplus

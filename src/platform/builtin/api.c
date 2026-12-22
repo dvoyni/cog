@@ -1,7 +1,6 @@
-// platform's plugin constructor and the api it registers, with where a log line goes (architecture.md, Plugins).
+// platform's register function, its own api and its links', with where a log line goes (architecture.md, Plugins).
 
 #include "platform/builtin/platform.h"
-#include "core/builtin/core.h"
 #include "cog.h"
 
 #include <string.h>
@@ -41,7 +40,6 @@ static const cog_platform_api api = {
     .get_window_size = platform_get_window_size,
     .is_window_fullscreen = platform_is_window_fullscreen,
     .get_window_safe_area = platform_get_window_safe_area,
-    .get_window_keyboard_area = platform_get_window_keyboard_area,
     .set_cursor = platform_set_cursor,
     .get_cursor = platform_get_cursor,
     .set_cursor_visible = platform_set_cursor_visible,
@@ -63,10 +61,6 @@ static const cog_platform_api api = {
     .is_key_released = platform_is_key_released,
     .is_key_repeated = platform_is_key_repeated,
     .key_get_label = platform_key_get_label,
-    .set_text_input = platform_set_text_input,
-    .get_text_input = platform_get_text_input,
-    .get_text_composition = platform_get_text_composition,
-    .set_text_input_area = platform_set_text_input_area,
     .is_mouse_button_down = platform_is_mouse_button_down,
     .is_mouse_button_pressed = platform_is_mouse_button_pressed,
     .is_mouse_button_released = platform_is_mouse_button_released,
@@ -85,37 +79,10 @@ static const cog_platform_api api = {
     .gamepad_rumble = platform_gamepad_rumble,
     .on_gamepad_connect = platform_on_gamepad_connect,
     .get_platform_info = platform_get_platform_info,
-    .open_url = platform_open_url,
     .set_keep_awake = platform_set_keep_awake,
     .vibrate = platform_vibrate,
-    .fs_complete_read = platform_fs_complete_read,
-    .fs_complete_stat = platform_fs_complete_stat,
-    .fs_complete_list = platform_fs_complete_list,
-    .fs_complete = platform_fs_complete,
-    .fs_create_disk = platform_fs_create_disk,
-    .fs_create_memory = platform_fs_create_memory,
-    .fs_create_pack = platform_fs_create_pack,
-    .fs_create = platform_fs_create,
-    .fs_destroy = platform_fs_destroy,
-    .fs_rw_create_disk = platform_fs_rw_create_disk,
-    .fs_rw_create = platform_fs_rw_create,
-    .fs_rw_destroy = platform_fs_rw_destroy,
-    .fs_mount_read_only = platform_fs_mount_read_only,
-    .fs_get_default = platform_fs_get_default,
-    .fs_mount_read_write = platform_fs_mount_read_write,
-    .fs_unmount = platform_fs_unmount,
-    .fs_rw_unmount = platform_fs_rw_unmount,
-    .file_read = platform_file_read,
-    .file_stat = platform_file_stat,
-    .file_list = platform_file_list,
-    .file_write = platform_file_write,
-    .file_remove = platform_file_remove,
-    .file_poll = platform_file_poll,
-    .resource_read = core_resource_read,
-    .file_get_data = platform_file_get_data,
-    .file_get_info = platform_file_get_info,
-    .file_get_entries = platform_file_get_entries,
-    .file_close = platform_file_close,
+    .library_load = platform_library_load,
+    .library_get_symbol = platform_library_get_symbol,
     .test_step = platform_test_step,
     .test_lose_device = platform_test_lose_device,
     .test_key_down = platform_test_key_down,
@@ -151,16 +118,32 @@ static const cog_platform_api api = {
     .window_reported_size = platform_window_reported_size,
     .size_ok = platform_size_ok,
     .event_record = platform_event_record,
-    .file_path_problem = platform_file_path_problem,
-    .file_path_ok = platform_file_path_ok,
     .log_write = platform_log_write,
     .test_body_ok = platform_test_body_ok,
+    .is_test_without_audio = platform_is_test_without_audio,
     .run = platform_run,
     .test_run = platform_test_run,
 };
 
-void *cog_platform_builtin_plugin(const void *current, uint32_t *out_version) {
-    (void)current; // cog's platform replaces whatever is there
+static const cog_browser_api browser_api = {
+    .open_url = platform_open_url,
+};
+
+// cog's platform and its links, each in the place of whatever is there.
+static void *construct_api(void *, const void *, uint32_t *out_version) {
     *out_version = COG_PLATFORM_API_VERSION;
     return (void *)&api;
+}
+
+static void *construct_browser_api(void *, const void *, uint32_t *out_version) {
+    *out_version = COG_BROWSER_API_VERSION;
+    return (void *)&browser_api;
+}
+
+void cog_platform_builtin_register(void) {
+    cog_api_register(COG_PLATFORM_API, construct_api, nullptr);
+    cog_platform_register_fs();
+    cog_platform_register_locale();
+    cog_api_register(COG_BROWSER_API, construct_browser_api, nullptr);
+    cog_platform_register_text_input();
 }

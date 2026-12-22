@@ -489,12 +489,12 @@ typedef struct cog_scene_api {
 
 static inline const cog_scene_api *cog_scene_api_get(void);   // the registered scene at this header's version, or NULL
 
-// scene's plugin constructor, which cog_plugin_register_builtins registers under COG_SCENE_API, after ecs's: it
-// replaces current with cog's scene. Requires core, ecs, gfx, platform and audio.
-COG_API void *cog_scene_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers scene's plugin, which cog_plugin_register_builtins does after ecs's: cog's scene, under COG_SCENE_API, in
+// the place of whatever is there. Requires core, ecs, gfx, platform and audio.
+COG_API void cog_scene_builtin_register(void);
 
 static inline const cog_scene_api *cog_scene_api_get(void) {
-    return (const cog_scene_api *)cog_plugin_get(COG_SCENE_API, COG_SCENE_API_VERSION);
+    return (const cog_scene_api *)cog_api_get(COG_SCENE_API, COG_SCENE_API_VERSION);
 }
 
 #ifdef __cplusplus

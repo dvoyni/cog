@@ -150,7 +150,7 @@ static void check_loading(void) {
 TEST_CHILD(decode_loads) {
     cog_plugin_register_builtins();
     test_get_apis();
-    platform_api->fs_unmount(platform_api->fs_get_default());
+    fs_api->unmount(fs_api->get_default());
     serve(FILES(BINARY("music/small.ogg", sine_ogg)), false);
     run_without_device(nullptr, check_loading);
 }

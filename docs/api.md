@@ -1,6 +1,6 @@
 # Cog API
 
-The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`: each api's, core's, platform's, gfx's, audio's, ecs's, scene's, ui's and tween's, in `include/cog/plugins/`, and the registry's, math's and the tests' beside them in `include/cog/`, each transcribed from its section below in its order: registry, core, math, platform, gfx, audio, ecs, scene, ui, tween, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`: each api's, core's, platform's, fs's, locale's, browser's, text input's, gfx's, audio's, ecs's, scene's, ui's, tween's and storefront's, in `include/cog/plugins/`, and the registry's, math's and the tests' beside them in `include/cog/`, each transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, ecs, scene, ui, tween, storefront, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
 
@@ -10,9 +10,11 @@ Every function in the headers is declared with `COG_API`, which exports it from 
 
 In `cog/plugin.h`, which includes no other of cog's headers. `cog/plugins/core.h` includes it, and so every header but math's, for `COG_API`, `COG_THREADSAFE` and `COG_VERSION_NUM`, and for core's `cog_bytes`, `cog_resource` and `cog_resource_loader_fn`, which sit here since `cog_plugin_register_loader` names them.
 
-The registry is where the apis live: a plugin constructor is given to it under an api's name, and the game and plugins get an api from it by name and version. There is one, cog's own, for the whole process, empty when it starts. See architecture.md, Plugins.
+The registry is where the apis live: an API constructor is given to it under an api's name, and the game and plugins get an api from it by name and version. There is one, cog's own, for the whole process, empty when it starts. A plugin is an ordinary function the game calls, `cog_<module>_<implementation>_register()` for each of cog's, which registers each api it implements with `cog_api_register` and, where it needs one, its lifetime with `cog_plugin_register_lifetime`. See architecture.md, Plugins.
 
-The game composes first, at the top of `main()`, before any other call of cog's: `cog_plugin_register_builtins()`, or the builtins it wants one by one, then its own plugins, in the order they wrap each other in. `cog_plugin_register` is called only on the thread running `main()`, before `cog_run` or `cog_test_run`; the registry then never changes, so `cog_plugin_get` works from any thread at any time, and what it returns stays valid until the process ends, through later overrides too. The registry runs nothing but the plugin constructors: no start, no stop.
+The game composes first, at the top of `main()`, before any other call of cog's: `cog_plugin_register_builtins()`, or the builtins it wants one by one, each by its register function, then its own plugins, in the order they wrap each other in. `cog_api_register` and `cog_plugin_register_lifetime` are called only on the thread running `main()`, before `cog_run` or `cog_test_run`; the apis then never change, so `cog_api_get` works from any thread at any time, and what it returns stays valid until the process ends, through later overrides too. An api has no start, no stop and no frame: what a plugin does as the loop starts, at each frame, as the app suspends and resumes and as the loop ends is its lifetime, which the main loop runs through `cog_plugin_run_phase`, under `cog_run` and `cog_test_run` alike. A game's own platform calls it the same way.
+
+The folders of the files the game and its plugins carry are registered through it as well, `cog_plugin_register_files("files")`, from which the game reads its `res` files while it is developed, with nothing copied. See architecture.md, Files a plugin carries.
 
 Loaders are registered through the registry too, by core's Resources' rules: the most specific pattern wins, the same pattern replaces, a NULL `fn` removes. Unlike the apis, they are registered from any thread at any time, before `cog_run` or after, so their table has a lock of its own.
 
@@ -24,18 +26,55 @@ An api's version is packed by `COG_VERSION_NUM`. Appending a function at the str
 // An api's version, and cog's: 1.2.3 is 1002003.
 #define COG_VERSION_NUM(major, minor, patch) ((major) * 1000000 + (minor) * 1000 + (patch))
 
-// Given the api registered under the name, or NULL, with its version in *out_version, 0 for none, returns what takes
-// its place: current to keep it, a struct of its own calling into current to wrap it, one ignoring it to replace it,
-// or NULL to drop it, setting *out_version to the version of what it returns.
-typedef void *(*cog_plugin_constructor)(const void *current, uint32_t *out_version);
+// Given the payload it was registered with and the api registered under the name, or NULL, with its version in
+// *out_version, 0 for none, returns what takes its place: current to keep it, a struct of its own calling into current
+// to wrap it, one ignoring it to replace it, or NULL to drop it, setting *out_version to the version of what it
+// returns.
+typedef void *(*cog_api_constructor)(void *payload, const void *current, uint32_t *out_version);
 
-// Runs constructor at once with the api registered under name, and registers what it returns in its place.
+// Runs constructor at once with payload and the api registered under name, and registers what it returns in its place.
 // Overriding is never an error. Called only on main()'s thread, before cog_run or cog_test_run; the name is copied.
-void cog_plugin_register(const char *name, cog_plugin_constructor constructor);
+void cog_api_register(const char *name, cog_api_constructor constructor, void *payload);
 
 // The api registered under name when its major is version's and its minor at least version's, the patch ignored;
 // otherwise NULL, a miss, which logs nothing. Valid until the process ends, through later overrides too.
-COG_THREADSAFE const void *cog_plugin_get(const char *name, uint32_t version);
+COG_THREADSAFE const void *cog_api_get(const char *name, uint32_t version);
+
+// A plugin's own, never an api's: every lifetime registered runs, whoever implements its plugin's apis by then. Each is
+// given the payload it was registered with, on the main thread; a NULL field is not called.
+typedef struct cog_plugin_lifetime {
+    void (*init)(void *payload);       // as the loop starts, before the first window
+    void (*frame)(void *payload);      // once each frame, after the work queued to the main thread; not while suspended
+    void (*suspend)(void *payload);    // after the suspend's last update and its writes
+    void (*resume)(void *payload);     // as the app comes back, before that frame's work
+    void (*shutdown)(void *payload);   // after the last update and its writes; never on iOS, whose loop never ends
+} cog_plugin_lifetime;
+
+// Registers a plugin's lifetime, which is copied. init, frame and resume run in the order registered, suspend and
+// shutdown in reverse. Called only on main()'s thread, before cog_run or cog_test_run.
+void cog_plugin_register_lifetime(const cog_plugin_lifetime *lifetime, void *payload);
+
+typedef enum cog_plugin_phase {
+    COG_PLUGIN_INIT, COG_PLUGIN_FRAME, COG_PLUGIN_SUSPEND, COG_PLUGIN_RESUME, COG_PLUGIN_SHUTDOWN
+} cog_plugin_phase;
+
+// Runs phase of every lifetime registered. A platform's loop calls this, on the main thread; a game does not.
+void cog_plugin_run_phase(cog_plugin_phase phase);
+
+// Registers a folder of the files a plugin or the game carries, by a plain path relative to the current folder at the
+// call, "files", the same in every language. It holds all/, <os>/ and <os>-<cpu>/, named as cog's zips are, such as
+// linux-x86_64/, each with lib/ for libraries and res/ for other files. A target takes the three that match it as one.
+// res/ is read through fs_api below everything mounted, a file the game ships winning; the same file in two folders, or
+// in two of one's three, fails its read and its stat, logged naming both. Called before any plugin that opens a library
+// as it registers. A NULL, empty or absolute path does nothing and sets the last error; a folder that is not there
+// breaks nothing, so a bundled game, whose files cogtool has put with its own, runs without it. The web looks in none.
+// Called only on main()'s thread, before cog_run or cog_test_run; the path is copied.
+void cog_plugin_register_files(const char *folder);
+
+// The full path of the index-th folder registered, without a trailing slash, or NULL past the last; on the web, which
+// has no current folder, the path given. Valid until the process ends. For what implements cog.fs and cog.platform,
+// which look the folders up at each read and load; a game does not need it.
+COG_THREADSAFE const char *cog_plugin_get_files(uint32_t index);
 
 // Loaders: the types they take are core's, here so that the registry names them.
 typedef struct cog_bytes { const void *ptr; size_t size; } cog_bytes;   // a view of memory owned elsewhere
@@ -44,7 +83,7 @@ typedef struct cog_resource { uint64_t id; } cog_resource;   // a handle a resou
 
 // A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
 // core_api->resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
-// loader and every read it started (platform_api->resource_read) have returned, and ready once everything it created is.
+// loader and every read it started (fs_api->resource_read) have returned, and ready once everything it created is.
 // file: the bytes of the file at path id, valid during the call, when the loader was registered with read_file; otherwise empty.
 // reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,
 // loads and unloads then change no reference counts.
@@ -60,7 +99,7 @@ typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resourc
 // An id no pattern matches fails, and is logged.
 // Built-in, each reading its file: "*.png" and "*.jpg" make textures (sRGB, full mip chain), "*.ogg", "*.mp3" and
 // "*.wav" sounds, "*.wgsl" shaders, "*.ttf" and "*.otf" SDF fonts, "*.bin" buffers of every usage, and "*" CPU data;
-// gfx's plugin constructor registers gfx's, so a composition without gfx has none of them.
+// gfx's plugin registers gfx's, so a composition without gfx has none of them.
 // read_file: the engine reads the file at path id first; false for generated resources. A file not found or failed,
 // or an id that is no valid path, fails the id without calling the loader.
 // Called from any thread, before cog_run or after; the pattern is copied.
@@ -71,7 +110,7 @@ COG_THREADSAFE void cog_plugin_register_loader(const char *pattern, bool read_fi
 void cog_plugin_register_builtins(void);
 ```
 
-Of the modules only core, platform, gfx, audio and tween are builtins yet, so `cog_plugin_register_builtins` registers those five, core first, then platform, gfx and audio. gfx's and audio's plugin constructors register their loaders, and core's `"*"` is registered as core's, before the game's first loader, until core's plugin constructor registers it. A NULL name, constructor or pattern does nothing and sets the last error (see core, Errors and version).
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, audio's, ecs's, scene's, ui's, tween's and storefront's, `standalone`. Core's register function registers the `"*"` loader, and gfx's and audio's theirs. A NULL name, constructor, lifetime or pattern, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
 
 ## core
 
@@ -447,7 +486,7 @@ Built-in meshes have position, normal, UV and tangent, at the locations the buil
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers first. `cog_core_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss; so is `cog_handle_get`, a handle table's reader (see Handle tables).
+Its name, version and getter, and its plugin's register function, which `cog_plugin_register_builtins` calls first. `cog_core_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so is `cog_handle_get`, a handle table's reader (see Handle tables).
 
 ```c
 #define COG_CORE_API         "cog.core"
@@ -460,12 +499,12 @@ const cog_core_api *cog_core_api_get(void);   // the registered core at this hea
 // thread holds it or id is stale.
 void *cog_handle_get(cog_handles *handles, uint64_t id, const char *call, bool *failed);
 
-// core's plugin constructor, which cog_plugin_register_builtins registers under COG_CORE_API, first: it replaces
-// current with cog's core. Requires platform for its file reads.
-void *cog_core_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers core's plugin, which cog_plugin_register_builtins does first: cog's core, under COG_CORE_API, in the place
+// of whatever is there, and core's loader for "*". Requires fs, platform's, for its file reads.
+void cog_core_builtin_register(void);
 ```
 
-**Requires:** platform, whose file space a loader's file and `platform_api->resource_read` are read through and whose path validation checks an id. **Uses if present:** platform's system log output, which the default log output writes through where the system keeps a log of its own; before platform is registered, it writes to the console alone. Every other module requires core.
+**Requires:** fs, which platform's plugins implement, whose file space a loader's file and `fs_api->resource_read` are read through and whose path validation checks an id. **Uses if present:** platform's system log output, which the default log output writes through where the system keeps a log of its own; before platform is registered, it writes to the console alone. Every other module requires core.
 
 ## math
 
@@ -541,7 +580,7 @@ COG_THREADSAFE cog_vec3 cog_mat4_transform_direction(cog_mat4 m, cog_vec3 direct
 
 The api's header, in `cog/plugins/platform.h`, which includes `cog/plugins/core.h` and `cog/math.h`.
 
-Main loop, window, events and lifecycle, input, platform info, device features, file systems and files, and what other plugins reach of platform. platform is an api, `cog_platform_api`, got as `platform_api` from the registry by `cog_platform_api_get()`, its fields named in this section by that pointer, `platform_api->set_window_size`. A call's log lines name it by its field, as `platform_api->file_read: ...`. `cog_run`, which the game calls once from `main()`, stays a plain export, calling the registered platform's `run`, as `cog_test_run` calls its `test_run` (see The loop's run). Every other module reaches platform through the registry, so a wrapper of platform sees what gfx, audio, scene and ui ask of it, and a game's plugin in their place gets from it what they get. See architecture.md, Plugins.
+Main loop, window, events and lifecycle, input, platform info, device features, libraries loaded at run time, and what other plugins reach of platform. Files and text input, which platform's plugins implement too, are apis of their own (see fs and text_input). platform is an api, `cog_platform_api`, got as `platform_api` from the registry by `cog_platform_api_get()`, its fields named in this section by that pointer, `platform_api->set_window_size`. A call's log lines name it by its field, as `platform_api->vibrate: ...`. `cog_run`, which the game calls once from `main()`, stays a plain export, calling the registered platform's `run`, as `cog_test_run` calls its `test_run` (see The loop's run). Every other module reaches platform through the registry, so a wrapper of platform sees what gfx, audio, scene and ui ask of it, and a game's plugin in their place gets from it what they get. See architecture.md, Plugins.
 
 ### Its types and constants
 
@@ -587,20 +626,6 @@ typedef enum cog_key {
     COG_KEY_KP_DECIMAL, COG_KEY_KP_DIVIDE, COG_KEY_KP_MULTIPLY, COG_KEY_KP_SUBTRACT, COG_KEY_KP_ADD, COG_KEY_KP_ENTER,
     COG_KEY_COUNT
 } cog_key;
-
-// Text input's kinds: each chooses the on-screen keyboard and what the IME offers, where the system has kinds
-typedef enum cog_text_input {
-    COG_TEXT_INPUT_OFF,
-    COG_TEXT_INPUT_TEXT, COG_TEXT_INPUT_NUMBER, COG_TEXT_INPUT_DECIMAL, COG_TEXT_INPUT_EMAIL, COG_TEXT_INPUT_URL,
-    COG_TEXT_INPUT_PASSWORD
-} cog_text_input;
-
-// The composition: the text an IME is composing and has not committed, whole, as it stands when the update starts
-typedef struct cog_text_composition {
-    const char *text;           // UTF-8, terminated; "" for none; valid until the update returns
-    uint32_t selection_start;   // the caret, or the selected range, in bytes into text; equal for a caret
-    uint32_t selection_end;
-} cog_text_composition;
 
 // Mouse: window pixels, origin at the top left
 typedef enum cog_mouse_button {
@@ -693,46 +718,7 @@ typedef struct cog_platform_info {
     const char  *gpu_name;
     uint64_t     ram_total;       // bytes
     uint64_t     ram_available;   // bytes, when the info was taken
-    const char  *locale;          // the user's preferred language, e.g. "en-US"
 } cog_platform_info;
-
-// File systems
-typedef struct cog_fs         { uint64_t id; } cog_fs;      // read-only
-typedef struct cog_fs_rw      { uint64_t id; } cog_fs_rw;   // read-write
-typedef struct cog_fs_request { uint64_t id; } cog_fs_request;
-
-typedef enum cog_fs_result { COG_FS_OK, COG_FS_NOT_FOUND, COG_FS_ERROR } cog_fs_result;
-
-typedef struct cog_fs_entry {
-    const char *name;      // for list: the name inside the directory; for stat: NULL
-    bool        is_directory;
-    uint64_t    size;      // bytes; 0 for directories
-} cog_fs_entry;
-
-// Callbacks of a game-provided file system. Each operation is started by the engine and finished by the
-// backend calling the matching fs_complete_* function, at once or later, from any thread. The path it is given
-// stays valid until then.
-typedef struct cog_fs_reader {
-    COG_THREADSAFE void (*read)(void *payload, cog_fs_request request, const char *path);
-    COG_THREADSAFE void (*stat)(void *payload, cog_fs_request request, const char *path);
-    COG_THREADSAFE void (*list)(void *payload, cog_fs_request request, const char *path);
-    COG_THREADSAFE void (*release)(void *payload, cog_fs_request request);   // frees data handed over by a read; may be NULL
-                   void (*destroy)(void *payload);                           // called once no request is pending; may be NULL
-} cog_fs_reader;
-
-typedef struct cog_fs_writer {
-    cog_fs_reader reader;
-    COG_THREADSAFE void (*write)(void *payload, cog_fs_request request, const char *path, cog_bytes data);   // data valid until completed
-    COG_THREADSAFE void (*remove)(void *payload, cog_fs_request request, const char *path);
-} cog_fs_writer;
-
-// Files
-typedef struct cog_file { uint64_t id; } cog_file;
-
-typedef enum cog_file_state { COG_FILE_PENDING, COG_FILE_READY, COG_FILE_NOT_FOUND, COG_FILE_FAILED } cog_file_state;
-
-// resource_read's callback: see resource_read.
-typedef COG_THREADSAFE void (*cog_resource_read_fn)(void *payload, cog_resource res, cog_file_state state, cog_bytes data);
 ```
 
 ### Main loop
@@ -754,7 +740,7 @@ typedef struct cog_platform_api {
 
 ### Window
 
-One window, created by the first window setter call. All setters are applied at the start of the next frame; getters read the update snapshot, so before the first update, as in `main()` before `cog_run`, they read zeros, the display's included. Sizes are in pixels; a size set in fullscreen is applied once the window leaves it. Where the system animates fullscreen, as macOS does, `platform_api->is_window_fullscreen` changes once the animation ends, and on macOS a window whose application is not active goes fullscreen once it becomes key. The cursor setters open no window: set before it opens, they apply as it opens. `platform_api->get_cursor` reads the shape last set at once, not the snapshot, so code that sets its own shape for a while gives the one before back. A cursor lock is held only while the window has focus: asked without it, it waits for it, and losing focus lets it go, so `platform_api->is_cursor_locked` reads false until the game locks again. On Wayland a lock needs the compositor's pointer-constraints, without which `platform_api->is_cursor_locked` reads false. On X11 fullscreen is the window manager's, so on a bare X server it is never entered, and the display's refresh rate reads 0 where the display's mode gives none, as a virtual X server's such as Xvfb. On the web the window is the page's canvas: its size is its box times the device pixel ratio, a change of either a resize, and `platform_api->set_window_size` sizes the box; the title stays the page's own until set, and the minimum size and resizability are ignored. Fullscreen and the cursor lock are asked of the browser at the next click or key press but Escape, which alone allow them, and their getters follow the browser, so the user's Escape, or a refusal, which is logged, reads false; the cursor is the canvas's CSS cursor; the display is the screen, and its refresh rate is measured from the animation frames, 0 until two have come. On iOS the window is the whole screen, its size the screen's in pixels, its scale the view's, such as 3, and its safe area what UIKit's safe-area insets leave; its orientation is locked within those the bundle's `Info.plist` lists, and one sharing none with them keeps the bundle's and logs an error. A window locked before it opens to orientations the bundle lists among others reads turned from the first update, its safe area and the display following a moment later where UIKit turns the scene only then, as iOS 27 does, so a game locked from the start bundles with its lock's orientations alone, as `cogtool bundle ios --orientation` writes them. The display's rate is its maximum, which ProMotion iPhones reach above 60 Hz only where the bundle's `Info.plist` sets `CADisableMinimumFrameDurationOnPhone`, as `cogtool bundle ios` does. On Android the window is the activity's, its size the activity's native window's in pixels: a turn the manifest handles in place is a resize, and while the app is away and has no native window the size stays, so its return gives a resize at most. Its orientation is asked within the player's rotation lock, fullscreen hides the status and navigation bars, which a swipe shows for a moment, and reads true from the next update, and the scale is the density over 160. The on-screen keyboard's area is the part of the window the keyboard covers, which the safe area never leaves out: empty while it is hidden, where there is none, and on macOS and Linux, which tell none. On Windows it is read through WinRT, so the main thread is made a single-threaded COM apartment while the window is open, unless the game initialised COM there first. See architecture.md.
+One window, created by the first window setter call. All setters are applied at the start of the next frame; getters read the update snapshot, so before the first update, as in `main()` before `cog_run`, they read zeros, the display's included. Sizes are in pixels; a size set in fullscreen is applied once the window leaves it. Where the system animates fullscreen, as macOS does, `platform_api->is_window_fullscreen` changes once the animation ends, and on macOS a window whose application is not active goes fullscreen once it becomes key. The cursor setters open no window: set before it opens, they apply as it opens. `platform_api->get_cursor` reads the shape last set at once, not the snapshot, so code that sets its own shape for a while gives the one before back. A cursor lock is held only while the window has focus: asked without it, it waits for it, and losing focus lets it go, so `platform_api->is_cursor_locked` reads false until the game locks again. On Wayland a lock needs the compositor's pointer-constraints, without which `platform_api->is_cursor_locked` reads false. On X11 fullscreen is the window manager's, so on a bare X server it is never entered, and the display's refresh rate reads 0 where the display's mode gives none, as a virtual X server's such as Xvfb. On the web the window is the page's canvas: its size is its box times the device pixel ratio, a change of either a resize, and `platform_api->set_window_size` sizes the box; the title stays the page's own until set, and the minimum size and resizability are ignored. Fullscreen and the cursor lock are asked of the browser at the next click or key press but Escape, which alone allow them, and their getters follow the browser, so the user's Escape, or a refusal, which is logged, reads false; the cursor is the canvas's CSS cursor; the display is the screen, and its refresh rate is measured from the animation frames, 0 until two have come. On iOS the window is the whole screen, its size the screen's in pixels, its scale the view's, such as 3, and its safe area what UIKit's safe-area insets leave; its orientation is locked within those the bundle's `Info.plist` lists, and one sharing none with them keeps the bundle's and logs an error. A window locked before it opens to orientations the bundle lists among others reads turned from the first update, its safe area and the display following a moment later where UIKit turns the scene only then, as iOS 27 does, so a game locked from the start bundles with its lock's orientations alone, as `cogtool bundle ios --orientation` writes them. The display's rate is its maximum, which ProMotion iPhones reach above 60 Hz only where the bundle's `Info.plist` sets `CADisableMinimumFrameDurationOnPhone`, as `cogtool bundle ios` does. On Android the window is the activity's, its size the activity's native window's in pixels: a turn the manifest handles in place is a resize, and while the app is away and has no native window the size stays, so its return gives a resize at most. Its orientation is asked within the player's rotation lock, fullscreen hides the status and navigation bars, which a swipe shows for a moment, and reads true from the next update, and the scale is the density over 160. See architecture.md.
 
 ```c
     // Window setters; the first one called creates the window.
@@ -769,7 +755,6 @@ One window, created by the first window setter call. All setters are applied at 
     COG_THREADSAFE cog_size (*get_window_size)(void);
     COG_THREADSAFE bool (*is_window_fullscreen)(void);
     COG_THREADSAFE cog_rect (*get_window_safe_area)(void);   // pixels not covered by notches, rounded corners or system bars
-    COG_THREADSAFE cog_rect (*get_window_keyboard_area)(void);   // pixels the on-screen keyboard covers; empty where none shows
 
     // Cursor; does not create the window.
     COG_THREADSAFE void (*set_cursor)(cog_cursor cursor);   // default: arrow
@@ -804,11 +789,11 @@ Events are callbacks, called on the update's thread at the start of the next upd
 
 ### Input
 
-Polled from a snapshot taken when each update starts. Down is the state at that moment; pressed and released mean it happened at least once since the previous update. Beside it, `platform_api->get_input_events` lists the update's pointer presses, releases, moves and cancels, key presses, repeats, releases and cancels, typed text, the wheel's turns and the composition's changes, each with the modifiers in force, in the order they happened, so two clicks within one update are two, a Backspace between two letters stays between them, and a commit and the composition after it keep their order. The composition is the IME's text not yet committed, whole each time, with its caret or selected range in UTF-8 bytes; keys the IME takes are withheld, from `platform_api->is_key_pressed` and the list alike, so the Enter that commits a composition submits nothing. Text input turned on or off, or to another kind, takes effect at the next frame, and turning it off commits a composition rather than dropping it: its text comes as typed text, in that update or a later one. `platform_api->set_text_input_area` is recorded as the window's setters are and sent on at the next frame only where it changed; each system places its own candidates by it. See architecture.md.
+Polled from a snapshot taken when each update starts. Down is the state at that moment; pressed and released mean it happened at least once since the previous update. Beside it, `platform_api->get_input_events` lists the update's pointer presses, releases, moves and cancels, key presses, repeats, releases and cancels, typed text, the wheel's turns and the composition's changes, each with the modifiers in force, in the order they happened, so two clicks within one update are two, a Backspace between two letters stays between them, and a commit and the composition after it keep their order. The composition is the IME's text not yet committed, whole each time, with its caret or selected range in UTF-8 bytes; keys the IME takes are withheld, from `platform_api->is_key_pressed` and the list alike, so the Enter that commits a composition submits nothing. Typed text and the composition as they stand are read from text input's api, `cog.text_input` (see text_input). See architecture.md.
 
 On Android, `platform_api->gamepad_rumble` needs the `VIBRATE` permission in the game's manifest, as `platform_api->vibrate` does: without it, Android's refusal is logged once and no pad rumbles. See architecture.md.
 
-On iOS, no key reads repeated, since UIKit repeats none, and a key's label is its US one until the key has gone down once with no modifier, since iOS tells no hardware layout. Its on-screen keyboard offers cog's text field every keyboard and language but no suggestions or autocorrection, and an input method's marked text is the composition. See architecture.md.
+On iOS, no key reads repeated, since UIKit repeats none, and a key's label is its US one until the key has gone down once with no modifier, since iOS tells no hardware layout. See architecture.md.
 
 On iOS, pads are read from `cog_run`'s start, windowless or not. iOS tells of no pad that comes or goes while the app is in the background, so such a pad connects or disconnects, with its event, at the first update after the resume. See architecture.md.
 
@@ -819,14 +804,6 @@ On iOS, pads are read from `cog_run`'s start, windowless or not. iOS tells of no
     COG_THREADSAFE bool (*is_key_released)(cog_key key);
     COG_THREADSAFE bool (*is_key_repeated)(cog_key key);   // the system repeated the held key since the previous update; a repeat is never a press
     COG_THREADSAFE const char *(*key_get_label)(cog_key key);   // UTF-8 label in the current layout, or the US name, such as "F1", of a key typing nothing; valid until the next update
-
-    // Text: UTF-8 typed since the previous update, without control keys; valid until the update returns
-    COG_THREADSAFE void (*set_text_input)(cog_text_input kind);   // default off; on enables the IME, shows the on-screen keyboard
-    COG_THREADSAFE const char *(*get_text_input)(void);
-
-    // The composition.
-    COG_THREADSAFE cog_text_composition (*get_text_composition)(void);
-    COG_THREADSAFE void (*set_text_input_area)(cog_rect area, float caret_x);   // window pixels: the field's line, the caret in from its left; places the candidates
 
     // Mouse.
     COG_THREADSAFE bool (*is_mouse_button_down)(cog_mouse_button button);
@@ -869,80 +846,21 @@ On Android, `platform_api->vibrate` needs the `VIBRATE` permission in the game's
 
 ```c
     // Device.
-    COG_THREADSAFE void (*open_url)(const char *url);   // system browser, url with its scheme ("https:"); on web a new tab, at the next click or key press, of the last url asked
     COG_THREADSAFE void (*set_keep_awake)(bool awake);   // default true: the screen does not sleep while the game runs
     COG_THREADSAFE void (*vibrate)(float strength, float seconds);   // phone haptics; strength 0..1; nothing where unsupported
 ```
 
-### File systems
+### Libraries
 
-A file system is created read-only or read-write, either built in or provided by the game as a set of callbacks, and then mounted at a path with a priority. Suspending and quitting wait for pending writes and removes, so a game's writer completes them through its own work, such as a background job, never by waiting for a later update or frame. See architecture.md.
-
-On Android, an app's read-only disk reads its APK's assets, and its read-write disk writes into its internal storage. A plain executable, such as a test run through `adb shell`, has neither, so both disks are rooted at its own folder.
+A library a plugin needs, such as a store's, loaded by its file's name, never a path: a name that is NULL, empty or holds `/`, `\` or `:` does nothing and sets the last error, as a NULL library or name does for `platform_api->library_get_symbol`. The same library in two registered folders, or two parts of one, is an error too. See Libraries loaded at run time in architecture.md.
 
 ```c
-    // File systems: a game-provided one's backend completes each operation.
-    COG_THREADSAFE void (*fs_complete_read)(cog_fs_request request, cog_fs_result result, cog_bytes data);   // data valid until released
-    COG_THREADSAFE void (*fs_complete_stat)(cog_fs_request request, cog_fs_result result, cog_fs_entry info);
-    COG_THREADSAFE void (*fs_complete_list)(cog_fs_request request, cog_fs_result result,
-        const cog_fs_entry *entries, uint32_t count);   // copied by the engine
-    COG_THREADSAFE void (*fs_complete)(cog_fs_request request, cog_fs_result result);   // write and remove
-
-    // Read-only file systems. Destroying one unmounts it; it is freed once no request is pending.
-    COG_THREADSAFE cog_fs (*fs_create_disk)(const char *root);   // native: a folder; web: HTTP from a base URL, fetching each read; cannot list
-    COG_THREADSAFE cog_fs (*fs_create_memory)(cog_bytes pack);   // a pack file in memory; must stay valid until destroyed; 0 if malformed
-    COG_THREADSAFE cog_fs (*fs_create_pack)(const char *path);   // a pack read through the file space on its first operation, past every pack file system, then held in memory
-    COG_THREADSAFE cog_fs (*fs_create)(const cog_fs_reader *reader, void *payload);   // the struct is copied
-    COG_THREADSAFE void (*fs_destroy)(cog_fs fs);
-
-    // Read-write file systems
-    // root is relative to the app's user data folder; NULL app_name means "cog-engine". Web: an IndexedDB database named after the app.
-    COG_THREADSAFE cog_fs_rw (*fs_rw_create_disk)(const char *app_name, const char *root);
-    // A disk root that is absolute or contains .., or an app name that is empty or contains / or .., makes its create return 0,
-    // with the reason in core_api->get_last_error; on Windows, so does either holding \ or :, a separator and a drive there.
-    COG_THREADSAFE cog_fs_rw (*fs_rw_create)(const cog_fs_writer *writer, void *payload);   // the struct is copied
-    COG_THREADSAFE void (*fs_rw_destroy)(cog_fs_rw fs);
-
-    // Mounting. A file system is mounted at most once; mounting it again moves it.
-    // Higher priority is asked first; with equal priority, the later mount is asked first.
-    COG_THREADSAFE void (*fs_mount_read_only)(cog_fs fs, const char *mount_path, int32_t priority);
-    COG_THREADSAFE cog_fs (*fs_get_default)(void);   // the read-only disk cog mounts at the root at start, priority 0; unmount it for another layout
-    COG_THREADSAFE void (*fs_mount_read_write)(cog_fs_rw fs, const char *mount_path, int32_t priority);   // also readable
-    COG_THREADSAFE void (*fs_unmount)(cog_fs fs);
-    COG_THREADSAFE void (*fs_rw_unmount)(cog_fs_rw fs);
-```
-
-### Files
-
-Every operation is asynchronous, because on web reads go through `fetch` and custom backends may be remote. A job item starts an operation, returns false, and polls on later calls.
-
-A list is ready, sorted by name, when any matching mount lists the directory or a mount path lies beneath it; not found when every mount answers so; failed otherwise, a failing mount left out while another lists it. Closing a pending write or remove abandons its result, not the change, which its file system still completes.
-
-```c
-    // One file space made of all mounts. Paths include mount paths, e.g. "saves/slot1.bin".
-    COG_THREADSAFE cog_file (*file_read)(const char *path);   // first mount that has the file
-    COG_THREADSAFE cog_file (*file_stat)(const char *path);   // first mount that has the path
-    COG_THREADSAFE cog_file (*file_list)(const char *path);   // merged from all matching mounts
-    COG_THREADSAFE cog_file (*file_write)(const char *path, cog_bytes data);   // data is copied; first matching read-write mount
-    COG_THREADSAFE cog_file (*file_remove)(const char *path);   // first matching read-write mount
-    // A path that is absolute or contains .. makes any of them return 0, with the reason in core_api->get_last_error.
-    // Paths are UTF-8. On Windows, a disk file system fails a path holding \ or :, logging why.
-
-    COG_THREADSAFE cog_file_state (*file_poll)(cog_file file);   // file 0 reads COG_FILE_FAILED
-
-    // Inside a loader: reads a file through the file space for res's id. fn runs as a background job item, as the loader
-    // does, and gets the bytes, valid during the call, or the NOT_FOUND or FAILED state, and does the rest; the reads it
-    // starts and the ids it gets count for the id too. Unloading the id while the read is pending closes it, and fn is
-    // not called. Outside res's id's loader and read callbacks, or with a path that is absolute or contains .., it does
-    // nothing and sets the last error.
-    COG_THREADSAFE void (*resource_read)(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload);
-
-    // Results, valid once READY, until closed
-    COG_THREADSAFE cog_bytes (*file_get_data)(cog_file file);   // after a read
-    COG_THREADSAFE cog_fs_entry (*file_get_info)(cog_file file);   // after a stat
-    COG_THREADSAFE const cog_fs_entry *(*file_get_entries)(cog_file file, uint32_t *count);   // after a list
-
-    COG_THREADSAFE void (*file_close)(cog_file file);   // releases the results, or abandons a pending operation
+    // Libraries loaded at run time.
+    // A library by its plain file name, such as "libsteam_api.so", from where cogtool puts it, then from the registered
+    // folders' lib/; NULL, with every path tried logged, where it is not found, and always on the web and iOS, where
+    // libraries are linked statically. Works in main() before cog_run too. Never unloaded.
+    COG_THREADSAFE void *(*library_load)(const char *name);
+    COG_THREADSAFE void *(*library_get_symbol)(void *library, const char *name);   // NULL, logging nothing, where it has none
 ```
 
 ### Tests
@@ -990,7 +908,7 @@ What a test's body, which `cog_test_run` calls (see Tests, at the end), drives t
 
 ### What other plugins reach
 
-What cog's gfx, audio, scene, ui and core take of platform, public so that a game's plugin in their place takes the same (architecture.md, Plugins: No privileged reaches): the main thread's queue, which resource uploads and whatever else belongs on the main thread go through; the loop's time, less the time spent suspended, which scene's clocks advance by, and its frame count; the loop's clock, which ui's carets and double clicks read and a test's steps replace; the window's size as the system last reported it, which the surface follows; the size check the window's setters make; recording an event, delivered with the system's in order at the start of the next update, as gfx's device loss is; the file space's path validation; the system log's output, which core's default log output writes through where the system keeps a log of its own; and the check that a call runs in a test's body, which audio's `test_render` makes.
+What cog's gfx, audio, scene, ui and core take of platform, public so that a game's plugin in their place takes the same (architecture.md, Plugins: No privileged reaches): the main thread's queue, which resource uploads and whatever else belongs on the main thread go through; the loop's time, less the time spent suspended, which scene's clocks advance by, and its frame count; the loop's clock, which ui's carets and double clicks read and a test's steps replace; the window's size as the system last reported it, which the surface follows; the size check the window's setters make; recording an event, delivered with the system's in order at the start of the next update, as gfx's device loss is; the system log's output, which core's default log output writes through where the system keeps a log of its own; the check that a call runs in a test's body, which audio's `test_render` makes; and whether that test asked for no sound card, which audio asks as its mix starts.
 
 ```c
     // What other plugins reach of platform, as cog's gfx, audio, scene and ui do, so a plugin in their place does the
@@ -1006,9 +924,6 @@ What cog's gfx, audio, scene, ui and core take of platform, public so that a gam
     // The main thread's: records an event, delivered with the system's in the order they were recorded: fn is called
     // with payload on the update's thread at the start of the next update, before the update callback.
     void (*event_record)(cog_event_fn fn, void *payload);
-    // Path validation: why path, not NULL, names no file or mount, absolute or holding "..", or NULL where it may.
-    COG_THREADSAFE const char *(*file_path_problem)(const char *path);
-    COG_THREADSAFE bool (*file_path_ok)(const char *call, const char *path);   // fails call with the reason, or for NULL, where not
     // The system log's output: writes line, "LEVEL: message", to the system's own log, where it keeps one beside the
     // console: logcat in an Android app, in the console's place, which it returns true for; the unified log on iOS. False
     // where the console still gets the line, which core's default output then writes it to.
@@ -1016,6 +931,9 @@ What cog's gfx, audio, scene, ui and core take of platform, public so that a gam
     // Whether call runs where the tests' calls may, in cog_test_run's body, outside callbacks and jobs; if not, fails
     // call. Checked by what a plugin gives tests, as audio's test_render.
     bool (*test_body_ok)(const char *call);
+    // Whether cog_test_run's desc asked for no_audio, from its start on; false under cog_run. What plays sound asks it
+    // as the loop starts, and then opens no audio device.
+    bool (*is_test_without_audio)(void);
 ```
 
 ### The loop's run
@@ -1032,11 +950,11 @@ The loop itself, appended at the struct's end in 1.1.0. `cog_run` and `cog_test_
 
 ### Its name, version and getter
 
-Its name, version and getter, `cog_run`, and its plugin constructors, builtin's, which `cog_plugin_register_builtins` registers after core's, and headless's (see Headless in architecture.md). `cog_platform_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+Its name, version and getter, `cog_run`, and its plugins' register functions, each registering text input's api too, builtin's, which `cog_plugin_register_builtins` calls after core's, and headless's, called in builtin's place (see Headless in architecture.md). `cog_platform_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_PLATFORM_API         "cog.platform"
-#define COG_PLATFORM_API_VERSION COG_VERSION_NUM(1, 1, 0)
+#define COG_PLATFORM_API_VERSION COG_VERSION_NUM(2, 0, 0)
 
 const cog_platform_api *cog_platform_api_get(void);   // the registered platform at this header's version, or NULL
 
@@ -1044,21 +962,274 @@ const cog_platform_api *cog_platform_api_get(void);   // the registered platform
 // cannot start or go on (no GPU device, no window), it logs the error and exits the process with code 1.
 void cog_run(void);   // called once from the game's main(), after the composition; see architecture.md
 
-// platform's plugin constructor, which cog_plugin_register_builtins registers under COG_PLATFORM_API, after core's: it
-// replaces current with cog's platform. Requires core.
-void *cog_platform_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers platform's plugin, which cog_plugin_register_builtins does after core's: cog's platform, under
+// COG_PLATFORM_API, its files, under COG_FS_API, its language, under COG_LOCALE_API, its links, under COG_BROWSER_API,
+// and its text input, under COG_TEXT_INPUT_API, each in the place of whatever is there. Requires core.
+void cog_platform_builtin_register(void);
 
-// platform's headless constructor, registered in the builtin's place: it replaces current with a platform that has no
-// window system, for a server, a tool or a test with none. Its window is virtual, 1280×720 until set, and its frames
-// render into gfx's offscreen target; its input is only what a test injects; its files and platform info are the
-// machine's own. On desktop, under cog_run, SIGINT, SIGTERM and the Windows console's close do what a window's close
-// button does: on_window_close's callback, or a quit. Each of cog_run's frames runs one update, so on the web a rate
-// above the display's slows the game down; in single-thread mode a background budget above 0 bounds no frame. Requires
-// core.
-void *cog_platform_headless_plugin(const void *current, uint32_t *out_version);
+// Registers headless platform's plugin, called in the builtin's place, never after it, and under the same names: a
+// platform that has no window system, for a server, a tool or a test with none. Its window is virtual, 1280×720 until
+// set, and its frames render into gfx's offscreen target; its input is only what a test injects; its files, platform
+// info and language are the machine's own; its links open nothing. On desktop, under cog_run, SIGINT, SIGTERM and the
+// Windows console's close do what a window's close button does: on_window_close's callback, or a quit. Each of cog_run's
+// frames runs one update, so on the web a rate above the display's slows the game down; in single-thread mode a
+// background budget above 0 bounds no frame. Requires core.
+void cog_platform_headless_register(void);
 ```
 
-**Requires:** core. **Uses if present:** gfx, audio and scene, which `cog_run` and `cog_test_run` reach through the registry, each by what its section's What `cog_run` calls gives: without gfx they run with no window opening, but for headless's virtual one, and nothing rendered, and a windowed `cog_test_run` runs offscreen; without audio there is no audio device; without scene the default render draws nothing and there are no debug shapes. `cog_run` and `cog_test_run` require core and platform, and stop at once where either is missing: without core, a line on the console names it; without platform, a fatal log.
+**Requires:** core. **Uses if present:** gfx and scene, which `cog_run` and `cog_test_run` reach through the registry, each by what its section's What `cog_run` calls gives: without gfx they run with no window opening, but for headless's virtual one, and nothing rendered, and a windowed `cog_test_run` runs offscreen; without scene the default render draws nothing and there are no debug shapes. `cog_run` and `cog_test_run` require core and platform, and stop at once where either is missing: without core, a line on the console names it; without platform, a fatal log.
+
+## fs
+
+The api's header, in `cog/plugins/fs.h`, which includes `cog/plugins/core.h`.
+
+File systems, their mounts and the files read, listed and written through them. fs is an api, `cog_fs_api`, got as `fs_api` from the registry by `cog_fs_api_get()`, its fields named in this section by that pointer, `fs_api->read`. A call's log lines name it by its field, as `fs_api->read: ...`. Platform's plugins implement it, builtin's and headless's, whose register functions are in `cog/plugins/platform.h`. Every other module reaches it through the registry, core's resources and gfx's includes among them, so a wrapper of fs sees what they read. See architecture.md, Files and Plugins.
+
+### Its types and constants
+
+Outside the struct.
+
+```c
+// File systems
+typedef struct cog_fs         { uint64_t id; } cog_fs;      // read-only
+typedef struct cog_fs_rw      { uint64_t id; } cog_fs_rw;   // read-write
+typedef struct cog_fs_request { uint64_t id; } cog_fs_request;
+
+typedef enum cog_fs_result { COG_FS_OK, COG_FS_NOT_FOUND, COG_FS_ERROR } cog_fs_result;
+
+typedef struct cog_fs_entry {
+    const char *name;      // for list: the name inside the directory; for stat: NULL
+    bool        is_directory;
+    uint64_t    size;      // bytes; 0 for directories
+} cog_fs_entry;
+
+// Callbacks of a game-provided file system. Each operation is started by the engine and finished by the
+// backend calling the matching complete_* function, at once or later, from any thread. The path it is given
+// stays valid until then.
+typedef struct cog_fs_reader {
+    COG_THREADSAFE void (*read)(void *payload, cog_fs_request request, const char *path);
+    COG_THREADSAFE void (*stat)(void *payload, cog_fs_request request, const char *path);
+    COG_THREADSAFE void (*list)(void *payload, cog_fs_request request, const char *path);
+    COG_THREADSAFE void (*release)(void *payload, cog_fs_request request);   // frees data handed over by a read; may be NULL
+                   void (*destroy)(void *payload);                           // called once no request is pending; may be NULL
+} cog_fs_reader;
+
+typedef struct cog_fs_writer {
+    cog_fs_reader reader;
+    COG_THREADSAFE void (*write)(void *payload, cog_fs_request request, const char *path, cog_bytes data);   // data valid until completed
+    COG_THREADSAFE void (*remove)(void *payload, cog_fs_request request, const char *path);
+} cog_fs_writer;
+
+// Files
+typedef struct cog_file { uint64_t id; } cog_file;
+
+typedef enum cog_file_state { COG_FILE_PENDING, COG_FILE_READY, COG_FILE_NOT_FOUND, COG_FILE_FAILED } cog_file_state;
+
+// resource_read's callback: see resource_read.
+typedef COG_THREADSAFE void (*cog_resource_read_fn)(void *payload, cog_resource res, cog_file_state state, cog_bytes data);
+```
+
+### File systems
+
+A file system is created read-only or read-write, either built in or provided by the game as a set of callbacks, and then mounted at a path with a priority. Suspending and quitting wait for pending writes and removes, so a game's writer completes them through its own work, such as a background job, never by waiting for a later update or frame. See architecture.md.
+
+On Android, an app's read-only disk reads its APK's assets, and its read-write disk writes into its internal storage. A plain executable, such as a test run through `adb shell`, has neither, so both disks are rooted at its own folder.
+
+```c
+typedef struct cog_fs_api {
+    // File systems: a game-provided one's backend completes each operation.
+    COG_THREADSAFE void (*complete_read)(cog_fs_request request, cog_fs_result result, cog_bytes data);   // data valid until released
+    COG_THREADSAFE void (*complete_stat)(cog_fs_request request, cog_fs_result result, cog_fs_entry info);
+    COG_THREADSAFE void (*complete_list)(cog_fs_request request, cog_fs_result result,
+        const cog_fs_entry *entries, uint32_t count);   // copied by the engine
+    COG_THREADSAFE void (*complete)(cog_fs_request request, cog_fs_result result);   // write and remove
+
+    // Read-only file systems. Destroying one unmounts it; it is freed once no request is pending.
+    COG_THREADSAFE cog_fs (*create_disk)(const char *root);   // native: a folder; web: HTTP from a base URL, fetching each read; cannot list
+    COG_THREADSAFE cog_fs (*create_memory)(cog_bytes pack);   // a pack file in memory; must stay valid until destroyed; 0 if malformed
+    COG_THREADSAFE cog_fs (*create_pack)(const char *path);   // a pack read through the file space on its first operation, past every pack file system, then held in memory
+    COG_THREADSAFE cog_fs (*create)(const cog_fs_reader *reader, void *payload);   // the struct is copied
+    COG_THREADSAFE void (*destroy)(cog_fs fs);
+
+    // Read-write file systems
+    // root is relative to the app's user data folder; NULL app_name means "cog-engine". Web: an IndexedDB database named after the app.
+    COG_THREADSAFE cog_fs_rw (*rw_create_disk)(const char *app_name, const char *root);
+    // A disk root that is absolute or contains .., or an app name that is empty or contains / or .., makes its create return 0,
+    // with the reason in core_api->get_last_error; on Windows, so does either holding \ or :, a separator and a drive there.
+    COG_THREADSAFE cog_fs_rw (*rw_create)(const cog_fs_writer *writer, void *payload);   // the struct is copied
+    COG_THREADSAFE void (*rw_destroy)(cog_fs_rw fs);
+
+    // Mounting. A file system is mounted at most once; mounting it again moves it.
+    // Higher priority is asked first; with equal priority, the later mount is asked first.
+    COG_THREADSAFE void (*mount_read_only)(cog_fs fs, const char *mount_path, int32_t priority);
+    COG_THREADSAFE cog_fs (*get_default)(void);   // the read-only disk cog mounts at the root at start, priority 0; unmount it for another layout
+    COG_THREADSAFE void (*mount_read_write)(cog_fs_rw fs, const char *mount_path, int32_t priority);   // also readable
+    COG_THREADSAFE void (*unmount)(cog_fs fs);
+    COG_THREADSAFE void (*rw_unmount)(cog_fs_rw fs);
+```
+
+### Files
+
+Every operation is asynchronous, because on web reads go through `fetch` and custom backends may be remote. A job item starts an operation, returns false, and polls on later calls.
+
+A list is ready, sorted by name, when any matching mount lists the directory or a mount path lies beneath it; not found when every mount answers so; failed otherwise, a failing mount left out while another lists it. Closing a pending write or remove abandons its result, not the change, which its file system still completes.
+
+```c
+    // One file space made of all mounts. Paths include mount paths, e.g. "saves/slot1.bin". Below every mount lie the
+    // res files of the folders cog_plugin_register_files was given, where one in two folders fails its read and stat.
+    COG_THREADSAFE cog_file (*read)(const char *path);   // first mount that has the file
+    COG_THREADSAFE cog_file (*stat)(const char *path);   // first mount that has the path
+    COG_THREADSAFE cog_file (*list)(const char *path);   // merged from all matching mounts
+    COG_THREADSAFE cog_file (*write)(const char *path, cog_bytes data);   // data is copied; first matching read-write mount
+    COG_THREADSAFE cog_file (*remove)(const char *path);   // first matching read-write mount
+    // A path that is absolute or contains .. makes any of them return 0, with the reason in core_api->get_last_error.
+    // Paths are UTF-8. On Windows, a disk file system fails a path holding \ or :, logging why.
+
+    COG_THREADSAFE cog_file_state (*poll)(cog_file file);   // file 0 reads COG_FILE_FAILED
+
+    // Inside a loader: reads a file through the file space for res's id. fn runs as a background job item, as the loader
+    // does, and gets the bytes, valid during the call, or the NOT_FOUND or FAILED state, and does the rest; the reads it
+    // starts and the ids it gets count for the id too. Unloading the id while the read is pending closes it, and fn is
+    // not called. Outside res's id's loader and read callbacks, or with a path that is absolute or contains .., it does
+    // nothing and sets the last error.
+    COG_THREADSAFE void (*resource_read)(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload);
+
+    // Results, valid once READY, until closed
+    COG_THREADSAFE cog_bytes (*get_data)(cog_file file);   // after a read
+    COG_THREADSAFE cog_fs_entry (*get_info)(cog_file file);   // after a stat
+    COG_THREADSAFE const cog_fs_entry *(*get_entries)(cog_file file, uint32_t *count);   // after a list
+
+    COG_THREADSAFE void (*close)(cog_file file);   // releases the results, or abandons a pending operation
+```
+
+### What other plugins reach
+
+The file space's path validation, public so that a plugin in the place of one of cog's takes the same: core checks a resource's id and a loader's read with it.
+
+```c
+    // Path validation: why path, not NULL, names no file or mount, absolute or holding "..", or NULL where it may.
+    COG_THREADSAFE const char *(*get_path_problem)(const char *path);
+    COG_THREADSAFE bool (*check_path)(const char *call, const char *path);   // fails call with the reason, or for NULL, where not
+} cog_fs_api;
+```
+
+### Its name, version and getter
+
+Its name, version and getter. `cog_fs_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+
+```c
+#define COG_FS_API         "cog.fs"
+#define COG_FS_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_fs_api *cog_fs_api_get(void);   // the registered files at this header's version, or NULL
+```
+
+**Requires:** core.
+
+## locale
+
+The api's header, in `cog/plugins/locale.h`, which includes `cog/plugin.h`.
+
+The player's language. locale is an api, `cog_locale_api`, got as `locale_api` from the registry by `cog_locale_api_get()`, which platform's plugins, builtin and headless, implement with the first of the languages the system's user prefers, and a store's plugin takes the place of with the one the player picked in the store. It works from any thread, and in `main()` after the composition, before `cog_run`. See architecture.md, Platform info and device.
+
+```c
+typedef struct cog_locale_api {
+    COG_THREADSAFE const char *(*get_language)(void);   // a tag such as "pt-BR", "" for none; valid until the process ends
+} cog_locale_api;
+```
+
+Its name, version and getter. platform's register functions register it. `cog_locale_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+
+```c
+#define COG_LOCALE_API         "cog.locale"
+#define COG_LOCALE_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_locale_api *cog_locale_api_get(void);   // the registered locale at this header's version, or NULL
+```
+
+**Requires:** core. **Uses if present:** none.
+
+## browser
+
+The api's header, in `cog/plugins/browser.h`, which includes `cog/plugin.h`.
+
+Links. browser is an api, `cog_browser_api`, got as `browser_api` from the registry by `cog_browser_api_get()`, which platform's plugins, builtin and headless, implement, builtin with the system's browser and headless opening nothing, and a store's plugin takes the place of with its overlay's. platform's opens the same browser with `COG_BROWSER_EXTERNAL` as without. It works from any thread, the URL opened on the main thread at the next frame; a URL that is NULL, empty or without a scheme, or a flag that is none of `COG_BROWSER_*`, does nothing and sets the last error. A call's log lines name it by its field, as `browser_api->open_url: ...`. See architecture.md, Platform info and device.
+
+```c
+#define COG_BROWSER_EXTERNAL (1u << 0)   // the system's browser, where a store's would open
+
+typedef struct cog_browser_api {
+    // url with its scheme ("https:"); flags 0 or COG_BROWSER_*. On web a new tab, at the next click or key press, of the
+    // last url asked.
+    COG_THREADSAFE void (*open_url)(const char *url, uint32_t flags);
+} cog_browser_api;
+```
+
+Its name, version and getter. platform's register functions register it. `cog_browser_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+
+```c
+#define COG_BROWSER_API         "cog.browser"
+#define COG_BROWSER_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_browser_api *cog_browser_api_get(void);   // the registered browser at this header's version, or NULL
+```
+
+**Requires:** core. **Uses if present:** none.
+
+## text_input
+
+The api's header, in `cog/plugins/text_input.h`, which includes `cog/plugins/core.h` and `cog/math.h`.
+
+Typed text, an IME's composition and the on-screen keyboard, for a text field. text_input is an api, `cog_text_input_api`, got as `text_input_api` from the registry by `cog_text_input_api_get()`, its fields named in this section by that pointer, `text_input_api->set_text_input`. A call's log lines name it by its field, as `text_input_api->set_text_input: ...`. Platform's plugins, builtin and headless, implement it beside platform's own api, so it has no register function of its own, and a store's plugin or a game's may wrap it alone: ui calls it for its fields through the registry, so the wrapper sees each request and passes it on. See architecture.md, Input and Plugins.
+
+### Its types and constants
+
+Outside the struct.
+
+```c
+// Text input's kinds: each chooses the on-screen keyboard and what the IME offers, where the system has kinds
+typedef enum cog_text_input {
+    COG_TEXT_INPUT_OFF,
+    COG_TEXT_INPUT_TEXT, COG_TEXT_INPUT_NUMBER, COG_TEXT_INPUT_DECIMAL, COG_TEXT_INPUT_EMAIL, COG_TEXT_INPUT_URL,
+    COG_TEXT_INPUT_PASSWORD
+} cog_text_input;
+
+// The composition: the text an IME is composing and has not committed, whole, as it stands when the update starts
+typedef struct cog_text_composition {
+    const char *text;           // UTF-8, terminated; "" for none; valid until the update returns
+    uint32_t selection_start;   // the caret, or the selected range, in bytes into text; equal for a caret
+    uint32_t selection_end;
+} cog_text_composition;
+```
+
+### Its calls
+
+The getters read the snapshot taken when each update starts. The composition is the IME's text not yet committed, whole each time, with its caret or selected range in UTF-8 bytes; typed text and the composition's changes are also in the ordered events `platform_api->get_input_events` lists. Text input turned on or off, or to another kind, takes effect at the next frame, and turning it off commits a composition rather than dropping it: its text comes as typed text, in that update or a later one. `text_input_api->set_text_input_area` is recorded as the window's setters are and sent on at the next frame only where it changed; each system places its own candidates by it. The on-screen keyboard's area is the part of the window the keyboard covers, which the safe area never leaves out: empty while it is hidden, where there is none, and on macOS and Linux, which tell none. On Windows it is read through WinRT, so the main thread is made a single-threaded COM apartment while the window is open, unless the game initialised COM there first. See architecture.md.
+
+On iOS, the on-screen keyboard offers cog's text field every keyboard and language but no suggestions or autocorrection, and an input method's marked text is the composition. See architecture.md.
+
+```c
+typedef struct cog_text_input_api {
+    COG_THREADSAFE void (*set_text_input)(cog_text_input kind);   // default off; on enables the IME, shows the on-screen keyboard; the kind it has asks for the keyboard again
+    COG_THREADSAFE void (*set_text_input_area)(cog_rect area, float caret_x);   // window pixels: the field's line, the caret in from its left; places the candidates
+    COG_THREADSAFE const char *(*get_text_input)(void);   // UTF-8 typed since the previous update, without control keys; valid until the update returns
+    COG_THREADSAFE cog_text_composition (*get_text_composition)(void);
+    COG_THREADSAFE cog_rect (*get_keyboard_area)(void);   // window pixels the on-screen keyboard covers; empty where none shows
+} cog_text_input_api;
+```
+
+### Its name, version and getter
+
+`cog_text_input_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+
+```c
+#define COG_TEXT_INPUT_API         "cog.text_input"
+#define COG_TEXT_INPUT_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_text_input_api *cog_text_input_api_get(void);   // the registered text input at this header's version, or NULL
+```
+
+**Requires:** core, and the platform that registers it. **Uses if present:** none.
 
 ## gfx
 
@@ -1792,7 +1963,7 @@ What cog's scene and ui take of gfx, public so that a renderer in scene's place 
 
 ### What `cog_run` calls
 
-The device and the frames, which `cog_run` and `cog_test_run` call as the window opens and each frame renders, the offscreen target in a test, the adapter's strings, which platform's `get_platform_info` gives, and the device's loss, which platform's `test_lose_device` asks for. The registry runs nothing: they are in the api so that a gfx in cog's place draws the frames as cog's does. Without gfx, `cog_run` and `cog_test_run` run headless: no window opens and nothing renders.
+The device and the frames, which `cog_run` and `cog_test_run` call as the window opens and each frame renders, the offscreen target in a test, the adapter's strings, which platform's `get_platform_info` gives, and the device's loss, which platform's `test_lose_device` asks for. They are in the api so that a gfx in cog's place draws the frames as cog's does; the wait for the GPU as the loop ends is in builtin's lifetime instead (see architecture.md, A plugin's lifetime). Without gfx, `cog_run` and `cog_test_run` run headless: no window opens and nothing renders.
 
 ```c
     // The device and the frames, the main thread's but for the adapter's strings: cog_run and cog_test_run call these;
@@ -1803,8 +1974,8 @@ The device and the frames, which `cog_run` and `cog_test_run` call as the window
     // to do, while elsewhere the display's ticks pace the frames and nothing reads it. open_offscreen makes the device
     // and a target of pixels' size for an offscreen cog_test_run, which acquire_offscreen gives and present_offscreen
     // submits, its readbacks landed. Where the device cannot be made, the engine cannot go on: the reason is logged and
-    // the process exits with code 1. has_device says whether the device is made; wait_for_gpu waits for the work
-    // submitted, as the loop stops. adapter_vendor and adapter_name are "" until the device exists, then fixed.
+    // the process exits with code 1. has_device says whether the device is made. adapter_vendor and adapter_name
+    // are "" until the device exists, then fixed.
     void (*open_window)(const cog_gfx_window *window);
     void (*drop_surface)(void);
     cog_gfx_texture (*acquire_window)(void);
@@ -1813,7 +1984,6 @@ The device and the frames, which `cog_run` and `cog_test_run` call as the window
     cog_gfx_texture (*acquire_offscreen)(void);
     void (*present_offscreen)(void);
     bool (*has_device)(void);
-    void (*wait_for_gpu)(void);
     COG_THREADSAFE const char *(*adapter_vendor)(void);
     COG_THREADSAFE const char *(*adapter_name)(void);
     // From any thread: the device is lost at the next acquire, as a real loss; platform_api->test_lose_device asks it.
@@ -1823,11 +1993,11 @@ The device and the frames, which `cog_run` and `cog_test_run` call as the window
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin constructors, builtin's, which `cog_plugin_register_builtins` registers after platform's, and headless's (see Headless in architecture.md), each of which registers gfx's loaders, by Resources' rules: `"*.png"` and `"*.jpg"` as images, sRGB textures with their full mip chains; `"*.wgsl"` as shaders, their relative includes resolved beside the file; `"*.ttf"` and `"*.otf"` as SDF fonts of the defaults; and `"*.bin"` as buffers of every usage. Each loader gets gfx from the registry, so a gfx composed in cog's place is the one whose creates it calls; a composition without gfx registers none of them. `cog_gfx_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss; so are gfx's readers, which read what gfx publishes with no call of gfx, since they run per entity or glyph, and UTF-8 stepping.
+Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after platform's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers gfx's loaders, by Resources' rules: `"*.png"` and `"*.jpg"` as images, sRGB textures with their full mip chains; `"*.wgsl"` as shaders, their relative includes resolved beside the file; `"*.ttf"` and `"*.otf"` as SDF fonts of the defaults; and `"*.bin"` as buffers of every usage. Each loader gets gfx from the registry, so a gfx composed in cog's place is the one whose creates it calls; a composition without gfx registers none of them. `cog_gfx_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so are gfx's readers, which read what gfx publishes with no call of gfx, since they run per entity or glyph, and UTF-8 stepping.
 
 ```c
 #define COG_GFX_API         "cog.gfx"
-#define COG_GFX_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_GFX_API_VERSION COG_VERSION_NUM(2, 0, 0)
 
 const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
 
@@ -1844,25 +2014,25 @@ cog_gfx_font_face cog_gfx_font_raster(const void *object);   // all 0 for NULL a
 uint32_t cog_gfx_next_codepoint(const char **text);
 uint32_t cog_gfx_next_character(const char **text);
 
-// gfx's plugin constructor, which cog_plugin_register_builtins registers under COG_GFX_API, after platform's: it
-// replaces current with cog's gfx, and registers gfx's loaders for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and
-// "*.bin". Requires core and platform.
-void *cog_gfx_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers gfx's plugin, which cog_plugin_register_builtins does after platform's: cog's gfx, under COG_GFX_API, in
+// the place of whatever is there, and gfx's loaders for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and "*.bin".
+// Requires core and platform.
+void cog_gfx_builtin_register(void);
 
-// gfx's headless constructor, registered in the builtin's place: it replaces current with a gfx that has no GPU, for a
-// server, a tool or a test with none, and registers the same loaders. Resources are decoded and laid out as builtin's
+// Registers headless gfx's plugin, called in the builtin's place, never after it: a gfx that has no GPU, for a server,
+// a tool or a test with none, and the same loaders. Resources are decoded and laid out as builtin's
 // and READY at the next frame, with a window or without one, and shaders and pipelines once preprocessed and reflected.
 // In a real window it draws nothing and its presents never wait for the display. Requires core and platform.
-void *cog_gfx_headless_plugin(const void *current, uint32_t *out_version);
+void cog_gfx_headless_register(void);
 ```
 
-**Requires:** core, platform. **Uses if present:** none.
+**Requires:** core, platform, and fs, which a shader's includes are read through. **Uses if present:** none.
 
 ## audio
 
 The api's header, in `cog/plugins/audio.h`, which includes `cog/plugins/core.h` and `cog/math.h`.
 
-Sounds, voices and buses. Every function is thread-safe and queued; the game never waits on audio. On the web, audio starts at the first click or key press, since browsers allow it only then: voices played before begin at that input, from their start. A hidden tab pauses audio with the app. On iOS, sound mixes with other apps' audio and follows the silent switch, and an interruption, such as a call, pauses it until it ends. See architecture.md. audio is an api, `cog_audio_api`, got as `audio_api` from the registry by `cog_audio_api_get()`, its fields named in this section by that pointer, `audio_api->sound_play`. A call's log lines name it by its field, as `audio_api->sound_create: ...`. Every other module reaches audio through the registry, its loaders included, so a wrapper of audio sees the voices scene's emitters move, the listener scene's listener entity sets and what the sound files load into. See architecture.md, Plugins.
+Sounds, voices and buses. Every function is thread-safe and queued; the game never waits on audio. On the web, audio starts at the first click or key press, since browsers allow it only then: voices played before begin at that input, from their start. A hidden tab pauses audio with the app. On iOS, sound mixes with other apps' audio and follows the silent switch, and an interruption, such as a call, pauses it until it ends. See architecture.md. audio is an api, `cog_audio_api`, got as `audio_api` from the registry by `cog_audio_api_get()`, its fields named in this section by that pointer, `audio_api->sound_play`. A call's log lines name it by its field, as `audio_api->sound_create: ...`. Every other module reaches audio through the registry, its loaders included, so a wrapper of audio sees the voices scene's emitters move, the listener scene's listener entity sets and what the sound files load into. The mix starts, stops, suspends and resumes in the plugin's lifetime, not through the api, so an audio in cog's place registers a lifetime of its own. See architecture.md, Plugins.
 
 ### Its types and constants
 
@@ -1939,21 +2109,6 @@ typedef struct cog_audio_api {
     COG_THREADSAFE void (*set_listener)(cog_vec3 position, cog_quat orientation);
 ```
 
-### What `cog_run` calls
-
-The mix's start and stop, which `cog_run` and `cog_test_run` call as the loop starts, stops, suspends and resumes. The registry runs nothing: they are in the api so that an audio in cog's place starts and stops as cog's does.
-
-```c
-    // The mix's start and stop, the main thread's: cog_run calls these; a game does not. start opens the mix as the loop
-    // starts, to the system's default output, opened once the first voice is played or created, or with device false
-    // without one; stop closes it as the loop stops, ending its voices; suspend holds it as the app suspends, its output
-    // closed, and resume goes on at the resume, on the default output opened anew.
-    void (*start)(bool device);
-    void (*stop)(void);
-    void (*suspend)(void);
-    void (*resume)(void);
-```
-
 ### Tests
 
 The mix a test with `cog_test_desc`'s `no_audio` pulls, from its body (see Tests, at the end, and Testing in architecture.md). Each call applies the queued calls first. Outside the body, as `platform_api->test_body_ok` checks, without `no_audio`, or on headless audio, which mixes nothing, it fails and renders nothing. On the web it waits for the browser to render the mix through JSPI, and in a browser without JSPI it traps.
@@ -1968,23 +2123,22 @@ The mix a test with `cog_test_desc`'s `no_audio` pulls, from its body (see Tests
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin constructors, builtin's, which `cog_plugin_register_builtins` registers after gfx's, and headless's (see Headless in architecture.md), each of which registers audio's loaders, by Resources' rules: `"*.ogg"`, `"*.mp3"` and `"*.wav"` as sounds, streamed when the file is larger than `COG_SOUND_STREAM_SIZE`. Each loader gets audio from the registry, so an audio composed in cog's place is the one whose creates it calls; a composition without audio registers none of them, and its sound files load as core's `"*"` loads any file. `cog_audio_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+Its name, version and getter, and its plugins' register functions, builtin's, which `cog_plugin_register_builtins` calls after gfx's, and headless's, called in builtin's place (see Headless in architecture.md), each of which registers audio's loaders, by Resources' rules: `"*.ogg"`, `"*.mp3"` and `"*.wav"` as sounds, streamed when the file is larger than `COG_SOUND_STREAM_SIZE`. Each loader gets audio from the registry, so an audio composed in cog's place is the one whose creates it calls; a composition without audio registers none of them, and its sound files load as core's `"*"` loads any file. `cog_audio_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_AUDIO_API         "cog.audio"
-#define COG_AUDIO_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_AUDIO_API_VERSION COG_VERSION_NUM(2, 0, 0)
 
 const cog_audio_api *cog_audio_api_get(void);   // the registered audio at this header's version, or NULL
 
-// audio's plugin constructor, which cog_plugin_register_builtins registers under COG_AUDIO_API, after gfx's: it
-// replaces current with cog's audio, and registers audio's loaders for "*.ogg", "*.mp3" and "*.wav". Requires core and
-// platform.
-void *cog_audio_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers audio's plugin, which cog_plugin_register_builtins does after gfx's: cog's audio, under COG_AUDIO_API, in
+// the place of whatever is there, and audio's loaders for "*.ogg", "*.mp3" and "*.wav". Requires core and platform.
+void cog_audio_builtin_register(void);
 
-// audio's headless constructor, registered in the builtin's place: it replaces current with an audio that plays nothing,
-// for a server, a tool or a test with no sound card, and registers the same loaders. Sounds decode, and voices start,
+// Registers headless audio's plugin, called in the builtin's place, never after it: an audio that plays nothing, for a
+// server, a tool or a test with no sound card, and the same loaders. Sounds decode, and voices start,
 // loop, fade, pause and end as builtin's, moving on by platform_api->loop_time once a frame. Requires core and platform.
-void *cog_audio_headless_plugin(const void *current, uint32_t *out_version);
+void cog_audio_headless_register(void);
 ```
 
 **Requires:** core, platform. **Uses if present:** none.
@@ -2168,7 +2322,7 @@ typedef struct cog_ecs_api {
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers after audio's. ecs registers no loader. `cog_ecs_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss; so are ecs's readers of its storage, which read what ecs publishes with no call of ecs, since they run per entity: an entity's record in a world's head, a component's index, size and column in a table, an entity's value, a chunk's and a row's version, and stamps. A record, and a table's chunks, are as the world's last call left them, so a plugin reads them between its own calls, never across a drain.
+Its name, version and getter, and its plugin's register function, which `cog_plugin_register_builtins` calls after audio's. ecs registers no loader. `cog_ecs_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss; so are ecs's readers of its storage, which read what ecs publishes with no call of ecs, since they run per entity: an entity's record in a world's head, a component's index, size and column in a table, an entity's value, a chunk's and a row's version, and stamps. A record, and a table's chunks, are as the world's last call left them, so a plugin reads them between its own calls, never across a drain.
 
 ```c
 #define COG_ECS_API         "cog.ecs"
@@ -2176,9 +2330,9 @@ Its name, version and getter, and its plugin constructor, which `cog_plugin_regi
 
 const cog_ecs_api *cog_ecs_api_get(void);   // the registered ecs at this header's version, or NULL
 
-// ecs's plugin constructor, which cog_plugin_register_builtins registers under COG_ECS_API, after audio's: it replaces
-// current with cog's ecs. Requires core.
-void *cog_ecs_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers ecs's plugin, which cog_plugin_register_builtins does after audio's: cog's ecs, under COG_ECS_API, in the
+// place of whatever is there. Requires core.
+void cog_ecs_builtin_register(void);
 
 // ecs's inline readers of its storage, outside the struct, since they run per entity. A record's table and chunk, and
 // a table's columns, are as the world's last call left them: a drain moves rows.
@@ -2727,7 +2881,7 @@ What cog's ui takes of scene, public so that a plugin over a scene's world takes
 
 ### What `cog_run` calls
 
-The default render and the debug update, which `cog_run` and `cog_test_run` call. The registry runs nothing: they are in the api so that a scene in cog's place draws and keeps its debug shapes as cog's does.
+The default render and the debug update, which `cog_run` and `cog_test_run` call. They are in the api so that a scene in cog's place draws and keeps its debug shapes as cog's does.
 
 ```c
     // The main thread's: cog_run calls these; a game does not. render_default is the render where the game sets none:
@@ -2741,7 +2895,7 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers after ecs's. scene registers no loader. `cog_scene_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+Its name, version and getter, and its plugin's register function, which `cog_plugin_register_builtins` calls after ecs's. scene registers no loader. `cog_scene_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_SCENE_API         "cog.scene"
@@ -2749,18 +2903,18 @@ Its name, version and getter, and its plugin constructor, which `cog_plugin_regi
 
 const cog_scene_api *cog_scene_api_get(void);   // the registered scene at this header's version, or NULL
 
-// scene's plugin constructor, which cog_plugin_register_builtins registers under COG_SCENE_API, after ecs's: it
-// replaces current with cog's scene. Requires core, ecs, gfx, platform and audio.
-void *cog_scene_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers scene's plugin, which cog_plugin_register_builtins does after ecs's: cog's scene, under COG_SCENE_API, in
+// the place of whatever is there. Requires core, ecs, gfx, platform and audio.
+void cog_scene_builtin_register(void);
 ```
 
 **Requires:** core, ecs, gfx, platform, audio. **Uses if present:** none.
 
 ## ui
 
-The api's header, in `cog/plugins/ui.h`, which includes `cog/plugins/core.h`, `cog/math.h`, `cog/plugins/gfx.h`, `cog/plugins/ecs.h` and `cog/plugins/scene.h`.
+The api's header, in `cog/plugins/ui.h`, which includes `cog/plugins/core.h`, `cog/math.h`, `cog/plugins/gfx.h`, `cog/plugins/ecs.h`, `cog/plugins/scene.h` and `cog/plugins/text_input.h`.
 
-Layout and interaction for a game's interface on scene's tree. An element is an entity carrying `cog_ui_element` beside its `cog_node`, made, changed and destroyed through the game's own command buffers: ui has no elements, strings or creation calls of its own. An element hidden through `cog_visibility`, its own or a node's above it, is left out with all inside it: it takes no room, no pointer and no focus, and a focus keeper inside it goes, until it shows again. Each update `ui_api->update` lays the tree out and derives, through a command buffer of ui's own that it applies itself, what changed alone, so a still screen writes, stamps and uploads nothing. ui's calls are not thread-safe: the game calls them from its update, as scene's, never beside a walk or a render. ui is an api, `cog_ui_api`, got as `ui_api` from the registry by `cog_ui_api_get()`, its fields named in this section by that pointer, `ui_api->update`. A call's log lines name it by its field, as `ui_api->focus: ...`. ui reaches gfx, platform, scene, ecs and core through the registry, so a wrapper of gfx sees the text infos its layout reads and the texts its fields write, and a wrapper of platform the text input it turns on and off. See architecture.md, UI and Plugins.
+Layout and interaction for a game's interface on scene's tree. An element is an entity carrying `cog_ui_element` beside its `cog_node`, made, changed and destroyed through the game's own command buffers: ui has no elements, strings or creation calls of its own. An element hidden through `cog_visibility`, its own or a node's above it, is left out with all inside it: it takes no room, no pointer and no focus, and a focus keeper inside it goes, until it shows again. Each update `ui_api->update` lays the tree out and derives, through a command buffer of ui's own that it applies itself, what changed alone, so a still screen writes, stamps and uploads nothing. ui's calls are not thread-safe: the game calls them from its update, as scene's, never beside a walk or a render. ui is an api, `cog_ui_api`, got as `ui_api` from the registry by `cog_ui_api_get()`, its fields named in this section by that pointer, `ui_api->update`. A call's log lines name it by its field, as `ui_api->focus: ...`. ui reaches gfx, platform, text input, scene, ecs and core through the registry, so a wrapper of gfx sees the text infos its layout reads and the texts its fields write, and a wrapper of text input what it turns on and off. See architecture.md, UI and Plugins.
 
 ### Its types and constants
 
@@ -3071,7 +3225,7 @@ Focus: an element with `COG_UI_FOCUSABLE` takes focus, and is a target. One elem
 
 Scroll areas: an element with `COG_UI_SCROLL_X` or `COG_UI_SCROLL_Y` shows its content moved by the `cog_ui_scroll` ui adds beside it, its `position` from the content's start in its root's units and its `range`, how far it can go, which ui writes. Along a scrolled axis its parent sees its content's size and its minimum is 0, and its content is never shrunk. The game writes `position` to jump, ending any glide or coast along that axis; ui holds it within the range, a position past the end meaning the end, so a log follows its end by writing `FLT_MAX` as it adds a row. The wheel, in the update's ordered events, moves the innermost area from the topmost element under the pointer up that can still go that way and is not disabled, each axis on its own, a notch along Y going sideways where nothing there scrolls along Y, and Shift turning it sideways: a notch glides a `scroll_step` from where a glide is headed for `scroll_glide`, slowing by the square of the time left, and a precise turn applies at once. `ui_api->scroll_into_view` brings an element into view at the next `ui_api->update`, gliding every area around it from the innermost outwards just far enough; `instant` has nothing glide or coast. Glides and coasts step by the time passed between `ui_api->input`s. With `COG_UI_DRAG_SCROLL` the left button drags an area's content: pressed on it, or on anything in it, once the pointer is past the drag threshold the innermost such area around the press that is not disabled and can still move that way takes the drag, along both axes it scrolls, and what holds the button gets `COG_UI_CANCEL`, but a `COG_UI_DRAGGABLE` target or a text field, which keeps its hold; released, the content coasts on at the pointer's speed for `scroll_coast`, slowing evenly and stopping at an end, and a press by any button on the area or in it stops the coast and tells of nothing. Scrollbars are the game's own elements: a child of an area with `COG_UI_TRACK_X` or `COG_UI_TRACK_Y` is its track along that axis, lying over the area's bottom or right edge, as long as the area less the other bar where both show and as thick as its own width or height says, and a child of the track with `COG_UI_THUMB` its thumb, filling the track's content box across, as much of its length as shows of the content and no shorter than its own minimum or else the track's thickness, as far along as the area has scrolled. Both are targets, out of the area's layout and unmoved by its scroll, hidden with all inside them while there is nothing to scroll along their axis, and a track takes its area's states but hovered and pressed. The left button held on the thumb drags it, from the press, with no threshold; pressed on the track, it brings the thumb's middle there and drags it. An element wholly out of sight keeps its transform, so a scroll uploads only the rows in sight and at the area's edges. See architecture.md, UI, Scroll areas.
 
-Text fields: a text field is an element that also carries the game's `cog_ui_field`, focusable as though it had `COG_UI_FOCUSABLE`. Its string is the game's own `cog_gfx_text` the element shows: `ui_api->input` reads it through `gfx_api->text_get_info`'s `string`, applies each edit of the update's ordered key and text events in their order, writes the result back with `gfx_api->text_update(text, new, NULL)` and tells `COG_UI_EDIT`, so typing costs the game no calls; the game reads the string when it cares, usually on `COG_UI_EDIT` or `COG_UI_SUBMIT`, and may set it at any time, the caret's place kept until the text reaches it. Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it, over the selection, `cog_ui_selection` in bytes, which ui adds as editing starts, writes as it edits and keeps once editing ends, and the game writes to set it. Control characters and line and paragraph separators are never typed; `allow`, where set, is asked of each code point typed, and `max_length` takes the whole characters that fit once the selection is gone, where none fit changing nothing and keeping the selection, so a text the game set longer takes nothing new. Editing is apart from focus, one field at a time: a left press on a field starts it, `COG_UI_EDIT_START`, placing the caret at the nearest place, and the press action on a focused field at its release, the caret at the end; a click on a field moves focus onto it though nothing has it, and that focus goes back to what had it as editing ends. Enter, or the press action on the field edited, submits and ends it, `COG_UI_SUBMIT` then `COG_UI_EDIT_END`, a repeat never submitting, but in a field with `COG_UI_FIELD_MULTILINE`, where Enter breaks the line, held or not, and the press action ends editing unsubmitted, unless it has `COG_UI_FIELD_SUBMIT_ON_ENTER`, where Shift+Enter breaks it; dismiss, a press anywhere else, focus moving, and the field disabled, gone or out of sight end it without submitting. While a field is edited its keys are its own, so they move no focus, but for next and previous, which end editing and move focus, and a key held as editing starts types nothing until it is released; `ui_api->is_navigation_taken` is true. ui turns platform's text input on as editing starts, of the field's `kind`, a masked text's a password's where it is `COG_TEXT_INPUT_OFF`, and off as it ends, and gives the field edited `COG_UI_EDITING`. `ui_api->start_editing` and `ui_api->stop_editing` move no focus, and what they do is told at the next `ui_api->input`. A child of a field with `COG_UI_CARET` stands at the caret, from gfx's caret calls on the layout the text draws, as high as its line and as wide as the game set it, cut to the field's box, while the field is edited, blinking each `caret_blink_time` and solid while typing unless `steady_caret`; otherwise ui hides it with an empty `cog_clip`. While a field is edited its keys follow the system's habits, Go's table, picked by `platform_api->get_platform_info()` as the ui object is created, and on the web by the browser's OS: macOS's on macOS and iOS, Windows' on Windows and Linux's elsewhere. The arrows move the caret by characters, and Up and Down by lines, keeping the column the first of several started from, Home and End to the line's ends; Ctrl on Windows and Linux, or Option and Cmd on macOS, moves by words and to the text's ends, deletes by words, and with A, by its key's place, selects all; Shift selects from where the caret was. Up from the first line and down from the last go nowhere, but to the text's ends on macOS, a word forward ends where the next one starts on Windows and where it ends elsewhere, and words split at spaces and punctuation, each ideograph one of its own. Nothing typed with Ctrl or Cmd held types, but with Ctrl and Alt, as AltGr; there is no clipboard, so copy, cut and paste change nothing. The left button places the caret at the nearest place on the line under it, a drag selects at once, by words after two clicks and by lines after three, two clicks select all of a masked field, Shift and a press on the field edited extend the selection, and a drag past the content box's side selects on by itself, as far in `text_drag_scroll_time` as the pointer is past it; a key that moves the caret or edits, or the game's `cog_ui_selection`, ends the drag. Children of a field with `COG_UI_SELECTION` cover its selection while it is edited, used in order, at most three: the rest of its first line, the block of whole lines between, as wide as the text's block, and the start of its last; ui hides the rest, and all of them for a bare caret. They draw over the text, as the tree draws a child after its parent, so the game gives them a translucent colour: an opaque one hides the text it selects. The text never sets the field's width, but sets its height, and is cut to the field's box where it sticks out. A single line sits in the middle of the content box and, while it is edited, slides across on whole pixels just far enough to keep the caret in view, with room for the caret behind its end. A multi-line field wraps, as `COG_UI_WRAP` has it, its text at the top, and is a scroll area along Y, as `COG_UI_SCROLL_Y` has it, growing up to its maximum height and then scrolling through `cog_ui_scroll`; typing, moving the caret, the game's selection and a press bring the caret into view at once, moving no area around the field, while the wheel and scrollbars move it freely until the caret moves. Page Up and Page Down move its caret by as many lines as show whole, at least one, no further than its first line or its last, and do nothing in a field of one line; a line break counts as a character and is put to `allow`; a drag past its top or bottom selects on by itself, scrolling it, and past a side stays on its line. A masked field, its text's style's `mask` set, shows a mask glyph for each character, which gfx alone lays out, so no password reaches the log. `ui_api->insert_text` and `ui_api->delete_backward` act as typing and Backspace do, limits included, at the next `ui_api->input` before the player's input, in the order called, telling `COG_UI_EDIT` in its interactions: at the caret of the field edited, at the selection a field edited before kept, which they then write, or at the end of a field with no `cog_ui_selection`, which they leave without one; a disabled field takes none. An IME's composition is set on the text of the field edited, at its caret, with `gfx_api->text_set_composition`, so the string never holds it and no `COG_UI_EDIT` is told for it; children with `COG_UI_COMPOSITION` underline it, in order, at most three as the selection's are, and the caret child stands at the composition's caret, at the end of its range. A caret, selection or composition child's own children are laid out within the box ui gives it and hidden with it, so a game draws an underline as a thin child, as wide as its composition child and at its bottom. A composition starting over a selection deletes the selection first, told as `COG_UI_EDIT`. Leaving a field mid-composition turns text input off, which commits the composition, and the committed text, coming while no field is edited, goes to the field left, at the selection it kept, told as `COG_UI_EDIT`, until another field starts editing or the composition changes again; other text typed while no field is edited goes nowhere. Each update ui gives platform the line of the field edited, across its content box, and its caret within it, in window pixels, through `platform_api->set_text_input_area`. While a field is edited and `platform_api->get_window_keyboard_area` covers part of it across, the scroll areas around it scroll it above the keyboard's top as `ui_api->scroll_into_view` would, and what still reaches below that top moves its root up by the rest, on whole pixels, until editing ends or the keyboard goes; a `COG_UI_COVER_SCREEN` root and a free root never move. See architecture.md, UI, Text fields.
+Text fields: a text field is an element that also carries the game's `cog_ui_field`, focusable as though it had `COG_UI_FOCUSABLE`. Its string is the game's own `cog_gfx_text` the element shows: `ui_api->input` reads it through `gfx_api->text_get_info`'s `string`, applies each edit of the update's ordered key and text events in their order, writes the result back with `gfx_api->text_update(text, new, NULL)` and tells `COG_UI_EDIT`, so typing costs the game no calls; the game reads the string when it cares, usually on `COG_UI_EDIT` or `COG_UI_SUBMIT`, and may set it at any time, the caret's place kept until the text reaches it. Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it, over the selection, `cog_ui_selection` in bytes, which ui adds as editing starts, writes as it edits and keeps once editing ends, and the game writes to set it. Control characters and line and paragraph separators are never typed; `allow`, where set, is asked of each code point typed, and `max_length` takes the whole characters that fit once the selection is gone, where none fit changing nothing and keeping the selection, so a text the game set longer takes nothing new. Editing is apart from focus, one field at a time: a left press on a field starts it, `COG_UI_EDIT_START`, placing the caret at the nearest place, and the press action on a focused field at its release, the caret at the end; a click on a field moves focus onto it though nothing has it, and that focus goes back to what had it as editing ends. Enter, or the press action on the field edited, submits and ends it, `COG_UI_SUBMIT` then `COG_UI_EDIT_END`, a repeat never submitting, but in a field with `COG_UI_FIELD_MULTILINE`, where Enter breaks the line, held or not, and the press action ends editing unsubmitted, unless it has `COG_UI_FIELD_SUBMIT_ON_ENTER`, where Shift+Enter breaks it; dismiss, a press anywhere else, focus moving, and the field disabled, gone or out of sight end it without submitting. While a field is edited its keys are its own, so they move no focus, but for next and previous, which end editing and move focus, and a key held as editing starts types nothing until it is released; `ui_api->is_navigation_taken` is true. ui turns text input on, through `text_input_api->set_text_input`, as editing starts, of the field's `kind`, a masked text's a password's where it is `COG_TEXT_INPUT_OFF`, and off as it ends, and gives the field edited `COG_UI_EDITING`. `ui_api->start_editing` and `ui_api->stop_editing` move no focus, and what they do is told at the next `ui_api->input`. A child of a field with `COG_UI_CARET` stands at the caret, from gfx's caret calls on the layout the text draws, as high as its line and as wide as the game set it, cut to the field's box, while the field is edited, blinking each `caret_blink_time` and solid while typing unless `steady_caret`; otherwise ui hides it with an empty `cog_clip`. While a field is edited its keys follow the system's habits, Go's table, picked by `platform_api->get_platform_info()` as the ui object is created, and on the web by the browser's OS: macOS's on macOS and iOS, Windows' on Windows and Linux's elsewhere. The arrows move the caret by characters, and Up and Down by lines, keeping the column the first of several started from, Home and End to the line's ends; Ctrl on Windows and Linux, or Option and Cmd on macOS, moves by words and to the text's ends, deletes by words, and with A, by its key's place, selects all; Shift selects from where the caret was. Up from the first line and down from the last go nowhere, but to the text's ends on macOS, a word forward ends where the next one starts on Windows and where it ends elsewhere, and words split at spaces and punctuation, each ideograph one of its own. Nothing typed with Ctrl or Cmd held types, but with Ctrl and Alt, as AltGr; there is no clipboard, so copy, cut and paste change nothing. The left button places the caret at the nearest place on the line under it, a drag selects at once, by words after two clicks and by lines after three, two clicks select all of a masked field, Shift and a press on the field edited extend the selection, and a drag past the content box's side selects on by itself, as far in `text_drag_scroll_time` as the pointer is past it; a key that moves the caret or edits, or the game's `cog_ui_selection`, ends the drag. Children of a field with `COG_UI_SELECTION` cover its selection while it is edited, used in order, at most three: the rest of its first line, the block of whole lines between, as wide as the text's block, and the start of its last; ui hides the rest, and all of them for a bare caret. They draw over the text, as the tree draws a child after its parent, so the game gives them a translucent colour: an opaque one hides the text it selects. The text never sets the field's width, but sets its height, and is cut to the field's box where it sticks out. A single line sits in the middle of the content box and, while it is edited, slides across on whole pixels just far enough to keep the caret in view, with room for the caret behind its end. A multi-line field wraps, as `COG_UI_WRAP` has it, its text at the top, and is a scroll area along Y, as `COG_UI_SCROLL_Y` has it, growing up to its maximum height and then scrolling through `cog_ui_scroll`; typing, moving the caret, the game's selection and a press bring the caret into view at once, moving no area around the field, while the wheel and scrollbars move it freely until the caret moves. Page Up and Page Down move its caret by as many lines as show whole, at least one, no further than its first line or its last, and do nothing in a field of one line; a line break counts as a character and is put to `allow`; a drag past its top or bottom selects on by itself, scrolling it, and past a side stays on its line. A masked field, its text's style's `mask` set, shows a mask glyph for each character, which gfx alone lays out, so no password reaches the log. `ui_api->insert_text` and `ui_api->delete_backward` act as typing and Backspace do, limits included, at the next `ui_api->input` before the player's input, in the order called, telling `COG_UI_EDIT` in its interactions: at the caret of the field edited, at the selection a field edited before kept, which they then write, or at the end of a field with no `cog_ui_selection`, which they leave without one; a disabled field takes none. An IME's composition is set on the text of the field edited, at its caret, with `gfx_api->text_set_composition`, so the string never holds it and no `COG_UI_EDIT` is told for it; children with `COG_UI_COMPOSITION` underline it, in order, at most three as the selection's are, and the caret child stands at the composition's caret, at the end of its range. A caret, selection or composition child's own children are laid out within the box ui gives it and hidden with it, so a game draws an underline as a thin child, as wide as its composition child and at its bottom. A composition starting over a selection deletes the selection first, told as `COG_UI_EDIT`. Leaving a field mid-composition turns text input off, which commits the composition, and the committed text, coming while no field is edited, goes to the field left, at the selection it kept, told as `COG_UI_EDIT`, until another field starts editing or the composition changes again; other text typed while no field is edited goes nowhere. Each update ui gives text input the line of the field edited, across its content box, and its caret within it, in window pixels, through `text_input_api->set_text_input_area`. While a field is edited and `text_input_api->get_keyboard_area` covers part of it across, the scroll areas around it scroll it above the keyboard's top as `ui_api->scroll_into_view` would, and what still reaches below that top moves its root up by the rest, on whole pixels, until editing ends or the keyboard goes; a `COG_UI_COVER_SCREEN` root and a free root never move. See architecture.md, UI, Text fields.
 
 ### Its struct
 
@@ -3156,7 +3310,7 @@ typedef struct cog_ui_api {
     // and the field disabled, gone or out of sight end it; Enter, or the press action on the field edited, submits and
     // ends it, but in a multi-line field, where Enter breaks the line and the press action ends it unsubmitted, unless
     // it has COG_UI_FIELD_SUBMIT_ON_ENTER; a repeat never submits. A key held as it starts types nothing until it is
-    // released. Focus a click gave the field goes back as editing ends. ui turns platform's text input on, of the
+    // released. Focus a click gave the field goes back as editing ends. ui turns text input on, of the
     // field's kind, as editing starts, and off as it ends. ui_api->start_editing and ui_api->stop_editing move no
     // focus, and what they do is told at the next ui_api->input.
     void (*start_editing)(cog_ui ui, cog_entity entity);   // a field the last ui_api->update laid out in sight; nothing for a disabled one; fails for what is no field
@@ -3187,7 +3341,7 @@ An element clicked from a test's body (see Tests, at the end, and Testing in arc
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers after scene's. ui registers no loader. `cog_ui_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+Its name, version and getter, and its plugin's register function, which `cog_plugin_register_builtins` calls after scene's. ui registers no loader. `cog_ui_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_UI_API         "cog.ui"
@@ -3195,12 +3349,12 @@ Its name, version and getter, and its plugin constructor, which `cog_plugin_regi
 
 const cog_ui_api *cog_ui_api_get(void);   // the registered ui at this header's version, or NULL
 
-// ui's plugin constructor, which cog_plugin_register_builtins registers under COG_UI_API, after scene's: it replaces
-// current with cog's ui. Requires core, ecs, scene, gfx and platform.
-void *cog_ui_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers ui's plugin, which cog_plugin_register_builtins does after scene's: cog's ui, under COG_UI_API, in the
+// place of whatever is there. Requires core, ecs, scene, gfx, platform and text_input.
+void cog_ui_builtin_register(void);
 ```
 
-**Requires:** core, ecs, scene, gfx, platform. **Uses if present:** none.
+**Requires:** core, ecs, scene, gfx, platform, text_input. **Uses if present:** none.
 
 ## tween
 
@@ -3349,7 +3503,7 @@ Sequences: a `cog_tween_sequence` placing overrides and markers one after anothe
 } cog_tween_api;
 ```
 
-Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers. `cog_tween_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+Its name, version and getter, and its plugin's register function, which `cog_plugin_register_builtins` calls. `cog_tween_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_TWEEN_API         "cog.tween"
@@ -3357,12 +3511,82 @@ Its name, version and getter, and its plugin constructor, which `cog_plugin_regi
 
 const cog_tween_api *cog_tween_api_get(void);   // the registered tween at this header's version, or NULL
 
-// tween's plugin constructor, which cog_plugin_register_builtins registers under COG_TWEEN_API: it replaces current
-// with cog's tween. Requires core.
-void *cog_tween_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers tween's plugin, which cog_plugin_register_builtins does after ui's: cog's tween, under COG_TWEEN_API, in
+// the place of whatever is there. Requires core.
+void cog_tween_builtin_register(void);
 ```
 
 **Requires:** core. **Uses if present:** none. tween names no other module.
+
+## storefront
+
+The api's header, in `cog/plugins/storefront.h`, which includes `cog/plugins/core.h`.
+
+What a game tells the store it is sold on and asks of it: achievements, stats, the player's name and the store page. A game calls the same functions on every store and on none. storefront is an api, `cog_storefront_api`, got as `storefront_api` from the registry by `cog_storefront_api_get()`, its fields named in this section by that pointer, `storefront_api->set_stat`. Every call works from any thread, and in `main()` after the composition, before `cog_run`. A call's log lines name it by its field, as `storefront_api->set_stat: ...`. See architecture.md, Storefront.
+
+The names of achievements and stats are the store's own configuration's. The game's own records are the truth: nothing is read back from the store, and sending again what it has does no harm. Nothing is scheduled by the game: the store's plugin sends what it is told in its own time, and what is left as it shuts down. A failure is not returned: a name the store refuses is logged as an error naming it, and a failed upload as a warning.
+
+```c
+typedef struct cog_storefront_api {
+    // A NULL or empty name does nothing and sets the last error, in every implementation.
+    COG_THREADSAFE void (*unlock_achievement)(const char *name);   // one already unlocked changes nothing
+    COG_THREADSAFE void (*set_stat)(const char *name, int32_t value);   // absolute, never added to
+    COG_THREADSAFE const char *(*get_player_name)(void);   // "" for none; valid and unchanged until the process ends
+    COG_THREADSAFE bool (*has_store_page)(void);   // false on no store: a game hides its button
+    COG_THREADSAFE void (*open_store_page)(const char *id);   // the store's id of a game; NULL: this game's own page
+} cog_storefront_api;
+```
+
+Its name, version and getter, and the register functions of `standalone`, its builtin, which `cog_plugin_register_builtins` calls, and of Steam's plugin. `cog_storefront_api_get` is `static inline`, calling `cog_api_get` with the name and version, NULL on a miss.
+
+```c
+#define COG_STOREFRONT_API         "cog.storefront"
+#define COG_STOREFRONT_API_VERSION COG_VERSION_NUM(1, 0, 0)
+
+const cog_storefront_api *cog_storefront_api_get(void);   // the registered storefront at this header's version, or NULL
+
+// Registers standalone, storefront's builtin, which cog_plugin_register_builtins does after tween's: a game on no store,
+// under COG_STOREFRONT_API, in the place of whatever is there. Requires core.
+void cog_storefront_standalone_register(void);
+
+// Puts the game on Steam, as the Steam app app_id: Steam opens inside the call, before any window. Called after the
+// builtins, whose core and platform it calls, and after cog_plugin_register_files for the folder that holds Steam's
+// library. Steam's storefront takes the place of whatever is there under COG_STOREFRONT_API, the language picked in
+// Steam under COG_LOCALE_API, and Steam's overlay, for web links while it is on, under COG_BROWSER_API; the text input
+// under COG_TEXT_INPUT_API is wrapped, so that Steam's keyboard comes beside a text field. Where Steam starts the game
+// again through itself, logs so and calls exit(0). Without Steam it logs one warning why, and the game runs on. An
+// app_id of 0 registers nothing and sets the last error. On the web, iOS and Android it does nothing, so standalone
+// stays. Requires core and platform.
+void cog_storefront_steam_register(uint32_t app_id);
+```
+
+Standalone is a game on no store: it accepts every unlock and stat and sends them nowhere, gives `""` for the player's name and false for the store page, and opens nothing.
+
+Steam's plugin asks Steam to start a game that was started outside it again, only while Steam runs, and a `steam_appid.txt` holding the app id, in the current folder, turns that off while developing; it is never shipped. Its library is SDK 1.65's, loaded at run time; without it, without a function the plugin needs, with Steam closed or refusing, the language, links and text input stay platform's, unlocks and stats go nowhere, and the player's name is `""`, with no retry in the run. So it is on Windows arm64, for which Valve has no library. A Steam language cog has no tag for gives the system's language. A web link opens in Steam's overlay while it is on, which it is not for the first seconds of a run, and in the system's browser otherwise; the store page opens in the overlay, else in the Steam client, and with Steam missing on the store's site in the browser. A store page's id is Steam's number for the game, as text, `"480"`: any other text opens nothing and sets the last error. See Steam in architecture.md.
+
+### Adding Steam's library
+
+cog cannot carry Steam's library, since Valve's licence keeps it out of a public repository, so each game adds it. The steps put it in the folder `files/` at the game's project's root; any other name works too. `examples/storefront/`, which runs on Valve's test app, 480, takes the same steps in its README.
+
+1. Sign in to [Valve's partner site](https://partner.steamgames.com/downloads/list) with a Steamworks account, and download the **Steamworks SDK 1.65**, no other version, which accepts Valve's licence.
+2. Unpack it, and copy the library of each system the game ships for from `sdk/redistributable_bin/`:
+
+   | The game's target | Copy, from `redistributable_bin/` | Into the game's |
+   |---|---|---|
+   | Windows x86_64 | `win64/steam_api64.dll` | `files/windows-x86_64/lib/` |
+   | Linux x86_64, the Steam Deck too | `linux64/libsteam_api.so` | `files/linux-x86_64/lib/` |
+   | Linux arm64 | `linuxarm64/libsteam_api.so` | `files/linux-aarch64/lib/` |
+   | macOS | `osx/libsteam_api.dylib` | `files/macos-aarch64/lib/` |
+
+   Windows arm64 has none, and the web, iOS and Android need none.
+3. Add those `lib/` folders to the project's `.gitignore`. The licence lets a game ship the library, not publish it in a repository, so each developer copies it.
+4. In `main()`, after the builtins, register the folder, `cog_plugin_register_files("files")`, and only then the plugin, `cog_storefront_steam_register(<app id>)`, which loads the library inside its call.
+5. Write the app id, alone, into `steam_appid.txt` at the project's root, so that Steam does not start its own copy of the game in its place. Never ship that file.
+6. Start Steam, sign in, and start the game from the project's root.
+7. See that it worked: the log has no `the game runs without Steam`, a warning that says why, and `storefront_api->get_player_name` gives the player's name in Steam. Steam's overlay shows its notice as the game starts; on Linux and macOS it may do so only in a game Steam started itself.
+8. When bundling, give `cogtool` the same path, `cogtool bundle <platform> --plugin-files files ...`, run from the project's root. It puts the library where the game finds it, and stops where the library is missing, naming the file and its folder.
+
+**Requires:** core, and for Steam's plugin platform. **Uses if present:** none. No builtin calls storefront.
 
 ## Tests
 

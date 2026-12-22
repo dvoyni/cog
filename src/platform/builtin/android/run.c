@@ -14,7 +14,7 @@
 //
 // With libcog.a inside the game's library, cog links the game's main; with libcog.so beside it, it cannot, and finds
 // main at run time in the library NativeActivity loaded, which must export it. These sit beside builtin platform's run,
-// which its struct names, so a static link brings them along with cog_platform_builtin_plugin.
+// which its struct names, so a static link brings them along with cog_platform_builtin_register.
 //
 // The window is the activity's, so the first window setter asks nothing of Android but the orientation and fullscreen
 // asked, which window.c makes on the UI thread: from that frame on, the surface follows the activity's native window,

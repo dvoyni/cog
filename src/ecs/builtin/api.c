@@ -1,4 +1,4 @@
-// ecs's plugin constructor and the api it registers (architecture.md, Plugins; api.md, ecs).
+// ecs's register function and the api it registers (architecture.md, Plugins; api.md, ecs).
 
 #include "ecs/builtin/ecs.h"
 #include "cog.h"
@@ -30,8 +30,12 @@ static const cog_ecs_api api = {
     .command_buffer_apply = ecs_command_buffer_apply,
 };
 
-void *cog_ecs_builtin_plugin(const void *current, uint32_t *out_version) {
-    (void)current; // cog's ecs replaces whatever is there
+// cog's ecs, in the place of whatever is there.
+static void *construct_api(void *, const void *, uint32_t *out_version) {
     *out_version = COG_ECS_API_VERSION;
     return (void *)&api;
+}
+
+void cog_ecs_builtin_register(void) {
+    cog_api_register(COG_ECS_API, construct_api, nullptr);
 }

@@ -1,4 +1,4 @@
-// core's plugin constructor and the api it registers (architecture.md, Plugins).
+// core's register function, the api it registers and its loader (architecture.md, Plugins).
 
 #include "core/builtin/core.h"
 #include "cog.h"
@@ -78,8 +78,13 @@ static const cog_core_api api = {
     .resource_reload_lost = core_resource_reload_lost,
 };
 
-void *cog_core_builtin_plugin(const void *current, uint32_t *out_version) {
-    (void)current; // cog's core replaces whatever is there
+// cog's core, in the place of whatever is there.
+static void *construct_api(void *, const void *, uint32_t *out_version) {
     *out_version = COG_CORE_API_VERSION;
     return (void *)&api;
+}
+
+void cog_core_builtin_register(void) {
+    cog_api_register(COG_CORE_API, construct_api, nullptr);
+    cog_plugin_register_loader("*", true, cog_data_load, nullptr);
 }

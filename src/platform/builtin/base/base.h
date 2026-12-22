@@ -25,8 +25,8 @@
 // frame runs the four steps:
 //
 // 1. cog_hooks.begin_frame: pending window changes, the window made if needed, events processed and input recorded.
-// 2. The work queued with platform_loop_queue, in order; then, where the main thread runs background work
-//    (cog_job_is_background_on_main), its items within the budget, by cog_hooks.clock.
+// 2. The work queued with platform_loop_queue, in order; the plugins' frame; then, where the main thread runs
+//    background work (cog_job_is_background_on_main), its items within the budget, by cog_hooks.clock.
 // 3. Unless an update is running or the window is minimised: the target from cog_hooks.acquire, the render callback
 //    given it, then cog_hooks.present. With no target, as when windowless, nothing renders.
 // 4. Unless an update is running: the updates due by cog_hooks.clock, in one job on a worker, or inline where there
@@ -35,7 +35,7 @@
 //    no update callback, a job runs only to deliver events.
 //
 // A frame asked to suspend runs the last update in place of steps 3 and 4, and from then on frames run neither until
-// the resume (see cog_loop_suspend).
+// the resume, nor the plugins' frame (see cog_loop_suspend).
 //
 // Update k falls due at k steps of 1/rate seconds after the loop started, counted from there rather than from summed
 // sleeps, so late frames and slow updates are caught up; beyond max_lag's worth of updates, those owed are dropped.
@@ -57,9 +57,8 @@ extern cog_loop_hooks cog_hooks;
 // are registered, since src/platform/run.c checked them before it called platform_run or platform_test_run.
 //
 // The registered gfx, got from the registry and kept once found, from any thread: NULL where the game composed none,
-// when nothing renders and no window of the system's opens (cog_window_begin_frame). audio and scene are the loop's
-// own: without audio, there is no audio device; without scene, the default render draws nothing and there are no debug
-// shapes.
+// when nothing renders and no window of the system's opens (cog_window_begin_frame). scene is the loop's own: without
+// it, the default render draws nothing and there are no debug shapes.
 const cog_gfx_api *cog_loop_gfx_get(void);
 
 // cog_hooks' acquire and present where no test put its own in place: the window's or the offscreen target's frames,
@@ -79,8 +78,8 @@ void cog_loop_drop_surface(void);
 // place or there is no gfx. On the web, where the device comes later, cog_web_wait_for_offscreen_device waits for it.
 void cog_loop_open_offscreen(cog_size (*pixels)(void));
 
-// Starts the loop: logs cog's version, counts updates from cog_hooks.clock's time, and starts audio's mix. Called
-// once, before the first frame, by cog_run.
+// Starts the loop: logs cog's version, counts updates from cog_hooks.clock's time, and runs the plugins' init. Called
+// once, by cog_run and cog_test_run, before the first window and frame.
 void cog_loop_start(void);
 
 // Runs one frame on the main thread. False once the engine has quit, when it runs nothing.
@@ -94,11 +93,11 @@ bool cog_loop_has_waited_for_display(void);
 // frames each wait for their update.
 void cog_loop_wait_for_update(void);
 
-// platform_api->test_step's frame, its steps in the order a test reads them: step 1 and the queued work; the updates due before
-// cog_hooks.clock's time, not one falling at it, started and waited for, so a step advancing over n slots runs n; the
-// work they queued; the background items within the budget; then, unless the engine has quit, render and present,
-// drawing what the updates left. False once the engine has quit, returned once the writes in flight have completed;
-// it then runs nothing else.
+// platform_api->test_step's frame, its steps in the order a test reads them: step 1, the queued work and the plugins'
+// frame; the updates due before cog_hooks.clock's time, not one falling at it, started and waited for, so a step
+// advancing over n slots runs n; the work they queued; the background items within the budget; then, unless the engine
+// has quit, render and present, drawing what the updates left. False once the engine has quit, returned once the writes
+// in flight have completed; it then runs nothing else.
 bool cog_loop_step(void);
 
 // For a driver without a display to pace it: when the next frame has something to do, by cog_hooks.clock, and the
@@ -121,7 +120,7 @@ void cog_loop_sleep(void);
 void platform_loop_queue(void (*fn)(void *data), const void *data, size_t size);
 
 // Ends the loop as cog_run and cog_test_run end, on the main thread: waits for the running update and the writes in
-// flight, then stops audio's mix, waits for the GPU's submitted work, as gfx_api->wait_for_gpu does, and calls
+// flight, then runs the plugins' shutdown, builtin gfx's waiting for the GPU's submitted work, and calls
 // cog_test_end.
 void cog_loop_stop(void);
 
@@ -129,13 +128,14 @@ void cog_loop_stop(void);
 //
 // cog_loop_suspend, the main thread's, asks the next frame or step to suspend, unless suspended or asked already. That
 // frame waits for a running update, then runs one last update in place of those due, the events recorded delivered at
-// its start with suspend last, and waits for it and for the writes in flight, as cog_file_wait_for_writes does. From
-// then on frames run no update and no render, and the events recorded wait for the resume. A system whose app stops
-// once its callback returns runs that frame from the callback.
+// its start with suspend last, waits for it and for the writes in flight, as cog_file_wait_for_writes does, and runs
+// the plugins' suspend. From then on frames run no update and no render, and the events recorded wait for the resume. A
+// system whose app stops once its callback returns runs that frame from the callback.
 void cog_loop_suspend(void);
 
-// The main thread's: once suspended, records resume ahead of the events waiting, and counts the updates due from now
-// on, so the time suspended is neither caught up nor counted in platform_loop_time. Otherwise, it does nothing.
+// The main thread's: once suspended, runs the plugins' resume, records resume ahead of the events waiting, and counts
+// the updates due from now on, so the time suspended is neither caught up nor counted in platform_loop_time. Otherwise,
+// it does nothing.
 void cog_loop_resume(void);
 
 // From any thread, as the system warns that memory is low: the next frame records the low-memory event, as queued work.
@@ -162,12 +162,16 @@ typedef struct cog_system_info {
     uint64_t ram_total;
 } cog_system_info;
 
-// Each system's, from any thread: fills *info, all zero when given, as the first platform_api->get_platform_info asks.
+// Each system's, from any thread: fills *info, all zero when given, as the first platform_api->get_platform_info or
+// locale_api->get_language asks.
 void cog_system_read_info(cog_system_info *info);
 
 // The locale tag's form, every system's, made in place: the system's name up to any encoding or modifier, "_" made
 // "-", so "en_US.UTF-8" and "en-US" both give "en-US"; "C" and "POSIX", which name no language, give "".
 void cog_locale_make_tag(char *locale);
+
+// Registers the language's api, which builtin's and headless's register functions both do.
+void cog_platform_register_locale(void);
 
 // Each system's, from any thread: the RAM available now, in bytes; 0 when it cannot tell.
 uint64_t cog_system_ram_available(void);
@@ -182,8 +186,9 @@ void cog_apple_read_info(cog_system_info *info);
 
 // ---- The device calls' arguments (architecture.md, Platform info and device): base/device.c's, from any thread
 
-// Whether platform_api->open_url may be given url: not NULL, not empty, and with a scheme. If not, fails call.
-bool cog_check_url(const char *call, const char *url);
+// Whether browser_api->open_url may be given url and flags: url not NULL, not empty, and with a scheme, and flags of
+// COG_BROWSER_*'s alone. If not, fails call.
+bool cog_check_url(const char *call, const char *url, uint32_t flags);
 
 // Whether platform_api->vibrate may be given strength and seconds: from 0 to 1, and 0 or more. If not, fails call.
 bool cog_check_vibration(const char *call, float strength, float seconds);
@@ -205,14 +210,11 @@ void cog_test_end(void);
 // Calls body with payload, letting it step; its exit code.
 int cog_test_body(cog_test_fn body, void *payload);
 
-// Whether cog_test_run's desc asked for no_audio, so that cog_loop_start starts the mix without a device: false under
-// cog_run.
-bool cog_test_no_audio(void);
-
 // platform_api's test calls: the step, the device loss asked of the registry's gfx, from any thread and under cog_run
 // too, the injected events, and the check of the body, each failing its field's call, as platform_api->test_step,
-// outside the body.
+// outside the body; and whether the desc asked for no_audio, false under cog_run.
 bool platform_test_body_ok(const char *call);
+bool platform_is_test_without_audio(void);
 bool platform_test_step(void);
 void platform_test_lose_device(void);
 void platform_test_window_resize(cog_size size);
@@ -462,29 +464,34 @@ void cog_file_wait_for_writes(void);
 bool platform_size_ok(const char *call, cog_size size);
 
 // Whether path may name a file or a mount: not NULL, not absolute, without "..". If not, it fails call with the reason.
-bool platform_file_path_ok(const char *call, const char *path);
+bool platform_fs_check_path(const char *call, const char *path);
 
 // Why the path, not NULL, may not name a file or a mount, such as "paths may not contain \"..\"", or NULL when it may:
 // for a failure found later, which starts with the path or id.
-const char *platform_file_path_problem(const char *path);
+const char *platform_fs_get_path_problem(const char *path);
 
-// A file system of reader's callbacks, as platform_api->fs_create makes, that is a pack file system: packs' own reads
+// A file system of reader's callbacks, as fs_api->create makes, that is a pack file system: packs' own reads
 // skip it.
 cog_fs cog_fs_create_pack_reader(const cog_fs_reader *reader, void *payload);
 
-// A pack file system's own read of its pack: platform_api->file_read past every pack file system, so packs never wait
+// A pack file system's own read of its pack: fs_api->read past every pack file system, so packs never wait
 // on each other, that calls settled once it is ready, not found or failed. settled runs without the file space's lock,
 // on the thread that settled it, which may be inside this call; it may close the file. 0 for a path
-// platform_api->file_read refuses.
+// fs_api->read refuses.
 cog_file cog_file_read_pack(const char *path, void (*settled)(void *payload, cog_file file), void *payload);
 
 // ---- Disks (architecture.md, Files: Disk roots)
 
-// The disk file systems, base/native/disk.c's, and the web's base/web/disk.c's, as platform's api has them.
+// The disk file systems, base/native/disk.c's, and the web's base/web/disk.c's, as files' api has them.
 cog_fs platform_fs_create_disk(const char *root);
 cog_fs_rw platform_fs_rw_create_disk(const char *app_name, const char *root);
 
-// What the disks are made with and answer through: the file space's, files.c's, as platform's api has them.
+// The res files of the folders the game and its plugins carry, cog_plugin_get_files' looked up at each operation, read,
+// stated and listed as one read-only file system (architecture.md, Files a plugin carries): base/native/disk.c's, and
+// the web's, 0, since no folder is looked in there.
+cog_fs cog_fs_create_registered(void);
+
+// What the disks are made with and answer through: the file space's, files.c's, as files' api has them.
 cog_fs platform_fs_create(const cog_fs_reader *reader, void *payload);
 cog_fs_rw platform_fs_rw_create(const cog_fs_writer *writer, void *payload);
 void platform_fs_complete_read(cog_fs_request request, cog_fs_result result, cog_bytes data);
@@ -543,9 +550,33 @@ char *cog_disk_home_folder(const char *call, const char *under);
 // Windows' disks ignore case.
 bool cog_disk_same_case(char *full, size_t from);
 
-// Apple's: the folder an executable at path ships its files in, from core_api->alloc. A macOS bundle's Contents/Resources
-// when path lies in its Contents/MacOS, else path's folder, as an iOS bundle has it.
-char *cog_disk_files_folder_of(const char *executable);
+// folder and name joined by a slash, or folder alone for an empty name, from core_api->alloc: native/disk.c's.
+char *cog_disk_join(const char *folder, const char *name);
+
+// The path of a file in the index-th part of the registered folders, every folder's in turn, its all/, <os>/ and
+// <os>-<cpu>/: path under the part's folder kind, "res" or "lib", from core_api->alloc; NULL past the last. *checked is
+// where in it the names cog_disk_same_case checks start, the part's own included. base/native/registered.c's.
+char *cog_registered_join(uint32_t index, const char *kind, const char *path, size_t *checked);
+
+#if defined(__APPLE__)
+// Apple's, base/apple/disk.c's. The folder the executable at path executable ships in_contents in, "Resources" or
+// "Frameworks", from core_api->alloc: that folder of a macOS bundle's Contents when executable lies in its
+// Contents/MacOS, else executable's folder, as an iOS bundle has it.
+char *cog_apple_get_shipped_folder(const char *executable, const char *in_contents);
+
+// The folder cogtool puts this process's libraries in, as cog_disk_files_folder gives its files'.
+char *cog_apple_find_library_folder(const char *call);
+#endif
+
+#if defined(_WIN32)
+// Windows', base/windows/disk.c's. path, UTF-8 with "/" between names, as the system's: "\" between names, and none
+// empty nor ".", which the prefix leaves as they are; a path from a drive after "\\?\", and one from a share,
+// "//server/share", after "\\?\UNC". From core_api->alloc; NULL when path is not UTF-8, with why in reason.
+wchar_t *cog_windows_widen_path(const char *path, char reason[cog_disk_reason_size]);
+
+// The system's reason for error, a GetLastError.
+void cog_windows_describe_error(unsigned long error, char reason[cog_disk_reason_size]);
+#endif
 
 #if defined(__ANDROID__)
 // ---- Android's disks (architecture.md, Files: Disk roots)
@@ -564,7 +595,7 @@ bool cog_android_has_app_files(void);
 struct AAssetManager *cog_android_asset_manager(void);
 const char *cog_android_apk_path(void);
 
-// The read-only disk over the APK's assets at root, a path under assets/ that platform_api->fs_create_disk has checked:
+// The read-only disk over the APK's assets at root, a path under assets/ that fs_api->create_disk has checked:
 // base/android/assets.c's, as is the index below.
 cog_fs cog_android_assets_create(const char *root);
 
@@ -587,6 +618,27 @@ cog_fs_result cog_android_asset_index_stat(const cog_android_asset_index *index,
 cog_fs_result cog_android_asset_index_list(const cog_android_asset_index *index, const char *path,
                                            cog_fs_entry **entries, uint32_t *count);
 #endif
+
+// ---- Libraries (architecture.md, Libraries loaded at run time)
+
+// platform_api's, from any thread: base/library.c's, as are cog_library_find and cog_library_get_symbol on the web and
+// iOS, which load none.
+void *platform_library_load(const char *name);
+void *platform_library_get_symbol(void *library, const char *name);
+
+// The room a system's reason for not loading a library takes: longer than a disk's, since macOS's lists what it tried.
+constexpr size_t cog_library_reason_size = 1024;
+
+// The library named name, a file's name, from where cogtool puts libraries, else from the registered folders' lib; NULL
+// where neither gives it, logged, or where two registered ones have it, which fails the call. base/native/library.c's.
+void *cog_library_find(const char *name);
+
+// Each system's own: the library at path, a full path, or in an Android app a name its loader looks up in the APK; NULL
+// with the system's reason in reason.
+void *cog_library_open(const char *path, char reason[cog_library_reason_size]);
+
+// Each system's own: what library exports as name, or NULL.
+void *cog_library_get_symbol(void *library, const char *name);
 
 #if defined(__wasm__)
 // ---- The web's entry points (architecture.md, Entry points), base/web/run.c's, which cog.js calls whatever
@@ -675,8 +727,8 @@ bool cog_pack_read(cog_bytes pack, cog_pack_toc *toc, char reason[cog_pack_reaso
 
 // ---- The api (architecture.md, Plugins): the functions an implementation puts in platform's api from base, each named
 // platform_ and its field, in the struct's order, but for those above: the queue, the loop's time and frames, the
-// tests' calls, the disks and the files' completions, the size check and path validation. Platform's own code calls
-// them directly; every other module through platform_api, src/platform/api.h's.
+// tests' calls and the size check. Platform's own code calls them directly; every other module through platform_api,
+// src/platform/api.h's.
 void platform_quit(void);
 void platform_on_update(cog_update_fn fn, void *payload);
 void platform_on_render(cog_render_fn fn, void *payload);
@@ -691,7 +743,6 @@ bool platform_is_window_created(void);
 cog_size platform_get_window_size(void);
 bool platform_is_window_fullscreen(void);
 cog_rect platform_get_window_safe_area(void);
-cog_rect platform_get_window_keyboard_area(void);
 void platform_set_cursor(cog_cursor cursor);
 cog_cursor platform_get_cursor(void);
 void platform_set_cursor_visible(bool visible);
@@ -713,10 +764,6 @@ bool platform_is_key_pressed(cog_key key);
 bool platform_is_key_released(cog_key key);
 bool platform_is_key_repeated(cog_key key);
 const char *platform_key_get_label(cog_key key);
-void platform_set_text_input(cog_text_input kind);
-const char *platform_get_text_input(void);
-cog_text_composition platform_get_text_composition(void);
-void platform_set_text_input_area(cog_rect area, float caret_x);
 bool platform_is_mouse_button_down(cog_mouse_button button);
 bool platform_is_mouse_button_pressed(cog_mouse_button button);
 bool platform_is_mouse_button_released(cog_mouse_button button);
@@ -735,6 +782,13 @@ float platform_gamepad_get_axis(uint32_t slot, cog_gamepad_axis axis);
 void platform_gamepad_rumble(uint32_t slot, float low, float high, float seconds);
 void platform_on_gamepad_connect(cog_gamepad_fn fn, void *payload);
 cog_platform_info platform_get_platform_info(void);
+double platform_clock(void);
+cog_size platform_window_reported_size(void);
+void platform_event_record(cog_event_fn fn, void *payload);
+
+// Files' api, fs.c's, which every plugin of platform registers beside platform's own: its functions are base's, each
+// named platform_fs_ and its field, those here and those above, and core's core_resource_read.
+void cog_platform_register_fs(void);
 cog_fs platform_fs_create_memory(cog_bytes pack);
 cog_fs platform_fs_create_pack(const char *path);
 void platform_fs_destroy(cog_fs fs);
@@ -744,18 +798,26 @@ cog_fs platform_fs_get_default(void);
 void platform_fs_mount_read_write(cog_fs_rw fs, const char *mount_path, int32_t priority);
 void platform_fs_unmount(cog_fs fs);
 void platform_fs_rw_unmount(cog_fs_rw fs);
-cog_file platform_file_read(const char *path);
-cog_file platform_file_stat(const char *path);
-cog_file platform_file_list(const char *path);
-cog_file platform_file_write(const char *path, cog_bytes data);
-cog_file platform_file_remove(const char *path);
-cog_file_state platform_file_poll(cog_file file);
-cog_bytes platform_file_get_data(cog_file file);
-cog_fs_entry platform_file_get_info(cog_file file);
-const cog_fs_entry *platform_file_get_entries(cog_file file, uint32_t *count);
-void platform_file_close(cog_file file);
-double platform_clock(void);
-cog_size platform_window_reported_size(void);
-void platform_event_record(cog_event_fn fn, void *payload);
+cog_file platform_fs_read(const char *path);
+cog_file platform_fs_stat(const char *path);
+cog_file platform_fs_list(const char *path);
+cog_file platform_fs_write(const char *path, cog_bytes data);
+cog_file platform_fs_remove(const char *path);
+cog_file_state platform_fs_poll(cog_file file);
+cog_bytes platform_fs_get_data(cog_file file);
+cog_fs_entry platform_fs_get_info(cog_file file);
+const cog_fs_entry *platform_fs_get_entries(cog_file file, uint32_t *count);
+void platform_fs_close(cog_file file);
+
+// ---- Text input's api, which each implementation registers beside its own (text_input.c): the kind, the candidates'
+// place and the keyboard's area are window.c's, the text and the composition input.c's
+void platform_set_text_input(cog_text_input kind);
+void platform_set_text_input_area(cog_rect area, float caret_x);
+const char *platform_get_text_input(void);
+cog_text_composition platform_get_text_composition(void);
+cog_rect platform_get_keyboard_area(void);
+
+// Registers these under COG_TEXT_INPUT_API.
+void cog_platform_register_text_input(void);
 
 #endif // COG_PLATFORM_BASE_H

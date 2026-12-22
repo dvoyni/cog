@@ -246,14 +246,14 @@ TEST(a_shard_is_read_as_its_index_and_count) {
 }
 
 static void logs_an_error(void) {
-    core_api->log(COG_LOG_ERROR, "platform_api->file_read: \"%s\": no such file", "save.dat");
+    core_api->log(COG_LOG_ERROR, "fs_api->read: \"%s\": no such file", "save.dat");
     ran_past = true;
 }
 
 TEST(an_undeclared_error_fails_its_test_naming_it) {
     CHECK_EQ_INT(TEST_FAILED, run(logs_an_error));
     CHECK(ran_past);
-    CHECK_EQ_STR("unexpected error: platform_api->file_read: \"save.dat\": no such file\n", message);
+    CHECK_EQ_STR("unexpected error: fs_api->read: \"save.dat\": no such file\n", message);
 }
 
 static void logs_two_errors(void) {
@@ -293,7 +293,7 @@ static void declares_another_error(void) {
 
 TEST(an_error_unlike_the_declared_one_fails_its_test) {
     CHECK_EQ_INT(TEST_FAILED, run(declares_another_error));
-    CHECK(strstr(message, "unexpected error: platform_api->file_read: \"save.dat\": no such file\n"));
+    CHECK(strstr(message, "unexpected error: fs_api->read: \"save.dat\": no such file\n"));
     CHECK(strstr(message, "EXPECT_ERROR(\"not a PNG\") failed"));
 }
 

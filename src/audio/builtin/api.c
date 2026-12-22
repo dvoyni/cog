@@ -1,5 +1,5 @@
-// audio's plugin constructor, the hooks of base's it fills and the api it registers (architecture.md, Headless and
-// Plugins; api.md, audio).
+// audio's register function, the hooks of base's it fills, and the api and the lifetime it registers (architecture.md,
+// Headless and Plugins; api.md, audio).
 
 #include "audio/builtin/audio.h"
 #include "cog.h"
@@ -48,15 +48,11 @@ static const cog_audio_api api = {
     .bus_set_volume = audio_bus_set_volume,
     .bus_set_paused = audio_bus_set_paused,
     .set_listener = audio_set_listener,
-    .start = cog_audio_start,
-    .stop = cog_audio_stop,
-    .suspend = cog_audio_suspend,
-    .resume = cog_audio_resume,
     .test_render = test_render,
 };
 
-void *cog_audio_builtin_plugin(const void *current, uint32_t *out_version) {
-    (void)current; // cog's audio replaces whatever is there
+// cog's audio, in the place of whatever is there.
+static void *construct_api(void *, const void *, uint32_t *out_version) {
     cog_audio_hooks = (cog_audio_base_hooks){
         .add_voice = cog_audio_mix_add,
         .make_bus = cog_audio_mix_bus_make,
@@ -70,7 +66,46 @@ void *cog_audio_builtin_plugin(const void *current, uint32_t *out_version) {
         .free_buffer = cog_audio_web_free_buffer,
 #endif
     };
-    cog_audio_register_loaders();
     *out_version = COG_AUDIO_API_VERSION;
     return (void *)&api;
+}
+
+// ---- the lifetime
+
+static void start(void *) {
+    cog_audio_start(!platform_api->is_test_without_audio());
+}
+
+#if defined(__wasm__)
+static void run_frame(void *) {
+    cog_audio_web_run_frame();
+}
+#endif
+
+static void suspend(void *) {
+    cog_audio_suspend();
+}
+
+static void resume(void *) {
+    cog_audio_resume();
+}
+
+static void stop(void *) {
+    cog_audio_stop();
+}
+
+static const cog_plugin_lifetime lifetime = {
+    .init = start,
+#if defined(__wasm__)
+    .frame = run_frame,
+#endif
+    .suspend = suspend,
+    .resume = resume,
+    .shutdown = stop,
+};
+
+void cog_audio_builtin_register(void) {
+    cog_api_register(COG_AUDIO_API, construct_api, nullptr);
+    cog_plugin_register_lifetime(&lifetime, nullptr);
+    cog_audio_register_loaders();
 }

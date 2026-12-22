@@ -30,6 +30,7 @@
 
 static const cog_core_api *core_api; // got right after the composition
 static const cog_platform_api *platform_api; // got right after the composition
+static const cog_fs_api *fs_api;             // got right after the composition
 static const cog_gfx_api *gfx_api;           // got right after the composition
 static const cog_ecs_api *ecs_api;           // got right after the composition
 static const cog_scene_api *scene_api;       // got right after the composition
@@ -167,7 +168,7 @@ static void save(void) {
     const run_counts *saved = read_counts();
     char text[64];
     int length = snprintf(text, sizeof text, "losses %u\nseconds %u\n", saved->losses, saved->updates / RATE);
-    platform_api->file_close(platform_api->file_write("saves/lifecycle.txt", (cog_bytes){text, (size_t)length}));
+    fs_api->close(fs_api->write("saves/lifecycle.txt", (cog_bytes){text, (size_t)length}));
 }
 
 static void on_close(void *) {
@@ -269,12 +270,13 @@ int main(void) {
     cog_plugin_register_builtins();
     core_api = cog_core_api_get();
     platform_api = cog_platform_api_get();
+    fs_api = cog_fs_api_get();
     gfx_api = cog_gfx_api_get();
     ecs_api = cog_ecs_api_get();
     scene_api = cog_scene_api_get();
     platform_api->set_window_title("cog: the lifecycle and device loss");
     platform_api->set_update_rate(RATE, 0);
-    platform_api->fs_mount_read_write(platform_api->fs_rw_create_disk(APP_NAME, ""), "saves/", 0);
+    fs_api->mount_read_write(fs_api->rw_create_disk(APP_NAME, ""), "saves/", 0);
     font = gfx_api->font_get("cog:fonts/default");
 
     // One unit is one pixel, the origin at the window's centre, +Y up. The camera, the items, the texts and the run's

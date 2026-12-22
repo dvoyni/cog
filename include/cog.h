@@ -8,12 +8,17 @@
 #include "cog/plugins/core.h"
 #include "cog/math.h"
 #include "cog/plugins/platform.h"
+#include "cog/plugins/fs.h"
+#include "cog/plugins/locale.h"
+#include "cog/plugins/browser.h"
+#include "cog/plugins/text_input.h"
 #include "cog/plugins/gfx.h"
 #include "cog/plugins/audio.h"
 #include "cog/plugins/ecs.h"
 #include "cog/plugins/scene.h"
 #include "cog/plugins/ui.h"
 #include "cog/plugins/tween.h"
+#include "cog/plugins/storefront.h"
 #include "cog/test.h"
 
 #endif // COG_H

@@ -538,7 +538,7 @@ static void loading_the_font(void) {
         CHECK(!was_drawn(entity));
     }
     CHECK_EQ_UINT(0, mesh_of(scene_world, entity).id);
-    platform_api->fs_complete_read(held.request, COG_FS_OK, COG_BYTES(jetbrains_mono));
+    fs_api->complete_read(held.request, COG_FS_OK, COG_BYTES(jetbrains_mono));
     CHECK(settle_id("held/text.ttf"));
     while (!was_drawn(entity)) CHECK(platform_api->test_step());
     cog_gfx_text_glyph glyph;

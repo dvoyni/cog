@@ -266,7 +266,7 @@ typedef struct file_read {
 
 static bool complete_file_read(void *payload, uint32_t) {
     file_read *read = payload;
-    platform_api->fs_complete_read(read->request, COG_FS_OK, read->bytes);
+    fs_api->complete_read(read->request, COG_FS_OK, read->bytes);
     core_api->free(read);
     return true;
 }
@@ -278,18 +278,18 @@ static void read_file(void *payload, cog_fs_request request, const char *) {
 }
 
 static void stat_file(void *payload, cog_fs_request request, const char *) {
-    platform_api->fs_complete_stat(request, COG_FS_OK, (cog_fs_entry){.size = ((const cog_bytes *)payload)->size});
+    fs_api->complete_stat(request, COG_FS_OK, (cog_fs_entry){.size = ((const cog_bytes *)payload)->size});
 }
 
 static void list_file(void *, cog_fs_request request, const char *) {
-    platform_api->fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
+    fs_api->complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
 }
 
 // Mounts such a file system at path, each of its files holding *bytes, which stay.
 static void mount_files(const char *path, cog_bytes *bytes) {
-    cog_fs fs = platform_api->fs_create(
+    cog_fs fs = fs_api->create(
         &(cog_fs_reader){.read = read_file, .stat = stat_file, .list = list_file}, bytes);
-    platform_api->fs_mount_read_only(fs, path, 0);
+    fs_api->mount_read_only(fs, path, 0);
 }
 
 static uint32_t level_loads, loads_off_the_main_thread;
@@ -373,14 +373,14 @@ static void check_loading_a_picture(void) {
     mount_files("pictures", &picture);
 #endif
     // A file is read in the step after its call, and an image decoded in it, its texture made at the next.
-    cog_file file = platform_api->file_read(picture_id);
+    cog_file file = fs_api->read(picture_id);
     cog_gfx_texture texture =
         gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(picture_png), false);
-    CHECK_EQ_INT(COG_FILE_PENDING, platform_api->file_poll(file));
+    CHECK_EQ_INT(COG_FILE_PENDING, fs_api->poll(file));
     CHECK(platform_api->test_step());
-    CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(file));
-    CHECK_EQ_UINT(sizeof picture_png, platform_api->file_get_data(file).size);
-    platform_api->file_close(file);
+    CHECK_EQ_INT(COG_FILE_READY, fs_api->poll(file));
+    CHECK_EQ_UINT(sizeof picture_png, fs_api->get_data(file).size);
+    fs_api->close(file);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->texture_get_state(texture));
     CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(texture));
@@ -892,19 +892,19 @@ static int updates_asking, renders_asking;
 
 static void ask_from_the_update(void *) {
     if (updates_asking == asking_steps) return;
-    reads_by_update[updates_asking] = platform_api->file_read(picture_id);
-    writes_by_update[updates_asking] = platform_api->file_write("saves/slot", (cog_bytes){"save", 4});
+    reads_by_update[updates_asking] = fs_api->read(picture_id);
+    writes_by_update[updates_asking] = fs_api->write("saves/slot", (cog_bytes){"save", 4});
     updates_asking++;
     gfx_api->texture_create_image(core_api->new_resource_id(), COG_BYTES(picture_png), false);
 }
 
 static void ask_from_the_render(void *, cog_gfx_texture) {
-    if (renders_asking < asking_steps) reads_by_render[renders_asking++] = platform_api->file_read("saves/slot");
+    if (renders_asking < asking_steps) reads_by_render[renders_asking++] = fs_api->read("saves/slot");
 }
 
 static void check_nothing_unanswered(void) {
-    cog_fs_rw saves = platform_api->fs_rw_create_disk("cog-test-tests-unanswered", "saves");
-    platform_api->fs_mount_read_write(saves, "saves", 0);
+    cog_fs_rw saves = fs_api->rw_create_disk("cog-test-tests-unanswered", "saves");
+    fs_api->mount_read_write(saves, "saves", 0);
     test_web_run_script(count_unanswered);
     platform_api->on_update(ask_from_the_update, nullptr);
     platform_api->on_render(ask_from_the_render, nullptr);
@@ -914,11 +914,11 @@ static void check_nothing_unanswered(void) {
         // What the step's update asked for is answered in it, and what its render did, after the background jobs, in
         // the next.
         if (i < asking_steps) {
-            CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(reads_by_update[i]));
-            CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(writes_by_update[i]));
-            CHECK_EQ_INT(COG_FILE_PENDING, platform_api->file_poll(reads_by_render[i]));
+            CHECK_EQ_INT(COG_FILE_READY, fs_api->poll(reads_by_update[i]));
+            CHECK_EQ_INT(COG_FILE_READY, fs_api->poll(writes_by_update[i]));
+            CHECK_EQ_INT(COG_FILE_PENDING, fs_api->poll(reads_by_render[i]));
         }
-        if (i > 0) CHECK_EQ_INT(COG_FILE_READY, platform_api->file_poll(reads_by_render[i - 1]));
+        if (i > 0) CHECK_EQ_INT(COG_FILE_READY, fs_api->poll(reads_by_render[i - 1]));
     }
     // A fetch, a write, a decode and a read of the save a step.
     CHECK_EQ_INT(4 * asking_steps, test_web_run_script("return window.cogRequestsMade;"));
@@ -948,11 +948,11 @@ static cog_file asked_as_it_hides;
 static cog_file_state file_state_as_page_returns;
 
 static void ask_as_it_hides(void *) {
-    asked_as_it_hides = platform_api->file_read(picture_id);
+    asked_as_it_hides = fs_api->read(picture_id);
 }
 
 static void poll_in_the_update(void *) {
-    file_state_as_page_returns = platform_api->file_poll(asked_as_it_hides);
+    file_state_as_page_returns = fs_api->poll(asked_as_it_hides);
 }
 
 static void check_hiding_the_page(void) {
@@ -971,7 +971,7 @@ static void check_hiding_the_page(void) {
                         "state = 'visible';"
                         "document.dispatchEvent(new Event('visibilitychange'));");
     CHECK(asked_as_it_hides.id != 0);
-    CHECK_EQ_INT(COG_FILE_PENDING, platform_api->file_poll(asked_as_it_hides));
+    CHECK_EQ_INT(COG_FILE_PENDING, fs_api->poll(asked_as_it_hides));
     platform_api->test_step();
     CHECK_EQ_INT(COG_FILE_READY, file_state_as_page_returns);
 }

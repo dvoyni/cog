@@ -8,7 +8,7 @@
 
 // ---- The device (device.c)
 
-// The hooks' functions, which cog_gfx_headless_plugin fills cog_gfx_hooks with, as base.h says of each hook: every
+// The hooks' functions, which headless's API constructor fills cog_gfx_hooks with, as base.h says of each hook: every
 // object is made at once and keeps none of its data, every write is taken and dropped, every shader and pipeline base
 // found right compiles, every pass, draw and dispatch base checked is dropped, and a read's bytes never come. has_device
 // is the api's too: the device is there from the start.
@@ -42,9 +42,6 @@ void cog_gfx_headless_encode_buffer_read(const cog_gfx_object *buffer, uint64_t 
 bool cog_gfx_headless_is_format_supported(cog_gfx_format format);
 const char *cog_gfx_headless_adapter_vendor(void);
 const char *cog_gfx_headless_adapter_name(void);
-
-// The api's wait_for_gpu: nothing was given to a GPU, so it returns at once.
-void cog_gfx_headless_wait_for_gpu(void);
 
 // The frames: the render callback runs from an acquire that gives a target to its present, as on builtin, and what it
 // draws, once base has checked it, is dropped.

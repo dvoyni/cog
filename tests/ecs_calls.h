@@ -61,8 +61,8 @@ static uint32_t test_ecs_calls_command_buffer_apply(cog_command_buffer buffer, c
     return test_ecs_calls_wrapped->command_buffer_apply(buffer, call);
 }
 
-// The plugin constructor: current with those calls counted, at current's version.
-static void *test_ecs_calls_ecs(const void *current, uint32_t *out_version) {
+// The API constructor: current with those calls counted, at current's version.
+static void *test_ecs_calls_ecs(void *, const void *current, uint32_t *out_version) {
     (void)out_version; // current's, which the wrapper reports as it is
     test_ecs_calls_wrapped = (const cog_ecs_api *)current;
     test_ecs_calls_api = *test_ecs_calls_wrapped;
@@ -80,7 +80,7 @@ static void *test_ecs_calls_ecs(const void *current, uint32_t *out_version) {
 // A child's composition: the builtins, then the counting ecs, and the apis filled.
 static inline void test_compose_counting_ecs(void) {
     cog_plugin_register_builtins();
-    cog_plugin_register(COG_ECS_API, test_ecs_calls_ecs);
+    cog_api_register(COG_ECS_API, test_ecs_calls_ecs, nullptr);
     test_get_apis();
 }
 

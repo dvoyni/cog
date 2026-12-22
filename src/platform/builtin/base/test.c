@@ -95,7 +95,7 @@ void cog_test_end(void) {
     cog_count_errors_by(nullptr);
 }
 
-bool cog_test_no_audio(void) {
+bool platform_is_test_without_audio(void) {
     return test.no_audio;
 }
 

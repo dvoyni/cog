@@ -100,7 +100,7 @@ static void read_now(reading *read) {
     read->position = platform_api->get_mouse_position();
     read->delta = platform_api->get_mouse_delta();
     read->wheel = platform_api->get_mouse_wheel();
-    snprintf(read->text, sizeof read->text, "%s", platform_api->get_text_input());
+    snprintf(read->text, sizeof read->text, "%s", text_input_api->get_text_input());
 }
 
 static void read_in_update(void *) {
@@ -737,7 +737,7 @@ static char text_read[16];
 
 static void read_events_and_text(void *payload) {
     read_events(payload);
-    snprintf(text_read, sizeof text_read, "%s", platform_api->get_text_input());
+    snprintf(text_read, sizeof text_read, "%s", text_input_api->get_text_input());
 }
 
 static int body_typing_a_backspace_b(void *) {
@@ -893,7 +893,7 @@ static char composition_read[most_readings][64];
 
 static void read_events_and_composition(void *payload) {
     if (updates_read < most_readings) {
-        cog_text_composition composition = platform_api->get_text_composition();
+        cog_text_composition composition = text_input_api->get_text_composition();
         snprintf(composition_read[updates_read], sizeof *composition_read, "\"%s\" %u-%u", composition.text,
                  composition.selection_start, composition.selection_end);
     }

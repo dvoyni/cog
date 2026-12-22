@@ -15,10 +15,10 @@
 // Whether the child runs builtin's audio, whose mix the test renders; headless's moves on by the steps alone.
 static bool is_rendered;
 
-// Runs check as the body on the audio constructor makes, each step a frame of the mix long.
-static void run_on(cog_plugin_constructor constructor, void (*check)(void)) {
-    is_rendered = constructor == cog_audio_builtin_plugin;
-    run_with_audio(constructor, &(cog_test_desc){.no_audio = true, .frame_time = 1.0f / rate}, nullptr, check);
+// Runs check as the body on the audio register_audio registers, each step a frame of the mix long.
+static void run_on(void (*register_audio)(void), void (*check)(void)) {
+    is_rendered = register_audio == cog_audio_builtin_register;
+    run_with_audio(register_audio, &(cog_test_desc){.no_audio = true, .frame_time = 1.0f / rate}, nullptr, check);
 }
 
 // Moves the mix on by frames, one at a time.
@@ -144,11 +144,11 @@ static void check_voices(void) {
 }
 
 TEST_CHILD(voices_on_builtin) {
-    run_on(cog_audio_builtin_plugin, check_voices);
+    run_on(cog_audio_builtin_register, check_voices);
 }
 
 TEST_CHILD(voices_on_headless) {
-    run_on(cog_audio_headless_plugin, check_voices);
+    run_on(cog_audio_headless_register, check_voices);
 }
 
 TEST(voices_end_on_the_same_frame_of_the_mix_on_builtin_and_on_headless) {
@@ -204,11 +204,11 @@ static const char errors[] = "ERROR: audio_api->sound_play: desc->volume is -1, 
                              "ERROR: audio_api->bus_set_volume: volume is -1, not 0 or more\n";
 
 TEST_CHILD(sounds_on_builtin) {
-    run_on(cog_audio_builtin_plugin, check_sounds);
+    run_on(cog_audio_builtin_register, check_sounds);
 }
 
 TEST_CHILD(sounds_on_headless) {
-    run_on(cog_audio_headless_plugin, check_sounds);
+    run_on(cog_audio_headless_register, check_sounds);
 }
 
 TEST(sounds_give_the_same_durations_states_and_errors_on_builtin_and_on_headless) {

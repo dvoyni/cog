@@ -52,8 +52,8 @@ static void test_scene_calls_debug_update(double step) {
     test_scene_calls_wrapped->debug_update(step);
 }
 
-// The plugin constructor: current with those calls counted, at current's version.
-static void *test_scene_calls_scene(const void *current, uint32_t *out_version) {
+// The API constructor: current with those calls counted, at current's version.
+static void *test_scene_calls_scene(void *, const void *current, uint32_t *out_version) {
     (void)out_version; // current's, which the wrapper reports as it is
     test_scene_calls_wrapped = (const cog_scene_api *)current;
     test_scene_calls_api = *test_scene_calls_wrapped;
@@ -70,7 +70,7 @@ static void *test_scene_calls_scene(const void *current, uint32_t *out_version) 
 // A child's composition: the builtins, then the counting scene, and the apis filled.
 static inline void test_compose_counting_scene(void) {
     cog_plugin_register_builtins();
-    cog_plugin_register(COG_SCENE_API, test_scene_calls_scene);
+    cog_api_register(COG_SCENE_API, test_scene_calls_scene, nullptr);
     test_get_apis();
 }
 

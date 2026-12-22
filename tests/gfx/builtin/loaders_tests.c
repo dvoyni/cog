@@ -5,7 +5,7 @@
 // compile and a TTF that is no font each fail their id, logged once with it; a game's loaders registered before
 // cog_test_run replace the built-ins for the same pattern, or take a more specific one; and ids unloaded to 0 draw
 // nothing until got again into the same handles. Probes draw into a 16 x 16 target: the texture's last mip over its
-// top half, and the buffer's quad, green, over its bottom left quarter. The loaders are gfx's plugin constructor's: a
+// top half, and the buffer's quad, green, over its bottom left quarter. The loaders are gfx's plugin's: a
 // composition without gfx has none of them, and each reaches gfx through the registry, so a gfx wrapped after the
 // builtins sees each file's create.
 
@@ -351,14 +351,14 @@ TEST(an_id_unloaded_to_0_draws_nothing_and_a_get_loads_it_again_into_the_same_ha
     check_child(&child);
 }
 
-// ---- registered by gfx's plugin constructor
+// ---- registered by gfx's plugin
 
 // One id of each of gfx's patterns.
 static const char *const of_each_pattern[] = {"a.png", "a.jpg", "a.wgsl", "a.ttf", "a.otf", "a.bin"};
 
 TEST_CHILD(matches_without_and_with_gfx) {
-    cog_plugin_register(COG_CORE_API, cog_core_builtin_plugin);
-    cog_plugin_register(COG_PLATFORM_API, cog_platform_builtin_plugin);
+    cog_core_builtin_register();
+    cog_platform_builtin_register();
     cog_plugin_loader loader;
     char tie[256] = "";
     // Without gfx, core's "*" takes every one of them.
@@ -367,7 +367,7 @@ TEST_CHILD(matches_without_and_with_gfx) {
         CHECK(loader.fn == cog_data_load);
     }
     // gfx registered: its own loader each, reading its file.
-    cog_plugin_register(COG_GFX_API, cog_gfx_builtin_plugin);
+    cog_gfx_builtin_register();
     for (size_t i = 0; i < COUNT(of_each_pattern); i++) {
         CHECK(cog_plugin_match_loader(of_each_pattern[i], &loader, tie, sizeof tie));
         CHECK(loader.fn != cog_data_load);

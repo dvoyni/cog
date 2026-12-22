@@ -83,7 +83,7 @@ static void check_defaults(void) {
     CHECK(platform_api->has_window_focus());
     CHECK(!platform_api->is_window_minimized());
     CHECK(!platform_api->is_window_fullscreen());
-    CHECK_EQ_FLOAT(0, platform_api->get_window_keyboard_area().h, 0);
+    CHECK_EQ_FLOAT(0, text_input_api->get_keyboard_area().h, 0);
     step();
     CHECK_EQ_INT(0, resizes + focus_gains + focus_losses);
     CHECK_EQ_UINT(2, updates);
@@ -252,10 +252,10 @@ static void check_requests(void) {
     platform_api->set_cursor(COG_CURSOR_HAND);
     CHECK_EQ_INT(COG_CURSOR_HAND, platform_api->get_cursor());
     platform_api->set_cursor_visible(false);
-    platform_api->set_text_input(COG_TEXT_INPUT_EMAIL);
-    platform_api->set_text_input_area((cog_rect){1, 2, 3, 4}, 1);
+    text_input_api->set_text_input(COG_TEXT_INPUT_EMAIL);
+    text_input_api->set_text_input_area((cog_rect){1, 2, 3, 4}, 1);
     // A scheme no program answers, were it asked.
-    platform_api->open_url("cog-test:nothing");
+    browser_api->open_url("cog-test:nothing", 0);
     platform_api->vibrate(1, 1);
     platform_api->set_keep_awake(false);
     platform_api->set_keep_awake(true);
@@ -265,7 +265,7 @@ static void check_requests(void) {
     CHECK(platform_api->is_gamepad_connected(2));
     CHECK_EQ_STR("", platform_api->gamepad_get_name(2));
     CHECK_EQ_STR("Q", platform_api->key_get_label(COG_KEY_Q));
-    CHECK_EQ_STR("", platform_api->get_text_input());
+    CHECK_EQ_STR("", text_input_api->get_text_input());
     step();
     CHECK_EQ_INT(0, resizes + focus_gains + focus_losses);
 }
@@ -320,26 +320,26 @@ static void check_frames(void) {
     CHECK_EQ_INT(1, TEST_GFX_CALLS(open_offscreen));
 }
 
-// The gfx constructor makes beneath the counting wrapper, whatever desc says of offscreen.
-static void run_rendering(cog_plugin_constructor constructor, bool offscreen) {
+// The gfx register_gfx registers beneath the counting wrapper, whatever desc says of offscreen.
+static void run_rendering(void (*register_gfx)(void), bool offscreen) {
     compose_core_and_headless_platform();
-    cog_plugin_register(COG_GFX_API, constructor);
-    cog_plugin_register(COG_GFX_API, test_gfx_calls_gfx);
+    register_gfx();
+    cog_api_register(COG_GFX_API, test_gfx_calls_gfx, nullptr);
     test_get_apis();
     platform_api->on_render(render_clearing, nullptr);
     run_checking(&(cog_test_desc){.size = {64, 32}, .offscreen = offscreen}, check_frames);
 }
 
 TEST_CHILD(renders_with_builtin_gfx) {
-    run_rendering(cog_gfx_builtin_plugin, false);
+    run_rendering(cog_gfx_builtin_register, false);
 }
 
 TEST_CHILD(renders_with_builtin_gfx_asked_offscreen) {
-    run_rendering(cog_gfx_builtin_plugin, true);
+    run_rendering(cog_gfx_builtin_register, true);
 }
 
 TEST_CHILD(renders_with_headless_gfx) {
-    run_rendering(cog_gfx_headless_plugin, false);
+    run_rendering(cog_gfx_headless_register, false);
 }
 
 TEST(each_step_renders_into_builtin_gfx_s_offscreen_target_at_the_virtual_window_s_size_through_a_device_loss) {

@@ -9,6 +9,7 @@
 #include "gfx.h"
 #include "ecs.h"
 #include "scene.h"
+#include "text_input.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -381,7 +382,7 @@ typedef struct cog_ui_api {
     // and the field disabled, gone or out of sight end it; Enter, or the press action on the field edited, submits and
     // ends it, but in a multi-line field, where Enter breaks the line and the press action ends it unsubmitted, unless
     // it has COG_UI_FIELD_SUBMIT_ON_ENTER; a repeat never submits. A key held as it starts types nothing until it is
-    // released. Focus a click gave the field goes back as editing ends. ui turns platform's text input on, of the
+    // released. Focus a click gave the field goes back as editing ends. ui turns text input on, of the
     // field's kind, as editing starts, and off as it ends. ui_api->start_editing and ui_api->stop_editing move no
     // focus, and what they do is told at the next ui_api->input.
     void (*start_editing)(cog_ui ui, cog_entity entity);   // a field the last ui_api->update laid out in sight; nothing for a disabled one; fails for what is no field
@@ -408,12 +409,12 @@ typedef struct cog_ui_api {
 
 static inline const cog_ui_api *cog_ui_api_get(void);   // the registered ui at this header's version, or NULL
 
-// ui's plugin constructor, which cog_plugin_register_builtins registers under COG_UI_API, after scene's: it replaces
-// current with cog's ui. Requires core, ecs, scene, gfx and platform.
-COG_API void *cog_ui_builtin_plugin(const void *current, uint32_t *out_version);
+// Registers ui's plugin, which cog_plugin_register_builtins does after scene's: cog's ui, under COG_UI_API, in the
+// place of whatever is there. Requires core, ecs, scene, gfx, platform and text_input.
+COG_API void cog_ui_builtin_register(void);
 
 static inline const cog_ui_api *cog_ui_api_get(void) {
-    return (const cog_ui_api *)cog_plugin_get(COG_UI_API, COG_UI_API_VERSION);
+    return (const cog_ui_api *)cog_api_get(COG_UI_API, COG_UI_API_VERSION);
 }
 
 #ifdef __cplusplus

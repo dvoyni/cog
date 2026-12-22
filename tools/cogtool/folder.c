@@ -4,7 +4,8 @@
 //     <out>/
 //         <executable>, and cog.dll or libcog.so beside it where it loads one, which Windows finds beside the exe and
 //             Linux through the executable's rpath of $ORIGIN
-//         the --files folder's files and NOTICES.txt, where cog_fs_create_disk("") reads
+//         the --files folder's files, the --plugin-files folders' lib and res, and NOTICES.txt, where
+//             fs_api->create_disk("") reads
 //         on Linux, <executable>.desktop and icons/hicolor/<size>x<size>/apps/<executable>.png
 //
 // On Windows, --resources <folder> also writes icon.ico and resources.rc into that folder, for the game's build to
@@ -98,8 +99,37 @@ static size_t pe_offset(const uint8_t *pe, size_t size, size_t sections, uint16_
     return 0;
 }
 
-// Fails naming path unless it is a PE executable for x86_64 or arm64; whether it imports cog.dll.
-static bool check_exe(const char *path) {
+// Whether the PE's import descriptor at descriptor, an offset in its size bytes, imports Steam's plugin's register
+// function by name.
+static bool imports_steam_register(const uint8_t *pe, size_t size, size_t sections, uint16_t section_count,
+                                   size_t descriptor) {
+    // Its import lookup table's address, or its import address table's where a linker leaves the first out.
+    uint32_t lookups = read_le32(pe + descriptor);
+    if (!lookups) lookups = read_le32(pe + descriptor + 16);
+    // Each entry, 8 bytes, a name's address, or an ordinal where its top bit is set, until one of zeros.
+    for (;; lookups += 8) {
+        size_t at = pe_offset(pe, size, sections, section_count, lookups);
+        if (!at || at > size - 8) return false;
+        uint32_t name = read_le32(pe + at), name_high = read_le32(pe + at + 4);
+        if (!name && !name_high) return false;
+        if (name_high) continue;
+        // Two bytes of hint, then the name.
+        at = pe_offset(pe, size, sections, section_count, name);
+        const uint8_t *end = at && at < size - 2 ? memchr(pe + at + 2, '\0', size - at - 2) : nullptr;
+        if (end && has_steam_register_name(pe + at + 2, (size_t)(end - (pe + at + 2)) + 1)) return true;
+    }
+}
+
+// What cogtool reads of an exe.
+typedef struct exe_file {
+    uint16_t machine;
+    const char *part;          // its system and CPU, as cog's zips name them
+    bool loads_cog;            // it imports cog.dll
+    bool imports_steam_plugin; // from it, Steam's plugin's register function
+} exe_file;
+
+// Reads the exe at path, failing naming it unless it is a PE executable for x86_64 or arm64.
+static exe_file read_exe(const char *path) {
     size_t size;
     uint8_t *pe = read_whole(path, &size);
     if (size < 64 || pe[0] != 'M' || pe[1] != 'Z') not_exe(path, "not a PE file");
@@ -114,6 +144,7 @@ static bool check_exe(const char *path) {
         snprintf(why, sizeof why, "a PE for machine %#x", machine);
         not_exe(path, why);
     }
+    exe_file exe = {.machine = machine, .part = machine == pe_machine_amd64 ? "windows-x86_64" : "windows-aarch64"};
     // The optional header, PE32+, and its data directories, the import table's the second.
     size_t optional = header + 24, sections = optional + optional_size;
     if (optional_size < 120 || sections + 40 * (size_t)section_count > size) not_exe(path, "its headers are cut short");
@@ -121,23 +152,25 @@ static bool check_exe(const char *path) {
     uint32_t directory_count = read_le32(pe + optional + 108);
     if (directory_count < 2 || optional_size < 112 + 16) {
         free(pe);
-        return false;
+        return exe;
     }
     uint32_t imports = read_le32(pe + optional + 112 + 8);
 
     // Each import descriptor, 20 bytes, its DLL's name's address at 12, until one with none.
-    bool loads = false;
     for (uint32_t descriptor = imports; imports; descriptor += 20) {
-        size_t at = pe_offset(pe, size, sections, section_count, descriptor);
-        if (!at || at > size - 20) not_exe(path, "its imports are cut short");
-        uint32_t name = read_le32(pe + at + 12);
+        size_t entry = pe_offset(pe, size, sections, section_count, descriptor);
+        if (!entry || entry > size - 20) not_exe(path, "its imports are cut short");
+        uint32_t name = read_le32(pe + entry + 12);
         if (!name) break;
-        at = pe_offset(pe, size, sections, section_count, name);
+        size_t at = pe_offset(pe, size, sections, section_count, name);
         if (!at || !memchr(pe + at, '\0', size - at)) not_exe(path, "its imports are cut short");
-        loads = loads || same_name((const char *)pe + at, cog_dll);
+        if (!same_name((const char *)pe + at, cog_dll)) continue;
+        exe.loads_cog = true;
+        exe.imports_steam_plugin =
+            exe.imports_steam_plugin || imports_steam_register(pe, size, sections, section_count, entry);
     }
     free(pe);
-    return loads;
+    return exe;
 }
 
 // The fixed version Windows gives a file: the leading numbers of version, up to four, the rest 0, so that 1.2.3-beta
@@ -167,8 +200,11 @@ void windows_check(bundle *b) {
     }
     // Given --resources alone, there is no exe to bundle.
     if (b->binary_count == 0) return;
+    exe_file exe = read_exe(b->binaries[0]);
+    ship_plugin_files(b, exe.part);
     check_place(b, base_name(b->binaries[0]));
-    if (check_exe(b->binaries[0])) find_library(b, cog_dll);
+    if (exe.loads_cog) find_library(b, cog_dll);
+    check_steam(b, exe.imports_steam_plugin, exe.machine == pe_machine_arm64 ? nullptr : "steam_api64.dll", exe.part);
 }
 
 // The sizes of the exe's icon: the small and large icons at 100, 125, 150 and 200 percent, and Explorer's largest,
@@ -292,9 +328,10 @@ static const char libcog_so[] = "libcog.so";
     fail("%s: not an ELF executable for x86_64 or arm64: %s", path, why);
 }
 
-// Fails naming path unless it is a 64-bit little-endian ELF executable for x86_64 or arm64, or one that loads
-// libcog.so without an rpath of $ORIGIN, where the bundle puts it; whether it loads libcog.so.
-static bool check_elf(const char *path) {
+// Reads the ELF file at path, failing naming it unless it is a 64-bit little-endian ELF executable for x86_64 or arm64,
+// or where it loads libcog.so without an rpath of $ORIGIN, where the bundle puts it. Its system and CPU go into *part,
+// as cog's zips name them.
+static elf_file read_elf_executable(const char *path, const char **part) {
     elf_file elf;
     const char *problem = read_elf(path, &elf);
     if (problem) not_elf(path, problem);
@@ -310,7 +347,8 @@ static bool check_elf(const char *path) {
         fail("%s: it loads %s without an rpath of $ORIGIN, so it would not find it beside it in the bundle; link it "
              "with -Wl,-rpath,'$ORIGIN'",
              path, libcog_so);
-    return elf.needs_libcog;
+    *part = elf.machine == elf_machine_x86_64 ? "linux-x86_64" : "linux-aarch64";
+    return elf;
 }
 
 // The sizes of the hicolor icons.
@@ -333,6 +371,9 @@ static char *desktop_name(const char *executable) {
 }
 
 void linux_check(bundle *b) {
+    const char *part;
+    elf_file elf = read_elf_executable(b->binaries[0], &part);
+    ship_plugin_files(b, part);
     const char *executable = base_name(b->binaries[0]);
     check_place(b, executable);
     char *desktop = desktop_name(executable);
@@ -343,7 +384,8 @@ void linux_check(bundle *b) {
         check_place(b, icon);
         free(icon);
     }
-    if (check_elf(b->binaries[0])) find_library(b, libcog_so);
+    if (elf.needs_libcog) find_library(b, libcog_so);
+    check_steam(b, elf.imports_steam_plugin, "libsteam_api.so", part);
 }
 
 // Writes text as a desktop entry's string: a backslash, a newline, a tab and a carriage return escaped, and a leading

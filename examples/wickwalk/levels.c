@@ -2,7 +2,7 @@
 // setting, its name, a space and its value:
 //
 //   name    the level's name, which the floor's top left shows
-//   map     the path of its map, read with platform_api->resource_read
+//   map     the path of its map, read with fs_api->resource_read
 //   wisps   how many wisps its first round has
 //   speed   how fast they drift then, in art pixels a second
 //   cube    the material of its cube stones, an id under materials/
@@ -194,7 +194,7 @@ static void load_level(void *, cog_resource res, const char *id, cog_bytes file,
         core_api->resource_fail(res, "it lacks one of its settings: name, map, wisps, speed, cube and sphere");
         return;
     }
-    platform_api->resource_read(res, draft->map, map_read, draft);
+    fs_api->resource_read(res, draft->map, map_read, draft);
 }
 
 void levels_register(void) {

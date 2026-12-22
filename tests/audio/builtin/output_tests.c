@@ -89,11 +89,11 @@ static void fake_close(void) {
     fake.real_open = false;
 }
 
-// Runs check as the body, offscreen with an audio device whose outputs are the fake's, rendering nothing. The web has
-// no outputs of cog's, so its tests of them skip.
-static void run_on_the_fake(const char *default_output, void (*check)(void)) {
+// Runs check as the body, offscreen with the fake's outputs as the system's, and with no_audio none asked for,
+// rendering nothing. The web has no outputs of cog's, so its tests of them skip.
+static void run_with_the_fake(const char *default_output, bool no_audio, void (*check)(void)) {
 #if defined(__wasm__)
-    (void)default_output, (void)check;
+    (void)default_output, (void)no_audio, (void)check;
 #else
     real = cog_audio_output;
     fake.default_output = default_output;
@@ -101,9 +101,13 @@ static void run_on_the_fake(const char *default_output, void (*check)(void)) {
     core_api->on_log(hear_log, nullptr);
     checks = check;
     cog_hooks.acquire = acquire_none;
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_checking, nullptr));
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = no_audio}, body_checking, nullptr));
     CHECK_EQ_UINT(0, errors_logged);
 #endif
+}
+
+static void run_on_the_fake(const char *default_output, void (*check)(void)) {
+    run_with_the_fake(default_output, false, check);
 }
 
 static const char no_output[] = "audio: no output, so no sound until one appears: the fake has none";
@@ -456,6 +460,53 @@ TEST(on_ios_a_route_change_as_the_old_output_goes_leaves_the_output_playing_and_
 #else
     SKIP("the audio session is iOS's");
 #endif
+}
+
+// The mix's notices start before the body and stop after it, and the output closes as the loop stops. With no_audio
+// neither starts, whatever plays and through a suspend and a resume.
+
+static void hear_watching(bool watching) {
+    heard(watching ? "watched" : "unwatched");
+}
+
+static void check_playing_through_a_suspend(void) {
+    CHECK(audio_api->sound_play(decoded(), &(cog_voice_desc){.loop = true}).id);
+    CHECK(platform_api->test_step());
+    platform_api->test_app_suspend();
+    CHECK(platform_api->test_step());
+    platform_api->test_app_resume();
+    CHECK(platform_api->test_step());
+}
+
+TEST_CHILD(starts_and_stops_on_an_output) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    fake.watch = hear_watching;
+    run_on_the_fake("speakers", check_playing_through_a_suspend);
+    CHECK_EQ_STR("watched speakers closed speakers unwatched closed ", fake.heard);
+}
+
+TEST(the_mix_watches_the_outputs_from_the_loops_start_to_its_stop_which_closes_the_output) {
+    SKIP_ON_WEB(web_has_no_outputs);
+    struct test_child child;
+    SPAWN(starts_and_stops_on_an_output, &child);
+    check_child(&child);
+}
+
+TEST_CHILD(starts_and_stops_without_an_output) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    fake.watch = hear_watching;
+    run_with_the_fake("speakers", true, check_playing_through_a_suspend);
+    CHECK_EQ_STR("", fake.heard);
+    CHECK_EQ_UINT(0, warnings);
+}
+
+TEST(a_test_with_no_audio_opens_and_watches_no_output) {
+    SKIP_ON_WEB(web_has_no_outputs);
+    struct test_child child;
+    SPAWN(starts_and_stops_without_an_output, &child);
+    check_child(&child);
 }
 
 // A suspend closes the output, a notice meanwhile opens none, and the resume opens the default as it is then, the voice

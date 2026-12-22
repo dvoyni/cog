@@ -508,7 +508,7 @@ static int ask_text_input = -1;
 static void update_typing(void *) {
     focused_in_update = platform_api->has_window_focus();
     if (ask_text_input < 0) return;
-    platform_api->set_text_input(ask_text_input ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
+    text_input_api->set_text_input(ask_text_input ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
     ask_text_input = -1;
 }
 
@@ -576,13 +576,13 @@ static void type_on_us(const char *text) {
 }
 
 static void copy_text(char *text, size_t size) {
-    snprintf(text, size, "%s", platform_api->get_text_input());
+    snprintf(text, size, "%s", text_input_api->get_text_input());
 }
 
 // The text the last step's update read, appended to text.
 static void append_text(char *text, size_t size) {
     size_t length = strlen(text);
-    snprintf(text + length, size - length, "%s", platform_api->get_text_input());
+    snprintf(text + length, size - length, "%s", text_input_api->get_text_input());
 }
 
 // Typed while on, then at the update after, and typed while off, with the keys still read.
@@ -851,7 +851,7 @@ static char locations_by_x11[64], location_expected[64];
 static int body_placing_candidates(void *) {
     if (!standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES)) return 3;
     if (!focus_cogs_window()) return 1;
-    platform_api->set_text_input_area((cog_rect){20, 30, 100, 16}, 5);
+    text_input_api->set_text_input_area((cog_rect){20, 30, 100, 16}, 5);
     turn_text_input(true);
     settle_ibus();
     cog_ibus_sync();

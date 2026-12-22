@@ -1062,7 +1062,7 @@ BODY(clicking_through_platform)
 
 TEST_CHILD(clicks_through_a_counting_platform) {
     test_register_headless();
-    cog_plugin_register(COG_PLATFORM_API, test_platform_calls_platform);
+    cog_api_register(COG_PLATFORM_API, test_platform_calls_platform, nullptr);
     test_compose_stand_ins();
     run_ui(body_clicking_through_platform);
 }
