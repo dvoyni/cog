@@ -137,11 +137,14 @@ typedef struct bundle {
     const char *orientation, *target_sdk, *keystore, *key_alias, *keystore_password, *key_password;
     const char **permissions; // each --permission, in order
     size_t permission_count;
+    const char **plugin_folders; // each --plugin-files, in order
+    size_t plugin_folder_count;
     const char **binaries;
     size_t binary_count; // 0 only for bundle windows given --resources
     const char *library; // the dynamic libcog the binary loads, which the bundle ships, from --cog; NULL for none
     icons icons;
-    found_file *shipped; // the files at the read-only disk root, as shipped_files gives them
+    // The files at the read-only disk root, as shipped_files gives them, then those ship_plugin_files adds.
+    found_file *shipped;
     size_t shipped_count;
 } bundle;
 
@@ -164,8 +167,14 @@ found_file file_at(const char *source, const char *path);
 // Copies each file to its path under root, making folders where missing.
 void copy_files(const found_file *files, size_t count, const char *root);
 
-// Fails where a file the bundle ships from the files folder is in the place of path, which it writes: at path, in a
-// folder path needs, or beneath path as a folder.
+// Adds to b->shipped the files of the part named part of each --plugin-files folder, those under its lib/ and res/,
+// each by its path under them. bundle_read takes the parts all/ and <os>/, and each platform's check <os>-<cpu>/, named
+// as cog's zips are, once it knows the binary's CPU and before its check_place. Fails naming a bin/, a library where
+// the platform takes none, or both files where one is in the place of another.
+void ship_plugin_files(bundle *b, const char *part);
+
+// Fails where a file the bundle ships from a folder it is given is in the place of path, which it writes: at path,
+// in a folder path needs, or beneath path as a folder.
 void check_place(const bundle *b, const char *path);
 
 // The outermost of path and the folders above it that are missing, which making path makes, from allocate; NULL
@@ -190,7 +199,7 @@ void macos_write(bundle *b);
 
 // Checks what bundle windows alone takes: --version's leading numbers each 65535 at most; the binary, where given, a
 // PE executable for x86_64 or arm64, and the cog zip's lib/cog.dll, as b->library, where it imports cog.dll; and no
-// file of the files in the place of either.
+// file of the files in the place of either. Ships the plugin files of the exe's CPU.
 void windows_check(bundle *b);
 
 // Writes icon.ico and resources.rc into --resources' folder where given, and the folder into b->out where there is a
@@ -199,7 +208,7 @@ void windows_write(bundle *b);
 
 // Checks what bundle linux alone takes: the binary an ELF executable for x86_64 or arm64, and the cog zip's
 // lib/libcog.so, as b->library, where it loads libcog.so, with an rpath of $ORIGIN; and no file of the files in the
-// place of what the bundle writes.
+// place of what the bundle writes. Ships the plugin files of the executable's CPU.
 void linux_check(bundle *b);
 
 // Writes the folder into b->out, with the .desktop entry and the hicolor icons (architecture.md, Shipping: Linux).
@@ -229,7 +238,7 @@ void android_write(bundle *b);
 // ---- the web, in web.c
 
 // Checks what bundle web alone takes: the binary a wasm module exporting _initialize, as a reactor does, and the
-// cog zip's cog.js.
+// cog zip's cog.js. Ships the plugin files of web-wasm32.
 void web_check(bundle *b);
 
 // Writes the page, cog.js, game.wasm, the favicon, the files and the notices into b->out (architecture.md, Shipping:
@@ -356,6 +365,10 @@ entry_kind system_kind(const char *path);
 
 // Makes the folder at path, whose parent is there; false with system_error() saying why, unless it is there already.
 bool system_make_folder(const char *path);
+
+// path from the root: joined with the current folder where it is relative, from allocate. For messages, so path as it
+// is where the system gives none.
+char *system_make_full_path(const char *path);
 
 // fopen with the path in UTF-8; NULL with system_error() saying why.
 FILE *system_open(const char *path, const char *mode);

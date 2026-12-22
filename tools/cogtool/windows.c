@@ -113,6 +113,17 @@ entry_kind system_kind(const char *path) {
     return attributes & FILE_ATTRIBUTE_DIRECTORY ? entry_folder : entry_file;
 }
 
+char *system_make_full_path(const char *path) {
+    wchar_t *wide = widen(path);
+    DWORD capacity = GetFullPathNameW(wide, 0, nullptr, nullptr);
+    wchar_t *full_path = allocate((capacity + 1) * sizeof *full_path);
+    DWORD length = GetFullPathNameW(wide, capacity, full_path, nullptr);
+    char *text = length > 0 && length < capacity ? narrow(full_path) : join("", path);
+    free(full_path);
+    free(wide);
+    return text;
+}
+
 bool system_make_folder(const char *path) {
     wchar_t *wide = widen(path);
     bool ok = CreateDirectoryW(wide, nullptr) || GetLastError() == ERROR_ALREADY_EXISTS;

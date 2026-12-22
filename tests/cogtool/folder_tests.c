@@ -1,8 +1,9 @@
 // cogtool bundle windows and linux (architecture.md, Shipping: Windows and Linux), through its command line: their
-// refusals, the folders, icon.ico, resources.rc, the .desktop entry and the hicolor icons on every host, with fake
-// binaries; on Windows and Linux, the game the build passes bundled and run from its folder, and on Windows its exe,
-// which links the resources cogtool wrote for it, read by PowerShell; and desktop-file-validate where it is installed.
-// The build passes, after cogtool's arguments, the game linked statically and dynamically, then the dynamic library.
+// refusals, the folders, --plugin-files, icon.ico, resources.rc, the .desktop entry and the hicolor icons on every
+// host, with fake binaries; on Windows and Linux, the game the build passes bundled and run from its folder, and on
+// Windows its exe, which links the resources cogtool wrote for it, read by PowerShell; and desktop-file-validate where
+// it is installed. The build passes, after cogtool's arguments, the game linked statically and dynamically, then the
+// dynamic library.
 
 // getenv, setenv and unsetenv, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
@@ -14,8 +15,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include <direct.h>
+#else
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 // ---- the inputs, in the scratch folder
@@ -332,6 +336,160 @@ SCRATCH_TEST(the_linux_folder_holds_the_executable_libcog_so_the_files_the_deskt
     game = fake_elf("static game", "libc.so.6", nullptr);
     BUNDLE_OK("linux", in, game);
     check_folder(&in, game, nullptr, "libcog.so");
+}
+
+// ---- --plugin-files, on every host
+
+// What cogtool says of a file, at path, in the place of another.
+static const char *format_in_place_of(const char *path, const char *other) {
+    static char text[2 * sizeof(path_buffer) + 64];
+    snprintf(text, sizeof text, "%s: in the place of %s in the bundle", path, other);
+    return text;
+}
+
+SCRATCH_TEST(plugin_files_ship_what_all_the_system_and_its_cpu_hold_beside_the_executable_and_nothing_else) {
+    // A file of its own in every part, a library or not, each at a path under lib/ or res/.
+    static const char *const parts[] = {
+        "all",     "linux",          "linux-x86_64",    "linux-aarch64", "linux-riscv64",
+        "windows", "windows-x86_64", "windows-aarch64", "macos-aarch64", "web",
+    };
+    constexpr size_t part_count = sizeof parts / sizeof *parts;
+    for (size_t i = 0; i < part_count; i++) {
+        path_buffer name;
+        snprintf(name, sizeof name, "plugin/%s/lib/lib-%s", parts[i], parts[i]);
+        CHECK(write_scratch(name, parts[i]));
+        snprintf(name, sizeof name, "plugin/%s/res/licenses/res-%s", parts[i], parts[i]);
+        CHECK(write_scratch(name, parts[i]));
+    }
+    CHECK(write_scratch("plugin/all/res/.hidden", "hidden"));
+    CHECK(write_scratch("plugin/all/readme.txt", "of no kind"));
+    CHECK(write_scratch("second/all/res/second.txt", "second"));
+
+    const char *amd64 = in_scratch("amd64.exe"), *arm64 = in_scratch("arm64.exe");
+    const char *x86_64 = in_scratch("x86_64 game"), *aarch64 = in_scratch("aarch64 game");
+    CHECK(write_pe(amd64, pe_amd64, false, nullptr) && write_pe(arm64, pe_arm64, false, nullptr));
+    CHECK(write_elf(x86_64, 2, elf_x86_64, elf_dyn, true, nullptr, nullptr));
+    CHECK(write_elf(aarch64, 2, elf_aarch64, elf_dyn, true, nullptr, nullptr));
+    const struct {
+        const char *platform, *binary, *cpu;
+    } targets[] = {
+        {"windows", amd64, "windows-x86_64"},
+        {"windows", arm64, "windows-aarch64"},
+        {"linux", x86_64, "linux-x86_64"},
+        {"linux", aarch64, "linux-aarch64"},
+    };
+    for (size_t t = 0; t < sizeof targets / sizeof *targets; t++) {
+        inputs in = make_inputs(targets[t].cpu, nullptr, nullptr);
+        BUNDLE_OK(targets[t].platform, in, "--plugin-files", in_scratch("plugin"), "--plugin-files",
+                  in_scratch("second"), targets[t].binary);
+        check_folder(&in, targets[t].binary, nullptr, "libcog.so");
+        CHECK(has_text(in_folder(in.out, "second.txt"), "second"));
+        CHECK(!exists(in_folder(in.out, ".hidden")));
+        CHECK(!exists(in_folder(in.out, "readme.txt")));
+        for (size_t i = 0; i < part_count; i++) {
+            bool taken = strcmp(parts[i], "all") == 0 || strcmp(parts[i], targets[t].platform) == 0 ||
+                         strcmp(parts[i], targets[t].cpu) == 0;
+            path_buffer library, resource;
+            snprintf(library, sizeof library, "lib-%s", parts[i]);
+            snprintf(resource, sizeof resource, "licenses/res-%s", parts[i]);
+            CHECK_EQ_INT(taken, exists(in_folder(in.out, library)));
+            CHECK_EQ_INT(taken, exists(in_folder(in.out, resource)));
+            if (!taken) continue;
+            CHECK(has_text(in_folder(in.out, library), parts[i]));
+            CHECK(has_text(in_folder(in.out, resource), parts[i]));
+        }
+    }
+}
+
+SCRATCH_TEST(plugin_files_refuses_a_folder_not_there_with_its_full_path_a_file_and_a_bin_in_what_the_target_takes) {
+    inputs in = make_inputs("out", nullptr, nullptr);
+    const char *game = fake_elf("game", nullptr, nullptr);
+    path_buffer current, full;
+#if defined(_WIN32)
+    CHECK(_getcwd(current, sizeof current));
+    snprintf(full, sizeof full, "--plugin-files no such/folder: cannot find %s\\no such\\folder: ", current);
+#else
+    CHECK(getcwd(current, sizeof current));
+    snprintf(full, sizeof full, "--plugin-files no such/folder: cannot find %s/no such/folder: ", current);
+#endif
+    BUNDLE_FAILS("linux", in, full, "--plugin-files", "no such/folder", game);
+    BUNDLE_FAILS("linux", in, "--plugin-files: needs a value", game, "--plugin-files");
+    BUNDLE_FAILS("linux", in, "not a folder", "--plugin-files", write_scratch("a file", "x"), game);
+
+    static const char *const bins[] = {"top/bin", "every/all/bin", "system/linux/bin", "cpu/linux-x86_64/bin"};
+    for (size_t i = 0; i < sizeof bins / sizeof *bins; i++) {
+        path_buffer tool, folder;
+        snprintf(tool, sizeof tool, "%s/tool", bins[i]);
+        CHECK(write_scratch(tool, "x"));
+        snprintf(folder, sizeof folder, "%.*s", (int)strcspn(bins[i], "/"), bins[i]);
+        BUNDLE_FAILS("linux", in, bins[i], "--plugin-files", in_scratch(folder), game);
+    }
+    // Another target's is not read.
+    CHECK(write_scratch("other/windows/bin/tool.exe", "x"));
+    BUNDLE_OK("linux", in, "--plugin-files", in_scratch("other"), game);
+}
+
+SCRATCH_TEST(plugin_files_refuses_a_file_brought_twice_naming_both_and_one_the_bundle_writes) {
+    inputs in = make_inputs("out", nullptr, nullptr);
+    const char *game = fake_elf("game", nullptr, nullptr);
+    const char *first = in_scratch("first"), *second = in_scratch("second");
+    const char *one = write_scratch("first/all/res/font.txt", "one");
+
+    // By two folders, by two parts of one, as a library and not, and by one and --files.
+    const char *two = write_scratch("second/linux/res/font.txt", "two");
+    BUNDLE_FAILS("linux", in, format_in_place_of(two, one), "--plugin-files", first, "--plugin-files", second, game);
+    two = write_scratch("first/linux-x86_64/res/font.txt", "two");
+    BUNDLE_FAILS("linux", in, format_in_place_of(two, one), "--plugin-files", first, game);
+    system_remove(two);
+    two = write_scratch("first/linux/lib/font.txt", "two");
+    BUNDLE_FAILS("linux", in, format_in_place_of(two, one), "--plugin-files", first, game);
+    system_remove(two);
+    BUNDLE_OK("linux", in, "--plugin-files", first, game);
+    CHECK(system_remove_tree(in.out));
+    two = write_scratch("files/font.txt", "the game's");
+    BUNDLE_FAILS("linux", in, format_in_place_of(one, two), "--plugin-files", first, game);
+    system_remove(two);
+
+    // A file where another's folder goes.
+    one = write_scratch("above/all/res/place", "a file");
+    two = write_scratch("beneath/all/res/place/inside.txt", "in a folder");
+    BUNDLE_FAILS("linux", in, format_in_place_of(two, one), "--plugin-files", in_scratch("above"), "--plugin-files",
+                 in_scratch("beneath"), game);
+
+    // What the bundle writes itself, and the notices.
+    CHECK(write_scratch("executable/all/lib/game", "x"));
+    BUNDLE_FAILS("linux", in, "in the place of game,", "--plugin-files", in_scratch("executable"), game);
+    CHECK(write_scratch("notices/all/res/NOTICES.txt", "x"));
+    BUNDLE_FAILS("linux", in, "cog/NOTICES.txt in the bundle", "--plugin-files", in_scratch("notices"), game);
+}
+
+SCRATCH_TEST(windows_plugin_files_differing_only_in_case_are_one_file_and_linux_ones_two) {
+    inputs in = make_inputs("out", nullptr, nullptr);
+    const char *one = write_scratch("first/all/res/Licenses/LICENSE.txt", "one");
+    const char *two = write_scratch("second/all/res/licenses/License.txt", "two");
+    const char *first = in_scratch("first"), *second = in_scratch("second"), *exe = fake_exe("game.exe", nullptr);
+    BUNDLE_FAILS("windows", in, format_in_place_of(two, one), "--plugin-files", first, "--plugin-files", second, exe);
+    CHECK(write_scratch("third/windows/lib/GAME.EXE", "x"));
+    BUNDLE_FAILS("windows", in, "in the place of game.exe,", "--plugin-files", in_scratch("third"), exe);
+#if defined(__linux__)
+    BUNDLE_OK("linux", in, "--plugin-files", first, "--plugin-files", second, fake_elf("game", nullptr, nullptr));
+    CHECK(has_text(in_folder(in.out, "Licenses/LICENSE.txt"), "one"));
+    CHECK(has_text(in_folder(in.out, "licenses/License.txt"), "two"));
+#endif
+}
+
+SCRATCH_TEST(plugin_files_beside_resources_alone_are_checked_in_all_and_windows) {
+    inputs in = make_inputs("out", nullptr, nullptr);
+    const char *resources = in_scratch("resources");
+    const char *one = write_scratch("plugin/all/res/font.txt", "one");
+    CHECK(write_scratch("plugin/windows-x86_64/lib/steam_api64.dll", "a stand-in"));
+    BUNDLE_OK("windows", in, "--resources", resources, "--plugin-files", in_scratch("plugin"));
+    CHECK(!exists(in.out));
+    CHECK(system_remove_tree(resources));
+    const char *two = write_scratch("plugin/windows/res/font.txt", "two");
+    BUNDLE_FAILS("windows", in, format_in_place_of(two, one), "--resources", resources, "--plugin-files",
+                 in_scratch("plugin"));
+    CHECK(!exists(resources));
 }
 
 SCRATCH_TEST(the_desktop_entry_quotes_an_exec_with_reserved_characters_and_puts_audio_video_before_audio) {

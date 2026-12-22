@@ -52,6 +52,9 @@ void make_folder(const char *path);
 // Whether the file at path holds exactly the size bytes, printing its path where it does not.
 bool holds(const char *path, const void *bytes, size_t size);
 
+// Whether the file at path holds exactly text, as holds.
+bool has_text(const char *path, const char *text);
+
 // Whether the files at a and b hold the same bytes.
 bool same_file(const char *a, const char *b);
 
@@ -81,7 +84,8 @@ bool write_macho(const char *path, uint32_t cpu, uint32_t file_type, uint32_t pl
 // ---- PE and ELF
 
 // The machines of PE headers and ELF headers.
-enum : uint16_t { pe_amd64 = 0x8664, pe_i386 = 0x14c, elf_x86_64 = 62, elf_arm = 40 };
+enum : uint16_t { pe_amd64 = 0x8664, pe_arm64 = 0xaa64, pe_i386 = 0x14c };
+enum : uint16_t { elf_x86_64 = 62, elf_aarch64 = 183, elf_arm = 40 };
 
 // Writes a PE's headers at path, PE32+ for machine, an executable or, where dll, a DLL, importing the DLL named
 // import where given.
@@ -150,6 +154,9 @@ void scratch(void);
 
 // The path of name in the scratch folder; a name ending in "/" is a folder, made here.
 const char *in_scratch(const char *name);
+
+// Writes text at name in the scratch folder, making the folders it is in; its path.
+const char *write_scratch(const char *name, const char *text);
 
 // Removes the scratch folder and everything in it.
 void remove_scratch(void);

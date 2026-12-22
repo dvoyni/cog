@@ -106,7 +106,8 @@ static int by_path(const void *a, const void *b) {
 found_file *find_files(const char *folder, size_t *count) {
     finding f = {};
     collect(&f, folder, "");
-    qsort(f.files, f.count, sizeof *f.files, by_path);
+    // An empty folder's array is NULL, which qsort may not be given.
+    if (f.count) qsort(f.files, f.count, sizeof *f.files, by_path);
     *count = f.count;
     return f.files;
 }
