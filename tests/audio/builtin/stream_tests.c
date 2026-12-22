@@ -59,19 +59,19 @@ static struct {
 static void serve_read(void *, cog_fs_request request, const char *path) {
     for (size_t i = 0; i < sizeof served / sizeof *served; i++) {
         if (served[i].path && strcmp(served[i].path, path) == 0) {
-            platform_api->fs_complete_read(request, COG_FS_OK, served[i].bytes);
+            fs_api->complete_read(request, COG_FS_OK, served[i].bytes);
             return;
         }
     }
-    platform_api->fs_complete_read(request, COG_FS_NOT_FOUND, (cog_bytes){});
+    fs_api->complete_read(request, COG_FS_NOT_FOUND, (cog_bytes){});
 }
 
 static void serve_stat(void *, cog_fs_request request, const char *) {
-    platform_api->fs_complete_stat(request, COG_FS_NOT_FOUND, (cog_fs_entry){});
+    fs_api->complete_stat(request, COG_FS_NOT_FOUND, (cog_fs_entry){});
 }
 
 static void serve_list(void *, cog_fs_request request, const char *) {
-    platform_api->fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
+    fs_api->complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
 }
 
 static void serve_release(void *, cog_fs_request) {}
@@ -79,8 +79,8 @@ static void serve_release(void *, cog_fs_request) {}
 static const cog_fs_reader serving = {serve_read, serve_stat, serve_list, serve_release, nullptr};
 
 static void serve(void) {
-    platform_api->fs_unmount(platform_api->fs_get_default());
-    platform_api->fs_mount_read_only(platform_api->fs_create(&serving, nullptr), "", 0);
+    fs_api->unmount(fs_api->get_default());
+    fs_api->mount_read_only(fs_api->create(&serving, nullptr), "", 0);
 }
 
 // ---- A WAV of known samples, streamed, gives them back as decoded: across its ring's wrap, to its end, then silence.

@@ -175,7 +175,7 @@ static const struct expected_errors {
     const char *lines[4];
 } expected_errors[] = {
     // The files example shows that cog refuses a path reaching outside the file space at the call, logging why.
-    {"com.dvoyni.cog.test.files", {"E/cog: platform_api->file_read: \"../outside.txt\": paths may not contain \"..\""}},
+    {"com.dvoyni.cog.test.files", {"E/cog: fs_api->read: \"../outside.txt\": paths may not contain \"..\""}},
 };
 
 // The error lines the package's example logs on purpose, ending in NULL.

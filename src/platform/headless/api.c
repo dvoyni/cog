@@ -3,7 +3,6 @@
 // api.md, platform; headless.h).
 
 #include "platform/headless/headless.h"
-#include "core/builtin/core.h"
 #include "cog.h"
 
 // Every line is the console's: no system keeps a log for it.
@@ -68,34 +67,6 @@ static const cog_platform_api api = {
     .open_url = cog_platform_headless_open_url,
     .set_keep_awake = cog_platform_headless_set_keep_awake,
     .vibrate = cog_platform_headless_vibrate,
-    .fs_complete_read = platform_fs_complete_read,
-    .fs_complete_stat = platform_fs_complete_stat,
-    .fs_complete_list = platform_fs_complete_list,
-    .fs_complete = platform_fs_complete,
-    .fs_create_disk = platform_fs_create_disk,
-    .fs_create_memory = platform_fs_create_memory,
-    .fs_create_pack = platform_fs_create_pack,
-    .fs_create = platform_fs_create,
-    .fs_destroy = platform_fs_destroy,
-    .fs_rw_create_disk = platform_fs_rw_create_disk,
-    .fs_rw_create = platform_fs_rw_create,
-    .fs_rw_destroy = platform_fs_rw_destroy,
-    .fs_mount_read_only = platform_fs_mount_read_only,
-    .fs_get_default = platform_fs_get_default,
-    .fs_mount_read_write = platform_fs_mount_read_write,
-    .fs_unmount = platform_fs_unmount,
-    .fs_rw_unmount = platform_fs_rw_unmount,
-    .file_read = platform_file_read,
-    .file_stat = platform_file_stat,
-    .file_list = platform_file_list,
-    .file_write = platform_file_write,
-    .file_remove = platform_file_remove,
-    .file_poll = platform_file_poll,
-    .resource_read = core_resource_read,
-    .file_get_data = platform_file_get_data,
-    .file_get_info = platform_file_get_info,
-    .file_get_entries = platform_file_get_entries,
-    .file_close = platform_file_close,
     .test_step = platform_test_step,
     .test_lose_device = platform_test_lose_device,
     .test_key_down = platform_test_key_down,
@@ -131,8 +102,6 @@ static const cog_platform_api api = {
     .window_reported_size = platform_window_reported_size,
     .size_ok = platform_size_ok,
     .event_record = platform_event_record,
-    .file_path_problem = platform_file_path_problem,
-    .file_path_ok = platform_file_path_ok,
     .log_write = write_log,
     .test_body_ok = platform_test_body_ok,
     .run = cog_platform_headless_run,
@@ -147,5 +116,6 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
 
 void cog_platform_headless_register(void) {
     cog_api_register(COG_PLATFORM_API, construct_api, nullptr);
+    cog_platform_register_fs();
     cog_platform_register_text_input();
 }

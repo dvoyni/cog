@@ -640,18 +640,18 @@ static void save_progress(void) {
                           (unsigned)game.yard, (unsigned)game.yard_score);
     // The data is copied at the call. Closed at once, the write still completes, and suspending and quitting wait for
     // it.
-    platform_api->file_close(platform_api->file_write(SAVE_PATH, (cog_bytes){text, (size_t)length}));
+    fs_api->close(fs_api->write(SAVE_PATH, (cog_bytes){text, (size_t)length}));
 }
 
 // Starts the game from the save once its read is done, or from the first level where there is none: false until then.
 static bool read_save(void) {
     if (!game.save_read.id) return true;
-    cog_file_state state = platform_api->file_poll(game.save_read);
+    cog_file_state state = fs_api->poll(game.save_read);
     if (state == COG_FILE_PENDING) return false;
     int level = 0;
     unsigned yard = 1, score = 0;
     if (state == COG_FILE_READY) {
-        cog_bytes data = platform_api->file_get_data(game.save_read);
+        cog_bytes data = fs_api->get_data(game.save_read);
         char text[96] = "";
         memcpy(text, data.ptr, data.size < sizeof text - 1 ? data.size : sizeof text - 1);
         if (sscanf(text, "wickwalk 1 level %d yard %u score %u", &level, &yard, &score) != 3 || level < 0 ||
@@ -660,7 +660,7 @@ static bool read_save(void) {
             level = 0, yard = 1, score = 0;
         }
     }
-    platform_api->file_close(game.save_read);
+    fs_api->close(game.save_read);
     game.save_read = (cog_file){};
     game.yard = yard - 1;   // the level laid out lays the next yard out
     game.score = score;
@@ -833,7 +833,7 @@ void game_start(cog_fs data) {
     game.walk = scene_api->animation_get(WALK_SHEET);
 
     // The game's data, mounted over the disk before anything reads it.
-    platform_api->fs_mount_read_only(data, "", 10);
+    fs_api->mount_read_only(data, "", 10);
     cog_plugin_register_loader(HELP_FONT, true, load_font, nullptr);
     game.font = gfx_api->font_get(HELP_FONT);
     game.hud_font = gfx_api->font_get(HUD_FONT);
@@ -842,8 +842,8 @@ void game_start(cog_fs data) {
 
     // Saves go to the game's own folder in the user's data folder, mounted at "saves" and asked before anything else.
     // Where there is none, the game plays without saves.
-    game.saves = platform_api->fs_rw_create_disk(APP_NAME, "");
-    if (game.saves.id) platform_api->fs_mount_read_write(game.saves, "saves", 100);
+    game.saves = fs_api->rw_create_disk(APP_NAME, "");
+    if (game.saves.id) fs_api->mount_read_write(game.saves, "saves", 100);
 
     game.effects = audio_api->bus_create((cog_bus){});
     game.sounds.hit = sound_hit();
@@ -950,6 +950,6 @@ void game_start(cog_fs data) {
     // The first level loads once the save has been read: the saved one, or the first without a save.
     game.level_index = game.loading_index = game.preloaded_index = -1;
     game.facing = (cog_vec2){1, 0};
-    game.save_read = platform_api->file_read(SAVE_PATH);
+    game.save_read = fs_api->read(SAVE_PATH);
     platform_api->on_update(update, nullptr);
 }

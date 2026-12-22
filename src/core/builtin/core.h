@@ -112,7 +112,7 @@ void core_handle_fail_stale(const cog_handles *handles, uint64_t id, const char 
 // as a background job item, on its thread as the request's work. A loader registered with read_file is given the file
 // at the id's path, read through the file space by a background job item that returns false while the file is pending,
 // and closed once the loader returns; a file not found, failed or at no valid path fails the id instead, logged as
-// "\"<id>\": ...", with no loader called. A platform_api->resource_read is such an item too, holding the request's work
+// "\"<id>\": ...", with no loader called. An fs_api->resource_read is such an item too, holding the request's work
 // open until its callback has returned, which runs as the request's work. Unloading the id closes its pending reads,
 // calling nothing. The request's work is done once the loader and all the work held open on it have returned. The id is
 // then READY once every resource created under it is, or FAILED if it was failed, nothing was created under it or one
@@ -238,7 +238,7 @@ typedef struct cog_resource_request cog_resource_request;
 cog_resource_request *cog_resource_work_hold(void);
 void cog_resource_work_done(cog_resource_request *request);
 
-// platform_api->resource_read, which platform's api holds over the requests kept here: reads path through the file
+// fs_api->resource_read, which files' api holds over the requests kept here: reads path through the file
 // space for res's id, from inside its loader or read callbacks, as api.md, Files, says.
 void core_resource_read(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload);
 

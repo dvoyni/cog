@@ -64,7 +64,7 @@ COG_THREADSAFE void cog_wgsl_scan_includes(const char *name, bool root, cog_byte
 
 // Shader includes read through the file space (architecture.md, Graphics, Shaders and pipelines). Preprocessing runs as
 // a background job item that never waits on a read: it scans each source as it arrives for its #include lines, reads
-// each path not yet asked for once, with platform_api->file_read, and preprocesses in memory once every source is in,
+// each path not yet asked for once, with fs_api->read, and preprocesses in memory once every source is in,
 // so it finishes in single-thread mode too, as frames are stepped. cog: sources need no reads: embedded finds them.
 typedef struct cog_wgsl_reading cog_wgsl_reading;
 

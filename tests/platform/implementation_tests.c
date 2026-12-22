@@ -370,10 +370,10 @@ TEST(builtin_and_headless_read_the_same_injected_input_and_the_us_names_of_the_k
 // ---- files, the machine and what is refused
 
 static void check_files_and_machine(void) {
-    cog_file file = platform_api->file_read("no such file");
-    while (platform_api->file_poll(file) == COG_FILE_PENDING) step();
-    CHECK_EQ_INT(COG_FILE_NOT_FOUND, platform_api->file_poll(file));
-    platform_api->file_close(file);
+    cog_file file = fs_api->read("no such file");
+    while (fs_api->poll(file) == COG_FILE_PENDING) step();
+    CHECK_EQ_INT(COG_FILE_NOT_FOUND, fs_api->poll(file));
+    fs_api->close(file);
 
     cog_platform_info info = platform_api->get_platform_info();
     CHECK_EQ_STR("", info.gpu_vendor);
@@ -402,7 +402,7 @@ static void check_refusals(void) {
     platform_api->open_url("C:\\Windows");
     platform_api->vibrate(2, 1);
     platform_api->vibrate(1, INFINITY);
-    platform_api->file_read("../up");
+    fs_api->read("../up");
     platform_api->test_key_down(COG_KEY_COUNT);
     platform_api->test_window_scale(0);
     platform_api->test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);

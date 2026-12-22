@@ -176,7 +176,7 @@ async function runExample(browser, origin, failures, name) {
 const exampleEnds = {
   files: {
     last: (text) => text.startsWith("INFO: ../outside.txt is refused: "),
-    errors: ['ERROR: platform_api->file_read: "../outside.txt": paths may not contain ".."'],
+    errors: ['ERROR: fs_api->read: "../outside.txt": paths may not contain ".."'],
   },
 };
 

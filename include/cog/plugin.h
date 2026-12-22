@@ -70,7 +70,7 @@ typedef struct cog_resource { uint64_t id; } cog_resource;   // a handle a resou
 
 // A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
 // core_api->resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
-// loader and every read it started (platform_api->resource_read) have returned, and ready once everything it created is.
+// loader and every read it started (fs_api->resource_read) have returned, and ready once everything it created is.
 // file: the bytes of the file at path id, valid during the call, when the loader was registered with read_file; otherwise empty.
 // reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,
 // loads and unloads then change no reference counts.
