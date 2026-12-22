@@ -1,6 +1,6 @@
-// Headless platform's register function and its own api: base's loop, window records, input, files and machine info,
-// with a virtual window and nothing asked of the system (architecture.md, Headless platform and Plugins;
-// api.md, platform; headless.h).
+// Headless platform's register function, its own api and its links': base's loop, window records, input, files and
+// machine info, with a virtual window and nothing asked of the system (architecture.md, Headless platform and Plugins;
+// api.md, platform and browser; headless.h).
 
 #include "platform/headless/headless.h"
 #include "cog.h"
@@ -64,7 +64,6 @@ static const cog_platform_api api = {
     .gamepad_rumble = platform_gamepad_rumble,
     .on_gamepad_connect = platform_on_gamepad_connect,
     .get_platform_info = platform_get_platform_info,
-    .open_url = cog_platform_headless_open_url,
     .set_keep_awake = cog_platform_headless_set_keep_awake,
     .vibrate = cog_platform_headless_vibrate,
     .test_step = platform_test_step,
@@ -108,14 +107,25 @@ static const cog_platform_api api = {
     .test_run = cog_platform_headless_test_run,
 };
 
-// cog's headless platform, in the place of whatever is there.
+static const cog_browser_api browser_api = {
+    .open_url = cog_platform_headless_open_url,
+};
+
+// cog's headless platform and its links, each in the place of whatever is there.
 static void *construct_api(void *, const void *, uint32_t *out_version) {
     *out_version = COG_PLATFORM_API_VERSION;
     return (void *)&api;
 }
 
+static void *construct_browser_api(void *, const void *, uint32_t *out_version) {
+    *out_version = COG_BROWSER_API_VERSION;
+    return (void *)&browser_api;
+}
+
 void cog_platform_headless_register(void) {
     cog_api_register(COG_PLATFORM_API, construct_api, nullptr);
     cog_platform_register_fs();
+    cog_platform_register_locale();
+    cog_api_register(COG_BROWSER_API, construct_browser_api, nullptr);
     cog_platform_register_text_input();
 }

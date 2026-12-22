@@ -4,10 +4,10 @@
 // trusted click or key press, not at a dispatched click or an Escape, the last one asked, and logged as the browser
 // refuses it; a screen wake lock held while the page is visible, taken again as it shows, and released after
 // platform_api->set_keep_awake(false) and as the engine stops; and the browser's vibrate given the duration, where it
-// has one (api.md, Platform info, Device; architecture.md, Platform info and device). cog_test_run runs once per page,
-// so each test runs its body in a child. The browser's window.open, wake lock and vibrate are stood in for, recording
-// their calls, since a test's page cannot see Chromium's own: the stand-ins are put in place before the child's engine
-// starts, which takes keep-awake at once.
+// has one (api.md, Platform info, Device, locale and browser; architecture.md, Platform info and device). cog_test_run
+// runs once per page, so each test runs its body in a child. The browser's window.open, wake lock and vibrate are stood
+// in for, recording their calls, since a test's page cannot see Chromium's own: the stand-ins are put in place before
+// the child's engine starts, which takes keep-awake at once.
 
 #include "gfx/builtin/gfx.h"
 #include "platform/builtin/platform.h"
@@ -58,14 +58,14 @@ static bool page_says(const char *script, const char *text) {
 static void check_the_info(void) {
     cog_platform_info info = platform_api->get_platform_info();
     CHECK_EQ_INT(COG_PLATFORM_WEB, info.platform);
-    CHECK(page_says("return text === navigator.language;", info.locale));
+    CHECK(page_says("return text === navigator.language;", locale_api->get_language()));
     CHECK_EQ_INT(test_web_run_script("return navigator.hardwareConcurrency;"), info.cpu_cores);
     char ram_total[24];
     snprintf(ram_total, sizeof ram_total, "%llu", (unsigned long long)info.ram_total);
     CHECK(page_says("return Number(text) === (navigator.deviceMemory ?? 0) * 2 ** 30;", ram_total));
     CHECK_EQ_UINT(0, info.ram_available);
     const char *strings[] = {info.os_name, info.os_version, info.device_vendor, info.device_name,
-                             info.cpu_name, info.gpu_vendor, info.gpu_name, info.locale};
+                             info.cpu_name, info.gpu_vendor, info.gpu_name, locale_api->get_language()};
     for (size_t i = 0; i < sizeof strings / sizeof *strings; i++) CHECK(strings[i] != nullptr);
     CHECK_EQ_STR("", info.device_vendor);
     CHECK_EQ_STR("", info.device_name);
@@ -142,8 +142,8 @@ static void check_opening_urls(void) {
     // A click with nothing asked opens nothing, and focuses the child's page, so its keys reach it.
     click_the_page();
     platform_api->test_step();
-    platform_api->open_url("https://example.com/first");
-    platform_api->open_url("https://example.com/a?b=c#d");
+    browser_api->open_url("https://example.com/first", 0);
+    browser_api->open_url("https://example.com/a?b=c#d", 0);
     platform_api->test_step();
     test_web_trusted_key_press("Escape");
     test_web_run_script(dispatch_click);
@@ -158,7 +158,7 @@ static void check_opening_urls(void) {
     platform_api->test_step();
     platform_api->test_step();
     CHECK_EQ_INT(1, test_web_run_script("return cogOpened.length;"));
-    platform_api->open_url("https://example.com/key");
+    browser_api->open_url("https://example.com/key", 0);
     platform_api->test_step();
     test_web_trusted_key_press("KeyA");
     step_while("return cogOpened.length === 1;");
@@ -182,12 +182,12 @@ TEST(on_the_web_cog_open_url_opens_one_new_page_at_the_next_trusted_click_or_key
 
 static void check_refused_urls(void) {
     test_web_run_script("window.cogOpensNothing = true;");
-    platform_api->open_url("https://example.com/blocked");
+    browser_api->open_url("https://example.com/blocked", 0);
     platform_api->test_step();
     click_the_page();
     platform_api->test_step();
     test_web_run_script("window.open = () => { throw new TypeError('no pages today'); };");
-    platform_api->open_url("https://example.com/thrown");
+    browser_api->open_url("https://example.com/thrown", 0);
     platform_api->test_step();
     click_the_page();
     platform_api->test_step();
@@ -205,8 +205,8 @@ TEST(on_the_web_a_url_the_browser_opens_no_page_for_is_logged_with_why) {
     struct test_child child;
     SPAWN(web_device_logs_refused_urls, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(child.output, "platform_api->open_url: the browser refused a new page: it opened none, as a popup blocker does\n"));
-    CHECK(strstr(child.output, "platform_api->open_url: the browser refused a new page: no pages today\n"));
+    CHECK(strstr(child.output, "browser_api->open_url: the browser refused a new page: it opened none, as a popup blocker does\n"));
+    CHECK(strstr(child.output, "browser_api->open_url: the browser refused a new page: no pages today\n"));
 }
 
 // Keep-awake: a screen wake lock taken as the engine starts; released by the browser as the page hides, and taken again

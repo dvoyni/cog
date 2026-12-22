@@ -1,8 +1,8 @@
-// Android's answers to the device calls (api.md, Device; architecture.md, Platform info and device; platform.h). URLs
-// open through an ACTION_VIEW intent started on the activity alive, and vibrations play as a one-shot VibrationEffect
-// through the Vibrator service, both through JNI on cog's main thread, which stays attached to the Java VM. Keep-awake
-// is the activity's window flag KEEP_SCREEN_ON, set through NativeActivity, which needs no JNI, and set again on each
-// activity Android makes.
+// Android's answers to the device calls (api.md, Device and browser; architecture.md, Platform info and device;
+// platform.h). URLs open through an ACTION_VIEW intent started on the activity alive, and vibrations play as a one-shot
+// VibrationEffect through the Vibrator service, both through JNI on cog's main thread, which stays attached to the Java
+// VM. Keep-awake is the activity's window flag KEEP_SCREEN_ON, set through NativeActivity, which needs no JNI, and set
+// again on each activity Android makes.
 //
 // Each call into an activity goes through activity.c, under the lock its onCreate and onDestroy take, so Android's UI
 // thread destroys it not meanwhile, and logs what failed once it is let go. URLs and vibrations need a CogActivity;

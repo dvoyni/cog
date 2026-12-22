@@ -31,7 +31,7 @@ void cog_system_vibrate(float strength, float seconds);
 void cog_system_poll_low_memory(void);
 #endif
 
-// Where platform_api->open_url's URL goes, on the main thread: cog_system_open_url unless a test puts its own in place.
+// Where browser_api->open_url's URL goes, on the main thread: cog_system_open_url unless a test puts its own in place.
 extern void (*cog_url_opener)(const char *url);
 
 // The main thread's, once platform_run or platform_test_run has called cog_loop_start, and once it has called
@@ -972,9 +972,9 @@ void cog_android_native_text_edited(JNIEnv *env, jclass cog_activity, jint delet
 void cog_android_native_action_key_pressed(JNIEnv *env, jclass cog_activity);
 #endif
 
-// ---- The api (architecture.md, Plugins): the functions api.c puts in platform's api that are builtin's own, the rest
-// being base.h's and resource_read core's core_resource_read.
-void platform_open_url(const char *url);
+// ---- The apis (architecture.md, Plugins): the functions api.c puts in platform's apis that are builtin's own, the
+// rest being base.h's and resource_read core's core_resource_read.
+void platform_open_url(const char *url, uint32_t flags);
 void platform_set_keep_awake(bool awake);
 void platform_vibrate(float strength, float seconds);
 bool platform_log_write(cog_log_level level, const char *line);

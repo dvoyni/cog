@@ -143,6 +143,36 @@
 +}
 +#endif
 +#endif // COG_PUBLIC_FS_H
+=== cog/plugins/locale.h
+@@
++// cog/plugins/locale.h: locale's api: the player's language, the system's, or the one picked in the store whose plugin
++// takes its place. Transcribed from docs/api.md, locale; a change here changes api.md in the same commit.
++#ifndef COG_PUBLIC_LOCALE_H
++#define COG_PUBLIC_LOCALE_H
++#include "../plugin.h"
++#ifdef __cplusplus
++extern "C" {
++#endif
+@@
++#ifdef __cplusplus
++}
++#endif
++#endif // COG_PUBLIC_LOCALE_H
+=== cog/plugins/browser.h
+@@
++// cog/plugins/browser.h: browser's api: links, opened in the system's browser, or where the store whose plugin takes
++// its place opens them. Transcribed from docs/api.md, browser; a change here changes api.md in the same commit.
++#ifndef COG_PUBLIC_BROWSER_H
++#define COG_PUBLIC_BROWSER_H
++#include "../plugin.h"
++#ifdef __cplusplus
++extern "C" {
++#endif
+@@
++#ifdef __cplusplus
++}
++#endif
++#endif // COG_PUBLIC_BROWSER_H
 === cog/plugins/text_input.h
 @@
 +// cog/plugins/text_input.h: text input's api, which platform's plugins implement: typed text, an IME's composition and
