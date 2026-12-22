@@ -319,15 +319,26 @@ static void set_selection(ui_editing *e, cog_ui_selection selection) {
     e->caret_moved = true;
 }
 
+// Turns text input on, of field's kind: again where it is on already, which brings back an on-screen keyboard the player
+// closed.
+static void turn_text_input_on(ui_object *u, cog_entity field) {
+    const cog_ui_field *declared = ecs_api->entity_read(u->world, field, field_component);
+    cog_text_input kind = declared ? declared->kind : COG_TEXT_INPUT_OFF;
+    if (kind == COG_TEXT_INPUT_OFF)
+        kind = gfx_api->text_get_info(text_of(u, field)).style.mask ? COG_TEXT_INPUT_PASSWORD : COG_TEXT_INPUT_TEXT;
+    text_input_api->set_text_input(kind);
+}
+
 // Starts editing the field at item, ending another's, its selection as given, now: the keys held then type nothing
 // until they are released. Told at once where ui_api->input runs, and otherwise at the next. Of the field edited
-// already, sets its selection alone.
+// already, sets its selection and asks for text input again.
 static void start(ui_object *u, uint32_t item, cog_ui_selection selection, double now) {
     ui_editing *e = &u->editing;
     cog_entity field = u->items[item].entity;
     e->typed_at = now;
     if (ui_field_edits(u, field)) {
         set_selection(e, selection);
+        turn_text_input_on(u, field);
         return;
     }
     stop(u, false);
@@ -343,11 +354,7 @@ static void start(ui_object *u, uint32_t item, cog_ui_selection selection, doubl
     e->slide = 0;
     memcpy(e->used, e->held, sizeof e->used);
     set_selection(e, selection);
-    const cog_ui_field *declared = ecs_api->entity_read(u->world, field, field_component);
-    cog_text_input kind = declared ? declared->kind : COG_TEXT_INPUT_OFF;
-    if (kind == COG_TEXT_INPUT_OFF)
-        kind = gfx_api->text_get_info(text_of(u, field)).style.mask ? COG_TEXT_INPUT_PASSWORD : COG_TEXT_INPUT_TEXT;
-    text_input_api->set_text_input(kind);
+    turn_text_input_on(u, field);
     if (!e->in_input) return;
     tell(u, field, COG_UI_EDIT_START);
     e->told = field;

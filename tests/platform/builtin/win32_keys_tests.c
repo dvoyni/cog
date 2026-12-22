@@ -697,6 +697,8 @@ static int body_typing(void *) {
     send_characters(WM_CHAR, L"\xD83D");
     platform_api->test_step();
     copy_text(typed[4]);
+    // The kind it has, asked again, changes nothing: the surrogate still waits for its other half.
+    turn_text_input(true);
     send_characters(WM_CHAR, L"\xDE00");
     send_characters(WM_IME_CHAR, L"漢");
     platform_api->test_step();

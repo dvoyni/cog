@@ -5,7 +5,8 @@
 // textInputType, 0 while text input is off, and shows or hides the keyboard if that differs from what the field does,
 // or takes the type and restarts the keyboard's input where only the kind changed. So the last post to run follows the
 // last change whatever the order the posts came in, and an activity Android makes again follows it as it is made, even
-// after a change made while no activity lived. Without CogActivity no call is made, and nothing is shown or logged.
+// after a change made while no activity lived. Asked on while it is on, whatever the kind, the activity shows the
+// keyboard again, which the player may have closed. Without CogActivity no call is made, and nothing is shown or logged.
 //
 // The field's watcher, on the UI thread, hands C each edit of its committed text: the code points deleted from the end
 // of what C last saw, then the UTF-8 inserted, with the IME's composition as it stands, its selection in UTF-16 units.
@@ -17,7 +18,7 @@
 //
 // The candidate area's caret, the line's height at its x, is kept for the field's input connection, which sends it as
 // the CursorAnchorInfo of an IME that asks: a change of it asks the activity to follow text input as a change of kind
-// does, and the field reads it through textInputCaret.
+// does, but shows no keyboard the player closed, and the field reads it through textInputCaret.
 
 #include "platform/builtin/platform.h"
 #include "cog.h"
@@ -144,11 +145,13 @@ void cog_android_take_text_edits(void) {
     tap(COG_KEY_ENTER, taken->action_keys);
 }
 
-// Asks the activity to follow text input, through its followTextInput, which posts to the UI thread.
-static void ask_to_follow(JNIEnv *env, jobject activity, void *) {
+// Asks the activity to follow text input, through its followTextInput, which posts to the UI thread: payload is whether
+// the game set text input, not its candidate area alone.
+static void ask_to_follow(JNIEnv *env, jobject activity, void *payload) {
+    const bool *asked = payload;
     jclass activity_class = (*env)->GetObjectClass(env, activity);
-    jmethodID follow = (*env)->GetMethodID(env, activity_class, "followTextInput", "()V");
-    (*env)->CallVoidMethod(env, activity, follow);
+    jmethodID follow = (*env)->GetMethodID(env, activity_class, "followTextInput", "(Z)V");
+    (*env)->CallVoidMethod(env, activity, follow, (jboolean)*asked);
     (*env)->DeleteLocalRef(env, activity_class);
 }
 
@@ -160,7 +163,8 @@ void cog_android_apply_text_input(const cog_window_changes *changes) {
         edits.caret = (cog_rect){area.x + changes->text_input_caret_x, area.y, 0, area.h};
         pthread_mutex_unlock(&edits.lock);
     }
-    if (changes->text_input_set || changes->text_input_area_set) cog_android_call_activity(ask_to_follow, nullptr);
+    bool asked = changes->text_input_set;
+    if (asked || changes->text_input_area_set) cog_android_call_activity(ask_to_follow, &asked);
 }
 
 int32_t cog_android_text_input_type(void) {
