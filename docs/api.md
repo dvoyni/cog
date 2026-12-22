@@ -1387,24 +1387,26 @@ typedef struct cog_gfx_text_style {
     uint32_t           mask;             // a code point laid out for each character, a line break too, as for a
                                          // password, the real ones never looked up; carets and info keep the real
                                          // string; 0 = none
-    bool               markup;           // the string holds markers: `\_` shows a space no line breaks at, and `\\` one
-                                         // backslash, so a player's own words go into it with each backslash doubled.
-                                         // Any other backslash shows as written, logged once for each string. Leave it
-                                         // off for a text field's text, whose player types them. A mask reads none
+    bool               markup;           // the string holds markers: `\i{food}` shows the icon gfx_api->icon_register
+                                         // named food, `\_` a space no line breaks at, and `\\` one backslash, so a
+                                         // player's own words go into it with each backslash doubled. Any other
+                                         // backslash shows as written, as does an icon that cannot be shown, logged
+                                         // once for each string and reason. Leave it off for a text field's text,
+                                         // whose player types them. A mask reads none
 } cog_gfx_text_style;
 
 typedef struct cog_gfx_font_metrics { float ascent, descent, line_height; } cog_gfx_font_metrics;   // in ems: ascent above the baseline and descent below it, both positive; line_height between baselines
 
 typedef struct cog_gfx_text_glyph {
-    cog_gfx_sprite sprite;        // 0 for spaces
+    cog_gfx_sprite sprite;        // 0 for spaces; an icon's own, whose info names its atlas, not the font's
     cog_rect       rect;          // in the block, in the units of size
     uint32_t       byte_offset;   // of its code point, into the text
 } cog_gfx_text_glyph;
 
 // Laid-out text as a resource, usable without scene: string and style, copied, laid out by font as
 // gfx_api->font_layout_text lays them out, on the main thread before the next render. PENDING while its font's id loads
-// and until every glyph it needs, fallbacks' included, is uploaded; READY then. An update keeps the layout before,
-// READY, until the new one is whole. FAILED, and logged, once its font has failed or gone.
+// and until every glyph it needs, fallbacks' and its icons' sprites included, is uploaded; READY then. An update keeps
+// the layout before, READY, until the new one is whole. FAILED, and logged, once its font has failed or gone.
 typedef struct cog_gfx_text { uint64_t id; } cog_gfx_text;   // a resource
 
 // A text measured, as a sprite's size is the sprite's: at once, on any thread, from the string and style last asked
@@ -1791,7 +1793,7 @@ Many images packed into one texture, so what draws from them batches. An atlas h
 
 ### Fonts
 
-A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. It breaks at every `'\n'` and, within `max_width`, at spaces and beside Chinese and Japanese characters, but not before one that may not start a line, such as `。`, `」` or a small kana, nor after one that may not end it, such as `「`; Korean breaks at its spaces. A word, what lies between two such places, too wide for a line of its own breaks between characters, and only a character wider than `max_width` reaches past it. So a wrapping Chinese or Japanese label's `word_width` is a character or two, and where its room is short it may shrink to a column that narrow, which a minimum width prevents. The block is `max_width` wide when it wraps, else as wide as its widest line; a line's trailing spaces widen nothing, and its alignment places it within the block. A `cog_gfx_text` is such a layout kept as a resource, laid out on the main thread, ready once its glyphs are, and measured at once, on any thread, from the string and style last asked for: its measures are 0 while its font loads, and the string `gfx_api->text_get_info` gives stays valid until the text's string changes or the text is destroyed. Fonts have no measuring call: a string is measured by making a text of it. A character is a code point with the combining marks (Mn) after it, which layout keeps together, letter spacing following the last; a text's caret calls stand between characters, on the layout it draws, once it is ready, and at its origin before. An IME's composition set on a text is laid out and drawn inserted in it, and its caret calls answer on the text as shown, while its info keeps the committed string. A text whose style sets `markup` has its string read for markers, `\_` a space no line breaks at and `\\` a backslash, each one character to its layout and its carets. See architecture.md.
+A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. It breaks at every `'\n'` and, within `max_width`, at spaces and beside Chinese and Japanese characters, but not before one that may not start a line, such as `。`, `」` or a small kana, nor after one that may not end it, such as `「`; Korean breaks at its spaces. A word, what lies between two such places, too wide for a line of its own breaks between characters, and only a character wider than `max_width` reaches past it. So a wrapping Chinese or Japanese label's `word_width` is a character or two, and where its room is short it may shrink to a column that narrow, which a minimum width prevents. The block is `max_width` wide when it wraps, else as wide as its widest line; a line's trailing spaces widen nothing, and its alignment places it within the block. A `cog_gfx_text` is such a layout kept as a resource, laid out on the main thread, ready once its glyphs are, and measured at once, on any thread, from the string and style last asked for: its measures are 0 while its font loads, and the string `gfx_api->text_get_info` gives stays valid until the text's string changes or the text is destroyed. Fonts have no measuring call: a string is measured by making a text of it. A character is a code point with the combining marks (Mn) after it, which layout keeps together, letter spacing following the last; a text's caret calls stand between characters, on the layout it draws, once it is ready, and at its origin before. An IME's composition set on a text is laid out and drawn inserted in it, and its caret calls answer on the text as shown, while its info keeps the committed string. A text whose style sets `markup` has its string read for markers, `\i{food}` the icon registered as `food`, `\_` a space no line breaks at and `\\` a backslash, each one character to its layout and its carets. See architecture.md.
 
 ```c
     // Fonts.
@@ -1812,6 +1814,12 @@ A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when 
     COG_THREADSAFE uint32_t (*font_layout_text)(cog_gfx_font font, const char *text,
         const cog_gfx_text_style *style,
         cog_gfx_text_glyph *glyphs, uint32_t max_glyphs);
+
+    // Names sprite for a text whose style sets markup to show, `\i{food}`, in a text of any font: as tall as the font's
+    // line, whatever the style's line_height, and as wide as the sprite's shape makes it, a square while its size is not
+    // known. A text's icons are all in the atlas of the first it shows. Naming another sprite replaces it, and sprite 0
+    // removes the name; a name is not empty and holds no `}`. Texts made or updated after show it.
+    COG_THREADSAFE void (*icon_register)(const char *name, cog_gfx_sprite sprite);
 
     COG_THREADSAFE cog_gfx_text (*text_create)(cog_resource res, cog_gfx_font font, const char *string,
         const cog_gfx_text_style *style);

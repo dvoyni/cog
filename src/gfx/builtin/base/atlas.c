@@ -847,13 +847,17 @@ static cog_gfx_sprite_info info_of(const sprite *s) {
     return info;
 }
 
-cog_gfx_sprite_info gfx_sprite_get_info(cog_gfx_sprite sprite) {
-    const struct sprite *s = core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, "gfx_api->sprite_get_info", nullptr, nullptr);
+cog_gfx_sprite_info cog_gfx_sprite_read(cog_gfx_sprite sprite, const char *call, cog_resource_state *state) {
+    const struct sprite *s = core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, call, state, nullptr);
     if (!s) return (cog_gfx_sprite_info){};
     core_api->mutex_lock(&lock);
     cog_gfx_sprite_info info = info_of(s);
     core_api->mutex_unlock(&lock);
     return info;
+}
+
+cog_gfx_sprite_info gfx_sprite_get_info(cog_gfx_sprite sprite) {
+    return cog_gfx_sprite_read(sprite, "gfx_api->sprite_get_info", nullptr);
 }
 
 cog_resource_state gfx_sprite_get_state(cog_gfx_sprite sprite) {

@@ -13,7 +13,10 @@
 //
 // Markup: where a style asks for it and has no mask, read_character, which everything here reads a string through, reads
 // the string's markers, each as the one character it shows. What it cannot show it reads as written, and the first of
-// those in a string is logged, once for each string, the strings logged kept by their hashes.
+// those in a string is logged, once for each string and reason, those logged kept by their hashes.
+//
+// Icons: sprites kept by the names a game registers, under a lock of their own. A string's icons are looked up
+// together, before it is laid out, so all it is laid out for, wrapped and not, shows each name as it was at one moment.
 //
 // Texts (base.h, Texts): a font, a string and a style kept as a resource, with an IME's composition shown inserted in
 // the string, which its measures never hold, laid out by the main thread's work, queued by each create, update and
@@ -38,9 +41,24 @@ typedef struct mistake {
     const char *why;
 } mistake;
 
+// What a string's marker names an icon for: its sprite, or why it cannot be shown.
+typedef struct icon {
+    uint32_t first;        // where its marker starts, in bytes
+    cog_gfx_sprite sprite;
+    float shape;           // its sprite's width over its height, 1 while its size is not known
+    const char *why;       // NULL where it is shown
+} icon;
+
+// A string's icons, one for each marker of one, in order.
+typedef struct icon_list {
+    icon *list; // from core_api->alloc, NULL for none
+    uint32_t count, capacity;
+} icon_list;
+
 // What reads a string a character at a time.
 typedef struct reader {
     const char *string;
+    const icon_list *icons;        // the string's, read where it reads markers
     bool markup;               // whether it reads markers
     const char *written_until; // the end of the last marker shown as written, before which nothing is read as a marker
     mistake wrong;             // its first
@@ -48,8 +66,9 @@ typedef struct reader {
 
 // A character read: its first code point, and its marks, which run to where the next character starts.
 typedef struct character {
-    uint32_t codepoint;
+    uint32_t codepoint; // a Latin letter for an icon, which lines break beside as beside one
     const char *marks;
+    const icon *icon;   // the icon shown in its place, NULL for none
 } character;
 
 // A layout under way, in ems: the lines laid out so far, and the one being laid out.
@@ -158,13 +177,29 @@ static bool may_break_between(uint32_t before, uint32_t after) {
            !IS_IN(barred_line_starts, after);
 }
 
-static reader make_reader(const char *string, const cog_gfx_text_style *style) {
-    return (reader){.string = string, .markup = style->markup && !style->mask, .written_until = string};
+static bool is_markup_read(const cog_gfx_text_style *style) {
+    return style->markup && !style->mask;
+}
+
+static reader make_reader(const char *string, const icon_list *icons, const cog_gfx_text_style *style) {
+    return (reader){.string = string, .icons = icons, .markup = is_markup_read(style), .written_until = string};
 }
 
 // Notes, unless one was before it, that the string shows as written from start to end.
 static void note_mistake(reader *r, const char *start, const char *end, const char *why) {
     if (!r->wrong.why) r->wrong = (mistake){(uint32_t)(start - r->string), (uint32_t)(end - start), why};
+}
+
+// The brace closing the marker of a name that start, a backslash, starts: NULL where it starts none, or none closes it.
+static const char *find_closing_brace(const char *start) {
+    return (start[1] == 'i' || start[1] == 'l') && start[2] == '{' ? strchr(start, '}') : nullptr;
+}
+
+// The icon of the marker at first, one of those the string's icons were gathered from.
+static const icon *find_icon(const icon_list *icons, uint32_t first) {
+    const icon *i = icons->list;
+    while (i->first != first) i++;
+    return i;
 }
 
 // The character at *at, *at moved past it with its marks. A marker is the character it shows, and one that cannot be
@@ -177,18 +212,20 @@ static character read_character(reader *r, const char **at) {
             // The marks after it are kept on it, as on the byte that ends it.
             *at = start + 1;
             cog_gfx_next_character(at);
-            return (character){kind == '_' ? 0xA0 : '\\', start + 2};
+            return (character){kind == '_' ? 0xA0 : '\\', start + 2, nullptr};
         }
-        const char *end = start + 1;
-        if ((kind == 'i' || kind == 'l') && start[2] == '{') {
-            const char *brace = strchr(start, '}');
-            if (brace) {
-                r->written_until = brace + 1;
-                note_mistake(r, start, brace + 1, kind == 'i' ? "no icon is registered under its name"
-                                                              : "no font is registered under its name");
-            } else {
-                note_mistake(r, start, start + 3, "it has no closing brace");
+        const char *end = start + 1, *brace = find_closing_brace(start);
+        if (brace) {
+            const icon *named = kind == 'i' ? find_icon(r->icons, (uint32_t)(start - r->string)) : nullptr;
+            if (named && !named->why) {
+                *at = brace;
+                cog_gfx_next_character(at);
+                return (character){'i', brace + 1, named};
             }
+            r->written_until = brace + 1;
+            note_mistake(r, start, brace + 1, named ? named->why : "no font is registered under its name");
+        } else if ((kind == 'i' || kind == 'l') && start[2] == '{') {
+            note_mistake(r, start, start + 3, "it has no closing brace");
         } else {
             if (kind) cog_gfx_next_character(&end);
             note_mistake(r, start, end, "it starts no marker");
@@ -196,8 +233,134 @@ static character read_character(reader *r, const char **at) {
     }
     const char *marks = start;
     cog_gfx_next_codepoint(&marks);
-    return (character){cog_gfx_next_character(at), marks};
+    return (character){cog_gfx_next_character(at), marks, nullptr};
 }
+
+// ---- icons, by name
+
+// A copy of string, from core_api->alloc.
+static char *copy(const char *string) {
+    size_t size = strlen(string) + 1;
+    return memcpy(core_api->alloc(size), string, size);
+}
+
+// An icon's name and its sprite, never 0.
+typedef struct named_icon {
+    char *name;
+    cog_gfx_sprite sprite;
+} named_icon;
+
+static cog_mutex names_lock;
+static struct {
+    named_icon *list; // sorted by name
+    uint32_t count, capacity;
+} registered_icons; // under the names' lock
+
+// Where the length bytes of name are among the names registered, or where they would go, and whether they are there.
+static uint32_t find_name(const char *name, size_t length, bool *found) {
+    uint32_t low = 0, high = registered_icons.count;
+    *found = false;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        const char *other = registered_icons.list[middle].name;
+        int order = strncmp(other, name, length);
+        if (!order && !other[length]) {
+            *found = true;
+            return middle;
+        }
+        if (order < 0)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    return low;
+}
+
+void gfx_icon_register(const char *name, cog_gfx_sprite sprite) {
+    static const char call[] = "gfx_api->icon_register";
+    if (!name || !*name || strchr(name, '}')) {
+        if (name && *name)
+            core_api->fail_at_call(call, "name \"%s\" holds a }", name);
+        else
+            core_api->fail_at_call(call, "name is %s", name ? "empty" : "NULL");
+        return;
+    }
+    // A stale sprite, or a handle holding another type, is refused, logged as it is read; one that failed shows as
+    // written where it is named.
+    cog_resource_state state;
+    char why[COG_RESOURCE_WHY_SIZE];
+    if (sprite.id && !core_api->resource_object_why(sprite.id, &cog_gfx_sprite_resource, call, &state, why) &&
+        state == COG_RESOURCE_FAILED && !*why)
+        return;
+    core_api->mutex_lock(&names_lock);
+    bool found;
+    uint32_t at = find_name(name, strlen(name), &found);
+    named_icon *list = registered_icons.list;
+    if (found && sprite.id) {
+        list[at].sprite = sprite;
+    } else if (found) {
+        core_api->free(list[at].name);
+        memmove(&list[at], &list[at + 1], (--registered_icons.count - at) * sizeof *list);
+    } else if (sprite.id) {
+        if (registered_icons.count == registered_icons.capacity) {
+            registered_icons.capacity = registered_icons.capacity ? registered_icons.capacity * 2 : 16;
+            list = registered_icons.list = core_api->realloc(list, registered_icons.capacity * sizeof *list);
+        }
+        memmove(&list[at + 1], &list[at], (registered_icons.count++ - at) * sizeof *list);
+        list[at] = (named_icon){copy(name), sprite};
+    }
+    core_api->mutex_unlock(&names_lock);
+}
+
+// The icon named by the length bytes of name, its marker at first, under the names' lock: one of the atlas *atlas
+// names, which the first icon shown sets, 0 until then. An id's sprite still loading names no atlas yet.
+static icon make_icon(const char *name, size_t length, uint32_t first, cog_gfx_atlas *atlas) {
+    icon i = {.first = first, .shape = 1};
+    bool found;
+    uint32_t at = find_name(name, length, &found);
+    if (!found) {
+        i.why = "no icon is registered under its name";
+        return i;
+    }
+    i.sprite = registered_icons.list[at].sprite;
+    cog_resource_state state;
+    cog_gfx_sprite_info info = cog_gfx_sprite_read(i.sprite, nullptr, &state);
+    if (state == COG_RESOURCE_FAILED)
+        i.why = "its icon's sprite failed or was destroyed";
+    else if (atlas->id && info.atlas.id && info.atlas.id != atlas->id)
+        i.why = "its icon is in another atlas than the text's first";
+    else if (info.atlas.id)
+        *atlas = info.atlas;
+    if (info.size.w && info.size.h) i.shape = (float)info.size.w / (float)info.size.h;
+    return i;
+}
+
+// string's icons as they are now, at style, its list the caller's to free: none, taking no lock, where its markers are
+// not read or it names none. NULLs have none.
+static icon_list gather_icons(const char *string, const cog_gfx_text_style *style) {
+    icon_list gathered = {};
+    if (!string || !style || !is_markup_read(style) || !strstr(string, "\\i{")) return gathered;
+    cog_gfx_atlas atlas = {};
+    core_api->mutex_lock(&names_lock);
+    // Its backslashes in turn, as read_character reads them: each marker of a name whole, and any other one past what
+    // follows it.
+    for (const char *at = strchr(string, '\\'); at; at = strchr(at, '\\')) {
+        const char *brace = find_closing_brace(at);
+        if (brace && at[1] == 'i') {
+            if (gathered.count == gathered.capacity) {
+                gathered.capacity = gathered.capacity ? gathered.capacity * 2 : 4;
+                gathered.list = core_api->realloc(gathered.list, gathered.capacity * sizeof *gathered.list);
+            }
+            gathered.list[gathered.count++] =
+                make_icon(at + 3, (size_t)(brace - at) - 3, (uint32_t)(at - string), &atlas);
+        }
+        at = brace ? brace + 1 : at[1] == '\\' ? at + 2 : at + 1;
+    }
+    core_api->mutex_unlock(&names_lock);
+    return gathered;
+}
+
+// ---- layout
 
 // v on whole design pixels of a pixel font, as it is otherwise.
 static float snap(float v, float pixels) {
@@ -227,11 +390,22 @@ static void place(layout *l, uint32_t offset, float x) {
     if (l->places) l->places[l->placed++] = (cog_gfx_caret_place){offset, l->lines, x};
 }
 
-// font's text laid out for style: at most max of its glyphs written into glyphs, their count returned; its caret places
-// into places, unless NULL, which has room for twice as many as text has bytes and one more, as each character may
-// add a line's end before its own; and what it measures, their count included, in *measured. Nothing and all 0 for
-// font 0, silently, and for a font not READY; a stale font, a NULL text or style fails call.
-static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_style *style,
+// i placed at pen, on its line's baseline, as cog_gfx_font_place_char places a character: as tall as the line of a font
+// of metrics, from where its ascent ends, and as wide as its shape makes it. It is of no font, so nothing kerns with it.
+static cog_gfx_font_char place_icon(const icon *i, cog_gfx_font_metrics metrics, cog_vec2 pen, float pixels) {
+    float height = snap(metrics.line_height, pixels), width = snap(height * i->shape, pixels);
+    pen = (cog_vec2){snap(pen.x, pixels), snap(pen.y, pixels)};
+    return (cog_gfx_font_char){.sprite = i->sprite,
+                               .pen = pen,
+                               .advance = width,
+                               .rect = {pen.x, pen.y + snap(metrics.ascent, pixels) - height, width, height}};
+}
+
+// font's text, which names icons, laid out for style: at most max of its glyphs written into glyphs, their count
+// returned; its caret places into places, unless NULL, which has room for twice as many as text has bytes and one more,
+// as each character may add a line's end before its own; and what it measures, their count included, in *measured.
+// Nothing and all 0 for font 0, silently, and for a font not READY; a stale font, a NULL text or style fails call.
+static uint32_t lay_out(cog_gfx_font font, const char *text, const icon_list *icons, const cog_gfx_text_style *style,
                         cog_gfx_text_glyph *glyphs, uint32_t max, cog_gfx_caret_place *places, measures *measured,
                         const char *call) {
     *measured = (measures){};
@@ -245,7 +419,7 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
         return 0;
     cog_gfx_font_face how = cog_gfx_font_get_face(font);
     cog_gfx_font_metrics metrics = gfx_font_get_metrics(font);
-    layout l = {.reader = make_reader(text, style),
+    layout l = {.reader = make_reader(text, icons, style),
                 .glyphs = glyphs,
                 .places = places,
                 .pixels = how.rendering == COG_GFX_FONT_PIXEL ? how.raster_size : 0,
@@ -290,8 +464,10 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
             at_word = l;
         }
         float y = -(baseline + (float)l.lines * line_height);
-        cog_gfx_font_char c = cog_gfx_font_place_char(font, codepoint, (cog_vec2){l.pen, y}, call);
-        if (!c.font.id) break; // the font went while laid out
+        cog_vec2 at_pen = {l.pen, y};
+        cog_gfx_font_char c = read.icon ? place_icon(read.icon, metrics, at_pen, l.pixels)
+                                        : cog_gfx_font_place_char(font, codepoint, at_pen, call);
+        if (!read.icon && !c.font.id) break; // the font went while laid out
         float kern = cog_gfx_font_kern(font, l.before, c, call);
         float pen = c.pen.x + kern;
         uint32_t written = l.written, placed = l.placed; // what the character writes, taken back where it breaks
@@ -360,7 +536,8 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
 // Guards the strings logged, and the texts, below.
 static cog_mutex lock;
 
-// The strings whose mistake is logged, by their hashes, in a table of a power of two of slots, 0 for an empty one.
+// The strings whose mistake is logged, each with why, by their hashes, in a table of a power of two of slots, 0 for an
+// empty one.
 static struct {
     uint64_t *hashes;
     size_t capacity, count;
@@ -373,10 +550,15 @@ static uint64_t *find_logged(uint64_t hash) {
     return &logged.hashes[i];
 }
 
-// Keeps string as logged, under the lock: whether it was not yet.
-static bool add_logged(const char *string) {
-    uint64_t hash = 14695981039346656037ull; // FNV-1a
+// hash, FNV-1a's, moved on by string's bytes.
+static uint64_t add_to_hash(uint64_t hash, const char *string) {
     for (const char *c = string; *c; c++) hash = (hash ^ (unsigned char)*c) * 1099511628211ull;
+    return hash;
+}
+
+// Keeps string as logged for why, under the lock: whether it was not yet.
+static bool add_logged(const char *string, const char *why) {
+    uint64_t hash = add_to_hash(add_to_hash(14695981039346656037ull, string), why);
     hash += !hash; // 0 is an empty slot
     if (logged.count * 2 >= logged.capacity) {
         uint64_t *hashes = logged.hashes;
@@ -400,11 +582,11 @@ static void log_mistake(const char *string, mistake wrong) {
                          wrong.why, string);
 }
 
-// Logs string's mistake, if it has one and none was logged for the string before.
+// Logs string's mistake, if it has one and none was logged for the string and the same reason before.
 static void report_mistake(const char *string, mistake wrong) {
     if (!wrong.why) return;
     core_api->mutex_lock(&lock);
-    bool added = add_logged(string);
+    bool added = add_logged(string, wrong.why);
     core_api->mutex_unlock(&lock);
     if (added) log_mistake(string, wrong);
 }
@@ -416,7 +598,10 @@ uint32_t gfx_font_layout_text(cog_gfx_font font, const char *text, const cog_gfx
         return 0;
     }
     measures measured;
-    uint32_t count = lay_out(font, text, style, glyphs, max_glyphs, nullptr, &measured, "gfx_api->font_layout_text");
+    icon_list icons = gather_icons(text, style);
+    uint32_t count =
+        lay_out(font, text, &icons, style, glyphs, max_glyphs, nullptr, &measured, "gfx_api->font_layout_text");
+    core_api->free(icons.list);
     report_mistake(text, measured.wrong);
     return count;
 }
@@ -481,23 +666,19 @@ static void destroy_text(void *object) {
 
 const cog_resource_type cog_gfx_text_resource = {.name = "text", .destroy = destroy_text};
 
-// A copy of string, from core_api->alloc.
-static char *copy(const char *string) {
-    size_t size = strlen(string) + 1;
-    return memcpy(core_api->alloc(size), string, size);
-}
-
 // t's string as shown, from core_api->alloc: its composition inserted, if it has one, at its offset, moved back to the
 // start of the character it falls inside and to the string's end past it.
 static char *shown(const text *t) {
     if (!t->composition) return copy(t->string);
     size_t length = strlen(t->string), inserted = strlen(t->composition), at = length;
     if (t->composition_offset < length) {
-        reader reader = make_reader(t->string, &t->style);
+        icon_list icons = gather_icons(t->string, &t->style);
+        reader reader = make_reader(t->string, &icons, &t->style);
         for (const char *next = t->string; (size_t)(next - t->string) <= t->composition_offset;) {
             at = (size_t)(next - t->string);
             read_character(&reader, &next);
         }
+        core_api->free(icons.list);
     }
     char *string = core_api->alloc(length + inserted + 1);
     memcpy(string, t->string, at);
@@ -520,8 +701,10 @@ static cog_gfx_text_layout *lay_out_taken(const text *t) {
     layout->glyphs = glyphs;
     layout->places = places;
     measures measured;
-    layout->count = lay_out(t->font, t->taken, &t->taken_style, glyphs, max, places, &measured,
+    icon_list icons = gather_icons(t->taken, &t->taken_style);
+    layout->count = lay_out(t->font, t->taken, &icons, &t->taken_style, glyphs, max, places, &measured,
                             "gfx_api->font_layout_text");
+    core_api->free(icons.list);
     report_mistake(t->taken, measured.wrong);
     layout->place_count = measured.placed;
     layout->top = measured.top;
@@ -707,13 +890,15 @@ cog_gfx_text_info gfx_text_get_info(cog_gfx_text text) {
         cog_gfx_text_style unwrapped = t->style;
         unwrapped.max_width = 0;
         measures whole, wrapped;
-        lay_out(t->font, t->string, &unwrapped, nullptr, 0, nullptr, &whole, "gfx_api->text_get_info");
+        icon_list icons = gather_icons(t->string, &t->style);
+        lay_out(t->font, t->string, &icons, &unwrapped, nullptr, 0, nullptr, &whole, "gfx_api->text_get_info");
         wrapped = whole;
         if (t->style.max_width > 0)
-            lay_out(t->font, t->string, &t->style, nullptr, 0, nullptr, &wrapped, "gfx_api->text_get_info");
+            lay_out(t->font, t->string, &icons, &t->style, nullptr, 0, nullptr, &wrapped, "gfx_api->text_get_info");
+        core_api->free(icons.list);
         t->measured = whole.ready && wrapped.ready;
         wrong = whole.wrong;
-        if (wrong.why && add_logged(t->string)) wrong_string = copy(t->string);
+        if (wrong.why && add_logged(t->string, wrong.why)) wrong_string = copy(t->string);
         t->measurement = (cog_gfx_text_info){.size = wrapped.size,
                                       .unwrapped_size = whole.size,
                                       .word_width = whole.word_width,

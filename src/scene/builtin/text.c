@@ -136,10 +136,12 @@ static void build(glyph_mesh *glyphs, const cog_gfx_text_layout *layout) {
     // One empty triangle at least, for a text drawing nothing.
     glyph_vertex *vertices = COG_ARENA_ALLOC_ARRAY(arena, glyph_vertex, layout->count ? layout->count * 6 : 3);
     uint32_t vertex_count = 0;
+    cog_gfx_atlas letters = gfx_api->font_get_atlas(layout->font);
     for (uint32_t i = 0; i < layout->count; i++) {
         const cog_gfx_text_glyph *glyph = &layout->glyphs[i];
         if (!glyph->sprite.id) continue;
         cog_gfx_sprite_info info = gfx_api->sprite_get_info(glyph->sprite);
+        if (info.atlas.id != letters.id) continue; // an icon, which scene does not draw yet
         cog_rect r = glyph->rect, uv = info.uv;
         // Counter-clockwise seen from +Z; the rect's +Y is up and the UV's down.
         float left = r.x, right = r.x + r.w, bottom = r.y, top = r.y + r.h;

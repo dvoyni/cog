@@ -730,6 +730,10 @@ void cog_gfx_pages_free(cog_gfx_pages *pages, uint32_t page, int32_t x, int32_t 
 
 extern const cog_resource_type cog_gfx_atlas_resource, cog_gfx_sprite_resource;
 
+// sprite's info, as gfx_api->sprite_get_info gives it, and, unless state is NULL, its state in *state: silently with a
+// NULL call, a stale one read as FAILED and all 0.
+cog_gfx_sprite_info cog_gfx_sprite_read(cog_gfx_sprite sprite, const char *call, cog_resource_state *state);
+
 // A device loss's part for atlases, cog_gfx_lose_made's, once their pages are made again, empty: every sprite whose
 // pixels were written is to be refilled into its place, its updates held until then. A managed one is marked lost, so
 // its id is requested again, and the reload's insert into its handle keeps it and writes its pixels again, failing it
@@ -1065,6 +1069,7 @@ void gfx_font_preload(cog_gfx_font font, const char *text);
 cog_gfx_font_metrics gfx_font_get_metrics(cog_gfx_font font);
 uint32_t gfx_font_layout_text(cog_gfx_font font, const char *text, const cog_gfx_text_style *style,
                               cog_gfx_text_glyph *glyphs, uint32_t max_glyphs);
+void gfx_icon_register(const char *name, cog_gfx_sprite sprite);
 cog_gfx_text gfx_text_create(cog_resource res, cog_gfx_font font, const char *string, const cog_gfx_text_style *style);
 void gfx_text_update(cog_gfx_text text, const char *string, const cog_gfx_text_style *style);
 void gfx_text_destroy(cog_gfx_text text);
