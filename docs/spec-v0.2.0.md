@@ -875,7 +875,7 @@ typedef struct cog_network_api {
     COG_THREADSAFE cog_websocket (*websocket_open)(const cog_websocket_desc *desc);
     COG_THREADSAFE cog_websocket_state (*websocket_get_state)(cog_websocket websocket);   // WebSocket 0 reads CLOSED
     COG_THREADSAFE bool (*websocket_receive)(cog_websocket websocket, cog_websocket_message *out_message);   // the oldest; false for none
-    COG_THREADSAFE bool (*websocket_send)(cog_websocket websocket, cog_bytes data, bool is_text);   // copied; false once CLOSED, or past 16 MB unsent
+    COG_THREADSAFE bool (*websocket_send)(cog_websocket websocket, cog_bytes data, bool is_text);   // copied; false once CLOSED, or past 16 MB unsent, or for text that is not UTF-8
     COG_THREADSAFE size_t (*websocket_get_unsent)(cog_websocket websocket);       // bytes
     COG_THREADSAFE int (*websocket_get_close_code)(cog_websocket websocket);      // the server's, or 1006; 0 until CLOSED
     COG_THREADSAFE void (*websocket_close)(cog_websocket websocket);              // sends what is queued, then closes with 1000

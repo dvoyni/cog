@@ -1,6 +1,6 @@
-// network through its api alone, on each implementation in turn, to check that they agree: what a send refuses, on
-// every system alike, and what a stale handle and handle 0 give (api.md, network; architecture.md, Requests and
-// Headless network). Nothing here is sent. Each runs in a child, whose output is compared.
+// network through its api alone, on each implementation in turn, to check that they agree: what a send and
+// an open refuse, on every system alike, and what a stale handle and handle 0 give (api.md, network; architecture.md,
+// Requests, WebSockets and Headless network). Nothing here is sent. Each runs in a child, whose output is compared.
 
 #include "cog.h"
 #include "run.h"
@@ -234,3 +234,112 @@ TEST_ON_BOTH(request_0_is_ignored_in_silence_and_a_stale_one_reads_failed_and_fa
              "network_api->request_get_status: request 0xffffffffffffffff is stale\n"
              "network_api->request_get_body: request 0xffffffffffffffff is stale\n"
              "network_api->request_close: request 0xffffffffffffffff is stale\n")
+
+// ---- WebSockets
+
+#define OPEN_ERROR "network_api->websocket_open: "
+#define SEND_ERROR "network_api->websocket_send: "
+
+static void refuse_websocket(const cog_websocket_desc *desc) {
+    CHECK_EQ_UINT(0, network_api->websocket_open(desc).id);
+    printf("%s\n", core_api->get_last_error());
+}
+
+static void refuse_websocket_url(const char *url) {
+    refuse_websocket(&(cog_websocket_desc){.url = url});
+}
+
+static void open_bad_websockets(void) {
+    refuse_websocket(nullptr);
+    refuse_websocket_url(nullptr);
+    refuse_websocket_url("game.example/play?token=secret");
+    refuse_websocket_url("https://game.example/play");
+    refuse_websocket_url("wss://");
+    refuse_websocket_url("ws://game.example:0/");
+    refuse_websocket_url("wss://user:secret@game.example/");
+    refuse_websocket_url("wss://game.example/a b");
+    refuse_websocket_url("wss://game.example/play?token=secret#top");
+    refuse_websocket(&(cog_websocket_desc){.url = "wss://game.example/", .timeout = -1});
+    refuse_websocket(&(cog_websocket_desc){.url = "wss://game.example/", .timeout = 2000001});
+}
+
+TEST_ON_BOTH(a_bad_websocket_is_refused, open_bad_websockets,
+             OPEN_ERROR "desc is NULL\n"
+             OPEN_ERROR "desc->url is NULL\n"
+             OPEN_ERROR "desc->url starts with neither wss:// nor ws://: \"game.example/play\"\n"
+             OPEN_ERROR "desc->url starts with neither wss:// nor ws://: \"https://game.example/play\"\n"
+             OPEN_ERROR "desc->url names no host, or no port from 1 to 65535, after its scheme: \"wss://\"\n"
+             OPEN_ERROR "desc->url names no host, or no port from 1 to 65535, after its scheme: \"ws://game.example:0/\"\n"
+             OPEN_ERROR "desc->url holds a user's name or password, which a browser refuses\n"
+             OPEN_ERROR "desc->url has 0x20 at 20" NOT_ENCODED "\"wss://game.example/a b\"\n"
+             OPEN_ERROR "desc->url has a #, which a WebSocket's may not: \"wss://game.example/play\"\n"
+             OPEN_ERROR "desc->timeout is -1 seconds, not from 0 to 2000000\n"
+             OPEN_ERROR "desc->timeout is 2e+06 seconds, not from 0 to 2000000\n")
+
+// WebSocket 0 reads CLOSED and sets no last error; a stale one sets one in each call.
+static void read_no_websocket(void) {
+    cog_websocket none = {}, stale = {UINT64_MAX};
+    cog_websocket_message message = {{"left", 4}, true};
+    CHECK_EQ_INT(COG_WEBSOCKET_CLOSED, network_api->websocket_get_state(none));
+    CHECK_EQ_INT(1006, network_api->websocket_get_close_code(none));
+    CHECK_EQ_UINT(0, network_api->websocket_get_unsent(none));
+    CHECK(!network_api->websocket_send(none, (cog_bytes){"hi", 2}, true));
+    CHECK(!network_api->websocket_receive(none, &message));
+    CHECK_EQ_PTR(nullptr, message.data.ptr);
+    CHECK_EQ_UINT(0, message.data.size);
+    network_api->websocket_close(none);
+    CHECK_EQ_STR("", core_api->get_last_error());
+
+    CHECK_EQ_INT(COG_WEBSOCKET_CLOSED, network_api->websocket_get_state(stale));
+    printf("%s\n", core_api->get_last_error());
+    CHECK_EQ_INT(1006, network_api->websocket_get_close_code(stale));
+    printf("%s\n", core_api->get_last_error());
+    CHECK_EQ_UINT(0, network_api->websocket_get_unsent(stale));
+    printf("%s\n", core_api->get_last_error());
+    CHECK(!network_api->websocket_send(stale, (cog_bytes){"hi", 2}, true));
+    printf("%s\n", core_api->get_last_error());
+    CHECK(!network_api->websocket_receive(stale, &message));
+    printf("%s\n", core_api->get_last_error());
+    network_api->websocket_close(stale);
+    printf("%s\n", core_api->get_last_error());
+}
+
+TEST_ON_BOTH(websocket_0_is_ignored_in_silence_and_a_stale_one_reads_closed_and_fails_the_call, read_no_websocket,
+             "network_api->websocket_get_state: websocket 0xffffffffffffffff is stale\n"
+             "network_api->websocket_get_close_code: websocket 0xffffffffffffffff is stale\n"
+             "network_api->websocket_get_unsent: websocket 0xffffffffffffffff is stale\n"
+             "network_api->websocket_send: websocket 0xffffffffffffffff is stale\n"
+             "network_api->websocket_receive: websocket 0xffffffffffffffff is stale\n"
+             "network_api->websocket_close: websocket 0xffffffffffffffff is stale\n")
+
+static void refuse_text(const char *text) {
+    CHECK(!network_api->websocket_send((cog_websocket){}, (cog_bytes){text, strlen(text)}, true));
+    printf("%s\n", core_api->get_last_error());
+}
+
+// On WebSocket 0, since what a message holds is looked at first.
+static void send_bad_messages(void) {
+    CHECK(!network_api->websocket_send((cog_websocket){}, (cog_bytes){nullptr, 5}, false));
+    printf("%s\n", core_api->get_last_error());
+    refuse_text("a\x80");             // a character's later byte with no first
+    refuse_text("ab\xc3");            // cut
+    refuse_text("\xc3(");             // the second byte is none
+    refuse_text("abc\xc1\xbf");       // longer than its character needs, in 2 bytes, 3 and 4
+    refuse_text("\xe0\x9f\xbf");
+    refuse_text("\xf0\x8f\xbf\xbf");
+    refuse_text("abcd\xed\xa0\x80");  // half of a surrogate pair
+    refuse_text("\xf4\x90\x80\x80");  // past U+10FFFF
+    refuse_text("abcde\xf5\x80\x80\x80");
+}
+
+TEST_ON_BOTH(a_message_with_no_bytes_to_read_and_text_that_is_not_utf_8_are_refused, send_bad_messages,
+             SEND_ERROR "data is NULL with 5 bytes\n"
+             SEND_ERROR "the text is not UTF-8 at 1\n"
+             SEND_ERROR "the text is not UTF-8 at 2\n"
+             SEND_ERROR "the text is not UTF-8 at 0\n"
+             SEND_ERROR "the text is not UTF-8 at 3\n"
+             SEND_ERROR "the text is not UTF-8 at 0\n"
+             SEND_ERROR "the text is not UTF-8 at 0\n"
+             SEND_ERROR "the text is not UTF-8 at 4\n"
+             SEND_ERROR "the text is not UTF-8 at 0\n"
+             SEND_ERROR "the text is not UTF-8 at 5\n")

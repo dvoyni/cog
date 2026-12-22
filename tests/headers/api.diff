@@ -322,8 +322,8 @@
 +#endif // COG_PUBLIC_STOREFRONT_H
 === cog/plugins/network.h
 @@
-+// cog/plugins/network.h: network's api: the HTTPS requests a game makes, through each system's own client. Transcribed
-+// from docs/api.md, network; a change here changes api.md in the same commit.
++// cog/plugins/network.h: network's api: the HTTPS requests a game makes and the WebSockets it holds open, through each
++// system's own client. Transcribed from docs/api.md, network; a change here changes api.md in the same commit.
 +#ifndef COG_PUBLIC_NETWORK_H
 +#define COG_PUBLIC_NETWORK_H
 +#include "core.h"
