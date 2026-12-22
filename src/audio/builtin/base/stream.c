@@ -1,13 +1,13 @@
 // Streams: a streamed sound's frames for one voice of it, decoded from the file the sound keeps into a ring that the
 // voice's render reads, by background job items or, without a device, on the rendering thread (architecture.md,
-// Audio; audio.h).
+// Audio; base.h).
 //
 // The ring is one writer's and one reader's: the decode alone writes frames and moves written on, and the voice's
 // render alone reads them and moves consumed on, each publishing its counter after the frames it covers. Both count
 // frames from the stream's start, a loop's repeats unrolled, so a frame's place in the ring is its count modulo the
 // ring's size. The decode never runs twice at once: the render starts a job item only once the last has finished.
 
-#include "audio/builtin/audio.h"
+#include "audio/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 

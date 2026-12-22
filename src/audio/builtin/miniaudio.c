@@ -1,68 +1,25 @@
-// miniaudio, with its MP3 and WAV decoders and stb_vorbis, compiled into cog
-// with internal linkage, so that a game with its own copies links without a
-// clash (architecture.md, Libraries). Internal linkage reaches no other file,
-// so the audio code that calls them belongs in this one, at its end: sounds'
-// decoding and the mix (audio.h). Both allocate through cog's allocator
-// (architecture.md, Errors).
-
-#if defined(__wasm__)
-// libc's assert prints through WASI, which game.wasm never imports (architecture.md, Build), so on the web the
-// libraries' own checks are left out, as in a release build.
-#define NDEBUG
-#endif
+// miniaudio's engine, node graph and devices, compiled into cog with internal
+// linkage, so that a game with its own copy links without a clash
+// (architecture.md, Libraries); its decoders compile apart, in base/readers.c.
+// Internal linkage reaches no other file, so the audio code that calls it
+// belongs in this one, at its end: the mix and its outputs (audio.h). It
+// allocates through cog's allocator (architecture.md, Errors). The web's mix is
+// WebAudio's (web/mix.c).
 
 #include "cog.h"
 #include "core/api.h"
 
-// The libraries' allocations, through the registered core, so a wrapper of its alloc, realloc and free sees them.
-static void *library_alloc(size_t size) {
-    return core_api->alloc(size);
-}
+#include <stdlib.h>
 
-static void *library_realloc(void *ptr, size_t size) {
-    return core_api->realloc(ptr, size);
-}
-
+// core's free, called by a function so that the macro named free below leaves the call alone.
 static void library_free(void *ptr) {
     core_api->free(ptr);
 }
 
-// stb_vorbis has no switch for internal linkage. Its header part declares the
-// API extern, so it is read with extern meaning static, and the definitions
-// that follow miniaudio keep that linkage. The standard headers that part
-// includes come first, so that the macro never reaches them, nor the ones
-// below that give stb_vorbis cog's allocator.
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#if defined(_WIN32)
-#include <malloc.h> // stb_vorbis includes it on Windows
-#endif
-#if defined(__wasi__)
-#include <alloca.h> // stb_vorbis includes it only on Linux
-#endif
-
-#if defined(__wasm__)
-// cog decodes from memory, but the decoders' tables name their file calls too, and libc's fopen would import from
-// WASI, which game.wasm never does (architecture.md, Build): on the web it opens nothing, so libc's other file calls,
-// which reach WASI only through what fopen opens, import nothing either. The standard header that declares it was
-// included above, so the macro reaches only the libraries' calls.
-#include <errno.h>
-static FILE *open_no_file(const char *, const char *) {
-    errno = ENOENT;
-    return nullptr;
-}
-#define fopen(path, mode) open_no_file((path), (mode))
-#endif
-
-#define STB_VORBIS_HEADER_ONLY
-#define extern static
-#include "stb_vorbis.c"
-#undef extern
-#undef STB_VORBIS_HEADER_ONLY
-
 #define MA_API static
-// cog decodes sounds itself, from memory, and reads no files.
+// cog decodes sounds itself (base/readers.c), and reads and writes no files.
+#define MA_NO_DECODING
+#define MA_NO_ENCODING
 #define MA_NO_RESOURCE_MANAGER
 #if defined(__APPLE__)
 // Frameworks loaded at run time may fail Apple's notarization, so they are
@@ -78,24 +35,10 @@ static FILE *open_no_file(const char *, const char *) {
 // (architecture.md, Audio). miniaudio loads libaaudio at run time.
 #define MA_NO_OPENSL
 #endif
-#if defined(__wasm__)
-// The browser plays the sound; on the web only the decoders run here
-// (architecture.md, External libraries).
-#define MA_NO_DEVICE_IO
-#define MA_NO_THREADING
-#endif
-#define MA_MALLOC(size) library_alloc(size)
-#define MA_REALLOC(ptr, size) library_realloc((ptr), (size))
+// Allocations go through the registered core, so a wrapper of its alloc, realloc and free sees them.
+#define MA_MALLOC(size) core_api->alloc(size)
+#define MA_REALLOC(ptr, size) core_api->realloc((ptr), (size))
 #define MA_FREE(ptr) library_free(ptr)
-#define MA_DR_WAV_MALLOC(size) library_alloc(size)
-#define MA_DR_WAV_REALLOC(ptr, size) library_realloc((ptr), (size))
-#define MA_DR_WAV_FREE(ptr) library_free(ptr)
-#define MA_DR_FLAC_MALLOC(size) library_alloc(size)
-#define MA_DR_FLAC_REALLOC(ptr, size) library_realloc((ptr), (size))
-#define MA_DR_FLAC_FREE(ptr) library_free(ptr)
-#define MA_DR_MP3_MALLOC(size) library_alloc(size)
-#define MA_DR_MP3_REALLOC(ptr, size) library_realloc((ptr), (size))
-#define MA_DR_MP3_FREE(ptr) library_free(ptr)
 #if defined(__linux__) && !defined(__ANDROID__)
 // miniaudio's ALSA backend frees by name what ALSA allocated, which goes back
 // to libc, not to cog's allocator: through a function of another file, so
@@ -107,106 +50,13 @@ static FILE *open_no_file(const char *, const char *) {
 #include "miniaudio.h"
 #undef free
 
-// stb_vorbis calls malloc's family by name, with no switch to replace them.
-// The standard headers that declare them were included above, so these
-// macros reach only its calls.
-#define malloc(size) library_alloc(size)
-#define realloc(ptr, size) library_realloc((ptr), (size))
-#define free(ptr) library_free(ptr)
-#include "stb_vorbis.c"
-#undef malloc
-#undef realloc
-#undef free
-
-// ---- cog's code calling them.
+// ---- cog's code calling it.
 
 #include "audio/builtin/audio.h"
 #include "platform/api.h"
 
 #include <inttypes.h>
 #include <string.h>
-
-// ---- Readers: miniaudio's decoders, its Vorbis one stb_vorbis's, for Ogg Vorbis by its first page's capture pattern,
-// and its WAV then its MP3 one for the rest, each of which takes only its own format's bytes.
-
-struct cog_audio_reader {
-    ma_decoder decoder;
-    uint32_t channels;
-    const char *name; // the format's, in why
-};
-
-static bool open_decoder(cog_audio_reader *reader, const void *file, size_t size, ma_encoding_format encoding,
-                         cog_audio_format *format) {
-    ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
-    config.encodingFormat = encoding;
-    if (ma_decoder_init_memory(file, size, &config, &reader->decoder) != MA_SUCCESS) return false;
-    ma_uint32 channels, sample_rate;
-    ma_decoder_get_data_format(&reader->decoder, nullptr, &channels, &sample_rate, nullptr, 0);
-    if (channels > 2) {
-        // The pan law has two sides, so the decoder mixes more channels down to them.
-        ma_decoder_uninit(&reader->decoder);
-        config.channels = channels = 2;
-        if (ma_decoder_init_memory(file, size, &config, &reader->decoder) != MA_SUCCESS) return false;
-    }
-    ma_uint64 length = 0;
-    if (format) {
-        ma_decoder_get_length_in_pcm_frames(&reader->decoder, &length);
-        // stb_vorbis gives 0 for a file whose last page it cannot find.
-        if (!length && encoding == ma_encoding_format_vorbis) {
-            ma_decoder_uninit(&reader->decoder);
-            return false;
-        }
-        *format = (cog_audio_format){channels, sample_rate, length};
-    }
-    static const char *const names[] = {
-        [ma_encoding_format_wav] = "WAV", [ma_encoding_format_mp3] = "MP3", [ma_encoding_format_vorbis] = "Ogg Vorbis"};
-    reader->channels = channels;
-    reader->name = names[encoding];
-    return true;
-}
-
-cog_audio_reader *cog_audio_reader_open(const void *file, size_t size, cog_audio_format *format,
-                                        char why[cog_audio_why_size]) {
-    cog_audio_reader *reader = core_api->alloc(sizeof *reader);
-    bool ogg = size >= 4 && memcmp(file, "OggS", 4) == 0;
-    if (ogg ? open_decoder(reader, file, size, ma_encoding_format_vorbis, format)
-            : open_decoder(reader, file, size, ma_encoding_format_wav, format) ||
-                  open_decoder(reader, file, size, ma_encoding_format_mp3, format))
-        return reader;
-    core_api->free(reader);
-    snprintf(why, cog_audio_why_size, "not Ogg Vorbis, MP3 or WAV");
-    return nullptr;
-}
-
-bool cog_audio_reader_read(cog_audio_reader *reader, float *out, uint64_t frames, uint64_t *read,
-                           char why[cog_audio_why_size]) {
-    *read = 0;
-    while (*read < frames) {
-        ma_uint64 got = 0;
-        ma_result result =
-            ma_decoder_read_pcm_frames(&reader->decoder, out + *read * reader->channels, frames - *read, &got);
-        *read += got;
-        if (result == MA_AT_END || (result == MA_SUCCESS && !got)) break;
-        if (result != MA_SUCCESS) {
-            snprintf(why, cog_audio_why_size, "the %s file does not decode: %s", reader->name,
-                     ma_result_description(result));
-            return false;
-        }
-    }
-    return true;
-}
-
-bool cog_audio_reader_rewind(cog_audio_reader *reader) {
-    return ma_decoder_seek_to_pcm_frame(&reader->decoder, 0) == MA_SUCCESS;
-}
-
-void cog_audio_reader_close(cog_audio_reader *reader) {
-    ma_decoder_uninit(&reader->decoder);
-    core_api->free(reader);
-}
-
-// On the web the mix is WebAudio's (web/mix.c), and only the readers above run here.
-#if !defined(__wasm__)
 
 // The mix: miniaudio's engine, run without a device of its own at 48 kHz, each voice a node of its graph that renders
 // it with cog's own pitch, gain and pan (voice.c), since cog computes them itself (architecture.md, Audio). A node with
@@ -644,5 +494,3 @@ void cog_audio_stop(void) {
     ma_engine_uninit(&mix.engine);
     mix.open = false;
 }
-
-#endif

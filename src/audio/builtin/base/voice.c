@@ -4,9 +4,9 @@
 // to apply before its next render;
 // what a voice renders, from its decoded sound's frames or its streamed sound's stream; the fades voices and buses
 // share; and the listener spatial voices are heard by (api.md, audio; architecture.md, Audio, Resources and Errors;
-// audio.h).
+// base.h).
 
-#include "audio/builtin/audio.h"
+#include "audio/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -135,7 +135,7 @@ static cog_voice make(cog_sound sound, const cog_voice_desc *desc, bool kept, co
         .max_distance = d.max_distance,
     };
     uint64_t handle = voice->handle = core_api->handle_make(&voices_made, voice);
-    cog_audio_mix_add(voice);
+    cog_audio_hooks.add_voice(voice);
     return (cog_voice){handle};
 }
 
