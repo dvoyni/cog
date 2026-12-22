@@ -34,20 +34,13 @@ volatile uint32_t cog_loop_signal;
 
 // ---- the modules reached
 
-// gfx, audio and scene, each got from the registry at its first ask and kept once found, as src/*/api.h keep theirs;
+// gfx and scene, each got from the registry at its first ask and kept once found, as src/*/api.h keep theirs;
 // where the game composed none, each ask finds none again, since the registry never changes once cog_run or
 // cog_test_run has started.
 const cog_gfx_api *cog_loop_gfx_get(void) {
     static const cog_gfx_api *kept;
     const cog_gfx_api *api = __atomic_load_n(&kept, __ATOMIC_RELAXED);
     if (!api) __atomic_store_n(&kept, api = cog_gfx_api_get(), __ATOMIC_RELAXED);
-    return api;
-}
-
-static const cog_audio_api *loop_audio_get(void) {
-    static const cog_audio_api *kept;
-    const cog_audio_api *api = __atomic_load_n(&kept, __ATOMIC_RELAXED);
-    if (!api) __atomic_store_n(&kept, api = cog_audio_api_get(), __ATOMIC_RELAXED);
     return api;
 }
 
@@ -329,16 +322,12 @@ void cog_loop_start(void) {
     get_rate(&rate, &max_lag);
     loop.origin = cog_hooks.clock();
     loop.rate_used = rate;
-    const cog_audio_api *audio = loop_audio_get();
-    if (audio) audio->start(!cog_test_no_audio());
     cog_plugin_run_phase(COG_PLUGIN_INIT);
 }
 
 void cog_loop_stop(void) {
     cog_loop_wait_for_update();
     cog_file_wait_for_writes();
-    const cog_audio_api *audio = loop_audio_get();
-    if (audio) audio->stop();
     cog_plugin_run_phase(COG_PLUGIN_SHUTDOWN);
     cog_test_end();
 }
@@ -360,8 +349,6 @@ static void suspend(bool before) {
     cog_file_wait_for_writes();
     loop.lifecycle = suspended;
     loop.suspended_at = cog_hooks.clock();
-    const cog_audio_api *audio = loop_audio_get();
-    if (audio) audio->suspend();
     cog_plugin_run_phase(COG_PLUGIN_SUSPEND);
 }
 
@@ -371,8 +358,6 @@ void cog_loop_resume(void) {
     loop.origin += away;
     loop.suspended_for += away;
     loop.lifecycle = awake;
-    const cog_audio_api *audio = loop_audio_get();
-    if (audio) audio->resume();
     cog_plugin_run_phase(COG_PLUGIN_RESUME);
     cog_event_record_first((cog_event){COG_EVENT_RESUME});
 }

@@ -6,10 +6,12 @@
 
 #include "audio/builtin/base/base.h"
 
-// Starts the mix, from the loop's start: from then on, once a frame, the queued calls are applied and every voice moves
-// on by the loop's time that passed, unless less than a mix frame has. With a device or, as a test with no_audio asks,
-// without one, it opens none. The main thread's, as is the stop.
-void cog_audio_headless_start(bool device);
+// Starts the mix, as the loop starts, opening no device. The main thread's, as are the frame and the stop.
+void cog_audio_headless_start(void);
+
+// The frame's work: the queued calls are applied and every voice moves on by the loop's time that passed, unless less
+// than a mix frame has.
+void cog_audio_headless_run_frame(void);
 
 // Stops the mix as the loop stops, ending its voices.
 void cog_audio_headless_stop(void);

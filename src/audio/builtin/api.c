@@ -1,5 +1,5 @@
-// audio's register function, the hooks of base's it fills and the api it registers (architecture.md, Headless and
-// Plugins; api.md, audio).
+// audio's register function, the hooks of base's it fills, and the api and the lifetime it registers (architecture.md,
+// Headless and Plugins; api.md, audio).
 
 #include "audio/builtin/audio.h"
 #include "cog.h"
@@ -48,10 +48,6 @@ static const cog_audio_api api = {
     .bus_set_volume = audio_bus_set_volume,
     .bus_set_paused = audio_bus_set_paused,
     .set_listener = audio_set_listener,
-    .start = cog_audio_start,
-    .stop = cog_audio_stop,
-    .suspend = cog_audio_suspend,
-    .resume = cog_audio_resume,
     .test_render = test_render,
 };
 
@@ -74,7 +70,42 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
     return (void *)&api;
 }
 
+// ---- the lifetime
+
+static void start(void *) {
+    cog_audio_start(!platform_api->is_test_without_audio());
+}
+
+#if defined(__wasm__)
+static void run_frame(void *) {
+    cog_audio_web_run_frame();
+}
+#endif
+
+static void suspend(void *) {
+    cog_audio_suspend();
+}
+
+static void resume(void *) {
+    cog_audio_resume();
+}
+
+static void stop(void *) {
+    cog_audio_stop();
+}
+
+static const cog_plugin_lifetime lifetime = {
+    .init = start,
+#if defined(__wasm__)
+    .frame = run_frame,
+#endif
+    .suspend = suspend,
+    .resume = resume,
+    .shutdown = stop,
+};
+
 void cog_audio_builtin_register(void) {
     cog_api_register(COG_AUDIO_API, construct_api, nullptr);
+    cog_plugin_register_lifetime(&lifetime, nullptr);
     cog_audio_register_loaders();
 }

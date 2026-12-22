@@ -1,7 +1,7 @@
 // The mix on the web: WebAudio's, on one AudioContext, which cog.js opens once the first voice is played, starts at the
 // first input under the browser's autoplay rule, and suspends with the app, as in a hidden tab, driven from the main
-// thread, which applies audio's queued calls each frame from the loop's work queue (architecture.md, Audio and
-// Threads on web; audio.h). Without a device, as a test with no_audio asks, cog.js renders it offline instead, one
+// thread, which applies audio's queued calls each frame, in audio's lifetime (architecture.md, Audio and Threads on
+// web; audio.h). Without a device, as a test with no_audio asks, cog.js renders it offline instead, one
 // OfflineAudioContext per cog_audio_render, which applies the calls first, as natively, and ends the voices that ended
 // in its frames (architecture.md, Testing). The master bus is a gain node into the context's output, and every other
 // bus a gain node into its parent's; a voice of a decoded sound is a buffer source of its sound's AudioBuffer
@@ -25,7 +25,6 @@
 // and its node ends once its worklet has played the last frame of a sound that does not loop.
 
 #include "audio/builtin/audio.h"
-#include "platform/api.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -133,10 +132,8 @@ typedef struct mixed_voice {
 } mixed_voice;
 
 static struct {
-    bool started;        // from cog_audio_start with a device to cog_audio_stop
-    bool offline;        // from cog_audio_start without one to cog_audio_stop
-    uint32_t generation; // of the start whose frames are queued
-    double rate;         // the context's, once open
+    bool offline; // from cog_audio_start without a device to cog_audio_stop
+    double rate;  // the context's, once open
     bool open;
     bool suspended; // with the app: offline, the mix renders silence, nothing moved on
     cog_audio_voice *queued; // the last queued first
@@ -312,12 +309,8 @@ static void feed(cog_audio_voice *voice, uint32_t frames) {
     cog_web_audio_stream_feed(mixed->node, mix.feed_samples, written, voice->pitch, mixed->fed_all);
 }
 
-// The frame's work, queued anew each frame until the mix stops or starts again: the calls applied, and each streamed
-// voice's queue kept at about half a second. Nothing opens the context before the first voice is played.
-static void apply_frame(void *data) {
-    uint32_t generation = *(const uint32_t *)data;
-    if (!mix.started || generation != mix.generation) return;
-    platform_api->loop_queue(apply_frame, &generation, sizeof generation);
+void cog_audio_web_run_frame(void) {
+    if (mix.offline) return;
     if (!mix.open) {
         if (!mix.queued) return;
         mix.rate = cog_web_audio_open();
@@ -340,15 +333,10 @@ static void apply_frame(void *data) {
 // Without a device, as a test with no_audio asks, the mix is rendered offline, only by cog_audio_render, which applies
 // its calls.
 void cog_audio_start(bool device) {
-    if (!device) {
-        mix.offline = true;
-        mix.rate = cog_web_audio_open_offline();
-        mix.open = true;
-        return;
-    }
-    mix.started = true;
-    mix.generation++;
-    platform_api->loop_queue(apply_frame, &mix.generation, sizeof mix.generation);
+    if (device) return;
+    mix.offline = true;
+    mix.rate = cog_web_audio_open_offline();
+    mix.open = true;
 }
 
 void cog_audio_mix_add(cog_audio_voice *voice) {
@@ -357,7 +345,6 @@ void cog_audio_mix_add(cog_audio_voice *voice) {
 }
 
 void cog_audio_stop(void) {
-    mix.started = false;
     mix.offline = false;
     take_queued();
     for (cog_audio_voice *voice = mix.voices; voice; voice = voice->next) voice->gone = true;

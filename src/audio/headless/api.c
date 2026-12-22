@@ -1,5 +1,6 @@
-// Headless audio's register function, the hooks of base's it fills and the api it registers: builtin's sounds, voices
-// and buses, playing nothing (architecture.md, Headless audio and Plugins; api.md, audio; headless.h).
+// Headless audio's register function, the hooks of base's it fills, and the api and the lifetime it registers:
+// builtin's sounds, voices and buses, playing nothing (architecture.md, Headless audio and Plugins; api.md, audio;
+// headless.h).
 
 #include "audio/headless/headless.h"
 #include "cog.h"
@@ -21,10 +22,6 @@ static void free_file(cog_audio_sound *sound) {
 static void ignore_bus(cog_audio_bus *) {}
 
 // ---- the api
-
-// The loop's time stands still while the app is suspended, and the voices with it.
-static void suspend(void) {}
-static void resume(void) {}
 
 static uint32_t test_render(float *, uint32_t) {
     core_api->fail_at_call("audio_api->test_render", "headless audio mixes nothing");
@@ -53,10 +50,6 @@ static const cog_audio_api api = {
     .bus_set_volume = audio_bus_set_volume,
     .bus_set_paused = audio_bus_set_paused,
     .set_listener = audio_set_listener,
-    .start = cog_audio_headless_start,
-    .stop = cog_audio_headless_stop,
-    .suspend = suspend,
-    .resume = resume,
     .test_render = test_render,
 };
 
@@ -77,7 +70,25 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
     return (void *)&api;
 }
 
+// ---- the lifetime
+
+static void start(void *) {
+    cog_audio_headless_start();
+}
+
+static void run_frame(void *) {
+    cog_audio_headless_run_frame();
+}
+
+static void stop(void *) {
+    cog_audio_headless_stop();
+}
+
+// Nothing at a suspend or a resume: the loop's time stands still while the app is suspended, and the voices with it.
+static const cog_plugin_lifetime lifetime = {.init = start, .frame = run_frame, .shutdown = stop};
+
 void cog_audio_headless_register(void) {
     cog_api_register(COG_AUDIO_API, construct_api, nullptr);
+    cog_plugin_register_lifetime(&lifetime, nullptr);
     cog_audio_register_loaders();
 }

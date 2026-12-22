@@ -297,6 +297,9 @@ typedef struct cog_platform_api {
     // Whether call runs where the tests' calls may, in cog_test_run's body, outside callbacks and jobs; if not, fails
     // call. Checked by what a plugin gives tests, as audio's test_render.
     bool (*test_body_ok)(const char *call);
+    // Whether cog_test_run's desc asked for no_audio, from its start on; false under cog_run. What plays sound asks it
+    // as the loop starts, and then opens no audio device.
+    bool (*is_test_without_audio)(void);
 
     // The loop: cog_run calls run, and cog_test_run test_run with its arguments, so the loop is the registered
     // platform's, and a plugin wrapping them sees each arrive. cog_run and cog_test_run call these; a game does not.
