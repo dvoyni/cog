@@ -1,13 +1,13 @@
 // Buses: a tree under the master, created and changed from any thread, their calls queued for the mix to apply before
 // its next render, in the order they were made; and the gain a bus applies to what is mixed into it (api.md, audio;
-// architecture.md, Audio and Errors; audio.h). What a bus is in the mix, its node, is the backend's.
+// architecture.md, Audio and Errors; base.h). What a bus is in the mix, its node, is the backend's.
 //
 // A call naming a bus looks it up and queues its change under one lock, as a destroy retires the bus's handle and
 // queues itself, so every change to a bus is applied before its destroy frees it. A voice names its bus by handle,
 // which the mix looks up as the voice joins it, before applying the buses' calls: a voice whose bus is destroyed by
 // then ends, and one on a bus still live is ended by the destroy.
 
-#include "audio/builtin/audio.h"
+#include "audio/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -111,14 +111,14 @@ bool cog_audio_bus_paused(const cog_audio_bus *bus) {
 }
 
 static void make(cog_audio_bus *bus) {
-    cog_audio_mix_bus_make(bus);
+    cog_audio_hooks.make_bus(bus);
     bus->next = made;
     made = bus;
 }
 
 // Ends bus's voices, moves its child buses, as they are, into its parent, and frees it.
 static void destroy(cog_audio_bus *bus) {
-    cog_audio_mix_end_voices_on(bus);
+    cog_audio_hooks.end_voices_on(bus);
     for (cog_audio_bus **at = &made; *at;) {
         cog_audio_bus *other = *at;
         if (other == bus) {
@@ -127,11 +127,11 @@ static void destroy(cog_audio_bus *bus) {
         }
         if (other->parent == bus) {
             other->parent = bus->parent;
-            cog_audio_mix_bus_move(other);
+            cog_audio_hooks.move_bus(other);
         }
         at = &other->next;
     }
-    cog_audio_mix_bus_unmake(bus);
+    cog_audio_hooks.unmake_bus(bus);
     core_api->free(bus);
 }
 
@@ -151,7 +151,7 @@ void cog_audio_buses_apply(uint32_t rate) {
         case VOLUME: cog_audio_fade_to(&c->bus->fade, c->value, c->fade_seconds, rate); break;
         case PAUSE:
             c->bus->paused = c->value;
-            cog_audio_mix_bus_pause(c->bus);
+            cog_audio_hooks.pause_bus(c->bus);
             break;
         }
     }
@@ -166,6 +166,6 @@ void cog_audio_bus_read(cog_audio_bus *bus, const float *in, float *out, uint32_
 }
 
 void cog_audio_buses_stop(void) {
-    for (cog_audio_bus *bus = made; bus; bus = bus->next) cog_audio_mix_bus_unmake(bus);
+    for (cog_audio_bus *bus = made; bus; bus = bus->next) cog_audio_hooks.unmake_bus(bus);
     made = nullptr;
 }

@@ -1,12 +1,12 @@
 // Sounds created from any thread into their handles, decoded, or their format read when streamed, in a background job
-// item, decoded by the browser first on the web, their states, durations, gets and destroys (api.md, audio and
-// Resources; architecture.md, Audio, Resources and Errors; audio.h).
+// item, unless the implementation decodes them itself, their states, durations, gets and destroys (api.md, audio and
+// Resources; architecture.md, Audio, Resources and Errors; base.h).
 //
 // A sound starts with two references, its handle's and its read's; each voice of it the mix holds takes another.
 // Taking one by its handle and the handle's destroy giving up its own go under one lock, so a sound looked up is never
 // freed before its reference is taken.
 
-#include "audio/builtin/audio.h"
+#include "audio/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -16,9 +16,7 @@ static cog_mutex lock;
 
 void cog_audio_sound_drop(cog_audio_sound *sound) {
     if (__atomic_sub_fetch(&sound->refs, 1, __ATOMIC_ACQ_REL)) return;
-#if defined(__wasm__)
-    cog_audio_web_free_buffer(sound);
-#endif
+    if (cog_audio_hooks.free_buffer) cog_audio_hooks.free_buffer(sound);
     core_api->free(sound->file);
     core_api->free(sound->frames);
     core_api->free(sound);
@@ -66,26 +64,24 @@ static bool read_file(cog_audio_sound *sound, bool decode_frames, char why[cog_a
     return read;
 }
 
-// Reads sound's file: READY once read, FAILED, with why, if it does not read, and on the web PENDING while the browser
-// decodes a decoded sound, which cog's decoders decode only if the browser leaves it to them. They read its format
-// first, so a file of none of cog's formats fails as natively, and its duration is the file's own, not the length of
-// the browser's decode at the mix's rate.
+// Reads sound's file: READY once read, FAILED, with why, if it does not read, and PENDING while the implementation
+// decodes a decoded sound itself, as the browser does on the web, which cog's decoders decode only if it leaves it to
+// them. They read its format first, so a file of none of cog's formats fails the same everywhere, and its duration is
+// the file's own, not the length of a decode at the mix's rate.
 static cog_resource_state read_sound(cog_audio_sound *sound, char why[cog_audio_why_size]) {
-#if defined(__wasm__)
-    if (!sound->streamed) {
+    if (sound->streamed) return read_file(sound, false, why) ? COG_RESOURCE_READY : COG_RESOURCE_FAILED;
+    if (cog_audio_hooks.decode_sound) {
         if (!sound->sample_rate && !read_file(sound, false, why)) return COG_RESOURCE_FAILED;
-        if (!cog_audio_web_decode_by_browser(sound)) return COG_RESOURCE_PENDING;
+        if (!cog_audio_hooks.decode_sound(sound)) return COG_RESOURCE_PENDING;
         if (sound->buffer) return COG_RESOURCE_READY;
-        if (!read_file(sound, true, why)) return COG_RESOURCE_FAILED;
-        cog_audio_web_frames_to_buffer(sound);
-        return COG_RESOURCE_READY;
     }
-#endif
-    return read_file(sound, !sound->streamed, why) ? COG_RESOURCE_READY : COG_RESOURCE_FAILED;
+    if (!read_file(sound, true, why)) return COG_RESOURCE_FAILED;
+    if (cog_audio_hooks.take_frames) cog_audio_hooks.take_frames(sound);
+    return COG_RESOURCE_READY;
 }
 
 // A background job's item: reads the sound, unless its handle let it go first, and gives up the read's reference,
-// called again the next frame while the browser decodes it. A streamed sound keeps its file for its voices.
+// called again the next frame while the implementation decodes it. A streamed sound keeps its file for its voices.
 static bool read_item(void *payload, uint32_t) {
     cog_audio_sound *sound = payload;
     if (!__atomic_load_n(&sound->released, __ATOMIC_ACQUIRE)) {

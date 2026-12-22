@@ -1,8 +1,8 @@
 // Spatial voices' gain and pan, and each side's gain at a pan, plain C on every platform, so a sound plays alike
 // natively and on the web: inverse clamped falloff, the pan from the voice's direction in the listener's frame, and
-// equal power or balance (architecture.md, Audio; audio.h).
+// equal power or balance (architecture.md, Audio; base.h).
 
-#include "audio/builtin/audio.h"
+#include "audio/builtin/base/base.h"
 #include "cog.h"
 
 #include <math.h>

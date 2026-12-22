@@ -47,7 +47,8 @@ const sources = [_]Sources{
     .{ .dir = "gfx/builtin", .files = &.{ "api.c", "atlas.c", "buffer.c", "embedded.c", "error_scopes.c", "font.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/builtin/native", .files = &.{"device.c"} },
     .{ .dir = "gfx/builtin/web", .files = &.{ "device.c", "image.c", "webgpu.c" } },
-    .{ .dir = "audio/builtin", .files = &.{ "api.c", "bus.c", "sound.c", "spatial.c", "stream.c", "voice.c" } },
+    .{ .dir = "audio/builtin", .files = &.{"api.c"} },
+    .{ .dir = "audio/builtin/base", .files = &.{ "bus.c", "hooks.c", "sound.c", "spatial.c", "stream.c", "voice.c" } },
     .{ .dir = "audio/builtin/android", .files = &.{"outputs.c"} },
     .{ .dir = "audio/builtin/ios", .files = &.{"session.m"} },
     .{ .dir = "audio/builtin/linux", .files = &.{"system.c"} },
@@ -69,8 +70,10 @@ const include_dirs = [_][]const u8{ "include", "src" };
 /// internal linkage (architecture.md, Libraries), and the vendor/ folders
 /// they include.
 const vendor_sources = [_]Sources{
-    .{ .dir = "audio/builtin", .files = &.{"miniaudio.c"}, .except = &.{.ios} },
-    // miniaudio's iOS build must compile as Objective-C (architecture.md, Platform code).
+    // miniaudio in two parts: its decoders, with stb_vorbis, and its engine and devices, which the web has none of.
+    .{ .dir = "audio/builtin/base", .files = &.{"readers.c"} },
+    .{ .dir = "audio/builtin", .files = &.{"miniaudio.c"}, .except = &.{ .ios, .web } },
+    // miniaudio's devices on iOS must compile as Objective-C (architecture.md, Platform code).
     .{ .dir = "audio/builtin/ios", .files = &.{"miniaudio.m"} },
     .{ .dir = "gfx/builtin", .files = &.{"stb_truetype.c"} },
     .{ .dir = "gfx/builtin/native", .files = &.{"stb_image.c"} },
