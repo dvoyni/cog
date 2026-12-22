@@ -3,7 +3,7 @@
 // host, with fake binaries; on Windows and Linux, the game the build passes bundled and run from its folder, and on
 // Windows its exe, which links the resources cogtool wrote for it, read by PowerShell; and desktop-file-validate where
 // it is installed. The build passes, after cogtool's arguments, the game linked statically and dynamically, then the
-// dynamic library.
+// dynamic library, then the game that uses Steam's plugin, linked statically and dynamically.
 
 // getenv, setenv and unsetenv, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
@@ -492,6 +492,107 @@ SCRATCH_TEST(plugin_files_beside_resources_alone_are_checked_in_all_and_windows)
     CHECK(!exists(resources));
 }
 
+// ---- a game that uses Steam's plugin
+
+#define STEAM_REGISTER "cog_storefront_steam_register"
+
+SCRATCH_TEST(a_game_using_steams_plugin_needs_steams_library_for_its_target_but_for_windows_arm64_which_has_none) {
+    const char *cog_dll = in_scratch("cog.dll"), *libcog = in_scratch("libcog.so");
+    CHECK(write_pe(cog_dll, pe_amd64, true, nullptr) && write_file(libcog, "a library", 9));
+    // Linked statically, a game holds the mark, and dynamically it imports the register function.
+    const char *exe = fake_exe("static.exe", nullptr), *importing_exe = fake_exe("dynamic.exe", "cog.dll");
+    const char *elf = fake_elf("static", nullptr, nullptr), *importing_elf = fake_elf("dynamic", "libcog.so", "$ORIGIN");
+    const char *aarch64 = in_scratch("aarch64");
+    CHECK(write_elf(aarch64, 2, elf_aarch64, elf_dyn, true, nullptr, nullptr));
+    CHECK(add_steam_mark(exe) && add_steam_mark(elf) && add_steam_mark(aarch64));
+    CHECK(add_import(importing_exe, STEAM_REGISTER) && add_import(importing_elf, STEAM_REGISTER));
+    const struct {
+        const char *platform, *binary, *library, *cpu;
+    } targets[] = {
+        {"windows", exe, "steam_api64.dll", "windows-x86_64"},
+        {"windows", importing_exe, "steam_api64.dll", "windows-x86_64"},
+        {"linux", elf, "libsteam_api.so", "linux-x86_64"},
+        {"linux", importing_elf, "libsteam_api.so", "linux-x86_64"},
+        {"linux", aarch64, "libsteam_api.so", "linux-aarch64"},
+    };
+    for (size_t i = 0; i < sizeof targets / sizeof *targets; i++) {
+        bool windows = strcmp(targets[i].platform, "windows") == 0;
+        path_buffer out, text, library, plugin;
+        snprintf(out, sizeof out, "out %zu", i);
+        inputs in = make_inputs(out, windows ? cog_dll : libcog, windows ? "cog.dll" : "libcog.so");
+        snprintf(text, sizeof text, "%s: it uses cog's Steam plugin, and no --plugin-files folder holds Steam's library, "
+                                    "%s; copy it from the Steamworks SDK into %s/lib/ of one",
+                 targets[i].binary, targets[i].library, targets[i].cpu);
+        BUNDLE_FAILS(targets[i].platform, in, text, targets[i].binary);
+        // Another target's is not it.
+        snprintf(plugin, sizeof plugin, "other %zu", i);
+        snprintf(library, sizeof library, "%s/macos-aarch64/lib/%s", plugin, targets[i].library);
+        CHECK(write_scratch(library, "a stand-in"));
+        BUNDLE_FAILS(targets[i].platform, in, text, "--plugin-files", in_scratch(plugin), targets[i].binary);
+
+        snprintf(plugin, sizeof plugin, "plugin %zu", i);
+        snprintf(library, sizeof library, "%s/%s/lib/%s", plugin, targets[i].cpu, targets[i].library);
+        CHECK(write_scratch(library, "a stand-in"));
+        BUNDLE_OK(targets[i].platform, in, "--plugin-files", in_scratch(plugin), targets[i].binary);
+        CHECK(has_text(in_folder(in.out, targets[i].library), "a stand-in"));
+    }
+
+    const char *arm64 = in_scratch("arm64.exe");
+    CHECK(write_pe(arm64, pe_arm64, false, nullptr) && add_steam_mark(arm64));
+    inputs in = make_inputs("arm64", nullptr, nullptr);
+    struct test_child child;
+    BUNDLE(&child, "windows", in, arm64);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK(strncmp(child.output, "cogtool: warning: ", 18) == 0);
+    CHECK(strstr(child.output, "arm64.exe: it uses cog's Steam plugin, and Steam has no library for windows-aarch64"));
+    CHECK(exists(in_folder(in.out, "arm64.exe")));
+}
+
+SCRATCH_TEST(steams_library_among_the_files_is_not_a_plugin_folders) {
+    inputs in = make_inputs("out", nullptr, nullptr);
+    const char *exe = fake_exe("game.exe", nullptr);
+    CHECK(add_steam_mark(exe));
+    CHECK(write_scratch("files/steam_api64.dll", "a stand-in"));
+    CHECK(write_scratch("resources/windows-x86_64/res/lib/steam_api64.dll", "a stand-in"));
+    BUNDLE_FAILS("windows", in, "holds Steam's library", "--plugin-files", in_scratch("resources"), exe);
+}
+
+SCRATCH_TEST(an_exe_with_no_import_lookup_table_importing_steams_plugin_needs_steams_library) {
+    const char *cog_dll = in_scratch("cog.dll"), *importing_exe = fake_exe("dynamic.exe", "cog.dll");
+    CHECK(write_pe(cog_dll, pe_amd64, true, nullptr) && add_import(importing_exe, STEAM_REGISTER));
+    // Its imports are named by its import address table alone.
+    size_t size;
+    uint8_t *bytes = read_file(importing_exe, &size);
+    CHECK(bytes);
+    memcpy(bytes + 0x210, bytes + 0x200, 4);
+    memset(bytes + 0x200, 0, 4);
+    const char *unlooked = in_scratch("no lookup table.exe");
+    bool written = write_file(unlooked, bytes, size);
+    free(bytes);
+    CHECK(written);
+    inputs in = make_inputs("no lookup table", cog_dll, "cog.dll");
+    BUNDLE_FAILS("windows", in, "it uses cog's Steam plugin", unlooked);
+}
+
+SCRATCH_TEST(a_game_importing_another_function_whose_name_holds_the_register_functions_is_not_asked_for_steams_library) {
+    const char *library = in_scratch("cog library");
+    CHECK(write_pe(library, pe_amd64, true, nullptr));
+    static const char *const names[] = {"my_" STEAM_REGISTER, STEAM_REGISTER "_again"};
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+        const char *exe = fake_exe("game.exe", "cog.dll"), *elf = fake_elf("game", "libcog.so", "$ORIGIN");
+        CHECK(add_import(exe, names[i]) && add_import(elf, names[i]));
+        inputs in = make_inputs("windows", library, "cog.dll");
+        BUNDLE_OK("windows", in, exe);
+        in = make_inputs("linux", library, "libcog.so");
+        BUNDLE_OK("linux", in, elf);
+    }
+    // Nor one importing a function of that name from another library.
+    const char *exe = fake_exe("other.exe", "other.dll");
+    CHECK(add_import(exe, STEAM_REGISTER));
+    inputs in = make_inputs("other", nullptr, nullptr);
+    BUNDLE_OK("windows", in, exe);
+}
+
 SCRATCH_TEST(the_desktop_entry_quotes_an_exec_with_reserved_characters_and_puts_audio_video_before_audio) {
     inputs in = make_inputs("out", nullptr, nullptr);
     // Characters every host's file names take.
@@ -554,9 +655,11 @@ SCRATCH_TEST(desktop_file_validate_accepts_the_desktop_entry) {
 
 #if defined(_WIN32)
 #define LIBRARY_NAME "cog.dll"
+#define STEAM_LIBRARY "steam_api64.dll"
 #define PLATFORM "windows"
 #elif defined(__linux__)
 #define LIBRARY_NAME "libcog.so"
+#define STEAM_LIBRARY "libsteam_api.so"
 #define PLATFORM "linux"
 #endif
 
@@ -612,6 +715,32 @@ SCRATCH_TEST(linked_dynamically_the_bundled_game_finds_the_dynamic_libcog_beside
     ON_WINDOWS_OR_LINUX();
 #if defined(PLATFORM)
     bundle_and_run(true);
+#endif
+}
+
+// The build's game that uses Steam's plugin: its real code holds the mark or the import, whatever the build's mode. The
+// game above, linked both ways, is bundled with no Steam's library, though its dynamic libcog holds the mark.
+SCRATCH_TEST(the_builds_game_using_steams_plugin_linked_statically_or_dynamically_needs_steams_library) {
+    ON_WINDOWS_OR_LINUX();
+#if defined(PLATFORM)
+    for (int dynamic = 0; dynamic < 2; dynamic++) {
+        const char *game = test_arg(dynamic ? 7 : 6), *library = dynamic ? test_arg(5) : nullptr;
+        NEEDS_GAME(game);
+        inputs in = make_inputs(dynamic ? "dynamic" : "static", library, LIBRARY_NAME);
+        struct test_child child;
+        BUNDLE(&child, PLATFORM, in, game);
+#if defined(_WIN32) && defined(__aarch64__)
+        CHECK_EQ_INT(0, child.exit_code);
+        CHECK(strstr(child.output, "Steam has no library for windows-aarch64"));
+#else
+        CHECK(failed_in_one_line(&child, 1));
+        CHECK(strstr(child.output, "no --plugin-files folder holds Steam's library, " STEAM_LIBRARY));
+        CHECK(!exists(in.out));
+        CHECK(write_scratch("plugin/" PLATFORM "/lib/" STEAM_LIBRARY, "a stand-in"));
+        BUNDLE_OK(PLATFORM, in, "--plugin-files", in_scratch("plugin"), game);
+        CHECK(has_text(in_folder(in.out, STEAM_LIBRARY), "a stand-in"));
+#endif
+    }
 #endif
 }
 

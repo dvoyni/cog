@@ -336,20 +336,15 @@ ios_profile ios_profile_read(const char *path, const char *decoded) {
     return profile;
 }
 
-// A path for the profile's plist while it is checked, in the user's temporary folder.
-static void temporary_path(char *path, size_t size) {
-    const char *folder = getenv("TMPDIR");
-    snprintf(path, size, "%s/cogtool-profile-%ld.plist", folder && folder[0] ? folder : "/tmp", (long)getpid());
-}
-
 // Checks the profile against --id and --sign's identity, at this moment.
 static void check_profile(const bundle *b) {
-    char decoded[1024];
-    temporary_path(decoded, sizeof decoded);
+    // The profile's plist, there while it is checked.
+    char *decoded = make_temporary_path("profile.plist");
     remove_on_failure(decoded);
     ios_profile profile = ios_profile_read(b->profile, decoded);
     system_remove(decoded);
     remove_on_failure(nullptr);
+    free(decoded);
 
     char *listing;
     if (!system_run_reading((const char *const[]){"/usr/bin/security", "find-identity", "-p", "codesigning", nullptr},
@@ -559,7 +554,7 @@ static void sign(const bundle *b, const char *work, const char *app) {
                                          entitlements, nullptr});
         free(app_id);
     }
-    apple_sign(app, b->sign, entitlements);
+    apple_sign(app, b->sign, false, entitlements);
     free(entitlements);
     free(decoded);
 }

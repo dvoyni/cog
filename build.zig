@@ -503,7 +503,8 @@ fn wgpuFunctions(b: *std.Build) []const []const u8 {
 /// cogtool's runs on a desktop host only, given `cogtool` built for it, the
 /// fixture folder and cog's own icon after the filter, then the game its
 /// bundles are made of, linked statically and against `dynamic`, then
-/// `dynamic` itself. `-Dkcov` runs each one under kcov and merges the reports
+/// `dynamic` itself, then the game that uses Steam's plugin, linked the same
+/// two ways. `-Dkcov` runs each one under kcov and merges the reports
 /// into `zig-out/kcov/`, checked where no filter leaves tests out
 /// (architecture.md, Testing). On the web,
 /// `tests/web/runner.js` runs each in Playwright's Chromium. On Android,
@@ -545,9 +546,11 @@ fn addTests(b: *std.Build, o: Options, tests: TestOptions, cog: *std.Build.Step.
                 bundledGameResources(b, if (o.target.query.isNative()) exe else cogtoolExe(b, b.graph.host, .fast))
             else
                 null;
-            run.addArtifactArg(bundledGame(b, o, .{ .static = libcog }, resources));
-            run.addArtifactArg(bundledGame(b, o, .{ .dynamic = dynamic.? }, resources));
+            run.addArtifactArg(bundledGame(b, o, "bundled", .{ .static = libcog }, resources));
+            run.addArtifactArg(bundledGame(b, o, "bundled", .{ .dynamic = dynamic.? }, resources));
             run.addArtifactArg(dynamic.?);
+            run.addArtifactArg(bundledGame(b, o, "steam_game", .{ .static = libcog }, null));
+            run.addArtifactArg(bundledGame(b, o, "steam_game", .{ .dynamic = dynamic.? }, null));
             step.dependOn(&run.step);
             program_step.dependOn(&run.step);
         }
@@ -576,20 +579,20 @@ fn bundledGameResources(b: *std.Build, cogtool: *std.Build.Step.Compile) std.Bui
     return run.addOutputDirectoryArg("resources");
 }
 
-/// The game cogtool's tests bundle, `tests/cogtool/bundled.c`, linked as a
+/// A game cogtool's tests bundle, `tests/cogtool/<name>.c`, linked as a
 /// game links (architecture.md, Repository), statically or against the
 /// dynamic library, which it finds beside it: on macOS and Linux by the rpath
 /// of their zips' link lines. On Windows it links `resources`, the folder
 /// `bundledGameResources` gives.
-fn bundledGame(b: *std.Build, o: Options, link: GameLink, resources: ?std.Build.LazyPath) *std.Build.Step.Compile {
-    const mod = gameModule(b, o, b.path("tests/cogtool/bundled.c"), &example_flags, link);
+fn bundledGame(b: *std.Build, o: Options, name: []const u8, link: GameLink, resources: ?std.Build.LazyPath) *std.Build.Step.Compile {
+    const mod = gameModule(b, o, b.path(b.fmt("tests/cogtool/{s}.c", .{name})), &example_flags, link);
     if (link == .dynamic) switch (o.target.result.os.tag) {
         .macos => mod.addRPathSpecial("@executable_path"),
         .linux => mod.addRPathSpecial("$ORIGIN"),
         else => {},
     };
     if (resources) |folder| mod.addWin32ResourceFile(.{ .file = folder.path(b, "resources.rc") });
-    return targetExe(b, o, b.fmt("bundled-{t}", .{link}), mod);
+    return targetExe(b, o, b.fmt("{s}-{t}", .{ name, link }), mod);
 }
 
 /// The runs of the test program `p`, built against `libraries`, and
@@ -1864,7 +1867,8 @@ fn cogtoolExe(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
 
 /// Adds cogtool's files for `t` to `mod`, its main.c only `with_main`.
 fn addCogtool(b: *std.Build, mod: *std.Build.Module, t: std.Target, with_main: bool) void {
-    // The pack format's path rules, shared with platform's reader, and the
+    // The pack format's path rules, shared with platform's reader, the mark of
+    // Steam's plugin (src/storefront/steam/mark.h), and the
     // stb libraries its icons are made with (icons.c).
     mod.addIncludePath(b.path("src"));
     mod.addIncludePath(b.path("vendor/stb"));

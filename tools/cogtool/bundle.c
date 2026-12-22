@@ -14,6 +14,7 @@
 // folder.c, Android in android.c, the web in web.c.
 
 #include "cogtool.h"
+#include "storefront/steam/mark.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -397,6 +398,45 @@ void ship_plugin_libraries(bundle *b, const char *cpu_part, const char *place) {
             free(folder);
             free(part);
         }
+}
+
+// Whether the file at path holds the mark Steam's plugin keeps in a program it is linked into.
+static bool has_steam_mark(const char *path) {
+    static const char mark[] = COG_STEAM_MARK;
+    size_t size;
+    uint8_t *bytes = read_whole(path, &size);
+    const uint8_t *end = bytes + size;
+    bool found = false;
+    for (const uint8_t *at = bytes; !found && (at = memchr(at, mark[0], (size_t)(end - at))); at++)
+        found = (size_t)(end - at) >= sizeof mark && memcmp(at, mark, sizeof mark) == 0;
+    free(bytes);
+    return found;
+}
+
+void check_steam(bundle *b, bool imports_steam_plugin, const char *library, const char *cpu_part) {
+    const char *binary = b->binaries[0];
+    b->uses_steam = imports_steam_plugin || has_steam_mark(binary);
+    if (!b->uses_steam) return;
+    if (!library) {
+        fprintf(stderr, "cogtool: warning: %s: it uses cog's Steam plugin, and Steam has no library for %s, so the game "
+                        "runs there without Steam\n",
+                binary, cpu_part);
+        return;
+    }
+    const char *const parts[] = {"all", b->platform->name, cpu_part};
+    for (size_t p = 0; p < sizeof parts / sizeof *parts; p++)
+        for (size_t i = 0; i < b->plugin_folder_count; i++) {
+            char *part = join(b->plugin_folders[i], parts[p]), *folder = join(part, "lib"),
+                 *path = join(folder, library);
+            bool there = system_kind(path) == entry_file;
+            free(path);
+            free(folder);
+            free(part);
+            if (there) return;
+        }
+    fail("%s: it uses cog's Steam plugin, and no --plugin-files folder holds Steam's library, %s; copy it from the "
+         "Steamworks SDK into %s/lib/ of one",
+         binary, library, cpu_part);
 }
 
 // The outermost of path and the folders above it that are missing, which making path makes, from allocate; NULL
