@@ -1,8 +1,8 @@
 // Headless platform's virtual window under cog_test_run (architecture.md, Headless platform): made at the desc's size
 // or raised to the minimum set before, with no resize; its setters taking effect at the next step with their events; the
 // display following it; a cursor lock held while it has focus; what only a system answers recorded or ignored; its
-// frames rendered into builtin gfx's offscreen target at its size, on the device made again after a loss, and nothing
-// rendered without gfx. Each runs in a child composing headless platform in the builtin's place.
+// frames rendered into builtin and headless gfx's offscreen target at its size, on the device made again after a loss, and
+// nothing rendered without gfx. Each runs in a child composing headless platform in the builtin's place.
 
 #include "cog.h"
 #include "gfx_calls.h"
@@ -311,29 +311,39 @@ static void check_frames(void) {
     CHECK_EQ_INT(1, TEST_GFX_CALLS(open_offscreen));
 }
 
-// Builtin gfx beneath the counting wrapper, whatever desc says of offscreen.
-static void run_rendering(bool offscreen) {
+// The gfx constructor makes beneath the counting wrapper, whatever desc says of offscreen.
+static void run_rendering(cog_plugin_constructor constructor, bool offscreen) {
     compose_core_and_headless_platform();
-    cog_plugin_register(COG_GFX_API, cog_gfx_builtin_plugin);
+    cog_plugin_register(COG_GFX_API, constructor);
     cog_plugin_register(COG_GFX_API, test_gfx_calls_gfx);
     test_get_apis();
     platform_api->on_render(render_clearing, nullptr);
     run_checking(&(cog_test_desc){.size = {64, 32}, .offscreen = offscreen}, check_frames);
 }
 
-TEST_CHILD(renders_into_the_offscreen_target) {
-    run_rendering(false);
+TEST_CHILD(renders_with_builtin_gfx) {
+    run_rendering(cog_gfx_builtin_plugin, false);
 }
 
-TEST_CHILD(renders_into_the_offscreen_target_asked_offscreen) {
-    run_rendering(true);
+TEST_CHILD(renders_with_builtin_gfx_asked_offscreen) {
+    run_rendering(cog_gfx_builtin_plugin, true);
+}
+
+TEST_CHILD(renders_with_headless_gfx) {
+    run_rendering(cog_gfx_headless_plugin, false);
 }
 
 TEST(each_step_renders_into_builtin_gfx_s_offscreen_target_at_the_virtual_window_s_size_through_a_device_loss) {
     struct test_child child;
-    SPAWN(renders_into_the_offscreen_target, &child);
+    SPAWN(renders_with_builtin_gfx, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    SPAWN(renders_into_the_offscreen_target_asked_offscreen, &child);
+    SPAWN(renders_with_builtin_gfx_asked_offscreen, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
+TEST(each_step_renders_into_headless_gfx_s_offscreen_target_at_the_virtual_window_s_size_through_a_device_loss) {
+    struct test_child child;
+    SPAWN(renders_with_headless_gfx, &child);
     CHECK_EQ_INT(0, child.exit_code);
 }
 

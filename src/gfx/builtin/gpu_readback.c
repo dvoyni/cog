@@ -1,14 +1,14 @@
 // Readbacks' copies through webgpu.h on every system (api.md, Readback; architecture.md, Graphics, Readback): a
-// texture's region or a buffer's range copied by the frame's commands into a staging buffer, mapped once the frame is
-// submitted, its rows packed as it lands in its readback. Natively the map's answer comes as the device is polled, and
-// on the web from wgpuInstanceProcessEvents, at a later frame's acquire. All of it is the main thread's.
+// texture's region or a buffer's range, checked by base, copied by the frame's commands into a staging buffer, mapped
+// once the frame is submitted, its rows packed as it lands in its readback. Natively the map's answer comes as the
+// device is polled, and on the web from wgpuInstanceProcessEvents, at a later frame's acquire. All of it is the main
+// thread's.
 
 #include "gfx/builtin/gfx.h"
 #include "gfx/builtin/gpu.h"
 #include "cog.h"
 #include "core/api.h"
 
-#include <inttypes.h>
 #include <string.h>
 
 // A string view's length, for "%.*s".
@@ -78,17 +78,8 @@ bool cog_gfx_readbacks_map(void) {
     return any;
 }
 
-// Whether a read may start: in the render callback, outside passes. Fails call if not.
-static bool may_read(const char *call) {
-    if (!cog_gfx_may_draw(call)) return false;
-    if (!cog_gfx_in_pass()) return true;
-    core_api->fail_at_call(call, "valid only outside passes: end the pass first");
-    return false;
-}
-
-// A copy of the frame's, as planned, into a new staging buffer of its bytes, which the frame's commands are to fill,
-// and its readback, in a new handle given in readback.
-static copy *start_copy(const copy *planned, cog_gfx_readback *readback) {
+// A copy of the frame's, as planned, into a new staging buffer of its bytes, which the frame's commands are to fill.
+static copy *start_copy(const copy *planned) {
     copy *c = core_api->alloc(sizeof *c);
     *c = *planned;
     c->next = copies;
@@ -97,37 +88,23 @@ static copy *start_copy(const copy *planned, cog_gfx_readback *readback) {
         c->device, &(WGPUBufferDescriptor){.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst, .size = c->bytes});
     staging_buffers++;
     copies = c;
-    c->readback = cog_gfx_readback_start(readback);
     return c;
 }
 
-cog_gfx_readback gfx_read_texture(cog_gfx_texture handle, const cog_gfx_texture_region *region) {
-    static const char call[] = "gfx_api->read_texture";
-    if (!handle.id || !may_read(call)) return (cog_gfx_readback){};
-    cog_resource_state state;
-    const cog_gfx_object *texture = core_api->resource_object(handle.id, &cog_gfx_texture_resource, call, &state, nullptr);
-    if (!texture) return (cog_gfx_readback){};
-    // Refused by its shape, known from its create, whether it is ready yet or not.
-    cog_gfx_read_plan plan;
-    char why[256];
-    if (!cog_gfx_read_resolve(&texture->texture, region, &plan, why, sizeof why)) {
-        core_api->fail_at_call(call, "%s", why);
-        return (cog_gfx_readback){};
-    }
-    if (state != COG_RESOURCE_READY || !texture->gpu) return (cog_gfx_readback){};
-    cog_gfx_texture_region r = plan.region, copied = plan.copied;
-    size_t copied_row_bytes = (size_t)copied.size.w * plan.pixel_bytes;
+void cog_gfx_encode_texture_read(const cog_gfx_object *texture, const cog_gfx_read_plan *plan,
+                                 cog_gfx_readback_object *readback, const char *call) {
+    cog_gfx_texture_region r = plan->region, copied = plan->copied;
+    size_t copied_row_bytes = (size_t)copied.size.w * plan->pixel_bytes;
     size_t padded_row_bytes = (copied_row_bytes + row_alignment - 1) / row_alignment * row_alignment;
-    copy planned = {
+    const copy *c = start_copy(&(copy){
+        .readback = readback,
         .call = call,
         .bytes = padded_row_bytes * (size_t)copied.size.h,
         .padded_row_bytes = padded_row_bytes,
-        .row_bytes = (size_t)r.size.w * plan.pixel_bytes,
+        .row_bytes = (size_t)r.size.w * plan->pixel_bytes,
         .rows = (size_t)r.size.h,
-        .first = (size_t)(r.y - copied.y) * padded_row_bytes + (size_t)(r.x - copied.x) * plan.pixel_bytes,
-    };
-    cog_gfx_readback readback;
-    copy *c = start_copy(&planned, &readback);
+        .first = (size_t)(r.y - copied.y) * padded_row_bytes + (size_t)(r.x - copied.x) * plan->pixel_bytes,
+    });
     // DEPTH32F, the one depth format read, has its depth alone, which All copies.
     wgpuCommandEncoderCopyTextureToBuffer(
         cog_gfx_frame_encoder(),
@@ -139,33 +116,18 @@ cog_gfx_readback gfx_read_texture(cog_gfx_texture handle, const cog_gfx_texture_
                                           .rowsPerImage = (uint32_t)copied.size.h},
                                .buffer = c->buffer},
         &(WGPUExtent3D){(uint32_t)copied.size.w, (uint32_t)copied.size.h, 1});
-    return readback;
 }
 
-cog_gfx_readback gfx_read_buffer(cog_gfx_buffer handle, uint64_t offset, uint64_t size) {
-    static const char call[] = "gfx_api->read_buffer";
-    if (!handle.id || !may_read(call)) return (cog_gfx_readback){};
-    if (offset % 4 || size % 4 || !size) {
-        core_api->fail_at_call(call,
-                     "a range of %" PRIu64 " bytes at %" PRIu64 ": both must be multiples of 4, the size above 0",
-                     size, offset);
-        return (cog_gfx_readback){};
-    }
-    cog_resource_state state;
-    const cog_gfx_object *buffer = core_api->resource_object(handle.id, &cog_gfx_buffer_resource, call, &state, nullptr);
-    if (!buffer) return (cog_gfx_readback){};
-    if (offset > buffer->size || size > buffer->size - offset) {
-        core_api->fail_at_call(call, "a range of %" PRIu64 " bytes at %" PRIu64 " runs past the buffer's %zu", size, offset,
-                     buffer->size);
-        return (cog_gfx_readback){};
-    }
-    if (state != COG_RESOURCE_READY || !buffer->gpu) return (cog_gfx_readback){};
+void cog_gfx_encode_buffer_read(const cog_gfx_object *buffer, uint64_t offset, uint64_t size,
+                                cog_gfx_readback_object *readback, const char *call) {
     // One row, the range.
-    copy planned = {.call = call, .bytes = size, .padded_row_bytes = size, .row_bytes = size, .rows = 1};
-    cog_gfx_readback readback;
-    copy *c = start_copy(&planned, &readback);
+    const copy *c = start_copy(&(copy){.readback = readback,
+                                       .call = call,
+                                       .bytes = size,
+                                       .padded_row_bytes = size,
+                                       .row_bytes = size,
+                                       .rows = 1});
     wgpuCommandEncoderCopyBufferToBuffer(cog_gfx_frame_encoder(), buffer->gpu, offset, c->buffer, 0, size);
-    return readback;
 }
 
 void cog_gfx_readbacks_abandon(void) {

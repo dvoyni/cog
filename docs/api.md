@@ -1847,7 +1847,8 @@ void *cog_gfx_builtin_plugin(const void *current, uint32_t *out_version);
 // gfx's headless constructor, registered in the builtin's place: it replaces current with a gfx that has no GPU, for a
 // server, a tool or a test with none, and registers the same loaders. Resources are decoded and laid out as builtin's
 // and READY at the next frame, with a window or without one, and shaders and pipelines once preprocessed and reflected.
-// Requires core and platform.
+// In a real window under cog_run nothing waits for the display, so on Linux and Windows the loop renders without pause
+// and takes a whole core, while updates keep their rate. Requires core and platform.
 void *cog_gfx_headless_plugin(const void *current, uint32_t *out_version);
 ```
 
