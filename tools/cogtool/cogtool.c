@@ -282,6 +282,21 @@ int list_command(const char *path) {
     return 0;
 }
 
+// ---- Steam's plugin
+
+bool has_steam_register_name(const uint8_t *names, size_t size) {
+    static const char name[] = "cog_storefront_steam_register";
+    for (size_t at = 0; at < size;) {
+        const uint8_t *end = memchr(names + at, '\0', size - at);
+        if (!end) return false;
+        const char *found = (const char *)names + at;
+        // Mach-O's names have an underscore before C's.
+        if (strcmp(found[0] == '_' ? found + 1 : found, name) == 0) return true;
+        at = (size_t)(end - names) + 1;
+    }
+    return false;
+}
+
 // ---- ELF files
 
 // What an ELF's headers hold, from <elf.h>, beside cogtool.h's.
@@ -293,6 +308,7 @@ enum : uint64_t {
     elf_interp = 3,
     elf_needed = 1,
     elf_strtab = 5,
+    elf_strsz = 10,
     elf_rpath = 15,
     elf_runpath = 29,
     elf_flags_1 = 0x6ffffffb,
@@ -339,10 +355,11 @@ static const char *read_elf_bytes(const uint8_t *bytes, size_t size, elf_file *e
         if (kind == elf_dynamic) dynamic = read_le64(header + 8), dynamic_size = read_le64(header + 32);
     }
     if (dynamic > size || dynamic_size > size - dynamic) return "its dynamic section is cut short";
-    uint64_t strings = 0;
+    uint64_t strings = 0, strings_size = 0;
     for (uint64_t at = dynamic; at + 16 <= dynamic + dynamic_size; at += 16) {
         uint64_t tag = read_le64(bytes + at);
         if (tag == elf_strtab) strings = read_le64(bytes + at + 8);
+        if (tag == elf_strsz) strings_size = read_le64(bytes + at + 8);
         if (tag == elf_flags_1) elf->position_independent = read_le64(bytes + at + 8) & elf_flag_1_pie;
     }
 
@@ -364,6 +381,8 @@ static const char *read_elf_bytes(const uint8_t *bytes, size_t size, elf_file *e
         if (tag == elf_needed) elf->needs_libcog = elf->needs_libcog || strcmp(text, "libcog.so") == 0;
         else elf->origin = elf->origin || has_origin(text);
     }
+    if (strings_size > size - table) strings_size = size - table;
+    elf->imports_steam_plugin = elf->needs_libcog && has_steam_register_name(bytes + table, strings_size);
     return nullptr;
 }
 

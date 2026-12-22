@@ -9,16 +9,13 @@
 //             AppIcon.icns, where fs_api->create_disk("") reads
 //
 // signed, the libraries before the app, ad hoc, or with --sign's identity, the hardened runtime and a secure timestamp,
-// then notarized and stapled with --notarize, on a Mac. Off a Mac it is written unsigned, with a warning.
+// and, where the game uses Steam's plugin, the two entitlements Valve asks for, then notarized and stapled with
+// --notarize, on a Mac. Off a Mac it is written unsigned, with a warning.
 
 #include "cogtool.h"
 
 #include <stdlib.h>
 #include <string.h>
-
-#if defined(__APPLE__)
-#include <unistd.h>
-#endif
 
 // The name of the dynamic libcog, in the macOS zip's lib/ and beside the executable.
 static const char libcog[] = "libcog.dylib";
@@ -34,12 +31,14 @@ void macos_check(bundle *b) {
     if (problem) fail("%s: not an arm64 Mach-O executable: %s", b->binaries[0], problem);
     ship_plugin_files(b, "macos-aarch64");
     ship_plugin_libraries(b, "macos-aarch64", "");
-    if (!executable.loads_libcog) return;
-    char *library = join(b->cog, "lib/libcog.dylib");
-    if (system_kind(library) != entry_file)
-        fail("%s: it loads %s, and --cog %s holds no lib/%s; give the folder the macOS cog zip was unpacked into",
-             b->binaries[0], libcog, b->cog, libcog);
-    b->library = library;
+    if (executable.loads_libcog) {
+        char *library = join(b->cog, "lib/libcog.dylib");
+        if (system_kind(library) != entry_file)
+            fail("%s: it loads %s, and --cog %s holds no lib/%s; give the folder the macOS cog zip was unpacked into",
+                 b->binaries[0], libcog, b->cog, libcog);
+        b->library = library;
+    }
+    check_steam(b, executable.imports_steam_plugin, "libsteam_api.dylib", "macos-aarch64");
 }
 
 // ---- AppIcon.icns
@@ -114,21 +113,38 @@ static void write_info_plist(const bundle *b, const char *executable, const char
 // Signs the library at path in folder as the app is.
 static void sign_library(const bundle *b, const char *folder, const char *path) {
     char *library = join(folder, path);
-    apple_sign(library, b->sign, nullptr);
+    apple_sign(library, b->sign, true, nullptr);
     free(library);
+}
+
+// Signs the app: where the game uses Steam's plugin, with --sign, with the entitlements Valve asks for, which let it load
+// libraries its own team did not sign, and take Steam's overlay through dyld's environment variables.
+static void sign_app(const bundle *b, const char *app) {
+    if (!b->sign || !b->uses_steam) {
+        apple_sign(app, b->sign, true, nullptr);
+        return;
+    }
+    plist p = plist_begin();
+    plist_bool(&p, "com.apple.security.cs.disable-library-validation", true);
+    plist_bool(&p, "com.apple.security.cs.allow-dyld-environment-variables", true);
+    char *entitlements = make_temporary_path("entitlements.plist");
+    remove_on_failure(entitlements);
+    plist_write(&p, entitlements);
+    apple_sign(app, b->sign, true, entitlements);
+    system_remove(entitlements);
+    remove_on_failure(nullptr);
+    free(entitlements);
 }
 
 // Notarizes the signed app: notarytool submits a zip of it with the credentials notarytool store-credentials saved
 // in the keychain under profile, and waits for Apple's answer; stapler then staples the ticket to the app.
 static void notarize(const char *app, const char *profile) {
-    const char *temporary = getenv("TMPDIR");
-    char zip[1024];
-    snprintf(zip, sizeof zip, "%s/cogtool-notarize-%ld.zip", temporary && temporary[0] ? temporary : "/tmp",
-             (long)getpid());
+    char *zip = make_temporary_path("notarize.zip");
     system_run((const char *const[]){"/usr/bin/ditto", "-c", "-k", "--keepParent", app, zip, nullptr});
     system_run((const char *const[]){"/usr/bin/xcrun", "notarytool", "submit", zip, "--keychain-profile", profile,
                                      "--wait", nullptr});
     system_remove(zip);
+    free(zip);
     system_run((const char *const[]){"/usr/bin/xcrun", "stapler", "staple", app, nullptr});
 }
 #endif
@@ -158,7 +174,7 @@ void macos_write(bundle *b) {
     // Code inside the app is signed before the app that seals it.
     if (b->library) sign_library(b, macos, libcog);
     for (size_t i = 0; i < b->library_count; i++) sign_library(b, frameworks, b->libraries[i].path);
-    apple_sign(app, b->sign, nullptr);
+    sign_app(b, app);
     if (b->notarize) notarize(app, b->notarize);
 #else
     fprintf(stderr, "cogtool: warning: %s is unsigned: codesign runs on a Mac alone, and macOS opens the app once it "

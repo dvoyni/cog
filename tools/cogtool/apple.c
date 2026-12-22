@@ -7,7 +7,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(__APPLE__)
+#include <unistd.h>
+#endif
+
 // ---- the executable
+
+// The size of a 64-bit Mach-O's header, which its load commands follow.
+constexpr size_t header_size = 32;
 
 // What Mach-O's headers hold, from <mach-o/loader.h> and <mach-o/fat.h>.
 enum : uint32_t {
@@ -18,6 +25,7 @@ enum : uint32_t {
     cpu_type_x86_64 = 0x01000007,
     cpu_type_arm64 = 0x0100000c,
     mh_execute = 2,
+    lc_symtab = 0x02,
     lc_load_dylib = 0x0c,
     lc_load_weak_dylib = 0x80000018,
     lc_reexport_dylib = 0x8000001f,
@@ -70,39 +78,48 @@ static const char *executable_problem(uint32_t cpu, uint32_t type) {
     return why;
 }
 
-const char *apple_read_executable(const char *path, apple_executable *executable) {
+// Reads the size bytes of an arm64 Mach-O executable into *executable; NULL, else why they are not one.
+static const char *read_executable_bytes(const uint8_t *bytes, size_t size, apple_executable *executable) {
     *executable = (apple_executable){};
-    FILE *in = system_open(path, "rb");
-    if (!in) fail("%s: cannot read it: %s", path, system_error());
-    uint8_t header[32];
-    size_t got = fread(header, 1, sizeof header, in);
-    uint32_t magic = got >= 4 ? read_le32(header) : 0;
+    uint32_t magic = size >= 4 ? read_le32(bytes) : 0;
     const char *problem = nullptr;
-    if (got >= 4 && (be32(header) == fat_magic || be32(header) == fat_magic_64))
+    if (size >= 4 && (be32(bytes) == fat_magic || be32(bytes) == fat_magic_64))
         problem = "a universal binary; give its arm64 one alone, as lipo -thin arm64 makes it";
     else if (magic == mh_magic) problem = "a 32-bit Mach-O";
-    else if (got < sizeof header || magic != mh_magic_64) problem = "not Mach-O";
-    else problem = executable_problem(read_le32(header + 4), read_le32(header + 12));
-    if (problem) {
-        fclose(in);
-        return problem;
-    }
-    uint32_t count = read_le32(header + 16), size = read_le32(header + 20);
-    uint8_t *commands = allocate(size ? size : 1);
-    bool whole = fread(commands, 1, size, in) == size;
-    fclose(in);
+    else if (size < header_size || magic != mh_magic_64) problem = "not Mach-O";
+    else problem = executable_problem(read_le32(bytes + 4), read_le32(bytes + 12));
+    if (problem) return problem;
+    static const char cut_short[] = "its load commands are cut short";
+    uint32_t count = read_le32(bytes + 16), commands_size = read_le32(bytes + 20);
+    if (commands_size > size - header_size) return cut_short;
+    const uint8_t *commands = bytes + header_size;
+    bool names_steam = false;
     uint32_t at = 0;
-    for (uint32_t i = 0; whole && i < count; i++) {
-        uint32_t command_size = size - at >= 8 ? read_le32(commands + at + 4) : 0;
-        whole = command_size >= 8 && command_size <= size - at;
-        if (!whole) break;
-        executable->loads_libcog = executable->loads_libcog || loads_libcog(commands + at, command_size);
-        uint32_t platform = names_platform(commands + at, command_size);
+    for (uint32_t i = 0; i < count; i++) {
+        const uint8_t *command = commands + at;
+        uint32_t command_size = commands_size - at >= 8 ? read_le32(command + 4) : 0;
+        if (command_size < 8 || command_size > commands_size - at) return cut_short;
+        executable->loads_libcog = executable->loads_libcog || loads_libcog(command, command_size);
+        uint32_t platform = names_platform(command, command_size);
         if (platform != apple_platform_none) executable->platform = platform;
+        // The symbol table's names, which a stripped executable keeps for what it imports.
+        if (read_le32(command) == lc_symtab && command_size >= 24) {
+            uint32_t names_offset = read_le32(command + 16), names_size = read_le32(command + 20);
+            if (names_offset > size || names_size > size - names_offset) return "its symbol table is cut short";
+            names_steam = has_steam_register_name(bytes + names_offset, names_size);
+        }
         at += command_size;
     }
-    free(commands);
-    return whole ? nullptr : "its load commands are cut short";
+    executable->imports_steam_plugin = executable->loads_libcog && names_steam;
+    return nullptr;
+}
+
+const char *apple_read_executable(const char *path, apple_executable *executable) {
+    size_t size;
+    uint8_t *bytes = read_whole(path, &size);
+    const char *problem = read_executable_bytes(bytes, size, executable);
+    free(bytes);
+    return problem;
 }
 
 const char *apple_platform_name(uint32_t platform) {
@@ -201,17 +218,24 @@ void plist_write(plist *p, const char *path) {
 // ---- codesign
 
 #if defined(__APPLE__)
-void apple_sign(const char *path, const char *identity, const char *entitlements) {
+char *make_temporary_path(const char *name) {
+    const char *folder = getenv("TMPDIR");
+    char file[64];
+    snprintf(file, sizeof file, "cogtool-%ld-%s", (long)getpid(), name);
+    return join(folder && folder[0] ? folder : "/tmp", file);
+}
+
+void apple_sign(const char *path, const char *identity, bool hardened, const char *entitlements) {
     if (!identity) {
         system_run((const char *const[]){"/usr/bin/codesign", "--force", "--sign", "-", path, nullptr});
         return;
     }
-    if (entitlements) {
-        system_run((const char *const[]){"/usr/bin/codesign", "--force", "--sign", identity, "--entitlements",
-                                         entitlements, "--timestamp=none", path, nullptr});
-        return;
-    }
-    system_run((const char *const[]){"/usr/bin/codesign", "--force", "--options", "runtime", "--timestamp", "--sign",
-                                     identity, path, nullptr});
+    const char *argv[12] = {"/usr/bin/codesign", "--force", "--sign", identity};
+    size_t count = 4;
+    if (hardened) argv[count++] = "--options", argv[count++] = "runtime", argv[count++] = "--timestamp";
+    else argv[count++] = "--timestamp=none";
+    if (entitlements) argv[count++] = "--entitlements", argv[count++] = entitlements;
+    argv[count++] = path;
+    system_run(argv);
 }
 #endif

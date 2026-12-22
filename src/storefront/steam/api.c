@@ -1,5 +1,6 @@
 // Steam's register function, the plugin's lifetime, and storefront's api for a game on Steam (architecture.md, Steam).
 
+#include "storefront/steam/mark.h"
 #include "storefront/steam/steam.h"
 #include "cog.h"
 #include "core/api.h"
@@ -42,6 +43,9 @@ static void run_frame(void *) {
 }
 
 void cog_storefront_steam_register(uint32_t app_id) {
+    // Used here, so the compiler and the linker keep the mark in just the programs that keep this function.
+    static const char mark[] = COG_STEAM_MARK;
+    __asm__ volatile("" : : "r"(mark));
     if (app_id == 0) {
         core_api->fail_at_call("cog_storefront_steam_register", "app_id is 0: the game runs without Steam");
         return;

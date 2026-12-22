@@ -100,6 +100,15 @@ enum : uint16_t { elf_exec = 2, elf_dyn = 3 };
 bool write_elf(const char *path, int elf_class, uint16_t machine, uint16_t type, bool interpreter, const char *needed,
                const char *runpath);
 
+// ---- a game that uses Steam's plugin
+
+// Adds to the file write_macho, write_pe or write_elf wrote at path, given a library it loads, an import of name from
+// that library.
+bool add_import(const char *path, const char *name);
+
+// Adds to the file at path the mark Steam's plugin keeps in a program it is linked into.
+bool add_steam_mark(const char *path);
+
 // ---- Apple's tools
 
 #if defined(__APPLE__)

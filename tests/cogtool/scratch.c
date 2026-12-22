@@ -6,6 +6,7 @@
 #include "scratch.h"
 
 #include "cogtool.h"
+#include "storefront/steam/mark.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -231,6 +232,49 @@ bool write_elf(const char *path, int elf_class, uint16_t machine, uint16_t type,
     return write_file(path, bytes, sizeof bytes);
 }
 
+// ---- a game that uses Steam's plugin
+
+bool add_import(const char *path, const char *name) {
+    size_t size, name_size = strlen(name) + 1;
+    uint8_t *bytes = read_file(path, &size);
+    if (!bytes) return false;
+    bytes = realloc(bytes, size + 24 + 2 + name_size);
+    if (bytes[0] == 'M') {
+        // The descriptor's lookup table at 0x1080: an import by ordinal, then the name's address, before which are two
+        // bytes of hint, then zeros.
+        put_le32(bytes + 0x200, 0x1080);
+        put_le64(bytes + 0x280, 0x8000000000000001);
+        put_le32(bytes + 0x288, 0x10a0);
+        memcpy(bytes + 0x2a2, name, name_size);
+    } else if (bytes[0] == 0x7f) {
+        // The name among the strings, and their size in the dynamic section's first free entry.
+        memcpy(bytes + 0x340, name, name_size);
+        uint8_t *entry = bytes + 0x200;
+        while (read_le32(entry)) entry += 16;
+        put_le64(entry, 10);
+        put_le64(entry + 8, 0x80);
+    } else {
+        // LC_SYMTAB: its kind and size, no symbols, and the names after it, the first empty, C's with an underscore.
+        put_le32(bytes + 16, read_le32(bytes + 16) + 1);
+        put_le32(bytes + 20, read_le32(bytes + 20) + 24);
+        const uint32_t command[] = {0x02, 24, 0, 0, (uint32_t)size + 24, (uint32_t)name_size + 2};
+        for (int i = 0; i < 6; i++) put_le32(bytes + size + 4 * i, command[i]);
+        memcpy(bytes + size + 24, "\0_", 2);
+        memcpy(bytes + size + 26, name, name_size);
+        size += 26 + name_size;
+    }
+    bool ok = write_file(path, bytes, size);
+    free(bytes);
+    return ok;
+}
+
+bool add_steam_mark(const char *path) {
+    FILE *f = open_file(path, "ab");
+    if (!f) return false;
+    bool ok = fwrite(COG_STEAM_MARK, sizeof COG_STEAM_MARK, 1, f) == 1;
+    return fclose(f) == 0 && ok;
+}
+
 // ---- Apple's tools
 
 bool plutil_reads(const char *path, const char *key, const char *raw) {
@@ -341,7 +385,7 @@ bool make_signer(void) {
 // ---- a scratch folder per test, removed at its end
 
 path_buffer scratch_root;
-static path_buffer made[64];
+static path_buffer made[128];
 static int made_count;
 
 // Makes a new folder for the test, with a space in its name for the command line to quote.
