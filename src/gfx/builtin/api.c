@@ -1,61 +1,8 @@
-// gfx's plugin constructor, the api it registers and gfx's loaders (architecture.md, Plugins; api.md, gfx).
+// Builtin gfx's plugin constructor, the hooks it gives base and the api it registers (architecture.md, Plugins; api.md,
+// gfx).
 
-#include "gfx/api.h"
 #include "gfx/builtin/gfx.h"
 #include "cog.h"
-#include "core/api.h"
-
-#include <string.h>
-
-// ---- loaders, registered by the plugin constructor, each reaching gfx through the registry, so a gfx a game composed
-// in cog's place is the one whose creates it calls
-
-// Images: a texture, sRGB, with its full mip chain.
-static void load_image(void *, cog_resource res, const char *, cog_bytes file, bool) {
-    gfx_api->texture_create_image(res, file, false);
-}
-
-// Shaders: a shader of the file's text, terminated, its relative includes resolved beside the file.
-static void load_shader(void *, cog_resource res, const char *, cog_bytes file, bool) {
-    char *wgsl = core_api->alloc(file.size + 1);
-    memcpy(wgsl, file.ptr, file.size);
-    wgsl[file.size] = '\0';
-    gfx_api->shader_create(res, wgsl, nullptr, 0);
-    core_api->free(wgsl);
-}
-
-// Fonts: an SDF font, of the defaults.
-static void load_font(void *, cog_resource res, const char *, cog_bytes file, bool) {
-    gfx_api->font_create(res, file, nullptr);
-}
-
-// Buffers: a GPU buffer of every usage, holding the file's bytes.
-static void load_buffer(void *, cog_resource res, const char *, cog_bytes file, bool) {
-    gfx_api->buffer_create(res, COG_GFX_BUFFER_ALL, file);
-}
-
-static const struct {
-    const char *pattern;
-    cog_resource_loader_fn fn;
-} loaders[] = {
-    {"*.png", load_image}, {"*.jpg", load_image}, {"*.wgsl", load_shader},
-    {"*.ttf", load_font},  {"*.otf", load_font},  {"*.bin", load_buffer},
-};
-
-// ---- the api
-
-const cog_resource_type *gfx_resource_type(cog_gfx_resource resource) {
-    static const cog_resource_type *const types[] = {
-        [COG_GFX_RESOURCE_BUFFER] = &cog_gfx_buffer_resource, [COG_GFX_RESOURCE_TEXTURE] = &cog_gfx_texture_resource,
-        [COG_GFX_RESOURCE_SAMPLER] = &cog_gfx_sampler_resource, [COG_GFX_RESOURCE_ATLAS] = &cog_gfx_atlas_resource,
-        [COG_GFX_RESOURCE_SPRITE] = &cog_gfx_sprite_resource, [COG_GFX_RESOURCE_FONT] = &cog_gfx_font_resource,
-        [COG_GFX_RESOURCE_TEXT] = &cog_gfx_text_resource, [COG_GFX_RESOURCE_SHADER] = &cog_gfx_shader_resource,
-        [COG_GFX_RESOURCE_PIPELINE] = &cog_gfx_pipeline_resource,
-    };
-    if ((uint32_t)resource < sizeof types / sizeof *types) return types[resource];
-    core_api->fail_at_call("gfx_api->resource_type", "resource %u is no cog_gfx_resource", (unsigned)resource);
-    return nullptr;
-}
 
 static const cog_gfx_api api = {
     .is_format_supported = gfx_is_format_supported,
@@ -165,8 +112,29 @@ static const cog_gfx_api api = {
 
 void *cog_gfx_builtin_plugin(const void *current, uint32_t *out_version) {
     (void)current; // cog's gfx replaces whatever is there
-    for (size_t i = 0; i < sizeof loaders / sizeof *loaders; i++)
-        cog_plugin_register_loader(loaders[i].pattern, true, loaders[i].fn, nullptr);
+    cog_gfx_hooks = (cog_gfx_device_hooks){
+        .has_device = cog_gfx_has_device,
+        .make = cog_gfx_make,
+        .unmake = cog_gfx_unmake,
+        .write_texture = cog_gfx_write_texture,
+        .write_buffer = cog_gfx_write_buffer,
+        .generate_mips = cog_gfx_generate_mips,
+        .grow_texture = cog_gfx_grow_texture,
+        .shader_compile = cog_gfx_shader_compile,
+        .shader_release = cog_gfx_shader_release,
+        .pipeline_compile = cog_gfx_pipeline_compile,
+        .pipeline_release = cog_gfx_pipeline_release,
+        .encode_pass_begin = cog_gfx_encode_pass_begin,
+        .encode_pass_end = cog_gfx_encode_pass_end,
+        .uniform_write = cog_gfx_uniform_write,
+        .encode_draw = cog_gfx_encode_draw,
+        .encode_dispatch = cog_gfx_encode_dispatch,
+        .encode_viewport = cog_gfx_encode_viewport,
+        .encode_scissor = cog_gfx_encode_scissor,
+        .encode_texture_read = cog_gfx_encode_texture_read,
+        .encode_buffer_read = cog_gfx_encode_buffer_read,
+    };
+    cog_gfx_register_loaders();
     *out_version = COG_GFX_API_VERSION;
     return (void *)&api;
 }

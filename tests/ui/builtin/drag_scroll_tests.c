@@ -1,5 +1,5 @@
-// What the pointer drags to scroll (api.md, ui; architecture.md, UI, Scroll areas), each in a child stepping an
-// offscreen cog_test_run of a 640 by 200 target under an orthographic camera of one unit a pixel, 32 steps a second,
+// What the pointer drags to scroll (api.md, ui; architecture.md, UI, Scroll areas), each in a child stepping a
+// headless cog_test_run of a 640 by 200 target under an orthographic camera of one unit a pixel, 32 steps a second,
 // one update each, whose update takes the input, keeps its interactions, gives the game its turn and lays the tree out:
 // content of COG_UI_DRAG_SCROLL taken over past the threshold from what was pressed, which a draggable element keeps,
 // the innermost area that can move that way, coasts after the release that stop at the ends and that a press stops
@@ -16,9 +16,11 @@
 
 #include "scene/builtin/scene.h"
 #include "cog.h"
+#include "run.h"
 #include "test.h"
+#include "ui/stand_ins.h"
 
-#include "scene/builtin/offscreen.h"
+#include "scene/builtin/scene_run.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -46,8 +48,7 @@ static void update_ui(void *) {
 static const float step_time = 1.0f / 32, glide_time = 0.125f;
 
 static void run_ui(cog_test_fn body) {
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true,
-                                                  .size = {target_width, target_height},
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {target_width, target_height},
                                                   .frame_time = step_time},
                                  body, nullptr));
 }
@@ -81,7 +82,7 @@ static cog_entity make_ui(void) {
     set_settings((cog_ui_settings){});
     platform_api->set_update_rate(1 / step_time, 0);
     platform_api->on_update(update_ui, nullptr);
-    platform_api->on_render(render_scene, nullptr);
+    platform_api->on_render(draw_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
     scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
@@ -331,8 +332,7 @@ static bool told_of(const want *wants, uint32_t count, const char *file, int lin
 #define DRAG_TEST(name, fn)                                                                                            \
     BODY(fn)                                                                                                           \
     TEST_CHILD(name##_child) {                                                                                         \
-        cog_plugin_register_builtins();                                                                                \
-        test_get_apis();                                                                                               \
+        test_compose_headless();                                                                                       \
         run_ui(body_##fn);                                                                                             \
     }                                                                                                                  \
     TEST(name) {                                                                                                       \
@@ -1368,7 +1368,7 @@ static void part_states(void) {
         element_of(list)->states = COG_UI_ACTIVE;
         put(scene_world, track, ui_api->looks_component(), &looks);
         put(scene_world, thumb, ui_api->looks_component(), &looks);
-        CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
+        CHECK(step_until_sprite_ready(gfx_api->sprite_get("cog:sprites/white")));
         if (cases[c].held) press(cases[c].button, cases[c].x, cases[c].y);
         else point_to(cases[c].x, cases[c].y);
         if (cases[c].moved_off) point_to(500, 10);

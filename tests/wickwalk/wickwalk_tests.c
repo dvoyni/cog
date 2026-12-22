@@ -1,22 +1,23 @@
-// Wickwalk's own tests (architecture.md, Testing): the release game driven offscreen through cog/test.h with no audio
-// device, its update at its own rate, one step of 1/60 s each. Each runs in a child of its own, since cog_test_run runs
-// once a process, from the title, where each clicks Play but the menus' own: a held D walks the lamplighter exactly
-// its speed times the steps' time; its cloak is drawn where it stands; a wisp's touch is the first sound in the mix but
-// the music's; the walk shows the frame its table names at each time; the camera shows the whole yard after each
-// resize; a click throws a spark that lights the lantern under the cursor; the help's two lines are drawn in the walls,
-// crisp at every zoom, and nowhere on the yard's floor; the next level loads while the music plays on, and unloads the
-// one before with what only it held; a level missing from the pack fails, and the game says so and goes on; the score
-// appears whole; a cube's face toward the moon is the brighter; two fingers walk and throw at once on the touch
-// controls, which sit in the safe area as it changes; a gamepad walks and throws, and leaving pauses; losing focus
-// pauses; a save made as the app suspends reads back and a new run starts from it; a close asks whether to save, and
-// confirming saves and quits; the debug key and the touch gesture lose the device, and the game comes back under its
-// loading screen drawing as before; a low memory warning unloads the level loaded ahead; the title, pause and settings
-// menus open and close by ui_api->test_click and by a gamepad's presses; Resume by Enter or south does nothing in the
-// yard; and the settings' sliders move by a click on the track and a drag of the thumb, and a tap on a menu is a click.
-// The game's data reaches it through a file system the tests provide, holding its files embedded, and its saves go to a
-// home of the tests' own, so they read and write no folder of anyone's; on the web, to the page's IndexedDB database,
-// which each child starting anew deletes, and on Android to the program's own folder, from which each child starting
-// anew removes the save.
+// Wickwalk's own tests (architecture.md, Testing): the release game driven through cog/test.h, its update at its own
+// rate, one step of 1/60 s each. Those that read pixels or hear the mix compose on the builtins, offscreen with no
+// audio device; the rest on headless platform, gfx and audio, with this machine's platform info, which the touch
+// controls and the Quit button follow. Each runs in a child of its own, since cog_test_run runs once a process, from
+// the title, where each clicks Play but the menus' own: a held D walks the lamplighter exactly its speed times the
+// steps' time; its cloak is drawn where it stands; a wisp's touch is the first sound in the mix but the music's; the
+// walk shows the frame its table names at each time; the camera shows the whole yard after each resize; a click throws
+// a spark that lights the lantern under the cursor; the help's two lines are drawn in the walls, crisp at every zoom,
+// and nowhere on the yard's floor; the next level loads while the music plays on, and unloads the one before with what
+// only it held; a level missing from the pack fails, and the game says so and goes on; the score appears whole; a
+// cube's face toward the moon is the brighter; two fingers walk and throw at once on the touch controls, which sit in
+// the safe area as it changes; a gamepad walks and throws, and leaving pauses; losing focus pauses; a save made as the
+// app suspends reads back and a new run starts from it; a close asks whether to save, and confirming saves and quits;
+// the debug key and the touch gesture lose the device, and the game comes back under its loading screen drawing as
+// before; a low memory warning unloads the level loaded ahead; the title, pause and settings menus open and close by
+// ui_api->test_click and by a gamepad's presses; Resume by Enter or south does nothing in the yard; and the settings'
+// sliders move by a click on the track and a drag of the thumb, and a tap on a menu is a click. The game's data reaches
+// it through a file system the tests provide, holding its files embedded, and its saves go to a home of the tests' own,
+// so they read and write no folder of anyone's; on the web, to the page's IndexedDB database, which each child starting
+// anew deletes, and on Android to the program's own folder, from which each child starting anew removes the save.
 
 // setenv, unsetenv and mkdtemp, for the saves' home, which glibc declares only when asked.
 #define _DEFAULT_SOURCE
@@ -382,7 +383,7 @@ static void hold_d(void) {
 }
 
 TEST_CHILD(wickwalk_holds_d) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     run_game(hold_d);
 }
@@ -509,7 +510,7 @@ static void walk_frames(void) {
 }
 
 TEST_CHILD(wickwalk_walk_frames) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     run_game(walk_frames);
 }
@@ -574,11 +575,10 @@ TEST(after_each_resize_the_camera_shows_the_whole_yard_at_the_largest_whole_zoom
 
 // ---- a spark thrown at the cursor
 
-static void throws(void) {
-    CHECK(settle());
+// Throws a spark at the first lantern, which lights.
+static void light_first_lantern(void) {
     cog_entity aimed = first_of(game.queries.lanterns);
-    cog_vec2 at = thing_of(aimed)->at;
-    probe_point aim = at_pixel(at, (cog_color){});
+    probe_point aim = at_pixel(thing_of(aimed)->at, (cog_color){});
     platform_api->test_mouse_move((cog_vec2){(float)aim.x, (float)aim.y});
     platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
     CHECK(platform_api->test_step());
@@ -591,12 +591,15 @@ static void throws(void) {
     }
     CHECK(((const lantern *)ecs_api->entity_read(game.world, aimed, game.components.lantern))->lit);
     CHECK_EQ_INT(1, game.lit_count);
-    // Its glass glows: the art pixel 3 across and 3 down from the 8 by 14 lantern's top left.
-    PROBE(at_pixel(cog_vec2_add(at, (cog_vec2){-1, 3}), (cog_color){255, 230, 140, 255}));
+}
+
+static void throws(void) {
+    CHECK(settle());
+    light_first_lantern();
 }
 
 TEST_CHILD(wickwalk_throws) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     run_game(throws);
 }
@@ -604,6 +607,26 @@ TEST_CHILD(wickwalk_throws) {
 TEST(a_click_throws_a_spark_at_the_cursor_which_lights_the_lantern_there) {
     struct test_child child;
     SPAWN(wickwalk_throws, &child);
+    check_child(&child);
+}
+
+static void draws_lit_lantern(void) {
+    CHECK(settle());
+    cog_vec2 at = thing_of(first_of(game.queries.lanterns))->at;
+    light_first_lantern();
+    // Its glass glows: the art pixel 3 across and 3 down from the 8 by 14 lantern's top left.
+    PROBE(at_pixel(cog_vec2_add(at, (cog_vec2){-1, 3}), (cog_color){255, 230, 140, 255}));
+}
+
+TEST_CHILD(wickwalk_draws_lit_lantern) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_game(draws_lit_lantern);
+}
+
+TEST(the_glass_of_a_lantern_a_spark_lit_glows) {
+    struct test_child child;
+    SPAWN(wickwalk_draws_lit_lantern, &child);
     check_child(&child);
 }
 
@@ -705,36 +728,92 @@ TEST(both_lines_of_help_are_drawn_in_the_walls_crisp_at_each_zoom_and_never_on_t
 
 // ---- the next level, loaded while the music plays
 
+// Asks for the level after the first, the progress event's last word read as loading, so that only an event telling
+// the load's end gives false.
+static void start_second_level_load(void) {
+    level_load(1);
+    game.resources_loading = true;
+}
+
+// Whether the second level is yet to be laid out, or the progress event to say loading is done.
+static bool is_second_level_loading(void) {
+    return game.level_index != 1 || game.resources_loading;
+}
+
+static void load_second_level(void) {
+    start_second_level_load();
+    while (is_second_level_loading()) CHECK(platform_api->test_step());
+}
+
 static void loads_next(void) {
     CHECK(settle());
     CHECK_EQ_INT(0, game.level_index);
-    // The progress event's last word read as loading, so that only an event telling the load's end gives false.
-    level_load(1);
-    game.resources_loading = true;
-    // The mix holds the music at every step, until the next level is laid out and the progress event has said loading
-    // is done.
-    while (game.level_index != 1 || game.resources_loading) {
-        CHECK(!silent_step());
-        CHECK(platform_api->test_step());
-    }
-    CHECK(!silent_step());
+    load_second_level();
     CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(level_ids[1]));
     CHECK_EQ_STR("The Mossy Court", game.level.name);
 }
 
 TEST_CHILD(wickwalk_loads_next) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     run_game(loads_next);
 }
 
-TEST(the_next_level_loads_while_the_music_plays_on_and_the_progress_event_ends_with_loading_false) {
+TEST(the_next_level_loads_and_the_progress_event_ends_with_loading_false) {
     struct test_child child;
     SPAWN(wickwalk_loads_next, &child);
     check_child(&child);
 }
 
+static void plays_music_while_loading(void) {
+    CHECK(settle());
+    start_second_level_load();
+    // The mix holds the music at every step.
+    while (is_second_level_loading()) {
+        CHECK(!silent_step());
+        CHECK(platform_api->test_step());
+    }
+    CHECK(!silent_step());
+}
+
+TEST_CHILD(wickwalk_plays_music_while_loading) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_game(plays_music_while_loading);
+}
+
+TEST(the_music_plays_on_in_the_mix_while_the_next_level_loads) {
+    struct test_child child;
+    SPAWN(wickwalk_plays_music_while_loading, &child);
+    check_child(&child);
+}
+
 // ---- the level before, unloaded
+
+static void unloads(void) {
+    CHECK(settle());
+    // Level 1's materials: granite, its cubes' alone, and moss, its spheres', which level 2 shares.
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/granite"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/moss"));
+    load_second_level();
+    // Level 1 and granite read as ids not loaded do; moss stays, held by level 2.
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state(level_ids[0]));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("materials/granite"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/moss"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/jade"));
+}
+
+TEST_CHILD(wickwalk_unloads) {
+    test_register_headless();
+    test_get_apis();
+    run_game(unloads);
+}
+
+TEST(an_unloaded_level_and_what_only_it_held_read_failed) {
+    struct test_child child;
+    SPAWN(wickwalk_unloads, &child);
+    check_child(&child);
+}
 
 // Where the tests draw a stone of their own: the first cell of the maps' last row, which no map fills.
 static const cog_vec2 empty_cell = {-(MAP_COLUMNS - 1) / 2.0f * MAP_CELL, -(MAP_ROWS - 1) / 2.0f * MAP_CELL};
@@ -749,13 +828,10 @@ static bool read_at(cog_vec2 at, uint8_t bytes[4]) {
     return true;
 }
 
-static void unloads(void) {
+static void draws_nothing_unloaded(void) {
     CHECK(settle());
     destroy_wisps();
-    // Level 1's materials: granite, its cubes' alone, and moss, its spheres', which level 2 shares.
     cog_material granite = game.level.materials[STONE_CUBE];
-    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/granite"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/moss"));
     // A cube of granite on an empty cell draws over the floor there.
     uint8_t floor[4], drawn[4];
     if (!read_at(empty_cell, floor)) return;
@@ -775,14 +851,8 @@ static void unloads(void) {
     if (!read_at(empty_cell, drawn)) return;
     CHECK(memcmp(floor, drawn, 4) != 0);
 
-    level_load(1);
-    game.resources_loading = true;
-    while (game.level_index != 1 || game.resources_loading) CHECK(platform_api->test_step());
-    // Level 1 and granite read as ids not loaded do; moss stays, held by level 2.
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state(level_ids[0]));
+    load_second_level();
     CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state("materials/granite"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/moss"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("materials/jade"));
     // Granite's handle draws nothing now, and logs nothing: the floor shows again where the cube is.
     destroy_wisps();
     uint8_t after[4];
@@ -790,15 +860,15 @@ static void unloads(void) {
     CHECK_EQ_UINT(floor[0] | floor[1] << 8 | floor[2] << 16, after[0] | after[1] << 8 | after[2] << 16);
 }
 
-TEST_CHILD(wickwalk_unloads) {
+TEST_CHILD(wickwalk_draws_nothing_unloaded) {
     cog_plugin_register_builtins();
     test_get_apis();
-    run_game(unloads);
+    run_game(draws_nothing_unloaded);
 }
 
-TEST(an_unloaded_level_and_what_only_it_held_read_failed_and_their_handles_draw_nothing_with_no_error) {
+TEST(an_unloaded_materials_handle_draws_nothing_with_no_error) {
     struct test_child child;
-    SPAWN(wickwalk_unloads, &child);
+    SPAWN(wickwalk_draws_nothing_unloaded, &child);
     check_child(&child);
 }
 
@@ -821,7 +891,7 @@ static void misses(void) {
 }
 
 TEST_CHILD(wickwalk_misses) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     missing_path = "levels/2.level";
     run_game(misses);
@@ -1027,7 +1097,7 @@ static void closes(void) {
 }
 
 TEST_CHILD(wickwalk_closes) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     run_game(closes);
 }
@@ -1044,7 +1114,7 @@ static void printing_the_save(void) {
 }
 
 TEST_CHILD(wickwalk_prints_the_save) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     checks_run = printing_the_save;
     platform_api->fs_mount_read_write(platform_api->fs_rw_create_disk(APP_NAME, ""), "saves", 0);
@@ -1102,7 +1172,7 @@ static void two_fingers(void) {
 }
 
 TEST_CHILD(wickwalk_two_fingers) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     run_game(two_fingers);
 }
@@ -1121,26 +1191,28 @@ static bool inside(cog_vec2 at, float radius, cog_rect area) {
            at.y + radius <= area.y + area.h;
 }
 
-static void safe_area(void) {
-    CHECK(settle());
-    // A tap away from the controls shows them.
+// A tap away from the touch controls, which shows them, its finger lifted for the next step.
+static void tap_away_from_controls(void) {
     platform_api->test_touch_down(1, (cog_vec2){width / 2, height / 4});
     CHECK(platform_api->test_step());
     platform_api->test_touch_up(1);
+}
+
+static const cog_rect safe_areas[] = {{40, 0, 560, 360}, {0, 0, 640, 300}, {100, 30, 400, 280}};
+enum { SAFE_AREAS = sizeof safe_areas / sizeof safe_areas[0] };
+
+static void safe_area(void) {
+    CHECK(settle());
+    tap_away_from_controls();
     CHECK(platform_api->test_step());
     CHECK(game.touch.shown);
-    static const cog_rect areas[] = {{40, 0, 560, 360}, {0, 0, 640, 300}, {100, 30, 400, 280}};
-    for (size_t i = 0; i < sizeof areas / sizeof areas[0]; i++) {
-        cog_rect area = areas[i];
+    for (size_t i = 0; i < SAFE_AREAS; i++) {
+        cog_rect area = safe_areas[i];
         platform_api->test_window_safe_area(area);
         CHECK(platform_api->test_step());
         const touch_controls *on_screen = &game.touch;
         CHECK(inside(on_screen->stick_at, on_screen->radius, area));
         CHECK(inside(on_screen->button_at, on_screen->radius, area));
-        // The button is drawn where it is: its middle in its colour.
-        const cog_color c = button_color;
-        int32_t x = (int32_t)lroundf(on_screen->button_at.x), y = (int32_t)lroundf(on_screen->button_at.y);
-        PROBE((probe_point){x, y, {c.b, c.g, c.r, c.a}});
     }
     // A resize makes the whole window safe again, and the controls go back to its corners.
     platform_api->test_window_resize((cog_size){1280, 720});
@@ -1150,7 +1222,7 @@ static void safe_area(void) {
 }
 
 TEST_CHILD(wickwalk_safe_area) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     run_game(safe_area);
 }
@@ -1158,6 +1230,32 @@ TEST_CHILD(wickwalk_safe_area) {
 TEST(after_the_safe_area_changes_the_touch_controls_sit_inside_it) {
     struct test_child child;
     SPAWN(wickwalk_safe_area, &child);
+    check_child(&child);
+}
+
+static void draws_touch_button(void) {
+    CHECK(settle());
+    tap_away_from_controls();
+    CHECK(platform_api->test_step());
+    for (size_t i = 0; i < SAFE_AREAS; i++) {
+        platform_api->test_window_safe_area(safe_areas[i]);
+        CHECK(platform_api->test_step());
+        // The button is drawn where it is: its middle in its colour.
+        const cog_color c = button_color;
+        int32_t x = (int32_t)lroundf(game.touch.button_at.x), y = (int32_t)lroundf(game.touch.button_at.y);
+        PROBE((probe_point){x, y, {c.b, c.g, c.r, c.a}});
+    }
+}
+
+TEST_CHILD(wickwalk_draws_touch_button) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_game(draws_touch_button);
+}
+
+TEST(after_the_safe_area_changes_the_touch_button_is_drawn_where_it_sits) {
+    struct test_child child;
+    SPAWN(wickwalk_draws_touch_button, &child);
     check_child(&child);
 }
 
@@ -1212,7 +1310,7 @@ static void gamepad(void) {
 }
 
 TEST_CHILD(wickwalk_gamepad) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     run_game(gamepad);
 }
@@ -1248,7 +1346,7 @@ static void unfocused(void) {
 }
 
 TEST_CHILD(wickwalk_unfocused) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     run_game(unfocused);
 }
@@ -1264,16 +1362,9 @@ TEST(losing_focus_pauses_the_game_until_esc_plays_on) {
 static void saves(void) {
     CHECK(settle());
     // A spark lights a lantern, scoring 10, and the next level begins with it.
-    probe_point aim = at_pixel(thing_of(first_of(game.queries.lanterns))->at, (cog_color){});
-    platform_api->test_mouse_move((cog_vec2){(float)aim.x, (float)aim.y});
-    platform_api->test_mouse_button_down(COG_MOUSE_LEFT);
-    CHECK(platform_api->test_step());
-    platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
-    while (game.spark_left) CHECK(platform_api->test_step());
+    light_first_lantern();
     CHECK_EQ_UINT(10, game.score);
-    level_load(1);
-    game.resources_loading = true;
-    while (game.level_index != 1 || game.resources_loading) CHECK(platform_api->test_step());
+    load_second_level();
     CHECK_EQ_UINT(2, game.yard);
     // Suspended, it saves; resumed, it shows the pause menu.
     platform_api->test_app_suspend();
@@ -1292,7 +1383,7 @@ static void saves(void) {
 }
 
 TEST_CHILD(wickwalk_saves) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     run_game(saves);
 }
@@ -1306,7 +1397,7 @@ static void starts_from_save(void) {
 }
 
 TEST_CHILD(wickwalk_starts_from_save) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     run_game_saved(starts_from_save, true);
 }
@@ -1334,6 +1425,55 @@ TEST(a_save_made_as_the_app_suspends_reads_back_and_a_new_run_starts_from_it) {
 }
 
 // ---- losing the device
+
+// Steps until the device lost is made again and the reload it started is done: the progress event heard during it,
+// and the loading screen shown until the progress event says it is done; then settles. False if the game quit, or the
+// loading screen never showed.
+static bool recover(void) {
+    uint32_t heard = game.reload_progress_events;
+    bool shown = false;
+    do {
+        if (!platform_api->test_step()) return false;
+        shown |= !strncmp(game.message_line, "Loading", strlen("Loading"));
+    } while (game.reload_progress_events == heard || game.recovering);
+    if (!shown) return probe_fail(__FILE__, __LINE__, "the reload never showed on the loading screen");
+    return settle();
+}
+
+// Loses the device by the debug key, and recovers.
+static bool lose_by_key(void) {
+    platform_api->test_key_down(LOSS_KEY);
+    if (!platform_api->test_step()) return false;
+    platform_api->test_key_up(LOSS_KEY);
+    return recover();
+}
+
+// Loses the device by three fingers down at once, and recovers.
+static bool lose_by_fingers(void) {
+    for (uint64_t finger = 1; finger <= LOSS_FINGERS; finger++)
+        platform_api->test_touch_down(10 + finger, (cog_vec2){width / 2 + 20 * (float)finger, height / 4});
+    if (!platform_api->test_step()) return false;
+    for (uint64_t finger = 1; finger <= LOSS_FINGERS; finger++) platform_api->test_touch_up(10 + finger);
+    return recover();
+}
+
+static void loses_device(void) {
+    CHECK(settle());
+    CHECK(lose_by_key());
+    CHECK(lose_by_fingers());
+}
+
+TEST_CHILD(wickwalk_loses_device) {
+    test_register_headless();
+    test_get_apis();
+    run_game(loses_device);
+}
+
+TEST(the_debug_key_and_three_fingers_lose_the_device_and_the_game_comes_back_under_its_loading_screen) {
+    struct test_child child;
+    SPAWN(wickwalk_loses_device, &child);
+    check_child(&child);
+}
 
 static uint8_t before[width * height * 4], after[width * height * 4];
 
@@ -1384,20 +1524,6 @@ static bool find_probes(loss_probes *p) {
     return found || probe_fail(__FILE__, __LINE__, "the level has no sphere stone");
 }
 
-// Steps until the device lost is made again and the reload it started is done: the progress event heard during it,
-// and the loading screen shown until the progress event says it is done; then settles. False if the game quit, or the
-// loading screen never showed.
-static bool recover(void) {
-    uint32_t heard = game.reload_progress_events;
-    bool shown = false;
-    do {
-        if (!platform_api->test_step()) return false;
-        shown |= !strncmp(game.message_line, "Loading", strlen("Loading"));
-    } while (game.reload_progress_events == heard || game.recovering);
-    if (!shown) return probe_fail(__FILE__, __LINE__, "the reload never showed on the loading screen");
-    return settle();
-}
-
 // Checks the probes against what after holds.
 static bool same_as_before(const loss_probes *p, const char *how) {
     const probe_point *points[] = {&p->cloak, &p->text, &p->stone};
@@ -1413,43 +1539,30 @@ static bool same_as_before(const loss_probes *p, const char *how) {
     return same;
 }
 
-static void loses_device(void) {
+static void draws_as_before_loss(void) {
     CHECK(settle());
     // A tap away from the controls shows them first, so the gesture changes nothing drawn.
-    platform_api->test_touch_down(1, (cog_vec2){width / 2, height / 4});
-    CHECK(platform_api->test_step());
-    platform_api->test_touch_up(1);
+    tap_away_from_controls();
     CHECK(settle());
     destroy_wisps();
     loss_probes probes;
     if (!read_frame(before) || !find_probes(&probes)) return;
-
-    // The debug key.
-    platform_api->test_key_down(LOSS_KEY);
-    CHECK(platform_api->test_step());
-    platform_api->test_key_up(LOSS_KEY);
-    CHECK(recover());
+    CHECK(lose_by_key());
     if (!read_frame(after) || !same_as_before(&probes, "the debug key")) return;
-
-    // Three fingers down at once.
-    for (uint64_t finger = 1; finger <= LOSS_FINGERS; finger++)
-        platform_api->test_touch_down(10 + finger, (cog_vec2){width / 2 + 20 * (float)finger, height / 4});
-    CHECK(platform_api->test_step());
-    for (uint64_t finger = 1; finger <= LOSS_FINGERS; finger++) platform_api->test_touch_up(10 + finger);
-    CHECK(recover());
+    CHECK(lose_by_fingers());
     if (!read_frame(after)) return;
     same_as_before(&probes, "three fingers");
 }
 
-TEST_CHILD(wickwalk_loses_device) {
+TEST_CHILD(wickwalk_draws_as_before_loss) {
     cog_plugin_register_builtins();
     test_get_apis();
-    run_game(loses_device);
+    run_game(draws_as_before_loss);
 }
 
-TEST(the_debug_key_and_three_fingers_lose_the_device_and_the_game_comes_back_under_its_loading_screen_as_before) {
+TEST(after_the_device_is_lost_by_the_debug_key_and_by_three_fingers_the_game_draws_as_before) {
     struct test_child child;
-    SPAWN(wickwalk_loses_device, &child);
+    SPAWN(wickwalk_draws_as_before_loss, &child);
     check_child(&child);
 }
 
@@ -1480,7 +1593,7 @@ static void low_memory(void) {
 }
 
 TEST_CHILD(wickwalk_low_memory) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     run_game(low_memory);
 }
@@ -1603,7 +1716,7 @@ static void menus_clicked(void) {
 }
 
 TEST_CHILD(wickwalk_menus_clicked) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     run_game(menus_clicked);
 }
@@ -1679,7 +1792,7 @@ static void menus_by_gamepad(void) {
 }
 
 TEST_CHILD(wickwalk_menus_by_gamepad) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     run_game(menus_by_gamepad);
 }
@@ -1721,7 +1834,7 @@ static void resumes_without_acting(void) {
 }
 
 TEST_CHILD(wickwalk_resumes_without_acting) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     run_game(resumes_without_acting);
 }
@@ -1767,7 +1880,7 @@ static void sliders_and_taps(void) {
 }
 
 TEST_CHILD(wickwalk_sliders_and_taps) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     run_game(sliders_and_taps);
 }

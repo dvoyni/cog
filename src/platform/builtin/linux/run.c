@@ -8,9 +8,9 @@
 //
 // A windowless run opens an X display only as it starts, to report the primary monitor, closing it after: frames
 // run as updates fall due, sleeping between them. Once the window is open, each frame first takes the compositor's
-// or the server's events without waiting. A frame that presented the window's surface was paced by it, since the
-// surface presents in FIFO mode, waiting for the display; one that presented nothing, as while minimised or while an
-// update still runs, sleeps until the next frame has something to do, as a windowless one does.
+// or the server's events without waiting. A frame whose present waited for the display was paced by it, as builtin
+// gfx's surface, in FIFO mode, waits; one whose present did not, as headless gfx's, or that presented nothing, as while
+// minimised or while an update still runs, sleeps until the next frame has something to do, as a windowless one does.
 //
 // cog_run reads the gamepads at the start of each frame, windowless or not; cog_test_run starts none, since tests read
 // no real gamepad.
@@ -26,14 +26,6 @@
 #include "core/api.h"
 
 #include <stdio.h>
-
-// Whether the frame running presented the window's surface through gfx: the main thread's.
-static bool frame_presented;
-
-static void present_window(void) {
-    cog_loop_present_window();
-    frame_presented = true;
-}
 
 // The surface's size, the window's or a test's target's: the size reported last.
 static cog_size reported_pixels(void) {
@@ -111,12 +103,13 @@ static void begin_frame(void) {
 static void use_window_hooks(void) {
     cog_hooks.begin_frame = begin_frame;
     if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_window;
-    if (!cog_hooks.present) cog_hooks.present = present_window;
+    if (!cog_hooks.present) cog_hooks.present = cog_loop_present_window;
 }
 
 // Ends the loop: the last update waited for, what the engine held let go, and the window hidden if it opened.
 static void end_loop(void) {
     cog_loop_stop();
+    cog_device_stop();
     if (!cog_window_is_open()) return;
     if (on_wayland)
         cog_wayland_close_window_now();
@@ -129,10 +122,9 @@ void platform_run(void) {
     cog_linux_gamepads_start("/dev/input");
     cog_x11_report_first_display();
     cog_loop_start();
-    while (cog_loop_frame()) {
-        if (!frame_presented) cog_loop_sleep();
-        frame_presented = false;
-    }
+    cog_device_start();
+    while (cog_loop_frame())
+        if (!cog_loop_has_waited_for_display()) cog_loop_sleep();
     end_loop();
     cog_linux_gamepads_stop();
 }
@@ -145,10 +137,12 @@ int platform_test_run(const cog_test_desc *given, cog_test_fn body, void *payloa
         if (!cog_hooks.acquire) cog_hooks.acquire = cog_loop_acquire_offscreen;
         if (!cog_hooks.present) cog_hooks.present = cog_loop_present_offscreen;
         cog_loop_start();
+        cog_device_start();
         cog_loop_open_offscreen(reported_pixels);
     } else {
         use_window_hooks();
         cog_loop_start();
+        cog_device_start();
         platform_set_window_size(desc.size);
         cog_window_begin_frame(open_window, apply_window_changes);
         if (!on_wayland) cog_x11_wait_until_mapped();

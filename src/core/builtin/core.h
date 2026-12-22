@@ -12,7 +12,8 @@
 #include <stdint.h>
 
 // Errors (architecture.md, Errors). Each distinct message is logged at COG_LOG_ERROR at most once a second by core's
-// clock; the repeats in between are counted, and its next log carries "(repeated N times)".
+// clock, or the steps' under cog_test_run; the repeats in between are counted, and its next log carries "(repeated N
+// times)".
 //
 // core_fail_at_call reports a call that fails at the call: the message, "<call>: <fmt's text>", names what the call
 // was given, and becomes the calling thread's last error, every time. core_fail_later reports a failure found later,
@@ -27,12 +28,16 @@
 // what was running.
 [[noreturn, gnu::format(printf, 1, 2)]] void core_fail_engine(const char *fmt, ...);
 
-// What both do with their formatted message, at now, in seconds on core's clock, which tests give.
+// What both do with their formatted message, at now, in seconds on the clock errors are counted by, which tests give.
 void cog_report_error(const char *message, bool at_call, double now);
 
 // Forgets when each message was last logged and its repeats, so each is logged at its next failure: for the test
 // harness, between tests.
 void cog_forget_logged_errors(void);
+
+// Counts errors' repeats by clock, called from any thread, in seconds, or by core's own for NULL: for cog_test_run,
+// whose steps' clock it is. Forgets those logged before, whose times are another clock's.
+void cog_count_errors_by(double (*clock)(void));
 
 // Parking threads on a 32-bit word, for the mutex and idle workers: a futex on Linux and Android, WaitOnAddress on
 // Windows, a table of condition variables keyed by address on Apple. The web has no threads to park: there a wait
@@ -57,12 +62,19 @@ bool cog_thread_start(void (*fn)(void *arg), void *arg);
 // Jobs (architecture.md, Main loop and Jobs), for the main loop, which calls them on the main thread. Where there are
 // no workers, in single-thread mode or on one core, cog_job_run_high_items runs the high-priority items the update
 // left, right after it; each that returns false is called again at the next call. cog_job_run_background is a frame's
-// background step: where there are no workers, it runs background items while less than the background budget has
-// passed since it began, by clock, so an item it starts within the budget finishes past it, and each that returns
-// false is called again in the next frame. With workers, which run both, both do nothing.
+// background step: where the main thread runs background work, it runs background items while less than the background
+// budget has passed since it began, by clock, so an item it starts within the budget finishes past it, and each that
+// returns false is called again in the next frame. Where workers run them, each does nothing.
+//
+// cog_job_keep_background_on_main keeps background work on the main thread though there are workers, which still run
+// high-priority items, until called with false: cog_test_run's switch, on while it runs, so that loads take the same
+// steps every run. An item a worker has started already ends there. cog_job_is_background_on_main tells, on the main
+// thread, whether it runs the background work: kept so, or for want of workers.
 
 void cog_job_run_high_items(void);
 void cog_job_run_background(double (*clock)(void));
+void cog_job_keep_background_on_main(bool keep);
+bool cog_job_is_background_on_main(void);
 
 // Whether the calling thread is running an item of a background job, or of a job started inside such an item, whatever
 // its priority: work a background job started. An item of a job started elsewhere, such as the update's, run by a

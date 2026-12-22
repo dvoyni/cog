@@ -1,0 +1,493 @@
+// Headless gfx's resources, with no GPU (architecture.md, Headless gfx): each in a child composing headless gfx over
+// the other builtins, buffers, textures and samplers READY at the next frame, their data freed; loads under cog_run
+// with no window, a texture following the screen reading {0, 0} there; every format supported and the device unnamed;
+// what only a GPU refuses ready; atlases' textures let go of where no frame renders; a mesh's bounds; and what is made
+// of files, images, sprites, fonts, texts, shaders and pipelines, the broken ones too, described the same, errors
+// included, as builtin gfx describes them in a child of its own.
+
+#include "allocations.h"
+#include "cog.h"
+#include "gfx/builtin/base/base.h"
+#include "gfx/images.h"
+#include "gfx/resources.h"
+#include "gfx/served.h"
+#include "run.h"
+#include "scene/entities.h"
+#include "test.h"
+
+#include <ctype.h>
+#include <inttypes.h>
+#include <stdio.h>
+#include <string.h>
+
+static const unsigned char lato[] = {
+#embed "../../../vendor/test_fonts/Lato-Subset.ttf"
+};
+
+// The length of an array.
+#define COUNT(array) (sizeof array / sizeof *array)
+
+// A cog_test_run body running checks, whose CHECKs return from it.
+#define BODY(checks)                                                                                                   \
+    static int body_##checks(void *) {                                                                                 \
+        checks();                                                                                                      \
+        return 0;                                                                                                      \
+    }
+
+// The builtins, then headless gfx in builtin gfx's place.
+static void compose_headless_gfx(void) {
+    cog_plugin_register_builtins();
+    cog_plugin_register(COG_GFX_API, cog_gfx_headless_plugin);
+    test_get_apis();
+}
+
+static void run_offscreen(cog_test_fn body) {
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {320, 200}}, body, nullptr));
+}
+
+static cog_resource_state get_gfx_state(uint64_t handle, cog_gfx_resource resource) {
+    return state_of(handle, gfx_api->resource_type(resource));
+}
+
+// Steps until handle leaves PENDING, and gives the state it then has.
+static cog_resource_state settle(uint64_t handle, cog_gfx_resource resource) {
+    while (get_gfx_state(handle, resource) == COG_RESOURCE_PENDING)
+        if (!platform_api->test_step()) break;
+    return get_gfx_state(handle, resource);
+}
+
+static const uint8_t pixels[64 * 64 * 4] = {255};
+
+static cog_gfx_texture create_texture(cog_gfx_texture_desc desc) {
+    return gfx_api->texture_create(core_api->new_resource_id(), &desc);
+}
+
+// ---- Ready at the next frame
+
+static void making(void) {
+    CHECK(gfx_api->has_device());
+    cog_gfx_buffer buffer =
+        gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_ALL, (cog_bytes){pixels, 64});
+    cog_gfx_texture texture = create_texture(
+        (cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .size = {4, 4}, .data = {pixels, 64}});
+    cog_gfx_texture cube = create_texture((cog_gfx_texture_desc){.type = COG_GFX_TEXTURE_CUBE,
+                                                                 .format = COG_GFX_FORMAT_ASTC_4X4,
+                                                                 .size = {8, 8},
+                                                                 .mips = COG_GFX_ALL_MIPS});
+    cog_gfx_texture target = create_texture(
+        (cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA16F, .screen_scale = 0.5f, .render_target = true});
+    cog_gfx_sampler sampler = gfx_api->sampler_create(core_api->new_resource_id(), &(cog_gfx_sampler_desc){});
+    // Written into in the same frame, after they are made.
+    gfx_api->buffer_update(buffer, 4, (cog_bytes){pixels, 8});
+    gfx_api->texture_update(texture, nullptr, (cog_bytes){pixels, 64});
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, get_gfx_state(buffer.id, COG_GFX_RESOURCE_BUFFER));
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, get_gfx_state(buffer.id, COG_GFX_RESOURCE_BUFFER));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(texture));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(cube));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state(target));
+    CHECK_EQ_INT(COG_RESOURCE_READY, get_gfx_state(sampler.id, COG_GFX_RESOURCE_SAMPLER));
+    CHECK_EQ_INT(4, gfx_api->texture_get_size(texture).w);
+    CHECK_EQ_INT(8, gfx_api->texture_get_size(cube).h);
+    CHECK_EQ_INT(160, gfx_api->texture_get_size(target).w);
+    CHECK_EQ_INT(100, gfx_api->texture_get_size(target).h);
+    // No copy of the data is kept, and a buffer of every usage has INDIRECT.
+    const cog_gfx_object *made =
+        core_api->resource_object(buffer.id, &cog_gfx_buffer_resource, "test", nullptr, nullptr);
+    CHECK(!made->data);
+    CHECK(made->usage & COG_GFX_BUFFER_INDIRECT);
+    made = core_api->resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);
+    CHECK(!made->data);
+}
+
+BODY(making)
+
+TEST_CHILD(makes_with_no_gpu) {
+    compose_headless_gfx();
+    run_offscreen(body_making);
+}
+
+TEST(on_headless_gfx_buffers_textures_and_samplers_are_ready_at_the_next_frame_with_their_data_freed) {
+    struct test_child child;
+    SPAWN(makes_with_no_gpu, &child);
+    check_child(&child);
+}
+
+// ---- With no window
+
+static const char picture_id[] = "art/picture.png", lato_id[] = "fonts/lato.ttf", bin_id[] = "mesh/data.bin",
+                  shader_id[] = "shaders/fill.wgsl";
+
+static const char fill_wgsl[] = "#include ./common.wgsl\n"
+                                "@group(0) @binding(1) var picture: texture_2d<f32>;\n"
+                                "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {\n"
+                                "    return vec4f(f32(i), 0.0, 0.0, 1.0);\n"
+                                "}\n"
+                                "@fragment fn fs() -> @location(0) vec4f {\n"
+                                "    return fill() * textureLoad(picture, vec2i(0), 0);\n"
+                                "}\n";
+static const char common_wgsl[] = "fn fill() -> vec4f {\n    return vec4f(0, 1, 0, 1);\n}\n";
+
+static const struct file *const files = FILES(
+    BINARY(picture_id, rgba_png), BINARY(lato_id, lato), {bin_id, "0123456789ab"}, {shader_id, fill_wgsl},
+    {"shaders/common.wgsl", common_wgsl}, {"bad/corrupt.png", "this is no image"},
+    {"bad/cut.png", (const char *)rgba_png, 60},
+    {"bad/no_font.ttf", "this is no font"}, {"bad/missing.wgsl", "\n#include ./nowhere.wgsl\n"},
+    {"bad/binding.wgsl", "@group(0) @binding(0) var line: texture_1d<f32>;\n"});
+
+static const char *const loaded_ids[] = {picture_id, lato_id, bin_id, shader_id};
+
+static struct {
+    cog_gfx_texture target;
+    cog_resource_state states[COUNT(loaded_ids)];
+    cog_size picture, screen_sized;
+    bool window;
+} windowless;
+
+static void load_then_quit(void *) {
+    if (!windowless.target.id) {
+        gfx_api->texture_get(picture_id);
+        gfx_api->font_get(lato_id);
+        gfx_api->buffer_get(bin_id);
+        gfx_api->shader_get(shader_id);
+        windowless.target =
+            create_texture((cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .render_target = true});
+        return;
+    }
+    bool pending = gfx_api->texture_get_state(windowless.target) == COG_RESOURCE_PENDING;
+    for (size_t i = 0; i < COUNT(loaded_ids); i++) {
+        windowless.states[i] = core_api->get_resource_state(loaded_ids[i]);
+        pending |= windowless.states[i] == COG_RESOURCE_PENDING;
+    }
+    if (pending) return;
+    windowless.picture = gfx_api->texture_get_size(gfx_api->texture_get(picture_id));
+    windowless.screen_sized = gfx_api->texture_get_size(windowless.target);
+    windowless.window = platform_api->is_window_created();
+    platform_api->quit();
+}
+
+TEST_CHILD(loads_with_no_window) {
+    compose_headless_gfx();
+    serve(files, false);
+    platform_api->on_update(load_then_quit, nullptr);
+    cog_run();
+    for (size_t i = 0; i < COUNT(loaded_ids); i++) CHECK_EQ_INT(COG_RESOURCE_READY, windowless.states[i]);
+    CHECK_EQ_INT(4, windowless.picture.w);
+    CHECK_EQ_INT(4, windowless.picture.h);
+    // A phone's app has its window from the start.
+    if (windowless.window) return;
+    CHECK_EQ_INT(0, windowless.screen_sized.w);
+    CHECK_EQ_INT(0, windowless.screen_sized.h);
+}
+
+TEST(on_headless_gfx_files_load_under_cog_run_with_no_window_and_a_screen_sized_texture_reads_0_0) {
+    SKIP_QUITTING_ON_IOS();
+    struct test_child child;
+    SPAWN(loads_with_no_window, &child);
+    check_child(&child);
+}
+
+// ---- The device's facts, and what only a GPU refuses
+
+static void asking_and_passing(void) {
+    for (int format = COG_GFX_FORMAT_NONE + 1; format <= COG_GFX_FORMAT_ASTC_4X4; format++)
+        CHECK(gfx_api->is_format_supported((cog_gfx_format)format));
+    CHECK(!gfx_api->is_format_supported(COG_GFX_FORMAT_NONE));
+    CHECK(!gfx_api->is_format_supported((cog_gfx_format)(COG_GFX_FORMAT_ASTC_4X4 + 1)));
+    cog_platform_info info = platform_api->get_platform_info();
+    CHECK_EQ_STR("", info.gpu_vendor);
+    CHECK_EQ_STR("", info.gpu_name);
+    // An i32 returned from an f32, and more layers than any device has.
+    cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(),
+                                                   "fn wrong() -> i32 { return 1.5f; }\n"
+                                                   "@compute @workgroup_size(1) fn main() { _ = wrong(); }\n",
+                                                   nullptr, 0);
+    cog_gfx_pipeline pipeline = gfx_api->pipeline_create(
+        core_api->new_resource_id(), &(cog_gfx_pipeline_desc){.shader = shader, .compute = "main"});
+    cog_gfx_texture texture = create_texture((cog_gfx_texture_desc){.type = COG_GFX_TEXTURE_2D_ARRAY,
+                                                                    .format = COG_GFX_FORMAT_RGBA8,
+                                                                    .size = {4, 4},
+                                                                    .layers = 1u << 20});
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle(pipeline.id, COG_GFX_RESOURCE_PIPELINE));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle(texture.id, COG_GFX_RESOURCE_TEXTURE));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->shader_get_state(shader));
+    CHECK(gfx_api->shader_reflection(shader)->entry_count == 1);
+}
+
+BODY(asking_and_passing)
+
+TEST_CHILD(passes_what_a_gpu_refuses) {
+    compose_headless_gfx();
+    run_offscreen(body_asking_and_passing);
+}
+
+TEST(on_headless_gfx_every_format_is_supported_the_device_is_unnamed_and_what_only_a_gpu_refuses_is_ready) {
+    struct test_child child;
+    SPAWN(passes_what_a_gpu_refuses, &child);
+    check_child(&child);
+}
+
+// ---- Atlases with mips, let go of with no frame to generate them
+
+// An atlas of mips made, a sprite written into it, and destroyed: the live blocks then.
+static int64_t use_an_atlas(void) {
+    cog_gfx_atlas atlas = gfx_api->atlas_create(
+        core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64, .mips = 3});
+    cog_gfx_sprite sprite =
+        gfx_api->atlas_insert(core_api->new_resource_id(), atlas, (cog_bytes){pixels, 256}, (cog_size){8, 8}, nullptr);
+    settle(sprite.id, COG_GFX_RESOURCE_SPRITE);
+    gfx_api->sprite_destroy(sprite);
+    gfx_api->atlas_destroy(atlas);
+    // The release is queued at the first step, and what it frees in turn by the next ones.
+    for (int i = 0; i < 4; i++) platform_api->test_step();
+    return test_allocations_count_live();
+}
+
+static void using_atlases(void) {
+    int64_t live = 0;
+    // The first ones grow what is kept for good.
+    for (int i = 0; i < 4; i++) live = use_an_atlas();
+    for (int i = 0; i < 4; i++) CHECK_EQ_INT(live, use_an_atlas());
+}
+
+BODY(using_atlases)
+
+TEST_CHILD(uses_atlases_with_no_frame) {
+    test_compose_counting_core();
+    cog_plugin_register(COG_GFX_API, cog_gfx_headless_plugin);
+    test_get_apis();
+    run_offscreen(body_using_atlases);
+}
+
+TEST(on_headless_gfx_atlases_with_mips_destroyed_leave_nothing_behind_where_no_frame_renders) {
+    struct test_child child;
+    SPAWN(uses_atlases_with_no_frame, &child);
+    check_child(&child);
+}
+
+// ---- A mesh's bounds and picks
+
+static void picking(void) {
+    static const float corners[] = {-1, 0, 2, 3, 1, 5, 0, -4, 3};
+    static const uint32_t triangle[] = {0, 1, 2};
+    cog_world world = ecs_api->world_create();
+    cog_scene scene = scene_api->create(world);
+    cog_mesh mesh = scene_api->mesh_create(core_api->new_resource_id(), (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}},
+                                           COG_BYTES(corners), COG_BYTES(triangle));
+    cog_transform transform = {{10, 0, 0}, cog_quat_identity(), {1, 1, 1}};
+    const cog_component components[] = {scene_api->node_component(), scene_api->transform_component(),
+                                        scene_api->mesh_component()};
+    const void *values[] = {&(cog_node){}, &transform, &mesh};
+    cog_entity entity = entity_in(world, components, values, 3);
+    CHECK(platform_api->test_step());
+    cog_box bounds = scene_api->mesh_get_bounds(mesh);
+    CHECK_EQ_FLOAT(-1, bounds.min.x, 0);
+    CHECK_EQ_FLOAT(-4, bounds.min.y, 0);
+    CHECK_EQ_FLOAT(5, bounds.max.z, 0);
+    scene_api->update(scene);
+    cog_scene_hit hit;
+    CHECK(scene_api->raycast(scene, (cog_ray){{0, 0, 3}, {1, 0, 0}}, UINT32_MAX, &hit));
+    CHECK(same_entity(entity, hit.entity));
+    CHECK_EQ_FLOAT(9, hit.distance, 1e-5f);
+    scene_api->destroy(scene);
+    ecs_api->world_destroy(world);
+}
+
+BODY(picking)
+
+TEST_CHILD(picks_a_mesh) {
+    compose_headless_gfx();
+    run_offscreen(body_picking);
+}
+
+TEST(on_headless_gfx_a_mesh_gives_its_bounds_and_is_picked_at_the_next_frame) {
+    struct test_child child;
+    SPAWN(picks_a_mesh, &child);
+    check_child(&child);
+}
+
+// ---- The same as builtin's
+
+static void print_sprite(const char *name, cog_gfx_sprite sprite) {
+    cog_resource_state state = settle(sprite.id, COG_GFX_RESOURCE_SPRITE);
+    cog_gfx_sprite_info info = gfx_api->sprite_get_info(sprite);
+    printf("%s: state %d, %d x %d, page %" PRIu32 " at %g %g %g %g\n", name, state, info.size.w, info.size.h,
+           info.layer, info.uv.x, info.uv.y, info.uv.w, info.uv.h);
+}
+
+static void print_texture(const char *name, cog_gfx_texture texture) {
+    cog_resource_state state = settle(texture.id, COG_GFX_RESOURCE_TEXTURE);
+    cog_size size = gfx_api->texture_get_size(texture), last = {};
+    // Its fourth mip, where it has one.
+    gfx_api->texture_ready(texture, 3, "test", &last, nullptr);
+    printf("%s: state %d, %d x %d, down to %d x %d\n", name, state, size.w, size.h, last.w, last.h);
+}
+
+static void print_atlases(void) {
+    // A page has room for one of these, so each adds a page but the first.
+    cog_gfx_atlas atlas = gfx_api->atlas_create(
+        core_api->new_resource_id(),
+        &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .page_size = 128, .mips = 3});
+    cog_gfx_sprite sprites[3];
+    for (size_t i = 0; i < COUNT(sprites); i++)
+        sprites[i] = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){64, 64},
+                                           &(cog_gfx_sprite_desc){.flags = i == 1 ? COG_GFX_SPRITE_WRAP : 0});
+    for (size_t i = 0; i < COUNT(sprites); i++) print_sprite("sprite", sprites[i]);
+    print_sprite("image sprite",
+                 gfx_api->atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(rgba_png), nullptr));
+    print_texture("pages", gfx_api->atlas_get_texture(atlas));
+}
+
+static void describing_text(void) {
+    serve(files, false);
+    cog_gfx_font font = gfx_api->font_get(lato_id);
+    printf("font: state %d\n", settle(font.id, COG_GFX_RESOURCE_FONT));
+    cog_gfx_font_metrics metrics = gfx_api->font_get_metrics(font);
+    printf("metrics: %.9g %.9g %.9g\n", metrics.ascent, metrics.descent, metrics.line_height);
+    static const char string[] = "AV To\nWave";
+    cog_gfx_text_style style = {.size = 3, .max_width = 8, .align = COG_GFX_TEXT_ALIGN_CENTER};
+    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), font, string, &style);
+    printf("text: state %d\n", settle(text.id, COG_GFX_RESOURCE_TEXT));
+    cog_gfx_text_info info = gfx_api->text_get_info(text);
+    cog_rect caret = gfx_api->text_get_caret(text, 4);
+    printf("size %.9g %.9g, word %.9g, caret %.9g %.9g %.9g\n", info.size.x, info.size.y, info.word_width, caret.x,
+           caret.y, caret.h);
+    cog_gfx_text_glyph glyphs[16];
+    uint32_t count = gfx_api->font_layout_text(font, string, &style, glyphs, COUNT(glyphs));
+    for (uint32_t i = 0; i < count; i++) {
+        cog_rect rect = glyphs[i].rect;
+        printf("%.9g %.9g %.9g %.9g\n", rect.x, rect.y, rect.w, rect.h);
+        if (glyphs[i].sprite.id) print_sprite("glyph", glyphs[i].sprite);
+    }
+}
+
+static cog_gfx_pipeline make_pipeline(cog_gfx_shader shader, const char *fragment) {
+    return gfx_api->pipeline_create(core_api->new_resource_id(),
+                                    &(cog_gfx_pipeline_desc){.shader = shader,
+                                                             .vertex = "vs",
+                                                             .fragment = fragment,
+                                                             .color[0] = COG_GFX_FORMAT_RGBA8});
+}
+
+static void describing_shaders(void) {
+    serve(files, false);
+    cog_gfx_shader shader = gfx_api->shader_get(shader_id);
+    printf("pipeline: state %d\n", settle(make_pipeline(shader, "fs").id, COG_GFX_RESOURCE_PIPELINE));
+    const cog_wgsl_reflection *reflection = gfx_api->shader_reflection(shader);
+    const cog_wgsl_binding *binding = gfx_api->wgsl_find_binding(reflection, "picture");
+    printf("shader: state %d, %" PRIu32 " entry points, picture at %" PRIu32 " %" PRIu32 "\n",
+           gfx_api->shader_get_state(shader), reflection->entry_count, binding->group, binding->binding);
+    // One at a time, so their errors come in this order: a missing entry point, a missing include, a binding cog has no
+    // texture for, and a pipeline of a failed shader.
+    printf("no entry point: state %d\n", settle(make_pipeline(shader, "none").id, COG_GFX_RESOURCE_PIPELINE));
+    printf("no include: state %d\n", settle(gfx_api->shader_get("bad/missing.wgsl").id, COG_GFX_RESOURCE_SHADER));
+    cog_gfx_shader wrong = gfx_api->shader_get("bad/binding.wgsl");
+    printf("wrong binding: state %d\n", settle(wrong.id, COG_GFX_RESOURCE_SHADER));
+    printf("failed shader: state %d\n", settle(make_pipeline(wrong, "fs").id, COG_GFX_RESOURCE_PIPELINE));
+}
+
+static void describing_resources(void) {
+    serve(files, false);
+    print_texture("picture", gfx_api->texture_get(picture_id));
+    print_texture("array", create_texture((cog_gfx_texture_desc){.type = COG_GFX_TEXTURE_2D_ARRAY,
+                                                                 .format = COG_GFX_FORMAT_RG16F,
+                                                                 .size = {40, 20},
+                                                                 .layers = 3,
+                                                                 .mips = COG_GFX_ALL_MIPS}));
+    print_texture("screen-sized", create_texture((cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
+                                                                        .screen_scale = 0.3f,
+                                                                        .render_target = true}));
+    print_texture("corrupt", gfx_api->texture_get("bad/corrupt.png"));
+    print_texture("cut", gfx_api->texture_get("bad/cut.png"));
+    printf("no font: state %d\n", settle(gfx_api->font_get("bad/no_font.ttf").id, COG_GFX_RESOURCE_FONT));
+    printf("buffer: state %d\n", settle(gfx_api->buffer_get(bin_id).id, COG_GFX_RESOURCE_BUFFER));
+    print_atlases();
+}
+
+BODY(describing_resources)
+BODY(describing_text)
+BODY(describing_shaders)
+
+// Runs body on the gfx composed, its output in order, whether printed or logged.
+static void describe(cog_test_fn body) {
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    run_offscreen(body);
+}
+
+static void describe_on_builtin(cog_test_fn body) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    describe(body);
+}
+
+static void describe_on_headless(cog_test_fn body) {
+    compose_headless_gfx();
+    describe(body);
+}
+
+// Blanks the digits of the handles output names, which differ by what else each gfx has made, as builtin its target.
+static void blank_handles(char *output) {
+    for (char *at = strstr(output, "0x"); at; at = strstr(at, "0x"))
+        for (at += 2; isxdigit((unsigned char)*at); at++) *at = '-';
+}
+
+// Both children described the same, to the end, each text of holds, up to a NULL, among it.
+static void check_same(struct test_child *builtin, struct test_child *headless, const char *const *holds) {
+    CHECK_EQ_INT(0, builtin->exit_code);
+    CHECK_EQ_INT(0, headless->exit_code);
+    blank_handles(builtin->output);
+    blank_handles(headless->output);
+    CHECK_EQ_STR(after_version(builtin), after_version(headless));
+    // Not cut to fit.
+    CHECK(strlen(headless->output) < sizeof headless->output - 1);
+    for (; *holds; holds++) CHECK(strstr(headless->output, *holds));
+}
+
+TEST_CHILD(describes_resources_on_builtin) {
+    describe_on_builtin(body_describing_resources);
+}
+
+TEST_CHILD(describes_resources_on_headless) {
+    describe_on_headless(body_describing_resources);
+}
+
+TEST(headless_gfx_gives_textures_and_sprites_builtins_sizes_states_and_placements_and_corrupt_files_its_errors) {
+    struct test_child builtin, headless;
+    SPAWN(describes_resources_on_builtin, &builtin);
+    SPAWN(describes_resources_on_headless, &headless);
+    check_same(&builtin, &headless,
+               (const char *const[]){"picture: state 1, 4 x 4", "\"bad/corrupt.png\"", "\"bad/cut.png\"",
+                                     "\"bad/no_font.ttf\"", "page 2 at", "pages: state 1", nullptr});
+}
+
+TEST_CHILD(describes_text_on_builtin) {
+    describe_on_builtin(body_describing_text);
+}
+
+TEST_CHILD(describes_text_on_headless) {
+    describe_on_headless(body_describing_text);
+}
+
+TEST(headless_gfx_gives_a_font_builtins_metrics_and_glyphs_and_a_text_its_layout) {
+    struct test_child builtin, headless;
+    SPAWN(describes_text_on_builtin, &builtin);
+    SPAWN(describes_text_on_headless, &headless);
+    check_same(&builtin, &headless, (const char *const[]){"text: state 1", "glyph: state 1", nullptr});
+}
+
+TEST_CHILD(describes_shaders_on_builtin) {
+    describe_on_builtin(body_describing_shaders);
+}
+
+TEST_CHILD(describes_shaders_on_headless) {
+    describe_on_headless(body_describing_shaders);
+}
+
+TEST(headless_gfx_gives_shaders_and_pipelines_builtins_states_and_reflection_and_their_errors_in_c_the_same) {
+    struct test_child builtin, headless;
+    SPAWN(describes_shaders_on_builtin, &builtin);
+    SPAWN(describes_shaders_on_headless, &headless);
+    check_same(&builtin, &headless,
+               (const char *const[]){"pipeline: state 1", "picture at 0 1", "bad/missing.wgsl:2", "bad/binding.wgsl:1",
+                                     "failed shader: state 2", nullptr});
+}

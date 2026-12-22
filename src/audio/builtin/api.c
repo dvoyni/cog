@@ -1,21 +1,11 @@
-// audio's plugin constructor, the api it registers and audio's loaders (architecture.md, Plugins; api.md, audio).
+// audio's plugin constructor, the hooks of base's it fills and the api it registers (architecture.md, Headless and
+// Plugins; api.md, audio).
 
-#include "audio/api.h"
 #include "audio/builtin/audio.h"
 #include "cog.h"
 #include "platform/api.h"
 
 #include <inttypes.h>
-
-// ---- loaders, registered by the plugin constructor, each reaching audio through the registry, so an audio a game
-// composed in cog's place is the one whose creates it calls
-
-// Sounds: a sound, streamed when its file is larger than COG_SOUND_STREAM_SIZE.
-static void load_sound(void *, cog_resource res, const char *, cog_bytes file, bool) {
-    audio_api->sound_create(res, file, file.size > COG_SOUND_STREAM_SIZE);
-}
-
-static const char *const sound_patterns[] = {"*.ogg", "*.mp3", "*.wav"};
 
 // ---- tests
 
@@ -67,8 +57,20 @@ static const cog_audio_api api = {
 
 void *cog_audio_builtin_plugin(const void *current, uint32_t *out_version) {
     (void)current; // cog's audio replaces whatever is there
-    for (size_t i = 0; i < sizeof sound_patterns / sizeof *sound_patterns; i++)
-        cog_plugin_register_loader(sound_patterns[i], true, load_sound, nullptr);
+    cog_audio_hooks = (cog_audio_base_hooks){
+        .add_voice = cog_audio_mix_add,
+        .make_bus = cog_audio_mix_bus_make,
+        .move_bus = cog_audio_mix_bus_move,
+        .pause_bus = cog_audio_mix_bus_pause,
+        .unmake_bus = cog_audio_mix_bus_unmake,
+        .end_voices_on = cog_audio_mix_end_voices_on,
+#if defined(__wasm__)
+        .decode_sound = cog_audio_web_decode_by_browser,
+        .take_frames = cog_audio_web_frames_to_buffer,
+        .free_buffer = cog_audio_web_free_buffer,
+#endif
+    };
+    cog_audio_register_loaders();
     *out_version = COG_AUDIO_API_VERSION;
     return (void *)&api;
 }

@@ -20,6 +20,10 @@ _Avoid_: backend, driver, variant
 The implementation of each API that `cog_plugin_register_builtins` registers; a game registers any other in its place.
 _Avoid_: default plugin, core plugin
 
+**Base**:
+The part of an API's builtin that reaches no device, which another implementation of that API may build on.
+_Avoid_: common, shared, core
+
 **Headless**:
 An implementation that does its API's work with no device behind it: no window, GPU or sound card, its time and input given to it.
 _Avoid_: null, dummy, stub

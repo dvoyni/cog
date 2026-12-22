@@ -247,11 +247,11 @@ typedef struct cog_core_api {
 
 A job runs a function `count` times, once per index, spread across worker threads. An item returns true when finished, or false to be called again later. High-priority jobs split work inside an update; background jobs spread work such as loading across frames. See architecture.md.
 
-Never wait on a job whose items can return false: in the single-threaded web build that hangs forever. Poll it instead. A wait that finds an item's false return before the job is done logs it, and in single-thread mode returns with the job unfinished; where workers finish the job first, nothing is logged.
+Never wait on a job whose items can return false: in the single-threaded web build that hangs forever. Poll it instead. A wait that finds an item's false return before the job is done logs it, and in single-thread mode, or under `cog_test_run`, returns with the job unfinished; where workers finish the job first, nothing is logged.
 
 A job's handle answers until the game releases it with `job_release`: a finished job never released reads done with its count for good, and keeps 16 bytes for it, so a game that runs jobs every frame releases each once it no longer asks about it. Releasing a running job detaches it, as `pthread_detach` detaches a thread: its items run to the end, and its memory goes when it finishes. From the release on the handle is stale (see Handles): a call given it does nothing, returns its zero value and logs the stale use. Releasing job 0 does nothing; releasing a job twice is a stale use.
 
-The background budget is the main thread's time per frame for background work, 4 ms by default. It is soft: an item started within it finishes past it. With 0 no background item runs on the main thread, so in single-thread mode background jobs never progress; a negative budget does nothing and sets the last error.
+The background budget is the main thread's time per frame for background work, 4 ms by default. It is soft: an item started within it finishes past it. With 0 no background item runs on the main thread, so in single-thread mode background jobs never progress; a negative budget does nothing and sets the last error. Under `cog_test_run` background items run on the main thread, inside each step, with worker threads too (see Tests).
 
 ```c
     // Jobs.
@@ -947,11 +947,11 @@ A list is ready, sorted by name, when any matching mount lists the directory or 
 
 ### Tests
 
-What a test's body, which `cog_test_run` calls (see Tests, at the end), drives the engine with, one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these fields, so games may test their own code with them. On iOS `platform_api->quit` does nothing, so `platform_api->test_step` never returns false. On the web each step waits for the browser's next animation frame through JSPI, which Chrome and Edge have since 137, and in a browser without JSPI the first step traps. All are called from the test's body, on the thread `cog_test_run` calls it on, failing otherwise, except `platform_api->test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key; it asks the registry's gfx, by its `lose_device`, and does nothing without gfx.
+What a test's body, which `cog_test_run` calls (see Tests, at the end), drives the engine with, one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these fields, so games may test their own code with them. On iOS `platform_api->quit` does nothing, so `platform_api->test_step` never returns false. On the web each step waits for the browser's next animation frame, and for the files and image decodes its background jobs ask for, so one the browser never answers hangs the test. It waits through JSPI, which Chrome and Edge have since 137, and in a browser without JSPI the first step traps. All are called from the test's body, on the thread `cog_test_run` calls it on, failing otherwise, except `platform_api->test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key; it asks the registry's gfx, by its `lose_device`, and does nothing without gfx.
 
 ```c
     // Tests: cog_test_run's body drives the engine with these, in place of cog_run's loop.
-    // One display frame: the injected events, every update due (waited for), background jobs within the budget, render
+    // One display frame: the injected events, every update due (waited for), a round of background jobs, render
     // and present, which draws what the updates left. Time advances by frame_time, and the updates due are those whose
     // slots fall within it. false once the engine has quit; the step whose update quit renders nothing.
     bool (*test_step)(void);
@@ -1032,7 +1032,7 @@ The loop itself, appended at the struct's end in 1.1.0. `cog_run` and `cog_test_
 
 ### Its name, version and getter
 
-Its name, version and getter, `cog_run`, and its plugin constructor, which `cog_plugin_register_builtins` registers after core's. `cog_platform_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+Its name, version and getter, `cog_run`, and its plugin constructors, builtin's, which `cog_plugin_register_builtins` registers after core's, and headless's (see Headless in architecture.md). `cog_platform_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_PLATFORM_API         "cog.platform"
@@ -1047,9 +1047,18 @@ void cog_run(void);   // called once from the game's main(), after the compositi
 // platform's plugin constructor, which cog_plugin_register_builtins registers under COG_PLATFORM_API, after core's: it
 // replaces current with cog's platform. Requires core.
 void *cog_platform_builtin_plugin(const void *current, uint32_t *out_version);
+
+// platform's headless constructor, registered in the builtin's place: it replaces current with a platform that has no
+// window system, for a server, a tool or a test with none. Its window is virtual, 1280×720 until set, and its frames
+// render into gfx's offscreen target; its input is only what a test injects; its files and platform info are the
+// machine's own. On desktop, under cog_run, SIGINT, SIGTERM and the Windows console's close do what a window's close
+// button does: on_window_close's callback, or a quit. Each of cog_run's frames runs one update, so on the web a rate
+// above the display's slows the game down; in single-thread mode a background budget above 0 bounds no frame. Requires
+// core.
+void *cog_platform_headless_plugin(const void *current, uint32_t *out_version);
 ```
 
-**Requires:** core. **Uses if present:** gfx, audio and scene, which `cog_run` and `cog_test_run` reach through the registry, each by what its section's What `cog_run` calls gives: without gfx they run headless, no window opening and nothing rendered, and a windowed `cog_test_run` runs offscreen; without audio there is no audio device; without scene the default render draws nothing and there are no debug shapes. `cog_run` and `cog_test_run` require core and platform, and stop at once where either is missing: without core, a line on the console names it; without platform, a fatal log.
+**Requires:** core. **Uses if present:** gfx, audio and scene, which `cog_run` and `cog_test_run` reach through the registry, each by what its section's What `cog_run` calls gives: without gfx they run with no window opening, but for headless's virtual one, and nothing rendered, and a windowed `cog_test_run` runs offscreen; without audio there is no audio device; without scene the default render draws nothing and there are no debug shapes. `cog_run` and `cog_test_run` require core and platform, and stop at once where either is missing: without core, a line on the console names it; without platform, a fatal log.
 
 ## gfx
 
@@ -1789,7 +1798,9 @@ The device and the frames, which `cog_run` and `cog_test_run` call as the window
     // The device and the frames, the main thread's but for the adapter's strings: cog_run and cog_test_run call these;
     // a game does not. open_window makes the device and window's surface once the system's window has opened, or, after
     // drop_surface, which lets go of the surface and keeps the device, only the new surface; acquire_window gives the
-    // frame's target, 0 to render nothing, and present_window submits and presents it. open_offscreen makes the device
+    // frame's target, 0 to render nothing, and present_window submits and presents it, returning whether that waited
+    // for the display: after one that did not, the loop on Linux and Windows sleeps until the next frame has something
+    // to do, while elsewhere the display's ticks pace the frames and nothing reads it. open_offscreen makes the device
     // and a target of pixels' size for an offscreen cog_test_run, which acquire_offscreen gives and present_offscreen
     // submits, its readbacks landed. Where the device cannot be made, the engine cannot go on: the reason is logged and
     // the process exits with code 1. has_device says whether the device is made; wait_for_gpu waits for the work
@@ -1797,7 +1808,7 @@ The device and the frames, which `cog_run` and `cog_test_run` call as the window
     void (*open_window)(const cog_gfx_window *window);
     void (*drop_surface)(void);
     cog_gfx_texture (*acquire_window)(void);
-    void (*present_window)(void);
+    bool (*present_window)(void);
     void (*open_offscreen)(cog_size (*pixels)(void));
     cog_gfx_texture (*acquire_offscreen)(void);
     void (*present_offscreen)(void);
@@ -1812,7 +1823,7 @@ The device and the frames, which `cog_run` and `cog_test_run` call as the window
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers after platform's and which registers gfx's loaders, by Resources' rules: `"*.png"` and `"*.jpg"` as images, sRGB textures with their full mip chains; `"*.wgsl"` as shaders, their relative includes resolved beside the file; `"*.ttf"` and `"*.otf"` as SDF fonts of the defaults; and `"*.bin"` as buffers of every usage. Each loader gets gfx from the registry, so a gfx composed in cog's place is the one whose creates it calls; a composition without gfx registers none of them. `cog_gfx_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss; so are gfx's readers, which read what gfx publishes with no call of gfx, since they run per entity or glyph, and UTF-8 stepping.
+Its name, version and getter, and its plugin constructors, builtin's, which `cog_plugin_register_builtins` registers after platform's, and headless's (see Headless in architecture.md), each of which registers gfx's loaders, by Resources' rules: `"*.png"` and `"*.jpg"` as images, sRGB textures with their full mip chains; `"*.wgsl"` as shaders, their relative includes resolved beside the file; `"*.ttf"` and `"*.otf"` as SDF fonts of the defaults; and `"*.bin"` as buffers of every usage. Each loader gets gfx from the registry, so a gfx composed in cog's place is the one whose creates it calls; a composition without gfx registers none of them. `cog_gfx_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss; so are gfx's readers, which read what gfx publishes with no call of gfx, since they run per entity or glyph, and UTF-8 stepping.
 
 ```c
 #define COG_GFX_API         "cog.gfx"
@@ -1837,6 +1848,12 @@ uint32_t cog_gfx_next_character(const char **text);
 // replaces current with cog's gfx, and registers gfx's loaders for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and
 // "*.bin". Requires core and platform.
 void *cog_gfx_builtin_plugin(const void *current, uint32_t *out_version);
+
+// gfx's headless constructor, registered in the builtin's place: it replaces current with a gfx that has no GPU, for a
+// server, a tool or a test with none, and registers the same loaders. Resources are decoded and laid out as builtin's
+// and READY at the next frame, with a window or without one, and shaders and pipelines once preprocessed and reflected.
+// In a real window it draws nothing and its presents never wait for the display. Requires core and platform.
+void *cog_gfx_headless_plugin(const void *current, uint32_t *out_version);
 ```
 
 **Requires:** core, platform. **Uses if present:** none.
@@ -1939,7 +1956,7 @@ The mix's start and stop, which `cog_run` and `cog_test_run` call as the loop st
 
 ### Tests
 
-The mix a test with `cog_test_desc`'s `no_audio` pulls, from its body (see Tests, at the end, and Testing in architecture.md). Each call applies the queued calls first. Outside the body, as `platform_api->test_body_ok` checks, or without `no_audio`, it fails and renders nothing. On the web it waits for the browser to render the mix through JSPI, and in a browser without JSPI it traps.
+The mix a test with `cog_test_desc`'s `no_audio` pulls, from its body (see Tests, at the end, and Testing in architecture.md). Each call applies the queued calls first. Outside the body, as `platform_api->test_body_ok` checks, without `no_audio`, or on headless audio, which mixes nothing, it fails and renders nothing. On the web it waits for the browser to render the mix through JSPI, and in a browser without JSPI it traps.
 
 ```c
     // Tests: with cog_test_desc's no_audio, renders the next frames of the mix into samples, interleaved stereo at
@@ -1951,7 +1968,7 @@ The mix a test with `cog_test_desc`'s `no_audio` pulls, from its body (see Tests
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers after gfx's and which registers audio's loaders, by Resources' rules: `"*.ogg"`, `"*.mp3"` and `"*.wav"` as sounds, streamed when the file is larger than `COG_SOUND_STREAM_SIZE`. Each loader gets audio from the registry, so an audio composed in cog's place is the one whose creates it calls; a composition without audio registers none of them, and its sound files load as core's `"*"` loads any file. `cog_audio_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
+Its name, version and getter, and its plugin constructors, builtin's, which `cog_plugin_register_builtins` registers after gfx's, and headless's (see Headless in architecture.md), each of which registers audio's loaders, by Resources' rules: `"*.ogg"`, `"*.mp3"` and `"*.wav"` as sounds, streamed when the file is larger than `COG_SOUND_STREAM_SIZE`. Each loader gets audio from the registry, so an audio composed in cog's place is the one whose creates it calls; a composition without audio registers none of them, and its sound files load as core's `"*"` loads any file. `cog_audio_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss.
 
 ```c
 #define COG_AUDIO_API         "cog.audio"
@@ -1963,6 +1980,11 @@ const cog_audio_api *cog_audio_api_get(void);   // the registered audio at this 
 // replaces current with cog's audio, and registers audio's loaders for "*.ogg", "*.mp3" and "*.wav". Requires core and
 // platform.
 void *cog_audio_builtin_plugin(const void *current, uint32_t *out_version);
+
+// audio's headless constructor, registered in the builtin's place: it replaces current with an audio that plays nothing,
+// for a server, a tool or a test with no sound card, and registers the same loaders. Sounds decode, and voices start,
+// loop, fade, pause and end as builtin's, moving on by platform_api->loop_time once a frame. Requires core and platform.
+void *cog_audio_headless_plugin(const void *current, uint32_t *out_version);
 ```
 
 **Requires:** core, platform. **Uses if present:** none.
@@ -3344,7 +3366,7 @@ void *cog_tween_builtin_plugin(const void *current, uint32_t *out_version);
 
 ## Tests
 
-Declared in `cog/test.h`, which includes `cog/plugins/core.h` and `cog/math.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md): `cog_test_run`, a plain export, calls the registered platform's `test_run` (platform, The loop's run), which starts the engine and calls the test's body, which steps it with `platform_api->test_step`, injects events with platform's other test fields, renders the mix with `audio_api->test_render` and clicks elements with `ui_api->test_click` (platform, audio and ui, Tests). Composed without gfx, a test runs headless: offscreen whatever its desc says, with no target, so nothing renders. Every build of the libraries has it, so games may test their own code with it. On Android, a plain executable run through `adb shell` runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs on cog's thread. Some Android GPU drivers, Mali's among them, crash in their static destructors when a process exits normally with its device alive, so a test program run there ends with `_Exit` once its output is flushed, as cog's harness does. On iOS, a plain executable, as `xcrun simctl spawn` runs one in the Simulator, runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs inside UIKit's launch, each step pumping the main run loop. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137, so its steps and renders can wait for the browser.
+Declared in `cog/test.h`, which includes `cog/plugins/core.h` and `cog/math.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md): `cog_test_run`, a plain export, calls the registered platform's `test_run` (platform, The loop's run), which starts the engine and calls the test's body, which steps it with `platform_api->test_step`, injects events with platform's other test fields, renders the mix with `audio_api->test_render` and clicks elements with `ui_api->test_click` (platform, audio and ui, Tests). Composed without gfx, a test runs offscreen whatever its desc says, with no target, so nothing renders. In every test, background jobs, and so loads, move only as the body steps, one round a step on the main thread, whatever the worker threads, so a body that waits for one steps as it waits, and a load takes the same steps every run; and an error's repeats are counted by the steps' time (see Jobs and Errors in architecture.md). Every build of the libraries has it, so games may test their own code with it. On Android, a plain executable run through `adb shell` runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs on cog's thread. Some Android GPU drivers, Mali's among them, crash in their static destructors when a process exits normally with its device alive, so a test program run there ends with `_Exit` once its output is flushed, as cog's harness does. On iOS, a plain executable, as `xcrun simctl spawn` runs one in the Simulator, runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs inside UIKit's launch, each step pumping the main run loop. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137, so its steps and renders can wait for the browser.
 
 ```c
 typedef struct cog_test_desc {

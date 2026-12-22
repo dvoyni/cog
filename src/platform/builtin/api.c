@@ -1,19 +1,10 @@
-// platform's plugin constructor and the api it registers, with the reaches that only adapt what platform keeps
-// (architecture.md, Plugins).
+// platform's plugin constructor and the api it registers, with where a log line goes (architecture.md, Plugins).
 
 #include "platform/builtin/platform.h"
 #include "core/builtin/core.h"
 #include "cog.h"
 
 #include <string.h>
-
-double platform_clock(void) {
-    return cog_hooks.clock();
-}
-
-cog_size platform_window_reported_size(void) {
-    return cog_window_reported()->size;
-}
 
 bool platform_log_write(cog_log_level level, const char *line) {
 #if defined(__ANDROID__)

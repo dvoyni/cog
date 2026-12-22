@@ -87,6 +87,11 @@ static inline const cog_audio_api *cog_audio_api_get(void);   // the registered 
 // platform.
 COG_API void *cog_audio_builtin_plugin(const void *current, uint32_t *out_version);
 
+// audio's headless constructor, registered in the builtin's place: it replaces current with an audio that plays nothing,
+// for a server, a tool or a test with no sound card, and registers the same loaders. Sounds decode, and voices start,
+// loop, fade, pause and end as builtin's, moving on by platform_api->loop_time once a frame. Requires core and platform.
+COG_API void *cog_audio_headless_plugin(const void *current, uint32_t *out_version);
+
 static inline const cog_audio_api *cog_audio_api_get(void) {
     return (const cog_audio_api *)cog_plugin_get(COG_AUDIO_API, COG_AUDIO_API_VERSION);
 }

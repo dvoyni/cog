@@ -1,4 +1,4 @@
-// Text fields (api.md, ui; architecture.md, UI, Text fields), each in a child stepping an offscreen cog_test_run of a
+// Text fields (api.md, ui; architecture.md, UI, Text fields), each in a child stepping a headless cog_test_run of a
 // 640 by 200 target under an orthographic camera of one unit a pixel, eight steps a second, one update each, whose
 // update takes the input, keeps its interactions and lays the tree out: editing started by a left press and by the
 // press action, typing, Backspace and Delete into the game's own text by gfx's characters, max_length and allow, Enter
@@ -15,10 +15,11 @@
 
 #include "ui/builtin/ui.h"
 #include "cog.h"
+#include "run.h"
 #include "test.h"
 #include "ui/stand_ins.h"
 
-#include "scene/builtin/offscreen.h"
+#include "scene/builtin/scene_run.h"
 
 #include <math.h>
 #include <string.h>
@@ -73,7 +74,7 @@ static cog_entity make_ui(void) {
     ui = ui_api->create(scene);
     platform_api->set_update_rate(1 / step_time, 0);
     platform_api->on_update(update_ui, nullptr);
-    platform_api->on_render(render_scene, nullptr);
+    platform_api->on_render(draw_scene, nullptr);
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
     scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
                              (const void *const[]){&at_origin, &camera}, 2);
@@ -250,11 +251,9 @@ static uint32_t ui_states_of(cog_entity entity) {
 #define FIELD_TEST(name, fn)                                                                                           \
     BODY(fn)                                                                                                           \
     TEST_CHILD(name##_child) {                                                                                         \
-        cog_plugin_register_builtins();                                                                                \
         test_stand_ins.set_text_input = record_text_input;                                                             \
-        test_compose_stand_ins();                                                                                      \
-        CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true,                                               \
-                                                      .size = {target_width, target_height},                           \
+        test_compose_headless();                                                                                       \
+        CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {target_width, target_height},                           \
                                                       .frame_time = step_time},                                        \
                                      body_##fn, nullptr));                                                             \
     }                                                                                                                  \

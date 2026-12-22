@@ -1,4 +1,4 @@
-// The pointer (api.md, ui; architecture.md, UI, Pointer and touch), each in a child stepping an offscreen cog_test_run of
+// The pointer (api.md, ui; architecture.md, UI, Pointer and touch), each in a child stepping a headless cog_test_run of
 // a 640 by 200 target under an orthographic camera of one unit a pixel, eight steps a second, one update each, whose
 // update takes the input, keeps its interactions and lays the tree out: presses, releases, clicks and double clicks,
 // long presses, cancels, hovering and its dwell, what takes the pointer and what lets it through, the states hovered
@@ -15,9 +15,11 @@
 #include "ui/builtin/ui.h"
 #include "cog.h"
 #include "platform_calls.h"
+#include "run.h"
 #include "test.h"
+#include "ui/stand_ins.h"
 
-#include "scene/builtin/offscreen.h"
+#include "scene/builtin/scene_run.h"
 
 #include <math.h>
 #include <string.h>
@@ -39,7 +41,7 @@ static void update_ui(void *) {
 
 static const float step_time = 0.125f;
 
-// Runs body offscreen, a step of step_time each, an update a step.
+// Runs body, a step of step_time each, an update a step, with no window on builtin platform either.
 static void run_ui(cog_test_fn body) {
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true,
                                                   .size = {target_width, target_height},
@@ -69,7 +71,7 @@ static cog_entity make_ui(void) {
     ui = ui_api->create(scene);
     platform_api->set_update_rate(1 / step_time, 0);
     platform_api->on_update(update_ui, nullptr);
-    platform_api->on_render(render_scene, nullptr);
+    platform_api->on_render(draw_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
     scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
@@ -235,8 +237,7 @@ static void hear(void *, cog_log_level, const char *message) {
 #define POINTER_TEST(name, fn)                                                                                         \
     BODY(fn)                                                                                                           \
     TEST_CHILD(name##_child) {                                                                                         \
-        cog_plugin_register_builtins();                                                                                \
-        test_get_apis();                                                                                               \
+        test_compose_headless();                                                                                       \
         run_ui(body_##fn);                                                                                             \
     }                                                                                                                  \
     TEST(name) {                                                                                                       \
@@ -1060,7 +1061,9 @@ static void clicking_through_platform(void) {
 BODY(clicking_through_platform)
 
 TEST_CHILD(clicks_through_a_counting_platform) {
-    test_compose_counting_platform();
+    test_register_headless();
+    cog_plugin_register(COG_PLATFORM_API, test_platform_calls_platform);
+    test_compose_stand_ins();
     run_ui(body_clicking_through_platform);
 }
 
@@ -1166,8 +1169,8 @@ static void tapping(void) {
 
 POINTER_TEST(ui_takes_two_clicks_in_one_update_as_two_and_leaves_nothing_hovered_after_a_tap, tapping)
 
-// ---- offset slides an element and what is inside it after layout, unrounded: its box, its transform, its clip, what
-// is drawn and what the pointer hits
+// ---- offset slides an element and what is inside it after layout, unrounded: its box, its transform, its clip and
+// what the pointer hits
 
 static cog_ui_box box_of(cog_entity entity) {
     const cog_ui_box *box = ecs_api->entity_read(scene_world, entity, ui_api->box_component());
@@ -1192,7 +1195,7 @@ static void sliding(void) {
     shape.color = green;
     shape.offset = (cog_vec2){30, 0};
     cog_entity past = element(parent, shape);
-    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
+    CHECK(step_until_sprite_ready(gfx_api->sprite_get("cog:sprites/white")));
     cog_rect rect = box_of(slid).rect;
     CHECK_EQ_FLOAT(130.5f, rect.x, 0);
     CHECK_EQ_FLOAT(60, rect.y, 0);
@@ -1204,7 +1207,6 @@ static void sliding(void) {
     CHECK_EQ_FLOAT(-80, transform->position.y, 0);
     CHECK_EQ_FLOAT(330, box_of(past).rect.x, 0);
     CHECK(ecs_api->entity_read(scene_world, past, scene_api->clip_component()));
-    PROBE({155, 85, GREEN}, {133, 63, RED}, {105, 55, BLACK}, {335, 60, GREEN}, {345, 60, BLACK});
     CHECK(same_entity(slid, ui_api->get_target_at(ui, (cog_vec2){155, 85})));
     CHECK(same_entity(inside, ui_api->get_target_at(ui, (cog_vec2){133, 63})));
     CHECK(!ui_api->get_target_at(ui, (cog_vec2){105, 55}).index);
@@ -1218,14 +1220,13 @@ static void sliding(void) {
 BODY(sliding)
 
 TEST_CHILD(ui_slides_by_offset) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_ui(body_sliding);
 }
 
-TEST(ui_slides_an_element_by_its_offset_with_what_is_inside_it_in_its_box_transform_clip_drawing_and_hits) {
+TEST(ui_slides_an_element_by_its_offset_with_what_is_inside_it_in_its_box_transform_clip_and_hits) {
     struct test_child child;
-    SPAWN_DRAWN(ui_slides_by_offset, &child);
+    SPAWN(ui_slides_by_offset, &child);
     check_child(&child);
 }
 
@@ -1837,3 +1838,27 @@ static void restoring_the_cursor(void) {
 }
 
 POINTER_TEST(ui_shows_a_fields_text_shape_while_hovered_and_gives_the_games_back_as_it_leaves, restoring_the_cursor)
+
+// ---- what an offset slides, drawn on builtin gfx's device
+
+#include "scene/builtin/offscreen.h"
+
+static void reading_what_slid(void) {
+    sliding();
+    CHECK(start_probing());
+    PROBE({155, 85, GREEN}, {133, 63, RED}, {105, 55, BLACK}, {335, 60, GREEN}, {345, 60, BLACK});
+}
+
+BODY(reading_what_slid)
+
+TEST_CHILD(ui_reads_what_slid) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_ui(body_reading_what_slid);
+}
+
+TEST(ui_draws_an_element_with_what_is_inside_it_slid_by_its_offset) {
+    struct test_child child;
+    SPAWN_DRAWN(ui_reads_what_slid, &child);
+    check_child(&child);
+}

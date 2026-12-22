@@ -4,7 +4,7 @@
 // registry, so an ecs wrapped after the builtins sees a scene register its components, make its queries and command
 // buffer, and walk its queries as it updates.
 
-#include "platform/builtin/platform.h"
+#include "platform/builtin/base/base.h"
 #include "scene/builtin/scene.h"
 #include "cog.h"
 #include "ecs_calls.h"
@@ -170,7 +170,7 @@ static double zero_clock(void) {
 }
 
 TEST_CHILD(makes_a_scene_in_the_update) {
-    cog_plugin_register_builtins();
+    test_register_headless();
     test_get_apis();
     cog_hooks = (cog_loop_hooks){.clock = zero_clock};
     platform_api->on_update(make_in_update, nullptr);

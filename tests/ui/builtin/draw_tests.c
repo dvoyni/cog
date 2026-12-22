@@ -1,16 +1,18 @@
-// What ui_api->update derives for drawing (api.md, ui; architecture.md, UI, Drawing), each in a child stepping an
-// offscreen cog_test_run of a 640 by 200 target under an orthographic camera of one unit a pixel, so a root's space is
-// the target's pixels, read back at probe pixels: a button's sprite and its label drawn at their boxes, a colour panel
-// over its box giving no size, a sprite stretched, contained and covered, cut to its box, and placed by its pivot, a
-// tint multiplied down, an element changed to show nothing losing what ui derived while a game's own sprite stays, and
-// a sprite and a text on one element, logged. Each ported from the Go engine's plugins/ui tests at 6986f91c, named
-// where it is, with where cog's rules changed.
+// What ui_api->update derives for drawing (api.md, ui; architecture.md, UI, Drawing), each in a child stepping a
+// cog_test_run of a 640 by 200 target under an orthographic camera of one unit a pixel, so a root's space is the
+// target's pixels, what it derives read on headless and the target, at probe pixels, on builtin gfx: a button's sprite
+// and its label drawn at their boxes, a colour panel over its box giving no size, a sprite stretched, contained and
+// covered, cut to its box, and placed by its pivot, a tint multiplied down, an element changed to show nothing losing
+// what ui derived while a game's own sprite stays, and a sprite and a text on one element, logged. Each ported from the
+// Go engine's plugins/ui tests at 6986f91c, named where it is, with where cog's rules changed.
 
 #include "ui/builtin/ui.h"
 #include "cog.h"
+#include "run.h"
 #include "test.h"
+#include "ui/stand_ins.h"
 
-#include "scene/builtin/offscreen.h"
+#include "scene/builtin/scene_run.h"
 
 #include <string.h>
 
@@ -30,14 +32,14 @@ static cog_entity node_with(cog_entity parent, const cog_component *components, 
     return entity_in(scene_world, all, all_values, count + 1);
 }
 
-// The scene and its ui, which each update lays out before render_scene updates and draws the scene, under an
+// The scene and its ui, which each update lays out before draw_scene updates and draws the scene, under an
 // orthographic camera at the origin of one unit a pixel, clearing to black, a node: a root's space is the target's.
 static void make_ui(void) {
     scene_world = ecs_api->world_create();
     scene = scene_api->create(scene_world);
     ui = ui_api->create(scene);
     platform_api->on_update(update_ui, nullptr);
-    platform_api->on_render(render_scene, nullptr);
+    platform_api->on_render(draw_scene, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 0, 255}};
     scene_camera = node_with((cog_entity){}, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
@@ -126,13 +128,10 @@ static uint64_t version_of(cog_entity entity, cog_component component) {
 
 static const cog_color red = {255, 0, 0, 255}, green = {0, 255, 0, 255};
 
-// ---- a button with a sprite and a child label draws both at their boxes, and a still screen writes neither again
+// ---- a button with a sprite and a child label derives both at their boxes, and a still screen writes neither again
 
-// Whether pixel x, y of target lies within margin of rect.
-static bool near_rect(int32_t x, int32_t y, cog_rect rect, float margin) {
-    return x + 1 > rect.x - margin && x < rect.x + rect.w + margin && y + 1 > rect.y - margin &&
-           y < rect.y + rect.h + margin;
-}
+static cog_entity button, label;
+static cog_gfx_text label_text;
 
 static void drawing_a_button(void) {
     make_ui();
@@ -141,13 +140,13 @@ static void drawing_a_button(void) {
     cog_ui_element shape = placed(40, 50, 240, 100);
     shape.sprite = sprite;
     shape.align_x = shape.align_y = COG_UI_CENTER;
-    cog_entity button = element(root, shape);
-    cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "Play",
-                                             &(cog_gfx_text_style){.size = 40});
-    cog_entity label = element(button, (cog_ui_element){.text = text, .color = green, .flags = COG_UI_AUTO_SIZE});
-    CHECK(settle_sprite(sprite));
-    while (gfx_api->text_get_info(text).unwrapped_size.x == 0) CHECK(platform_api->test_step());
-    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/text")));
+    button = element(root, shape);
+    label_text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"), "Play",
+                                      &(cog_gfx_text_style){.size = 40});
+    label = element(button, (cog_ui_element){.text = label_text, .color = green, .flags = COG_UI_AUTO_SIZE});
+    CHECK(step_until_sprite_ready(sprite));
+    while (gfx_api->text_get_info(label_text).unwrapped_size.x == 0) CHECK(platform_api->test_step());
+    CHECK(step_until_shader_ready(gfx_api->shader_get("cog:shaders/text")));
     CHECK(settle_embedded("cog:fonts/default", &cog_gfx_font_resource));
     cog_rect button_box = box_of(button).rect, label_box = box_of(label).rect;
     check_rect((cog_rect){40, 50, 240, 100}, button_box);
@@ -155,54 +154,29 @@ static void drawing_a_button(void) {
     check_sprite(sprite, (cog_vec2){240, 100}, (cog_color){255, 255, 255, 255}, button);
     const cog_text *derived = ecs_api->entity_read(scene_world, label, scene_api->text_component());
     CHECK(derived);
-    CHECK_EQ_UINT(text.id, derived->text.id);
+    CHECK_EQ_UINT(label_text.id, derived->text.id);
     check_color(green, derived->color);
     // The sprite's pivot is its centre, and the text's its block's, which fills the label's box.
     check_at((cog_vec2){160, 100}, button);
     check_at((cog_vec2){label_box.x + label_box.w / 2, label_box.y + label_box.h / 2}, label);
-    static uint8_t target[target_width * target_height * 4];
-    // Until the glyphs have rasterized and the text draws.
-    bool greens = false;
-    while (!greens) {
-        CHECK(read_whole_target(target));
-        for (int32_t y = 0; y < target_height; y++)
-            for (int32_t x = 0; x < target_width; x++) {
-                const uint8_t *pixel = pixel_in(target, x, y);
-                if (pixel[1] >= 200 && pixel[2] <= 60) {
-                    // Green lies only in the label's box, its glyphs' edges allowed a pixel's blur past it.
-                    CHECK(near_rect(x, y, label_box, 1));
-                    greens = true;
-                }
-            }
-    }
-    // Red fills the button's box but where the label draws, and black is all outside it.
-    for (int32_t y = 0; y < target_height; y++)
-        for (int32_t x = 0; x < target_width; x++) {
-            const uint8_t *pixel = pixel_in(target, x, y);
-            bool in_button = near_rect(x, y, button_box, 0), in_label = near_rect(x, y, label_box, 1);
-            if (!in_button) CHECK(probe_near(pixel, (const uint8_t[4])BLACK, 0));
-            else if (!in_label) CHECK(probe_near(pixel, (const uint8_t[4])RED, 0));
-        }
     // A still screen writes neither again.
     const cog_entity entities[] = {button, label};
     const cog_component components[] = {scene_api->sprite_component(), scene_api->text_component()};
     uint64_t versions[2] = {version_of(button, components[0]), version_of(label, components[1])};
     for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     for (int i = 0; i < 2; i++) CHECK_EQ_UINT(versions[i], version_of(entities[i], components[i]));
-    gfx_api->text_destroy(text);
 }
 
 BODY(drawing_a_button)
 
 TEST_CHILD(ui_draws_a_button) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_drawing_a_button);
 }
 
-TEST(ui_draws_a_buttons_sprite_and_its_label_at_their_boxes) {
+TEST(ui_derives_a_buttons_sprite_and_its_label_at_their_boxes_and_writes_neither_again_while_still) {
     struct test_child child;
-    SPAWN_DRAWN(ui_draws_a_button, &child);
+    SPAWN(ui_draws_a_button, &child);
     check_child(&child);
 }
 
@@ -222,28 +196,25 @@ static void drawing_a_panel(void) {
     element(panel, (cog_ui_element){.width = 20, .height = 10});
     cog_entity empty = element(root, (cog_ui_element){.color = red, .flags = COG_UI_AUTO_SIZE});
     cog_gfx_sprite white_sprite = gfx_api->sprite_get("cog:sprites/white");
-    CHECK(settle_sprite(white_sprite));
+    CHECK(step_until_sprite_ready(white_sprite));
     check_rect((cog_rect){100, 50, 30, 20}, box_of(panel).rect);
     check_rect((cog_rect){0, 0, 0, 0}, box_of(empty).rect);
     // Over its whole box, its padding too.
     check_sprite(white_sprite, (cog_vec2){30, 20}, green, panel);
     // A panel of no area shows nothing.
     check_sprite(white_sprite, (cog_vec2){0, 0}, (cog_color){}, empty);
-    PROBE({100, 50, GREEN}, {129, 69, GREEN}, {115, 60, GREEN}, {99, 60, BLACK}, {130, 60, BLACK}, {115, 49, BLACK},
-          {115, 70, BLACK}, {0, 0, BLACK});
 }
 
 BODY(drawing_a_panel)
 
 TEST_CHILD(ui_draws_a_panel) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_drawing_a_panel);
 }
 
-TEST(ui_draws_a_colour_panel_over_its_whole_box_and_it_gives_no_size) {
+TEST(ui_derives_a_colour_panel_over_its_whole_box_and_it_gives_no_size) {
     struct test_child child;
-    SPAWN_DRAWN(ui_draws_a_panel, &child);
+    SPAWN(ui_draws_a_panel, &child);
     check_child(&child);
 }
 
@@ -269,14 +240,21 @@ static const fit_case fit_cases[] = {
     {"covering a box of its shape", COG_UI_FIT_COVER, 40, 20, {40, 20}, {30, 30}, true},
 };
 
-static void fitting_a_sprite(void) {
+static cog_gfx_sprite fitted_sprite;
+static cog_entity image;
+
+static void make_image(void) {
     make_ui();
     cog_entity root = make_root();
-    cog_gfx_sprite sprite = test_sprite(8, 4, true, (cog_vec2){0, 0});
+    fitted_sprite = test_sprite(8, 4, true, (cog_vec2){0, 0});
     cog_ui_element shape = placed(10, 20, 0, 0);
-    shape.sprite = sprite;
-    cog_entity image = element(root, shape);
-    CHECK(settle_sprite(sprite));
+    shape.sprite = fitted_sprite;
+    image = element(root, shape);
+    CHECK(step_until_sprite_ready(fitted_sprite));
+}
+
+static void fitting_a_sprite(void) {
+    make_image();
     for (size_t i = 0; i < sizeof fit_cases / sizeof *fit_cases; i++) {
         const fit_case *c = &fit_cases[i];
         cog_ui_element *e = element_of(image);
@@ -284,38 +262,28 @@ static void fitting_a_sprite(void) {
         e->width = c->width;
         e->height = c->height;
         CHECK(platform_api->test_step());
-        check_sprite(sprite, c->size, (cog_color){255, 255, 255, 255}, image);
+        check_sprite(fitted_sprite, c->size, (cog_color){255, 255, 255, 255}, image);
         check_at(c->centre, image);
         const cog_clip *clip = ecs_api->entity_read(scene_world, image, scene_api->clip_component());
         CHECK_EQ_INT(c->clipped, clip != nullptr);
         if (clip) check_rect((cog_rect){-c->width / 2, -c->height / 2, c->width, c->height}, clip->rect);
     }
-    // Covering a 40 by 40 box, the sprite is 80 wide, cut at the box: red on its left and blue on its right.
-    cog_ui_element *covering = element_of(image);
-    covering->fit = COG_UI_FIT_COVER;
-    covering->width = covering->height = 40;
-    PROBE({8, 40, BLACK}, {11, 40, RED}, {29, 40, RED}, {30, 40, BLUE}, {48, 40, BLUE}, {51, 40, BLACK},
-          {25, 21, RED}, {25, 58, RED}, {25, 61, BLACK});
-    // Contained, it is 20 high in the box's middle.
-    element_of(image)->fit = COG_UI_FIT_CONTAIN;
-    PROBE({20, 28, BLACK}, {20, 31, RED}, {40, 48, BLUE}, {40, 51, BLACK}, {11, 40, RED}, {48, 40, BLUE});
 }
 
 BODY(fitting_a_sprite)
 
 TEST_CHILD(ui_fits_a_sprite) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_fitting_a_sprite);
 }
 
-TEST(ui_fits_a_sprite_stretched_contained_or_covered_and_cuts_a_cover_to_its_box) {
+TEST(ui_fits_a_sprite_stretched_contained_or_covered_and_clips_a_cover_to_its_box) {
     struct test_child child;
-    SPAWN_DRAWN(ui_fits_a_sprite, &child);
+    SPAWN(ui_fits_a_sprite, &child);
     check_child(&child);
 }
 
-// ---- a sprite draws inside its padding, at the same box whatever its pivot, and its children keep their boxes
+// ---- a sprite lies inside its padding, at the same box whatever its pivot, and its children keep their boxes
 // Go's TestAnImageDrawsInsideItsPadding and TestAnImagesOwnPivotMovesNothing: where Go turned the pivot away, cog
 // places the entity at the point the pivot names, so its children are placed around that point.
 
@@ -329,28 +297,25 @@ static void pivoting_a_sprite(void) {
     shape.padding = (cog_insets){1, 2, 3, 4};
     cog_entity image = element(root, shape);
     cog_entity child = element(image, placed(0, 0, 2, 2));
-    CHECK(settle_sprite(sprite));
+    CHECK(step_until_sprite_ready(sprite));
     check_rect((cog_rect){10, 20, 12, 10}, box_of(image).rect);
     check_sprite(sprite, (cog_vec2){8, 4}, (cog_color){255, 255, 255, 255}, image);
     // Its content box's bottom left.
     check_at((cog_vec2){11, 26}, image);
     check_rect((cog_rect){11, 22, 2, 2}, box_of(child).rect);
     check_at((cog_vec2){11, 22}, child);
-    PROBE({10, 23, BLACK}, {11, 22, RED}, {14, 25, RED}, {15, 22, BLUE}, {18, 25, BLUE}, {19, 23, BLACK},
-          {13, 26, BLACK});
 }
 
 BODY(pivoting_a_sprite)
 
 TEST_CHILD(ui_pivots_a_sprite) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_pivoting_a_sprite);
 }
 
-TEST(ui_draws_a_sprite_inside_its_padding_at_its_box_whatever_its_pivot) {
+TEST(ui_places_a_sprite_inside_its_padding_at_its_box_whatever_its_pivot) {
     struct test_child child;
-    SPAWN_DRAWN(ui_pivots_a_sprite, &child);
+    SPAWN(ui_pivots_a_sprite, &child);
     check_child(&child);
 }
 
@@ -373,76 +338,80 @@ static void tinting_a_subtree(void) {
     shape = placed(300, 10, 50, 50);
     shape.color = red;
     cog_entity untinted = element(root, shape);
-    CHECK(settle_sprite(gfx_api->sprite_get("cog:sprites/white")));
+    CHECK(step_until_sprite_ready(gfx_api->sprite_get("cog:sprites/white")));
     cog_gfx_sprite white_sprite = gfx_api->sprite_get("cog:sprites/white");
     check_sprite(white_sprite, (cog_vec2){50, 50}, (cog_color){255, 0, 0, 128}, child);
     check_sprite(white_sprite, (cog_vec2){50, 50}, (cog_color){255, 0, 0, 64}, twice);
     check_sprite(white_sprite, (cog_vec2){50, 50}, red, untinted);
     // The parent shows nothing, so it has no sprite of ui's.
     CHECK(!ecs_api->entity_read(scene_world, parent, scene_api->sprite_component()));
-    // Half of red over black: half of its linear value, sRGB-encoded.
-    uint8_t half = srgb_byte(128 / 255.0), quarter = srgb_byte(64 / 255.0);
-    PROBE({30, 30, {0, 0, half, 255}, 2}, {130, 30, {0, 0, quarter, 255}, 2}, {320, 30, RED}, {5, 5, BLACK});
 }
 
 BODY(tinting_a_subtree)
 
 TEST_CHILD(ui_tints_a_subtree) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_tinting_a_subtree);
 }
 
 TEST(ui_multiplies_a_tint_of_half_alpha_into_its_childrens_alpha) {
     struct test_child child;
-    SPAWN_DRAWN(ui_tints_a_subtree, &child);
+    SPAWN(ui_tints_a_subtree, &child);
     check_child(&child);
 }
 
 // ---- an element changed to show nothing loses what ui derived, and a game's own sprite on one that never showed
 // anything stays; removing the element takes away what ui derived
 
-static void showing_nothing(void) {
+static cog_entity cleared, removed, game;
+static cog_gfx_sprite shown_sprite;
+static const cog_vec2 own_size = {20, 20};
+
+static void make_shown(void) {
     make_ui();
     cog_entity root = make_root();
-    cog_gfx_sprite sprite = test_sprite(4, 4, false, (cog_vec2){0, 0});
+    shown_sprite = test_sprite(4, 4, false, (cog_vec2){0, 0});
     cog_ui_element shape = placed(10, 10, 40, 40);
-    shape.sprite = sprite;
+    shape.sprite = shown_sprite;
     shape.fit = COG_UI_FIT_COVER;
-    cog_entity cleared = element(root, shape);
+    cleared = element(root, shape);
     shape.edges.left = 100;
-    cog_entity removed = element(root, shape);
+    removed = element(root, shape);
     // The game's own sprite, on an element that shows nothing.
     const cog_ui_element bare = placed(200, 10, 40, 40);
-    const cog_sprite own = {sprite, {20, 20}, {255, 255, 255, 255}};
-    cog_entity game = node_with(root, (const cog_component[]){ui_api->element_component(), scene_api->sprite_component()},
-                                (const void *const[]){&bare, &own}, 2);
-    CHECK(settle_sprite(sprite));
-    CHECK(ecs_api->entity_read(scene_world, cleared, scene_api->clip_component()));
-    // The game's own sprite is centred on its element's top left, which shows nothing.
-    PROBE({30, 30, RED}, {130, 30, RED}, {205, 15, RED});
+    const cog_sprite own = {shown_sprite, own_size, {255, 255, 255, 255}};
+    game = node_with(root, (const cog_component[]){ui_api->element_component(), scene_api->sprite_component()},
+                     (const void *const[]){&bare, &own}, 2);
+    CHECK(step_until_sprite_ready(shown_sprite));
+}
+
+static void show_nothing(void) {
     element_of(cleared)->sprite = (cog_gfx_sprite){};
     put(scene_world, removed, ui_api->element_component(), nullptr);
     CHECK(platform_api->test_step());
+}
+
+static void showing_nothing(void) {
+    make_shown();
+    CHECK(ecs_api->entity_read(scene_world, cleared, scene_api->clip_component()));
+    show_nothing();
     CHECK(!ecs_api->entity_read(scene_world, cleared, scene_api->sprite_component()));
     CHECK(!ecs_api->entity_read(scene_world, cleared, scene_api->clip_component()));
     CHECK(!ecs_api->entity_read(scene_world, removed, scene_api->sprite_component()));
     CHECK(!ecs_api->entity_read(scene_world, removed, scene_api->clip_component()));
-    check_sprite(sprite, own.size, own.color, game);
-    PROBE({30, 30, BLACK}, {130, 30, BLACK}, {205, 15, RED});
+    check_sprite(shown_sprite, own_size, (cog_color){255, 255, 255, 255}, game);
 }
 
 BODY(showing_nothing)
 
 TEST_CHILD(ui_shows_nothing) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_showing_nothing);
 }
 
 TEST(ui_takes_away_what_it_derived_from_an_element_changed_to_show_nothing_and_leaves_a_games_own) {
     struct test_child child;
-    SPAWN_DRAWN(ui_shows_nothing, &child);
+    SPAWN(ui_shows_nothing, &child);
     check_child(&child);
 }
 
@@ -468,7 +437,7 @@ static void showing_both(void) {
     shape.text = text;
     cog_entity both = element(root, shape);
     core_api->on_log(hear, nullptr);
-    CHECK(settle_sprite(sprite));
+    CHECK(step_until_sprite_ready(sprite));
     for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
     core_api->on_log(nullptr, nullptr);
     CHECK_EQ_UINT(1, errors_heard);
@@ -481,13 +450,181 @@ static void showing_both(void) {
 BODY(showing_both)
 
 TEST_CHILD(ui_shows_both) {
-    cog_plugin_register_builtins();
-    test_get_apis();
+    test_compose_headless();
     run_offscreen(body_showing_both);
 }
 
 TEST(ui_draws_the_sprite_of_an_element_showing_a_sprite_and_a_text_and_logs_it) {
     struct test_child child;
     SPAWN(ui_shows_both, &child);
+    check_child(&child);
+}
+
+// ---- the same drawn, on builtin gfx's device
+
+#include "scene/builtin/offscreen.h"
+
+// Whether pixel x, y of target lies within margin of rect.
+static bool near_rect(int32_t x, int32_t y, cog_rect rect, float margin) {
+    return x + 1 > rect.x - margin && x < rect.x + rect.w + margin && y + 1 > rect.y - margin &&
+           y < rect.y + rect.h + margin;
+}
+
+static void reading_a_button(void) {
+    drawing_a_button();
+    CHECK(start_probing());
+    static uint8_t target[target_width * target_height * 4];
+    cog_rect button_box = box_of(button).rect, label_box = box_of(label).rect;
+    // Until the glyphs have rasterized and the text draws.
+    bool greens = false;
+    while (!greens) {
+        CHECK(read_whole_target(target));
+        for (int32_t y = 0; y < target_height; y++)
+            for (int32_t x = 0; x < target_width; x++) {
+                const uint8_t *pixel = pixel_in(target, x, y);
+                if (pixel[1] >= 200 && pixel[2] <= 60) {
+                    // Green lies only in the label's box, its glyphs' edges allowed a pixel's blur past it.
+                    CHECK(near_rect(x, y, label_box, 1));
+                    greens = true;
+                }
+            }
+    }
+    // Red fills the button's box but where the label draws, and black is all outside it.
+    for (int32_t y = 0; y < target_height; y++)
+        for (int32_t x = 0; x < target_width; x++) {
+            const uint8_t *pixel = pixel_in(target, x, y);
+            bool in_button = near_rect(x, y, button_box, 0), in_label = near_rect(x, y, label_box, 1);
+            if (!in_button) CHECK(probe_near(pixel, (const uint8_t[4])BLACK, 0));
+            else if (!in_label) CHECK(probe_near(pixel, (const uint8_t[4])RED, 0));
+        }
+    gfx_api->text_destroy(label_text);
+}
+
+BODY(reading_a_button)
+
+TEST_CHILD(ui_reads_a_button) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_offscreen(body_reading_a_button);
+}
+
+TEST(ui_draws_a_buttons_sprite_and_its_label_at_their_boxes) {
+    struct test_child child;
+    SPAWN_DRAWN(ui_reads_a_button, &child);
+    check_child(&child);
+}
+
+static void reading_a_panel(void) {
+    drawing_a_panel();
+    CHECK(start_probing());
+    PROBE({100, 50, GREEN}, {129, 69, GREEN}, {115, 60, GREEN}, {99, 60, BLACK}, {130, 60, BLACK}, {115, 49, BLACK},
+          {115, 70, BLACK}, {0, 0, BLACK});
+}
+
+BODY(reading_a_panel)
+
+TEST_CHILD(ui_reads_a_panel) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_offscreen(body_reading_a_panel);
+}
+
+TEST(ui_draws_a_colour_panel_over_its_whole_box) {
+    struct test_child child;
+    SPAWN_DRAWN(ui_reads_a_panel, &child);
+    check_child(&child);
+}
+
+static void reading_a_fitted_sprite(void) {
+    make_image();
+    CHECK(start_probing());
+    // Covering a 40 by 40 box, the sprite is 80 wide, cut at the box: red on its left and blue on its right.
+    cog_ui_element *covering = element_of(image);
+    covering->fit = COG_UI_FIT_COVER;
+    covering->width = covering->height = 40;
+    PROBE({8, 40, BLACK}, {11, 40, RED}, {29, 40, RED}, {30, 40, BLUE}, {48, 40, BLUE}, {51, 40, BLACK},
+          {25, 21, RED}, {25, 58, RED}, {25, 61, BLACK});
+    // Contained, it is 20 high in the box's middle.
+    element_of(image)->fit = COG_UI_FIT_CONTAIN;
+    PROBE({20, 28, BLACK}, {20, 31, RED}, {40, 48, BLUE}, {40, 51, BLACK}, {11, 40, RED}, {48, 40, BLUE});
+}
+
+BODY(reading_a_fitted_sprite)
+
+TEST_CHILD(ui_reads_a_fitted_sprite) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_offscreen(body_reading_a_fitted_sprite);
+}
+
+TEST(ui_draws_a_cover_cut_at_its_box_and_a_contained_sprite_in_its_boxs_middle) {
+    struct test_child child;
+    SPAWN_DRAWN(ui_reads_a_fitted_sprite, &child);
+    check_child(&child);
+}
+
+static void reading_a_pivoted_sprite(void) {
+    pivoting_a_sprite();
+    CHECK(start_probing());
+    PROBE({10, 23, BLACK}, {11, 22, RED}, {14, 25, RED}, {15, 22, BLUE}, {18, 25, BLUE}, {19, 23, BLACK},
+          {13, 26, BLACK});
+}
+
+BODY(reading_a_pivoted_sprite)
+
+TEST_CHILD(ui_reads_a_pivoted_sprite) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_offscreen(body_reading_a_pivoted_sprite);
+}
+
+TEST(ui_draws_a_sprite_inside_its_padding_at_its_box_whatever_its_pivot) {
+    struct test_child child;
+    SPAWN_DRAWN(ui_reads_a_pivoted_sprite, &child);
+    check_child(&child);
+}
+
+static void reading_a_tinted_subtree(void) {
+    tinting_a_subtree();
+    CHECK(start_probing());
+    // Half of red over black: half of its linear value, sRGB-encoded.
+    uint8_t half = srgb_byte(128 / 255.0), quarter = srgb_byte(64 / 255.0);
+    PROBE({30, 30, {0, 0, half, 255}, 2}, {130, 30, {0, 0, quarter, 255}, 2}, {320, 30, RED}, {5, 5, BLACK});
+}
+
+BODY(reading_a_tinted_subtree)
+
+TEST_CHILD(ui_reads_a_tinted_subtree) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_offscreen(body_reading_a_tinted_subtree);
+}
+
+TEST(ui_draws_the_children_of_a_tint_of_half_alpha_at_half_their_alpha) {
+    struct test_child child;
+    SPAWN_DRAWN(ui_reads_a_tinted_subtree, &child);
+    check_child(&child);
+}
+
+static void reading_nothing_shown(void) {
+    make_shown();
+    CHECK(start_probing());
+    // The game's own sprite is centred on its element's top left, which shows nothing.
+    PROBE({30, 30, RED}, {130, 30, RED}, {205, 15, RED});
+    show_nothing();
+    PROBE({30, 30, BLACK}, {130, 30, BLACK}, {205, 15, RED});
+}
+
+BODY(reading_nothing_shown)
+
+TEST_CHILD(ui_reads_nothing_shown) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_offscreen(body_reading_nothing_shown);
+}
+
+TEST(ui_draws_nothing_of_an_element_changed_to_show_nothing_and_a_games_own_sprite_still) {
+    struct test_child child;
+    SPAWN_DRAWN(ui_reads_nothing_shown, &child);
     check_child(&child);
 }

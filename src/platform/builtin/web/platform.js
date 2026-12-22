@@ -1,6 +1,6 @@
-// platform's part of cog.js: run, which a page calls to start its game, the frames from requestAnimationFrame, their
-// stop, and the frames cog_test_run's steps wait for (architecture.md, Entry points, Main loop, Errors and Testing). A
-// page loads cog.js as a module and hands run its canvas and the URL of game.wasm:
+// platform's part of cog.js: run, which a page calls to start its game, the frames from requestAnimationFrame, and their
+// stop (architecture.md, Entry points, Main loop and Errors). A page loads cog.js as a module and hands run its canvas
+// and the URL of game.wasm:
 //
 //   <script type="module">
 //     import { run } from "./cog.js";
@@ -18,10 +18,6 @@
 
 // The page's canvas and the element shown in its place when the engine fails, once run is called.
 const page = { canvas: null, failureMessage: null };
-
-// Whether the game's frames have stopped: it quit, trapped or failed, or main returned without cog_run. Nothing calls
-// into it after.
-let gameStopped = false;
 
 // Whether main called cog_run, so frames follow once it returns, and whether the engine failed.
 let framesStarted = false;
@@ -41,7 +37,7 @@ export async function run({ canvas, wasmUrl, failureMessage = null, imports = nu
   page.canvas = canvas;
   page.failureMessage = failureMessage;
   game.exports = (await instantiate(wasmUrl, imports)).exports;
-  // Builtin platform's run brings the entry points, so a game.wasm without them never composed it.
+  // cog's platform, builtin or headless, brings the entry points, so a game.wasm without them never composed it.
   if (!game.exports.cog_web_start)
     throw new Error(`cog.js: ${wasmUrl} has no cog_web_start: it never composes cog's platform`);
   const start = WebAssembly.promising ? WebAssembly.promising(game.exports.cog_web_start) : game.exports.cog_web_start;
@@ -92,19 +88,6 @@ function runFrame(timestamp) {
 cogImports.start_frames = () => {
   framesStarted = true;
 };
-
-// The next animation frame, which suspends the game until it comes. A browser without JSPI cannot suspend it.
-const waitForNextFrame = () =>
-  new Promise((resolve) =>
-    requestAnimationFrame((timestamp) => {
-      noteAnimationFrame(timestamp);
-      resolve();
-    }));
-cogImports.wait_for_frame = WebAssembly.Suspending
-  ? new WebAssembly.Suspending(waitForNextFrame)
-  : () => {
-      throw new Error("cog.js: cog_test_run's steps need JSPI, which this browser lacks");
-    };
 
 // core_api->fail_engine's, which traps once this returns.
 cogImports.stop_engine = () => {

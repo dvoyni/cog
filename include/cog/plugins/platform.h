@@ -359,7 +359,7 @@ typedef struct cog_platform_api {
     COG_THREADSAFE void (*file_close)(cog_file file);   // releases the results, or abandons a pending operation
 
     // Tests: cog_test_run's body drives the engine with these, in place of cog_run's loop.
-    // One display frame: the injected events, every update due (waited for), background jobs within the budget, render
+    // One display frame: the injected events, every update due (waited for), a round of background jobs, render
     // and present, which draws what the updates left. Time advances by frame_time, and the updates due are those whose
     // slots fall within it. false once the engine has quit; the step whose update quit renders nothing.
     bool (*test_step)(void);
@@ -437,6 +437,15 @@ COG_API void cog_run(void);   // called once from the game's main(), after the c
 // platform's plugin constructor, which cog_plugin_register_builtins registers under COG_PLATFORM_API, after core's: it
 // replaces current with cog's platform. Requires core.
 COG_API void *cog_platform_builtin_plugin(const void *current, uint32_t *out_version);
+
+// platform's headless constructor, registered in the builtin's place: it replaces current with a platform that has no
+// window system, for a server, a tool or a test with none. Its window is virtual, 1280×720 until set, and its frames
+// render into gfx's offscreen target; its input is only what a test injects; its files and platform info are the
+// machine's own. On desktop, under cog_run, SIGINT, SIGTERM and the Windows console's close do what a window's close
+// button does: on_window_close's callback, or a quit. Each of cog_run's frames runs one update, so on the web a rate
+// above the display's slows the game down; in single-thread mode a background budget above 0 bounds no frame. Requires
+// core.
+COG_API void *cog_platform_headless_plugin(const void *current, uint32_t *out_version);
 
 static inline const cog_platform_api *cog_platform_api_get(void) {
     return (const cog_platform_api *)cog_plugin_get(COG_PLATFORM_API, COG_PLATFORM_API_VERSION);

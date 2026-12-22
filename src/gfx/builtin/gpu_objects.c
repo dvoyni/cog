@@ -101,11 +101,6 @@ static WGPUCompareFunction compare_function(cog_gfx_compare compare) {
     }
 }
 
-// Mapped at creation, a buffer's size is a multiple of 4.
-static uint64_t buffer_size(const cog_gfx_object *object) {
-    return (object->size + 3) & ~(uint64_t)3;
-}
-
 // A buffer of every usage leaves INDIRECT out where the device makes no indirect buffers, and so its draws and
 // dispatches refuse it there as one without it.
 static void make_buffer(cog_gfx_object *object) {
@@ -114,7 +109,7 @@ static void make_buffer(cog_gfx_object *object) {
                                                          : object->usage & ~COG_GFX_BUFFER_INDIRECT;
     WGPUBufferDescriptor descriptor = {
         .usage = buffer_usage(object->usage),
-        .size = buffer_size(object),
+        .size = cog_gfx_buffer_size_get(object),
         .mappedAtCreation = object->data != nullptr,
     };
     object->gpu = wgpuDeviceCreateBuffer(cog_gfx_device(), &descriptor);
@@ -128,7 +123,7 @@ static void unmake_buffer(WGPUBuffer buffer) {
 
 static void fill_buffer(cog_gfx_object *object) {
     if (!object->data) return;
-    void *mapped = wgpuBufferGetMappedRange(object->gpu, 0, buffer_size(object));
+    void *mapped = wgpuBufferGetMappedRange(object->gpu, 0, cog_gfx_buffer_size_get(object));
     if (mapped) memcpy(mapped, object->data, object->size);
     wgpuBufferUnmap(object->gpu);
 }

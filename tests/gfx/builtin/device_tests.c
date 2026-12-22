@@ -1,7 +1,8 @@
 // The device and the window's surface under cog_run and windowed test runs: the screen format, the render callback's
-// target cleared by a pass, passes refused outside the render callback, given a stale texture or begun twice, a device
-// or surface that cannot be made, and the surface dropped and made again on the same device, as Android's native window
-// goes and comes (api.md, Handles and formats, Passes; architecture.md, Graphics, Window and Errors), each in a child.
+// target cleared by a pass and presented waiting for the display, passes refused outside the render callback, given a
+// stale texture or begun twice, a device or surface that cannot be made, and the surface dropped and made again on the
+// same device, as Android's native window goes and comes (api.md, Handles and formats, Passes; architecture.md,
+// Graphics, Window and Errors), each in a child.
 
 #include "gfx/builtin/gfx.h"
 #include "gfx/builtin/gpu.h"
@@ -138,6 +139,12 @@ TEST_CHILD(clears_the_target) {
     CHECK(renders_on_the_main_thread);
     CHECK(targets_given);
     CHECK(!errors_left);
+#if defined(__wasm__)
+    // The browser shows the canvas itself.
+    CHECK(!cog_loop_has_waited_for_display());
+#else
+    CHECK(cog_loop_has_waited_for_display());
+#endif
 }
 
 TEST(each_frame_renders_on_the_main_thread_with_a_target_a_pass_clears_without_errors) {

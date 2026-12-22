@@ -355,15 +355,7 @@ static void set_screen(WGPUTexture texture, WGPUTextureView view, cog_size size)
 static void make_screen(void) {
     cog_gfx_format screen =
         gpu.view_format == WGPUTextureFormat_BGRA8UnormSrgb ? COG_GFX_FORMAT_BGRA8_SRGB : COG_GFX_FORMAT_RGBA8_SRGB;
-    // Its handle's reference, and the device's, kept for good.
-    gpu.screen = cog_gfx_object_new(COG_GFX_KIND_TEXTURE, nullptr, 0);
-    gpu.screen->screen = true;
-    gpu.screen->texture = (cog_gfx_texture_shape){.format = screen, .size = gpu.pixels(), .layers = 1, .mips = 1,
-                                                  .samples = 1, .render_target = true};
-    cog_resource res = core_api->new_resource_id();
-    gpu.screen->handle = res.id;
-    gpu.screen_handle.id =
-        core_api->resource_put_part(res, &cog_gfx_texture_resource, gpu.screen, COG_RESOURCE_READY, "cog_run");
+    gpu.screen = cog_gfx_screen_create(screen, gpu.pixels(), &gpu.screen_handle);
     __atomic_store_n(&screen_format, screen, __ATOMIC_RELEASE);
 }
 
@@ -504,13 +496,16 @@ void cog_gfx_present_offscreen(void) {
     if (cog_gfx_rendering()) end_frame(true);
 }
 
-void cog_gfx_present_window(void) {
-    if (!cog_gfx_rendering()) return;
+// A surface found outdated or lost as it presents counts as having waited: the next acquire finds it so and renders
+// nothing, so the loop sleeps then.
+bool cog_gfx_present_window(void) {
+    if (!cog_gfx_rendering()) return false;
     end_frame(false);
-    if (!device_is_lost()) wgpuSurfacePresent(gpu.surface);
+    bool waited = !device_is_lost() && wgpuSurfacePresent(gpu.surface) == WGPUStatus_Success;
     wgpuTextureViewRelease(gpu.screen->view);
     wgpuTextureRelease(gpu.screen->gpu);
     set_screen(nullptr, nullptr, cog_gfx_mip_size(&gpu.screen->texture, 0));
+    return waited;
 }
 
 // ---- Error scopes

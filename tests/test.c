@@ -58,8 +58,8 @@ test_web_devtools_import(const char *method, size_t method_length, const char *p
 [[clang::import_module("test"), clang::import_name("resize_viewport")]] void
 test_web_resize_viewport_import(int w, int h);
 
-// cog's entry, which cog.js calls, beside cog_run in its object file: a program calling neither cog_run nor cog_test_run
-// takes it, and the entry points with it, by this reference.
+// cog's entry, which cog.js calls, in platform's base: a program calling neither cog_run nor cog_test_run takes it, and
+// the entry points with it, by this reference.
 int cog_web_start(void);
 [[gnu::used]] static int (*const entry_point_reference)(void) = cog_web_start;
 
@@ -685,6 +685,13 @@ TEST_APIS(TEST_API_DEFINE)
 void test_get_apis(void) {
 #define TEST_API_GET(module) module##_api = cog_##module##_api_get();
     TEST_APIS(TEST_API_GET)
+}
+
+void test_register_headless(void) {
+    cog_plugin_register_builtins();
+    cog_plugin_register(COG_PLATFORM_API, cog_platform_headless_plugin);
+    cog_plugin_register(COG_GFX_API, cog_gfx_headless_plugin);
+    cog_plugin_register(COG_AUDIO_API, cog_audio_headless_plugin);
 }
 
 // The program's name without its directories, for the counts' line.
