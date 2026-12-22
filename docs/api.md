@@ -247,7 +247,7 @@ typedef struct cog_core_api {
 
 A job runs a function `count` times, once per index, spread across worker threads. An item returns true when finished, or false to be called again later. High-priority jobs split work inside an update; background jobs spread work such as loading across frames. See architecture.md.
 
-Never wait on a job whose items can return false: in the single-threaded web build that hangs forever. Poll it instead. A wait that finds an item's false return before the job is done logs it, and in single-thread mode returns with the job unfinished; where workers finish the job first, nothing is logged.
+Never wait on a job whose items can return false: in the single-threaded web build that hangs forever. Poll it instead. A wait that finds an item's false return before the job is done logs it, and in single-thread mode, or under `cog_test_run`, returns with the job unfinished; where workers finish the job first, nothing is logged.
 
 A job's handle answers until the game releases it with `job_release`: a finished job never released reads done with its count for good, and keeps 16 bytes for it, so a game that runs jobs every frame releases each once it no longer asks about it. Releasing a running job detaches it, as `pthread_detach` detaches a thread: its items run to the end, and its memory goes when it finishes. From the release on the handle is stale (see Handles): a call given it does nothing, returns its zero value and logs the stale use. Releasing job 0 does nothing; releasing a job twice is a stale use.
 

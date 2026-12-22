@@ -1,6 +1,6 @@
-// cog/test.h's driver: cog_test_run offscreen and windowed, steps on a fixed frame time, quitting, and the calls
-// refused (api.md, Tests; architecture.md, Testing). cog_test_run runs once per process, so each engine test runs its
-// body in a child.
+// cog/test.h's driver: cog_test_run offscreen and windowed, steps on a fixed frame time, background work in the steps
+// and errors' repeats on their clock, quitting, and the calls refused (api.md, Tests; architecture.md, Testing).
+// cog_test_run runs once per process, so each engine test runs its body in a child.
 
 #include "gfx/builtin/gfx.h"
 #include "platform/builtin/platform.h"
@@ -253,6 +253,221 @@ TEST(once_the_update_calls_cog_quit_the_step_returns_false_and_later_steps_run_n
     struct test_child child;
     SPAWN(quits_from_the_update, &child);
     check_child(&child);
+}
+
+// Background work in the steps: a load's jobs run on the main thread, one round a step, the same with worker threads as
+// in single-thread mode, which this test's one count of steps holds in both.
+
+// A file system whose reads background jobs complete, as the disk's.
+static bool complete_level_read(void *payload, uint32_t) {
+    platform_api->fs_complete_read(*(cog_fs_request *)payload, COG_FS_OK, (cog_bytes){"level", 5});
+    core_api->free(payload);
+    return true;
+}
+
+static void read_level(void *, cog_fs_request request, const char *) {
+    cog_fs_request *kept = core_api->alloc(sizeof *kept);
+    *kept = request;
+    core_api->job_release(core_api->job_run(complete_level_read, kept, 1, COG_JOB_BACKGROUND));
+}
+
+static void stat_level(void *, cog_fs_request request, const char *) {
+    platform_api->fs_complete_stat(request, COG_FS_OK, (cog_fs_entry){.size = 5});
+}
+
+static void list_level(void *, cog_fs_request request, const char *) {
+    platform_api->fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
+}
+
+static uint32_t level_loads, loads_off_the_main_thread;
+
+// The level's loader loads its part, level/b, too.
+static void load_level(void *, cog_resource res, const char *id, cog_bytes file, bool) {
+    level_loads++;
+    loads_off_the_main_thread += core_api->job_get_thread_index() != 0;
+    static const char *const part = "level/b";
+    if (strcmp(id, part) != 0) core_api->resources_load(&part, 1);
+    core_api->data_create(res, file);
+}
+
+static const char *const level_id = "level/a";
+
+// The steps the level takes to load.
+constexpr uint32_t level_steps = 3;
+
+static void load_level_from_the_update(void *) {
+    if (core_api->get_resource_state(level_id) == COG_RESOURCE_FAILED) core_api->resources_load(&level_id, 1);
+}
+
+// Steps until the level and its part are READY, which takes level_steps.
+static void check_level_loads(void) {
+    uint32_t steps = 0;
+    do {
+        CHECK(platform_api->test_step());
+        steps++;
+    } while (core_api->get_resource_state(level_id) == COG_RESOURCE_PENDING ||
+             core_api->get_resource_state("level/b") == COG_RESOURCE_PENDING);
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(level_id));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("level/b"));
+    CHECK_EQ_UINT(level_steps, steps);
+}
+
+static void check_loading(void) {
+    cog_fs fs = platform_api->fs_create(
+        &(cog_fs_reader){.read = read_level, .stat = stat_level, .list = list_level}, nullptr);
+    platform_api->fs_mount_read_only(fs, "level", 0);
+    cog_plugin_register_loader("level/*", true, load_level, nullptr);
+    core_api->resources_load(&level_id, 1);
+    CHECK_EQ_UINT(0, level_loads);
+    check_level_loads();
+    // The same again, asked for by the update, on its worker.
+    core_api->resources_unload(&level_id, 1);
+    platform_api->on_update(load_level_from_the_update, nullptr);
+    check_level_loads();
+    CHECK_EQ_UINT(4, level_loads);
+    CHECK_EQ_UINT(0, loads_off_the_main_thread);
+}
+
+static int body_loading(void *) {
+    check_loading();
+    return 0;
+}
+
+TEST_CHILD(loads_in_the_steps) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_loading, nullptr));
+}
+
+TEST(a_load_finishes_at_the_same_step_with_workers_as_in_single_thread_mode_its_jobs_on_the_main_thread) {
+    struct test_child child;
+    SPAWN(loads_in_the_steps, &child);
+    check_child(&child);
+}
+
+// A wait in the update for a background job whose item waits for the next step.
+
+static bool item_let;
+static cog_job unfinished;
+static bool done_after_the_wait;
+
+static bool finish_once_let(void *, uint32_t) {
+    return item_let;
+}
+
+static void wait_for_the_item(void *) {
+    if (unfinished.id) return;
+    unfinished = core_api->job_run(finish_once_let, nullptr, 1, COG_JOB_BACKGROUND);
+    core_api->job_wait(unfinished);
+    done_after_the_wait = core_api->job_is_done(unfinished);
+}
+
+static void check_waiting_in_the_update(void) {
+    platform_api->on_update(wait_for_the_item, nullptr);
+    platform_api->test_step();
+    CHECK(!done_after_the_wait);
+    CHECK(!core_api->job_is_done(unfinished));
+    item_let = true;
+    platform_api->test_step();
+    CHECK(core_api->job_is_done(unfinished));
+    core_api->job_release(unfinished);
+}
+
+static int body_waiting_in_the_update(void *) {
+    check_waiting_in_the_update();
+    return 0;
+}
+
+TEST_CHILD(waits_in_the_update) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_waiting_in_the_update, nullptr));
+}
+
+TEST(a_wait_on_a_background_job_whose_item_returned_false_logs_it_and_returns_the_job_unfinished) {
+    struct test_child child;
+    SPAWN(waits_in_the_update, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    const char *logged = after_version(&child);
+    CHECK(strncmp(logged, "ERROR: core_api->job_wait: job 0x", 33) == 0);
+    CHECK_EQ_PTR(logged + strlen(logged) - 1, strchr(logged, '\n'));
+}
+
+// Once the test's run has ended, the workers run background work again, what the run left queued too.
+
+static bool count_item(void *payload, uint32_t) {
+    __atomic_fetch_add((uint32_t *)payload, 1, __ATOMIC_SEQ_CST);
+    return true;
+}
+
+static uint32_t left_items;
+static cog_job left_job;
+
+static uint32_t items_run_in_the_body;
+
+static int body_leaving_a_job(void *) {
+    platform_api->test_step();
+    left_job = core_api->job_run(count_item, &left_items, 4, COG_JOB_BACKGROUND);
+    items_run_in_the_body = __atomic_load_n(&left_items, __ATOMIC_SEQ_CST);
+    return 0;
+}
+
+TEST_CHILD(leaves_a_background_job) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_leaving_a_job, nullptr));
+    CHECK_EQ_UINT(0, items_run_in_the_body);
+    if (core_api->job_get_worker_count() == 0) return; // nothing runs it any more
+    while (!core_api->job_is_done(left_job)) {}
+    CHECK_EQ_UINT(4, left_items);
+}
+
+TEST(a_background_job_left_as_the_run_ends_is_the_workers_where_there_are_some) {
+    struct test_child child;
+    SPAWN(leaves_a_background_job, &child);
+    check_child(&child);
+}
+
+// An error's repeats, counted by the steps' clock: logged anew as the run starts, then every 60 steps, however fast
+// they run, and anew once it has ended.
+
+static void fail_again(void) {
+    core_api->fail_at_call("test", "again");
+}
+
+static int body_failing_each_step(void *) {
+    fail_again();
+    for (int i = 0; i < 180; i++) {
+        platform_api->test_step();
+        fail_again();
+    }
+    return 0;
+}
+
+TEST_CHILD(fails_each_step) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    fail_again();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_failing_each_step, nullptr));
+    fail_again();
+}
+
+TEST(an_error_repeated_each_step_is_logged_every_60_steps_and_anew_as_the_run_starts_and_ends) {
+    struct test_child child;
+    SPAWN(fails_each_step, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    int version = core_api->get_version();
+    char expected[512];
+    snprintf(expected, sizeof expected,
+             "ERROR: test: again\n"
+             "INFO: cog %d.%d.%d\n"
+             "ERROR: test: again\n"
+             "ERROR: test: again (repeated 59 times)\n"
+             "ERROR: test: again (repeated 59 times)\n"
+             "ERROR: test: again (repeated 59 times)\n"
+             "ERROR: test: again\n",
+             version / 1000000, version / 1000 % 1000, version % 1000);
+    CHECK_EQ_STR(expected, child.output);
 }
 
 #if TARGET_OS_IOS

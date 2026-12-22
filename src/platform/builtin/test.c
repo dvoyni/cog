@@ -11,10 +11,12 @@
 // memory go to the loop, as each system's own code sends them.
 //
 // Time in a test is the loop's clock, which reads the frame time times the steps begun, so the updates each step runs
-// repeat exactly. With a clock that stands still through a step, the background items of a round all run, whatever
-// the budget, so their progress repeats too. core_api->get_time stays the real clock.
+// repeat exactly. Background work is the main thread's, workers or not, one round a step, and with a clock that stands
+// still through a step, the items of a round all run, whatever the budget above 0, so a load takes the same steps every
+// run. Errors' repeats are counted by the same clock. core_api->get_time stays the real clock.
 
 #include "platform/builtin/platform.h"
+#include "core/builtin/core.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -30,14 +32,15 @@ constexpr double whole_rate_tolerance = 1e-5;
 // All of it is the thread's that cog_test_run was called on.
 static struct {
     bool started;  // cog_test_run was called, which runs once per process
+    bool running;  // between cog_test_begin and cog_test_end
     bool may_step; // the body runs, outside a step: a callback stepping is refused
-    uint64_t steps;
+    uint64_t steps; // atomic, as any thread that fails reads the clock
     double frame_time;
     bool no_audio;
 } test;
 
 static double step_clock(void) {
-    return (double)test.steps * test.frame_time;
+    return (double)__atomic_load_n(&test.steps, __ATOMIC_RELAXED) * test.frame_time;
 }
 
 // A frame time in seconds, as a double: 1/n exactly for a float rounded from it, so steps never drift from the slots.
@@ -73,14 +76,23 @@ bool cog_test_begin(const cog_test_desc *given, cog_test_fn body, cog_test_desc 
         core_api->fail_at_call(call, "frame_time is %g, not 0 or more", (double)desc->frame_time);
         return false;
     }
-    test.started = true;
+    test.started = test.running = true;
     test.no_audio = desc->no_audio;
     test.frame_time = desc->frame_time > 0 ? exact_frame_time(desc->frame_time) : default_frame_time;
     cog_hooks.clock = step_clock;
+    cog_job_keep_background_on_main(true);
+    cog_count_errors_by(step_clock);
     if (desc->offscreen)
         cog_window_report(
             &(cog_window_state){.size = desc->size, .focused = true, .scale = 1, .safe_area = whole(desc->size)});
     return true;
+}
+
+void cog_test_end(void) {
+    if (!test.running) return;
+    test.running = false;
+    cog_job_keep_background_on_main(false);
+    cog_count_errors_by(nullptr);
 }
 
 bool cog_test_no_audio(void) {
@@ -108,7 +120,7 @@ bool platform_test_body_ok(const char *call) {
 bool platform_test_step(void) {
     if (!in_body("platform_api->test_step")) return false;
     test.may_step = false;
-    test.steps++;
+    __atomic_fetch_add(&test.steps, 1, __ATOMIC_RELAXED);
     bool running = cog_loop_step();
     test.may_step = true;
     return running;

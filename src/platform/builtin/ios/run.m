@@ -337,6 +337,7 @@ int platform_test_run(const cog_test_desc *given, cog_test_fn body, void *payloa
     if (!NSBundle.mainBundle.bundleIdentifier) {
         core_api->fail_at_call("cog_test_run", "a window needs an app: a plain executable, as xcrun simctl spawn runs, runs "
                                          "offscreen tests only");
+        cog_test_end();
         return 1;
     }
     windowed_test.body = body;

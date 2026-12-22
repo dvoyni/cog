@@ -331,6 +331,7 @@ void cog_loop_stop(void) {
     if (audio) audio->stop();
     const cog_gfx_api *gfx = cog_loop_gfx_get();
     if (gfx) gfx->wait_for_gpu();
+    cog_test_end();
 }
 
 void cog_loop_suspend(void) {

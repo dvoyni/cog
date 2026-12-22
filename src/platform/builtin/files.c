@@ -463,18 +463,15 @@ uint32_t cog_file_writes_in_flight(void) {
 
 void cog_file_wait_for_writes(void) {
     for (uint32_t count; (count = cog_file_writes_in_flight());) {
-#ifdef COG_SINGLE_THREAD
+        if (!cog_job_is_background_on_main()) {
+            cog_wait(&space.writes_in_flight, count);
+            continue;
+        }
         cog_job_run_background(cog_hooks.clock);
 #if defined(__wasm__)
         // The browser completes the read-write disk's writes only once the game gives control back.
         uint32_t writes_left = cog_file_writes_in_flight();
         if (writes_left && writes_left <= cog_web_disk_writes_in_browser() && !cog_web_wait_for_frame_in_test()) return;
-#endif
-#else
-        if (core_api->job_get_worker_count() == 0)
-            cog_job_run_background(cog_hooks.clock);
-        else
-            cog_wait(&space.writes_in_flight, count);
 #endif
     }
 }
