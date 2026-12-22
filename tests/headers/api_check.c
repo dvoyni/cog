@@ -7,14 +7,15 @@
 //       as `cog/<name>.h`, before its first code block: less the bodies of its inline functions, ignoring COG_API,
 //       `static inline`, whitespace and blank lines. The sections and the headers must map one to one. Fails unless
 //       the diff is the expected one; --update writes it instead.
-//   api_check calls <include dir> <output .c> [<module> <stubs.c>]...
+//   api_check calls <include dir> <output .c> [<module>/<implementation> <stubs.c>]...
 //       Writes a program that takes the address of every function in the headers, composes the builtins, and gets
 //       every api a header declares as `typedef struct cog_<module>_api { ... } cog_<module>_api;`, beside its
 //       COG_<MODULE>_API, COG_<MODULE>_API_VERSION and cog_<module>_api_get. It fails unless each is registered at
-//       exactly its header's version, its getter returns it, and every field is non-NULL. It calls every function a
-//       module's stub file still defines with zero arguments, directly where a header declares it, else through the
-//       field of the module's api it fills, the field whose name ends the stub's, and fails unless each returns its
-//       zero value.
+//       exactly its header's version, its getter returns it, and every field is non-NULL; then the same of each other
+//       implementation whose constructor a header declares, cog_<module>_<implementation>_plugin, registered in the
+//       builtin's place. It calls every function an implementation's stub file still defines with zero arguments,
+//       directly where a header declares it, else through the field of the implementation's api it fills, the field
+//       whose name ends the stub's, and fails unless each returns its zero value.
 //   api_check table <include dir> <output .c>
 //       Writes the table alone, the address of every function in the headers in `functions`, with no main: a web
 //       reactor exporting it keeps every function, and calls nothing that would import from WASI.
@@ -381,8 +382,10 @@ static function parse_declaration(char *decl) {
     if (strcmp(params, "void") == 0) return f;
     for (char *p = strtok(params, ","); p; p = strtok(nullptr, ",")) {
         p = trim(p);
-        if (strcmp(p, "...") != 0) {   // drop the parameter's name
-            *ident_start(p, p + strlen(p)) = 0;
+        if (strcmp(p, "...") != 0) {   // drop the parameter's name, a function pointer's inside its (*)
+            char *pointer = strstr(p, "(*"), *end = pointer ? strchr(pointer, ')') : p + strlen(p);
+            char *start = ident_start(p, end);
+            memmove(start, end, strlen(end) + 1);
             p = trim(p);
         }
         push(&f.params, p);
@@ -555,13 +558,59 @@ static void write_table(FILE *out, const functions *fs) {
     fputs("};\n", out);
 }
 
+// The stubs, each with the implementation whose file defines it, as "<module>/<implementation>".
+typedef struct {
+    list names, implementations;
+} stub_list;
+
+// The checks of module_api as implementation fills it, registered first with constructor, NULL where
+// cog_plugin_register_builtins has registered it: at its header's version, every field filled, and its stubs, those no
+// header declares, called through the fields they fill.
+static void write_api_checks(FILE *out, const functions *fs, const api *module_api, const char *implementation,
+                             const char *constructor, const stub_list *stubs) {
+    const char *module = module_api->module;
+    char *upper = strdup(module), *path = path_join(module, implementation);
+    for (char *letter = upper; *letter; letter++) *letter = (char)toupper((unsigned char)*letter);
+    if (constructor) fprintf(out, "    cog_plugin_register(COG_%s_API, %s);\n", upper, constructor);
+    fprintf(out, "    if (check_registered(COG_%s_API, COG_%s_API_VERSION, cog_%s_api_get())) {\n", upper, upper,
+            module);
+    fprintf(out, "    const cog_%s_api *%s_api = registered;\n", module, module);
+    for (size_t i = 0; i < module_api->field_count; i++)
+        fprintf(out, "    check_field(\"%s %s_api->%s\", %s_api->%s);\n", implementation, module,
+                module_api->fields[i].name, module, module_api->fields[i].name);
+    for (size_t i = 0; i < stubs->names.count; i++) {
+        if (strcmp(stubs->implementations.items[i], path) != 0 || contains(&fs->names, stubs->names.items[i])) continue;
+        const function *field = find_stubbed_field(module_api, stubs->names.items[i]);
+        if (!field) continue;
+        buffer callee = {};
+        append(&callee, "%s_api->%s", module, field->name);
+        write_call(out, callee.text, field);
+        free(callee.text);
+    }
+    fputs("    }\n", out);
+    free(upper);
+    free(path);
+}
+
+// The implementation whose constructor of module's api name is, cog_<module>_<implementation>_plugin; NULL for none.
+static char *find_constructed_implementation(const char *name, const char *module) {
+    buffer prefix = {};
+    append(&prefix, "cog_%s_", module);
+    bool constructor = starts_with(name, prefix.text) && ends_with(name, "_plugin") &&
+                       strlen(name) > prefix.length + strlen("_plugin");
+    char *implementation =
+        constructor ? dup_range(name + prefix.length, strlen(name) - prefix.length - strlen("_plugin")) : nullptr;
+    free(prefix.text);
+    return implementation;
+}
+
 static int run_calls(int argc, char **argv) {
     if (argc < 4 || (argc - 4) % 2) return 2;
     functions fs = api_functions(argv[2]);
-    list stubs = {}, stub_modules = {};
+    stub_list stubs = {};
     for (int i = 4; i < argc; i += 2) {
-        stub_names(argv[i + 1], &stubs);
-        while (stub_modules.count < stubs.count) push(&stub_modules, argv[i]);
+        stub_names(argv[i + 1], &stubs.names);
+        while (stubs.implementations.count < stubs.names.count) push(&stubs.implementations, argv[i]);
     }
     FILE *out = fopen(argv[3], "wb");
     fputs("// Written by api_check calls: every function of the headers, linked; every api, composed, at its header's\n"
@@ -618,41 +667,28 @@ static int run_calls(int argc, char **argv) {
           "int main(void) {\n",
           out);
     if (fs.api_count) fputs("    cog_plugin_register_builtins();\n", out);
-    for (size_t a = 0; a < fs.api_count; a++) {
-        const api *module_api = &fs.apis[a];
-        const char *module = module_api->module;
-        char *upper = strdup(module);
-        for (char *letter = upper; *letter; letter++) *letter = (char)toupper((unsigned char)*letter);
-        fprintf(out, "    if (check_registered(COG_%s_API, COG_%s_API_VERSION, cog_%s_api_get())) {\n", upper, upper,
-                module);
-        fprintf(out, "    const cog_%s_api *%s_api = registered;\n", module, module);
-        for (size_t i = 0; i < module_api->field_count; i++)
-            fprintf(out, "    check_field(\"%s_api->%s\", %s_api->%s);\n", module, module_api->fields[i].name, module,
-                    module_api->fields[i].name);
-        for (size_t i = 0; i < stubs.count; i++) {
-            if (strcmp(stub_modules.items[i], module) != 0 || contains(&fs.names, stubs.items[i])) continue;
-            const function *field = find_stubbed_field(module_api, stubs.items[i]);
-            if (!field) continue;
-            buffer callee = {};
-            append(&callee, "%s_api->%s", module, field->name);
-            write_call(out, callee.text, field);
-            free(callee.text);
+    for (size_t a = 0; a < fs.api_count; a++) write_api_checks(out, &fs, &fs.apis[a], "builtin", nullptr, &stubs);
+    // Each other implementation then takes its builtin's place.
+    for (size_t a = 0; a < fs.api_count; a++)
+        for (size_t i = 0; i < fs.count; i++) {
+            char *implementation = find_constructed_implementation(fs.items[i].name, fs.apis[a].module);
+            if (!implementation || strcmp(implementation, "builtin") == 0) continue;
+            write_api_checks(out, &fs, &fs.apis[a], implementation, fs.items[i].name, &stubs);
         }
-        fputs("    }\n", out);
-        free(upper);
-    }
     for (size_t i = 0; i < fs.count; i++)
-        if (contains(&stubs, fs.items[i].name)) write_call(out, fs.items[i].name, &fs.items[i]);
+        if (contains(&stubs.names, fs.items[i].name)) write_call(out, fs.items[i].name, &fs.items[i]);
     fputs("    return failures != 0;\n}\n", out);
     fclose(out);
-    for (size_t i = 0; i < stubs.count; i++) {
-        if (contains(&fs.names, stubs.items[i])) continue;
+    for (size_t i = 0; i < stubs.names.count; i++) {
+        const char *stub = stubs.names.items[i], *implementation = stubs.implementations.items[i];
+        if (contains(&fs.names, stub)) continue;
         const api *module_api = nullptr;
         for (size_t a = 0; a < fs.api_count; a++)
-            if (strcmp(fs.apis[a].module, stub_modules.items[i]) == 0) module_api = &fs.apis[a];
-        if (!module_api || !find_stubbed_field(module_api, stubs.items[i])) {
-            fprintf(stderr, "%s is stubbed but no header declares it, nor a field of %s's api\n", stubs.items[i],
-                    stub_modules.items[i]);
+            if (starts_with(implementation, fs.apis[a].module) && implementation[strlen(fs.apis[a].module)] == '/')
+                module_api = &fs.apis[a];
+        if (!module_api || !find_stubbed_field(module_api, stub)) {
+            fprintf(stderr, "%s is stubbed but no header declares it, nor a field of the api %s fills\n", stub,
+                    implementation);
             return 1;
         }
     }

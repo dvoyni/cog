@@ -119,6 +119,5 @@ void gfx_dispatch(uint32_t x, uint32_t y, uint32_t z);
 void gfx_dispatch_indirect(cog_gfx_buffer buffer, uint64_t offset);
 cog_gfx_readback gfx_read_texture(cog_gfx_texture texture, const cog_gfx_texture_region *region);
 cog_gfx_readback gfx_read_buffer(cog_gfx_buffer buffer, uint64_t offset, uint64_t size);
-const cog_resource_type *gfx_resource_type(cog_gfx_resource resource);
 
 #endif // COG_GFX_H

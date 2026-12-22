@@ -1812,7 +1812,7 @@ The device and the frames, which `cog_run` and `cog_test_run` call as the window
 
 ### Its name, version and getter
 
-Its name, version and getter, and its plugin constructor, which `cog_plugin_register_builtins` registers after platform's and which registers gfx's loaders, by Resources' rules: `"*.png"` and `"*.jpg"` as images, sRGB textures with their full mip chains; `"*.wgsl"` as shaders, their relative includes resolved beside the file; `"*.ttf"` and `"*.otf"` as SDF fonts of the defaults; and `"*.bin"` as buffers of every usage. Each loader gets gfx from the registry, so a gfx composed in cog's place is the one whose creates it calls; a composition without gfx registers none of them. `cog_gfx_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss; so are gfx's readers, which read what gfx publishes with no call of gfx, since they run per entity or glyph, and UTF-8 stepping.
+Its name, version and getter, and its plugin constructors, builtin's, which `cog_plugin_register_builtins` registers after platform's, and headless's (see Headless in architecture.md), each of which registers gfx's loaders, by Resources' rules: `"*.png"` and `"*.jpg"` as images, sRGB textures with their full mip chains; `"*.wgsl"` as shaders, their relative includes resolved beside the file; `"*.ttf"` and `"*.otf"` as SDF fonts of the defaults; and `"*.bin"` as buffers of every usage. Each loader gets gfx from the registry, so a gfx composed in cog's place is the one whose creates it calls; a composition without gfx registers none of them. `cog_gfx_api_get` is `static inline`, calling `cog_plugin_get` with the name and version, NULL on a miss; so are gfx's readers, which read what gfx publishes with no call of gfx, since they run per entity or glyph, and UTF-8 stepping.
 
 ```c
 #define COG_GFX_API         "cog.gfx"
@@ -1837,6 +1837,12 @@ uint32_t cog_gfx_next_character(const char **text);
 // replaces current with cog's gfx, and registers gfx's loaders for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and
 // "*.bin". Requires core and platform.
 void *cog_gfx_builtin_plugin(const void *current, uint32_t *out_version);
+
+// gfx's headless constructor, registered in the builtin's place: it replaces current with a gfx that has no GPU, for a
+// server, a tool or a test with none, and registers the same loaders. Resources are decoded and laid out as builtin's
+// and READY at the next frame, with a window or without one, and shaders and pipelines once preprocessed and reflected.
+// Requires core and platform.
+void *cog_gfx_headless_plugin(const void *current, uint32_t *out_version);
 ```
 
 **Requires:** core, platform. **Uses if present:** none.

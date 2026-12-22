@@ -126,8 +126,8 @@ bool cog_gfx_mips_generated(const cog_gfx_texture_shape *shape, char *why, size_
 }
 
 cog_size cog_gfx_mip_size(const cog_gfx_texture_shape *shape, uint32_t mip) {
-    int32_t w = __atomic_load_n(&shape->size.w, __ATOMIC_RELAXED), h = __atomic_load_n(&shape->size.h, __ATOMIC_RELAXED);
-    return (cog_size){w >> mip ? w >> mip : 1, h >> mip ? h >> mip : 1};
+    cog_size size = cog_gfx_shape_size_get(shape);
+    return (cog_size){size.w >> mip ? size.w >> mip : 1, size.h >> mip ? size.h >> mip : 1};
 }
 
 uint32_t cog_gfx_mip_layers(const cog_gfx_texture_shape *shape, uint32_t mip) {
@@ -412,7 +412,7 @@ void gfx_texture_generate_mips(cog_gfx_texture texture) {
 cog_size gfx_texture_get_size(cog_gfx_texture texture) {
     cog_resource_state state;
     const cog_gfx_object *object = core_api->resource_object(texture.id, &cog_gfx_texture_resource, "gfx_api->texture_get_size", &state, nullptr);
-    return object && state == COG_RESOURCE_READY ? cog_gfx_mip_size(&object->texture, 0) : (cog_size){};
+    return object && state == COG_RESOURCE_READY ? cog_gfx_shape_size_get(&object->texture) : (cog_size){};
 }
 
 cog_gfx_object *cog_gfx_texture_ready(cog_gfx_texture handle, const char *call) {
