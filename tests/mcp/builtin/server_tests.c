@@ -11,6 +11,7 @@
 
 #if !defined(__wasm__)
 
+#include "mcp/api.h" // which stops a tool with no MCP
 #include "mcp/builtin/mcp.h"
 #include "mcp/game.h"
 
@@ -270,22 +271,43 @@ TEST(mcp_is_registered_over_core_alone_with_a_name_it_copies) {
     CHECK_EQ_INT(1, count_text(child.output, "cog_mcp_builtin_register: name is NULL"));
 }
 
+TEST_CHILD(registers_a_tool_with_no_mcp) {
+    cog_core_builtin_register();
+    mcp_api->tool_register(&(cog_mcp_tool_desc){});
+}
+
+TEST(a_tool_registered_with_no_mcp_stops_the_game_naming_it) {
+    struct test_child child;
+    SPAWN(registers_a_tool_with_no_mcp, &child);
+    CHECK(child.exit_code != 0);
+    CHECK(strstr(child.output, "FATAL: a tool requires cog.mcp, which is not registered"));
+}
+
 #else
 
+static bool never_call(void *, void *, cog_mcp_call) {
+    printf("a tool is called on the web\n");
+    return true;
+}
+
 static int step_with_mcp(void *) {
-    return platform_api->test_step() ? 0 : 1;
+    core_api->set_log_level(COG_LOG_FATAL);
+    mcp_api->tool_register(&(cog_mcp_tool_desc){.name = "late_tool", .description = "", .call = never_call});
+    bool is_refused = strstr(core_api->get_last_error(), "late_tool: the loop runs");
+    return is_refused && platform_api->test_step() ? 0 : 1;
 }
 
 TEST_CHILD(registers_mcp_on_the_web) {
     cog_core_builtin_register();
     cog_platform_headless_register();
-    test_get_apis();
     cog_mcp_builtin_register(0, "the tests' game", nullptr);
+    test_get_apis();
+    mcp_api->tool_register(&(cog_mcp_tool_desc){.name = "game_tool", .description = "", .call = never_call});
     core_api->set_log_level(COG_LOG_ERROR);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, step_with_mcp, nullptr));
 }
 
-TEST(on_the_web_registering_mcp_logs_one_line_and_does_nothing) {
+TEST(on_the_web_registering_mcp_and_a_tool_logs_one_line_and_does_nothing) {
     struct test_child child;
     SPAWN(registers_mcp_on_the_web, &child);
     CHECK_EQ_INT(0, child.exit_code);

@@ -13,6 +13,7 @@ typedef struct agent_connection {
     size_t input_size, input_capacity;
     char *output;   // the answer being sent, NULL for none
     size_t output_size, sent_size;
+    cog_mcp_open_call *call;    // the one whose answer is awaited, NULL for none: what comes after it waits
     bool is_told_to_continue;   // the request that is coming in has had its 100
     bool is_ending;             // nothing more is answered: what is left is sent, and what comes thrown away
     uint64_t moved_at;          // the frame that last received or sent something on it
@@ -68,7 +69,7 @@ static void put_answer(agent_connection *connection, int status, cog_mcp_text bo
     if (body.size) memcpy(connection->output + head_size, body.ptr, body.size);
 }
 
-// Answers the request the input begins with, where enough of it has come; false where there is nothing to send.
+// Answers the request the input begins with, or opens the call it makes; false where not enough of it has come.
 static bool answer_request(agent_connection *connection) {
     cog_mcp_request request = cog_mcp_request_read(connection->input, connection->input_size);
     if (request.refusal) {
@@ -80,8 +81,8 @@ static bool answer_request(agent_connection *connection) {
     if (request.is_whole) {
         connection->is_ending = request.ends_connection;
         cog_mcp_json_writer answer = {};
-        int status = cog_mcp_protocol_answer(&request, &answer);
-        put_answer(connection, status, (cog_mcp_text){answer.ptr, answer.size});
+        int status = cog_mcp_protocol_answer(&request, &answer, &connection->call);
+        if (!connection->call) put_answer(connection, status, (cog_mcp_text){answer.ptr, answer.size});
         core_api->free(answer.ptr);
         connection->input_size -= request.size;
         memmove(connection->input, connection->input + request.size, connection->input_size);
@@ -135,7 +136,7 @@ static bool receive_input(agent_connection *connection) {
 // Moves the connection on by one request at most; false once it is over.
 static bool serve(agent_connection *connection) {
     if (!send_output(connection)) return false;
-    if (connection->output) return true;
+    if (connection->output || connection->call) return true;
     // An ending connection is closed by the agent first: closed with its bytes unread, it would be reset, and the
     // answer lost.
     if (connection->is_ending) return receive_input(connection);
@@ -147,20 +148,24 @@ static bool serve(agent_connection *connection) {
 }
 
 static void close_connection(agent_connection *connection) {
+    if (connection->call) cog_mcp_call_close(connection->call);
     cog_mcp_socket_close(connection->socket);
     core_api->free(connection->input);
     core_api->free(connection->output);
     *connection = (agent_connection){};
 }
 
-// A place for one connection more: one that is free, or the one quiet longest, or NULL where each has moved this frame.
+// A place for one connection more: one that is free, or the one quiet longest, or NULL where each has moved this frame
+// or awaits a call's answer.
 static agent_connection *find_place(void) {
-    agent_connection *quietest = &connections[0];
+    agent_connection *quietest = nullptr;
     for (size_t i = 0; i < most_connections; i++) {
-        if (!connections[i].is_open) return &connections[i];
-        if (connections[i].moved_at < quietest->moved_at) quietest = &connections[i];
+        agent_connection *connection = &connections[i];
+        if (!connection->is_open) return connection;
+        if (connection->call || connection->moved_at == frame_number) continue;
+        if (!quietest || connection->moved_at < quietest->moved_at) quietest = connection;
     }
-    return quietest->moved_at < frame_number ? quietest : nullptr;
+    return quietest;
 }
 
 static void accept_connections(void) {
@@ -202,6 +207,20 @@ void cog_mcp_server_run_frame(void) {
     for (size_t i = 0; i < most_connections; i++)
         if (connections[i].is_open && !serve(&connections[i])) close_connection(&connections[i]);
     if (open_port()) accept_connections();
+}
+
+void cog_mcp_server_send_call_answers(void) {
+    for (size_t i = 0; i < most_connections; i++) {
+        agent_connection *connection = &connections[i];
+        if (!connection->call || !connection->call->has_ended) continue;
+        cog_mcp_json_writer answer = {};
+        int status = cog_mcp_protocol_answer_call(connection->call, &answer);
+        put_answer(connection, status, (cog_mcp_text){answer.ptr, answer.size});
+        core_api->free(answer.ptr);
+        cog_mcp_call_close(connection->call);
+        connection->call = nullptr;
+        if (!send_output(connection)) close_connection(connection);
+    }
 }
 
 void cog_mcp_server_stop_listening(void) {

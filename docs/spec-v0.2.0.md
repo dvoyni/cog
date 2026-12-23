@@ -1008,11 +1008,11 @@ typedef struct cog_mcp_parameter {   // a table of them, and what it points at, 
     bool                            is_required;
     const char *const              *choices;           // COG_MCP_CHOICE's names
     uint32_t                        choice_count;
-    const struct cog_mcp_parameter *parameters;        // COG_MCP_LIST's, those of each of its objects
+    const struct cog_mcp_parameter *parameters;        // COG_MCP_LIST's, those of each of its objects; 8 such lists deep at most
     uint32_t                        parameter_count;
 } cog_mcp_parameter;
 
-typedef struct cog_mcp_tool_desc {
+typedef struct cog_mcp_tool_desc {   // copied at the call, its name and description too, but not its parameters
     const char              *name;            // its plugin's first, such as "ui_elements"
     const char              *description;     // what an agent reads to choose it
     const cog_mcp_parameter *parameters;
@@ -1044,7 +1044,7 @@ typedef struct cog_mcp_api {
     void (*call_end_object)(cog_mcp_call call);
     void (*call_begin_list)(cog_mcp_call call, const char *name);
     void (*call_end_list)(cog_mcp_call call);
-    void (*call_write_json)(cog_mcp_call call, const char *name, const char *json);   // name NULL at the top: an object whose fields join the answer's
+    void (*call_write_json)(cog_mcp_call call, const char *name, const char *json);   // name NULL in an object: an object whose fields join its own
     void (*call_write_picture)(cog_mcp_call call, cog_bytes png);                     // copied; beside the object
     bool (*call_fail)(cog_mcp_call call, const char *text);                           // the tool's error; returns true, to return at once
 

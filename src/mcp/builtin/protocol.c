@@ -99,6 +99,18 @@ static void write_newer_fields(cog_mcp_json_writer *answer) {
     cog_mcp_json_end_object(answer);
 }
 
+// Begins a result, which end_result ends.
+static void begin_result(cog_mcp_json_writer *answer, cog_mcp_text id, bool is_newer) {
+    begin_answer(answer, id);
+    cog_mcp_json_begin_object(answer, "result");
+    if (is_newer) write_newer_fields(answer);
+}
+
+static void end_result(cog_mcp_json_writer *answer) {
+    cog_mcp_json_end_object(answer);
+    cog_mcp_json_end_object(answer);
+}
+
 // Has the agent keep no copy, since the game may be another one the next time.
 static void write_no_caching(cog_mcp_json_writer *answer) {
     cog_mcp_json_write_integer(answer, "ttlMs", 0);
@@ -127,6 +139,7 @@ static void write_nothing(cog_mcp_json_writer *, cog_mcp_text) {}
 
 static void write_tools(cog_mcp_json_writer *answer, cog_mcp_text) {
     cog_mcp_json_begin_list(answer, "tools");
+    cog_mcp_write_tools(answer);
     cog_mcp_json_end_list(answer);
 }
 
@@ -147,7 +160,59 @@ static const struct {
     {"tools/list", false, write_tools},
 };
 
-int cog_mcp_protocol_answer(const cog_mcp_request *request, cog_mcp_json_writer *answer) {
+// ---- calls
+
+// Writes what a tool answered, an object of JSON, or the text it failed with, as the text an agent reads: every era has
+// it, and an agent given the object as structuredContent too would read it twice.
+static int write_tool_result(cog_mcp_json_writer *answer, cog_mcp_text id, bool is_newer, bool has_failed,
+                             cog_mcp_text text) {
+    begin_result(answer, id, is_newer);
+    cog_mcp_json_begin_list(answer, "content");
+    cog_mcp_json_begin_object(answer, nullptr);
+    cog_mcp_json_write_string(answer, "type", "text");
+    cog_mcp_json_write_text(answer, "text", text);
+    cog_mcp_json_end_object(answer);
+    cog_mcp_json_end_list(answer);
+    if (has_failed) cog_mcp_json_write_bool(answer, "isError", true);
+    end_result(answer);
+    return 200;
+}
+
+// Opens the call a request makes of a tool, or answers why there is none.
+static int open_call(const cog_mcp_request *request, cog_mcp_json_writer *answer, cog_mcp_text id, bool is_newer,
+                     cog_mcp_text parameters, cog_mcp_open_call **call) {
+    char name[cog_mcp_most_tool_name + 1], problem[1024];
+    cog_mcp_json_copy_string(cog_mcp_json_get_field(parameters, "name"), name, sizeof name);
+    if (is_newer && !is_same(request->name, name))
+        return refuse(answer, id, 400, header_mismatch,
+                      "Header mismatch: Mcp-Name must say what the body says");
+    const cog_mcp_tool_desc *tool = cog_mcp_find_tool(name);
+    if (!tool) {
+        snprintf(problem, sizeof problem, "Unknown tool: %s", name);
+        return refuse(answer, id, 200, invalid_parameters, problem);
+    }
+    cog_mcp_text object = cog_mcp_json_get_field(parameters, "arguments");
+    cog_mcp_json_type type = cog_mcp_json_get_type(object);
+    if (type == COG_MCP_JSON_NULL) object = (cog_mcp_text){};
+    else if (type != COG_MCP_JSON_NONE && type != COG_MCP_JSON_OBJECT)
+        return refuse(answer, id, 200, invalid_parameters, "arguments is not an object");
+    cog_mcp_arguments arguments;
+    if (!cog_mcp_arguments_read(&arguments, tool, object, problem, sizeof problem)) {
+        cog_mcp_arguments_free(&arguments);
+        return write_tool_result(answer, id, is_newer, true, (cog_mcp_text){problem, strlen(problem)});
+    }
+    *call = cog_mcp_call_open(tool, &arguments, id, is_newer);
+    return 0;
+}
+
+int cog_mcp_protocol_answer_call(const cog_mcp_open_call *call, cog_mcp_json_writer *answer) {
+    cog_mcp_text text = {call->answer.ptr, call->answer.size};
+    if (call->failure) text = (cog_mcp_text){call->failure, strlen(call->failure)};
+    return write_tool_result(answer, (cog_mcp_text){call->request_id, call->request_id_size}, call->is_newer,
+                             call->failure, text);
+}
+
+int cog_mcp_protocol_answer(const cog_mcp_request *request, cog_mcp_json_writer *answer, cog_mcp_open_call **call) {
     cog_mcp_text message;
     const char *why = cog_mcp_json_read(request->body, &message);
     if (why) return refuse(answer, (cog_mcp_text){}, 400, parse_error, why);
@@ -187,14 +252,12 @@ int cog_mcp_protocol_answer(const cog_mcp_request *request, cog_mcp_json_writer 
             return refuse(answer, id, 400, header_mismatch,
                           "Header mismatch: MCP-Protocol-Version and Mcp-Method must say what the body says");
     }
+    if (strcmp(method, "tools/call") == 0) return open_call(request, answer, id, is_newer, parameters, call);
     for (size_t i = 0; i < sizeof methods / sizeof *methods; i++) {
         if (methods[i].is_newer != is_newer || strcmp(methods[i].name, method) != 0) continue;
-        begin_answer(answer, id);
-        cog_mcp_json_begin_object(answer, "result");
-        if (is_newer) write_newer_fields(answer);
+        begin_result(answer, id, is_newer);
         methods[i].write_result(answer, parameters);
-        cog_mcp_json_end_object(answer);
-        cog_mcp_json_end_object(answer);
+        end_result(answer);
         return 200;
     }
     return refuse(answer, id, is_newer ? 404 : 200, unknown_method, "Method not found");

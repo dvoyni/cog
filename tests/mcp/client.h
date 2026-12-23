@@ -150,3 +150,18 @@ static inline int ask(client *agent, const char *bytes, size_t size) {
     }
     return wait_for_answer(agent);
 }
+
+// Sends a POST whole, which it must have room for, without waiting for its answer.
+static inline void send_post(client *agent, const char *headers, const char *body, size_t body_size) {
+    char request[4096];
+    int head_size =
+        snprintf(request, sizeof request, "POST /mcp HTTP/1.1\r\n%sContent-Length: %zu\r\n\r\n", headers, body_size);
+    memcpy(request + head_size, body, body_size);
+    CHECK_EQ_UINT((size_t)head_size + body_size, send_some(agent, request, (size_t)head_size + body_size));
+}
+
+// Sends a POST and gives its answer's status.
+static inline int post(client *agent, const char *headers, const char *body, size_t body_size) {
+    send_post(agent, headers, body, body_size);
+    return wait_for_answer(agent);
+}

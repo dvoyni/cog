@@ -2,7 +2,10 @@
 
 #include "mcp/builtin/mcp.h"
 
+#include <locale.h>
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // How many lists and objects may be inside one another, since each takes some of the stack.
@@ -162,21 +165,49 @@ cog_mcp_json_type cog_mcp_json_get_type(cog_mcp_text value) {
     }
 }
 
+bool cog_mcp_json_take_next(cog_mcp_text *rest, cog_mcp_text *name, cog_mcp_text *value) {
+    reader in = {rest->ptr + 1, rest->ptr + rest->size}; // past what opens it, or the comma
+    *name = (cog_mcp_text){};
+    skip_spaces(&in);
+    *value = take_checked_value(&in);
+    skip_spaces(&in);
+    if (take(&in, ':')) {
+        *name = *value;
+        skip_spaces(&in);
+        *value = take_checked_value(&in);
+        skip_spaces(&in);
+    }
+    *rest = (cog_mcp_text){in.at, (size_t)(in.end - in.at)};
+    return value->ptr;
+}
+
 cog_mcp_text cog_mcp_json_get_field(cog_mcp_text object, const char *name) {
     if (cog_mcp_json_get_type(object) != COG_MCP_JSON_OBJECT) return (cog_mcp_text){};
-    reader in = {object.ptr + 1, object.ptr + object.size};
-    do {
-        skip_spaces(&in);
-        cog_mcp_text key = take_checked_value(&in);
-        skip_spaces(&in);
-        take(&in, ':');
-        skip_spaces(&in);
-        cog_mcp_text value = take_checked_value(&in);
+    cog_mcp_text key, value;
+    while (cog_mcp_json_take_next(&object, &key, &value)) {
         char copy[64];
         if (cog_mcp_json_copy_string(key, copy, sizeof copy) && strcmp(copy, name) == 0) return value;
-        skip_spaces(&in);
-    } while (take(&in, ','));
+    }
     return (cog_mcp_text){};
+}
+
+// What strtod and printf write between a number's whole part and its fraction, which a game that calls setlocale may
+// have made a comma, or a character of more bytes.
+static const char *get_decimal_point(void) {
+    return localeconv()->decimal_point;
+}
+
+bool cog_mcp_json_read_number(cog_mcp_text value, char *copy, double *number) {
+    memcpy(copy, value.ptr, value.size);
+    copy[value.size] = 0;
+    char *point = strchr(copy, '.');
+    size_t point_size = strlen(get_decimal_point());
+    if (point && point_size < cog_mcp_number_room) {
+        memmove(point + point_size, point + 1, strlen(point));
+        memcpy(point, get_decimal_point(), point_size);
+    }
+    *number = strtod(copy, nullptr);
+    return isfinite(*number);
 }
 
 // Reads the escape after the backslash at at, a character, and moves past it.
@@ -240,9 +271,9 @@ static void add_bytes(cog_mcp_json_writer *writer, const char *bytes, size_t siz
     writer->size += size;
 }
 
-static void add_string(cog_mcp_json_writer *writer, const char *text) {
+static void add_string(cog_mcp_json_writer *writer, cog_mcp_text text) {
     add_bytes(writer, "\"", 1);
-    const char *at = text, *end = text + strlen(text);
+    const char *at = text.ptr, *end = text.ptr + text.size;
     while (at < end) {
         const char *plain = at; // characters written as they are
         size_t size;
@@ -265,7 +296,7 @@ static void begin_value(cog_mcp_json_writer *writer, const char *name) {
     char last = writer->size ? writer->ptr[writer->size - 1] : '[';
     if (last != '[' && last != '{') add_bytes(writer, ",", 1);
     if (!name) return;
-    add_string(writer, name);
+    add_string(writer, (cog_mcp_text){name, strlen(name)});
     add_bytes(writer, ":", 1);
 }
 
@@ -296,7 +327,31 @@ void cog_mcp_json_write_integer(cog_mcp_json_writer *writer, const char *name, i
     cog_mcp_json_write_value(writer, name, (cog_mcp_text){digits, (size_t)size});
 }
 
-void cog_mcp_json_write_string(cog_mcp_json_writer *writer, const char *name, const char *value) {
+void cog_mcp_json_write_number(cog_mcp_json_writer *writer, const char *name, double value) {
+    char digits[40] = "null";
+    // As few digits as give the same number back.
+    for (int precision = 15; isfinite(value) && precision <= 17; precision++) {
+        snprintf(digits, sizeof digits, "%.*g", precision, value);
+        if (strtod(digits, nullptr) == value) break;
+    }
+    char *point = strstr(digits, get_decimal_point());
+    if (point) {
+        const char *fraction = point + strlen(get_decimal_point());
+        *point = '.';
+        memmove(point + 1, fraction, strlen(fraction) + 1);
+    }
+    cog_mcp_json_write_value(writer, name, (cog_mcp_text){digits, strlen(digits)});
+}
+
+void cog_mcp_json_write_bool(cog_mcp_json_writer *writer, const char *name, bool value) {
+    cog_mcp_json_write_value(writer, name, value ? (cog_mcp_text){"true", 4} : (cog_mcp_text){"false", 5});
+}
+
+void cog_mcp_json_write_text(cog_mcp_json_writer *writer, const char *name, cog_mcp_text value) {
     begin_value(writer, name);
     add_string(writer, value);
+}
+
+void cog_mcp_json_write_string(cog_mcp_json_writer *writer, const char *name, const char *value) {
+    cog_mcp_json_write_text(writer, name, (cog_mcp_text){value, strlen(value)});
 }

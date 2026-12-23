@@ -103,6 +103,7 @@ cog_mcp_request cog_mcp_request_read(const char *bytes, size_t size) {
         else if (is_word(name, "transfer-encoding")) is_chunked = true;
         else if (is_word(name, "mcp-protocol-version")) request.protocol_version = value;
         else if (is_word(name, "mcp-method")) request.method = value;
+        else if (is_word(name, "mcp-name")) request.name = value;
         else if (is_word(name, "expect")) request.awaits_continue = is_word(value, "100-continue");
         else if (is_word(name, "content-length")) {
             if (lengths++ || !read_length(value, &body_size)) return malformed;

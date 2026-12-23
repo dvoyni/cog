@@ -9,7 +9,10 @@ static uint16_t port; // the child's
 
 // Defines a TEST named name whose body runs in a child, in cog_test_run, with MCP listening on a free port of a game of
 // core and headless platform alone, whose log may say nothing but that.
-#define TEST_WITH_MCP(name)                                                                                            \
+#define TEST_WITH_MCP(name) TEST_WITH_TOOLS(name, register_no_tools)
+
+// The same, with the tools that register_tools registers.
+#define TEST_WITH_TOOLS(name, register_tools)                                                                          \
     static void name##_body(void);                                                                                     \
     static int name##_run(void *) {                                                                                    \
         if (platform_api->test_step()) name##_body();                                                                  \
@@ -18,6 +21,7 @@ static uint16_t port; // the child's
     TEST_CHILD(name##_child) {                                                                                         \
         port = find_free_port();                                                                                       \
         compose_with_mcp();                                                                                            \
+        register_tools();                                                                                              \
         CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, name##_run, nullptr));                                        \
     }                                                                                                                  \
     TEST(name) {                                                                                                       \
@@ -35,7 +39,9 @@ static void compose_with_mcp(void) {
     cog_core_builtin_register();
     cog_platform_headless_register();
     cog_api_register(COG_CORE_API, test_allocations_core, nullptr);
+    cog_mcp_builtin_register(port, "the tests' game", "It has no rules.");
     test_get_apis();
     core_api->set_log_level(COG_LOG_WARN);
-    cog_mcp_builtin_register(port, "the tests' game", "It has no rules.");
 }
+
+static inline void register_no_tools(void) {}
