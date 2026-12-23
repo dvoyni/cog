@@ -123,6 +123,7 @@ fi
 {
   if [ "$part" = full ]; then
     echo "tools tools-zip check-tools-zip"
+    echo "package check-zig"
     targets="x86_64-linux-gnu aarch64-linux-gnu x86_64-windows-gnu aarch64-windows-gnu aarch64-linux-android x86_64-linux-android wasm32-wasi"
     if $full_mac; then targets="$targets aarch64-macos aarch64-ios aarch64-ios-simulator"; fi
     for target in $targets; do

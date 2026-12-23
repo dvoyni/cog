@@ -59,6 +59,7 @@ An agent, a person's AI assistant or a script, that works on a game cannot see i
 - It builds the game and reads its log, and a person has to look at the window, press the keys and tell it what happened.
 - What a game shows moves on while an agent thinks, and nothing stops a game's time or moves it by an update.
 - A trailer or a check that plays a real game is a program written against that game. The Go engine had MCP; cog lost it in the port to C.
+
 A game written in Zig cannot be built on cog without working around it.
 - [feuds-26](https://github.com/dvoyni/feuds-26) is to be written again in Zig on cog. One loop in cog's headers stops Zig's translation of them whole, so no Zig game compiles until it patches a copy.
 - The translation alone reads badly: every call through an api unwraps a pointer that is never null, a chunk's column is cast by three builtins at each use, and an empty list from cog panics in a debug build.

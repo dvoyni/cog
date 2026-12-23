@@ -53,12 +53,16 @@
             .lazy = true,
         },
     },
+    // What a game's build fetches; build.zig leaves out the steps that need
+    // more, and `zig build check-zig` checks that the rest need no more.
     .paths = .{
+        "bindings",
         "build.zig",
         "build.zig.zon",
         "include",
         "LICENSE",
         "src",
+        "tools",
         "vendor",
     },
 }

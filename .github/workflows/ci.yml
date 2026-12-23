@@ -168,6 +168,11 @@ jobs:
       - name: Tools zips
         if: ${{ !cancelled() }}
         run: zig build tools-zip check-tools-zip 2>&1 | tee -a zig-build.log
+      # cog from a copy holding its package's files alone, as a Zig game's
+      # build has it (architecture.md, Testing).
+      - name: Package
+        if: ${{ !cancelled() }}
+        run: zig build check-zig 2>&1 | tee -a zig-build.log
       # Android's classes.dex, rebuilt from CogActivity.java with the JDK, the
       # build-tools and the platform tools/dex/dex.c pins, must be the committed
       # one (architecture.md, Platform code). It comes after the emulator's
@@ -389,6 +394,9 @@ jobs:
         timeout-minutes: 12
         if: ${{ !cancelled() }}
         run: zig build test -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
+      - name: Package
+        if: ${{ !cancelled() }}
+        run: zig build check-zig 2>&1 | tee -a zig-build.log
       # A test step stopped at its time limit leaves a trace file for each test program it stopped, naming the test
       # it was in (architecture.md, Testing), and the windows shown then say what may have kept a real-input test
       # waiting for its input.
@@ -557,6 +565,9 @@ jobs:
       - name: ReleaseSmall
         if: ${{ !cancelled() }}
         run: zig build test -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
+      - name: Package
+        if: ${{ !cancelled() }}
+        run: zig build check-zig 2>&1 | tee -a zig-build.log
       # check-headers runs its programs, which dyld refuses for iOS and the
       # Simulator outside an app or simctl, so the macOS steps above check them.
       - name: Zips
