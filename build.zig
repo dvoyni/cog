@@ -344,10 +344,11 @@ pub fn build(b: *std.Build) !void {
         addPluginsCheck(b, options, static);
         addZip(b, options, static, dynamic);
         addToolsZips(b);
-        addWebSteps(b, options);
+        const package_copy = copyPackage(b);
+        addWebSteps(b, options, package_copy);
         addExamples(b, options, static, cogtool, mcp);
         addBench(b, options);
-        addPackageCheck(b, options);
+        addPackageCheck(b, options, package_copy);
     } else |_| {}
     // Last, since it reaches every compile step the ones above made.
     if (options.apple_sdk) |sdk| sdk.useInCompiles(b, t);
@@ -1370,7 +1371,8 @@ var packages: std.AutoHashMapUnmanaged(*std.Build, Package) = .empty;
 
 /// What `addGame` is told of a game.
 pub const GameOptions = struct {
-    /// The program's file name, without Windows' `.exe`.
+    /// The program's file name, without Windows' `.exe`. On the web the program is `game.wasm`, and this is the title
+    /// cog's page has until the game sets the window's.
     name: []const u8,
     /// The game's root file, which names its main, its panic and its log (bindings/zig/cog.zig).
     root_source_file: std.Build.LazyPath,
@@ -1378,6 +1380,8 @@ pub const GameOptions = struct {
     files: ?std.Build.LazyPath = null,
     /// A folder packed into `data.pack`, which ships beside the program.
     data: ?std.Build.LazyPath = null,
+    /// On the web, the game's own `index.html` in place of cog's, which runs `game.wasm` with `cog.js` beside it.
+    page: ?std.Build.LazyPath = null,
 };
 
 /// A game in Zig, as `addGame` gives it back.
@@ -1388,7 +1392,8 @@ pub const Game = struct {
     program: *std.Build.Step.Compile,
     /// What ships beside the program: `files` as they are and `data.pack`; empty where the game gave neither.
     files: std.Build.LazyPath,
-    /// The folder the game ships in and is run from: the program with those files.
+    /// The folder the game ships in: the program with those files, and on the web `cog.js` and `index.html`, with cog's
+    /// `favicon.png` beside cog's page. It is run from there, on the web served from there.
     folder: std.Build.LazyPath,
 };
 
@@ -1404,9 +1409,10 @@ pub fn addGame(b: *std.Build, dependency: *std.Build.Dependency, options: GameOp
     const package = packages.get(cog) orelse std.process.fatal("cog.addGame: the dependency given is not cog", .{});
     const o = package.options;
     if (!buildsGames(o.target.result))
-        std.process.fatal("cog.addGame builds a game for Linux and Windows alone so far, not for {s}", .{targetName(b, o.target.result)});
+        std.process.fatal("cog.addGame builds a game for Linux, Windows and the web alone so far, not for {s}", .{targetName(b, o.target.result)});
 
-    const object = buildZigObject(b, o, options.name, options.root_source_file, makeBindingModule(cog, o));
+    const web = OsDir.web.builds(o.target.result);
+    const object = buildZigObject(b, o, if (web) "game" else options.name, options.root_source_file, makeBindingModule(cog, o));
     const program = linkZigObject(b, cog, o, package.libcog, object);
     const files = b.addWriteFiles();
     if (options.files) |folder| _ = files.addCopyDirectory(folder, "", .{});
@@ -1414,12 +1420,25 @@ pub fn addGame(b: *std.Build, dependency: *std.Build.Dependency, options: GameOp
     const folder = b.addWriteFiles();
     _ = folder.addCopyDirectory(files.getDirectory(), "", .{});
     _ = folder.addCopyFile(program.getEmittedBin(), program.out_filename);
+    if (web) {
+        _ = folder.addCopyFile(cogJs(cog, "src"), "cog.js");
+        if (options.page) |page| _ = folder.addCopyFile(page, "index.html") else addWebPage(cog, folder, options.name);
+    }
     return .{ .module = object.root_module, .program = program, .files = files.getDirectory(), .folder = folder.getDirectory() };
+}
+
+/// Adds to `folder` cog's page for a web game, `index.html`, the one `cogtool bundle web` writes, titled `name`, and the
+/// icon it links, cog's own. `cog` is cog's build.
+fn addWebPage(cog: *std.Build, folder: *std.Build.Step.WriteFile, name: []const u8) void {
+    // Unescaped: a file's name holds no slash, so none ends the title's element.
+    const page = std.mem.replaceOwned(u8, cog.allocator, readRoot(cog, "tools/cogtool/index.html"), "{{name}}", name) catch @panic("OOM");
+    _ = folder.add("index.html", page);
+    _ = folder.addCopyFile(cog.path("tools/cogtool/cog-icon.png"), "favicon.png");
 }
 
 /// Whether `addGame` builds a game for `t`.
 fn buildsGames(t: std.Target) bool {
-    return OsDir.linux.builds(t) or OsDir.windows.builds(t);
+    return OsDir.linux.builds(t) or OsDir.windows.builds(t) or OsDir.web.builds(t);
 }
 
 /// The Zig binding's program with a main of its own, exportMain's.
@@ -2318,14 +2337,14 @@ fn readRoot(b: *std.Build, path: []const u8) []const u8 {
 }
 
 /// `zig build check-web` and `zig build test-web`.
-fn addWebSteps(b: *std.Build, o: Options) void {
+fn addWebSteps(b: *std.Build, o: Options, package_copy: std.Build.LazyPath) void {
     const checker = b.addExecutable(.{
         .name = "check-web",
         .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
     });
     checker.root_module.addCSourceFile(.{ .file = b.path("tests/build/web.c"), .flags = &c_flags });
     addWebChecks(b, checker);
-    addWebTests(b, o.optimize, checker);
+    addWebTests(b, o.optimize, checker, package_copy);
 }
 
 /// `zig build test-web`, the web's smoke run (architecture.md, Testing), for
@@ -2339,11 +2358,12 @@ fn addWebSteps(b: *std.Build, o: Options) void {
 /// builds them, into `zig-out/web-tests/program-<name>/` with the harness's
 /// page, and the minimal example and the `window` game bundled by the host's
 /// `cogtool bundle web` into `zig-out/web-tests/bundle-<name>/`; then
-/// `tests/web/smoke.js` runs the games, the examples, named to it, and the
-/// bundles in Playwright's Chromium, and the programs through
-/// `tests/web/runner.js`. Needs node, and
-/// Playwright where smoke.js says it finds it.
-fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Build.Step.Compile) void {
+/// `tests/web/smoke.js` runs the games, the examples, named to it, Pop, the
+/// example in Zig, built over `package_copy`, `copyPackage`'s, into
+/// `zig-out/web-tests/pop/`, and the bundles in Playwright's Chromium, and the
+/// programs through `tests/web/runner.js`. Needs node, and Playwright where
+/// smoke.js says it finds it.
+fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Build.Step.Compile, package_copy: std.Build.LazyPath) void {
     const step = b.step("test-web", "Run the web's smoke run in Playwright's Chromium (needs node and Playwright)");
     const target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
     const o: Options = .{ .target = target, .optimize = optimize, .single_thread = true, .ndk = null, .wgpu = null, .apple_sdk = null };
@@ -2403,6 +2423,14 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
         const exe = testExe(b, o, .{ .cog = libcog }, b.fmt("program-{s}", .{name}), program, false);
         addHarnessFiles(b, folders, b.fmt("program-{s}", .{name}), exe, cog_js);
     }
+    // The folder addGame makes, its page cog's.
+    const pop = addPopBuild(b, o, package_copy, b.fmt("pop-web-{t}", .{optimize}));
+    folders.step.dependOn(&pop.build.step);
+    _ = folders.addCopyDirectory(pop.folder, "pop", .{});
+    const pop_imports = b.addRunArtifact(checker);
+    pop_imports.addArg("imports");
+    pop_imports.addFileArg(folders.getDirectory().path(b, "pop/game.wasm"));
+    step.dependOn(&pop_imports.step);
     const install = b.addInstallDirectory(.{ .source_dir = folders.getDirectory(), .install_dir = .prefix, .install_subdir = "web-tests" });
     step.dependOn(&install.step);
 
@@ -2907,50 +2935,58 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
     addApkTest(b, t, libraries.items, packer);
 }
 
-/// `zig build check-zig` and `zig build run-pop`, over a copy of the files build.zig.zon's `.paths` names, those a
-/// game's build has of cog, and no others (architecture.md, Testing). The first builds from it libcog.a for `-Dtarget`
-/// at `-Doptimize`, Pop, where `addGame` builds for the target, and cogtool for the host. The second builds Pop there,
-/// told to quit once it has drawn everything it loads, and runs it.
-fn addPackageCheck(b: *std.Build, o: Options) void {
-    const step = b.step("check-zig", "Check that cog, and a game in Zig that depends on it, build from a copy holding cog's package's files alone");
-    const run_step = b.step("run-pop", "Build Pop, the example in Zig, from cog's package's files alone and run it until it has drawn");
+/// A copy of the files build.zig.zon's `.paths` names, those a game's build has of cog, and no others.
+fn copyPackage(b: *std.Build) std.Build.LazyPath {
     const files = b.addWriteFiles();
     inline for (@import("build.zig.zon").paths) |path| addPackagePath(b, files, path);
-    const copy = files.getDirectory();
-    const pop = copy.path(b, "bindings/zig/example");
-    const target_name = targetName(b, o.target.result);
+    return files.getDirectory();
+}
 
-    const build_target = addPackageBuild(b, copy, b.fmt("cog's package for {s}", .{target_name}), "out");
+/// `zig build check-zig` and `zig build run-pop`, over `copy`, `copyPackage`'s (architecture.md, Testing). The first
+/// builds from it libcog.a for `-Dtarget` at `-Doptimize`, Pop, where `addGame` builds for the target, and cogtool for
+/// the host. The second builds Pop there, told to quit once it has drawn everything it loads, and runs it.
+fn addPackageCheck(b: *std.Build, o: Options, copy: std.Build.LazyPath) void {
+    const step = b.step("check-zig", "Check that cog, and a game in Zig that depends on it, build from a copy holding cog's package's files alone");
+    const run_step = b.step("run-pop", "Build Pop, the example in Zig, from cog's package's files alone and run it until it has drawn");
+    const t = o.target.result;
+
+    const build_target = addPackageBuild(b, copy, b.fmt("cog's package for {s}", .{targetName(b, t)}), "out");
     addTargetArgs(b, o, build_target);
     if (o.ndk) |ndk| build_target.addArg(b.fmt("-Dndk={s}", .{ndk.root}));
     if (o.apple_sdk) |sdk| build_target.addArg(b.fmt("-Dsdk={s}", .{sdk.path}));
     step.dependOn(&build_target.step);
 
-    if (buildsGames(o.target.result)) {
-        const build_pop = addPackageBuild(b, pop, b.fmt("Pop over cog's package for {s}", .{target_name}), "out");
-        addTargetArgs(b, o, build_pop);
-        build_pop.step.dependOn(&build_target.step);
-        step.dependOn(&build_pop.step);
-
-        const prefix = b.fmt("pop-{t}", .{o.optimize});
-        const build_smoke = addPackageBuild(b, pop, "Pop over cog's package, to run", prefix);
-        addTargetArgs(b, o, build_smoke);
-        build_smoke.addArg("-Dsmoke");
+    if (buildsGames(t)) {
+        const pop = addPopBuild(b, o, copy, "out");
+        pop.build.step.dependOn(&build_target.step);
+        step.dependOn(&pop.build.step);
+    }
+    if (buildsGames(t) and !OsDir.web.builds(t)) {
+        const pop = addPopBuild(b, o, copy, b.fmt("pop-{t}", .{o.optimize}));
+        pop.build.addArg("-Dsmoke");
         const run = std.Build.Step.Run.create(b, "run pop");
-        const cache: std.Build.LazyPath = .cache_root;
-        run.addFileArg(cache.path(b, b.fmt("check-zig/{s}/pop/pop{s}", .{ prefix, o.target.result.exeFileExt() })));
+        run.addFileArg(pop.folder.path(b, b.fmt("pop{s}", .{t.exeFileExt()})));
         useExamplesHome(run);
-        run.step.dependOn(&build_smoke.step);
+        run.step.dependOn(&pop.build.step);
         run_step.dependOn(&run.step);
     } else {
         run_step.dependOn(&b.addFail("run-pop runs Pop on a Linux or Windows host: leave out -Dtarget").step);
     }
 
     // cogtool comes with a desktop host's build.
-    if (isToolHost(o.target.result) and runsNatively(b, o.target.result)) return;
+    if (isToolHost(t) and runsNatively(b, t)) return;
     const build_host = addPackageBuild(b, copy, "cog's package for the host", "out");
     build_host.step.dependOn(&build_target.step);
     step.dependOn(&build_host.step);
+}
+
+/// Adds a build of Pop, the example in Zig, for `o`'s target and mode, with `copy`, cog's package's, as its cog, and
+/// gives it with the folder Pop ships in, under the build's `prefix` (`addPackageBuild`).
+fn addPopBuild(b: *std.Build, o: Options, copy: std.Build.LazyPath, prefix: []const u8) struct { build: *std.Build.Step.Run, folder: std.Build.LazyPath } {
+    const build_pop = addPackageBuild(b, copy.path(b, "bindings/zig/example"), b.fmt("Pop over cog's package for {s}", .{targetName(b, o.target.result)}), prefix);
+    addTargetArgs(b, o, build_pop);
+    const cache: std.Build.LazyPath = .cache_root;
+    return .{ .build = build_pop, .folder = cache.path(b, b.fmt("check-zig/{s}/pop", .{prefix})) };
 }
 
 /// Adds the file or the folder at `path` to `copy`, a copy of cog's package, but for what a build run in a folder of it

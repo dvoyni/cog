@@ -1,7 +1,7 @@
 //! Pop's build, as any game's in Zig: cog is a package it depends on, and `cog.addGame` builds the game over it.
 //!
 //!     zig build        builds Pop for -Dtarget into zig-out/pop/, the folder it ships in
-//!     zig build run    builds it and runs it from there
+//!     zig build run    builds it and runs it from there, on a desktop; the web's folder is served over HTTP instead
 
 const std = @import("std");
 const cog = @import("cog");

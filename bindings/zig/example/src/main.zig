@@ -244,7 +244,10 @@ const Game = struct {
         if (game.saving.id != 0) switch (fs.poll(game.saving)) {
             c.COG_FILE_PENDING => {},
             else => |state| {
-                if (state != c.COG_FILE_READY) std.log.warn("{s} was not written", .{save_path});
+                if (state == c.COG_FILE_READY)
+                    std.log.info("the best score is saved: {d}", .{game.best})
+                else
+                    std.log.warn("{s} was not written", .{save_path});
                 fs.close(game.saving);
                 game.saving = .{};
             },
@@ -255,6 +258,7 @@ const Game = struct {
         if (data.size != @sizeOf(Save)) return;
         const save = @as(*align(1) const Save, @ptrCast(data.ptr)).*;
         if (save.version != 1) return;
+        std.log.info("the best score is read back: {d}", .{save.best});
         game.best = @max(game.best, save.best);
         game.showScore();
     }
@@ -290,6 +294,7 @@ const Game = struct {
                 game.addDisc(buffer);
                 _ = audio.sound_play(game.pop_sound, &.{ .pitch = 40 / disc.radius }); // a small disc's is higher
                 game.score += 1;
+                std.log.info("a disc is popped: score {d}", .{game.score});
                 if (game.score > game.best) {
                     game.best = game.score;
                     game.writeSave();
