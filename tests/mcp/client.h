@@ -69,6 +69,25 @@ typedef struct client {
     bool is_ended;         // the server closed it
 } client;
 
+// Waits until what either end has sent is there for the other to receive, so that a request reaches the update it was
+// sent before. A send may return first, as it does on Apple's systems, which deliver what is sent to 127.0.0.1 on a
+// thread of their own, in order: so a datagram sent after it, to a socket's own address, comes last.
+static inline void wait_for_delivery(void) {
+    static bool is_open;
+    static client_socket self;
+    if (!is_open) {
+        struct sockaddr_in address = make_address(0);
+        client_address_size size = sizeof address;
+        self = socket(AF_INET, SOCK_DGRAM, 0);
+        is_open = bind(self, (const struct sockaddr *)&address, sizeof address) == 0 &&
+                  getsockname(self, (struct sockaddr *)&address, &size) == 0 &&
+                  connect(self, (const struct sockaddr *)&address, sizeof address) == 0;
+        CHECK(is_open);
+    }
+    char byte = 0;
+    CHECK(send(self, &byte, 1, 0) == 1 && recv(self, &byte, 1, 0) == 1);
+}
+
 // Connects, which the system does by itself once the server listens; false where it does not.
 static inline bool open_client(client *agent, uint16_t port) {
     struct sockaddr_in address = make_address(port);
@@ -85,6 +104,7 @@ static inline bool open_client(client *agent, uint16_t port) {
     setsockopt(agent->socket, SOL_SOCKET, SO_NOSIGPIPE, &(int){1}, sizeof(int));
 #endif
 #endif
+    wait_for_delivery();
     return true;
 }
 
@@ -96,11 +116,13 @@ static inline size_t send_some(client *agent, const char *bytes, size_t size) {
     int flags = 0;
 #endif
     ptrdiff_t sent = send(agent->socket, bytes, (int)size, flags);
+    wait_for_delivery();
     return sent > 0 ? (size_t)sent : 0;
 }
 
 // Takes what the server has sent.
 static inline void receive_some(client *agent) {
+    wait_for_delivery();
     size_t room = sizeof agent->received - 1 - agent->received_size;
     ptrdiff_t size = recv(agent->socket, agent->received + agent->received_size, (int)room, 0);
     if (size > 0) agent->received_size += (size_t)size;
