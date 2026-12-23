@@ -173,3 +173,9 @@ _Avoid_: command, endpoint, capability
 **Element name**:
 A text the game may give a ui element so that an agent finds it whatever the language. A player never sees it, and several elements may share one.
 _Avoid_: id, tag, label
+
+## Languages
+
+**Binding**:
+What a game in another language than C imports as cog: cog's headers in that language, under the names they have in C, and what the language needs beside them.
+_Avoid_: wrapper, port, SDK
