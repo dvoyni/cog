@@ -23,8 +23,8 @@
 #define NEWER_BODY(method) MESSAGE("1", method, ",\"params\":{\"_meta\":{" NEWER_META "}}")
 #define MESSAGE(id, method, rest) "{\"jsonrpc\":\"2.0\",\"id\":" id ",\"method\":\"" method "\"" rest "}"
 
-// Recorded from Claude Code 2.1.355 and Codex 0.180.0-alpha.5, the port alone changed. Gemini CLI 0.74.1's are written
-// from its source and its SDK's, 1.32.2: its wrapper of the SDK's transport loses the version's header.
+// Recorded from Claude Code 2.1.355, Codex 0.180.0-alpha.5 and Gemini CLI 0.74.1, the port alone changed. Gemini CLI
+// sends no version in its headers after its handshake either.
 #define CLAUDE_HEADERS                                                                                                 \
     "Accept: application/json, text/event-stream\r\nAccept-Encoding: identity\r\nContent-Type: application/json\r\n"   \
     "User-Agent: claude-code/2.1.355 (sdk-cli)\r\n"
@@ -55,8 +55,9 @@
     "clientCapabilities\":" CODEX_ABILITIES
 
 #define GEMINI_HEADERS                                                                                                 \
-    HOST "connection: keep-alive\r\naccept: application/json, text/event-stream\r\ncontent-type: application/json\r\n" \
-    "accept-language: *\r\nsec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\n"
+    "host: 127.0.0.1:7654\r\nconnection: keep-alive\r\ncontent-type: application/json\r\n"                             \
+    "accept: application/json, text/event-stream\r\naccept-language: *\r\nsec-fetch-mode: cors\r\n"                    \
+    "user-agent: node\r\naccept-encoding: gzip, deflate\r\n"
 
 // ---- Answers, in which the first %s is cog's version and the second the instructions
 

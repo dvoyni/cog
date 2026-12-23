@@ -1533,7 +1533,7 @@ Through MCP an agent, a person's AI assistant or a script, attaches to a running
   #endif
   ```
 
-- `docs/mcp.md` is the guide for a game's author: these lines, connecting each agent, adding a tool, naming elements and phones.
+- [`docs/mcp.md`](mcp.md) is the guide for a game's author: these lines, connecting each agent, adding a tool, naming elements and phones.
 
 ### The server
 
@@ -1646,7 +1646,7 @@ A picture's and a sound's file is what `core_api->resource_id_of` gives, and one
 
 ### Phones and the web
 
-- **Phones have the same server.** On Android a computer reaches it through `adb forward tcp:7654 tcp:7654`, and the game's manifest asks for `android.permission.INTERNET`, which `cogtool bundle android --permission android.permission.INTERNET` writes, without which it opens no socket. The iOS Simulator shares the Mac's network. A real iPhone needs a tool that forwards the port, and is not checked.
+- **Phones have the same server.** On Android a computer reaches it through `adb forward tcp:7654 tcp:7654`, and the game's manifest asks for `android.permission.INTERNET`, which `cogtool bundle android --permission android.permission.INTERNET` writes, without which it opens no socket: `wickwalk` was reached so on the emulator, no phone was tried. The iOS Simulator shares the Mac's network. A real iPhone needs a tool that forwards the port, and is not checked.
 - **The web has none:** a page cannot listen, so an agent cannot reach it. Registering MCP there logs one line, and its tools are registered and never called.
 
 ### What a game must know
@@ -1661,7 +1661,19 @@ A picture's and a sound's file is what `core_api->resource_id_of` gives, and one
 - **Nothing, in a static game:** neither MCP nor its tools are linked where the two lines are not. Each module's tools are in a file of their own, which only their register function brings in, never the module's constructor, since a linker keeps whatever a constructor points at. gfx's brings the PNG writer. `zig build check-plugins` checks it.
 - **The dynamic library** carries the code whatever a game registers, and opens no port until MCP is registered.
 - **With it, a frame in which no agent calls** allocates nothing.
-- What MCP and its tools add to a game's size is not measured yet. By [the research](https://github.com/dvoyni/cog/blob/research/mcp/docs/research/mcp.md) a server alone, by hand, was 13 to 14 KB in ReleaseSmall, and a PNG writer 5 to 6 KB more.
+
+What MCP and its tools add, stripped: to a static game's program, by building the release game, `wickwalk`, with `-Dmcp` and without it, its own tool among them; and to the dynamic library, by building it with their files left out.
+
+| System | Program, ReleaseFast | Compressed, by gzip | Program, ReleaseSmall | Dynamic library, ReleaseFast |
+|---|---|---|---|---|
+| Windows, x86_64 | 108 KB | 52 KB | 91 KB | 106 KB |
+| Windows, arm64 | 103 KB | 44 KB | 89 KB | 102 KB |
+| Linux, x86_64 | 108 KB | 52 KB | 90 KB | 113 KB |
+| Linux, arm64 | 105 KB | 45 KB | 88 KB | 110 KB |
+| Android, x86_64 | 123 KB | 55 KB | 101 KB | 122 KB |
+| Android, arm64 | 120 KB | 46 KB | 101 KB | 119 KB |
+
+Those are kilobytes of 1000 bytes. macOS and iOS are not measured.
 
 ## Headless
 

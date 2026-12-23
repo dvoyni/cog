@@ -75,10 +75,11 @@ int main(void) {
 #ifdef GAME_MCP
     // MCP after the composition, then cog's tools and the game's own, all before cog_run.
     cog_mcp_builtin_register(0, "wickwalk",
-                             "Wickwalk: walk a yard at night and light its five lanterns, which ends the level, and "
-                             "keep away from the wisps, whose touch costs a life. Click Play first. W, A, S and D "
-                             "walk while they are held. A left click throws a spark at the cursor, one at a time, "
-                             "which flies for up to 90 updates and lights the first lantern it reaches.");
+                             "Wickwalk: walk a yard at night and light its five lanterns, which ends the level: the "
+                             "next comes 90 updates after the last is lit. Keep away from the wisps, whose touch costs "
+                             "a life. Click Play first. W, A, S and D walk while they are held. A left click throws a "
+                             "spark at the cursor, one at a time, which flies for up to 90 updates and lights the "
+                             "first lantern it reaches.");
     cog_plugin_register_builtin_mcp_tools();
     mcp_api = cog_mcp_api_get();
     yard_tool_register();

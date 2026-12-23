@@ -48,7 +48,8 @@ void yard_tool_register(void) {
     mcp_api->tool_register(&(cog_mcp_tool_desc){
         .name = "wickwalk_yard",
         .description = "Where the lamplighter stands and what is around it: the level's name, the lives left, the "
-                       "lanterns, each lit or dark, and the wisps. Places are window pixels, to click at.",
+                       "lanterns, each lit or dark, and the wisps. Places are window pixels, to click at. Ask it, "
+                       "rather than a picture, which lanterns are lit.",
         .call = describe_yard,
         .is_read_only = true,
     });
