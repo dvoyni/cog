@@ -212,11 +212,20 @@ TEST_WITH_WEBSOCKETS(one_that_never_opens_gives_1006) {
                            .url = format_server_url("wss", "/websocket/echo")}));
 }
 
-TEST_WITH_WEBSOCKETS(text_that_is_not_utf_8_closes_it_and_the_server_is_told_1007) {
+// Apple's client closes it itself, for any break of the protocol alike.
+#if defined(__APPLE__)
+constexpr int bad_text_code = 1002;
+#else
+constexpr int bad_text_code = 1007;
+#endif
+
+TEST_WITH_WEBSOCKETS(text_that_is_not_utf_8_closes_it_and_the_server_is_told) {
     cog_websocket websocket = open_at("/websocket/badtext/bad");
     wait_while(COG_WEBSOCKET_CONNECTING, websocket);
     wait_while(COG_WEBSOCKET_OPEN, websocket);
-    check_server_received("close 1007", "bad");
+    char expected[32];
+    snprintf(expected, sizeof expected, "close %d", bad_text_code);
+    check_server_received(expected, "bad");
     CHECK_EQ_INT(COG_WEBSOCKET_CLOSED, network_api->websocket_get_state(websocket));
     network_api->websocket_close(websocket);
 }
@@ -238,4 +247,18 @@ TEST_WITH_WEBSOCKETS(closing_one_lets_what_was_sent_go_out_and_then_closes_with_
     network_api->websocket_close(websocket);
     check_server_received("text one\ntext two\nclose 1000", "open");
     CHECK_EQ_INT(0, warnings.count);
+}
+
+// The server reads nothing until the game has closed it, so most of what was sent is still on its way then.
+TEST_WITH_WEBSOCKETS(closing_one_lets_large_messages_go_out_to_a_server_that_reads_late) {
+    constexpr size_t size = 5 * 1024 * 1024;
+    unsigned char *bytes = calloc(1, size);
+    CHECK(bytes);
+    cog_websocket websocket = open_at("/websocket/hold/late");
+    wait_while(COG_WEBSOCKET_CONNECTING, websocket);
+    for (int i = 0; i < 3; i++) CHECK(network_api->websocket_send(websocket, (cog_bytes){bytes, size}, false));
+    network_api->websocket_close(websocket);
+    check_text(200, "released", get_from_server("/release/late"));
+    check_server_received("binary of 5242880 bytes\nbinary of 5242880 bytes\nbinary of 5242880 bytes\nclose 1000", "late");
+    free(bytes);
 }

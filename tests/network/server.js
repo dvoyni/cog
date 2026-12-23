@@ -210,6 +210,7 @@ function handle(request, response) {
 // ---- WebSockets
 
 // A WebSocket's messages, whole, and its close, as the client sends them: each frame is to be masked, and no two alike.
+// A client's ping is answered and not told, since cog has one of its own on Apple's systems alone.
 async function* readMessages(socket) {
   let bytes = Buffer.alloc(0);
   const pieces = socket[Symbol.asyncIterator]();
@@ -242,8 +243,12 @@ async function* readMessages(socket) {
     const data = await take(size);
     for (let i = 0; i < size; i++) data[i] ^= mask[i % 4];
     const opcode = first & 0x0f;
+    if (opcode === 9) {
+      socket.write(makeFrame(0x8a, data));
+      continue;
+    }
     if (opcode >= 8) {
-      yield { kind: { 8: "close", 9: "ping", 10: "pong" }[opcode], data };
+      yield { kind: { 8: "close", 10: "pong" }[opcode], data };
       if (opcode === 8) return;
       continue;
     }
@@ -273,12 +278,14 @@ function makeClose(code, reason = "") {
   return makeFrame(0x88, Buffer.concat([Buffer.from([code >> 8, code & 0xff]), Buffer.from(reason)]));
 }
 
-// What a WebSocket under a name of its test's sent, a line each, kept for /messages once its connection is gone.
+// What a WebSocket under a name of its test's sent, a line each, a large message's its size alone, kept for /messages
+// once its connection is gone.
 async function noteMessages(socket, name) {
   const lines = [];
   try {
     for await (const { kind, data } of readMessages(socket)) {
-      lines.push(kind === "close" ? `close ${data.length ? data.readUInt16BE() : "with no code"}` : `${kind} ${data}`);
+      if (kind === "close") lines.push(`close ${data.length ? data.readUInt16BE() : "with no code"}`);
+      else lines.push(`${kind} ${data.length > 1000 ? `of ${data.length} bytes` : data}`);
       if (kind === "close") socket.end(makeFrame(0x88, data));
     }
   } catch (error) {
@@ -307,10 +314,10 @@ const websockets = {
       if (count === 2) getHappening("sent", name).resolve();
     });
   },
-  // Nothing is read until it is released.
+  // Nothing is read until it is released, then what comes is noted.
   async hold(socket, name) {
     await getHappening("released", name).promise;
-    for await (const { kind, data } of readMessages(socket)) if (kind === "close") socket.end(makeFrame(0x88, data));
+    await noteMessages(socket, name);
   },
   // Messages of 300 bytes with no end, until the client closes, which is noted.
   async flood(socket, name) {
