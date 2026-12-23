@@ -461,7 +461,7 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogAnimation`, `CogAnimations`, `CogLight`, their bindings and the mirror's helpers |
 | `cog:wgsl/lighting` | WGSL source | the metallic-roughness lighting functions of `cog:shaders/lit` |
 | `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, the atlas in group 3, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
-| `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, the atlas in group 3, and functions for SDF, bitmap and pixel glyphs |
+| `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, the font's and the icons' atlases in group 3, and functions for SDF, bitmap and pixel glyphs and for icons |
 | `cog:sprites/white` | sprite | 1×1 white, in an atlas of its own, so a `cog_sprite` of it in a colour draws a rectangle of its size in that colour; ready from the first update |
 | `cog:materials/default` | material | `cog:shaders/lit`, white; used by an entity with a mesh and no material |
 | `cog:meshes/quad` | mesh | 1×1 in the XY plane, centered, facing +Z |
@@ -475,9 +475,9 @@ The built-in scene shaders read group 1 of their materials by these names. A bin
 - `material`: a uniform struct with these fields in this order: `base_color: vec4<f32>`, default white; for `cog:shaders/lit` also `emissive: vec3<f32>`, default black, `metallic: f32`, default 0, and `roughness: f32`, default 1. So `cog:materials/default` is matte white, not glTF's dark metal.
 - `base_color_texture`, default white; for lit also `metallic_roughness_texture`, with roughness in G and metallic in B as glTF has them, default white, and `normal_texture`, in tangent space, default flat. A mesh without UV draws without these textures, and one without normals, UV or tangents without `normal_texture`; lit shades a mesh without normals flat, each triangle by its own normal.
 - `material_sampler`, for every texture above; default `cog:samplers/linear_repeat`.
-- A material is a shader, its state and its own bindings, with no atlas. Sprite and text materials, scene's own and custom ones, read the atlas from group 3, `cog_atlas`, a `texture_2d_array<f32>` with a layer per page, and `cog_atlas_sampler`, which `cog:wgsl/sprite` and `cog:wgsl/text` declare. Scene binds them itself for each batch, its sprites' atlas or its text's font's, with a sampler of the atlas's filter, nearest for pixel art and pixel fonts, so one material serves every atlas, and a batch breaks where the atlas changes. A render pipeline's own group 2 stays its own beside it.
+- A material is a shader, its state and its own bindings, with no atlas. Sprite and text materials, scene's own and custom ones, read the atlas from group 3, `cog_atlas`, a `texture_2d_array<f32>` with a layer per page, and `cog_atlas_sampler`, which `cog:wgsl/sprite` and `cog:wgsl/text` declare. Scene binds them itself for each batch, its sprites' atlas or its text's font's, with a sampler of the atlas's filter, nearest for pixel art and pixel fonts, so one material serves every atlas, and a batch breaks where the atlas changes. For a text it binds its icons' atlas beside them the same way, `cog_icon_atlas` and `cog_icon_atlas_sampler`, which `cog:wgsl/text` alone declares, `cog:sprites/white`'s where the text has none, and a batch breaks where that one changes too. A render pipeline's own group 2 stays its own beside it.
 - A custom sprite shader reads an instance's `CogSprite` with `cog:wgsl/sprite`'s `cog_sprite(instance)`, places its quad with `cog_sprite_position(instance, position)` and samples its atlas with `cog_sprite_sample(instance, uv)`, which reads `cog_atlas` and `cog_atlas_sampler` itself, with no binding of the material's; both slice and wrap the sprite as the built-in shader does, and show a flipbook's current frame while its entity plays one; `cog_sprite_sample` also clips it by its entity's `cog_clip`. `cog_sprite_sample` takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`. A shader reading the sprite's UV itself, through `cog_sprite_uv` or `cog_sprite_pixel`, first takes `cog_sprite_frame(instance)`, the sprite its entity shows. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
-- A custom text shader includes `cog:wgsl/text` after `cog:wgsl/scene`, reads an instance's `CogText` with its `cog_text(instance)`, and its glyphs' colour with `cog_text_color(text, sample)`, `sample` the red channel of `cog_atlas` at the glyph's UV and page, sampled with `cog_atlas_sampler`, which takes derivatives, so the fragment stage calls it in uniform control flow. The glyph mesh holds each corner's position at location 0, its UV at location 2 and its page, a `u32`, at location 7. It clips by passing the position on to the fragment stage and calling `cog:wgsl/scene`'s `cog_clip(instance, position.xy)` after `cog_text_color`, as a custom mesh shader clips with its own vertex positions. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
+- A custom text shader includes `cog:wgsl/text` after `cog:wgsl/scene`, reads an instance's `CogText` with its `cog_text(instance)`, and takes each fragment's colour from `cog_text_sample(text, uv, page)`, which samples the font's atlas or the icons', a letter's colour in `text`'s colour and outline and an icon's its own at `text`'s alpha, so a shader that changes `text.color` first, such as a gradient, leaves icons their colours. It takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`. The glyph mesh holds each corner's position at location 0, its UV at location 2 and its page, a `u32`, at location 7, whose top bit, `COG_TEXT_ICON`, says it is a page of the icons' atlas; the shader passes the UV and the page, flat, on to the fragment stage as they are. One that samples `cog_atlas` itself, whose red channel holds the letters, and gives it to `cog_text_color(text, sample)` draws a text without icons right, and icons wrongly. It clips by passing the position on to the fragment stage and calling `cog:wgsl/scene`'s `cog_clip(instance, position.xy)` after `cog_text_sample`, as a custom mesh shader clips with its own vertex positions. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
 
 `cog:wgsl/lighting` includes `cog:wgsl/scene` and gives a custom shader `cog:shaders/lit`'s lighting: `CogSurface`, a point's world position, unit world normal, linear base colour, metallic and roughness; `cog_lighting(surface, layers)`, the light it sends toward the pass's viewer, the ambient light times its base colour plus each visible light sharing a bit with `layers`, an entity's, emission left to the shader; and the pieces lit is made of: `cog_handedness(world)`, `cog_normal_to_world(world, normal)`, `cog_tangent_to_world(world, tangent)`, `cog_flat_normal(position)`, `cog_normal_from_map(normal, tangent, texel)`, `cog_view_direction(position)`, `cog_light_sample(light, position)` and `cog_brdf(surface, view, to_light)`.
 
@@ -1392,25 +1392,35 @@ typedef struct cog_gfx_text_style {
     uint32_t           mask;             // a code point laid out for each character, a line break too, as for a
                                          // password, the real ones never looked up; carets and info keep the real
                                          // string; 0 = none
+    bool               markup;           // the string holds markers: `\i{food}` shows the icon gfx_api->icon_register
+                                         // named food, `\l{ja}` has the letters after it come from the font
+                                         // gfx_api->font_register named ja, until another, `\l{}` or the end, `\_` is
+                                         // a space no line breaks at, and `\\` one backslash, so a player's own words
+                                         // go into it with each backslash doubled. Any other backslash shows as
+                                         // written, as does an icon or a font that cannot be shown, logged once for
+                                         // each string and reason. Leave it off for a text field's text, whose player
+                                         // types them. A mask reads none
 } cog_gfx_text_style;
 
 typedef struct cog_gfx_font_metrics { float ascent, descent, line_height; } cog_gfx_font_metrics;   // in ems: ascent above the baseline and descent below it, both positive; line_height between baselines
 
 typedef struct cog_gfx_text_glyph {
-    cog_gfx_sprite sprite;        // 0 for spaces
+    cog_gfx_sprite sprite;        // 0 for spaces; an icon's own, whose info names its atlas, not the font's
     cog_rect       rect;          // in the block, in the units of size
-    uint32_t       byte_offset;   // of its code point, into the text
+    uint32_t       byte_offset;   // of its code point, into the text, or of the marker that shows it or starts its run
 } cog_gfx_text_glyph;
 
 // Laid-out text as a resource, usable without scene: string and style, copied, laid out by font as
-// gfx_api->font_layout_text lays them out, on the main thread before the next render. PENDING while its font's id loads
-// and until every glyph it needs, fallbacks' included, is uploaded; READY then. An update keeps the layout before,
-// READY, until the new one is whole. FAILED, and logged, once its font has failed or gone.
+// gfx_api->font_layout_text lays them out, on the main thread before the next render. PENDING while its font's id, or a
+// run's, loads and until every glyph it needs, fallbacks' and its icons' sprites included, is uploaded; READY then. An
+// update keeps the layout before, READY, until the new one is whole. FAILED, and logged, once its font has failed or
+// gone.
 typedef struct cog_gfx_text { uint64_t id; } cog_gfx_text;   // a resource
 
 // A text measured, as a sprite's size is the sprite's: at once, on any thread, from the string and style last asked
-// for, not from the layout drawn, kept until either changes. Its measures are in the units of its style's size and
-// max_width, so a height is lines times line height times size, and 0 while its font loads or once it has failed.
+// for, not from the layout drawn, kept until either changes, or what its markers name. Its measures are in the units of
+// its style's size and max_width, so a height is lines times line height times size, and 0 while its font loads or once
+// it has failed.
 typedef struct cog_gfx_text_info {
     cog_gfx_font       font;
     cog_gfx_text_style style;            // as last asked for
@@ -1418,13 +1428,14 @@ typedef struct cog_gfx_text_info {
     cog_vec2           unwrapped_size;   // the exact string's, broken only at '\n', whatever max_width
     float              word_width;       // its widest word, what lies between two places a line may break: the least it wraps to with no word broken
     float              baseline;         // its first baseline, down from its top
-    uint64_t           revision;         // moves on each change of its string or style, and on nothing else
+    uint64_t           revision;         // moves on each change of its string, its style or what its markers name, and on nothing else
     const char        *string;           // UTF-8, as last asked for; valid until its string changes or it is destroyed
 } cog_gfx_text_info;
 
 // Carets, on the layout a text draws, in its units, once READY, and all 0 before: they stand between its characters,
-// each a code point with the combining marks (Mn) after it, and at its end. An offset inside a character stands for
-// the character's start, and one past the end for the end. A caret is 0 wide, at the pen, as high as its line.
+// each a code point with the combining marks (Mn) after it, or an icon, and at its end; a run's marker, `\l{ja}`, is part
+// of the character after it. An offset inside a character stands for the character's start, and one past the end, or in
+// a run's marker with no character after it, for the end. A caret is 0 wide, at the pen, as high as its line.
 typedef struct cog_gfx_text_line {
     uint32_t first, last;   // its first and last caret places, the last before its line break, before its last space where it wraps at one, after its last character where it breaks with none, or at the text's end
     uint32_t index;         // from 0 at the top
@@ -1806,7 +1817,7 @@ Many images packed into one texture, so what draws from them batches. An atlas h
 
 ### Fonts
 
-A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. It breaks at every `'\n'` and, within `max_width`, at spaces and beside Chinese and Japanese characters, but not before one that may not start a line, such as `。`, `」` or a small kana, nor after one that may not end it, such as `「`; Korean breaks at its spaces. A word, what lies between two such places, too wide for a line of its own breaks between characters, and only a character wider than `max_width` reaches past it. So a wrapping Chinese or Japanese label's `word_width` is a character or two, and where its room is short it may shrink to a column that narrow, which a minimum width prevents. The block is `max_width` wide when it wraps, else as wide as its widest line; a line's trailing spaces widen nothing, and its alignment places it within the block. A `cog_gfx_text` is such a layout kept as a resource, laid out on the main thread, ready once its glyphs are, and measured at once, on any thread, from the string and style last asked for: its measures are 0 while its font loads, and the string `gfx_api->text_get_info` gives stays valid until the text's string changes or the text is destroyed. Fonts have no measuring call: a string is measured by making a text of it. A character is a code point with the combining marks (Mn) after it, which layout keeps together, letter spacing following the last; a text's caret calls stand between characters, on the layout it draws, once it is ready, and at its origin before. An IME's composition set on a text is laid out and drawn inserted in it, and its caret calls answer on the text as shown, while its info keeps the committed string. See architecture.md.
+A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. It breaks at every `'\n'` and, within `max_width`, at spaces and beside Chinese and Japanese characters, but not before one that may not start a line, such as `。`, `」` or a small kana, nor after one that may not end it, such as `「`; Korean breaks at its spaces. A word, what lies between two such places, too wide for a line of its own breaks between characters, and only a character wider than `max_width` reaches past it. So a wrapping Chinese or Japanese label's `word_width` is a character or two, and where its room is short it may shrink to a column that narrow, which a minimum width prevents. The block is `max_width` wide when it wraps, else as wide as its widest line; a line's trailing spaces widen nothing, and its alignment places it within the block. A `cog_gfx_text` is such a layout kept as a resource, laid out on the main thread, ready once its glyphs are, and measured at once, on any thread, from the string and style last asked for: its measures are 0 while its font loads, and the string `gfx_api->text_get_info` gives stays valid until the text's string changes or the text is destroyed. Fonts have no measuring call: a string is measured by making a text of it. A character is a code point with the combining marks (Mn) after it, which layout keeps together, letter spacing following the last; a text's caret calls stand between characters, on the layout it draws, once it is ready, and at its origin before. An IME's composition set on a text is laid out and drawn inserted in it, and its caret calls answer on the text as shown, while its info keeps the committed string. A text whose style sets `markup` has its string read for markers, `\i{food}` the icon registered as `food`, `\_` a space no line breaks at and `\\` a backslash, each one character to its layout and its carets, and `\l{ja}` the letters after it from the font registered as `ja`, until another `\l{…}`, `\l{}` or the text's end. A run's marker is part of the character after it. See architecture.md.
 
 ```c
     // Fonts.
@@ -1822,11 +1833,25 @@ A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when 
     COG_THREADSAFE void (*font_preload)(cog_gfx_font font, const char *text);   // rasterizes its glyphs ahead, in the background, fallbacks' included
 
     COG_THREADSAFE cog_gfx_font_metrics (*font_get_metrics)(cog_gfx_font font);
-    // Glyph by glyph, for code drawing glyphs its own way; carets come from a text's caret calls. Returns the count, at
-    // most max_glyphs.
+    // Glyph by glyph, for code drawing glyphs its own way, a marker's as the one character it shows, and none for a
+    // run's; carets come from a text's caret calls. Returns the count, at most max_glyphs.
     COG_THREADSAFE uint32_t (*font_layout_text)(cog_gfx_font font, const char *text,
         const cog_gfx_text_style *style,
         cog_gfx_text_glyph *glyphs, uint32_t max_glyphs);
+
+    // Names sprite for a text whose style sets markup to show, `\i{food}`, in a text of any font: as tall as the font's
+    // line, whatever the style's line_height, and as wide as the sprite's shape makes it, a square while its size is not
+    // known. A text's icons are all in the atlas of the first it shows. Naming another sprite replaces it, and sprite 0
+    // removes the name; a name is not empty and holds no `}`. Every text whose markers hold the name follows,
+    // measured and laid out again with no other call, as it does once the sprite's size is known, and where the sprite
+    // fails or is destroyed.
+    COG_THREADSAFE void (*icon_register)(const char *name, cog_gfx_sprite sprite);
+    // Names font for a text whose style sets markup to take a run of its letters from, `\l{ja}...\l{}`, in a text of any
+    // font, which keeps its own line height, baselines and atlas. A character font and its fallbacks lack comes from the
+    // text's own, as the whole run does while font loads. Naming another font replaces it, and font 0 removes the name;
+    // a name is not empty and holds no `}`, and may be an icon's too. The texts whose markers hold the name follow, as
+    // they do an icon's, once font has loaded too, and where it fails or is destroyed.
+    COG_THREADSAFE void (*font_register)(const char *name, cog_gfx_font font);
 
     COG_THREADSAFE cog_gfx_text (*text_create)(cog_resource res, cog_gfx_font font, const char *string,
         const cog_gfx_text_style *style);
@@ -2454,6 +2479,10 @@ typedef struct cog_material_desc {
 //   @group(3) @binding(0) var cog_atlas: texture_2d_array<f32>;   // the batch's atlas, of its sprites or its texts'
 //   @group(3) @binding(1) var cog_atlas_sampler: sampler;         // font, set by scene for each batch; declared by
 //                                                                 // cog:wgsl/sprite and by cog:wgsl/text
+//   @group(3) @binding(2) var cog_icon_atlas: texture_2d_array<f32>; // the atlas of its texts' icons, the white
+//   @group(3) @binding(3) var cog_icon_atlas_sampler: sampler;    // sprite's where they have none; declared by
+//                                                                 // cog:wgsl/text alone, whose cog_text_sample(text,
+//                                                                 // uv, page) gives a letter's or an icon's colour
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
 //   without vs_<name> is skipped in that pass. Index instances with @builtin(instance_index), and find an
 //   instance's data in the mirror through the helpers, which follow the draw's indices.

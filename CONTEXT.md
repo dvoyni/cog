@@ -97,3 +97,21 @@ _Avoid_: converter, filter, processor, import
 **SDF**:
 A signed distance field: a one-channel picture whose every pixel holds how far it is from the edge of a shape, a glyph or an image's art, inside it or outside.
 _Avoid_: distance map, outline texture, glow map
+
+## Text
+
+**Icon**:
+A picture registered under a name, which a text shows among its letters where its string names it.
+_Avoid_: inline picture, inline image, sprite, emoji
+
+**Font run**:
+A part of a text whose letters come from another font than the text's own.
+_Avoid_: span, language span, font switch
+
+**Marker**:
+What a text's string holds to show an icon, to start or end a font run, to keep a space unbroken, or to show a backslash, read only where the text asks for it.
+_Avoid_: tag, escape sequence, BBCode
+
+**Markup**:
+A string's markers together, which a text asks to have read.
+_Avoid_: rich text, formatting

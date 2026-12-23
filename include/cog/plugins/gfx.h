@@ -151,25 +151,35 @@ typedef struct cog_gfx_text_style {
     uint32_t           mask;             // a code point laid out for each character, a line break too, as for a
                                          // password, the real ones never looked up; carets and info keep the real
                                          // string; 0 = none
+    bool               markup;           // the string holds markers: `\i{food}` shows the icon gfx_api->icon_register
+                                         // named food, `\l{ja}` has the letters after it come from the font
+                                         // gfx_api->font_register named ja, until another, `\l{}` or the end, `\_` is
+                                         // a space no line breaks at, and `\\` one backslash, so a player's own words
+                                         // go into it with each backslash doubled. Any other backslash shows as
+                                         // written, as does an icon or a font that cannot be shown, logged once for
+                                         // each string and reason. Leave it off for a text field's text, whose player
+                                         // types them. A mask reads none
 } cog_gfx_text_style;
 
 typedef struct cog_gfx_font_metrics { float ascent, descent, line_height; } cog_gfx_font_metrics;   // in ems: ascent above the baseline and descent below it, both positive; line_height between baselines
 
 typedef struct cog_gfx_text_glyph {
-    cog_gfx_sprite sprite;        // 0 for spaces
+    cog_gfx_sprite sprite;        // 0 for spaces; an icon's own, whose info names its atlas, not the font's
     cog_rect       rect;          // in the block, in the units of size
-    uint32_t       byte_offset;   // of its code point, into the text
+    uint32_t       byte_offset;   // of its code point, into the text, or of the marker that shows it or starts its run
 } cog_gfx_text_glyph;
 
 // Laid-out text as a resource, usable without scene: string and style, copied, laid out by font as
-// gfx_api->font_layout_text lays them out, on the main thread before the next render. PENDING while its font's id loads
-// and until every glyph it needs, fallbacks' included, is uploaded; READY then. An update keeps the layout before,
-// READY, until the new one is whole. FAILED, and logged, once its font has failed or gone.
+// gfx_api->font_layout_text lays them out, on the main thread before the next render. PENDING while its font's id, or a
+// run's, loads and until every glyph it needs, fallbacks' and its icons' sprites included, is uploaded; READY then. An
+// update keeps the layout before, READY, until the new one is whole. FAILED, and logged, once its font has failed or
+// gone.
 typedef struct cog_gfx_text { uint64_t id; } cog_gfx_text;   // a resource
 
 // A text measured, as a sprite's size is the sprite's: at once, on any thread, from the string and style last asked
-// for, not from the layout drawn, kept until either changes. Its measures are in the units of its style's size and
-// max_width, so a height is lines times line height times size, and 0 while its font loads or once it has failed.
+// for, not from the layout drawn, kept until either changes, or what its markers name. Its measures are in the units of
+// its style's size and max_width, so a height is lines times line height times size, and 0 while its font loads or once
+// it has failed.
 typedef struct cog_gfx_text_info {
     cog_gfx_font       font;
     cog_gfx_text_style style;            // as last asked for
@@ -177,13 +187,14 @@ typedef struct cog_gfx_text_info {
     cog_vec2           unwrapped_size;   // the exact string's, broken only at '\n', whatever max_width
     float              word_width;       // its widest word, what lies between two places a line may break: the least it wraps to with no word broken
     float              baseline;         // its first baseline, down from its top
-    uint64_t           revision;         // moves on each change of its string or style, and on nothing else
+    uint64_t           revision;         // moves on each change of its string, its style or what its markers name, and on nothing else
     const char        *string;           // UTF-8, as last asked for; valid until its string changes or it is destroyed
 } cog_gfx_text_info;
 
 // Carets, on the layout a text draws, in its units, once READY, and all 0 before: they stand between its characters,
-// each a code point with the combining marks (Mn) after it, and at its end. An offset inside a character stands for
-// the character's start, and one past the end for the end. A caret is 0 wide, at the pen, as high as its line.
+// each a code point with the combining marks (Mn) after it, or an icon, and at its end; a run's marker, `\l{ja}`, is part
+// of the character after it. An offset inside a character stands for the character's start, and one past the end, or in
+// a run's marker with no character after it, for the end. A caret is 0 wide, at the pen, as high as its line.
 typedef struct cog_gfx_text_line {
     uint32_t first, last;   // its first and last caret places, the last before its line break, before its last space where it wraps at one, after its last character where it breaks with none, or at the text's end
     uint32_t index;         // from 0 at the top
@@ -560,11 +571,25 @@ typedef struct cog_gfx_api {
     COG_THREADSAFE void (*font_preload)(cog_gfx_font font, const char *text);   // rasterizes its glyphs ahead, in the background, fallbacks' included
 
     COG_THREADSAFE cog_gfx_font_metrics (*font_get_metrics)(cog_gfx_font font);
-    // Glyph by glyph, for code drawing glyphs its own way; carets come from a text's caret calls. Returns the count, at
-    // most max_glyphs.
+    // Glyph by glyph, for code drawing glyphs its own way, a marker's as the one character it shows, and none for a
+    // run's; carets come from a text's caret calls. Returns the count, at most max_glyphs.
     COG_THREADSAFE uint32_t (*font_layout_text)(cog_gfx_font font, const char *text,
         const cog_gfx_text_style *style,
         cog_gfx_text_glyph *glyphs, uint32_t max_glyphs);
+
+    // Names sprite for a text whose style sets markup to show, `\i{food}`, in a text of any font: as tall as the font's
+    // line, whatever the style's line_height, and as wide as the sprite's shape makes it, a square while its size is not
+    // known. A text's icons are all in the atlas of the first it shows. Naming another sprite replaces it, and sprite 0
+    // removes the name; a name is not empty and holds no `}`. Every text whose markers hold the name follows,
+    // measured and laid out again with no other call, as it does once the sprite's size is known, and where the sprite
+    // fails or is destroyed.
+    COG_THREADSAFE void (*icon_register)(const char *name, cog_gfx_sprite sprite);
+    // Names font for a text whose style sets markup to take a run of its letters from, `\l{ja}...\l{}`, in a text of any
+    // font, which keeps its own line height, baselines and atlas. A character font and its fallbacks lack comes from the
+    // text's own, as the whole run does while font loads. Naming another font replaces it, and font 0 removes the name;
+    // a name is not empty and holds no `}`, and may be an icon's too. The texts whose markers hold the name follow, as
+    // they do an icon's, once font has loaded too, and where it fails or is destroyed.
+    COG_THREADSAFE void (*font_register)(const char *name, cog_gfx_font font);
 
     COG_THREADSAFE cog_gfx_text (*text_create)(cog_resource res, cog_gfx_font font, const char *string,
         const cog_gfx_text_style *style);

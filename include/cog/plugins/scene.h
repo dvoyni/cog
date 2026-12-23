@@ -74,6 +74,10 @@ typedef struct cog_material_desc {
 //   @group(3) @binding(0) var cog_atlas: texture_2d_array<f32>;   // the batch's atlas, of its sprites or its texts'
 //   @group(3) @binding(1) var cog_atlas_sampler: sampler;         // font, set by scene for each batch; declared by
 //                                                                 // cog:wgsl/sprite and by cog:wgsl/text
+//   @group(3) @binding(2) var cog_icon_atlas: texture_2d_array<f32>; // the atlas of its texts' icons, the white
+//   @group(3) @binding(3) var cog_icon_atlas_sampler: sampler;    // sprite's where they have none; declared by
+//                                                                 // cog:wgsl/text alone, whose cog_text_sample(text,
+//                                                                 // uv, page) gives a letter's or an icon's colour
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
 //   without vs_<name> is skipped in that pass. Index instances with @builtin(instance_index), and find an
 //   instance's data in the mirror through the helpers, which follow the draw's indices.

@@ -165,6 +165,12 @@ typedef struct doomed {
     const void *object;
 } doomed;
 
+// Has the texts that name s look at it again, its state, size or atlas changed. A glyph, whose pixels are made, is named
+// by none, and is inserted with the texts' lock held. Outside the lock.
+static void tell_texts(const sprite *s) {
+    if (!s->make) cog_gfx_texts_follow(s->handle);
+}
+
 static void destroy_atlas(void *object) {
     atlas *a = object;
     core_api->mutex_lock(&lock);
@@ -197,6 +203,7 @@ static void destroy_sprite(void *object) {
         moved->slot = s->slot;
     }
     core_api->mutex_unlock(&lock);
+    tell_texts(s);
     unref_sprite(s);
 }
 
@@ -473,16 +480,19 @@ static cog_gfx_image_state decode_image(const atlas *a, sprite *s, char *why, si
     core_api->mutex_lock(&lock);
     s->size = s->decoded.size;
     core_api->mutex_unlock(&lock);
+    tell_texts(s);
     return state;
 }
 
 // A sprite's first write has run: it is ready, or failed with its atlas's texture.
 static void sprite_written(void *payload, bool ok, const char *why) {
     sprite *s = payload;
-    if (ok)
+    if (ok) {
         core_api->resource_ready(s->handle, s);
-    else
+    } else {
         core_api->resource_failed(s->handle, s, "%s", why);
+        tell_texts(s);
+    }
     unref_sprite(s);
 }
 
@@ -572,6 +582,7 @@ static void fail_waiting(sprite *s, const char *why) {
         core_api->resource_failed(s->handle, s, "into atlas \"%s\": %s", id, why);
     else
         core_api->resource_failed(s->handle, s, "into atlas 0x%016" PRIx64 ": %s", s->atlas, why);
+    tell_texts(s);
     unref_sprite(s);
 }
 
@@ -771,9 +782,12 @@ static bool insertable(cog_gfx_atlas atlas, const cog_gfx_sprite_desc *desc, con
 static uint64_t put_sprite(cog_resource res, sprite *s, const void *pixels, put_fn put, const char *call) {
     // Refused, the sprite is destroyed, giving up its handle's reference.
     uint64_t handle = put(res, &cog_gfx_sprite_resource, s, COG_RESOURCE_PENDING, call);
-    if (!handle)
+    if (!handle) {
         unref_sprite(s);
-    else if (s->placed_in && !s->make)
+        return 0;
+    }
+    tell_texts(s);
+    if (s->placed_in && !s->make)
         write_first(s, pixels, 0);
     else
         core_api->job_release(core_api->job_run(fill, s, 1, COG_JOB_BACKGROUND));
@@ -922,13 +936,17 @@ static cog_gfx_sprite_info info_of(const sprite *s) {
     return info;
 }
 
-cog_gfx_sprite_info gfx_sprite_get_info(cog_gfx_sprite sprite) {
-    const struct sprite *s = core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, "gfx_api->sprite_get_info", nullptr, nullptr);
+cog_gfx_sprite_info cog_gfx_sprite_read(cog_gfx_sprite sprite, const char *call, cog_resource_state *state) {
+    const struct sprite *s = core_api->resource_object(sprite.id, &cog_gfx_sprite_resource, call, state, nullptr);
     if (!s) return (cog_gfx_sprite_info){};
     core_api->mutex_lock(&lock);
     cog_gfx_sprite_info info = info_of(s);
     core_api->mutex_unlock(&lock);
     return info;
+}
+
+cog_gfx_sprite_info gfx_sprite_get_info(cog_gfx_sprite sprite) {
+    return cog_gfx_sprite_read(sprite, "gfx_api->sprite_get_info", nullptr);
 }
 
 cog_resource_state gfx_sprite_get_state(cog_gfx_sprite sprite) {

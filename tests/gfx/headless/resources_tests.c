@@ -362,8 +362,14 @@ static void describing_text(void) {
     printf("font: state %d\n", settle(font.id, COG_GFX_RESOURCE_FONT));
     cog_gfx_font_metrics metrics = gfx_api->font_get_metrics(font);
     printf("metrics: %.9g %.9g %.9g\n", metrics.ascent, metrics.descent, metrics.line_height);
-    static const char string[] = "AV To\nWave";
-    cog_gfx_text_style style = {.size = 3, .max_width = 8, .align = COG_GFX_TEXT_ALIGN_CENTER};
+    cog_gfx_atlas atlas =
+        gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8});
+    cog_gfx_sprite food = gfx_api->atlas_insert(core_api->new_resource_id(), atlas,
+                                                (cog_bytes){pixels, 32 * 16 * 4}, (cog_size){32, 16}, nullptr);
+    gfx_api->icon_register("food", food);
+    gfx_api->font_register("other", gfx_api->font_get("cog:fonts/default"));
+    static const char string[] = "AV \\l{other}To\\l{}\n\\i{food}Wave";
+    cog_gfx_text_style style = {.size = 3, .max_width = 15, .align = COG_GFX_TEXT_ALIGN_CENTER, .markup = true};
     cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), font, string, &style);
     printf("text: state %d\n", settle(text.id, COG_GFX_RESOURCE_TEXT));
     cog_gfx_text_info info = gfx_api->text_get_info(text);
