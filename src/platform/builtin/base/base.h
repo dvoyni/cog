@@ -28,7 +28,8 @@
 // 2. The work queued with platform_loop_queue, in order; the plugins' frame; then, where the main thread runs
 //    background work (cog_job_is_background_on_main), its items within the budget, by cog_hooks.clock.
 // 3. Unless an update is running or the window is minimised: the target from cog_hooks.acquire, the render callback
-//    given it, then cog_hooks.present. With no target, as when windowless, nothing renders.
+//    given it, then cog_hooks.present. With no target, as when windowless, nothing renders. Then, minimised or not,
+//    unless an update is running, the plugins' between_updates, given how many updates have run.
 // 4. Unless an update is running: the updates due by cog_hooks.clock, in one job on a worker, or inline where there
 //    are no workers, the events recorded before it delivered at its start, each update given the input snapshot, the
 //    debug shapes' clear and the resource progress event first and followed by the high-priority items it left. With
@@ -36,7 +37,7 @@
 //    else, at the updates' rate, a job only to deliver events.
 //
 // A frame asked to suspend runs the last update in place of steps 3 and 4, and from then on frames run neither until
-// the resume, nor the plugins' frame (see cog_loop_suspend).
+// the resume, nor the plugins' frame and between_updates (see cog_loop_suspend).
 //
 // Update k falls due at k steps of 1/rate seconds after the loop started, counted from there rather than from summed
 // sleeps, so late frames and slow updates are caught up; beyond max_lag's worth of updates, those owed are dropped.
@@ -98,8 +99,8 @@ void cog_loop_wait_for_update(void);
 // platform_api->test_step's frame, its steps in the order a test reads them: step 1, the queued work and the plugins'
 // frame; the updates due before cog_hooks.clock's time, not one falling at it, started and waited for, so a step
 // advancing over n slots runs n; the work they queued; the background items within the budget; then, unless the engine
-// has quit, render and present, drawing what the updates left. False once the engine has quit, returned once the writes
-// in flight have completed; it then runs nothing else.
+// has quit, render and present, drawing what the updates left, and the plugins' between_updates. False once the engine
+// has quit, returned once the writes in flight have completed; it then runs nothing else.
 bool cog_loop_step(void);
 
 // For a driver without a display to pace it: when the next frame has something to do, by cog_hooks.clock, and the

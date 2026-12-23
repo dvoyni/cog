@@ -27,11 +27,19 @@ static void count_update(void *) {
     updates++;
 }
 
+static uint64_t between_updates_calls; // the calls of between_updates
+
+static void count_between_updates(void *, uint64_t updates_run) {
+    CHECK_EQ_UINT(updates, updates_run);
+    between_updates_calls++;
+}
+
 // Runs check as the body on the platform register_platform registers, each step an update long.
 static void run_on(void (*register_platform)(void), void (*check)(void)) {
     cog_core_builtin_register();
     register_platform();
     test_get_apis();
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.between_updates = count_between_updates}, nullptr);
     checks = check;
     platform_api->on_update(count_update, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {640, 480}, .offscreen = true}, body_checking, nullptr));
@@ -234,6 +242,8 @@ static void check_pause(void) {
     platform_api->loop_resume();
     CHECK_STEPS(2, 2, one, 0);
     CHECK_EQ_UINT(1, tabs_pressed);
+    // The plugins' between_updates came in every step, paused or not, told of the updates run alone.
+    CHECK_EQ_UINT(platform_api->loop_frames(), between_updates_calls);
 }
 
 ON_BOTH(check_pause)
@@ -257,6 +267,7 @@ static void check_pause_across_a_suspend(void) {
     CHECK_STEPS(1, 0, 0, 1);
     CHECK_EQ_STR("s", take_told());
     CHECK_STEPS(2, 0, 0, 1);
+    CHECK_EQ_UINT(2, between_updates_calls); // the frames before it; the next is told that the suspend ran no update
     platform_api->test_app_resume();
     CHECK(platform_api->is_loop_paused());
     CHECK_STEPS(1, 1, 1.0 / 60, 0);
@@ -309,7 +320,7 @@ TEST(builtin_and_headless_both_quit_as_the_window_closes_with_no_callback) {
 
 // ---- the plugins' lifetimes
 
-static char heard[256];
+static char heard[1024];
 
 // What was heard since the last call, which it gives until the next.
 static const char *take_heard(void) {
@@ -336,6 +347,12 @@ static void hear_frame(void *plugin) {
     frames_heard++;
 }
 
+static void hear_between_updates(void *plugin, uint64_t updates_run) {
+    char plugin_and_updates[32];
+    snprintf(plugin_and_updates, sizeof plugin_and_updates, "%s:%u", (const char *)plugin, (unsigned)updates_run);
+    hear("between", plugin_and_updates);
+}
+
 static void hear_suspend(void *plugin) {
     hear("suspend", plugin);
 }
@@ -353,8 +370,9 @@ static void hear_queued_work(void *) {
 }
 
 static void register_two_lifetimes(void) {
-    static const cog_plugin_lifetime hearing_lifetime = {hear_init, hear_frame, hear_suspend, hear_resume,
-                                                         hear_shutdown};
+    static const cog_plugin_lifetime hearing_lifetime = {
+        hear_init, hear_frame, hear_between_updates, hear_suspend, hear_resume, hear_shutdown,
+    };
     cog_plugin_register_lifetime(&hearing_lifetime, "1");
     cog_plugin_register_lifetime(&hearing_lifetime, "2");
 }
@@ -363,10 +381,10 @@ static void check_lifetimes(void) {
     CHECK_EQ_STR("init1 init2 ", take_heard());
     platform_api->loop_queue(hear_queued_work, nullptr, 0);
     step();
-    CHECK_EQ_STR("queued frame1 frame2 ", take_heard());
+    CHECK_EQ_STR("queued frame1 frame2 between1:1 between2:1 ", take_heard());
     platform_api->test_window_minimize(true);
     for (int i = 0; i < 2; i++) step();
-    CHECK_EQ_STR("frame1 frame2 frame1 frame2 ", take_heard());
+    CHECK_EQ_STR("frame1 frame2 between1:2 between2:2 frame1 frame2 between1:3 between2:3 ", take_heard());
     platform_api->test_app_suspend();
     CHECK_EQ_STR("", take_heard());
     step();
@@ -376,7 +394,8 @@ static void check_lifetimes(void) {
     platform_api->test_app_resume();
     CHECK_EQ_STR("resume1 resume2 ", take_heard());
     step();
-    CHECK_EQ_STR("frame1 frame2 ", take_heard());
+    // The suspend's last update was the fourth.
+    CHECK_EQ_STR("frame1 frame2 between1:5 between2:5 ", take_heard());
 }
 
 static void run_with_lifetimes_on(void (*register_platform)(void)) {
@@ -393,7 +412,7 @@ TEST_CHILD(on_headless_check_lifetimes) {
     run_with_lifetimes_on(cog_platform_headless_register);
 }
 
-TEST(on_builtin_and_headless_cog_test_run_runs_the_lifetimes_a_frame_a_step_but_not_while_suspended) {
+TEST(on_builtin_and_headless_cog_test_run_runs_the_lifetimes_a_frame_and_a_between_updates_a_step_but_not_while_suspended) {
     struct test_child child;
     CHECK_BOTH(check_lifetimes, &child);
 }
@@ -413,7 +432,7 @@ static void quit_with_lifetimes_on(void (*register_platform)(void)) {
     register_two_lifetimes();
     platform_api->on_update(update_quitting_on_the_second, nullptr);
     cog_run();
-    CHECK_EQ_STR("init1 init2 frame1 frame2 ", heard_by_first_update);
+    CHECK_EQ_STR("init1 init2 frame1 frame2 between1:0 between2:0 ", heard_by_first_update);
     CHECK_EQ_UINT(2 * platform_api->loop_frames(), frames_heard);
     CHECK(!platform_api->is_test_without_audio());
     static const char last[] = "shutdown2 shutdown1 ";

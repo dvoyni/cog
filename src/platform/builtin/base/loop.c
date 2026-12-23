@@ -116,6 +116,7 @@ static struct {
     double rate_used;
     uint64_t counted; // slots run or dropped since origin
     uint32_t due;     // the updates the running job runs
+    uint64_t updates_run; // since the loop started; the update job's while it runs
     double suspended_at; // by cog_hooks.clock, while suspended
     uint64_t frames;     // frames and steps begun
 } loop;
@@ -254,6 +255,7 @@ static bool run_updates(void *, uint32_t) {
         if (scene) scene->debug_update(1 / loop.rate_used);
         cog_resource_deliver_progress();
         fn(payload);
+        loop.updates_run++;
         cog_job_run_high_items();
     }
     __atomic_store_n(&loop.updating, false, __ATOMIC_RELEASE);
@@ -355,14 +357,14 @@ void cog_loop_start(void) {
     core_api->mutex_lock(&loop.lock);
     loop.resumed_at = loop.origin;
     core_api->mutex_unlock(&loop.lock);
-    cog_plugin_run_phase(COG_PLUGIN_INIT);
+    cog_plugin_run_phase(COG_PLUGIN_INIT, 0);
 }
 
 void cog_loop_stop(void) {
     cog_loop_wait_for_update();
     if (cog_hooks.hide_window) cog_hooks.hide_window();
     cog_file_wait_for_writes();
-    cog_plugin_run_phase(COG_PLUGIN_SHUTDOWN);
+    cog_plugin_run_phase(COG_PLUGIN_SHUTDOWN, 0);
     cog_test_end();
 }
 
@@ -450,14 +452,14 @@ static void suspend(bool before) {
     cog_file_wait_for_writes();
     change_lifecycle(suspended);
     loop.suspended_at = cog_hooks.clock();
-    cog_plugin_run_phase(COG_PLUGIN_SUSPEND);
+    cog_plugin_run_phase(COG_PLUGIN_SUSPEND, 0);
 }
 
 void cog_loop_resume(void) {
     if (loop.lifecycle != suspended) return;
     loop.origin += cog_hooks.clock() - loop.suspended_at;
     change_lifecycle(awake);
-    cog_plugin_run_phase(COG_PLUGIN_RESUME);
+    cog_plugin_run_phase(COG_PLUGIN_RESUME, 0);
     cog_event_record_first((cog_event){COG_EVENT_RESUME});
 }
 
@@ -504,11 +506,12 @@ bool cog_loop_frame(void) {
     waited_for_display = false;
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     apply_queue();
-    if (loop.lifecycle != suspended) cog_plugin_run_phase(COG_PLUGIN_FRAME);
+    if (loop.lifecycle != suspended) cog_plugin_run_phase(COG_PLUGIN_FRAME, 0);
     cog_job_run_background(cog_hooks.clock);
     if (loop.lifecycle == suspend_asked) suspend(false);
     if (updating() || loop.lifecycle == suspended) return !quitting();
     render();
+    cog_plugin_run_phase(COG_PLUGIN_BETWEEN_UPDATES, loop.updates_run);
     if (!quitting()) start_updates(false);
     return !quitting();
 }
@@ -526,7 +529,7 @@ bool cog_loop_step(void) {
     waited_for_display = false;
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     apply_queue();
-    if (loop.lifecycle != suspended) cog_plugin_run_phase(COG_PLUGIN_FRAME);
+    if (loop.lifecycle != suspended) cog_plugin_run_phase(COG_PLUGIN_FRAME, 0);
     if (loop.lifecycle == suspend_asked) {
         suspend(true);
     } else if (loop.lifecycle == awake) {
@@ -535,7 +538,10 @@ bool cog_loop_step(void) {
     }
     apply_queue();
     cog_job_run_background(cog_hooks.clock);
-    if (loop.lifecycle == awake && !quitting()) render();
+    if (loop.lifecycle == awake && !quitting()) {
+        render();
+        cog_plugin_run_phase(COG_PLUGIN_BETWEEN_UPDATES, loop.updates_run);
+    }
     return step_ends();
 }
 

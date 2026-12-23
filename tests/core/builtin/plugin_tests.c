@@ -326,6 +326,13 @@ static void note_frame(void *payload) {
     note_call('f', payload);
 }
 
+static uint64_t updates_given;
+
+static void note_between_updates(void *payload, uint64_t updates) {
+    note_call('b', payload);
+    updates_given = updates;
+}
+
 static void note_suspend(void *payload) {
     note_call('s', payload);
 }
@@ -338,13 +345,18 @@ static void note_shutdown(void *payload) {
     note_call('S', payload);
 }
 
-static const cog_plugin_lifetime noting_lifetime = {note_init, note_frame, note_suspend, note_resume, note_shutdown};
+static const cog_plugin_lifetime noting_lifetime = {
+    note_init, note_frame, note_between_updates, note_suspend, note_resume, note_shutdown,
+};
+
+// How many updates check_phase says have run, more than 32 bits hold.
+constexpr uint64_t updates_run = (uint64_t)UINT32_MAX + 1;
 
 // Runs phase, checking it called expected, and nothing else.
 static void check_phase(const char *expected, cog_plugin_phase phase) {
     called_length = 0;
     called[0] = '\0';
-    cog_plugin_run_phase(phase);
+    cog_plugin_run_phase(phase, updates_run);
     CHECK_EQ_STR(expected, called);
 }
 
@@ -357,19 +369,23 @@ TEST_CHILD(runs_phases_in_order) {
     cog_plugin_register_lifetime(&noting_lifetime, "3");
     check_phase("i1i2i3", COG_PLUGIN_INIT);
     check_phase("f1f2f3", COG_PLUGIN_FRAME);
+    CHECK_EQ_UINT(0, updates_given);
+    check_phase("b1b2b3", COG_PLUGIN_BETWEEN_UPDATES);
+    CHECK_EQ_UINT(updates_run, updates_given);
     check_phase("s3s2s1", COG_PLUGIN_SUSPEND);
     check_phase("r1r2r3", COG_PLUGIN_RESUME);
     check_phase("S3S2S1", COG_PLUGIN_SHUTDOWN);
 }
 
-TEST(init_frame_and_resume_run_in_the_order_registered_and_suspend_and_shutdown_in_reverse_each_with_its_payload) {
+TEST(init_frame_between_updates_and_resume_run_in_the_order_registered_and_suspend_and_shutdown_in_reverse_each_with_its_payload) {
     CHECK_CHILD_PASSED(runs_phases_in_order);
 }
 
 TEST_CHILD(copies_lifetimes) {
     cog_core_builtin_register();
     test_get_apis();
-    cog_plugin_lifetime lifetime = {.init = note_init, .suspend = note_suspend};
+    cog_plugin_lifetime lifetime = {.init = note_init, .between_updates = note_between_updates,
+                                    .suspend = note_suspend};
     cog_plugin_register_lifetime(&lifetime, "1");
     lifetime = (cog_plugin_lifetime){.frame = note_frame, .resume = note_resume, .shutdown = note_shutdown};
     cog_plugin_register_lifetime(&lifetime, "2");
@@ -377,6 +393,7 @@ TEST_CHILD(copies_lifetimes) {
     cog_plugin_register_lifetime(&lifetime, "3");
     check_phase("i1", COG_PLUGIN_INIT);
     check_phase("f2", COG_PLUGIN_FRAME);
+    check_phase("b1", COG_PLUGIN_BETWEEN_UPDATES);
     check_phase("s1", COG_PLUGIN_SUSPEND);
     check_phase("r2", COG_PLUGIN_RESUME);
     check_phase("S2", COG_PLUGIN_SHUTDOWN);
@@ -433,15 +450,15 @@ TEST_CHILD(refuses_a_null_lifetime_and_an_unknown_phase) {
     cog_plugin_register_lifetime(nullptr, "2");
     CHECK_EQ_STR("cog_plugin_register_lifetime: lifetime is NULL", core_api->get_last_error());
     check_phase("i1", COG_PLUGIN_INIT);
-    check_phase("", (cog_plugin_phase)5);
-    CHECK_EQ_STR("cog_plugin_run_phase: phase is 5, none of cog_plugin_phase's", core_api->get_last_error());
+    check_phase("", (cog_plugin_phase)6);
+    CHECK_EQ_STR("cog_plugin_run_phase: phase is 6, none of cog_plugin_phase's", core_api->get_last_error());
 }
 
 TEST(a_null_lifetime_or_an_unknown_phase_does_nothing_and_reports_it) {
     struct test_child child;
     SPAWN(refuses_a_null_lifetime_and_an_unknown_phase, &child);
     CHECK_EQ_STR("ERROR: cog_plugin_register_lifetime: lifetime is NULL\n"
-                 "ERROR: cog_plugin_run_phase: phase is 5, none of cog_plugin_phase's\n",
+                 "ERROR: cog_plugin_run_phase: phase is 6, none of cog_plugin_phase's\n",
                  child.output);
     CHECK_EQ_INT(0, child.exit_code);
 }
