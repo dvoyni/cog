@@ -1350,9 +1350,9 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   2. **`cog_test_run` on headless,** for headless network's own: refusals at the call, and every request and WebSocket failing at the next frame.
   3. **`check-plugins`,** for a program that leaves network out, and a headless one that holds none of its builtin outside `base/`.
   4. **The `network` example's smoke runs,** which press no button, and its item in the checklist, by hand.
-  - `https://api.github.com` is the one server outside, for a good certificate.
+  - `https://api.github.com` is the one server outside, for a WebSocket's handshake over TLS through libcurl.
 - **MCP's seams,** highest first, the client alone new:
-  1. **`tests/mcp/`,** one program that calls the game over localhost with a client of its own and steps it by `cog_test_run`, on headless but for a picture: the protocol as agents really send it, a table of requests, and the tools along one played scenario.
+  1. **`tests/mcp/`,** one program that calls the game over localhost with a client of its own and steps it by `cog_test_run`, on headless: the protocol as agents really send it, a table of requests, and the tools along one played scenario.
   2. **Each module's own program,** for what it gains whoever calls it: the registry's for `between_updates`, platform's for the paused loop and injected input, gfx's for `read_frame`, audio's for the held sound and its voices, ui's for names and the list of uis.
   3. **wickwalk's program,** whose first level is played through MCP alone, on headless.
   4. **`check-plugins`,** whose programs register no MCP and hold none of it, nor of any module's tools.

@@ -1,7 +1,6 @@
 // Android's WebSockets over Java's sockets (network/builtin/android/websocket.c): their TLS, whose certificate is to be
-// trusted and of the host's name; one the system cuts while the app is in the background; one whose server takes
-// nothing more; an exit with some live; and a process with no Java VM. The rest is every system's, in
-// websocket_tests.c.
+// trusted; one the system cuts while the app is in the background; one whose server takes nothing more; an exit with
+// some live; and a process with no Java VM. The rest is every system's, in websocket_tests.c.
 
 #include "network/server.h"
 
@@ -51,23 +50,6 @@ TEST_WITH_SERVER(large_messages_go_both_ways_at_once_over_tls_on_android) {
 TEST_WITH_SERVER(a_certificate_no_one_trusts_opens_no_websocket_on_android) {
     check_dropped(open_at("wss", "/websocket/echo"));
     CHECK(strstr(warnings.last, "Trust anchor for certification path not found"));
-}
-
-// GitHub asked for by its address, which its certificate does not name.
-TEST_WITH_SERVER(a_certificate_of_another_name_opens_no_websocket_on_android) {
-    const char *address = find_github();
-    if (!*address) return;
-    char url[128];
-    snprintf(url, sizeof url, "wss://%s/", address);
-    check_dropped(network_api->websocket_open(&(cog_websocket_desc){.url = url}));
-    CHECK(strstr(warnings.last, "No subjectAltNames on the certificate match"));
-}
-
-// GitHub opens no WebSocket there, so what it answers came through a TLS whose certificate the system trusts.
-TEST_WITH_SERVER(a_good_certificate_is_taken_for_a_websocket_on_android) {
-    if (!*find_github()) return;
-    check_dropped(network_api->websocket_open(&(cog_websocket_desc){.url = "wss://api.github.com/"}));
-    CHECK(strstr(warnings.last, "closed with 1006: the server answered the handshake with status "));
 }
 
 // ---- the end

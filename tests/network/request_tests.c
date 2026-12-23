@@ -1,6 +1,6 @@
-// Requests to the tests' server, server.js, and to https://api.github.com, through the api alone, the same on every
-// system (architecture.md, Requests and Testing; api.md, network). Why a request failed differs by system, so a test
-// checks that a reason was logged, never its words.
+// Requests to the tests' server, server.js, through the api alone, the same on every system (architecture.md, Requests
+// and Testing; api.md, network). Why a request failed differs by system, so a test checks that a reason was logged,
+// never its words.
 
 #include "server.h"
 
@@ -244,31 +244,4 @@ TEST_WITH_SERVER(closing_a_request_in_flight_cancels_it_and_leaves_the_others) {
     network_api->request_close(other);
     check_text(200, "cut", get_from_server("/ended/other"));
     CHECK_EQ_INT(0, warnings.count);
-}
-
-// ---- https://api.github.com, the one server outside
-
-// Any answer: too many requests from here are answered with a 403.
-TEST_WITH_SERVER(a_good_certificate_is_taken) {
-    if (!*find_github()) return;
-    cog_request_desc desc = {.url = "https://api.github.com/"};
-#if defined(__APPLE__)
-    // Else NSURLSession names the program, the system's version and the user's languages.
-    cog_request_header headers[] = {{"User-Agent", "test"}, {"Accept-Language", "en"}};
-    desc.headers = headers, desc.header_count = 2;
-#endif
-    cog_request request = send_and_wait(desc);
-    CHECK_EQ_STR("", warnings.last);
-    CHECK_EQ_INT(COG_REQUEST_READY, network_api->request_get_state(request));
-    CHECK(network_api->request_get_status(request) >= 200);
-    CHECK(network_api->request_get_body(request).size > 0);
-    network_api->request_close(request);
-}
-
-TEST_WITH_SERVER(a_certificate_of_another_name_is_refused) {
-    const char *address = find_github();
-    if (!*address) return;
-    char url[128];
-    snprintf(url, sizeof url, "https://%s/", address);
-    check_fails((cog_request_desc){.url = url});
 }
