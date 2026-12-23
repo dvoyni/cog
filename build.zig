@@ -75,7 +75,7 @@ const sources = [_]Sources{
     .{ .dir = "network/builtin/base", .files = &.{ "framing.c", "handshake.c" }, .only = &.{ .linux, .android } },
     .{ .dir = "network/builtin/linux", .files = &.{ "curl.c", "request.c", "websocket.c" } },
     .{ .dir = "network/builtin/windows", .files = &.{ "request.c", "websocket.c" } },
-    .{ .dir = "network/builtin/apple", .files = &.{ "request.m", "websocket.m" } },
+    .{ .dir = "network/builtin/apple", .files = &.{ "request.m", "session.m", "websocket.m" } },
     .{ .dir = "network/builtin/android", .files = &.{ "java.c", "request.c", "websocket.c" } },
     .{ .dir = "network/builtin/web", .files = &.{ "request.c", "websocket.c" } },
     .{ .dir = "network/headless", .files = &.{"api.c"} },
