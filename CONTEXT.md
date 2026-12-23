@@ -169,3 +169,7 @@ _Avoid_: client, bot, user
 **Tool**:
 Something a running game lets an agent call by name, offered by the plugin whose work it shows or drives, cog's or the game's own. It answers in JSON.
 _Avoid_: command, endpoint, capability
+
+**Element name**:
+A text the game may give a ui element so that an agent finds it whatever the language. A player never sees it, and several elements may share one.
+_Avoid_: id, tag, label
