@@ -10,7 +10,12 @@
 //       program's own that shares a global's name fails here, never passes in silence, and is renamed.
 //       It fails too where a library's list lacks its marker, a function it is known to define, or the program's lacks
 //       cog_api_register, since then it was not read as it should be and the check would see nothing.
+//
+//   plugins imports <program> <its file> <a DLL's name>
+//       Fails where the Windows program's file names the DLL, as its import table does each it imports, or lacks
+//       kernel32.dll's name, which every one imports.
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,9 +51,11 @@ static int compare(const void *left, const void *right) {
 
 // Whether symbol is one the toolchain makes, which any object may define under the same name: one no C identifier
 // makes, such as MinGW's .refptr.__stack_chk_guard, or a block's descriptor or helper, which clang names by the block's
-// signature, so that platform's and audio's alike share one, such as ___block_descriptor_32_e24_v16@?0@"NSNotification"8l.
+// signature, so that platform's and audio's alike share one, such as ___block_descriptor_32_e24_v16@?0@"NSNotification"8l,
+// or an Objective-C protocol, which clang describes in each object with a class that adopts it.
 static bool is_toolchain_symbol(const char *symbol) {
-    static const char *const made[] = {"__block_descriptor_", "__copy_helper_block_", "__destroy_helper_block_"};
+    static const char *const made[] = {"__block_descriptor_", "__copy_helper_block_", "__destroy_helper_block_",
+                                       "_OBJC_PROTOCOL_$_", "_OBJC_LABEL_PROTOCOL_$_"};
     for (const char *at = symbol; *at; at++)
         if (!(*at == '_' || *at == '$' || (*at >= '0' && *at <= '9') || (*at >= 'a' && *at <= 'z') ||
               (*at >= 'A' && *at <= 'Z')))
@@ -103,9 +110,45 @@ static size_t count_held(const char *program_name, const names *program, const c
     return found;
 }
 
+// Whether the size bytes at bytes hold text, whatever its case.
+static bool holds_text(const char *bytes, size_t size, const char *text) {
+    size_t length = strlen(text);
+    for (size_t i = 0; i + length <= size; i++) {
+        size_t same = 0;
+        while (same < length && tolower((unsigned char)bytes[i + same]) == tolower((unsigned char)text[same])) same++;
+        if (same == length) return true;
+    }
+    return false;
+}
+
+static int check_imports(const char *program_name, const char *path, const char *library) {
+    FILE *file = fopen(path, "rb");
+    if (!file || fseek(file, 0, SEEK_END) != 0) {
+        perror(path);
+        return 2;
+    }
+    size_t size = (size_t)ftell(file);
+    rewind(file);
+    char *bytes = malloc(size);
+    if (!bytes || fread(bytes, 1, size, file) != size) {
+        fprintf(stderr, "%s: could not be read\n", path);
+        return 2;
+    }
+    fclose(file);
+    if (!holds_text(bytes, size, "kernel32.dll")) {
+        fprintf(stderr, "%s: %s names no kernel32.dll: its imports were not read\n", path, program_name);
+        return 2;
+    }
+    if (!holds_text(bytes, size, library)) return 0;
+    fprintf(stderr, "%s imports %s\n", program_name, library);
+    return 1;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 5 && !strcmp(argv[1], "imports")) return check_imports(argv[2], argv[3], argv[4]);
     if (argc < 7 || (argc - 3) % 4) {
-        fprintf(stderr, "usage: plugins <program> <its symbols> [<owner> <marker> <text> <a library's symbols>]...\n");
+        fprintf(stderr, "usage: plugins <program> <its symbols> [<owner> <marker> <text> <a library's symbols>]...\n"
+                        "       plugins imports <program> <its file> <a DLL's name>\n");
         return 2;
     }
     names program = {0};

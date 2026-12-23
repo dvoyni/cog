@@ -418,12 +418,15 @@ TEST(a_childs_output_drops_the_lines_the_system_wrote_and_keeps_its_own) {
 static void update_nothing(void *) {}
 
 // Once an update has shown it the window, reads what each headless implementation alone answers: a window though the
-// run asked for none, a device with no name, and no mix to render; and scene, a builtin registered beside them.
+// run asked for none, a device with no name, a request that fails with nothing logged, and no mix to render; and scene,
+// a builtin registered beside them.
 static int body_reading_headless(void *) {
     float samples[2];
+    cog_request request = network_api->request_send(&(cog_request_desc){.url = "https://game.example/"});
     if (!platform_api->test_step()) return 1;
-    printf("window %d, device %d \"%s\", mix %u, scene %d\n", platform_api->is_window_created(), gfx_api->has_device(),
-           platform_api->get_platform_info().gpu_name, audio_api->test_render(samples, 1), scene_api != nullptr);
+    printf("window %d, device %d \"%s\", request %d, mix %u, scene %d\n", platform_api->is_window_created(),
+           gfx_api->has_device(), platform_api->get_platform_info().gpu_name, network_api->request_get_state(request),
+           audio_api->test_render(samples, 1), scene_api != nullptr);
     return 0;
 }
 
@@ -434,11 +437,12 @@ TEST_CHILD(composes_on_headless) {
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_reading_headless, nullptr));
 }
 
-TEST(a_child_composed_by_test_register_headless_runs_the_builtins_over_headless_platform_gfx_and_audio) {
+TEST(a_child_composed_by_test_register_headless_runs_the_builtins_over_headless_platform_gfx_network_and_audio) {
     struct test_child child;
     SPAWN(composes_on_headless, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(child.output, "window 1, device 1 \"\", mix 0, scene 1\n"));
+    CHECK(strstr(child.output, "window 1, device 1 \"\", request 2, mix 0, scene 1\n"));
+    CHECK(!strstr(child.output, "network:"));
     CHECK(strstr(child.output, "ERROR: audio_api->test_render: headless audio mixes nothing\n"));
 }
 

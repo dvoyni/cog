@@ -1,7 +1,8 @@
 // A test program's page side (architecture.md, Testing): runs the program's game.wasm with cog.js, standing in for
 // the WASI calls its stdio and arguments make, and gives it the harness's "test" module (tests/test.c).
 //
-// The runner, tests/web/runner.js, loads harness.html?args=<the arguments after argv[0], as JSON> and binds
+// The runner, tests/web/runner.js, loads harness.html?args=<the arguments after argv[0], as JSON>&environment=<the
+// environment's variables, as JSON>, which each child's page is given too, and binds
 // harnessReport, which this page tells each test's start, each child's, and how the program ended, harnessInput, which
 // sends trusted input as Playwright's or as the DevTools protocol's methods, and harnessResizeViewport, which resizes
 // the page's viewport. The program's stdout and stderr go to the console line by line, which the runner prints.
@@ -13,6 +14,7 @@
 const parameters = new URLSearchParams(location.search);
 const childName = parameters.get("child");
 const childId = Number(parameters.get("id"));
+const environment = parameters.get("environment") ?? "{}";
 const argv = ["test", ...(childName === null ? JSON.parse(parameters.get("args") ?? "[]") : ["--child", childName])];
 
 // A child keeps all it writes, the console included, as its output; cog.js takes the console's methods as it loads,
@@ -57,6 +59,24 @@ function makeImports(memoryBytes) {
   const readText = (pointer, length) => utf8Decoder.decode(memoryBytes().subarray(pointer, pointer + length));
   // WASI's errno values the calls below give.
   const success = 0, badFile = 8;
+  const variables = Object.entries(JSON.parse(environment)).map(([name, value]) => `${name}=${value}`);
+
+  // How many texts there are, and the bytes they take, each with its terminating zero.
+  const writeSizes = (texts, countPointer, sizePointer) => {
+    memoryView().setUint32(countPointer, texts.length, true);
+    memoryView().setUint32(sizePointer, texts.reduce((size, text) => size + utf8Encoder.encode(text).length + 1, 0), true);
+    return success;
+  };
+  // The texts, one after another from bytesPointer, and from pointers where each begins.
+  const writeTexts = (texts, pointers, bytesPointer) => {
+    for (const [i, text] of texts.entries()) {
+      memoryView().setUint32(pointers + i * 4, bytesPointer, true);
+      const bytes = utf8Encoder.encode(`${text}\0`);
+      memoryBytes().set(bytes, bytesPointer);
+      bytesPointer += bytes.length;
+    }
+    return success;
+  };
 
   const wasi = {
     fd_write(fd, iovs, iovsLength, writtenPointer) {
@@ -79,26 +99,10 @@ function makeImports(memoryBytes) {
     },
     fd_seek: () => 70, // ESPIPE
     fd_close: () => success,
-    args_sizes_get(countPointer, sizePointer) {
-      memoryView().setUint32(countPointer, argv.length, true);
-      memoryView().setUint32(sizePointer, argv.reduce((size, arg) => size + utf8Encoder.encode(arg).length + 1, 0), true);
-      return success;
-    },
-    args_get(argvPointer, bytesPointer) {
-      for (const [i, arg] of argv.entries()) {
-        memoryView().setUint32(argvPointer + i * 4, bytesPointer, true);
-        const bytes = utf8Encoder.encode(`${arg}\0`);
-        memoryBytes().set(bytes, bytesPointer);
-        bytesPointer += bytes.length;
-      }
-      return success;
-    },
-    environ_sizes_get(countPointer, sizePointer) {
-      memoryView().setUint32(countPointer, 0, true);
-      memoryView().setUint32(sizePointer, 0, true);
-      return success;
-    },
-    environ_get: () => success,
+    args_sizes_get: (countPointer, sizePointer) => writeSizes(argv, countPointer, sizePointer),
+    args_get: (argvPointer, bytesPointer) => writeTexts(argv, argvPointer, bytesPointer),
+    environ_sizes_get: (countPointer, sizePointer) => writeSizes(variables, countPointer, sizePointer),
+    environ_get: (pointers, bytesPointer) => writeTexts(variables, pointers, bytesPointer),
     proc_exit(code) {
       throw new ProgramExit(code);
     },
@@ -144,7 +148,7 @@ window.harnessSpawn = (name) => {
   const id = ++childCount;
   report({ child: name });
   const frame = document.createElement("iframe");
-  const url = `harness.html?child=${encodeURIComponent(name)}&id=${id}`;
+  const url = `harness.html?${new URLSearchParams({ child: name, id, environment })}`;
   frame.allow = "autoplay 'none'";
   frame.srcdoc = `<script>location.replace(${JSON.stringify(url)});</script>`;
   frame.style.cssText = "position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: white";

@@ -28,6 +28,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const { launchChromium } = require("./runner.js");
+const networkServer = require("../network/server.js");
 
 const contentTypes = {
   ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".png": "image/png", ".txt": "text/plain",
@@ -74,14 +75,25 @@ let lastPageMessages = [];
 // watchDevices counts the page's adapter requests in adapterRequests, keeps the devices the browser gives in devices,
 // logging "device" to the console as each is given, counts the devices destroyed in destroys, logging "destroy" as
 // each is, and counts the frames drawn, the canvas's textures taken, in framesDrawn; withoutSecondAdapter, with it,
-// has every adapter request after the first answer null. A bundle's page, which sets no gameStarted, has run main once
+// has every adapter request after the first answer null. webSocketServer, a host and a port, takes the place of
+// game.example in a WebSocket's address, and logs "a WebSocket's message" to the console as each comes. A bundle's page, which sets no gameStarted, has run main once
 // cog's start line, its version, has reached the console.
 async function load(browser, origin, game,
   { serving = "wasm", withoutWebGpu = false, withoutAdapter = false, withoutCanvasContext = false, bundled = false,
-    watchDevices = false, withoutSecondAdapter = false } = {}) {
+    watchDevices = false, withoutSecondAdapter = false, webSocketServer = null } = {}) {
   const context = await browser.newContext();
   if (withoutWebGpu) await context.addInitScript(() => delete Navigator.prototype.gpu);
   if (withoutAdapter) await context.addInitScript(() => (GPU.prototype.requestAdapter = async () => null));
+  if (webSocketServer) {
+    await context.addInitScript((server) => {
+      window.WebSocket = class extends WebSocket {
+        constructor(url) {
+          super(url.replace("game.example", server));
+          this.addEventListener("message", () => console.log("a WebSocket's message"));
+        }
+      };
+    }, webSocketServer);
+  }
   if (watchDevices) {
     await context.addInitScript((withoutSecondAdapter) => {
       window.adapterRequests = 0;
@@ -137,6 +149,12 @@ async function load(browser, origin, game,
   await (bundled ? started : page.evaluate(() => window.gameStarted));
   return { context, page, messages };
 }
+
+// Hides the page for the game only, or shows it again: its visibilityState is replaced, so its frames go on.
+const setVisibility = (page, state) => page.evaluate((state) => {
+  Object.defineProperty(document, "visibilityState", { get: () => state, configurable: true });
+  document.dispatchEvent(new Event("visibilitychange"));
+}, state);
 
 // An example, built as a game with the files it ships, run in the browser that has a device: 60 frames with no error
 // logged, and where it opens a window, 60 drawn once its device has come. The browser's own line for a 404, which it
@@ -311,6 +329,65 @@ const scenarios = {
     await context.close();
   },
 
+  // The quit drops the request without a linger and leaves the other to the browser, whose answer, which comes once the
+  // game has stopped, calls nothing in it.
+  async "a game quitting with requests in flight drops the one with no linger and leaves the other to the browser"(
+    browser, origin, failures) {
+    const { context, page, messages } = await load(browser, origin, "requests");
+    const headers = { "Access-Control-Allow-Origin": "*" };
+    const scoreAsked = Promise.withResolvers();
+    await page.route("https://game.example/*", (route) => {
+      const url = route.request().url();
+      if (url.endsWith("/news")) return route.fulfill({ headers, body: "none" });
+      if (url.endsWith("/score")) scoreAsked.resolve(route); // the ranks' is never answered
+    });
+    const dropped = page.waitForEvent("requestfailed", { predicate: (request) => request.url().endsWith("/ranks"), timeout: 0 });
+    // The answer, not the request's end: the stopped game reads no further, and Chromium may then tell of no end.
+    const kept = page.waitForEvent("response", { predicate: (response) => response.url().endsWith("/score"), timeout: 0 });
+    const hasQuit = () => texts(messages).some((text) => text.startsWith("INFO: answered "));
+    while (!hasQuit()) await page.clock.runFor(16);
+    const [score] = await Promise.all([scoreAsked.promise, dropped]);
+    check(failures, texts(messages).includes("INFO: answered 200 none"), "the first request answered");
+    await score.fulfill({ headers, body: "taken" });
+    await kept;
+    await page.clock.runFor(1000);
+    check(failures, score.request().postData() === "12", "the request with a linger sent whole");
+    const own = messages.filter((m) => m.type === "pageerror" || /^(WARN|ERROR|FATAL): /.test(m.text));
+    check(failures, own.length === 0, `nothing logged of either: ${own.map((m) => m.text).join(" | ")}`);
+    await context.close();
+  },
+
+  // The WebSockets stay open while the page is hidden and the game runs no update: what comes then is read once it is
+  // shown, and one past its max_unread closes at once, hidden as it is. The frames go on, as below, and show that no
+  // update reads them meanwhile. The game's quit then lets what it sent on one still connecting go out, and closes it.
+  async "a hidden page's WebSockets keep what comes for the resume, and one past max_unread closes meanwhile"(
+    browser, origin, failures) {
+    const port = await networkServer.start();
+    const ask = async (address) => (await fetch(`http://127.0.0.1:${port}/${address}`)).text();
+    const { context, page, messages } = await load(browser, origin, "websockets", { webSocketServer: `127.0.0.1:${port}` });
+    const runUntil = async (happened) => {
+      while (!happened() && !messages.some((m) => m.type === "pageerror")) await page.clock.runFor(16);
+    };
+    const count = (text) => texts(messages).filter((each) => each === text).length;
+    await runUntil(() => count("INFO: sent"));
+    await setVisibility(page, "hidden");
+    const hiddenAt = messages.length;
+    await Promise.all(["release/kept", "release/limited"].map(ask));
+    const limit = (text) => /^WARN: .*\/limited closed with 1006: more than max_unread, 10 bytes/.test(text);
+    await runUntil(() => count("a WebSocket's message") === 4 && texts(messages).some(limit));
+    const own = () => texts(messages).slice(hiddenAt).filter((text) => text.startsWith("INFO: "));
+    check(failures, own().length === 0, `nothing read while hidden, but ${JSON.stringify(own())}`);
+    await setVisibility(page, "visible");
+    const last = "INFO: kept open, limited closed with 1006";
+    await runUntil(() => count(last));
+    const expected = ["INFO: resume", "INFO: kept got one", "INFO: kept got two", "INFO: limited got one", last];
+    check(failures, JSON.stringify(own()) === JSON.stringify(expected), `read once shown: ${JSON.stringify(own())}`);
+    const told = await ask("messages/last");
+    check(failures, told === "text goodbye\nclose 1000", `the server told goodbye as the game quit, not ${JSON.stringify(told)}`);
+    checkNoErrors(failures, messages);
+    await context.close();
+  },
+
   // Hidden, the page's animation frames stop, so the last update runs inside the visibility change; none runs while
   // hidden; shown again, resume comes first, updates go on, and the time hidden is not caught up: each frame, 16 ms
   // apart, owes at most one slot of 1/60 s, so no two updates share a frame's core_api->get_time, where catching up would run
@@ -319,17 +396,13 @@ const scenarios = {
   async "a hidden page suspends inside its visibility change and resumes shown with nothing caught up"(browser, origin, failures) {
     const { context, page, messages } = await load(browser, origin, "hidden");
     await page.clock.runFor(past1sAt60);
-    const setVisibility = (state) => page.evaluate((state) => {
-      Object.defineProperty(document, "visibilityState", { get: () => state, configurable: true });
-      document.dispatchEvent(new Event("visibilitychange"));
-    }, state);
-    await setVisibility("hidden");
+    await setVisibility(page, "hidden");
     const atHiding = texts(messages).slice(-2);
     check(failures, atHiding[0] === "INFO: suspend" && atHiding[1].startsWith("INFO: update 62 "),
       `suspend and the last update inside the visibility change, not ${JSON.stringify(atHiding)}`);
     await page.clock.runFor(1000);
     check(failures, updateLines(messages).length === 62, `no update while hidden, but ${updateLines(messages).length - 62}`);
-    await setVisibility("visible");
+    await setVisibility(page, "visible");
     check(failures, texts(messages).at(-1).startsWith("INFO: update 62 "), "nothing heard as the page shows");
     await page.clock.runFor(1000);
     const afterShowing = texts(messages).slice(texts(messages).findIndex((t) => t.startsWith("INFO: update 62 ")) + 1);

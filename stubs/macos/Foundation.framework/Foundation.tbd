@@ -10,8 +10,9 @@ reexported-libraries:
                        '/usr/lib/libobjc.A.dylib' ]
 exports:
   - targets:         [ arm64-macos ]
-    symbols:         [ _NSKeyValueChangeNewKey, _NSZeroPoint ]
-    objc-classes:    [ NSAttributedString, NSNotificationCenter, NSOperationQueue, NSProcessInfo, NSString ]
+    symbols:         [ _NSKeyValueChangeNewKey, _NSUnderlyingErrorKey, _NSZeroPoint ]
+    objc-classes:    [ NSAttributedString, NSMutableURLRequest, NSNotificationCenter, NSOperationQueue, NSProcessInfo,
+                       NSString, NSURLSession, NSURLSessionConfiguration, NSURLSessionWebSocketMessage ]
 --- !tapi-tbd
 tbd-version:     4
 targets:         [ arm64-macos ]
@@ -27,7 +28,7 @@ exports:
                        _CFURLGetFileSystemRepresentation, _CFURLGetString,
                        _CFRunLoopRunInMode, _NSDefaultRunLoopMode, ___CFConstantStringClassReference, ___NSArray0__,
                        _kCFAbsoluteTimeIntervalSince1970, _kCFRunLoopDefaultMode ]
-    objc-classes:    [ NSArray, NSDate, NSDictionary, NSURL ]
+    objc-classes:    [ NSArray, NSData, NSDate, NSDictionary, NSMutableSet, NSURL ]
 --- !tapi-tbd
 tbd-version:     4
 targets:         [ arm64-macos ]

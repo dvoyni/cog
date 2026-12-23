@@ -20,7 +20,9 @@ void cog_windows_apply_window_changes(const cog_window_changes *changes);
 // Hands the window procedure every message waiting in the thread's queue, never waiting for one.
 void cog_windows_pump_messages(void);
 
-// Closes the window for good, as cog_run ends.
+// Hides the window for good, as the loop ends, its state reported no more; and closes it, once hidden and the GPU's
+// surface is done with it.
+void cog_windows_hide_window(void);
 void cog_windows_close_window_now(void);
 
 // Reports the display: the monitor holding the window, or the primary monitor without a window.

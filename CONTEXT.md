@@ -25,7 +25,7 @@ The part of an API's builtin that reaches no device, which another implementatio
 _Avoid_: common, shared, core
 
 **Headless**:
-An implementation that does its API's work with no device behind it: no window, GPU or sound card, its time and input given to it.
+An implementation that does its API's work with no device behind it: no window, GPU, sound card or network, its time and input given to it.
 _Avoid_: null, dummy, stub
 
 **Composition**:
@@ -105,3 +105,29 @@ _Avoid_: tag, escape sequence, BBCode
 **Markup**:
 A string's markers together, which a text asks to have read.
 _Avoid_: rich text, formatting
+
+## Network
+
+**Network**:
+cog's API to servers: the HTTPS requests a game makes and the WebSockets it holds open, through each system's own client.
+_Avoid_: net, HTTP client, online, sockets
+
+**Request**:
+One HTTPS call to a server, sent whole and polled until its answer comes or it fails.
+_Avoid_: fetch, download, transfer
+
+**Answer**:
+What a server sends back for a request, its status and its body. A 404 is an answer; a request fails only where none came, or not whole.
+_Avoid_: response, result, reply
+
+**Linger**:
+How long quitting and suspending wait for a request still in flight, in seconds; none unless the game asks.
+_Avoid_: grace period, keepalive, flush
+
+**WebSocket**:
+A connection to a server held open, over which either side sends whole messages at any time until one of them closes it or it drops. A closed one is never opened again: dialling again opens another.
+_Avoid_: socket, channel, session, link
+
+**Drop**:
+A WebSocket ending with neither side having closed it, as when the network goes away. One that dies in silence has dropped too, though nothing says so until the game notices the quiet.
+_Avoid_: disconnect, timeout, loss

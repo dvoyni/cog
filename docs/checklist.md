@@ -21,6 +21,7 @@ Each section opens with how to run it, then its items, each saying what to do an
 - [The iPhone](#the-iphone), outside v0.1.0's release gate, under [#1672](https://github.com/dvoyni/cog/issues/1672), until the owner tests on an iPhone
 - [The Android phone](#the-android-phone)
 - [Steam](#steam)
+- [Network](#network)
 
 ## macOS
 
@@ -183,7 +184,7 @@ On the owner's Windows box, in Git Bash. The log is Git Bash's, where each exe i
        --version 0.1.0 --resources build/$name
      zig cc -target x86_64-windows-gnu -O2 -std=c23 -Izips/windows/include examples/$name/*.c \
        build/$name/resources.rc zips/windows/lib/libcog.a -lws2_32 -luserenv -lunwind -ladvapi32 \
-       -lole32 -lshell32 -luser32 -limm32 -o build/$name/$name.exe
+       -lole32 -lshell32 -luser32 -limm32 -lwinhttp -o build/$name/$name.exe
      zig-out/bin/cogtool bundle windows --out bundles/windows/$name --cog zips/windows --name $name \
        --version 0.1.0 --files stage/$name build/$name/$name.exe
    done
@@ -1786,3 +1787,10 @@ On the owner's Windows box, Linux box and Mac, and a Steam Deck, or Big Picture 
 - [ ] Connect an Xbox pad to the Deck and press one of its buttons. Its line shows the family `Xbox`.
 
 Clear Spacewar's Launch Options once done. What fails gets an issue of its own.
+
+## Network
+
+On each system the sections above name, and in each browser. It checks the network example, [`examples/network`](../examples/network/main.c), with its server GitHub and its echo server someone else's, so the machine needs a network. Build and bundle it as each system's section says, with `network` among the names. On Android give `cogtool bundle android` `--permission android.permission.INTERNET` too.
+
+- [ ] Start the example. Nothing is asked before a button is pressed: it shows `Not asked yet`, `Not connected yet` and `Nothing heard yet`. Press "Ask for cog's latest release": the line under it shows the latest release's name, as cog's releases page on GitHub has it. Press "Talk to an echo server": it says `Connected`, then `It sent back: Hello 1`, and a higher number every 5 seconds. On a phone go to the home screen for a minute and come back: within 30 seconds it says `Connected` and the number goes on. Press the first button again: the release's name shows again. The log has no error.
+- [ ] On a Mac, with the example saying `Connected`, click the window's green button, and once it is fullscreen press Cmd-Q. The desktop is back at once, with no black screen.

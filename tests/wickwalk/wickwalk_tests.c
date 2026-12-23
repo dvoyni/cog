@@ -1,6 +1,6 @@
 // Wickwalk's own tests (architecture.md, Testing): the release game driven through cog/test.h, its update at its own
 // rate, one step of 1/60 s each. Those that read pixels or hear the mix compose on the builtins, offscreen with no
-// audio device; the rest on headless platform, gfx and audio, with this machine's platform info, which the touch
+// audio device; the rest on headless platform, gfx, network and audio, with this machine's platform info, which the touch
 // controls and the Quit button follow. Each runs in a child of its own, since cog_test_run runs once a process, from
 // the title, where each clicks Play but the menus' own: a held D walks the lamplighter exactly its speed times the
 // steps' time; its cloak is drawn where it stands; a wisp's touch is the first sound in the mix but the music's; the

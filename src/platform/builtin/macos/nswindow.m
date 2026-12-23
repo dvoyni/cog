@@ -15,6 +15,7 @@
 
 #import <AppKit/AppKit.h>
 #import <QuartzCore/CAMetalLayer.h>
+#import <QuartzCore/CATransaction.h>
 
 #include "core/api.h"
 #include "platform/builtin/macos/macos.h"
@@ -320,10 +321,23 @@ void cog_macos_report_display(void) {
     });
 }
 
-void cog_macos_close_window_now(void) {
+void cog_macos_hide_window(void) {
     cog_macos_cursor_focus(false);
+    // A window closed during fullscreen's animation stays on the screen, so it ends first, and starts no other.
+    state.waiting = false;
+    while (state.animating) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, true);
     window.delegate = nil;
+    // Else it fades out, and AppKit keeps it on the screen, all but transparent, until a run loop runs.
+    window.animationBehavior = NSWindowAnimationBehaviorNone;
     [window close];
+    // Fullscreen's Space, with AppKit's black window behind the closed one, stays until a run loop runs too, but goes
+    // at once with the application's place in the Dock.
+    if (state.in_space) NSApp.activationPolicy = NSApplicationActivationPolicyAccessory;
+    // No run loop runs from here on to commit what AppKit still holds back.
+    [CATransaction flush];
+}
+
+void cog_macos_free_window(void) {
     window = nil;
     window_delegate = nil;
 }

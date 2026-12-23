@@ -152,7 +152,7 @@ const char *test_arg(int i);
 // api, in cog.h's order: X(tween) declares `tween_api`, a `const struct
 // cog_tween_api *`, which test_get_apis fills with cog_tween_api_get().
 #define TEST_APIS(X) X(core) X(platform) X(fs) X(locale) X(browser) X(text_input) X(gfx) X(audio) X(ecs) X(scene) X(ui) \
-    X(tween) X(storefront)
+    X(tween) X(storefront) X(network)
 
 #define TEST_API_DECLARE(module) extern const struct cog_##module##_api *module##_api;
 TEST_APIS(TEST_API_DECLARE)
@@ -164,10 +164,10 @@ TEST_APIS(TEST_API_DECLARE)
 // calls it after (architecture.md, Testing).
 void test_get_apis(void);
 
-// Registers headless platform, gfx and audio and the other modules' builtins, one by one: for a child that runs the
-// engine and checks nothing only a device gives, pixels, the mix, a real window or the system's input, or an error only
-// the GPU reports. It calls this where another calls cog_plugin_register_builtins, so before any fake of its own and
-// test_get_apis (architecture.md, Testing).
+// Registers headless platform, gfx, network and audio and the other modules' builtins, one by one: for a child that
+// runs the engine and checks nothing only a device gives, pixels, the mix, a real window or the system's input, an
+// error only the GPU reports, or a server's answer. It calls this where another calls cog_plugin_register_builtins, so
+// before any fake of its own and test_get_apis (architecture.md, Testing).
 void test_register_headless(void);
 
 #if defined(__wasm__)
