@@ -153,13 +153,21 @@ static CogGamepad *pad_of(GCController *controller) {
     return nil;
 }
 
+// The controller's family: the framework tells no vendor or product but a category, such as "DualSense" or "Switch Pro
+// Controller", read as a name, before the vendor's name.
+static cog_gamepad_family find_family(GCController *controller) {
+    cog_gamepad_family family = cog_gamepad_find_family(0, 0, controller.productCategory.UTF8String ?: "");
+    if (family != COG_GAMEPAD_FAMILY_UNKNOWN) return family;
+    return cog_gamepad_find_family(0, 0, controller.vendorName.UTF8String ?: "");
+}
+
 uint32_t cog_apple_gamepad_connect(void *given) {
     GCController *controller = (__bridge GCController *)given;
     if (!controller.extendedGamepad || pad_of(controller)) return COG_GAMEPAD_COUNT;
     CogGamepad *pad = [CogGamepad new];
     pad->controller = controller;
-    pad->slot = cog_input_gamepad_connect(controller.vendorName.UTF8String, controller.haptics ? rumble : nullptr,
-                                          (__bridge void *)pad);
+    pad->slot = cog_input_gamepad_connect(controller.vendorName.UTF8String, find_family(controller),
+                                          controller.haptics ? rumble : nullptr, (__bridge void *)pad);
     if (pad->slot == COG_GAMEPAD_COUNT) return COG_GAMEPAD_COUNT;
     pads[pad->slot] = pad;
     follow(pad, true);

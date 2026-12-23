@@ -1081,7 +1081,6 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - ready-made widgets, a default theme, tweens and transitions, virtualised lists, and focus per player;
   - groups sorting a subtree as one, and an order on the element;
   - right-to-left layout and shaping, which are localization's;
-  - a platform query for a gamepad's own labels;
   - matching nodes to a tree declared anew each update; tweens of elements are a game's, through tween (below).
 
 - **For tween,** as the map [cog: tweens on the game's own model, named by string paths, its values read back through the game's callbacks](https://github.com/dvoyni/cog/issues/1795) rules out:

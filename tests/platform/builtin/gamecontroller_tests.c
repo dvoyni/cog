@@ -63,7 +63,7 @@ static char vendor[128];
 
 static int body_connecting(void *) {
     platform_api->on_gamepad_connect(hear_connection, nullptr);
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     void *controller = cog_apple_make_gamepad();
     cog_apple_gamepad_vendor(controller, vendor, sizeof vendor);
     uint32_t slot = cog_apple_gamepad_connect(controller);

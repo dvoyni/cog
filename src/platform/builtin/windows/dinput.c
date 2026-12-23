@@ -415,7 +415,9 @@ void cog_windows_dinput_connect_left_out(void) {
             close_pad(i);
             continue;
         }
-        pad->slot = cog_input_gamepad_connect(pad->description.name, nullptr, pad);
+        const cog_dinput_device *device = &pad->description;
+        pad->slot = cog_input_gamepad_connect(
+            device->name, cog_gamepad_find_family(device->vendor, device->product, device->name), nullptr, pad);
         if (pad->slot == COG_GAMEPAD_COUNT) continue;
         pad->handed = (cog_gamepad_layout_state){};
         hand_changes(pad, &state);

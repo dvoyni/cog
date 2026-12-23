@@ -43,6 +43,7 @@ typedef struct gamepad_state {
     uint8_t buttons[COG_GAMEPAD_BUTTON_COUNT];
     float axes[COG_GAMEPAD_AXIS_COUNT];
     char name[gamepad_name_size]; // "" without a pad
+    cog_gamepad_family family;    // unknown without a pad
 } gamepad_state;
 
 // A connected pad's backend.
@@ -465,27 +466,39 @@ static void record_connection(uint32_t slot, bool connected) {
 }
 
 // Connects a pad into slot, which has none, under the lock.
-static void fill_slot(uint32_t slot, const char *name, cog_gamepad_rumble_fn rumble, void *device) {
+static void fill_slot(uint32_t slot, const char *name, cog_gamepad_family family, cog_gamepad_rumble_fn rumble,
+                      void *device) {
     gamepad_state *pad = &input.recorded.gamepads[slot];
     pad->connected = true;
     copy_name(pad->name, name);
+    pad->family = family;
     input.backends[slot] = (gamepad_backend){rumble, device};
 }
 
-bool cog_input_gamepad_connect_slot(uint32_t slot, const char *name, cog_gamepad_rumble_fn rumble, void *device) {
+bool cog_input_has_free_gamepad_slot(void) {
+    core_api->mutex_lock(&input.lock);
+    uint32_t slot = 0;
+    while (slot < COG_GAMEPAD_COUNT && input.recorded.gamepads[slot].connected) slot++;
+    core_api->mutex_unlock(&input.lock);
+    return slot < COG_GAMEPAD_COUNT;
+}
+
+bool cog_input_gamepad_connect_slot(uint32_t slot, const char *name, cog_gamepad_family family,
+                                    cog_gamepad_rumble_fn rumble, void *device) {
     core_api->mutex_lock(&input.lock);
     bool free_slot = !input.recorded.gamepads[slot].connected;
-    if (free_slot) fill_slot(slot, name, rumble, device);
+    if (free_slot) fill_slot(slot, name, family, rumble, device);
     core_api->mutex_unlock(&input.lock);
     if (free_slot) record_connection(slot, true);
     return free_slot;
 }
 
-uint32_t cog_input_gamepad_connect(const char *name, cog_gamepad_rumble_fn rumble, void *device) {
+uint32_t cog_input_gamepad_connect(const char *name, cog_gamepad_family family, cog_gamepad_rumble_fn rumble,
+                                   void *device) {
     core_api->mutex_lock(&input.lock);
     uint32_t slot = 0;
     while (slot < COG_GAMEPAD_COUNT && input.recorded.gamepads[slot].connected) slot++;
-    if (slot < COG_GAMEPAD_COUNT) fill_slot(slot, name, rumble, device);
+    if (slot < COG_GAMEPAD_COUNT) fill_slot(slot, name, family, rumble, device);
     core_api->mutex_unlock(&input.lock);
     if (slot < COG_GAMEPAD_COUNT) record_connection(slot, true);
     return slot;
@@ -500,10 +513,20 @@ bool cog_input_gamepad_disconnect(uint32_t slot) {
         memset(pad->axes, 0, sizeof pad->axes);
         pad->connected = false;
         pad->name[0] = 0;
+        pad->family = COG_GAMEPAD_FAMILY_UNKNOWN;
         input.backends[slot] = (gamepad_backend){};
     }
     core_api->mutex_unlock(&input.lock);
     if (connected) record_connection(slot, false);
+    return connected;
+}
+
+bool cog_input_gamepad_set_family(uint32_t slot, cog_gamepad_family family) {
+    core_api->mutex_lock(&input.lock);
+    gamepad_state *pad = &input.recorded.gamepads[slot];
+    bool connected = pad->connected;
+    if (connected) pad->family = family;
+    core_api->mutex_unlock(&input.lock);
     return connected;
 }
 
@@ -721,6 +744,14 @@ bool platform_is_gamepad_connected(uint32_t slot) {
 
 const char *platform_gamepad_get_name(uint32_t slot) {
     return cog_gamepad_slot_ok("platform_api->gamepad_get_name", slot) ? input.snapshot.gamepads[slot].name : "";
+}
+
+cog_gamepad_family platform_gamepad_get_family(uint32_t slot) {
+    if (!cog_gamepad_slot_ok("platform_api->gamepad_get_family", slot)) return COG_GAMEPAD_FAMILY_UNKNOWN;
+    core_api->mutex_lock(&input.lock);
+    cog_gamepad_family family = input.snapshot.gamepads[slot].family;
+    core_api->mutex_unlock(&input.lock);
+    return family;
 }
 
 bool platform_is_gamepad_button_down(uint32_t slot, cog_gamepad_button button) {

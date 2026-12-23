@@ -16,22 +16,32 @@
 TEST_CHILD(connects_through_the_backend) {
     cog_plugin_register_builtins();
     test_get_apis();
-    CHECK_EQ_UINT(0, cog_input_gamepad_connect("Pad A", nullptr, nullptr));
-    CHECK_EQ_UINT(1, cog_input_gamepad_connect("Pad B", nullptr, nullptr));
-    CHECK_EQ_UINT(2, cog_input_gamepad_connect("Pad C", nullptr, nullptr));
+    CHECK_EQ_UINT(0, cog_input_gamepad_connect("Pad A", COG_GAMEPAD_FAMILY_UNKNOWN, nullptr, nullptr));
+    CHECK_EQ_UINT(1, cog_input_gamepad_connect("Pad B", COG_GAMEPAD_FAMILY_SWITCH, nullptr, nullptr));
+    CHECK_EQ_UINT(2, cog_input_gamepad_connect("Pad C", COG_GAMEPAD_FAMILY_UNKNOWN, nullptr, nullptr));
     cog_input_snapshot();
     CHECK(platform_api->is_gamepad_connected(1));
     CHECK(!platform_api->is_gamepad_connected(3));
     CHECK_EQ_STR("Pad B", platform_api->gamepad_get_name(1));
+    CHECK_EQ_INT(COG_GAMEPAD_FAMILY_SWITCH, platform_api->gamepad_get_family(1));
+    CHECK_EQ_INT(COG_GAMEPAD_FAMILY_UNKNOWN, platform_api->gamepad_get_family(3));
+
+    // A family that changes while the pad stays connected is read from the next snapshot.
+    CHECK(cog_input_gamepad_set_family(1, COG_GAMEPAD_FAMILY_STEAM));
+    CHECK_EQ_INT(COG_GAMEPAD_FAMILY_SWITCH, platform_api->gamepad_get_family(1));
+    cog_input_snapshot();
+    CHECK_EQ_INT(COG_GAMEPAD_FAMILY_STEAM, platform_api->gamepad_get_family(1));
 
     cog_input_gamepad_disconnect(1);
     cog_input_snapshot();
     CHECK(!platform_api->is_gamepad_connected(1));
     CHECK_EQ_STR("", platform_api->gamepad_get_name(1));
+    CHECK_EQ_INT(COG_GAMEPAD_FAMILY_UNKNOWN, platform_api->gamepad_get_family(1));
+    CHECK(!cog_input_gamepad_set_family(1, COG_GAMEPAD_FAMILY_STEAM));
 
-    CHECK_EQ_UINT(1, cog_input_gamepad_connect("Pad D", nullptr, nullptr));
-    CHECK_EQ_UINT(3, cog_input_gamepad_connect(nullptr, nullptr, nullptr));
-    CHECK_EQ_UINT(COG_GAMEPAD_COUNT, cog_input_gamepad_connect("Pad F", nullptr, nullptr));
+    CHECK_EQ_UINT(1, cog_input_gamepad_connect("Pad D", COG_GAMEPAD_FAMILY_UNKNOWN, nullptr, nullptr));
+    CHECK_EQ_UINT(3, cog_input_gamepad_connect(nullptr, COG_GAMEPAD_FAMILY_UNKNOWN, nullptr, nullptr));
+    CHECK_EQ_UINT(COG_GAMEPAD_COUNT, cog_input_gamepad_connect("Pad F", COG_GAMEPAD_FAMILY_UNKNOWN, nullptr, nullptr));
     cog_input_snapshot();
     CHECK_EQ_STR("Pad A", platform_api->gamepad_get_name(0));
     CHECK_EQ_STR("Pad D", platform_api->gamepad_get_name(1));
@@ -55,10 +65,10 @@ TEST_CHILD(cuts_a_long_name) {
     char name[200];
     memset(name, 'a', 126);
     strcpy(name + 126, "é and more"); // é is 2 bytes, at 126 and 127: the 128th byte would split it
-    cog_input_gamepad_connect(name, nullptr, nullptr);
+    cog_input_gamepad_connect(name, COG_GAMEPAD_FAMILY_UNKNOWN, nullptr, nullptr);
     memset(name, 'b', 127);
     strcpy(name + 127, "é");
-    cog_input_gamepad_connect(name, nullptr, nullptr);
+    cog_input_gamepad_connect(name, COG_GAMEPAD_FAMILY_UNKNOWN, nullptr, nullptr);
     cog_input_snapshot();
     CHECK_EQ_UINT(126, strlen(platform_api->gamepad_get_name(0)));
     CHECK_EQ_UINT(127, strlen(platform_api->gamepad_get_name(1)));
@@ -79,6 +89,7 @@ TEST_CHILD(reads_out_of_range) {
     CHECK(!platform_api->is_gamepad_connected(COG_GAMEPAD_COUNT));
     CHECK_EQ_STR("platform_api->is_gamepad_connected: slot 4 is not a gamepad slot, 0 to 3", core_api->get_last_error());
     CHECK_EQ_STR("", platform_api->gamepad_get_name(UINT32_MAX));
+    CHECK_EQ_INT(COG_GAMEPAD_FAMILY_UNKNOWN, platform_api->gamepad_get_family(4));
     CHECK(!platform_api->is_gamepad_button_down(4, COG_GAMEPAD_SOUTH));
     CHECK(!platform_api->is_gamepad_button_pressed(0, COG_GAMEPAD_BUTTON_COUNT));
     CHECK(!platform_api->is_gamepad_button_released(5, COG_GAMEPAD_SOUTH));
@@ -95,6 +106,7 @@ TEST(a_slot_of_4_or_more_and_a_button_or_axis_out_of_range_read_false_or_0_and_s
     CHECK_EQ_INT(0, child.exit_code);
     CHECK_EQ_STR("ERROR: platform_api->is_gamepad_connected: slot 4 is not a gamepad slot, 0 to 3\n"
                  "ERROR: platform_api->gamepad_get_name: slot 4294967295 is not a gamepad slot, 0 to 3\n"
+                 "ERROR: platform_api->gamepad_get_family: slot 4 is not a gamepad slot, 0 to 3\n"
                  "ERROR: platform_api->is_gamepad_button_down: slot 4 is not a gamepad slot, 0 to 3\n"
                  "ERROR: platform_api->is_gamepad_button_pressed: button 15 is not a cog_gamepad_button\n"
                  "ERROR: platform_api->is_gamepad_button_released: slot 5 is not a gamepad slot, 0 to 3\n"
@@ -106,7 +118,7 @@ TEST(a_slot_of_4_or_more_and_a_button_or_axis_out_of_range_read_false_or_0_and_s
 
 TEST(a_gamepad_injection_outside_cog_test_run_fails) {
     EXPECT_ERROR("platform_api->test_gamepad_connect: valid only in cog_test_run's body");
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
 }
 
 // A fake surface, so these tests make no GPU device.
@@ -165,12 +177,12 @@ static void read_in_update(void *) {
 static int body_connecting(void *) {
     platform_api->on_gamepad_connect(hear_connection, nullptr);
     platform_api->test_step();
-    cog_input_gamepad_connect("Pad", nullptr, nullptr);
-    platform_api->test_gamepad_connect(1);
+    cog_input_gamepad_connect("Pad", COG_GAMEPAD_FAMILY_UNKNOWN, nullptr, nullptr);
+    platform_api->test_gamepad_connect(1, COG_GAMEPAD_FAMILY_UNKNOWN);
     platform_api->test_step();
     platform_api->test_gamepad_disconnect(1);
     cog_input_gamepad_disconnect(0);
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     platform_api->test_step();
     platform_api->test_step();
     return 0;
@@ -196,7 +208,7 @@ TEST(each_connection_and_disconnection_is_delivered_at_the_next_update_in_order_
 // A tap within one step, a held button and an axis, on an injected pad named "".
 
 static int body_tapping(void *) {
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     platform_api->test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
     platform_api->test_gamepad_button_up(0, COG_GAMEPAD_SOUTH);
     platform_api->test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, 0.015625f);
@@ -229,7 +241,7 @@ TEST(an_injected_button_down_and_up_within_one_step_reads_pressed_and_released_b
 // A focus loss while a pad's south button is held releases it.
 
 static int body_losing_focus(void *) {
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     platform_api->test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
     platform_api->test_step();
     platform_api->test_window_focus(false);
@@ -257,7 +269,7 @@ TEST(a_focus_loss_reads_every_held_gamepad_button_released) {
 // A disconnection while a button is held reads it released, then the slot empty.
 
 static int body_unplugging(void *) {
-    platform_api->test_gamepad_connect(1);
+    platform_api->test_gamepad_connect(1, COG_GAMEPAD_FAMILY_UNKNOWN);
     platform_api->test_gamepad_button_down(1, COG_GAMEPAD_SOUTH);
     platform_api->test_gamepad_axis(1, COG_GAMEPAD_LEFT_X, 0.5f);
     platform_api->test_step();
@@ -297,14 +309,16 @@ static void note_last_error(void) {
 }
 
 static int body_refused(void *) {
-    platform_api->test_gamepad_connect(2);
-    platform_api->test_gamepad_connect(2);
+    platform_api->test_gamepad_connect(2, COG_GAMEPAD_FAMILY_UNKNOWN);
+    platform_api->test_gamepad_connect(2, COG_GAMEPAD_FAMILY_UNKNOWN);
     note_last_error();
     platform_api->test_gamepad_button_down(3, COG_GAMEPAD_SOUTH);
     note_last_error();
     platform_api->test_gamepad_axis(2, COG_GAMEPAD_AXIS_COUNT, 1);
     note_last_error();
     platform_api->test_gamepad_disconnect(4);
+    note_last_error();
+    platform_api->test_gamepad_connect(3, COG_GAMEPAD_FAMILY_COUNT);
     note_last_error();
     return 0;
 }
@@ -319,6 +333,7 @@ TEST_CHILD(injects_into_wrong_slots) {
     CHECK_EQ_STR("platform_api->test_gamepad_button_down: slot 3 has no gamepad", seen[1]);
     CHECK_EQ_STR("platform_api->test_gamepad_axis: axis 6 is not a cog_gamepad_axis", seen[2]);
     CHECK_EQ_STR("platform_api->test_gamepad_disconnect: slot 4 is not a gamepad slot, 0 to 3", seen[3]);
+    CHECK_EQ_STR("platform_api->test_gamepad_connect: family 5 is not a cog_gamepad_family", seen[4]);
 }
 
 TEST(an_injection_into_a_slot_with_a_pad_already_or_into_one_without_fails) {
@@ -329,7 +344,8 @@ TEST(an_injection_into_a_slot_with_a_pad_already_or_into_one_without_fails) {
     CHECK_EQ_STR("ERROR: platform_api->test_gamepad_connect: slot 2 has a gamepad already\n"
                  "ERROR: platform_api->test_gamepad_button_down: slot 3 has no gamepad\n"
                  "ERROR: platform_api->test_gamepad_axis: axis 6 is not a cog_gamepad_axis\n"
-                 "ERROR: platform_api->test_gamepad_disconnect: slot 4 is not a gamepad slot, 0 to 3\n",
+                 "ERROR: platform_api->test_gamepad_disconnect: slot 4 is not a gamepad slot, 0 to 3\n"
+                 "ERROR: platform_api->test_gamepad_connect: family 5 is not a cog_gamepad_family\n",
                  after_version(&child));
 }
 
@@ -364,10 +380,10 @@ static void rumble_in_update(void *) {
 }
 
 static int body_rumbling(void *) {
-    cog_input_gamepad_connect("Motors", fake_rumble, &devices[0]);
-    cog_input_gamepad_connect("No motors", nullptr, nullptr);
-    cog_input_gamepad_connect("Unplugged", fake_rumble, &devices[2]);
-    cog_input_gamepad_connect("Motors too", fake_rumble, &devices[3]);
+    cog_input_gamepad_connect("Motors", COG_GAMEPAD_FAMILY_UNKNOWN, fake_rumble, &devices[0]);
+    cog_input_gamepad_connect("No motors", COG_GAMEPAD_FAMILY_UNKNOWN, nullptr, nullptr);
+    cog_input_gamepad_connect("Unplugged", COG_GAMEPAD_FAMILY_UNKNOWN, fake_rumble, &devices[2]);
+    cog_input_gamepad_connect("Motors too", COG_GAMEPAD_FAMILY_UNKNOWN, fake_rumble, &devices[3]);
     cog_input_gamepad_disconnect(2);
     platform_api->test_step();
     platform_api->test_step();

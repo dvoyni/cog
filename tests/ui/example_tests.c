@@ -126,7 +126,7 @@ static void clicked(void) {
     // So do a gamepad's east button and the window's close, as Android's Back, which quits only once no dialog shows.
     click(row_of_item(asked));
     CHECK(in_sight(example.keep));
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     platform_api->test_gamepad_button_down(0, COG_GAMEPAD_EAST);
     CHECK(platform_api->test_step());
     platform_api->test_gamepad_button_up(0, COG_GAMEPAD_EAST);

@@ -1263,7 +1263,7 @@ TEST(after_the_safe_area_changes_the_touch_button_is_drawn_where_it_sits) {
 
 static void gamepad(void) {
     CHECK(settle());
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     CHECK(platform_api->test_step());
     // The left stick walks.
     cog_vec2 from = player_at();
@@ -1289,7 +1289,7 @@ static void gamepad(void) {
     platform_api->test_gamepad_button_up(0, COG_GAMEPAD_SOUTH);
     CHECK(game.spark_left > 0);
     CHECK(thing_of(game.spark)->velocity.y < 0);
-    // The help names its buttons: Xbox's, for a pad whose name says nothing of its maker.
+    // The help names its buttons: Xbox's, for a pad of an unknown family.
     CHECK(platform_api->test_step());
     CHECK_EQ_STR("Stick/D-pad: walk  A: throw spark  Menu: pause", game.controls_line);
     // Start pauses, and plays on.
@@ -1729,7 +1729,7 @@ TEST(the_title_pause_and_settings_menus_open_and_close_by_clicks) {
 
 static void menus_by_gamepad(void) {
     CHECK(load_under_title());
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_PLAYSTATION);
     CHECK(platform_api->test_step());
     // Play has focus from the start, its look hidden until the pad is used: the first press only shows it.
     CHECK(has_focus(game.menus.play));
@@ -1739,11 +1739,12 @@ static void menus_by_gamepad(void) {
     CHECK(ui_api->is_focus_shown(game.ui));
     press(COG_GAMEPAD_DPAD_DOWN);
     CHECK(has_focus(game.menus.open_settings));
-    // South opens the settings, listing the pad's controls, whose sliders left and right move a step at a time.
+    // South opens the settings, listing the controls by the pad's family's names, whose sliders left and right move a
+    // step at a time.
     press(COG_GAMEPAD_SOUTH);
     CHECK_EQ_INT(MENU_SETTINGS, game.menu);
     CHECK(has_focus(game.menus.music.row));
-    CHECK_EQ_STR("Stick or D-pad: walk\nA: throw spark\nMenu: pause\nB: back", game.menus.controls_list);
+    CHECK_EQ_STR("Stick or D-pad: walk\nCross: throw spark\nOptions: pause\nCircle: back", game.menus.controls_list);
     press(COG_GAMEPAD_DPAD_LEFT);
     CHECK_EQ_FLOAT(0.9f, game.menus.music.value, 1e-6f);
     press(COG_GAMEPAD_DPAD_DOWN);
@@ -1805,7 +1806,7 @@ TEST(the_title_pause_and_settings_menus_open_and_close_by_gamepad_presses) {
 
 static void resumes_without_acting(void) {
     CHECK(settle());
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     CHECK(platform_api->test_step());
     // Paused by Esc, focus is on Resume, its look hidden: the first Enter shows it, the second plays on.
     tap_key(COG_KEY_ESCAPE);

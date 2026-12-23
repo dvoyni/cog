@@ -247,10 +247,13 @@ static void check_slot(const char *call, uint32_t slot, bool done, bool connecti
     if (!done) core_api->fail_at_call(call, connecting ? "slot %u has a gamepad already" : "slot %u has no gamepad", slot);
 }
 
-void platform_test_gamepad_connect(uint32_t slot) {
+void platform_test_gamepad_connect(uint32_t slot, cog_gamepad_family family) {
     static const char call[] = "platform_api->test_gamepad_connect";
-    if (gamepad_slot_ok(call, slot))
-        check_slot(call, slot, cog_input_gamepad_connect_slot(slot, "", nullptr, nullptr), true);
+    if (!gamepad_slot_ok(call, slot)) return;
+    if ((unsigned)family >= COG_GAMEPAD_FAMILY_COUNT)
+        core_api->fail_at_call(call, "family %d is not a cog_gamepad_family", (int)family);
+    else
+        check_slot(call, slot, cog_input_gamepad_connect_slot(slot, "", family, nullptr, nullptr), true);
 }
 
 void platform_test_gamepad_disconnect(uint32_t slot) {

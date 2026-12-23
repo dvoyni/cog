@@ -712,7 +712,7 @@ static void pressing_by_the_action(void) {
     platform_api->test_mouse_button_up(COG_MOUSE_LEFT);
     STEP_TOLD("end 1, start 3");
     CHECK_FOCUS(fields[0]);
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     platform_api->test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
     CHECK(platform_api->test_step());
     platform_api->test_gamepad_button_up(0, COG_GAMEPAD_SOUTH);
@@ -774,7 +774,7 @@ static void end_by(uint32_t way) {
 
 static void giving_focus_back(void) {
     make_screen("a", (cog_ui_field){});
-    platform_api->test_gamepad_connect(0);
+    platform_api->test_gamepad_connect(0, COG_GAMEPAD_FAMILY_UNKNOWN);
     for (uint32_t way = 0; way < 4; way++) {
         ui_api->focus(ui, (cog_entity){});
         CHECK(platform_api->test_step());

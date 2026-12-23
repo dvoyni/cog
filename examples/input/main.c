@@ -14,9 +14,10 @@
 //   fractions of a notch. Click to lock the cursor: it hides and holds still, and the mouse's movement turns the
 //   pointer, another entity found through a query, until Escape unlocks it.
 // - Touch: on a touch screen, put fingers down: each is listed with its id, and the first also drives the mouse.
-// - Gamepads: connect up to four, such as Xbox, PlayStation or Switch Pro pads. Each fills a slot with its name,
-//   sticks, triggers and face buttons by position: south, east, west and north. Each connection and disconnection is
-//   shown, and south rumbles the pad. On macOS, pads are read once the window is open.
+// - Gamepads: connect up to four, such as Xbox, PlayStation or Switch Pro pads. Each fills a slot with its name, the
+//   family whose button art a game would show, sticks, triggers and face buttons by position: south, east, west and
+//   north. Each connection and disconnection is shown, and south rumbles the pad. On macOS, pads are read once the
+//   window is open.
 // - Focus: hold keys, mouse buttons or a pad's buttons and switch to another app: everything held is released, the
 //   loss is shown, and a cursor lock is let go.
 //
@@ -279,6 +280,7 @@ static const char *pad_name(uint32_t slot) {
 
 static void read_gamepads(void) {
     static const char *const faces[] = {"south", "east", "west", "north"};
+    static const char *const families[COG_GAMEPAD_FAMILY_COUNT] = {"unknown", "Xbox", "PlayStation", "Switch", "Steam"};
     for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) {
         if (!platform_api->is_gamepad_connected(slot)) {
             show(pad_lines[slot], "%u  empty", slot);
@@ -288,8 +290,8 @@ static void read_gamepads(void) {
         for (cog_gamepad_button face = COG_GAMEPAD_SOUTH; face <= COG_GAMEPAD_NORTH; face++)
             if (platform_api->is_gamepad_button_down(slot, face)) list_add(down, sizeof down, faces[face]);
         if (platform_api->is_gamepad_button_pressed(slot, COG_GAMEPAD_SOUTH)) platform_api->gamepad_rumble(slot, 0.5f, 0.5f, 0.25f);
-        show(pad_lines[slot], "%u  %-24.24s  L %+.2f %+.2f  R %+.2f %+.2f  LT %.2f  RT %.2f  %s", slot,
-             pad_name(slot),
+        show(pad_lines[slot], "%u  %-24.24s  %-11s  L %+.2f %+.2f  R %+.2f %+.2f  LT %.2f  RT %.2f  %s", slot,
+             pad_name(slot), families[platform_api->gamepad_get_family(slot)],
              platform_api->gamepad_get_axis(slot, COG_GAMEPAD_LEFT_X), platform_api->gamepad_get_axis(slot, COG_GAMEPAD_LEFT_Y),
              platform_api->gamepad_get_axis(slot, COG_GAMEPAD_RIGHT_X), platform_api->gamepad_get_axis(slot, COG_GAMEPAD_RIGHT_Y),
              platform_api->gamepad_get_axis(slot, COG_GAMEPAD_LEFT_TRIGGER), platform_api->gamepad_get_axis(slot, COG_GAMEPAD_RIGHT_TRIGGER),

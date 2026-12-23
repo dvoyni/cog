@@ -161,8 +161,12 @@ TEST_CHILD(android_gamepads_connect) {
 
     // A joystick alone is a pad too, and takes the next slot.
     plug(11, AINPUT_SOURCE_JOYSTICK, "Joystick", 0);
+    present.devices[present.count - 1].vendor = 0x054c;
     CHECK_EQ_STR("connect 1; ", poll_and_hear());
     CHECK_EQ_STR("Joystick", platform_api->gamepad_get_name(1));
+    // The first's family is told by its name, the second's by its vendor.
+    CHECK_EQ_INT(COG_GAMEPAD_FAMILY_XBOX, platform_api->gamepad_get_family(0));
+    CHECK_EQ_INT(COG_GAMEPAD_FAMILY_PLAYSTATION, platform_api->gamepad_get_family(1));
 
     // The first gone frees slot 0, which the next new pad takes.
     unplug(10);
