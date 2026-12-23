@@ -97,7 +97,7 @@ const sources = [_]Sources{
     // Where there is no Steam, the plugin registers nothing.
     .{ .dir = "storefront/steam", .files = &.{"unsupported.c"}, .only = &.{ .web, .ios, .android } },
     // A page cannot listen, so the web has a register function that says so, alone.
-    .{ .dir = "mcp/builtin", .files = &.{ "api.c", "http.c", "server.c" }, .except = &.{.web} },
+    .{ .dir = "mcp/builtin", .files = &.{ "api.c", "http.c", "json.c", "protocol.c", "server.c" }, .except = &.{.web} },
     .{ .dir = "mcp/builtin/posix", .files = &.{"socket.c"} },
     .{ .dir = "mcp/builtin/windows", .files = &.{"socket.c"} },
     .{ .dir = "mcp/builtin/web", .files = &.{"api.c"} },
@@ -169,7 +169,7 @@ const test_programs = [_]Sources{
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
     .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "android_request_tests.c", "quit_tests.c", "web_request_tests.c", "web_websocket_tests.c", "websocket_tests.c", "builtin/android_websocket_tests.c", "builtin/curl_tests.c", "builtin/framing_tests.c", "builtin/redirect_tests.c", "builtin/request_tests.c", "builtin/session_tests.c", "builtin/websocket_tests.c", "builtin/winhttp_tests.c", "headless/request_tests.c", "headless/websocket_tests.c" } },
-    .{ .dir = "mcp", .files = &.{"builtin/server_tests.c"} },
+    .{ .dir = "mcp", .files = &.{ "builtin/protocol_tests.c", "builtin/server_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "menus.c", "sounds.c" } },

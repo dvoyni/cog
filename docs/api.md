@@ -3813,6 +3813,7 @@ What a game's author must know:
 
 - **A port that is taken stops nothing:** one error names it, it is tried again each second while the game runs on, and a line says once it is listened on. Two games run at once are given two ports, and two copies of one game are told apart by an argument of the game's own.
 - **Called again,** the last call's arguments count.
+- **An agent reads cog's few lines before the instructions,** on how the tools go together, so the game's say only what the game is and how it is played.
 - **On Android** the game's manifest asks for `android.permission.INTERNET`, which `cogtool bundle android --permission android.permission.INTERNET` writes; without it no port is listened on, and a computer reaches the port through `adb forward tcp:7654 tcp:7654`.
 - **While the app is suspended** nothing answers, and the first frame after listens again.
 
