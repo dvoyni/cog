@@ -64,9 +64,11 @@ typedef struct cog_mcp_api {
     void (*call_begin_list)(cog_mcp_call call, const char *name);
     void (*call_end_list)(cog_mcp_call call);
     void (*call_write_json)(cog_mcp_call call, const char *name, const char *json);   // name NULL in an object: an object whose fields join its own
+    void (*call_write_picture)(cog_mcp_call call, cog_bytes png);                     // copied; beside the object, wherever it is called, and one at most
     bool (*call_fail)(cog_mcp_call call, const char *text);                           // the tool's error, in the answer's place; returns true, to return at once
 
     uint64_t (*call_get_update)(cog_mcp_call call);   // how many updates have run
+    void (*call_keep_update)(cog_mcp_call call);      // the answer's "update" is the number now, not at its end; the last call counts
 } cog_mcp_api;
 
 #define COG_MCP_API         "cog.mcp"

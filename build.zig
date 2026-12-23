@@ -70,6 +70,7 @@ const sources = [_]Sources{
     .{ .dir = "gfx/builtin/native", .files = &.{"device.c"} },
     .{ .dir = "gfx/builtin/web", .files = &.{ "bitmap.c", "device.c", "webgpu.c" } },
     .{ .dir = "gfx/headless", .files = &.{ "api.c", "device.c" } },
+    .{ .dir = "gfx", .files = &.{"mcp.c"} },
     .{ .dir = "network/builtin", .files = &.{"api.c"} },
     .{ .dir = "network/builtin/base", .files = &.{ "check.c", "lock.c", "redirect.c", "request.c", "websocket.c" } },
     // The WebSocket protocol, where the system's client has none.
@@ -97,7 +98,7 @@ const sources = [_]Sources{
     .{ .dir = "storefront/steam", .files = &.{ "api.c", "browser.c", "keyboard.c", "language.c", "open.c", "stats.c", "store_page.c" }, .except = &.{ .web, .ios, .android } },
     // Where there is no Steam, the plugin registers nothing.
     .{ .dir = "storefront/steam", .files = &.{"unsupported.c"}, .only = &.{ .web, .ios, .android } },
-    .{ .dir = "mcp/builtin", .files = &.{ "arguments.c", "call.c", "json.c", "tool.c" } },
+    .{ .dir = "mcp/builtin", .files = &.{ "arguments.c", "call.c", "json.c", "picture.c", "tool.c" } },
     // A page cannot listen, so the web has the api alone, whose tools are never called.
     .{ .dir = "mcp/builtin", .files = &.{ "api.c", "http.c", "protocol.c", "server.c" }, .except = &.{.web} },
     .{ .dir = "mcp/builtin/posix", .files = &.{"socket.c"} },
@@ -122,6 +123,7 @@ const vendor_sources = [_]Sources{
     .{ .dir = "audio/builtin/ios", .files = &.{"miniaudio.m"} },
     .{ .dir = "gfx/builtin/base", .files = &.{"stb_truetype.c"} },
     .{ .dir = "gfx/builtin/base/native", .files = &.{"stb_image.c"} },
+    .{ .dir = "gfx", .files = &.{"stb_image_write.c"}, .except = &.{.web} },
     // The Wayland protocols' code, under names of cog's own rather than internal, since the window's several files
     // call it (wayland.h).
     .{ .dir = "platform/builtin/linux", .files = &.{"wayland_protocols.c"} },
@@ -171,7 +173,7 @@ const test_programs = [_]Sources{
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
     .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "android_request_tests.c", "quit_tests.c", "web_request_tests.c", "web_websocket_tests.c", "websocket_tests.c", "builtin/android_websocket_tests.c", "builtin/curl_tests.c", "builtin/framing_tests.c", "builtin/redirect_tests.c", "builtin/request_tests.c", "builtin/session_tests.c", "builtin/websocket_tests.c", "builtin/winhttp_tests.c", "headless/request_tests.c", "headless/websocket_tests.c" } },
-    .{ .dir = "mcp", .files = &.{ "builtin/protocol_tests.c", "builtin/server_tests.c", "builtin/time_tests.c", "builtin/tool_tests.c", "builtin/ui_tests.c" } },
+    .{ .dir = "mcp", .windowed = true, .files = &.{ "builtin/capture_tests.c", "builtin/protocol_tests.c", "builtin/server_tests.c", "builtin/time_tests.c", "builtin/tool_tests.c", "builtin/ui_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/hold_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "menus.c", "sounds.c" } },
@@ -222,7 +224,7 @@ const Sources = struct {
     /// a test program embeds as `<carried_library>`, to write out and load;
     /// not on the web and iOS, which load none.
     library: ?[]const u8 = null,
-    /// Whether a test program opens windows, as platform's and gfx's do: it
+    /// Whether a test program opens windows, as platform's, gfx's and mcp's do: it
     /// runs while no other windowed program does (`runAlongside`), whole.
     windowed: bool = false,
     /// The shards a test program's run on the host or the web is split
@@ -1467,8 +1469,9 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// of headless platform, gfx, network and audio, `tests/build/headless.c`,
 /// holds none of those the four builtins' files outside `base/` define, nor
 /// any of MCP's or wgpu-native's, and where the target is the host it runs, with no
-/// display. Neither holds a module's tools for an agent, its `mcp.c`. On Windows neither imports winhttp.dll, network's client, nor the
-/// headless one ws2_32.dll, MCP's sockets.
+/// display. Neither holds a module's tools for an agent, its `mcp.c`, nor the
+/// PNG encoder gfx's brings. On Windows neither imports winhttp.dll, network's
+/// client, nor the headless one ws2_32.dll, MCP's sockets.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network and MCP, or platform's, gfx's, network's and audio's devices");
     const checker = b.addExecutable(.{
@@ -1492,6 +1495,9 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     }
     headless.checkPart(.{ .dir = "mcp" }, "MCP's", "cog_mcp_builtin_register");
     headless.checkPart(.{ .file = "mcp.c" }, "the modules' tools'", "cog_platform_mcp_register");
+    // gfx's tool brings it, but on the web, which has none.
+    if (!OsDir.web.builds(o.target.result)) for ([_]PluginsProgram{ no_audio, headless }) |program|
+        program.checkPart(.{ .file = "stb_image_write.c" }, "the PNG encoder's", "cog_gfx_encode_png");
     // Its C API, the only way into it, and its own crates name wgpu. The rest of its archive is Rust's runtime, which
     // any program may hold, since a linker takes C's math functions from it.
     if (o.wgpu) |wgpu| headless.checkLibrary(wgpu.library, "wgpu-native's", "wgpuCreateInstance", "wgpu");
@@ -1616,7 +1622,7 @@ fn addSymbolCheck(b: *std.Build, step: *std.Build.Step, checker: *std.Build.Step
 /// webgpu.h's included, come last, from its own zip (`Wgpu.notices`).
 const notices = [_]Notice{
     .{ .name = "miniaudio", .files = &.{"vendor/miniaudio/LICENSE"} },
-    // stb_vorbis comes with miniaudio, stb_truetype and stb_image with gfx.
+    // stb_vorbis comes with miniaudio, stb_truetype, stb_image and stb_image_write with gfx.
     .{ .name = "stb", .files = &.{"vendor/stb/LICENSE"} },
     .{ .name = "JetBrains Mono, the default font", .files = &.{"vendor/jetbrains_mono/OFL.txt"} },
     .{ .name = "SDL_GameControllerDB, the gamepad mappings", .files = &.{"vendor/gamecontrollerdb/LICENSE"}, .only = &gamepad_database_systems },

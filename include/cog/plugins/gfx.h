@@ -667,7 +667,7 @@ typedef struct cog_gfx_api {
 
     COG_THREADSAFE cog_gfx_readback_state (*readback_poll)(cog_gfx_readback readback);   // FAILED for one pending when the device was lost
     COG_THREADSAFE cog_bytes (*readback_get_data)(cog_gfx_readback readback);   // rows tightly packed; valid until closed
-    COG_THREADSAFE cog_size (*readback_get_size)(cog_gfx_readback readback);   // a texture's region's or a frame's, in pixels; {0, 0} until READY, and for a buffer's
+    COG_THREADSAFE cog_size (*readback_get_size)(cog_gfx_readback readback);   // a texture's region's or a frame's, in pixels, from its drawing on, PENDING still; {0, 0} before, once FAILED and for a buffer's
     COG_THREADSAFE void (*readback_close)(cog_gfx_readback readback);   // frees the data, or abandons a pending read
 
     // What other plugins reach of gfx, as cog's scene and ui do, so a renderer in scene's place does the same.
@@ -766,6 +766,12 @@ COG_API void cog_gfx_builtin_register(void);
 // and READY at the next frame, with a window or without one, and shaders and pipelines once preprocessed and reflected.
 // In a real window it draws nothing and its presents never wait for the display. Requires core and platform.
 COG_API void cog_gfx_headless_register(void);
+
+// Registers gfx's tool for an agent, gfx_capture, which gives it the window's next finished frame as a PNG. A game
+// calls it after it registers MCP and gfx, whichever gfx it is, under the same flag as MCP, or
+// cog_plugin_register_builtin_mcp_tools for every module's; a static game that calls neither links none of it, the
+// PNG's encoder included. Requires core, gfx and MCP.
+COG_API void cog_gfx_mcp_register(void);
 
 static inline const cog_gfx_api *cog_gfx_api_get(void) {
     return (const cog_gfx_api *)cog_api_get(COG_GFX_API, COG_GFX_API_VERSION);

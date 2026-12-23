@@ -2008,7 +2008,7 @@ Copies texture pixels or buffer contents back to the CPU, for screenshots, picki
 
     COG_THREADSAFE cog_gfx_readback_state (*readback_poll)(cog_gfx_readback readback);   // FAILED for one pending when the device was lost
     COG_THREADSAFE cog_bytes (*readback_get_data)(cog_gfx_readback readback);   // rows tightly packed; valid until closed
-    COG_THREADSAFE cog_size (*readback_get_size)(cog_gfx_readback readback);   // a texture's region's or a frame's, in pixels; {0, 0} until READY, and for a buffer's
+    COG_THREADSAFE cog_size (*readback_get_size)(cog_gfx_readback readback);   // a texture's region's or a frame's, in pixels, from its drawing on, PENDING still; {0, 0} before, once FAILED and for a buffer's
     COG_THREADSAFE void (*readback_close)(cog_gfx_readback readback);   // frees the data, or abandons a pending read
 ```
 
@@ -2125,9 +2125,17 @@ void cog_gfx_builtin_register(void);
 // and READY at the next frame, with a window or without one, and shaders and pipelines once preprocessed and reflected.
 // In a real window it draws nothing and its presents never wait for the display. Requires core and platform.
 void cog_gfx_headless_register(void);
+
+// Registers gfx's tool for an agent, gfx_capture, which gives it the window's next finished frame as a PNG. A game
+// calls it after it registers MCP and gfx, whichever gfx it is, under the same flag as MCP, or
+// cog_plugin_register_builtin_mcp_tools for every module's; a static game that calls neither links none of it, the
+// PNG's encoder included. Requires core, gfx and MCP.
+void cog_gfx_mcp_register(void);
 ```
 
-**Requires:** core, platform, and fs, which a shader's includes are read through. **Uses if present:** none.
+`gfx_capture`, the tool `cog_gfx_mcp_register` registers, gives an agent the window's next finished frame, as `read_frame` reads it, as a PNG of the window's full size: in the answer, or at the absolute `path` the agent gives, written over what is there. See A picture in architecture.md.
+
+**Requires:** core, platform, and fs, which a shader's includes are read through; `gfx_capture` requires MCP too. **Uses if present:** none.
 
 ## audio
 
@@ -3889,9 +3897,11 @@ typedef struct cog_mcp_api {
     void (*call_begin_list)(cog_mcp_call call, const char *name);
     void (*call_end_list)(cog_mcp_call call);
     void (*call_write_json)(cog_mcp_call call, const char *name, const char *json);   // name NULL in an object: an object whose fields join its own
+    void (*call_write_picture)(cog_mcp_call call, cog_bytes png);                     // copied; beside the object, wherever it is called, and one at most
     bool (*call_fail)(cog_mcp_call call, const char *text);                           // the tool's error, in the answer's place; returns true, to return at once
 
     uint64_t (*call_get_update)(cog_mcp_call call);   // how many updates have run
+    void (*call_keep_update)(cog_mcp_call call);      // the answer's "update" is the number now, not at its end; the last call counts
 } cog_mcp_api;
 
 #define COG_MCP_API         "cog.mcp"
@@ -3923,6 +3933,8 @@ A tool's author must know:
 - **A tool that needs more frames returns false** and is called again the next frame, with the same `state`, which is freed once it has answered. What it wrote stays in the answer, and it may go on writing it. It waits for nothing itself, since it runs on the main thread: whatever takes long is a job it looks at each frame.
 - **A call that has not answered is given up** 30 seconds after it came, by the machine's clock, so while the game is paused too; as the agent hangs up; and as the game quits. `cancel` then runs once, on the main thread with no update running, as `call` does, and frees or takes back what the tool holds: the `state` is freed after it, and what was got from the call stays valid until it returns. Where the game quits before the tool was called at all, the `state` it is given is still zeroed. It never runs once the tool has answered. As the game quits it runs in MCP's `shutdown`, so before that of a plugin registered before MCP and after that of one registered later.
 - **`"update"` is MCP's,** written last in every answer, so a tool writes no field of that name. A list or an object still open as the tool answers is closed.
+- **A picture is a PNG,** one an answer, and goes beside the object, whatever list or object is open. Bytes that are no PNG, and a second picture, set the last error. MCP refuses no size, though an agent may: Claude Code takes no answer over 16 MiB, about 12 MB of PNG. A call that fails has no picture.
+- **An answer that describes a moment before its end,** as a picture does the frame it was drawn in, calls `call_keep_update` at that moment, and `"update"` is the number it was then. `call_get_update` goes on giving the number now.
 - **A 64-bit id is written as a string,** since a JSON number may lose its last digits.
 - **`call_write_json` checks what it is given,** and leaves out a text that is not one JSON value.
 

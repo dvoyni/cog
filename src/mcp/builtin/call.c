@@ -46,6 +46,7 @@ void cog_mcp_call_close(cog_mcp_open_call *call) {
     core_api->free(call->state);
     core_api->free(call->failure);
     core_api->free(call->answer.ptr);
+    cog_mcp_picture_free(&call->picture);
     core_api->free(call);
 }
 
@@ -215,6 +216,17 @@ static void call_write_json(cog_mcp_call call, const char *name, const char *jso
         cog_mcp_json_write_value(&open->answer, nullptr, (cog_mcp_text){value.ptr + 1, value.size - 2});
 }
 
+static void call_write_picture(cog_mcp_call call, cog_bytes png) {
+    static const uint8_t signature[] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+    const char *function = "mcp_api->call_write_picture";
+    cog_mcp_open_call *open = find_call(function, call);
+    if (!open) return;
+    if (!png.ptr || png.size < sizeof signature || memcmp(png.ptr, signature, sizeof signature) != 0)
+        core_api->fail_at_call(function, "the bytes are no PNG");
+    else if (open->picture.png) core_api->fail_at_call(function, "the answer has a picture already");
+    else cog_mcp_picture_start(&open->picture, png);
+}
+
 static bool call_fail(cog_mcp_call call, const char *text) {
     cog_mcp_open_call *open = find_call("mcp_api->call_fail", call);
     if (!open) return true;
@@ -225,6 +237,13 @@ static bool call_fail(cog_mcp_call call, const char *text) {
 
 static uint64_t call_get_update(cog_mcp_call call) {
     return find_call("mcp_api->call_get_update", call) ? current_update : 0;
+}
+
+static void call_keep_update(cog_mcp_call call) {
+    cog_mcp_open_call *open = find_call("mcp_api->call_keep_update", call);
+    if (!open) return;
+    open->is_update_kept = true;
+    open->kept_update = current_update;
 }
 
 // ---- running them
@@ -238,6 +257,10 @@ static void give_up(cog_mcp_open_call *open) {
     cancel(open);
 }
 
+bool cog_mcp_call_has_answer(const cog_mcp_open_call *call) {
+    return call->has_ended && (call->failure || cog_mcp_picture_is_ready(&call->picture));
+}
+
 void cog_mcp_calls_run(uint64_t updates) {
     current_update = updates;
     for (cog_mcp_open_call *open = first_call; open; open = open->next) {
@@ -249,7 +272,8 @@ void cog_mcp_calls_run(uint64_t updates) {
         }
         while (open->depth) end_innermost(open);
         // Last, so that it counts should the tool have written one of its own.
-        cog_mcp_json_write_integer(&open->answer, "update", (int64_t)updates);
+        uint64_t update = open->is_update_kept ? open->kept_update : updates;
+        cog_mcp_json_write_integer(&open->answer, "update", (int64_t)update);
         cog_mcp_json_end_object(&open->answer);
         open->has_ended = true;
     }
@@ -274,8 +298,10 @@ static const cog_mcp_api api = {
     .call_begin_list = call_begin_list,
     .call_end_list = call_end_list,
     .call_write_json = call_write_json,
+    .call_write_picture = call_write_picture,
     .call_fail = call_fail,
     .call_get_update = call_get_update,
+    .call_keep_update = call_keep_update,
 };
 
 // cog's MCP, in the place of whatever is there.

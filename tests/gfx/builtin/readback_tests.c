@@ -126,7 +126,7 @@ TEST(the_windows_target_cleared_to_red_reads_back_exactly_in_the_screen_formats_
 static cog_gfx_readback started;
 static cog_gfx_readback_state state_at_start;
 static cog_bytes data_at_start = {.size = 1};
-static cog_size size_at_start = {1, 1};
+static cog_size size_at_start;
 
 static void render_reading_once(void *, cog_gfx_texture target) {
     if (started.id) return;
@@ -146,7 +146,7 @@ static void check_polled(void) {
     CHECK_EQ_INT(COG_GFX_READBACK_PENDING, state_at_start);
     CHECK_EQ_PTR(nullptr, data_at_start.ptr);
     CHECK_EQ_UINT(0, data_at_start.size);
-    CHECK_EQ_INT(0, size_at_start.w);
+    CHECK_EQ_INT(4, size_at_start.w); // drawn, so known already
     // Offscreen, the step that started it waited for the GPU.
     CHECK_EQ_INT(COG_GFX_READBACK_READY, gfx_api->readback_poll(started));
     cog_bytes data = gfx_api->readback_get_data(started);

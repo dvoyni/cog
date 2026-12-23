@@ -1044,9 +1044,11 @@ cog_gfx_readback_object *cog_gfx_readback_start(cog_gfx_readback *handle);
 // Whether readback, not yet landed, was closed, so nobody will read what it lands.
 bool cog_gfx_readback_is_closed(cog_gfx_readback_object *readback);
 
-// Lands readback with data, from core_api->alloc, which it takes, and the size of its pixels, {0, 0} for a buffer's;
-// with no data, FAILED. Gives up the copy's reference.
-void cog_gfx_readback_land(cog_gfx_readback_object *readback, cog_bytes data, cog_size size);
+// Gives readback, not yet landed, the size of its pixels, once they are drawn; a buffer's has none.
+void cog_gfx_readback_set_size(cog_gfx_readback_object *readback, cog_size size);
+
+// Lands readback with data, from core_api->alloc, which it takes; with no data, FAILED. Gives up the copy's reference.
+void cog_gfx_readback_land(cog_gfx_readback_object *readback, cog_bytes data);
 
 // Registers gfx's loaders, for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and "*.bin": plugin.c's, called by an
 // implementation's register function. Each creates through the registry's gfx.

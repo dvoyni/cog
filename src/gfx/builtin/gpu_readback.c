@@ -27,7 +27,6 @@ typedef struct copy {
     size_t bytes;            // the staging buffer's
     size_t padded_row_bytes; // its rows'
     size_t row_bytes, rows;  // the region's
-    cog_size size;           // the region's, in pixels; {0, 0} for a buffer's
     size_t first;            // its first byte in the staging buffer
     struct copy *next;       // the frame's next, until mapped
 } copy;
@@ -62,7 +61,7 @@ static void mapped(WGPUMapAsyncStatus status, WGPUStringView message, void *to, 
     }
     wgpuBufferRelease(c->buffer);
     staging_buffers--;
-    cog_gfx_readback_land(c->readback, data, c->size);
+    cog_gfx_readback_land(c->readback, data);
     core_api->free(c);
 }
 
@@ -104,7 +103,6 @@ void cog_gfx_encode_texture_read(const cog_gfx_object *texture, const cog_gfx_re
         .padded_row_bytes = padded_row_bytes,
         .row_bytes = (size_t)r.size.w * plan->pixel_bytes,
         .rows = (size_t)r.size.h,
-        .size = r.size,
         .first = (size_t)(r.y - copied.y) * padded_row_bytes + (size_t)(r.x - copied.x) * plan->pixel_bytes,
     });
     // DEPTH32F, the one depth format read, has its depth alone, which All copies.
@@ -180,20 +178,22 @@ void cog_gfx_encode_frame_reads(const cog_gfx_object *screen) {
     COG_ASSERT(resolved);
     while (asked_frames) {
         cog_gfx_readback_object *readback = take_asked_frame();
-        if (!resolved || cog_gfx_readback_is_closed(readback))
-            cog_gfx_readback_land(readback, (cog_bytes){}, (cog_size){});
-        else
-            cog_gfx_encode_texture_read(screen, &plan, readback, read_frame_call);
+        if (!resolved || cog_gfx_readback_is_closed(readback)) {
+            cog_gfx_readback_land(readback, (cog_bytes){});
+            continue;
+        }
+        cog_gfx_readback_set_size(readback, plan.region.size);
+        cog_gfx_encode_texture_read(screen, &plan, readback, read_frame_call);
     }
 }
 
 void cog_gfx_readbacks_abandon(void) {
-    while (asked_frames) cog_gfx_readback_land(take_asked_frame(), (cog_bytes){}, (cog_size){});
+    while (asked_frames) cog_gfx_readback_land(take_asked_frame(), (cog_bytes){});
     for (copy *c = copies, *next; c; c = next) {
         next = c->next;
         wgpuBufferRelease(c->buffer);
         staging_buffers--;
-        cog_gfx_readback_land(c->readback, (cog_bytes){}, (cog_size){});
+        cog_gfx_readback_land(c->readback, (cog_bytes){});
         core_api->free(c);
     }
     copies = nullptr;

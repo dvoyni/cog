@@ -29,7 +29,7 @@ typedef struct cog_mcp_text {
 // for nothing, and allocates nothing while no agent calls.
 void cog_mcp_server_run_frame(void);
 
-// Sends the answers of the calls that have ended, and gives up those whose agent has hung up. Called with no update
+// Sends the answers of the calls that have one, and gives up those whose agent has hung up. Called with no update
 // running, since a tool's cancel may change what an update does.
 void cog_mcp_server_end_calls(void);
 
@@ -167,6 +167,23 @@ bool cog_mcp_arguments_read(cog_mcp_arguments *arguments, const cog_mcp_tool_des
                             char *problem, size_t problem_size);
 void cog_mcp_arguments_free(cog_mcp_arguments *arguments);
 
+// ---- An answer's picture (picture.c)
+
+typedef struct cog_mcp_picture {
+    uint8_t *png; // NULL for no picture
+    size_t png_size;
+    char *base64; // a string of JSON, once the job is done
+    size_t base64_size;
+    cog_job job;
+} cog_mcp_picture;
+
+// Copies a PNG and has a job encode it. The picture stays where it is until it is freed.
+void cog_mcp_picture_start(cog_mcp_picture *picture, cog_bytes png);
+
+// Whether it is encoded, or there is none.
+bool cog_mcp_picture_is_ready(const cog_mcp_picture *picture);
+void cog_mcp_picture_free(cog_mcp_picture *picture);
+
 // ---- Calls (call.c)
 
 // The seconds of the machine's clock a call may stay open, since a paused game's own time stands still. Set by a test.
@@ -188,6 +205,9 @@ typedef struct cog_mcp_open_call {
     cog_mcp_json_writer answer;
     bool is_list[64];               // whether each object or list open in the answer is a list; the first is the answer
     size_t depth;                   // the innermost's place there
+    cog_mcp_picture picture;
+    bool is_update_kept;            // the tool said which moment its answer describes
+    uint64_t kept_update;           // how many updates had run at it
 } cog_mcp_open_call;
 
 // Registers the api under COG_MCP_API.
@@ -200,13 +220,16 @@ cog_mcp_open_call *cog_mcp_call_open(const cog_mcp_tool_desc *tool, const cog_mc
 // Frees a call, and has its tool cancel it first where it has not ended.
 void cog_mcp_call_close(cog_mcp_open_call *call);
 
+// Whether the answer of a call may be sent: it has ended, and its picture is encoded.
+bool cog_mcp_call_has_answer(const cog_mcp_open_call *call);
+
 // Runs the tool of each open call once, in the order they came, and gives up those open too long.
 void cog_mcp_calls_run(uint64_t updates);
 
 // ---- The protocol (protocol.c)
 
 // Answers a POST's message, writing the answer's body where it has one, and returns its HTTP status; or opens the call
-// it makes of a tool, in *call, whose answer cog_mcp_protocol_answer_call writes once it has ended.
+// it makes of a tool, in *call, whose answer cog_mcp_protocol_answer_call writes once cog_mcp_call_has_answer says so.
 int cog_mcp_protocol_answer(const cog_mcp_request *request, cog_mcp_json_writer *answer, cog_mcp_open_call **call);
 int cog_mcp_protocol_answer_call(const cog_mcp_open_call *call, cog_mcp_json_writer *answer);
 

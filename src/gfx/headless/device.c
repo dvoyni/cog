@@ -180,7 +180,7 @@ void cog_gfx_headless_present_offscreen(void) {
     cog_gfx_end_open_pass();
     cog_gfx_generate_written_mips();
     for (uint32_t i = 0; i < pending_reads.count; i++)
-        cog_gfx_readback_land(pending_reads.items[i], (cog_bytes){}, (cog_size){});
+        cog_gfx_readback_land(pending_reads.items[i], (cog_bytes){});
     pending_reads.count = 0;
 }
 
