@@ -37,7 +37,7 @@ What a plugin gives the registry for each API it implements: given the implement
 _Avoid_: plugin constructor, factory, ctor, binding
 
 **Lifetime**:
-What a plugin does as the main loop starts, at each frame, as the app suspends and resumes, and as the loop ends. It is the plugin's, never an API's: every plugin registered lives its own, whoever implements its APIs by then.
+What a plugin does as the main loop starts, at each frame, between updates, as the app suspends and resumes, and as the loop ends. It is the plugin's, never an API's: every plugin registered lives its own, whoever implements its APIs by then.
 _Avoid_: lifecycle, hooks, update
 
 **Carried file**:
