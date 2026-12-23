@@ -344,6 +344,9 @@ void cog_gfx_object_drop(cog_gfx_object *object);
 // The layers WebGPU guarantees a texture, which bound an atlas's pages.
 constexpr uint32_t cog_gfx_max_pages = 256;
 
+// The largest an atlas's page may be, in pixels a side, which WebGPU guarantees every device a texture of.
+constexpr uint32_t cog_gfx_max_page_size = 8192;
+
 // A write of pixels into a region of one mip of one layer, cube face or 3D slice of a texture, such as a sprite's into
 // its atlas's page, or of bytes into a buffer at an offset. A texture whose layers were raised since it was made grows
 // first, as the hooks' grow_texture grows it.
@@ -589,12 +592,14 @@ void cog_gfx_draw_reset(void);
 // Images (api.md, Textures; architecture.md, Graphics and External libraries): a PNG or JPEG file decoded into
 // pixels. Natively stb_image decodes it, in stb_image.c, whose internal linkage keeps every call to it there, at once.
 // On the web the browser decodes it, in web/image.c, off the main thread, and keeps what it decoded, which a write
-// copies into its place on the GPU (cog_gfx_write's bitmap), so its pixels never reach the game's memory.
+// copies into its place on the GPU (cog_gfx_write's bitmap), so its pixels reach the game's memory only for an image
+// transform, which reads them with cog_gfx_image_read_pixels.
 typedef struct cog_gfx_image {
     cog_size size;
-    uint8_t *pixels; // natively: RGBA8, rows from the top, tightly packed, from core_api->alloc; NULL on the web
-    // On the web, in pixels' place: cog.js's image, the browser's decode under way until it is DECODED, then what it
-    // decoded; 0 before the decode starts, and natively.
+    // RGBA8, rows from the top, tightly packed, from core_api->alloc; NULL on the web until read.
+    uint8_t *pixels;
+    // On the web, in pixels' place until they are read: cog.js's image, the browser's decode under way until it is
+    // DECODED, then what it decoded; 0 before the decode starts, and natively.
     uint32_t browser_image;
 } cog_gfx_image;
 
@@ -614,6 +619,11 @@ const char *cog_gfx_image_kind(cog_bytes file);
 // JPEG, "not a PNG or JPEG", or that does not decode, such as a truncated one. What image holds is the caller's to let
 // go of with cog_gfx_image_release, or to hand on. Any thread's.
 cog_gfx_image_state cog_gfx_image_decode(cog_bytes file, cog_gfx_image *image, char *why, size_t why_size);
+
+// Has image, DECODED, hold its pixels in the game's memory, as natively it does already: on the web they are copied back
+// from the browser, alpha exact and the colours of nearly transparent pixels rounded, and its browser image let go of.
+// False, with why, a phrase, where the browser does not give them. Any thread's.
+bool cog_gfx_image_read_pixels(cog_gfx_image *image, char *why, size_t why_size);
 
 // Lets go of what image holds, its pixels or its browser image, and zeroes it. Any thread's.
 void cog_gfx_image_release(cog_gfx_image *image);
@@ -718,15 +728,16 @@ bool cog_gfx_pages_place(cog_gfx_pages *pages, cog_size size, uint32_t *page, in
 void cog_gfx_pages_free(cog_gfx_pages *pages, uint32_t page, int32_t x, int32_t y);
 
 // Atlases (api.md, Atlases; architecture.md, Graphics, Atlases): pages, the layers of a 2D array texture whose handle,
-// from core_api->new_resource_id, is put as the atlas's part, and never changes. A sprite inserted is placed at once, or,
-// into an atlas whose id still loads, by a background job item once the atlas exists; its pixels are written after.
+// from core_api->new_resource_id, is put as the atlas's part, and never changes. A sprite inserted is placed at once,
+// or, into an atlas whose id still loads, by a background job item once the atlas exists; its pixels are written after.
 // A sprite from an image is placed by a background job item once the atlas exists and its file has decoded, through
-// cog_gfx_image_decode, with cog_gfx_image_decodes_held holding it as it holds image textures. A sprite's updates are
-// held until its first write is queued, then queued after it, in order. Its cell is given back once its handle has let
-// it go and its writes have run, so no write of it lands on a later sprite's.
-// A page added raises the texture's layers, and the write into it makes the GPU texture again with them, as
-// the hooks' grow_texture does. A sprite's write fills its cell, as cog_gfx_fill_cell fills it. An atlas of N mips
-// aligns its cells to 2^(N-1) pixels and pads its sprites by at least as many.
+// cog_gfx_image_decode, with cog_gfx_image_decodes_held holding it as it holds image textures, and, inserted with a
+// transform, its pixels gone through it in that item, their size the sprite's. A sprite's updates are held until its
+// first write is queued, then queued after it, in order. Its cell is given back once its handle has let it go and its
+// writes have run, so no write of it lands on a later sprite's. A page added raises the texture's layers, and the write
+// into it makes the GPU texture again with them, as the hooks' grow_texture does. A sprite's write fills its cell, as
+// cog_gfx_fill_cell fills it. An atlas of N mips aligns its cells to 2^(N-1) pixels and pads its sprites by at least as
+// many.
 
 extern const cog_resource_type cog_gfx_atlas_resource, cog_gfx_sprite_resource;
 
@@ -817,8 +828,8 @@ cog_gfx_glyph_raster cog_gfx_face_sdf(const cog_gfx_face *face, uint32_t glyph, 
 cog_gfx_glyph_raster cog_gfx_face_coverage(const cog_gfx_face *face, uint32_t glyph, float raster_size,
                                            int32_t padding);
 
-// The distance transform of cog_gfx_face_sdf, sdf.c's: from coverage, 2 × size.w by 2 × size.h bytes, writes size.w
-// × size.h SDF bytes of spread SDF pixels into sdf.
+// The distance transform of cog_gfx_face_sdf and gfx_image_make_sdf, sdf.c's: from coverage, 2 × size.w by 2 × size.h
+// bytes, writes size.w × size.h SDF bytes of spread SDF pixels into sdf.
 void cog_gfx_sdf_from_coverage(const uint8_t *coverage, cog_size size, float spread, uint8_t *sdf);
 
 extern const cog_resource_type cog_gfx_font_resource;
@@ -1050,6 +1061,10 @@ cog_gfx_sprite gfx_atlas_insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes
                                 const cog_gfx_sprite_desc *desc);
 cog_gfx_sprite gfx_atlas_insert_image(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
                                       const cog_gfx_sprite_desc *desc);
+cog_gfx_sprite gfx_atlas_insert_image_transformed(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
+                                                  cog_gfx_image_transform_fn transform, void *payload,
+                                                  const cog_gfx_sprite_desc *desc);
+void *gfx_image_make_sdf(void *payload, const uint8_t *rgba, cog_size size, cog_size *out_size);
 cog_gfx_sprite gfx_sprite_get(const char *id);
 void gfx_sprite_update(cog_gfx_sprite sprite, cog_bytes pixels);
 void gfx_sprite_destroy(cog_gfx_sprite sprite);

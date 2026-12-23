@@ -323,6 +323,12 @@ static void print_texture(const char *name, cog_gfx_texture texture) {
     printf("%s: state %d, %d x %d, down to %d x %d\n", name, state, size.w, size.h, last.w, last.h);
 }
 
+// Pixels for the image's own size, or none where payload is NULL.
+static void *make_clear(void *payload, const uint8_t *, cog_size size, cog_size *out_size) {
+    *out_size = size;
+    return payload ? core_api->alloc_zero((size_t)(size.w * size.h) * 4) : nullptr;
+}
+
 static void print_atlases(void) {
     // A page has room for one of these, so each adds a page but the first.
     cog_gfx_atlas atlas = gfx_api->atlas_create(
@@ -335,7 +341,19 @@ static void print_atlases(void) {
     for (size_t i = 0; i < COUNT(sprites); i++) print_sprite("sprite", sprites[i]);
     print_sprite("image sprite",
                  gfx_api->atlas_insert_image(core_api->new_resource_id(), atlas, COG_BYTES(rgba_png), nullptr));
+    print_sprite("transformed sprite",
+                 gfx_api->atlas_insert_image_transformed(core_api->new_resource_id(), atlas, COG_BYTES(rgba_png),
+                                                         make_clear, &atlas, nullptr));
+    print_sprite("failed transform",
+                 gfx_api->atlas_insert_image_transformed(core_api->new_resource_id(), atlas, COG_BYTES(rgba_png),
+                                                         make_clear, nullptr, nullptr));
     print_texture("pages", gfx_api->atlas_get_texture(atlas));
+    cog_gfx_atlas fields =
+        gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_R8});
+    static const float spread = 3;
+    print_sprite("field", gfx_api->atlas_insert_image_transformed(core_api->new_resource_id(), fields,
+                                                                  COG_BYTES(rgba_png), gfx_api->image_make_sdf,
+                                                                  (void *)&spread, nullptr));
 }
 
 static void describing_text(void) {
@@ -457,7 +475,9 @@ TEST(headless_gfx_gives_textures_and_sprites_builtins_sizes_states_and_placement
     SPAWN(describes_resources_on_headless, &headless);
     check_same(&builtin, &headless,
                (const char *const[]){"picture: state 1, 4 x 4", "\"bad/corrupt.png\"", "\"bad/cut.png\"",
-                                     "\"bad/no_font.ttf\"", "page 2 at", "pages: state 1", nullptr});
+                                     "\"bad/no_font.ttf\"", "page 2 at", "transformed sprite: state 1, 4 x 4",
+                                     "failed transform: state 2", "its transform returned NULL", "pages: state 1",
+                                     "field: state 1, 5 x 5", nullptr});
 }
 
 TEST_CHILD(describes_text_on_builtin) {

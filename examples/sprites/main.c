@@ -1,8 +1,8 @@
 // The sprites and flipbooks example, on the world, its frame shaped as a binding's: thousands of sprites moved by one
 // query walk, spawned and despawned a wave at a time through one command buffer, one drain and one scene_api->update,
-// whatever their number. One window, a pixel-perfect orthographic camera, and one atlas whose sprites are all made from
-// pixels in code, so it reads no files. Everything is pixel art at a whole-number zoom, as large as fits the window. It
-// is drawn by the default render, since it sets no render callback of its own. What to look for:
+// whatever their number. One window, a pixel-perfect orthographic camera, and one atlas whose sprites are made from
+// pixels in code, but for a star read from star.png. Everything is pixel art at a whole-number zoom, as large as fits
+// the window. It is drawn by the default render, since it sets no render callback of its own. What to look for:
 //
 // - Waves of 400 sparks, each tinted its own colour, bursting out from a point and drifting about the window above the
 //   ground strip, bouncing off its sides. A new wave comes every 1.5 seconds and the oldest goes once 8 are out, so
@@ -18,13 +18,17 @@
 //   pixel behind a glowing orange edge and comes back, at its own pace, the shader timing it from the scene's clock,
 //   so the game writes nothing to them a frame. The runner shows that a custom material plays a flipbook unchanged.
 //   The material binds no atlas: it samples the one scene binds in group 3, through cog_sprite_sample.
+// - Between the panels and the dissolving critters, a gold star with a smooth blue halo around it, which swells and
+//   shrinks, and a thin light line that keeps to the star's outline. The halo is a sprite of its own, the star's
+//   distance field, made from star.png as it loads, under a material whose shader turns the field into distances.
 // - A runner on the ground strip playing a run cycle, a flipbook of 8 frames of uneven durations and sizes, standing on
 //   its feet in each. Its speed eases from 0.4 to 1.6 times and back every 8 seconds, its legs and its pace along the
 //   strip together, moved by the same walk as the sparks and the critters, and it turns at the strip's ends. Each time
 //   a foot lands, frames 0 and 4, the log reads
 //   "run cycle: foot down, frame <n> at <s> s into the cycle, speed <x>".
-// - Every sprite above but the dissolving ones shares scene's sprite material and the atlas, the runner too, so they
-//   draw as one instanced draw; the four dissolving ones share theirs, and draw as a second.
+// - Every sprite above but the dissolving ones and the halo shares scene's sprite material and the atlas, the runner
+//   too, so they draw as one instanced draw; the four dissolving ones share theirs, and draw as a second, and the halo,
+//   behind them all, as a third.
 // - No error in the log, even while the run cycle's frames still load.
 //
 // The run cycle is a sprite sheet: a container whose one loader, registered without reading a file, draws each frame,
@@ -262,6 +266,53 @@ static void load_run_sheet(void *, cog_resource res, const char *, cog_bytes, bo
     scene_api->animation_create_flipbook(res, frames, RUN_FRAMES, run_durations, 0);
 }
 
+// ---- the star and its halo: an image, and its distance field made as it loads
+
+#define STAR "star.png"
+#define STAR_FIELD STAR "#field"
+
+// The star's size, and how far its field reaches past it, both in its pixels, as much as its halo needs.
+enum { STAR_SIZE = 32 };
+static const float HALO_SPREAD = 10;
+
+// The fields' atlas: distances in one channel, sampled linearly so they stay smooth between its pixels.
+static cog_gfx_atlas fields;
+
+// The star's loader: the image into the atlas, under its own id, and its distance field into the fields', under a
+// sub-id. The spread is static, so it outlives the transform whatever becomes of the sprite. On a reload after device
+// loss, the same calls refill both.
+static void load_star(void *, cog_resource res, const char *, cog_bytes file, bool) {
+    gfx_api->atlas_insert_image(res, atlas, file, nullptr);
+    gfx_api->atlas_insert_image_transformed(core_api->resource_id(STAR_FIELD), fields, file, gfx_api->image_make_sdf,
+                                            (void *)&HALO_SPREAD, nullptr);
+}
+
+// The halo: how far each of its fragments is from the star's outline, in the star's pixels, read from its field; blue
+// fading out from the outline to a reach that swells and shrinks, and a light line beside it. SPREAD is HALO_SPREAD.
+static const char halo_wgsl[] =
+    "#include cog:wgsl/scene\n"
+    "#include cog:wgsl/sprite\n"
+    "#const SPREAD=1\n"
+    "struct Fragment {\n"
+    "    @builtin(position) position: vec4f,\n"
+    "    @location(0) uv: vec2f,\n"
+    "    @location(1) @interpolate(flat) instance: u32,\n"
+    "}\n"
+    "@vertex fn vs_color(@builtin(instance_index) instance: u32, @location(0) position: vec3f,\n"
+    "                    @location(2) uv: vec2f) -> Fragment {\n"
+    "    let at = cog_sprite_position(instance, position);\n"
+    "    return Fragment(scene.projection * scene.view * cog_world(instance) * vec4f(at, 1.0), uv, instance);\n"
+    "}\n"
+    "@fragment fn fs_color(in: Fragment) -> @location(0) vec4f {\n"
+    "    // Above 0 inside the star, below 0 outside it.\n"
+    "    let distance = (cog_sprite_sample(in.instance, in.uv).r * 255.0 / 128.0 - 1.0) * f32(SPREAD);\n"
+    "    let reach = f32(SPREAD) * (0.75 + 0.2 * sin(scene.time * 2.0));\n"
+    "    let glow = smoothstep(-reach, 0.0, distance);\n"
+    "    let line = smoothstep(-1.75, -1.25, distance);\n"
+    "    let tint = cog_sprite_color(cog_sprite(in.instance));\n"
+    "    return vec4f(mix(tint.rgb, vec3f(0.8, 0.95, 1.0), line), tint.a * max(0.8 * glow, line));\n"
+    "}\n";
+
 // ---- the dissolve: a custom sprite material extending the sprite with fields of its own
 
 // The dissolve's own fields, its instance component, as WGSL lays out Dissolve: the pace and phase of its crumbling,
@@ -334,9 +385,9 @@ static cog_query walkers;
 // view's top. The critters and the runner, with no velocity along Y, only turn at its sides.
 enum { GROUND_TOP = -76, WALK_SIDE = VIEW_WIDTH / 2 - 8, WALK_BOTTOM = GROUND_TOP + 6, WALK_TOP = VIEW_HEIGHT / 2 - 6 };
 
-// Depths, back to front: the panels and the ground strip, the sparks, the critters and the runner, then the dissolving
-// ones, so the atlas's sprites are one run of a material and the dissolving ones another.
-static const float BACK = -3, DRIFTING = -2, WALKING = -1, FRONT = 0;
+// Depths, back to front: the halo, the panels and the ground strip, the sparks, the critters, the star and the runner,
+// then the dissolving ones, so the atlas's sprites are one run of a material and the dissolving ones another.
+static const float GLOWING = -4, BACK = -3, DRIFTING = -2, WALKING = -1, FRONT = 0;
 
 // A transform at x, y, z, mirrored for a negative x_scale.
 static cog_transform placed(float x, float y, float z, float x_scale) {
@@ -354,8 +405,9 @@ static const cog_color tints[] = {{255, 120, 120, 255}, {255, 200, 90, 255}, {14
                                   {110, 200, 255, 255}, {200, 140, 255, 255}, WHITE};
 enum { TINTS = sizeof tints / sizeof tints[0] };
 
-// The sprites besides the waves: the crowd, the panels, the ground strip, the runner and the dissolving ones.
-enum { CROWD = 40, FIXED = CROWD + 8 };
+// The sprites besides the waves: the crowd, the panels, the ground strip, the star, its halo, the runner and the
+// dissolving ones.
+enum { CROWD = 40, FIXED = CROWD + 10 };
 
 // Records the next wave into buffer: WAVE sparks bursting out from one point, each its own way and tint, and the
 // oldest wave's destruction where WAVES are out.
@@ -465,6 +517,7 @@ int main(void) {
 
     atlas = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
+    fields = gfx_api->atlas_create(core_api->new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_R8});
     spark = make_spark();
     cog_gfx_sprite critter = make_critter(), panel = make_panel(), ground = make_ground();
 
@@ -472,6 +525,10 @@ int main(void) {
     cog_plugin_register_loader(RUN_SHEET, false, load_run_sheet, nullptr);
     cog_gfx_sprite standing = gfx_api->sprite_get(RUN_SHEET "#frame/0");
     run = scene_api->animation_get(RUN_SHEET);
+
+    // The star, and its field, which its loader makes with it.
+    cog_plugin_register_loader(STAR, true, load_star, nullptr);
+    cog_gfx_sprite star = gfx_api->sprite_get(STAR), star_field = gfx_api->sprite_get(STAR_FIELD);
 
     world = ecs_api->world_create();
     scene = scene_api->create(world);
@@ -484,6 +541,12 @@ int main(void) {
         .shader = gfx_api->shader_create(core_api->new_resource_id(), dissolve_wgsl, nullptr, 0),
         .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true, .instance_component = dissolve_component});
 
+    char spread_define[32];
+    snprintf(spread_define, sizeof spread_define, "SPREAD=%d", (int)HALO_SPREAD);
+    cog_material halo = scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){
+        .shader = gfx_api->shader_create(core_api->new_resource_id(), halo_wgsl, (const char *[]){spread_define}, 1),
+        .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true});
+
     // Everything but the waves, through one buffer. One unit is one art pixel, the origin at the window's centre, +Y up,
     // once the first update gives the camera its height.
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
@@ -491,13 +554,24 @@ int main(void) {
     ecs_api->command_buffer_create_entities(buffer, 1, (cog_component[]){scene_api->camera_component()}, (const void *[]){&view}, 1,
                                             &camera);
 
-    // The panels and the ground strip, behind the rest.
-    cog_transform transforms[] = {placed(-120, -14, BACK, 1), placed(-20, -14, BACK, 1), placed(0, -80, BACK, 1)};
+    // The panels and the ground strip, behind the rest, and the star.
+    cog_transform transforms[] = {placed(-120, -14, BACK, 1), placed(-20, -14, BACK, 1), placed(0, -80, BACK, 1),
+                                  placed(36, -28, WALKING, 1)};
     cog_sprite sprites[] = {{panel, {128, 40}, WHITE},
                             {panel, {48, 72}, WHITE},
-                            {ground, {VIEW_WIDTH, 8}, WHITE}};
-    ecs_api->command_buffer_create_entities(buffer, 3, (cog_component[]){scene_api->transform_component(), scene_api->sprite_component()},
+                            {ground, {VIEW_WIDTH, 8}, WHITE},
+                            {star, {0, 0}, WHITE}};
+    ecs_api->command_buffer_create_entities(buffer, 4, (cog_component[]){scene_api->transform_component(), scene_api->sprite_component()},
                                             (const void *[]){transforms, sprites}, 2, nullptr);
+
+    // The star's halo, behind it. A field's pixel covers 2 by 2 of the image's, so it is drawn at the image's size
+    // and the spread past every side, and, both pivots at their centres, in the same place.
+    static const float HALO_SIZE = STAR_SIZE + 2 * HALO_SPREAD;
+    cog_transform halo_transform = placed(36, -28, GLOWING, 1);
+    cog_sprite halo_sprite = {star_field, {HALO_SIZE, HALO_SIZE}, {70, 150, 255, 255}};
+    ecs_api->command_buffer_create_entities(
+        buffer, 1, (cog_component[]){scene_api->transform_component(), scene_api->sprite_component(), scene_api->material_component()},
+        (const void *[]){&halo_transform, &halo_sprite, &halo}, 3, nullptr);
 
     // The crowd walks across the top, each critter its own way, at its own pace.
     cog_transform crowd_transforms[CROWD];
