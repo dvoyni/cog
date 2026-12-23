@@ -601,6 +601,11 @@ jobs:
         run: |
           zig build examples -Dtarget=aarch64-ios-simulator 2>&1 | tee -a zig-build.log
           tests/build/simulator_app.sh zig-out/bin/cogtool zig-out/examples/minimal zig-out/cog-*-ios-aarch64-simulator-debug.zip 2>&1 | tee -a zig-build.log
+      # Pop, the example in Zig, built and bundled by cog.addBundle, starts
+      # there the same way, and logs that it has drawn everything it loads.
+      - name: Simulator app in Zig
+        if: ${{ !cancelled() }}
+        run: zig build run-pop -Dtarget=aarch64-ios-simulator 2>&1 | tee -a zig-build.log
       # Apple clang links a program with the macOS zips' README lines and runs
       # it, links one with the iOS zips' lines, for the device's SDK and the
       # Simulator's, and clang++ compiles cog.h as C++.

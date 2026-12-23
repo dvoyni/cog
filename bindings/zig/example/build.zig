@@ -10,15 +10,18 @@ const cog = @import("cog");
 pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-    const sdk = b.option([]const u8, "sdk", "Apple's SDK to build for macOS against, instead of the one xcrun finds");
+    const sdk = b.option([]const u8, "sdk", "Apple's SDK to build for macOS or iOS against, instead of the one xcrun finds");
     const ndk = b.option([]const u8, "ndk", "Android's NDK; found as cog finds it when left out");
     const keystore = b.option(std.Build.LazyPath, "keystore", "Android's release key, named release, its password in POP_KEYSTORE_PASSWORD; the debug key when left out");
+    const sign = b.option([]const u8, "sign", "The keychain identity that signs an iOS device's app, with -Dprofile; unsigned when left out");
+    const profile = b.option(std.Build.LazyPath, "profile", "The provisioning profile of an iOS device's app, with -Dsign");
     const is_smoke = b.option(bool, "smoke", "Build Pop to quit once it has drawn everything it loads, as cog's checks run it") orelse false;
 
     const game = addPop(b, target, optimize, sdk, ndk, is_smoke);
     b.installDirectory(.{ .source_dir = game.folder, .install_dir = .prefix, .install_subdir = "pop" });
 
     const is_android = target.result.abi.isAndroid();
+    const is_ios = target.result.os.tag == .ios;
     var games: std.ArrayList(cog.Game) = .empty;
     try games.append(b.allocator, game);
     // An APK holds a build for each of Android's CPUs, so the other one's joins the target's.
@@ -37,13 +40,19 @@ pub fn build(b: *std.Build) !void {
         .{ .text = "--icon" },    .{ .file = b.path("icon.png") },
         .{ .text = "--files" },   .{ .folder = game.files },
     });
-    if (is_android) {
+    if (is_android or is_ios)
         try arguments.appendSlice(b.allocator, &.{ .{ .text = "--orientation" }, .{ .text = "landscape" } });
+    if (is_android) {
         if (keystore) |file| try arguments.appendSlice(b.allocator, &.{
             .{ .text = "--keystore" },          .{ .file = file },
             .{ .text = "--key-alias" },         .{ .text = "release" },
             .{ .text = "--keystore-password" }, .{ .text = "env:POP_KEYSTORE_PASSWORD" },
         });
+    }
+    if (is_ios) {
+        if (target.result.abi == .simulator) try arguments.append(b.allocator, .{ .text = "--simulator" });
+        if (sign) |identity| try arguments.appendSlice(b.allocator, &.{ .{ .text = "--sign" }, .{ .text = identity } });
+        if (profile) |file| try arguments.appendSlice(b.allocator, &.{ .{ .text = "--profile" }, .{ .file = file } });
     }
     const bundle = cog.addBundle(b, .{ .games = games.items, .arguments = arguments.items });
     b.step("bundle", "Bundle Pop for players into zig-out/pop-bundle").dependOn(

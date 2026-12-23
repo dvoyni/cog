@@ -1424,9 +1424,6 @@ pub fn addGame(b: *std.Build, dependency: *std.Build.Dependency, options: GameOp
     const cog = dependency.builder;
     const package = packages.get(cog) orelse std.process.fatal("cog.addGame: the dependency given is not cog", .{});
     const o = package.options;
-    if (!buildsGames(o.target.result))
-        std.process.fatal("cog.addGame builds a game for Linux, macOS, Windows, Android and the web alone so far, not for {s}", .{targetName(b, o.target.result)});
-
     const web = OsDir.web.builds(o.target.result);
     const object = buildZigObject(b, o, if (web) "game" else options.name, options.root_source_file, makeBindingModule(cog, o));
     const program = linkZigObject(b, cog, o, package.libcog, object);
@@ -1545,11 +1542,6 @@ fn makeCogFolder(b: *std.Build, o: Options) std.Build.LazyPath {
     if (OsDir.web.builds(t)) _ = folder.addCopyFile(cogJs(b, "src"), "cog.js");
     if (OsDir.android.builds(t)) _ = folder.addCopyFile(b.path(classes_dex), "classes.dex");
     return folder.getDirectory();
-}
-
-/// Whether `addGame` builds a game for `t`.
-fn buildsGames(t: std.Target) bool {
-    return OsDir.linux.builds(t) or OsDir.macos.builds(t) or OsDir.windows.builds(t) or OsDir.android.builds(t) or OsDir.web.builds(t);
 }
 
 /// The Zig binding's program with a main of its own, exportMain's.
@@ -3055,12 +3047,12 @@ fn copyPackage(b: *std.Build) std.Build.LazyPath {
 }
 
 /// Why run-pop fails for a target it does not run on.
-const run_pop_problem = "run-pop runs Pop on a Linux, macOS or Windows host: leave out -Dtarget";
+const run_pop_problem = "run-pop runs Pop on a Linux, macOS or Windows host, or in the Simulator: leave out -Dtarget, or give aarch64-ios-simulator";
 
 /// `zig build check-zig` and `zig build run-pop`, over `copy`, `copyPackage`'s (architecture.md, Testing). The first
-/// builds from it libcog.a for `-Dtarget` at `-Doptimize`, Pop and its bundle, where `addGame` builds for the target, and
-/// cogtool for the host. The second builds both there, Pop told to quit once it has drawn everything it loads, and runs
-/// it from each.
+/// builds from it libcog.a for `-Dtarget` at `-Doptimize`, Pop and its bundle, and cogtool for the host. The second builds
+/// Pop and its bundle there, Pop told to quit once it has drawn everything it loads, and runs it from each. For the
+/// Simulator, tests/build/simulator_start.sh starts the bundle in a device of its own, until Pop logs that it has drawn.
 ///
 /// For an Android target with no NDK the first checks nothing, and says so.
 fn addPackageCheck(b: *std.Build, o: Options, copy: std.Build.LazyPath) void {
@@ -3077,20 +3069,18 @@ fn addPackageCheck(b: *std.Build, o: Options, copy: std.Build.LazyPath) void {
     addTargetArgs(b, o, build_target);
     step.dependOn(&build_target.step);
 
-    if (buildsGames(t)) {
-        const pop = addPopBuild(b, o, copy, "out");
-        pop.build.step.dependOn(&build_target.step);
-        step.dependOn(&pop.build.step);
-        if (OsDir.windows.builds(t)) {
-            // The bundled exe holds the resources addBundle writes: a key of the version's, which the icon comes with.
-            const key = std.unicode.utf8ToUtf16LeStringLiteral("ProductVersion");
-            const resources = b.addCheckFile(pop.bundle.path(b, "pop.exe"), .{ .expected_matches = &.{std.mem.sliceAsBytes(key)} });
-            resources.setName("check the bundled pop.exe's version");
-            resources.step.dependOn(&pop.build.step);
-            step.dependOn(&resources.step);
-        }
+    const pop_check = addPopBuild(b, o, copy, "out");
+    pop_check.build.step.dependOn(&build_target.step);
+    step.dependOn(&pop_check.build.step);
+    if (OsDir.windows.builds(t)) {
+        // The bundled exe holds the resources addBundle writes: a key of the version's, which the icon comes with.
+        const key = std.unicode.utf8ToUtf16LeStringLiteral("ProductVersion");
+        const resources = b.addCheckFile(pop_check.bundle.path(b, "pop.exe"), .{ .expected_matches = &.{std.mem.sliceAsBytes(key)} });
+        resources.setName("check the bundled pop.exe's version");
+        resources.step.dependOn(&pop_check.build.step);
+        step.dependOn(&resources.step);
     }
-    if (buildsGames(t) and isToolHost(t)) {
+    if (isToolHost(t)) {
         const pop = addPopBuild(b, o, copy, b.fmt("pop-{t}", .{o.optimize}));
         pop.build.addArg("-Dsmoke");
         // On macOS the bundle holds the app, and the app its program.
@@ -3102,6 +3092,17 @@ fn addPackageCheck(b: *std.Build, o: Options, copy: std.Build.LazyPath) void {
             run.step.dependOn(&pop.build.step);
             run_step.dependOn(&run.step);
         }
+    } else if (OsDir.ios.builds(t) and t.abi == .simulator) {
+        const pop = addPopBuild(b, o, copy, b.fmt("pop-simulator-{t}", .{o.optimize}));
+        pop.build.addArg("-Dsmoke");
+        const run = std.Build.Step.Run.create(b, "run pop, bundled, in the Simulator");
+        run.addFileArg(b.path("tests/build/simulator_start.sh"));
+        run.addDirectoryArg(pop.bundle.path(b, "Pop.app"));
+        // Pop's own line, once a frame has shown everything it loads. An app on iOS does not quit itself.
+        run.addArg("^INFO: everything is drawn$");
+        run.has_side_effects = true;
+        run.step.dependOn(&pop.build.step);
+        run_step.dependOn(&run.step);
     } else {
         run_step.dependOn(&b.addFail(run_pop_problem).step);
     }

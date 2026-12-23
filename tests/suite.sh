@@ -14,8 +14,9 @@
 # another, so that no line's window covers another's. The rest, the zips and
 # the builds for other targets, run beside them, POOL at a time, a quarter of
 # the cores where it is unset. On macOS the Simulator's tests run in both
-# thread modes, one after the other, beside them too, and once every zip is
-# packed, the Simulator app, the zips' links with Apple clang and cog.h as C++.
+# thread modes and then Pop there, one after the other, beside them too, and
+# once every zip is packed, the Simulator app, the zips' links with Apple clang
+# and cog.h as C++.
 #
 #   tests/suite.sh [host]
 #
@@ -153,7 +154,8 @@ else
 fi
 if $full_mac; then
   (run_line simulator test -Dtarget=aarch64-ios-simulator
-    run_line simulator-single-thread test -Dtarget=aarch64-ios-simulator -Dsingle-thread) &
+    run_line simulator-single-thread test -Dtarget=aarch64-ios-simulator -Dsingle-thread
+    run_line simulator-pop run-pop -Dtarget=aarch64-ios-simulator) &
 fi
 if [ -s "$out/headless" ]; then xargs -P "$pool" -L 1 bash -c 'run_line "$@"' _ <"$out/headless"; fi
 wait
