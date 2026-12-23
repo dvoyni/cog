@@ -346,7 +346,7 @@ pub fn build(b: *std.Build) !void {
         addToolsZips(b);
         const package_copy = copyPackage(b);
         addWebSteps(b, options, package_copy);
-        addExamples(b, options, static, cogtool, mcp);
+        addExamples(b, options, static, cogtool, mcp, package_copy);
         addBench(b, options);
         addPackageCheck(b, options, package_copy);
     } else |_| {}
@@ -392,8 +392,8 @@ fn withOldestOs(query: std.Target.Query) std.Target.Query {
 
 /// What an Android target takes from the NDK: its sysroot alone.
 const Ndk = struct {
-    /// The NDK's own folder.
-    root: []const u8,
+    /// The NDK's own folder; null where none is found, and then making `libc_file` fails, saying what to install.
+    root: ?[]const u8,
     /// Zig's libc file for the target's API level.
     libc_file: std.Build.LazyPath,
     /// The API level's start files and stub libraries, libandroid's among them.
@@ -407,8 +407,9 @@ const Ndk = struct {
 
 /// Finds the NDK for an Android target through `option`, `-Dndk`, then
 /// `ANDROID_NDK_HOME`, then `ANDROID_NDK_ROOT`, and writes Zig's libc file for
-/// its sysroot (architecture.md, SDKs). Without one the build stops here,
-/// before anything compiles.
+/// its sysroot (architecture.md, SDKs). Without one that file fails, and so
+/// everything built with it, and the build is configured all the same:
+/// `check-zig` passes there, saying it checks nothing.
 fn androidNdk(b: *std.Build, t: std.Target, option: ?[]const u8) ?Ndk {
     if (!t.abi.isAndroid()) return null;
     const root = option orelse env: {
@@ -416,10 +417,11 @@ fn androidNdk(b: *std.Build, t: std.Target, option: ?[]const u8) ?Ndk {
         b.graph.poisonCache();
         const env = &b.graph.environ_map;
         break :env env.get("ANDROID_NDK_HOME") orelse env.get("ANDROID_NDK_ROOT");
-    } orelse std.process.fatal(
-        "Android targets need Android's NDK: install one and set ANDROID_NDK_HOME, or pass -Dndk=<path to the NDK>",
-        .{},
-    );
+    } orelse {
+        const missing = b.addWriteFiles();
+        missing.step.dependOn(&b.addFail("Android targets need Android's NDK: install one and set ANDROID_NDK_HOME, or pass -Dndk=<path to the NDK>").step);
+        return .{ .root = null, .libc_file = missing.add(Ndk.libc_name, ""), .lib_dir = "." };
+    };
     // The NDK ships one host folder for macOS, Intel and Apple silicon alike.
     const host = switch (b.graph.host.result.os.tag) {
         .macos => "darwin-x86_64",
@@ -1353,14 +1355,25 @@ fn buildBindingObject(b: *std.Build, o: Options, file: []const u8) *std.Build.St
     return buildZigObject(b, o, std.fs.path.stem(file), b.path(file), makeBindingModule(b, o));
 }
 
-/// The program a game in Zig is, named as its `object`, which is linked against `libcog` as an example is. `b` is the
-/// game's build, and `cog` cog's own, the same for cog's own programs.
+/// The program a game in Zig is (`addGameProgram`), named as its `object`, which is linked against `libcog` as an example
+/// is. `b` is the game's build, and `cog` cog's own, the same for cog's own programs.
 fn linkZigObject(b: *std.Build, cog: *std.Build, o: Options, libcog: std.Build.LazyPath, object: *std.Build.Step.Compile) *std.Build.Step.Compile {
     const mod = exampleModule(cog, o, libcog, "", &.{});
     mod.addObject(object);
-    const exe = targetExe(b, o, object.name, mod);
-    if (OsDir.web.builds(o.target.result)) exe.wasi_exec_model = .reactor;
-    return exe;
+    return addGameProgram(b, o, object.name, mod);
+}
+
+/// What a game ships for the target, built from `mod` (architecture.md, Libraries): a shared library on Android, a
+/// reactor module on the web, else an executable.
+fn addGameProgram(b: *std.Build, o: Options, name: []const u8, mod: *std.Build.Module) *std.Build.Step.Compile {
+    const t = o.target.result;
+    const program = if (OsDir.android.builds(t))
+        b.addLibrary(.{ .name = name, .linkage = .dynamic, .root_module = mod })
+    else
+        b.addExecutable(.{ .name = name, .root_module = mod });
+    useNdk(o, program);
+    if (OsDir.web.builds(t)) program.wasi_exec_model = .reactor;
+    return program;
 }
 
 /// What `addGame` needs of a cog a game depends on.
@@ -1374,8 +1387,8 @@ var packages: std.AutoHashMapUnmanaged(*std.Build, Package) = .empty;
 
 /// What `addGame` is told of a game.
 pub const GameOptions = struct {
-    /// The program's file name, without Windows' `.exe`. On the web the program is `game.wasm`, and this is the title
-    /// cog's page has until the game sets the window's.
+    /// The program's file name, without Windows' `.exe`, and Android's `lib` and `.so`. On the web the program is
+    /// `game.wasm`, and this is the title cog's page has until the game sets the window's.
     name: []const u8,
     /// The game's root file, which names its main, its panic and its log (bindings/zig/cog.zig).
     root_source_file: std.Build.LazyPath,
@@ -1412,7 +1425,7 @@ pub fn addGame(b: *std.Build, dependency: *std.Build.Dependency, options: GameOp
     const package = packages.get(cog) orelse std.process.fatal("cog.addGame: the dependency given is not cog", .{});
     const o = package.options;
     if (!buildsGames(o.target.result))
-        std.process.fatal("cog.addGame builds a game for Linux, macOS, Windows and the web alone so far, not for {s}", .{targetName(b, o.target.result)});
+        std.process.fatal("cog.addGame builds a game for Linux, macOS, Windows, Android and the web alone so far, not for {s}", .{targetName(b, o.target.result)});
 
     const web = OsDir.web.builds(o.target.result);
     const object = buildZigObject(b, o, if (web) "game" else options.name, options.root_source_file, makeBindingModule(cog, o));
@@ -1536,7 +1549,7 @@ fn makeCogFolder(b: *std.Build, o: Options) std.Build.LazyPath {
 
 /// Whether `addGame` builds a game for `t`.
 fn buildsGames(t: std.Target) bool {
-    return OsDir.linux.builds(t) or OsDir.macos.builds(t) or OsDir.windows.builds(t) or OsDir.web.builds(t);
+    return OsDir.linux.builds(t) or OsDir.macos.builds(t) or OsDir.windows.builds(t) or OsDir.android.builds(t) or OsDir.web.builds(t);
 }
 
 /// The Zig binding's program with a main of its own, exportMain's.
@@ -1549,13 +1562,18 @@ fn buildZigMainTest(b: *std.Build, o: Options, libcog: std.Build.LazyPath) *std.
 
 /// The run of `zig_main_test`, which `steps` depend on, on the host alone: elsewhere it is built, its run skipped.
 fn addZigMainTest(b: *std.Build, o: Options, libcog: std.Build.LazyPath, steps: []const *std.Build.Step) void {
-    const exe = buildZigMainTest(b, o, libcog);
-    const run = b.addRunArtifact(exe);
+    const program = buildZigMainTest(b, o, libcog);
+    // Android's is a shared library, which does not run by itself.
+    if (program.kind == .lib) {
+        for (steps) |step| step.dependOn(&program.step);
+        return;
+    }
+    const run = b.addRunArtifact(program);
     run.expectExitCode(0);
     // With no line endings, which Windows writes its own way.
     run.expectStdErrMatch("INFO: started");
     run.expectStdErrMatch("WARN: game: update 1");
-    for (steps) |step| step.dependOn(skipForeignRun(run, exe));
+    for (steps) |step| step.dependOn(skipForeignRun(run, program));
 }
 
 /// The program translation_check writes of every declaration of cog's in cog.h's translation, compiled for the target
@@ -2997,7 +3015,7 @@ const example_flags = [_][]const u8{ "-std=c23", "-Wall", "-Wextra", "-Werror" }
 /// Folders are read while configuring, which Zig repeats when one is added or
 /// its files change, so a new example needs no change here. `mcp`, `-Dmcp`,
 /// sets `game_mcp`, wickwalk's own flag, which no other example reads.
-fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?*std.Build.Step.Compile, mcp: bool) void {
+fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?*std.Build.Step.Compile, mcp: bool, package_copy: std.Build.LazyPath) void {
     const t = o.target.result;
     const web = OsDir.web.builds(t);
     const step = b.step("examples", "Build every example for -Dtarget into zig-out/examples");
@@ -3014,14 +3032,7 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
         const mod = exampleModule(b, o, libcog, path, files);
         if (mcp) mod.addCMacro(game_mcp, "1");
 
-        // What a game ships (architecture.md, Libraries): a shared library on
-        // Android, a reactor module beside cog.js on the web, else an executable.
-        const compile = if (t.abi.isAndroid())
-            b.addLibrary(.{ .name = name, .linkage = .dynamic, .root_module = mod })
-        else
-            b.addExecutable(.{ .name = name, .root_module = mod });
-        useNdk(o, compile);
-        if (web) compile.wasi_exec_model = .reactor;
+        const compile = addGameProgram(b, o, name, mod);
         const folder = exampleFolder(b, path, compile, cog_js, packer);
         step.dependOn(&b.addInstallDirectory(.{ .source_dir = folder, .install_dir = dest, .install_subdir = name }).step);
         libraries.append(b.allocator, compile) catch @panic("OOM");
@@ -3033,7 +3044,7 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
             run_step.dependOn(&b.addFail(b.fmt("run-{s} runs the example on the host: leave out -Dtarget", .{name})).step);
         }
     }
-    addApkTest(b, t, libraries.items, packer);
+    addApkTest(b, o, libraries.items, packer, package_copy);
 }
 
 /// A copy of the files build.zig.zon's `.paths` names, those a game's build has of cog, and no others.
@@ -3043,18 +3054,27 @@ fn copyPackage(b: *std.Build) std.Build.LazyPath {
     return files.getDirectory();
 }
 
+/// Why run-pop fails for a target it does not run on.
+const run_pop_problem = "run-pop runs Pop on a Linux, macOS or Windows host: leave out -Dtarget";
+
 /// `zig build check-zig` and `zig build run-pop`, over `copy`, `copyPackage`'s (architecture.md, Testing). The first
 /// builds from it libcog.a for `-Dtarget` at `-Doptimize`, Pop and its bundle, where `addGame` builds for the target, and
 /// cogtool for the host. The second builds both there, Pop told to quit once it has drawn everything it loads, and runs
 /// it from each.
+///
+/// For an Android target with no NDK the first checks nothing, and says so.
 fn addPackageCheck(b: *std.Build, o: Options, copy: std.Build.LazyPath) void {
     const step = b.step("check-zig", "Check that cog, and a game in Zig that depends on it, build and bundle from a copy holding cog's package's files alone");
     const run_step = b.step("run-pop", "Build and bundle Pop, the example in Zig, from cog's package's files alone and run it until it has drawn");
     const t = o.target.result;
+    if (o.ndk) |ndk| if (ndk.root == null) {
+        std.log.warn("check-zig checks nothing for {s}: there is no Android NDK, which -Dndk or ANDROID_NDK_HOME would name", .{targetName(b, t)});
+        run_step.dependOn(&b.addFail(run_pop_problem).step);
+        return;
+    };
 
     const build_target = addPackageBuild(b, copy, b.fmt("cog's package for {s}", .{targetName(b, t)}), "out");
     addTargetArgs(b, o, build_target);
-    if (o.ndk) |ndk| build_target.addArg(b.fmt("-Dndk={s}", .{ndk.root}));
     step.dependOn(&build_target.step);
 
     if (buildsGames(t)) {
@@ -3070,7 +3090,7 @@ fn addPackageCheck(b: *std.Build, o: Options, copy: std.Build.LazyPath) void {
             step.dependOn(&resources.step);
         }
     }
-    if (buildsGames(t) and !OsDir.web.builds(t)) {
+    if (buildsGames(t) and isToolHost(t)) {
         const pop = addPopBuild(b, o, copy, b.fmt("pop-{t}", .{o.optimize}));
         pop.build.addArg("-Dsmoke");
         // On macOS the bundle holds the app, and the app its program.
@@ -3083,7 +3103,7 @@ fn addPackageCheck(b: *std.Build, o: Options, copy: std.Build.LazyPath) void {
             run_step.dependOn(&run.step);
         }
     } else {
-        run_step.dependOn(&b.addFail("run-pop runs Pop on a Linux, macOS or Windows host: leave out -Dtarget").step);
+        run_step.dependOn(&b.addFail(run_pop_problem).step);
     }
 
     // cogtool comes with a desktop host's build.
@@ -3099,6 +3119,11 @@ fn addPopBuild(b: *std.Build, o: Options, copy: std.Build.LazyPath, prefix: []co
     const build_pop = addPackageBuild(b, copy.path(b, "bindings/zig/example"), b.fmt("Pop over cog's package for {s}", .{targetName(b, o.target.result)}), prefix);
     addTargetArgs(b, o, build_pop);
     build_pop.addArgs(&.{ "install", "bundle" });
+    if (OsDir.android.builds(o.target.result)) {
+        // Never the debug key, which would be made in the user's home.
+        build_pop.addPrefixedFileArg("-Dkeystore=", makeTestKeystore(b));
+        build_pop.setEnvironmentVariable("POP_KEYSTORE_PASSWORD", test_keystore_password);
+    }
     const cache: std.Build.LazyPath = .cache_root;
     return .{
         .build = build_pop,
@@ -3130,11 +3155,12 @@ fn addPackagePath(b: *std.Build, copy: *std.Build.Step.WriteFile, path: []const 
     }
 }
 
-/// Gives `run`, a `zig build` of a copy, this build's `-Dtarget`, `-Doptimize` and Apple's SDK.
+/// Gives `run`, a `zig build` of a copy, this build's `-Dtarget`, `-Doptimize`, and Apple's SDK or the NDK.
 fn addTargetArgs(b: *std.Build, o: Options, run: *std.Build.Step.Run) void {
     if (!o.target.query.isNative()) run.addArg(b.fmt("-Dtarget={s}", .{o.target.query.zigTriple(b.allocator) catch @panic("OOM")}));
     run.addArg(b.fmt("-Doptimize={t}", .{o.optimize}));
     if (o.apple_sdk) |sdk| run.addArg(b.fmt("-Dsdk={s}", .{sdk.path}));
+    if (o.ndk) |ndk| if (ndk.root) |root| run.addArg(b.fmt("-Dndk={s}", .{root}));
 }
 
 /// Adds a run of `zig build` in `folder`, of a copy of cog's package, named for
@@ -3298,16 +3324,16 @@ fn exampleNames(b: *std.Build) []const []const u8 {
 /// `com.dvoyni.cog.test.<name>`, by `cogtool`, the host's, with the files the
 /// example ships (`addShipped`), cog's launcher icons and the `VIBRATE`
 /// permission, and `INTERNET` for the network example, locked to landscape
-/// and signed with a release key the JDK's `keytool` makes in the build's
-/// cache, its password passed through the environment, and with the home
-/// folder in the cache too, so no key of the user's is touched; then
+/// and signed with `makeTestKeystore`'s key, with the home folder in the
+/// cache, so no key of the user's is touched; and Pop, the example in Zig,
+/// built and bundled for both ABIs from `package_copy`, `copyPackage`'s; then
 /// `tests/android/runner.c` takes the APKs in turn on the device adb sees:
 /// installs one, starts it, waits for cog's start line in logcat, stops it,
 /// fails on any error it logged but those the runner declares for its example,
 /// and uninstalls it (architecture.md, Testing).
-fn addApkTest(b: *std.Build, t: std.Target, libraries: []const *std.Build.Step.Compile, cogtool: *std.Build.Step.Compile) void {
+fn addApkTest(b: *std.Build, o: Options, libraries: []const *std.Build.Step.Compile, cogtool: *std.Build.Step.Compile, package_copy: std.Build.LazyPath) void {
     const step = b.step("test-apk", "Bundle each example as an APK, then install and start each on the device adb sees");
-    if (!t.abi.isAndroid()) {
+    if (!o.target.result.abi.isAndroid()) {
         step.dependOn(&b.addFail("test-apk installs an APK: give an Android -Dtarget, such as x86_64-linux-android").step);
         return;
     }
@@ -3315,11 +3341,7 @@ fn addApkTest(b: *std.Build, t: std.Target, libraries: []const *std.Build.Step.C
     _ = cog.add("NOTICES.txt", "");
     _ = cog.addCopyFile(b.path("src/platform/builtin/android/classes.dex"), "classes.dex");
     const password_variable = "COG_TEST_APK_KEYSTORE_PASSWORD";
-    const password = "test-apk-release";
-    const keytool = b.addSystemCommand(&.{ jdkProgram(b, "keytool"), "-genkeypair", "-storetype", "PKCS12", "-storepass:env", password_variable, "-alias", "release", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10950", "-dname", "CN=cog test-apk,O=cog,C=US", "-keystore" });
-    keytool.setName("make test-apk's release key with keytool");
-    keytool.setEnvironmentVariable(password_variable, password);
-    const keystore = keytool.addOutputFileArg("release.p12");
+    const keystore = makeTestKeystore(b);
     const run = b.addRunArtifact(hostRunnerExe(b, "android"));
     run.setName("install and start the examples' APKs through adb");
     run.addArg("--apk");
@@ -3344,13 +3366,30 @@ fn addApkTest(b: *std.Build, t: std.Target, libraries: []const *std.Build.Step.C
         bundle.addFileArg(keystore);
         if (std.mem.eql(u8, name, "network")) bundle.addArgs(&.{ "--permission", "android.permission.INTERNET" });
         bundle.addArgs(&.{ "--key-alias", "release", "--keystore-password", "env:" ++ password_variable });
-        bundle.setEnvironmentVariable(password_variable, password);
+        bundle.setEnvironmentVariable(password_variable, test_keystore_password);
         bundle.addArtifactArg(library);
         run.addFileArg(out.path(b, b.fmt("{s}.apk", .{name})));
         run.addArg(package);
     }
+    const pop = addPopBuild(b, o, package_copy, b.fmt("pop-apk-{t}", .{o.optimize}));
+    run.addFileArg(pop.bundle.path(b, "Pop.apk"));
+    run.addArg("com.dvoyni.cog.pop");
+    run.step.dependOn(&pop.build.step);
     run.has_side_effects = true;
     step.dependOn(&run.step);
+}
+
+/// The password of the keystore `makeTestKeystore` makes, and of its key.
+const test_keystore_password = "test-apk-release";
+
+/// A keystore with a release key named `release`, which the JDK's `keytool` makes in the build's cache, its password
+/// passed through the environment, to sign the APKs cog's checks bundle, so no key of the user's is touched.
+fn makeTestKeystore(b: *std.Build) std.Build.LazyPath {
+    const password_variable = "COG_TEST_APK_KEYSTORE_PASSWORD";
+    const keytool = b.addSystemCommand(&.{ jdkProgram(b, "keytool"), "-genkeypair", "-storetype", "PKCS12", "-storepass:env", password_variable, "-alias", "release", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10950", "-dname", "CN=cog test-apk,O=cog,C=US", "-keystore" });
+    keytool.setName("make the checked APKs' release key with keytool");
+    keytool.setEnvironmentVariable(password_variable, test_keystore_password);
+    return keytool.addOutputFileArg("release.p12");
 }
 
 /// The JDK's program named `name`: in `JAVA_HOME`'s `bin` where it names
