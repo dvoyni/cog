@@ -1035,10 +1035,18 @@ extern uint32_t cog_gfx_screen_remakes;
 // copy its bytes, and the implementation lands it on the main thread once they have come, its rows tightly packed, or
 // with none; polls, gets and closes come from any thread. A readback has two references: its handle's, which closing
 // gives up, and its copy's, which landing gives up. The last to give up its reference frees it, so closing a pending
-// readback abandons it.
+// readback abandons it. An implementation starts one itself for a frame still to be drawn, and holds the copy's
+// reference until it lands it, copied or not.
 
-// Lands readback with data, from core_api->alloc, which it takes; with no data, FAILED. Gives up the copy's reference.
-void cog_gfx_readback_land(cog_gfx_readback_object *readback, cog_bytes data);
+// A new readback, pending, in a new handle given in *handle, for the caller to land.
+cog_gfx_readback_object *cog_gfx_readback_start(cog_gfx_readback *handle);
+
+// Whether readback, not yet landed, was closed, so nobody will read what it lands.
+bool cog_gfx_readback_is_closed(cog_gfx_readback_object *readback);
+
+// Lands readback with data, from core_api->alloc, which it takes, and the size of its pixels, {0, 0} for a buffer's;
+// with no data, FAILED. Gives up the copy's reference.
+void cog_gfx_readback_land(cog_gfx_readback_object *readback, cog_bytes data, cog_size size);
 
 // Registers gfx's loaders, for "*.png", "*.jpg", "*.wgsl", "*.ttf", "*.otf" and "*.bin": plugin.c's, called by an
 // implementation's register function. Each creates through the registry's gfx.
@@ -1130,6 +1138,7 @@ cog_gfx_readback gfx_read_texture(cog_gfx_texture texture, const cog_gfx_texture
 cog_gfx_readback gfx_read_buffer(cog_gfx_buffer buffer, uint64_t offset, uint64_t size);
 cog_gfx_readback_state gfx_readback_poll(cog_gfx_readback readback);
 cog_bytes gfx_readback_get_data(cog_gfx_readback readback);
+cog_size gfx_readback_get_size(cog_gfx_readback readback);
 void gfx_readback_close(cog_gfx_readback readback);
 const cog_resource_type *gfx_resource_type(cog_gfx_resource resource);
 

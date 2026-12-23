@@ -112,5 +112,6 @@ extern bool cog_gfx_readbacks_held;
 // beside them, each named gfx_ and its field, in the struct's order, which cog_gfx_builtin_register puts in the api.
 bool gfx_is_format_supported(cog_gfx_format format);
 cog_gfx_format gfx_get_screen_format(void);
+cog_gfx_readback gfx_read_frame(void);
 
 #endif // COG_GFX_H
