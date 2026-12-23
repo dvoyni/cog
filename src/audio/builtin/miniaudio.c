@@ -106,9 +106,9 @@ static struct {
     bool suspended;          // atomic: set and cleared by the main thread, read by the rendering one
     bool following;          // atomic: a notice's move to the default output is queued
     bool closing;            // atomic: the main thread is closing the output, so the notices it raises are ignored
+    bool warned;             // atomic: that there is no output, since one last opened; the main thread's to change
     // The main thread's.
     bool output_open; // the system's default output, or the stand-in
-    bool warned;      // that there is no output, since one last opened
     // The rendering thread's, the engine made and ended by the main thread around it.
     bool open;      // the engine is
     bool on_render; // without a device: streamed voices decode on the rendering thread
@@ -239,8 +239,9 @@ void cog_audio_mix_bus_unmake(cog_audio_bus *bus) {
 }
 
 // Renders the next frames: the voices queued joined, the buses' and the voices' calls applied, the voices brought up to
-// date, the engine read, and the runs stopped or played to their end ended. Silence while suspended, with
-// nothing moved on, and, once faded, while the loop holds the sound, the calls waiting from the start of its fade.
+// date, the engine read, the runs stopped or played to their end ended, and the rest shown to the game. Silence while
+// suspended, with nothing moved on, and, once faded, while the loop holds the sound, the calls waiting from the start of
+// its fade.
 static void render(float *samples, uint32_t frames) {
     if (__atomic_load_n(&mix.suspended, __ATOMIC_ACQUIRE)) {
         memset(samples, 0, (size_t)frames * mix_channels * sizeof *samples);
@@ -257,6 +258,7 @@ static void render(float *samples, uint32_t frames) {
     if (played) ma_engine_read_pcm_frames(&mix.engine, samples, played, nullptr);
     cog_audio_apply_hold_fade(samples, played, frames);
     end_where(ended);
+    cog_audio_voices_show(mix.voices);
 }
 
 // ---- Outputs: miniaudio's devices, pulling the mix at its rate and format, which they convert to the output's.
@@ -381,17 +383,17 @@ cog_audio_outputs cog_audio_output = {};
 static void open_output(void) {
     if (!cog_audio_output.open) {
         if (!mix.warned) core_api->log(COG_LOG_WARN, "audio: single-thread mode plays no sound");
-        mix.warned = true;
+        __atomic_store_n(&mix.warned, true, __ATOMIC_RELAXED);
         return;
     }
     char why[cog_audio_why_size] = "";
     mix.output_open = cog_audio_output.open(false, why);
     if (mix.output_open) {
-        mix.warned = false;
+        __atomic_store_n(&mix.warned, false, __ATOMIC_RELAXED);
         return;
     }
     if (!mix.warned) core_api->log(COG_LOG_WARN, "audio: no output, so no sound until one appears: %s", why);
-    mix.warned = true;
+    __atomic_store_n(&mix.warned, true, __ATOMIC_RELAXED);
     mix.output_open = cog_audio_output.open(true, why);
     if (!mix.output_open) core_api->log(COG_LOG_WARN, "audio: no silent output either, so voices hold: %s", why);
 }
@@ -465,6 +467,13 @@ bool cog_audio_is_without_device(void) {
     return without;
 }
 
+bool cog_audio_has_output(void) {
+    core_api->mutex_lock(&mix.lock);
+    bool is_on_device = mix.mode == ON_DEVICE;
+    core_api->mutex_unlock(&mix.lock);
+    return is_on_device && cog_audio_output.open && !__atomic_load_n(&mix.warned, __ATOMIC_RELAXED);
+}
+
 uint32_t cog_audio_render(float *samples, uint32_t frames) {
     render(samples, frames);
     return frames;
@@ -488,7 +497,7 @@ void cog_audio_stop(void) {
     core_api->mutex_unlock(&mix.lock);
     if (on_device && cog_audio_output.watch) cog_audio_output.watch(false);
     close_output();
-    mix.warned = false;
+    __atomic_store_n(&mix.warned, false, __ATOMIC_RELAXED);
     __atomic_store_n(&mix.suspended, false, __ATOMIC_RELAXED);
     if (!mix.open) return;
     // The engine's sounds go before it.

@@ -399,6 +399,14 @@ cogImports.audio_voice_ended = (number) => {
   return audio.offline || voice.stream ? endedBy(voice, currentFrame()) : voice.ended;
 };
 
+// In seconds of its sound: a streamed voice's, live, as its worklet last told.
+cogImports.audio_voice_place = (number) => {
+  const voice = audio.nodes.get(number);
+  if (!voice) return 0;
+  if (voice.stream) return voice.placePlayed / audio.rate;
+  return placeAt(voice, currentFrame()) / voice.buffer.sampleRate;
+};
+
 cogImports.audio_node_fade = (number, volume, frames) => {
   const node = audio.nodes.get(number);
   if (!node) return;
@@ -472,6 +480,7 @@ function streamProcessor() {
       this.stopped = false;
       this.place = 0; // in the first chunk's frames, fractional between two
       this.framesPlayed = 0; // of the chunks played through
+      this.placePlayed = 0; // the same, each frame counted at its chunk's pitch
       this.framesUnreported = 0; // output since the last report
       for (const chunk of queuedChunks) this.queueChunk(chunk);
       this.port.onmessage = ({ data }) => {
@@ -494,6 +503,7 @@ function streamProcessor() {
         const chunk = this.queuedChunks.shift();
         this.place -= chunk.frames;
         this.framesPlayed += chunk.frames;
+        this.placePlayed += chunk.frames * chunk.pitch;
       }
     }
 
@@ -533,7 +543,11 @@ function streamProcessor() {
       this.framesUnreported += length;
       const ended = this.lastChunkQueued && !this.queuedChunks.length;
       if (ended || this.framesUnreported >= 4096) {
-        this.port.postMessage({ framesPlayed: this.framesPlayed + Math.floor(this.place), ended });
+        this.port.postMessage({
+          framesPlayed: this.framesPlayed + Math.floor(this.place),
+          placePlayed: this.placePlayed + this.place * (this.queuedChunks[0]?.pitch ?? 0),
+          ended,
+        });
         this.framesUnreported = 0;
       }
       return !ended;
@@ -591,6 +605,7 @@ function startWorklet(number) {
     makeWorklet(node);
     node.worklet.port.onmessage = ({ data }) => {
       node.framesPlayed = data.framesPlayed;
+      node.placePlayed = data.placePlayed;
       if (data.ended) node.ended = true;
     };
   });
@@ -616,6 +631,7 @@ cogImports.audio_stream_make = (bus, channels, volume, pitch, leftGain, rightGai
     chunksUnsent: [], // fed before its worklet was made, handed to it then
     framesFed: 0,
     framesPlayed: 0,
+    placePlayed: 0, // the same, each counted at the pitch it was resampled at, so in the mix's frames of the sound
     stopping: false,
     ended: missing,
   };

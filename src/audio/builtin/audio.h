@@ -39,6 +39,9 @@ void cog_audio_mix_end_voices_on(const cog_audio_bus *bus);
 // audio_api->test_render renders.
 bool cog_audio_is_without_device(void);
 
+// audio_api->has_output: whether the mix has a device to play on, as far as it knows, since the first voice opens it.
+bool cog_audio_has_output(void);
+
 // Renders the mix's next frames into samples, on the one thread rendering it: its output's, or without one the
 // thread that started it. Silence while the app is suspended, or the loop paused, the voices holding their places. The
 // frames written.
@@ -73,6 +76,10 @@ void cog_audio_apply_hold_fade(float *samples, uint32_t played, uint32_t frames)
 // unless the loop holds the sound. Nothing opens the AudioContext before the first voice is played, and offline it does
 // nothing.
 void cog_audio_web_run_frame(void);
+
+// base's hook: how far voice has played into its sound, which cog.js knows: a streamed one's live as its worklet last
+// told, up to 0.1 s ago.
+float cog_audio_web_get_place(const cog_audio_voice *voice);
 
 // The web's AudioContext's time in seconds, which its voices play by: 0 before the first voice is played opens it.
 double cog_audio_web_time(void);

@@ -93,6 +93,10 @@ cog_web_audio_voice_set_rate(uint32_t voice, float rate);
 // Whether the voice's source has ended: played to its end, or stopped.
 [[clang::import_module("cog"), clang::import_name("audio_voice_ended")]] bool cog_web_audio_voice_ended(uint32_t voice);
 
+// How many seconds of its sound the voice has played, those of a loop's earlier rounds perhaps among them. A streamed
+// one's is live alone, as its worklet last told.
+[[clang::import_module("cog"), clang::import_name("audio_voice_place")]] double cog_web_audio_voice_place(uint32_t voice);
+
 // Fades the bus's or voice's gain from where it is to volume, linearly over the mix's frames; at once for 0.
 [[clang::import_module("cog"), clang::import_name("audio_node_fade")]] void
 cog_web_audio_node_fade(uint32_t node, float volume, double frames);
@@ -144,6 +148,7 @@ static struct {
     bool offline; // from cog_audio_start without a device to cog_audio_stop
     double rate;  // the context's, once open
     bool open;
+    bool lacks_webaudio; // found as it opened
     bool suspended; // with the app: offline, the mix renders silence, nothing moved on
     bool held;      // by the paused loop, handed to the AudioContext
     cog_audio_voice *queued; // the last queued first
@@ -328,6 +333,7 @@ void cog_audio_web_run_frame(void) {
         mix.open = true;
         if (!mix.rate) {
             core_api->log(COG_LOG_WARN, "audio: the browser has no WebAudio, so no sound");
+            mix.lacks_webaudio = true;
             mix.rate = 48000;
         }
     }
@@ -342,6 +348,7 @@ void cog_audio_web_run_frame(void) {
         uint32_t queued = cog_web_audio_stream_queued(((const mixed_voice *)voice->playing)->node);
         if (queued < low) feed(voice, queue - queued);
     }
+    cog_audio_voices_show(mix.voices);
 }
 
 // Without a device, as a test with no_audio asks, the mix is rendered offline, only by cog_audio_render, which applies
@@ -366,6 +373,7 @@ void cog_audio_stop(void) {
     cog_audio_buses_stop();
     if (mix.open) cog_web_audio_close();
     mix.open = false;
+    mix.lacks_webaudio = false;
     mix.suspended = false;
     mix.held = false;
     core_api->free(mix.feed_samples);
@@ -388,6 +396,20 @@ bool cog_audio_is_without_device(void) {
     return mix.offline;
 }
 
+bool cog_audio_has_output(void) {
+    return !mix.offline && !mix.lacks_webaudio;
+}
+
+float cog_audio_web_get_place(const cog_audio_voice *voice) {
+    const mixed_voice *mixed = voice->playing;
+    if (!mixed) return 0;
+    // Offline, each render plays all it was fed, so the voice is where it was read to.
+    if (mix.offline && voice->stream) return voice->seen_place;
+    double place = cog_web_audio_voice_place(mixed->node);
+    double length = (double)voice->sound->frame_count / voice->sound->sample_rate;
+    return (float)(voice->loop ? fmod(place, length) : fmin(place, length));
+}
+
 // Renders the offline mix's next frames, its calls applied first and its streamed voices fed those frames, and ends
 // the voices that ended in them; silence while suspended, with nothing moved on, and, once faded, while the loop holds
 // the sound, the calls waiting from the start of its fade. Nothing without no_audio, which audio_api->test_render
@@ -408,6 +430,7 @@ uint32_t cog_audio_render(float *samples, uint32_t frames) {
     }
     cog_audio_apply_hold_fade(samples, played, frames);
     end_where(ended_by_now);
+    cog_audio_voices_show(mix.voices);
     return frames;
 }
 

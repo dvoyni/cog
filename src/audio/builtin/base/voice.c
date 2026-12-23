@@ -1,15 +1,15 @@
 // Voices: a sound played from any thread, its voice's handle returned at once and the voice queued to the mix, which
 // ends it, its handle going stale, or a voice of the game's own created so, silent until played and played again
 // whenever the game likes, which the mix ends once it is destroyed; the calls that change a voice, queued for the mix
-// to apply before its next render;
-// what a voice renders, from its decoded sound's frames or its streamed sound's stream; the fades voices and buses
-// share; and the listener spatial voices are heard by (api.md, audio; architecture.md, Audio, Resources and Errors;
-// base.h).
+// to apply before its next render; what a voice renders, from its decoded sound's frames or its streamed sound's
+// stream; the fades voices and buses share; the listener spatial voices are heard by; and the voices there are, with
+// what the mix last showed of each (api.md, audio; architecture.md, Audio, Resources and Errors; base.h).
 
 #include "audio/builtin/base/base.h"
 #include "cog.h"
 #include "core/api.h"
 
+#include <inttypes.h>
 #include <math.h>
 #include <string.h>
 
@@ -38,9 +38,10 @@ typedef struct change_list {
 } change_list;
 
 static struct {
-    cog_mutex lock; // guards queued, listener, and each voice's fields the game reads
+    cog_mutex lock; // guards queued, listener, first_made and last_made, and each voice's fields the game reads
     change_list queued, applying;
     cog_audio_listener listener; // the last set, applied with the calls queued
+    cog_audio_voice *first_made, *last_made;
 } changes = {.listener.orientation.w = 1};
 
 // The listener the rendering thread hears spatial voices by.
@@ -101,6 +102,27 @@ static bool distances_valid(cog_voice_desc *d, const char *call) {
     return false;
 }
 
+// ---- The voices there are, in the order made, the lock held.
+
+static void add_made(cog_audio_voice *voice) {
+    voice->made_before = changes.last_made;
+    if (changes.last_made) changes.last_made->made_after = voice;
+    else changes.first_made = voice;
+    changes.last_made = voice;
+}
+
+static void remove_made(cog_audio_voice *voice) {
+    if (voice->made_before) voice->made_before->made_after = voice->made_after;
+    else changes.first_made = voice->made_after;
+    if (voice->made_after) voice->made_after->made_before = voice->made_before;
+    else changes.last_made = voice->made_before;
+}
+
+// Whether voice is the mix's alone, which ends it at its next render: destroyed, or its sound or its bus.
+static bool is_gone(const cog_audio_voice *voice) {
+    return voice->destroying || cog_audio_sound_is_gone(voice->sound_handle) || !cog_audio_bus_of(voice->bus_handle);
+}
+
 // ---- The calls.
 
 // A voice of sound by desc, queued to the mix: played at once, or kept, the game's own, until played. 0, failing call,
@@ -133,8 +155,12 @@ static cog_voice make(cog_sound sound, const cog_voice_desc *desc, bool kept, co
         .position = d.position,
         .min_distance = d.min_distance,
         .max_distance = d.max_distance,
+        .seen_volume = volume,
     };
+    core_api->mutex_lock(&changes.lock);
     uint64_t handle = voice->handle = core_api->handle_make(&voices_made, voice);
+    add_made(voice);
+    core_api->mutex_unlock(&changes.lock);
     cog_audio_hooks.add_voice(voice);
     return (cog_voice){handle};
 }
@@ -220,6 +246,46 @@ bool audio_voice_is_playing(cog_voice voice) {
     return sounding;
 }
 
+uint32_t audio_get_voices(cog_voice *out_voices, uint32_t capacity) {
+    if (!out_voices && capacity) {
+        core_api->fail_at_call("audio_api->get_voices", "out_voices is NULL with a capacity of %" PRIu32, capacity);
+        return 0;
+    }
+    uint32_t count = 0;
+    core_api->mutex_lock(&changes.lock);
+    for (const cog_audio_voice *voice = changes.first_made; voice; voice = voice->made_after) {
+        if (is_gone(voice)) continue;
+        if (count < capacity) out_voices[count] = (cog_voice){voice->handle};
+        count++;
+    }
+    core_api->mutex_unlock(&changes.lock);
+    return count;
+}
+
+bool audio_voice_get_info(cog_voice voice, cog_voice_info *out_info) {
+    if (!out_info) {
+        core_api->fail_at_call("audio_api->voice_get_info", "out_info is NULL");
+        return false;
+    }
+    core_api->mutex_lock(&changes.lock);
+    const cog_audio_voice *v = cog_handle_get(&voices_made, voice.id, "audio_api->voice_get_info", nullptr);
+    bool is_there = v && !is_gone(v);
+    if (is_there) {
+        float place = cog_audio_hooks.get_place ? cog_audio_hooks.get_place(v) : v->seen_place;
+        *out_info = (cog_voice_info){
+            .sound = {v->sound_handle},
+            .bus = {v->bus_handle},
+            .place = v->sounding ? place : 0,
+            .volume = v->seen_volume,
+            .is_playing = v->sounding,
+            .is_looping = v->loop,
+            .is_paused = v->is_seen_paused,
+        };
+    }
+    core_api->mutex_unlock(&changes.lock);
+    return is_there;
+}
+
 // ---- Runs, the rendering thread's: what both mixes do with their voices, each making and releasing its own nodes.
 
 // Lets go of voice's run: the mix's node, and its stream.
@@ -274,10 +340,23 @@ void cog_audio_voices_end_where(cog_audio_voice **voices, bool (*ends)(cog_audio
         *at = voice->next;
         core_api->mutex_lock(&changes.lock);
         core_api->handle_retire(&voices_made, voice->handle, nullptr);
+        remove_made(voice);
         core_api->mutex_unlock(&changes.lock);
         if (voice->sound) cog_audio_sound_drop(voice->sound);
         core_api->free(voice);
     }
+}
+
+void cog_audio_voices_show(cog_audio_voice *voices) {
+    if (!voices) return;
+    core_api->mutex_lock(&changes.lock);
+    for (cog_audio_voice *voice = voices; voice; voice = voice->next) {
+        double frame = (double)voice->frame + voice->between;
+        voice->seen_place = voice->playing ? (float)(frame / voice->sound->sample_rate) : 0;
+        voice->seen_volume = voice->volume;
+        voice->is_seen_paused = voice->paused || cog_audio_bus_paused(voice->bus);
+    }
+    core_api->mutex_unlock(&changes.lock);
 }
 
 // ---- Fades, the rendering thread's.

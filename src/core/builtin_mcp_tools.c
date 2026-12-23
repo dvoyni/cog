@@ -7,5 +7,6 @@
 void cog_plugin_register_builtin_mcp_tools(void) {
     if (cog_platform_api_get()) cog_platform_mcp_register();
     if (cog_gfx_api_get()) cog_gfx_mcp_register();
+    if (cog_audio_api_get()) cog_audio_mcp_register();
     if (cog_ui_api_get()) cog_ui_mcp_register();
 }
