@@ -225,6 +225,10 @@ TEST_WITH_SERVER(text_that_is_not_utf_8_closes_it_and_the_server_is_told) {
     wait_while(COG_WEBSOCKET_OPEN, websocket);
     char expected[32];
     snprintf(expected, sizeof expected, "close %d", bad_text_code);
+#if defined(_WIN32)
+    // Some versions of WinHTTP refuse it themselves, then send no close: ERROR_WINHTTP_INVALID_SERVER_RESPONSE.
+    if (strstr(warnings.last, "(Windows' error 12152)")) snprintf(expected, sizeof expected, "dropped");
+#endif
     check_server_received(expected, "bad");
     CHECK_EQ_INT(COG_WEBSOCKET_CLOSED, network_api->websocket_get_state(websocket));
     network_api->websocket_close(websocket);
@@ -254,11 +258,12 @@ TEST_WITH_SERVER(closing_one_lets_large_messages_go_out_to_a_server_that_reads_l
     constexpr size_t size = 5 * 1024 * 1024;
     unsigned char *bytes = calloc(1, size);
     CHECK(bytes);
-    cog_websocket websocket = open_at("/websocket/hold/late");
+    cog_websocket websocket = open_at("/websocket/hold/late-reader");
     wait_while(COG_WEBSOCKET_CONNECTING, websocket);
     for (int i = 0; i < 3; i++) CHECK(network_api->websocket_send(websocket, (cog_bytes){bytes, size}, false));
     network_api->websocket_close(websocket);
-    check_text(200, "released", get_from_server("/release/late"));
-    check_server_received("binary of 5242880 bytes\nbinary of 5242880 bytes\nbinary of 5242880 bytes\nclose 1000", "late");
+    check_text(200, "released", get_from_server("/release/late-reader"));
+    check_server_received("binary of 5242880 bytes\nbinary of 5242880 bytes\nbinary of 5242880 bytes\nclose 1000",
+                          "late-reader");
     free(bytes);
 }

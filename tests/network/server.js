@@ -20,7 +20,8 @@ const tls = require("node:tls");
 const zlib = require("node:zlib");
 
 // What happened to a request or a WebSocket under a name of its test's: each a promise, kept as it comes, with what
-// resolves it.
+// resolves it. It is kept until the server ends, so no two tests share a name: one released for the first test would be
+// for the second, and which runs first differs by system.
 const happenings = new Map();
 
 
