@@ -1,12 +1,13 @@
-// Atlases and fonts through a device loss (api.md, Atlases, Fonts, Tests; architecture.md, Graphics, Atlases and
-// Fonts; Resources, Device loss): each in a child stepping an offscreen cog_test_run, platform_api->test_lose_device losing the
-// device at the next step. A managed atlas and an unmanaged one keep their handles, their texture's handle and pages,
-// and every sprite's info, the managed sprites' reload taking no new place; managed sprites from pixels, a sheet's
-// frames among them, and from a PNG draw as before once their ids read ready again, magnified to their padding and
-// from the smallest mip, with no game code; a reload's pixels or image of another size fail its sprite, logged once;
-// an unmanaged sprite draws transparent black until the game updates it, from the lost event or after; and a font's
-// glyphs, a fallback's included, read PENDING after the loss and are rasterized again into their places by themselves,
-// its layout unchanged. Single-thread mode runs the same tests, the refills made on the main thread over steps.
+// Atlases and fonts through a device loss (api.md, Atlases, Fonts, Tests; architecture.md, Graphics, Atlases and Fonts;
+// Resources, Device loss): each in a child stepping an offscreen cog_test_run, platform_api->test_lose_device losing
+// the device at the next step. A managed atlas and an unmanaged one keep their handles, their texture's handle and
+// pages, and every sprite's info, the managed sprites' reload taking no new place; managed sprites from pixels, a
+// sheet's frames among them, from a PNG, and from one through a transform, which runs again, draw as before once their
+// ids read ready again, magnified to their padding and from the smallest mip, with no game code; a reload's pixels or
+// image of another size fail its sprite, logged once; an unmanaged sprite draws transparent black until the game
+// updates it, from the lost event or after; and a font's glyphs, a fallback's included, read PENDING after the loss and
+// are rasterized again into their places by themselves, its layout unchanged. Single-thread mode runs the same tests,
+// the refills made on the main thread over steps.
 
 #include "gfx/builtin/gfx.h"
 #include "gfx/builtin/gpu.h"
@@ -475,6 +476,87 @@ TEST(a_reloads_insert_of_pixels_or_an_image_of_another_size_fails_its_sprite_log
     check_child(&child);
 }
 
+#define MAGENTA {255, 0, 255, 255}
+
+// Cell 0's corners and a pixel inside, each in BGRA order, and the clear past it.
+#define CELL_0(b, g, r, a)                                                                                             \
+    {0, 0, {b, g, r, a}}, {3, 4, {b, g, r, a}}, {7, 7, {b, g, r, a}}, {8, 8, MAGENTA}
+
+// ---- a managed sprite's transform runs again into its place, and one of another size then fails it
+
+static uint32_t transform_calls;
+
+// The image's own size of pixels of 255, or a pixel wider once payload says so.
+static void *make_white(void *payload, const uint8_t *, cog_size size, cog_size *out_size) {
+    __atomic_add_fetch(&transform_calls, 1, __ATOMIC_ACQ_REL);
+    const bool *wider = payload;
+    *out_size = (cog_size){size.w + *wider, size.h};
+    size_t bytes = (size_t)(out_size->w * out_size->h) * 4;
+    return memset(core_api->alloc(bytes), 255, bytes);
+}
+
+static void load_transformed(void *payload, cog_resource res, const char *, cog_bytes, bool reload) {
+    // A sprite that stays its size, and one whose reload's transform makes it wider.
+    static const bool same = false, wider = true;
+    gfx_api->atlas_insert_image_transformed(res, growing_atlas, COG_BYTES(rgba_png), make_white,
+                                            (void *)(payload && reload ? &wider : &same), nullptr);
+}
+
+static void transforming_again(void) {
+    core_api->on_log(hear, nullptr);
+    growing_atlas = gfx_api->atlas_create(core_api->new_resource_id(),
+                                          &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64});
+    cog_plugin_register_loader("loss/same", false, load_transformed, nullptr);
+    cog_plugin_register_loader("loss/wider", false, load_transformed, &growing_atlas);
+    const char *ids[] = {"loss/same", "loss/wider"};
+    core_api->resources_load(ids, 2);
+    cog_gfx_sprite same = gfx_api->sprite_get(ids[0]);
+    for (int i = 0; i < 2; i++) settle_id(ids[i]);
+    for (int i = 0; i < 2; i++) CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(ids[i]));
+    CHECK_EQ_UINT(2, __atomic_load_n(&transform_calls, __ATOMIC_ACQUIRE));
+    cog_gfx_sprite_info placed = gfx_api->sprite_get_info(same);
+    draw_sprite(same, 0, 0);
+    show(growing_atlas, COG_GFX_FILTER_NEAREST);
+    PROBE(CELL_0(255, 255, 255, 255));
+
+    __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
+    lose();
+    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->sprite_get_state(same));
+    __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
+    for (int i = 0; i < 2; i++) settle_id(ids[i]);
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state(ids[0]));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, core_api->get_resource_state(ids[1]));
+    CHECK_EQ_UINT(4, __atomic_load_n(&transform_calls, __ATOMIC_ACQUIRE));
+    cog_gfx_sprite_info kept = gfx_api->sprite_get_info(same);
+    CHECK(!memcmp(&placed, &kept, sizeof placed));
+    settle_id(drawn_id);
+    PROBE(CELL_0(255, 255, 255, 255));
+    while (heard_count() < 1) CHECK(platform_api->test_step());
+    CHECK_EQ_INT(1, heard_count());
+    char expected[256];
+    snprintf(expected, sizeof expected,
+             "\"loss/wider\": sprite: into atlas 0x%016" PRIx64
+             ": its reload's transform gave {5, 4}, not the {4, 4} of its place",
+             growing_atlas.id);
+    CHECK_EQ_INT(1, heard_times(expected));
+    core_api->on_log(nullptr, nullptr);
+}
+
+BODY(transforming_again)
+
+TEST_CHILD(transforms_again) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_drawn(body_transforming_again);
+}
+
+TEST(a_managed_sprites_transform_runs_again_into_its_place_after_a_loss_and_one_giving_another_size_fails_it) {
+    struct test_child child;
+    SPAWN(transforms_again, &child);
+    check_child(&child);
+}
+
 // ---- an unmanaged sprite: transparent black until the game updates it
 
 static cog_gfx_sprite unmanaged_sprite;
@@ -483,12 +565,6 @@ static unsigned char yellow[4 * 4 * 4];
 static void refill_unmanaged(void) {
     gfx_api->sprite_update(unmanaged_sprite, COG_BYTES(yellow));
 }
-
-#define MAGENTA {255, 0, 255, 255}
-
-// Cell 0's corners and a pixel inside, each in BGRA order, and the clear past it.
-#define CELL_0(b, g, r, a)                                                                                             \
-    {0, 0, {b, g, r, a}}, {3, 4, {b, g, r, a}}, {7, 7, {b, g, r, a}}, {8, 8, MAGENTA}
 
 static void refilling_an_unmanaged_sprite(void) {
     solid(yellow, 255, 255, 0);

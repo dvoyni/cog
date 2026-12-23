@@ -4,8 +4,9 @@
 // child stepping an offscreen cog_test_run, images PENDING with size 0 until decoded, then READY and drawn from their
 // layer and UV, their channels kept in order into RGBA8_SRGB, R8 and RG8 atlases; files that fail once decoding and
 // images larger than a page, logged naming the atlas; updates drawn, held while their sprite decodes; and destroyed
-// sprites' places taken again. Each probe draws the 16 x 16 pixels of a sprite's page from the sprite's top left, a
-// pixel for each texel.
+// sprites' places taken again; and images through a transform, given their pixels, alpha exact, in atlases of any
+// format, failing, updated and destroyed. Each probe draws the 16 x 16 pixels of a sprite's page from the sprite's top
+// left, a pixel for each texel.
 
 #include "gfx/builtin/gfx.h"
 #include "cog.h"
@@ -606,3 +607,330 @@ TEST(a_destroyed_sprites_place_takes_one_of_its_size_and_a_page_emptied_takes_a_
     SPAWN(frees_sprites_space, &child);
     check_child(&child);
 }
+
+// ---- images through a transform of their pixels
+
+static cog_gfx_sprite insert_transformed(cog_gfx_atlas atlas, cog_bytes file, cog_gfx_image_transform_fn transform,
+                                         void *payload) {
+    return gfx_api->atlas_insert_image_transformed(core_api->new_resource_id(), atlas, file, transform, payload,
+                                                   nullptr);
+}
+
+// What a transform was given, and how often one ran.
+static struct {
+    uint32_t calls;
+    void *payload;
+    cog_size size;
+    uint8_t rgba[16 * 16 * 4];
+} given;
+
+// Keeps what it is given, and makes 2 by 3 pixels of the format its payload names: RGBA8 or R8 of 255, or RGBA16F of
+// (1, 0, 1, 1).
+static void *keep_and_make(void *payload, const uint8_t *rgba, cog_size size, cog_size *out_size) {
+    given.payload = payload;
+    given.size = size;
+    memcpy(given.rgba, rgba, (size_t)(size.w * size.h) * 4);
+    __atomic_add_fetch(&given.calls, 1, __ATOMIC_ACQ_REL);
+    *out_size = (cog_size){2, 3};
+    static const uint16_t halves[4] = {0x3c00, 0, 0x3c00, 0x3c00};
+    const cog_gfx_format *format = payload;
+    size_t bytes = cog_gfx_pixel_bytes(*format);
+    uint8_t *made = core_api->alloc(6 * bytes);
+    memset(made, 255, 6 * bytes);
+    for (int i = 0; bytes == 8 && i < 6; i++) memcpy(made + i * 8, halves, 8);
+    return made;
+}
+
+static void check_transformed(void) {
+    static cog_gfx_format rgba = COG_GFX_FORMAT_RGBA8, r8 = COG_GFX_FORMAT_R8, floats = COG_GFX_FORMAT_RGBA16F;
+    cog_gfx_atlas atlas = atlas_of(rgba);
+    hold_images(true);
+    cog_gfx_sprite_desc desc = {.flags = COG_GFX_SPRITE_WRAP, .pivot = {0, -0.5f}, .nine_slice = {1, 1, 1, 1}};
+    cog_gfx_sprite sprite = gfx_api->atlas_insert_image_transformed(
+        core_api->new_resource_id(), atlas, COG_BYTES(every_alpha_png), keep_and_make, &rgba, &desc);
+    CHECK(sprite.id != 0);
+    CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, gfx_api->sprite_get_state(sprite));
+    CHECK_EQ_INT(0, gfx_api->sprite_get_info(sprite).size.w);
+    hold_images(false);
+    CHECK(step_until_settled(sprite));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->sprite_get_state(sprite));
+    // Given its payload and the image, on the web copied back from the browser: every alpha exact, and every colour
+    // but nearly transparent ones, whose rounding falls with alpha.
+    CHECK(given.payload == &rgba);
+    CHECK(given.size.w == 16 && given.size.h == 16);
+    static const uint8_t color[3] = {200, 100, 50};
+    for (int i = 0; i < 256; i++) {
+        CHECK_EQ_INT(i, given.rgba[i * 4 + 3]);
+        for (int channel = 0; i >= 128 && channel < 3; channel++) {
+            int off = given.rgba[i * 4 + channel] - color[channel];
+            CHECK(off >= -1 && off <= 1);
+        }
+    }
+    // The sprite is what it made, at its size, its desc's.
+    cog_gfx_sprite_info info = gfx_api->sprite_get_info(sprite);
+    CHECK(info.size.w == 2 && info.size.h == 3);
+    CHECK(!memcmp(&info.desc, &desc, sizeof desc));
+    CHECK(show(sprite));
+    PROBE({0, 0, BGRA(255, 255, 255, 255)}, {1, 2, BGRA(255, 255, 255, 255)});
+    // Into an atlas whose format takes no image, and one of fewer channels than an image.
+    cog_gfx_atlas float_atlas = atlas_of(floats), r8_atlas = atlas_of(r8);
+    cog_gfx_sprite in_floats = insert_transformed(float_atlas, COG_BYTES(rgba_png), keep_and_make, &floats);
+    CHECK(step_until_settled(in_floats));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->sprite_get_state(in_floats));
+    CHECK(show(in_floats));
+    PROBE({0, 0, BGRA(255, 0, 255, 255)}, {1, 2, BGRA(255, 0, 255, 255)});
+    cog_gfx_sprite in_r8 = insert_transformed(r8_atlas, COG_BYTES(quadrants_jpg), keep_and_make, &r8);
+    CHECK(step_until_settled(in_r8));
+    CHECK(show(in_r8));
+    PROBE({0, 0, BGRA(255, 0, 0, 255)}, {1, 2, BGRA(255, 0, 0, 255)});
+    // cog's own: a 16 by 16 image wholly opaque, half its size and 4 pixels larger, 255 in its middle, 0 in its corner.
+    static const float spread = 4;
+    cog_gfx_sprite field =
+        insert_transformed(r8_atlas, COG_BYTES(quadrants_jpg), gfx_api->image_make_sdf, (void *)&spread);
+    CHECK(step_until_settled(field));
+    CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->sprite_get_state(field));
+    info = gfx_api->sprite_get_info(field);
+    CHECK(info.size.w == 12 && info.size.h == 12);
+    CHECK(show(field));
+    PROBE({0, 0, BGRA(0, 0, 0, 255)}, {6, 6, BGRA(255, 0, 0, 255)});
+    CHECK_EQ_STR("", core_api->get_last_error());
+    gfx_api->atlas_destroy(atlas);
+    gfx_api->atlas_destroy(float_atlas);
+    gfx_api->atlas_destroy(r8_atlas);
+}
+
+BODY(check_transformed)
+
+TEST_CHILD(transforms_images_into_atlases) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_shown(body_check_transformed);
+}
+
+TEST(an_images_transform_is_given_its_pixels_alpha_exact_and_its_result_is_the_sprite_in_an_atlas_of_any_format) {
+    struct test_child child;
+    SPAWN(transforms_images_into_atlases, &child);
+    check_child(&child);
+}
+
+TEST(an_insert_through_a_null_transform_or_of_no_file_returns_0_with_why) {
+    EXPECT_ERROR("gfx_api->atlas_insert_image_transformed: transform is NULL");
+    EXPECT_ERROR("gfx_api->atlas_insert_image_transformed: file is empty");
+    cog_gfx_atlas atlas = atlas_of(COG_GFX_FORMAT_RGBA16F);
+    CHECK_EQ_UINT(0, insert_transformed(atlas, COG_BYTES(rgba_png), nullptr, nullptr).id);
+    CHECK_EQ_STR("gfx_api->atlas_insert_image_transformed: transform is NULL", core_api->get_last_error());
+    CHECK_EQ_UINT(0, insert_transformed(atlas, (cog_bytes){}, keep_and_make, nullptr).id);
+    gfx_api->atlas_destroy(atlas);
+}
+
+// ---- a transform that gives no sprite
+
+static void *make_nothing(void *, const uint8_t *, cog_size, cog_size *out_size) {
+    *out_size = (cog_size){4, 4};
+    return nullptr;
+}
+
+static void *make_no_size(void *, const uint8_t *, cog_size, cog_size *) {
+    return core_api->alloc(4);
+}
+
+// 63 pixels wide, whose padding a page of 64 has no room for.
+static void *make_too_large(void *, const uint8_t *, cog_size, cog_size *out_size) {
+    *out_size = (cog_size){63, 1};
+    return core_api->alloc(63);
+}
+
+static void check_transforms_failing(void) {
+    core_api->on_log(hear, nullptr);
+    cog_gfx_atlas atlas = atlas_of(COG_GFX_FORMAT_R8);
+    static const float no_spread = 0;
+    const struct {
+        cog_gfx_image_transform_fn transform;
+        cog_bytes file;
+        const char *why;
+    } failing[] = {
+        {make_nothing, COG_BYTES(rgba_png), "its transform returned NULL"},
+        {make_no_size, COG_BYTES(rgba_png), "its transform gave the size {0, 0}, a side 0 or less"},
+        {make_too_large, COG_BYTES(rgba_png), "{63, 1} with its padding is larger than the atlas's page of 64"},
+        {gfx_api->image_make_sdf, COG_BYTES(rgba_png), "its transform returned NULL"},
+        {keep_and_make, COG_BYTES(not_an_image), "not a PNG or JPEG"},
+    };
+    constexpr int count = sizeof failing / sizeof *failing;
+    cog_gfx_sprite sprites[count];
+    for (int i = 0; i < count; i++) {
+        sprites[i] = insert_transformed(atlas, failing[i].file, failing[i].transform, (void *)&no_spread);
+        CHECK(step_until_settled(sprites[i]));
+        CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->sprite_get_state(sprites[i]));
+    }
+    // One for each, and image_make_sdf's own.
+    while (heard_count() < count + 1) CHECK(platform_api->test_step());
+    CHECK_EQ_INT(count + 1, heard_count());
+    for (int i = 0; i < count; i++) {
+        char expected[256];
+        snprintf(expected, sizeof expected, "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64 ": %s", sprites[i].id,
+                 atlas.id, failing[i].why);
+        CHECK(heard_it(expected));
+    }
+    CHECK(heard_it("gfx_api->image_make_sdf: the spread is 0, not above 0"));
+    // An SDF is R8's alone.
+    static const float spread = 4;
+    cog_gfx_atlas rgba = atlas_of(COG_GFX_FORMAT_RGBA8);
+    cog_gfx_sprite colored =
+        insert_transformed(rgba, COG_BYTES(rgba_png), gfx_api->image_make_sdf, (void *)&spread);
+    CHECK(step_until_settled(colored));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->sprite_get_state(colored));
+    while (heard_count() < count + 2) CHECK(platform_api->test_step());
+    char expected[256];
+    snprintf(expected, sizeof expected,
+             "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64
+             ": the atlas is RGBA8, and gfx_api->image_make_sdf's fields go only into R8 atlases",
+             colored.id, rgba.id);
+    CHECK(heard_it(expected));
+    gfx_api->atlas_destroy(rgba);
+    CHECK_EQ_UINT(0, given.calls);
+    core_api->on_log(nullptr, nullptr);
+    gfx_api->atlas_destroy(atlas);
+}
+
+BODY(check_transforms_failing)
+
+TEST_CHILD(fails_transforms) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_shown(body_check_transforms_failing);
+}
+
+TEST(a_transform_giving_null_no_size_or_more_than_a_page_and_an_sdf_of_no_spread_fail_logged_naming_the_atlas) {
+    struct test_child child;
+    SPAWN(fails_transforms, &child);
+    check_child(&child);
+}
+
+// ---- updated, destroyed, or its atlas destroyed, while its transform waits or runs
+
+static cog_gfx_sprite destroyed_sprite;
+static cog_gfx_atlas destroyed_atlas;
+
+static void *destroy_own_sprite(void *payload, const uint8_t *rgba, cog_size size, cog_size *out_size) {
+    gfx_api->sprite_destroy(destroyed_sprite);
+    return keep_and_make(payload, rgba, size, out_size);
+}
+
+static void *destroy_own_atlas(void *payload, const uint8_t *rgba, cog_size size, cog_size *out_size) {
+    gfx_api->atlas_destroy(destroyed_atlas);
+    return keep_and_make(payload, rgba, size, out_size);
+}
+
+static uint32_t get_transform_calls(void) {
+    return __atomic_load_n(&given.calls, __ATOMIC_ACQUIRE);
+}
+
+static void check_transforms_interrupted(void) {
+    core_api->on_log(hear, nullptr);
+    static cog_gfx_format rgba = COG_GFX_FORMAT_RGBA8;
+    cog_gfx_atlas atlas = atlas_of(rgba);
+    // Its updates are of the size its transform gives: held until then, one of the image's own size is logged.
+    static const unsigned char image_sized[4 * 4 * 4] = {};
+    unsigned char blue[2 * 3 * 4];
+    for (int i = 0; i < 6; i++) memcpy(blue + i * 4, (unsigned char[]){0, 0, 255, 255}, 4);
+    hold_images(true);
+    cog_gfx_sprite updated = insert_transformed(atlas, COG_BYTES(rgba_png), keep_and_make, &rgba);
+    gfx_api->sprite_update(updated, COG_BYTES(image_sized));
+    gfx_api->sprite_update(updated, COG_BYTES(blue));
+    // One destroyed while it waits is never transformed.
+    cog_gfx_sprite waiting = insert_transformed(atlas, COG_BYTES(rgba_png), keep_and_make, &rgba);
+    CHECK(platform_api->test_step());
+    gfx_api->sprite_destroy(waiting);
+    hold_images(false);
+    CHECK(step_until_settled(updated));
+    CHECK(show(updated));
+    PROBE({0, 0, BGRA(0, 0, 255, 255)}, {1, 2, BGRA(0, 0, 255, 255)});
+    CHECK_EQ_UINT(1, get_transform_calls());
+    while (heard_count() < 1) CHECK(platform_api->test_step());
+    char expected[256];
+    snprintf(expected, sizeof expected,
+             "gfx_api->sprite_update: sprite 0x%016" PRIx64
+             ": pixels are 64 bytes, not the 24 of {2, 3} in the atlas's format",
+             updated.id);
+    CHECK(heard_it(expected));
+
+    // Destroyed by its own transform, a sprite takes no place: once the one shown has given its own back, the page takes
+    // one of its whole size, and the atlas goes with nothing logged.
+    hold_images(true);
+    destroyed_sprite = insert_transformed(atlas, COG_BYTES(rgba_png), destroy_own_sprite, &rgba);
+    hold_images(false);
+    while (get_transform_calls() < 2) CHECK(platform_api->test_step());
+    gfx_api->sprite_destroy(updated);
+    static const unsigned char page_pixels[62 * 62 * 4] = {};
+    cog_gfx_sprite whole;
+    for (;;) {
+        whole = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(page_pixels), (cog_size){62, 62},
+                                      nullptr);
+        if (gfx_api->sprite_get_info(whole).layer == 0) break;
+        gfx_api->sprite_destroy(whole);
+        CHECK(platform_api->test_step());
+    }
+    shown.pipeline = (cog_gfx_pipeline){};
+    gfx_api->atlas_destroy(atlas);
+
+    // Its atlas destroyed by its transform, a sprite fails.
+    hold_images(true);
+    destroyed_atlas = atlas_of(rgba);
+    cog_gfx_sprite left = insert_transformed(destroyed_atlas, COG_BYTES(rgba_png), destroy_own_atlas, &rgba);
+    hold_images(false);
+    CHECK(step_until_settled(left));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, gfx_api->sprite_get_state(left));
+    while (heard_count() < 2) CHECK(platform_api->test_step());
+    CHECK_EQ_INT(2, heard_count());
+    snprintf(expected, sizeof expected,
+             "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64 ": the atlas was destroyed",
+             left.id, destroyed_atlas.id);
+    CHECK(heard_it(expected));
+    core_api->on_log(nullptr, nullptr);
+}
+
+BODY(check_transforms_interrupted)
+
+TEST_CHILD(interrupts_transforms) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_shown(body_check_transforms_interrupted);
+}
+
+TEST(a_transformed_sprite_updated_destroyed_or_its_atlas_destroyed_while_its_transform_waits_or_runs_ends_as_an_images) {
+    struct test_child child;
+    SPAWN(interrupts_transforms, &child);
+    check_child(&child);
+}
+
+#if defined(__wasm__)
+// ---- the browser's pixels, in the game's memory only when read
+
+static void check_pixels_left_with_the_browser(void) {
+    cog_gfx_image image = {};
+    char why[128];
+    cog_gfx_image_state state;
+    while ((state = cog_gfx_image_decode(COG_BYTES(every_alpha_png), &image, why, sizeof why)) == COG_GFX_IMAGE_DECODING)
+        CHECK(platform_api->test_step());
+    CHECK_EQ_INT(COG_GFX_IMAGE_DECODED, state);
+    CHECK(image.browser_image && !image.pixels);
+    CHECK(cog_gfx_image_read_pixels(&image, why, sizeof why));
+    CHECK(!image.browser_image && image.pixels);
+    cog_gfx_image_release(&image);
+}
+
+BODY(check_pixels_left_with_the_browser)
+
+TEST_CHILD(leaves_pixels_with_the_browser) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_shown(body_check_pixels_left_with_the_browser);
+}
+
+TEST(a_decoded_images_pixels_stay_the_browsers_until_they_are_read) {
+    struct test_child child;
+    SPAWN(leaves_pixels_with_the_browser, &child);
+    check_child(&child);
+}
+#endif

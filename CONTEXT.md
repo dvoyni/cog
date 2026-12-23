@@ -88,6 +88,16 @@ _Avoid_: popup, HUD
 Whose button art a gamepad's player most likely expects: Xbox's, PlayStation's, Switch's or Steam's, or unknown where cog cannot tell. It says nothing of who made the pad, nor of where its buttons are.
 _Avoid_: gamepad type, brand, vendor
 
+## Graphics
+
+**Image transform**:
+A function that makes a sprite's pixels from its decoded image as it goes into an atlas, choosing the sprite's size.
+_Avoid_: converter, filter, processor, import
+
+**SDF**:
+A signed distance field: a one-channel picture whose every pixel holds how far it is from the edge of a shape, a glyph or an image's art, inside it or outside.
+_Avoid_: distance map, outline texture, glow map
+
 ## Text
 
 **Icon**:

@@ -1,8 +1,8 @@
 // stb_image, compiled into cog with internal linkage, so that a game with its
-// own copy links without a clash (architecture.md, Libraries). Internal
-// linkage reaches no other file, so the image decoding that calls it belongs
-// in this one: cog_gfx_image_decode, base.h's, and cog_gfx_image_release. The
-// web decodes images in the browser. It allocates through cog's allocator
+// own copy links without a clash (architecture.md, Libraries). Internal linkage
+// reaches no other file, so the image decoding that calls it belongs in this
+// one: cog_gfx_image_decode, base.h's, and what it decoded read and let go of.
+// The web decodes images in the browser. It allocates through cog's allocator
 // (architecture.md, Errors), and decodes PNG and JPEG from memory only.
 
 #include "gfx/builtin/base/base.h"
@@ -42,6 +42,11 @@ cog_gfx_image_state cog_gfx_image_decode(cog_bytes file, cog_gfx_image *image, c
     }
     *image = (cog_gfx_image){.size = {w, h}, .pixels = pixels};
     return COG_GFX_IMAGE_DECODED;
+}
+
+// They are in the game's memory from the decode on.
+bool cog_gfx_image_read_pixels(cog_gfx_image *, char *, size_t) {
+    return true;
 }
 
 void cog_gfx_image_release(cog_gfx_image *image) {

@@ -2,10 +2,12 @@
 // PNG or JPEG file handed to createImageBitmap, which decodes it off the main thread, its pixels as stored, with no
 // premultiplied alpha and no colour space applied; its answer is polled, as the background job item waiting for it
 // runs again, or waited for in the item under cog_test_run, so that a decode ends in the step it starts in, as
-// natively. What it decoded stays the browser's, never reaching the game's memory, until it is let go of.
+// natively. What it decoded stays the browser's until it is let go of, copied into the game's memory only by
+// cog_gfx_image_read_pixels.
 
 #include "gfx/builtin/base/base.h"
 #include "gfx/builtin/base/web/web.h"
+#include "core/api.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -23,6 +25,10 @@ COG_JS("may_items_wait") bool cog_js_may_items_wait(void);
 
 // Suspends the game, through JSPI, until the decode has its answer.
 COG_JS("gfx_image_wait") void cog_js_image_wait(uint32_t decode);
+
+// Copies the pixels of the image a decode gave to pixels, RGBA8, rows from the top, tightly packed: false, with the
+// browser's reason in why, where it does not give them.
+COG_JS("gfx_image_read") bool cog_js_image_read(uint32_t image, uint8_t *pixels, char *why, size_t why_size);
 
 // Lets go of a decode, or of the image it decoded, which the browser closes, once it has answered.
 COG_JS("gfx_image_release") void cog_js_image_release(uint32_t image);
@@ -48,7 +54,18 @@ cog_gfx_image_state cog_gfx_image_decode(cog_bytes file, cog_gfx_image *image, c
     return state;
 }
 
+bool cog_gfx_image_read_pixels(cog_gfx_image *image, char *why, size_t why_size) {
+    char reason[256];
+    image->pixels = core_api->alloc((size_t)image->size.w * (size_t)image->size.h * 4);
+    bool read = cog_js_image_read(image->browser_image, image->pixels, reason, sizeof reason);
+    if (!read) snprintf(why, why_size, "the browser does not give its image's pixels: %s", reason);
+    cog_js_image_release(image->browser_image);
+    image->browser_image = 0;
+    return read;
+}
+
 void cog_gfx_image_release(cog_gfx_image *image) {
     if (image->browser_image) cog_js_image_release(image->browser_image);
+    core_api->free(image->pixels);
     *image = (cog_gfx_image){};
 }

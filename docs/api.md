@@ -1348,6 +1348,11 @@ typedef struct cog_gfx_sprite_desc {
                              // when drawn smaller than both together; all 0 = none
 } cog_gfx_sprite_desc;
 
+// Makes a sprite's pixels from its decoded image: rgba, RGBA8, rows from the top, tightly packed, straight alpha, valid
+// for the call. Gives the pixels, tightly packed in the atlas's format, from core_api->alloc, which gfx frees, and their
+// size, the sprite's; NULL fails the sprite. Called in a background job item, so on any thread, and again by a reload.
+typedef void *(*cog_gfx_image_transform_fn)(void *payload, const uint8_t *rgba, cog_size size, cog_size *out_size);
+
 typedef struct cog_gfx_sprite_info {
     cog_gfx_atlas       atlas;
     uint32_t            layer;   // page
@@ -1786,6 +1791,20 @@ Many images packed into one texture, so what draws from them batches. An atlas h
     // PENDING.
     COG_THREADSAFE cog_gfx_sprite (*atlas_insert_image)(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
         const cog_gfx_sprite_desc *desc);
+    // atlas_insert_image, but the sprite is what transform makes of the decoded image, in a background job item: its
+    // size, and pixels in the atlas's format, so any uncompressed atlas takes one. NULL, or a size larger than a page,
+    // fails the sprite, logged. desc describes the sprite made: its pivot is in that sprite's sizes and its nine_slice
+    // in its pixels, not the file's. payload is not copied: it stays valid until the sprite reads READY or FAILED, and
+    // where the sprite, its id or its atlas goes while it is PENDING, for good, since a transform may still be running.
+    COG_THREADSAFE cog_gfx_sprite (*atlas_insert_image_transformed)(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
+        cog_gfx_image_transform_fn transform, void *payload,
+        const cog_gfx_sprite_desc *desc);
+    // A transform for an R8 atlas alone, ready to pass above, or for a transform of the game's own to call: the image's
+    // SDF, the distance to the edge of its alpha, inside from half up. payload: const float *, the spread, above 0: how
+    // far the field reaches, in the image's pixels. A side of the field is half the image's, rounded up, plus the
+    // spread, rounded up, which leaves the spread's room past every side of the image. A byte of it is 128 on the edge,
+    // 0 the spread or more outside it and 255 the spread or more inside it.
+    COG_THREADSAFE void *(*image_make_sdf)(void *payload, const uint8_t *rgba, cog_size size, cog_size *out_size);
     COG_THREADSAFE cog_gfx_sprite (*sprite_get)(const char *id);   // loads on first use; 0 if the id holds another type
     // pixels: in the atlas format, of the sprite's size. An update of a sprite not placed yet, its image decoding or
     // its atlas loading, is held and applied in order once it is placed, its size checked then.
