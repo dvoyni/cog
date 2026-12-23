@@ -1,6 +1,6 @@
 # An agent playing your game
 
-An AI assistant, such as Claude Code, can attach to your game while it runs: it looks at the picture, finds buttons, presses keys, pauses and steps, and calls tools you add. It does so over MCP, the Model Context Protocol. This page goes from nothing to an agent playing, with `examples/wickwalk` as the example. How it all behaves is in [architecture.md](architecture.md#mcp), and each call in [api.md](api.md).
+An AI assistant, such as Claude Code, can attach to your game while it runs: it looks at the picture, finds buttons, presses keys, pauses and steps, and calls tools you add. It does so over MCP, the Model Context Protocol. This page goes from nothing to an agent playing, with `examples/wickwalk` as the example. How it all behaves is in [architecture.md](architecture.md#mcp), and each call in [api.md](api.md). The code here is C; [a game in Zig](../bindings/zig/README.md#an-agent-playing-your-game) has its own.
 
 ## 1. Register it, under a flag of your own
 

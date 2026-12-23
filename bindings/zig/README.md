@@ -179,6 +179,50 @@ fs.mount_read_only(fs.create_pack("data.pack"), "", 10);
 
 On the web, `.page = b.path("index.html")` puts a page of your own in cog's place. It is for the folder you serve alone: a bundle's page is always cog's.
 
+## An agent playing your game
+
+An AI assistant can attach to your game while it runs, look at it and play it, through cog's MCP plugin. It goes under an option of your own, since players' builds should not have it. In `build.zig`, after `addGame`:
+
+```zig
+const options = b.addOptions();
+options.addOption(bool, "has_mcp", b.option(bool, "mcp", "Let an agent on this machine play the game") orelse false);
+game.module.addOptions("options", options);
+```
+
+In `src/main.zig`, `registerMcp` registers it, then cog's own tools, then one of the game's:
+
+```zig
+const options = @import("options");
+
+var mcp: *const cog.Api(c.cog_mcp_api) = undefined;
+
+fn registerMcp() void {
+    c.cog_mcp_builtin_register(0, "hello", "Hello: words that turn. Escape ends it.");
+    c.cog_plugin_register_builtin_mcp_tools();
+    mcp = cog.getApi("mcp");
+    mcp.tool_register(&.{
+        .name = "hello_angle",
+        .description = "How far the words have turned, in radians.",
+        .call = cog.makeCallback(describeAngle),
+        .payload = &game_state,
+        .is_read_only = true,
+    });
+}
+
+fn describeAngle(game: *Game, _: ?*anyopaque, call: c.cog_mcp_call) bool {
+    mcp.call_write_number(call, "angle", game.angle);
+    return true; // answered; false to be called again next frame
+}
+```
+
+Call it in `start`, just before `c.cog_run()`:
+
+```zig
+if (options.has_mcp) registerMcp();
+```
+
+`zig build run -Dmcp` then logs the address it listens on. A build without `-Dmcp` holds none of it. The callback's second argument is the call's own bytes, `state_size` of them, or null where that is 0. On Android the bundle also needs `.{ .text = "--permission" }, .{ .text = "android.permission.INTERNET" }`; on the web no agent can attach. Connecting an agent, and what makes a good tool, are in [An agent playing your game](https://github.com/dvoyni/cog/blob/main/docs/mcp.md).
+
 ## Each system
 
 Name the target of whatever you ship. A build that names none is for the machine it runs on, its CPU and its system's version: on a Mac, players with an older macOS could not start it.

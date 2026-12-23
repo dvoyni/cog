@@ -127,6 +127,9 @@ fn checkApiTypes() CheckError!void {
 }
 
 fn getEveryApi() CheckError!void {
+    // MCP's, which no composition registers for a game. On the web that warns that no agent can attach.
+    cog.getApi("core").set_log_level(c.COG_LOG_ERROR);
+    c.cog_mcp_builtin_register(0, "test", null);
     inline for (api_names) |name|
         try checkEqual(@src(), @intFromPtr(@field(c, "cog_" ++ name ++ "_api_get")()), @intFromPtr(cog.getApi(name)));
 }
