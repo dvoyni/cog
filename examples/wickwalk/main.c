@@ -44,6 +44,9 @@
 // effects are synthesised in code. Its files are in data/, packed into data.pack, which the game mounts: Micro 5, a
 // pixel font under the SIL Open Font License, with its licence and where it came from; the levels and their maps; and
 // the music, Night Rounds, made for it by music.py beside this file.
+//
+// Built with GAME_MCP, a flag of its own that cog's build sets with -Dmcp, an agent can play it, by cog's tools and
+// one of the game's own (mcp.c). Without it, as players get it, the game carries none of that.
 
 #include "game.h"
 
@@ -55,6 +58,9 @@ const cog_audio_api *audio_api;
 const cog_ecs_api *ecs_api;
 const cog_scene_api *scene_api;
 const cog_ui_api *ui_api;
+#ifdef GAME_MCP
+const cog_mcp_api *mcp_api;
+#endif
 
 int main(void) {
     cog_plugin_register_builtins();
@@ -66,6 +72,17 @@ int main(void) {
     ecs_api = cog_ecs_api_get();
     scene_api = cog_scene_api_get();
     ui_api = cog_ui_api_get();
+#ifdef GAME_MCP
+    // MCP after the composition, then cog's tools and the game's own, all before cog_run.
+    cog_mcp_builtin_register(0, "wickwalk",
+                             "Wickwalk: walk a yard at night and light its five lanterns, which ends the level, and "
+                             "keep away from the wisps, whose touch costs a life. Click Play first. W, A, S and D "
+                             "walk while they are held. A left click throws a spark at the cursor, one at a time, which flies for "
+                             "up to 90 updates and lights the first lantern it reaches.");
+    cog_plugin_register_builtin_mcp_tools();
+    mcp_api = cog_mcp_api_get();
+    yard_tool_register();
+#endif
     // The game's data, its font, levels and music, packed at build time into data.pack, which ships beside it; it
     // loads on its first read, from the disk beneath it.
     game_start(fs_api->create_pack("data.pack"));

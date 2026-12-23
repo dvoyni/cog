@@ -177,8 +177,11 @@ const test_programs = [_]Sources{
     .{ .dir = "mcp", .windowed = true, .files = &.{ "builtin/audio_tests.c", "builtin/capture_tests.c", "builtin/input_tests.c", "builtin/protocol_tests.c", "builtin/server_tests.c", "builtin/time_tests.c", "builtin/tool_tests.c", "builtin/ui_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/hold_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
-    .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "menus.c", "sounds.c" } },
+    .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &wickwalk_files },
 };
+
+/// The release game's files but its `main.c`, under `examples/wickwalk/`.
+const wickwalk_files = [_][]const u8{ "art.c", "controls.c", "game.c", "levels.c", "mcp.c", "menus.c", "sounds.c" };
 
 /// cogtool's test program, built only for a desktop host, with cogtool's own
 /// files but its main.
@@ -290,6 +293,7 @@ pub fn build(b: *std.Build) !void {
     const update_api_diff = b.option(bool, "update-api-diff", "check-headers: write tests/headers/api.diff instead of checking it") orelse false;
     const ndk_path = b.option([]const u8, "ndk", "Android's NDK, whose sysroot the Android targets build against");
     const sdk_path = b.option([]const u8, "sdk", "Apple's SDK to build macOS or iOS against, instead of the one xcrun finds");
+    const mcp = b.option(bool, "mcp", "examples: build the release game, wickwalk, with MCP and its tools, for an agent to play it") orelse false;
     const tests: TestOptions = .{
         .filter = b.option([]const u8, "test-filter", "Run only the tests whose names contain this text"),
         .kcov = b.option(bool, "kcov", "test: run each program under kcov, merging their coverage into zig-out/kcov/") orelse false,
@@ -331,7 +335,7 @@ pub fn build(b: *std.Build) !void {
     addToolsZips(b);
     addDex(b);
     webBuild(b, options);
-    addExamples(b, options, static, cogtool);
+    addExamples(b, options, static, cogtool, mcp);
     addBench(b, options);
     // Last, since it reaches every compile step the ones above made.
     if (options.apple_sdk) |sdk| sdk.useInCompiles(b, t);
@@ -775,6 +779,7 @@ fn testModule(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources) *
     mod.addCSourceFiles(.{ .root = b.path(b.fmt("tests/{s}", .{p.dir})), .files = p.files, .flags = &c_flags });
     if (p.game.len > 0) {
         mod.addIncludePath(b.path(b.fmt("examples/{s}", .{p.dir})));
+        mod.addCMacro(game_mcp, "1");
         mod.addCSourceFiles(.{ .root = b.path(b.fmt("examples/{s}", .{p.dir})), .files = p.game, .flags = &example_flags });
     }
     if (p.library) |file| if (OsDir.native.builds(o.target.result) and !OsDir.ios.builds(o.target.result))
@@ -1471,7 +1476,8 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// holds none of those the four builtins' files outside `base/` define, nor
 /// any of MCP's or wgpu-native's, and where the target is the host it runs, with no
 /// display. Neither holds a module's tools for an agent, its `mcp.c`, nor the
-/// PNG encoder gfx's brings. On Windows neither imports winhttp.dll, network's
+/// PNG encoder gfx's brings. Nor does the release game, built as `examples`
+/// builds it without `-Dmcp`. On Windows neither imports winhttp.dll, network's
 /// client, nor the headless one ws2_32.dll, MCP's sockets.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network and MCP, or platform's, gfx's, network's and audio's devices");
@@ -1481,24 +1487,26 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     });
     checker.root_module.addCSourceFile(.{ .file = b.path("tests/build/plugins.c"), .flags = &c_flags });
 
-    const no_audio = PluginsProgram.add(b, o, static, checker, "no_audio");
+    const no_audio = PluginsProgram.add(b, o, static, checker, "no_audio", "tests/build", &.{"no_audio.c"});
     no_audio.checkPart(.{ .dir = "audio" }, "audio's", "cog_audio_builtin_register");
     no_audio.checkPart(.{ .dir = "storefront" }, "storefront's", "cog_storefront_standalone_register");
     no_audio.checkPart(.{ .dir = "network" }, "network's", "cog_network_builtin_register");
-    no_audio.checkPart(.{ .dir = "mcp" }, "MCP's", "cog_mcp_builtin_register");
-    no_audio.checkPart(.{ .file = "mcp.c" }, "the modules' tools'", "cog_platform_mcp_register");
     step.dependOn(&no_audio.check.step);
 
-    const headless = PluginsProgram.add(b, o, static, checker, "headless");
+    const headless = PluginsProgram.add(b, o, static, checker, "headless", "tests/build", &.{"headless.c"});
     for ([_][]const u8{ "platform", "gfx", "network", "audio" }) |module| {
         const dir = b.fmt("{s}/builtin", .{module});
         headless.checkPart(.{ .dir = dir, .except = b.fmt("{s}/base", .{dir}) }, b.fmt("builtin {s}'s", .{module}), b.fmt("cog_{s}_builtin_register", .{module}));
     }
-    headless.checkPart(.{ .dir = "mcp" }, "MCP's", "cog_mcp_builtin_register");
-    headless.checkPart(.{ .file = "mcp.c" }, "the modules' tools'", "cog_platform_mcp_register");
-    // gfx's tool brings it, but on the web, which has none.
-    if (!OsDir.web.builds(o.target.result)) for ([_]PluginsProgram{ no_audio, headless }) |program|
-        program.checkPart(.{ .file = "stb_image_write.c" }, "the PNG encoder's", "cog_gfx_encode_png");
+    // A real game that has MCP under a flag, built without it.
+    const game = PluginsProgram.add(b, o, static, checker, "wickwalk", "examples/wickwalk", &(wickwalk_files ++ .{"main.c"}));
+    step.dependOn(&game.check.step);
+    for ([_]PluginsProgram{ no_audio, headless, game }) |program| {
+        program.checkPart(.{ .dir = "mcp" }, "MCP's", "cog_mcp_builtin_register");
+        program.checkPart(.{ .file = "mcp.c" }, "the modules' tools'", "cog_platform_mcp_register");
+        // gfx's tool brings it, but on the web, which has none.
+        if (!OsDir.web.builds(o.target.result)) program.checkPart(.{ .file = "stb_image_write.c" }, "the PNG encoder's", "cog_gfx_encode_png");
+    }
     // Its C API, the only way into it, and its own crates name wgpu. The rest of its archive is Rust's runtime, which
     // any program may hold, since a linker takes C's math functions from it.
     if (o.wgpu) |wgpu| headless.checkLibrary(wgpu.library, "wgpu-native's", "wgpuCreateInstance", "wgpu");
@@ -1520,7 +1528,7 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     }
 }
 
-/// A program of check-plugins, `tests/build/<name>.c`, and the run of
+/// A program of check-plugins, `name`, of `files` under `root`, and the run of
 /// tests/build/plugins.c over its symbols and those it may not hold. llvm-nm,
 /// else nm, reads them; on the web llvm-nm 19 or later is found first, since
 /// only it reads a linked module's name section; on Windows, where Zig's
@@ -1535,11 +1543,11 @@ const PluginsProgram = struct {
     check: *std.Build.Step.Run,
 
     /// Builds the program as an example is, unstripped, so its symbols can be read.
-    fn add(b: *std.Build, o: Options, static: std.Build.LazyPath, checker: *std.Build.Step.Compile, name: []const u8) PluginsProgram {
+    fn add(b: *std.Build, o: Options, static: std.Build.LazyPath, checker: *std.Build.Step.Compile, name: []const u8, root: []const u8, files: []const []const u8) PluginsProgram {
         const t = o.target.result;
         const web = OsDir.web.builds(t);
         const nm = b.findProgramLazy(.{ .names = if (web) &.{ "llvm-nm-19", "llvm-nm", "nm" } else &.{ "llvm-nm", "nm" } });
-        const mod = exampleModule(b, o, static, "tests/build", &.{b.fmt("{s}.c", .{name})});
+        const mod = exampleModule(b, o, static, root, files);
         mod.strip = false;
         const program = if (t.abi.isAndroid())
             b.addLibrary(.{ .name = name, .linkage = .dynamic, .root_module = mod })
@@ -2667,6 +2675,9 @@ fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
     step.dependOn(&joined.step);
 }
 
+/// The flag a game registers MCP under, its own (examples/wickwalk/main.c).
+const game_mcp = "GAME_MCP";
+
 /// The flags an example compiles with: a game's, held to no warnings.
 const example_flags = [_][]const u8{ "-std=c23", "-Wall", "-Wextra", "-Werror" };
 
@@ -2675,8 +2686,9 @@ const example_flags = [_][]const u8{ "-std=c23", "-Wall", "-Wextra", "-Werror" }
 /// `-Dtarget` as a game links (architecture.md, Repository), into
 /// `zig-out/examples/<name>/` with the files it ships (`exampleFolder`).
 /// Folders are read while configuring, which Zig repeats when one is added or
-/// its files change, so a new example needs no change here.
-fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?*std.Build.Step.Compile) void {
+/// its files change, so a new example needs no change here. `mcp`, `-Dmcp`,
+/// sets `game_mcp`, wickwalk's own flag, which no other example reads.
+fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?*std.Build.Step.Compile, mcp: bool) void {
     const t = o.target.result;
     const web = OsDir.web.builds(t);
     const step = b.step("examples", "Build every example for -Dtarget into zig-out/examples");
@@ -2691,6 +2703,7 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
         const files = cFiles(b, path);
 
         const mod = exampleModule(b, o, libcog, path, files);
+        if (mcp) mod.addCMacro(game_mcp, "1");
 
         // What a game ships (architecture.md, Libraries): a shared library on
         // Android, a reactor module beside cog.js on the web, else an executable.
