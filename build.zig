@@ -1436,6 +1436,99 @@ fn addWebPage(cog: *std.Build, folder: *std.Build.Step.WriteFile, name: []const 
     _ = folder.addCopyFile(cog.path("tools/cogtool/cog-icon.png"), "favicon.png");
 }
 
+/// An argument of `cogtool bundle`'s, as `addBundle` hands it on.
+pub const BundleArgument = union(enum) {
+    /// A flag or a value as it is. A relative path in one is read from the game's root, and is not watched.
+    text: []const u8,
+    /// A file, which the build watches: a change in it bundles again.
+    file: std.Build.LazyPath,
+    /// A folder, watched as a file is. `cogtool` is given a copy of it.
+    folder: std.Build.LazyPath,
+};
+
+/// What `addBundle` is told of a bundle.
+pub const BundleOptions = struct {
+    /// The game, as `addGame` gives it; several builds of it only where the platform bundles them together, as an APK
+    /// does one for each ABI.
+    games: []const Game,
+    /// `cogtool bundle`'s other flags with their values, as `cogtool` documents them: all but the platform, the
+    /// binaries, `--out`, `--cog` and Windows' `--resources`, which are filled in.
+    arguments: []const BundleArgument,
+};
+
+/// Makes what a game ships to players by running `cogtool bundle`, built for the host, and gives back the folder the
+/// bundle is in (architecture.md, A game in Zig):
+///
+///     const bundle = cog.addBundle(b, .{
+///         .games = &.{game},
+///         .arguments = &.{
+///             .{ .text = "--name" },  .{ .text = "Pop" },
+///             .{ .text = "--icon" },  .{ .file = b.path("icon.png") },
+///             .{ .text = "--files" }, .{ .folder = game.files },
+///         },
+///     });
+///
+/// The files the game ships are bundled only where `--files` gives them: without it the bundle holds the program and
+/// none of `game.files`, and nothing says so. On Windows it links the icon and the version, made from the same
+/// arguments, into the game's own program, which holds one of each: there a game bundled twice does not link.
+pub fn addBundle(b: *std.Build, options: BundleOptions) std.Build.LazyPath {
+    if (options.games.len == 0) std.process.fatal("cog.addBundle: no game is given", .{});
+    // The build that owns the game's module `cog`, the binding, is the cog it was built over.
+    const cog = options.games[0].module.import_table.get("cog").?.owner;
+    const o = packages.get(cog).?.options;
+    const platform = getBundlePlatform(o.target.result);
+    if (options.games.len > 1 and platform != .android)
+        std.process.fatal("cog.addBundle: a bundle for {t} takes one build of the game, given {d}", .{ platform, options.games.len });
+
+    const cogtool = cogtoolExe(cog, b.graph.host, .fast);
+    const cog_folder = makeCogFolder(cog, o);
+    if (platform == .windows) {
+        // An exe's icon and version are linked into it, so they are written first (architecture.md, Shipping).
+        const run = addCogtoolBundle(b, cogtool, platform, cog_folder, options.arguments).run;
+        run.addArg("--resources");
+        const resources = run.addOutputDirectoryArg("resources");
+        options.games[0].program.root_module.addWin32ResourceFile(.{ .file = resources.path(b, "resources.rc") });
+    }
+    const bundle = addCogtoolBundle(b, cogtool, platform, cog_folder, options.arguments);
+    for (options.games) |game| bundle.run.addArtifactArg(game.program);
+    return bundle.folder;
+}
+
+/// Adds a run of `cogtool bundle` for `platform` in the root of `b`, the game's build, with `arguments` and no binary
+/// yet, and gives it with the folder it writes the bundle into.
+fn addCogtoolBundle(b: *std.Build, cogtool: *std.Build.Step.Compile, platform: OsDir, cog_folder: std.Build.LazyPath, arguments: []const BundleArgument) struct { run: *std.Build.Step.Run, folder: std.Build.LazyPath } {
+    const run = b.addRunArtifact(cogtool);
+    run.setCwd(b.path(""));
+    run.addArgs(&.{ "bundle", @tagName(platform), "--out" });
+    const folder = run.addOutputDirectoryArg("bundle");
+    run.addArg("--cog");
+    run.addDirectoryArg(cog_folder);
+    for (arguments) |argument| switch (argument) {
+        .text => |text| run.addArg(text),
+        .file => |file| run.addFileArg(file),
+        // A copy, whose path changes with what it holds (packData).
+        .folder => |source| run.addDirectoryArg(b.addWriteFiles().addCopyDirectory(source, "", .{})),
+    };
+    return .{ .run = run, .folder = folder };
+}
+
+/// The platform `cogtool bundle` packages a program for `t` for, which it names as the folder of `t`'s code is.
+fn getBundlePlatform(t: std.Target) OsDir {
+    for ([_]OsDir{ .windows, .linux, .macos, .ios, .android, .web }) |platform| if (platform.builds(t)) return platform;
+    unreachable;
+}
+
+/// The folder `cogtool bundle` takes as `--cog` for a game linked against libcog.a: what it reads of `o`'s target's
+/// zip, NOTICES.txt, the web's cog.js and Android's classes.dex. `b` is cog's build.
+fn makeCogFolder(b: *std.Build, o: Options) std.Build.LazyPath {
+    const t = o.target.result;
+    const folder = b.addWriteFiles();
+    _ = folder.add("NOTICES.txt", noticesText(b, &notices, t, o.wgpu));
+    if (OsDir.web.builds(t)) _ = folder.addCopyFile(cogJs(b, "src"), "cog.js");
+    if (OsDir.android.builds(t)) _ = folder.addCopyFile(b.path(classes_dex), "classes.dex");
+    return folder.getDirectory();
+}
+
 /// Whether `addGame` builds a game for `t`.
 fn buildsGames(t: std.Target) bool {
     return OsDir.linux.builds(t) or OsDir.windows.builds(t) or OsDir.web.builds(t);
@@ -2360,9 +2453,10 @@ fn addWebSteps(b: *std.Build, o: Options, package_copy: std.Build.LazyPath) void
 /// `cogtool bundle web` into `zig-out/web-tests/bundle-<name>/`; then
 /// `tests/web/smoke.js` runs the games, the examples, named to it, Pop, the
 /// example in Zig, built over `package_copy`, `copyPackage`'s, into
-/// `zig-out/web-tests/pop/`, and the bundles in Playwright's Chromium, and the
-/// programs through `tests/web/runner.js`. Needs node, and Playwright where
-/// smoke.js says it finds it.
+/// `zig-out/web-tests/pop/`, with its own bundle in `bundle-pop/`, and the
+/// bundles in Playwright's Chromium, and the programs through
+/// `tests/web/runner.js`. Needs node, and Playwright where smoke.js says it
+/// finds it.
 fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Build.Step.Compile, package_copy: std.Build.LazyPath) void {
     const step = b.step("test-web", "Run the web's smoke run in Playwright's Chromium (needs node and Playwright)");
     const target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
@@ -2381,10 +2475,7 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
         games.append(b.allocator, .{ .name = name, .root = root, .files = cFiles(b, root), .example = true }) catch @panic("OOM");
     }
 
-    // The web cog zip's folder, which the bundles take as --cog.
-    const cog_zip = b.addWriteFiles();
-    _ = cog_zip.addCopyFile(cog_js, "cog.js");
-    _ = cog_zip.add("NOTICES.txt", noticesText(b, &notices, target.result, null));
+    const cog_folder = makeCogFolder(b, o);
     const cogtool = cogtoolExe(b, b.graph.host, .fast);
     for (games.items) |game| {
         const compile = b.addExecutable(.{ .name = game.name, .root_module = exampleModule(b, o, libcog, game.root, game.files) });
@@ -2409,7 +2500,7 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
             bundle.addArgs(&.{ "bundle", "web", "--out" });
             const out = bundle.addOutputDirectoryArg(folder);
             bundle.addArg("--cog");
-            bundle.addDirectoryArg(cog_zip.getDirectory());
+            bundle.addDirectoryArg(cog_folder);
             bundle.addArgs(&.{ "--name", b.fmt("cog's {s} & co", .{game.name}), "--files" });
             // A copy, whose path changes with what it holds (exampleFolder).
             bundle.addDirectoryArg(b.addWriteFiles().addCopyDirectory(b.path("tests/cogtool/fixture"), "", .{}));
@@ -2423,10 +2514,11 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
         const exe = testExe(b, o, .{ .cog = libcog }, b.fmt("program-{s}", .{name}), program, false);
         addHarnessFiles(b, folders, b.fmt("program-{s}", .{name}), exe, cog_js);
     }
-    // The folder addGame makes, its page cog's.
+    // The folder addGame makes, its page cog's, and the bundle addBundle does.
     const pop = addPopBuild(b, o, package_copy, b.fmt("pop-web-{t}", .{optimize}));
     folders.step.dependOn(&pop.build.step);
     _ = folders.addCopyDirectory(pop.folder, "pop", .{});
+    _ = folders.addCopyDirectory(pop.bundle, "bundle-pop", .{});
     const pop_imports = b.addRunArtifact(checker);
     pop_imports.addArg("imports");
     pop_imports.addFileArg(folders.getDirectory().path(b, "pop/game.wasm"));
@@ -2943,11 +3035,12 @@ fn copyPackage(b: *std.Build) std.Build.LazyPath {
 }
 
 /// `zig build check-zig` and `zig build run-pop`, over `copy`, `copyPackage`'s (architecture.md, Testing). The first
-/// builds from it libcog.a for `-Dtarget` at `-Doptimize`, Pop, where `addGame` builds for the target, and cogtool for
-/// the host. The second builds Pop there, told to quit once it has drawn everything it loads, and runs it.
+/// builds from it libcog.a for `-Dtarget` at `-Doptimize`, Pop and its bundle, where `addGame` builds for the target, and
+/// cogtool for the host. The second builds both there, Pop told to quit once it has drawn everything it loads, and runs
+/// it from each.
 fn addPackageCheck(b: *std.Build, o: Options, copy: std.Build.LazyPath) void {
-    const step = b.step("check-zig", "Check that cog, and a game in Zig that depends on it, build from a copy holding cog's package's files alone");
-    const run_step = b.step("run-pop", "Build Pop, the example in Zig, from cog's package's files alone and run it until it has drawn");
+    const step = b.step("check-zig", "Check that cog, and a game in Zig that depends on it, build and bundle from a copy holding cog's package's files alone");
+    const run_step = b.step("run-pop", "Build and bundle Pop, the example in Zig, from cog's package's files alone and run it until it has drawn");
     const t = o.target.result;
 
     const build_target = addPackageBuild(b, copy, b.fmt("cog's package for {s}", .{targetName(b, t)}), "out");
@@ -2960,15 +3053,25 @@ fn addPackageCheck(b: *std.Build, o: Options, copy: std.Build.LazyPath) void {
         const pop = addPopBuild(b, o, copy, "out");
         pop.build.step.dependOn(&build_target.step);
         step.dependOn(&pop.build.step);
+        if (OsDir.windows.builds(t)) {
+            // The bundled exe holds the resources addBundle writes: a key of the version's, which the icon comes with.
+            const key = std.unicode.utf8ToUtf16LeStringLiteral("ProductVersion");
+            const resources = b.addCheckFile(pop.bundle.path(b, "pop.exe"), .{ .expected_matches = &.{std.mem.sliceAsBytes(key)} });
+            resources.setName("check the bundled pop.exe's version");
+            resources.step.dependOn(&pop.build.step);
+            step.dependOn(&resources.step);
+        }
     }
     if (buildsGames(t) and !OsDir.web.builds(t)) {
         const pop = addPopBuild(b, o, copy, b.fmt("pop-{t}", .{o.optimize}));
         pop.build.addArg("-Dsmoke");
-        const run = std.Build.Step.Run.create(b, "run pop");
-        run.addFileArg(pop.folder.path(b, b.fmt("pop{s}", .{t.exeFileExt()})));
-        useExamplesHome(run);
-        run.step.dependOn(&pop.build.step);
-        run_step.dependOn(&run.step);
+        for ([_]std.Build.LazyPath{ pop.folder, pop.bundle }, [_][]const u8{ "run pop", "run pop, bundled" }) |folder, name| {
+            const run = std.Build.Step.Run.create(b, name);
+            run.addFileArg(folder.path(b, b.fmt("pop{s}", .{t.exeFileExt()})));
+            useExamplesHome(run);
+            run.step.dependOn(&pop.build.step);
+            run_step.dependOn(&run.step);
+        }
     } else {
         run_step.dependOn(&b.addFail("run-pop runs Pop on a Linux or Windows host: leave out -Dtarget").step);
     }
@@ -2981,12 +3084,17 @@ fn addPackageCheck(b: *std.Build, o: Options, copy: std.Build.LazyPath) void {
 }
 
 /// Adds a build of Pop, the example in Zig, for `o`'s target and mode, with `copy`, cog's package's, as its cog, and
-/// gives it with the folder Pop ships in, under the build's `prefix` (`addPackageBuild`).
-fn addPopBuild(b: *std.Build, o: Options, copy: std.Build.LazyPath, prefix: []const u8) struct { build: *std.Build.Step.Run, folder: std.Build.LazyPath } {
+/// gives it with the folder Pop ships in and its bundle's, under the build's `prefix` (`addPackageBuild`).
+fn addPopBuild(b: *std.Build, o: Options, copy: std.Build.LazyPath, prefix: []const u8) struct { build: *std.Build.Step.Run, folder: std.Build.LazyPath, bundle: std.Build.LazyPath } {
     const build_pop = addPackageBuild(b, copy.path(b, "bindings/zig/example"), b.fmt("Pop over cog's package for {s}", .{targetName(b, o.target.result)}), prefix);
     addTargetArgs(b, o, build_pop);
+    build_pop.addArgs(&.{ "install", "bundle" });
     const cache: std.Build.LazyPath = .cache_root;
-    return .{ .build = build_pop, .folder = cache.path(b, b.fmt("check-zig/{s}/pop", .{prefix})) };
+    return .{
+        .build = build_pop,
+        .folder = cache.path(b, b.fmt("check-zig/{s}/pop", .{prefix})),
+        .bundle = cache.path(b, b.fmt("check-zig/{s}/pop-bundle", .{prefix})),
+    };
 }
 
 /// Adds the file or the folder at `path` to `copy`, a copy of cog's package, but for what a build run in a folder of it

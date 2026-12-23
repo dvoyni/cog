@@ -12,9 +12,10 @@
 // `cogtool bundle web` made in bundle-<name> folders, of the minimal example and the window game, with cogtool's
 // fixture folder as their files, each served and run as a static host serves it. Then each example named after the
 // folder, in a folder of its own with the files it ships, runs 60 frames in the browser that has a device, logging no
-// error. Pop, the example in Zig, runs there too, in the folder cog.addGame makes, clicked and reloaded. A scenario
-// that has not ended after scenarioTimeout seconds of real time fails, named with the last lines its page wrote, and
-// ends the run, as runner.js's test timeout does for a test.
+// error. Pop, the example in Zig, runs there too, in the folder cog.addGame makes, clicked and reloaded, and in the
+// bundle cog.addBundle makes, until its files are loaded. A scenario that has not ended after scenarioTimeout seconds of
+// real time fails, named with the last lines its page wrote, and ends the run, as runner.js's test timeout does for a
+// test.
 //
 //   node smoke.js <folder of the games' and programs' folders> <example>...
 //
@@ -69,6 +70,14 @@ const scenarioTimeout = 120;
 
 // What the page load last loaded wrote, for a scenario that hangs to be named with.
 let lastPageMessages = [];
+
+// Runs Pop's page, act before each frame's time, until Pop logs text or an error.
+async function runUntilPopLogs(page, messages, text, act = async () => {}) {
+  while (!texts(messages).includes(`INFO: ${text}`) && !getExampleErrors(messages).length) {
+    await act();
+    await page.clock.runFor(16);
+  }
+}
 
 // A page of game's, loaded with the clock paused and main run, and what it wrote to the console from the start:
 // each message's type and text, and every error the page itself threw. withoutWebGpu takes navigator.gpu away,
@@ -573,12 +582,7 @@ const scenarios = {
     gpuBrowser) {
     const { context, page, messages } = await load(gpuBrowser, origin, "pop", { bundled: true, watchDevices: true });
     const isLogged = (text) => texts(messages).includes(`INFO: ${text}`);
-    const runUntilLogged = async (text, act = async () => {}) => {
-      while (!isLogged(text) && !getExampleErrors(messages).length) {
-        await act();
-        await page.clock.runFor(16);
-      }
-    };
+    const runUntilLogged = (text, act) => runUntilPopLogs(page, messages, text, act);
     await runUntilLogged("hint.txt and pop.wav are loaded");
     const { width, height } = page.viewportSize();
     await runUntilLogged("a disc is popped: score 1", () => page.mouse.click(width / 2, height / 2));
@@ -589,6 +593,16 @@ const scenarios = {
     await runUntilLogged("the best score is read back: 1");
     const errors = getExampleErrors(messages).map((m) => m.text);
     check(failures, errors.length === 0, `no errors, but: ${errors.join(" | ")}`);
+    await context.close();
+  },
+
+  async "Pop's bundle, by cog.addBundle, starts with its files and its own icon"(_, origin, failures, folder, gpuBrowser) {
+    const { context, page, messages } = await load(gpuBrowser, origin, "bundle-pop", { bundled: true, watchDevices: true });
+    await runUntilPopLogs(page, messages, "hint.txt and pop.wav are loaded");
+    const errors = getExampleErrors(messages).map((m) => m.text);
+    check(failures, errors.length === 0, `no errors, but: ${errors.join(" | ")}`);
+    const favicon = (game) => fs.readFileSync(path.join(folder, game, "favicon.png"));
+    check(failures, !favicon("bundle-pop").equals(favicon("bundle-minimal")), "a favicon made from --icon, not cog's");
     await context.close();
   },
 
