@@ -117,9 +117,8 @@ static void add_headers(JNIEnv *env, jobject connection, const cog_request_desc 
 
 // A connection for sending's route, which connects as it is first used; NULL where the request has ended.
 static jobject open_connection(JNIEnv *env, exchange *sending, const cog_network_route *route, bool has_body) {
-    jmethodID make = cog_java_get_method(env, url_class, "<init>", "(Ljava/lang/String;)V");
-    jclass class = make ? (*env)->FindClass(env, url_class) : nullptr;
-    jobject url = class ? (*env)->NewObject(env, class, make, (*env)->NewStringUTF(env, route->url)) : nullptr;
+    jstring address = (*env)->NewStringUTF(env, route->url);
+    jobject url = cog_java_make_object(env, url_class, "(Ljava/lang/String;)V", address);
     jobject connection = cog_java_call_object(env, url, url_class, "openConnection", "()Ljava/net/URLConnection;");
     // cog follows them itself, since Java follows none between http:// and https://, and at most 5.
     cog_java_call_void(env, connection, http_connection, "setInstanceFollowRedirects", "(Z)V", false);

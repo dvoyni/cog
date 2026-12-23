@@ -16,8 +16,11 @@ void cog_java_detach(void);
 // public one that declares it, since an object's own may be hidden from apps. NULL while an exception is pending.
 jmethodID cog_java_get_method(JNIEnv *env, const char *class_name, const char *name, const char *signature);
 
-// Each calls that method on object. While an exception is pending they do nothing and give NULL or 0, so a run of them
-// is checked once, at its end.
+// Each makes an object of class_name's, by its constructor with that signature, calls its static method, or calls that
+// method on object. While an exception is pending they do nothing and give NULL or 0, so a run of them is checked once,
+// at its end.
+jobject cog_java_make_object(JNIEnv *env, const char *class_name, const char *signature, ...);
+jobject cog_java_call_static_object(JNIEnv *env, const char *class_name, const char *name, const char *signature, ...);
 jobject cog_java_call_object(JNIEnv *env, jobject object, const char *class_name, const char *name,
                              const char *signature, ...);
 jint cog_java_call_int(JNIEnv *env, jobject object, const char *class_name, const char *name, const char *signature,
