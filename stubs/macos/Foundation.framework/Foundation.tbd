@@ -10,9 +10,9 @@ reexported-libraries:
                        '/usr/lib/libobjc.A.dylib' ]
 exports:
   - targets:         [ arm64-macos ]
-    symbols:         [ _NSKeyValueChangeNewKey, _NSZeroPoint ]
+    symbols:         [ _NSKeyValueChangeNewKey, _NSUnderlyingErrorKey, _NSZeroPoint ]
     objc-classes:    [ NSAttributedString, NSMutableURLRequest, NSNotificationCenter, NSOperationQueue, NSProcessInfo,
-                       NSString, NSURLSession, NSURLSessionConfiguration ]
+                       NSString, NSURLSession, NSURLSessionConfiguration, NSURLSessionWebSocketMessage ]
 --- !tapi-tbd
 tbd-version:     4
 targets:         [ arm64-macos ]
