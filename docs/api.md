@@ -507,7 +507,7 @@ const cog_core_api *cog_core_api_get(void);   // the registered core at this hea
 
 // The object id holds: NULL for 0, a live handle holding nothing and a stale one, failing call for a stale one.
 // *failed, when given, says whether id is 0 or stale. Takes the table's lock inline, reaching core only when another
-// thread holds it or id is stale.
+// thread holds it or id is stale. Zig cannot call it, since it uses the compiler's atomics.
 void *cog_handle_get(cog_handles *handles, uint64_t id, const char *call, bool *failed);
 
 // Registers core's plugin, which cog_plugin_register_builtins does first: cog's core, under COG_CORE_API, in the place
@@ -2122,7 +2122,7 @@ const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header
 
 // gfx's inline readers, outside the struct, since they run per entity or glyph. object is what core_api->resource_object
 // gave for a handle of the type gfx_api->resource_type gives, NULL for none.
-bool cog_gfx_sprite_placement(const void *object, cog_gfx_sprite_info *info);   // whether the sprite is placed, its info then in *info
+bool cog_gfx_sprite_placement(const void *object, cog_gfx_sprite_info *info);   // whether the sprite is placed, its info then in *info; Zig cannot call it, since it uses the compiler's atomics
 cog_gfx_texture cog_gfx_atlas_texture(const void *object);   // 0 for NULL
 cog_gfx_filter cog_gfx_atlas_filter(const void *object);   // LINEAR for NULL
 cog_gfx_font_face cog_gfx_font_raster(const void *object);   // all 0 for NULL and a font whose file could not be read
@@ -2494,7 +2494,7 @@ void cog_ecs_builtin_register(void);
 
 // ecs's inline readers of its storage, outside the struct, since they run per entity. A record's table and chunk, and
 // a table's columns, are as the world's last call left them: a drain moves rows.
-const cog_record *cog_world_record(const cog_world_head *world, cog_entity entity);   // a reserved or alive entity's; NULL for {0}, a stale id or another world's
+const cog_record *cog_world_record(const cog_world_head *world, cog_entity entity);   // a reserved or alive entity's; NULL for {0}, a stale id or another world's; Zig cannot call it, since it uses the compiler's atomics
 uint64_t cog_world_version(const cog_world_head *world);   // the last version a call took
 uint32_t cog_table_find(const cog_table *table, cog_component component);   // its index in the table's components; UINT32_MAX where it lacks it
 uint32_t cog_table_size(const cog_table *table, cog_component component);   // its size; 0 where the table lacks it, and for a tag

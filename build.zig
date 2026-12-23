@@ -1199,9 +1199,9 @@ fn wgpuZip(t: std.Target) ?[]const u8 {
 /// `zig build check-headers`: the public headers against api.md, compiled as C11, alone and as C++, math's
 /// bodies as C++, and against the libraries, which must export exactly their functions, whose composed builtins
 /// and other implementations fill every field of every api at its header's version, and whose stubs return zero values
-/// while they are stubs.
+/// while they are stubs, and translated to Zig.
 fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, update_api_diff: bool) void {
-    const step = b.step("check-headers", "Check the public headers against api.md, C11, C++ and the libraries");
+    const step = b.step("check-headers", "Check the public headers against api.md, C11, C++, Zig and the libraries");
     const api_check = apiCheck(b);
 
     // api.md's code blocks and the headers differ only as tests/headers/api.diff records.
@@ -1226,6 +1226,9 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     step.dependOn(&headerProgram(b, o, "math_alone", b.path("tests/headers/math_alone.c"), &(.{"-std=c11"} ++ strict), .none).step);
     step.dependOn(&headerProgram(b, o, "cxx", b.path("tests/headers/cxx.cpp"), &(.{"-std=c++11"} ++ strict), .{ .static = static }).step);
     step.dependOn(&headerProgram(b, o, "math_cxx", b.path("tests/headers/math_cxx.cpp"), &(.{"-std=c++11"} ++ strict), .none).step);
+
+    // cog.h translates to Zig, and every declaration of cog's in it compiles, but those Zig cannot use.
+    step.dependOn(&makeTranslationObject(b, o).step);
 
     // Every function's address links against each library, every api is composed at its header's version with every
     // field filled, and every stub returns its zero value.
@@ -1276,6 +1279,38 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
         exports.addFileArg(wgpu_nm.captureStdOut(.{}));
     };
     step.dependOn(&exports.step);
+}
+
+/// cog.h translated to Zig for the target, the module `c` of a game in Zig (architecture.md, A game in Zig).
+fn translateHeaders(b: *std.Build, o: Options) *std.Build.Module {
+    // The translator takes no libc file, so without Android's headers it reads the host's. cog.h is the same over the
+    // same CPU's Linux, whose headers Zig carries.
+    const target = if (o.target.result.abi.isAndroid())
+        b.resolveTargetQuery(.{ .cpu_arch = o.target.result.cpu.arch, .os_tag = .linux, .abi = .gnu })
+    else
+        o.target;
+    const translation = b.addTranslateC(.{ .root_source_file = b.path("include/cog.h"), .target = target, .optimize = o.optimize });
+    translation.addIncludePath(b.path("include"));
+    // iOS's headers Zig does not carry either.
+    if (o.target.result.os.tag == .ios) translation.addSystemIncludePath(o.apple_sdk.?.sub(b, "usr/include"));
+    return b.createModule(.{ .root_source_file = translation.getOutput(), .target = o.target, .optimize = o.optimize, .link_libc = true });
+}
+
+/// The program translation_check writes of every declaration of cog's in cog.h's translation, compiled for the target
+/// to an object that nothing links.
+fn makeTranslationObject(b: *std.Build, o: Options) *std.Build.Step.Compile {
+    const translation = translateHeaders(b, o);
+    const check = b.addRunArtifact(b.addExecutable(.{
+        .name = "translation_check",
+        .root_module = b.createModule(.{ .root_source_file = b.path("tests/headers/translation_check.zig"), .target = b.graph.host, .optimize = .Debug }),
+    }));
+    check.addFileArg(translation.root_source_file.?);
+    const program = check.addOutputFileArg("translation.zig");
+    const module = b.createModule(.{ .root_source_file = program, .target = o.target, .optimize = o.optimize });
+    module.addImport("c", translation);
+    const object = b.addObject(.{ .name = "translation", .root_module = module });
+    useNdk(o, object);
+    return object;
 }
 
 /// The headers under include/cog/, each api's in plugins/, by their paths under include/, in cog.h's order, each a
