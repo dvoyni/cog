@@ -657,17 +657,9 @@ typedef struct cog_gfx_api {
     // inside it.
     cog_gfx_readback (*read_texture)(cog_gfx_texture texture, const cog_gfx_texture_region *region);
     cog_gfx_readback (*read_buffer)(cog_gfx_buffer buffer, uint64_t offset, uint64_t size);
-    // The main thread's, inside the render callback or out of it: the window's next finished frame, whole, as
-    // read_texture gives the target once all of the frame is drawn, in the screen's format. While the window is
-    // minimised, or the system gives no picture to draw into, as macOS while it is covered, that one frame is drawn
-    // offscreen at the window's size, so the render callback runs though nothing shows it. PENDING until a frame is
-    // drawn, however long none is, as while the app is suspended. An update runs on a worker, and queues it with
-    // platform_api->loop_queue. On a worker, and on headless gfx, which draws nothing, it returns 0, the reason logged.
-    cog_gfx_readback (*read_frame)(void);
 
     COG_THREADSAFE cog_gfx_readback_state (*readback_poll)(cog_gfx_readback readback);   // FAILED for one pending when the device was lost
     COG_THREADSAFE cog_bytes (*readback_get_data)(cog_gfx_readback readback);   // rows tightly packed; valid until closed
-    COG_THREADSAFE cog_size (*readback_get_size)(cog_gfx_readback readback);   // a texture's region's or a frame's, in pixels, from its drawing on, PENDING still; {0, 0} before, once FAILED and for a buffer's
     COG_THREADSAFE void (*readback_close)(cog_gfx_readback readback);   // frees the data, or abandons a pending read
 
     // What other plugins reach of gfx, as cog's scene and ui do, so a renderer in scene's place does the same.
@@ -726,7 +718,6 @@ typedef struct cog_gfx_api {
     void (*open_window)(const cog_gfx_window *window);
     void (*drop_surface)(void);
     cog_gfx_texture (*acquire_window)(void);
-    cog_gfx_texture (*acquire_unseen)(void);
     bool (*present_window)(void);
     void (*open_offscreen)(cog_size (*pixels)(void));
     cog_gfx_texture (*acquire_offscreen)(void);
@@ -736,10 +727,22 @@ typedef struct cog_gfx_api {
     COG_THREADSAFE const char *(*adapter_name)(void);
     // From any thread: the device is lost at the next acquire, as a real loss; platform_api->test_lose_device asks it.
     COG_THREADSAFE void (*lose_device)(void);
+
+    // A whole frame read back.
+    // The main thread's, inside the render callback or out of it: the window's next finished frame, whole, as
+    // read_texture gives the target once all of the frame is drawn, in the screen's format. While the window is
+    // minimised, or the system gives no picture to draw into, as macOS while it is covered, that one frame is drawn
+    // offscreen at the window's size, so the render callback runs though nothing shows it. PENDING until a frame is
+    // drawn, however long none is, as while the app is suspended. An update runs on a worker, and queues it with
+    // platform_api->loop_queue. On a worker, and on headless gfx, which draws nothing, it returns 0, the reason logged.
+    cog_gfx_readback (*read_frame)(void);
+    COG_THREADSAFE cog_size (*readback_get_size)(cog_gfx_readback readback);   // a texture's region's or a frame's, in pixels, from its drawing on, PENDING still; {0, 0} before, once FAILED and for a buffer's
+    // The loop's, as acquire_window: a minimised window's frame.
+    cog_gfx_texture (*acquire_unseen)(void);
 } cog_gfx_api;
 
 #define COG_GFX_API         "cog.gfx"
-#define COG_GFX_API_VERSION COG_VERSION_NUM(2, 0, 0)
+#define COG_GFX_API_VERSION COG_VERSION_NUM(2, 1, 0)
 
 static inline const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
 

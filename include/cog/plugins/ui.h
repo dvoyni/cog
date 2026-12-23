@@ -323,9 +323,6 @@ typedef struct cog_ui_api {
     // scene_api->update. Neither drains the game's buffers. ui_api->update may run twice in an update.
     void (*input)(cog_ui ui);
     void (*update)(cog_ui ui);
-    // Every ui there is, in the order made; valid until the next ui_api->create or ui_api->destroy.
-    const cog_ui *(*get_uis)(uint32_t *count);
-    cog_scene (*get_scene)(cog_ui ui);   // the scene it was made over
 
     // ui's components' ids, which ui registers at the first ui_api->create in the process; 0 before it:
     cog_component (*element_component)(void);   // holds a cog_ui_element
@@ -333,7 +330,6 @@ typedef struct cog_ui_api {
     cog_component (*state_component)(void);     // holds a cog_ui_state
     cog_component (*looks_component)(void);     // holds a cog_ui_looks
     cog_component (*neighbours_component)(void); // holds a cog_ui_neighbours
-    cog_component (*name_component)(void);      // holds a cog_ui_name
     cog_component (*scroll_component)(void);    // holds a cog_ui_scroll
     cog_component (*field_component)(void);      // holds a cog_ui_field
     cog_component (*selection_component)(void);  // holds a cog_ui_selection
@@ -413,10 +409,15 @@ typedef struct cog_ui_api {
     // update. False, failing, injecting nothing, where entity is out of sight, or the pointer would hit another target
     // or none there.
     bool (*test_click)(cog_ui ui, cog_entity entity);
+
+    // Every ui there is, in the order made; valid until the next ui_api->create or ui_api->destroy.
+    const cog_ui *(*get_uis)(uint32_t *count);
+    cog_scene (*get_scene)(cog_ui ui);   // the scene it was made over
+    cog_component (*name_component)(void);   // holds a cog_ui_name; its id, as ui's other components'
 } cog_ui_api;
 
 #define COG_UI_API         "cog.ui"
-#define COG_UI_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_UI_API_VERSION COG_VERSION_NUM(1, 1, 0)
 
 static inline const cog_ui_api *cog_ui_api_get(void);   // the registered ui at this header's version, or NULL
 

@@ -1998,17 +1998,9 @@ Copies texture pixels or buffer contents back to the CPU, for screenshots, picki
     // inside it.
     cog_gfx_readback (*read_texture)(cog_gfx_texture texture, const cog_gfx_texture_region *region);
     cog_gfx_readback (*read_buffer)(cog_gfx_buffer buffer, uint64_t offset, uint64_t size);
-    // The main thread's, inside the render callback or out of it: the window's next finished frame, whole, as
-    // read_texture gives the target once all of the frame is drawn, in the screen's format. While the window is
-    // minimised, or the system gives no picture to draw into, as macOS while it is covered, that one frame is drawn
-    // offscreen at the window's size, so the render callback runs though nothing shows it. PENDING until a frame is
-    // drawn, however long none is, as while the app is suspended. An update runs on a worker, and queues it with
-    // platform_api->loop_queue. On a worker, and on headless gfx, which draws nothing, it returns 0, the reason logged.
-    cog_gfx_readback (*read_frame)(void);
 
     COG_THREADSAFE cog_gfx_readback_state (*readback_poll)(cog_gfx_readback readback);   // FAILED for one pending when the device was lost
     COG_THREADSAFE cog_bytes (*readback_get_data)(cog_gfx_readback readback);   // rows tightly packed; valid until closed
-    COG_THREADSAFE cog_size (*readback_get_size)(cog_gfx_readback readback);   // a texture's region's or a frame's, in pixels, from its drawing on, PENDING still; {0, 0} before, once FAILED and for a buffer's
     COG_THREADSAFE void (*readback_close)(cog_gfx_readback readback);   // frees the data, or abandons a pending read
 ```
 
@@ -2079,7 +2071,6 @@ The device and the frames, which `cog_run` and `cog_test_run` call as the window
     void (*open_window)(const cog_gfx_window *window);
     void (*drop_surface)(void);
     cog_gfx_texture (*acquire_window)(void);
-    cog_gfx_texture (*acquire_unseen)(void);
     bool (*present_window)(void);
     void (*open_offscreen)(cog_size (*pixels)(void));
     cog_gfx_texture (*acquire_offscreen)(void);
@@ -2089,6 +2080,24 @@ The device and the frames, which `cog_run` and `cog_test_run` call as the window
     COG_THREADSAFE const char *(*adapter_name)(void);
     // From any thread: the device is lost at the next acquire, as a real loss; platform_api->test_lose_device asks it.
     COG_THREADSAFE void (*lose_device)(void);
+```
+
+### A whole frame read back
+
+The window's next finished frame, read without a render callback of the game's, for a screenshot or an agent (see gfx_capture, below), appended at the struct's end in 2.1.0.
+
+```c
+    // A whole frame read back.
+    // The main thread's, inside the render callback or out of it: the window's next finished frame, whole, as
+    // read_texture gives the target once all of the frame is drawn, in the screen's format. While the window is
+    // minimised, or the system gives no picture to draw into, as macOS while it is covered, that one frame is drawn
+    // offscreen at the window's size, so the render callback runs though nothing shows it. PENDING until a frame is
+    // drawn, however long none is, as while the app is suspended. An update runs on a worker, and queues it with
+    // platform_api->loop_queue. On a worker, and on headless gfx, which draws nothing, it returns 0, the reason logged.
+    cog_gfx_readback (*read_frame)(void);
+    COG_THREADSAFE cog_size (*readback_get_size)(cog_gfx_readback readback);   // a texture's region's or a frame's, in pixels, from its drawing on, PENDING still; {0, 0} before, once FAILED and for a buffer's
+    // The loop's, as acquire_window: a minimised window's frame.
+    cog_gfx_texture (*acquire_unseen)(void);
 } cog_gfx_api;
 ```
 
@@ -2098,7 +2107,7 @@ Its name, version and getter, and its plugins' register functions, builtin's, wh
 
 ```c
 #define COG_GFX_API         "cog.gfx"
-#define COG_GFX_API_VERSION COG_VERSION_NUM(2, 0, 0)
+#define COG_GFX_API_VERSION COG_VERSION_NUM(2, 1, 0)
 
 const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
 
@@ -3395,9 +3404,6 @@ typedef struct cog_ui_api {
     // scene_api->update. Neither drains the game's buffers. ui_api->update may run twice in an update.
     void (*input)(cog_ui ui);
     void (*update)(cog_ui ui);
-    // Every ui there is, in the order made; valid until the next ui_api->create or ui_api->destroy.
-    const cog_ui *(*get_uis)(uint32_t *count);
-    cog_scene (*get_scene)(cog_ui ui);   // the scene it was made over
 
     // ui's components' ids, which ui registers at the first ui_api->create in the process; 0 before it:
     cog_component (*element_component)(void);   // holds a cog_ui_element
@@ -3405,7 +3411,6 @@ typedef struct cog_ui_api {
     cog_component (*state_component)(void);     // holds a cog_ui_state
     cog_component (*looks_component)(void);     // holds a cog_ui_looks
     cog_component (*neighbours_component)(void); // holds a cog_ui_neighbours
-    cog_component (*name_component)(void);      // holds a cog_ui_name
     cog_component (*scroll_component)(void);    // holds a cog_ui_scroll
     cog_component (*field_component)(void);      // holds a cog_ui_field
     cog_component (*selection_component)(void);  // holds a cog_ui_selection
@@ -3491,6 +3496,17 @@ An element clicked from a test's body (see Tests, at the end, and Testing in arc
     // update. False, failing, injecting nothing, where entity is out of sight, or the pointer would hit another target
     // or none there.
     bool (*test_click)(cog_ui ui, cog_entity entity);
+```
+
+### The uis there are
+
+Each ui and its scene, and the component that names an element for an agent (see ui_elements, below), appended at the struct's end in 1.1.0.
+
+```c
+    // Every ui there is, in the order made; valid until the next ui_api->create or ui_api->destroy.
+    const cog_ui *(*get_uis)(uint32_t *count);
+    cog_scene (*get_scene)(cog_ui ui);   // the scene it was made over
+    cog_component (*name_component)(void);   // holds a cog_ui_name; its id, as ui's other components'
 } cog_ui_api;
 ```
 
@@ -3500,7 +3516,7 @@ Its name, version and getter, and its plugin's register function, which `cog_plu
 
 ```c
 #define COG_UI_API         "cog.ui"
-#define COG_UI_API_VERSION COG_VERSION_NUM(1, 0, 0)
+#define COG_UI_API_VERSION COG_VERSION_NUM(1, 1, 0)
 
 const cog_ui_api *cog_ui_api_get(void);   // the registered ui at this header's version, or NULL
 
