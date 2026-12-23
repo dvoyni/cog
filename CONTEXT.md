@@ -144,10 +144,14 @@ _Avoid_: disconnect, timeout, loss
 
 ## MCP
 
+**MCP**:
+cog's plugin through which agents attach to a running game, there only where the game registers it. It offers no tool of its own and knows none of the plugins that do.
+_Avoid_: broker, server, remote control
+
 **Agent**:
 A program outside the game that attaches to it while it runs, to look at it and play it: a person's AI assistant, or a script that speaks the same protocol.
 _Avoid_: client, bot, user
 
 **Tool**:
-Something a running game lets an agent call by name: one of cog's own, or one the game adds. It answers in JSON.
+Something a running game lets an agent call by name, offered by the plugin whose work it shows or drives, cog's or the game's own. It answers in JSON.
 _Avoid_: command, endpoint, capability
