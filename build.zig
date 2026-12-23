@@ -288,9 +288,6 @@ const OsDir = enum {
 };
 
 pub fn build(b: *std.Build) !void {
-    // Every option is declared here, before wgpuNative's lazy dependency: on a
-    // cold cache that ends the first configure to fetch wgpu-native, and Zig
-    // rejects as invalid an option passed that is not declared by then.
     const target = b.resolveTargetQuery(withOldestOs(b.standardTargetOptionsQueryOnly(.{})));
     const optimize = b.standardOptimizeOption(.{});
     const single_thread = b.option(bool, "single-thread", "Build cog in single-thread mode, as the web always is") orelse false;
@@ -310,7 +307,7 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
         .single_thread = single_thread or OsDir.web.builds(t),
         .ndk = androidNdk(b, t, ndk_path),
-        .wgpu = try wgpuNative(b, t),
+        .wgpu = wgpuNative(b, t),
         .apple_sdk = appleSdk(b, t, sdk_path),
     };
 
@@ -1168,11 +1165,14 @@ const Wgpu = struct {
 /// use. Debug cog takes it too. The web needs none: cog.js stands in. A zip
 /// without NOTICES.txt stops the build, so that no zip of cog ships without
 /// its notices.
-fn wgpuNative(b: *std.Build, t: std.Target) !?Wgpu {
+fn wgpuNative(b: *std.Build, t: std.Target) ?Wgpu {
     if (OsDir.web.builds(t)) return null;
     const zip = wgpuZip(t) orelse
         std.process.fatal("wgpu-native has no release zip for {t}-{t}-{t}", .{ t.cpu.arch, t.os.tag, t.abi });
-    const dep = try b.dependencyLazy(zip, .{});
+    // Where it is not fetched yet, Zig fetches it once this configure ends, throws away what it made and configures
+    // again. So it goes on over a stand-in that nothing builds, since a game's build, which has no error to catch here,
+    // goes on to `addGame`.
+    const dep = b.dependencyLazy(zip, .{}) catch return .{ .library = b.path("build.zig"), .notices = "" };
     const io = b.graph.io;
     var root = dep.builder.root.openDir(io, ".", .{}) catch |err| std.process.fatal("{s}: {t}", .{ zip, err });
     defer root.close(io);
