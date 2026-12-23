@@ -14,10 +14,11 @@
 // the debug key and the touch gesture lose the device, and the game comes back under its loading screen drawing as
 // before; a low memory warning unloads the level loaded ahead; the title, pause and settings menus open and close by
 // ui_api->test_click and by a gamepad's presses; Resume by Enter or south does nothing in the yard; and the settings'
-// sliders move by a click on the track and a drag of the thumb, and a tap on a menu is a click. The game's data reaches
-// it through a file system the tests provide, holding its files embedded, and its saves go to a home of the tests' own,
-// so they read and write no folder of anyone's; on the web, to the page's IndexedDB database, which each child starting
-// anew deletes, and on Android to the program's own folder, from which each child starting anew removes the save.
+// sliders move by a click on the track and a drag of the thumb, and a tap on a menu is a click; and an agent plays
+// the first level from the title to its end by MCP's tools alone. The game's data reaches it through a file system
+// the tests provide, holding its files embedded, and its saves go to a home of the tests' own, so they read and write
+// no folder of anyone's; on the web, to the page's IndexedDB database, which each child starting anew deletes, and on
+// Android to the program's own folder, from which each child starting anew removes the save.
 
 // setenv, unsetenv and mkdtemp, for the saves' home, which glibc declares only when asked.
 #define _DEFAULT_SOURCE
@@ -33,6 +34,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#if !defined(__wasm__)
+#include "mcp/builtin/calls.h"
+#endif
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -1890,4 +1895,104 @@ TEST(the_settings_sliders_move_by_a_click_on_the_track_and_a_drag_of_the_thumb_a
     struct test_child child;
     SPAWN(wickwalk_sliders_and_taps, &child);
     check_child(&child);
+}
+
+// ---- the first level played by an agent
+
+#if !defined(__wasm__)
+static uint16_t mcp_port;
+static client agent;
+
+// Calls a tool and gives its answer's object, or its error's text.
+static const char *call_tool(const char *tool, const char *arguments) {
+    bool has_failed;
+    send_call(&agent, tool, arguments);
+    return wait_for_answer(&agent) == 200 ? read_result(&agent, &has_failed) : "no answer";
+}
+
+// Runs the paused game an update at a time until the yard played is the level's called name, and gives the answer.
+static const char *step_to_level(const char *name) {
+    const char *answer;
+    while (!strstr(answer = call_tool("wickwalk_yard", ""), name) && strcmp(answer, "no answer"))
+        call_tool("platform_step", "\"updates\":1");
+    return answer;
+}
+
+// The first place in an answer at or after what text begins with there, {-1, -1} for none.
+static cog_vec2 read_place(const char *answer, const char *text) {
+    cog_vec2 at = {-1, -1};
+    const char *place = strstr(answer, text);
+    if (place && (place = strstr(place, "\"x\":"))) sscanf(place, "\"x\":%f,\"y\":%f", &at.x, &at.y);
+    return at;
+}
+
+// The game paused from the start and moved on by the agent's own steps, so each run plays alike. The agent reads the
+// tools' answers alone, never the game's state.
+static void played_by_agent(void) {
+    // MCP listens from the first frame on.
+    CHECK(platform_api->test_step() && open_client(&agent, mcp_port));
+    CHECK(strstr(call_tool("platform_pause", ""), "\"is_paused\":true"));
+    char arguments[256];
+    // The title is laid out by the first update.
+    const char *play = call_tool("ui_elements", "\"name\":\"play\"");
+    CHECK(strstr(play, "\"is_reachable\":true"));
+    const char *size = strstr(play, "\"width\"");
+    cog_vec2 corner = read_place(play, "\"rect\"");
+    cog_vec2 extent;
+    CHECK(size && sscanf(size, "\"width\":%f,\"height\":%f", &extent.x, &extent.y) == 2);
+    snprintf(arguments, sizeof arguments,
+             "\"steps\":[{\"kind\":\"click\",\"x\":%g,\"y\":%g},{\"kind\":\"wait\",\"updates\":1}]",
+             corner.x + extent.x / 2, corner.y + extent.y / 2);
+    call_tool("platform_input", arguments);
+    CHECK(strstr(call_tool("ui_elements", "\"name\":\"play\""), "\"count\":0"));
+
+    // For each lantern in turn, the lamplighter walks toward it for a quarter of a second, 45 pixels, and throws a
+    // spark at it, which lights it within a second.
+    const char *yard = step_to_level("The Lantern Yard");
+    for (int lit = 0; lit < LANTERNS; lit++) {
+        const char *dark = strstr(yard, "\"is_lit\":false");
+        CHECK(dark);
+        while (*dark != '{') dark--;
+        cog_vec2 from = read_place(yard, "\"lamplighter\""), target = read_place(dark, "{");
+        bool is_left = target.x < from.x;
+        const char *key = is_left ? "A" : "D";
+        snprintf(arguments, sizeof arguments,
+                 "\"steps\":[{\"kind\":\"key_down\",\"key\":\"%s\"},{\"kind\":\"wait\",\"updates\":15},"
+                 "{\"kind\":\"key_up\",\"key\":\"%s\"},{\"kind\":\"click\",\"x\":%g,\"y\":%g},"
+                 "{\"kind\":\"wait\",\"updates\":60}]", key, key, target.x, target.y);
+        CHECK(strstr(call_tool("platform_input", arguments), "\"is_paused\":true"));
+        yard = call_tool("wickwalk_yard", "");
+        CHECK_EQ_FLOAT(is_left ? from.x - 45 : from.x + 45, read_place(yard, "\"lamplighter\"").x, 0.01);
+        int count = 0;
+        for (const char *at = yard; (at = strstr(at, "\"is_lit\":true")); at++) count++;
+        CHECK_EQ_INT(lit + 1, count);
+    }
+    // The last one lit ends the level: the next yard comes, its lanterns dark.
+    yard = step_to_level("The Mossy Court");
+    CHECK(strstr(yard, "\"is_lit\":false") && !strstr(yard, "\"is_lit\":true"));
+    close_socket(agent.socket);
+}
+
+// Composed as main() composes the game with GAME_MCP, but on headless and on a free port.
+TEST_CHILD(wickwalk_played_by_agent) {
+    test_register_headless();
+    mcp_port = find_free_port();
+    cog_mcp_builtin_register(mcp_port, "wickwalk", nullptr);
+    cog_plugin_register_builtin_mcp_tools();
+    test_get_apis();
+    core_api->set_log_level(COG_LOG_WARN);
+    yard_tool_register();
+    run_game(played_by_agent);
+}
+#endif
+
+TEST(an_agent_plays_the_first_level_from_the_title_to_its_end_by_mcps_tools_alone) {
+#if defined(__wasm__)
+    SKIP("a page cannot listen, so the web has no MCP");
+#else
+    struct test_child child;
+    SPAWN(wickwalk_played_by_agent, &child);
+    CHECK_EQ_STR("", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
+#endif
 }

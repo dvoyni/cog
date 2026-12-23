@@ -16,6 +16,7 @@ extern const cog_audio_api *audio_api;
 extern const cog_ecs_api *ecs_api;
 extern const cog_scene_api *scene_api;
 extern const cog_ui_api *ui_api;
+extern const cog_mcp_api *mcp_api;   // in a build with GAME_MCP alone, for mcp.c
 
 // Updates per second; each moves the game on by one step of 1/RATE seconds.
 enum { RATE = 60 };
@@ -327,6 +328,9 @@ void game_start(cog_fs data);
 // Starts loading level_ids[index], under the loading screen; the update lays it out once it is ready, unloading the
 // level before it, or shows that it failed and goes on to the next.
 void level_load(int index);
+
+// mcp.c: registers the game's own tool for an agent, in a build with GAME_MCP alone, after MCP and before cog_run.
+void yard_tool_register(void);
 
 // levels.c: registers the loaders of the levels and of their stones' materials.
 void levels_register(void);

@@ -49,12 +49,14 @@ static void add_looks(cog_command_buffer buffer, cog_entity entity) {
     ecs_api->command_buffer_add(buffer, &entity, 1, ui_api->looks_component(), &looks);
 }
 
-// Records into buffer a button under a panel, labelled, shown or hidden: its entity.
-static cog_entity button(cog_command_buffer buffer, cog_entity panel, const char *string, bool shown) {
+// Records into buffer a button under a panel, labelled, shown or hidden: its entity. An agent finds it by its name.
+static cog_entity button(cog_command_buffer buffer, cog_entity panel, const char *name, const char *string,
+                         bool shown) {
     cog_entity entity = element(buffer, panel, (cog_ui_element){
         .color = button_color_idle, .flags = COG_UI_FOCUSABLE | COG_UI_AUTO_HEIGHT, .width = BUTTON_WIDTH,
         .padding = {0, 2, 0, 2}, .align_x = COG_UI_CENTER, .align_y = COG_UI_CENTER}, shown);
     add_looks(buffer, entity);
+    ecs_api->command_buffer_add(buffer, &entity, 1, ui_api->name_component(), &(cog_ui_name){name});
     label(buffer, entity, game.hud_font, FONT_PIXELS, string);
     return entity;
 }
@@ -150,20 +152,20 @@ void menus_create(cog_command_buffer buffer) {
     cog_platform platform = platform_api->get_platform_info().platform;
     cog_entity panel;
     parts->title = menu_root(buffer, "Wickwalk", &panel);
-    parts->play = button(buffer, panel, "Play", true);
-    parts->open_settings = button(buffer, panel, "Settings", true);
-    parts->quit = button(buffer, panel, "Quit", platform != COG_PLATFORM_IOS && platform != COG_PLATFORM_WEB);
+    parts->play = button(buffer, panel, "play", "Play", true);
+    parts->open_settings = button(buffer, panel, "settings", "Settings", true);
+    parts->quit = button(buffer, panel, "quit", "Quit", platform != COG_PLATFORM_IOS && platform != COG_PLATFORM_WEB);
 
     parts->pause = menu_root(buffer, "Paused", &panel);
-    parts->resume = button(buffer, panel, "Resume", true);
-    parts->restart = button(buffer, panel, "Restart", true);
-    parts->quit_to_title = button(buffer, panel, "Quit to title", true);
+    parts->resume = button(buffer, panel, "resume", "Resume", true);
+    parts->restart = button(buffer, panel, "restart", "Restart", true);
+    parts->quit_to_title = button(buffer, panel, "quit_to_title", "Quit to title", true);
 
     parts->settings = menu_root(buffer, "Settings", &panel);
     parts->music = slider_row(buffer, panel, "Music", game.music_bus, 1);
     parts->sound = slider_row(buffer, panel, "Sound", game.effects, 1);
     parts->controls = label(buffer, panel, game.font, FONT_PIXELS, "");
-    parts->back = button(buffer, panel, "Back", true);
+    parts->back = button(buffer, panel, "back", "Back", true);
 
     // Cancel's keys and buttons dismiss a menu, P and start among them, which pause.
     cog_ui_bindings bindings = ui_api->get_bindings(game.ui);
