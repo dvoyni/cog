@@ -1074,7 +1074,7 @@ COG_API void cog_mcp_builtin_register(uint16_t port, const char *name, const cha
 ```c
     cog_gfx_readback (*read_frame)(void);   // the window's next finished frame, from anywhere on the main thread
     cog_gfx_texture (*acquire_unseen)(void);   // cog_run's: a minimised window's target, offscreen, 0 unless a frame was asked for
-    COG_THREADSAFE cog_size (*readback_get_size)(cog_gfx_readback readback);   // {0, 0} until READY
+    COG_THREADSAFE cog_size (*readback_get_size)(cog_gfx_readback readback);   // {0, 0} until drawn
 ```
 
 **`cog.audio`** gains these, and `audio.h` declares `cog_audio_mcp_register(void)`:

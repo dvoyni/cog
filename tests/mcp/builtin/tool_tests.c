@@ -550,6 +550,12 @@ static void misuse_call(cog_mcp_call call) {
                   mcp_api->call_write_json(call, nullptr, "[1]"));
     CHECK_REFUSED("mcp_api->call_write_json: the text is not JSON",
                   mcp_api->call_write_json(call, "broken", "{\"a\":1"));
+    static const uint8_t png[] = "\x89PNG\r\n\x1a\n"; // as much of one as is checked
+    CHECK_REFUSED("mcp_api->call_write_picture: the bytes are no PNG",
+                  mcp_api->call_write_picture(call, (cog_bytes){png, 7}));
+    mcp_api->call_write_picture(call, (cog_bytes){png, 8});
+    CHECK_REFUSED("mcp_api->call_write_picture: the answer has a picture already",
+                  mcp_api->call_write_picture(call, (cog_bytes){png, 8}));
     CHECK_REFUSED("mcp_api->call_write_json: json is NULL", mcp_api->call_write_json(call, "none", nullptr));
 
     // More than an answer may nest, all left open.

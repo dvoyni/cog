@@ -1,9 +1,12 @@
-// A game with its own stb_image, stb_truetype, stb_vorbis and miniaudio,
+// A game with its own stb_image, stb_image_write, stb_truetype, stb_vorbis and miniaudio,
 // linked against all of libcog.a, links only if cog's copies left no global
 // symbol behind (architecture.md, Libraries).
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
+
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
 
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
@@ -27,6 +30,7 @@
 int main(void) {
     int w, h, n;
     stbi_image_free(stbi_load_from_memory(NULL, 0, &w, &h, &n, 0));
+    STBIW_FREE(stbi_write_png_to_mem(NULL, 0, 0, 0, 3, &n));
     stbtt_fontinfo font;
     (void)stbtt_InitFont(&font, NULL, 0);
     stb_vorbis_close(NULL);

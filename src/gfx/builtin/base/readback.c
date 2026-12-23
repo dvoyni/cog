@@ -12,7 +12,7 @@ struct cog_gfx_readback_object {
     uint32_t refs;
     cog_gfx_readback_state state; // PENDING until it lands
     cog_bytes data;               // the rows, tightly packed, once READY; its own
-    cog_size size;                // the pixels', once READY; {0, 0} for a buffer's
+    cog_size size;                // the pixels', once drawn; {0, 0} for a buffer's and once FAILED
 };
 
 static cog_handles readbacks = {.name = "readback"};
@@ -50,7 +50,9 @@ cog_gfx_readback gfx_read_texture(cog_gfx_texture handle, const cog_gfx_texture_
     }
     if (state != COG_RESOURCE_READY || !texture->gpu) return (cog_gfx_readback){};
     cog_gfx_readback readback;
-    cog_gfx_hooks.encode_texture_read(texture, &plan, cog_gfx_readback_start(&readback), call);
+    cog_gfx_readback_object *object = cog_gfx_readback_start(&readback);
+    cog_gfx_readback_set_size(object, plan.region.size);
+    cog_gfx_hooks.encode_texture_read(texture, &plan, object, call);
     return readback;
 }
 
@@ -86,10 +88,17 @@ static void drop_and_unlock(cog_gfx_readback_object *readback) {
     core_api->free(readback);
 }
 
-void cog_gfx_readback_land(cog_gfx_readback_object *readback, cog_bytes data, cog_size size) {
+void cog_gfx_readback_set_size(cog_gfx_readback_object *readback, cog_size size) {
+    core_api->mutex_lock(&lock);
+    COG_ASSERT(readback->state == COG_GFX_READBACK_PENDING);
+    readback->size = size;
+    core_api->mutex_unlock(&lock);
+}
+
+void cog_gfx_readback_land(cog_gfx_readback_object *readback, cog_bytes data) {
     core_api->mutex_lock(&lock);
     readback->data = data;
-    readback->size = data.ptr ? size : (cog_size){};
+    if (!data.ptr) readback->size = (cog_size){};
     readback->state = data.ptr ? COG_GFX_READBACK_READY : COG_GFX_READBACK_FAILED;
     drop_and_unlock(readback);
 }

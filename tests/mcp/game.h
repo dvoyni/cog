@@ -37,10 +37,15 @@ static inline double get_time_now(void) {
     }                                                                                                                  \
     static void name##_body(void)
 
-static void compose_with_mcp(void) {
+// Has a broken pipe end the child, as it ends a game, whatever the runner left.
+static inline void reset_pipe_signal(void) {
 #if !defined(_WIN32)
-    signal(SIGPIPE, SIG_DFL); // as a game has it, whatever the runner left
+    signal(SIGPIPE, SIG_DFL);
 #endif
+}
+
+static void compose_with_mcp(void) {
+    reset_pipe_signal();
     cog_core_builtin_register();
     cog_platform_headless_register();
     cog_api_register(COG_CORE_API, test_allocations_core, nullptr);

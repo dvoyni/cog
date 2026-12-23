@@ -594,12 +594,14 @@ static void write_api_checks(FILE *out, const functions *fs, const api *module_a
     free(path);
 }
 
-// The implementation of module whose register function name is, cog_<module>_<implementation>_register; NULL for none.
+// The implementation of module whose register function name is, cog_<module>_<implementation>_register; NULL for none,
+// and for the one that registers the module's tools for an agent, cog_<module>_mcp_register.
 static char *find_registered_implementation(const char *name, const char *module) {
     buffer prefix = {};
     append(&prefix, "cog_%s_", module);
     bool registers = starts_with(name, prefix.text) && ends_with(name, "_register") &&
-                     strlen(name) > prefix.length + strlen("_register");
+                     strlen(name) > prefix.length + strlen("_register") &&
+                     strcmp(name + prefix.length, "mcp_register") != 0;
     char *implementation =
         registers ? dup_range(name + prefix.length, strlen(name) - prefix.length - strlen("_register")) : nullptr;
     free(prefix.text);

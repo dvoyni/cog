@@ -215,7 +215,7 @@ static bool has_hung_up(agent_connection *connection) {
     return connection->input_size < cog_mcp_most_head + cog_mcp_most_body && !receive_input(connection);
 }
 
-// Sends the answer of a connection's call, which has ended.
+// Sends the answer of a connection's call.
 static void send_call_answer(agent_connection *connection) {
     cog_mcp_json_writer answer = {};
     int status = cog_mcp_protocol_answer_call(connection->call, &answer);
@@ -230,7 +230,7 @@ void cog_mcp_server_end_calls(void) {
     for (size_t i = 0; i < most_connections; i++) {
         agent_connection *connection = &connections[i];
         if (!connection->call) continue;
-        if (connection->call->has_ended) send_call_answer(connection);
+        if (cog_mcp_call_has_answer(connection->call)) send_call_answer(connection);
         else if (has_hung_up(connection)) close_connection(connection);
     }
 }
