@@ -3155,6 +3155,13 @@ typedef struct cog_ui_looks {
 typedef struct cog_ui_neighbours {
     cog_entity up, down, left, right;
 } cog_ui_neighbours;
+
+// Written by the game beside an element, for an agent to find it by, whatever the language (see MCP): no player sees it,
+// ui does nothing with it, and several elements may share one.
+typedef struct cog_ui_name {
+    const char *name;   // the game's own text, not copied, which outlives the component
+} cog_ui_name;
+
 // On a scroll area, an element with COG_UI_SCROLL_X or _SCROLL_Y, added by ui_api->update as cog_ui_box is: how far its
 // content is scrolled from its start, in its root's units, and how far it can go, which ui writes. The game writes
 // position to jump, ending any glide or coast along that axis; ui holds it within range, a position past the end meaning the
@@ -3340,6 +3347,9 @@ typedef struct cog_ui_api {
     // scene_api->update. Neither drains the game's buffers. ui_api->update may run twice in an update.
     void (*input)(cog_ui ui);
     void (*update)(cog_ui ui);
+    // Every ui there is, in the order made; valid until the next ui_api->create or ui_api->destroy.
+    const cog_ui *(*get_uis)(uint32_t *count);
+    cog_scene (*get_scene)(cog_ui ui);   // the scene it was made over
 
     // ui's components' ids, which ui registers at the first ui_api->create in the process; 0 before it:
     cog_component (*element_component)(void);   // holds a cog_ui_element
@@ -3347,6 +3357,7 @@ typedef struct cog_ui_api {
     cog_component (*state_component)(void);     // holds a cog_ui_state
     cog_component (*looks_component)(void);     // holds a cog_ui_looks
     cog_component (*neighbours_component)(void); // holds a cog_ui_neighbours
+    cog_component (*name_component)(void);      // holds a cog_ui_name
     cog_component (*scroll_component)(void);    // holds a cog_ui_scroll
     cog_component (*field_component)(void);      // holds a cog_ui_field
     cog_component (*selection_component)(void);  // holds a cog_ui_selection
@@ -3448,9 +3459,16 @@ const cog_ui_api *cog_ui_api_get(void);   // the registered ui at this header's 
 // Registers ui's plugin, which cog_plugin_register_builtins does after scene's: cog's ui, under COG_UI_API, in the
 // place of whatever is there. Requires core, ecs, scene, gfx, platform and text_input.
 void cog_ui_builtin_register(void);
+
+// Registers ui's tool for agents, ui_elements, with MCP: called after MCP's plugin is registered and before cog_run;
+// without MCP registered it ends the game with a fatal log. A game that does not call it links none of it. Requires
+// ui and mcp.
+void cog_ui_mcp_register(void);
 ```
 
-**Requires:** core, ecs, scene, gfx, platform, text_input. **Uses if present:** none.
+`ui_elements`, the tool, tells an agent of the elements that are visible and have a name, a `cog_ui_name`, or a text, or are targets, each with where to click it. It reads names and texts as the last `ui_api->update` left the tree, and gives no text whose style has a `mask`. A name is read where the game keeps it, so it stays valid as long as its element has the component. See architecture.md, MCP, cog's tools.
+
+**Requires:** core, ecs, scene, gfx, platform, text_input, and for its tool mcp. **Uses if present:** none.
 
 ## tween
 

@@ -13,17 +13,13 @@
 
 #if !defined(__wasm__)
 
-#include "mcp/builtin/mcp.h"
+#include "mcp/builtin/calls.h"
 #include "mcp/game.h"
 
-#define HOST "Host: 127.0.0.1:7654\r\n"
 #define META                                                                                                           \
     "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\","                                           \
     "\"io.modelcontextprotocol/clientCapabilities\":{}}"
 #define NEWER_HEADERS HOST "MCP-Protocol-Version: 2026-07-28\r\nMcp-Method: tools/call\r\n"
-#define REQUEST(id, method, parameters)                                                                                \
-    "{\"jsonrpc\":\"2.0\",\"id\":" id ",\"method\":\"" method "\",\"params\":{" parameters "}}"
-#define CALL(parameters) REQUEST("1", "tools/call", parameters)
 
 // ---- a tool of each type of parameter, which answers with what it was given
 
@@ -114,21 +110,6 @@ TEST_WITH_TOOLS(an_agent_reads_each_tool_with_the_schema_of_its_parameters, regi
 }
 
 // ---- calls
-
-// What an answer says of the call: the tool's object or its error's text, which *has_failed tells, or the body itself
-// where the protocol refused it.
-static const char *read_result(const client *agent, bool *has_failed) {
-    static char text[4096];
-    cog_mcp_text body, content, name, block;
-    const char *why = cog_mcp_json_read((cog_mcp_text){agent->body, strlen(agent->body)}, &body);
-    cog_mcp_text result = cog_mcp_json_get_field(body, "result");
-    content = cog_mcp_json_get_field(result, "content");
-    *has_failed = cog_mcp_json_get_field(result, "isError").ptr;
-    if (why || !content.ptr) return agent->body;
-    cog_mcp_json_take_next(&content, &name, &block);
-    cog_mcp_json_copy_string(cog_mcp_json_get_field(block, "text"), text, sizeof text);
-    return text;
-}
 
 #define ECHO(arguments) CALL("\"name\":\"echo\",\"arguments\":" arguments)
 #define DEFAULTS "\"flag\":true,\"terrain\":7,\"units\":[]"

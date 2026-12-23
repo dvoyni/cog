@@ -976,7 +976,7 @@ Where a rule below is "Go's", it is the Go engine's UI as its design has it, `pl
 The object and the update:
 
 - ui's components, `cog_ui_element` and `cog_ui_box`, are public structs in `cog.h` with no fixed ids: ui registers them at the first `ui_api->create` in the process, and `ui_api->element_component()` and `ui_api->box_component()` give their ids, 0 before it.
-- `ui_api->create(scene)` makes one ui object over a scene, one per scene; whoever made it destroys it with `ui_api->destroy` before its scene. Scene knows nothing of it. Destroying it leaves the entities as they are.
+- `ui_api->create(scene)` makes one ui object over a scene, one per scene; whoever made it destroys it with `ui_api->destroy` before its scene. Scene knows nothing of it. Destroying it leaves the entities as they are. `ui_api->get_uis` lists those there are, in the order made, and `ui_api->get_scene` gives each one's scene, for what is told of no ui, as an agent's tool.
 - An update with UI runs, in order:
   1. `ui_api->input(ui)`, which takes the update's input against the last layout and answers the interactions;
   2. the game, which reacts, writes its elements and drains its buffers;
@@ -1608,9 +1608,12 @@ Each module's are registered by a function of its own, `cog_platform_mcp_registe
 
 **ui's elements.**
 
-- **By default** those visible that have a name or a text, or are targets, in the tree's order; `all` adds the hidden ones and the plain boxes. It filters by a name and by a part of the text. 100 at most unless asked for more, with how many there were.
-- **Each has** its id, a string, its name, its text, its picture's file, its visible rectangle in window pixels, its states, and whether a click at its middle would reach it, false under a dialog.
-- **It can wait:** given a number of updates it answers as soon as something matches, or once they have passed. Paused, it answers at once.
+- **By default** those visible that have a name or a text, or are targets, each ui's in the order made and each in its tree's order; `all` adds the hidden ones and the plain boxes. It filters by a `name`, whole, and by a part of the `text`, both in the same case. 100 at most unless `max_count` asks for more or fewer, with `count`, how many there were.
+- **Each has** its `id`, a string, its entity's index and generation as `12:1`, its `name`, its `text`, its `picture`'s file, its `rect`, what is visible of it in window pixels, its `states`, and `is_reachable`, whether a click at its middle would reach it, false under a dialog. What it lacks is left out, as the rectangle of a hidden one is.
+- **A label is reached through its button:** an element that is no target is reachable where the click hits the target it is in, so an agent that finds a button by its text clicks the label it found. What a click hits is asked of `ui_api->get_target_at`, so the tool and the pointer never disagree. A disabled target is hit and does nothing, as its states tell.
+- **Its states** are those its looks go by, its parent's among them: `disabled`, `active`, `focused`, `hovered`, `pressed`, `editing`, and the game's own as `game_0`, its `COG_UI_GAME_STATE`, `game_1` and on.
+- **A masked text,** a password, is left out and never matched.
+- **It can wait:** given a number of updates, `wait_updates`, it answers as soon as something matches, or once they have passed. Paused, it answers at once.
 - **It clicks nothing.** An agent gives the rectangle's middle to `platform_input`, the one way in for input.
 
 **Voices.**
