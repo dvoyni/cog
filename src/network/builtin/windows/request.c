@@ -1,20 +1,17 @@
 // Windows' requests (network.h), sent through WinHTTP, whose callbacks, on Windows' own threads, take each a step
-// further. Each is started on Windows' thread pool, where the first opens WinHTTP's session, so that the thread that
-// sends it waits for nothing.
+// further. Each is started on Windows' thread pool, where the first opens WinHTTP's session (session.h), so that the
+// thread that sends it waits for nothing.
 //
 // cog follows redirects itself: Microsoft does not say what WinHTTP makes of a PUT after a 303, and it takes the game's
 // Authorization to whatever server a redirect names.
 
 #include "network/builtin/network.h"
+#include "network/builtin/windows/session.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
-
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <winhttp.h>
 
 // How much of an answer is read at once. WinHTTP may call back from inside a read that need not wait, which reads
 // again, so Microsoft asks for 8 KB or more, else such reads fill the stack.
@@ -48,9 +45,8 @@ static struct {
     uint32_t lock; // cog_network_lock's, never held as WinHTTP is called, which may call back at once
     transfer *transfers; // those started and not yet ended, which the timer looks through
     // Made once, by the first request.
-    HINTERNET session;
     PTP_TIMER timer; // fires as the first of transfers runs out of time: WinHTTP has no limit for a request as a whole
-    DWORD error;     // why there is none of the two, or 0
+    DWORD error;     // why there is none, or no session, or 0
 } client;
 
 static INIT_ONCE opened = INIT_ONCE_STATIC_INIT;
@@ -101,20 +97,6 @@ static void end_transfer(transfer *ending, DWORD error, const char *reason) {
 
 // ---- a request's end
 
-// Writes what Windows says of error, in the user's language, and its number, into text.
-static void format_error(DWORD error, char *text, size_t size) {
-    wchar_t wide[256];
-    char narrow[3 * sizeof wide / sizeof *wide];
-    DWORD length = FormatMessageW(FORMAT_MESSAGE_FROM_HMODULE | FORMAT_MESSAGE_FROM_SYSTEM |
-                                      FORMAT_MESSAGE_IGNORE_INSERTS | FORMAT_MESSAGE_MAX_WIDTH_MASK,
-                                  GetModuleHandleW(L"winhttp.dll"), error, 0, wide, sizeof wide / sizeof *wide,
-                                  nullptr);
-    while (length && wide[length - 1] == L' ') length--;
-    int narrow_length = length ? WideCharToMultiByte(CP_UTF8, 0, wide, (int)length, narrow, sizeof narrow, nullptr,
-                                                     nullptr) : 0;
-    snprintf(text, size, "%.*s (Windows' error %lu)", narrow_length, narrow, error);
-}
-
 // Frees the transfer, which has no handle left, and ends its request.
 static void finish_transfer(transfer *finishing) {
     cog_network_request *request = finishing->request;
@@ -129,7 +111,7 @@ static void finish_transfer(transfer *finishing) {
     DWORD error = finishing->error;
     const char *reason = finishing->reason;
     char why[256];
-    if (error) format_error(error, why, sizeof why);
+    if (error) cog_winhttp_format_error(error, why, sizeof why);
     core_api->free(finishing->route.url);
     core_api->free(finishing);
     if (error || reason) cog_network_request_fail(request, "%s", error ? why : reason);
@@ -137,17 +119,6 @@ static void finish_transfer(transfer *finishing) {
 }
 
 // ---- the handle a request goes out by
-
-// The first length bytes of text, ASCII's alone as a checked desc and a resolved url are, after prefix: from
-// core_api->alloc.
-static wchar_t *widen(const char *prefix, const char *text, size_t length) {
-    size_t prefix_length = strlen(prefix);
-    wchar_t *wide = core_api->alloc((prefix_length + length + 1) * sizeof *wide);
-    for (size_t i = 0; i < prefix_length; i++) wide[i] = (wchar_t)prefix[i];
-    for (size_t i = 0; i < length; i++) wide[prefix_length + i] = (unsigned char)text[i];
-    wide[prefix_length + length] = 0;
-    return wide;
-}
 
 static bool add_headers(HINTERNET handle, const transfer *sending) {
     const cog_request_desc *desc = &sending->request->desc;
@@ -157,7 +128,7 @@ static bool add_headers(HINTERNET handle, const transfer *sending) {
         size_t size = strlen(name) + 2 + strlen(value) + 1;
         char *line = core_api->alloc(size);
         snprintf(line, size, "%s: %s", name, value);
-        wchar_t *wide = widen("", line, size - 1);
+        wchar_t *wide = cog_winhttp_widen("", line, size - 1);
         bool is_added = WinHttpAddRequestHeaders(handle, wide, (DWORD)-1, WINHTTP_ADDREQ_FLAG_ADD);
         DWORD error = is_added ? 0 : GetLastError();
         core_api->free(wide);
@@ -170,56 +141,16 @@ static bool add_headers(HINTERNET handle, const transfer *sending) {
 
 static void CALLBACK take_step(HINTERNET handle, DWORD_PTR payload, DWORD step, void *information, DWORD size);
 
-// Readies handle to send. Its callback is set last: from then on, closing it calls back once more.
-static bool set_options(HINTERNET handle, transfer *sending) {
-    DWORD disabled = WINHTTP_DISABLE_COOKIES;
-    // The timer ends the request before this does, whose default is 90 s.
-    DWORD milliseconds = (DWORD)(sending->request->desc.timeout * 1000) + 1;
-    DWORD_PTR payload = (DWORD_PTR)sending;
-    DWORD steps = WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES |
-                  WINHTTP_CALLBACK_FLAG_SECURE_FAILURE;
-    return WinHttpSetOption(handle, WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof disabled) &&
-           WinHttpSetOption(handle, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, &milliseconds, sizeof milliseconds) &&
-           // Says there is none to a server that asks for the client's certificate and can do without, else it fails.
-           (!cog_network_is_secure(sending->route.url) ||
-            WinHttpSetOption(handle, WINHTTP_OPTION_CLIENT_CERT_CONTEXT, WINHTTP_NO_CLIENT_CERT_CONTEXT, 0)) &&
-           add_headers(handle, sending) &&
-           WinHttpSetOption(handle, WINHTTP_OPTION_CONTEXT_VALUE, &payload, sizeof payload) &&
-           WinHttpSetStatusCallback(handle, take_step, steps, 0) != WINHTTP_INVALID_STATUS_CALLBACK;
-}
-
 // The handle that sends the transfer to its url, its connection made with it, or NULL with why in *out_error.
 static HINTERNET open_handle(transfer *opening, DWORD *out_error) {
-    // The host, its port after the last colon, but for those inside an IPv6 address's brackets, and the path.
-    bool is_https = cog_network_is_secure(opening->route.url);
-    const char *host = opening->route.url + strlen(is_https ? "https://" : "http://");
-    size_t server_length = strcspn(host, "/?#");
-    const char *bracket = memchr(host, ']', server_length), *after = bracket ? bracket : host;
-    const char *colon = memchr(after, ':', server_length - (size_t)(after - host));
-    unsigned long port = colon ? strtoul(colon + 1, nullptr, 10) : INTERNET_DEFAULT_PORT;
-    if (port > UINT16_MAX) {
-        *out_error = ERROR_WINHTTP_INVALID_URL;
-        return nullptr;
-    }
-    const char *path = host + server_length;
-    wchar_t *wide_host = widen("", host, colon ? (size_t)(colon - host) : server_length);
-    wchar_t *wide_path = widen(*path == '/' ? "" : "/", path, strcspn(path, "#"));
-    wchar_t *wide_method = widen("", opening->route.method, strlen(opening->route.method));
-
-    HINTERNET handle = nullptr;
-    opening->connection = WinHttpConnect(client.session, wide_host, (INTERNET_PORT)port, 0);
-    if (opening->connection)
-        handle = WinHttpOpenRequest(opening->connection, wide_method, wide_path, nullptr, WINHTTP_NO_REFERER,
-                                    WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                    WINHTTP_FLAG_ESCAPE_DISABLE | (is_https ? WINHTTP_FLAG_SECURE : 0));
-    bool is_ready = handle && set_options(handle, opening);
-    *out_error = is_ready ? 0 : GetLastError();
-    core_api->free(wide_host);
-    core_api->free(wide_path);
-    core_api->free(wide_method);
-    if (is_ready) return handle;
-    if (handle) WinHttpCloseHandle(handle);
-    if (opening->connection) WinHttpCloseHandle(opening->connection);
+    // The timer ends the request before its headers are too late.
+    HINTERNET handle = cog_winhttp_open_handle(opening->route.url, opening->route.method,
+                                               opening->request->desc.timeout, &opening->connection, out_error);
+    if (!handle || (add_headers(handle, opening) && cog_winhttp_set_callback(handle, take_step, opening)))
+        return handle;
+    *out_error = GetLastError();
+    WinHttpCloseHandle(handle);
+    WinHttpCloseHandle(opening->connection);
     return nullptr;
 }
 
@@ -319,21 +250,6 @@ static void take_answer(HINTERNET handle, transfer *taking, DWORD size) {
     else end_transfer(taking, 0, nullptr); // which base fails
 }
 
-// WinHTTP's error for what it finds wrong with a certificate, which says more than that something is.
-static DWORD get_certificate_error(DWORD flags) {
-    static const struct { DWORD flag, error; } errors[] = {
-        {WINHTTP_CALLBACK_STATUS_FLAG_CERT_REVOKED, ERROR_WINHTTP_SECURE_CERT_REVOKED},
-        {WINHTTP_CALLBACK_STATUS_FLAG_INVALID_CA, ERROR_WINHTTP_SECURE_INVALID_CA},
-        {WINHTTP_CALLBACK_STATUS_FLAG_CERT_CN_INVALID, ERROR_WINHTTP_SECURE_CERT_CN_INVALID},
-        {WINHTTP_CALLBACK_STATUS_FLAG_CERT_DATE_INVALID, ERROR_WINHTTP_SECURE_CERT_DATE_INVALID},
-        {WINHTTP_CALLBACK_STATUS_FLAG_CERT_WRONG_USAGE, ERROR_WINHTTP_SECURE_CERT_WRONG_USAGE},
-        {WINHTTP_CALLBACK_STATUS_FLAG_INVALID_CERT, ERROR_WINHTTP_SECURE_INVALID_CERT},
-    };
-    for (size_t i = 0; i < sizeof errors / sizeof *errors; i++)
-        if (flags & errors[i].flag) return errors[i].error;
-    return 0;
-}
-
 // The handle's last callback came: the transfer goes where a redirect leads it, or ends.
 static void leave_handle(transfer *leaving) {
     WinHttpCloseHandle(leaving->connection);
@@ -360,7 +276,7 @@ static void CALLBACK take_step(HINTERNET handle, DWORD_PTR payload, DWORD step, 
     case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE: take_headers(handle, stepping); break;
     case WINHTTP_CALLBACK_STATUS_READ_COMPLETE: take_answer(handle, stepping, size); break;
     case WINHTTP_CALLBACK_STATUS_SECURE_FAILURE:
-        stepping->certificate_error = get_certificate_error(*(const DWORD *)information);
+        stepping->certificate_error = cog_winhttp_get_certificate_error(*(const DWORD *)information);
         break;
     case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR: {
         DWORD error = ((const WINHTTP_ASYNC_RESULT *)information)->dwError;
@@ -380,12 +296,7 @@ static void set_timer(void) {
     const transfer *first = nullptr;
     for (const transfer *each = client.transfers; each; each = each->next)
         if (!each->is_ending && (!first || each->ends_at < first->ends_at)) first = each;
-    if (!first) return;
-    double left = first->ends_at - core_api->get_time();
-    // Below 0 it counts from now, in 100 ns.
-    ULARGE_INTEGER due = {.QuadPart = (ULONGLONG)(-(left > 0 ? (LONGLONG)(left * 1e7) : 0) - 1)};
-    FILETIME time = {due.LowPart, due.HighPart};
-    SetThreadpoolTimer(client.timer, &time, 0, 0);
+    if (first) cog_winhttp_set_timer(client.timer, first->ends_at);
 }
 
 // A transfer whose time ran out, marked so, its handle in *out_handle, NULL where a call of it runs; false for none.
@@ -415,20 +326,9 @@ static void CALLBACK end_late_transfers(PTP_CALLBACK_INSTANCE, void *, PTP_TIMER
 
 // ---- the start
 
-static bool open_session(void) {
-    client.timer = CreateThreadpoolTimer(end_late_transfers, nullptr, nullptr);
-    if (!client.timer) return false;
-    client.session = WinHttpOpen(nullptr, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
-                                 WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
-    DWORD unpacked = WINHTTP_DECOMPRESSION_FLAG_ALL, redirects = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-    return client.session &&
-           WinHttpSetOption(client.session, WINHTTP_OPTION_DECOMPRESSION, &unpacked, sizeof unpacked) &&
-           WinHttpSetOption(client.session, WINHTTP_OPTION_REDIRECT_POLICY, &redirects, sizeof redirects) &&
-           WinHttpSetTimeouts(client.session, 0, 0, 0, 0); // none: the timer ends what is late
-}
-
 static BOOL CALLBACK open_client(INIT_ONCE *, void *, void **) {
-    if (!open_session()) client.error = GetLastError();
+    client.timer = CreateThreadpoolTimer(end_late_transfers, nullptr, nullptr);
+    client.error = client.timer ? cog_winhttp_open_session() : GetLastError();
     return TRUE;
 }
 
