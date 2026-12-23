@@ -1055,7 +1055,7 @@ typedef struct cog_mcp_api {
 #define COG_MCP_API         "cog.mcp"
 #define COG_MCP_API_VERSION COG_VERSION_NUM(1, 0, 0)
 
-// port: 0 = 7654. name: which game answers. instructions: what the game is, for an agent; may be NULL.
+// port: 0 = 7654. name: which game answers. instructions: what the game is, for an agent; may be NULL. Both are copied.
 COG_API void cog_mcp_builtin_register(uint16_t port, const char *name, const char *instructions);
 ```
 
