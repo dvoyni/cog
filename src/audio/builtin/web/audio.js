@@ -1,7 +1,7 @@
 // audio's part of cog.js: the WebAudio nodes of the web's mix, which audio's web/mix.c makes and changes from the main
 // thread, by the number each make gives, and the AudioBuffers of decoded sounds, which audio's web/sound.c decodes and
 // every voice of a sound plays (architecture.md, Audio and Testing). A bus is a gain node into its parent's, the
-// master's into the context's output, and a voice a buffer source of its sound's AudioBuffer, or for a streamed sound
+// master's into the mix's output, and a voice a buffer source of its sound's AudioBuffer, or for a streamed sound
 // an AudioWorkletNode fed by mix.c (Streamed voices, below), into a gain node, then a channel splitter with a gain node
 // per side and a merger, into its bus's. The side gains are cog's, computed by web/mix.c as natively, a voice's pan by
 // the pan law and a spatial voice's from the listener, so no panner node plays. A voice's gain node gives the splitter
@@ -19,7 +19,9 @@
 // The page's AudioContext starts suspended where the browser's autoplay rule holds, until the first input giving user
 // activation, inside which next_input.js's hook resumes it; until then its time stands still, so voices started before
 // it begin at that input, from their start, with their fades intact. While the app is suspended, as in a hidden tab,
-// the context is suspended too, so nothing plays while frames are stopped, and it resumes with the app.
+// the context is suspended too, so nothing plays while frames are stopped, and it resumes with the app. While the
+// paused loop holds the sound it is suspended as well, once its output, a gain node every bus plays through, has faded
+// to silence, and it fades in as it goes on, so neither end clicks.
 //
 // Times are counted in the mix's frames: the AudioContext's time at its rate, or the frames rendered offline. A fade
 // changed at frame t begins from the gain of frame t - 1, the last rendered, and its frame t + i has the gain native's
@@ -27,6 +29,9 @@
 
 const audio = {
   context: null, // the page's AudioContext, or the OfflineAudioContext of the render being built
+  output: null, // the gain node into the page's context's output, which fades as the loop holds the sound; null offline
+  outputSource: null, // what gives output its gain, and the gain node it does through (audio_hold)
+  outputLevel: null,
   offline: false, // rendered by audio_render, not played
   rate: 48000, // the mix's frames a second
   originFrame: 0, // the mix's frame at the context's time 0
@@ -35,11 +40,15 @@ const audio = {
   nextNode: 1,
   appSuspended: false, // from audio_suspend to audio_resume: the context stays suspended
   waitingForInput: false, // the context waits for the first input giving user activation to start
+  loopHeld: false, // the paused loop holds the sound, its fade to silence over: the context stays suspended
+  holdFadeEnd: 0, // the mix's frame at which the output's last fade ends
 };
 
-// Starts the page's AudioContext, unless the app is suspended, whose resume starts it.
+// Starts the page's AudioContext, unless the app is suspended, the loop holds the sound, or it waits for its first
+// input: the end of each starts it.
 function resumeContext() {
-  if (!audio.appSuspended) audio.context?.resume().catch(() => {});
+  if (audio.appSuspended || audio.loopHeld || audio.waitingForInput) return;
+  audio.context?.resume().catch(() => {});
 }
 
 // The mix's frame now: the next to be played or rendered.
@@ -71,9 +80,9 @@ function scheduleGain(node, frame) {
   if (!node.held && frame < node.fadeEnd) gain.linearRampToValueAtTime(node.fadeTo, contextTime(node.fadeEnd));
 }
 
-// The gain node of the bus the number names, the context's output for 0.
+// The gain node of the bus the number names, the mix's output for 0: live, the one that fades.
 function busInput(number) {
-  return number ? audio.nodes.get(number).gain : audio.context.destination;
+  return number ? audio.nodes.get(number).gain : (audio.output ?? audio.context.destination);
 }
 
 // Makes node's WebAudio nodes in the context, not yet connected to its bus: a bus's gain node, its output, or a
@@ -201,12 +210,17 @@ cogImports.audio_open = () => {
   if (typeof AudioContext === "undefined") return 0;
   audio.context = new AudioContext({ sampleRate: 48000 });
   audio.rate = audio.context.sampleRate;
+  audio.output = new GainNode(audio.context, { gain: 0 });
+  audio.output.connect(audio.context.destination);
+  driveOutput(new ConstantSourceNode(audio.context), 0);
   // Where the autoplay rule holds, it opens suspended, until the first input.
   if (audio.context.state !== "running") {
     audio.waitingForInput = true;
     atNextInput("audio", () => {
       audio.waitingForInput = false;
-      resumeContext();
+      // Held or not, it starts inside the input, since a browser may start no context outside one.
+      audio.context.resume().catch(() => {});
+      if (audio.appSuspended || audio.loopHeld) audio.context.suspend();
     });
   }
   if (audio.appSuspended) audio.context.suspend();
@@ -223,8 +237,11 @@ cogImports.audio_close = () => {
   cancelAtNextInput("audio");
   audio.waitingForInput = false;
   audio.appSuspended = false;
+  audio.loopHeld = false;
+  audio.holdFadeEnd = 0;
   if (!audio.offline) audio.context?.close();
   audio.context = null;
+  audio.output = audio.outputSource = audio.outputLevel = null;
   audio.offline = false;
   audio.originFrame = 0;
   audio.framesRendered = 0;
@@ -233,7 +250,7 @@ cogImports.audio_close = () => {
 };
 
 // The app's suspend and resume: the page's AudioContext is suspended with it, and resumed with it unless it still
-// waits for the first input.
+// waits for the first input or the loop holds the sound.
 cogImports.audio_suspend = () => {
   audio.appSuspended = true;
   audio.context?.suspend();
@@ -241,8 +258,67 @@ cogImports.audio_suspend = () => {
 
 cogImports.audio_resume = () => {
   audio.appSuspended = false;
-  if (!audio.waitingForInput) resumeContext();
+  resumeContext();
 };
+
+// The paused loop's hold, and its end. The output's gain is what a source gives it, through a gain node of the source's
+// own, which fades it out: 1 until the first hold, and after each a ramp from 0 to 1 that then stays there. The
+// context is suspended once the output has faded, which the source tells, stopping with the fade.
+//
+// The browser's audio thread may be a buffer ahead of the time the page reads, even while suspended, and a ramp of a
+// gain that reaches it late jumps to where it would have been by then, a click. A source that reaches it late plays from
+// its start all the same, so the fade in is one, and a voice begun with it begins with it; and the fade out begins two
+// buffers on, 20 ms at least, so that it is not late. A fade begins no sooner than the one before it ends, so a step of
+// one update, shorter than the context may take to start, is heard. A context that waits for its first input has played
+// nothing to fade.
+cogImports.audio_hold = (held, frames) => {
+  if (!audio.output) return;
+  audio.loopHeld = held && audio.waitingForInput;
+  if (audio.loopHeld) return;
+  if (held) beginFadeOut(frames);
+  else {
+    beginFadeIn(frames);
+    resumeContext();
+  }
+};
+
+// Gives the output's gain what source gives, from the mix's frame start on.
+function driveOutput(source, start) {
+  audio.outputLevel = audio.context.createGain();
+  source.connect(audio.outputLevel).connect(audio.output.gain);
+  source.start(contextTime(start));
+  audio.outputSource = source;
+}
+
+function beginFadeIn(frames) {
+  const { context, rate } = audio;
+  const start = Math.max(currentFrame(), audio.holdFadeEnd);
+  const steady = 128; // frames at 1, looped
+  const buffer = context.createBuffer(1, frames + steady, rate);
+  buffer.copyToChannel(Float32Array.from({ length: frames + steady }, (_, i) => Math.min(1, (i + 1) / frames)), 0);
+  const loop = { loop: true, loopStart: frames / rate, loopEnd: buffer.duration };
+  // It has stopped already, unless the context was held before its first input.
+  audio.outputSource.stop(contextTime(start));
+  driveOutput(new AudioBufferSourceNode(context, { buffer, ...loop }), start);
+  audio.holdFadeEnd = start + frames;
+}
+
+function beginFadeOut(frames) {
+  const { context, outputSource } = audio;
+  const lead = Math.max(0.02, 2 * context.baseLatency) * audio.rate;
+  const start = Math.max(currentFrame() + lead, audio.holdFadeEnd);
+  const end = start + frames;
+  audio.holdFadeEnd = end;
+  audio.outputLevel.gain.setValueAtTime(1, contextTime(start));
+  audio.outputLevel.gain.linearRampToValueAtTime(0, contextTime(end));
+  outputSource.onended = () => {
+    // The mix may have closed, or gone on, since.
+    if (audio.outputSource !== outputSource) return;
+    audio.loopHeld = true;
+    context.suspend();
+  };
+  outputSource.stop(contextTime(end));
+}
 
 cogImports.audio_time = () => (audio.context || audio.offline ? currentFrame() / audio.rate : 0);
 

@@ -933,9 +933,8 @@ What cog's gfx, audio, scene, ui and core take of platform, public so that a gam
     // before it, with a copy of size bytes from data, aligned for any C type, which lives until fn returns. Work queued
     // before cog_run runs in its first frame, before the first update and render.
     COG_THREADSAFE void (*loop_queue)(void (*fn)(void *data), const void *data, size_t size);
-    // The main thread's or an update's: the loop's clock less the time spent suspended or paused, each update of a step
-    // moving it by its length.
-    double (*loop_time)(void);
+    // The loop's clock less the time spent suspended or paused, each update of a step moving it by its length.
+    COG_THREADSAFE double (*loop_time)(void);
     uint64_t (*loop_frames)(void);   // the main thread's: the frames, or cog_test_run's steps, begun so far
     COG_THREADSAFE double (*clock)(void);   // the loop's clock, in seconds: core_api->get_time, or the steps' time under cog_test_run
     cog_size (*window_reported_size)(void);   // the main thread's: the window's size as the system last reported it, not the snapshot's
@@ -2124,7 +2123,7 @@ void cog_gfx_headless_register(void);
 
 The api's header, in `cog/plugins/audio.h`, which includes `cog/plugins/core.h` and `cog/math.h`.
 
-Sounds, voices and buses. Every function is thread-safe and queued; the game never waits on audio. On the web, audio starts at the first click or key press, since browsers allow it only then: voices played before begin at that input, from their start. A hidden tab pauses audio with the app. On iOS, sound mixes with other apps' audio and follows the silent switch, and an interruption, such as a call, pauses it until it ends. See architecture.md. audio is an api, `cog_audio_api`, got as `audio_api` from the registry by `cog_audio_api_get()`, its fields named in this section by that pointer, `audio_api->sound_play`. A call's log lines name it by its field, as `audio_api->sound_create: ...`. Every other module reaches audio through the registry, its loaders included, so a wrapper of audio sees the voices scene's emitters move, the listener scene's listener entity sets and what the sound files load into. The mix starts, stops, suspends and resumes in the plugin's lifetime, not through the api, so an audio in cog's place registers a lifetime of its own. See architecture.md, Plugins.
+Sounds, voices and buses. Every function is thread-safe and queued; the game never waits on audio. On the web, audio starts at the first click or key press, since browsers allow it only then: voices played before begin at that input, from their start. A hidden tab pauses audio with the app, and a paused loop (see The loop paused and stepped, in platform) holds it, each voice going on from its place as the loop resumes or steps. On iOS, sound mixes with other apps' audio and follows the silent switch, and an interruption, such as a call, pauses it until it ends. See architecture.md. audio is an api, `cog_audio_api`, got as `audio_api` from the registry by `cog_audio_api_get()`, its fields named in this section by that pointer, `audio_api->sound_play`. A call's log lines name it by its field, as `audio_api->sound_create: ...`. Every other module reaches audio through the registry, its loaders included, so a wrapper of audio sees the voices scene's emitters move, the listener scene's listener entity sets and what the sound files load into. The mix starts, stops, suspends and resumes in the plugin's lifetime, not through the api, so an audio in cog's place registers a lifetime of its own. See architecture.md, Plugins.
 
 ### Its types and constants
 
@@ -2170,7 +2169,8 @@ typedef struct cog_audio_api {
 ### Voices
 
 ```c
-    // Voices.
+    // Voices. While the loop is paused and no step runs, all that plays holds its place, and the calls made meanwhile,
+    // a play or a stop among them, take effect once the loop goes on or steps.
     COG_THREADSAFE cog_voice (*sound_play)(cog_sound sound, const cog_voice_desc *desc);   // desc may be NULL; a voice of a sound still loading starts once it is ready; 0 if the sound failed or the bus is destroyed
     COG_THREADSAFE cog_voice (*voice_create)(cog_sound sound, const cog_voice_desc *desc);   // as sound_play, but silent until played; it stays when its sound ends, until destroyed
     COG_THREADSAFE void (*voice_play)(cog_voice voice);   // from the start, at its volume, also while playing, cutting what it played; its pitch, pan, position and pause kept
@@ -2207,8 +2207,8 @@ The mix a test with `cog_test_desc`'s `no_audio` pulls, from its body (see Tests
 
 ```c
     // Tests: with cog_test_desc's no_audio, renders the next frames of the mix into samples, interleaved stereo at
-    // 48 kHz, from cog_test_run's body. Silence while the app is suspended, its voices holding their places. Returns
-    // the frames written.
+    // 48 kHz, from cog_test_run's body. Silence while the app is suspended, or the loop paused, its voices holding
+    // their places. Returns the frames written.
     uint32_t (*test_render)(float *samples, uint32_t frames);
 } cog_audio_api;
 ```

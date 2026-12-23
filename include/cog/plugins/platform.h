@@ -300,9 +300,8 @@ typedef struct cog_platform_api {
     // before it, with a copy of size bytes from data, aligned for any C type, which lives until fn returns. Work queued
     // before cog_run runs in its first frame, before the first update and render.
     COG_THREADSAFE void (*loop_queue)(void (*fn)(void *data), const void *data, size_t size);
-    // The main thread's or an update's: the loop's clock less the time spent suspended or paused, each update of a step
-    // moving it by its length.
-    double (*loop_time)(void);
+    // The loop's clock less the time spent suspended or paused, each update of a step moving it by its length.
+    COG_THREADSAFE double (*loop_time)(void);
     uint64_t (*loop_frames)(void);   // the main thread's: the frames, or cog_test_run's steps, begun so far
     COG_THREADSAFE double (*clock)(void);   // the loop's clock, in seconds: core_api->get_time, or the steps' time under cog_test_run
     cog_size (*window_reported_size)(void);   // the main thread's: the window's size as the system last reported it, not the snapshot's

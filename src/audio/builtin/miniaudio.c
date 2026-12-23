@@ -240,17 +240,22 @@ void cog_audio_mix_bus_unmake(cog_audio_bus *bus) {
 
 // Renders the next frames: the voices queued joined, the buses' and the voices' calls applied, the voices brought up to
 // date, the engine read, and the runs stopped or played to their end ended. Silence while suspended, with
-// nothing moved on.
+// nothing moved on, and, once faded, while the loop holds the sound, the calls waiting from the start of its fade.
 static void render(float *samples, uint32_t frames) {
     if (__atomic_load_n(&mix.suspended, __ATOMIC_ACQUIRE)) {
         memset(samples, 0, (size_t)frames * mix_channels * sizeof *samples);
         return;
     }
-    take_queued();
-    cog_audio_buses_apply(mix_rate);
-    cog_audio_voices_apply(mix_rate);
-    end_where(ends_before_render);
-    ma_engine_read_pcm_frames(&mix.engine, samples, frames, nullptr);
+    bool held = cog_audio_update_hold();
+    if (!held) {
+        take_queued();
+        cog_audio_buses_apply(mix_rate);
+        cog_audio_voices_apply(mix_rate);
+        end_where(ends_before_render);
+    }
+    uint32_t played = cog_audio_begin_hold_fade(held, frames, mix_rate);
+    if (played) ma_engine_read_pcm_frames(&mix.engine, samples, played, nullptr);
+    cog_audio_apply_hold_fade(samples, played, frames);
     end_where(ended);
 }
 

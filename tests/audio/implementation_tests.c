@@ -159,6 +159,45 @@ TEST(voices_end_on_the_same_frame_of_the_mix_on_builtin_and_on_headless) {
     check_child(&child);
 }
 
+// ---- The loop paused, which logs its lines.
+
+static void update_nothing(void *) {}
+
+// A paused loop holds a voice, and each update of a step, here a mix frame long, moves it on by a frame. Builtin's fade
+// moves it on too, 240 frames after each hold's beginning.
+static void check_paused_loop(void) {
+    static float silence[1000];
+    const uint32_t fade_frames = is_rendered ? 240 : 0;
+    platform_api->on_update(update_nothing, nullptr);
+    platform_api->set_update_rate(rate, 0);
+    cog_voice voice = audio_api->sound_play(decoded_from(wav_of(silence, 1000, 1)), nullptr);
+    advance(30);
+    platform_api->loop_pause();
+    advance(2000);
+    platform_api->loop_step(50);
+    advance(2000);
+    CHECK(audio_api->voice_is_playing(voice));
+    platform_api->loop_resume();
+    CHECK_EQ_UINT(1000 - 30 - 50 - 2 * fade_frames, count_frames_left(voice));
+}
+
+TEST_CHILD(paused_loop_on_builtin) {
+    run_on(cog_audio_builtin_register, check_paused_loop);
+}
+
+TEST_CHILD(paused_loop_on_headless) {
+    run_on(cog_audio_headless_register, check_paused_loop);
+}
+
+TEST(a_paused_loop_holds_a_voice_and_a_step_moves_it_on_on_builtin_and_on_headless) {
+    struct test_child builtin, headless;
+    SPAWN(paused_loop_on_builtin, &builtin);
+    CHECK_EQ_INT(0, builtin.exit_code);
+    SPAWN(paused_loop_on_headless, &headless);
+    CHECK_EQ_INT(0, headless.exit_code);
+    CHECK_EQ_STR(after_version(&builtin), after_version(&headless));
+}
+
 // ---- Sounds: their durations, their states, and the errors of what is refused.
 
 static const unsigned char sine_ogg[] = {

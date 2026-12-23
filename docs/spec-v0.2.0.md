@@ -585,7 +585,7 @@ architecture.md holds every decision. The list below frames the build and says w
 
   The research behind it is [the smallest server the protocol allows, and what Go's tools gave](https://github.com/dvoyni/cog/issues/1924), in `docs/research/mcp.md` on `research/mcp`.
 - **mcp is a module,** `src/mcp/`, with a `builtin/` alone, which requires core alone. Each module's tools are its own, in `src/<module>/mcp.c`, over its public api, linked only where the game registers them.
-- **What only a build can find out** is left to its ticket, and the docs say it once it is known: whether sound is held and goes on with no click, whether VS Code or Cursor sends an `Origin`, and what MCP adds to a game's size.
+- **What only a build can find out** is left to its ticket, and the docs say it once it is known: whether VS Code or Cursor sends an `Origin`, and what MCP adds to a game's size.
 
 ### The API surface
 
