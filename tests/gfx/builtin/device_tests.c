@@ -378,6 +378,10 @@ static void occlude_window(bool occluded) {
 }
 #endif
 
+static bool is_window_hidden(void) {
+    return cog_window_reported()->minimized || cog_gfx_window_occluded;
+}
+
 static void check_frame_read_unseen(void (*hide)(bool hidden)) {
     window_clear = (cog_vec4){1, 0, 0, 1};
     PROBE(WINDOW_CLEARED(0, 0, 255));
@@ -388,18 +392,33 @@ static void check_frame_read_unseen(void (*hide)(bool hidden)) {
     while (gfx_api->readback_poll(last_shown) == COG_GFX_READBACK_PENDING) CHECK(platform_api->test_step());
     CHECK_EQ_INT(COG_GFX_READBACK_READY, gfx_api->readback_poll(last_shown));
     gfx_api->readback_close(last_shown);
-    // Nothing is drawn but the one frame asked for, at the window's size.
-    uint64_t renders_before = window_renders;
-    for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
-    CHECK_EQ_UINT(renders_before, window_renders);
-    window_clear = (cog_vec4){0, 0, 1, 1};
-    cog_gfx_readback unseen = gfx_api->read_frame();
-    CHECK(platform_api->test_step());
-    CHECK_EQ_UINT(renders_before + 1, window_renders);
-    CHECK(!cog_loop_has_waited_for_display());
-    while (gfx_api->readback_poll(unseen) == COG_GFX_READBACK_PENDING) CHECK(platform_api->test_step());
+    // Nothing is drawn but the one frame asked for, at the window's size. A state the system itself reports meanwhile, as
+    // a Wayland compositor does as it focuses a new window, ends a minimise that is injected: what was read of a window
+    // shown again tells nothing, so it is hidden and read anew.
+    cog_gfx_readback unseen = {};
+    uint64_t renders_idle, renders_asked, renders_landed;
+    bool has_waited;
+    int tries = 0;
+    do {
+        CHECK(tries++ < 10);
+        if (unseen.id) gfx_api->readback_close(unseen);
+        if (!is_window_hidden()) hide(true);
+        uint64_t renders_before = window_renders;
+        for (int i = 0; i < 3; i++) CHECK(platform_api->test_step());
+        renders_idle = window_renders - renders_before;
+        window_clear = (cog_vec4){0, 0, 1, 1};
+        unseen = gfx_api->read_frame();
+        CHECK(platform_api->test_step());
+        renders_asked = window_renders - renders_before;
+        has_waited = cog_loop_has_waited_for_display();
+        while (gfx_api->readback_poll(unseen) == COG_GFX_READBACK_PENDING) CHECK(platform_api->test_step());
+        renders_landed = window_renders - renders_before;
+    } while (!is_window_hidden());
+    CHECK_EQ_UINT(0, renders_idle);
+    CHECK_EQ_UINT(1, renders_asked);
+    CHECK(!has_waited);
+    CHECK_EQ_UINT(1, renders_landed);
     CHECK_EQ_INT(COG_GFX_READBACK_READY, gfx_api->readback_poll(unseen));
-    CHECK_EQ_UINT(renders_before + 1, window_renders);
     cog_size size = gfx_api->readback_get_size(unseen);
     CHECK_EQ_INT(320, size.w);
     CHECK_EQ_INT(240, size.h);
