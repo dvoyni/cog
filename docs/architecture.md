@@ -1445,8 +1445,8 @@ What network adds to a static game's program, in ReleaseSmall and stripped, meas
 | Linux, x86_64 | 35 KB | 20 KB |
 | Android, arm64 | 44 KB | 21 KB |
 | Web, `game.wasm` | 16 KB | 6 KB |
-| macOS, arm64 | not measured yet | not measured yet |
-| iOS, arm64 | not measured yet | not measured yet |
+| macOS, arm64 | 50 KB | 32 KB |
+| iOS, arm64 | 34 KB | 15 KB |
 
 Those are kilobytes of 1000 bytes. On the web `cog.js` is one file for every game, so it holds network's JavaScript, 9 KB before compression, in a game that leaves network out too.
 
