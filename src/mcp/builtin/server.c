@@ -209,17 +209,29 @@ void cog_mcp_server_run_frame(void) {
     if (open_port()) accept_connections();
 }
 
-void cog_mcp_server_send_call_answers(void) {
+// Whether an agent that waits for a call's answer has hung up. It is told only once all it sent before is received,
+// which is kept to be answered after the call, up to one request of the largest: more is left where it is.
+static bool has_hung_up(agent_connection *connection) {
+    return connection->input_size < cog_mcp_most_head + cog_mcp_most_body && !receive_input(connection);
+}
+
+// Sends the answer of a connection's call, which has ended.
+static void send_call_answer(agent_connection *connection) {
+    cog_mcp_json_writer answer = {};
+    int status = cog_mcp_protocol_answer_call(connection->call, &answer);
+    put_answer(connection, status, (cog_mcp_text){answer.ptr, answer.size});
+    core_api->free(answer.ptr);
+    cog_mcp_call_close(connection->call);
+    connection->call = nullptr;
+    if (!send_output(connection)) close_connection(connection);
+}
+
+void cog_mcp_server_end_calls(void) {
     for (size_t i = 0; i < most_connections; i++) {
         agent_connection *connection = &connections[i];
-        if (!connection->call || !connection->call->has_ended) continue;
-        cog_mcp_json_writer answer = {};
-        int status = cog_mcp_protocol_answer_call(connection->call, &answer);
-        put_answer(connection, status, (cog_mcp_text){answer.ptr, answer.size});
-        core_api->free(answer.ptr);
-        cog_mcp_call_close(connection->call);
-        connection->call = nullptr;
-        if (!send_output(connection)) close_connection(connection);
+        if (!connection->call) continue;
+        if (connection->call->has_ended) send_call_answer(connection);
+        else if (has_hung_up(connection)) close_connection(connection);
     }
 }
 

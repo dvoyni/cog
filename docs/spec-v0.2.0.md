@@ -1018,9 +1018,9 @@ typedef struct cog_mcp_tool_desc {   // copied at the call, its name and descrip
     const cog_mcp_parameter *parameters;
     uint32_t                 parameter_count;
     bool (*call)(void *payload, void *state, cog_mcp_call call);   // true: answered; false: again next frame
-    void (*cancel)(void *payload, void *state);                    // the call was given up; may be NULL
+    void (*cancel)(void *payload, void *state);                    // once, where the call is given up; may be NULL
     void                    *payload;
-    size_t                   state_size;      // bytes kept for each call, zeroed as it begins; 0 = none
+    size_t                   state_size;      // bytes kept for each call, zeroed as it begins; 0 = none, state NULL
     bool                     is_read_only;    // changes nothing, so an agent may repeat it
 } cog_mcp_tool_desc;
 

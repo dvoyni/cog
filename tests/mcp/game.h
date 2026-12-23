@@ -6,6 +6,11 @@
 #include "client.h"
 
 static uint16_t port; // the child's
+static double now;    // core's time, in a child that has get_time_now give it
+
+static inline double get_time_now(void) {
+    return now;
+}
 
 // Defines a TEST named name whose body runs in a child, in cog_test_run, with MCP listening on a free port of a game of
 // core and headless platform alone, whose log may say nothing but that.

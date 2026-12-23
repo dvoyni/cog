@@ -1570,9 +1570,11 @@ Through MCP an agent, a person's AI assistant or a script, attaches to a running
 ### When a tool runs
 
 - **On the main thread, in MCP's `between_updates`** (see A plugin's lifetime): once a frame, after the render, with no update running. So it sees what the picture on the screen shows, and may change the game as an update may. It runs while the window is minimised, on headless and while the loop is paused, but not while the app is suspended.
-- **A tool that needs more frames returns false,** as a job's item does, and is called again the next frame. Its `state`, of the size its desc gives, is zeroed as the call begins and kept until it ends.
+- **A tool that needs more frames returns false,** as a job's item does, and is called again the next frame. Its `state`, of the size its desc gives, is zeroed as the call begins and kept until it ends, as is what it has written of its answer.
 - **Each frame every open call runs once,** in the order they came, and none holds up another.
-- **A call is given up** after 30 seconds of real time, as the agent hangs up, closing its connection, and as the game quits. The tool's `cancel` then runs once, if it has one, so that nothing is left behind and the next call works.
+- **A call is given up** after 30 seconds of the machine's clock, since a paused game's own time stands still, as the agent hangs up, closing its connection, and as the game quits. The tool's `cancel` then runs once, if it has one, on the main thread with no update running, so that nothing is left behind and the next call works. It never runs once the tool has answered. After the 30 seconds the agent, still there, gets a tool error that says so.
+- **In a frame the tool is called first,** and only a call it leaves open is given up, but for the game's quit, which may come before its first run. An agent that only stops sending counts as one that hung up, since the two look the same until something is sent to it; so it still gets an answer that takes one frame, as a script may ask for.
+- **A suspend gives no call up:** its time counts in the 30 seconds, but for what the device itself sleeps, and the first frame after calls the tool again before the call may be given up.
 
 ### cog's tools
 

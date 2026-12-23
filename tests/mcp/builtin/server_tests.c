@@ -171,11 +171,6 @@ TEST_WITH_MCP(nothing_is_allocated_in_a_frame_while_no_agent_calls) {
 // ---- the port
 
 static client_socket holder; // of the port, another program's
-static double now;           // core's time, which the server tries the port by
-
-static double get_time_now(void) {
-    return now;
-}
 
 // Whether the server listens again a frame after it stopped.
 static bool is_listening_again(client *agent) {
@@ -219,7 +214,7 @@ static int free_port_and_ask(void *) {
 TEST_CHILD(tries_a_taken_port) {
     holder = listen_on_free_port(&port);
     compose_with_mcp();
-    test_allocations_api.get_time = get_time_now;
+    test_allocations_api.get_time = get_time_now; // which the server tries the port by
     core_api->set_log_level(COG_LOG_INFO);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, free_port_and_ask, nullptr));
 }

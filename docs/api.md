@@ -3807,8 +3807,8 @@ MCP is an api, `cog_mcp_api`, got as `mcp_api` from the registry by `cog_mcp_api
 Through MCP an agent, a person's AI assistant or a script, attaches to the running game over HTTP on the same machine. No builtin composition has it: a game registers it itself, after its composition and under a build flag of its own, since an agent has no place in what players get, and a static game that does not register it carries none of it. It works over any composition, a headless one too. Behaviour is in architecture.md, MCP.
 
 ```c
-// A call an agent made of a tool, or one item of a list among its arguments, which is read the same way. Good until the
-// tool has answered.
+// A call an agent made of a tool, or one item of a list among its arguments, which is read the same way. The same
+// in each frame the tool is called, and good until it has answered or the call was given up.
 typedef struct cog_mcp_call { uint32_t id, arguments; } cog_mcp_call;
 
 typedef enum cog_mcp_type { COG_MCP_NUMBER, COG_MCP_STRING, COG_MCP_BOOL, COG_MCP_CHOICE, COG_MCP_LIST } cog_mcp_type;
@@ -3830,9 +3830,9 @@ typedef struct cog_mcp_tool_desc {   // copied at the call, its name and descrip
     const cog_mcp_parameter *parameters;
     uint32_t                 parameter_count;
     bool (*call)(void *payload, void *state, cog_mcp_call call);   // true: answered; false: again next frame
-    void (*cancel)(void *payload, void *state);                    // the call was given up; may be NULL
+    void (*cancel)(void *payload, void *state);                    // once, where the call is given up; may be NULL
     void                    *payload;
-    size_t                   state_size;      // bytes kept for each call, zeroed as it begins; 0 = none
+    size_t                   state_size;      // bytes kept for each call, zeroed as it begins; 0 = none, state NULL
     bool                     is_read_only;    // changes nothing, so an agent may repeat it
 } cog_mcp_tool_desc;
 
@@ -3892,6 +3892,8 @@ A tool's author must know:
 - **All of it is for the main thread,** where a tool runs, between updates, so it may read and change what an update may (see When a tool runs in architecture.md). A string got from a call may be read on another thread until the call ends.
 - **A game gets `mcp_api` after it registers MCP** and under the same flag, since `cog_mcp_api_get` gives NULL where none is registered. cog's own tools, registered then, end the game with a fatal log naming `cog.mcp`. On the web tools are registered as elsewhere and never called.
 - **What a tool reads is there and right:** a required argument that is missing, one of another type, a choice that is none, a number no double holds, a string with a U+0000 in it and an argument the table does not name are refused before the tool runs, in words the agent reads. A `null` counts as not given. What only the tool can know, such as whether a unit has that id, or whether a number is whole or in range, it checks itself and answers with `call_fail`.
+- **A tool that needs more frames returns false** and is called again the next frame, with the same `state`, which is freed once it has answered. What it wrote stays in the answer, and it may go on writing it. It waits for nothing itself, since it runs on the main thread: whatever takes long is a job it looks at each frame.
+- **A call that has not answered is given up** 30 seconds after it came, by the machine's clock, so while the game is paused too; as the agent hangs up; and as the game quits. `cancel` then runs once, on the main thread with no update running, as `call` does, and frees or takes back what the tool holds: the `state` is freed after it, and what was got from the call stays valid until it returns. Where the game quits before the tool was called at all, the `state` it is given is still zeroed. It never runs once the tool has answered. As the game quits it runs in MCP's `shutdown`, so before that of a plugin registered before MCP and after that of one registered later.
 - **`"update"` is MCP's,** written last in every answer, so a tool writes no field of that name. A list or an object still open as the tool answers is closed.
 - **A 64-bit id is written as a string,** since a JSON number may lose its last digits.
 - **`call_write_json` checks what it is given,** and leaves out a text that is not one JSON value.

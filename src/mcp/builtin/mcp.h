@@ -29,13 +29,14 @@ typedef struct cog_mcp_text {
 // for nothing, and allocates nothing while no agent calls.
 void cog_mcp_server_run_frame(void);
 
-// Sends the answers of the calls that have ended.
-void cog_mcp_server_send_call_answers(void);
+// Sends the answers of the calls that have ended, and gives up those whose agent has hung up. Called with no update
+// running, since a tool's cancel may change what an update does.
+void cog_mcp_server_end_calls(void);
 
 // Stops listening until the next frame, leaving the connections open.
 void cog_mcp_server_stop_listening(void);
 
-// Stops listening and closes every connection.
+// Stops listening and closes every connection, giving up its call, so with no update running either.
 void cog_mcp_server_close(void);
 
 // ---- A request's head (http.c)
@@ -168,6 +169,9 @@ void cog_mcp_arguments_free(cog_mcp_arguments *arguments);
 
 // ---- Calls (call.c)
 
+// The seconds of the machine's clock a call may stay open, since a paused game's own time stands still. Set by a test.
+extern double cog_mcp_call_limit;
+
 // A tool an agent called, from its request until its answer is sent or its connection is gone.
 typedef struct cog_mcp_open_call {
     struct cog_mcp_open_call *next; // the one that came after it
@@ -177,7 +181,9 @@ typedef struct cog_mcp_open_call {
     char *request_id;               // JSON, the protocol's
     size_t request_id_size;
     bool is_newer;                  // the era the answer is written in
-    bool has_ended;                 // the answer is whole
+    void *state;                    // the tool's, NULL where it keeps none
+    double opened_at;               // by core_api->get_time
+    bool has_ended;                 // the tool has answered, or was given up: it is not called again
     char *failure;                  // the text the tool failed with, NULL for none
     cog_mcp_json_writer answer;
     bool is_list[64];               // whether each object or list open in the answer is a list; the first is the answer
@@ -190,9 +196,11 @@ void cog_mcp_register_api(void);
 // Opens a call, which takes the arguments and copies the request's id.
 cog_mcp_open_call *cog_mcp_call_open(const cog_mcp_tool_desc *tool, const cog_mcp_arguments *arguments,
                                      cog_mcp_text request_id, bool is_newer);
+
+// Frees a call, and has its tool cancel it first where it has not ended.
 void cog_mcp_call_close(cog_mcp_open_call *call);
 
-// Runs the tool of each open call, in the order they came.
+// Runs the tool of each open call once, in the order they came, and gives up those open too long.
 void cog_mcp_calls_run(uint64_t updates);
 
 // ---- The protocol (protocol.c)
