@@ -17,7 +17,7 @@ One of the plugins that can stand behind an API, any of which may take its place
 _Avoid_: backend, driver, variant
 
 **Builtin**:
-The implementation of each API that `cog_plugin_register_builtins` registers; a game registers any other in its place.
+The implementation of each API that `cog_plugin_register_builtins` registers, but for MCP's, which a game registers itself; a game registers any other in its place.
 _Avoid_: default plugin, core plugin
 
 **Base**:
