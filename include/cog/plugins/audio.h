@@ -40,7 +40,8 @@ typedef struct cog_audio_api {
     COG_THREADSAFE cog_sound (*sound_get)(const char *id);   // loads on first use; 0 if the id holds another type
     COG_THREADSAFE void (*sound_destroy)(cog_sound sound);   // stops its voices
 
-    // Voices.
+    // Voices. While the loop is paused and no step runs, all that plays holds its place, and the calls made meanwhile,
+    // a play or a stop among them, take effect once the loop goes on or steps.
     COG_THREADSAFE cog_voice (*sound_play)(cog_sound sound, const cog_voice_desc *desc);   // desc may be NULL; a voice of a sound still loading starts once it is ready; 0 if the sound failed or the bus is destroyed
     COG_THREADSAFE cog_voice (*voice_create)(cog_sound sound, const cog_voice_desc *desc);   // as sound_play, but silent until played; it stays when its sound ends, until destroyed
     COG_THREADSAFE void (*voice_play)(cog_voice voice);   // from the start, at its volume, also while playing, cutting what it played; its pitch, pan, position and pause kept
@@ -63,8 +64,8 @@ typedef struct cog_audio_api {
     COG_THREADSAFE void (*set_listener)(cog_vec3 position, cog_quat orientation);
 
     // Tests: with cog_test_desc's no_audio, renders the next frames of the mix into samples, interleaved stereo at
-    // 48 kHz, from cog_test_run's body. Silence while the app is suspended, its voices holding their places. Returns
-    // the frames written.
+    // 48 kHz, from cog_test_run's body. Silence while the app is suspended, or the loop paused, its voices holding
+    // their places. Returns the frames written.
     uint32_t (*test_render)(float *samples, uint32_t frames);
 } cog_audio_api;
 

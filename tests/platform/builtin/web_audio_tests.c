@@ -1,11 +1,12 @@
 // The web's audio under the browser's autoplay rule, which audio's own program relaxes, so these run here, with it in
 // force: the AudioContext opens suspended and starts at the first input giving user activation, a trusted click or a
 // trusted key press but Escape, never a dispatched click; a voice started before then plays all of its second after
-// it; a hidden page suspends the context with the app and showing it resumes it, while a blur changes nothing; and a
-// page without WebAudio runs silent, warned once, its sounds still loading (architecture.md, Audio, Window events and
-// lifecycle). Each test runs its body in a child, a page of its own whose activation starts unset, offscreen. The
-// page's AudioContext is cog.js's own, so the body watches it through a stand-in constructor that keeps the one made;
-// its state changes once the browser's promise settles, so each check waits for it with no time limit.
+// it, and with the loop paused by then nothing plays until it resumes; a hidden page suspends the context with the app
+// and showing it resumes it, while a blur changes nothing; and a page without WebAudio runs silent, warned once, its
+// sounds still loading (architecture.md, Audio, Window events and lifecycle). Each test runs its body in a child, a
+// page of its own whose activation starts unset, offscreen. The page's AudioContext is cog.js's own, so the body
+// watches it through a stand-in constructor that keeps the one made; its state changes once the browser's promise
+// settles, so each check waits for it with no time limit.
 
 #include "audio/builtin/audio.h"
 #include "audio/builtin/mix.h"
@@ -98,6 +99,36 @@ TEST(on_the_web_audio_starts_at_a_trusted_click_not_a_dispatched_one_and_a_voice
     struct test_child child;
     SPAWN(web_audio_starts_at_the_first_click, &child);
     check_child(&child);
+}
+
+// The loop paused before the first click: a trusted click plays nothing, and the resume, after it and outside any input,
+// starts the voice, which plays its whole second.
+
+static void check_a_click_while_paused(void) {
+    watch_the_context();
+    cog_voice voice = open_playing(decoded_of(1), false);
+    platform_api->loop_pause();
+    CHECK(platform_api->test_step());
+    test_web_trusted_click(10, 10);
+    step_until_suspended();
+    CHECK(platform_api->test_step());
+    CHECK(audio_api->voice_is_playing(voice));
+    platform_api->loop_resume();
+    step_until_running();
+    while (audio_api->voice_is_playing(voice)) platform_api->test_step();
+    CHECK(cog_audio_web_time() >= 1 - render_quantum);
+}
+
+TEST_CHILD(web_audio_is_clicked_while_paused) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_offscreen(check_a_click_while_paused);
+}
+
+TEST(on_the_web_a_click_while_the_loop_is_paused_plays_nothing_until_the_loop_resumes) {
+    struct test_child child;
+    SPAWN(web_audio_is_clicked_while_paused, &child);
+    CHECK_EQ_INT(0, child.exit_code);
 }
 
 // The first key: a trusted Escape leaves the context suspended, and another trusted key starts it. The page is focused
