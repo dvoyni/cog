@@ -318,6 +318,7 @@ pub fn build(b: *std.Build) !void {
     const cog = cogLibrary(b, options, .static);
     const static = staticLibcog(b, options, cog);
     b.getInstallStep().dependOn(&b.addInstallLibFile(static, "libcog.a").step);
+    packages.put(b.allocator, b, .{ .options = options, .libcog = static }) catch @panic("OOM");
 
     // iOS takes a dynamic library only as a signed framework, and the web
     // links nothing dynamically, so only these get one. Android's OS is Linux.
@@ -798,7 +799,7 @@ fn testModule(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources) *
     }
     if (p.library) |file| if (OsDir.native.builds(o.target.result) and !OsDir.ios.builds(o.target.result))
         mod.addEmbedPath(buildCarriedLibrary(b, o, file));
-    if (p.zig) |file| mod.addObject(buildZigObject(b, o, file));
+    if (p.zig) |file| mod.addObject(buildBindingObject(b, o, file));
     mod.addObjectFile(libraries.cog);
     if (libraries.wgpu) |wgpu| mod.linkLibrary(wgpu);
     linkWgpuNeeds(mod, o.target.result);
@@ -1245,7 +1246,7 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     // cog.h translates to Zig, and every declaration of cog's in it compiles, but those Zig cannot use.
     step.dependOn(&makeTranslationObject(b, o).step);
     // The Zig binding's every function compiles against it: its tests, which leave none out, and exportMain's program.
-    for ([_][]const u8{ "bindings/zig/cog_tests.zig", zig_main_test }) |file| step.dependOn(&buildZigObject(b, o, file).step);
+    for ([_][]const u8{ "bindings/zig/cog_tests.zig", zig_main_test }) |file| step.dependOn(&buildBindingObject(b, o, file).step);
 
     // Every function's address links against each library, every api is composed at its header's version with every
     // field filled, and every stub returns its zero value.
@@ -1316,15 +1317,16 @@ fn translateHeaders(b: *std.Build, o: Options) *std.Build.Module {
 /// The module `cog` a game in Zig imports, for the target: the binding over cog.h's translation (architecture.md, A game
 /// in Zig).
 fn makeBindingModule(b: *std.Build, o: Options) *std.Build.Module {
-    const mod = b.createModule(makeZigOptions(b, o, "bindings/zig/cog.zig"));
+    const mod = b.createModule(makeZigOptions(o, b.path("bindings/zig/cog.zig")));
     mod.addImport("c", translateHeaders(b, o));
     return mod;
 }
 
-/// The options of a game's Zig module, `file` its root. On the web the stack protector would import WASI, as cogLibrary's.
-fn makeZigOptions(b: *std.Build, o: Options, file: []const u8) std.Build.Module.CreateOptions {
+/// The options of a game's Zig module, `root_source_file` its root. On the web the stack protector would import WASI, as
+/// cogLibrary's.
+fn makeZigOptions(o: Options, root_source_file: std.Build.LazyPath) std.Build.Module.CreateOptions {
     return .{
-        .root_source_file = b.path(file),
+        .root_source_file = root_source_file,
         .target = o.target,
         .optimize = o.optimize,
         .link_libc = true,
@@ -1332,14 +1334,92 @@ fn makeZigOptions(b: *std.Build, o: Options, file: []const u8) std.Build.Module.
     };
 }
 
-/// A Zig source over the binding, compiled as a game's is: to an object, linked as a C game's are, so Zig puts no start
+/// A Zig source over `binding`, the module `cog`, compiled to an object, linked as a C game's are, so Zig puts no start
 /// code of its own around its main.
-fn buildZigObject(b: *std.Build, o: Options, file: []const u8) *std.Build.Step.Compile {
-    const mod = b.createModule(makeZigOptions(b, o, file));
-    mod.addImport("cog", makeBindingModule(b, o));
-    const object = b.addObject(.{ .name = std.fs.path.stem(file), .root_module = mod });
+fn buildZigObject(b: *std.Build, o: Options, name: []const u8, root_source_file: std.Build.LazyPath, binding: *std.Build.Module) *std.Build.Step.Compile {
+    const mod = b.createModule(makeZigOptions(o, root_source_file));
+    mod.addImport("cog", binding);
+    const object = b.addObject(.{ .name = name, .root_module = mod });
     useNdk(o, object);
     return object;
+}
+
+/// One of the binding's own Zig files, `file`, compiled as a game's source is.
+fn buildBindingObject(b: *std.Build, o: Options, file: []const u8) *std.Build.Step.Compile {
+    return buildZigObject(b, o, std.fs.path.stem(file), b.path(file), makeBindingModule(b, o));
+}
+
+/// The program a game in Zig is, named as its `object`, which is linked against `libcog` as an example is. `b` is the
+/// game's build, and `cog` cog's own, the same for cog's own programs.
+fn linkZigObject(b: *std.Build, cog: *std.Build, o: Options, libcog: std.Build.LazyPath, object: *std.Build.Step.Compile) *std.Build.Step.Compile {
+    const mod = exampleModule(cog, o, libcog, "", &.{});
+    mod.addObject(object);
+    const exe = targetExe(b, o, object.name, mod);
+    if (OsDir.web.builds(o.target.result)) exe.wasi_exec_model = .reactor;
+    return exe;
+}
+
+/// What `addGame` needs of a cog a game depends on.
+const Package = struct {
+    options: Options,
+    libcog: std.Build.LazyPath,
+};
+
+/// What `build` made of each cog a game depends on, by its builder: Zig makes one for each target and mode asked for.
+var packages: std.AutoHashMapUnmanaged(*std.Build, Package) = .empty;
+
+/// What `addGame` is told of a game.
+pub const GameOptions = struct {
+    /// The program's file name, without Windows' `.exe`.
+    name: []const u8,
+    /// The game's root file, which names its main, its panic and its log (bindings/zig/cog.zig).
+    root_source_file: std.Build.LazyPath,
+    /// A folder whose files ship beside the program as they are.
+    files: ?std.Build.LazyPath = null,
+    /// A folder packed into `data.pack`, which ships beside the program.
+    data: ?std.Build.LazyPath = null,
+};
+
+/// A game in Zig, as `addGame` gives it back.
+pub const Game = struct {
+    /// The game's own module, to add imports to.
+    module: *std.Build.Module,
+    /// The finished program.
+    program: *std.Build.Step.Compile,
+    /// What ships beside the program: `files` as they are and `data.pack`; empty where the game gave neither.
+    files: std.Build.LazyPath,
+    /// The folder the game ships in and is run from: the program with those files.
+    folder: std.Build.LazyPath,
+};
+
+/// Builds a game in Zig for the target and the mode its build gave `dependency`, cog's (architecture.md, A game in Zig):
+///
+///     const cog = @import("cog");
+///     const game = cog.addGame(b, b.dependency("cog", .{ .target = target, .optimize = optimize }), .{
+///         .name = "pop",
+///         .root_source_file = b.path("src/main.zig"),
+///     });
+pub fn addGame(b: *std.Build, dependency: *std.Build.Dependency, options: GameOptions) Game {
+    const cog = dependency.builder;
+    const package = packages.get(cog) orelse std.process.fatal("cog.addGame: the dependency given is not cog", .{});
+    const o = package.options;
+    if (!buildsGames(o.target.result))
+        std.process.fatal("cog.addGame builds a game for Linux and Windows alone so far, not for {s}", .{targetName(b, o.target.result)});
+
+    const object = buildZigObject(b, o, options.name, options.root_source_file, makeBindingModule(cog, o));
+    const program = linkZigObject(b, cog, o, package.libcog, object);
+    const files = b.addWriteFiles();
+    if (options.files) |folder| _ = files.addCopyDirectory(folder, "", .{});
+    if (options.data) |folder| _ = files.addCopyFile(packData(b, folder, cogtoolExe(cog, b.graph.host, .fast)), "data.pack");
+    const folder = b.addWriteFiles();
+    _ = folder.addCopyDirectory(files.getDirectory(), "", .{});
+    _ = folder.addCopyFile(program.getEmittedBin(), program.out_filename);
+    return .{ .module = object.root_module, .program = program, .files = files.getDirectory(), .folder = folder.getDirectory() };
+}
+
+/// Whether `addGame` builds a game for `t`.
+fn buildsGames(t: std.Target) bool {
+    return OsDir.linux.builds(t) or OsDir.windows.builds(t);
 }
 
 /// The Zig binding's program with a main of its own, exportMain's.
@@ -1347,11 +1427,7 @@ const zig_main_test = "bindings/zig/main_test.zig";
 
 /// `zig_main_test`, linked against `libcog` as a game is.
 fn buildZigMainTest(b: *std.Build, o: Options, libcog: std.Build.LazyPath) *std.Build.Step.Compile {
-    const mod = exampleModule(b, o, libcog, "bindings/zig", &.{});
-    mod.addObject(buildZigObject(b, o, zig_main_test));
-    const exe = targetExe(b, o, "zig-main-test", mod);
-    if (OsDir.web.builds(o.target.result)) exe.wasi_exec_model = .reactor;
-    return exe;
+    return linkZigObject(b, b, o, libcog, buildBindingObject(b, o, zig_main_test));
 }
 
 /// The run of `zig_main_test`, which `steps` depend on, on the host alone: elsewhere it is built, its run skipped.
@@ -2275,8 +2351,8 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
     const cog_js = cogJs(b, "src");
     const folders = b.addWriteFiles();
 
-    const Game = struct { name: []const u8, root: []const u8, files: []const []const u8, example: bool = false };
-    var games: std.ArrayList(Game) = .empty;
+    const WebGame = struct { name: []const u8, root: []const u8, files: []const []const u8, example: bool = false };
+    var games: std.ArrayList(WebGame) = .empty;
     for (cFiles(b, "tests/web")) |file|
         games.append(b.allocator, .{ .name = file[0 .. file.len - 2], .root = "tests/web", .files = b.dupeStrings(&.{file}) }) catch @panic("OOM");
     const examples = exampleNames(b);
@@ -2831,56 +2907,98 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
     addApkTest(b, t, libraries.items, packer);
 }
 
-/// `zig build check-zig`: copies the files build.zig.zon's `.paths` names, those
-/// a game's build has of cog, and no others, and from that copy builds
-/// libcog.a for `-Dtarget` at `-Doptimize`, and cogtool for the host
-/// (architecture.md, Testing).
+/// `zig build check-zig` and `zig build run-pop`, over a copy of the files build.zig.zon's `.paths` names, those a
+/// game's build has of cog, and no others (architecture.md, Testing). The first builds from it libcog.a for `-Dtarget`
+/// at `-Doptimize`, Pop, where `addGame` builds for the target, and cogtool for the host. The second builds Pop there,
+/// told to quit once it has drawn everything it loads, and runs it.
 fn addPackageCheck(b: *std.Build, o: Options) void {
-    const step = b.step("check-zig", "Check that cog builds from a copy holding its package's files alone");
-    const copy = b.addWriteFiles();
-    inline for (@import("build.zig.zon").paths) |path| {
-        if (b.root.statFile(b.graph.io, path)) |stat| {
-            if (stat.kind == .directory)
-                _ = copy.addCopyDirectory(b.path(path), path, .{})
-            else
-                _ = copy.addCopyFile(b.path(path), path);
-        } else |err| switch (err) {
-            // Passed over, as Zig does when it fetches a package, until it is made.
-            error.FileNotFound => b.dependOnDirectoryContents(b.path("")),
-            else => std.process.fatal("{s}: {t}", .{ path, err }),
-        }
-    }
+    const step = b.step("check-zig", "Check that cog, and a game in Zig that depends on it, build from a copy holding cog's package's files alone");
+    const run_step = b.step("run-pop", "Build Pop, the example in Zig, from cog's package's files alone and run it until it has drawn");
+    const files = b.addWriteFiles();
+    inline for (@import("build.zig.zon").paths) |path| addPackagePath(b, files, path);
+    const copy = files.getDirectory();
+    const pop = copy.path(b, "bindings/zig/example");
+    const target_name = targetName(b, o.target.result);
 
-    const build_target = addPackageBuild(b, copy.getDirectory(), targetName(b, o.target.result));
-    if (!o.target.query.isNative()) build_target.addArg(b.fmt("-Dtarget={s}", .{o.target.query.zigTriple(b.allocator) catch @panic("OOM")}));
-    build_target.addArg(b.fmt("-Doptimize={t}", .{o.optimize}));
+    const build_target = addPackageBuild(b, copy, b.fmt("cog's package for {s}", .{target_name}), "out");
+    addTargetArgs(b, o, build_target);
     if (o.ndk) |ndk| build_target.addArg(b.fmt("-Dndk={s}", .{ndk.root}));
     if (o.apple_sdk) |sdk| build_target.addArg(b.fmt("-Dsdk={s}", .{sdk.path}));
     step.dependOn(&build_target.step);
+
+    if (buildsGames(o.target.result)) {
+        const build_pop = addPackageBuild(b, pop, b.fmt("Pop over cog's package for {s}", .{target_name}), "out");
+        addTargetArgs(b, o, build_pop);
+        build_pop.step.dependOn(&build_target.step);
+        step.dependOn(&build_pop.step);
+
+        const prefix = b.fmt("pop-{t}", .{o.optimize});
+        const build_smoke = addPackageBuild(b, pop, "Pop over cog's package, to run", prefix);
+        addTargetArgs(b, o, build_smoke);
+        build_smoke.addArg("-Dsmoke");
+        const run = std.Build.Step.Run.create(b, "run pop");
+        const cache: std.Build.LazyPath = .cache_root;
+        run.addFileArg(cache.path(b, b.fmt("check-zig/{s}/pop/pop{s}", .{ prefix, o.target.result.exeFileExt() })));
+        useExamplesHome(run);
+        run.step.dependOn(&build_smoke.step);
+        run_step.dependOn(&run.step);
+    } else {
+        run_step.dependOn(&b.addFail("run-pop runs Pop on a Linux or Windows host: leave out -Dtarget").step);
+    }
+
     // cogtool comes with a desktop host's build.
     if (isToolHost(o.target.result) and runsNatively(b, o.target.result)) return;
-    const build_host = addPackageBuild(b, copy.getDirectory(), "the host");
+    const build_host = addPackageBuild(b, copy, "cog's package for the host", "out");
     build_host.step.dependOn(&build_target.step);
     step.dependOn(&build_host.step);
 }
 
-/// Adds a run of `zig build` in `copy`, a copy of cog's package, named for the
-/// target it builds for, `target_name`. It takes wgpu-native from this
-/// checkout's `zig-pkg/`, and writes nothing into the copy: its cache and what
-/// it installs are in `check-zig/` in this build's cache, which
+/// Adds the file or the folder at `path` to `copy`, a copy of cog's package, but for what a build run in a folder of it
+/// leaves there, as one run in `bindings/zig/example/` does. Configuring watches the folders for new files.
+fn addPackagePath(b: *std.Build, copy: *std.Build.Step.WriteFile, path: []const u8) void {
+    const io = b.graph.io;
+    const stat = b.root.statFile(io, path) catch |err| switch (err) {
+        // Passed over, as Zig does when it fetches a package, until it is made.
+        error.FileNotFound => return b.dependOnDirectoryContents(b.path("")),
+        else => std.process.fatal("{s}: {t}", .{ path, err }),
+    };
+    if (stat.kind != .directory) {
+        _ = copy.addCopyFile(b.path(path), path);
+        return;
+    }
+    b.dependOnDirectoryContents(b.path(path));
+    var dir = b.root.openDir(io, path, .{ .iterate = true }) catch |err| std.process.fatal("{s}: {t}", .{ path, err });
+    defer dir.close(io);
+    var it = dir.iterate();
+    next: while (it.next(io) catch |err| std.process.fatal("{s}: {t}", .{ path, err })) |entry| {
+        for ([_][]const u8{ ".zig-cache", "zig-out", "zig-pkg" }) |made| if (std.mem.eql(u8, entry.name, made)) continue :next;
+        addPackagePath(b, copy, b.fmt("{s}/{s}", .{ path, entry.name }));
+    }
+}
+
+/// Gives `run`, a `zig build` of a copy, this build's `-Dtarget` and `-Doptimize`.
+fn addTargetArgs(b: *std.Build, o: Options, run: *std.Build.Step.Run) void {
+    if (!o.target.query.isNative()) run.addArg(b.fmt("-Dtarget={s}", .{o.target.query.zigTriple(b.allocator) catch @panic("OOM")}));
+    run.addArg(b.fmt("-Doptimize={t}", .{o.optimize}));
+}
+
+/// Adds a run of `zig build` in `folder`, of a copy of cog's package, named for
+/// `what` it builds. It takes wgpu-native from this checkout's `zig-pkg/`, and
+/// writes nothing into the copy: its cache, and what it installs, in the folder
+/// `prefix`, are in `check-zig/` in this build's cache, which
 /// tests/prune_cache.sh empties with the rest. They are kept from run to run,
 /// so that a changed copy builds only what changed, and apart from the
 /// checkout's, so that none of its files answers for one the copy lacks.
-fn addPackageBuild(b: *std.Build, copy: std.Build.LazyPath, target_name: []const u8) *std.Build.Step.Run {
+fn addPackageBuild(b: *std.Build, folder: std.Build.LazyPath, what: []const u8, prefix: []const u8) *std.Build.Step.Run {
     const run = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "--pkg-dir" });
     run.addDirectoryArg(b.path("zig-pkg"));
     const cache: std.Build.LazyPath = .cache_root;
     run.addArg("--cache-dir");
     run.addDirectoryArg(cache.path(b, "check-zig/cache"));
     run.addArg("--prefix");
-    run.addDirectoryArg(cache.path(b, "check-zig/out"));
-    run.setName(b.fmt("build cog's package for {s}", .{target_name}));
-    run.setCwd(copy);
+    run.addDirectoryArg(cache.path(b, b.fmt("check-zig/{s}", .{prefix})));
+    run.setName(b.fmt("build {s}", .{what}));
+    run.setCwd(folder);
     run.expectExitCode(0);
     run.has_side_effects = true;
     return run;
@@ -3136,19 +3254,23 @@ fn addShipped(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, s
     } else |_| {}
     const data = b.fmt("{s}/data", .{path});
     if (b.root.access(io, data, .{})) {
-        const pack = b.addRunArtifact(packer);
-        pack.addArg("pack");
-        // A copy, whose path changes with what it holds: the folder's own, as
-        // an argument, would leave the pack as it was when a file changes.
-        pack.addDirectoryArg(b.addWriteFiles().addCopyDirectory(b.path(data), "", .{}));
-        _ = out.addCopyFile(pack.addOutputFileArg("data.pack"), b.pathJoin(&.{ subfolder, "data.pack" }));
+        _ = out.addCopyFile(packData(b, b.path(data), packer), b.pathJoin(&.{ subfolder, "data.pack" }));
     } else |_| {}
 }
 
-/// Runs an example's program from its folder, which every run repeats. Its
-/// saves go to a home of the build's own in its cache, `examples-home`, kept
-/// from run to run, never to the user's. The storefront example, which saves
-/// nothing, runs as a game under development does, in its source folder
+/// The folder `data` packed into a `data.pack` by `packer`, the host's cogtool.
+fn packData(b: *std.Build, data: std.Build.LazyPath, packer: *std.Build.Step.Compile) std.Build.LazyPath {
+    const pack = b.addRunArtifact(packer);
+    pack.addArg("pack");
+    // A copy, whose path changes with what it holds: the folder's own, as
+    // an argument, would leave the pack as it was when a file changes.
+    pack.addDirectoryArg(b.addWriteFiles().addCopyDirectory(data, "", .{}));
+    return pack.addOutputFileArg("data.pack");
+}
+
+/// Runs an example's program from its folder, which every run repeats, its
+/// saves in the build's cache (`useExamplesHome`). The storefront example,
+/// which saves nothing, runs as a game under development does, in its source folder
 /// `path`, where its `plugin-files/` and `steam_appid.txt` are, and with the
 /// user's home, in which Steam's library finds the running Steam.
 fn exampleRun(b: *std.Build, compile: *std.Build.Step.Compile, folder: std.Build.LazyPath, path: []const u8) *std.Build.Step.Run {
@@ -3158,13 +3280,20 @@ fn exampleRun(b: *std.Build, compile: *std.Build.Step.Compile, folder: std.Build
         run.setCwd(b.path(path));
         return run;
     }
+    useExamplesHome(run);
+    return run;
+}
+
+/// Gives an example's run a home of the build's own in its cache,
+/// `examples-home`, so that its saves are kept there from run to run, never in
+/// the user's.
+fn useExamplesHome(run: *std.Build.Step.Run) void {
     run.setCwd(.cache_root);
     run.setEnvironmentVariable("HOME", "examples-home");
     // Windows' user data folder.
     run.setEnvironmentVariable("LOCALAPPDATA", "examples-home");
     // Linux's user data folder, else under HOME.
     run.removeEnvironmentVariable("XDG_DATA_HOME");
-    return run;
 }
 
 /// The C files in `path`, by name, which configuring watches for new ones.

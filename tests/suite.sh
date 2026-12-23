@@ -105,10 +105,14 @@ EOF
   fi
 fi
 
+# Pop, the example in Zig, runs where cog.addGame builds a game for the host.
+pop=
+if [ "$os" = Linux ]; then pop=run-pop; fi
+
 # The lines that open windows, one per line: its name, then zig build's arguments.
 {
-  echo "host-debug install test check-headers check-wgpu check-vendor check-plugins check-web examples run-minimal run-files"
-  echo "host-release install test check-headers check-wgpu check-vendor check-plugins run-files -Doptimize=ReleaseFast"
+  echo "host-debug install test check-headers check-wgpu check-vendor check-plugins check-web examples run-minimal run-files $pop"
+  echo "host-release install test check-headers check-wgpu check-vendor check-plugins run-files $pop -Doptimize=ReleaseFast"
   echo "host-single-thread test check-headers check-wgpu examples run-files -Dsingle-thread"
   echo "host-small test -Doptimize=ReleaseSmall"
   if $full_linux; then
@@ -133,7 +137,7 @@ fi
         *-macos | *-ios*) headers= ;;
       esac
       for optimize in Debug "$release"; do
-        echo "zip-$target-$optimize zip check-zip $headers check-vendor check-plugins examples -Dtarget=$target -Doptimize=$optimize"
+        echo "zip-$target-$optimize zip check-zip $headers check-vendor check-plugins check-zig examples -Dtarget=$target -Doptimize=$optimize"
       done
     done
     # Windows' test programs, which only its CI jobs run, built, their runs skipped.
