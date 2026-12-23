@@ -7,6 +7,15 @@
 #include "core/api.h"
 #include "cog.h"
 
+// The big-endian integers at p, as font, PNG and JPEG files store them.
+static inline uint32_t cog_gfx_be16(const uint8_t *p) {
+    return (uint32_t)p[0] << 8 | p[1];
+}
+
+static inline uint32_t cog_gfx_be32(const uint8_t *p) {
+    return cog_gfx_be16(p) << 16 | cog_gfx_be16(p + 2);
+}
+
 // The WGSL preprocessor (api.md, Shaders): a root source, the sources it includes and a list of defines become one
 // WGSL module and a line map. It knows nothing of the device or the file system, so it runs anywhere, the web too.
 //
@@ -1087,6 +1096,7 @@ cog_gfx_sprite gfx_atlas_insert_image_transformed(cog_resource res, cog_gfx_atla
                                                   cog_gfx_image_transform_fn transform, void *payload,
                                                   const cog_gfx_sprite_desc *desc);
 void *gfx_image_make_sdf(void *payload, const uint8_t *rgba, cog_size size, cog_size *out_size);
+cog_size gfx_image_get_design_size(cog_bytes file);
 cog_gfx_sprite gfx_sprite_get(const char *id);
 void gfx_sprite_update(cog_gfx_sprite sprite, cog_bytes pixels);
 void gfx_sprite_destroy(cog_gfx_sprite sprite);

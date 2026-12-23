@@ -31,6 +31,7 @@ static const cog_gfx_api api = {
     .atlas_insert_image = gfx_atlas_insert_image,
     .atlas_insert_image_transformed = gfx_atlas_insert_image_transformed,
     .image_make_sdf = gfx_image_make_sdf,
+    .image_get_design_size = gfx_image_get_design_size,
     .sprite_get = gfx_sprite_get,
     .sprite_update = gfx_sprite_update,
     .sprite_destroy = gfx_sprite_destroy,

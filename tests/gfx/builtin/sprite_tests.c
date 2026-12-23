@@ -645,7 +645,8 @@ static void check_transformed(void) {
     static cog_gfx_format rgba = COG_GFX_FORMAT_RGBA8, r8 = COG_GFX_FORMAT_R8, floats = COG_GFX_FORMAT_RGBA16F;
     cog_gfx_atlas atlas = atlas_of(rgba);
     hold_images(true);
-    cog_gfx_sprite_desc desc = {.flags = COG_GFX_SPRITE_WRAP, .pivot = {0, -0.5f}, .nine_slice = {1, 1, 1, 1}};
+    cog_gfx_sprite_desc desc = {
+        .flags = COG_GFX_SPRITE_WRAP, .pivot = {0, -0.5f}, .nine_slice = {1, 1, 1, 1}, .size = {4, 5}};
     cog_gfx_sprite sprite = gfx_api->atlas_insert_image_transformed(
         core_api->new_resource_id(), atlas, COG_BYTES(every_alpha_png), keep_and_make, &rgba, &desc);
     CHECK(sprite.id != 0);

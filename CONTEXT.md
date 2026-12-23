@@ -98,6 +98,14 @@ _Avoid_: converter, filter, processor, import
 A signed distance field: a one-channel picture whose every pixel holds how far it is from the edge of a shape, a glyph or an image's art, inside it or outside.
 _Avoid_: distance map, outline texture, glow map
 
+**Design size**:
+The size an image was designed for, in whole pixels, which its sprite draws at however many pixels the image is packed at.
+_Avoid_: logical size, original size, scale, points
+
+**Design pixel**:
+One pixel of a sprite's design size, which its 9-slice borders and its repeats count in.
+_Avoid_: point, unit, logical pixel
+
 ## Text
 
 **Icon**:

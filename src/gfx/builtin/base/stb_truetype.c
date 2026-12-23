@@ -27,25 +27,17 @@ struct cog_gfx_face {
     float units_per_em;
 };
 
-static uint32_t be16(const uint8_t *p) {
-    return (uint32_t)p[0] << 8 | p[1];
-}
-
-static uint32_t be32(const uint8_t *p) {
-    return be16(p) << 16 | be16(p + 2);
-}
-
 // The phrase why a font file of size bytes, whose font starts at offset, is no font stb_truetype can read, or NULL:
 // its table directory, and each table it lists, must lie inside it.
 static const char *directory_problem(const uint8_t *data, size_t size, int offset, char *why, size_t why_size) {
     if (offset < 0 || (size_t)offset + 12 > size || !stbtt__isfont((stbtt_uint8 *)data + offset))
         return "not a TrueType or OpenType font";
     const uint8_t *directory = data + offset;
-    uint32_t tables = be16(directory + 4);
+    uint32_t tables = cog_gfx_be16(directory + 4);
     if ((size_t)offset + 12 + (size_t)tables * 16 > size) return "its table directory runs past its end";
     for (uint32_t i = 0; i < tables; i++) {
         const uint8_t *record = directory + 12 + i * 16;
-        if ((uint64_t)be32(record + 8) + be32(record + 12) <= size) continue;
+        if ((uint64_t)cog_gfx_be32(record + 8) + cog_gfx_be32(record + 12) <= size) continue;
         snprintf(why, why_size, "its table \"%.4s\" runs past its end", (const char *)record);
         return why;
     }
@@ -62,7 +54,7 @@ cog_gfx_face *cog_gfx_face_open(cog_bytes file, char *why, size_t why_size) {
     if (!problem && !stbtt_InitFont(&face->info, data, offset))
         problem = "stb_truetype cannot read it: a table it needs is missing, or its outlines are CFF2";
     if (!problem) {
-        face->units_per_em = (float)be16(data + face->info.head + 18);
+        face->units_per_em = (float)cog_gfx_be16(data + face->info.head + 18);
         if (!face->units_per_em) problem = "its head table gives an em of 0 units";
     }
     if (!problem) return face;

@@ -487,7 +487,7 @@ The built-in scene shaders read group 1 of their materials by these names. A bin
 - `base_color_texture`, default white; for lit also `metallic_roughness_texture`, with roughness in G and metallic in B as glTF has them, default white, and `normal_texture`, in tangent space, default flat. A mesh without UV draws without these textures, and one without normals, UV or tangents without `normal_texture`; lit shades a mesh without normals flat, each triangle by its own normal.
 - `material_sampler`, for every texture above; default `cog:samplers/linear_repeat`.
 - A material is a shader, its state and its own bindings, with no atlas. Sprite and text materials, scene's own and custom ones, read the atlas from group 3, `cog_atlas`, a `texture_2d_array<f32>` with a layer per page, and `cog_atlas_sampler`, which `cog:wgsl/sprite` and `cog:wgsl/text` declare. Scene binds them itself for each batch, its sprites' atlas or its text's font's, with a sampler of the atlas's filter, nearest for pixel art and pixel fonts, so one material serves every atlas, and a batch breaks where the atlas changes. For a text it binds its icons' atlas beside them the same way, `cog_icon_atlas` and `cog_icon_atlas_sampler`, which `cog:wgsl/text` alone declares, `cog:sprites/white`'s where the text has none, and a batch breaks where that one changes too. A render pipeline's own group 2 stays its own beside it.
-- A custom sprite shader reads an instance's `CogSprite` with `cog:wgsl/sprite`'s `cog_sprite(instance)`, places its quad with `cog_sprite_position(instance, position)` and samples its atlas with `cog_sprite_sample(instance, uv)`, which reads `cog_atlas` and `cog_atlas_sampler` itself, with no binding of the material's; both slice and wrap the sprite as the built-in shader does, and show a flipbook's current frame while its entity plays one; `cog_sprite_sample` also clips it by its entity's `cog_clip`. `cog_sprite_sample` takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`. A shader reading the sprite's UV itself, through `cog_sprite_uv` or `cog_sprite_pixel`, first takes `cog_sprite_frame(instance)`, the sprite its entity shows. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
+- A custom sprite shader reads an instance's `CogSprite` with `cog:wgsl/sprite`'s `cog_sprite(instance)`, places its quad with `cog_sprite_position(instance, position)` and samples its atlas with `cog_sprite_sample(instance, uv)`, which reads `cog_atlas` and `cog_atlas_sampler` itself, with no binding of the material's; both slice and wrap the sprite as the built-in shader does, and show a flipbook's current frame while its entity plays one; `cog_sprite_sample` also clips it by its entity's `cog_clip`. `cog_sprite_sample` takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`. A shader reading the sprite's UV itself, through `cog_sprite_uv(sprite, uv)` or `cog_sprite_pixel(sprite, uv)`, first takes `cog_sprite_frame(instance)`, the sprite its entity shows. `cog_sprite_pixel` gives the point of the sprite in its design pixels, and `cog_sprite_design_size(sprite)` how many it has, so a shader counting in them draws alike whatever size its image is packed at. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
 - A custom text shader includes `cog:wgsl/text` after `cog:wgsl/scene`, reads an instance's `CogText` with its `cog_text(instance)`, and takes each fragment's colour from `cog_text_sample(text, uv, page)`, which samples the font's atlas or the icons', a letter's colour in `text`'s colour and outline and an icon's its own at `text`'s alpha, so a shader that changes `text.color` first, such as a gradient, leaves icons their colours. It takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`. The glyph mesh holds each corner's position at location 0, its UV at location 2 and its page, a `u32`, at location 7, whose top bit, `COG_TEXT_ICON`, says it is a page of the icons' atlas; the shader passes the UV and the page, flat, on to the fragment stage as they are. One that samples `cog_atlas` itself, whose red channel holds the letters, and gives it to `cog_text_color(text, sample)` draws a text without icons right, and icons wrongly. It clips by passing the position on to the fragment stage and calling `cog:wgsl/scene`'s `cog_clip(instance, position.xy)` after `cog_text_sample`, as a custom mesh shader clips with its own vertex positions. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
 
 `cog:wgsl/lighting` includes `cog:wgsl/scene` and gives a custom shader `cog:shaders/lit`'s lighting: `CogSurface`, a point's world position, unit world normal, linear base colour, metallic and roughness; `cog_lighting(surface, layers)`, the light it sends toward the pass's viewer, the ambient light times its base colour plus each visible light sharing a bit with `layers`, an entity's, emission left to the shader; and the pieces lit is made of: `cog_handedness(world)`, `cog_normal_to_world(world, normal)`, `cog_tangent_to_world(world, tangent)`, `cog_flat_normal(position)`, `cog_normal_from_map(normal, tangent, texel)`, `cog_view_direction(position)`, `cog_light_sample(light, position)` and `cog_brdf(surface, view, to_light)`.
@@ -1383,12 +1383,14 @@ typedef struct cog_gfx_atlas_desc {
 #define COG_GFX_SPRITE_WRAP (1u << 0)   // repeats seamlessly: its padding is filled from the opposite edges; a 9-slice
                                         // one repeats only its edges and centre, between its corners
 
-// NULL or all zero = defaults: no flags, pivot at the center, no 9-slice
+// NULL or all zero = defaults: no flags, pivot at the center, no 9-slice, its image's own size
 typedef struct cog_gfx_sprite_desc {
     uint32_t   flags;        // COG_GFX_SPRITE_*
     cog_vec2   pivot;        // from the center, in sprite sizes, +Y up: (0, -0.5) = bottom center
-    cog_insets nine_slice;   // pixels from each edge that keep their size when stretched, shrunk alike to meet
+    cog_insets nine_slice;   // design pixels from each edge that keep their size when stretched, shrunk alike to meet
                              // when drawn smaller than both together; all 0 = none
+    cog_size   size;         // the design size, the one it was designed for, in whole pixels, at most 65535: what it
+                             // draws at, whatever its image's own size; {0, 0} = its image's own
 } cog_gfx_sprite_desc;
 
 // Makes a sprite's pixels from its decoded image: rgba, RGBA8, rows from the top, tightly packed, straight alpha, valid
@@ -1400,8 +1402,9 @@ typedef struct cog_gfx_sprite_info {
     cog_gfx_atlas       atlas;
     uint32_t            layer;   // page
     cog_rect            uv;      // 0..1 within the page
-    cog_size            size;    // pixels; 0 until an image is decoded
-    cog_gfx_sprite_desc desc;
+    cog_size            size;    // its image's own pixels, which sprite_update takes; 0 until an image is decoded
+    cog_gfx_sprite_desc desc;    // its size is the design size, for laying out and drawing: where none was given, the
+                                 // image's own, 0 until then
 } cog_gfx_sprite_info;
 
 // Fonts
@@ -1825,6 +1828,7 @@ Many images packed into one texture, so what draws from them batches. An atlas h
 
     // pixels: tightly packed, in the atlas format. Returns at once; the upload follows. Placed on the first page with
     // room for it, adding a page when none has; 0 for a sprite larger than a page, and once all 256 pages are full.
+    // This and the two below return 0 for a design size with a side negative or above 65535, or only one side 0.
     // res: a sprite is a resource, managed in an id's handle and unmanaged in one from core_api->new_resource_id; its
     // atlas may be another id's.
     COG_THREADSAFE cog_gfx_sprite (*atlas_insert)(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
@@ -1836,9 +1840,9 @@ Many images packed into one texture, so what draws from them batches. An atlas h
         const cog_gfx_sprite_desc *desc);
     // atlas_insert_image, but the sprite is what transform makes of the decoded image, in a background job item: its
     // size, and pixels in the atlas's format, so any uncompressed atlas takes one. NULL, or a size larger than a page,
-    // fails the sprite, logged. desc describes the sprite made: its pivot is in that sprite's sizes and its nine_slice
-    // in its pixels, not the file's. payload is not copied: it stays valid until the sprite reads READY or FAILED, and
-    // where the sprite, its id or its atlas goes while it is PENDING, for good, since a transform may still be running.
+    // fails the sprite, logged. desc describes the sprite made: its pivot, nine_slice and size are that sprite's,
+    // not the file's. payload is not copied: it stays valid until the sprite reads READY or FAILED, and where the
+    // sprite, its id or its atlas goes while it is PENDING, for good, since a transform may still be running.
     COG_THREADSAFE cog_gfx_sprite (*atlas_insert_image_transformed)(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
         cog_gfx_image_transform_fn transform, void *payload,
         const cog_gfx_sprite_desc *desc);
@@ -1848,10 +1852,15 @@ Many images packed into one texture, so what draws from them batches. An atlas h
     // spread, rounded up, which leaves the spread's room past every side of the image. A byte of it is 128 on the edge,
     // 0 the spread or more outside it and 255 the spread or more inside it.
     COG_THREADSAFE void *(*image_make_sdf)(void *payload, const uint8_t *rgba, cog_size size, cog_size *out_size);
+    // The size a PNG or JPEG file was designed for, for a sprite desc's size: its pixels × 72 / its DPI, in whole
+    // pixels, at least 1, each axis by its own DPI. Read from the file's header, a PNG's pHYs or a JPEG's JFIF density,
+    // with no decoding. A file that gives no DPI counts as 72. {0, 0}, silently, for bytes of neither format or cut
+    // short. gfx applies no file's DPI by itself: a game that wants it passes this on.
+    COG_THREADSAFE cog_size (*image_get_design_size)(cog_bytes file);
     COG_THREADSAFE cog_gfx_sprite (*sprite_get)(const char *id);   // loads on first use; 0 if the id holds another type
-    // pixels: in the atlas format, of the sprite's size. An update of a sprite not placed yet, its image decoding or
-    // its atlas loading, is held and applied in order once it is placed, its size checked then.
-    COG_THREADSAFE void (*sprite_update)(cog_gfx_sprite sprite, cog_bytes pixels);   // same size; refills an unmanaged sprite after device loss
+    // pixels: in the atlas format, of its info's size, not the design size. An update of a sprite not placed yet, its
+    // image decoding or its atlas loading, is held and applied in order once it is placed, its size checked then.
+    COG_THREADSAFE void (*sprite_update)(cog_gfx_sprite sprite, cog_bytes pixels);   // refills an unmanaged sprite after device loss
     COG_THREADSAFE void (*sprite_destroy)(cog_gfx_sprite sprite);   // frees its space once its writes have landed
 
     COG_THREADSAFE cog_gfx_sprite_info (*sprite_get_info)(cog_gfx_sprite sprite);
@@ -1883,9 +1892,9 @@ A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when 
         cog_gfx_text_glyph *glyphs, uint32_t max_glyphs);
 
     // Names sprite for a text whose style sets markup to show, `\i{food}`, in a text of any font: as tall as the font's
-    // line, whatever the style's line_height, and as wide as the sprite's shape makes it, a square while its size is not
-    // known. A text's icons are all in the atlas of the first it shows. Naming another sprite replaces it, and sprite 0
-    // removes the name; a name is not empty and holds no `}`. Every text whose markers hold the name follows,
+    // line, whatever the style's line_height, and as wide as its design size's shape makes it, a square while its size
+    // is not known. A text's icons are all in the atlas of the first it shows. Naming another sprite replaces it, and
+    // sprite 0 removes the name; a name is not empty and holds no `}`. Every text whose markers hold the name follows,
     // measured and laid out again with no other call, as it does once the sprite's size is known, and where the sprite
     // fails or is destroyed.
     COG_THREADSAFE void (*icon_register)(const char *name, cog_gfx_sprite sprite);
@@ -2116,7 +2125,7 @@ Its name, version and getter, and its plugins' register functions, builtin's, wh
 
 ```c
 #define COG_GFX_API         "cog.gfx"
-#define COG_GFX_API_VERSION COG_VERSION_NUM(2, 1, 0)
+#define COG_GFX_API_VERSION COG_VERSION_NUM(3, 0, 0)
 
 const cog_gfx_api *cog_gfx_api_get(void);   // the registered gfx at this header's version, or NULL
 
@@ -2687,13 +2696,13 @@ typedef struct cog_animation_state {
 // unless it has a material of its own, which stays, and cog_sprite_data; on its removal, it takes them away, a material
 // of its own staying. Whatever its material, scene binds the sprite's atlas in group 3. A sprite not placed yet,
 // decoding or its id loading, leaves the entity no mesh until the first update after it is placed. A 9-slice sprite
-// stretches to its size, its borders at their pixel size, shrunk alike to meet where the size is less than both
-// together; a COG_GFX_SPRITE_WRAP one repeats at its pixel size, only its edges and centre between its corners when it
+// stretches to its size, its borders at their design size, shrunk alike to meet where the size is less than both
+// together; a COG_GFX_SPRITE_WRAP one repeats at its design size, only its edges and centre between its corners when it
 // is 9-slice too; others scale. The pivot, from the sprite's desc, is where the entity is. A mesh the game sets holds
 // until a change of cog_sprite changes what it shows.
 typedef struct cog_sprite {
     cog_gfx_sprite sprite;
-    cog_vec2       size;    // world units; {0, 0} = the sprite's pixel size
+    cog_vec2       size;    // world units; {0, 0} = the sprite's design size, its info's desc.size
     cog_color      color;   // multiplies the sprite: white shows it as it is, and {0} shows nothing
 } cog_sprite;
 
@@ -2744,13 +2753,13 @@ typedef struct cog_bounds {
 // sprite is placed.
 typedef struct cog_sprite_data {
     cog_rect   uv;           // its place on its page, 0..1
-    cog_insets nine_slice;   // pixels
+    cog_insets nine_slice;   // design pixels
     cog_vec2   size;         // world units
     cog_vec2   pivot;        // from its centre, in sprite sizes, +Y up
     uint32_t   page;         // the layer of its atlas's texture
-    uint32_t   flags;        // COG_GFX_SPRITE_*; bit 31: size is the sprite's pixel size, and a flipbook's frames' own
+    uint32_t   flags;        // COG_GFX_SPRITE_*; bit 31: size is the sprite's design size, and a flipbook's frames' own
     cog_color  color;
-    uint32_t   reserved;
+    uint16_t   design_size[2];   // whole pixels, width then height
 } cog_sprite_data;
 
 // A text's CogText in "cog:wgsl/text", which the text shader reads, on each entity carrying cog_text whose text has
@@ -2788,7 +2797,8 @@ COG_STATIC_ASSERT(sizeof(cog_sprite) == 24 && offsetof(cog_sprite, size) == 8 &&
 COG_STATIC_ASSERT(sizeof(cog_sprite_data) == 64 && offsetof(cog_sprite_data, nine_slice) == 16 &&
                   offsetof(cog_sprite_data, size) == 32 && offsetof(cog_sprite_data, pivot) == 40 &&
                   offsetof(cog_sprite_data, page) == 48 && offsetof(cog_sprite_data, flags) == 52 &&
-                  offsetof(cog_sprite_data, color) == 56, "cog_sprite_data's layout");
+                  offsetof(cog_sprite_data, color) == 56 && offsetof(cog_sprite_data, design_size) == 60,
+                  "cog_sprite_data's layout");
 COG_STATIC_ASSERT(sizeof(cog_text) == 24 && offsetof(cog_text, color) == 8 && offsetof(cog_text, outline_color) == 12 &&
                   offsetof(cog_text, outline_width) == 16, "cog_text's layout");
 COG_STATIC_ASSERT(sizeof(cog_text_data) == 64 && offsetof(cog_text_data, outline_color) == 16 &&
@@ -2900,7 +2910,7 @@ typedef struct cog_scene_api {
     //   cog_sprite {frames[0], {0, 0}, white} on the entity, then scene_api->animation_play(scene, entity, run, true, 0);
     // While it plays, the sprite shader takes page, UV, size and pivot from the current frame; color and 9-slice still
     // come from its cog_sprite, and a custom material's fields from its instance component. Size {0, 0} = each frame's
-    // pixel size. Flipbooks cut: fade_seconds is ignored. Culling uses the largest frame. The frame at a point in game
+    // design size. Flipbooks cut: fade_seconds is ignored. Culling uses the largest frame. The frame at a point in game
     // logic: scene_api->animation_get_flipbook_frame(run, scene_api->animation_get_time(scene, entity)).
     // durations: seconds per frame; NULL = 1 / fps for every frame. Returns at once and waits for frames not placed yet,
     // decoding or their id loading; one that fails, or frames then found in several atlases, fail the animation, logged

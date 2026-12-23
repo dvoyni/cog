@@ -303,13 +303,14 @@ static uint32_t append(ui_object *u, cog_entity entity, const cog_ui_element *el
                                    .baseline = -1,
                                    .ratio = ratio,
                                    .wrapped = -1};
-    // A sprite's size is its content's, in units of its pixels, and its ratio is kept but with a 9-slice.
+    // A sprite's size is its content's, in units of its design pixels, and its ratio is kept but with a 9-slice.
     if (element->sprite.id) {
         cog_gfx_sprite_info info = gfx_api->sprite_get_info(element->sprite);
         cog_insets slice = info.desc.nine_slice;
-        u->items[u->count].visual = (cog_vec2){(float)info.size.w, (float)info.size.h};
-        if (info.size.h && !slice.left && !slice.top && !slice.right && !slice.bottom)
-            u->items[u->count].visual_ratio = (float)info.size.w / (float)info.size.h;
+        cog_size design = info.desc.size;
+        u->items[u->count].visual = (cog_vec2){(float)design.w, (float)design.h};
+        if (design.h && !slice.left && !slice.top && !slice.right && !slice.bottom)
+            u->items[u->count].visual_ratio = (float)design.w / (float)design.h;
     }
     ui_field_read(u, &u->items[u->count]);
     ui_read_scroll(u, &u->items[u->count]);
@@ -560,7 +561,7 @@ static bool derive_shown(ui_object *u, ui_item *item, bool free_root) {
         cog_gfx_sprite_info info = gfx_api->sprite_get_info(sprite);
         uint8_t fit = panel ? COG_UI_FIT_STRETCH : fit_of(u, item);
         cover = fit == COG_UI_FIT_COVER;
-        cog_rect rect = fitted(panel ? item->box.rect : item->inner, info.size, fit);
+        cog_rect rect = fitted(panel ? item->box.rect : item->inner, info.desc.size, fit);
         written |= derive_sprite(u, item, sprite, info.desc.pivot, rect, color, restamp);
     } else {
         written |= derive_text(u, item, element->text, color, restamp);
@@ -712,7 +713,7 @@ static cog_vec2 free_root_anchor(ui_object *u, const ui_item *item) {
     if (!element->sprite.id && !panel) return anchor_of(item, true);
     if (panel && !u->white.id) u->white = gfx_api->sprite_get("cog:sprites/white");
     cog_gfx_sprite_info info = gfx_api->sprite_get_info(panel ? u->white : element->sprite);
-    cog_rect rect = panel ? item->box.rect : fitted(item->box.content, info.size, fit_of(u, item));
+    cog_rect rect = panel ? item->box.rect : fitted(item->box.content, info.desc.size, fit_of(u, item));
     return ui_pivot_in(rect, info.desc.pivot);
 }
 

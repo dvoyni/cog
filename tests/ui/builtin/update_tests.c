@@ -514,12 +514,26 @@ static void sizing_by_a_sprite(void) {
     cog_gfx_sprite plain = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 4}, nullptr);
     cog_gfx_sprite sliced = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 4},
                                                   &(cog_gfx_sprite_desc){.nine_slice = {1, 1, 1, 1}});
+    // The same image packed for a design size of 10 by 20.
+    cog_gfx_sprite designed = gfx_api->atlas_insert(core_api->new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 4},
+                                                    &(cog_gfx_sprite_desc){.size = {10, 20}});
     cog_entity column = element(camera, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_VERTICAL});
     cog_entity natural = element(column, (cog_ui_element){.sprite = plain, .flags = COG_UI_AUTO_SIZE});
     cog_entity icon = element(column, (cog_ui_element){.sprite = plain, .flags = COG_UI_AUTO_HEIGHT, .width = 32});
     cog_entity panel = element(column, (cog_ui_element){.sprite = sliced, .flags = COG_UI_AUTO_HEIGHT, .width = 32});
     cog_entity ignored = element(column, (cog_ui_element){.sprite = plain, .flags = COG_UI_AUTO_SIZE | COG_UI_IGNORE_SPRITE});
+    cog_entity by_design = element(column, (cog_ui_element){.sprite = designed, .flags = COG_UI_AUTO_SIZE});
+    cog_entity by_ratio = element(column, (cog_ui_element){.sprite = designed, .flags = COG_UI_AUTO_HEIGHT, .width = 5});
+    cog_entity contained = element(
+        column, (cog_ui_element){.sprite = designed, .width = 40, .height = 20, .fit = COG_UI_FIT_CONTAIN});
     CHECK(platform_api->test_step());
+    check_rect((cog_rect){0, 24, 10, 20}, box_of(by_design).rect);
+    check_rect((cog_rect){0, 44, 5, 10}, box_of(by_ratio).rect);
+    check_rect((cog_rect){0, 54, 40, 20}, box_of(contained).rect);
+    const cog_sprite *fitted = ecs_api->entity_read(world, contained, scene_api->sprite_component());
+    CHECK(fitted);
+    CHECK_EQ_FLOAT(10, fitted->size.x, 0);
+    CHECK_EQ_FLOAT(20, fitted->size.y, 0);
     check_rect((cog_rect){0, 0, 8, 4}, box_of(natural).rect);
     check_rect((cog_rect){0, 4, 32, 16}, box_of(icon).rect);
     check_rect((cog_rect){0, 20, 32, 4}, box_of(panel).rect);

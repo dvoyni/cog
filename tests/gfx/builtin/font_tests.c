@@ -177,20 +177,11 @@ TEST(a_space_draws_nothing_and_gives_no_raster_and_no_sprite) {
     CHECK_EQ_UINT(0, cog_gfx_face_glyph_index(face.face, 0x4E00));
 }
 
-// The big-endian integer of bytes at p.
-static uint32_t be16(const unsigned char *p) {
-    return (uint32_t)p[0] << 8 | p[1];
-}
-
-static uint32_t be32(const unsigned char *p) {
-    return be16(p) << 16 | be16(p + 2);
-}
-
 // Where the table tag starts in a font file holding one font.
 static const unsigned char *table(const unsigned char *file, const char *tag) {
-    for (uint32_t i = 0; i < be16(file + 4); i++) {
+    for (uint32_t i = 0; i < cog_gfx_be16(file + 4); i++) {
         const unsigned char *record = file + 12 + 16 * i;
-        if (memcmp(record, tag, 4) == 0) return file + be32(record + 8);
+        if (memcmp(record, tag, 4) == 0) return file + cog_gfx_be32(record + 8);
     }
     return nullptr;
 }
@@ -198,9 +189,9 @@ static const unsigned char *table(const unsigned char *file, const char *tag) {
 TEST(the_default_fonts_metrics_are_jetbrains_monos_ascent_descent_and_line_height_from_its_hhea_table_in_ems) {
     const unsigned char *head = table(jetbrains_mono, "head"), *hhea = table(jetbrains_mono, "hhea");
     CHECK(head && hhea);
-    float em = (float)be16(head + 18);
-    float ascent = (float)(int16_t)be16(hhea + 4), descent = (float)(int16_t)be16(hhea + 6);
-    float gap = (float)(int16_t)be16(hhea + 8);
+    float em = (float)cog_gfx_be16(head + 18);
+    float ascent = (float)(int16_t)cog_gfx_be16(hhea + 4), descent = (float)(int16_t)cog_gfx_be16(hhea + 6);
+    float gap = (float)(int16_t)cog_gfx_be16(hhea + 8);
     cog_gfx_font_metrics metrics = gfx_api->font_get_metrics(gfx_api->font_get(default_id));
     CHECK_EQ_FLOAT(ascent / em, metrics.ascent, 1e-6);
     CHECK_EQ_FLOAT(-descent / em, metrics.descent, 1e-6);

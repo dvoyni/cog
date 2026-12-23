@@ -42,6 +42,8 @@
 #include <string.h>
 
 constexpr uint32_t default_page_size = 2048;
+// Of a design size, whose sides a CogSprite holds in 16 bits each.
+constexpr int32_t largest_design_side = UINT16_MAX;
 
 typedef struct sprite sprite;
 
@@ -771,6 +773,15 @@ static bool insertable(cog_gfx_atlas atlas, const cog_gfx_sprite_desc *desc, con
         core_api->fail_at_call(call, "desc->flags 0x%" PRIx32 " has flags no COG_GFX_SPRITE_* names", desc->flags);
         return false;
     }
+    cog_size size = desc ? desc->size : (cog_size){};
+    const char *wrong = size.w < 0 || size.h < 0                                       ? "a side is negative"
+                        : !size.w != !size.h                                           ? "only one side is 0"
+                        : size.w > largest_design_side || size.h > largest_design_side ? "a side is above 65535"
+                                                                                       : nullptr;
+    if (wrong) {
+        core_api->fail_at_call(call, "desc->size {%" PRId32 ", %" PRId32 "}: %s", size.w, size.h, wrong);
+        return false;
+    }
     cog_resource_state state;
     *a = core_api->resource_object(atlas.id, &cog_gfx_atlas_resource, call, &state, nullptr);
     // A stale atlas failed the call; one of an id not loaded does nothing.
@@ -928,6 +939,7 @@ void gfx_sprite_destroy(cog_gfx_sprite sprite) {
 // s's info. Under the lock.
 static cog_gfx_sprite_info info_of(const sprite *s) {
     cog_gfx_sprite_info info = {.atlas = {s->atlas}, .size = s->size, .desc = s->desc};
+    if (!info.desc.size.w) info.desc.size = s->size;
     if (s->placed_in) {
         float page = (float)s->placed_in->pages.cells.page_size;
         info.layer = s->layer;
