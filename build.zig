@@ -625,7 +625,7 @@ fn testRuns(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources, wit
     const runs_here = web or runsNatively(b, o.target.result);
     const runs = b.allocator.alloc(*std.Build.Step.Run, if (runner == null) p.shards else 1) catch @panic("OOM");
     for (runs, 0..) |*run, i| {
-        run.* = if (runner) |r| deviceTestRun(b, exe, p, r) else if (web) webTestRun(b, exe, p, packer.?) else hostTestRun(b, exe, p, merge);
+        run.* = if (runner) |r| deviceTestRun(b, exe, p, r) else if (web) webTestRun(b, exe, p, packer.?) else hostTestRun(b, exe, p, libraries.wgpu, merge);
         // An argument, not an environment variable, which would keep the
         // whole environment as it was when the build was configured.
         if (runs.len > 1) {
@@ -642,12 +642,19 @@ fn testRuns(b: *std.Build, o: Options, libraries: TestLibraries, p: Sources, wit
 /// The run on the host of a test program, `exe`, `p`'s, under kcov when
 /// `merge` is given. Its server, where it has one, runs it, but where the host
 /// cannot run it or has no node: there it runs alone, and its tests of the
-/// server skip and say so.
-fn hostTestRun(b: *std.Build, exe: *std.Build.Step.Compile, p: Sources, merge: ?*std.Build.Step.Run) *std.Build.Step.Run {
+/// server skip and say so. On Windows, where Zig's build puts `wgpu`, the
+/// library `exe` links, on `PATH` only for a program it starts itself, the
+/// server is given a copy of `exe` with the library beside it.
+fn hostTestRun(b: *std.Build, exe: *std.Build.Step.Compile, p: Sources, wgpu: ?*std.Build.Step.Compile, merge: ?*std.Build.Step.Run) *std.Build.Step.Run {
     const server = if (runsNatively(b, exe.rootModuleTarget())) serverRun(b, exe, p) else null;
     const run = server orelse return if (merge) |m| kcovRun(b, exe, m, null) else b.addRunArtifact(exe);
     if (merge) |m| return kcovRun(b, exe, m, run);
-    run.addArtifactArg(exe);
+    const beside = if (exe.rootModuleTarget().os.tag == .windows) wgpu else null;
+    if (beside) |library| {
+        const folder = b.addWriteFiles();
+        _ = folder.addCopyFile(library.getEmittedBin(), library.out_filename);
+        run.addFileArg(folder.addCopyFile(exe.getEmittedBin(), exe.out_filename));
+    } else run.addArtifactArg(exe);
     return run;
 }
 

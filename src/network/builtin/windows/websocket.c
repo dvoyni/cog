@@ -181,7 +181,9 @@ static void take_close(connection *taking) {
     begin_closing(taking, code, true); // 1005, for a close with no code, has WinHTTP send one with none
 }
 
-// Adds what came of a message to it, and gives the game the whole of it, but for text that is not UTF-8.
+// Adds what came of a message to it, and gives the game the whole of it, but for text that is not UTF-8. Some
+// versions of WinHTTP refuse such text themselves: the receive fails, as for any break of the protocol, and WinHTTP then
+// sends no close.
 static void take_piece(connection *taking, size_t size, bool is_text, bool is_last) {
     cog_network_websocket *websocket = taking->websocket;
     if (!cog_network_websocket_add_received(websocket, taking->bytes, size, is_text, false)) {
@@ -295,8 +297,8 @@ static void start_connection(connection *starting) {
     }
     starting->request = request;
     starting->is_request_open = true;
-    // No limits, whatever the session's are: that for a receive, 30 s by default, may go on holding after the upgrade,
-    // and end a connection that is only quiet. The timer ends what is late.
+    // No limits, whatever the session's are: the timer ends what is late. That for a receive, 30 s by default, was
+    // found not to hold after the upgrade, but Microsoft does not say so, and it would end a connection only quiet.
     if (WinHttpSetTimeouts(request, 0, 0, 0, 0) &&
         WinHttpSetOption(request, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0) &&
         cog_winhttp_set_callback(request, take_news, starting)) {
