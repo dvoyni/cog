@@ -130,6 +130,47 @@ TEST(each_update_advances_a_scenes_time_by_the_real_time_since_the_last_times_it
     check_child(&child);
 }
 
+// ---- the clock while the loop is paused and the app suspended
+
+static void update_nothing(void *) {}
+
+static void clocking_across_a_pause_and_a_suspend(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    // An update a step, of its length.
+    platform_api->set_update_rate(4, 0);
+    platform_api->on_update(update_nothing, nullptr);
+    STEP_TO(0.25);
+    platform_api->loop_pause();
+    STEP_TO(0.25);
+    STEP_TO(0.25);
+    platform_api->loop_step(2);
+    STEP_TO(0.5);
+    STEP_TO(0.75);
+    STEP_TO(0.75);
+    platform_api->loop_resume();
+    STEP_TO(1);
+    // The suspend's own step passes, drawing nothing, and none after it.
+    platform_api->test_app_suspend();
+    for (int i = 0; i < 3; i++) STEP_TO(1);
+    platform_api->test_app_resume();
+    STEP_TO(1.5);
+}
+
+BODY(clocking_across_a_pause_and_a_suspend)
+
+TEST_CHILD(clocks_across_a_pause_and_a_suspend) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render, nullptr);
+    run_in_quarters(body_clocking_across_a_pause_and_a_suspend);
+}
+
+TEST(a_scenes_time_stands_still_while_the_loop_is_paused_moves_by_a_step_s_updates_and_jumps_at_no_resume) {
+    struct test_child child;
+    SPAWN(clocks_across_a_pause_and_a_suspend, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
 // ---- scene reaching platform through the registry
 
 // The clock advanced by the loop's time, and the frame's work done once, by the loop's frames, through the counting

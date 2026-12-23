@@ -258,6 +258,34 @@ static void notch_gliding(void) {
 
 WHEEL_TEST(ui_glides_a_scroll_area_a_step_at_a_notch_slowing_down, notch_gliding)
 
+// ---- a glide goes on from where it was after a pause and after a suspend
+
+static void gliding_across_a_pause_and_a_suspend(void) {
+    core_api->set_log_level(COG_LOG_WARN); // the pause's lines
+    cog_entity list = list_of(make_ui(), 10, 100, 0, nullptr);
+    step();
+    notch(5, 5, 0, 1);
+    step();
+    step();
+    CHECK_AT(list, 0, 60 - 60 * 0.75f * 0.75f);
+    platform_api->loop_pause();
+    for (int i = 0; i < 6; i++) step();
+    platform_api->loop_step(1);
+    step();
+    CHECK_AT(list, 0, 60 - 60 * 0.5f * 0.5f);
+    for (int i = 0; i < 6; i++) step();
+    platform_api->test_app_suspend();
+    for (int i = 0; i < 6; i++) step();
+    platform_api->test_app_resume();
+    platform_api->loop_resume();
+    step();
+    CHECK_AT(list, 0, 60 - 60 * 0.25f * 0.25f);
+    finish();
+    CHECK_AT(list, 0, 60);
+}
+
+WHEEL_TEST(ui_glides_on_from_where_it_was_after_a_pause_and_a_suspend, gliding_across_a_pause_and_a_suspend)
+
 // ---- further notches add to where a glide is headed
 // Go's TestFurtherNotchesAddToWhereAGlideIsHeaded: its notch and a half are two notches, so its numbers are 40 and 60
 // for its 30 and 50; and the update of the third notch passes its time first, a step further on.

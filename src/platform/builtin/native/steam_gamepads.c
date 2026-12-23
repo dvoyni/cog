@@ -110,7 +110,7 @@ cog_gamepad_family cog_gamepad_find_family_through_steam(uint16_t vendor, uint16
 constexpr double check_interval = 3;
 
 bool cog_steam_gamepads_take_check(double *checked_at) {
-    double now = platform_loop_time();
+    double now = platform_clock();
     if (now - *checked_at < check_interval) return false;
     *checked_at = now;
     return true;

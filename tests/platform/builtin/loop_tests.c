@@ -341,6 +341,61 @@ TEST(a_plugin_s_between_updates_runs_after_each_render_and_without_one_given_eve
     check_child(&child);
 }
 
+// Frames of the loop paused, the plugins' between_updates in each: at rate 120, two updates due a frame.
+
+static void step_once_on_the_second(void *) {
+    updates++;
+    see('U');
+    if (updates == 2) platform_api->loop_step(1);
+}
+
+static void see_close(void *) {
+    see('C');
+}
+
+static void render_resuming(void *, cog_gfx_texture) {
+    see('R');
+    if (renders++ == 5) platform_api->loop_resume();
+}
+
+TEST_CHILD(pauses_frames) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    register_between_updates();
+    use_fakes();
+    platform_api->set_update_rate(120, 0);
+    platform_api->on_update(step_once_on_the_second, nullptr);
+    platform_api->on_render(render_resuming, nullptr);
+    platform_api->on_window_close(see_close, nullptr);
+    cog_loop_start();
+    // The second frame's first update pauses for a step, so its second does not run: the step's is the next frame's.
+    run_frames(3, 1.0 / 60);
+    CHECK_EQ_STR("RBURBURBU", seen);
+    // Events wait for the time of an update, half a step on.
+    cog_event_record((cog_event){COG_EVENT_CLOSE});
+    now -= 1.0 / 60 - 1.0 / 480;
+    run_frames(1, 1.0 / 60);
+    CHECK_EQ_STR("RBURBURBURB", seen);
+    // The sixth render resumes, two seconds later and between two updates' times: none is owed, and the next frame runs
+    // its two.
+    double paused_at = platform_api->loop_time();
+    run_frames(1, 2);
+    CHECK_EQ_STR("RBURBURBURBRBC", seen);
+    cog_loop_frame();
+    cog_loop_wait_for_update();
+    CHECK_EQ_FLOAT(paused_at, platform_api->loop_time(), 1e-9);
+    now += 1.0 / 60;
+    run_frames(1, 0);
+    CHECK_EQ_STR("RBURBURBURBRBCRBRBUU", seen);
+    CHECK_EQ_FLOAT(paused_at + 1.0 / 60, platform_api->loop_time(), 1e-9);
+}
+
+TEST(paused_by_an_update_the_rest_of_its_frame_s_do_not_run_and_a_resume_after_a_long_frame_owes_none) {
+    struct test_child child;
+    SPAWN(pauses_frames, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
 static uint32_t held;
 
 static void hold_update(void *) {

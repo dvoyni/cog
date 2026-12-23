@@ -1,7 +1,8 @@
 // Headless platform under cog_run (architecture.md, Headless platform): one update a frame, however late, over a clock
-// that moves one step each; frames never before their time in wall time, the lag past the most allowed dropped; the
-// virtual window, made by its first setter, rendered into builtin and headless gfx's target; and the signals and the
-// console's events that close the game, its writes finished. Each runs in a child, as cog_run runs once a process.
+// that moves one step each, paused too; frames never before their time in wall time, the lag past the most
+// allowed dropped; the virtual window, made by its first setter, rendered into builtin and headless gfx's target; and
+// the signals and the console's events that close the game, its writes finished. Each runs in a child, as cog_run runs once a
+// process.
 //
 // What is timed is only that a frame never comes too soon, which holds on however slow a machine.
 
@@ -83,6 +84,40 @@ TEST(on_headless_platform_cog_run_s_frames_run_one_update_each_and_move_the_cloc
     struct test_child child;
     SPAWN(runs_one_update_a_frame, &child);
     check_child(&child);
+}
+
+// A plugin's frame that steps the loop its second update paused, and resumes it, by the frames.
+static void step_and_resume(void *) {
+    if (platform_api->loop_frames() == 5) platform_api->loop_step(2);
+    if (platform_api->loop_frames() == 9) platform_api->loop_resume();
+}
+
+static void update_pausing_at_the_second(void *) {
+    if (updates == 1) platform_api->loop_pause();
+    note_update();
+}
+
+TEST_CHILD(runs_paused_frames) {
+    compose_without_gfx();
+    cog_plugin_register_lifetime(&(cog_plugin_lifetime){.frame = step_and_resume}, nullptr);
+    platform_api->set_update_rate(100, 0);
+    run_for(6, update_pausing_at_the_second);
+    static const struct {
+        uint64_t frame;
+        double time; // in updates
+    } expected[] = {{1, 0}, {2, 1}, {5, 2}, {6, 3}, {9, 3}, {10, 4}};
+    for (uint64_t i = 0; i < updates; i++) {
+        CHECK_EQ_UINT(expected[i].frame, seen[i].frame);
+        CHECK_EQ_FLOAT(expected[i].time / 100, seen[i].time, 1e-9);
+        CHECK_EQ_FLOAT((double)(expected[i].frame - 1) / 100, seen[i].clock, 1e-9);
+    }
+}
+
+TEST(on_headless_platform_paused_frames_go_on_with_the_clock_and_run_a_step_s_updates_alone) {
+    SKIP_QUITTING_ON_IOS();
+    struct test_child child;
+    SPAWN(runs_paused_frames, &child);
+    CHECK_EQ_INT(0, child.exit_code);
 }
 
 static double late_until;

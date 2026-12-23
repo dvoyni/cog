@@ -822,7 +822,7 @@ void ui_update(cog_ui id) {
     ui_field_settle(u);
     ui_focus_settle(u);
     ui_settle_into_view(u);
-    written |= ui_field_place(u, platform_api->clock());
+    written |= ui_field_place(u, platform_api->loop_time());
     written |= ui_settle_states(u);
     for (uint32_t r = 0; r < u->root_count; r++) {
         const ui_root *root = &u->roots[r];
