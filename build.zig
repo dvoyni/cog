@@ -2811,13 +2811,14 @@ fn exampleNames(b: *std.Build) []const []const u8 {
 /// `libraries`, named as its example, bundled as an APK,
 /// `com.dvoyni.cog.test.<name>`, by `cogtool`, the host's, with the files the
 /// example ships (`addShipped`), cog's launcher icons and the `VIBRATE`
-/// permission, locked to landscape and signed with a release key the JDK's
-/// `keytool` makes in the build's cache, its password passed through the
-/// environment, and with the home folder in the cache too, so no key of the
-/// user's is touched; then `tests/android/runner.c` takes the APKs in turn on
-/// the device adb sees: installs one, starts it, waits for cog's start line in
-/// logcat, stops it, fails on any error it logged but those the runner
-/// declares for its example, and uninstalls it (architecture.md, Testing).
+/// permission, and `INTERNET` for the network example, locked to landscape
+/// and signed with a release key the JDK's `keytool` makes in the build's
+/// cache, its password passed through the environment, and with the home
+/// folder in the cache too, so no key of the user's is touched; then
+/// `tests/android/runner.c` takes the APKs in turn on the device adb sees:
+/// installs one, starts it, waits for cog's start line in logcat, stops it,
+/// fails on any error it logged but those the runner declares for its example,
+/// and uninstalls it (architecture.md, Testing).
 fn addApkTest(b: *std.Build, t: std.Target, libraries: []const *std.Build.Step.Compile, cogtool: *std.Build.Step.Compile) void {
     const step = b.step("test-apk", "Bundle each example as an APK, then install and start each on the device adb sees");
     if (!t.abi.isAndroid()) {
@@ -2855,6 +2856,7 @@ fn addApkTest(b: *std.Build, t: std.Target, libraries: []const *std.Build.Step.C
         bundle.addDirectoryArg(files.getDirectory());
         bundle.addArgs(&.{ "--name", name, "--id", package, "--version", cogVersion(b), "--orientation", "landscape", "--permission", "android.permission.VIBRATE", "--keystore" });
         bundle.addFileArg(keystore);
+        if (std.mem.eql(u8, name, "network")) bundle.addArgs(&.{ "--permission", "android.permission.INTERNET" });
         bundle.addArgs(&.{ "--key-alias", "release", "--keystore-password", "env:" ++ password_variable });
         bundle.setEnvironmentVariable(password_variable, password);
         bundle.addArtifactArg(library);
