@@ -96,6 +96,11 @@ const sources = [_]Sources{
     .{ .dir = "storefront/steam", .files = &.{ "api.c", "browser.c", "keyboard.c", "language.c", "open.c", "stats.c", "store_page.c" }, .except = &.{ .web, .ios, .android } },
     // Where there is no Steam, the plugin registers nothing.
     .{ .dir = "storefront/steam", .files = &.{"unsupported.c"}, .only = &.{ .web, .ios, .android } },
+    // A page cannot listen, so the web has a register function that says so, alone.
+    .{ .dir = "mcp/builtin", .files = &.{ "api.c", "http.c", "server.c" }, .except = &.{.web} },
+    .{ .dir = "mcp/builtin/posix", .files = &.{"socket.c"} },
+    .{ .dir = "mcp/builtin/windows", .files = &.{"socket.c"} },
+    .{ .dir = "mcp/builtin/web", .files = &.{"api.c"} },
 };
 
 /// The systems whose libraries embed SDL_GameControllerDB (architecture.md, Input).
@@ -164,6 +169,7 @@ const test_programs = [_]Sources{
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
     .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "android_request_tests.c", "quit_tests.c", "web_request_tests.c", "web_websocket_tests.c", "websocket_tests.c", "builtin/android_websocket_tests.c", "builtin/curl_tests.c", "builtin/framing_tests.c", "builtin/redirect_tests.c", "builtin/request_tests.c", "builtin/session_tests.c", "builtin/websocket_tests.c", "builtin/winhttp_tests.c", "headless/request_tests.c", "headless/websocket_tests.c" } },
+    .{ .dir = "mcp", .files = &.{"builtin/server_tests.c"} },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "menus.c", "sounds.c" } },
@@ -1261,7 +1267,7 @@ const module_headers = [_][]const u8{
     "cog/plugins/fs.h",  "cog/plugins/locale.h", "cog/plugins/browser.h",    "cog/plugins/text_input.h",
     "cog/plugins/gfx.h", "cog/plugins/audio.h",  "cog/plugins/ecs.h",        "cog/plugins/scene.h",
     "cog/plugins/ui.h",  "cog/plugins/tween.h",  "cog/plugins/storefront.h", "cog/plugins/network.h",
-    "cog/test.h",
+    "cog/plugins/mcp.h", "cog/test.h",
 };
 
 /// cog.h and the headers it includes, which the zips carry.
@@ -1445,15 +1451,16 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 
 /// `zig build check-plugins`: what a game leaves out of its composition is
 /// never linked into it (tests/build/plugins.c; architecture.md, Plugins and
-/// Headless). A program composed without audio, storefront and network,
+/// Headless). A program composed without audio, storefront, network and MCP,
 /// `tests/build/no_audio.c`, holds none of the symbols their sources for the
 /// target define globally, audio's vendored libraries' included. One composed
 /// of headless platform, gfx, network and audio, `tests/build/headless.c`,
 /// holds none of those the four builtins' files outside `base/` define, nor
-/// any of wgpu-native's, and where the target is the host it runs, with no
-/// display. On Windows neither imports winhttp.dll, network's client.
+/// any of MCP's or wgpu-native's, and where the target is the host it runs, with no
+/// display. On Windows neither imports winhttp.dll, network's client, nor the
+/// headless one ws2_32.dll, MCP's sockets.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
-    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront and network, or platform's, gfx's, network's and audio's devices");
+    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network and MCP, or platform's, gfx's, network's and audio's devices");
     const checker = b.addExecutable(.{
         .name = "plugins-symbols",
         .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
@@ -1464,6 +1471,7 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     no_audio.checkPart(.{ .dir = "audio" }, "audio's", "cog_audio_builtin_register");
     no_audio.checkPart(.{ .dir = "storefront" }, "storefront's", "cog_storefront_standalone_register");
     no_audio.checkPart(.{ .dir = "network" }, "network's", "cog_network_builtin_register");
+    no_audio.checkPart(.{ .dir = "mcp" }, "MCP's", "cog_mcp_builtin_register");
     step.dependOn(&no_audio.check.step);
 
     const headless = PluginsProgram.add(b, o, static, checker, "headless");
@@ -1471,18 +1479,17 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
         const dir = b.fmt("{s}/builtin", .{module});
         headless.checkPart(.{ .dir = dir, .except = b.fmt("{s}/base", .{dir}) }, b.fmt("builtin {s}'s", .{module}), b.fmt("cog_{s}_builtin_register", .{module}));
     }
+    headless.checkPart(.{ .dir = "mcp" }, "MCP's", "cog_mcp_builtin_register");
     // Its C API, the only way into it, and its own crates name wgpu. The rest of its archive is Rust's runtime, which
     // any program may hold, since a linker takes C's math functions from it.
     if (o.wgpu) |wgpu| headless.checkLibrary(wgpu.library, "wgpu-native's", "wgpuCreateInstance", "wgpu");
     step.dependOn(&headless.check.step);
-    if (o.target.result.os.tag == .windows) for ([_]PluginsProgram{ no_audio, headless }) |p| {
-        const imports = b.addRunArtifact(checker);
-        imports.addArgs(&.{ "imports", p.program.name });
-        imports.addFileArg(p.program.getEmittedBin());
-        imports.addArg("winhttp.dll");
-        imports.expectExitCode(0);
-        step.dependOn(&imports.step);
-    };
+    if (o.target.result.os.tag == .windows) {
+        no_audio.checkImport(step, "winhttp.dll");
+        headless.checkImport(step, "winhttp.dll");
+        // Rust's standard library, which wgpu-native brings, imports it into the other.
+        headless.checkImport(step, "ws2_32.dll");
+    }
     if (runsNatively(b, o.target.result)) {
         const run = b.addRunArtifact(headless.program);
         run.removeEnvironmentVariable("DISPLAY");
@@ -1504,6 +1511,7 @@ const PluginsProgram = struct {
     b: *std.Build,
     o: Options,
     nm: std.Build.LazyPath,
+    checker: *std.Build.Step.Compile,
     program: *std.Build.Step.Compile,
     check: *std.Build.Step.Run,
 
@@ -1536,13 +1544,23 @@ const PluginsProgram = struct {
         const check = b.addRunArtifact(checker);
         check.addArg(name);
         check.addFileArg(symbols.captureStdOut(.{}));
-        return .{ .b = b, .o = o, .nm = nm, .program = program, .check = check };
+        return .{ .b = b, .o = o, .nm = nm, .checker = checker, .program = program, .check = check };
     }
 
     /// Checks the program against the globals of `part` of cog's sources,
     /// compiled alone as libcog.a's are. `marker` is one it must define.
     fn checkPart(p: PluginsProgram, part: SourcesPart, owner: []const u8, marker: []const u8) void {
         p.checkLibrary(cogPartLibrary(p.b, p.o, .static, part).getEmittedBin(), owner, marker, "");
+    }
+
+    /// Has `step` check that the program, a Windows one, does not import `dll`.
+    fn checkImport(p: PluginsProgram, step: *std.Build.Step, dll: []const u8) void {
+        const imports = p.b.addRunArtifact(p.checker);
+        imports.addArgs(&.{ "imports", p.program.name });
+        imports.addFileArg(p.program.getEmittedBin());
+        imports.addArg(dll);
+        imports.expectExitCode(0);
+        step.dependOn(&imports.step);
     }
 
     /// Checks the program against the globals of `library` that hold `text`.
