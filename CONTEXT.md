@@ -141,3 +141,13 @@ _Avoid_: socket, channel, session, link
 **Drop**:
 A WebSocket ending with neither side having closed it, as when the network goes away. One that dies in silence has dropped too, though nothing says so until the game notices the quiet.
 _Avoid_: disconnect, timeout, loss
+
+## MCP
+
+**Agent**:
+A program outside the game that attaches to it while it runs, to look at it and play it: a person's AI assistant, or a script that speaks the same protocol.
+_Avoid_: client, bot, user
+
+**Tool**:
+Something a running game lets an agent call by name: one of cog's own, or one the game adds. It answers in JSON.
+_Avoid_: command, endpoint, capability
