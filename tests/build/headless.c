@@ -1,6 +1,6 @@
 // zig build check-plugins: a game composed of headless platform, gfx, network and audio with the other builtins, one
-// by one, which quits on its first update. nm reads it for the symbols of the four builtins' files outside base/ and of
-// wgpu-native (tests/build/plugins.c), and where the target is the host it runs too, with no display, and must print
+// by one, which quits on its first update. nm reads it for the symbols of the four builtins' files outside base/, of
+// MCP and of wgpu-native (tests/build/plugins.c), and where the target is the host it runs too, with no display, and must print
 // nothing.
 
 #include <cog.h>

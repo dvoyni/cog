@@ -1,6 +1,6 @@
 # Cog API
 
-The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`: each api's, core's, platform's, fs's, locale's, browser's, text input's, gfx's, audio's, ecs's, scene's, ui's, tween's, storefront's and network's, in `include/cog/plugins/`, and the registry's, math's and the tests' beside them in `include/cog/`, each transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, ecs, scene, ui, tween, storefront, network, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, in `cog.h`, which includes every header under `include/cog/`: each api's, core's, platform's, fs's, locale's, browser's, text input's, gfx's, audio's, ecs's, scene's, ui's, tween's, storefront's, network's and MCP's, in `include/cog/plugins/`, and the registry's, math's and the tests' beside them in `include/cog/`, each transcribed from its section below in its order: registry, core, math, platform, fs, locale, browser, text_input, gfx, audio, ecs, scene, ui, tween, storefront, network, mcp, and Tests, which drive the engine (see Tests, at the end). Each header includes only those whose types it names, so a game may include one alone, and math's compiles with no other. Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
 
@@ -3793,6 +3793,30 @@ void cog_network_headless_register(void);
 ```
 
 **Requires:** core, and for builtin's plugin platform. **Uses if present:** none. No builtin calls network.
+
+## mcp
+
+The plugin's header, in `cog/plugins/mcp.h`, which includes `cog/plugins/core.h`.
+
+Through MCP an agent, a person's AI assistant or a script, attaches to the running game over HTTP on the same machine. No builtin composition has it: a game registers it itself, after its composition and under a build flag of its own, since an agent has no place in what players get, and a static game that does not register it carries none of it. It works over any composition, a headless one too. Behaviour is in architecture.md, MCP.
+
+```c
+// Registers MCP's plugin, which cog_plugin_register_builtins does not: a game calls it after its composition, in the
+// builds it wants agents in. From the first frame it listens on 127.0.0.1 alone, and on the web it logs one line and
+// does nothing.
+// port: 0 = 7654. name: which game answers. instructions: what the game is, for an agent; may be NULL. Both are
+// copied; a NULL or empty name does nothing and sets the last error. Requires core, registered before it.
+void cog_mcp_builtin_register(uint16_t port, const char *name, const char *instructions);
+```
+
+What a game's author must know:
+
+- **A port that is taken stops nothing:** one error names it, it is tried again each second while the game runs on, and a line says once it is listened on. Two games run at once are given two ports, and two copies of one game are told apart by an argument of the game's own.
+- **Called again,** the last call's arguments count.
+- **On Android** the game's manifest asks for `android.permission.INTERNET`, which `cogtool bundle android --permission android.permission.INTERNET` writes; without it no port is listened on, and a computer reaches the port through `adb forward tcp:7654 tcp:7654`.
+- **While the app is suspended** nothing answers, and the first frame after listens again.
+
+**Requires:** core. **Uses if present:** none. No builtin calls MCP.
 
 ## Tests
 
