@@ -632,14 +632,15 @@ void cog_platform_mcp_register(void) {
         .name = "platform_input",
         .description =
             "Plays the game with the keyboard, the mouse, touch and a gamepad, by a list of steps, as a player would. "
-            "To hold a key, send key_down, wait, key_up: a tap is too short for what moves while a key is held. What is "
-            "down after the call stays down until a later one lets it go, or the window loses focus. Text reaches the "
-            "game at any time, but one that is not taking text then ignores it: click its text field first. Your "
-            "gamepad connects at the first step that needs it and stays until gamepad_disconnect; where all 4 slots "
-            "are taken, the call fails at that step, and what it holds is let go. Running, it answers once the game "
-            "has drawn what the last step did. Paused, a wait runs that many updates and leaves the game paused, and "
-            "input after the last wait is kept for the next platform_step. A wrong step refuses the whole list, and "
-            "nothing is sent. A call that takes longer than 30 seconds is given up, and what it holds is let go.",
+            "The game goes on while you think, unless platform_pause holds it. To hold a key, send key_down, wait, "
+            "key_up: a tap is too short for what moves while a key is held. What is down after the call stays down "
+            "until a later one lets it go, or the window loses focus. Text reaches the game at any time, but one that "
+            "is not taking text then ignores it: click its text field first. Your gamepad connects at the first step "
+            "that needs it and stays until gamepad_disconnect; where all 4 slots are taken, the call fails at that "
+            "step, and what it holds is let go. Running, it answers once the game has drawn what the last step did. "
+            "Paused, a wait runs that many updates and leaves the game paused, and input after the last wait is kept "
+            "for the next platform_step. A wrong step refuses the whole list, and nothing is sent. A call that takes "
+            "longer than 30 seconds is given up, and what it holds is let go.",
         .parameters = input_parameters,
         .parameter_count = 1,
         .call = play_input,
