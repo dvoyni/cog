@@ -63,9 +63,9 @@ static inline uint16_t find_free_port(void) {
 
 typedef struct client {
     client_socket socket;
-    char received[4096];   // terminated
+    char received[32768];  // an answer of 100 elements fits; terminated
     size_t received_size;
-    char body[4096];       // the last answer's, terminated
+    char body[32768];      // the last answer's, terminated
     bool is_ended;         // the server closed it
 } client;
 

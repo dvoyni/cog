@@ -85,7 +85,7 @@ static void end_where(bool (*ends)(cog_audio_voice *voice)) {
 }
 
 // Moves the voices on by frames: those queued joined, the buses' and the voices' calls applied, the voices brought up to
-// date, those playing moved on, and the runs stopped or played to their end ended.
+// date, those playing moved on, the runs stopped or played to their end ended, and the rest shown to the game.
 static void move_voices(uint64_t frames) {
     take_queued();
     cog_audio_buses_apply(mix_rate);
@@ -94,6 +94,7 @@ static void move_voices(uint64_t frames) {
     for (cog_audio_voice *voice = mix.voices; voice; voice = voice->next)
         if (voice->playing && !cog_audio_bus_paused(voice->bus)) cog_audio_voice_advance(voice, frames, mix_rate);
     end_where(has_ended);
+    cog_audio_voices_show(mix.voices);
 }
 
 void cog_audio_headless_run_frame(void) {

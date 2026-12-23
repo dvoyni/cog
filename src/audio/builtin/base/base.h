@@ -74,6 +74,9 @@ typedef struct cog_audio_sound {
 // mix's take, with call NULL, adds nothing for a failed sound, logged when it failed.
 cog_audio_sound *cog_audio_sound_take(uint64_t handle, const char *call, cog_resource_state *state);
 
+// Whether the sound handle names is destroyed, or failed, so that its voices end. Logs nothing.
+bool cog_audio_sound_is_gone(uint64_t handle);
+
 // Gives up a reference; the last frees the sound.
 void cog_audio_sound_drop(cog_audio_sound *sound);
 
@@ -220,6 +223,11 @@ typedef struct cog_audio_voice {
     // called, until its run ends with no play queued; the plays queued and not yet applied; and its destroy queued.
     bool sounding, destroying;
     uint32_t plays_queued;
+    // Under that lock too: what audio_api->voice_get_info gives of it, as the mix last left it, and the voices made
+    // just before it and just after.
+    float seen_place, seen_volume;
+    bool is_seen_paused;
+    struct cog_audio_voice *made_before, *made_after;
 } cog_audio_voice;
 
 // Applies the voices' queued calls, in the order they were made, the mix running at rate. A stop ends a voice's run at
@@ -268,6 +276,10 @@ bool cog_audio_voice_ends_before_render(cog_audio_voice *voice, const cog_audio_
 void cog_audio_voices_end_where(cog_audio_voice **voices, bool (*ends)(cog_audio_voice *voice),
                                 const cog_audio_runs *runs);
 
+// Shows audio_api->voice_get_info where the voices in the list from voices are and how they play. Each mix calls it
+// after its render, or its move.
+void cog_audio_voices_show(cog_audio_voice *voices);
+
 // ---- Hooks (hooks.c): what base reaches of its implementation, whose API constructor fills them before anything
 // calls base (architecture.md, Headless). Base names no function of an implementation's.
 
@@ -275,6 +287,8 @@ typedef struct cog_audio_base_hooks {
     // Queues voice to the mix, which starts its run once it is played, at once for a voice of audio_api->sound_play's,
     // and its sound is READY: the mix owns it from here.
     void (*add_voice)(cog_audio_voice *voice);
+    // How far voice has played into its sound, in seconds, asked with the voices' lock held. NULL: where base reads it.
+    float (*get_place)(const cog_audio_voice *voice);
     // What buses do in the mix, the rendering thread's.
     //
     // Makes bus's node, mixed into its parent's, or into the mix's output for the master.
@@ -314,7 +328,7 @@ extern cog_audio_base_hooks cog_audio_hooks;
 void cog_audio_register_loaders(void);
 
 // ---- The api: the functions an implementation's constructor puts in audio's api, each named audio_ and its field, but
-// for the mix's start, stop, suspend, resume and test_render, its own (api.md, audio).
+// for the mix's start, stop, suspend, resume, has_output and test_render, its own (api.md, audio).
 
 cog_sound audio_sound_create(cog_resource res, cog_bytes data, bool stream);
 float audio_sound_get_duration(cog_sound sound);
@@ -337,5 +351,7 @@ void audio_bus_destroy(cog_bus bus);
 void audio_bus_set_volume(cog_bus bus, float volume, float fade_seconds);
 void audio_bus_set_paused(cog_bus bus, bool paused);
 void audio_set_listener(cog_vec3 position, cog_quat orientation);
+uint32_t audio_get_voices(cog_voice *out_voices, uint32_t capacity);
+bool audio_voice_get_info(cog_voice voice, cog_voice_info *out_info);
 
 #endif // COG_AUDIO_BASE_H

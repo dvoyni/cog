@@ -2156,6 +2156,18 @@ typedef struct cog_voice_desc {
 Its struct, by area, starting here.
 
 ```c
+// A voice as the mix last left it, but for is_playing, which is audio_api->voice_is_playing's: a change made since, or
+// while the loop is paused, shows once the mix has taken it.
+typedef struct cog_voice_info {
+    cog_sound sound;
+    cog_bus   bus;
+    float     place;        // seconds into the sound; 0 while it does not play, or waits to begin; on the web a streamed sound's is up to 0.1 s behind, a pause through
+    float     volume;       // its own, the last set, whatever fades and its bus's volume
+    bool      is_playing;   // from its play until it ends, paused or not
+    bool      is_looping;
+    bool      is_paused;    // itself, or by a bus it is under
+} cog_voice_info;
+
 typedef struct cog_audio_api {
     // Sounds. data: an encoded file (Ogg Vorbis, MP3 or WAV), copied.
     // stream: keep it compressed and decode while playing (music); otherwise decode once up front (effects).
@@ -2210,6 +2222,17 @@ The mix a test with `cog_test_desc`'s `no_audio` pulls, from its body (see Tests
     // 48 kHz, from cog_test_run's body. Silence while the app is suspended, or the loop paused, its voices holding
     // their places. Returns the frames written.
     uint32_t (*test_render)(float *samples, uint32_t frames);
+```
+
+### What plays
+
+The voices there are and what each plays, for a game's own list of them or an agent's (see audio_voices, below), appended at the struct's end in 2.1.0.
+
+```c
+    // What there is to hear. A bus or a sound destroyed takes its voices off at once.
+    COG_THREADSAFE uint32_t (*get_voices)(cog_voice *out_voices, uint32_t capacity);   // those there are, in the order made, created ones that are silent too: fills up to capacity, 0 for none, and returns how many there are
+    COG_THREADSAFE bool (*voice_get_info)(cog_voice voice, cog_voice_info *out_info);   // false for a voice that is gone, out_info left as it was
+    COG_THREADSAFE bool (*has_output)(void);   // a device to play on: true until the first voice, which opens it, finds none; false on headless, in a test with no_audio and in native single-thread mode
 } cog_audio_api;
 ```
 
@@ -2219,7 +2242,7 @@ Its name, version and getter, and its plugins' register functions, builtin's, wh
 
 ```c
 #define COG_AUDIO_API         "cog.audio"
-#define COG_AUDIO_API_VERSION COG_VERSION_NUM(2, 0, 0)
+#define COG_AUDIO_API_VERSION COG_VERSION_NUM(2, 1, 0)
 
 const cog_audio_api *cog_audio_api_get(void);   // the registered audio at this header's version, or NULL
 
@@ -2231,9 +2254,16 @@ void cog_audio_builtin_register(void);
 // server, a tool or a test with no sound card, and the same loaders. Sounds decode, and voices start,
 // loop, fade, pause and end as builtin's, moving on by platform_api->loop_time once a frame. Requires core and platform.
 void cog_audio_headless_register(void);
+
+// Registers audio's tool for agents, audio_voices, with MCP: called after MCP's plugin is registered and before cog_run;
+// without MCP registered it ends the game with a fatal log. A game that does not call it links none of it. Requires
+// audio and mcp.
+void cog_audio_mcp_register(void);
 ```
 
-**Requires:** core, platform. **Uses if present:** none.
+`audio_voices`, the tool, tells an agent what plays, each voice with its sound's file, its place and its length, and the last 32 that ended, each with the updates it began and ended at. It keeps those itself, looking once a frame between updates, so a sound shorter than a frame may be missed. See architecture.md, MCP, cog's tools.
+
+**Requires:** core, platform, and for its tool mcp. **Uses if present:** none.
 
 ## ecs
 

@@ -306,6 +306,58 @@ TEST(a_streamed_voice_set_to_pitch_2_plays_the_rest_of_its_sound_in_half_the_tim
     check_child(&child);
 }
 
+// Where a voice is follows the context's time, live, from its start round its loop, and stands while it is paused. A
+// streamed one's is told by its worklet, behind it.
+
+static float get_place(cog_voice voice) {
+    cog_voice_info info = {.place = -1}; // no voice's
+    audio_api->voice_get_info(voice, &info);
+    return info.place;
+}
+
+static void check_place(void) {
+    CHECK(audio_api->has_output());
+    cog_sound sound = create_waveform_sound(1);
+    open_audio(sound);
+    double before = cog_audio_web_time();
+    cog_voice voice = audio_api->sound_play(sound, &(cog_voice_desc){.loop = true});
+    CHECK_EQ_FLOAT(0, get_place(voice), 0);
+    float place;
+    while ((place = get_place(voice)) < 0.25f) platform_api->test_step();
+    CHECK(place <= cog_audio_web_time() - before + 1e-3);
+    audio_api->voice_set_paused(voice, true);
+    platform_api->test_step();
+    double paused = cog_audio_web_time();
+    step_until(paused + 0.2);
+    place = get_place(voice);
+    step_until(paused + 0.4);
+    CHECK_EQ_FLOAT(place, get_place(voice), 0);
+    CHECK(place <= paused - before + 1e-3);
+    audio_api->voice_set_paused(voice, false);
+    while (get_place(voice) >= place) platform_api->test_step();
+    CHECK(audio_api->has_output());
+}
+
+TEST_CHILD(webaudio_tells_a_place) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_checking(check_place);
+}
+
+TEST_CHILD(webaudio_tells_a_streams_place) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_streaming(check_place);
+}
+
+TEST(a_playing_voices_place_moves_with_the_context_and_stands_while_paused) {
+    struct test_child child;
+    SPAWN(webaudio_tells_a_place, &child);
+    check_child(&child);
+    SPAWN(webaudio_tells_a_streams_place, &child);
+    check_child(&child);
+}
+
 // ---- The paused loop holds the context: its output fades to silence, the context stops, and it goes on from there as
 // the loop does, with no jump at either end larger than the sound's own and a frame of a fade together. A worklet
 // between cog.js's output and the page's hears every frame played.

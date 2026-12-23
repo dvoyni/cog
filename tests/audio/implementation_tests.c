@@ -159,6 +159,108 @@ TEST(voices_end_on_the_same_frame_of_the_mix_on_builtin_and_on_headless) {
     check_child(&child);
 }
 
+// ---- What there is to hear.
+
+static cog_voice_info get_info(cog_voice voice) {
+    cog_voice_info info = {.place = -1}; // no voice's
+    audio_api->voice_get_info(voice, &info);
+    return info;
+}
+
+// Fails unless the voices there are are count of expected, in order.
+static void check_listed(const cog_voice *expected, uint32_t count) {
+    cog_voice listed[8] = {};
+    CHECK_EQ_UINT(count, audio_api->get_voices(listed, 8));
+    for (uint32_t i = 0; i < count; i++) CHECK(listed[i].id == expected[i].id);
+}
+
+static void check_infos(void) {
+    cog_sound sound = create_waveform(rate, false), streamed = create_waveform(rate, true),
+              slow = create_waveform(rate / 2, false);
+    cog_bus outer = audio_api->bus_create((cog_bus){}), inner = audio_api->bus_create(outer);
+    cog_voice voices[] = {
+        audio_api->sound_play(sound, &(cog_voice_desc){.volume = 0.5f}),
+        audio_api->voice_create(sound, nullptr),
+        audio_api->sound_play(streamed, &(cog_voice_desc){.pitch = 2, .loop = true, .bus = inner}),
+        audio_api->sound_play(slow, nullptr),
+    };
+    check_listed(voices, 4);
+    CHECK_EQ_UINT(4, audio_api->get_voices(nullptr, 0));
+    cog_voice first[2] = {};
+    CHECK_EQ_UINT(4, audio_api->get_voices(first, 1));
+    CHECK(first[0].id == voices[0].id && !first[1].id);
+    CHECK(!audio_api->has_output());
+
+    // Playing from its play, at its start until the mix has it.
+    cog_voice_info info = get_info(voices[0]);
+    CHECK(info.is_playing && !info.is_looping && !info.is_paused && info.sound.id == sound.id && !info.bus.id);
+    CHECK_EQ_FLOAT(0, info.place, 0);
+    CHECK_EQ_FLOAT(0.5, info.volume, 0);
+    advance(30);
+    CHECK_EQ_FLOAT(30.0 / rate, get_info(voices[0]).place, 1e-7);
+    CHECK_EQ_FLOAT(30.0 / rate, get_info(voices[3]).place, 1e-7);
+    info = get_info(voices[1]);
+    CHECK(!info.is_playing);
+    CHECK_EQ_FLOAT(0, info.place, 0);
+    advance(30);
+    info = get_info(voices[2]);
+    CHECK(info.is_looping && info.bus.id == inner.id);
+    CHECK_EQ_FLOAT(20.0 / rate, info.place, 1e-7); // 120 frames in, round its sound's 100
+
+    // Its own volume, whatever fades; paused by itself, or by a bus above it.
+    audio_api->voice_set_volume(voices[0], 0.25f, 1);
+    audio_api->voice_set_paused(voices[0], true);
+    audio_api->bus_set_paused(outer, true);
+    advance(10);
+    info = get_info(voices[0]);
+    CHECK(info.is_playing && info.is_paused);
+    CHECK_EQ_FLOAT(0.25, info.volume, 0);
+    CHECK_EQ_FLOAT(60.0 / rate, info.place, 1e-7);
+    info = get_info(voices[2]);
+    CHECK(info.is_paused);
+    CHECK_EQ_FLOAT(20.0 / rate, info.place, 1e-7);
+    CHECK(!get_info(voices[3]).is_paused);
+
+    // A created voice is at its start again once it has ended, and again where it is played anew.
+    audio_api->voice_play(voices[1]);
+    advance(40);
+    CHECK_EQ_FLOAT(40.0 / rate, get_info(voices[1]).place, 1e-7);
+    audio_api->voice_play(voices[1]);
+    advance(10);
+    CHECK_EQ_FLOAT(10.0 / rate, get_info(voices[1]).place, 1e-7);
+    advance(100);
+    CHECK_EQ_FLOAT(0, get_info(voices[1]).place, 0);
+
+    // Gone as it is destroyed, or its bus, or its sound, the voice of slow having ended by itself.
+    advance(100);
+    check_listed(voices, 3);
+    audio_api->bus_destroy(inner);
+    check_listed(voices, 2);
+    audio_api->voice_destroy(voices[1]);
+    check_listed(voices, 1);
+    audio_api->sound_destroy(sound);
+    check_listed(voices, 0);
+    CHECK(!audio_api->voice_get_info(voices[0], &info));
+    advance(1);
+    check_listed(voices, 0);
+}
+
+TEST_CHILD(infos_on_builtin) {
+    run_on(cog_audio_builtin_register, check_infos);
+}
+
+TEST_CHILD(infos_on_headless) {
+    run_on(cog_audio_headless_register, check_infos);
+}
+
+TEST(the_voices_there_are_and_where_each_is_are_told_alike_on_builtin_and_on_headless) {
+    struct test_child child;
+    SPAWN(infos_on_builtin, &child);
+    check_child(&child);
+    SPAWN(infos_on_headless, &child);
+    check_child(&child);
+}
+
 // ---- The loop paused, which logs its lines.
 
 static void update_nothing(void *) {}
@@ -174,9 +276,17 @@ static void check_paused_loop(void) {
     advance(30);
     platform_api->loop_pause();
     advance(2000);
+    CHECK_EQ_FLOAT((30.0 + fade_frames) / rate, get_info(voice).place, 1e-7);
+    // Played while held, it plays, and waits at its start.
+    cog_voice waiting = audio_api->voice_create(get_info(voice).sound, nullptr);
+    audio_api->voice_play(waiting);
+    advance(100);
+    CHECK(get_info(waiting).is_playing);
+    CHECK_EQ_FLOAT(0, get_info(waiting).place, 0);
     platform_api->loop_step(50);
     advance(2000);
-    CHECK(audio_api->voice_is_playing(voice));
+    CHECK_EQ_FLOAT((30.0 + 50 + 2 * fade_frames) / rate, get_info(voice).place, 1e-7);
+    CHECK_EQ_FLOAT((50.0 + fade_frames) / rate, get_info(waiting).place, 1e-7);
     platform_api->loop_resume();
     CHECK_EQ_UINT(1000 - 30 - 50 - 2 * fade_frames, count_frames_left(voice));
 }

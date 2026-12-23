@@ -1077,7 +1077,7 @@ COG_API void cog_mcp_builtin_register(uint16_t port, const char *name, const cha
     COG_THREADSAFE cog_size (*readback_get_size)(cog_gfx_readback readback);   // {0, 0} until READY
 ```
 
-**`cog.audio`** gains these, and `audio.h` declares `cog_audio_mcp_register(void)`:
+**`cog.audio`** 2.1.0 gains these at its end, and `audio.h` declares `cog_audio_mcp_register(void)`:
 
 ```c
 typedef struct cog_voice_info {
@@ -1088,9 +1088,9 @@ typedef struct cog_voice_info {
     bool      is_playing, is_looping, is_paused;
 } cog_voice_info;
 
-    uint32_t (*get_voices)(cog_voice *out_voices, uint32_t capacity);   // fills up to capacity; returns how many there are
-    bool (*voice_get_info)(cog_voice voice, cog_voice_info *out_info);  // false for a voice that is gone
-    bool (*has_output)(void);                                           // whether there is a device to play on
+    COG_THREADSAFE uint32_t (*get_voices)(cog_voice *out_voices, uint32_t capacity);   // fills up to capacity; returns how many there are
+    COG_THREADSAFE bool (*voice_get_info)(cog_voice voice, cog_voice_info *out_info);  // false for a voice that is gone
+    COG_THREADSAFE bool (*has_output)(void);                                           // whether there is a device to play on
 ```
 
 **`cog.ui`** gains these, and `ui.h` declares `cog_ui_mcp_register(void)`:

@@ -88,6 +88,7 @@ const sources = [_]Sources{
     .{ .dir = "audio/builtin/macos", .files = &.{"outputs.c"} },
     .{ .dir = "audio/builtin/web", .files = &.{ "mix.c", "sound.c" } },
     .{ .dir = "audio/headless", .files = &.{ "api.c", "mix.c" } },
+    .{ .dir = "audio", .files = &.{"mcp.c"} },
     .{ .dir = "ecs/builtin", .files = &.{ "api.c", "command.c", "component.c", "query.c", "storage.c", "world.c" } },
     .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "debug.c", "embedded.c", "entity.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
     .{ .dir = "ui/builtin", .files = &.{ "api.c", "clip.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
@@ -170,7 +171,7 @@ const test_programs = [_]Sources{
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
     .{ .dir = "network", .server = "network/server.js", .files = &.{ "implementation_tests.c", "request_tests.c", "android_request_tests.c", "quit_tests.c", "web_request_tests.c", "web_websocket_tests.c", "websocket_tests.c", "builtin/android_websocket_tests.c", "builtin/curl_tests.c", "builtin/framing_tests.c", "builtin/redirect_tests.c", "builtin/request_tests.c", "builtin/session_tests.c", "builtin/websocket_tests.c", "builtin/winhttp_tests.c", "headless/request_tests.c", "headless/websocket_tests.c" } },
-    .{ .dir = "mcp", .files = &.{ "builtin/protocol_tests.c", "builtin/server_tests.c", "builtin/tool_tests.c" } },
+    .{ .dir = "mcp", .files = &.{ "builtin/audio_tests.c", "builtin/protocol_tests.c", "builtin/server_tests.c", "builtin/tool_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "implementation_tests.c", "builtin/bus_tests.c", "builtin/decode_tests.c", "builtin/hold_tests.c", "builtin/output_tests.c", "builtin/render_tests.c", "builtin/sound_tests.c", "builtin/spatial_tests.c", "builtin/stream_tests.c", "builtin/voice_tests.c", "builtin/webaudio_tests.c", "headless/mix_tests.c", "headless/sound_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "menus.c", "sounds.c" } },
@@ -1457,7 +1458,7 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// target define globally, audio's vendored libraries' included. One composed
 /// of headless platform, gfx, network and audio, `tests/build/headless.c`,
 /// holds none of those the four builtins' files outside `base/` define, nor
-/// any of MCP's or wgpu-native's, and where the target is the host it runs, with no
+/// any of MCP's, its tools' or wgpu-native's, and where the target is the host it runs, with no
 /// display. On Windows neither imports winhttp.dll, network's client, nor the
 /// headless one ws2_32.dll, MCP's sockets.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
@@ -1481,6 +1482,7 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
         headless.checkPart(.{ .dir = dir, .except = b.fmt("{s}/base", .{dir}) }, b.fmt("builtin {s}'s", .{module}), b.fmt("cog_{s}_builtin_register", .{module}));
     }
     headless.checkPart(.{ .dir = "mcp" }, "MCP's", "cog_mcp_builtin_register");
+    headless.checkLibrary(static, "audio's tool's", "cog_audio_mcp_register", "_mcp_register");
     // Its C API, the only way into it, and its own crates name wgpu. The rest of its archive is Rust's runtime, which
     // any program may hold, since a linker takes C's math functions from it.
     if (o.wgpu) |wgpu| headless.checkLibrary(wgpu.library, "wgpu-native's", "wgpuCreateInstance", "wgpu");
