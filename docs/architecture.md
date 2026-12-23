@@ -1435,6 +1435,19 @@ Both are in network's lifetime, its `shutdown` and `suspend`, so they come after
 - **At run time, nothing,** on every system: no thread, no session, no allocation, and on Linux no libcurl loaded, before the first request or WebSocket, whose setting up is off the update's thread.
 - **In its size,** a static or web game that registers its builtins one by one and leaves network out links none of it: on Windows it does not import `winhttp.dll`, and on the web none of network's JavaScript is imported. A game that calls `cog_plugin_register_builtins` links it, and the dynamic library carries it whole.
 
+What network adds to a static game's program, in ReleaseSmall and stripped, measured by linking one game composed of every builtin with it and without it:
+
+| System | In the program | Compressed, by gzip |
+|---|---|---|
+| Windows, x86_64 | 31 KB | 15 KB |
+| Linux, x86_64 | 35 KB | 20 KB |
+| Android, arm64 | 44 KB | 21 KB |
+| Web, `game.wasm` | 16 KB | 6 KB |
+| macOS, arm64 | not measured yet | not measured yet |
+| iOS, arm64 | not measured yet | not measured yet |
+
+Those are kilobytes of 1000 bytes. On the web `cog.js` is one file for every game, so it holds network's JavaScript, 9 KB before compression, in a game that leaves network out too.
+
 ## Headless
 
 platform, gfx, audio and network each have a second implementation, headless, that does its api's work with no device behind it: no window, GPU, sound card or network. A dedicated server or a tool composes on them, and so do cog's own tests of logic. scene, ui, ecs and tween reach no device themselves, so they have none: their builtins run over headless ones unchanged. Decided in the map [cog: headless platform, gfx and audio, beside the builtins, and cog's logic tests composed on them](https://github.com/dvoyni/cog/issues/1850), and network's in the map [cog: network, HTTPS requests and a WebSocket from a game, native and on the web](https://github.com/dvoyni/cog/issues/1902).
